@@ -60,6 +60,8 @@ class BusinessInfoState(rx.State):
     step: int = 1
     history_ack: str = ""
     return_to: str = ""
+    #: Crear asked for the hours AND the address: after one, on to the other.
+    both: bool = False
     loading: bool = False
     loaded: bool = False
     load_error: str = ""
@@ -334,6 +336,8 @@ class BusinessInfoState(rx.State):
         async with self:
             self.history_ack = history_ack_value(lease)
             self.return_to = safe_return_path(params.get("volver", ""))
+            # later entries of the visit do not repeat `ambos`: only a plain one clears it
+            self.both = bool(params.get("ambos")) or (self.both and bool(self.return_to))
             current = self.view
             leaving = current != view and self._dirty()
             if leaving:
@@ -352,14 +356,16 @@ class BusinessInfoState(rx.State):
         if same_editor:
             if view == vm.VIEW_HOURS:
                 yield settle_step("page")
-        elif await self._read():
+        elif read := await self._read():
             async with self:
                 self._show(view, step)
-            await self._read_outdated()
         else:
             async with self:
                 self.view = view
+        # armed first: the old posts are read after, and never delay «atrás»
         yield route_history_ready(vm.ROUTE, lease)
+        if not same_editor and read:
+            await self._read_outdated()
 
     @rx.event(background=True)
     async def retry(self) -> None:
@@ -375,6 +381,7 @@ class BusinessInfoState(rx.State):
         """The page unmounted: what was not saved is dropped."""
         self.view = vm.VIEW_SUMMARY
         self.changed = ""
+        self.both = False
         self.hours_stale = self.address_stale = vm.StaleNotice()
         self.menu_published = False
         self.leave_open = self.day_open = False
@@ -681,18 +688,53 @@ class BusinessInfoState(rx.State):
             return False, BusinessInfoError(failed)
         return True, None
 
+    async def _go_on(
+        self, kind: str, message: str, back_to: str
+    ) -> AsyncIterator[rx.event.EventSpec]:
+        """Saved on the way from Crear: on to the other datum it asked for, else back to
+        the post, saying so when unpublished posts still show the old one."""
+        async with self:
+            ask_other, self.both = self.both, False
+        await self._read()
+        await self._read_outdated()
+        old = {vm.HOURS_SAVED: vm.HOURS_SAVED_OLD, vm.ADDRESS_SAVED: vm.ADDRESS_SAVED_OLD}
+        script = None
+        async with self:
+            stale = self.hours_stale if kind == vm.VIEW_HOURS else self.address_stale
+            warn = bool(stale.text) and message in old
+            data = self._data
+            other = ""
+            if ask_other and data is not None:
+                if kind == vm.VIEW_HOURS and not data.info.address:
+                    other = vm.VIEW_ADDRESS
+                elif kind == vm.VIEW_ADDRESS and not data.info.shifts:
+                    other = vm.VIEW_HOURS
+            if other:
+                self.changed = ""
+                self._show(other, 0)
+                step = self.step if other == vm.VIEW_HOURS else 0
+                script = vm.push_script(vm.address_for(other, step, self.return_to))
+            else:
+                self.view = vm.VIEW_SUMMARY
+                script = vm.return_script(back_to)
+        yield rx.call_script(script)
+        if other:
+            yield settle_step("page")
+        yield (
+            rx.toast.warning(old[message], duration=10000) if warn else rx.toast.success(message)
+        )
+
     async def _saved(
         self, kind: str, message: str, *, leave: bool = False
     ) -> AsyncIterator[rx.event.EventSpec]:
         async with self:
             back_to = self.return_to if leave and self.returns_to_post else ""
-            if back_to:  # nothing left unsaved, and the next visit starts at the summary
+            if back_to:  # nothing left unsaved
                 self.saving = self._touched = False
-                self.view = vm.VIEW_SUMMARY
                 self._address_base = (self.form_address, self.form_reference)
         if back_to:
-            yield rx.redirect(back_to, replace=True)
-            yield rx.toast.success(message)
+            async for event in self._go_on(kind, message, back_to):
+                yield event
             return
         await self._read()
         async with self:

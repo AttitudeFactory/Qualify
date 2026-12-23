@@ -37,7 +37,7 @@ def _wire(
 
     def facts(tenant: UUID, brand: UUID) -> SimpleNamespace:
         reads.append((tenant, brand))
-        return SimpleNamespace(hours=None, location="Calle 1")
+        return SimpleNamespace(hours=None, location="Calle 1", payment=None)
 
     async def enter(self: Any) -> Any:
         return self
@@ -92,3 +92,13 @@ async def test_going_to_the_data_keeps_the_step(monkeypatch: pytest.MonkeyPatch)
     _wire(monkeypatch, _create())
     event = await CreateDataNoticeState.go.fn(_new(), "horario")
     assert "/brand/negocio?dato=horario&volver=%2Fcreate%3Fpaso%3D2" in str(event)
+
+
+async def test_both_missing_asks_for_one_after_the_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _wire(monkeypatch, _create())
+    event = await CreateDataNoticeState.go.fn(_new(), "")
+    assert "/brand/negocio?volver=%2Fcreate%3Fpaso%3D2&ambos=1" in str(event).replace(
+        "\\u0026", "&"
+    )

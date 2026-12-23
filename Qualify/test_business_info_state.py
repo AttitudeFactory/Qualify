@@ -376,7 +376,8 @@ async def test_from_crear_saving_goes_back_in_one_tap(fake: _Fake) -> None:
     BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
     events = await _run(BusinessInfoState.submit_address.fn(state))
     assert fake.saved == ["address"]
-    assert "/create?paso=2" in str(events[0]) and state.view == vm.VIEW_SUMMARY
+    assert "/create?paso=2" in str(events[0]) and "history.go" in str(events[0])
+    assert state.view == vm.VIEW_SUMMARY and "guardamos tu dirección." in str(events[-1])
 
 
 async def test_another_site_is_ignored_and_saving_stays(fake: _Fake) -> None:
@@ -404,3 +405,31 @@ async def test_old_pieces_are_said_under_their_card(
     monkeypatch.setattr(module, "load_outdated", broken)
     await _enter(state)
     assert state.hours_stale.text == "" and not state.menu_published
+
+
+async def test_from_crear_the_toast_says_old_posts_remain(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = StalePieces(location=StaleCounts(week=1))
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, False))
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert "con la anterior" in str(events[-1])
+
+
+async def test_both_missing_saves_one_then_the_other_then_goes_back(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?volver=%2Fcreate%3Fpaso%3D2&ambos=1")
+    BusinessInfoState.open.fn(state, "direccion")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert state.view == vm.VIEW_HOURS and "history.go" not in str(events)
+    BusinessInfoState.toggle_day.fn(state, 1)
+    BusinessInfoState.next_step.fn(state)
+    BusinessInfoState.set_opens.fn(state, "common", 0, "16:00")
+    BusinessInfoState.set_closes.fn(state, "common", 0, "23:00")
+    BusinessInfoState.next_step.fn(state)
+    events = await _run(BusinessInfoState.submit_hours.fn(state))
+    assert fake.saved == ["address", "hours"] and "history.go" in str(events[0])

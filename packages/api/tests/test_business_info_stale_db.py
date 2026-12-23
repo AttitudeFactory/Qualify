@@ -22,7 +22,9 @@ from qualify_api.business_info.stale import (
     stale_pieces,
 )
 from qualify_api.connections.models import PlatformApp, SocialConnection
+from qualify_api.creative import brand_style
 from qualify_api.creative.fsm import GENERATED
+from qualify_api.creative.image_pipeline.style_layer import drawable_document
 from qualify_api.creative.layer_store import append_layer, leaf_of, load_business_facts
 from qualify_api.creative.media import LayerWrite
 from qualify_api.creative.models import PieceLayer
@@ -31,7 +33,9 @@ from qualify_api.planner.models import CalendarEvent
 from qualify_api.whatsapp.models import WhatsAppMenu, WhatsAppMenuVersion, WhatsAppPhoneNumber
 
 from .test_base_photos_db import _still
+from .test_brand_style_db import _new
 from .test_piece_layers_db import _piece
+from .test_style_layer import _style
 
 pytestmark = pytest.mark.db
 
@@ -76,7 +80,20 @@ def _layer(kind: str, value: str) -> LayerWrite:
     )
 
 
-def _generated(tenant: UUID, kind: str, value: str, status: str = "generated") -> UUID:
+def _written(tenant: UUID, draft: UUID, layer: LayerWrite):
+    still = _still(tenant, draft, 0)
+    if layer.style_version_id is None:
+        return replace(still, layer=layer)
+    return replace(still, layer=layer, params={**still.params, "composer": "brand_still"})
+
+
+def _generated(
+    tenant: UUID,
+    kind: str,
+    value: str,
+    status: str = "generated",
+    layer: LayerWrite | None = None,
+) -> UUID:
     brand, draft, _ = _piece(tenant, version=False)
     PostgresContentRepository().finish_generation(
         tenant_id=tenant,
@@ -87,7 +104,7 @@ def _generated(tenant: UUID, kind: str, value: str, status: str = "generated") -
         variants=(),
         usage=(),
         spent_usd=Decimal(0),
-        media=(replace(_still(tenant, draft, 0), layer=_layer(kind, value)),),
+        media=(_written(tenant, draft, layer or _layer(kind, value)),),
     )
     with tenant_session(tenant) as session:
         session.execute(
@@ -169,6 +186,26 @@ def test_each_unpublished_piece_counts_once_and_published_ones_never() -> None:
     other, other_brand, _ = _business()
     assert stale_pieces(other, brand) == StalePieces()  # RLS: not another business's
     assert stale_pieces(other, other_brand) == StalePieces()
+
+
+def test_a_piece_drawn_with_the_brand_style_counts_too() -> None:
+    tenant, brand, user = _business()
+    old = _hours(tenant, brand, user, closes=23)
+    version = brand_style.save_version(
+        tenant_id=tenant, brand_id=brand, version=_new(drawable_document(_style()))
+    )
+    spec = {"layout_id": "hours", "content": {"hours": {"range": old}}}
+    layer = replace(
+        _layer("hours", old),
+        spec=spec,
+        layout_id="hours",
+        style_version_id=version,
+        recipe_variant_id="hours.icon_corner",
+    )
+    _generated(tenant, "hours", old, layer=layer)
+    assert stale_pieces(tenant, brand) == StalePieces()
+    _hours(tenant, brand, user, closes=22)
+    assert stale_pieces(tenant, brand).hours == StaleCounts(pending=1)
 
 
 def test_only_the_current_layer_counts() -> None:

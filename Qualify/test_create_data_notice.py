@@ -16,16 +16,22 @@ from .catalog_vm import safe_return_path
         "Nuestro horario de fin de semana",
         "ABRIMOS los domingos",
         "Estamos abiertos",
-        "Ya abierto",
         "Cerramos tarde",
         "Pide hasta las 11",
         "Promo hasta las 9:30 p. m.",
         "Hasta la medianoche",
         "hasta las nueve",
+        "Abierto hoy",
+        "Abiertos de lunes a sábado",
+        "Abierto 24 horas",
+        "Se abre a las 5",
+        "Abre 8 p. m.",
+        "Cerrado los lunes",
+        "Los domingos cerrado",
     ],
 )
 def test_words_about_hours(text: str) -> None:
-    assert vm.speaks_of(text) == (True, False)
+    assert vm.speaks_of(text) == (True, False, False)
 
 
 @pytest.mark.parametrize(
@@ -36,10 +42,12 @@ def test_words_about_hours(text: str) -> None:
         "¿Dónde estamos?",
         "Visítanos hoy",
         "Ven al local",
+        "Nuestro local en la calle 10",
+        "En nuestro local, Cra 5 # 3-20",
     ],
 )
 def test_words_about_the_place(text: str) -> None:
-    assert vm.speaks_of(text) == (False, True)
+    assert vm.speaks_of(text) == (False, True, False)
 
 
 @pytest.mark.parametrize(
@@ -54,30 +62,69 @@ def test_words_about_the_place(text: str) -> None:
         "Envío a domicilio",
         "Abre tu apetito",
         "Direccionamos tu antojo",
+        "Sándwich abierto",
+        "Ya abierto",
+        "Abierto a sugerencias",
+        "Abrimos el apetito",
+        "Frasco cerrado al vacío",
+        "Ven a nuestro local",
         "",
     ],
 )
 def test_it_does_not_nag(text: str) -> None:
-    assert vm.speaks_of(text) == (False, False)
+    assert vm.speaks_of(text) == (False, False, False)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Formas de pago",
+        "Todos los medios de pago",
+        "Paga con Nequi",
+        "Daviplata",
+        "Pago móvil y Zelle",
+        "Mercado Pago",
+        "Aceptamos tarjeta",
+        "Recibimos pagos en efectivo",
+        "Paga con transferencia",
+    ],
+)
+def test_words_about_paying(text: str) -> None:
+    assert vm.speaks_of(text) == (False, False, True)
+
+
+def _notices(text: str, hours: str = "", payments: str = "") -> list[vm.Notice]:
+    return vm.notices(text, hours=hours, address="", payments=payments)
 
 
 def test_the_four_cases() -> None:
-    hours = vm.notices("Abrimos hasta las 11", hours="", address="")
+    hours = _notices("Abrimos hasta las 11")
     assert [(n.text, n.button, n.view) for n in hours] == [
         (vm.MISSING_HOURS, "Agregar mi horario", "horario")
     ]
-    address = vm.notices("Ven al local", hours="", address="")
+    address = _notices("Ven al local")
     assert [(n.button, n.view) for n in address] == [("Agregar mi dirección", "direccion")]
-    both = vm.notices("Visítanos, abrimos hoy", hours="", address="")
+    both = _notices("Visítanos, abrimos hoy")
     assert [(n.text, n.button, n.view) for n in both] == [
         (vm.MISSING_BOTH, "Agregar mis datos", "")
     ]
-    saved = vm.notices("Visítanos, abrimos hoy", hours="Mar a dom 4 a 11", address="")
+    saved = _notices("Visítanos, abrimos hoy", hours="Mar a dom 4 a 11")
     assert [n.text for n in saved] == [
         "Tu horario guardado: Mar a dom 4 a 11",
         vm.MISSING_ADDRESS,
     ]
-    assert vm.notices("2 x 1", hours="", address="") == []
+    assert _notices("2 x 1") == []
+
+
+def test_the_ways_to_pay() -> None:
+    missing = _notices("Paga con Nequi")
+    assert [(n.text, n.button, n.view) for n in missing] == [
+        (vm.MISSING_PAYMENTS, "Agregar mis formas de pago", "pagos")
+    ]
+    saved = _notices("Paga con Nequi", payments="Efectivo · Nequi")
+    assert [(n.text, n.button) for n in saved] == [
+        ("Tus formas de pago guardadas: Efectivo · Nequi", "Cambiar")
+    ]
 
 
 def test_the_old_datum_notice() -> None:

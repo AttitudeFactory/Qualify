@@ -1,4 +1,4 @@
-"""The notice under «Qué decir» about the business's hours and address (m-25017300 §2).
+"""The notice under «Qué decir» about the business's hours, address and ways to pay (m-25017300 §2).
 
 Checked on leaving the field and when the step mounts (also the way back from «Datos de tu
 negocio»): what is shown is what an image made now would print. Its own small state, so
@@ -53,7 +53,12 @@ class CreateDataNoticeState(rx.State):
                     facts = await asyncio.to_thread(
                         load_business_facts, UUID(tenant_id), UUID(brand_id)
                     )
-                    found = vm.notices(text, hours=facts.hours or "", address=facts.location or "")
+                    found = vm.notices(
+                        text,
+                        hours=facts.hours or "",
+                        address=facts.location or "",
+                        payments=facts.payment or "",
+                    )
                 except Exception as exc:  # noqa: BLE001 — no notice, never a block
                     logger.warning("business data not read: %s", type(exc).__name__)
         async with self:
@@ -65,6 +70,8 @@ class CreateDataNoticeState(rx.State):
         create = await self.get_state(CreativeState)
         back = with_query(CREATE_RETURN_PATH, paso=str(create.create_step_n))
         self.notices = []
+        if view == info_vm.VIEW_SUMMARY:  # both are missing: one after the other
+            return rx.redirect(with_query(info_vm.ROUTE, volver=back, ambos="1"))
         return rx.redirect(info_vm.address_for(view, 0, back))
 
 

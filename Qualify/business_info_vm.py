@@ -57,7 +57,7 @@ MAX_REFERENCE = 120
 NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 LOAD_FAILED = "No pudimos cargar los datos de tu negocio. Toca «Reintentar» en un momento."
 AFTER_CHANGE = "Vale para lo que crees desde ahora. Lo que ya creaste no cambia."
-SAVE_AND_RETURN = "Guardar y volver a tu publicación"
+SAVE_AND_RETURN = "Guardar y volver"
 MENU_NOTICE = "Tu menú de WhatsApp no cambia solo. Si ahí dices tu horario, cámbialo también."
 SEE_MENU = "Ver mi menú"
 MENU_HREF = "/chats/ajustes/whatsapp"
@@ -107,6 +107,10 @@ HOURS_SAVE_FAILED = "No pudimos guardar tu horario. Tus cambios siguen aquí: vu
 HOURS_REMOVE_FAILED = "No pudimos quitar tu horario. Sigue guardado: vuelve a intentarlo."
 ALSO_CLOSE = "Cerrar también"
 HOURS_SAVED = "Listo: guardamos tu horario."
+HOURS_SAVED_OLD = (
+    "Listo: guardamos tu horario. Tienes publicaciones con el anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
 HOURS_REMOVED = "Listo: quitamos tu horario."
 DISCARD_HOURS = "Tienes cambios sin guardar en tu horario."
 
@@ -403,6 +407,10 @@ ADDRESS_SAVE_FAILED = (
 ADDRESS_REMOVE_FAILED = "No pudimos quitar tu dirección. Sigue guardada: vuelve a intentarlo."
 WRITE_ADDRESS = "Escribe tu dirección."
 ADDRESS_SAVED = "Listo: guardamos tu dirección."
+ADDRESS_SAVED_OLD = (
+    "Listo: guardamos tu dirección. Tienes publicaciones con la anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
 ADDRESS_REMOVED = "Listo: quitamos tu dirección."
 DISCARD_ADDRESS = "Tienes cambios sin guardar en tu dirección."
 BROUGHT_FROM_WHATSAPP = "Trajimos la de tu WhatsApp. Revísala y guárdala."
@@ -524,6 +532,17 @@ def to_summary_script(return_to: str = "") -> str:
         " if (n > 0) { window.addEventListener('popstate', fix, { once: true });"
         " window.history.go(-n); return; }"
         " fix(); })();"
+    )
+
+
+def return_script(url: str) -> str:
+    """Back to the screen that sent the owner here, leaving behind every entry this one
+    added, so the phone's «atrás» over it never reopens an editor. Opened on its own
+    address (nothing before it), the address is replaced."""
+    return (
+        "(() => { const s = window.history.state || {};"
+        " if ((s.idx || 0) > 0) window.history.go(-((s.qNegocio || 0) + 1));"
+        f" else window.location.replace({json.dumps(url)}); }})();"
     )
 
 

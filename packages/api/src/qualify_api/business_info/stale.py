@@ -1,18 +1,29 @@
 """The unpublished pieces whose picture still shows the old hours or address (m-25017300).
 
 Read only: nothing is changed, unscheduled or published. A piece counts when the current
-layer of any of its files carries an `hours` or `location` block whose value is not the one
-a piece made today would print. What is written in the text itself is not looked at.
+layer of any of its files prints hours or an address (an info block, or a fact slot of the
+brand's style) other than the ones a piece made today would print. What is written in the
+text itself is not looked at.
+
+Bounded: it reads the unpublished pieces with a scheduled event, plus the `RECENT_PIECES`
+newest others.
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
 from qualify_shared.db import tenant_session
-from sqlalchemy import select
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+logger = logging.getLogger(__name__)
+
+#: Unpublished pieces read besides the scheduled ones, newest first.
+RECENT_PIECES = 200
 
 
 @dataclass(frozen=True)
@@ -48,6 +59,73 @@ def outdated_kinds(
     return found
 
 
+def styled_blocks(style: object, spec: Mapping[str, object]) -> list[dict[str, object]]:
+    """The hours and address a piece drawn with the brand's style prints, as info blocks:
+    the values its recipe's fact slots hold in `spec["content"]`."""
+    from qualify_creative.brand_system.ported_v0 import BrandVisualSystem  # noqa: PLC0415
+    from qualify_creative.brand_system.slots import SlotKind, read_recipe  # noqa: PLC0415
+
+    from qualify_api.creative.image_pipeline.style_layer import drawable_document  # noqa: PLC0415
+
+    system = BrandVisualSystem.model_validate(drawable_document(style))
+    blocks: list[dict[str, object]] = []
+    for slot in read_recipe(system, str(spec.get("layout_id"))).slots:
+        if slot.kind not in (SlotKind.HOURS, SlotKind.LOCATION):
+            continue
+        value: object = spec.get("content")
+        for name in slot.path.split("."):
+            value = value.get(name) if isinstance(value, Mapping) else None
+        if isinstance(value, str) and value:
+            blocks.append({"kind": slot.kind.value, "value": value})
+    return blocks
+
+
+def _as_drawn(value: str | None) -> str | None:
+    """A saved datum as the style's template takes it (no markup characters)."""
+    from qualify_api.creative.image_pipeline.style_layer import _plain  # noqa: PLC0415
+
+    return _plain(value) if value else None
+
+
+def _styled_stale(
+    session: Session,
+    brand_id: UUID,
+    layers: list[tuple[UUID, UUID, Mapping[str, object]]],
+    *,
+    hours: str | None,
+    location: str | None,
+) -> dict[UUID, set[str]]:
+    """(draft, style version, spec) → the drafts whose style prints an old datum. A layer
+    whose style cannot be read says nothing."""
+    from qualify_api.creative import brand_style  # noqa: PLC0415
+    from qualify_api.creative.brand_style_models import BrandStyleVersion  # noqa: PLC0415
+
+    if not layers:
+        return {}
+    versions = {
+        row.id: brand_style.StyleVersion(**brand_style._fields(row))
+        for row in session.scalars(
+            select(BrandStyleVersion).where(
+                BrandStyleVersion.brand_id == brand_id,
+                BrandStyleVersion.id.in_({version for _, version, _ in layers}),
+            )
+        )
+    }
+    found: dict[UUID, set[str]] = {}
+    for draft_id, version_id, spec in layers:
+        try:
+            blocks = styled_blocks(versions[version_id], spec)
+        except Exception as exc:  # noqa: BLE001 - one unreadable style, not the notice
+            logger.warning("style of draft %s not read: %s", draft_id, type(exc).__name__)
+            continue
+        kinds = outdated_kinds(
+            [{"info_blocks": blocks}], hours=_as_drawn(hours), location=_as_drawn(location)
+        )
+        if kinds:
+            found.setdefault(draft_id, set()).update(kinds)
+    return found
+
+
 def bucket(status: str, event_statuses: set[str]) -> str:
     """Where the owner finds the piece: "week", "approved", "pending", or "" when it is
     published (or on its way) with nothing else scheduled."""
@@ -66,32 +144,53 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
 
     facts = load_business_facts(tenant_id, brand_id)
     draft, layer = orm.ContentDraft, orm.PieceLayer
+    unpublished = (
+        draft.brand_id == brand_id,
+        draft.status.in_(("generated", "approved", "staged")),
+        draft.media_purged_at.is_(None),
+        orm_top_level_piece(draft),
+    )
+    scheduled = select(CalendarEvent.post_id).where(CalendarEvent.status == "scheduled")
+    recent = (
+        select(draft.id).where(*unpublished).order_by(draft.created_at.desc()).limit(RECENT_PIECES)
+    )
     with tenant_session(tenant_id) as session:
         rows = session.execute(
-            select(draft.id, draft.status, layer.id, layer.parent_layer_id, layer.spec)
+            select(
+                draft.id,
+                draft.status,
+                layer.id,
+                layer.parent_layer_id,
+                layer.style_version_id,
+                layer.spec,
+            )
             .join(
                 layer,
                 (layer.draft_id == draft.id) & (layer.version_id == draft.active_version_id),
             )
-            .where(
-                draft.brand_id == brand_id,
-                draft.status.in_(("generated", "approved", "staged")),
-                draft.media_purged_at.is_(None),
-                orm_top_level_piece(draft),
-            )
+            .where(*unpublished, or_(draft.id.in_(scheduled), draft.id.in_(recent)))
         ).all()
-        parents = {parent for _, _, _, parent, _ in rows if parent is not None}
+        parents = {row.parent_layer_id for row in rows if row.parent_layer_id is not None}
         specs: dict[UUID, list[Mapping[str, object]]] = {}
+        styled: list[tuple[UUID, UUID, Mapping[str, object]]] = []
         statuses: dict[UUID, str] = {}
-        for draft_id, status, layer_id, _, spec in rows:
-            if layer_id not in parents:  # the current one of its file
+        for draft_id, status, layer_id, _, style_id, spec in rows:
+            if layer_id in parents:  # only the current one of its file
+                continue
+            statuses[draft_id] = status
+            if style_id is None:
                 specs.setdefault(draft_id, []).append(spec)
-                statuses[draft_id] = status
+            else:
+                styled.append((draft_id, style_id, spec))
         stale = {
             draft_id: kinds
             for draft_id, found in specs.items()
             if (kinds := outdated_kinds(found, hours=facts.hours, location=facts.location))
         }
+        for draft_id, kinds in _styled_stale(
+            session, brand_id, styled, hours=facts.hours, location=facts.location
+        ).items():
+            stale.setdefault(draft_id, set()).update(kinds)
         events: dict[UUID, set[str]] = {}
         if stale:
             for post_id, status in session.execute(
