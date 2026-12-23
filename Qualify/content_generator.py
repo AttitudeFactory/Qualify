@@ -5506,6 +5506,7 @@ def _campaign_view() -> rx.Component:
             placeholder="Sin campaña",
             aria_label="Campaña de la publicación",
             max_width="100%",  # a long campaign name ends in «…»
+            min_height=T.TAP,
         ),
         rx.select.content(
             rx.select.item("Sin campaña", value=NO_CAMPAIGN),
@@ -5516,6 +5517,7 @@ def _campaign_view() -> rx.Component:
             ),
             rx.select.separator(),
             rx.select.item("+ Nueva campaña", value=NEW_CAMPAIGN),
+            class_name="q-campaign-options",
         ),
         value=CreativeState.gen_campaign,
         on_change=CreativeState.set_gen_campaign,

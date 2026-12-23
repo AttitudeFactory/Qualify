@@ -1046,6 +1046,7 @@ def _plan_campaign(row) -> rx.Component:
             placeholder="Sin campaña",
             aria_label="Campaña de la publicación",
             max_width="100%",  # a long campaign name ends in «…»
+            min_height=T.TAP,
         ),
         rx.select.content(
             rx.select.item("Sin campaña", value="none"),
@@ -1056,6 +1057,7 @@ def _plan_campaign(row) -> rx.Component:
             ),
             rx.select.separator(),
             rx.select.item("+ Nueva campaña", value="new"),
+            class_name="q-campaign-options",
         ),
         value=row.campaign_value,
         on_change=lambda v: PlannerState.set_item_campaign(row.post_id, v),

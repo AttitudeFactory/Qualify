@@ -3447,6 +3447,7 @@ def _campaign_field() -> rx.Component:
                 rx.select.separator(),
             ),
             rx.foreach(s.options, _campaign_option),
+            class_name="q-campaign-options",
         ),
         value=s.current_id,
         on_change=s.choose,
