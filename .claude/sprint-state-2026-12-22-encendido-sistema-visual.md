@@ -618,3 +618,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:14 · m-25397970 `6d0d93da`** (main `651534f1` unido): un «hasta» limita solo su propio día; L28 sigue corregida. Aceptado como hoy: «2x1 los martes hasta el 30 de junio» puede salir sin la fecha final. Cuarta revisión en `a21cb2ccb993c4e21`; navegador al final de la fila.
 
 **16:18 · m-25397970 `6d0d93da`: código SÍ** (4.ª revisión; 3.500 piezas simuladas, ninguna peor; 1.781 de 1.781 sin límites idénticas). Rara, no bloquea: «Este sábado y hasta el domingo, feria». Sin cubrir, como hoy: «Hoy hay arepas hasta las 11». UX de textos en `a4d5c2063adf8dc24`; con su sí se abre el PR y el navegador va antes de fusionar.
+
+**16:22 · m-25397970: UX SÍ, sin nada obligatorio.** Se aplican sus dos mejoras de texto (el aviso explica por qué quedó fuera; el rechazo de una hora suena menos a orden) en `a854e8631fe6e6fbb`; después, PR.
