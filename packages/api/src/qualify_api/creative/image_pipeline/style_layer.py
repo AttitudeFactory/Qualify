@@ -189,6 +189,10 @@ STYLE_TOOL = "escribir_receta"
 NO_RECIPE = "ninguna"
 #: How the reason starts when only the product's name keeps a recipe from the piece.
 NAME_TOO_LONG = "the product's whole name does not fit in the title"
+#: …and when it is what the name says, whatever its length.
+NAME_REFUSED = "the product's name cannot be printed"
+#: Why an idea is told by today's design when no recipe of the style takes the owner's warning.
+WARNING_LEFT_OUT = "no recipe takes the owner's warning whole"
 
 #: The fact a recipe exists to show: without it the recipe says nothing.
 _ESSENTIAL = {
@@ -406,14 +410,14 @@ def _titled(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Offer | 
     if headline is None or not products:
         return offer
     if len(rules.names) < len(products):
-        return "a product has no name that can be printed"
+        return f"{NAME_REFUSED}: no name is left without the order in it"
     written = list(_two_lines(rules.whole_name(), headline.maximum))
     if not written:
         return NAME_TOO_LONG
     titles = tuple(title for title in written if not rules.slot(headline, title))
     if not titles:
         why = "; ".join(rules.slot(headline, written[0]))
-        return f"the product's name cannot be printed: {why}"
+        return f"{NAME_REFUSED}: {why}"
     return replace(offer, titles=titles)
 
 
@@ -1190,6 +1194,13 @@ def _said_once(
     return kept
 
 
+def _no_place_for_the_warning(offered: Iterable[Offer], rules: _Rules) -> bool:
+    """Whether what the owner warns of cannot go whole in any recipe, whoever writes the rest."""
+    whole = rules.reading.warned() if rules.reading else ""
+    bodies = [slot for offer in offered for slot in offer.slots.of(SlotKind.BODY)]
+    return bool(whole) and all(rules.slot(slot, whole) for slot in bodies)
+
+
 def _leaves_out_a_warning(offer: Offer, written: Mapping[str, Any], rules: _Rules) -> bool:
     slots = {s.path: s for s in offer.slots.written}
     said = [_joined(slots[path], text) for path, text in written.items() if text]
@@ -1354,6 +1365,19 @@ def still_stands(
     if offer is None:
         return False
     return _stands(offer, written, _rules_with(request, system, labels), phrases)
+
+
+def leaves_out_a_warning(
+    request: StyleLayerRequest,
+    recipe: str,
+    written: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether a warning that the owner typed is not whole in what is left of a piece's texts."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    rules = _rules_with(request, system, labels)
+    return offer is not None and _leaves_out_a_warning(offer, written, rules)
 
 
 def refilled(
@@ -1638,6 +1662,8 @@ def _write(
     title = _safe_title(last.offer, rules)
     if title and _accept(result, request, last, rules, title):
         return None
+    if _no_place_for_the_warning(offered, rules):
+        return WARNING_LEFT_OUT
     broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in last.problems.items())
     return failed or f"the title is not valid after one repair ({broken})"
 
@@ -1649,6 +1675,7 @@ __all__ = [
     "StyleLayerRequest",
     "StyleLayerResult",
     "drawable_document",
+    "leaves_out_a_warning",
     "offers",
     "price_value",
     "still_stands",

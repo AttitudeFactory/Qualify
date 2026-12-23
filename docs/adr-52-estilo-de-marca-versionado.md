@@ -418,8 +418,9 @@ ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
   siempre de la misma lectura.
 - **Si algo falla en una pieza nueva, sale la pieza de hoy** sobre la misma foto, sin volver a cobrarla. El motivo queda
   en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
-  pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`, `name_too_long`,
-  `does_not_fit`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
+  pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
+  `name_too_long`, `name_has_symbol`, `name_has_link`, `name_not_a_title`, `does_not_fit`,
+  `warning_left_out`, `nothing_to_tell`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
   `render_failed`, `failed` o `switched_off` (adenda del paso 3). Dos casos no son del estilo: con el
   servicio de render caído la pieza espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
   hoy no vuelve al estilo en otra pasada.
@@ -478,6 +479,17 @@ lo que sigue es *(nuestro)*.
   revisado sigue funcionando en el tope (`style_checked_texts.py`).
 - **Más estricto que `layer_still`:** una afirmación cierta del dueño que no está en los datos de su
   negocio se rechaza y se le dice dónde agregarla.
+- **Las frases del dueño que el programa copió son suyas** (m-25042550). Cambiar otro texto las deja
+  enteras, sin etiquetarlas ni pagarlas otra vez. Las palabras que la marca prohíbe se buscan solo en
+  el texto que cambia: una frase suya ya impresa no frena otro cambio.
+- **Las etiquetas de esas frases van dentro del tope de la pieza** (US$0,12): viajan en las dos
+  llamadas que la pieza ya hacía, y lo que cuestan sale del mismo medidor (test).
+- **El nombre del producto dice qué tiene:** es muy largo, lleva un símbolo, lleva algo que parece una
+  dirección web, o no sirve como título («Envío gratis»). Ninguno se cuenta como falta de diseño.
+- **Dos motivos sin aviso todavía:** la advertencia del dueño no cabe entera en ninguna receta
+  (`warning_left_out`), o nada de lo que escribió es para un cliente (`nothing_to_tell`). Otra versión
+  terminaría igual, así que «inténtalo de nuevo» no sería cierto. Falta el texto de UX. Si los modelos
+  no pudieron etiquetar sus frases, sí se invita a intentarlo de nuevo.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
   y el panel del Planificador lo dicen con un solo paso siguiente. Tienen frase propia los motivos
   que el dueño puede resolver (no hay diseño, el precio o los datos no caben, falta el logo, el

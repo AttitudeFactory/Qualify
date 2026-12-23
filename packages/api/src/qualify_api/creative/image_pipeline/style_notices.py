@@ -32,13 +32,15 @@ NO_DESIGN_TEXT = (
     f"{_WITHOUT}: ese estilo todavía no tiene un diseño para este tipo de publicación. Puedes "
     "usarla así."
 )
-NAME_TOO_LONG_TEXT = (
-    f"{_WITHOUT}: el nombre del producto es muy largo para ese diseño. Puedes usarla así."
-)
-NAME_HAS_SYMBOL_TEXT = (
-    f"{_WITHOUT}: el nombre del producto tiene un símbolo que ese diseño no puede mostrar. "
-    "Puedes usarla así."
-)
+#: What the product's name has that no design takes, by the code of the fallback.
+NAME_REASONS = {
+    "name_too_long": "el nombre del producto es muy largo para ese diseño",
+    "name_has_symbol": "el nombre del producto tiene un símbolo que ese diseño no puede mostrar",
+    # «Dr.Pepper» looks like one too
+    "name_has_link": "el nombre del producto tiene algo que parece una dirección web, y ese diseño "
+    "no puede mostrarlo",
+    "name_not_a_title": "el nombre del producto no se puede usar como título en ese diseño",
+}
 DOES_NOT_FIT_TEXT = (
     f"{_WITHOUT}: el precio o los datos de tu negocio no caben en ese diseño. Puedes usarla así."
 )
@@ -55,6 +57,10 @@ SWITCHED_OFF_TEXT = (
     "Esta versión salió sin el estilo de tu marca porque ahora no está disponible. Puedes usarla "
     "así o volver a la versión anterior."
 )
+
+#: Codes the owner reads nothing about: no sentence of ours is true of them yet. Asking for another
+#: version would end the same, and it is neither the design nor the business's data. UX writes it.
+_NOTHING_TO_SAY = ("warning_left_out", "nothing_to_tell")
 
 #: What follows «Se mantiene la versión anterior.» when it was the style that failed.
 KEPT_NO_DESIGN_STEP = "Úsala solo si su precio y sus datos siguen bien."
@@ -86,10 +92,12 @@ def fallback_text(params: Mapping[str, Any] | None) -> str:
     code = str(missed.get("code") or "")
     if code == "file_missing":
         return _GONE_TEXTS.get(_gone_file(str(missed.get("detail") or "")), AGAIN_TEXT)
+    if code in _NOTHING_TO_SAY:
+        return ""
+    if code in NAME_REASONS:
+        return f"{_WITHOUT}: {NAME_REASONS[code]}. Puedes usarla así."
     return {
         "no_recipe": NO_DESIGN_TEXT,
-        "name_too_long": NAME_TOO_LONG_TEXT,
-        "name_has_symbol": NAME_HAS_SYMBOL_TEXT,
         "does_not_fit": DOES_NOT_FIT_TEXT,
         "switched_off": SWITCHED_OFF_TEXT,
     }.get(code, AGAIN_TEXT)
@@ -122,12 +130,15 @@ def kept_step(cause: str) -> str:
     if not cause.startswith(STYLE_CAUSE):
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
-    if code in ("no_recipe", "name_too_long", "name_has_symbol", "does_not_fit"):
+    if code in _NOTHING_TO_SAY:
+        return ""
+    if code in ("no_recipe", "does_not_fit", *NAME_REASONS):
         return KEPT_NO_DESIGN_STEP
     return _GONE_STEPS.get(gone, KEPT_AGAIN_STEP)
 
 
 __all__ = [
+    "NAME_REASONS",
     "STYLE_CAUSE",
     "STYLE_FALLBACK_PARAM",
     "fallback_text",

@@ -50,7 +50,7 @@ _ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".spli
 _JOINERS = _ARTICLES | {"y", "e", "de", "del"}
 
 UNREAD = "the owner's sentences were not labelled by both models"
-_NOTHING = "nothing of what the owner wrote is for a customer to read"
+NOTHING = "nothing of what the owner wrote is for a customer to read"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
     "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
@@ -140,7 +140,7 @@ class Reading:
             return UNREAD
         if any(g.warns and not g.readable for g in mine):
             return _WARNS
-        return None if not needs or any(g.readable or g.says for g in mine) else _NOTHING
+        return None if not needs or any(g.readable or g.says for g in mine) else NOTHING
 
     def copied_in(self, text: str) -> tuple[int, ...]:
         """The groups that a text is, whole, word for word and in the owner's order; () when it
@@ -160,6 +160,12 @@ class Reading:
             return ()
 
         return rest("", 0) if said else ()
+
+    def warned(self) -> str:
+        """The warnings that the owner typed, whole, as the piece has to have them; "" without
+        any."""
+        must = (g.text for g in self.groups if g.readable and g.warns and g.typed)
+        return " ".join(dict.fromkeys(must))
 
     def _told(self, texts: Iterable[str]) -> set[str]:
         """What the owner wrote that is whole in the texts. The same sentence twice is one."""
@@ -295,4 +301,4 @@ def _together(first: Group, then: Group) -> Group:
     )
 
 
-__all__ = ["UNREAD", "Group", "Reading", "read_units"]
+__all__ = ["NOTHING", "UNREAD", "Group", "Reading", "read_units"]

@@ -54,18 +54,20 @@ from .test_image_style_run import (
     LOGO_BYTES,
     Scene,
     Still,
+    idea_scene,
     on,  # noqa: F401 - autouse
 )
 from .test_image_style_run_db import _chair, _library_style, _scene
 from .test_piece_style_db import (
     _cutout,
+    _draft,
     _finish,
     _layers,
     _use,
     _version,
     world,  # noqa: F401 - a fixture
 )
-from .test_style_layer import FakeClient
+from .test_style_layer import FakeClient, a_label
 from .test_style_layer_formats import _with_library
 from .test_text_edit_db import Business, _approve, _event, _seen, _shown, _state
 from .test_v9_flyer_consumer import PHOTO, no_generation  # noqa: F401 - autouse
@@ -923,3 +925,61 @@ def test_a_style_that_cannot_be_read_offers_nothing_and_breaks_nothing(
     monkeypatch.setattr(style_text_edit, "read_design", broken)
     assert _shown(piece.service, piece.w, piece.draft) == ()
     assert piece.refused({LINE_2: "para ti"}) == text_edit.UNAVAILABLE_TEXT
+
+
+# -- an idea: the sentences of the owner's that the program copied ----------------------------
+
+_TIP = "Mide el espacio antes de comprar la mesa."
+_WARNS = "No pongas la madera al sol porque se abre."
+_KICKER, _TITLE_1, _TITLE_2, _TEXT = (
+    "idea.kicker#0",
+    "idea.title#0",
+    "idea.title#1",
+    "idea.text#0",
+)
+
+
+@pytest.fixture
+def idea(world, monkeypatch) -> Piece:  # noqa: F811
+    """A publication about what the owner typed, with their advice and their warning whole in it."""
+    w = world["a"]
+    _library_style(w, 3)
+    kinds = {_TIP: a_label("consejo", usa=True), _WARNS: a_label("advertencia", "la madera")}
+    scene = idea_scene(monkeypatch, f"{_TIP} {_WARNS}", lambda said, _who: kinds[said])
+    monkeypatch.setenv("QUALIFY_BRAND_STYLE", "on")
+    logo = f"t/{w.tenant}/brand/logo.png"
+    scene.kit = scene.kit.model_copy(update={"logo_asset_key": logo})
+    scene.files.files[logo] = LOGO_BYTES
+    scene.brief = scene.brief.model_copy(update={"brand_id": w.brand})
+    scene.producer._style_context = scene.producer._layer_context = None
+    scene.tenant, scene.draft = w.tenant, _draft(w)
+    return Piece(w, scene, scene.make())
+
+
+def test_another_text_leaves_the_sentences_of_the_owner_s_as_they_are(idea: Piece) -> None:
+    """Whole, not labelled again and not paid for again, also when the form sends every field."""
+    [slide] = _shown(idea.service, idea.w, idea.draft)
+    shown = {s.name: s.value for s in slide.slots}
+    assert shown[_TEXT] == f"{_TIP} {_WARNS}"
+    assert idea.edit({**shown, _TITLE_2: "de tu casa"}).changed
+    [asked] = idea.haiku.checks
+    assert list(asked["tools"][0]["input_schema"]["properties"]) == ["idea__title"]
+    assert _WARNS not in str(asked["messages"]) and idea.haiku.requests == []
+    assert idea.still.requests[0].content["idea"]["text"] == f"{_TIP} {_WARNS}"
+    assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
+    assert idea.edit({_KICKER: ""}).changed and len(idea.haiku.checks) == 1  # nothing to read
+    assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"
+
+
+def test_a_forbidden_word_in_the_owner_s_own_sentence_does_not_hold_another_text(
+    idea: Piece,
+) -> None:
+    idea.kit = idea.kit.model_copy(update={"banned_words": ("espacio",)})
+    assert "«espacio»" in idea.refused({_TITLE_2: "y tu espacio"})
+    assert idea.edit({_TITLE_2: "de tu casa"}).changed
+
+
+def test_the_owner_s_sentence_taken_out_can_come_back(idea: Piece) -> None:
+    assert idea.edit({_TEXT: ""}).changed and "text" not in idea.layer.spec["content"]["idea"]
+    assert idea.edit({_TEXT: f"{_TIP} {_WARNS}"}).changed
+    assert idea.layer.spec["content"]["idea"]["text"] == f"{_TIP} {_WARNS}"

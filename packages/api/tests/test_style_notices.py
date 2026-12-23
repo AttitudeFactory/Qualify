@@ -32,9 +32,13 @@ def _params(code: str, detail: str = "") -> dict[str, Any]:
     ("code", "detail", "text"),
     [
         (style_run.NO_RECIPE, "square: no recipe", notices.NO_DESIGN_TEXT),
-        (style_run.NAME_TOO_LONG, "product_hero: too wide", notices.NAME_TOO_LONG_TEXT),
+        (
+            style_run.NAME_TOO_LONG,
+            "product_hero: too wide",
+            "Esta publicación salió sin el estilo de tu marca: el nombre del producto es muy largo "
+            "para ese diseño. Puedes usarla así.",
+        ),
         (style_run.DOES_NOT_FIT, "price", notices.DOES_NOT_FIT_TEXT),
-        (style_run.NAME_HAS_SYMBOL, "product_hero: hashtag", notices.NAME_HAS_SYMBOL_TEXT),
         (style_run.FILE_MISSING, "the brand's logo: FileNotFoundError", notices.LOGO_GONE_TEXT),
         (style_run.FILE_MISSING, "the brand's logo", notices.LOGO_GONE_TEXT),  # an empty file
         (style_run.FILE_MISSING, "the brand's logo: TimeoutError", notices.AGAIN_TEXT),
@@ -58,8 +62,10 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
-    assert len(texts) == 9
-    for text in texts:
+    names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
+    assert len(texts) == 7
+    assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
+    for text in texts + names:
         assert text.startswith(
             ("Esta publicación salió sin el estilo de tu marca: ", "Esta versión salió sin el ")
         )
@@ -72,6 +78,14 @@ def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
     }
     rows = tuple(SimpleNamespace(params=p, position=i) for i, p in enumerate(media))
     return DraftDetail(**{**fields, "media": rows, **over})
+
+
+@pytest.mark.parametrize("code", [style_run.WARNING_LEFT_OUT, style_run.NOTHING_TO_TELL])
+def test_a_reason_with_no_true_sentence_yet_says_nothing(code: str) -> None:
+    """Not «inténtalo de nuevo»: the same words would end the same."""
+    assert notices.fallback_text(_params(code)) == ""
+    assert _detail(_params(code)).warnings == ()
+    assert notices.kept_step(notices.kept_cause(code, "x")) == ""
 
 
 def test_the_piece_says_it_once_beside_its_other_notices() -> None:

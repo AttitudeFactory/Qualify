@@ -631,7 +631,8 @@ def new_edit(
     if said > max(most, _exclamations(design, slide.spec["content"])):
         problems.append(ONE_EXCLAMATION_TEXT if most else NO_EXCLAMATIONS_TEXT)
     joined = {s: _joined(s, value) for s in design.slots.written if (value := _at(content, s.path))}
-    problems += text_edit.forbidden_words(joined.values(), kit)
+    # only in what changes: a sentence of theirs that the image already has holds nothing back
+    problems += text_edit.forbidden_words([joined[s] for s in changed if s in joined], kit)
     problems += [
         _cut(names[slot.path], cut)
         for slot in changed
