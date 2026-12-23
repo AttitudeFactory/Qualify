@@ -107,12 +107,9 @@ class HomeState(rx.State):
             await asyncio.to_thread(close_invite, tenant_id)
 
     @rx.event
-    async def answer_invite(self) -> rx.event.EventSpec:
-        """The message's own button: closed first, then where it leads."""
-        href = self.invite_href
-        self.invite_button = ""
-        await self._close_invite()
-        return rx.redirect(href)
+    def answer_invite(self) -> rx.event.EventSpec:
+        """The message's own button. It closes nothing: only reaching the styles does."""
+        return rx.redirect(self.invite_href)
 
     @rx.event
     async def dismiss_invite(self) -> AsyncIterator[rx.event.EventSpec | None]:
