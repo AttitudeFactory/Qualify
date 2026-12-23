@@ -77,8 +77,11 @@ class ClipPartsWaitState(rx.State):
     #: What a spending button says beside it, and whether the month has none left.
     cost_line: str = ""
     no_previews: bool = False
-    #: The part whose action runs.
+    #: The parts are made and an avatar of the Clip is not.
+    avatar_pending: bool = False
+    #: The part whose action runs, and which one ("" while a panel is being opened).
     busy_part: str = ""
+    busy_action: str = ""
     #: The last refusal, by part.
     errors: dict[str, str] = {}
     #: The part asked about before «Quitar parte» ("" = none).
@@ -105,15 +108,25 @@ class ClipPartsWaitState(rx.State):
             return self.cost_line
         if self.panel_kind == vm.CHANGE:
             row = next((r for r in self.rows if r.part_id == self.panel_part), None)
+            offered = set() if row is None else {b.action for b in row.buttons}
             return vm.change_reason(
                 self.description,
                 self.selected,
                 self._initial,
-                retry_offered=row is not None and any(b.action == vm.RETRY for b in row.buttons),
+                choices=[photo["key"] for photo in self.photos],
+                all_keys=self._all_keys,
+                retry_offered=vm.RETRY in offered,
+                remove_offered=vm.REMOVE in offered,
             )
         if self.panel_kind == vm.CHANGE_MODE and not self.chosen_mode:
             return vm.MODE_NEEDS_CHOICE
         return ""
+
+    @rx.var
+    def free_remove(self) -> str:
+        """Under the deadline, once: taking a part out costs nothing."""
+        offers = any(b.action == vm.REMOVE for row in self.rows for b in row.buttons)
+        return vm.FREE_REMOVE if offers else ""
 
     def _close_panel(self) -> None:
         self.panel_part = ""
@@ -139,7 +152,9 @@ class ClipPartsWaitState(rx.State):
         self.removed_text = ""
         self.cost_line = ""
         self.no_previews = False
+        self.avatar_pending = False
         self.busy_part = ""
+        self.busy_action = ""
         self.errors = {}
         self.confirming = ""
         self._close_panel()
@@ -148,22 +163,24 @@ class ClipPartsWaitState(rx.State):
         auth = await self.get_state(AuthState)
         return tenant_uuid(auth.session_tenant_id) if auth.session_tenant_id else None
 
-    def _apply(self, read: ClipPartsWait | None) -> bool:
-        """Write what was read; True = read again later."""
+    def _apply(self, read: ClipPartsWait | None) -> float | None:
+        """Write what was read; the seconds until the next read, None = no more."""
         if read is None or (not read.waiting and not self.shown):
             self.shown = False
             self.rows = []
-            return False
+            return None
         if read.clip_status != DRAFTING:
-            return False  # the piece is done: the detail replaces this list
+            return None  # the piece is done: the detail replaces this list
         before = {r.part_id: r.state for r in self.rows}
         rows = vm.rows(read.parts)
+        pending = read.avatar_pending
         self.shown = True
         self.rows = rows
-        self.status_line = vm.status_line(rows)
+        self.avatar_pending = pending
+        self.status_line = vm.status_line(rows, avatar_pending=pending)
         self.until_line = vm.until_line(read.until, added=read.added)
         self.cost_line, self.no_previews = vm.cost_line(read.previews)
-        said = vm.announcement(before, rows)
+        said = vm.announcement(before, rows, avatar_pending=pending)
         if said:
             self.announcement = said
         offered = {(r.part_id, b.action) for r in rows for b in r.buttons}
@@ -172,7 +189,9 @@ class ClipPartsWaitState(rx.State):
         if self.confirming and (self.confirming, vm.REMOVE) not in offered:
             self.confirming = ""
         self.errors = {k: v for k, v in self.errors.items() if any(r.part_id == k for r in rows)}
-        return vm.keeps_reading(rows)
+        if vm.waits_for_owner(rows, avatar_pending=pending):
+            return POLL_SLOW_SECONDS
+        return POLL_SECONDS
 
     async def _still_drafting(self, piece: str) -> bool:
         """The detail still shows this piece as being made (caller holds the lock)."""
@@ -193,6 +212,7 @@ class ClipPartsWaitState(rx.State):
             return
         started = time.monotonic()
         failures = 0
+        wait = POLL_SECONDS
         while True:
             read: ClipPartsWait | None = None
             try:
@@ -202,7 +222,6 @@ class ClipPartsWaitState(rx.State):
                 logger.warning("waiting clip parts not read (%s)", type(exc).__name__)
                 failed = True
             done = False
-            again = True
             async with self:
                 if self._token != token or self._screen != screen:
                     return
@@ -216,18 +235,23 @@ class ClipPartsWaitState(rx.State):
                 else:
                     failures = 0
                     self.top_error = ""
-                    again = self._apply(read)
+                    next_wait = self._apply(read)
                     if read is not None and read.clip_status != DRAFTING:
                         done = await self._still_drafting(piece)
             if done:
                 yield CreativeState.load_draft
-            if not again:
-                return
+            if not failed:
+                if next_wait is None:
+                    return
+                wait = next_wait
             elapsed = time.monotonic() - started
             if elapsed > POLL_MAX_SECONDS:
+                async with self:
+                    if self._token == token and self.shown:
+                        self.top_error = vm.STOPPED_READING_TEXT
                 return
             await asyncio.sleep(
-                POLL_SLOW_SECONDS if elapsed > POLL_BUDGET_SECONDS else POLL_SECONDS
+                max(wait, POLL_SLOW_SECONDS) if elapsed > POLL_BUDGET_SECONDS else wait
             )
             async with self:
                 if self._token != token:
@@ -281,7 +305,7 @@ class ClipPartsWaitState(rx.State):
             self.confirming = ""
             self._close_panel()
             self.errors = {k: v for k, v in self.errors.items() if k != part_id}
-            self.busy_part = part_id
+            self.busy_part, self.busy_action = part_id, ""
             screen, piece = self._screen, self.draft_id
             tenant_id = await self._tenant()
         clip_id, part = tenant_uuid(piece), tenant_uuid(part_id)
@@ -379,7 +403,7 @@ class ClipPartsWaitState(rx.State):
                 return
             if action != vm.REMOVE and self.no_previews:
                 return  # the button is off and says why
-            self.busy_part = part_id
+            self.busy_part, self.busy_action = part_id, action
             self._token = str(uuid4())  # a read from before must not land after the action
             self.errors = {k: v for k, v in self.errors.items() if k != part_id}
             self.removed_text = ""
@@ -392,10 +416,11 @@ class ClipPartsWaitState(rx.State):
                 }
             elif action == vm.CHANGE_MODE:
                 changes = {"mode": self.chosen_mode}
-            number, left = row.n, len(self.rows) - 1
+            number = row.n
             tenant_id = await self._tenant()
         clip_id, part = tenant_uuid(piece), tenant_uuid(part_id)
-        text = NO_SESSION_TEXT if tenant_id is None else GENERIC_ERROR_TEXT
+        generic = vm.REMOVE_FAILED_TEXT if action == vm.REMOVE else GENERIC_ERROR_TEXT
+        text = NO_SESSION_TEXT if tenant_id is None else generic
         read: ClipPartsWait | None = None
         was_read = False
         if tenant_id is not None and clip_id is not None and part is not None:
@@ -416,7 +441,7 @@ class ClipPartsWaitState(rx.State):
         async with self:
             if self._screen != screen or self.draft_id != piece:
                 return
-            self.busy_part = ""
+            self.busy_part = self.busy_action = ""
             self.confirming = ""
             if was_read:
                 self._apply(read)
@@ -425,14 +450,12 @@ class ClipPartsWaitState(rx.State):
             if not text:
                 self._close_panel()
                 if action == vm.REMOVE:  # after the read, so it is what the region says
-                    self.removed_text = self.announcement = vm.removed_notice(number, left)
+                    self.removed_text = self.announcement = vm.REMOVED_TEXT.format(n=number)
             # the list stays with this part in it: its refusal is said in line
             moved = was_read and read is not None and read.clip_status != DRAFTING
             kept = self.shown and not moved and any(r.part_id == part_id for r in self.rows)
-            if text and kept:
+            if text and kept:  # focused below, which reads it: never announced too
                 self.errors = {**self.errors, part_id: text}
-                if action != vm.REMOVE:
-                    self.announcement = text
         if text and not kept:
             yield rx.toast.warning(text)
         if text:

@@ -2,9 +2,10 @@
 detail (`/drafts/<id>`) — each part's state and, on a failed one, what the owner may do.
 
 Pure: takes what `creative_provider.clip_parts_wait_read` returns and gives the screen its
-words. Which buttons a part gets is the server's (`parts_view`'s `actions`), never decided
-here. Copy is reused from «Video por partes» (`part_progress_vm`, `part_review_vm`) with
-«la parte con IA n», as the signed mockup says (`docs/mockups/editor-unico/05-resultado.html`).
+words. Which buttons a part gets is the server's (`parts_view`'s `actions`); only «¿Cómo la
+hacemos?» is left out when it has no way to offer (founder, 2026-12-22). The words are this
+Clip's own («la parte con IA n», `docs/mockups/editor-unico/05-resultado.html`); «Video por
+partes» keeps its own.
 """
 
 from __future__ import annotations
@@ -16,12 +17,15 @@ from typing import Any, Final
 
 from qualify_api.creative.part_actions import PART_SAME_PHOTOS_TEXT
 
-from . import clip_avatar_vm, part_editor_vm, part_progress_vm, part_review_vm
+from . import clip_avatar_vm, part_editor_vm, part_review_vm
 
 PART_NAME: Final = "Parte con IA {n}"
+LIST_LABEL: Final = "Partes con IA de tu video"
 
 QUEUED: Final = "queued"
 CREATING: Final = "creating"
+#: stopped behind a part that failed: only the owner's choice moves it
+HELD: Final = "held"
 READY: Final = "ready"
 FAILED: Final = "failed"
 REMOVED: Final = "removed"
@@ -30,26 +34,84 @@ REMOVED: Final = "removed"
 STATE_WORDS: Final = {
     QUEUED: "En fila",
     CREATING: "Creándose",
+    HELD: "En espera",
     READY: "Lista",
     FAILED: "No salió",
 }
-STATE_TONES: Final = {QUEUED: "neutral", CREATING: "info", READY: "ok", FAILED: "error"}
+STATE_TONES: Final = {
+    QUEUED: "neutral",
+    CREATING: "info",
+    HELD: "neutral",
+    READY: "ok",
+    FAILED: "error",
+}
 
 #: A «Sigue a la anterior» part waiting for the one before it.
 WAITING_LINE: Final = "Se crea cuando esté la parte con IA {n}."
+HELD_LINE: Final = "Espera a que decidas qué hacer con la parte con IA {n}."
 ANNOUNCE: Final = {
     QUEUED: "La parte con IA {n} está en fila.",
     CREATING: "Estamos creando la parte con IA {n}.",
+    HELD: "La parte con IA {n} está en espera.",
     READY: "La parte con IA {n} está lista.",
     FAILED: "La parte con IA {n} no salió.",
 }
+ALL_CREATED: Final = "Las {n} partes con IA están creadas."
+
+DECIDE_ONE: Final = "Falta que decidas qué hacer con una parte con IA"
+DECIDE_MANY: Final = "Falta que decidas qué hacer con {k} partes con IA"
+STATUS_CREATING: Final = "Creando tus partes con IA: van {done} de {total}"
+STATUS_READY_ONE: Final = "Tu parte con IA está creada. Estamos armando tu video."
+STATUS_READY_MANY: Final = "Tus {n} partes con IA están creadas. Estamos armando tu video."
+#: A Clip with avatars whose parts are made before its avatar is (proposed).
+STATUS_AVATAR_ONE: Final = "Tu parte con IA está creada. Falta un avatar para armar tu video."
+STATUS_AVATAR_MANY: Final = (
+    "Tus {n} partes con IA están creadas. Falta un avatar para armar tu video."
+)
+AVATAR_LINK: Final = "Ver el avatar en Por aprobar"
 
 #: Until when the video waits for the owner's choice, and what happens then.
 UNTIL_FIRST: Final = (
-    "Elige antes del {when}. Si no, no armamos este video y no se descuentan tus vistas previas."
+    "Elige antes del {when}. Si no, este video se descarta y te devolvemos sus vistas previas."
 )
-#: …for a part added to a made video: the video is assembled without it.
-UNTIL_ADDED: Final = "Elige antes del {when}. Si no, armamos tu video sin esa parte."
+#: …for a part added to a made video.
+UNTIL_ADDED: Final = "Elige antes del {when}. Si no, tu video queda como estaba, sin esa parte."
+FREE_REMOVE: Final = "Quitar una parte no cuesta nada."
+
+REMOVED_TEXT: Final = "Quitaste la parte con IA {n}. Tu video sigue sin ella."
+REMOVE_CONFIRM: Final = (
+    "Si quitas la parte con IA {n}, la {next} ya no empezará donde termina esta. Para "
+    "tenerla, inténtala de nuevo: usa 1 vista previa."
+)
+#: Why a failed part has no «Quitar» while the one that continues it is not made.
+NO_REMOVE: Final = "No puedes quitarla porque la parte con IA {next} empieza donde termina esta."
+#: Proposed.
+REMOVE_RECIPE_TEXT: Final = (
+    "No podemos quitar esta parte, porque sin ella tu video no se puede armar. "
+    "Prueba otra de sus opciones."
+)
+REMOVE_FAILED_TEXT: Final = "No pudimos quitar esta parte. Vuelve a intentarlo en un momento."
+CHANGE_NOT_APPLIED_TEXT: Final = (
+    "Esta parte ya se estaba creando, así que tu cambio no se aplicó. "
+    "Cuando termine, mira cómo quedó."
+)
+STOPPED_READING_TEXT: Final = (
+    "Dejamos de actualizar esta pantalla. Recarga la página para ver cómo va tu video."
+)
+
+CHANGE_TITLE: Final = "Cambia la descripción o las fotos"
+PHOTOS_HINT: Final = (
+    "Toca una foto para usarla o quitarla. Aquí todavía no puedes subir fotos nuevas."
+)
+#: The photos were refused and there is no other to choose.
+STUCK_REMOVE: Final = (
+    "Con esta foto no saldría y aquí todavía no puedes subir otra. "
+    "Quita esta parte para seguir con tu video."
+)
+STUCK_NEW: Final = (
+    "Con esta foto no saldría y aquí todavía no puedes subir otra. "
+    "Para usar otra foto, crea el video de nuevo."
+)
 
 RETRY: Final = "retry"
 CHANGE: Final = "change"
@@ -60,10 +122,10 @@ REMOVE: Final = "remove"
 _BUTTONS: Final = {
     RETRY: ("Intentar de nuevo", "Intentar de nuevo la parte con IA {n}", True, True),
     CHANGE: ("Cambiar", "Cambiar la parte con IA {n}", False, False),
-    MAKE_NEW: ("Hacerla nueva", "Hacer nueva la parte con IA {n}", True, True),
+    MAKE_NEW: ("Hacerla nueva", "Hacerla nueva: parte con IA {n}", True, True),
     CHANGE_MODE: (
         part_editor_vm.QUESTION,
-        "Elegir cómo hacemos la parte con IA {n}",
+        "¿Cómo la hacemos? Parte con IA {n}",
         False,
         False,
     ),
@@ -100,34 +162,43 @@ class PartRow:
     buttons: list[PartButton] = field(default_factory=list)
     #: what «Quitar parte» asks first ("" = removed at once)
     remove_confirm: str = ""
-    #: its place among the parts (`slot`), to tell its changes apart between reads
-    slot: int = 0
+    #: why there is no «Quitar parte" ("" = nothing to say)
+    remove_note: str = ""
 
 
 def rows(parts: Sequence[Any]) -> list[PartRow]:
-    """The parts kept, in their places and numbered without a gap."""
-    kept = sorted((p for p in parts if p.state != REMOVED), key=lambda p: p.slot)
+    """The parts the Clip still waits for or has, in their places and numbered without a
+    gap. A removed part is not listed, nor a failed one that offers nothing: the Clip no
+    longer waits for it."""
+    kept = sorted(
+        (p for p in parts if p.state != REMOVED and (p.state != FAILED or p.actions)),
+        key=lambda p: p.slot,
+    )
+    #: continues the AI part before it (one that continues the owner's own video does not)
+    follows = [at > 0 and p.mode == "extend" and not p.own_video for at, p in enumerate(kept)]
     out: list[PartRow] = []
-    #: the part before this one is not going to be made until the owner chooses
-    held = False
+    #: the failed part the held ones wait for
+    culprit = 0
     for at, part in enumerate(kept):
         n = at + 1
         state, detail = str(part.state), ""
-        follows = part.mode == "extend" and at > 0
-        if state == CREATING and follows and out[at - 1].state != READY:
+        if state == CREATING and follows[at] and out[at - 1].state in (FAILED, HELD):
+            state = HELD
+            detail = HELD_LINE.format(n=culprit)
+        elif state == CREATING and follows[at] and out[at - 1].state != READY:
             state = QUEUED
             detail = WAITING_LINE.format(n=n - 1)
-            held = held or out[at - 1].state == FAILED
-        else:
-            held = False
-            if state == CREATING and part.queued:
-                state = QUEUED
+        elif state == CREATING and part.queued:
+            state = QUEUED
         if state == FAILED:
-            detail = part.owner_text or ""
-        following = kept[at + 1] if at + 1 < len(kept) else None
-        confirm = ""
-        if REMOVE in part.actions and following is not None and following.mode == "extend":
-            confirm = part_progress_vm.REMOVE_CONFIRM_TEXT.format(n=n, next=n + 1)
+            culprit, detail = n, part.owner_text or ""
+        buttons = [_button(a, n) for a in part.actions if _offered(a, part)]
+        confirm = note = ""
+        if at + 1 < len(kept) and follows[at + 1]:
+            if REMOVE in part.actions:
+                confirm = REMOVE_CONFIRM.format(n=n, next=n + 1)
+            elif state == FAILED and kept[at + 1].state == CREATING:
+                note = NO_REMOVE.format(next=n + 1)
         out.append(
             PartRow(
                 part_id=str(part.part_id),
@@ -138,12 +209,24 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
                 tone=STATE_TONES[state],
                 detail=detail,
                 notice=part.notice_text or "",
-                buttons=[_button(a, n) for a in part.actions if a in _BUTTONS],
+                buttons=buttons,
                 remove_confirm=confirm,
-                slot=part.slot,
+                remove_note=note,
             )
         )
     return out
+
+
+def _offered(action: str, part: Any) -> bool:
+    """The server's actions, but «¿Cómo la hacemos?» only with a way to offer besides the
+    one «Hacerla nueva» already gives — always where nothing else remakes the part (the
+    owner's own video cannot be continued)."""
+    if action not in _BUTTONS:
+        return False
+    if action != CHANGE_MODE or not {RETRY, CHANGE, MAKE_NEW} & set(part.actions):
+        return True
+    given = "reference" if MAKE_NEW in part.actions else ""
+    return any(mode != given for mode in part.open_modes)
 
 
 def _button(action: str, n: int) -> PartButton:
@@ -152,48 +235,43 @@ def _button(action: str, n: int) -> PartButton:
 
 
 def making(shown: Sequence[PartRow]) -> bool:
-    """Something is being made or in line for it — not a part that waits for one that
-    failed, which only the owner's choice moves."""
-    held: set[int] = set()
-    for at, row in enumerate(shown):
-        before = shown[at - 1] if at else None
-        waits = row.state == QUEUED and row.detail == WAITING_LINE.format(n=row.n - 1)
-        if waits and before is not None and (before.state == FAILED or before.n in held):
-            held.add(row.n)
-    return any(row.state in (QUEUED, CREATING) and row.n not in held for row in shown)
+    return any(row.state in (QUEUED, CREATING) for row in shown)
 
 
-def keeps_reading(shown: Sequence[PartRow]) -> bool:
-    """Read again: something is being made, or nothing failed and the server is about to
-    assemble the video by itself."""
-    return making(shown) or not any(row.state == FAILED for row in shown)
+def waits_for_owner(shown: Sequence[PartRow], *, avatar_pending: bool) -> bool:
+    """Nothing is being made and something else has to happen first: the owner's choice on
+    a part, or an avatar. The screen then reads less often."""
+    return not making(shown) and (avatar_pending or any(row.state == FAILED for row in shown))
 
 
-def status_line(shown: Sequence[PartRow]) -> str:
+def status_line(shown: Sequence[PartRow], *, avatar_pending: bool = False) -> str:
     total = len(shown)
     if not total:
         return ""
     failed = sum(1 for row in shown if row.state == FAILED)
     if failed:
-        if failed == 1:
-            return part_progress_vm.DECIDE_TITLE_ONE
-        return part_progress_vm.DECIDE_TITLE_MANY.format(k=failed)
+        return DECIDE_ONE if failed == 1 else DECIDE_MANY.format(k=failed)
     done = sum(1 for row in shown if row.state == READY)
     if done < total:
-        return part_progress_vm.STATUS_CREATING.format(done=done, total=total)
-    if total == 1:
-        return part_progress_vm.STATUS_READY_ONE
-    return part_progress_vm.STATUS_READY_MANY.format(total=total)
+        return STATUS_CREATING.format(done=done, total=total)
+    if avatar_pending:
+        return STATUS_AVATAR_ONE if total == 1 else STATUS_AVATAR_MANY.format(n=total)
+    return STATUS_READY_ONE if total == 1 else STATUS_READY_MANY.format(n=total)
 
 
-def announcement(before: dict[str, str], shown: Sequence[PartRow]) -> str:
+def announcement(
+    before: dict[str, str], shown: Sequence[PartRow], *, avatar_pending: bool = False
+) -> str:
     """What the live region says after a read: the last part that changed, or that all are
     made. `before`: each part's state on the read before (empty on the first: silent)."""
     changed = [r for r in shown if r.part_id in before and before[r.part_id] != r.state]
     if not changed:
         return ""
-    if len(shown) > 1 and all(r.state == READY for r in shown):
-        return part_progress_vm.ALL_CREATED_TEXT.format(total=len(shown))
+    if all(r.state == READY for r in shown):
+        if avatar_pending:
+            return status_line(shown, avatar_pending=True)
+        if len(shown) > 1:
+            return ALL_CREATED.format(n=len(shown))
     return ANNOUNCE[changed[-1].state].format(n=changed[-1].n)
 
 
@@ -202,7 +280,8 @@ def until_line(when: datetime | None, *, added: bool) -> str:
     if when is None:
         return ""
     text = UNTIL_ADDED if added else UNTIL_FIRST
-    return text.format(when=clip_avatar_vm.day_time_text(when))
+    # the hour ends in «p. m.»: one full stop, not two
+    return text.format(when=clip_avatar_vm.day_time_text(when)).replace("m.. ", "m. ")
 
 
 def cost_line(previews: tuple[int, int, str] | None) -> tuple[str, bool]:
@@ -226,18 +305,26 @@ def change_reason(
     selected: Collection[str],
     initial: Collection[str],
     *,
+    choices: Collection[str],
+    all_keys: Collection[str],
     retry_offered: bool,
+    remove_offered: bool,
 ) -> str:
-    """Why «Intentar de nuevo» of «Cambiar» is off ("" = on). Without «Intentar de nuevo»
-    on the part, its photos are what was refused: they have to change."""
+    """Why «Intentar de nuevo» of «Cambiar» is off ("" = on). `initial`: the part's product
+    photos; `choices`: the ones it can choose from; `all_keys`: every photo of the part.
+    Without «Intentar de nuevo» on the part, its photos are what was refused: they have to
+    change, and when they cannot the owner is told what to do instead. A part whose only
+    photos are not of the product cannot change them here."""
+    if not retry_offered:
+        can_change = (
+            bool(initial) and (len(initial) > 1 or bool(set(choices) - set(initial)))
+        ) or (not all_keys and bool(choices))
+        if not can_change:
+            return STUCK_REMOVE if remove_offered else STUCK_NEW
     if not description.strip():
         return part_review_vm.DESCRIPTION_REQUIRED
     if initial and not selected:
         return part_review_vm.PHOTO_REQUIRED
-    if not retry_offered and initial and set(selected) == set(initial):
+    if not retry_offered and set(selected) == set(initial):
         return PART_SAME_PHOTOS_TEXT
     return ""
-
-
-def removed_notice(n: int, left: int) -> str:
-    return part_progress_vm.removed_notice(n, left)

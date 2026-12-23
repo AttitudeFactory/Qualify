@@ -20,6 +20,7 @@ from .clip_parts_wait_state import (
     ClipPartsWaitState,
 )
 from .creative_state import CreativeState
+from .part_progress_state import BUSY_LABEL
 from .part_progress_vm import REMOVE_CONFIRM_NO, REMOVE_CONFIRM_YES
 from .r2_media import BACKEND_BASE
 from .ui import tokens as T
@@ -56,10 +57,12 @@ def _button(button: rx.Var, row: rx.Var) -> rx.Component:
     and, with no vista previa left, stays focusable but off."""
     cost_id = _COST_ID + row.part_id
     off = (S.busy_part != "") | (button.spends & S.no_previews)
+    working = (S.busy_part == row.part_id) & (S.busy_action == button.action)
     made = rx.button(
-        button.label,
+        rx.cond(working, BUSY_LABEL, button.label),
         type="button",
-        aria_label=button.aria_label,
+        aria_label=rx.cond(working, BUSY_LABEL, button.aria_label),
+        aria_busy=rx.cond(working, "true", "false"),
         aria_disabled=rx.cond(off, "true", "false"),
         aria_describedby=rx.cond(button.spends, cost_id, ""),
         class_name=rx.cond(off, "q-button-off", ""),
@@ -72,7 +75,7 @@ def _button(button: rx.Var, row: rx.Var) -> rx.Component:
         button.spends,
         rx.vstack(
             made,
-            rx.text(S.cost_line, id=cost_id, size="1", color=T.TEXT_MUTED),
+            rx.text(S.cost_line, id=cost_id, size="2"),
             spacing="1",
             align_items="start",
             max_width="100%",
@@ -174,15 +177,21 @@ def _change_fields() -> rx.Component:
         rx.text(review_vm.PHOTOS_LABEL, size="2", weight="medium", id=_PHOTOS_LABEL_ID),
         rx.cond(
             S.photos.length() > 0,
-            rx.flex(
-                rx.foreach(S.photos, _photo),
-                role="group",
-                aria_labelledby=_PHOTOS_LABEL_ID,
-                gap="0.5rem",
-                wrap="wrap",
+            rx.vstack(
+                rx.flex(
+                    rx.foreach(S.photos, _photo),
+                    role="group",
+                    aria_labelledby=_PHOTOS_LABEL_ID,
+                    gap="0.5rem",
+                    wrap="wrap",
+                    width="100%",
+                ),
+                rx.text(vm.PHOTOS_HINT, size="2"),
+                spacing="2",
                 width="100%",
+                align_items="start",
             ),
-            rx.text(review_vm.NO_PHOTOS_TEXT, size="2", color=T.TEXT_MUTED),
+            rx.text(review_vm.NO_PHOTOS_TEXT, size="2"),
         ),
         spacing="2",
         width="100%",
@@ -200,8 +209,7 @@ def _mode(option: rx.Var) -> rx.Component:
         rx.text(
             rx.cond(option["reason"] != "", option["reason"], option["help"]),
             as_="span",
-            size="1",
-            color=T.TEXT_MUTED,
+            size="2",
         ),
         type="button",
         aria_pressed=rx.cond(chosen, "true", "false"),
@@ -220,10 +228,11 @@ def _panel(row: rx.Var) -> rx.Component:
     with the cost beside it."""
     off = (S.submit_reason != "") | (S.busy_part != "")
     changing = S.panel_kind == vm.CHANGE
+    working = S.busy_part == row.part_id
     return rx.vstack(
         rx.heading(
-            rx.cond(changing, "Cambiar", review_vm.QUESTION),
-            as_="h3",
+            rx.cond(changing, vm.CHANGE_TITLE, review_vm.QUESTION),
+            as_="h4",
             size="3",
             id=PANEL_TITLE_ID,
             tab_index=-1,
@@ -239,7 +248,8 @@ def _panel(row: rx.Var) -> rx.Component:
                 width="100%",
             ),
         ),
-        rx.text(S.cost_line, size="2", color=T.TEXT_MUTED),
+        # with no vista previa left the cost line IS the reason under the button: once
+        rx.cond(~S.no_previews, rx.text(S.cost_line, size="2")),
         rx.flex(
             rx.button(
                 vm.CANCEL,
@@ -251,9 +261,10 @@ def _panel(row: rx.Var) -> rx.Component:
                 on_click=S.close_panel,
             ),
             rx.button(
-                rx.cond(changing, vm.CHANGE_SUBMIT, vm.MODE_SUBMIT),
+                rx.cond(working, BUSY_LABEL, rx.cond(changing, vm.CHANGE_SUBMIT, vm.MODE_SUBMIT)),
                 type="button",
                 min_height="44px",
+                aria_busy=rx.cond(working, "true", "false"),
                 aria_disabled=rx.cond(off, "true", "false"),
                 aria_describedby=rx.cond(S.submit_reason != "", _WHY_ID, ""),
                 class_name=rx.cond(off, "q-button-off", ""),
@@ -264,7 +275,7 @@ def _panel(row: rx.Var) -> rx.Component:
         ),
         rx.cond(
             S.submit_reason != "",
-            rx.text(S.submit_reason, size="1", color=T.TEXT_MUTED, id=_WHY_ID),
+            rx.text(S.submit_reason, size="2", id=_WHY_ID),
         ),
         spacing="3",
         width="100%",
@@ -293,7 +304,8 @@ def _row(row: rx.Var) -> rx.Component:
                 width="100%",
             ),
             rx.cond(row.detail != "", rx.text(row.detail, size="2", overflow_wrap="anywhere")),
-            rx.cond(row.notice != "", rx.text(row.notice, size="2", color=T.TEXT_MUTED)),
+            rx.cond(row.notice != "", rx.text(row.notice, size="2")),
+            rx.cond(row.remove_note != "", rx.text(row.remove_note, size="2")),
             # focused when it appears, which reads it: no second live region
             rx.cond(
                 S.errors.contains(row.part_id),
@@ -332,13 +344,31 @@ def _list() -> rx.Component:
     removed: Any = callout(S.removed_text, "ok")
     removed.role = rx.Var.create("note")  # the one live region says it
     return rx.vstack(
-        rx.text(S.status_line, id=STATUS_ID, tab_index=-1, size="3", weight="medium"),
-        rx.cond(S.until_line != "", rx.text(S.until_line, size="2")),
+        rx.heading(S.status_line, id=STATUS_ID, tab_index=-1, as_="h2", size="3"),
+        rx.cond(
+            S.avatar_pending,
+            rx.link(
+                vm.AVATAR_LINK,
+                href="/drafts",
+                display="inline-flex",
+                align_items="center",
+                min_height="44px",
+            ),
+        ),
+        rx.cond(
+            S.until_line != "",
+            rx.vstack(
+                rx.text(S.until_line, size="2"),
+                rx.cond(S.free_remove != "", rx.text(S.free_remove, size="2")),
+                spacing="1",
+                align_items="start",
+            ),
+        ),
         rx.cond(S.removed_text != "", removed),
         rx.vstack(
             rx.foreach(S.rows, _row),
             role="list",
-            aria_label=vm.PART_NAME.format(n="").strip(),
+            aria_label=vm.LIST_LABEL,
             spacing="2",
             width="100%",
         ),

@@ -1,11 +1,12 @@
 """m-25026640 (ED-08b, delivery 1): a Clip waiting for its AI parts — the words
 (`clip_parts_wait_vm`), the state (`ClipPartsWaitState`, `.fn` handlers on standalone
-states, the provider faked) and the provider over a faked `ClipAiPartActions`. Offline:
-no vendor, no database."""
+states, the provider faked) and the provider over faked reads and `ClipAiPartActions`.
+Offline: no vendor, no database."""
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import shutil
 from datetime import datetime
 from types import SimpleNamespace
@@ -23,22 +24,38 @@ from qualify_api.creative.parts import (
     PartsExtendUnavailable,
     PartsOverBudget,
 )
-from qualify_api.creative.service import UnknownDraft
+from qualify_api.creative.service import PostgresContentRepository, UnknownDraft
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
+from qualify_api.creative.video_pipeline.recipe import RecipeRefused
+from qualify_creative.schemas import (
+    ContentKind,
+    PartRef,
+    SourceSegment,
+    VideoPartPlan,
+    ai_part_key,
+)
 
 from . import clip_parts_wait_state as st
 from . import clip_parts_wait_view as view
 from . import clip_parts_wait_vm as vm
 from . import creative_provider as provider
+from . import creative_state as creative_state_module
 from .clip_parts_wait_state import ClipPartsWaitState
 from .creative_provider import ClipPartFields, ClipPartsWait, ClipWaitPart
 from .creative_state import CreativeState
+from .part_progress_state import POLL_MAX_SECONDS, POLL_SECONDS, POLL_SLOW_SECONDS
+from .test_draft_detail_parts import PARENT, _creative, _drain
 
 _TENANT, _USER = UUID(int=101), UUID(int=103)
 _CLIP, _OTHER = UUID(int=7), UUID(int=9)
 _A, _B, _C = (str(UUID(int=n)) for n in (21, 22, 23))
 
+#: what `parts_view` offers on a part that failed for the vendor
 _FAILED = ("retry", "change", "change_mode", "remove")
+#: …when the «Sigue a la anterior» after it is being made
+_HELD_BEHIND = ("retry", "change", "change_mode")
+#: …when its photos were refused
+_PHOTOS = ("change", "change_mode", "remove")
 
 
 def _part(
@@ -49,6 +66,8 @@ def _part(
     mode: str = "reference",
     actions: tuple[str, ...] | None = None,
     queued: bool = False,
+    own_video: bool = False,
+    open_modes: tuple[str, ...] = ("extend",),
 ) -> ClipWaitPart:
     if actions is None:
         actions = _FAILED if state == "failed" else ()
@@ -60,6 +79,8 @@ def _part(
         queued=queued,
         owner_text="No salió por algo." if state == "failed" else "",
         actions=actions,
+        own_video=own_video,
+        open_modes=open_modes,
     )
 
 
@@ -68,6 +89,7 @@ def _wait(
     status: str = "drafting",
     waiting: bool = True,
     previews: tuple[int, int, str] | None = (10, 30, "1 de enero"),
+    avatar_pending: bool = False,
 ) -> ClipPartsWait:
     return ClipPartsWait(
         status,
@@ -75,6 +97,7 @@ def _wait(
         parts or (_part(), _part(_B, 2, "creating")),
         until=datetime(2026, 12, 26, 15, 40),
         previews=previews,
+        avatar_pending=avatar_pending,
     )
 
 
@@ -101,42 +124,119 @@ def test_each_state_has_its_word_and_parts_are_numbered_without_a_gap() -> None:
     assert rows[0].detail == "No salió por algo."
 
 
+def test_the_buttons_are_the_servers_actions_with_their_names() -> None:
+    (row,) = vm.rows([_part(actions=("retry", "make_new", "change_mode", "remove"))])
+    assert [(b.action, b.spends) for b in row.buttons] == [
+        ("retry", True),
+        ("make_new", True),
+        ("change_mode", False),
+        ("remove", False),
+    ]
+    assert [b.aria_label for b in row.buttons] == [
+        "Intentar de nuevo la parte con IA 1",
+        "Hacerla nueva: parte con IA 1",
+        "¿Cómo la hacemos? Parte con IA 1",
+        "Quitar la parte con IA 1",
+    ]
+
+
 @pytest.mark.parametrize(
-    "actions",
+    ("actions", "open_modes", "offered"),
     [
-        ("retry", "change", "change_mode", "remove"),
-        ("make_new", "change_mode", "remove"),
-        ("change", "change_mode", "remove"),
-        ("change_mode", "remove"),
-        ("retry", "change", "change_mode"),
-        (),
+        (_FAILED, ("extend",), True),
+        (_FAILED, (), False),
+        (("make_new", "change_mode", "remove"), ("reference",), False),  # «Hacerla nueva»
+        (("make_new", "change_mode", "remove"), ("reference", "extend"), True),
+        (("change_mode", "remove"), (), True),  # the own video: nothing else remakes it
     ],
 )
-def test_only_the_servers_actions_become_buttons(actions: tuple[str, ...]) -> None:
-    (row,) = vm.rows([_part(actions=actions)])
-    assert tuple(b.action for b in row.buttons) == actions
-    assert [b.spends for b in row.buttons] == [a in ("retry", "make_new") for a in actions]
-    assert all("parte con IA 1" in b.aria_label for b in row.buttons)
+def test_how_we_make_it_only_with_another_way_to_offer(
+    actions: tuple[str, ...], open_modes: tuple[str, ...], offered: bool
+) -> None:
+    (row,) = vm.rows([_part(actions=actions, open_modes=open_modes)])
+    assert ("change_mode" in [b.action for b in row.buttons]) is offered
 
 
-def test_a_follower_waits_in_line_and_nothing_is_made_behind_a_failed_part() -> None:
-    rows = vm.rows([_part(), _part(_B, 2, "creating", mode="extend")])
-    assert rows[1].state == "queued"
-    assert rows[1].detail == "Se crea cuando esté la parte con IA 1."
-    assert not vm.making(rows)
-    assert not vm.keeps_reading(rows)
-    rows = vm.rows([_part(state="creating"), _part(_B, 2, "creating", mode="extend")])
-    assert vm.keeps_reading(rows)
-
-
-def test_remove_asks_first_only_when_the_next_part_follows() -> None:
-    plain = vm.rows([_part(), _part(_B, 2, "ready")])
-    assert plain[0].remove_confirm == ""
-    follows = vm.rows([_part(), _part(_B, 2, "creating", mode="extend")])
-    assert follows[0].remove_confirm == (
-        "Si quitas la parte 1, la parte 2 ya no seguirá a la anterior: se hará nueva, "
-        "inspirada en el original."
+def test_a_part_that_follows_waits_and_is_held_behind_a_failed_one() -> None:
+    rows = vm.rows(
+        [_part(state="creating"), _part(_B, 2, "creating", mode="extend")],
     )
+    assert (rows[1].state, rows[1].detail) == ("queued", "Se crea cuando esté la parte con IA 1.")
+    rows = vm.rows(
+        [
+            _part(actions=_HELD_BEHIND),
+            _part(_B, 2, "creating", mode="extend"),
+            _part(_C, 3, "creating", mode="extend"),
+        ]
+    )
+    held = "Espera a que decidas qué hacer con la parte con IA 1."
+    assert [(r.word, r.detail) for r in rows[1:]] == [("En espera", held)] * 2
+    assert not vm.making(rows) and vm.waits_for_owner(rows, avatar_pending=False)
+    assert rows[0].remove_note == (
+        "No puedes quitarla porque la parte con IA 2 empieza donde termina esta."
+    )
+
+
+def test_a_part_that_continues_the_own_video_does_not_follow_the_one_before() -> None:
+    rows = vm.rows(
+        [
+            _part(actions=_HELD_BEHIND),
+            _part(_B, 2, "creating", mode="extend", own_video=True),
+        ]
+    )
+    assert (rows[1].word, rows[1].detail) == ("Creándose", "")
+    assert vm.making(rows) and not vm.waits_for_owner(rows, avatar_pending=False)
+    assert rows[0].remove_note == ""  # it would not be true
+    (first, _) = vm.rows([_part(), _part(_B, 2, "ready", mode="extend", own_video=True)])
+    assert first.remove_confirm == ""
+
+
+@pytest.mark.parametrize("follower", ["ready", "failed"])
+def test_remove_asks_first_only_when_the_next_part_follows(follower: str) -> None:
+    assert vm.rows([_part(), _part(_B, 2, "ready")])[0].remove_confirm == ""
+    first = vm.rows([_part(), _part(_B, 2, follower, mode="extend")])[0]
+    assert first.remove_confirm == (
+        "Si quitas la parte con IA 1, la 2 ya no empezará donde termina esta. Para tenerla, "
+        "inténtala de nuevo: usa 1 vista previa."
+    )
+
+
+def test_a_failed_part_the_clip_no_longer_waits_for_is_not_a_decision() -> None:
+    rows = vm.rows([_part(actions=()), _part(_B, 2, "creating")])
+    assert [(r.n, r.part_id) for r in rows] == [(1, _B)]
+    assert vm.status_line(rows) == "Creando tus partes con IA: van 0 de 1"
+    assert not vm.waits_for_owner(rows, avatar_pending=False)
+
+
+def test_the_status_line() -> None:
+    ready = [_part(_A, 1, "ready"), _part(_B, 2, "ready")]
+    assert vm.status_line(vm.rows([_part(), _part(_B, 2, "ready")])) == (
+        "Falta que decidas qué hacer con una parte con IA"
+    )
+    assert vm.status_line(vm.rows([_part(), _part(_B, 2)])) == (
+        "Falta que decidas qué hacer con 2 partes con IA"
+    )
+    creating = vm.rows([*ready, _part(_C, 3, "creating"), _part(str(UUID(int=24)), 4, "creating")])
+    assert vm.status_line(creating) == "Creando tus partes con IA: van 2 de 4"
+    assert vm.status_line(vm.rows(ready[:1])) == (
+        "Tu parte con IA está creada. Estamos armando tu video."
+    )
+    assert vm.status_line(vm.rows(ready)) == (
+        "Tus 2 partes con IA están creadas. Estamos armando tu video."
+    )
+    pending = vm.status_line(vm.rows(ready), avatar_pending=True)
+    assert "Falta un avatar" in pending and "armando" not in pending
+
+
+def test_announcement_is_silent_at_first_then_says_the_change() -> None:
+    before = vm.rows([_part(state="creating"), _part(_B, 2, "creating")])
+    assert vm.announcement({}, before) == ""
+    states = {r.part_id: r.state for r in before}
+    after = vm.rows([_part(), _part(_B, 2, "creating")])
+    assert vm.announcement(states, after) == "La parte con IA 1 no salió."
+    done = vm.rows([_part(state="ready"), _part(_B, 2, "ready")])
+    assert vm.announcement(states, done) == "Las 2 partes con IA están creadas."
+    assert "avatar" in vm.announcement(states, done, avatar_pending=True)
 
 
 def test_cost_and_balance() -> None:
@@ -149,29 +249,53 @@ def test_cost_and_balance() -> None:
 
 def test_until_line_says_what_happens_then() -> None:
     when = datetime(2026, 12, 26, 15, 40)
-    first = vm.until_line(when, added=False)
-    assert "sábado 26 de diciembre a las 3:40 p. m." in first
-    assert "no armamos este video" in first
-    assert "sin esa parte" in vm.until_line(when, added=True)
+    assert vm.until_line(when, added=False) == (
+        "Elige antes del sábado 26 de diciembre a las 3:40 p. m. Si no, este video se "
+        "descarta y te devolvemos sus vistas previas."
+    )
+    assert vm.until_line(when, added=True).endswith(
+        "Si no, tu video queda como estaba, sin esa parte."
+    )
     assert vm.until_line(None, added=False) == ""
 
 
-def test_change_needs_a_description_and_other_photos_when_retry_is_not_offered() -> None:
-    assert vm.change_reason("", ["a"], ["a"], retry_offered=True)
-    assert vm.change_reason("x", [], ["a"], retry_offered=True)
-    assert vm.change_reason("x", ["a"], ["a"], retry_offered=False) == PART_SAME_PHOTOS_TEXT
-    assert vm.change_reason("x", ["b"], ["a"], retry_offered=False) == ""
-    assert vm.change_reason("x", [], [], retry_offered=True) == ""
+def _reason(selected: list[str], initial: list[str], **over: Any) -> str:
+    given: dict[str, Any] = {
+        "choices": ["a", "b"],
+        "all_keys": initial,
+        "retry_offered": False,
+        "remove_offered": True,
+    } | over
+    return vm.change_reason("x", selected, initial, **given)
 
 
-def test_announcement_is_silent_at_first_then_says_the_change() -> None:
-    before = vm.rows([_part(state="creating"), _part(_B, 2, "creating")])
-    assert vm.announcement({}, before) == ""
-    states = {r.part_id: r.state for r in before}
-    after = vm.rows([_part(), _part(_B, 2, "creating")])
-    assert vm.announcement(states, after) == "La parte con IA 1 no salió."
-    done = vm.rows([_part(state="ready"), _part(_B, 2, "ready")])
-    assert vm.announcement(states, done) == "Las 2 partes están creadas."
+def test_change_needs_other_photos_when_retry_is_not_offered() -> None:
+    assert _reason(["a"], ["a"]) == PART_SAME_PHOTOS_TEXT
+    assert _reason(["b"], ["a"]) == ""
+    assert _reason(["a"], ["a"], retry_offered=True) == ""
+    # a text-only part can add a photo, but has to
+    assert _reason([], [], all_keys=[]) == PART_SAME_PHOTOS_TEXT
+    assert _reason(["a"], [], all_keys=[]) == ""
+
+
+@pytest.mark.parametrize(
+    ("initial", "all_keys", "choices"),
+    [
+        (["a"], ["a"], ["a"]),  # the only photo of the product
+        ([], ["place"], ["a"]),  # the refused photo is not of the product
+    ],
+)
+def test_a_refused_photo_with_no_other_to_choose_says_what_to_do(
+    initial: list[str], all_keys: list[str], choices: list[str]
+) -> None:
+    given = {"all_keys": all_keys, "choices": choices}
+    assert _reason(initial, initial, **given) == (
+        "Con esta foto no saldría y aquí todavía no puedes subir otra. Quita esta parte "
+        "para seguir con tu video."
+    )
+    assert _reason(initial, initial, remove_offered=False, **given).endswith(
+        "Para usar otra foto, crea el video de nuevo."
+    )
 
 
 # -- the state ------------------------------------------------------------------------------
@@ -198,6 +322,9 @@ class _World:
             ),
         )
         self.field_calls: list[tuple[UUID, UUID, UUID]] = []
+        self.slept: list[float] = []
+        #: the owner leaves after 5 sleeps, so a poll with no end stops
+        self.stop_after_5 = True
 
     def read(self, tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None:
         self.read_calls.append((tenant_id, clip_id))
@@ -218,25 +345,31 @@ class _World:
 
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> _World:
+    """A clock that only moves when the poll sleeps; after 5 sleeps the screen is left."""
     box = _World()
+    now = [0.0]
+    screens: list[ClipPartsWaitState] = []
 
     async def get_state(self: Any, cls: type) -> Any:
+        screens.append(self)
         if cls is CreativeState:
             return SimpleNamespace(draft=box.draft)
         return SimpleNamespace(session_tenant_id=str(_TENANT))
 
-    slept: list[float] = []
-
-    async def no_sleep(seconds: float) -> None:
-        slept.append(seconds)
-        assert len(slept) < 20, "the poll never ended"
+    async def sleep(seconds: float) -> None:
+        box.slept.append(seconds)
+        now[0] += seconds
+        assert len(box.slept) < 2000, "the poll never ended"
+        if len(box.slept) == 5 and box.stop_after_5:
+            ClipPartsWaitState.leave.fn(screens[-1])
 
     monkeypatch.setattr(ClipPartsWaitState, "get_state", get_state)
     monkeypatch.setattr(st, "clip_parts_wait_read", box.read)
     monkeypatch.setattr(st, "clip_part_action", box.act)
     monkeypatch.setattr(st, "clip_part_fields", box.open)
     monkeypatch.setattr(st, "acting_user_id", lambda _tenant: _USER)
-    monkeypatch.setattr(st.asyncio, "sleep", no_sleep)
+    monkeypatch.setattr(st, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    monkeypatch.setattr(st.asyncio, "sleep", sleep)
     return box
 
 
@@ -247,19 +380,68 @@ def _run(handler: Any, state: ClipPartsWaitState, *args: Any) -> list[str]:
     return [str(getattr(getattr(e, "fn", e), "__qualname__", e)) for e in asyncio.run(run())]
 
 
-def _loaded() -> tuple[ClipPartsWaitState, list[str]]:
+def _loaded(world: _World) -> tuple[ClipPartsWaitState, list[str]]:
+    """Loaded and read once: the screen is then open, with its poll set aside."""
+    state = ClipPartsWaitState()
+
+    async def left(_seconds: float) -> None:
+        state._token = "set aside"
+
+    sleep, st.asyncio.sleep = st.asyncio.sleep, left
+    try:
+        events = _run(ClipPartsWaitState.load_for, state, str(_CLIP))
+    finally:
+        st.asyncio.sleep = sleep
+    return state, events
+
+
+def _polled(world: _World) -> ClipPartsWaitState:
+    state = ClipPartsWaitState()
+    _run(ClipPartsWaitState.load_for, state, str(_CLIP))
+    return state
+
+
+@pytest.mark.parametrize(
+    ("read", "seconds"),
+    [
+        (_wait(_part(), _part(_B, 2, "ready")), POLL_SLOW_SECONDS),
+        (_wait(_part(_A, 1, "ready"), avatar_pending=True), POLL_SLOW_SECONDS),
+        (_wait(_part(), _part(_B, 2, "creating")), POLL_SECONDS),
+        (
+            _wait(
+                _part(actions=_HELD_BEHIND),
+                _part(_B, 2, "creating", mode="extend", own_video=True),
+            ),
+            POLL_SECONDS,
+        ),
+        (_wait(_part(state="ready"), waiting=True), POLL_SECONDS),
+    ],
+    ids=["decide", "avatar", "one_making", "own_video_making", "assembling"],
+)
+def test_the_poll_is_slower_while_only_the_owner_can_move_it(
+    world: _World, read: ClipPartsWait, seconds: float
+) -> None:
+    world.reads = [read]
+    _polled(world)
+    assert world.slept == [seconds] * 5
+
+
+def test_after_two_hours_the_screen_says_it_stopped_reading(world: _World) -> None:
+    world.stop_after_5 = False
+    state = _polled(world)
+    assert sum(world.slept) > POLL_MAX_SECONDS
+    assert state.top_error == vm.STOPPED_READING_TEXT and state.rows
+
+
+def test_an_expired_deadline_reaches_the_detail(world: _World) -> None:
+    world.reads = [_wait(_part()), _wait(status="failed", waiting=False)]
+    _state, events = _loaded_and_followed(world)
+    assert [e for e in events if "load_draft" in e]
+
+
+def _loaded_and_followed(world: _World) -> tuple[ClipPartsWaitState, list[str]]:
     state = ClipPartsWaitState()
     return state, _run(ClipPartsWaitState.load_for, state, str(_CLIP))
-
-
-def test_a_failed_part_is_listed_and_the_poll_ends(world: _World) -> None:
-    world.reads = [_wait(_part(), _part(_B, 2, "ready"))]
-    state, events = _loaded()
-    assert world.read_calls == [(_TENANT, _CLIP)]
-    assert state.shown and events == []
-    assert state.status_line == "Falta que decidas qué hacer con una parte"
-    assert state.cost_line == "Usa 1 vista previa. Te quedan 10."
-    assert "sábado 26 de diciembre" in state.until_line
 
 
 def test_the_poll_goes_on_while_making_and_reads_the_made_video(world: _World) -> None:
@@ -267,16 +449,16 @@ def test_the_poll_goes_on_while_making_and_reads_the_made_video(world: _World) -
     ready = _wait(_part(state="ready"))
     assembling = _wait(_part(state="ready"), waiting=False)
     world.reads = [creating, ready, assembling, _wait(status="generated", waiting=False)]
-    state, events = _loaded()
+    state, events = _loaded_and_followed(world)
     assert len(world.read_calls) == 4
     assert [e for e in events if "load_draft" in e]
-    assert state.status_line == "Tu parte está creada"
+    assert state.status_line == "Tu parte con IA está creada. Estamos armando tu video."
 
 
 def test_the_detail_is_not_read_again_if_it_already_moved(world: _World) -> None:
     world.draft = SimpleNamespace(draft_id=str(_CLIP), is_drafting=False)
     world.reads = [_wait(_part(state="creating")), _wait(status="generated", waiting=False)]
-    _state, events = _loaded()
+    _state, events = _loaded_and_followed(world)
     assert events == []
 
 
@@ -285,7 +467,7 @@ def test_the_detail_is_not_read_again_if_it_already_moved(world: _World) -> None
 )
 def test_a_clip_that_does_not_wait_shows_nothing(world: _World, read: ClipPartsWait | None) -> None:
     world.reads = [read]
-    state, events = _loaded()
+    state, events = _loaded_and_followed(world)
     assert not state.shown and state.rows == [] and events == []
     assert len(world.read_calls) == 1
 
@@ -307,35 +489,39 @@ def test_a_late_read_never_lands_on_another_piece(world: _World) -> None:
 
 
 def test_a_late_action_never_lands_on_another_piece(world: _World) -> None:
-    state, _ = _loaded()
+    state, _ = _loaded(world)
     world.on_action = lambda: state._reset_screen(str(_OTHER))
     assert _run(ClipPartsWaitState.tap, state, _A, "retry") == []
     assert state.draft_id == str(_OTHER)
     assert state.rows == [] and state.errors == {} and state.busy_part == ""
 
 
-def test_retry_runs_once_then_focuses_and_watches_again(world: _World) -> None:
-    state, _ = _loaded()
+def test_retry_shows_it_is_working_then_focuses_and_watches_again(world: _World) -> None:
+    state, _ = _loaded(world)
     world.reads = [_wait(_part(state="creating"))]
+    busy: list[tuple[str, str]] = []
+    world.on_action = lambda: busy.append((state.busy_part, state.busy_action))
     events = _run(ClipPartsWaitState.tap, state, _A, "retry")
+    assert busy == [(_A, "retry")]
     assert world.actions == [(UUID(_A), "retry", {})]
     assert any("resume" in e for e in events)
     assert any("q-clip-part-" in e for e in events)
-    assert state.busy_part == "" and state.rows[0].state == "creating"
+    assert state.busy_part == state.busy_action == ""
+    assert state.rows[0].state == "creating"
     # the part no longer offers it: a late tap does nothing
     assert _run(ClipPartsWaitState.tap, state, _A, "retry") == []
     assert len(world.actions) == 1
 
 
 def test_a_second_tap_while_one_runs_does_nothing(world: _World) -> None:
-    state, _ = _loaded()
+    state, _ = _loaded(world)
     state.busy_part = _A
     assert _run(ClipPartsWaitState.tap, state, _A, "retry") == []
     assert world.actions == []
 
 
 def test_an_action_the_part_does_not_offer_is_never_run(world: _World) -> None:
-    state, _ = _loaded()
+    state, _ = _loaded(world)
     assert _run(ClipPartsWaitState.tap, state, _A, "make_new") == []
     assert _run(ClipPartsWaitState.tap, state, _B, "retry") == []
     assert world.actions == []
@@ -343,7 +529,7 @@ def test_an_action_the_part_does_not_offer_is_never_run(world: _World) -> None:
 
 def test_with_no_previews_left_nothing_is_spent_but_remove_works(world: _World) -> None:
     world.reads = [_wait(_part(), _part(_B, 2, "ready"), previews=(0, 30, "1 de enero"))]
-    state, _ = _loaded()
+    state, _ = _loaded(world)
     assert state.no_previews and "1 de enero" in state.cost_line
     _run(ClipPartsWaitState.tap, state, _A, "retry")
     assert world.actions == []
@@ -358,7 +544,7 @@ def test_with_no_previews_left_nothing_is_spent_but_remove_works(world: _World) 
 def test_opening_a_panel_spends_nothing_and_change_sends_the_words_and_photos(
     world: _World,
 ) -> None:
-    state, _ = _loaded()
+    state, _ = _loaded(world)
     _run(ClipPartsWaitState.tap, state, _A, "change")
     assert world.actions == [] and world.field_calls == [(_TENANT, _CLIP, UUID(_A))]
     assert state.panel_kind == "change" and state.selected == ["t/a.jpg"]
@@ -374,7 +560,7 @@ def test_opening_a_panel_spends_nothing_and_change_sends_the_words_and_photos(
 
 
 def test_the_mode_panel_only_takes_a_way_with_nothing_against_it(world: _World) -> None:
-    state, _ = _loaded()
+    state, _ = _loaded(world)
     _run(ClipPartsWaitState.tap, state, _A, "change_mode")
     assert state.submit_reason == vm.MODE_NEEDS_CHOICE
     for refused in ("edit", "reference"):
@@ -387,27 +573,30 @@ def test_the_mode_panel_only_takes_a_way_with_nothing_against_it(world: _World) 
 
 
 def test_remove_asks_first_when_the_next_part_follows(world: _World) -> None:
-    world.reads = [_wait(_part(), _part(_B, 2, "creating", mode="extend"))]
-    state, _ = _loaded()
+    world.reads = [_wait(_part(), _part(_B, 2, "ready", mode="extend"))]
+    state, _ = _loaded(world)
+    assert state.free_remove == "Quitar una parte no cuesta nada."
     _run(ClipPartsWaitState.tap, state, _A, "remove")
     assert state.confirming == _A and world.actions == []
     ClipPartsWaitState.cancel_remove.fn(state)
     assert state.confirming == ""
     _run(ClipPartsWaitState.tap, state, _A, "remove")
-    world.reads = [_wait(_part(_B, 2, "creating"))]
+    world.reads = [_wait(_part(_B, 2, "ready"))]
     events = _run(ClipPartsWaitState.confirm_remove, state)
     assert [a[1] for a in world.actions] == ["remove"]
-    assert state.removed_text == "Quitaste la parte 1. Tu video sigue con 1 parte."
+    assert state.removed_text == "Quitaste la parte con IA 1. Tu video sigue sin ella."
     assert state.announcement == state.removed_text
+    assert state.free_remove == ""
     assert any(st.STATUS_ID in e for e in events)
 
 
-def test_a_refusal_is_said_in_line_and_the_parts_are_read_again(world: _World) -> None:
-    state, _ = _loaded()
+def test_a_refusal_is_focused_in_line_and_not_announced_too(world: _World) -> None:
+    state, _ = _loaded(world)
     world.refusal = server.CLIP_MOVED_TEXT
     reads = len(world.read_calls)
     events = _run(ClipPartsWaitState.tap, state, _A, "retry")
     assert state.errors == {_A: server.CLIP_MOVED_TEXT}
+    assert state.announcement == ""
     assert len(world.read_calls) == reads + 1
     assert any(st.ERROR_ID_PREFIX in e for e in events)
 
@@ -415,7 +604,7 @@ def test_a_refusal_is_said_in_line_and_the_parts_are_read_again(world: _World) -
 def test_a_refusal_of_a_piece_that_moved_is_a_notice_and_the_detail_is_read(
     world: _World,
 ) -> None:
-    state, _ = _loaded()
+    state, _ = _loaded(world)
     world.refusal = server.CLIP_NOT_WAITING_TEXT
     world.reads = [_wait(status="generated", waiting=False)]
     events = _run(ClipPartsWaitState.tap, state, _A, "retry")
@@ -427,7 +616,7 @@ def test_a_refusal_of_a_piece_that_moved_is_a_notice_and_the_detail_is_read(
 def test_repeated_read_failures_end_the_poll(
     world: _World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    state, _ = _loaded()
+    state, _ = _loaded(world)
 
     def broken(_tenant: UUID, _clip: UUID) -> None:
         raise RuntimeError("down")
@@ -454,8 +643,16 @@ class _Actions:
         return call
 
 
-def _act(monkeypatch: pytest.MonkeyPatch, actions: _Actions, action: str, **kwargs: Any) -> str:
+def _act(
+    monkeypatch: pytest.MonkeyPatch,
+    actions: _Actions,
+    action: str,
+    status: str = "failed",
+    **kwargs: Any,
+) -> str:
     monkeypatch.setattr(provider, "clip_ai_part_actions", lambda: actions)
+    part = SimpleNamespace(get_draft=lambda **_k: SimpleNamespace(status=status))
+    monkeypatch.setattr(provider, "_plain_repository", lambda: part)
     return provider.clip_part_action(_TENANT, _USER, _CLIP, UUID(_A), action, **kwargs)
 
 
@@ -477,6 +674,16 @@ def test_each_action_calls_its_server_method(
     ((name, sent),) = actions.calls
     assert name == called and sent["part_id"] == UUID(_A) and sent["clip_id"] == _CLIP
     assert ("changes" in sent) is (action == "change")
+
+
+@pytest.mark.parametrize("action", ["change", "change_mode"])
+def test_a_change_to_a_part_already_being_made_says_it_was_not_applied(
+    monkeypatch: pytest.MonkeyPatch, action: str
+) -> None:
+    actions = _Actions()
+    said = _act(monkeypatch, actions, action, status="drafting", mode="extend")
+    assert said == vm.CHANGE_NOT_APPLIED_TEXT and actions.calls == []
+    assert _act(monkeypatch, actions, "retry", status="drafting") == ""  # a double tap
 
 
 def test_every_refusal_of_the_server_keeps_its_words(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -514,10 +721,17 @@ def test_every_refusal_of_the_server_keeps_its_words(monkeypatch: pytest.MonkeyP
         assert said and "boom" not in said
 
 
+def test_remove_has_its_own_words_when_it_cannot(monkeypatch: pytest.MonkeyPatch) -> None:
+    refused = RecipeRefused([SimpleNamespace(code="local_length_out_of_range")])  # type: ignore[list-item]
+    assert _act(monkeypatch, _Actions(refused), "remove") == vm.REMOVE_RECIPE_TEXT
+    assert _act(monkeypatch, _Actions(refused), "retry") != vm.REMOVE_RECIPE_TEXT
+    assert _act(monkeypatch, _Actions(RuntimeError("boom")), "remove") == vm.REMOVE_FAILED_TEXT
+
+
 def test_with_the_switch_off_nothing_is_read(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH, raising=False)
     monkeypatch.setattr(
-        provider, "clip_ai_part_actions", lambda: pytest.fail("read with the switch off")
+        provider, "clip_ai_part_reader", lambda: pytest.fail("read with the switch off")
     )
     assert provider.clip_parts_wait_read(_TENANT, _CLIP) is None
 
@@ -526,73 +740,217 @@ def test_a_clip_without_ai_parts_reads_none(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
     monkeypatch.setattr(
         provider,
-        "clip_ai_part_actions",
+        "clip_ai_part_reader",
         lambda: SimpleNamespace(parts_view=lambda **_k: None),
     )
     assert provider.clip_parts_wait_read(_TENANT, _CLIP) is None
 
 
-def test_the_read_adds_the_line_the_deadline_and_the_months_previews(
+def test_the_reading_repository_neither_locks_nor_writes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
-    parts = (
-        server.AiPartView(UUID(_A), 1, "reference", "failed", "No salió.", ("retry",)),
-        server.AiPartView(UUID(_B), 2, "reference", "creating"),
-    )
-    seen = server.ClipAiPartsView(
-        _CLIP, "drafting", True, parts, datetime(2026, 12, 26, 20, 40), True
-    )
-    monkeypatch.setattr(
-        provider,
-        "clip_ai_part_actions",
-        lambda: SimpleNamespace(parts_view=lambda **_k: seen),
-    )
-    repo = SimpleNamespace(
-        get_draft=lambda **_k: SimpleNamespace(
-            brief_id=UUID(int=1), brand_id=UUID(int=2), active_version_id=None
-        ),
-        get_brief=lambda **_k: None,
-    )
-    monkeypatch.setattr(
-        provider, "production_content_service", lambda: SimpleNamespace(repository=repo)
-    )
-    monkeypatch.setattr(provider, "draft_queue", lambda *_a: SimpleNamespace(queued=True))
-    monkeypatch.setattr(provider, "_business_time", lambda _t, when: when)
-    monkeypatch.setattr(
-        provider, "creations_balance", lambda *_a: (0, 0, "1 de enero", 0, 0, 4, 30, ())
-    )
+    asked: list[tuple[tuple[Any, ...], dict[str, Any]]] = []
+
+    @contextlib.contextmanager
+    def session(tenant_id: UUID) -> Any:
+        assert tenant_id == _TENANT
+        yield SimpleNamespace(get=lambda *a, **k: asked.append((a, k)))
+
+    monkeypatch.setattr(provider, "tenant_session", session)
+    monkeypatch.setattr(provider, "production_content_service", lambda: SimpleNamespace())
+    reader = provider.clip_ai_part_reader()
+    repo = reader._content.repository
+    assert isinstance(repo, PostgresContentRepository)
+    assert repo.get_draft(tenant_id=_TENANT, draft_id=_CLIP) is None
+    ((args, kwargs),) = asked
+    assert args[1] == _CLIP and kwargs == {}
+
+
+class _Clip:
+    """A waiting Clip with two AI parts, as the provider reads it: A failed, B after it."""
+
+    def __init__(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        *,
+        own_video: bool = False,
+        avatars: tuple[str, ...] = (),
+        actions: tuple[str, ...] = _HELD_BEHIND,
+    ) -> None:
+        segments = tuple(
+            SourceSegment(kind="ai_part", key=ai_part_key(n), start_s=0, end_s=5) for n in (0, 1)
+        )
+        plans = tuple(
+            VideoPartPlan(mode=m, seconds=5, description="Una arepa") for m in ("reference",) * 2
+        )
+        clip_media = SimpleNamespace(
+            part=None,
+            segments=segments,
+            ai_parts=plans,
+            derived_from_brief_id=None,
+            clip_avatar_plan=avatars,
+            clip_image_keys=("t/a.jpg", "t/b.jpg"),
+            clip_image_roles=("product", "product"),
+        )
+        own = SourceSegment(key="t/own.mp4", start_s=0, end_s=5) if own_video else None
+        children = {
+            UUID(_A): PartRef(index=1, mode="reference", seconds=5, description="La arepa"),
+            UUID(_B): PartRef(
+                index=2, mode="extend", seconds=5, description="Sigue", extend_own=own
+            ),
+        }
+        briefs = {_CLIP: SimpleNamespace(kind=ContentKind.CLIP, media=clip_media)}
+        for part_id, ref in children.items():
+            briefs[part_id] = SimpleNamespace(
+                media=SimpleNamespace(
+                    part=ref,
+                    clip_image_keys=("t/a.jpg", "t/place.jpg"),
+                    clip_image_roles=("product", "place"),
+                )
+            )
+
+        def draft(*, tenant_id: UUID, draft_id: UUID) -> Any:
+            return SimpleNamespace(
+                brief_id=draft_id,
+                brand_id=UUID(int=2),
+                active_version_id=None,
+                parent_draft_id=None if draft_id == _CLIP else _CLIP,
+                status="failed",
+            )
+
+        repo = SimpleNamespace(
+            get_draft=draft, get_brief=lambda *, tenant_id, brief_id: briefs[brief_id]
+        )
+        rows = (
+            SimpleNamespace(id=UUID(_A), slot=1, removed=False),
+            SimpleNamespace(id=UUID(_B), slot=2, removed=False),
+        )
+        parts = (
+            server.AiPartView(UUID(_A), 1, "reference", "failed", "No salió.", actions),
+            server.AiPartView(UUID(_B), 2, "extend", "creating"),
+        )
+        seen = server.ClipAiPartsView(
+            _CLIP, "drafting", True, parts, datetime(2026, 12, 26, 20, 40), True
+        )
+        monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+        monkeypatch.setattr(
+            provider,
+            "clip_ai_part_reader",
+            lambda: SimpleNamespace(parts_view=lambda **_k: seen),
+        )
+        monkeypatch.setattr(
+            provider, "production_content_service", lambda: pytest.fail("a locked read")
+        )
+        monkeypatch.setattr(provider, "_plain_repository", lambda: repo)
+        monkeypatch.setattr(provider, "_ai_part_rows", lambda *_a: rows)
+        monkeypatch.setattr(provider, "extend_available", lambda: True)
+        monkeypatch.setattr(provider, "draft_queue", lambda *_a: SimpleNamespace(queued=True))
+        monkeypatch.setattr(provider, "_business_time", lambda _t, when: when)
+        monkeypatch.setattr(
+            provider, "creations_balance", lambda *_a: (0, 0, "1 de enero", 0, 0, 4, 30, ())
+        )
+        from . import part_review_provider
+
+        monkeypatch.setattr(part_review_provider, "_view", lambda _t, key, _k: f"/m/{key}")
+
+
+def test_the_read_adds_the_line_the_deadline_the_previews_and_the_ways(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Clip(monkeypatch)
     read = provider.clip_parts_wait_read(_TENANT, _CLIP)
-    assert read is not None and read.waiting and not read.added
+    assert read is not None and read.waiting and not read.added and not read.avatar_pending
     assert [p.queued for p in read.parts] == [False, True]
+    assert [p.own_video for p in read.parts] == [False, False]
     assert read.previews == (4, 30, "1 de enero")
     assert read.until == datetime(2026, 12, 26, 20, 40)
+    # no way besides its own: nothing before it to follow, no reel to copy
+    assert read.parts[0].open_modes == ()
+
+
+def test_the_read_says_which_part_continues_the_own_video(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Clip(monkeypatch, own_video=True)
+    read = provider.clip_parts_wait_read(_TENANT, _CLIP)
+    assert read is not None and [p.own_video for p in read.parts] == [False, True]
+
+
+@pytest.mark.parametrize(
+    ("blocks", "pending"),
+    [(("creating",), True), (("failed",), True), (("ready",), False), (None, False)],
+)
+def test_with_its_parts_made_a_missing_avatar_is_read(
+    monkeypatch: pytest.MonkeyPatch, blocks: tuple[str, ...] | None, pending: bool
+) -> None:
+    _Clip(monkeypatch, avatars=("one",))
+    ready = tuple(server.AiPartView(UUID(i), 1, "reference", "ready") for i in (_A, _B))
+    seen = server.ClipAiPartsView(_CLIP, "drafting", True, ready)
+    monkeypatch.setattr(
+        provider,
+        "clip_ai_part_reader",
+        lambda: SimpleNamespace(parts_view=lambda **_k: seen),
+    )
+    wait = None
+    if blocks is not None:
+        wait = SimpleNamespace(blocks=[SimpleNamespace(state=s) for s in blocks])
+    monkeypatch.setattr(
+        provider,
+        "clip_avatar_service",
+        lambda: SimpleNamespace(clip_wait=lambda **_k: wait),
+    )
+    read = provider.clip_parts_wait_read(_TENANT, _CLIP)
+    assert read is not None and read.avatar_pending is pending
+
+
+def test_a_failed_parts_panel_opens_with_its_words_photos_and_ways(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _Clip(monkeypatch)
+    fields = provider.clip_part_fields(_TENANT, _CLIP, UUID(_B))
+    assert fields is not None
+    assert fields.description == "Sigue"
+    assert fields.photos == (("t/a.jpg", "/m/t/a.jpg"), ("t/b.jpg", "/m/t/b.jpg"))
+    assert fields.chosen == ("t/a.jpg",)
+    assert fields.all_keys == ("t/a.jpg", "t/place.jpg")
+    assert [(m["mode"], bool(m["chosen"]), bool(m["reason"])) for m in fields.modes] == [
+        ("edit", False, True),
+        ("reference", False, False),
+        ("extend", True, False),
+    ]
+    assert provider.clip_part_fields(_TENANT, _OTHER, UUID(_B)) is None
 
 
 @pytest.mark.parametrize("shown", [True, False])
-def test_a_clip_that_waits_for_its_owner_is_not_a_time_out(
+async def test_past_five_minutes_a_clip_waiting_for_its_owner_is_not_a_time_out(
     monkeypatch: pytest.MonkeyPatch, shown: bool
 ) -> None:
+    state = _creative(monkeypatch, PARENT)
+    state.draft = SimpleNamespace(
+        draft_id=str(PARENT), kind="clip", queue=SimpleNamespace(queued=False)
+    )
+    state._polling_draft_id = str(PARENT)
+
     async def get_state(_self: Any, _cls: type) -> Any:
-        return SimpleNamespace(shown=shown, draft_id=str(_CLIP))
+        return SimpleNamespace(shown=shown, draft_id=str(PARENT))
 
     monkeypatch.setattr(CreativeState, "get_state", get_state)
-    creative = SimpleNamespace(draft=SimpleNamespace(kind="clip"), get_state=None)
-    creative.get_state = lambda cls: get_state(None, cls)
-    waits = asyncio.run(CreativeState._waits_for_parts(creative, str(_CLIP)))  # type: ignore[arg-type]
-    assert waits is shown
+    monkeypatch.setattr(creative_state_module, "_POLL_BUDGET_SECONDS", 0)
+    await _drain(CreativeState.poll_draft.fn(state))
+    assert state.poll_timed_out is not shown
 
 
 # -- the screen -----------------------------------------------------------------------------
 
 
 @pytest.mark.skipif(shutil.which("node") is None, reason="needs Node")
-def test_the_screen_has_one_live_region_and_drives_the_poll() -> None:
+def test_the_screen_has_one_live_region_its_headings_and_drives_the_poll() -> None:
     import reflex as rx
 
     section = view.clip_parts_wait_section(rx.text("usual wait"))
     js = str(section.render())
     assert js.count("aria-live") == 1
     assert "usual wait" in js
+    assert vm.LIST_LABEL in js
     assert "load_for" in str(section.event_triggers["on_mount"])
     assert "leave" in str(section.event_triggers["on_unmount"])
