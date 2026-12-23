@@ -300,3 +300,5 @@ Preguntas para Herwin sobre m-25042561 (no frenan nada; una por una, después de
 3. Avisar también cuando una pieza programada tiene formas de pago, contacto o precios viejos (recomendado: sí; hoy solo horario y dirección).
 
 Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. Ticket P2.
+
+**06:52 · PR #1069 FUSIONADO** (`bad4f953`), desplegando; después, m-25394059 a Done. **m-25042561 PR 1 construido:** `feat/m-25042561-plantilla-ubicacion` `d02f959e` (migración 0213, no se fusiona hasta tener dos revisiones); imágenes en `eval-out/m-25042561/`. En revisión: código `a85517667c72fb9d1` (opus, por la migración), UX `a4d5c2063adf8dc24`.
