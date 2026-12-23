@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from datetime import time
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -374,3 +375,27 @@ def test_the_dense_recipe_is_tried_only_after_the_airy_one() -> None:
     fit, _, refused = templates.fit_hours("", draw, rows)
     assert refused is None and fit.dense
     assert tried == [(False, True), (False, False), (True, True)]
+
+
+def test_two_columns_are_drawn_at_the_size_of_the_smaller_one() -> None:
+    rows = templates.hours_rows(
+        [Shift(d, time(a), time(a + 4, d)) for d in range(1, 8) for a in (7, 14)]
+    )
+    document = templates.styled_document(
+        drawable_document(_style()), Template.HOURS, "4:5", rows=rows
+    )
+
+    def text_at(x: int, px: int) -> SimpleNamespace:
+        return SimpleNamespace(item="body", px=px, box=(x, 700, 300, 50))
+
+    def report(right: int) -> SimpleNamespace:
+        texts = [text_at(100, 38), text_at(100, 40), text_at(680, 38), text_at(680, right)]
+        return SimpleNamespace(layout=SimpleNamespace(texts=texts))
+
+    assert templates.even_columns(document, report(40), "4:5") is None
+    evened = templates.even_columns(document, report(56), "4:5")
+    assert evened is not None
+    [recipe] = evened["recipes"].values()
+    items = [i for b in recipe["blocks"] for i in b.get("items", ()) if i["type"] == "body"]
+    assert not any("grow_to" in i for i in items)
+    assert {i["size"] for i in items if i["slot"].startswith("hours.time")} == {40}

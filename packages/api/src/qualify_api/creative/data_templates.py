@@ -277,15 +277,17 @@ def even_columns(
     if report.layout is None:
         return None
     _, held = _by_column(report.layout.texts, fmt, recipe)
-    least = [min(t.px for t in column) for column in held if column]
-    if len(least) < 2 or max(least) - min(least) <= 1:
+    # by the hours, the largest text: the days often sit at the style's least size in both
+    reached = [max(t.px for t in column) for column in held if column]
+    if len(reached) < 2 or max(reached) - min(reached) <= 1:
         return None
     recipe = json.loads(json.dumps(recipe))
     items = [i for b in _blocks_with(recipe, "body") for i in b["items"]]
-    label = items[0]  # the days, the smallest text of a column
-    if "grow_to" not in label or label["grow_to"] <= label["size"]:
+    hours = items[1]  # after the days of its column
+    if "grow_to" not in hours or hours["grow_to"] <= hours["size"]:
         return None
-    share = min(1.0, max(0.0, (min(least) - label["size"]) / (label["grow_to"] - label["size"])))
+    share = (min(reached) - hours["size"]) / (hours["grow_to"] - hours["size"])
+    share = min(1.0, max(0.0, share))
     for item in items:
         top = item.pop("grow_to", item["size"])
         item["size"] += int((max(top, item["size"]) - item["size"]) * share)
