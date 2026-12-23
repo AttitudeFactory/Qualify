@@ -23,6 +23,7 @@ from qualify_api.planner.monthly_post_job import TemplateProduct, event_brief
 pytestmark = pytest.mark.db
 
 brand = rounds_db.brand  # the fixture: a business with its logo and two products
+_no_jobs_left = rounds_db._no_jobs_left  # leftover jobs keep a later round «pending»
 
 GATED = (ContentKind.STATIC_FLYER, ContentKind.CAROUSEL, ContentKind.TEMPLATE)
 
