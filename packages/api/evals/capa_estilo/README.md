@@ -424,6 +424,9 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   uno en su llamada, revisados dos veces; en producción van juntos en una). Sonnet cuesta 20 veces Haiku por token:
   con el precio de dev 2, hasta ~US$0,0008 por pieza con Haiku y ~US$0,016 con Sonnet [H], que con los US$0,015 de
   escribir la pieza no cabe en la condición 6 si se pagara así.
+- **Medido en dev 2 (2026-12-22):** US$0,0124 por pieza, US$0,310 en total. Quedan US$1,404 de US$1,90. Dev 2 no pasó (condiciones 3 y 4; ver
+  CAPAESTILO-002 en `docs/modelos-generativos/pruebas.md`), así que test sigue cerrado. A ese precio alcanza para otra ronda de dev
+  (~US$0,31) y test abriría después: pide ~US$0,98 y quedarían ~US$1,09. Lo de abajo es la estimación de antes de correr.
 - **Costo de la segunda ronda, con Sonnet 5.6** [H]: **~US$0,0158 por pieza del estilo**, de US$0,0143 (dev 1, Sonnet 5.5, `capa-estilo-v3`, 7 de
   10 reparadas) por 1,10, que es lo que subió la capa genérica al pasar a 5.6 (12 y 12 fotos, US$0,0107 y US$0,0118). Los precios
   por token son iguales; sube por la salida, que incluye los tokens de razonamiento. Una pieza sin reparar, ~US$0,013. La genérica, US$0,0118.

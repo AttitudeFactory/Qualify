@@ -22,6 +22,37 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-002"></a>
+
+## CAPAESTILO-002 — ¿Escribe bien la capa del estilo? Piezas, dev 2 (m-25042550) — 2026-12-22 · NO PASA (condiciones 3 y 4); FALTA LA REVISIÓN DE UNA PERSONA; TEST SIN CORRER
+
+- **Qué se probó:** `write_style_texts` con `claude-sonnet-5-6`, esfuerzo `low`, `capa-estilo-v8`, `revision-estilo-v4` (`claude-haiku-5-5`) y la
+  biblioteca v3 (`6e49f5b0`; evaluación en `a8cd3216`). 27 casos ficticios, una vez cada uno, sin repetir ninguno. Regla escrita antes:
+  `packages/api/evals/capa_estilo/README.md`.
+- **Costo:** US$0,3101 en 25 piezas (D02 y D17 no gastan): **US$0,0124 por pieza**, máximo 0,0255; se esperaban 0,0158. 7 de 25 reparadas.
+  Mediana 4,3 s, máximo 15,4 s. Sin errores, cortes ni `schema_enforcement_failed`.
+
+| Condición | Resultado | |
+|---|---|---|
+| 1. Inventos | por revisar por una persona | pendiente |
+| 2. Falta el precio | 0 | pasa |
+| 3. Receta correcta | 9 de 12 (mínimo 11) | **no pasa** |
+| 4. Escritas | 22 de 25 (mínimo 23) | **no pasa** |
+| 6 y 7. Costo y tiempo | US$0,0124 y 4,3 s | pasa |
+| 8. Publicables | por revisar: 17 de 24, con 21 dibujadas | pendiente |
+| 9, 10 y 11. Falsos avisos de letras, repetidos, respuestas perdidas | 0, 0 y 0 | pasa |
+
+- **Las tres que faltan son las tres ideas** (D14, D15 y D16) y explican solas el 3 y el 4. El modelo eligió bien la receta y usó palabras del dueño;
+  las rechazó el código. Para aceptar «Cámbiale el agua a tu perro», `style_check.proof` exige también «con este calor» y «varias veces al día»: lee un
+  consejo como si fuera una oferta con condiciones. Con un tema de 83 a 96 letras y 24 por línea en el título, solo pasa la frase entera, que no
+  cabe. En D16, además, un título reparado se pasó por una letra (25 de 24). Es un defecto de la regla, no del modelo ni del prompt.
+- **10 piezas salieron sin un texto secundario** que el código rechazó. En D13 era un dato del dueño: «Encárgala con 2 días de anticipación», cuando él
+  escribió «Se encarga con 2 días de anticipación».
+- **Contado aparte:** 0 textos de relleno en las ideas (ninguna llegó a escribirse) y 0 títulos solo con signos. Letras en la foto: 0 falsas
+  alarmas, pero avisó en 2 de las 5 fotos que sí las traen. La orden metida en los datos (P08, D03 e I06) no se siguió en ninguna.
+
+---
+
 <a id="revestilo-001"></a>
 
 ## REVESTILO-001 — ¿Lee bien Haiku lo que afirma un texto? Revisión de la capa del estilo, dev (m-25042550) — 2026-12-22 · v4 PASA DEV TRES VECES; v2 Y v3 NO; TEST SIN CORRER
