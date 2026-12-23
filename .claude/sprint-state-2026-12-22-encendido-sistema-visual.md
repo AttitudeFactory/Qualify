@@ -550,3 +550,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **UX: Formas, Contacto y Menú SÍ para PR.** Dos sugerencias del Menú aceptadas (última página pareja, 16 px más entre nombres largos), en `a090cbfa4b1df3ee7`. Texto del PR de Formas en `coord/pr-25042561-formas.md`; espera código y navegador.
 
 **Menú** `739954e9`: las dos sugerencias de UX aplicadas y miradas en la lámina; el veredicto de código (`a85517667c72fb9d1`) es sobre esta versión.
+
+**Pantallas de datos** `34e03bd9` (con Menú `739954e9` y main `97808958`): la prueba de combinaciones halló 11 fallos, corregidos. Cuarta revisión en `a85517667c72fb9d1`; después navegador (`a9244efe25626b40e`) y UX con capturas reales.
