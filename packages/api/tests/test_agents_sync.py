@@ -4,6 +4,7 @@ copy in `.agents/skills` is generated, and `ci.yml` fails when they differ (m-25
 from __future__ import annotations
 
 import importlib.util
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -99,6 +100,57 @@ def test_an_edit_in_either_folder_is_drift(
     assert code == 1
     assert "different: .agents/skills/one/SKILL.md" in out
     assert "just agents-sync" in out
+
+
+def test_the_advice_follows_what_drifted(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    skills, roles = "Edit shared skills in `.claude/skills`", "Roles are edited in `.agents/skills/"
+    write(repo, ".claude/skills/one/SKILL.md", "edited\n")
+    out = check(repo, capsys)[1]
+    assert "Run `just agents-sync` and commit the result." in out
+    assert skills in out and roles not in out
+
+    assert SYNC.main([], repo) == 0
+    write(repo, ".agents/skills/tester/SKILL.md", ROLE.replace('"d"', '"new"'))
+    code, out = check(repo, capsys)
+    assert code == 1
+    assert roles in out and skills not in out
+
+
+@pytest.mark.parametrize("name", ["link.md", "agents/openai.yaml"], ids=["symlink", "agents"])
+def test_what_cannot_be_copied_from_the_source_is_an_error(
+    repo: Path, capsys: pytest.CaptureFixture[str], name: str
+) -> None:
+    path = repo / ".claude/skills/one" / name
+    if name == "link.md":
+        path.symlink_to("SKILL.md")
+    else:
+        write(repo, f".claude/skills/one/{name}")
+    git_add(repo)
+    before = snapshot(repo)
+    capsys.readouterr()
+    assert SYNC.main([], repo) == 1
+    assert f"in the source: .claude/skills/one/{name}" in capsys.readouterr().out
+    assert snapshot(repo) == before
+
+
+@pytest.mark.parametrize("linked", ["one/SKILL.md", "one/scripts"], ids=["file", "folder"])
+def test_nothing_is_written_through_a_symlink_in_the_target(
+    repo: Path, tmp_path_factory: pytest.TempPathFactory, linked: str
+) -> None:
+    outside = tmp_path_factory.mktemp("outside")
+    target = repo / ".agents/skills" / linked
+    if target.is_dir():
+        shutil.rmtree(target)
+        victim, destination = write(outside, "run.sh", "mine\n"), outside
+    else:
+        target.unlink()
+        victim = destination = write(outside, "SKILL.md", "mine\n")
+    target.symlink_to(destination)
+    assert SYNC.main(["--check"], repo) == 1
+    assert SYNC.main([], repo) == 0
+    assert victim.read_text(encoding="utf-8") == "mine\n"
+    assert not target.is_symlink()
+    assert SYNC.main(["--check"], repo) == 0
 
 
 def test_missing_and_lost_executable_bit_are_drift(

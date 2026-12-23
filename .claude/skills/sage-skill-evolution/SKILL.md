@@ -38,7 +38,7 @@ Check the ledger before assigning work. Act when a pattern crosses a threshold:
 
 1. **Evidence first**: every rewrite cites the ledger entries (dates) that motivated it, in the commit/summary and in a `skill-rewrite` ledger entry. No vibes-based rewrites.
 2. **One variable at a time**: rebalance OR rewrite, not both at once — otherwise the next outcomes can't be attributed.
-3. **Smallest change that could fix the failure mode**: sharpen a trigger description before restructuring a whole skill; restructure before splitting into two skills.
+3. **Smallest change that could fix the failure mode**: sharpen a trigger description before restructuring a whole skill; restructure before splitting into two skills. After editing, `git add` the files, run `just agents-sync` and commit the copy too.
 4. **Verify the update**: the next same-type task after a rewrite is the eval. Its ledger entry should reference the rewrite so the before/after is visible.
 5. **Protected invariants** — never "evolved away" by this loop: the hard rules in `CLAUDE.md` and `qualify-context` §3 (tenant isolation with RLS, provenance, buy-vs-build, idempotency, assisted publishing and replies), file-ownership boundaries, and delivery through a PR merged only with `just merge` and green CI. If a failure pattern seems to demand changing one of these, that's a user decision, not a SAGE rewrite.
 6. Rewrites of *agent charters* for squad members go through the relevant lead + `principal-architect` when they touch ownership boundaries; skill rewrites within an agent's own domain need no approval beyond the evidence rule.

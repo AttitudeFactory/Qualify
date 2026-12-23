@@ -50,18 +50,23 @@ def role_header(skill: Path) -> str | None:
     return parts[1] if len(parts) == 3 and '"claude-model"' in parts[1] else None
 
 
-def git_files(root: Path, directory: str, *flags: str) -> list[tuple[str, str]]:
-    """`(skill, path inside it)` of the files git lists under `directory` and are on disk.
-
-    Without flags, the tracked ones. A skill's own `agents/` folder is left out.
-    """
+def git_names(root: Path, directory: str, *flags: str) -> list[str]:
+    """The paths git lists under `directory`; without flags, the tracked ones."""
     listed = subprocess.run(
         ["git", "-C", str(root), "ls-files", "-z", *flags, "--", directory],
         check=True,
         capture_output=True,
     ).stdout.decode("utf-8")
+    return [name for name in listed.split("\0") if name]
+
+
+def git_files(root: Path, directory: str, *flags: str) -> list[tuple[str, str]]:
+    """`(skill, path inside it)` of the files git lists under `directory` and are on disk.
+
+    Without flags, the tracked ones. A skill's own `agents/` folder is left out.
+    """
     files = []
-    for name in filter(None, listed.split("\0")):
+    for name in git_names(root, directory, *flags):
         skill, _, inner = name.removeprefix(f"{directory}/").partition("/")
         if not inner or inner.startswith("agents/") or not (root / name).is_file():
             continue
@@ -75,12 +80,42 @@ def is_executable(path: Path) -> bool:
     return bool(path.stat().st_mode & 0o111)
 
 
+def source_errors(root: Path) -> list[str]:
+    """What the source holds that cannot be copied as it is."""
+    errors = []
+    for name in git_names(root, SOURCE):
+        if (root / name).is_symlink():
+            errors.append(f"symlink in the source: {name}: replace it with a regular file")
+        elif name.removeprefix(f"{SOURCE}/").split("/")[1:2] == ["agents"]:
+            errors.append(
+                f"agents/ folder in the source: {name}: it is never copied, move it to the "
+                f"same skill under {TARGET}"
+            )
+    return errors
+
+
+def unlink_symlink(root: Path, path: Path) -> None:
+    """Remove the outermost symlink between `root` and `path`, so nothing is written through it."""
+    for part in reversed([path, *path.parents][: len(path.relative_to(root).parts)]):
+        if part.is_symlink():
+            part.unlink()
+            return
+
+
+def is_linked(root: Path, path: Path) -> bool:
+    """Whether `path`, or a folder between it and `root`, is a symlink."""
+    parts = [path, *path.parents][: len(path.relative_to(root).parts)]
+    return any(part.is_symlink() for part in parts)
+
+
 def copy_skills(root: Path, check: bool) -> tuple[list[str], list[str]]:
     """Mirror the source skills into the target.
 
     Returns the drift (`kind: path`, fixed here unless `check`) and the errors that only a
     person can fix.
     """
+    if errors := source_errors(root):
+        return [], errors  # Touch nothing: a partial copy would delete what it cannot read.
     source = git_files(root, SOURCE)
     if not source:
         raise ValueError(f"No tracked skills found in {SOURCE}")
@@ -89,7 +124,9 @@ def copy_skills(root: Path, check: bool) -> tuple[list[str], list[str]]:
     for skill, inner in source:
         origin = root / SOURCE / skill / inner
         copy = root / TARGET / skill / inner
-        if not copy.is_file():
+        if is_linked(root, copy):
+            drift.append(f"different: {TARGET}/{skill}/{inner}")
+        elif not copy.is_file():
             drift.append(f"missing: {TARGET}/{skill}/{inner}")
         elif copy.read_bytes() != origin.read_bytes() or is_executable(copy) != is_executable(
             origin
@@ -98,6 +135,7 @@ def copy_skills(root: Path, check: bool) -> tuple[list[str], list[str]]:
         else:
             continue
         if not check:
+            unlink_symlink(root, copy)
             copy.parent.mkdir(parents=True, exist_ok=True)
             shutil.copyfile(origin, copy)
             mode = copy.stat().st_mode
@@ -111,6 +149,9 @@ def copy_skills(root: Path, check: bool) -> tuple[list[str], list[str]]:
             drift.append(f"extra: {TARGET}/{skill}/{inner}")
             if not check:
                 extra = root / TARGET / skill / inner
+                if is_linked(root, extra):
+                    unlink_symlink(root, extra)  # never delete through a link
+                    continue
                 extra.unlink()
                 for folder in extra.parents:
                     if folder == root / TARGET / skill or any(folder.iterdir()):
@@ -179,11 +220,13 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
 
     drift, errors = copy_skills(root, check)
     for path, content in adapters(root).items():
-        if path.is_file() and path.read_text(encoding="utf-8") == content:
+        linked = is_linked(root, path)
+        if not linked and path.is_file() and path.read_text(encoding="utf-8") == content:
             continue
         kind = "different" if path.is_file() else "missing"
         drift.append(f"{kind}: {path.relative_to(root).as_posix()}")
         if not check:
+            unlink_symlink(root, path)
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(content, encoding="utf-8")
 
@@ -192,10 +235,15 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     for line in drift + errors:
         print(line)
     if check and drift:
-        print(
-            f"Generated files are out of date. To fix: {FIX}. An edit made only in "
-            f"`{TARGET}` is overwritten: move it to `{SOURCE}` first."
-        )
+        print("Generated files are out of date. Run `just agents-sync` and commit the result.")
+        paths = [line.split(": ", 1)[1] for line in drift]
+        if any(path.startswith(f"{TARGET}/") for path in paths):
+            print(
+                f"Edit shared skills in `{SOURCE}`: edits to their copy in `{TARGET}` "
+                "are overwritten."
+            )
+        if any(path.startswith(".codex/agents/") for path in paths):
+            print(f"Roles are edited in `{TARGET}/<role>/SKILL.md`.")
     if errors or (check and drift):
         return 1
     print(

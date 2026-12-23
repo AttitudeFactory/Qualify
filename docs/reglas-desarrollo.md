@@ -83,7 +83,7 @@ Un PR que solo cambia documentos sigue un camino corto: `qualify-docs-pr`.
 | Hacer merge con CI en verde | Secretos nuevos o cambiados en producción |
 | Desplegar por el camino documentado y verificar | Volver a una versión anterior, restaurar un respaldo, borrar datos, tocar el proxy compartido o reiniciar fuera de un despliegue |
 
-Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas. `.claude/skills/` es la fuente única y la otra copia se genera: edita en `.claude/skills` y corre `just agents-sync`. El CI falla si difieren.
+Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas. `.claude/skills/` es la fuente única de las skills compartidas: edita ahí, corre `just agents-sync` y sube también la copia generada. Los roles se editan en `.agents/skills/` ([`equipo-agentes.md`](equipo-agentes.md)). El CI falla si algo quedó sin regenerar.
 
 ## 4. Hacia un equipo agéntico
 

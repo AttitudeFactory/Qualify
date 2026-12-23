@@ -74,7 +74,7 @@ jobs:
       # --- docs-only PRs: not a `paths-ignore`, on purpose. A skipped workflow would leave
       # `test` unreported (`just merge` refuses) and would skip the per-PR gitleaks scan, and a
       # secret pasted into docs/ is still a leak. Instead every other job is skipped and `test`
-      # reports green after gitleaks alone. Code and tests do not read what is under these
+      # reports green after `scope` alone (gitleaks and the generated-skills check). Code and tests do not read what is under these
       # paths, except the files in `tested` below (found by grepping the tests and the offline
       # scripts for reads under docs/ and .claude/): those count as code. CLAUDE.md is read too
       # (test_whatsapp_worker.py), so it is NOT in `docs`. `--no-renames`: code moved into docs/
