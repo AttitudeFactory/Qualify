@@ -18055,6 +18055,7 @@ class CreativeState(StyleGate, rx.State):
     def clear_carried_text(self) -> None:
         """«Borrarlo»: the last piece's text leaves the field (and its «Deshacer»)."""
         self._set_context_text("")
+        self._scene_source, self._round_source = {}, {}  # and who wrote it
         self._forget_context_versions()
         self.carried_text_kind = ""
 
@@ -18805,7 +18806,7 @@ class CreativeState(StyleGate, rx.State):
     _context_rejected: list[str] = []
     _context_rejected_for: str = ""
     #: m-25192166: where the text of the flyer's scene comes from once a card was chosen:
-    #: what the owner typed (`typed`), what is of both (`unsure`) and what the AI wrote
+    #: what the owner had typed (`typed`), what was of both (`unsure`) and what the AI wrote
     #: (`proposed`). Empty: every word is the owner's. It stays with the text when the cards
     #: go; `_round_source` is that of the original the cards were written from.
     _scene_source: dict[str, list[str]] = {}
@@ -18839,7 +18840,8 @@ class CreativeState(StyleGate, rx.State):
         return True
 
     def _scene_owned(self) -> dict[str, list[str]]:
-        """`_scene_source` with what the owner wrote in the field since a card was chosen."""
+        """Who wrote what the field says now. `_scene_source` only tells whose words are whose:
+        what the owner took out of the field is of no publication."""
         source, text = self._scene_source, self.ad_scene_prompt.strip()
         if not source:
             return {"typed": [text] if text else [], "unsure": [], "proposed": []}

@@ -49,7 +49,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from qualify_creative.layer_spec.text_rules import claims_in, tokens
+from qualify_creative.layer_spec.text_rules import claims_in, price_problem, tokens
 
 from qualify_api.creative.image_pipeline.style_check import promises, stated_words
 from qualify_api.creative.image_pipeline.style_unit_labels import (
@@ -68,6 +68,8 @@ _WARNS_OF = frozenset({WARNING, UNLABELLED["tipo"]})
 _ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".split())
 #: what may join the words of a title without saying more
 _JOINERS = _ARTICLES | {"y", "e", "de", "del"}
+#: what follows the name of a thing, and never a quality before it
+_ABOUT = frozenset("de del con en sobre y e".split())
 
 UNREAD = "the owner's sentences were not labelled by both models"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
@@ -186,8 +188,11 @@ class Reading:
 
     def subject(self) -> str:
         """What the first scene that the owner describes is of, in the words that both models
-        copied; "" without one."""
-        return next((said for g in self.groups if g.typed and g.scene for said in g.says), "")
+        copied; "" without one. Of a scene that a model may have written, only the thing: «Collar»
+        of «Collar de oro»."""
+        scenes = [(g.sure, said) for g in self.groups if g.typed and g.scene for said in g.says]
+        proven = [said for sure, said in scenes if sure]
+        return next(filter(None, [*proven, *(_thing(said) for _, said in scenes)]), "")
 
     def copied_in(self, text: str) -> tuple[int, ...]:
         """The groups that a text is, whole, word for word and in the owner's order; () when it
@@ -336,6 +341,17 @@ def _bare(text: str) -> list[str]:
     return words
 
 
+def _thing(subject: str) -> str:
+    """The thing that a subject names, without what it says of it; "" when its words do not tell
+    which one that is («deliciosa torta», «torta recién horneada»)."""
+    words = subject.split()
+    at = len(words) - len(_bare(subject))
+    if at + 1 < len(words) and words[at + 1].casefold() not in _ABOUT:
+        return ""
+    thing = " ".join(words[: at + 1])
+    return "" if _says_more(thing) else thing
+
+
 def _asked(unit: Unit, writer: Mapping[str, Any], reader: Mapping[str, Any]) -> str:
     """The words of an order to us that both models say the piece may have; "" when they do not
     give the same ones, or they are not the owner's."""
@@ -355,11 +371,14 @@ def _says_more(text: str) -> bool:
     """Whether a sentence that describes an image also tells the customer something: an offer, a
     figure, a day, a delivery, a warning. In doubt it does."""
     words = " ".join(tokens(text))
+    # «un sol de verano» is no amount, and «a cinco mil pesos» is one without its articles too
+    amounts = " ".join(w for w in tokens(text) if w not in _ARTICLES)
     return bool(
         any(c.isdigit() for c in words)
         or _WARNING_WORDS.search(words)
         or claims_in(text, product_names=[]).types
         or promises(text, [])
+        or price_problem(amounts)
     )
 
 
@@ -419,7 +438,9 @@ def read_units(
         both = [(a[i], reader[i]) for a in writer if a is not None]
         if scene:
             asks = [_shared(unit, mine["palabras"], theirs["palabras"]) for mine, theirs in both]
-            says = (min(asks, key=len),) if all(asks) else ()
+            # a sentence of one word tells no scene: «Prueba» is not the theme of a piece
+            tells = all(asks) and len(stated_words(unit.text)) > 1
+            says = (min(asks, key=len),) if tells else ()
         else:
             asks = [_asked(unit, mine, theirs) for mine, theirs in both]
             only = kinds <= {FOR_US, SCENE}  # with only one of them, it is an order to us

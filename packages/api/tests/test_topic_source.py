@@ -14,6 +14,8 @@ from qualify_api.creative.topic_source import owned, topic_words
 
 PRODUCT = AngleProduct(uuid4(), "Jugo de mango")
 TYPED = "Jugo de mango. No apto para diabéticos."
+#: of the model's, about something that they typed: of both
+ABOUT = "Un jugo de mango bien frío, hecho con fruta orgánica del Tolima."
 CARD = "Un jugo de mango bien frío, hecho con fruta orgánica del Tolima. Ideal para la tarde."
 
 
@@ -24,21 +26,29 @@ def _owned(field: str, **over: Any) -> tuple[tuple[str, ...], tuple[str, ...]]:
 @pytest.mark.parametrize(
     ("field", "typed", "unsure"),
     [
-        (CARD, (TYPED,), ()),  # a card as it is: only what it was written from
-        (f"{CARD} Pide por WhatsApp.", (TYPED, "Pide por WhatsApp."), ()),
+        (CARD, (), (ABOUT,)),  # a card as it is
+        (f"{CARD} Pide por WhatsApp.", ("Pide por WhatsApp.",), (ABOUT,)),
+        (f"{CARD} No apto para diabéticos", ("No apto para diabéticos",), (ABOUT,)),  # back again
+        ("Ideal para la tarde.", (), ()),
         # changed in part: «fruta orgánica» is still the model's
         (
             "Un jugo de mango con fruta orgánica de mi finca. Ideal para la tarde.",
-            (TYPED,),
+            (),
             ("Un jugo de mango con fruta orgánica de mi finca.",),
         ),
-        ("Orgánica del Tolima.", (TYPED,), ("Orgánica del Tolima.",)),
+        ("Orgánica del Tolima.", (), ("Orgánica del Tolima.",)),
         ("Abrimos el domingo.", ("Abrimos el domingo.",), ()),  # nothing of the card is left
         ("", (), ()),
     ],
 )
 def test_only_what_the_owner_wrote_is_theirs(field: str, typed: Any, unsure: Any) -> None:
     assert _owned(field) == (typed, unsure)
+
+
+def test_what_was_of_both_still_is_only_while_it_is_there() -> None:
+    old = "Un vaso de cacao orgánico en mi casa."
+    assert _owned(f"{old} Abrimos hoy.", unsure=(old,)) == (("Abrimos hoy.",), (old,))
+    assert _owned("Abrimos hoy.", unsure=(old,)) == (("Abrimos hoy.",), ())
 
 
 def test_with_no_proposal_every_word_is_the_owner_s() -> None:

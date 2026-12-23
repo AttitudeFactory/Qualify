@@ -495,14 +495,17 @@ lo que sigue es *(nuestro)*.
   lleve.
 - **El encargo dice quién escribió el tema** (`content_briefs.media`, claves `topic_typed` y
   `topic_unsure`; sin migración). Lo que el dueño escribió es suyo con producto o sin él: prueba datos y
-  sus advertencias van enteras o sale el aviso. Lo que propuso un ángulo, o una versión de «Mejorar mi
-  texto», no prueba nada; si el dueño la cambia, solo es suyo lo que escribió. Una frase mezclada, o
-  todo el tema de un encargo anterior a esto, no prueba nada, pero una advertencia que traiga se trata
-  como suya (`creative/topic_source.py`).
+  sus advertencias van enteras o sale el aviso. **Solo cuenta lo que dice el texto al crear la
+  publicación:** lo que borró, o no está en la tarjeta que eligió, no se imprime. Lo que propuso un ángulo,
+  o una versión de «Mejorar mi texto», no prueba nada; si el dueño la cambia, solo es suyo lo que
+  escribió. Una frase mezclada, una de la tarjeta sobre algo que él había escrito, o todo el tema de un
+  encargo anterior a esto, no prueba nada, pero una advertencia que traiga se trata como suya
+  (`creative/topic_source.py`).
 - **Una escena da el tema, no datos.** Sin foto propia, la pantalla pide «Qué se ve, dónde y cómo se
   siente». Si los dos modelos dicen que una frase es una escena (`escena`), la pieza sale con el estilo y
   un título sobre su asunto: las palabras que ambos copiaron de la frase, comprobadas por el código, que
-  también son el título seguro. Si solo lo dice uno, es un encargo como antes. Si la frase trae además algo
+  también son el título seguro. Si no consta que la escribió él, el título seguro es solo la cosa:
+  «Collar», no «Collar de oro»; si no se distingue cuál es, no hay título. Si solo lo dice uno, es un encargo como antes. Si la frase trae además algo
   para el cliente («…, 2x1 hoy»), la cuenta el diseño de siempre, para no perderlo. Los encargos y las
   pruebas siguen en `nothing_to_tell`.
 - **Las propuestas de estilo conservan su revisión** (`revision-estilo-v4`), byte por byte la que pasó

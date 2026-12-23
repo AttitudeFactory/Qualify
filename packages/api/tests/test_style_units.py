@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -506,6 +507,8 @@ def test_it_is_an_order_when_only_one_model_calls_it_a_scene(kinds: tuple[str, s
         ("Una familia almorzando, no apta para niños.", True),
         ("Una bandeja de galletas, contienen nueces.", True),
         ("Una mesa con helados, este viernes.", True),
+        ("Un plato de arepas a cinco mil pesos.", True),
+        ("Un sol de verano en la playa.", False),
         ("Dos vasos de jugo sobre una mesa de madera.", False),
         ("Tres amigas riendo en una terraza, al atardecer.", False),
         (SCENE, False),
@@ -517,6 +520,38 @@ def test_a_scene_that_tells_the_customer_something_is_not_lost(text: str, more: 
     request, piece = _idea(text, "Un rato|para ti")
     result, _ = _run(request, piece, labels=_both(a_label("escena", said)))
     assert (result.fallback_reason == LOST) is more
+
+
+@pytest.mark.parametrize(
+    ("said", "thing"),
+    [
+        ("un collar de oro", "Un collar"),
+        ("collar de oro", "Collar"),
+        ("una taza", "Una taza"),
+        ("una torta recién horneada", None),  # which word is the thing, the code cannot tell
+    ],
+)
+def test_the_safe_title_of_an_unproven_scene_is_only_the_thing(said: str, thing: Any) -> None:
+    """A brief that does not say who wrote its topic, or a sentence of both: whatever the theme
+    says of the thing is not printed without proof."""
+    text = f"{said.capitalize()} sobre una mesa clara, con luz de tarde."
+    request, piece = _idea("", "Hecho a mano|en Nariño")
+    claims = lambda asked: _check(asked, ("Hecho a mano", "Nariño"))  # noqa: E731
+    label = _both(a_label("escena", said))
+    proven = replace(request, owner_words=(text,), unsure_words=())
+    title = _run(proven, piece, piece, labels=label, check=claims)[0].written["idea.title"]
+    if thing:  # what they did type is said as they do
+        assert title.replace("|", " ").casefold() == said
+    unsure = replace(request, owner_words=(), unsure_words=(text,))
+    result, _ = _run(unsure, piece, piece, labels=label, check=claims)
+    assert (result.written.get("idea.title") or "").replace("|", " ") == (thing or "")
+    assert (result.recipe is None) is (thing is None)
+
+
+@pytest.mark.parametrize("text", ["Prueba", "Test.", "Una prueba."])
+def test_one_word_alone_is_no_theme(text: str) -> None:
+    said = text.strip(".")
+    assert _scene(text, said, said).subject() == ""
 
 
 def test_what_a_model_may_have_written_proves_nothing_but_warns() -> None:
