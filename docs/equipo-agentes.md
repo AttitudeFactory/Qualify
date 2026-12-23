@@ -73,7 +73,7 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 |---|---|---|---|
 | `backend-engineer` | opus | `packages/api/` (salvo creative/catalog/stock/canva), `packages/shared/`, `packages/scraper/`, `migrations/postgres/` (todas) | context, pr, dev-env, migration |
 | `creative-engineer` | opus | `packages/creative/`, `packages/render/`, `qualify_api.{creative,catalog,stock,canva}` | context, pr, dev-env, copy-es, measure |
-| `reflex-ui-engineer` | opus | `Qualify/`, `assets/`, `rxconfig.py`, E2E | context, pr, dev-env, copy-es |
+| `reflex-ui-engineer` | opus | `Qualify/`, `assets/`, `rxconfig.py`, E2E | context, pr, dev-env, copy-es, reflex |
 | `platform-engineer` | opus | `deploy/`, `.github/`, `infra/`, `docker-compose*.yml`, `justfile` | context, pr, dev-env, prod-ops |
 | `data-scientist-fde` | opus | `packages/models/`, `packages/api/evals/`, `docs/modelos-generativos/` | context, pr, dev-env, measure, business-decisions |
 | `principal-architect` | opus | `docs/arquitectura.md`, `docs/adr-*.md`, `AGENTS.md` | context, pr, migration, history, business-decisions |
@@ -105,6 +105,7 @@ Los nueve agentes de área precargan además `durable-findings`. `product-owner`
 | `qualify-dev-env` | Recetas `just`, tests, trampas del venv, workers que actúan de verdad | Ingenieros |
 | `qualify-migration` | Revisiones Alembic con RLS, numeración, reversibilidad | backend, architect |
 | `qualify-copy-es` | Textos para clientes en español sin anglicismos | creative, UI, ux |
+| `qualify-reflex` | Guía de Reflex: documentación oficial, correr y compilar la app, prácticas de estado y eventos, cómo corre en producción | UI; quien edite `Qualify/`, `assets/` o `rxconfig.py` |
 | `qualify-ux` | Lista de chequeo de experiencia: beneficios en vez de funcionalidades, palabras prohibidas, pasos cortos por dominio, accesibilidad y celular, cómo reportar en un PR | ux, UI |
 | `qualify-measure` | Golden sets, evals, costo, documentar cada prueba de modelo | datasci, creative |
 | `qualify-prod-ops` | Producción, despliegues, secretos, incidentes | platform |

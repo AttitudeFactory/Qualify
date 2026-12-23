@@ -39,19 +39,27 @@ Append `.md` to a page URL (without the trailing slash) for plain Markdown;
 - Other sessions run servers too: pick a free port (`--frontend-port`, `--backend-port`) and
   stop only the process you started.
 - Compile check, no server: `just ci-compile`. It catches broken imports and pages that pytest
-  never loads; run it after any change to a page or component.
+  never loads; run it after any change to a page or component. In a worktree without its own
+  venv it fails, and pointing `UV_PROJECT_ENVIRONMENT` at the main venv imports the main
+  checkout's `packages/*`, so the verdict can be wrong either way. Use:
+  `PYTHONPATH=$PWD:$(ls -d $PWD/packages/*/src | paste -sd: -) <main checkout>/.venv/bin/python .github/scripts/reflex_compile_check.py`
 - Reload: the dev server reloads on save. Restart it after changing `.env` or dependencies.
 - Debug: read the server terminal (`--loglevel debug` for more) and the browser console, then
   look at the screen itself. Browser tests: `just e2e`.
 
 ## Practices
 
-- **Flat, small states.** Inherit `rx.State` directly; inherit another state only when the child
-  needs the parent for most of its events, because loading the child loads the parent. For an
-  occasional read use `await self.get_state(Other)`.
-- **A new feature gets its own State.** `CreativeState` (`Qualify/creative_state.py`, more than
-  21,000 lines) is already loaded and locked whole for each of its events; do not grow it. A
-  `mixin=True` class splits the file but adds its vars to the state that uses it.
+- **A separate State does not avoid blocking today.** With the disk manager we run, an event
+  loads the tab's whole state tree (from memory, else disk) under one lock per tab, and the
+  tab's normal events run one at a time, whichever State owns them. Only background events free
+  the tab.
+- **Flat, small states still pay off.** A new feature gets its own State inheriting `rx.State`:
+  files stay maintainable, each save rewrites only the states that changed (smaller copies), and
+  Redis, if we move to it, can load them separately. Inherit another state only when the child
+  needs the parent for most of its events; for an occasional read use
+  `await self.get_state(Other)`. Do not grow `CreativeState` (`Qualify/creative_state.py`, more
+  than 21,000 lines). A `mixin=True` class splits the file but adds its vars to the state that
+  uses it.
 - **Long or external work runs in `@rx.event(background=True)`.** A normal event holds the tab's
   state, so the screen stops answering until it ends. Take `async with self:` only to read or
   write state, never around the slow call, and re-check after it that the answer still applies.
@@ -61,10 +69,11 @@ Append `.md` to a page URL (without the trailing slash) for plain Markdown;
   `_off_loop` in `Qualify/tiktok_provider.py:50`.
 - **Computed vars stay cached** (the default). `@rx.var(cache=False)` runs on every state update:
   use it only when the value reads something the dependency tracking cannot see (a backend-only
-  plan, the clock) and say so in the docstring. A page load computes every frontend computed var
-  of every state, so keep them cheap and do not let them raise.
+  plan, the clock) and say so in the docstring. A new tab computes every frontend computed var
+  of every state (a later hydrate reuses cached values), so keep them cheap and do not let them
+  raise.
 - **`rx.memo` only where you measured slowness** that it fixes: it adds a module and a prop
-  contract (every parameter typed `rx.Var[...]`) for no gain elsewhere.
+  contract (every parameter typed `rx.Var[...]` or `rx.RestProp`) for no gain elsewhere.
 - **Background events are not a queue.** A restart or deploy loses them, with no retry. Work that
   is paid, slow or must finish is a row in a Postgres queue with a worker.
 - **Backend-only vars** (leading underscore) for what the browser must not receive.
@@ -83,7 +92,8 @@ One direction: screen → provider → service in `qualify_api` → `qualify_sha
 Business rules live in the service. Some `Qualify/` modules still open the database: that is
 debt, do not copy it (`test_ui_database_sanctity.py` blocks new ones).
 
-Look: `docs/design-system.md` and `Qualify/ui/`. Flows: `qualify-ux`. Text a client reads:
+Look: `docs/design-system.md` (§9.1 for new screens), the living guide at `/design` and
+`Qualify/ui/`. Flows: `qualify-ux`. Text a client reads:
 `qualify-copy-es`.
 
 ## Production

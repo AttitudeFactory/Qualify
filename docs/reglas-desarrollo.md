@@ -6,7 +6,7 @@ Para toda persona o agente que escribe código en este repositorio, con cualquie
 
 Si un documento y el código no coinciden, manda el código. Avisa de la diferencia o corrígela en el mismo PR.
 
-**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env` y activa ahí `QUALIFY_AUTH_FAKE=1` y `QUALIFY_SIGNUP_OPEN=1` (entrar sin Supabase ni invitación; nunca en producción) y `QUALIFY_CALENDAR_WORKER=off` (si no, la app publica de verdad lo programado). Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Crea tu usuario en `http://localhost:3000/registro`. Trampas conocidas: `qualify-dev-env`. Antes de tocar pantallas, lee la guía `qualify-reflex`: viene con el repositorio y no hay que instalar nada.
+**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env` y activa ahí `QUALIFY_AUTH_FAKE=1` y `QUALIFY_SIGNUP_OPEN=1` (entrar sin Supabase ni invitación; nunca en producción) y `QUALIFY_CALENDAR_WORKER=off` (si no, la app publica de verdad lo programado). Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Crea tu usuario en `http://localhost:3000/registro`. Trampas conocidas: `qualify-dev-env`. Antes de tocar pantallas, lee la guía `qualify-reflex` (`.claude/skills/qualify-reflex/SKILL.md`): viene con el repositorio y no hay que instalar nada.
 
 **Qué es una skill.** Los nombres como `qualify-pr` son guías de procedimiento en `.claude/skills/<nombre>/SKILL.md`. Si no usas una herramienta de IA, ábrelas como cualquier documento.
 
