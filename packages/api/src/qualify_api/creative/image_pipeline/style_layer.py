@@ -199,6 +199,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
 )
 from qualify_api.creative.image_pipeline.style_units import (
     IN_LINES,
+    ONLY_FOR_US,
     WARNED,
     Group,
     Reading,
@@ -1030,6 +1031,7 @@ def _is_a_date(claim: str, text: str) -> bool:
     )
 
 
+_NOT_READ = "not checked"
 _LEAVES_OUT = "it gives a day of the owner's: it goes only with all they wrote for the customer"
 #: What `free_text_problems` calls an amount of money.
 _PRICES = frozenset({"currency", "price figure"})
@@ -1443,6 +1445,43 @@ def _only_the_thing(answer: _Answer, rules: _Rules, phrases: dict[str, Any]) -> 
             if not (rules.slot(slot, title) or _refused(answer.offer, alone, rules, read)):
                 answer.texts, phrases[name] = {**answer.texts, **alone}, read[name]
                 break
+
+
+def _is_of_the_words(why: Collection[str]) -> bool:
+    """Whether a text was refused for how it says something, and not for what may not be said: a
+    warning that is not there, something private, a day without the rest, or a text nobody read."""
+    return bool(why) and not {WARNED, ONLY_FOR_US, _LEAVES_OUT, _NOT_READ}.intersection(why)
+
+
+def _in_their_words(
+    answer: _Answer, rules: _Rules, phrases: dict[str, Any], refused: Mapping[str, str]
+) -> None:
+    """The owner's own sentence, whole and alone, where the model said it in other words and that
+    text was refused (`refused`, by slot): the first of theirs that the piece does not have, has
+    words of that text, fits there and passes every rule beside the rest. Without one the slot is
+    left out and the owner is told, as always. No model is asked."""
+    reading = rules.reading
+    if reading is None or reading.unread:
+        return
+    for slot in answer.offer.slots.of(SlotKind.BODY):
+        said = stated_words(refused.get(slot.path, ""))
+        if not said or (answer.texts.get(slot.path) and slot.path not in answer.problems):
+            continue
+        drawn = {**answer.texts, **answer.ribbons}
+        drawn = {p: t for p, t in drawn.items() if t and p not in answer.problems}
+        for i in reading.left_out(strings_in({**answer.offer.server, **drawn})):
+            group, whole = reading.groups[i], reading.groups[i].text
+            if not group.tells or group.warns or not said & stated_words(whole):
+                continue
+            # every sentence is taken as a claim, as in `_saved_description`
+            listed = {whole: [{"frase": part, "tipo": ""} for part in sentences_in(whole)]}
+            beside = {**drawn, slot.path: whole}
+            if rules.slot(slot, whole) or _refused(answer.offer, beside, rules, listed | phrases):
+                continue
+            phrases.setdefault(whole, listed[whole])
+            answer.texts = {**answer.texts, slot.path: whole}
+            answer.problems.pop(slot.path, None)
+            break
 
 
 def _capital(text: str) -> str:
@@ -2443,15 +2482,19 @@ def _write(
             ours = text not in result.phrases and not rules.is_copy(text)
             if text and ours and kept[slot.path] != _safe_title(answer.offer, rules):
                 answer.ribbons.pop(slot.path, None)
-                answer.problems[slot.path] = ["not checked"]
+                answer.problems[slot.path] = [_NOT_READ]
                 del kept[slot.path]
         for path, why in _refused(answer.offer, kept, rules, result.phrases).items():
             if answer.ribbons.pop(path, None) is None:
                 answer.problems[path] = why
         _only_the_thing(answer, rules, result.phrases)
+        for slot in answer.offer.slots.of(SlotKind.BODY):
+            if _is_of_the_words(answer.problems.get(slot.path, ())):
+                refused[slot.path] = _joined(slot, answer.texts[slot.path])
         return answer
 
     answers: list[_Answer] = []  # the last one first; only texts already checked
+    refused: dict[str, str] = {}  # what a model wrote in a slot that a rule left empty
     unread: _Answer | None = None  # the last one that reached the check
     failed = ""
     try:
@@ -2520,6 +2563,8 @@ def _write(
     if unread is not None and (untold := _untold(unread.offer, rules)):
         result.check_failed = failed or None
         return failed or untold
+    for answer in answers:  # after the last turn: what is asked of a model is always the same
+        _in_their_words(answer, rules, result.phrases, refused)
     if any(_accept(result, request, answer, rules) for answer in answers):
         return None
     if unread is None:
@@ -2530,7 +2575,7 @@ def _write(
     else:
         result.check_failed = failed
         everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
-        last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, ["not checked"]))
+        last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, [_NOT_READ]))
     title, slots = _safe_title(last.offer, rules), last.offer.slots.of(SlotKind.HEADLINE)
     alone = bool(rules.reading and rules.reading.unplaced())
     if alone:

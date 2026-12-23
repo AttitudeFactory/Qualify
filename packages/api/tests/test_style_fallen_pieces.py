@@ -26,6 +26,7 @@ from qualify_api.creative.image_pipeline.style_check import stated_words
 from qualify_api.creative.image_pipeline.style_fallen import denied_words
 from qualify_api.creative.image_pipeline.style_layer import (
     OwnerWords,
+    left_out,
     warnings_unsaid,
 )
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -50,8 +51,9 @@ from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are
     no_generation,
     on,
 )
-from .test_style_layer import a_label
+from .test_style_layer import _run, a_label
 from .test_style_lost_sentences import OFFER, TABLE, _all, _by, _written
+from .test_style_units import _idea
 
 MIXED = f"{TABLE}, y {OFFER}"
 PRINTED = "Los lunes, la segunda copa va por la casa"
@@ -353,3 +355,83 @@ def test_one_more_call_is_one_turn(monkeypatch) -> None:
     assert result.repairs == 0
     with pytest.raises(LayerError):
         _run_layer(_request(once=True), _response(None))
+
+
+# -- the owner's sentence where the model said it in other words ---------------------------------
+
+SEWN = "Las entregamos cosidas, no pegadas."
+THESIS = "Encuadernamos tesis universitarias en tapa dura."
+
+
+def _said_again(
+    topic: str, text: str, label: Any = None, **more: Any
+) -> tuple[Any, Any, list[str]]:
+    """What the image says in its text, the piece, and what is quoted to the owner."""
+    request, result, client = _written(topic, text, label or _all("cliente"))
+    left = left_out(request, result.recipe, result.content, result.labels) if result.recipe else []
+    return result.written.get("idea.text"), result, [one["text"] for one in left]
+
+
+def test_a_sentence_said_in_other_words_is_printed_as_they_wrote_it() -> None:
+    text, result, left = _said_again(THESIS, "Encuadernamos tus tesis del mundo entero.")
+    assert text == THESIS and left == []
+    assert "idea.text" not in result.why_dropped
+
+
+def test_only_one_sentence_goes_and_the_other_is_quoted() -> None:
+    """They are never joined by us, though here both would fit."""
+    text, _result, left = _said_again(
+        f"{THESIS} {SEWN}", "Encuadernamos tesis universitarias y las entregamos cosidas."
+    )
+    assert text == THESIS and left == [SEWN]
+
+
+def test_it_costs_no_other_call_and_the_requests_are_the_same() -> None:
+    reworded = "Encuadernamos tus tesis del mundo entero."
+    _request, result, client = _written(THESIS, reworded, _all("cliente"))
+    assert result.repairs == 0 and result.written["idea.text"] == THESIS
+    _request, _result, whole = _written(THESIS, THESIS, _all("cliente"))
+    assert len(client.requests) == len(whole.requests)
+
+
+@pytest.mark.parametrize(
+    ("topic", "text", "label"),
+    [
+        # it does not fit whole: it is never cut
+        (f"Encuadernamos tesis {'muy ' * 60}largas.", "Encuadernamos tus tesis en Marte.", None),
+        # hours that they did not save
+        ("Atendemos de martes a viernes.", "Atendemos siempre, de martes a viernes.", None),
+        # a note, a scene and an order are not for the customer
+        (THESIS, "Encuadernamos tus tesis en Marte.", _all("privado")),
+        (THESIS, "Encuadernamos tus tesis en Marte.", _all("escena")),
+        (THESIS, "Encuadernamos tus tesis en Marte.", _all("app")),
+        # the models do not agree
+        (THESIS, "Encuadernamos tus tesis en Marte.", _by({"Enc": ("cliente", "escena")})),
+    ],
+)
+def test_what_may_not_be_printed_stays_out(topic: str, text: str, label: Any) -> None:
+    _text, result, left = _said_again(topic, text, label)
+    assert "idea.text" not in result.written
+    if result.recipe and label is None:
+        assert left
+
+
+def test_a_day_goes_only_with_all_the_rest() -> None:
+    day = "El viernes hay taller de origami."
+    text, _result, left = _said_again(day, "Ven a hacer origami en Marte.")
+    assert text == day and left == []
+    text, _result, left = _said_again(f"{day} {SEWN}", "Ven a hacer origami en Marte.")
+    assert text is None and left == [day, SEWN]
+
+
+def test_a_text_that_can_stay_is_not_touched() -> None:
+    text, _result, _left = _said_again(f"{THESIS} {SEWN}", SEWN)
+    assert text == SEWN
+
+
+def test_a_text_that_the_model_leaves_empty_when_asked_again_is_theirs_too() -> None:
+    """The title was refused: the model is asked again, and leaves the text empty as it is told."""
+    request, first = _idea(THESIS, "La mejor|del mundo", "Encuadernamos tus tesis en Marte.")
+    _request, second = _idea(THESIS, "Un rato|para ti", "")
+    result, _client = _run(request, first, second, labels=_all("cliente"))
+    assert result.repairs == 1 and result.written["idea.text"] == THESIS

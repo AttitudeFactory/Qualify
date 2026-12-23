@@ -594,6 +594,11 @@ lo que sigue es *(nuestro)*.
   motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
+- **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
+  (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
+  demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay
+  otra llamada; se hace después del último turno, así que lo que se le pide al modelo no cambia. Si no cabe, sale y se cita, como antes.
+  Un horario escrito en la idea y no guardado sigue sin imprimirse.
 - **La imagen de siempre no promete lo que solo dice la escena** (m-25042550, `style_fallen`). Quien escribe
   los textos de hoy no sabe qué leyeron los dos modelos, y de «Un helado sin azúcar en una copa, junto a una ventana»
   sacó el título «Helado sin azúcar». Cuando una pieza pierde el estilo, el código mira sus textos: ninguno niega («sin»,

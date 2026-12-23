@@ -146,7 +146,7 @@ WARNED = (
     "about the product or uses the words of the warning: write an invitation that claims nothing, "
     "or mark the warning in `usa` and leave the text empty for it"
 )
-_ONLY_FOR_US = "it says something that the owner did not write for a customer to read"
+ONLY_FOR_US = "it says something that the owner did not write for a customer to read"
 _NOT_WHOLE = "it says in part, or in other words, what the owner asks to say: write it as they do"
 
 
@@ -882,7 +882,7 @@ class Reading:
             stated -= {w for x in said for w in stated_words(x)}
             closed = (g for g in self.groups if not g.readable or g.of_another)
             if any(stated & stated_words(" ".join(g.parts)) for g in closed):
-                out[slot] = _ONLY_FOR_US
+                out[slot] = ONLY_FOR_US
         return out
 
 
