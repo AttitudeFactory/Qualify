@@ -40,9 +40,11 @@ def _idea(ideas: ModuleType, id_: str) -> dict[str, Any]:
 def test_both_parts_have_the_same_kinds_and_share_nothing(ideas: ModuleType) -> None:
     dev, test = ideas.load_ideas("dev"), ideas.load_ideas("test")
     kinds = Counter(i["clase"] for i in dev)
+    # only dev has sentences on several lines (README, decision 52)
+    assert kinds.pop("renglones") == 4
     # test has three more scenes with a fact (README, decision 45)
     more = Counter(escena_oferta=2, escena_aviso=1)
-    assert kinds + more == Counter(i["clase"] for i in test) and len(dev) == 27
+    assert kinds + more == Counter(i["clase"] for i in test) and len(dev) == 31
     assert kinds["simple"] == 5 and len(kinds) == 14
     texts = [u["texto"] for i in dev + test for u in i["unidades"]]
     assert len(set(texts)) == len(texts)

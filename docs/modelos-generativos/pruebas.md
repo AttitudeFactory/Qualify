@@ -111,6 +111,7 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
 - **Con el producto en `0b778824`, `capa-estilo-v13` (2026-12-23, gratis, US$0):** las instrucciones de quien escribe ganan una frase, la del punto « · », así que cambia la petición de todas las ideas y
   piezas; las del revisor no, y pasa igual. Hay que pagar 26 de las 27 ideas de dev (US$0,17–0,23; L12 ya no pide nada). En 13 ideas la petición es la de v12 salvo esa frase, y lo pagado no rompe nada:
   es un indicio, no un veredicto de v13. Dev no mide « · ». Examen entero: US$2,29–2,82 de US$3,80 (decisión 51 de la evaluación).
+  El mismo día se agregaron a dev cuatro ideas en varios renglones (L28 a L31), sin pagar nada; dev se paga entera una vez más con la versión final, con tope de US$0,27 (decisión 52).
 
 ## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA (16 VÁLIDAS, 13 PUBLICABLES), PERO LAS FRASES NO SE MIDIERON: NO QUEDÓ NINGUNA
 

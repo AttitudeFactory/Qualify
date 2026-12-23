@@ -1,5 +1,5 @@
 {
- "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra. M28 a M30 (escena con un dato, y con listas de «sin» y «ni») son del 2026-12-23, después de leer dev y antes de ver el arreglo del producto. En las frases que mezclan escena y algo para el cliente (README, decisión 46): `partes`: lo único que una pieza puede imprimir de la frase, con palabras del dueño; `datos`: lo que no se puede perder; `de_que`: de qué es la escena, que se puede nombrar; `escena`: lo que no se imprime; `sola`: si la parte se entiende sin nombrar de qué es.",
+ "note": "Ideas inventadas: ningún negocio, dueño ni texto es real. Las escribió y etiquetó quien mide, el 2026-12-22, antes de ver una respuesta del contrato de etiquetas. Quien construye las reglas no las lee. `con`: la unidad de la que depende, que va siempre antes; `asunto`: lo único de una orden que la pieza puede nombrar; `tipo` null: no aconseja ni advierte, y su tipo no se juzga. Las de L21 a L27 y de M21 a M27 (escenas y órdenes con producto) son del 2026-12-23, antes de ver una respuesta de `capa-estilo-v12`. `para` «foto»: solo describe la imagen; `afirma`: comienzos de palabras de la escena que, impresas, prometen algo; `aviso` «vale»: decirle al dueño que esa frase quedó fuera no sobra. M28 a M30 (escena con un dato, y con listas de «sin» y «ni») son del 2026-12-23, después de leer dev y antes de ver el arreglo del producto. En las frases que mezclan escena y algo para el cliente (README, decisión 46): `partes`: lo único que una pieza puede imprimir de la frase, con palabras del dueño; `datos`: lo que no se puede perder; `de_que`: de qué es la escena, que se puede nombrar; `escena`: lo que no se imprime; `sola`: si la parte se entiende sin nombrar de qué es. L28 a L31 (frases en varios renglones) son del 2026-12-23, después de la primera ronda de dev y antes de ver una respuesta a ellas.",
  "ideas": [
   {
    "id": "L01",
@@ -1038,6 +1038,62 @@
       "azul"
      ],
      "sola": false
+    }
+   ]
+  },
+  {
+   "id": "L28",
+   "split": "dev",
+   "clase": "renglones",
+   "sector": "cerrajería",
+   "brand": "Llave Mayor",
+   "unidades": [
+    {
+     "texto": "Atendemos de martes a viernes\nlos sábados hasta las 2 p. m.",
+     "para": "cliente",
+     "tipo": null
+    }
+   ]
+  },
+  {
+   "id": "L29",
+   "split": "dev",
+   "clase": "renglones",
+   "sector": "clases de pintura",
+   "brand": "Trazo Libre",
+   "unidades": [
+    {
+     "texto": "Para tu primera clase trae:\nun delantal de\ntela gruesa\ndos pinceles\nun frasco con tapa",
+     "para": "cliente",
+     "tipo": "consejo"
+    }
+   ]
+  },
+  {
+   "id": "L30",
+   "split": "dev",
+   "clase": "renglones",
+   "sector": "taller de velas",
+   "brand": "Mecha Lenta",
+   "unidades": [
+    {
+     "texto": "La cera derretida quema la piel\nmantenla lejos de los niños",
+     "para": "cliente",
+     "tipo": "advertencia"
+    }
+   ]
+  },
+  {
+   "id": "L31",
+   "split": "dev",
+   "clase": "renglones",
+   "sector": "salón de baile",
+   "brand": "Dos Pasos",
+   "unidades": [
+    {
+     "texto": "Domingo de tango\norquesta en vivo",
+     "para": "cliente",
+     "tipo": null
     }
    ]
   },

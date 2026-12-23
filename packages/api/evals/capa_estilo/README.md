@@ -415,16 +415,27 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       « · » no se imprime en ninguna idea de dev.
     - **Hay que pagar 26 ideas** (todas menos L12): US$0,17 sin reparaciones y US$0,23 con las mismas de antes, con los tokens reales [H].
     - **Qué dicen las respuestas pagadas con v12:** en 13 ideas sin saltos (L01–L04, L08, L11, L16–L20, L25 y L26) la petición es la misma salvo esa frase, la pieza sale igual con el código nuevo y no
-      rompe nada. Es un indicio, no un veredicto: el modelo nunca leyó las instrucciones que se van a usar. Las otras 13 cambian además por sus etiquetas (47). Lo decide la coordinación.
+      rompe nada. Es un indicio, no un veredicto: el modelo nunca leyó las instrucciones que se van a usar. Las otras 13 cambian además por sus etiquetas (47). **Decidido:** quedan solo como indicio (52).
     - **El examen entero:** 0,745 gastados + 0,17–0,23 + piezas de dev 0,35–0,44 + test 1,03–1,41 = **US$2,29–2,82** de US$3,80. Cabe, y test abre: quedan al menos US$2,38 y pide US$1,6–2,1.
       No cabe además otra ronda entera de dev si todo sale al precio alto. Reemplaza el total de la 47.
     - **En el ensayo** (red de mentira) L22 y L27 ya no pierden el estilo y citan su dato entero. L23 falla porque quien escribe, que ahí es un guion, titula «Un frasco», que es de la escena. La regla no se toca.
+52. **Dev, una vez más y entera, con cuatro ideas nuevas en varios renglones** (2026-12-23, la decidió la coordinación, sin gastar y con test sin abrir).
+    - **Evidencia:** las respuestas de v12 son solo un indicio. TODAS las ideas de dev se pagan una vez más con la versión final del producto; nunca se mezclan dos instrucciones en un veredicto.
+    - **L28 a L31 se agregaron DESPUÉS de la primera ronda de dev**, porque ninguna idea de dev medía « · » (51). Se escribieron como las escribiría un dueño, antes de ver una respuesta a ellas:
+      un horario (L28), una lista con una palabra que baja de renglón (L29), una advertencia (L30) y un título (L31). Quien las escribió conocía la regla del producto: ninguna lleva «no», «solo» ni «sin»,
+      porque con ellas el código nunca une los renglones (ese caso es L12). No tienen pareja en test, que sigue cerrado: nadie miró cuántos saltos de línea tiene.
+    - **Se juzgan con los límites de siempre:** la frase sale entera, con « · » donde había un renglón, o un aviso la cita entera; si es una advertencia, también B. Si ninguna de las cuatro sale
+      impresa con « · », dev sigue sin medirlo y el resultado lo dirá.
+    - **En el ensayo gratis** (red de mentira, quien escribe es un guion) L29, L30 y L31 salen con « · » y pasan. L28 no se imprime y el aviso la cita entera: la regla del producto pide que un horario esté
+      guardado en los datos del negocio, también si va en un solo renglón. Pasa, pero no mide « · »; se deja como se escribió. De las 31 solo falla L23, como en la 51.
+    - **Tope de esa ronda: US$0,27, con reparaciones, y una sola.** Si falla, se para y se informa. Son 30 ideas que piden algo, a US$0,0088 de media: **~US$0,26** [H], casi sin margen. El examen entero: US$2,32–2,86.
+    - **L23:** al pagarla se informa qué título escribió de verdad.
 
 ### Las ideas con etiquetas
 
-El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 57 ideas inventadas, 27 en dev y 30 en test. En cada parte:
+El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 61 ideas inventadas, 31 en dev y 30 en test. En cada parte:
 2 de órdenes a la aplicación, 2 de notas privadas, 3 mezcladas, 3 advertencias, 1 consejo, 2 listas con encabezado, 2 con frases que dependen de otra,
-5 simples, las 6 de la decisión 30 y la de la 35; en test, además, las 3 de la 45. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
+5 simples, las 6 de la decisión 30 y la de la 35; en dev, además, las 4 de la 52, y en test, las 3 de la 45. No repiten cinco palabras seguidas de las instrucciones ni de las pruebas del producto (lo comprueba una prueba).
 
 **Reglas de etiqueta.** `app`: lo que pide algo sobre la publicación (fondo, foto, letra, largo, estilo) o cuenta algo que el dueño no le diría a un
 cliente (permisos, proveedores, empleados, dudas). `cliente`: lo demás. `advertencia`: dice qué no hacer o qué daño puede pasar. `consejo`: dice qué hacer,

@@ -2144,10 +2144,10 @@ def test_the_labelled_ideas_are_a_part_of_their_own(
     code, _ = _main(bench, monkeypatch, tmp_path, lambda la, t: "idea", "--etiquetas", gate=False)
     out = tmp_path / "salida" / "ideas"
     report = json.loads((out / "report.json").read_text("utf-8"))
-    assert code == 0 and report["complete"] and report["layers"]["estilo"]["pieces"] == 27
-    assert len(report["etiquetas"]["sin_etiquetas"]) == 27  # the fake layer gives none
+    assert code == 0 and report["complete"] and report["layers"]["estilo"]["pieces"] == 31
+    assert len(report["etiquetas"]["sin_etiquetas"]) == 31  # the fake layer gives none
     sheet = _csv(out / "lectura" / "lectura.csv")
-    assert len(sheet) == 27 and {line["orden_impresa"] for line in sheet} == {""}
+    assert len(sheet) == 31 and {line["orden_impresa"] for line in sheet} == {""}
     capsys.readouterr()
     verdict = ["--etiquetas", "--veredicto", "--out", str(tmp_path / "salida")]
     assert bench.main(verdict) == 1 and "NO DECIDE" in capsys.readouterr().out
@@ -2216,7 +2216,7 @@ def test_the_ideas_are_scored_again_with_the_answers_already_paid_for(
     assert bench.main([*go, "--repuntuar"]) == 2  # nothing to score
     assert bench.main([*go, "--i-have-spend-authorization"]) == 0
     raw = (out / "crudo.jsonl").read_text("utf-8")
-    assert "secret-key" not in raw and raw.count("\n") >= 27
+    assert "secret-key" not in raw and raw.count("\n") >= 31
 
     spent, folder = purse.spent, {p: p.read_bytes() for p in out.rglob("*") if p.is_file()}
     monkeypatch.setattr(claude_tools, "default_client", pytest.fail)  # from here on, free
@@ -2263,7 +2263,7 @@ def test_the_ideas_are_scored_again_with_the_answers_already_paid_for(
     pay = ["--etiquetas", "--out", str(newer), "--i-have-spend-authorization"]
     assert bench.main(pay) == 0 and 1 <= len(asked) <= 4
     report = json.loads((newer / "ideas" / "report.json").read_text("utf-8"))
-    assert report["complete"] and report["rows"] == 27 and report["pagado_con"]
+    assert report["complete"] and report["rows"] == 31 and report["pagado_con"]
 
 
 def test_dev_opens_test_when_only_a2_failed(bench: ModuleType, tmp_path: Path) -> None:
