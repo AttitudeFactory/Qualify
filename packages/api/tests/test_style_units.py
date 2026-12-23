@@ -786,6 +786,8 @@ CHANGED = [
     ("No cobramos domicilio", "Cobramos domicilio"),
     ("No abrimos hoy", "No. Abrimos hoy"),
     ("No, abrimos hoy", "No abrimos hoy"),
+    ("Abrimos hoy", "No, abrimos hoy"),
+    ("Vale 1.234.567", "Vale 1234567"),
 ]
 #: The same examples for what counts as printed here and in the exam of the layer (`is_whole`).
 WHOLE = [
@@ -820,6 +822,15 @@ WHOLE = [
     ("Cobramos domicilio", ["No es la misma sin ella 😍 Cobramos domicilio"], True),
     ("Cobramos domicilio", ["No es la misma sin ella\nCobramos domicilio"], True),
     ("Cobramos domicilio", ["No es la misma sin ella - Cobramos domicilio"], True),
+    ("Una linterna", ["No olvides: una linterna"], True),
+    ("Una linterna", ["No olvides:una linterna"], True),
+    ("Abrimos a las 10:30", ["No abrimos a las 10:30"], False),
+    ("Cierra a las 6", ["No abre a las 10:30 ni cierra a las 6"], False),
+    ("Abre 8 a. m. - 5 p. m.", ["Abre 8a.m.–5p.m., ven"], True),
+    ("Llama al 300.123.4567", ["Llama al 3001234567"], True),
+    ("Vale 15 mil", ["Vale 15 | mil"], True),
+    ("No abrimos hoy", ["No | abrimos hoy"], True),
+    ("Abrimos hoy", ["Hoy no | Abrimos hoy"], True),
 ]
 
 

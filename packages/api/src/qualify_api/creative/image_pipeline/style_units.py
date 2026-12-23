@@ -122,8 +122,8 @@ def _at(there: Sequence[str], said: Sequence[str]) -> bool:
 #: «N.º», «No.» and «Nº» before a figure, which are no «no»
 _NUMBER_SIGN = re.compile(r"(?:№|\b[Nn]\.? ?[º°]\.?|\bNo\.)\s*(?=\d)")
 #: «a. m.» and «a.m.», with the full stop of a sentence that they also close, or without it
-_HALF_DAY_END = re.compile(r"\b([apAP])\. ?[mM]\.(?=\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)")
-_HALF_DAY = re.compile(r"\b([ap])\. ?m\b\.?", re.IGNORECASE)
+_HALF_DAY_END = re.compile(r"(?<![^\W\d_])([apAP])\. ?[mM]\.(?=\s+[A-ZÁÉÍÓÚÑ¿¡]|\s*$)")
+_HALF_DAY = re.compile(r"(?<![^\W\d_])([ap])\. ?m\b\.?", re.IGNORECASE)
 #: What is written apart and is one figure with its neighbour: its signs, «2 x 1», a range with any
 #: dash, and «mil», «millón», «millones», «a. m.», «p. m.» after it
 _JOINED = (
@@ -131,42 +131,49 @@ _JOINED = (
     (re.compile(r"([$€£¥#]) (?=[-+]?\d)"), r"\1"),
     (re.compile(r"(?<=\d) (?=[%‰°]|[$€£¥](?! ?\d))"), ""),
     (re.compile(r"(?<=\d) ?[x×] ?(?=\d)"), "x"),
-    (re.compile(r"(?<=\d) (?=(?:mil|millon|millones|am|pm)\b)"), ""),
+    (re.compile(r"(?<=\d) (?:\x01 )?(?=(?:mil|millon|millones|am|pm)\b)"), ""),
     (re.compile(r"(\d(?:[%°]|am|pm|mil)?) ?[-‐‑‒–—―−] ?(?=(?:us)?[$€£¥]?\d)"), r"\1-"),
-    (re.compile(r" [-‐‑‒–—―−]+ "), " . "),  # any other dash between spaces parts two sentences
+    (re.compile(r" [-‐‑‒–—―−]+ "), " \x02 "),  # any other dash between spaces is a break
 )
 _SPACED_NUMBER = re.compile(r"\+?\(?\d{1,4}\)?(?: \d{2,})+")
 _PHONE = re.compile(r"\+?[\d().-]+")
-_PARTS = ".,;:!?¡¿…"
+#: where the reach of a «no» ends: a mark that closes a sentence or a colon (not that of «10:30»,
+#: which is inside its figure), a line break, and a dash between spaces or an emoji
+_LINE, _BREAK = "\x01", "\x02"
+_ENDS = f".!?:{_LINE}{_BREAK}"
+#: what turns «No abrimos» into «No, abrimos»
+_MARKS = ".,;:!?"
 
 
 def _phone(figure: str) -> str:
     """A phone by its digits and its «+», however they are grouped."""
     digits = re.sub(r"\D", "", figure)
-    if len(digits) < 7 or not _PHONE.fullmatch(figure) or re.search(r"[.,]\d{1,2}$", figure):
+    amount = re.fullmatch(r"\d{1,3}(?:\.\d{3})+|\d+\.\d+", figure)  # «1.234.567»
+    if len(digits) < 7 or not _PHONE.fullmatch(figure) or amount:
         return figure
     return f"+{digits}" if figure.startswith("+") else digits
 
 
-def _printed(text: str) -> tuple[list[str], set[int]]:
-    """The words and figures of a text, and before which of them a sentence ends: at its marks, a
-    line break, a dash between spaces or an emoji. A figure is the whole run without spaces that
-    has a digit, its signs included."""
-    text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
+def _printed(text: str) -> tuple[list[str], set[int], set[int]]:
+    """The words and figures of a text, before which of them the reach of a «no» ends, and before
+    which there is a mark. A figure is the whole run without spaces that has a digit, its signs
+    included."""
+    text = _NUMBER_SIGN.sub("nro ", text)
     text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
     text = "".join(
-        " . " if c != "°" and unicodedata.category(c) == "So" else c
+        f" {_BREAK} " if c != "°" and unicodedata.category(c) == "So" else c
         for c in text
         if c not in "\ufe0f\u200d"
     )
-    plain = " . ".join(normalise(line) for line in text.splitlines())
+    plain = f" {_LINE} ".join(map(normalise, re.split(r"[|\r\n]+", text)))
     for joined, as_one in _JOINED:
         plain = joined.sub(as_one, plain)
     plain = _SPACED_NUMBER.sub(
         lambda m: m[0].replace(" ", "") if sum(map(str.isdigit, m[0])) >= 7 else m[0], plain
     )
     words: list[str] = []
-    parted: set[int] = set()
+    ends: set[int] = set()
+    marks: set[int] = set()
     for run in plain.split():
         if any(c.isdigit() for c in run):
             lead = re.match(r"[^\w$€£¥#+-]*", run)[0]
@@ -176,13 +183,16 @@ def _printed(text: str) -> tuple[list[str], set[int]]:
                 figure = figure[-1] + figure[:-1]
             found = [*lead, _phone(figure), *trail]
         else:
-            found = re.findall(rf"[^\W\d_]+|[{_PARTS}]", run)
+            found = re.findall(rf"[^\W\d_]+|[{_MARKS}{_LINE}{_BREAK}]", run)
         for token in found:
-            if token in _PARTS:
-                parted.add(len(words))
-            elif len(token) > 1 or token.isalnum():
+            if len(token) > 1 or token.isalnum():
                 words.append(token)
-    return words, parted
+                continue
+            if token in _ENDS:
+                ends.add(len(words))
+            if token in _MARKS:
+                marks.add(len(words))
+    return words, ends, marks
 
 
 def _prints(there: str, said: str) -> bool:
@@ -196,20 +206,20 @@ def says_whole(sentence: str, texts: Iterable[str]) -> bool:
     capitals, accents, punctuation and line breaks, with each figure and its signs whole, and
     with no «no» more or less: «No abrimos hoy» does not say «Abrimos hoy». The exam of the
     layer counts the same (`is_whole`)."""
-    said, cut = _printed(sentence)
+    said, _, cut = _printed(sentence)
     denials = NEGATIONS - {"sin"}
     for text in texts:
-        there, parted = _printed(text)
+        there, ends, marks = _printed(text)
         for at in range(len(there) - len(said) + 1):
             if not all(map(_prints, there[at : at + len(said)], said)):
                 continue
-            begin = max((i for i in parted if i <= at), default=0)
+            begin = max((i for i in ends if i <= at), default=0)
             before = there[begin:at]
             if denials.intersection(before) or before[-1:] == ["sin"]:
                 continue
             # «No, abrimos hoy» is not «No abrimos hoy»
             if not any(
-                (i + 1 in cut) != (at + i + 1 in parted)
+                (i + 1 in cut) != (at + i + 1 in marks)
                 for i in range(len(said) - 1)
                 if said[i] in denials
             ):
