@@ -596,3 +596,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:50 · PR 1083 fusionado** (Contacto): navegador SÍ (hoja `contacto`), código SÍ, UX SÍ; desplegando. En el navegador ahora: Menú y después horas.
 
 **15:56 · m-25397970, 2.ª revisión: NO** en `cb50d668`: un fallo que tumbaba la pieza en un caso raro (14 de 3.500 simuladas), nombres con un día («Café Domingo») y aperturas («Abrimos nuestra nueva sede el sábado») tomados por horarios. Las piezas sin límites salen idénticas. Corrige `a854e8631fe6e6fbb` con una lista cerrada de formas.
+
+**15:54 · Pantallas `b8479821`**: el nombre de una forma de pago se revisa solo si cambia y antes de escribir nada; 12.071 pruebas pasan. Pasada corta de código en `a85517667c72fb9d1`; faltan navegador, UX con capturas y unir main `2f1298c5` antes del PR. Aceptado: «Desde $200.000» y «Crédito 30/60/90» se siguen rechazando por tener seis cifras.
