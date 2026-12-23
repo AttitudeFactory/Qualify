@@ -1106,8 +1106,10 @@ def _warnings_at(
     offer: Offer, texts: Mapping[str, Any], rules: _Rules, phrases: Mapping[str, Any]
 ) -> dict[str, str]:
     """The slot where the warnings that the texts need fit, and what it says: after the owner's own
-    sentences where the text that needs them is, or alone in a place that nobody uses. Only for the
-    product's name do they take the place of a text of ours that could stay."""
+    sentences where the text that needs them is, or in a place that nobody uses, which takes the
+    product's warnings even when nothing needs them. There the whole description goes with them when
+    it fits, and they go alone when it does not. Only for the product's name do they take the place
+    of a text of ours that could stay."""
     reading, name = rules.reading, rules.whole_name()
     assert reading is not None
     said = {s.path: _joined(s, texts[s.path]) for s in offer.slots.written if texts[s.path]}
@@ -1117,6 +1119,8 @@ def _warnings_at(
         return reading.warnings_beside(some, said.values(), claiming)
 
     needed = beside(said.values())
+    if not needed and any(not said.get(s.path) for s in offer.slots.of(SlotKind.BODY)):
+        needed = reading.warnings_beside([""], said.values(), {""})  # all the product's
     for slot in offer.slots.of(SlotKind.BODY):
         if beside([said.get(slot.path, "")]):
             own = reading.copied_in(said[slot.path])
@@ -1126,9 +1130,14 @@ def _warnings_at(
     if whole := reading.copy_of(needed):
         wrong = reading.problems({**said, "": whole}, _SAFE_TITLES.get(offer.recipe, ""), claiming)
         stay = [path for path in said if not wrong.get(path)]
-        for slot in _room(offer, whole, rules):
-            if slot.path not in stay:
-                return {slot.path: whole}
+        # typed warnings are not part of the product's description
+        typed = any(reading.groups[i].typed for i in needed)
+        repeats = any(reading.copied_in(said[path]) for path in stay)
+        described = None if typed or repeats else reading.described()
+        for text in filter(None, (described, whole)):
+            for slot in _room(offer, text, rules):
+                if slot.path not in stay:
+                    return {slot.path: text}
     if offer.titles and (whole := reading.copy_of(beside([name]))):
         for slot in _room(offer, whole, rules):
             return {slot.path: whole}
