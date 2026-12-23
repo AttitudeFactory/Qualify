@@ -1,6 +1,6 @@
 ---
 name: review-agent
-description: Independent read-only code review of the final merge diff, mandatory before creating or publishing any Qualify PR (qualify-pr §5, AGENTS.md). Use when a PR is about to be opened, when material fixes need a re-review before the PR, or when asked to review a branch, commit or diff. Compares against the merge base of the target branch and checks the full diff, tests, callers and the repo's hard rules (tenant RLS and DB doors, migration reversibility, idempotency, provenance, secrets, paid calls, assisted-not-autonomous). Produces ranked findings with file:line and a verdict ("No findings" or the list); never modifies code.
+description: Independent read-only code review of the final merge diff, mandatory before creating or publishing any Qualify PR except documentation-only ones, which follow qualify-docs-pr (qualify-pr §5, AGENTS.md). Use when a PR is about to be opened, when material fixes need a re-review before the PR, or when asked to review a branch, commit or diff. Compares against the merge base of the target branch and checks the full diff, tests, callers and the repo's hard rules (tenant RLS and DB doors, migration reversibility, idempotency, provenance, secrets, paid calls, assisted-not-autonomous). Produces ranked findings with file:line and a verdict ("No findings" or the list); never modifies code.
 ---
 
 # review-agent — independent, read-only code review
