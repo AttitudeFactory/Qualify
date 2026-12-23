@@ -1959,6 +1959,17 @@ class TrimBefore(BaseModel):
     end_s: float | None = None
 
 
+class CopiedFrom(BaseModel):
+    """m-25388360, server-owned (provenance): the piece an edited copy was made from, as it
+    was when it was copied."""
+
+    model_config = ConfigDict(frozen=True)
+
+    draft_id: UUID
+    revision: int = Field(ge=1)
+    version_id: UUID
+
+
 class OwnerRebuild(BaseModel):
     """m-25388633, server-owned: a change its owner made to a made Clip. ONE revision (the
     one it starts) keeps the text of the version shown instead of writing a new one."""
@@ -2161,13 +2172,19 @@ class MediaInputs(BaseModel):
     #: m-25388633, server-owned (`OwnerRebuild`): never the caller's (`new_draft_inputs`
     #: clears it). None on every brief «Crear» stores.
     owner_rebuild: OwnerRebuild | None = None
+    #: m-25388360, server-owned (provenance): the piece this one is an edited copy of
+    #: (`CopiedFrom`). Never the caller's (`new_draft_inputs` clears it); a part's own brief
+    #: carries its own source part, never the Clip's.
+    copied_from: CopiedFrom | None = None
 
     @model_serializer(mode="wrap")
-    def _without_unset_owner_rebuild(self, handler: SerializerFunctionWrapHandler) -> Any:
-        """A brief without the mark dumps exactly as one stored before the field."""
+    def _without_unset_server_marks(self, handler: SerializerFunctionWrapHandler) -> Any:
+        """A brief without these marks dumps exactly as one stored before the fields."""
         data = handler(self)
-        if isinstance(data, dict) and self.owner_rebuild is None:
-            data.pop("owner_rebuild", None)
+        if isinstance(data, dict):
+            for name in ("owner_rebuild", "copied_from"):
+                if getattr(self, name) is None:
+                    data.pop(name, None)
         return data
 
     #: m-24820842 (founder, 2026-11-02): a reel replica may put the Brand Kit's approved

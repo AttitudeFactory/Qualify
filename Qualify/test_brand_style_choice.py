@@ -17,6 +17,7 @@ import numpy as np
 import pytest
 from qualify_api.creative import brand_style_rounds as rounds
 from qualify_api.creative.brand_style import StyleAssetGone
+from qualify_api.creative.brand_style_samples import MISSING_LOGO, MISSING_PHOTO
 
 from . import brand_style_choice_provider as provider
 from . import brand_style_choice_state as state_module
@@ -1411,3 +1412,44 @@ async def test_help_opens_with_what_the_owner_would_say(monkeypatch: pytest.Monk
     assert state.support_about_style and not state.support_has_guidance
     state.support_notice = "Recibido"
     assert state.brand_style_support_notice and not state.connections_support_notice
+
+
+@pytest.mark.parametrize(
+    ("brand_done", "missing", "closes"),
+    [
+        (True, (), True),
+        (True, (MISSING_PHOTO,), True),  # the page where the photo is chosen
+        (True, (MISSING_LOGO,), False),
+        (False, (), False),
+    ],
+)
+async def test_only_reaching_the_styles_answers_the_message_of_inicio(
+    monkeypatch: pytest.MonkeyPatch,
+    brand_done: bool,
+    missing: tuple[str, ...],
+    closes: bool,
+) -> None:
+    world = _World(monkeypatch, _options())
+    world.missing = missing
+    world.auth.brand_kit_complete = brand_done
+    closed: list[UUID] = []
+    monkeypatch.setattr(provider, "close_invite", closed.append)
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]
+    assert closed == ([_TENANT] if closes else [])
+
+
+@pytest.mark.parametrize("from_card", [False, True])
+async def test_a_read_that_fails_leaves_the_message_until_the_retry_works(
+    monkeypatch: pytest.MonkeyPatch, from_card: bool
+) -> None:
+    world = _World(monkeypatch, _options())
+    closed: list[UUID] = []
+    monkeypatch.setattr(provider, "close_invite", closed.append)
+    if from_card:  # the card of «Tu marca» read it; the page's own read is the one that fails
+        _ = [e async for e in StyleChoiceState.load_card.fn(world.state)]
+    world.unreadable = True
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]
+    assert world.state.load_error and closed == []
+    world.unreadable = False
+    _ = [e async for e in StyleChoiceState.load.fn(world.state)]  # «Reintentar»
+    assert not world.state.load_error and closed == [_TENANT]
