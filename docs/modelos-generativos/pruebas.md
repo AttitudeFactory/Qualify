@@ -22,6 +22,16 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-006"></a>
+
+## CAPAESTILO-006 — El estilo contra el diseño de hoy en las mismas 41 ideas (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · PAGADA; **FALTA LA LECTURA A CIEGAS**. NO DECIDE NINGÚN LÍMITE NI ABRE TEST
+
+- **Qué se hizo:** `claude-sonnet-5-6` con `capa-v5` escribió las 26 ideas que le faltaban, con una escena lisa en vez de la foto y sin gancho. Las otras 15 y las 28 piezas del estilo son las de
+  [CAPAESTILO-004](#capaestilo-004) y [CAPAESTILO-005](#capaestilo-005). Producto en `73c0b959`, examen en `d1eab88c`. La regla, el orden, las preguntas y la forma de contar se subieron antes de pagar
+  (`packages/api/evals/capa_estilo/README.md`, decisión 59).
+- **Costo:** **US$0,2077** (tope US$0,30), 26 de 26, sin errores: US$0,0080 cada una, máximo 0,0200 (L26, con producto). Van US$1,4614 de US$3,80.
+- **Qué falta:** una sola hoja con las 69 piezas mezcladas y sin nombres, para un lector nuevo. Después, `emparejada.py … --resultado` cuenta gratis.
+
 <a id="capaestilo-005"></a>
 
 ## CAPAESTILO-005 — Diez ideas nuevas, y la pieza de hoy cuando se pierde el estilo (`capa-estilo-v13`, m-25042550) — 2026-12-23 · **NO PASAN NI LAS DIEZ (Q08, Q10) NI DEV (L07, L22, L24, L25)**; TEST SIN ABRIR

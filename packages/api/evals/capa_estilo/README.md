@@ -515,6 +515,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **En qué no es igual a producción:** el escritor de hoy ve una escena lisa, no la foto; no hay gancho; una sola respuesta por idea. La hoja no dice quién escribió, pero los dos escriben distinto y un lector podría notarlo.
     - **Cómo se corre:** `emparejada.py --dev <corrida> --nuevas <corrida> --out <carpeta nueva>`. Usa las 15 piezas ya pagadas y pide las 26 que faltan, cada una una vez, también si falla. Si el dinero se acaba, faltan las últimas de
       este orden, sacado al azar antes de pagar: Q03, L30, L03, L15, L27, L26, Q08, L16, L06, L02, Q06, L19, L09, L10, Q10, L21, L11, L05, L20, Q02, Q09, L08, L28, L18, L31, L14. Estimado [H]: US$0,19.
+    - **Pagada:** US$0,2077, las 26, sin errores. Falta la lectura a ciegas (`CAPAESTILO-006`).
 
 ### Las ideas con etiquetas
 
