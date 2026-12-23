@@ -54,7 +54,7 @@ def test_the_content_holds_the_fixed_title_and_saved_data_only() -> None:
 @pytest.mark.parametrize(
     ("address", "held"),
     [
-        ("Carrera 45 # 123-67", "Carrera_45 #_123-67"),
+        ("Carrera 45 # 123-67", "Carrera_45_#_123-67"),
         ("local 214, piso 2, etapa III", "local_214, piso_2, etapa_III"),
         ("Km 14 vía al mar, casa de campo, apto. B", "Km_14 vía al mar, casa de campo, apto._B"),
     ],
@@ -67,7 +67,7 @@ def test_a_short_word_or_number_never_parts_from_its_pair(address: str, held: st
 
 
 def test_a_house_number_does_not_break_at_its_dash() -> None:
-    assert templates.no_break("Calle 10 # 5-20") == "Calle\u00a010 #\u00a05\u201120"
+    assert templates.no_break("Calle 10 # 5-20") == "Calle\u00a010\u00a0#\u00a05\u201120"
 
 
 @pytest.mark.parametrize("library", [None, 1, 2, 3])
@@ -129,7 +129,7 @@ def test_the_title_keeps_its_air_under_a_logo_of_any_height() -> None:
 
 
 def test_a_shrunk_text_and_the_story_s_safe_areas_are_refused() -> None:
-    assert templates.layout_problem(_report(None, 500, scale=0.95), "4:5") == "too_long"
+    assert templates.layout_problem(_report(None, 500, scale=0.95), "4:5") == "not_drawn"
     assert templates.layout_problem(_report(None, 200), "9:16") == "not_drawn"
     assert templates.layout_problem(_report(None, 500, bottom=1600), "9:16") == "not_drawn"
     assert templates.name_wraps(_report(None, 500, note_height=100))
@@ -183,10 +183,73 @@ def test_anything_on_top_of_anything_or_off_the_canvas_is_refused(fmt: str) -> N
     off = _report(None, 300)
     assert off.layout is not None
     off.layout.texts[0].box = (-10, 300, 1200, 200)
-    assert templates.layout_problem(off, fmt) == "too_long"
+    assert templates.layout_problem(off, fmt) == "not_drawn"
 
 
 def test_an_address_of_only_signs_says_nothing_and_odd_characters_are_seen() -> None:
     assert not templates.readable("|| -") and templates.readable("Cll 5")
     assert templates.plain_characters("Peñón 5 – “B”")
     assert not templates.plain_characters("Calle \u2192 5")
+
+
+@pytest.mark.parametrize(
+    ("px", "width", "height", "scale", "problem"),
+    [
+        (100, 800, 200, 1.0, None),
+        (100, 950, 200, 1.0, "too_wide"),
+        (50, 800, 200, 1.0, "too_long"),  # under its recipe's size
+        (60, 800, 370, 0.9, "too_long"),  # its stack is the one that filled its box
+        (100, 800, 200, 0.9, "not_drawn"),  # something else shrank: the title
+    ],
+)
+def test_the_address_is_blamed_only_when_it_is_what_does_not_fit(
+    px: int, width: int, height: int, scale: float, problem: str | None
+) -> None:
+    report = _report(None, 300, scale=scale)
+    assert report.layout is not None
+    body = report.layout.texts[0].model_copy(
+        update={"item": "body", "px": px, "box": (86, 820, width, height)}
+    )
+    report.layout.texts.append(body)
+    assert templates.layout_problem(report, "4:5") == problem
+
+
+def _fit(answers: list[tuple[str | None, bool]]) -> tuple[list[templates.Fit], str | None]:
+    """`fit_drawing` over a draw that answers each of `answers`, then its last one."""
+    tried: list[templates.Fit] = []
+
+    def draw(fit: templates.Fit) -> tuple[None, str | None, bool]:
+        tried.append(fit)
+        return None, *answers[min(len(tried), len(answers)) - 1]
+
+    return tried, templates.fit_drawing("Sol", draw)[2]
+
+
+def test_the_title_shrinks_before_anything_is_refused() -> None:
+    tried, problem = _fit([("not_drawn", False), ("not_drawn", False), (None, False)])
+    assert problem is None and [(f.title_size, f.name) for f in tried] == [
+        (100, "Sol"),
+        (90, "Sol"),
+        (80, "Sol"),
+    ]
+    tried, problem = _fit([("not_drawn", False)])
+    assert problem == "not_drawn" and tried[-1].title_size == templates.TITLE_SIZES[-1]
+
+
+def test_a_wide_address_grows_less_then_breaks_anywhere_and_at_last_is_too_long() -> None:
+    tried, problem = _fit([("too_wide", False)])
+    assert problem == "too_long"
+    assert [f.grow_to for f in tried[: len(templates.GROW_SIZES)]] == list(templates.GROW_SIZES)
+    assert not tried[-1].glued
+
+
+def test_the_name_is_the_first_to_go() -> None:
+    tried, problem = _fit([(None, True), (None, False)])
+    assert problem is None and [f.name for f in tried] == ["Sol", ""]
+
+
+def test_a_short_address_breaks_at_its_comma_and_never_before_the_number_sign() -> None:
+    held = templates.no_break("Calle 10 # 5-20, Centro Norte", glued=True)
+    assert held.replace("\u00a0", "_").replace("\u2011", "-") == ("Calle_10_#_5-20, Centro_Norte")
+    loose = templates.no_break("Sobre la vía 8 # 3")
+    assert loose.replace("\u00a0", "_") == "Sobre la vía 8_#_3"

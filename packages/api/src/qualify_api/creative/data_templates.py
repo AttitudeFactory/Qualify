@@ -12,8 +12,8 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from collections.abc import Mapping
-from dataclasses import dataclass
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from functools import cache
 from importlib import resources
@@ -71,17 +71,24 @@ _NBSP = "\u00a0"
 NO_BREAK_DASH = "\u2011"
 
 
-def no_break(address: str) -> str:
+def no_break(address: str, *, glued: bool = False) -> str:
     """The address with «local 214», «piso 2», «# 5-20», «etapa III» held on one line. What
     is read never changes: a space becomes a no-break one, and the dash of a house number
-    («5-20») a dash that does not break."""
+    («5-20») a dash that does not break. A line never starts with «#»; `glued` also holds the
+    parts of a short address between commas, so it breaks at a comma."""
     words = address.split(" ")
     out = words[0]
     for before, word in zip(words, words[1:]):
-        paired = before.lower().strip(".,;") in _PAIRED and (
-            before == "#"
-            or any(c.isdigit() for c in word)
-            or re.fullmatch(r"[A-ZÁÉÍÓÚÑ]{1,3}[.,;]?", word) is not None
+        within = glued and len(address) <= _SHORT and "," in address
+        paired = (within and not before.endswith(",")) or word.startswith("#")
+        paired = (
+            paired
+            or before.lower().strip(".,;") in _PAIRED
+            and (
+                before == "#"
+                or any(c.isdigit() for c in word)
+                or re.fullmatch(r"[A-ZÁÉÍÓÚÑ]{1,3}[.,;]?", word) is not None
+            )
         )
         out += (_NBSP if paired else " ") + word
     return re.sub(r"(?<=\w)-(?=\w)", NO_BREAK_DASH, out)
@@ -101,12 +108,22 @@ def plain_characters(address: str) -> bool:
 Area = tuple[float, float, float, float]  # x, y, w, h in px of the canvas
 
 
-def _icon_box(fmt: str) -> Area:
-    """The pin, which the render does not measure: the box of its recipe."""
+def _box(fmt: str, kind: str) -> Area:
+    """The box of one block of the recipe: the pin's (the render does not measure it), or the
+    one holding the item of that type."""
     width, height = _CANVAS[fmt]
     blocks = _recipes()[Template.LOCATION.value][fmt]["blocks"]
-    [x, y, w, h] = next(b["box"] for b in blocks if b["type"] == "icon_feature")
+    [x, y, w, h] = next(
+        b["box"]
+        for b in blocks
+        if b["type"] == kind or any(i["type"] == kind for i in b.get("items", ()))
+    )
     return (x * width, y * height, w * width, h * height)
+
+
+def _base_size(fmt: str) -> int:
+    blocks = _recipes()[Template.LOCATION.value][fmt]["blocks"]
+    return next(i["size"] for b in blocks for i in b.get("items", ()) if i["type"] == "body")
 
 
 def _overlap(a: Area, b: Area) -> bool:
@@ -117,19 +134,30 @@ def _overlap(a: Area, b: Area) -> bool:
 
 
 def layout_problem(report: PieceReport, fmt: str) -> str | None:
-    """Why this drawing is not shown (a `REFUSALS` code), from what the render measured: a
-    text below its recipe's size, outside the canvas or a story's safe area, or anything of
-    the logo, the title, the pin, the name and the address on top of another."""
-    if report.smallest_text_scale < 0.999:  # no text goes below its recipe's size
-        return "too_long"
+    """Why this drawing is not shown, from what the render measured. `too_long` and
+    `too_wide` are the address's doing (under its recipe's size, or past its box);
+    `not_drawn` is anything else: a title that does not fit, something on top of something."""
     layout = report.layout
     if layout is None:
         return "not_drawn"
     width, height = _CANVAS[fmt]
+    room = _box(fmt, "body")
+    body = next((t for t in layout.texts if t.item == "body"), None)
+    if body and body.box[2] > room[2] + 1:
+        return "too_wide"
+    shrunk = report.smallest_text_scale < 0.999  # no text goes under its recipe's size
+    if body and (
+        body.cut > 0
+        or body.px < _base_size(fmt) - 0.5
+        or (shrunk and body.box[3] >= 0.92 * room[3])
+    ):
+        return "too_long"
+    if shrunk:
+        return "not_drawn"
     for text in layout.texts:
         x, y, w, h = text.box
         if text.cut > 0 or x < 0 or y < 0 or x + w > width or y + h > height:
-            return "too_long"
+            return "not_drawn"
     titles = [t.box[1] for t in layout.texts if t.item == "headline"]
     if layout.logo and titles and min(titles) - (layout.logo[1] + layout.logo[3]) < LOGO_GAP:
         return "not_drawn"
@@ -139,7 +167,7 @@ def layout_problem(report: PieceReport, fmt: str) -> str | None:
         top, bottom = _STORY_SAFE
         if any(y < top or y + h > bottom for _, y, _, h in areas):
             return "not_drawn"
-    areas.append(_icon_box(fmt))
+    areas.append(_box(fmt, "icon_feature"))
     if any(_overlap(a, b) for n, a in enumerate(areas) for b in areas[n + 1 :]):
         return "not_drawn"
     return None
@@ -172,8 +200,50 @@ def _recipes() -> Mapping[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))["recipes"]
 
 
+@dataclass(frozen=True)
+class Fit:
+    """What one drawing tries. Every data template shares it: the title shrinks to the room it
+    has whatever its face, the datum grows to fill its own, the business's name is left out."""
+
+    name: str = ""
+    title_size: int = 100
+    grow_to: int = 100
+    #: hold each comma part of a short datum on its line, so it breaks at the comma
+    glued: bool = True
+
+
+#: Tried in order; the last one is the least a title is read at.
+TITLE_SIZES = (100, 90, 80, 72, 64)
+#: The sizes a short datum grows to; under the last one it stays at its recipe's size.
+GROW_SIZES = (100, 90, 80, 70, 1)
+#: Past this many characters an address breaks wherever it balances best.
+_SHORT = 40
+
+
+def fit_drawing[Drawn](
+    name: str, draw: Callable[[Fit], tuple[Drawn, str | None, bool]]
+) -> tuple[Fit, Drawn, str | None]:
+    """Draw until nothing is wrong or there is nothing left to give. `draw` answers the
+    drawing, its `layout_problem` and whether the name wrapped."""
+    fit = Fit(name=name)
+    while True:
+        drawn, problem, wrapped = draw(fit)
+        if wrapped and fit.name:
+            fit = Fit()
+        elif problem == "too_wide" and fit.grow_to != GROW_SIZES[-1]:
+            fit = replace(fit, grow_to=GROW_SIZES[GROW_SIZES.index(fit.grow_to) + 1])
+        elif problem == "too_wide" and fit.glued:
+            fit = replace(fit, grow_to=GROW_SIZES[0], glued=False)
+        elif problem == "not_drawn" and fit.title_size != TITLE_SIZES[-1]:
+            fit = replace(fit, title_size=TITLE_SIZES[TITLE_SIZES.index(fit.title_size) + 1])
+        elif problem in ("too_long", "not_drawn", "too_wide") and fit.name:
+            fit = Fit()
+        else:
+            return fit, drawn, "too_long" if problem == "too_wide" else problem
+
+
 def styled_document(
-    style_document: Mapping[str, Any], template: Template, fmt: str
+    style_document: Mapping[str, Any], template: Template, fmt: str, fit: Fit = Fit()
 ) -> dict[str, Any]:
     """The brand's drawable document with the template's recipe as its only one: the style
     keeps its look, and nothing of its own recipes or fixed phrases reaches the piece.
@@ -183,20 +253,24 @@ def styled_document(
     lets the address grow and the drawing be measured."""
     rules = dict(style_document.get("legibility") or {})
     rules.update(contain_logo=True, balance_title=True, min_text_px=rules.get("min_text_px") or 30)
-    return {
-        **style_document,
-        "legibility": rules,
-        "recipes": {template.value: _recipes()[template.value][fmt]},
-    }
+    recipe = json.loads(json.dumps(_recipes()[template.value][fmt]))
+    for item in (i for block in recipe["blocks"] for i in block.get("items", ())):
+        if item["type"] == "headline":
+            item["size"] = fit.title_size
+        if "grow_to" in item:
+            item["grow_to"] = fit.grow_to
+    return {**style_document, "legibility": rules, "recipes": {template.value: recipe}}
 
 
-def location_content(address: str, logo: str | None, name: str = "") -> dict[str, Any]:
+def location_content(
+    address: str, logo: str | None, name: str = "", *, glued: bool = True
+) -> dict[str, Any]:
     """The slot data of «Ubicación» for the system recipe; `name` is the business's."""
     content: dict[str, Any] = {"brand": {"logo": logo}} if logo else {}
     content[Template.LOCATION.value] = {
         "title": TITLES[Template.LOCATION],
         **({"place": name} if name else {}),
-        "address": no_break(address),
+        "address": no_break(address, glued=glued),
     }
     return content
 

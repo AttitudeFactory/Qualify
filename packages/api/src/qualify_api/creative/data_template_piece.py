@@ -251,7 +251,8 @@ def _draw_styled(
     render: RemotionRenderClient,
 ) -> _Drawn:
     template = Template.LOCATION
-    document = templates.styled_document(drawable_document(style), template, fmt)
+    brand_look = drawable_document(style)
+    document = templates.styled_document(brand_look, template, fmt)
     files: dict[str, tuple[str, str, bytes]] = {}  # asset id -> (role, store key, bytes)
     for asset, key in DbStyleContext().files(tenant_id, brand_id, asset_ids(document)).items():
         files[asset] = ("style", key, _read(gate, tenant_id, key))
@@ -266,35 +267,39 @@ def _draw_styled(
         data = files[asset_id][2]
         return data, _content_type(data)
 
-    def draw(content: Mapping[str, Any]) -> ComposedBrandStill:
+    def draw(document: Mapping[str, Any], content: Mapping[str, Any]) -> ComposedBrandStill:
         request = BrandStillRequest(
             tenant_id=str(tenant_id),
             draft_id=str(draft_id),
             style_version_id=str(style.version_id),
             recipe=template.value,
-            document=document,
+            document=dict(document),
             content=dict(content),
         )
         return _attempt(
             lambda: compose_brand_still(render, request, read_asset=read_asset, renew_failed=True)
         )
 
-    name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
-    # a name that does not fit whole is left out, never cut: then it is drawn again without it
-    for place in (name, "") if name else ("",):
-        content = templates.location_content(_plain(address), logo_ref, place)
-        still = draw(content)
+    def attempt(
+        fit: templates.Fit,
+    ) -> tuple[tuple[ComposedBrandStill, dict[str, Any]], str | None, bool]:
+        look = templates.styled_document(brand_look, template, fmt, fit)
+        content = templates.location_content(_plain(address), logo_ref, fit.name, glued=fit.glued)
+        still = draw(look, content)
         if templates.NO_BREAK_DASH in still.report.get("missing_characters", ()):
             # a face without that dash: the plain one, rather than no publication
             printed = content[template.value]
             printed["address"] = printed["address"].replace(templates.NO_BREAK_DASH, "-")
-            still = draw(content)
+            still = draw(look, content)
         if still.report.get("missing_characters"):
-            problem = "missing_characters"
-        else:
-            problem = templates.layout_problem(still.piece_report, fmt)
-        if not problem and not (place and templates.name_wraps(still.piece_report)):
-            break
+            # the name's signs cost only the name
+            return (still, content), "missing_characters", bool(fit.name)
+        problem = templates.layout_problem(still.piece_report, fmt)
+        return (still, content), problem, templates.name_wraps(still.piece_report)
+
+    name = _plain(DbBrandNames()(tenant_id=tenant_id, brand_id=brand_id))
+    # a name that does not fit whole is left out, never cut
+    fit, (still, content), problem = templates.fit_drawing(name, attempt)
     if problem:
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)
@@ -303,11 +308,12 @@ def _draw_styled(
     )
     if reasons:
         logger.warning("template drawing refused: %s", "; ".join(reasons)[:500])
-        raise _Refused("too_long")
+        raise _Refused("not_drawn")
     spec = {
         "layout_id": template.value,
         "format": fmt,
         "content": content,
+        "title_size": fit.title_size,
         "files": {asset: {"key": key, "role": role} for asset, (role, key, _) in files.items()},
         "info_blocks": templates.info_blocks(address),
     }

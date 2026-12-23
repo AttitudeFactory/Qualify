@@ -193,7 +193,7 @@ def test_a_render_that_fails_the_gate_writes_nothing(world, drawn, monkeypatch) 
     _address(w, ADDRESS)
     _use(w, _version(w))
     monkeypatch.setattr(making, "check_render", lambda *_, **__: ["a text block shrank"])
-    assert _make(w, store) == Unavailable("too_long")
+    assert _make(w, store) == Unavailable("not_drawn")
     assert not store.objects and _count(w, "content_drafts") == 0
 
 
@@ -228,7 +228,7 @@ def test_a_name_that_does_not_fit_is_left_out_whole(
     w, store = world["a"], MemoryObjectStore()
     _address(w, ADDRESS)
     _use(w, _version(w))
-    monkeypatch.setattr(templates, "name_wraps", lambda *_: True)
+    monkeypatch.setattr(templates, "name_wraps", lambda *_: True)  # only asked while named
     made = _make(w, store)
     assert isinstance(made, TemplatePiece)
     assert ["place" in r.content["location"] for r in drawn] == [True, False]
