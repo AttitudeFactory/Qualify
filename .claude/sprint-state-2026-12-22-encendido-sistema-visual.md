@@ -327,3 +327,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 
 **07:58 · Encendido, camino comprobado leyendo `origin/main` (nada cambiado en el servidor):** `QUALIFY_BRAND_STYLE=on` en `/opt/qualify/.env.prod` llega a la app y al `creative-worker` por el `env_file` común, sin tocar el compose. Se pone con `just env-push qualify-prod QUALIFY_BRAND_STYLE` (respaldo del archivo; recrea solo lo que cambia); primero `--dry-run`. Apagar: el mismo paso con `off`. Necesita el servicio `render`, que está arriba. Costo por ronda: ~US$0,24, tope US$0,50.
 **Cerrado:** la enmienda a F3 (encender sin fotos de redes) ya está en el ADR 52 de main; `docs/m-25195545-sisvis-003` no tiene nada pendiente.
+
+**08:02 · Renglones con negación: no se unen ni se imprimen** (`1a8cfc9d`, `…/m-25042550-renglones-informe.md`). En paralelo: tercera revisión de código (`a21cb2ccb993c4e21`), UX de textos (`a4d5c2063adf8dc24`), recalificación gratis (`adc5ce35a3cf824e3`; lo pagado espera mi sí después de la revisión).
