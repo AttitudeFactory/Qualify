@@ -176,6 +176,8 @@ class SavedProduct(CatalogProduct):
 
 #: The product whose catalog price a styled image prints (its layer spec names none).
 PRICE_PRODUCT_PARAM = "price_product_id"
+#: "yes" when the price is of one of several products: whose it is cannot be told later.
+PRICE_SHARED_PARAM = "price_shared"
 
 
 @dataclass(frozen=True)
@@ -199,6 +201,8 @@ class PiecePrice:
             "price_status": self.status,
             "brief_price_line": self.brief_line,
             "catalog_price_label": self.label,
+            # always written: a kept slide's params must not keep an earlier mark
+            PRICE_SHARED_PARAM: "yes" if self.shared else "",
         }
 
     def product_param(self) -> dict[str, str]:

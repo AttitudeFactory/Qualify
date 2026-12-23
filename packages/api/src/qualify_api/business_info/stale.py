@@ -9,8 +9,9 @@ What is written in the text itself is not looked at.
 «price» is the price an ordinary image prints (not a data template, whose lines are
 `products`), styled or not: the catalog label its file kept (`catalog_price_label`) against the
 one the same product, by id, would print today. A price the owner typed for the piece is never
-compared. Only the notices of a piece and of the week ask; the counts of «Datos de tu
-negocio» do not.
+compared, nor one shared by several products (`price_shared`; images made before that mark are
+compared by the product their layer names). Only the notices of a piece and of the week ask;
+the counts of «Datos de tu negocio» do not.
 
 Bounded: it reads the unpublished pieces with a scheduled event, plus the `RECENT_PIECES`
 newest others.
@@ -66,7 +67,8 @@ class StalePiece:
     where: str  # `bucket`
     from_data: bool  # drawn from the business's data (a data template)
     scheduled_at: datetime | None = None  # its next scheduled event
-    #: photos of the one product whose price is old, 0 when it cannot be priced today
+    #: the one product whose price is old, when it can be priced today, and its photos
+    remake_product: UUID | None = None
     remake_photos: int = 0
 
 
@@ -182,9 +184,12 @@ def printed_price(
 ) -> tuple[UUID, str] | None:
     """The product and the catalog price label one image prints, or None when it prints
     none, the owner typed it, or it cannot be told whose it is."""
-    from qualify_api.creative.image_pipeline.layer_run import PRICE_PRODUCT_PARAM  # noqa: PLC0415
+    from qualify_api.creative.image_pipeline.layer_run import (  # noqa: PLC0415
+        PRICE_PRODUCT_PARAM,
+        PRICE_SHARED_PARAM,
+    )
 
-    if not params or params.get("price_status") == "edited":
+    if not params or params.get("price_status") == "edited" or params.get(PRICE_SHARED_PARAM):
         return None
     label = params.get("catalog_price_label")
     if styled:  # its spec names no product
@@ -204,10 +209,10 @@ def _old_prices(
     session: Session,
     brand_id: UUID,
     layers: Mapping[tuple[UUID, int], tuple[UUID, bool, Mapping[str, object]]],
-) -> dict[UUID, int]:
+) -> dict[UUID, tuple[UUID | None, int]]:
     """(draft, position) → (version, styled, spec) of each current layer → the drafts that
-    print an old price, each with the photos of the product to make a new one with (0 when
-    it cannot be priced today or there are several)."""
+    print an old price, each with the product to make a new one with and its photos
+    ((None, 0) when it cannot be priced today or there are several)."""
     from qualify_api.catalog.models import (  # noqa: PLC0415
         MEDIA_TYPE_IMAGE,
         BrandProduct,
@@ -252,14 +257,15 @@ def _old_prices(
             .group_by(BrandProduct.id)
         )
     }
-    old: dict[UUID, int] = {}
+    old: dict[UUID, tuple[UUID | None, int]] = {}
     for draft_id, found in printed.items():
         changed = {
             product for product, label in found if today.get(product, ("", 0))[0].strip() != label
         }
         if changed:
-            label, count = today.get(next(iter(changed)), ("", 0))
-            old[draft_id] = count if label and len(changed) == 1 else 0
+            product = next(iter(changed))
+            label, count = today.get(product, ("", 0))
+            old[draft_id] = (product, count) if label and len(changed) == 1 else (None, 0)
     return old
 
 
@@ -422,7 +428,7 @@ def _stale_drafts(
             where,
             draft_id in templated,
             next_at.get(draft_id),
-            remake.get(draft_id, 0),
+            *remake.get(draft_id, (None, 0)),
         )
         for draft_id, kinds in stale.items()
         if (where := bucket(statuses[draft_id], events.get(draft_id, set())))

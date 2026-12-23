@@ -505,8 +505,6 @@ def products_to_show(products: Sequence[ProductVM], *, only_missing_photo: bool)
 # -- «Crear publicación con este producto» (m-24842972, PRODUCTOS-1) --------------------
 #: The query parameter `/create` reads to open with a catalog product already chosen.
 CREATE_PRODUCT_PARAM = "producto"
-#: The editor's button; other screens name it to send the owner there.
-CREATE_WITH_PRODUCT_LABEL = "Crear publicación con este producto"
 #: Why the button is off on a product with no photo: said under it, never hover-only.
 NEEDS_PHOTO_REASON = "Primero súbele una foto"
 #: What the editor says under the button while the product's photos are still saving.

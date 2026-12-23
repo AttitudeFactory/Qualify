@@ -88,9 +88,11 @@ def _image(
     label: str = "$22.000",
     status: str = "matches",
     known: bool = True,
+    shared: str = "",
 ):
     still = _still(tenant, draft, position)
     params = {**still.params, "catalog_price_label": label, "price_status": status}
+    params["price_shared"] = shared
     if style is not None:
         params["composer"] = "brand_still"
         if known:
@@ -149,7 +151,8 @@ def test_a_price_that_changed_is_said_until_it_goes_back(styled: bool) -> None:
     assert _found(tenant, brand, draft) is None
     _change(tenant, product, price_amount=Decimal("25000"))
     found = _found(tenant, brand, draft)
-    assert found is not None and found.kinds == {"price"} and found.remake_photos == 1
+    assert found is not None and found.kinds == {"price"}
+    assert (found.remake_product, found.remake_photos) == (product, 1)
     assert not found.from_data
     # «Datos de tu negocio» says nothing of it
     assert stale.stale_pieces(tenant, brand) == StalePieces()
@@ -166,7 +169,7 @@ def test_a_product_that_cannot_be_priced_today_offers_no_new_one(gone: dict) -> 
     draft = _priced(tenant, product)
     _change(tenant, product, **gone)
     found = _found(tenant, brand, draft)
-    assert found is not None and found.kinds == {"price"} and found.remake_photos == 0
+    assert found is not None and found.kinds == {"price"} and found.remake_product is None
 
 
 def test_a_removed_product_and_one_without_a_photo() -> None:
@@ -176,9 +179,10 @@ def test_a_removed_product_and_one_without_a_photo() -> None:
     with tenant_session(tenant) as session:
         session.delete(session.scalar(select(BrandProduct).where(BrandProduct.id == removed)))
     _change(tenant, bare, price_amount=Decimal("25000"))
-    for draft in (first, second):
+    for draft, product in ((first, None), (second, bare)):
         found = _found(tenant, brand, draft)
-        assert found is not None and found.remake_photos == 0
+        assert found is not None
+        assert (found.remake_product, found.remake_photos) == (product, 0)
 
 
 @pytest.mark.parametrize(
@@ -198,6 +202,14 @@ def test_a_styled_image_made_before_it_kept_its_product_says_nothing() -> None:
     tenant, brand, _ = _business()
     product = _product(tenant, brand)
     draft = _priced(tenant, product, style=_version(tenant, brand), known=False)
+    _change(tenant, product, price_amount=Decimal("25000"))
+    assert _found(tenant, brand, draft) is None
+
+
+def test_a_shared_price_on_an_unstyled_image_is_never_compared() -> None:
+    tenant, brand, _ = _business()
+    product = _product(tenant, brand)
+    draft = _priced(tenant, product, shared="yes")
     _change(tenant, product, price_amount=Decimal("25000"))
     assert _found(tenant, brand, draft) is None
 
@@ -247,4 +259,4 @@ def test_another_business_s_catalog_is_never_read() -> None:
     # an id of another business's product is no product of this one
     foreign = _priced(tenant, theirs, label="$99.000")
     found = _found(tenant, brand, foreign)
-    assert found is not None and found.remake_photos == 0
+    assert found is not None and found.remake_product is None

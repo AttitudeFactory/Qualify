@@ -77,7 +77,6 @@ from .catalog_order_vm import (
 from .catalog_state import MEDIA_UPLOAD_ID, NEW_MEDIA_UPLOAD_ID, CatalogState
 from .catalog_vm import (
     ADD_PRODUCT_LABEL,
-    CREATE_WITH_PRODUCT_LABEL,
     LEAVE_DISCARD,
     LEAVE_SAVE,
     LEAVE_STAY,
@@ -913,7 +912,7 @@ def _create_with_product_button(product: rx.Var[ProductVM]) -> rx.Component:
     («Primero súbele una foto», never hover-only, N12) while the product has no photo.
     When the owner came from a publication (`?volver=`, m-24842973) it says «Volver a tu
     publicación» and goes back there with this product chosen (N4)."""
-    label = rx.cond(CatalogState.returning, RETURN_LABEL, CREATE_WITH_PRODUCT_LABEL)
+    label = rx.cond(CatalogState.returning, RETURN_LABEL, "Crear publicación con este producto")
     icon = rx.icon(rx.cond(CatalogState.returning, "arrow-left", "sparkles"), size=T.ICON_SM)
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.vstack(
