@@ -630,9 +630,11 @@ lo que sigue es *(nuestro)*.
   dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
   y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. Las
-  advertencias (primero la que escribió el dueño y después las del producto), las demás frases y las que
-  están en renglones que nadie sabe unir van en **tres recuadros como máximo** (`left_out_notices`,
-  `DraftDetail.notes`). Cada uno cita la primera, antes las que traen un dato, y **dice cuántas faltan**: al
+  advertencias (primero la que escribió el dueño y después las del producto), la descripción del producto
+  que no se pudo leer o que puede ser de varios, lo que solo el dueño sabe si advierte, las demás frases y
+  las que están en renglones que nadie sabe unir van **cada cosa en su recuadro y con su propio paso**
+  (`left_out_notices`, `DraftDetail.notes`). Si otro recuadro ya cita algo que falta, el último sigue de él
+  («Tampoco pusimos en la imagen…»). Cada uno cita la primera, antes las que traen un dato, y **dice cuántas faltan**: al
   agregarla sale la siguiente. De una escena con algo más basta agregar el dato entero, si el código sabe cuál
   es, sin nada antes que lo niegue (`is_told`): «Con trazas de nuez» sí; «nuez» o «sin trazas de nuez», no. De una advertencia, una escena con algo más o una
   frase en varios renglones el aviso cita hasta 140 caracteres; si es más larga se corta la escena, nunca
