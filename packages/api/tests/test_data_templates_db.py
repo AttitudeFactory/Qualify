@@ -343,7 +343,7 @@ def test_the_spaces_that_hold_a_time_are_given_up_before_refusing(
     assert isinstance(made, TemplatePiece)
     [layer] = _layers(w, made.draft_id)
     printed = layer.spec["content"]["hours"]["time0"]
-    assert printed.replace("\u00a0", " ") == "8 a. m. a 6 p. m." and "a\u00a0m." in printed
+    assert printed.replace("\u00a0", " ") == "8 a. m. a 6 p. m." and "a.\u00a0m." in printed
     monkeypatch.setattr(templates, "layout_problem", lambda *_: "too_long")
     assert _make(w, store, template=Template.HOURS) == Unavailable("hours_too_long")
 
@@ -353,12 +353,12 @@ def test_a_centring_that_fails_leaves_the_good_drawing(world, drawn, monkeypatch
     _hours(w)
     _styled(w)
     good = making.compose_brand_still
-    moved = {"version": 1}
+    moved = {"recipes": {"hours": {}}, "moved": True}
     monkeypatch.setattr(templates, "centred", lambda *_: moved)
 
     def fails_when_centring(client: object, request: object, **kwargs: object) -> object:
         if request.document == moved:
-            raise RenderServiceError("the render is gone")
+            raise RenderServiceError("gone", 503, "the render is gone")
         return good(client, request, **kwargs)
 
     monkeypatch.setattr(making, "compose_brand_still", fails_when_centring)
