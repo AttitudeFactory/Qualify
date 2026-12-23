@@ -132,7 +132,12 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.heartbeat import beating
-from qualify_api.creative.image_pipeline.style_notices import kept_step, style_notice, styled
+from qualify_api.creative.image_pipeline.style_notices import (
+    kept_step,
+    left_out_notice,
+    style_notice,
+    styled,
+)
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
     BRAND_COLORS_DEFAULT,
@@ -496,6 +501,12 @@ class DraftDetail:
         if notice := style_notice(self.media):  # m-25192166: made without the brand's style
             seen.setdefault(notice, DraftWarning(*notice))
         return tuple(seen.values())
+
+    @property
+    def note(self) -> str:
+        """What the owner typed that its images do not say (m-25192166), "" when nothing. It goes
+        after the warnings."""
+        return left_out_notice(self.media)
 
 
 @dataclass(frozen=True)

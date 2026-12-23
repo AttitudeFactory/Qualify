@@ -86,7 +86,9 @@ from qualify_api.creative.image_pipeline.style_layer import (
     _key,
     _Rules,
     drawable_document,
+    still_missing,
 )
+from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK, _MARKUP, masked
 from qualify_api.creative.layer_store import OWNER_EDIT
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
@@ -797,6 +799,8 @@ def compose_edit(
     # said of the texts the model wrote, not of these
     params.pop("layer_safe_title", None)
     params.pop("layer_check_failed", None)
+    if missing := still_missing(params.pop(LEFT_OUT_PARAM, None), layer.spec["content"]):
+        params[LEFT_OUT_PARAM] = missing
     return key, params
 
 

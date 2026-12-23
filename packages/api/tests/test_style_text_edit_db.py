@@ -1009,3 +1009,21 @@ def test_the_form_has_the_warnings_the_piece_was_drawn_with(world, monkeypatch) 
 def test_a_piece_drawn_before_the_datum_has_no_warnings(piece: Piece) -> None:
     [slide] = _shown(piece.service, piece.w, piece.draft)
     assert slide.warnings == ()
+
+
+def test_what_was_left_out_can_be_added_and_then_nothing_is_said(world, monkeypatch) -> None:  # noqa: F811
+    """The step of the notice works: the owner's own sentence is proven by what they typed."""
+    w, offer = world["a"], "Los martes la segunda silla sale gratis."
+    _library_style(w)
+    _product, key = _chair(w)
+    scene = _scene(monkeypatch, w, key)
+    media = scene.brief.media.model_copy(update={"topic_typed": (offer,)})
+    scene.brief = scene.brief.model_copy(update={"topic": offer, "media": media})
+    scene.claude.client.labels = lambda text, _who: a_label("app" if text == offer else "cliente")
+    piece = Piece(w, scene, scene.make())
+    params = _state(w, piece.draft).params
+    assert params["layer_left_out"] == [{"text": offer, "fits": True}]
+    assert piece.edit({BODY: "Silla de madera."}).changed
+    assert _state(w, piece.draft).params["layer_left_out"] == params["layer_left_out"]
+    assert piece.edit({BODY: offer}).changed
+    assert "layer_left_out" not in _state(w, piece.draft).params

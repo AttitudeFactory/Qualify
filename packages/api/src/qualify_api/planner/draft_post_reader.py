@@ -358,13 +358,18 @@ def _images(session: Session, draft_id: UUID) -> list[creative.ImageAsset]:
 
 def _style_note(draft: creative.ContentDraft, images: list[creative.ImageAsset]) -> str:
     """What the owner must know of the picture before approving it (m-25192166): made without
-    the brand's style, or the previous one because the new version did not come out."""
-    from qualify_api.creative.image_pipeline.style_notices import style_notice
+    the brand's style, the previous one because the new version did not come out, or without
+    something that they typed."""
+    from qualify_api.creative.image_pipeline.style_notices import left_out_notice, style_notice
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 
     notice = style_notice(images)
     kept = draft.failure_detail or ""
-    said = (notice[1] if notice else "", kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else "")
+    said = (
+        notice[1] if notice else "",
+        kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else "",
+        left_out_notice(images),
+    )
     return " ".join(text for text in said if text)
 
 

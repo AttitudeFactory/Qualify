@@ -982,6 +982,18 @@ def test_a_styled_piece_keeps_the_whole_warnings_it_was_drawn_with(monkeypatch) 
     assert "layer_warnings" not in str(scene.claude.client.requests)
 
 
+def test_what_the_piece_leaves_out_is_kept_for_its_notice(monkeypatch) -> None:
+    """A scene with an offer in it: the piece has the style, and says what it does not say."""
+    text = "Una barra con copas y frutas, y los martes la segunda ronda va por nosotros."
+    texts = {"idea__title": {"linea_1": "Un rato", "linea_2": "para ti"}, "idea__kicker": ""}
+    scene = idea_scene(monkeypatch, text, _all("escena", "una barra"), **texts)
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    [missing] = outcome.media[0].params["layer_left_out"]
+    assert missing["text"] == text
+    assert "layer_left_out" not in Scene(monkeypatch).make().media[0].params
+
+
 def test_a_piece_without_warnings_keeps_no_datum(monkeypatch) -> None:
     outcome = Scene(monkeypatch).make()
     assert _missed(outcome) is None and "layer_warnings" not in outcome.media[0].params

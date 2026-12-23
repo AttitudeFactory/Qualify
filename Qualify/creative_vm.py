@@ -1293,6 +1293,8 @@ class DraftVM:
     #: What the composition had to leave out (ticket 24803289: a catalog price that
     #: could not be printed whole), in the operator's words.
     warnings: tuple[str, ...] = ()
+    #: m-25192166: what the owner typed that the image does not say; after the warnings
+    note: str = ""
     #: The copy may be edited (the FSM's `edit` edge exists from this status) — never on
     #: an own-media piece (m-25019217).
     can_edit: bool = False
@@ -1707,6 +1709,7 @@ def build_draft_vm(
     media: Sequence[MediaVM] = (),
     failure_detail: str | None = None,
     warnings: Sequence[str] = (),
+    note: str = "",
     waiting_vendor: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
@@ -1764,6 +1767,7 @@ def build_draft_vm(
         has_script=kind in ("creator_script", "avatar_video", "animated_avatar_video"),
         failure_detail=failure_detail or "",
         warnings=tuple(warnings),
+        note=note,
         # m-25019217: the owner's own upload is what went out, word for word — editing
         # it would send it back to «Por aprobar», where it never belongs.
         can_edit=status in EDITABLE_DRAFT_STATUSES and not own_media,

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
@@ -211,3 +212,71 @@ def test_the_kits_letter_and_colours_are_not_missed_on_a_styled_piece() -> None:
     # one image with today's look is enough for them to be true
     for media in (({**kit, **style}, today), ({**kit, **today},), (kit,)):
         assert [w.detail for w in _detail(*media).warnings] == ["letra", "colores", "precio"]
+
+
+# -- what the owner typed and the image does not say -------------------------------------------
+
+
+def _left(*entries: tuple[str, bool]) -> dict[str, Any]:
+    return {"layer_left_out": [{"text": text, "fits": fits} for text, fits in entries]}
+
+
+@pytest.mark.parametrize(
+    ("entries", "text"),
+    [
+        (
+            [("Los martes hay 2x1.", True)],
+            "No pusimos en la imagen esto que escribiste: «Los martes hay 2x1». Si es para tus "
+            "clientes, agrégalo con «Cambiar el texto de la imagen».",
+        ),
+        (
+            [("Los martes hay 2x1.", True), ("Solo adultos.", True), ("Abrimos hoy.", True)],
+            "No pusimos en la imagen 3 frases que escribiste. La primera: «Los martes hay 2x1». Si "
+            "son para tus clientes, agrégalas con «Cambiar el texto de la imagen».",
+        ),
+        (
+            [("Los martes hay 2x1.", False)],
+            "En este diseño no cabe esto que escribiste: «Los martes hay 2x1». Si es para tus "
+            "clientes, agrégalo al texto de la publicación con «Editar texto».",
+        ),
+        (
+            [("Los martes hay 2x1.", True), ("Solo adultos.", False)],
+            "En este diseño no caben todas las frases que escribiste. Falta: «Solo adultos». Si es "
+            "para tus clientes, agrégalo al texto de la publicación con «Editar texto».",
+        ),
+    ],
+)
+def test_the_owner_reads_what_the_image_does_not_say(entries: Any, text: str) -> None:
+    detail = _detail(_left(*entries))
+    assert detail.note == text and detail.warnings == ()
+
+
+def test_a_long_sentence_is_cut_between_words() -> None:
+    text = "Una mesa con copas y frutas cortadas, y los martes la segunda ronda va por nosotros."
+    note = _detail(_left((text, True))).note
+    quote = note.split("«")[1].split("»")[0]
+    assert quote == "Una mesa con copas y frutas cortadas, y los martes la…"
+    assert len(quote) <= notices.QUOTE_MAX
+    assert "«" + "a" * 59 + "…»" in _detail(_left(("a" * 80, True))).note
+
+
+def test_a_piece_without_the_style_says_only_that() -> None:
+    detail = _detail(_params(style_run.NO_RECIPE), _left(("Solo adultos.", True)))
+    assert detail.note == "" and len(detail.warnings) == 1
+    assert _detail({}, None).note == ""
+
+
+def test_the_planner_says_it_after_the_other_notices() -> None:
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
+    from qualify_api.planner.draft_post_reader import _style_note
+
+    kept = SimpleNamespace(failure_detail=f"{KEPT_PREVIOUS_PREFIX} x")
+    images = [SimpleNamespace(params=_left(("Solo adultos.", True)))]
+    said = _style_note(kept, images)  # type: ignore[arg-type]
+    assert said.startswith(f"{KEPT_PREVIOUS_PREFIX} x No pusimos en la imagen")
+
+
+def test_the_buttons_it_names_are_on_the_screens() -> None:
+    root = Path(__file__).resolve().parents[3] / "Qualify"
+    pages = "".join(p.read_text(encoding="utf-8") for p in root.glob("creative_*.py"))
+    assert '"Editar texto",' in pages and '"Cambiar el texto de la imagen"' in pages
