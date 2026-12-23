@@ -194,7 +194,7 @@ def make_template(
     if isinstance(data, Unavailable):
         return data
     # from the click alone: a repeated or crashed call draws into the same place
-    draft_id = uuid5(_NAMESPACE, f"draft|{key}")
+    draft_id = _draft_id(key)
     kit = BrandKitService().get_kit(tenant_id=tenant_id, brand_id=brand_id)
     drawings = [0]
 
@@ -213,7 +213,17 @@ def make_template(
     except _Refused as refusal:
         return Unavailable(_owners_code(template, refusal.code, data), name=refusal.name)
 
-    slides = [_stored_slide(tenant_id, draft_id, page, drawn, gate) for page, drawn in pages]
+    # each file in the folder of the publication that holds it: retention deletes by folder
+    slides = [
+        _stored_slide(
+            tenant_id,
+            draft_id if fmt == "4:5" else _draft_id(_page_key(key, n)),
+            page,
+            drawn,
+            gate,
+        )
+        for n, (page, drawn) in enumerate(pages)
+    ]
     # a carousel holds every page; a story is one page
     pieces = [slides] if fmt == "4:5" else [[slide] for slide in slides]
     return _write_pieces(
@@ -732,7 +742,7 @@ def _write_pieces(
         if existing is not None:
             return existing
         keys = [_page_key(request_key, n) for n in range(len(pieces))]
-        ids = [uuid5(_NAMESPACE, f"draft|{key}") for key in keys]
+        ids = [_draft_id(key) for key in keys]
         for draft_id, key, slides in zip(ids, keys, pieces, strict=True):
             _write_piece(
                 session=session,
@@ -750,6 +760,10 @@ def _write_pieces(
 
 def _page_key(request_key: UUID, n: int) -> UUID:
     return uuid5(_NAMESPACE, f"{request_key}|{n}") if n else request_key
+
+
+def _draft_id(request_key: UUID) -> UUID:
+    return uuid5(_NAMESPACE, f"draft|{request_key}")
 
 
 def _made(session: Session, request_key: UUID) -> TemplatePiece | None:

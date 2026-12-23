@@ -35,6 +35,7 @@ from qualify_api.creative.data_templates import (
     Unavailable,
 )
 from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_api.creative.retention import piece_prefix
 from qualify_api.creative.service import TemplatePieceLocked
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 
@@ -707,3 +708,27 @@ def test_every_page_of_a_menu_takes_the_same_letter(world, drawn) -> None:  # no
         params = session.scalars(text("SELECT params FROM image_assets")).all()
     # they all carry a description («nunca se imprime»)
     assert all(p["data_template"]["descriptions_left_out"] for p in params)
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_deleting_one_publication_of_a_menu_leaves_the_files_of_the_others(
+    world, drawn, fmt: str  # noqa: F811
+) -> None:  # fmt: skip
+    w, store = world["a"], MemoryObjectStore(locked=False)
+    _styled(w)
+    for n in range(30):
+        _dish(w, f"Plato {n:02d}", "1000")
+    made = _make(w, store, template=Template.MENU, fmt=fmt)
+    ids = [made.draft_id, *made.more]
+    assert len(ids) == (1 if fmt == "4:5" else 3)
+    with tenant_session(w.tenant) as session:
+        files = session.execute(text("SELECT draft_id, object_key FROM image_assets")).all()
+    assert len(files) == 3
+    assert all(key.startswith(piece_prefix(w.tenant, draft)) for draft, key in files)
+
+    gate = ObjectGate(store)
+    gate.delete_prefix(w.tenant, piece_prefix(w.tenant, ids[0]), execute=True)  # as retention does
+
+    kept = {key for draft, key in files if draft != ids[0]}
+    assert kept <= set(store.objects)
+    assert len(kept) == (0 if fmt == "4:5" else 2)
