@@ -90,7 +90,7 @@ def test_a_piece_whose_warning_is_not_there_asks_to_check_it() -> None:
     assert start + (
         "una frase tuya está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo "
         "que dice. Revisa que la publicación la diga bien antes de usarla, o crea otra con "
-        "ella en uno solo, con comas o puntos."
+        "esa frase en un solo renglón."
     ) == notices.fallback_text(_params(style_run.SENTENCE_IN_LINES))
     for code in (style_run.NOTHING_TO_TELL, style_run.NAME_AND_WARNING):
         text = notices.fallback_text(_params(code))
@@ -392,44 +392,41 @@ def test_the_warning_goes_first_and_in_its_own_notice() -> None:
     assert _style_notes(draft, images) == (TOLD, theirs)  # type: ignore[arg-type]
 
 
-UNJOINED = "Está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice."
+UNJOINED = "Está en varios renglones y al unirla podría decir otra cosa."
 
 
 @pytest.mark.parametrize(
-    ("fits", "step", "on_crear"),
+    ("fits", "where"),
     [
-        (
-            True,
-            "Escríbela en uno solo, con comas o puntos, con «Cambiar el texto de la imagen».",
-            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, con «Cambiar el "
-            "texto de la imagen».",
-        ),
-        (
-            False,
-            "Escríbela en uno solo, con comas o puntos, en el texto de la publicación, con «Editar "
-            "texto».",
-            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, en el texto de "
-            "la publicación, con «Editar texto».",
-        ),
+        (True, "con «Cambiar el texto de la imagen»."),
+        (False, "en el texto de la publicación, con «Editar texto»."),
     ],
 )
-def test_a_sentence_in_lines_says_how_to_solve_it(fits: bool, step: str, on_crear: str) -> None:
+def test_a_sentence_in_lines_says_how_to_solve_it(fits: bool, where: str) -> None:
     note = _note(_detail(_left(("Hoy no\nabrimos", fits))))
-    said = f"No pusimos en la imagen esta frase que escribiste: «Hoy no / abrimos». {UNJOINED} "
-    assert note == said + step and _before(note) == said + on_crear
+    said = f"No pusimos en la imagen esta frase tuya: «Hoy no / abrimos». {UNJOINED} "
+    step = f"escríbela en uno solo, con comas o puntos, {where}"
+    assert note == f"{said}Si es para tus clientes, {step}"
+    assert _before(note) == f"{said}Si es para tus clientes, toca «Revisar y aprobar» y {step}"
 
 
 @pytest.mark.parametrize("removed", [True, False])
 def test_that_of_the_product_is_edited_in_galeria(removed: bool) -> None:
     note = _note(_detail(_warning("No contiene gluten\nLeche entera", removed=removed)))
     said = (
-        "No pusimos en la imagen esta parte de la descripción de tu producto: «No contiene gluten "
-        "/ Leche entera». Tus clientes no la verán ahí. "
-        f"{'Por eso quitamos otras frases. ' if removed else ''}{UNJOINED} Escríbela en uno solo, "
-        "con comas o puntos, en la descripción del producto, en Galería"
+        "No pusimos en la imagen esta frase de tu producto: «No contiene gluten / Leche entera». "
+        f"{UNJOINED} Escríbela en uno solo, con comas o puntos, en su descripción, en Galería"
     )
     assert note == f"{said}, y pide otra versión."
     assert _before(note) == f"{said}. Después toca «Revisar y aprobar» y pide otra versión."
+
+
+def test_a_long_one_in_lines_is_cut_as_any_other() -> None:
+    text = "No contiene gluten\nLeche entera, huevo, maní y otros ingredientes de la casa"
+    for media in (_left((text, True)), _warning(text)):
+        quote = _note(_detail(media)).split("«")[1].split("»")[0]
+        assert quote.startswith("No contiene gluten / Leche entera") and quote.endswith("…")
+        assert len(quote) <= notices.QUOTE_MAX
 
 
 def test_each_kind_of_notice_has_its_box_and_the_product_s_goes_first() -> None:

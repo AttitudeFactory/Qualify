@@ -88,7 +88,7 @@ _IN_LINES = (
 )
 SENTENCE_IN_LINES_TEXT = (
     f"{_WITHOUT}: {_IN_LINES}. Revisa que la publicación la diga bien antes de usarla, o crea otra "
-    "con ella en uno solo, con comas o puntos."
+    "con esa frase en un solo renglón."
 )
 NOTHING_TO_TELL_TEXT = (
     f"{_WITHOUT}: no encontramos en lo que escribiste nada para contarles a tus clientes. Revisa "
@@ -229,22 +229,24 @@ _WARNING_STEP = (
     "acortas en la descripción del producto, en Galería, pedir otra versión.",
 )
 #: The same when it is in lines that nobody knows how to join: the owner writes it again.
-_UNJOINED = "Está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice."
+_UNJOINED = "Está en varios renglones y al unirla podría decir otra cosa."
 _LINES_STEP = (
-    "Escríbela en uno solo, con comas o puntos, en la descripción del producto, en Galería, y pide "
-    "otra versión.",
-    "Escríbela en uno solo, con comas o puntos, en la descripción del producto, en Galería. "
-    "Después toca «{review}» y pide otra versión.",
+    "Escríbela en uno solo, con comas o puntos, en su descripción, en Galería, y pide otra "
+    "versión.",
+    "Escríbela en uno solo, con comas o puntos, en su descripción, en Galería. Después toca "
+    "«{review}» y pide otra versión.",
 )
 _LINES_IN_THE_IMAGE = (
-    "Escríbela en uno solo, con comas o puntos, con «Cambiar el texto de la imagen».",
-    "Toca «{review}» y escríbela en uno solo, con comas o puntos, con «Cambiar el texto de la "
-    "imagen».",
+    "Si es para tus clientes, escríbela en uno solo, con comas o puntos, con «Cambiar el texto de "
+    "la imagen».",
+    "Si es para tus clientes, toca «{review}» y escríbela en uno solo, con comas o puntos, con "
+    "«Cambiar el texto de la imagen».",
 )
 _LINES_IN_THE_CAPTION = (
-    "Escríbela en uno solo, con comas o puntos, en el texto de la publicación, con «Editar texto».",
-    "Toca «{review}» y escríbela en uno solo, con comas o puntos, en el texto de la publicación, "
-    "con «Editar texto».",
+    "Si es para tus clientes, escríbela en uno solo, con comas o puntos, en el texto de la "
+    "publicación, con «Editar texto».",
+    "Si es para tus clientes, toca «{review}» y escríbela en uno solo, con comas o puntos, en el "
+    "texto de la publicación, con «Editar texto».",
 )
 #: The same when what could not be read is a description that may have a warning.
 _NOT_READ = (
@@ -266,9 +268,8 @@ def _product_warning(missing: list[Mapping[str, Any]]) -> str:
         return f"{_NOT_READ} {removed}{_NOT_READ_STEP[0]}"
     if is_in_doubt(missing[0]["text"]):
         return (
-            "No pusimos en la imagen esta parte de la descripción de tu producto: "
-            f"«{_quote(missing[0]['text'])}». Tus clientes no la verán ahí. {removed}{_UNJOINED} "
-            f"{_LINES_STEP[0]}"
+            f"No pusimos en la imagen esta frase de tu producto: «{_quote(missing[0]['text'])}». "
+            f"{_UNJOINED} {_LINES_STEP[0]}"
         )
     return (
         f"La advertencia de tu producto no cabe en esta imagen: «{_quote(missing[0]['text'])}». "
@@ -310,8 +311,7 @@ def _typed_in_lines(missing: list[Mapping[str, Any]]) -> str:
     first = missing[0]
     step = _LINES_IN_THE_IMAGE if first["fits"] else _LINES_IN_THE_CAPTION
     return (
-        f"No pusimos en la imagen esta frase que escribiste: «{_quote(first['text'])}». "
-        f"{_UNJOINED} {step[0]}"
+        f"No pusimos en la imagen esta frase tuya: «{_quote(first['text'])}». {_UNJOINED} {step[0]}"
     )
 
 
