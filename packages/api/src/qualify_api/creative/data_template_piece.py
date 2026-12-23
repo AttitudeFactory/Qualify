@@ -429,18 +429,23 @@ def _draw_styled(
         logger.warning("template drawing refused: %s", problem)
         raise _Refused(problem)
     if data.rows:
-        moved = templates.centred(look, still.piece_report, fmt)
-        if moved:  # one more drawing, kept only if nothing is wrong with it
-            recipe = moved["recipes"][template.value]
+        # one more drawing each, kept only if nothing is wrong with it nor got smaller
+        for adjust in (
+            lambda: templates.centred(look, still.piece_report, fmt),
+            lambda: templates.spread(look, fmt) if template is Template.PAYMENTS else None,
+        ):
+            changed = adjust()
+            if not changed:
+                continue
+            recipe = changed["recipes"][template.value]
             try:
-                again = draw(moved, content)
+                again = draw(changed, content)
             except _Refused:  # the drawing in hand is good: it is the piece
-                pass
-            else:
-                if not templates.layout_problem(
-                    again.piece_report, fmt, recipe
-                ) and templates.keeps_sizes(still.piece_report, again.piece_report):
-                    still = again
+                continue
+            if not templates.layout_problem(
+                again.piece_report, fmt, recipe
+            ) and templates.keeps_sizes(still.piece_report, again.piece_report):
+                look, still = changed, again
     reasons = check_render(
         [still.piece_report], {template.value: False}, library_version=style.library_version
     )

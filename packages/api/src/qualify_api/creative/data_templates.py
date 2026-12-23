@@ -190,7 +190,13 @@ _LEAST_CONTACT = 36
 #: What a payment link, an e-mail or a key looks like, whatever its domain: a dot with no
 #: spaces joining two words, one of them of two or more («S.A.» and «C.A.» are not).
 _DOTTED = re.compile(r"[^\W_]{2}\.[^\W_]|[^\W_]\.[^\W_]{2}")
-_SLASHED_NAMES = re.compile(r"(?<!\w)(debito/credito|credito/debito|24/7)(?!\w)")
+_ALL_HOURS = re.compile(r"(?<!\w)24/7(?!\w)")
+#: «Visa/Mastercard»: a bar between two words of letters.
+_BETWEEN_WORDS = re.compile(r"[^\W\d_] */ *(?=[^\W\d_])")
+#: What passes for a dot or an «@»: other scripts' stops, «(at)», «[.]», a dot spaced out.
+_STOPS = re.compile(r"[\u3002\uff61\u2024\ufe52]|[\[(] *\. *[\])]|(?<=\w)[·∙⋅•](?=\w)")
+_AT = re.compile(r"[\[({] *at *[\])}]", re.IGNORECASE)
+_SPACED_DOT = re.compile(r"\s+\.\s*")
 _SPOKEN_NUMBERS = frozenset(
     "cero uno un una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce "
     "quince dieciseis diecisiete dieciocho diecinueve veinte veintiun veintiuno veintidos "
@@ -211,12 +217,18 @@ def printable_name(name: str) -> bool:
     nor link: judged by its shape. Refused whole, never cut."""
     plain = unicodedata.normalize("NFKC", name)
     plain = "".join(c for c in plain if unicodedata.category(c) != "Cf")
+    plain = _SPACED_DOT.sub(".", _AT.sub("@", _STOPS.sub(".", plain)))
     bare = "".join(
         c for c in unicodedata.normalize("NFD", plain.casefold()) if not unicodedata.combining(c)
     )
     if not any(c.isalnum() for c in plain) or "@" in plain or _DOTTED.search(plain):
         return False
-    if "/" in _SLASHED_NAMES.sub("", bare):
+    slashed = _ALL_HOURS.sub("", bare)
+    if "/" in slashed and (
+        len(_BETWEEN_WORDS.findall(slashed)) != slashed.count("/")
+        or "." in slashed
+        or any(c.isnumeric() for c in slashed)
+    ):
         return False
     if sum(unicodedata.numeric(c, None) is not None for c in plain) >= 6:
         return False
@@ -247,22 +259,22 @@ _SAYS_WHEN = re.compile(r"al recibir|contra ?entrega", re.IGNORECASE)
 
 def payment_rows(methods: Sequence[Method], home: str = "") -> tuple[Row, ...]:
     """The methods the business offers, in its order, one group per currency; those without
-    one last. Only the name, the currency and «al recibir». A single currency that is the
-    business's own (`home`) takes no heading."""
+    one last. Only the name, the currency and «al recibir». With no other currency than the
+    business's own (`home`) it is one list, with no heading."""
     groups: dict[str, list[str]] = {}
+    listed: list[str] = []
     for method in methods:
         name = method.name
         if method.pay_on_delivery and not _SAYS_WHEN.search(name):
             name = f"{name} {PAY_ON_DELIVERY.replace(' ', _NBSP)}"
+        listed.append(name)
         groups.setdefault(method.currency if method.currency in _HEADINGS else "", []).append(name)
+    if listed and groups.keys() <= {home, ""}:
+        return (Row("", tuple(listed), splits=True),)
     rest = groups.pop("", None)
     both = _BOTH_PESOS.keys() <= groups.keys()
     headings = {**_HEADINGS, **(_BOTH_PESOS if both else {})}
-    titled = list(groups) != [home]
-    rows = [
-        Row(headings[code] if titled else "", tuple(lines), splits=True)
-        for code, lines in groups.items()
-    ]
+    rows = [Row(headings[code], tuple(lines), splits=True) for code, lines in groups.items()]
     if rest:
         rows.append(Row(OTHER_METHODS if rows else "", tuple(rest), splits=True))
     return tuple(rows)
@@ -433,6 +445,8 @@ def rows_content(
         days, hours = _held(row.label), "\n".join(row.lines)
         if template is Template.CONTACT and "__" not in hours:
             hours = f"__{hours}__"  # a number, a user or an address never breaks in two
+        if template is Template.PAYMENTS and tied:  # each name on its line, while it fits
+            hours = "\n".join(f"__{line}__" for line in row.lines)
         if not tied:
             # «a. m.» and «p. m.» are one word: those never part
             days, hours = (re.sub(rf"(?<![ap]\.){_NBSP}", " ", x) for x in (days, hours))
@@ -538,6 +552,25 @@ def centred(document: Mapping[str, Any], report: PieceReport, fmt: str) -> dict[
         x, y, w, h = block["box"]
         y = max(0.0, y + move)
         block["box"] = [x, round(y, 4), w, round(min(h, 1.0 - y), 4)]
+    return {**document, "recipes": {name: recipe}}
+
+
+#: How much each column gives up on its inner side, of the canvas's width.
+_AIR = 0.015
+
+
+def spread(document: Mapping[str, Any], fmt: str) -> dict[str, Any] | None:
+    """The same drawing with more air between its two columns, in «4:5». `None` with one
+    column or in a story. Whoever draws it keeps it only if no letter got smaller."""
+    [(name, recipe)] = document["recipes"].items()
+    recipe = json.loads(json.dumps(recipe))
+    stacks = _blocks_with(recipe, "body")
+    if fmt != "4:5" or len(stacks) != 2:
+        return None
+    left, right = sorted(stacks, key=lambda block: block["box"][0])
+    left["box"][2] = round(left["box"][2] - _AIR, 4)
+    right["box"][0] = round(right["box"][0] + _AIR, 4)
+    right["box"][2] = round(right["box"][2] - _AIR, 4)
     return {**document, "recipes": {name: recipe}}
 
 

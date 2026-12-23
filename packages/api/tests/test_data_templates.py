@@ -529,7 +529,7 @@ def test_methods_go_by_currency_with_the_rest_last() -> None:
     )
     [only] = templates.payment_rows([_method("Efectivo")])
     content = templates.rows_content(Template.PAYMENTS, [only], None)["payments"]
-    assert only.label == "" and content == {"title": "Formas de pago", "time0": "Efectivo"}
+    assert only.label == "" and content == {"title": "Formas de pago", "time0": "__Efectivo__"}
 
 
 @pytest.mark.parametrize("fmt", templates.FORMATS)
@@ -610,6 +610,8 @@ def test_a_contact_that_takes_two_lines_is_refused(height: int, problem: str | N
         "Nequi", "Daviplata", "Bre-B", "Pago Móvil", "Binance Pay", "Zelle", "PayPal",
         "Tarjeta débito/crédito", "Banco de Venezuela", "Bancolombia", "PSE", "Contra entrega",
         "4x1000", "Efectivo", "Banco S.A.", "Dos por uno", "S.A.S.", "Inversiones C.A.",
+        "Visa/Mastercard", "Nequi/Daviplata", "Crédito / débito", "Bco. de Venezuela",
+        "Nequi · Daviplata",
     ],
 )  # fmt: skip
 def test_an_ordinary_method_name_is_printed(name: str) -> None:
@@ -622,7 +624,9 @@ def test_an_ordinary_method_name_is_printed(name: str) -> None:
         "mpago.la/2aBcDe", "mpago.li", "tienda.info", "ya.shop",
         "x.shop", "mi.a", "a1.store", "juan arroba gmail",
         "三〇〇一二三四", "Zelle ana.perez", "tres cero cero uno", "Nequi treinta y uno dos tres",
-        "Nequi 300 123 4567", "@juan", "Pagos/juan", "*", "- -",
+        "Nequi 300 123 4567", "@juan", "Pagos/juan1", "bit.ly/abc",
+        "pagos/a.n", "mpago\u3002la", "mpago . la",
+        "mpago .la", "mpago·la", "mpago[.]la", "juan(at)gmail", "*", "- -",
     ],
 )  # fmt: skip
 def test_a_name_shaped_like_a_link_a_number_or_an_address_is_refused(name: str) -> None:
@@ -635,7 +639,9 @@ def test_payment_headings_follow_the_currencies() -> None:
         return [row.label for row in templates.payment_rows(methods, home)]
 
     assert labels("COP", "COP", "COP") == [""]
-    assert labels("COP", "COP", "") == ["", "También aceptamos"]
+    assert labels("COP", "COP", "") == [""]
+    assert labels("COP", "USD", "") == ["En dólares", "También aceptamos"]
+    assert labels("USD", "COP", "") == ["En pesos", "También aceptamos"]
     assert labels("COP", "USD") == ["En dólares"]
     assert labels("COP", "COP", "UYU") == ["En pesos colombianos", "En pesos uruguayos"]
     assert labels("USD", "VES", "EUR", "USDT") == ["En bolívares", "En euros", "En USDT"]
@@ -656,5 +662,38 @@ def test_ten_methods_in_one_currency_go_on_two_columns() -> None:
     first, second = templates.columns(rows)
     assert len(first[0].lines) == len(second[0].lines) == 5
     content = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
-    assert content["time0"].startswith("M0") and content["time1"].startswith("M5")
+    assert content["time0"].startswith("__M0__") and content["time1"].startswith("__M5__")
     assert not any(key.startswith("days") for key in content)
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_two_columns_of_payments_get_more_air_only_in_the_feed(fmt: str) -> None:
+    rows = templates.payment_rows([_method(f"M{n}") for n in range(10)])
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.PAYMENTS, fmt, rows=rows)
+    wider = templates.spread(document, fmt)
+    if fmt == "9:16":
+        assert wider is None
+        return
+    assert wider is not None
+
+    def gap(doc: dict) -> float:
+        [recipe] = doc["recipes"].values()
+        left, right = sorted(
+            (
+                b["box"]
+                for b in recipe["blocks"]
+                if any(i["type"] == "body" for i in b.get("items", ()))
+            ),
+            key=lambda box: box[0],
+        )
+        return right[0] - left[0] - left[2]
+
+    assert gap(wider) > gap(document)
+
+
+def test_payment_names_hold_their_line_while_they_fit() -> None:
+    rows = templates.payment_rows([_method("Banco de ejemplo")])
+    tied = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
+    loose = templates.rows_content(Template.PAYMENTS, rows, None, tied=False)["payments"]
+    assert tied["time0"] == "__Banco de ejemplo__" and loose["time0"] == "Banco de ejemplo"
