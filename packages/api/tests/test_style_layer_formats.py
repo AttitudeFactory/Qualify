@@ -309,6 +309,57 @@ def test_an_idea_has_room_for_a_whole_tip_at_its_full_size(
         assert content_problems(document, recipe, content_of(content)) == []
 
 
+def test_a_story_has_room_for_a_whole_tip_where_the_template_draws_it() -> None:
+    """In the box of a text without a price, at the size its letters are drawn at: a condensed
+    face is enlarged (m-25192166)."""
+    tip = (
+        "Cámbiale el agua a tu perro varias veces al día y sácalo temprano, no al mediodía. " * 2
+    )[: slots_module.TIP_MAX]
+    for family, story in zip(FAMILIES, STORIES, strict=True):
+        for body in ("Archivo", "Nunito", "Barlow Condensed"):
+            document = json.loads(json.dumps(drawable_document(_with_library(family, story))))
+            document["typography"]["body"].update(family=body, weight=500, src=None)
+
+            def room(doc: dict[str, Any]) -> int:
+                slots = slots_module.read_recipe(BrandVisualSystem.model_validate(doc), "story")
+                return next(s.maximum for s in slots.written if s.path == "story.text")
+
+            assert room(document) == slots_module.TIP_MAX, (family, story, body)
+            content = {"story": {"title": "Las llantas|de tu moto", "text": tip}}
+            assert content_problems(document, "story", content) == []
+
+            [block] = [
+                b
+                for b in document["recipes"]["story"]["blocks"]
+                if any(i.get("slot") == "story.text" for i in b.get("items") or ())
+            ]
+            x, y, width, height = block["box"]
+            block["box"] = [x, y, width, height / 2]  # nothing is drawn there without a price
+            assert room(document) == slots_module.TIP_MAX
+            block["no_price_box"] = [x, y, width, height / 2]
+            assert room(document) < slots_module.TIP_MAX
+
+
+def test_the_room_of_a_tip_counts_the_size_its_face_is_drawn_at() -> None:
+    document = json.loads(json.dumps(drawable_document(_with_library(FAMILIES[0], STORIES[0]))))
+    document["typography"]["body"].update(family="Barlow Condensed", weight=500, src=None)
+    [(item, block)] = [
+        (item, block)
+        for block in BrandVisualSystem.model_validate(document).recipes["story"].blocks
+        for item in block.items or ()
+        if item.slot == "story.text"
+    ]
+    block = block.model_copy(update={"no_price_box": [0.1, 0.2, 0.35, 0.2]})
+
+    def room() -> int:
+        system = BrandVisualSystem.model_validate(document)
+        return slots_module.tip_room(system, item, block, "9:16")
+
+    enlarged = room()
+    del document["legibility"]["min_body_px"]
+    assert 0 < enlarged < room() < slots_module.TIP_MAX
+
+
 def test_only_the_tip_of_a_style_that_shrinks_its_titles_has_more_room(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -326,4 +377,4 @@ def test_only_the_tip_of_a_style_that_shrinks_its_titles_has_more_room(
     before = {v: rooms(_with_library(version=v)) for v in versions}
     assert now[1] == before[1] and now[2] == before[2]
     changed = {path for (r, path), room in now[3].items() if room != before[3][r, path]}
-    assert changed == {"idea.text"}
+    assert changed == {"idea.text", "story.text"}

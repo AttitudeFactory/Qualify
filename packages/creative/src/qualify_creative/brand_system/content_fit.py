@@ -272,6 +272,13 @@ def _reads_as(width: Callable[[str, float], float]) -> float:
     return min(1.0, math.sqrt(width(_READ, 1) / len(_READ) / _PLAIN))
 
 
+def read_size(face: Mapping[str, Any], size: float) -> float:
+    """What the template draws a description of ``size`` at (``readSize``), for a style that asks for
+    a least one (``legibility.min_body_px``); a font that is not in the list keeps its size."""
+    width = width_of(face, face["weight"])
+    return size / _reads_as(width) if width else size
+
+
 def _second_price(
     item: Mapping[str, Any],
     size: float,
