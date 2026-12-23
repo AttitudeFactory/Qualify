@@ -14,6 +14,7 @@ from qualify_api.business_info.stale import StaleCounts, StalePieces
 from qualify_api.creative.data_template_piece import TemplatePiece
 from qualify_api.creative.data_templates import ContactChoice, Template, Unavailable
 
+from . import data_post_page
 from . import data_post_state as module
 from . import data_post_vm as vm
 from .connections_vm import safe_return_path
@@ -275,6 +276,7 @@ async def test_a_reload_keeps_the_marks_and_the_list_starts_them_over(fake: _Fak
     state = _new()
     await _enter(state, "/contacto")
     DataPostState.toggle_website.fn(state)
+    DataPostState.next_step.fn(state)
     await _enter(state, "/contacto?paso=2", "reload")
     assert state.step == 2 and not state.website
     await _enter(state)
@@ -462,3 +464,116 @@ async def test_a_late_read_is_dropped(
 
 async def _now(call: Any, *args: Any) -> Any:
     return call(*args)
+
+
+# -- step 1 says what happened -------------------------------------------------------------
+
+
+def test_step_one_of_contact_shows_the_messages() -> None:
+    page = str(data_post_page._contact_step())
+    assert "error_text" in page and json.dumps(vm.WEBSITE_CHANGED)[1:-1] in page
+
+
+@pytest.mark.parametrize("from_editor", [True, False])
+async def test_a_changed_website_is_unmarked_and_said(fake: _Fake, from_editor: bool) -> None:
+    fake.snaps[_T] = _snap(website="uno.example")
+    state = _new()
+    await _enter(state, "/contacto")
+    DataPostState.next_step.fn(state)
+    fake.snaps[_T] = _snap(website="dos.example")
+    if from_editor:
+        DataPostState.leave_page.fn(state)
+        await _enter(state, "/contacto?paso=2", "back")
+    else:
+        fake.result = Unavailable("contact_gone")
+        await _create(state)
+        assert state.error_code == "contact_gone"
+    assert state.step == 1 and not state.website and state.web_changed
+    DataPostState.toggle_website.fn(state)
+    assert state.website and not state.web_changed
+
+
+async def test_a_vanished_website_goes_back_with_the_message(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(website="uno.example")
+    state = _new()
+    await _enter(state, "/contacto")
+    DataPostState.next_step.fn(state)
+    fake.snaps[_T] = _snap(website="")
+    fake.result = Unavailable("contact_gone")
+    await _create(state)
+    assert state.step == 1 and state.error_text and not state.web_changed
+
+
+# -- step 2 by its address -----------------------------------------------------------------
+
+
+async def test_step_two_opens_only_over_the_owners_answers(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(website="uno.example")
+    state = _new()
+    await _enter(state, "/contacto?paso=2")
+    assert state.step == 1
+    DataPostState.toggle_website.fn(state)  # one answer, the rest are still defaults
+    await _enter(state, "/contacto?paso=2", "reload")
+    assert state.step == 1
+    DataPostState.next_step.fn(state)
+    await _enter(state, "/contacto?paso=2", "again")
+    assert state.step == 2
+
+
+async def test_the_menus_second_step_follows_the_same_rule(fake: _Fake) -> None:
+    fake.snaps[_T] = _snap(
+        products=(
+            vm.Product("A", "Uno", 1000, "COP"),
+            vm.Product("B", "Dos", 1000, "COP"),
+        )
+    )
+    state = _new()
+    await _enter(state, "/menu?paso=2")
+    assert state.two_steps and state.step == 1
+    DataPostState.toggle_category.fn(state, "B")
+    fake.snaps[_T] = _snap(
+        products=(*fake.snaps[_T].products, vm.Product("C", "Tres", 1000, "COP"))
+    )
+    await _enter(state, "/menu?paso=2", "reload")
+    assert state.step == 2 and state.categories == ["A"]
+
+
+# -- the brand is not read ------------------------------------------------------------------
+
+
+def _no_brand(monkeypatch: pytest.MonkeyPatch, *, after: int) -> None:
+    calls = []
+
+    def brand_of(tenant: UUID) -> UUID:
+        calls.append(tenant)
+        if len(calls) > after:
+            raise RuntimeError("down")
+        return tenant
+
+    monkeypatch.setattr(module, "brand_of", brand_of)
+
+
+@pytest.mark.parametrize("after", [0, 1])
+async def test_a_brand_not_read_ends_the_loading_in_an_error(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, after: int
+) -> None:
+    _no_brand(monkeypatch, after=after)
+    state = _new()
+    await _enter(state, "/contacto")
+    assert state.load_error == vm.LOAD_FAILED and not state.loaded
+    monkeypatch.setattr(module, "brand_of", lambda tenant: tenant)
+    await _run(DataPostState.retry_load.fn(state))
+    assert state.loaded and not state.load_error
+
+
+@pytest.mark.parametrize("after", [0, 1])
+async def test_a_brand_not_read_ends_creating_in_an_error(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, after: int
+) -> None:
+    state = _new()
+    await _enter(state, "/horario")
+    _no_brand(monkeypatch, after=after)
+    events = await _create(state)
+    assert not state.creating and state.error_code == vm.NOT_DRAWN
+    assert "/drafts/" not in str(events)
+    assert [a.event for a in state.error_actions] == ["retry"]

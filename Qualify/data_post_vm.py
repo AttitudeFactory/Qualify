@@ -128,6 +128,7 @@ WHICH_INSTAGRAM = "Instagram · ¿Cuál quieres mostrar?"
 CHOOSE_NUMBER = "Elige qué número mostrar."
 CHOOSE_ACCOUNT = "Elige qué cuenta mostrar."
 MARK_ONE = "Marca al menos uno."
+WEBSITE_CHANGED = "Tu página web cambió. Elige de nuevo si quieres mostrarla."
 CONNECT_WHATSAPP = "Conectar mi WhatsApp"
 CONNECT_INSTAGRAM = "Conectar mi Instagram"
 ADD_WEBSITE = "Agregar mi página web"
@@ -289,7 +290,11 @@ def reconcile(
     else:
         website = bool(now.website) and "website" not in answered
     return Choice(
-        tuple(c for c in categories if c in choice.categories or c not in known),
+        tuple(
+            c
+            for c in categories
+            if c in choice.categories or (c not in known and "categories" not in answered)
+        ),
         network("whatsapp", choice.whatsapp, before.phones, now.phones),
         network("instagram", choice.instagram, before.accounts, now.accounts),
         website,

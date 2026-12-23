@@ -429,7 +429,9 @@ def _contact_step() -> rx.Component:
             S.web_address != "",
             _option(vm.WEBSITE, S.web_address, S.website, S.toggle_website, "checkbox"),
         ),
+        rx.cond(S.web_changed, callout(vm.WEBSITE_CHANGED, "warn")),
         _add_links(),
+        _error(),
     )
 
 

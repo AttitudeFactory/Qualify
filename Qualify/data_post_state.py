@@ -64,7 +64,8 @@ class DataPostState(rx.State):
     #: a new value on every visit, never repeated (a reset leaves ""): what ends later than
     #: its visit is dropped
     _visit: str = ""
-    #: the data of «Contacto» the owner answered about, and those to be answered again
+    #: what the owner answered about (a mark by default is no answer): the data of «Contacto»
+    #: and the menu's "categories"; `pending`: what was taken away, to be answered again
     _answered: list[str] = []
     pending: list[str] = []
 
@@ -146,6 +147,11 @@ class DataPostState(rx.State):
     @rx.var
     def accounts(self) -> list[tuple[str, str]]:
         return [(key, f"@{user}") for key, user in self._snap.accounts] if self._snap else []
+
+    @rx.var
+    def web_changed(self) -> bool:
+        """The page the owner had marked is another one now."""
+        return "website" in self.pending and bool(self._snap and self._snap.website)
 
     @rx.var
     def web_address(self) -> str:
@@ -268,29 +274,28 @@ class DataPostState(rx.State):
         async with self:
             return await self._held_tenant()
 
-    async def _brand(self, tenant_id: UUID) -> UUID | None:
+    async def _business(self, tenant_id: UUID) -> tuple[UUID, UUID | None] | None:
+        """(tenant, brand) as they are now; None when the brand could not be read."""
         try:
-            return await asyncio.to_thread(brand_of, tenant_id)
-        except Exception as exc:  # noqa: BLE001 — the read that follows says so
+            return tenant_id, await asyncio.to_thread(brand_of, tenant_id)
+        except Exception as exc:  # noqa: BLE001 — every caller ends in something shown
             logger.warning("brand not read: %s", type(exc).__name__)
             return None
 
-    async def _same_business(self, who: tuple[UUID, UUID | None], brand: UUID | None) -> bool:
-        """With the state held, `brand` just read for `who`'s business."""
-        return brand == who[1] and await self._held_tenant() == who[0]
-
-    async def _read(self, who: tuple[UUID, UUID | None], visit: str) -> list[str] | None:
+    async def _read(self, tenant_id: UUID, visit: str) -> list[str] | None:
         """What was taken from the owner's marks, or None when nothing was applied: the read
-        failed, or the visit or the business is another by now."""
-        tenant_id = who[0]
+        failed (the screen offers «Reintentar»), or the visit or the session is another."""
+        who = await self._business(tenant_id)
         snap: vm.Snapshot | None = None
-        try:
-            snap = await asyncio.to_thread(load, tenant_id)
-        except Exception as exc:  # noqa: BLE001 — a failed read is never an empty business
-            logger.error("data publications load failed: %s", type(exc).__name__)
-        brand = await self._brand(tenant_id)
+        if who is not None:
+            try:
+                snap = await asyncio.to_thread(load, tenant_id)
+            except Exception as exc:  # noqa: BLE001 — a failed read is never an empty business
+                logger.error("data publications load failed: %s", type(exc).__name__)
+            if await self._business(tenant_id) != who:  # not read, or another brand
+                snap = None
         async with self:
-            if visit != self._visit or not await self._same_business(who, brand):
+            if visit != self._visit or await self._held_tenant() != tenant_id:
                 return None
             if snap is None:
                 self.load_error, self.loaded, self._snap = vm.LOAD_FAILED, False, None
@@ -314,15 +319,18 @@ class DataPostState(rx.State):
         self.pending = sorted({*self.pending, *taken})
         return taken
 
-    async def _read_stale(self, who: tuple[UUID, UUID | None], visit: str) -> None:
+    async def _read_stale(self, tenant_id: UUID, visit: str) -> None:
+        who = await self._business(tenant_id)
+        if who is None:
+            return
         try:
-            stale = await asyncio.to_thread(load_stale, who[0])
+            stale = await asyncio.to_thread(load_stale, tenant_id)
         except Exception as exc:  # noqa: BLE001 — the list works without the notice
             logger.warning("outdated pieces not read: %s", type(exc).__name__)
             return
-        brand = await self._brand(who[0])
+        now = await self._business(tenant_id)
         async with self:
-            if visit == self._visit and await self._same_business(who, brand):
+            if visit == self._visit and await self._held_tenant() == tenant_id and now == who:
                 self._stale = stale
 
     @rx.event(background=True)
@@ -356,6 +364,7 @@ class DataPostState(rx.State):
                 self._chosen_for = ""
             if same:  # a step of this screen
                 self.step = self._reachable(asked)
+                back = asked == 2 and self.step == 1
                 self.error_code = ""
             else:
                 self._visit, self.step = uuid4().hex, 1
@@ -365,16 +374,17 @@ class DataPostState(rx.State):
             visit = self._visit
         if same:
             yield route_history_ready(path, lease)
+            if back:
+                yield rx.call_script(back_url_script(path))
             yield settle_step("page")
             return
-        who = (tenant_id, await self._brand(tenant_id))
-        taken = await self._read(who, visit)
+        taken = await self._read(tenant_id, visit)
         if taken is None:
             yield route_history_ready(path, lease)
             return
         async with self:
             self.step = 1 if taken else self._reachable(asked)
-            back = bool(taken) and asked == 2
+            back = asked == 2 and self.step == 1
             missing = self._snap is not None and self._snap.styled and bool(self.missing)
         if params.get(vm.MISSING_PARAM) and datum in vm.EDITORS:
             # the list asked to add it: this screen stays behind, so saving lands here
@@ -388,11 +398,27 @@ class DataPostState(rx.State):
         if back:
             yield rx.call_script(back_url_script(path))
         if not datum and self.styled:
-            await self._read_stale(who, visit)
+            await self._read_stale(tenant_id, visit)
 
     def _reachable(self, step: int) -> int:
-        """Step 2 only with step 1 answered."""
-        return 2 if step == 2 and self.two_steps and not self.reason else 1
+        """Step 2 only with everything in step 1 answered by the owner."""
+        open_ = step == 2 and self.two_steps and not self.reason and self._all_answered()
+        return 2 if open_ else 1
+
+    def _on_screen(self) -> list[str]:
+        """What step 1 asks about."""
+        snap = self._snap
+        if snap is None:
+            return []
+        if self.datum == vm.MENU:
+            return ["categories"]
+        if self.datum != vm.CONTACT:
+            return []
+        there = zip(vm.CONTACT_KINDS, (snap.phones, snap.accounts, snap.website), strict=True)
+        return [kind for kind, candidates in there if candidates]
+
+    def _all_answered(self) -> bool:
+        return all(k in self._answered and k not in self.pending for k in self._on_screen())
 
     @rx.event(background=True)
     async def retry_load(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -403,9 +429,8 @@ class DataPostState(rx.State):
         async with self:
             self.step, visit, datum = 1, self._visit, self.datum
         yield rx.call_script(back_url_script(vm.screen_path(datum)))
-        who = (tenant_id, await self._brand(tenant_id))
-        if await self._read(who, visit) is not None and not datum:
-            await self._read_stale(who, visit)
+        if await self._read(tenant_id, visit) is not None and not datum:
+            await self._read_stale(tenant_id, visit)
 
     @rx.event
     def leave_page(self) -> None:
@@ -427,15 +452,18 @@ class DataPostState(rx.State):
         order = vm.categories_of(self._snap.products) if self._snap else []
         self.categories = [c for c in order if c in chosen]
         self.error_code = ""
+        self._answer("categories")
 
     @rx.event
     def mark_all(self) -> None:
         self.categories = vm.categories_of(self._snap.products) if self._snap else []
         self.error_code = ""
+        self._answer("categories")
 
     @rx.event
     def clear_all(self) -> None:
         self.categories, self.error_code = [], ""
+        self._answer("categories")
 
     @rx.event
     def pick_whatsapp(self, value: str) -> None:
@@ -467,12 +495,8 @@ class DataPostState(rx.State):
         self.pending = [kind for kind in self.pending if kind not in kinds]
 
     def _accept_shown(self) -> None:
-        """Going on with what is on screen answers for every datum that has something."""
-        snap = self._snap
-        if self.datum != vm.CONTACT or snap is None:
-            return
-        there = zip(vm.CONTACT_KINDS, (snap.phones, snap.accounts, snap.website), strict=True)
-        self._answer(*(kind for kind, candidates in there if candidates))
+        """Going on with what is on screen answers for all of it."""
+        self._answer(*self._on_screen())
 
     # -- steps -----------------------------------------------------------------------------
 
@@ -533,57 +557,68 @@ class DataPostState(rx.State):
             key = self._request_key(tenant_id)
             categories = list(self.categories) if datum == vm.MENU else []
             contact = vm.contact_choice(self._choice(), snap) if datum == vm.CONTACT else None
-        who = (tenant_id, await self._brand(tenant_id))
+        who = await self._business(tenant_id)
+        if who is None:  # nothing asked for yet
+            async with self:
+                if visit == self._visit:
+                    self.creating = False
+                    if await self._held_tenant() == tenant_id:
+                        self.error_code, self._error_name = vm.NOT_DRAWN, ""
+            return
         task = asyncio.ensure_future(
             asyncio.to_thread(create, tenant_id, vm.TEMPLATES[datum], fmt, key, categories, contact)
         )
         done, _ = await asyncio.wait({task}, timeout=vm.SLOW_AFTER_SECONDS)
         if not done:
-            brand = await self._brand(tenant_id)
+            now = await self._business(tenant_id)
             async with self:
-                if visit == self._visit and await self._same_business(who, brand):
+                if visit == self._visit and await self._held_tenant() == tenant_id and now == who:
                     self.slow = True
         try:
             result = await task
         except Exception as exc:  # noqa: BLE001 — what is not the owner's to fix
             logger.error("data publication failed: %s", type(exc).__name__)
             result = Unavailable(vm.NOT_DRAWN)
-        brand = await self._brand(tenant_id)
+        made = not isinstance(result, Unavailable)
+        now = await self._business(tenant_id)
         ids: list[str] = []
         async with self:
-            if not await self._same_business(who, brand):
-                return  # another session by now: nothing of this is its own
-            if not isinstance(result, Unavailable):
+            same_tenant = await self._held_tenant() == tenant_id
+            if made and same_tenant and now == who:
                 self._key = ""  # made: the next click is another publication
             if visit != self._visit:  # the owner left: it waits in «Por aprobar»
                 return
             self.creating = self.slow = False
-            if not isinstance(result, Unavailable):
+            if not same_tenant or (now is not None and now != who):
+                return  # another business by now: nothing of this is its own
+            if now is None:  # «Reintentar» asks with the same key: it finds what was made
+                self.error_code, self._error_name = vm.NOT_DRAWN, ""
+                return
+            if made:
                 ids = [str(result.draft_id), *(str(i) for i in result.more)]
                 if len(ids) > 1:
                     self.stories = ids[:MAX_PAGES]
-        if isinstance(result, Unavailable):
-            async for event in self._refused(who, visit, result):
+        if not made:
+            async for event in self._refused(tenant_id, visit, result):
                 yield event
         elif len(ids) == 1:
             yield rx.redirect(f"/drafts/{ids[0]}")
             yield rx.toast.success(vm.READY)
 
     async def _refused(
-        self, who: tuple[UUID, UUID | None], visit: str, result: Unavailable
+        self, tenant_id: UUID, visit: str, result: Unavailable
     ) -> AsyncIterator[rx.event.EventSpec]:
-        taken: list[str] = []
         if result.code in ("no_style", "contact_gone"):
-            read = await self._read(who, visit)
+            read = await self._read(tenant_id, visit)
             if read is None or result.code == "no_style":  # the block takes the screen's place
                 return
-            taken = read
-        brand = await self._brand(who[0])
         async with self:
-            if visit != self._visit or not await self._same_business(who, brand):
+            if visit != self._visit or await self._held_tenant() != tenant_id:
                 return
             self.error_code, self._error_name = result.code, result.name
-            back = bool(taken) or (result.code == "menu_too_long" and self.two_steps)
+            back = result.code == "contact_gone" or (
+                result.code == "menu_too_long" and self.two_steps
+            )
             events = self._to_first_step() if back else []
         for event in events:
             yield event
