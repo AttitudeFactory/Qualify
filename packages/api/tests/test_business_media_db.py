@@ -33,6 +33,7 @@ from qualify_api.catalog.business_media import (
     CUTTING_TEXT,
     GALLERY_FULL_TEXT,
     MAX_BUSINESS_MEDIA,
+    STYLE_MEDIA_TITLE,
     VIDEOS_WAITING_TEXT,
     BusinessMediaService,
     UnknownBusinessMedia,
@@ -571,6 +572,77 @@ def test_the_gallery_holds_at_most_sixty(world: World) -> None:
     with pytest.raises(CatalogError) as full:
         world.service.check_can_upload(tenant_id=world.tenant, brand_id=world.brand, videos=0)
     assert full.value.args[0] == GALLERY_FULL_TEXT
+
+
+def _fill(w: World, owners: int, style: int) -> None:
+    with tenant_session(w.tenant) as session:
+        for _ in range(owners):
+            session.add(_row(w.tenant, w.brand))
+        for _ in range(style):
+            session.add(_row(w.tenant, w.brand, title=STYLE_MEDIA_TITLE))
+
+
+def _load_style_image(w: World, color: tuple[int, int, int] = (10, 90, 60)) -> None:
+    w.service.add_business_photo(
+        tenant_id=w.tenant,
+        brand_id=w.brand,
+        data=_jpeg(color),
+        filename="trama.png",
+        title=STYLE_MEDIA_TITLE,
+    )
+
+
+def test_style_images_take_none_of_the_sixty_places(world: World) -> None:
+    _fill(world, MAX_BUSINESS_MEDIA, 3)
+    ids = {"tenant_id": world.tenant, "brand_id": world.brand}
+    assert world.service.free_places(**ids) == (3, 0)
+    with pytest.raises(CatalogError):
+        world.service.check_can_upload(**ids, videos=0)
+    [photo] = _upload(world, ("f.jpg", _jpeg()))
+    assert photo.error_text == GALLERY_FULL_TEXT
+    _load_style_image(world)  # the style still loads
+    assert world.service.free_places(**ids) == (3, 0)
+    assert len(world.service.list_business_media(**ids)) == MAX_BUSINESS_MEDIA + 4
+    other = {"tenant_id": world.other_tenant, "brand_id": world.other_brand}
+    assert world.service.free_places(**other) == (3, MAX_BUSINESS_MEDIA)
+
+
+def test_with_fifty_nine_of_the_owners_one_more_fits_beside_the_style(world: World) -> None:
+    _fill(world, MAX_BUSINESS_MEDIA - 1, 5)
+    [photo] = _upload(world, ("f.jpg", _jpeg()))
+    assert photo.media
+    [more] = _upload(world, ("g.jpg", _jpeg((1, 2, 3))))
+    assert more.error_text == GALLERY_FULL_TEXT
+
+
+@pytest.mark.parametrize(
+    ("title", "filename"),
+    [
+        (STYLE_MEDIA_TITLE, "trama.png"),
+        ("", STYLE_MEDIA_TITLE),
+        ("", f"{STYLE_MEDIA_TITLE}.jpg"),
+        ("", f"{STYLE_MEDIA_TITLE}.jpeg"),
+        ("", f"{STYLE_MEDIA_TITLE}.abcdef"),
+        ("", f"{STYLE_MEDIA_TITLE}.jpg (parte 1)"),
+        ("", f"Otra {STYLE_MEDIA_TITLE}.jpg"),
+        ("", f"{STYLE_MEDIA_TITLE} 2.jpg"),
+        ("", STYLE_MEDIA_TITLE.upper()),
+        ("", "foto.jpg"),
+        ("", ""),
+        ("Mi local", f"{STYLE_MEDIA_TITLE}.jpg"),
+        (STYLE_MEDIA_TITLE.lower(), "f.jpg"),
+        (f"{STYLE_MEDIA_TITLE} ", "f.jpg"),
+    ],
+)
+def test_the_count_and_the_screen_agree_on_what_is_of_the_style(
+    world: World, title: str, filename: str
+) -> None:
+    with tenant_session(world.tenant) as session:
+        session.add(_row(world.tenant, world.brand, title=title, filename=filename))
+    ids = {"tenant_id": world.tenant, "brand_id": world.brand}
+    [shown] = world.service.list_business_media(**ids)
+    counted = MAX_BUSINESS_MEDIA - world.service.free_places(**ids)[1]
+    assert counted == (0 if shown.title == STYLE_MEDIA_TITLE else 1)
 
 
 def test_a_refused_enqueue_deletes_its_staged_file(world: World) -> None:

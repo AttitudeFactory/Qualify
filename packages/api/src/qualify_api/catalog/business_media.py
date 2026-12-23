@@ -15,8 +15,10 @@ Photos and videos of the business that are not a product's. Rules this module up
 - **«Quitar»** = tombstone → `delete_gallery_media` → delete the row; refused while the
   video has an active `cut` job (the «en corte» mark lives in `gallery_jobs`). If R2 fails
   the tombstone stays and the reconciler finishes.
-- **Limits:** 60 media per business (live rows + pending ingest jobs + the extra parts
-  of cuts in flight) and at most 3 videos waiting, checked before an upload is accepted.
+- **Limits:** 60 media of the owner's per business (live rows + pending ingest jobs + the
+  extra parts of cuts in flight) and at most 3 videos waiting, checked before an upload is
+  accepted. The images of a brand style (`STYLE_MEDIA_TITLE`) neither count in the 60 nor
+  are refused by it (founder, 2026-12-23, m-25389266).
 - **Details** (m-25264111): `update_business_media` saves the owner's title, description and
   tags as one form; an empty title shows the file name, and a cut's parts inherit them.
 - **Cut** (m-24955923, CM-3): `start_cut` validates the owner's spans, creates ONE `cut`
@@ -51,7 +53,7 @@ from qualify_creative.photo.normalize import (
 )
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate, describe_failure
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import ColumnElement, and_, delete, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from qualify_api.catalog.business_media_models import (
@@ -250,6 +252,17 @@ def _is_style_image(row: BusinessMedia) -> bool:
     return shown_title(row.title, row.filename) == STYLE_MEDIA_TITLE
 
 
+def _style_image_clause() -> ColumnElement[bool]:
+    """`_is_style_image` in SQL: the title, or with none the file name without its extension
+    (`shown_title`; a «(parte N)» name can never be this one)."""
+    # the title has only words and spaces, so it is its own pattern
+    named_by_file = BusinessMedia.filename.regexp_match(rf"^{STYLE_MEDIA_TITLE}(\.\w{{1,5}})?$")
+    return or_(
+        BusinessMedia.title == STYLE_MEDIA_TITLE,
+        and_(BusinessMedia.title == "", named_by_file),
+    )
+
+
 @dataclass(frozen=True)
 class BusinessMediaRecord:
     id: UUID
@@ -428,7 +441,8 @@ class BusinessMediaService:
     # -- limits ------------------------------------------------------------------------
 
     def free_places(self, *, tenant_id: UUID, brand_id: UUID) -> tuple[int, int]:
-        """(videos that may still wait, 0..3; media the Galería still holds, 0..60)."""
+        """(videos that may still wait, 0..3; media of the owner's the Galería still holds,
+        0..60)."""
         with tenant_session(tenant_id) as session:
             _require_brand(session, brand_id)
             live, waiting = _counts(session, brand_id)
@@ -512,7 +526,7 @@ class BusinessMediaService:
     ) -> BusinessMediaRecord:
         """A photo already in memory (the short path, like product photos). `title` names a
         new row only: a photo already there keeps what it has. Raises `CatalogError` for an
-        unreadable photo or a full Galería."""
+        unreadable photo, or a full Galería for one of the owner's."""
         return self._add_photo(
             tenant_id=tenant_id, brand_id=brand_id, data=data, filename=filename, title=title
         )[0]
@@ -525,13 +539,14 @@ class BusinessMediaService:
         if not title:  # only the load of a style names a photo itself
             _refuse_reserved_title("", filename)
         digest = hashlib.sha256(data).hexdigest()
+        of_the_style = title == STYLE_MEDIA_TITLE  # no place of the 60 is asked for it
         with tenant_session(tenant_id) as session:
             _require_brand(session, brand_id)
             existing = _live_by_digest(session, brand_id, digest)
             if existing is not None:
                 return _media_record(existing), True
             live, waiting = _counts(session, brand_id)
-            if live + waiting >= MAX_BUSINESS_MEDIA:
+            if not of_the_style and live + waiting >= MAX_BUSINESS_MEDIA:
                 raise CatalogError(GALLERY_FULL_TEXT)
         payload = normalize_gallery_photo(data)
         from PIL import Image  # noqa: PLC0415
@@ -551,7 +566,7 @@ class BusinessMediaService:
                     record, duplicate = _media_record(existing), True
                 else:
                     live, waiting = _counts(session, brand_id)
-                    if live + waiting >= MAX_BUSINESS_MEDIA:
+                    if not of_the_style and live + waiting >= MAX_BUSINESS_MEDIA:
                         raise CatalogError(GALLERY_FULL_TEXT)
                     row = BusinessMedia(
                         id=media_id,
@@ -857,12 +872,17 @@ def _lock_gallery(session: Any, brand_id: UUID) -> None:
 
 
 def _counts(session: Any, brand_id: UUID) -> tuple[int, int]:
-    """(media the Galería holds or is about to, active ingest jobs) of a brand. A cut not
-    yet saved turns one live video into N parts: its N - 1 extra parts count already."""
+    """(media of the owner's that the Galería holds or is about to, active ingest jobs) of a
+    brand: the images of a brand style do not count. A cut not yet saved turns one live video
+    into N parts: its N - 1 extra parts count already."""
     live = session.scalar(
         select(func.count())
         .select_from(BusinessMedia)
-        .where(BusinessMedia.brand_id == brand_id, BusinessMedia.deleted_at.is_(None))
+        .where(
+            BusinessMedia.brand_id == brand_id,
+            BusinessMedia.deleted_at.is_(None),
+            ~_style_image_clause(),
+        )
     )
     pending_cuts = session.scalars(
         select(GalleryJob.segments).where(
