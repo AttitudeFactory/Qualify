@@ -3203,8 +3203,8 @@ def _manual_column_width() -> rx.Var[str]:
 
 #: m-25249767: the kit could not be read — never empty steps as if nothing was saved.
 KIT_LOAD_FAILED = (
-    "No pudimos leer tu marca. Revisa tu conexión y toca «Reintentar»: lo que ya guardaste "
-    "sigue ahí."
+    "No pudimos cargar tu marca. Lo que guardaste sigue ahí. Toca «Reintentar»; si sigue "
+    "igual, revisa tu conexión."
 )
 
 

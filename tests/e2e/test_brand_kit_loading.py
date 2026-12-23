@@ -103,7 +103,7 @@ def test_a_read_that_fails_offers_to_try_again(
     again = page.get_by_role("button", name="Reintentar")
     with _unreadable(table):
         _from_the_menu(page)
-        expect(page.get_by_text("No pudimos leer tu marca.")).to_be_visible(timeout=20_000)
+        expect(page.get_by_text("No pudimos cargar tu marca.")).to_be_visible(timeout=20_000)
         expect(page.get_by_label("Cargando tu marca")).to_have_count(0)
         expect(again).to_have_count(1)
         assert again.bounding_box()["height"] >= 44

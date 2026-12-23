@@ -531,9 +531,15 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
 _NOT_APPROVABLE = (
     "Esta publicación ya no está en revisión, así que no se puede aprobar. Actualiza la página."
 )
-_NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
-_NO_BRAND = "Este negocio no tiene ninguna marca provisionada todavía."
-_NO_USER = "Este negocio no tiene ningún usuario al que atribuir la acción."
+_NO_SESSION = "Tu sesión se cerró. Vuelve a entrar para seguir."
+_NO_BRAND = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
+_NO_USER = (
+    "Tu cuenta todavía no está lista. Escríbenos a contacto@attitudefactory.co y la "
+    "dejamos funcionando."
+)
 _DB_ERROR = "Algo falló de nuestro lado. Inténtalo de nuevo en un momento."
 _KIT_SAVED = "Tu marca quedó guardada."
 _KIT_INVALID = "Revisa los campos del kit: "
