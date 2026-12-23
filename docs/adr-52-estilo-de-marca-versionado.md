@@ -599,13 +599,16 @@ lo que sigue es *(nuestro)*.
   huevo» no se imprimía: sola, «Sin leche ni huevo» no dice de qué. En el examen pagado, seis de treinta
   imágenes salieron sin nada para el cliente por eso. Ahora el título es «Pan redondo» y la parte para el
   cliente va entera y con sus palabras. Solo si los dos modelos coinciden en cada parte de la frase, la
-  pieza no es de un producto y no hay otra frase para el cliente. La parte tiene que colgar de la cosa («sin…»,
-  «con…», «para usar…») o decir lo que hace el negocio, con su día si lo tiene. **No la abre** una escena que
-  pone un límite (un día, una cantidad, «de noche»), que tiene dos cosas, una nota privada, ni un encargo.
-  **El título lo pone el programa** (`plain_name`): la cosa, de qué es, y solo un color o una forma. «Natural»,
-  «original» o «hipoalergénica» no pasan; si sin esa palabra el nombre mentiría («oro falso»), no se abre. Las
-  ideas que ya salían bien conservan su título. No cambió lo que se le pide a ningún modelo, pero sí lo que se
-  imprime: `capa-estilo-v14`.
+  pieza no es de un producto y el dueño no escribió ninguna otra frase, sea lo que sea.
+  **Solo se abre si se conoce cada palabra** (`title_beside`), de la escena y del dato: listas cerradas de lo
+  que un negocio vende, sus colores, formas y materiales, los muebles donde puede estar, y los datos que
+  cuelgan de la cosa («sin…», «con trazas de…», «con garantía», «para usar con…») o dicen lo que hace el
+  negocio, con su día. Las listas dicen lo que puede ir, nunca lo que no: una revisión encontró «Pizza» por
+  «pizza personal», «Rojas» por «uñas rojas» y datos de una clienta o de un perro, y nadie puede enumerar
+  todo eso. Cualquier otra palabra cierra la frase, y entonces vale la regla que sigue.
+  **El título lo pone el programa** y conserva todo menos el elogio («deliciosa») y lo que es de ese momento
+  («encendida», «recién cortado»). Las ideas que ya salían bien conservan su título. No cambió lo que se le
+  pide a ningún modelo, pero sí lo que se imprime: `capa-estilo-v14`.
 - **Si con el estilo no queda nada de lo que el dueño escribió para sus clientes, sale el diseño de siempre**
   (`fact_in_scene`, m-25042550; 2026-12-23). Pasa cuando su frase mezcla la escena y el dato y no se puede
   separar sin riesgo («Una torta, solo hoy»). Solo si los dos modelos coinciden en cada parte, no hay otra
@@ -618,7 +621,8 @@ lo que sigue es *(nuestro)*.
     no apto para bebés»). En el examen pagado, el diseño de siempre imprimió advertencias a medias, y eso es
     peor que dejarla fuera entera y decírselo al dueño. Es la misma regla de «Una advertencia que nadie puede
     imprimir no le quita el estilo a la pieza». Por eso, una que va bajo el nombre de la cosa pero no cabe
-    entera en todas las recetas tampoco se abre.
+    entera en todas las recetas tampoco se abre: con más de 120 caracteres, más o menos, la pieza conserva
+    el estilo y el título, y el aviso la cita. Si lo que no cabe es otro dato, sale el diseño de siempre.
   - **Algo de lo que escribió es privado:** el diseño de siempre lo leería todo.
 - **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
   (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las

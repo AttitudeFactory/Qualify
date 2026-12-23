@@ -3,14 +3,19 @@
 
 Alone, «Sin leche ni huevo» does not say of what, and `style_scene_clauses.stands_alone` leaves it
 out. Beside the name of the thing it says what the owner wrote: «Pan redondo» is the title, and the
-part for the customer goes word for word and whole. Here is which parts can go like that
-(`said_of_the_thing`) and how a neighbor would name the thing (`plain_name`): what it is, what it is
-of and how it looks, never what the scene says of it. In any doubt neither gives anything, and the
-sentence stays closed."""
+part for the customer goes word for word and whole.
+
+**It opens only when every word is known** (`title_beside`), in the scene and in the fact. The lists
+here say what may be there, never what may not: nobody can list all that an adjective promises
+(«pizza personal», «agua oxigenada»), nor all that is no thing for sale («una clienta», «un perro»).
+Any other word closes the sentence: the style leaves nothing for the customer then, and the piece is
+today's design with its notice. So a word goes in a list only when it is right in every sentence
+that these rules let it be in."""
 
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
 
 from qualify_api.creative.image_pipeline import style_scene_clauses as clauses
@@ -23,172 +28,253 @@ QUALITY = re.compile(
     r"|autentic[oa]s?|verdader[oa]s?|elegantes?|impresionantes?|tradicional(?:es)?|artesanal(?:es)?"
     r"|(?:primer|segund|tercer|ultim|unic)[oa]?s?|mejor(?:es)?|\w+(?:os[oa]|isim[oa]|ble)s?"
 )
-#: the ones that are never the name of a thing: the word after them is
-_ONLY_BEFORE = re.compile(
-    r"gran|buen[oa]?s?|(?:pequen|lind|bonit|bell|hermos|precios|delicios|sabros)[oa]s?"
-)
 _ARTICLES = clauses._A | clauses._THE
-#: «una vitrina llena de aretes»: what it holds is the thing
-_FULL = re.compile(r"(?:llen|replet|cargad)[oa]s?")
-#: the only adjectives that stay in the name: a color or a shape that the photo shows
-_LOOKS = re.compile(
-    r"(?:blanc|negr|roj|amarill|rosad|morad|oscur|clar|redond|cuadrad|ovalad)[oa]s?|azul(?:es)?"
-    r"|verdes?|gris(?:es)?|rectangular(?:es)?|triangular(?:es)?"
+
+
+def _both(words: str) -> frozenset[str]:
+    """Each word and its plural."""
+
+    def plural(word: str) -> str:
+        if word[-1] in "aeiou":
+            return f"{word}s"
+        return f"{word[:-1]}ces" if word[-1] == "z" else f"{word}es"
+
+    return frozenset(word for one in words.split() for word in (one, plural(one)))
+
+
+def _forms(stems: str) -> frozenset[str]:
+    return frozenset(stem + end for stem in stems.split() for end in ("o", "a", "os", "as"))
+
+
+#: What a business sells that has one name in a photo, the food first. No person, animal nor place,
+#: and no furniture that may only be where the thing is.
+_EATEN = _both(
+    "torta tarta pastel ponque pan galleta empanada arepa pizza hamburguesa ensalada sopa helado "
+    "yogur queso brownie alfajor chocolate jugo batido cafe miel mermelada salsa"
 )
-#: how the thing is in this photo, that nobody misses in its name
-_FOR_NOW = re.compile(
-    r"(?:encendid|apagad|partid|cortad|abiert|servid|apilad|doblad|colgad|apoyad|acomodad|puest"
-    r"|colocad|tendid|dormid|sentad|acostad|hornead|decorad|rodead)[oa]s?|recien|\w+(?:a|ie|ye)ndo(?:se)?"
+_GOODS = _EATEN | _both(
+    "vela jabon crema aceite perfume lampara sabana toalla cobija manta almohada cojin mantel "
+    "cortina alfombra vestido camisa camiseta pantalon falda blusa chaqueta sueter abrigo gorra "
+    "sombrero bufanda zapato sandalia bota bolso cartera billetera mochila cinturon arete anillo "
+    "collar cadena pulsera reloj jarron florero maceta cuaderno"
 )
-#: where the name ends: what is next says with what the thing is, or where
-_ENDS = frozenset(
-    "con en sobre junto para a al bajo entre por sin y e o u ante tras frente dentro encima "
-    "debajo delante detras desde hacia mientras que".split()
+#: what is eaten or drunk, that a thing can be of, have or not have
+_FOODS = _both(
+    "chocolate avena leche miel trigo maiz arroz almendra nuez mani coco limon naranja fresa mora "
+    "mango manzana banano vainilla canela cafe cacao queso huevo mantequilla jugo agua soya "
+    "ajonjoli azucar sal harina"
 )
-#: without one of these the name would say that it is what it is not
-_NOT_ONE = re.compile(r"(?:fals|sintetic|vegan|hidraulic)[oa]s?|artificial(?:es)?|vegetal(?:es)?")
-#: «los martes recogemos la ropa»: what the business does
-_WE_DO = re.compile(r"(?!(?:ult|prox|max|min|opt)im)\w{3,}(?:amos|emos|imos)")
-#: what the business is, wants or needs is not what it does for a customer
-_OF_US = frozenset(
-    "somos fuimos seremos vamos queremos podemos debemos necesitamos sabemos creemos pensamos "
-    "buscamos perdimos".split()
+#: what a thing is made of; none that is said of what only looks like it («plástico», «fantasía»)
+_STUFFS = frozenset(
+    "papel madera oro plata cuero algodon lino lana seda vidrio ceramica barro acero".split()
 )
-_INFINITIVE = re.compile(r"\w{2,}[aei]r(?:se|l[oa]s?)?")
+#: how much of a food there is: without the food it is no name
+_MEASURES = _both("barra vaso frasco taza botella tarro porcion rebanada")
+#: what holds the things for sale: «una vitrina llena de aretes», «un tendedero con sábanas»
+_HOLDERS = _both("vitrina canasta estante") | {"tendedero", "perchero"}
+_HANGERS = frozenset(["tendedero", "perchero"])
+_FULL = _forms("llen replet cargad")
+#: how it looks, that stays in its name
+_LOOKS = _forms(
+    "blanc negr roj amarill rosad morad dorad platead oscur clar redond cuadrad ovalad alt larg "
+    "cort"
+) | _both("azul verde gris rectangular")
+#: What nobody misses in its name: praise, and how it is only while the photo is taken. Not its
+#: size, its age, how it is made, nor who it is for.
+_PRAISE = _forms("delicios ric lind bonit hermos bell precios sabros exquisit")
+_FOR_NOW = _forms(
+    "encendid partid servid apilad doblad colgad apoyad acomodad puest colocad tendid extendid"
+)
+_SPLIT = _forms("partid")  # of a lamp, it is broken
+_JUST = _forms("cortad hornead hech servid partid")  # «recién …»
+_MOVES = frozenset(["moviendose", "secandose"])
+_AIR = frozenset(["viento", "sol", "aire"])
+#: where it is in the photo: what it is on or in, never a site of the business
+_PLACES = _both(
+    "mesa mesita tabla plato bandeja papel terciopelo tela mantel toalla silla sofa cama repisa "
+    "estante escritorio bañera tina ventana pared piso madera marmol piedra canasta tarro jarron "
+    "servilleta"
+)
+
+#: what a fact may say that a thing does not have, and nothing else
+_WITHOUT = _FOODS | _both(
+    "gluten lactosa conservante preservante colorante aditivo saborizante grasa parabeno sulfato "
+    "alcohol"
+)
+#: what it comes with
+_WITH = frozenset(
+    "con y de caja empaque bolsa regalo garantia envio domicilio bebida funda lavable gratis "
+    "incluido incluida".split()
+)
+#: how it is safe to use
+_USE = frozenset(
+    "solo con sin ni y un una adulto adultos cerca encima vela velas tela telas papel papeles "
+    "bombillo bombillos caliente calientes fuego agua".split()
+)
+#: What a business does for a customer, and with what. No verb that may be of its own purchases or
+#: accounts: «compramos la masa», «ganamos muy poco».
+_WE_DO = frozenset(
+    "recogemos entregamos enviamos llevamos lavamos planchamos reparamos arreglamos "
+    "instalamos".split()
+)
+_DONE = frozenset("la ropa en tu casa a domicilio gratis pedido pedidos".split())
+#: the words of an offer that is whole without another thing that it is of
+_OFFERED = frozenset(
+    "el la los las primer segundo segunda tercer tercera par unidad sale salen queda quedan va van "
+    "gratis descuento envio envios x".split()
+)
+#: what an offer says in several words, that mean something else apart («la mitad», «a tu casa»)
+_AT = re.compile(r"\b(?:a mitad de precio|por la casa|de descuento)\b")
 _MONTHS = frozenset(
     "enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre "
     "diciembre".split()
 )
 
 
-def _first(whole: Sequence[str], part: Sequence[str]) -> int:
-    """Where some words begin among others; -1 when they are not there."""
-    ends = range(len(whole) - len(part) + 1) if part else ()
-    return next((i for i in ends if list(whole[i : i + len(part)]) == list(part)), -1)
+def _plain(word: str) -> str:
+    """A word without its accents and capitals, but with its «ñ»: «uñas» is not «unas»."""
+    parts = unicodedata.normalize("NFC", word).lower().split("ñ")
+    bare = (unicodedata.normalize("NFD", part) for part in parts)
+    return "ñ".join("".join(c for c in part if not unicodedata.combining(c)) for part in bare)
 
 
-def plain_name(scene: str, shared: str) -> str:
-    """The thing of a scene as its title: «Aretes» of «Una vitrina llena de aretes sobre terciopelo
-    negro». Only with words that both models gave for it (`shared`). An adjective that is not of
-    its look goes out, and with it what it was of («Bolso» of «Un bolso de cuero vegetal»). ""
-    when it is not known which word is the thing."""
-    raw = scene.split()
-    each = [clauses._words(word) for word in raw]
-    if any(len(word) != 1 for word in each):
-        return ""
-    words, both = [word for (word,) in each], clauses._words(shared)
-    at = _first(words, both)
-    if at < 0:
-        return ""
+def _known(words: Sequence[str], these: frozenset[str]) -> bool:
+    return bool(words) and these.issuperset(words)
 
-    def thing(i: int) -> int:
-        while i < len(words) and (words[i] in _ARTICLES or _ONLY_BEFORE.fullmatch(words[i])):
-            i += 1
-        return i
 
-    at = thing(at)
-    if len(words) > at + 2 and _FULL.fullmatch(words[at + 1]) and words[at + 2] == "de":
-        at = thing(at + 3)
-    if at >= len(words) or words[at] not in both or _is_no_name(words[at]):
+def title_beside(scenes: Sequence[str], fact: str, shared: str) -> str:
+    """The name of the thing of a scene, as the title of a piece whose text is `fact`: «Aretes» of
+    «Una vitrina llena de aretes sobre terciopelo negro». `scenes`: the clauses of the scene, all of
+    them before the fact; `shared`: the words that both models gave for the thing. "" unless every
+    word is known, and what the fact says there it also says beside that name."""
+    first, *more = [[_plain(word) for word in one.split()] for one in scenes]
+    begins, head, ends = _thing(first)
+    if not ends or not _is_setting(first[ends:]):
         return ""
-    if QUALITY.fullmatch(words[at]) and words[at + 1 : at + 2] not in ([], ["de"]):
+    if not all(one and _is_setting(one) for one in more):  # «…, unas flores»: of which is it said?
         return ""
-    ends, i = [at + 1], at + 1  # where the name may end, the shortest first
-    while i < len(words):
-        if words[i] in _ENDS or _FOR_NOW.fullmatch(words[i]):
-            break
-        if words[i] == "de":
-            if i + 1 == len(words) or _is_no_name(words[i + 1]):
-                break
-            i += 2
-        elif _LOOKS.fullmatch(words[i]):
-            i += 1
+    if first[head] not in [_plain(word) for word in shared.split()]:
+        return ""
+    if first[head] not in _EATEN | _MEASURES and any(
+        _SPLIT.intersection(x) for x in (first, *more)
+    ):
+        return ""
+    held = begins > 0 and first[begins - 1] not in _ARTICLES | _PRAISE
+    # «sin tapa», of a box full of cookies, may be of the box
+    if not (_is_what_we_do(fact) or (not held and _hangs(fact))):
+        return ""
+    return " ".join(scenes[0].split()[head:ends])
+
+
+def _thing(words: Sequence[str]) -> tuple[int, int, int]:
+    """Where the words of the thing begin in a scene, with its praise, and where its name begins and
+    ends. The last one is 0 when it is not known."""
+
+    def skip(at: int, these: frozenset[str]) -> int:
+        while words[at : at + 1] and words[at] in these:
+            at += 1
+        return at
+
+    at = skip(0, _ARTICLES)
+    if at > 1:
+        return 0, 0, 0
+    begins = 0
+    if words[at : at + 1] and words[at] in _HOLDERS:
+        after = list(words[at + 1 : at + 3])
+        if len(after) == 2 and after[0] in _FULL and after[1] == "de":
+            begins = at + 3
+        elif after[:1] == ["con"] and words[at] in _HANGERS:
+            begins = at + 2
         else:
-            if _NOT_ONE.fullmatch(words[i]):
-                return ""
-            while len(ends) > 1 and "de" in words[ends[0] : ends[-1]]:  # «de cuero vegetal»
-                ends.pop()
+            return 0, 0, 0
+        at = begins + (words[begins : begins + 1] != [] and words[begins] in _ARTICLES)
+    head = skip(at, _PRAISE)
+    name = words[head : head + 1]
+    measure = bool(name) and name[0] in _MEASURES
+    if not name or not (measure or name[0] in _GOODS):
+        return 0, 0, 0
+    ends = _described(words, head + 1, _FOODS if measure else _FOODS | _STUFFS)
+    return begins, head, 0 if measure and words[head + 1 : head + 2] != ["de"] else ends
+
+
+def _described(words: Sequence[str], at: int, of: frozenset[str]) -> int:
+    """Where the colors, the shapes and the «de …» that follow a noun end."""
+    while at < len(words):
+        if words[at] in _LOOKS:
+            at += 1
+        elif words[at] == "de" and words[at + 1 : at + 2] and words[at + 1] in of:
+            at += 2
+        else:
             break
-        ends.append(i)
-    end = next(end for end in reversed(ends) if set(words[at:end]) <= {*both, "de"})
-    return " ".join(raw[at:end]).strip('.,;:!?¡¿«»“”"()')
+    return at
 
 
-def _is_no_name(word: str) -> bool:
-    return (
-        any(c.isdigit() for c in word)
-        or word in _ARTICLES | _ENDS | clauses._LIMITS | clauses._POINTS_BACK
-        or bool(_FOR_NOW.fullmatch(word) or _NOT_ONE.fullmatch(word))
-    )
+def _is_setting(words: Sequence[str]) -> bool:
+    """Whether some words only say how the thing is now and what it is on: «recién cortado sobre
+    una tabla de madera», «moviéndose al viento»."""
+    at = 0
+    while at < len(words):
+        word, after = words[at], list(words[at + 1 : at + 3])
+        if word in _FOR_NOW or word in _PRAISE:
+            at += 1
+        elif word == "recien" and after and after[0] in _JUST:
+            at += 2
+        elif word in _MOVES and len(after) == 2 and after[0] == "al" and after[1] in _AIR:
+            at += 3
+        elif place := _place(words, at):
+            at = place
+        else:
+            return False
+    return True
 
 
-def said_of_the_thing(before: Sequence[str], clause: str, shared: str) -> bool:
-    """Whether the part of a sentence for the customer (`clause`) says, beside the name of the thing
-    of its scene, what it says there. `before`: the clauses of the scene, all of them before it;
-    `shared`: the words that both models gave for the thing. What the scene limits is never one:
-    without its day, «Una terraza los lunes, 2x1» is another offer."""
-    scene, words = [clauses._words(one) for one in before], _whole_price(clauses._words(clause))
-    pairs = zip(clauses._OPEN, clauses._CLOSE, strict=True)
-    if not words or any(clause.count(a) != clause.count(b) for a, b in pairs):
-        return False
-    if any(not _only_its_state(one) for one in scene[1:]):  # another thing: of which is it said?
-        return False
-    first = scene[0]
-    at = _first(first, clauses._words(shared))
-    if at < 0 or clauses._PLACES.intersection(first[:1]) or clauses._speaks_back(words):
-        return False
-    hangs = _hangs(words)
-    if hangs and (first[:at] not in ([], *([one] for one in _ARTICLES)) or {*"yeou"} & {*first}):
-        return False
-    # «un tendedero con sábanas»: they are the thing, and what we do is not of the rest
-    held = at - 1 if not hangs and at and first[at - 1] == "con" else -1
-    left = (i for i in range(len(first)) if i != held and not _is_of_a_night_table(first, i))
-    seen = [first[i] for i in left]
-    if not all(map(clauses._is_only_seen, (seen, *scene[1:]))):
-        return False
-    return hangs or _is_what_we_do(words)
+def _place(words: Sequence[str], at: int) -> int:
+    """Where a place that begins at `at` ends; 0 when it is none that is known."""
+    for said in (["sobre"], ["en"], ["encima", "de"], ["junto", "a"], ["al", "lado", "de"]):
+        if list(words[at : at + len(said)]) == said:
+            break
+    else:
+        return 0
+    at += len(said)
+    has_article = words[at : at + 1] != [] and words[at] in _ARTICLES
+    if not has_article and said != ["sobre"]:  # «en seda» is what it is made of
+        return 0
+    at += has_article
+    if not words[at : at + 1] or words[at] not in _PLACES:
+        return 0
+    if words[at] in ("mesa", "mesita") and list(words[at + 1 : at + 3]) == ["de", "noche"]:
+        return at + 3
+    return _described(words, at + 1, _STUFFS)
 
 
-def _whole_price(words: list[str]) -> list[str]:
-    """«a mitad de precio» is half of its price, and not of something said before."""
-    out: list[str] = []
-    for i, word in enumerate(words):
-        if word != "mitad" or words[i + 1 : i + 3] != ["de", "precio"]:
-            out.append(word)
-    return out
-
-
-def _is_of_a_night_table(words: Sequence[str], at: int) -> bool:
-    return words[at] == "noche" and at > 1 and words[at - 2] in ("mesa", "mesita")
-
-
-def _only_its_state(words: Sequence[str]) -> bool:
-    """«…, recién cortado», «…, sobre una tabla»: more of the same thing."""
-    return bool(words) and (words[0] in _ENDS - {*"yeou"} or bool(_FOR_NOW.fullmatch(words[0])))
-
-
-def _hangs(words: Sequence[str]) -> bool:
+def _hangs(fact: str) -> bool:
     """«sin leche», «con trazas de nuez», «para usar sin velas»: what is said of something named."""
-    if len(words) < 2:
-        return False
-    if words[0] == "para":
-        return bool(_INFINITIVE.fullmatch(words[1]))
-    return words[0] in ("sin", "con") and words[1] not in clauses._REACH
+    words = [_plain(word.strip(",;.")) for word in fact.split()]
+    if words[:1] == ["sin"]:
+        return words[-1] in _WITHOUT and _known(words, _WITHOUT | {"sin", "ni", "y", "o"})
+    if words[:3] == ["con", "trazas", "de"]:
+        return words[-1] in _FOODS and _known(words[3:], _FOODS | {"de", "y", "o", "ni"})
+    if words[:1] == ["con"]:
+        return words[-1] not in ("con", "y", "de") and _known(words[1:], _WITH)
+    if words[:2] == ["para", "usar"]:
+        rest = words[3:] if words[2:3] == ["solo"] else words[2:]
+        return len(rest) > 1 and rest[0] in ("con", "sin") and _known(rest, _USE)
+    return False
 
 
-def _is_what_we_do(words: list[str]) -> bool:
+def _is_what_we_do(fact: str) -> bool:
     """A clause with all that it needs: an offer with its day or what the business does."""
+    if any(fact.count(sign) for sign in "«»“”()¿?"):
+        return False
+    words = clauses._words(fact)
     rest = clauses._after_when(words) or _after_until(words)
     said = rest or words
-    if clauses._is_said(said, dated=rest is not None):
-        return True
-    said = said[1:] if said[:1] in (["te"], ["les"]) else said
-    return (
-        len(said) > 1
-        and bool(_WE_DO.fullmatch(said[0]))
-        and said[0] not in clauses._WHAT | _OF_US
-        and said[1] not in clauses._BEFORE_IT
-    )
+    if said[:1] in (["te"], ["les"]):
+        said = said[1:]
+    if said[:1] and said[0] in _WE_DO:
+        return _known(said[1:], _DONE)
+    known = all(w in _OFFERED or w.isdigit() for w in _AT.sub("", " ".join(said)).split())
+    return known and clauses._is_said(said, dated=rest is not None)
 
 
 def _after_until(words: list[str]) -> list[str] | None:
@@ -200,4 +286,4 @@ def _after_until(words: list[str]) -> list[str] | None:
     return clauses._after_when(words[1:]) or None
 
 
-__all__ = ["QUALITY", "plain_name", "said_of_the_thing"]
+__all__ = ["QUALITY", "title_beside"]

@@ -79,8 +79,7 @@ from qualify_api.creative.image_pipeline.style_scene_clauses import (
 )
 from qualify_api.creative.image_pipeline.style_scene_thing import (
     QUALITY,
-    plain_name,
-    said_of_the_thing,
+    title_beside,
 )
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
@@ -557,7 +556,7 @@ class Group:
     #: a part whose clauses the two models read differently -> the ones that both say are for the
     #: customer, and the others but the scene. The whole sentence is quoted all the same
     apart: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
-    #: it is said of the thing of its scene, whose name is the title of the piece (`plain_name`)
+    #: it is said of the thing of its scene, whose name is the title of the piece (`title_beside`)
     thing: str = ""
     #: nothing of it is printed, and both models say that a part of it is for the customer and that
     #: the rest only describes the scene
@@ -1240,12 +1239,8 @@ def read_units(
     same: dict[str, list[Mapping[str, Any]]] = {}
     for i, unit in enumerate(units):
         same.setdefault(_same(unit.text), []).extend(a[i] for a in answers if a is not None)
-    #: the sentences, by what they are, that a customer may have to read
-    told = {
-        unit.whole or unit.text
-        for unit in units
-        if not _OURS.issuperset(label["tipo"] for label in same[_same(unit.text)])
-    }
+    #: every sentence there is: another one may be of the same thing, and take back what this says
+    every = {unit.whole or unit.text for unit in units}
     shown = [""]
     groups: list[Group] = []
     clauses: list[tuple[Group, bool]] = []  # of the sentence being read, and whether each depends
@@ -1301,7 +1296,7 @@ def read_units(
                 continue
             needs = clauses[0][1]
             leans = needs and bool(groups) and groups[-1].typed is unit.typed
-            names = min(shown, key=len) if no_product and told == {unit.whole} else ""
+            names = min(shown, key=len) if no_product and every == {unit.whole} else ""
             found = _of_a_sentence(unit.whole, clauses, leans=leans, thing=names)
         if needs and groups and groups[-1].typed is unit.typed:
             groups[-1] = _together(groups[-1], found.pop(0))
@@ -1315,7 +1310,7 @@ def _of_a_sentence(
     """The groups of a sentence whose clauses were labelled apart. It is one, as it was written,
     when all of them are of the scene or all are for the customer. With some of each, the ones for
     the customer go alone if they say there what they say in it (`stands_alone`), or beside the
-    name of the thing that they are said of (`said_of_the_thing`). In any doubt the sentence is
+    name of the thing that they are said of (`title_beside`). In any doubt the sentence is
     closed: nothing of it is printed but the theme of the scene, and the owner reads all of it.
     `leans`: it is one with the sentence before. `thing`: what both models say that the scene is of,
     when it can be the title of the piece."""
@@ -1364,9 +1359,9 @@ def _of_a_sentence(
             alone = replace(alone, parts=(said,), ours=(), perhaps=(), from_the_middle=ours[0] > 0)
             return [theme, alone]  # what comes next may depend on it, never on the scene
         scenes = [whole[a:b] for a, b in places[: ours[0]]]
-        name = "" if after or not thing or not scenes else plain_name(scenes[0], thing)
-        sure = name and all(g.sure for g in every) and not is_in_doubt(whole)
-        if sure and not says_more(name) and said_of_the_thing(scenes, said, thing):
+        closed = after or not thing or not scenes or is_in_doubt(whole) or is_of_the_photo(said)
+        name = "" if closed else title_beside(scenes, said, thing)
+        if name and all(g.sure for g in every) and not says_more(name):
             alone = reduce(_together, (every[i] for i in ours))
             alone = replace(alone, parts=(said,), ours=(), perhaps=(), from_the_middle=True)
             # word for word, as advice is, under the name and with nothing else of the scene

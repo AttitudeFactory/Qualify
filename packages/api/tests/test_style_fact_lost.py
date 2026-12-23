@@ -124,7 +124,7 @@ def test_when_today_s_image_says_it_the_notice_is_alone(monkeypatch) -> None:
         "Un frasco de miel en la mesa, solo hoy, no apto para bebés",
         # in a sentence of its own
         "Un frasco de miel en la mesa, no apto para bebés. Una torta en la mesa, solo hoy",
-        # it would go beside its thing, but no recipe has room for it
+        # with a long fact before it
         f"Un frasco de miel en la mesa, sin {'azúcar en la mezcla ni ' * 8}huevo, no apto para "
         "bebés",
     ],
@@ -161,6 +161,9 @@ def test_a_warning_too_long_for_its_place_keeps_the_style(times: int, opens: boo
     result, _client = _run(request, piece, piece, labels=label)
     assert result.recipe == "idea", result.fallback_reason
     assert (long[1:] in str(result.content)) is opens
+    # and a fact that is not printed does not change the title that the model wrote
+    title = result.content["idea"]["title"].replace("|", " ").strip()
+    assert title == ("Lámpara de papel" if opens else "Una lámpara")
     assert result.owner_left_out == ([] if opens else [text])
     kept = (result.recipe, result.written, result.phrases)
     assert still_stands(request, *kept, result.labels)  # it is read the same when it is drawn

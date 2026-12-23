@@ -13,7 +13,7 @@ import pytest
 
 from qualify_api.creative.image_pipeline import style_layer
 from qualify_api.creative.image_pipeline.style_layer import left_out, refilled, still_stands
-from qualify_api.creative.image_pipeline.style_scene_thing import plain_name
+from qualify_api.creative.image_pipeline.style_scene_thing import title_beside
 from qualify_api.creative.image_pipeline.style_unit_labels import units_of
 from qualify_api.creative.image_pipeline.style_units import Reading, read_units
 
@@ -42,7 +42,7 @@ SIX = [
         "Una vela alta encendida junto a una bañera, para usar solo con un adulto cerca",
         "Una vela alta",
         "advertencia",
-        "Vela",
+        "Vela alta",
         "Para usar solo con un adulto cerca.",
     ),
     (
@@ -137,7 +137,7 @@ def test_the_piece_names_the_thing_and_says_the_fact_whole(
     assert still_stands(request, *kept, result.labels)
     assert refilled(request, *kept, style_layer.data_behind(request), result.labels)
     drawn = json.dumps(result.written, ensure_ascii=False)
-    for seen in ("vitrina", "terciopelo", "alta", "bañera", "dorado", "tendedero", "viento"):
+    for seen in ("vitrina", "terciopelo", "bañera", "dorado", "tendedero", "viento"):
         assert seen not in drawn
     for seen in ("tabla", "recién", "encendida", "noche", "rato"):
         assert seen not in drawn
@@ -245,14 +245,23 @@ def test_a_note_or_an_order_in_the_sentence_never_opens_it(kind: str) -> None:
         assert _printed(reading) == [] and reading.thing() == ""
 
 
-def test_only_with_no_product_and_nothing_else_for_the_customer() -> None:
+@pytest.mark.parametrize("kind", ["cliente", "consejo", "advertencia", "escena", "app", "privado"])
+def test_only_with_no_product_and_no_other_sentence(kind: str) -> None:
+    """Whatever its label is, another sentence may be of the same thing, or take back the fact."""
     assert _read(BREAD, "Un pan redondo", no_product=False).thing() == ""
-    for kind in ("cliente", "consejo", "advertencia"):
-        reading = _read(BREAD, "Un pan redondo", rest={"Abrimos los domingos.": kind})
-        assert reading.thing() == "" and "sin huevo" not in "".join(_printed(reading))
-    for kind in ("escena", "app", "privado"):  # it is not on the piece, and says nothing of it
-        reading = _read(BREAD, "Un pan redondo", rest={"Con luz de tarde.": kind})
-        assert _printed(reading) == ["sin huevo."] and reading.thing() == "Pan redondo"
+    for text, fact, other in (
+        (BREAD, "sin huevo", "Abrimos los domingos."),
+        (BREAD, "sin huevo", "Con luz de tarde."),
+        (
+            "Unas galletas sobre un plato, sin gluten",
+            "sin gluten",
+            "Ojo que sí tienen trazas de trigo.",
+        ),
+    ):
+        said = "Unas galletas" if "galletas" in text else "Un pan redondo"
+        assert _printed(_read(text, said)) == [fact]
+        reading = _read(text, said, rest={other: kind})
+        assert reading.thing() == "" and fact not in "".join(_printed(reading))
 
 
 def test_a_private_note_beside_it_is_not_printed() -> None:
@@ -261,38 +270,168 @@ def test_a_private_note_beside_it_is_not_printed() -> None:
     kinds = _labels(BREAD, "Un pan redondo", "cliente")
     labels = lambda text, who: a_label("privado") if note in text else kinds(text, who)  # noqa: E731
     result, _client = _run(replace(request, scene_words=True), piece, labels=labels)
-    assert result.content["idea"]["text"] == "Sin huevo.", result.fallback_reason
     drawn = json.dumps(result.written, ensure_ascii=False)
+    assert result.recipe and "huevo" not in drawn  # nor the fact, with another sentence beside it
     assert "harina" not in drawn and "proveedor" not in drawn
 
 
-# -- its name ----------------------------------------------------------------------------------
+# -- every word has to be known ----------------------------------------------------------------
+
+#: What a review printed wrong with both models right (m-25042550): the name without a word that
+#: matters, a fact of a person or of an animal, two things, and what it is made of taken back.
+REVIEWED = [
+    "Una pizza personal en la mesa, con bebida gratis",
+    "Una pizza familiar en la mesa, con bebida gratis",
+    "Unos zapatos infantiles en una silla, con caja de regalo",
+    "Un perro caliente en un plato, con bebida gratis",
+    "Un agua oxigenada en la mesa, sin alcohol",
+    "Un celular usado sobre la mesa, con garantía",
+    "Un reloj réplica sobre terciopelo, con garantía",
+    "Un champú veterinario en una repisa, sin sal",
+    "Una torta frita en un plato, sin huevo",
+    "Una crema dental en una repisa, sin alcohol",
+    "Un vestido alquilado en un perchero, con garantía",
+    "Una leche materna en la mesa, sin lactosa",
+    "Una pizza grande en la mesa, con bebida gratis",
+    "Una torta de chocolate vegana en la mesa, con bebida gratis",
+    "Una torta deliciosa de chocolate en la mesa, sin huevo",  # its name would lose what it is of
+    "Unas uñas rojas sobre una toalla, con esmalte de larga duración",
+    "Unas uñas rojas sobre una toalla, sin alcohol",
+    "Una pareja en la playa, con todo incluido",
+    "Una pareja en la mesa, con bebida gratis",
+    "Una clienta feliz en el salón, sin canas",
+    "Una clienta feliz en una silla, con bebida gratis",
+    "Un perro durmiendo en su cama, con funda lavable",
+    "Un perro en la cama, con funda lavable",
+    "Un mecánico revisando un carro, con garantía",
+    "Un gato junto a una bolsa de alimento, sin granos",
+    "Una modelo usando un vestido, sin costuras",
+    "Una muchacha tomando café, sin azúcar",
+    "Un pan junto a una torta, sin huevo",
+    "Una torta tapando un pan, sin huevo",
+    "Una torta en la mesa, unas galletas, sin huevo",
+    "Una torta en la mesa con unas galletas, sin huevo",
+    "Una vitrina llena de galletas en la mesa, sin gluten",  # of the cookies, or of the showcase
+    "Una cadena de oro en imitación sobre terciopelo, con caja de regalo",
+    "Una cadena de oro réplica sobre terciopelo, con caja de regalo",
+    "Una cadena de oro laminado sobre terciopelo, con caja de regalo",
+    "Una cadena bañada en oro sobre terciopelo, con caja de regalo",
+    "Una cadena de oro sobre terciopelo, enchapada, con caja de regalo",
+    "Una cadena de oro sobre terciopelo, de fantasía, con caja de regalo",
+    "Una cadena de oro de fantasía sobre terciopelo, con caja de regalo",
+    "Un bolso de cuero plástico en una silla, con caja de regalo",
+    "Un vestido en seda sobre la cama, con garantía",
+    "Un collar de oro de 18 quilates sobre terciopelo, con garantía",
+    "Una lámpara partida en el piso, con garantía",  # it is broken
+    # a branch of the business
+    "Una torta en la sede norte, con bebida gratis",
+    "Una torta en el local de Chapinero, con bebida gratis",
+    "Una torta en la mesa de la sede norte, con bebida gratis",
+    "Una torta en la mesa, en el local de Chapinero, con bebida gratis",
+    "Una vitrina llena de aretes en la sede norte, los lunes el segundo par sale a mitad de precio",
+]
+#: what is for us or about the photo, or half of something, beside a scene where every word is known
+OF_US = [
+    "sin letras encima",
+    "con poca luz",
+    "con espacio arriba",
+    "para publicar mañana",
+    "para mandar al proveedor",
+    "para usar mañana",
+    "para usar con poca luz",
+    "compramos la masa congelada",
+    "ganamos muy poco",
+    "los lunes compramos la harina",
+    "los martes recogemos la harina",
+    "los martes entregamos el pedido al proveedor",
+    "los martes recogemos",
+    "sin",
+    "sin leche y",
+    "con garantía de palabra",
+    "con trazas",
+    "con caja de",
+]
+
+
+def _never(text: str, kind: str) -> None:
+    """Nothing of it is printed, whatever thing the models say that it is of."""
+    units = units_of([text], "", scene=True)
+    first = units[0].text
+    words = first.split()
+    nouns = [w for w in words if len(w) > 2]
+    facts = (units[-1].place,)
+    for said in (first, " ".join(words[:2]), " ".join(words[:3]), *nouns):
+        reading = _read(text, said, facts=facts, fact=kind)
+        assert _printed(reading) == [] and reading.thing() == "", (text, said)
+    swap = lambda one: {**one, "palabras": words[-1]} if one["tipo"] == "escena" else one  # noqa: E731
+    reading = _read(text, first, facts=facts, fact=kind, reader=swap)  # each says a thing
+    assert _printed(reading) == [] and reading.thing() == ""
+
+
+@pytest.mark.parametrize("kind", ["cliente", "advertencia", "consejo"])
+@pytest.mark.parametrize("text", REVIEWED)
+def test_a_word_that_is_not_known_closes_the_sentence(text: str, kind: str) -> None:
+    _never(text, kind)
+
+
+@pytest.mark.parametrize("kind", ["cliente", "advertencia", "consejo"])
+@pytest.mark.parametrize("fact", OF_US)
+def test_a_fact_that_is_not_known_is_not_printed(fact: str, kind: str) -> None:
+    _never(f"Un pan redondo sobre una tabla, {fact}", kind)
 
 
 @pytest.mark.parametrize(
-    ("scene", "shared", "name"),
+    ("scenes", "shared", "name"),
     [
-        ("Una vitrina llena de aretes sobre terciopelo", "Una vitrina llena de aretes", "aretes"),
-        ("Una vitrina llena de aretes sobre terciopelo", "Una vitrina", ""),  # not of both
-        ("Una deliciosa torta de chocolate en la mesa", "Una deliciosa torta", "torta"),
-        ("Un dulce típico en la mesa", "Un dulce típico", ""),
-        ("Una crema hipoalergénica en un tarro", "Una crema hipoalergénica", "crema"),
-        ("Un jabón natural de avena", "Un jabón natural de avena", "jabón"),
-        ("Un anillo de plata original sobre seda", "Un anillo de plata original", "anillo"),
-        ("Un collar de oro de 18 quilates", "Un collar de oro de 18 quilates", "collar de oro"),
-        ("Unos zapatos rojos en la acera", "Unos zapatos rojos", "zapatos rojos"),
-        ("Unos zapatos rojos en la acera", "Unos zapatos", "zapatos"),
-        ("Un vaso de agua de coco", "Un vaso de agua de coco", "vaso de agua de coco"),
-        ("Una torta sin gluten en la mesa", "Una torta sin gluten", "torta"),
-        ("Flores artificiales en un jarrón", "Flores artificiales", ""),
-        ("Unas velas aromáticas encendidas", "velas aromáticas", "velas"),
-        ("La mitad", "La mitad", ""),
-        ("", "", ""),
+        (["Una vitrina llena de aretes sobre terciopelo"], "Una vitrina llena de aretes", ""),
+        (
+            ["Una deliciosa torta de avena en la mesa"],
+            "Una deliciosa torta",
+            "torta de avena",
+        ),
+        (["Una torta deliciosa en la mesa"], "Una torta deliciosa", "torta"),
+        (["Unos zapatos rojos en una silla"], "Unos zapatos", "zapatos rojos"),
+        (["Unos ZAPATOS rojos en una silla"], "zapatos", "ZAPATOS rojos"),
+        (["Un vaso de agua de coco"], "Un vaso de agua de coco", "vaso de agua de coco"),
+        (["Un pan", "recién cortado", "sobre una tabla"], "Un pan", "pan"),
+        (["Una lampara de papel encendida"], "Una lampara", "lampara de papel"),
+        (["Un vaso en la mesa"], "Un vaso", ""),  # of what?
+        (["Un vaso de papel en la mesa"], "Un vaso de papel", ""),
+        (["Un pan sobre una tabla"], "una tabla", ""),  # both say another thing
+        (["Un pan", "unas flores"], "Un pan", ""),
+        (["Un dulce típico en la mesa"], "Un dulce típico", ""),
+        (["Una crema hipoalergénica en un tarro"], "Una crema hipoalergénica", ""),
+        (["Un jabón natural de avena"], "Un jabón natural de avena", ""),
+        (["Una torta sin gluten en la mesa"], "Una torta sin gluten", ""),
+        (["Unas velas aromáticas encendidas"], "velas aromáticas", ""),
+        (["Una"], "Una", ""),
+        ([""], "", ""),
     ],
 )
-def test_the_name_is_only_of_the_thing(scene: str, shared: str, name: str) -> None:
-    """No adjective that promises something of it: in doubt, the noun alone."""
-    assert plain_name(scene, shared) == name
+def test_the_name_has_every_word_that_matters(scenes: list[str], shared: str, name: str) -> None:
+    """Only praise and how the thing is for now go out of it; with any other word there is none."""
+    assert title_beside(scenes, "sin azúcar", shared) == name
+
+
+@pytest.mark.parametrize(
+    "fact",
+    [
+        "sin leche ni huevo",
+        "sin gluten, sin lactosa",
+        "con trazas de nuez y de maní",
+        "con bebida gratis",
+        "con funda lavable",
+        "con caja de regalo",
+        "para usar sin velas",
+        "hasta el 30 de junio el segundo par sale a mitad de precio",
+        "hoy te entregamos tu pedido a domicilio",
+        "los lunes 20 % de descuento",
+        "los martes recogemos la ropa en tu casa",
+    ],
+)
+def test_what_is_known_opens_it(fact: str) -> None:
+    scene = ["Una almohada blanca sobre la cama"]
+    assert title_beside(scene, fact, "Una almohada") == "almohada blanca"
 
 
 def test_the_titles_of_the_scenes_that_already_went_are_the_same() -> None:
