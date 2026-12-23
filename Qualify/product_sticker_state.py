@@ -913,6 +913,7 @@ class ProductStickerState(rx.State):
             self.creating = True
             self._busy_since = time.time()
             self.flow_error = ""
+            gen = self._gen
             tenant_id = await self._tenant()
         error = ""
         try:
@@ -930,7 +931,11 @@ class ProductStickerState(rx.State):
         except Exception as exc:  # noqa: BLE001
             error = _worded(exc, "make stickers")
         async with self:
+            if await self._tenant() != tenant_id:
+                return
             self.creating = False
+            if gen != self._gen:
+                return
             if error:
                 self.flow_error = error
                 return

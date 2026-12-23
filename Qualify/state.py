@@ -36,7 +36,7 @@ from qualify_api.mentions.repository import MentionQuery
 
 from .auth_state import AuthState
 from .clarity_vm import es_int
-from .fresh_mark import fresh_mark, mark_field
+from .fresh_mark import fresh_mark
 from .mentions_paging import (
     ALL_ACCOUNTS,
     ALL_HISTORY,
@@ -140,7 +140,7 @@ class DashboardState(rx.State):
     refresh_notice: str = ""
     # Bumped by every new run and when opening the screen unlocks a dead one: a run whose
     # token is no longer current stops and never writes, so it cannot overwrite a newer one.
-    refresh_run: int = mark_field()
+    refresh_run: int = 0
     # The token whose background step has actually started, and when the run was clicked
     # (epoch seconds) — what tells a live run from one that never started or died.
     refresh_alive_run: int = 0

@@ -35,8 +35,9 @@ from .fresh_mark import fresh_mark
 from .inbox_list_state import InboxListState
 from .product_sticker_provider import ProductOption, ProductStep
 from .product_sticker_state import ProductStickerState as Stickers
-from .product_sticker_vm import STEP_DRAWING, STEP_PRODUCT
+from .product_sticker_vm import STEP_DRAWING, STEP_PRODUCT, STEP_REVIEW
 from .seasonal_state import SeasonalState
+from .seasonal_vm import SeasonVM
 from .state import DashboardState as Dashboard
 from .test_dashboard_state import _report, _row
 from .test_left_out import (  # noqa: F401 — fixtures
@@ -154,12 +155,21 @@ def _counted_marks(tree: ast.Module) -> set[str]:
 
 
 def test_no_business_state_counts_up_a_field_it_checks_after_a_wait() -> None:
+    classes = {
+        base
+        for cls in business_state_classes()
+        for base in cls.__mro__  # mixins too
+        if base.__module__.startswith("Qualify.")
+    }
     found = {
         cls.__name__: names
-        for cls in business_state_classes()
+        for cls in classes
         if (names := _counted_marks(_tree(inspect.getsourcefile(cls) or "")))
     }
-    assert found == {}
+    assert found == {}, (
+        f"{found}: a counter can repeat a value. Set the field with `fresh_mark()` "
+        "(Qualify/fresh_mark.py) instead of `+= 1`, and declare it with `mark_field()`."
+    )
 
 
 def test_the_check_sees_a_counter() -> None:
@@ -571,7 +581,7 @@ async def _to_drawings(state: Any) -> None:
     await drain(Stickers.read_drawings.fn(Proxy(state)))
 
 
-async def _switch(state: Any, session: Any) -> None:
+async def _start_over(state: Any, session: Any) -> None:
     state.reset()
     session["tenant"] = B
     await _open_stickers(state)
@@ -581,7 +591,7 @@ async def _meanwhile(two: Two, gates: Any, session: Any, state: Any, hold: str, 
     two.hold = hold
     old = asyncio.create_task(drain(work))
     await gates.entered("a")
-    await _switch(state, session)
+    await _start_over(state, session)
     gates.release("a")
     await old
 
@@ -995,3 +1005,112 @@ async def test_a_late_menu_add_is_dropped(
     gates.release("a")
     await old
     assert state.import_add_error == "" and state._import_added == []
+
+
+@pytest.mark.parametrize("starts_over", [True, False], ids=["new-state", "same-state"])
+@pytest.mark.parametrize("fails", [False, True], ids=["answer", "error"])
+async def test_a_late_archive_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch, gates: Any, session: Any, starts_over: bool, fails: bool
+) -> None:
+    _wire_seasonal(monkeypatch, session)
+    gateway = SeasonGateway()
+    asked: list[Any] = []
+
+    def archive(tenant: Any, brand: Any, key: str) -> None:
+        gates.hold("a")
+        asked.append(key)
+        if fails:
+            raise RuntimeError("down")
+
+    gateway.archive = archive
+    monkeypatch.setattr(seasonal, "gateway", lambda: gateway)
+    season = SeasonVM(key="navidad", label="Navidad")
+    state = SeasonalState()
+    state._brand, state.seasons = str(A), [season]
+    old = asyncio.create_task(drain(SeasonalState.archive.fn(Proxy(state), "navidad")))
+    await gates.entered("a")
+    if starts_over:
+        state.reset()
+        state._brand, state.seasons = str(B), [season]
+    session["tenant"] = B
+    gates.release("a")
+    assert await old == []  # no toast
+    assert state.seasons == [season] and state.action_error == ""
+    assert asked == ["navidad"]  # what was asked for stays done
+
+
+@pytest.mark.parametrize("meanwhile", ["business", "reopened", "starts-over"])
+async def test_late_stickers_leave_the_panel(
+    two: Two, gates: Any, session: Any, meanwhile: str
+) -> None:
+    two.a.drawings[SHAWARMA] = [_ready(SHAWARMA)]
+    state = Stickers()
+    await _open_stickers(state)
+    await _to_drawings(state)
+    state.drawing_id = state.drawings[0].id
+    state.own_on, state.own_text, state.picked = True, "Gracias", []
+    state.flow_step = STEP_REVIEW
+    two.a.make_stickers = lambda *a, **k: None
+    two.hold = "make_stickers"
+    old = asyncio.create_task(drain(Stickers.create.fn(Proxy(state))))
+    await gates.entered("a")
+    if meanwhile == "business":
+        session["tenant"] = B
+    elif meanwhile == "reopened":
+        await _open_stickers(state)
+    else:
+        await _start_over(state, session)
+    gates.release("a")
+    assert await old == []  # no toast
+    assert state.flow_open and state._last_message != "Gracias"
+    if meanwhile == "reopened":
+        assert not state.creating
+
+
+@pytest.mark.parametrize(
+    ("handler", "call", "needs"),
+    [
+        ("confirm", "confirm_review", "can_confirm"),
+        ("another", "request_another", "can_another"),
+        ("retry", "retry_review", "can_retry"),
+    ],
+)
+@pytest.mark.parametrize("starts_over", [True, False], ids=["new-state", "same-state"])
+@pytest.mark.parametrize("fails", [False, True], ids=["answer", "error"])
+async def test_a_late_review_action_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    gates: Any,
+    session: Any,
+    handler: str,
+    call: str,
+    needs: str,
+    starts_over: bool,
+    fails: bool,
+) -> None:
+    async def identity(self: Any) -> Any:
+        return session["tenant"], session["tenant"]
+
+    asked: list[Any] = []
+    read: list[Any] = []
+
+    def action(*args: Any) -> None:
+        gates.hold("a")
+        asked.append(args[1])
+        if fails:
+            raise ValueError("text")
+
+    monkeypatch.setattr(FinalReviewState, "_identity", identity)
+    monkeypatch.setattr(module_review, call, action)
+    monkeypatch.setattr(module_review, "load_final_panel", lambda *a: read.append(a))
+    state = FinalReviewState()
+    state.panel = FinalPanelVM(piece_id=str(A), **{needs: True})
+    state._manifest = ("m",)
+    old = asyncio.create_task(getattr(FinalReviewState, handler).fn(Proxy(state)))
+    await gates.entered("a")
+    if starts_over:
+        state.reset()
+    session["tenant"] = B
+    gates.release("a")
+    await old
+    assert state.error == "" and state.success == "" and read == []
+    assert asked == [A]  # what was asked for stays done

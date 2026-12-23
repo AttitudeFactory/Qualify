@@ -1803,7 +1803,7 @@ class CreativeState(StyleGate, rx.State):
     #: m-24921079: which piece is on screen — bumped whenever the piece changes (a new
     #: one, another kind, its reel or plan forgotten, another product). A proposal asked
     #: for an earlier piece is dropped, and its card shows as new (`PartsStartState`).
-    parts_piece: int = mark_field()
+    parts_piece: int = 0
     #: Deivid, 2026-11-10: the parts whose description is open («Ver más»), by the
     #: part's `key` — never its position, so moving a part keeps it as it was.
     reel_expanded: list[str] = []

@@ -84,7 +84,7 @@ from .auth_state import BRAND_READY_QUERY, AuthState, brand_tenant_id
 from .connections_provider import acting_user_id
 from .creative_provider import default_brand_id
 from .creative_state import KIT_PILL_LIMITS, CreativeState
-from .fresh_mark import fresh_mark, mark_field
+from .fresh_mark import fresh_mark
 from .niche_labels_vm import NICHE_DISPLAY_LABELS
 from .r2_media import BACKEND_BASE, issue_view_path
 from .tenant import tenant_uuid
@@ -4182,7 +4182,7 @@ class BrandConnectState(rx.State):
     #: el perfil"): the search starts as soon as the profile is read and starts AGAIN
     #: if the rubro step changes what it is seeded with. A superseded run still
     #: finishes its vendor calls but applies nothing — every write checks the token.
-    discovery_run_id: int = mark_field()
+    discovery_run_id: int = 0
     #: The rubro answers the running search was seeded with (`_answers`), so leaving
     #: the rubro step only restarts it when something actually changed.
     discovery_answers: list[str] = []

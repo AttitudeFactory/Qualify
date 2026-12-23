@@ -379,7 +379,7 @@ class SeasonalState(rx.State):
             error = LOAD_FAILED
         async with self:
             if gen != self._gen:
-                return False  # a newer load (or a logout) owns the screen now
+                return False  # a newer load owns the screen now
             self.loading = False
             if error:
                 if not quiet or not self.loaded:
@@ -872,6 +872,8 @@ class SeasonalState(rx.State):
             logger.error("seasonal archive failed: %s", type(exc).__name__)
             error = ACTION_FAILED
         async with self:
+            if gen != self._gen or await self._tenant() != tenant_id:
+                return
             if error:
                 self.action_error = error
                 return

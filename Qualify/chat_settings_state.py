@@ -86,9 +86,8 @@ class ChatSettingsState(rx.State):
     @rx.event(background=True)
     async def load(self) -> AsyncIterator[rx.event.EventSpec]:
         """Read the two lists. Every outcome clears `loading`; only the latest of
-        overlapping loads of the SAME business writes (`_visit` and the session's tenant
-        at write time — `reset()` on a business switch or logout sets `_visit` back to 0,
-        so the counter alone could match another business's load)."""
+        overlapping loads writes, and only for the business it read (`_visit` and the
+        session's business at write time)."""
         async with self:
             self._visit = fresh_mark()
             visit = self._visit
