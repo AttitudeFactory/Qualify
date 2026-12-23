@@ -121,6 +121,10 @@ def _layout_reasons(report: PieceReport, library: Library, limits: LayoutLimits)
     minimum = library.legibility.min_text_px if library.legibility else 0
     if layout.smallest_text_px is not None and layout.smallest_text_px < minimum:
         yield f"a text of {layout.smallest_text_px:g} px < {minimum}"
+    least_title = library.legibility.min_title_px if library.legibility else 0
+    for text in layout.texts:
+        if text.item == "headline" and text.px < least_title:
+            yield f"a title of {text.px:g} px < {least_title}"
     top, bottom = limits.story_safe_y
     story = report.format == "9:16"
     if story and layout.logo and not _inside(layout.logo, top, bottom):

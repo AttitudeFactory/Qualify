@@ -10,6 +10,7 @@ from pathlib import Path
 from uuid import UUID
 
 import pytest
+from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_shared.db.session import tenant_session
 
 from .conftest import expect
@@ -97,9 +98,8 @@ def test_its_button_leads_to_what_is_missing(app_server: str, signed_up_page) ->
     _shot(page, "inicio-sin-logo")
     page.get_by_role("button", name="Subir logo").click()
     expect(page).to_have_url(re.compile(r"/brand/kit\?"))
-    visit(page, app_server + "/")
-    expect(page.get_by_role("heading", name="Así te fue esta semana")).to_be_visible()
-    expect(page.get_by_role("heading", name=TITLE)).to_have_count(0)
+    visit(page, app_server + "/")  # m-25389777: the logo was never reached: still said
+    expect(page.get_by_role("heading", name=TITLE)).to_be_visible(timeout=30_000)
 
 
 def test_an_uncut_photo_is_never_asked_for_again(app_server: str, signed_up_page) -> None:  # noqa: ANN001
@@ -122,3 +122,50 @@ def test_an_uncut_photo_is_never_asked_for_again(app_server: str, signed_up_page
     expect(page.get_by_role("link", name="Ver cómo se vería")).to_be_visible(timeout=15_000)
     expect(missing).to_have_count(0)
     _shot(page, "crear-foto-sin-recortar")
+
+
+def _brand_finished(tenant: UUID, done: bool) -> None:
+    BrandKitStore().set_document_key(
+        tenant_id=tenant,
+        brand_id=brand_of(tenant),
+        document="connect",
+        key="progress",
+        value={"completed": done, "flow": "minimal"},
+    )
+
+
+def _log_in(app_server: str, context, email: str):  # noqa: ANN001, ANN202
+    """A new tab: whether the brand is done is read at login."""
+    page = context.new_page()
+    page.set_default_timeout(30_000)
+    page.set_viewport_size({"width": 375, "height": 812})
+    page.goto(f"{app_server}/login")
+    page.locator("#login-email").fill(email)
+    page.locator("#login-password").fill("e2e-clave-segura")
+    page.get_by_role("button", name="Entrar", exact=True).click()
+    expect(page).not_to_have_url(re.compile(r"/login"), timeout=60_000)
+    return page
+
+
+def test_an_unfinished_brand_has_only_termina_tu_marca(
+    app_server: str, signed_up_page, context
+) -> None:  # noqa: ANN001
+    tenant, email = signed_up_page._qualify_e2e_tenant_id, signed_up_page._qualify_e2e_email
+    give_material(tenant)
+    _has_created(tenant)
+    _brand_finished(tenant, False)
+    page = _log_in(app_server, context, email)
+    visit(page, app_server + "/")
+    expect(page.get_by_text("Termina tu marca")).to_be_visible(timeout=30_000)
+    expect(page.get_by_role("heading", name=TITLE)).to_have_count(0)
+    _shot(page, "inicio-marca-sin-terminar")
+    _brand_finished(tenant, True)
+    done = _log_in(app_server, context, email)
+    visit(done, app_server + "/")
+    expect(done.get_by_role("heading", name=TITLE)).to_be_visible(timeout=30_000)
+    done.get_by_role("button", name="Ver cómo se vería").click()
+    expect(done).to_have_url(re.compile(r"/brand/kit/estilo"))
+    expect(done.get_by_role("heading", name="¿Se ve bien tu producto?")).to_be_visible()
+    visit(done, app_server + "/")  # the styles were reached: closed for good
+    expect(done.get_by_role("heading", name="Así te fue esta semana")).to_be_visible()
+    expect(done.get_by_role("heading", name=TITLE)).to_have_count(0)

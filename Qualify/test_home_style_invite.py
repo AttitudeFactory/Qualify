@@ -10,6 +10,7 @@ from qualify_api.creative.brand_style_samples import MISSING_LOGO, MISSING_PHOTO
 from qualify_api.home import HomeCounts
 
 from . import home_provider as provider
+from .home_state import HomeState
 from .home_vm import (
     INVITE_SEE,
     NEEDS_LOGO,
@@ -51,6 +52,30 @@ def test_with_the_switch_off_nothing_is_read(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setattr(provider, "default_brand_id", read)
     monkeypatch.setattr(provider, "invite_missing", read)
     assert provider._invite(uuid4()) is None
+
+
+@pytest.mark.parametrize("brand_done", [True, False])
+def test_the_message_waits_for_the_brand_to_be_done(
+    monkeypatch: pytest.MonkeyPatch, brand_done: bool
+) -> None:
+    read: list[object] = []
+    monkeypatch.setattr(provider, "read_home_counts", lambda _t: HomeCounts())
+    monkeypatch.setattr(provider, "_drafts_to_review", lambda _t: None)
+    monkeypatch.setattr(provider, "_brand_left", lambda _t: "Termina tu marca")
+    monkeypatch.setattr(provider, "_style_options", lambda _t: 0)
+    monkeypatch.setattr(provider, "_invite", lambda t: read.append(t) or provider.invite_vm(()))
+    shown = provider.load_home(uuid4(), brand_done=brand_done)
+    assert bool(shown.invite) is brand_done and len(read) == int(brand_done)
+
+
+async def test_the_button_of_the_message_closes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def close(_self: HomeState) -> None:
+        raise AssertionError("closed by the button")
+
+    monkeypatch.setattr(HomeState, "_close_invite", close)
+    state = HomeState()
+    state.invite_href = "/brand/kit?seccion=brandboard"
+    assert "/brand/kit?seccion=brandboard" in str(HomeState.answer_invite.fn(state))
 
 
 def test_a_failed_read_shows_nothing(monkeypatch: pytest.MonkeyPatch) -> None:

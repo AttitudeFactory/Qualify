@@ -214,7 +214,12 @@ def test_gate_exposes_no_presign_method() -> None:
     # older than a date — a reel cut lives 30 days although its piece lives 90 — and
     # `put_source_window` writes them at `reel-windows/{tenant}/{draft}/`, outside the
     # lock on `t/`, with a key the gate builds itself.
+    # m-25389671: `list_piece_folders` (read-only) and `delete_copy_folder` — one
+    # `t/{tenant}/generated/{uuid}/` folder, only if it holds `copied-…` files and all of
+    # it is old (tests in the API's `test_copy_orphans.py`).
     assert surface == {
+        "list_piece_folders",
+        "delete_copy_folder",
         "delete_source_windows",
         "put_source_window",
         "put_gallery_media",

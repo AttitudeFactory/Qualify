@@ -90,6 +90,14 @@ calendar-worker *args:
 piece-purge *args:
     uv run --no-sync python -m qualify_api.planner.worker --purge-pieces {{args}}
 
+# m-25389671: copies of a Clip that never became a piece (folders with no row, 7 days old).
+# Lists only. --execute also needs QUALIFY_DEPLOY_ENV=production (the R2 bucket is shared),
+# QUALIFY_COPY_ORPHANS_EXECUTE=1 and the piece purge switch not off. Scope mandatory:
+#   just copy-orphans --tenant <uuid>                # use this locally
+#   just copy-orphans --all-tenants [--execute]      # production
+copy-orphans *args:
+    uv run --no-sync python -m qualify_api.creative.copy_orphans {{args}}
+
 # m-24823681: consumption ledger daily-sync to Meegle (no --tenant scope: it reads every
 # «Alta de cliente» with ledger rows cross-tenant via admin_session). The node-completion
 # path is the primary trigger; this is the catch-up. Meegle accepts a repeated comment.
@@ -819,6 +827,18 @@ merge pr *flags:
         *) failed="$failed $job=$state" ;;
       esac
     done
+    # The matrix of `render` reports one check per part, «brand-still-layout (1 2 3 4 5)»: every
+    # one that reported counts, whatever its parts are called.
+    parts=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SUCCESS" && $2 != "SKIPPED" {printf " «%s»=%s", $1, $2}')
+    failed="$failed$parts"
+    # They need `docker-render`, so nothing of them exists for some seconds after it ends: once it
+    # ran, the four must have reported (render.yml's `matrix.parts`; the tests compare the number).
+    layout_parts=4
+    image=$(printf '%s\n' "$rollup" | awk -F= '$1=="docker-render" {print $2; exit}')
+    reported=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SKIPPED" && !seen[$1]++ {n++} END {print n+0}')
+    if [ -n "$image" ] && [ "$image" != SKIPPED ] && [ "$reported" -lt "$layout_parts" ]; then
+      missing="$missing brand-still-layout ($reported de $layout_parts partes)"
+    fi
     if [ -n "$missing$failed" ] && [ "$admin" != true ]; then
       echo "just merge: NO se mergea #{{pr}}." >&2
       [ -n "$failed" ] && echo "  checks fallidos o en curso:$failed" >&2
