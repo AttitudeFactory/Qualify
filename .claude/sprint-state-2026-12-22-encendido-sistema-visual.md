@@ -724,3 +724,8 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **PREGUNTA AL FUNDADOR:** ¿arreglar primero (recomendado) o encender así? Un examen nuevo pide ideas nuevas y otra lectura suya.
 
 **DECISIÓN DEL FUNDADOR (2026-12-23, ~20:10): «Arreglar primero».** El estilo no se enciende hasta arreglar las frases que mezclan foto y mensaje, y pasar un examen con ideas nuevas.
+
+**Resultado del examen documentado** (rama `fix/m-25042550-eval-biblioteca-v2`, `2b6b00be`, sin PR, sin gasto; cifras y huellas recalculadas y coinciden).
+- Útiles para el cliente (un solo lector modelo): estilo 16,7 puntos por debajo de hoy (95 %: −30,9 a −0,4). Arreglarlo antes de otro examen.
+- **Examen siguiente, mismo criterio y margen:** 28 ideas nuevas, ~US$0,44 (hasta 0,60, estimado); quedan US$1,54 del tope propio de esta medición. La persona lee ~50 textos (máx. 56).
+- Si los dos diseños fallan el 5 % de las veces, cumple la condición 1 cerca del 65 % de las veces; la condición 2 puede fallar por una sola marca. Decírselo al fundador antes de lanzarlo. Probar el arreglo con las 30 ideas usadas se paga aparte.
