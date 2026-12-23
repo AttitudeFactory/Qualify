@@ -17,6 +17,7 @@ from .monthly_post_provider import (
     monthly_creations,
     read_setting,
     save_setting,
+    style_waits,
     template_products,
 )
 from .monthly_post_vm import (
@@ -32,6 +33,18 @@ from .tenant import tenant_uuid
 logger = logging.getLogger(__name__)
 
 
+async def _style_waits(
+    context: tuple[str, str, str], cached: str, setting: MonthlyPostSetting
+) -> bool:
+    """A read that fails says nothing: the card still works."""
+    try:
+        with acting_login(UUID(context[1])):
+            return await asyncio.to_thread(style_waits, UUID(context[0]), cached, setting)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("monthly post style not read: %s", type(exc).__name__)
+        return False
+
+
 class MonthlyPostState(rx.State):
     enabled: bool = False
     kind: str = DEFAULT_KIND.value
@@ -43,6 +56,7 @@ class MonthlyPostState(rx.State):
     product_missing: bool = False  # that product can no longer make a template
     products: list[dict[str, str]] = []  # «Con plantilla»'s choices: `{id, name, photo_key}`
     creations: int = 0  # the plan's monthly creations; 0 = unknown or no limit
+    style_waits: bool = False  # m-25195547: nothing is prepared until a style is chosen
     #: The kind the backend holds: «Con plantilla» is shown before it can be saved (it
     #: needs its product), and turning the switch meanwhile saves this one.
     _saved_kind: str = DEFAULT_KIND.value
@@ -70,12 +84,12 @@ class MonthlyPostState(rx.State):
             if context != self._context:  # another login or business: forget the last one
                 self.enabled, self.kind, self._context = False, DEFAULT_KIND.value, context
                 self.product_id, self.product_missing, self.products = "", False, []
-                self.creations = 0
+                self.creations, self.style_waits = 0, False
                 self._saved_kind = DEFAULT_KIND.value
             cached = (await self.get_state(CreativeState))._brand_id
             self._operation = operation = str(uuid4())
             self.loading, self.load_error, self.error = True, "", ""
-        setting, products, error = MonthlyPostSetting(), [], ""
+        setting, products, error, waits = MonthlyPostSetting(), [], "", False
         if not all(tenant_uuid(value) for value in context):
             error = LOAD_FAILED
         else:
@@ -86,6 +100,8 @@ class MonthlyPostState(rx.State):
             except Exception as exc:
                 logger.warning("monthly post load failed: %s", type(exc).__name__)
                 error = LOAD_FAILED
+        if not error:
+            waits = await _style_waits(context, cached, setting)
         creations = 0
         if not error:
             try:  # the price line names the month's total; without it, it still reads
@@ -98,6 +114,7 @@ class MonthlyPostState(rx.State):
                 self.products, self.creations = products, creations
                 if self._operation == operation:  # else a save landed after this read
                     self._show(setting)
+                    self.style_waits = waits
                     self.load_error = error
                 self.loading = False
 
@@ -148,10 +165,12 @@ class MonthlyPostState(rx.State):
         except Exception as exc:
             logger.warning("monthly post save failed: %s", type(exc).__name__)
             error = SAVE_FAILED
+        waits = None if setting is None else await _style_waits(context, cached, setting)
         async with self:
             if context == await self._session():
                 if self._operation == operation:  # else a later save or load has the say
                     if setting is not None:
                         self._show(setting)
+                        self.style_waits = waits
                     self.error = error
                 self.saving = False
