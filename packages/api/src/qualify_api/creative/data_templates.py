@@ -19,6 +19,7 @@ from functools import cache
 from importlib import resources
 from typing import Any
 
+from qualify_creative.brand_system.content_fit import width_of
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.layer_spec import (
     LAYOUT_VERSION,
@@ -65,7 +66,8 @@ _PLAIN_SIGNS = frozenset("\u2018\u2019\u201c\u201d\u2013\u2014\u2026\u2022\u20ac
 #: Words of an address that never part from the number or letter that follows them.
 _PAIRED = frozenset(
     "apartamento apto av avenida bloque bodega calle carrera casa cl cra diagonal etapa int "
-    "interior kilómetro km local manzana mz oficina of piso torre transversal #".split()
+    "interior kilómetro km local manzana mz oficina of piso torre transversal # "
+    "n° nº n.° n.º no".split()
 )
 _NBSP = "\u00a0"
 NO_BREAK_DASH = "\u2011"
@@ -91,7 +93,32 @@ def no_break(address: str, *, glued: bool = False) -> str:
             )
         )
         out += (_NBSP if paired else " ") + word
+    # «15 - 20» is one number: no line starts or ends at its dash
+    out = re.sub(
+        r"(\d[A-Za-z]?)([ \u00a0]*)-([ \u00a0]*)(?=\d)",
+        lambda m: m[1] + _NBSP * len(m[2]) + NO_BREAK_DASH + _NBSP * len(m[3]),
+        out,
+    )
     return re.sub(r"(?<=\w)-(?=\w)", NO_BREAK_DASH, out)
+
+
+def word_too_wide(document: Mapping[str, Any], address: str, fmt: str) -> bool:
+    """Whether a part of the address that cannot break is wider than its box at the recipe's
+    size, the least an address is shown at: no drawing would do. `False` for a face that is not
+    in the closed list: only the render knows it."""
+    face = document["typography"]["body"]
+    width = width_of(face, face["weight"])
+    if width is None:
+        return False
+    # the letters draw a little closer than their widths add up to (`content_fit`)
+    room = _box(fmt, "body")[2] * 1.02
+    size = _base_size(fmt)
+    # the table of widths knows neither of the two that `no_break` writes
+    held = no_break(address).replace(NO_BREAK_DASH, "-")
+    return any(
+        width(part.replace(_NBSP, " "), size) > room
+        for part in re.split(r"[ /?|\u2013\u2014]+", held)
+    )
 
 
 def readable(address: str) -> bool:

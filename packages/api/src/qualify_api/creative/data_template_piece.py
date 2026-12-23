@@ -252,6 +252,8 @@ def _draw_styled(
 ) -> _Drawn:
     template = Template.LOCATION
     brand_look = drawable_document(style)
+    if templates.word_too_wide(brand_look, _plain(address), fmt):
+        raise _Refused("too_long")
     document = templates.styled_document(brand_look, template, fmt)
     files: dict[str, tuple[str, str, bytes]] = {}  # asset id -> (role, store key, bytes)
     for asset, key in DbStyleContext().files(tenant_id, brand_id, asset_ids(document)).items():

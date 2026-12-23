@@ -11,7 +11,7 @@ from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.brand_system.slots import SlotKind, read_recipe
 
-from qualify_api.creative import data_template_cli
+from qualify_api.creative import data_template_cli, data_template_piece
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative.data_templates import REFUSALS, Template
 from qualify_api.creative.image_pipeline.style_layer import drawable_document
@@ -253,3 +253,41 @@ def test_a_short_address_breaks_at_its_comma_and_never_before_the_number_sign() 
     assert held.replace("\u00a0", "_").replace("\u2011", "-") == ("Calle_10_#_5-20, Centro_Norte")
     loose = templates.no_break("Sobre la vía 8 # 3")
     assert loose.replace("\u00a0", "_") == "Sobre la vía 8_#_3"
+
+
+@pytest.mark.parametrize(
+    ("address", "held"),
+    [
+        ("Carrera 7 N° 12-34", "N°_12-34"),
+        ("Carrera 7 Nº 12", "Nº_12"),
+        ("Carrera 7 No. 12", "No._12"),
+        ("Carrera 7 # 12", "#_12"),
+        ("Entre 15 - 20", "15_-_20"),
+        ("Casa 15A - 20", "15A_-_20"),
+    ],
+)
+def test_a_number_sign_and_a_spaced_range_stay_on_one_line(address: str, held: str) -> None:
+    joined = templates.no_break(address)
+    read = joined.replace("\u00a0", " ").replace("\u2011", "-")
+    assert held in joined.replace("\u00a0", "_").replace("\u2011", "-") and read == address
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_a_word_too_wide_at_the_least_size_is_known_without_drawing(fmt: str) -> None:
+    style = drawable_document(_style())
+    assert templates.word_too_wide(style, f"Calle {'M' * 40}", fmt)
+    assert not templates.word_too_wide(style, "Carrera 7 N° 12 - 34, Centro Norte", fmt)
+    # a slash is a place to break
+    assert not templates.word_too_wide(style, "/".join(["Norte"] * 12), fmt)
+
+
+def test_that_address_is_refused_before_the_render_is_asked(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    look = drawable_document(_style())
+    monkeypatch.setattr(data_template_piece, "drawable_document", lambda _style: look)
+    with pytest.raises(data_template_piece._Refused) as refused:
+        data_template_piece._draw_styled(
+            uuid4(), uuid4(), uuid4(), "M" * 40, "4:5", None, None, None, None
+        )
+    assert refused.value.code == "too_long"
