@@ -213,17 +213,21 @@ _DOUBTS = frozenset(
     "tipo estilo apariencia parecido parecida desde partir compras mayores superiores minimo "
     "minima primeros primeras socios miembros".split()
 )
-#: The words of a promise that a customer can hold the business to, normalised.
+#: The words of a promise that a customer can hold the business to, normalised: what is free, what
+#: costs less, and all the others.
+_FREE = r"gratis|gratuit\w*|obsequi\w*|regalamos|costo|cargo|recargo|cortesias?"
+_FOR_LESS = r"descuent\w*|rebaj\w*|promo\w*|ofertas?|ahorr\w*|dc?to|off"
 _PROMISE = re.compile(
-    r"gratis|gratuit\w*|obsequi\w*|regalamos|costo|cargo|recargo|cortesias?|inclu\w*|mayoristas?"
+    rf"{_FREE}|inclu\w*|mayoristas?"
     r"|envi(?:o|os|amos)|domicilios?|entreg\w*|despach\w*|llevamos"
-    r"|descuent\w*|rebaj\w*|promo\w*|ofertas?|ahorr\w*|dc?to|off"
+    rf"|{_FOR_LESS}"
     r"|garanti\w*|cuotas?|credito\w*|plazos|intereses|financia\w*"
     r"|cambios|cambiamos|devol\w*|devuel\w*|regresamos|reembols\w*|reintegr\w*"
     r"|cura|curan|curar|curativ\w*|sana|sanan|sanar|sanador\w*|alivi\w*|adelgaz\w*|medic\w*"
     r"|terapeutic\w*|remedios?|salud|saludables?|prev(?:iene|enir)\w*|combat\w*|desinflama\w*"
     r"|dolor\w*|ansiedad|insomnio|estres|gripe|migranas?|digesti\w*|colesterol|diabet\w*"
 )
+_OFFER = re.compile(rf"{_FREE}|{_FOR_LESS}")
 #: The same, said with several everyday words.
 _PROMISE_SAID = ("por la casa", "dos por uno", "2 por 1", "2 por uno")
 #: After these, a «%» is a discount and not what something is made of («12 % de pulpa»).
@@ -885,9 +889,9 @@ def _nouns(names: Iterable[str]) -> dict[str, str]:
 # -- the promises --------------------------------------------------------------------------------
 
 
-def _promised(words: Sequence[str]) -> set[str]:
+def _promised(words: Sequence[str], which: re.Pattern[str] = _PROMISE) -> set[str]:
     """The stems of the words of `words` that promise something."""
-    found = {_stem(w) for w in words if _PROMISE.fullmatch(w)}
+    found = {_stem(w) for w in words if which.fullmatch(w)}
     for phrase in map(str.split, _PROMISE_SAID):
         if _at(words, phrase) >= 0:
             found.add(_stem(phrase[-1]))
@@ -915,6 +919,18 @@ def promises(text: str, names: Iterable[str] = ()) -> list[str]:
     """Each sentence of `text` that promises something, in its words."""
     sentences = _clauses(" ".join(masked(text, list(names))).replace("?", "."))
     return [" ".join(sentence) for sentence in sentences if _promised(sentence)]
+
+
+def offers_in(text: str, names: Iterable[str] = ()) -> set[str]:
+    """What a text offers, as the rules see it: the stems of what it gives free or for less
+    («gratis», «descuento») and each amount of money in it; empty when it offers nothing."""
+    found: set[str] = set()
+    for words in _clauses(" ".join(masked(text, list(names))).replace("?", ".")):
+        amounts = [words[i:end] for i in range(len(words)) if (end := _amount(words, i))]
+        found |= _promised(words, _OFFER) | {
+            str(_value(amount) or " ".join(amount)) for amount in amounts
+        }
+    return found
 
 
 def promise_proof(sentence: str, data: Mapping[str, Any]) -> str | None:
@@ -1406,6 +1422,7 @@ __all__ = [
     "cut_name",
     "judge",
     "listed_phrases",
+    "offers_in",
     "reader",
     "promise_proof",
     "promises",

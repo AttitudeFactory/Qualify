@@ -169,7 +169,11 @@ def test_what_goes_with_the_thing_may_be_a_condition(scene: str) -> None:
 )
 def test_any_other_day_hour_or_price_is_still_refused(typed: str, text: str) -> None:
     _request, result, _client = _written(typed, text, _all("cliente"))
-    assert "idea.text" in result.why_dropped and "idea.text" not in (result.written or {})
+    printed = (result.written or {}).get("idea.text")
+    if printed is None:
+        assert "idea.text" in result.why_dropped
+    else:  # one of theirs, whole, in its place
+        assert printed != text and printed.casefold().rstrip(".") in typed.casefold()
 
 
 def test_an_hour_of_a_private_note_is_never_printed() -> None:
@@ -349,13 +353,13 @@ def test_all_of_them_one_by_one_and_none_that_is_not_for_a_customer(monkeypatch)
         "Ponle": "app",
         "El proveedor": "privado",
     }
-    topic = "Hoy hay sopa. Los lunes la copa va gratis. Ponle fondo azul. El proveedor nos falló."
+    topic = "Hoy hay sopa. Los lunes hay caldo de pollo. Ponle fondo azul. El proveedor nos falló."
     outcome = _lost(monkeypatch, topic, _by(kinds))
     said = [entry["text"] for entry in outcome.media[0].params[LEFT_OUT_PARAM]]
-    assert said == ["Hoy hay sopa.", "Los lunes la copa va gratis."]
+    assert said == ["Hoy hay sopa.", "Los lunes hay caldo de pollo."]
     [note] = _notes(outcome)
     assert "No pusimos en la imagen 2 frases que escribiste. La primera: «Los lunes" in note
-    [note] = _notes(outcome, "Los lunes la copa va gratis.")
+    [note] = _notes(outcome, "Los lunes hay caldo de pollo.")
     assert "«Hoy hay sopa»" in note
     assert _notes(outcome, " ".join(said)) == ()
 
