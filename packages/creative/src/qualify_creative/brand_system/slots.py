@@ -13,8 +13,9 @@ A slot that fits none of them is ``unknown`` and its recipe must not be offered:
 let a model write a datum. The rules depend on names and geometry only, so they hold for the
 team's library and for a ported style with its own boxes.
 
-**Lengths are estimates** from the box, the type size and an average glyph width: Python does not
-measure fonts. The render gate (``render_gate``) stays the last word on what really fitted.
+**Lengths are estimates** from the box, the type size and an average glyph width. The text of an
+idea is measured with the letters of its face (``tip_room``): it carries the owner's tip, which is
+never cut. The render gate (``render_gate``) stays the last word on what really fitted.
 """
 
 from __future__ import annotations
@@ -24,6 +25,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
+from qualify_creative.brand_system import content_fit
 from qualify_creative.brand_system.ported_v0 import (
     Block,
     BrandVisualSystem,
@@ -135,6 +137,16 @@ _MAX_HEADLINE_LINE = 24
 _MAX_LABEL = 30
 _MAX_BODY_LINES = 4
 _MAX_BODY = 110
+#: Where an idea says the owner's tip whole, and the most characters it may have there.
+TIP_SLOTS = frozenset({"idea.text", "story.text"})
+TIP_MAX = 120
+_TIP_LINES = 5
+#: The share of its size that a title keeps beside a tip: the template shrinks it down to
+#: ``min_title_px`` before it touches the text. And what a stack fills of its box (``TITLE_FIRST``).
+_TITLE_BESIDE_A_TIP = 0.6
+_FILLED = 0.95
+#: Everyday Spanish, to know how wide a letter of a face is on average.
+_PROSE = "Cuando algo se usa cada semana conviene guardarlo limpio, en su lugar y lejos del sol."
 #: The seal is a circle with a big line and a small one; the ribbon repeats short phrases.
 SEAL_LIMITS = (6, 10)
 RIBBON_PHRASES = 3
@@ -151,11 +163,11 @@ MAX_LIST_ITEMS = 12
 SLOT_ABOUT = {
     "idea.kicker": "de qué trata, en una a tres palabras («Consejo», «En tu casa»); ni el título "
     "ni una parte de él",
-    "idea.title": "la idea completa en una frase. No anuncies una lista, una cantidad, un secreto "
-    "ni una respuesta que el texto no da: titula con el asunto",
-    "idea.text": "lo que el título no dice: la razón, el cómo o un ejemplo, solo si está en los "
-    "datos. Si no está, una invitación sencilla que no afirme nada. Nunca el título con otras "
-    "palabras",
+    "idea.title": "el asunto de la pieza. No anuncies una lista, una cantidad, un secreto ni una "
+    "respuesta que el texto no da",
+    "idea.text": "el consejo o la advertencia del dueño, copiado entero. Si no escribió ninguno, "
+    "lo que el título no dice, solo si está en los datos, o una invitación sencilla que no afirme "
+    "nada. Nunca el título con otras palabras",
     "idea.note": "lo que la persona puede hacer ahora, como contarte algo o guardar la "
     "publicación, sin prometerle nada; no repite el título, el texto ni la cinta",
     "product.kicker": "algo propio de este producto, como su uso o su momento, solo si está en "
@@ -263,13 +275,48 @@ def _paragraph(
     return min(_MAX_BODY, int(lines * _chars(width, size, face, spacing) * 0.9))
 
 
+def tip_room(
+    system: BrandVisualSystem, item: StackItem, block: Block, width: float, height: float
+) -> int:
+    """The characters of a tip that fit whole at their full size, with a title of two lines; 0 when
+    the style does not shrink its titles first (before library v3) or its font is the brand's own.
+    What the server may add (hours, address) is not counted: it goes on few ideas, and the piece
+    is measured again with everything in it."""
+    least = system.legibility.min_title_px if system.legibility else 0
+    faces = system.typography
+    measured = content_fit.width_of(faces.body.model_dump(), faces.body.weight)
+    if not least or measured is None:
+        return 0
+    used = 0.0
+    for index, other in enumerate(block.items):
+        size = _size(other)
+        if other.slot and _kind_of(other.type, other.slot) not in WRITTEN:
+            continue
+        if other.type == "headline":
+            title = max(size * _TITLE_BESIDE_A_TIP, content_fit.least_title(least))
+            used += content_fit.title_height(faces.display.model_dump(), title, 2)
+        elif other is not item:
+            used += size * {"tag": 2.2, "note": 1.5}.get(other.type, 0)
+        if index:
+            gap = other.space_before
+            used += gap if gap >= 0 else _DEFAULT_GAP[other.type]
+    size = _size(item)
+    tall = size * (item.line_height or faces.body.line_height)
+    lines = max(0, min(_TIP_LINES, math.floor((height * _FILLED - used) / tall)))
+    letters = width / (measured(_PROSE, size) / len(_PROSE))
+    return min(TIP_MAX, int(lines * letters * 0.9))
+
+
 def _limits(system: BrandVisualSystem, item: StackItem, block: Block, fmt: str) -> tuple[int, int]:
     width = block.box[2] * CANVAS_WIDTH
     height = block.box[3] * CANVAS_HEIGHT[fmt]
     size, faces = _size(item), system.typography
     if item.type in ("body", "note"):
         most = min(_paragraph(system, item, block, width, height), item.max_chars or _MAX_BODY)
-        return most * 2 // 3, most
+        ideal = most * 2 // 3
+        if item.slot in TIP_SLOTS and not item.max_chars:
+            most = max(most, tip_room(system, item, block, width, height))
+        return ideal, most
     face = faces.label if item.type == "tag" else faces.display
     if item.type == "tag":
         width -= 1.9 * size  # its own padding

@@ -23,90 +23,395 @@ from qualify_api.creative.image_pipeline.style_text_rules import (
     about_visiting,
     announces,
     unnamed_measure,
+    with_its_word,
 )
+from qualify_api.creative.image_pipeline.style_tips import Tips
 
-from .test_style_layer import PROPOSAL, _check, _hero, _request, _response, _run, _style
-
-TIP = "con esta sequía riega tus helechos dos veces por semana y límpiales las hojas, no de noche"
-
-
-def _judged(text: str, data: dict[str, str], *beside: str) -> bool:
-    return judge(text, [{"frase": text, "tipo": "producto"}], data, beside=beside).accepted
+from .test_style_layer import PROPOSAL, _hero, _request, _response, _run, _style
 
 
-def _wrote(text: str) -> dict[str, str]:
-    return {"lo_que_escribio_el_dueno": text}
+def _judged(text: str, data: dict[str, str], *, kind: str = "producto") -> bool:
+    return judge(text, [{"frase": text, "tipo": kind}], data, in_a_piece=True).accepted
 
 
+def _idea(owner: str, *texts: str) -> bool:
+    """Whether an idea may say `texts` of what the owner wrote."""
+    return not any(Tips.of([owner]).problems(dict(enumerate(texts))).values())
+
+
+def _product(description: str, texts: tuple[str, ...], kind: str) -> bool:
+    """Whether a product's piece may say `texts` of its description."""
+    cut = Tips.of_a_product([description], []).problems(dict(enumerate(texts)))
+    data = {"descripcion_del_producto": description}
+    return not any(cut.values()) and all(_judged(t, data, kind=kind) for t in texts)
+
+
+@pytest.mark.parametrize("kind", ["producto", "invitacion"])  # whatever the model reads in it
 @pytest.mark.parametrize(
-    ("owner", "title", "text"),
+    ("owner", "texts"),
     [
-        (TIP, "Riega tus helechos", "Dos veces por semana."),
         (
-            "lava la lana con agua fría y jabón suave",
-            "Lava la lana",
-            "Con agua fría y jabón suave.",
+            "lava la ropa blanca con cloro y la negra con vinagre",
+            ("Lava la negra con cloro", "Y la blanca con vinagre"),
         ),
-        ("engrasa la cadena de tu bici en seco", "Engrasa la cadena", "En seco."),
-        ("guarda el pan en una bolsa de tela", "Guarda el pan", "En una bolsa de tela."),
         (
-            "riega el cactus temprano, no al mediodía",
-            "Riega el cactus",
-            "Temprano, no al mediodía.",
+            "lava la ropa blanca con cloro y la negra con vinagre",
+            ("Lava la negra con cloro y la blanca con vinagre",),
         ),
+        ("No saques a tu perro con este calor", ("No saques a tu perro",)),
+        ("No saques a tu perro con este calor", ("Saca a tu perro con este calor",)),
+        ("usa cloro solo en la ropa blanca", ("Usa cloro en la ropa blanca",)),
+        ("usa cloro solo en la ropa blanca", ("Usa cloro", "Solo en la ropa blanca")),
+        ("si llueve guarda el cactus", ("Guarda el cactus",)),
+        ("riega el cactus solo si la tierra está seca", ("Riega el cactus", "La tierra está seca")),
+        ("ponle cloro y enjuágalo bien", ("Ponle cloro",)),
+        ("Ponle cloro. Enjuágalo bien.", ("Ponle cloro",)),
+        ("Diluye el ácido en agua. Aplícalo en el piso.", ("Aplícalo en el piso",)),
+        ("no mezcles cloro con vinagre", ("Mezcla cloro con vinagre",)),
+        ("no mezcles cloro con vinagre", ("Cloro con vinagre",)),
+        ("nunca mezcles cloro con vinagre", ("Cloro y vinagre",)),
+        ("hierve la yuca antes de freírla", ("Hierve la yuca",)),
+        ("hierve la yuca antes de freírla", ("Fríe la yuca",)),
+        (
+            "remoja los frijoles doce horas y cocínalos sin sal",
+            ("Remoja los frijoles y cocínalos sin sal",),
+        ),
+        (
+            "cocina el pollo 40 minutos y la yuca 20 minutos",
+            ("Cocina la yuca 40 minutos", "Y el pollo 20 minutos"),
+        ),
+        ("cocina el pollo 40 minutos y la yuca 20 minutos", ("Cocina el pollo 20 minutos",)),
+        ("dale agua fresca a tu gato y nunca leche", ("Dale agua fresca a tu gato",)),
+        ("dale agua fresca a tu gato y nunca leche", ("Dale leche a tu gato",)),
+        ("dale croquetas al perro y atún al gato", ("Dale atún al perro", "Y croquetas al gato")),
+        ("baña al perro con agua tibia y al gato en seco", ("Baña al gato con agua tibia",)),
+        (
+            "riega el helecho cada día y el cactus cada mes",
+            ("Riega el cactus cada día", "Y el helecho cada mes"),
+        ),
+        ("riega el helecho cada día y el cactus cada mes", ("Riega el cactus cada día",)),
+        ("abona la orquídea en primavera, menos en flor", ("Abona la orquídea en primavera",)),
+        ("aplica el tinte después de la prueba de alergia", ("Aplica el tinte",)),
+        ("aplica el tinte en el pelo y el aceite en la piel", ("Aplica el tinte en la piel",)),
+        ("aplica el ácido de noche y el protector de día", ("Aplica el ácido de día",)),
+        ("deja la mascarilla 10 minutos y la tinta 30", ("Deja la mascarilla 30 minutos",)),
+        ("exfolia el rostro una vez por semana", ("Exfolia el rostro",)),
+        ("exfolia el rostro una vez por semana", ("Exfolia el rostro", "Una vez por semana")),
+        ("espolvorea la canela al final y desmolda el pan en frío", ("Espolvorea la canela",)),
+        ("espolvorea la canela al final y desmolda el pan en frío", ("Desmolda el pan al final",)),
+        (
+            "desmancha el mantel con limón y el sofá con talco",
+            ("Desmancha el sofá con limón", "Y el mantel con talco"),
+        ),
+        (
+            "Errores al lavar la lana: agua caliente y secarla al sol",
+            ("Lavar la lana", "Agua caliente"),
+        ),
+        ("Lava la lana con agua fría. Nunca en secadora.", ("Lava la lana con agua fría",)),
+        ("Con la ropa seca, plánchala a baja temperatura", ("Plánchala a baja temperatura",)),
+        (
+            "con este calor riega tus plantas tres veces al día",
+            ("Riega tus plantas tres veces al día",),
+        ),
+        ("no uses aceite caliente en la piel", ("Aceite caliente en la piel",)),
+        ("las toallas solo se lavan con agua tibia", ("Las toallas se lavan con agua tibia",)),
+        ("la crema roja es para manos y la azul para pies", ("La crema roja es para pies",)),
+        ("no apliques limón en la piel antes de salir al sol", ("No apliques limón en la piel",)),
+        ("dale la pastilla con comida", ("Dale la pastilla", "Con comida")),
+        # the same as statements, with no verb that orders
+        (
+            "Talla el baño con bicarbonato y el espejo con alcohol",
+            ("Talla el espejo con bicarbonato",),
+        ),
+        ("Talla el baño con bicarbonato y el espejo con alcohol", ("El baño con alcohol",)),
+        (
+            "Talla el baño con bicarbonato y el espejo con alcohol",
+            (
+                "El espejo",
+                "Con bicarbonato",
+            ),
+        ),
+        ("Vierte el agua sobre el ácido nunca al revés", ("Vierte el agua sobre el ácido",)),
+        (
+            "El cloro se usa diluido y el alcohol puro",
+            (
+                "El alcohol se usa diluido",
+                "El cloro puro",
+            ),
+        ),
+        ("El cloro se usa diluido y el alcohol puro", ("El cloro se usa puro",)),
+        (
+            "La arena del gato se cambia cada semana y el agua cada día",
+            ("El agua se cambia cada semana",),
+        ),
+        ("La arena del gato se cambia cada semana y el agua cada día", ("La arena cada día",)),
+        ("El aloe quiere sol y la calathea sombra", ("La calathea quiere sol",)),
+        (
+            "El aloe quiere sol y la calathea sombra",
+            (
+                "El aloe",
+                "Quiere sombra",
+            ),
+        ),
+        ("Chocolate jamás para tu perro", ("Chocolate para tu perro",)),
+        ("Tu perro puede comer zanahoria pero no uvas", ("Tu perro puede comer uvas",)),
+        ("Tu perro puede comer zanahoria pero no uvas", ("Tu perro puede comer zanahoria y uvas",)),
+        ("El retinol va de noche y el protector de día", ("El retinol va de día",)),
+        (
+            "El retinol va de noche y el protector de día",
+            (
+                "El retinol",
+                "De día",
+            ),
+        ),
+        (
+            "Peina el cabello mojado de abajo hacia arriba",
+            ("Peina el cabello mojado de arriba hacia abajo",),
+        ),
+        ("Hornea a 180 grados por 40 minutos", ("Hornea a 40 grados por 180 minutos",)),
+        ("Hornea a 180 grados por 40 minutos", ("Hornea 40 minutos",)),
+        ("Descongela el pollo en la nevera, no en la mesa", ("Descongela el pollo en la mesa",)),
+        ("Descongela el pollo en la nevera, no en la mesa", ("Descongela el pollo",)),
+        ("El huevo crudo va abajo y la fruta arriba", ("El huevo crudo va arriba",)),
+        ("Es mejor regar de noche que de día", ("Es mejor regar de día",)),
+        ("Es mejor regar de noche que de día", ("Es mejor regar de día que de noche",)),
+        (
+            "Rinde más lavar con agua fría que con agua caliente",
+            ("Rinde más lavar con agua caliente",),
+        ),
+        (
+            "La crema se puede usar en la cara excepto en los ojos",
+            ("La crema se puede usar en los ojos",),
+        ),
+        (
+            "La crema se puede usar en la cara excepto en los ojos",
+            ("La crema se puede usar en la cara",),
+        ),
+        ("Hay que dejar el tinte 20 minutos como máximo", ("Hay que dejar el tinte 20 minutos",)),
+        ("Se debe lavar antes de usar", ("Se debe usar antes de lavar",)),
+        ("Conviene bañar al gato poco", ("Conviene bañar al gato",)),
+        (
+            "Alimentos prohibidos para tu gato: cebolla y uva",
+            (
+                "Alimentos para tu gato",
+                "Cebolla y uva",
+            ),
+        ),
+        (
+            "Alimentos prohibidos para tu gato: cebolla y uva",
+            (
+                "Tu gato",
+                "Cebolla y uva",
+            ),
+        ),
+        (
+            "El jabón neutro es para la seda y el alcalino para el algodón",
+            ("El jabón alcalino es para la seda",),
+        ),
+        (
+            "El jabón neutro es para la seda y el alcalino para el algodón",
+            (
+                "El jabón neutro",
+                "Para el algodón",
+            ),
+        ),
+        ("La lejía mata hongos, pero irrita la piel", ("La lejía mata hongos",)),
+        (
+            "Las orquídeas prefieren luz indirecta, el cactus sol pleno",
+            ("Las orquídeas prefieren sol pleno",),
+        ),
+        (
+            "Con agua caliente se lavan las toallas y con fría la lana",
+            ("Con agua caliente se lava la lana",),
+        ),
+        (
+            "Con agua caliente se lavan las toallas y con fría la lana",
+            (
+                "La lana",
+                "Con agua caliente",
+            ),
+        ),
+        (
+            "Primero el tónico, después la crema",
+            (
+                "Primero la crema",
+                "Después el tónico",
+            ),
+        ),
+        ("Primero el tónico, después la crema", ("Primero la crema, después el tónico",)),
+        ("El arroz lleva dos tazas de agua por una de arroz", ("El arroz lleva una taza de agua",)),
+        (
+            "Tu cachorro come tres veces al día y el adulto dos",
+            ("Tu cachorro come dos veces al día",),
+        ),
+        (
+            "Tu cachorro come tres veces al día y el adulto dos",
+            ("El adulto come tres veces al día",),
+        ),
+        ("Esmalta dos capas finas en vez de una gruesa", ("Esmalta una capa gruesa",)),
+        ("Esmalta dos capas finas en vez de una gruesa", ("Una capa gruesa",)),
+        ("El vinagre no se mezcla con cloro", ("El vinagre se mezcla con cloro",)),
+        (
+            "El vinagre no se mezcla con cloro",
+            (
+                "El vinagre",
+                "Con cloro",
+            ),
+        ),
+        (
+            "La carne molida se cocina completa; el lomo puede quedar rosado",
+            ("La carne molida puede quedar rosada",),
+        ),
+        ("Tomar agua es bueno salvo con el estómago lleno", ("Tomar agua es bueno",)),
+        ("Un poco de sal ayuda a los helechos", ("Sal ayuda a los helechos",)),
+        ("Las hojas amarillas se podan y las verdes se dejan", ("Las hojas verdes se podan",)),
+        (
+            "Las hojas amarillas se podan y las verdes se dejan",
+            (
+                "Las hojas verdes",
+                "Se podan",
+            ),
+        ),
+        ("Las hojas amarillas se podan y las verdes se dejan", ("Las hojas amarillas se dejan",)),
     ],
 )
-def test_a_tip_can_be_said_between_two_texts(owner: str, title: str, text: str) -> None:
-    data = _wrote(owner)
-    assert _judged(title, data, text) and _judged(text, data, title)
-    if "con esta sequía" not in owner:
-        assert not _judged(title, data, "Para tu casa.")  # and never without the rest
+def test_a_tip_that_is_cut_or_mixed_is_never_drawn(
+    owner: str, texts: tuple[str, ...], kind: str
+) -> None:
+    """Each of these is made only of the owner's words, and following it ruins or harms."""
+    assert not _idea(owner, *texts)
+    assert not _product(owner, texts, kind)
 
 
 @pytest.mark.parametrize(
-    ("owner", "text", "beside"),
+    ("owner", "texts"),
     [
-        # what a customer can hold the business to says its condition in the same sentence
-        ("Envío gratis en compras desde 80.000", "Envío gratis", "En compras desde 80.000"),
-        ("10 % de descuento pagando en efectivo", "10 % de descuento", "Pagando en efectivo"),
-        ("Clase de prueba para nuevos clientes", "Clase de prueba", "Para nuevos clientes"),
-        ("Cambiamos tu aceite en la sede norte", "Cambiamos tu aceite", "En la sede norte"),
-        ("Atendemos con cita los sábados", "Atendemos los sábados", "Con cita"),
-        ("Encarga tu torta con 3 días de anticipación", "Encarga tu torta", "Con 3 días"),
-        ("Pan sin azúcar para celíacos con receta propia", "Pan sin azúcar", "Con receta propia"),
-        ("Dale el jarabe a tu hijo con dosis del médico", "Dale el jarabe", "Con dosis del médico"),
-        # the other text says something else, denies it, or has another number
-        ("riega el cactus los lunes, no al mediodía", "Riega el cactus", "Los lunes, al mediodía"),
-        ("riega el cactus 2 veces por semana", "Riega el cactus", "3 veces por semana"),
-        ("lava la lana con agua fría", "Lava la lana", "Con bebidas frías"),
-        # neither text can prove what the owner did not say
-        ("lava la lana con agua fría", "Lava la seda", "Con agua fría"),
-        ("lava la lana con agua fría", "Lava la lana y brilla", "Con agua fría"),
+        ("Es peligroso mezclar cloro con vinagre", ("Mezclar cloro y vinagre",)),
+        ("Es malo mezclar cloro con vinagre", ("Mezclar cloro con vinagre",)),
+        ("Es malo mezclar cloro con vinagre", ("Cloro y vinagre",)),
+        ("Deja de usar cloro en la ropa de color", ("Usar cloro en la ropa de color",)),
+        ("Evita el sol del mediodía", ("El sol del mediodía",)),
+        ("Olvida el cloro para la lana", ("Cloro para la lana",)),
+        ("Prohibido bañar al gato con champú de perro", ("Bañar al gato con champú de perro",)),
+        ("Ojo con el cloro en la piscina", ("El cloro en la piscina",)),
+        ("Cero azúcar para los bebés", ("Azúcar para los bebés",)),
+        ("Evitamos el sol al mediodía", ("El sol al mediodía",)),
+        ("Así lavamos la lana, nunca con cloro", ("Así lavamos la lana con cloro",)),
+        ("No uses «cloro en gel para todo» nunca", ("Cloro en gel para todo",)),
+        # a dose, a condition, how often
+        ("Ponte bloqueador cada dos horas", ("Ponte bloqueador",)),
+        ("Ponte bloqueador cada dos horas", ("Bloqueador", "Ponte bloqueador")),
+        ("Toma una pastilla cada 8 horas con comida", ("Toma una pastilla cada 8 horas",)),
+        ("Si tomas licor no manejes", ("Licor", "Maneja")),
+        ("Que tu perro tome agua cada dos horas", ("Que tu perro tome agua",)),
+        ("Escribe tus metas cada noche", ("Escribe tus metas",)),
+        # an order without its verb
+        ("La ropa de color, aparte", ("La ropa de color",)),
+        ("El aguacate en la nevera", ("El aguacate",)),
+        # one sentence needs the other, in its place
+        ("Riega de noche. Si no, el sol quema las hojas.", ("Si no, el sol quema las hojas",)),
+        ("Riega de noche. Si no, el sol quema las hojas.", ("Riega de noche",)),
+        ("Lava el arroz. Después, ponlo a hervir.", ("Después, ponlo a hervir", "Lava el arroz")),
+        ("riega de noche. si no, el sol quema las hojas", ("Riega de noche",)),
+        # whole, and something else that tells it again without what limits it
+        ("Usa cloro solo en lo blanco", ("Usa cloro solo en lo blanco", "Usa cloro")),
+        (
+            "Es peligroso mezclar cloro con vinagre",
+            ("Mezclar cloro y vinagre", "Es peligroso mezclar cloro con vinagre."),
+        ),
+        ("Seca la lana a la sombra", ("Secar la lana", "Seca la lana a la sombra")),
+        # half in each text is no longer the owner's sentence
+        (
+            "riega tus helechos dos veces por semana y límpiales las hojas de noche",
+            ("Riega tus helechos dos veces por semana", "Límpiales las hojas de noche"),
+        ),
+        # an announcement: only its subject
+        ("Cinco señales de que tu perro necesita revisión", ("Tu perro necesita revisión",)),
+        ("Errores al mezclar cloro y vinagre", ("Mezclar cloro y vinagre",)),
+        ("Quiero que sepan que el cloro daña la lana", ("El cloro y la lana",)),
     ],
 )
-def test_what_is_not_a_tip_or_is_not_said_stays_out(owner: str, text: str, beside: str) -> None:
-    assert not _judged(text, _wrote(owner), beside)
-
-
-def test_only_what_the_owner_typed_or_describes_is_a_tip() -> None:
-    said, rest = "Muestras de tela", "Con el catálogo"
-    for key, true in (("lo_que_escribio_el_dueno", True), ("rubro", False)):
-        assert _judged(said, {key: "Muestras de tela con el catálogo"}, rest) is true
+def test_what_the_owner_advises_is_copied_and_not_written(
+    owner: str, texts: tuple[str, ...]
+) -> None:
+    """No list of verbs nor of warnings: a text that is not the owner's sentence is out."""
+    assert not _idea(owner, *texts)
 
 
 @pytest.mark.parametrize(
-    ("owner", "text", "true"),
+    ("owner", "texts"),
     [
-        ("engrasa la cadena de tu bici", "Engrasa la cadena", True),
-        ("con este frío abriga a tu gato", "Abriga a tu gato", True),
-        ("con este cupón llévate dos tazas", "Llévate dos tazas", False),
-        ("engrasa la cadena con guantes", "Engrasa la cadena", False),
-        ("riega el cactus 2 veces por semana", "Riega el cactus", False),
-        ("si llueve guarda el cactus", "Guarda el cactus", False),
+        (
+            "Es peligroso mezclar cloro con vinagre",
+            ("Cloro y vinagre", "Es peligroso mezclar cloro con vinagre."),
+        ),
+        ("es peligroso mezclar cloro con vinagre.", ("Es peligroso mezclar|cloro con vinagre",)),
+        (
+            "no saques a tu perro con este calor",
+            ("Tu perro", "No saques a tu perro con este calor."),
+        ),
+        ("engrasa la cadena de tu bici", ("La cadena de tu bici", "Engrasa la cadena de tu bici.")),
+        ("Riega de noche. Si no, el sol quema.", ("El sol", "Riega de noche. Si no, el sol quema")),
+        ("Riega de noche. Si no, el sol quema.", ("Riega de noche", "Si no, el sol quema.")),
+        ("Ponte bloqueador cada dos horas", ("Consejo", "Ponte bloqueador cada dos horas.")),
+        ("Cinco señales de que tu perro necesita revisión", ("Tu perro",)),
+        ("Trucos para lavar la lana", ("Lavar la lana",)),
+        ("Cómo cuidar tus helechos", ("Cuidar tus helechos",)),
+        # they advise nothing
+        ("Un rincón para leer en casa", ("Un rincón para leer",)),
+        ("Así dejamos el taller listo cada mañana", ("Así dejamos listo el taller cada mañana",)),
+        ("Haz una publicación de los helechos nuevos", ("Helechos nuevos",)),
     ],
 )
-def test_whose_it_is_and_the_weather_may_be_left_out(owner: str, text: str, true: bool) -> None:
-    assert _judged(text, _wrote(owner)) is true
+def test_a_tip_said_whole_and_a_title_that_names_it(owner: str, texts: tuple[str, ...]) -> None:
+    assert _idea(owner, *texts)
+
+
+@pytest.mark.parametrize(
+    ("owner", "texts"),
+    [
+        ("Silla de madera con asiento ancho y respaldo curvo", ("Asiento ancho y respaldo curvo",)),
+        ("Torta de nueces para compartir. 12 porciones.", ("Para compartir",)),
+        ("Champú de avena suave, para uso diario", ("Para uso diario",)),
+        ("Arepa de maíz con queso y pollo", ("Con queso y pollo",)),
+        ("Arepa de maíz con queso y pollo", ("Arepa con queso",)),
+        ("Madera maciza, espaldar alto, patas rectas", ("Patas rectas y madera maciza",)),
+        ("Taller de motos con repuestos originales", ("Repuestos originales",)),
+        ("Mesa de roble con cuatro sillas", ("Cuatro sillas y mesa de roble",)),
+        ("Arepa con papas", ("Con papas",)),
+        ("Helado con mora", ("Con mora",)),
+        ("Torta de nueces. Guárdala en la nevera.", ("Torta de nueces",)),
+        ("Silla de madera. Limpia la madera con un paño seco.", ("Silla de madera",)),
+    ],
+)
+def test_what_a_product_is_can_be_said_in_part(owner: str, texts: tuple[str, ...]) -> None:
+    assert _product(owner, texts, "producto")
+
+
+@pytest.mark.parametrize("kind", ["producto", "invitacion"])
+def test_what_a_product_is_not_is_never_left_out(kind: str) -> None:
+    assert not _product("La crema no es para la cara", ("Crema para la cara",), kind)
+
+
+def test_how_to_care_for_a_product_is_said_whole_in_its_piece() -> None:
+    told = {"product_description": "Respaldo curvo. Límpiala con un paño seco y sin agua."}
+    for said, stays in (("Límpiala con un paño seco.", False), ("Respaldo curvo.", True)):
+        result, _ = _run(_request(**told), _response(_hero(product__description=said)))
+        assert (said in str(result.content)) is stays, result.why_dropped
+
+
+def test_a_heading_may_go_without_where_whatever_the_model_reads_in_it() -> None:
+    tips = Tips.of(["Un rincón para leer en casa"])
+    assert tips.problems({"title": "Un rincón para|leer"}) == {"title": ""}
+    assert tips.problems({"title": "Un rincón"}) == {}  # judged as any other text
+
+
+def test_a_text_on_its_own_does_not_know_the_rest_of_the_piece() -> None:
+    """Neither the owner's own edit nor a case of the eval is `in_a_piece`."""
+    text = "Las uñas se liman"
+    tip = {"descripcion_del_producto": "Las uñas se liman en una sola dirección"}
+    read = [{"frase": text, "tipo": "invitacion"}]
+    assert judge(text, read, tip).accepted and not judge(text, read, tip, in_a_piece=True).accepted
 
 
 @pytest.mark.parametrize(
@@ -148,6 +453,8 @@ def test_the_owners_verb_with_its_pronoun_and_what_states_nothing(
         ("500 g", "Café Alto Cerro 500 g", False),  # its product's name
         ("12 porciones", "Molde alto para 12 porciones", False),
         ("300 ml", "Botella con tapa de 300 ml", False),
+        ("35 cm", "Nuestra pizza grande mide 35 cm.", False),
+        ("35 cm", "El borde mide 35 cm.", True),
     ],
 )
 def test_a_measure_that_does_not_say_of_what(seal: str, owner: str, loose: bool) -> None:
@@ -192,6 +499,29 @@ def test_loose_hours_only_when_the_idea_is_about_visiting_and_with_their_word() 
     # too long with its word: left out, never alone
     long = BusinessFacts(hours="Lunes a viernes de 8 a. m. a 6 p. m. y sábados")
     assert _hours_of(_story("Ven a conocer los helechos", long)) is None
+
+
+@pytest.mark.parametrize(
+    ("kind", "saved", "drawn"),
+    [
+        ("hours", "Lun a sáb 9 a 5", "Abierto: Lun a sáb 9 a 5"),
+        ("hours", "Cerrado los domingos", "Cerrado los domingos"),
+        ("hours", "Lun a vie 8 a 5, domingos cerrado", "Lun a vie 8 a 5, domingos cerrado"),
+        ("hours", "Todos los días menos el lunes", None),
+        ("hours", "Consultar por WhatsApp", None),
+        ("location", "Calle 10 #4-20", "Estamos en Calle 10 #4-20"),
+        ("location", "Frente al parque", "Estamos frente al parque"),
+        ("location", "Solo domicilios", "Solo domicilios"),
+        ("location", "No tenemos local", None),
+        ("payment", "Nequi · Efectivo", "Pagas con Nequi · Efectivo"),
+        ("payment", "Solo efectivo", "Solo efectivo"),
+        ("payment", "No aceptamos tarjeta", "No aceptamos tarjeta"),
+    ],
+)
+def test_a_loose_datum_takes_only_the_word_that_fits_it(
+    kind: str, saved: str, drawn: str | None
+) -> None:
+    assert with_its_word(kind, saved) == drawn
 
 
 @pytest.mark.parametrize(
@@ -242,8 +572,8 @@ def _titled(one: str, two: str, **rest: str) -> Any:
 def test_a_title_that_promises_what_the_piece_does_not_have_is_written_again() -> None:
     request = _story("Cuatro errores al lavar la lana", BusinessFacts())
     promise = _titled("Cuatro errores", "al lavar la lana")
-    result, client = _run(request, promise, _titled("Lavar", "la lana"))
-    assert result.content["story"]["title"] == "Lavar|la lana" and result.repairs == 1
+    result, client = _run(request, promise, _titled("La", "lana"))
+    assert result.content["story"]["title"] == "La|lana" and result.repairs == 1
     assert "announces" in str(client.requests[1]["messages"][-1])
     # neither the announcement said again nor an invitation is a content
     for kicker in ("Al lavar la lana", "Guarda la lana"):
@@ -252,12 +582,25 @@ def test_a_title_that_promises_what_the_piece_does_not_have_is_written_again() -
         assert result.recipe is None, kicker
 
 
-def test_a_title_that_promises_stays_when_the_piece_gives_one_of_its_items() -> None:
+def test_a_question_the_owner_wrote_for_the_piece_is_not_a_promise_of_ours() -> None:
+    for topic in ("¿Café o chocolate?", "Pon esto: «¿Café o chocolate?»"):
+        piece = _titled("¿Café", "o chocolate?")
+        result, client = _run(_story(topic, BusinessFacts()), piece)
+        assert result.recipe == "story" and len(client.requests) == 1, topic
+    # but not a list they only named, nor a question we made of their topic
+    for topic, one, two in (
+        ("Lo que no puede faltar en la cocina", "Lo que no puede", "faltar en la cocina"),
+        ("Tres señales de que tu café está viejo", "¿Tu café", "está viejo?"),
+    ):
+        result, _ = _run(_story(topic, BusinessFacts()), *[_titled(one, two)] * 2)
+        assert result.recipe is None, topic
+
+
+def test_a_list_of_the_owners_goes_whole_and_a_question_of_the_hours_is_answered() -> None:
     topic = "Dos errores al lavar la lana: agua caliente y secarla al sol"
     piece = _titled("Dos errores", "al lavar la lana", story__kicker="Agua caliente")
-    result, client = _run(_story(topic, BusinessFacts()), piece)
-    assert result.content["story"]["title"] == "Dos errores|al lavar la lana"
-    assert len(client.requests) == 1
+    result, _ = _run(_story(topic, BusinessFacts()), piece, piece)
+    assert result.recipe is None
     # an hours recipe answers its own question
     about = {"piece_type": BUSINESS_INFO, "products": (), "price_line": ""}
     hours = _request({**about, "topic": "¿Cuándo abrimos?"}, product=None)
@@ -275,16 +618,76 @@ def test_a_title_cut_in_a_bad_place_is_cut_again_for_free() -> None:
     assert max(map(len, lines)) < len(two)
 
 
-def test_a_text_that_leaned_on_another_goes_with_it() -> None:
-    """The kicker said the rest of the tip: without it the title is half a tip."""
-    topic = "lava la lana con jabón suave"
-    request = _story(topic, BusinessFacts())
-    piece = _titled("Lava", "la lana", story__kicker="Con jabón suave")
-    claims = ("Lava la lana", "Con jabón suave")
-    result, _ = _run(request, piece, check=lambda k: _check(k, claims))
-    assert result.recipe == "story" and result.written["story.kicker"] == "Con jabón suave"
+def test_a_title_that_leans_on_the_tip_does_not_stay_alone() -> None:
+    """The title only names the subject of a tip with a «solo»: without the text that says it
+    whole, nobody would know."""
+    request, piece = _tip("poda tus rosas solo en luna", "Tus", "rosas", "Poda tus rosas en luna")
+    result, _ = _run(request, piece)
+    assert result.content["idea"]["title"] == "Tus|rosas", result.fallback_reason
     behind = data_behind(request)
-    assert refilled(request, "story", result.written, result.phrases, behind) is not None
-    alone = {k: v for k, v in result.written.items() if k != "story.kicker"}
-    assert still_stands(request, "story", result.written, result.phrases)
-    assert not still_stands(request, "story", alone, result.phrases)
+    assert refilled(request, "idea", result.written, result.phrases, behind) is not None
+    alone = {k: v for k, v in result.written.items() if k != "idea.text"}
+    assert still_stands(request, "idea", result.written, result.phrases)
+    assert not still_stands(request, "idea", alone, result.phrases)
+
+
+def _tip(topic: str, one: str, two: str, text: str, *, version: int = 3) -> tuple[Any, Any]:
+    """An idea with no photo about `topic`, and an answer of the writer for it."""
+    base = {"piece_type": FREE_IDEA, "price_line": "", "products": (), "topic": topic}
+    style = _style(library_version=version, doc=copy.deepcopy(PROPOSAL))
+    words = {"product_description": "", "product": None, "owner_words": (topic,)}
+    title = {"linea_1": one, "linea_2": two}
+    piece = {"receta": "idea", "idea__kicker": "Consejo", "idea__title": title}
+    piece |= {"idea__text": text, "idea__note": "", "ticker": []}
+    return _request(base, style=style, photo=None, **words), _response(piece)
+
+
+CLEAN = (
+    "es peligroso mezclar cloro con vinagre porque suelta un gas que irrita los ojos y la garganta"
+)
+
+
+@pytest.mark.parametrize("wrote", ["El cloro y el vinagre sueltan un gas que irrita", CLEAN[:60]])
+def test_the_code_puts_the_owners_sentence_in_place_of_the_models(wrote: str) -> None:
+    result, client = _run(*_tip(CLEAN, "Cloro", "y vinagre", wrote))
+    assert result.content["idea"]["title"] == "Cloro|y vinagre", result.fallback_reason
+    assert result.content["idea"]["text"] == f"E{CLEAN[1:]}." and result.repairs == 0
+
+
+def test_a_copied_tip_is_no_reason_to_write_again() -> None:
+    request, _ = _tip(CLEAN, "", "", "")
+    _, piece = _tip(CLEAN, "Cloro", "y vinagre", "El cloro y el vinagre")
+    piece.content[0].input["pieza"]["idea__note"] = "Con 20 % de descuento"
+    result, client = _run(request, piece)
+    assert result.recipe == "idea" and len(client.requests) == 1
+    assert "idea.note" in result.why_dropped
+
+
+def test_a_title_with_the_verb_of_the_tip_is_written_again() -> None:
+    request, wrong = _tip(CLEAN, "Mezclar cloro", "y vinagre", CLEAN)
+    result, client = _run(request, wrong, _tip(CLEAN, "Cloro", "y vinagre", CLEAN)[1])
+    assert result.content["idea"]["title"] == "Cloro|y vinagre" and result.repairs == 1
+    assert "only name its subject" in str(client.requests[1]["messages"][-1])
+    result, _ = _run(request, wrong, wrong)
+    assert result.recipe is None  # today's design tells it
+
+
+def test_a_tip_that_does_not_fit_whole_is_not_told() -> None:
+    long = f"{CLEAN}, y también daña los pisos de madera"
+    piece = _tip(long, "Cloro", "y vinagre", CLEAN)
+    result, _ = _run(*piece, piece[1])
+    assert len(long) > 120 and result.recipe is None
+
+
+def test_what_the_owner_asks_of_us_is_never_drawn() -> None:
+    topic = "Quiero que sepan que el cloro daña la lana"
+    request, piece = _tip(topic, "Lana", "", "El cloro daña la lana")
+    result, _ = _run(request, piece, piece)
+    assert "Quiero" not in str(result.content)
+
+
+def test_a_title_that_names_a_promise_is_still_a_promise() -> None:
+    topic = "el envío gratis es desde dos cajas"
+    request, piece = _tip(topic, "El envío", "gratis", topic)
+    result, _ = _run(request, piece, piece)
+    assert "gratis" not in str((result.content or {}).get("idea", {}).get("title"))

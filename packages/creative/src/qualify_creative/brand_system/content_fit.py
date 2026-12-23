@@ -96,6 +96,22 @@ def _measure(face: Mapping[str, Any], weight: int, spacing: float, *, upper: boo
     return width
 
 
+def width_of(face: Mapping[str, Any], weight: int) -> Callable[[str, float], float] | None:
+    """How wide a text is in a face, as written; ``None`` for a font that is not in the list."""
+    return _measure(face, weight, face.get("letter_spacing_em") or 0, upper=False)
+
+
+def least_title(min_title_px: int) -> int:
+    """The least size of a title inside its stack, which may still shrink as a whole."""
+    return math.ceil(min_title_px / _STACK_SCALE)
+
+
+def title_height(face: Mapping[str, Any], size: float, lines: int) -> float:
+    """The most px that a title takes, with the air of its accents, its band and its label."""
+    line = _DEEP if face["family"] in _DEEP_FACES else face.get("line_height") or 0.98
+    return (lines * line * size + (lines - 1) * _LINE_AIR + _BAND + _LABEL_AIR) * _MARGIN
+
+
 def _at(content: Mapping[str, Any], path: str) -> Any:
     node: Any = content
     for key in path.split("."):

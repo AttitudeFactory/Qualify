@@ -565,15 +565,20 @@ _SIDES = frozenset(
 )
 
 
+#: «Nuestra pizza grande mide 35 cm»: the measure is of what it names.
+_OURS = re.compile(r"\b(?:nuestr[ao]s?|est[aeo]s?) (?:\w+ ){1,3}(?:mide|pesa)n?\b")
+
+
 def unnamed_measure(seal: str, told: Iterable[str], names: Iterable[str]) -> bool:
     """Whether a seal is a measure that the owner ties to a part or to what it does («Asiento de
     45 cm», «Alto: 98 cm», «Carga en 2 horas»): drawn alone, nobody knows what it measures. «280 g»
     alone in its sentence, or beside the name of the product, is the product's own."""
-    said, names = tokens(seal), [normalise(name) for name in names]
+    said, names, told = tokens(seal), [normalise(name) for name in names], list(told)
     unit = _UNIT_OF.get(said[-1], said[-1]) if said else ""
     if unit not in _MEASURES:
         return False
-    own = ({w for name in names for w in tokens(name)} | _OF_ALL) - _SIDES
+    whole = {w for text in told for m in _OURS.finditer(normalise(text)) for w in tokens(m[0])}
+    own = (whole | {w for name in names for w in tokens(name)} | _OF_ALL) - _SIDES
     tied = False
     for text in (*names, *told):
         for part in re.split(r"[.;,!?·|•\n](?!\d)|\b(?:y|e|con)\b", normalise(text)):
@@ -615,6 +620,49 @@ def announces(title: str) -> bool:
     «¿Cada cuánto…?»)."""
     said = " ".join(unicodedata.normalize("NFC", title).casefold().split())
     return bool(_ASKS.search(said) or _ANNOUNCES.search(" ".join(normalise(title).split())))
+
+
+def asked_by_the_owner(title: str, told: Iterable[str]) -> bool:
+    """Whether a title is, whole, a question that the owner wrote («¿Café o chocolate?») or a text
+    they gave between quotes: it is what they want to say, and no promise of ours."""
+    title = " ".join(title.replace("|", " ").split())
+    said = " ".join(tokens(title))
+    asks = "?" in title
+    for text in told:
+        quoted = re.findall(r"[«“\"]([^»”\"]+)[»”\"]", text)
+        questions = re.findall(r"¿[^?]*\?|[^.!?:;\n]+\?", text) if asks else []
+        if said in {" ".join(tokens(part)) for part in (*quoted, *questions)}:
+            return True
+    return False
+
+
+#: What each datum of the business says by itself, the word it goes with, and what it has to be to
+#: take that word: «Abierto: cerrado los domingos» or «Estamos en solo domicilios» say nothing.
+_SAYS_ITSELF = {
+    "hours": r"abiert|abri|abre|cerr|cierr|atend|atienden|horario|turno|cita|servicio|reserv",
+    "location": r"estamos|ven\b|visit|ubicad|direccion|encuentr|encontr|sede|domicilio"
+    r"|envio|entrega|virtual|en linea|online|internet",
+    "payment": r"pag|acept|recib|efectivo solo|solo|unicamente|no |sin |contra|credito|cuota",
+}
+_ITS_WORD = {"hours": "Abierto: ", "location": "Estamos en ", "payment": "Pagas con "}
+_CLOCK = re.compile(
+    r"\d ?(?:a|p)\.? ?m\b|\d:\d\d|\b\d{1,2} ?(?:a|-|–|hasta) ?(?:las )?\d{1,2}\b|24 ?h"
+    r"|\b(?:todos los dias|lun|mar|mie|jue|vie|sab|dom)"
+)
+_NOT_ALL = re.compile(r"\b(?:no|sin|solo|solamente|salvo|excepto|menos|previa?|segun|consult\w+)\b")
+
+
+def with_its_word(kind: str, value: str) -> str | None:
+    """A loose datum of the business with the word that says what it is, as it was saved when it
+    already says it, or None when no word fits it."""
+    said = normalise(value)
+    if kind not in _ITS_WORD or re.search(rf"\b(?:{_SAYS_ITSELF[kind]})", said):
+        return value
+    if _NOT_ALL.search(said) or (kind == "hours" and not _CLOCK.search(said)):
+        return None
+    if kind == "location" and re.match(r"(?:en|frente|al|junto|cerca|a) ", said):
+        return f"Estamos {value[0].lower()}{value[1:]}"
+    return _ITS_WORD[kind] + value
 
 
 def split_announced(text: str) -> tuple[str, str]:
