@@ -29,7 +29,7 @@ from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.validator import BrandContext, validate_v1
 
 from qualify_api import claude_tools
-from qualify_api.creative.image_pipeline import style_check
+from qualify_api.creative.image_pipeline import style_check, style_layer
 from qualify_api.creative.image_pipeline.style_layer import (
     NO_RECIPE,
     content_of,
@@ -56,7 +56,23 @@ def cases() -> list[dict[str, Any]]:
     return json.loads((EVAL / "cases.json").read_text("utf-8"))["cases"]
 
 
-def _client(piece: dict[str, Any], calls: list[Any], output: int = 300) -> Any:
+def _label(kind: str = "cliente", **more: Any) -> dict[str, Any]:
+    return {"tipo": kind, "depende": False, "palabras": ""} | more
+
+
+def _labelled(kwargs: dict[str, Any], given: dict[str, Any]) -> dict[str, Any]:
+    """The same label for every sentence of the owner's that a call asks about."""
+    asked = kwargs["tools"][0]["input_schema"]["properties"].get(style_check.UNITS_FIELD)
+    if asked is None:
+        return {}
+    uses = "usa" in next(iter(asked["properties"].values()))["properties"]
+    label = given | ({"usa": True} if uses else {})
+    return {style_check.UNITS_FIELD: {key: label for key in asked["properties"]}}
+
+
+def _client(
+    piece: dict[str, Any], calls: list[Any], output: int = 300, label: dict[str, Any] | None = None
+) -> Any:
     usage = SimpleNamespace(
         input_tokens=4_000,
         output_tokens=output,
@@ -66,9 +82,8 @@ def _client(piece: dict[str, Any], calls: list[Any], output: int = 300) -> Any:
 
     def create(**kwargs: Any) -> Any:
         calls.append(kwargs)
-        block = SimpleNamespace(
-            type="tool_use", name="escribir_receta", id="t", input={"pieza": piece}
-        )
+        answer = {"pieza": piece} | _labelled(kwargs, label or _label())
+        block = SimpleNamespace(type="tool_use", name="escribir_receta", id="t", input=answer)
         return SimpleNamespace(
             id="m", usage=usage, model="claude-sonnet-5-5", stop_reason="tool_use", content=[block]
         )
@@ -143,9 +158,11 @@ HERO = {
 }
 
 
-def _layer_client(piece: dict[str, Any], calls: list[Any], output: int = 300) -> Any:
+def _layer_client(
+    piece: dict[str, Any], calls: list[Any], output: int = 300, label: dict[str, Any] | None = None
+) -> Any:
     """The writer's answer, and a second check for which every text only invites."""
-    writer = _client(piece, calls, output)
+    writer = _client(piece, calls, output, label)
 
     def create(**kwargs: Any) -> Any:
         tool = kwargs["tools"][0]
@@ -157,6 +174,7 @@ def _layer_client(piece: dict[str, Any], calls: list[Any], output: int = 300) ->
             slot: [{"frase": text, "tipo": style_check.INVITATION}]
             for slot, text in json.loads(sent).items()
         }
+        none |= _labelled(kwargs, label or _label())
         response.content = [SimpleNamespace(type="tool_use", name=tool["name"], id="c", input=none)]
         response.model = "claude-haiku-5-5"
         return response
@@ -175,7 +193,7 @@ def _purse(bench: ModuleType, folder: Path, total: str = "1.00") -> Any:
     return bench.Purse(bench.LEDGER, Decimal(total))
 
 
-PRICES = {"revisor": "0.0004", "capas": "0.016"}
+PRICES = {"revisor": "0.0004", "capas": "0.016", "ideas": "0.0004"}
 
 
 def _priced(bench: ModuleType, measures: str, usd: str, key: str = "dev") -> None:
@@ -184,8 +202,9 @@ def _priced(bench: ModuleType, measures: str, usd: str, key: str = "dev") -> Non
 
 
 def _pass(bench: ModuleType, *runs: tuple[str, str], said: str = "PASA") -> None:
+    """The pieces of dev go with the labelled ideas: test needs both."""
     purse = bench.Purse(bench.LEDGER, Decimal(1))
-    for measures, split in runs:
+    for measures, split in [*runs, *([("ideas", "dev")] if ("capas", "dev") in runs else [])]:
         if split == "dev":  # and what it cost
             _priced(bench, measures, PRICES[measures])
         purse.note("veredicto", {**bench._versions(measures, split), "veredicto": said})
@@ -336,48 +355,86 @@ def test_the_report_tells_a_refusal_of_the_owners_own_words(
     assert bench.judge(proposed, "estilo", row)["own_words_refused"] == []
 
 
-TIP = "Revisa la presión de las llantas de tu moto cada semana y hazlo con las llantas frías."
+#: how both models label D16's topic, and the topic as its owner typed it
+TOLD = _label("consejo", palabras="las llantas de tu moto")
+TIP = "revisa la presión de las llantas de tu moto cada semana y hazlo con las llantas frías"
 
 
 def _tip_piece(
-    bench: ModuleType, cases: list[dict[str, Any]], *lines: str
-) -> tuple[Any, dict[str, Any], SimpleNamespace]:
-    """D16's request, an answer with that title and no text of its own, and what was read in it."""
+    bench: ModuleType, cases: list[dict[str, Any]], *lines: str, kind: str = "consejo"
+) -> tuple[Any, list[dict[str, Any]], SimpleNamespace]:
+    """D16's request, a turn that answers with that title and no text of its own, and what was read
+    in it: both models give its only sentence the same label."""
     case = next(c for c in cases if c["id"] == "D16-idea-cuadrada")
     request = bench.style_request(case, bench.load_styles(EVAL / "styles.json"), None)
     title = dict(zip(("linea_1", "linea_2"), lines, strict=True))
-    piece = {"receta": "idea_photo_square", "idea__title": title}
-    read = {t: [{"frase": t, "tipo": style_check.KINDS[0]}] for t in (" ".join(lines), TIP)}
+    label = _label(kind, palabras="las llantas de tu moto" if kind == "consejo" else "")
+    answer = {
+        "pieza": {"receta": "idea_photo_square", "idea__title": title},
+        style_check.UNITS_FIELD: {"frase_1": label | {"usa": True}},
+    }
     written = {"idea.title": "|".join(lines), "idea.text": TIP}
+    said = " ".join(lines)
     result = SimpleNamespace(
         offered=["idea_photo_square"],
         recipe="idea_photo_square",
-        phrases=read,
+        phrases={said: [{"frase": said, "tipo": style_check.KINDS[0]}]},
         written=written,
         content=content_of(written),
+        labels={"writer": [[label | {"usa": True}]], "reader": [label]},
     )
-    return request, {"pieza": piece}, result
+    turn = {"herramienta": style_layer.STYLE_TOOL, "respuesta": answer}
+    return request, [turn], result
 
 
-def test_a_refusal_is_of_the_whole_piece_with_the_tip_the_code_copies(
+def test_a_refusal_is_the_layers_with_the_tip_the_code_copies(
     bench: ModuleType, cases: list[dict[str, Any]]
 ) -> None:
-    """As the layer does: a title may name what another text says whole, and only then."""
-    request, answer, result = _tip_piece(bench, cases, "Las llantas", "de tu moto")
-    assert bench.refusals(request, result, answer) == {}  # the model wrote no text: the code did
-    # what the checker did not read is told, and the title cannot lean on it
-    del result.phrases[TIP]
-    assert bench.refusals(request, result, answer)["idea.text"] == ["it was not checked"]
-    request, answer, result = _tip_piece(bench, cases, "Revisa la presión", "de las llantas")
-    refused = bench.refusals(request, result, answer)
-    assert list(refused) == ["idea.title"] and "the owner advises" in refused["idea.title"][0]
+    """The title may name what the owner's own sentence says whole beside it, and only that."""
+    request, turns, result = _tip_piece(bench, cases, "Las llantas", "de tu moto")
+    bench.refusals(request, result, turns)
+    assert turns[0]["rechazos"] == {}  # the model wrote no text: the code did
+    request, turns, result = _tip_piece(bench, cases, "Las llantas", "de tu moto", kind="app")
+    bench.refusals(request, result, turns)
+    assert turns[0]["rechazos"].keys() >= {"idea.title"}  # what is for the app is not a datum
+    request, turns, result = _tip_piece(bench, cases, "Las llantas", "de tu moto")
+    result.phrases = {}
+    bench.refusals(request, result, turns)
+    assert turns[0]["rechazos"] == {"idea.title": ["it was not checked"]}
+
+
+def test_what_the_layer_refuses_is_what_the_row_says(
+    bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refusals are worked out again apart: they must be the ones of the layer itself."""
+    monkeypatch.setattr(claude_tools, "_consumption_sink", lambda row: None)
+    case = next(c for c in cases if c["id"] == "D16-idea-cuadrada")
+    request = bench.style_request(case, bench.load_styles(EVAL / "styles.json"), None)
+    for lines, kinds in {
+        ("Las llantas", "de tu moto"): [],
+        ("Gratis hoy", "y mañana"): ["idea.title"],
+    }.items():
+        piece = {
+            "receta": "idea_photo_square",
+            "idea__title": dict(zip(("linea_1", "linea_2"), lines, strict=True)),
+        }
+        meter = claude_tools.DollarMeter(Decimal("0.25"))
+        call = {
+            "api_key": "k",
+            "client_factory": lambda _k, p=piece: _layer_client(p, [], label=TOLD),
+        }
+        row = bench.run_piece("estilo", request, meter, **call)
+        asked = [t for t in row["intentos"] if t["herramienta"] == style_layer.STYLE_TOOL]
+        assert len(asked) == 1 + bool(kinds) == len(row["labels"]["writer"])
+        assert all(sorted(t["rechazos"]) == kinds for t in asked), lines
+        assert row["valid"] is not bool(kinds)
 
 
 def test_a_piece_whose_tip_does_not_fit_counts_as_lost(
     bench: ModuleType, cases: list[dict[str, Any]], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The last step of production, `_fitted`: without the text, nothing says the tip whole."""
-    request, _answer, result = _tip_piece(bench, cases, "Las llantas", "de tu moto")
+    request, _turns, result = _tip_piece(bench, cases, "Las llantas", "de tu moto")
     assert bench.fitted(request, result) == ("", {}) and result.content["idea"]["text"] == TIP
     monkeypatch.setattr(
         bench.style_run,
@@ -1530,7 +1587,8 @@ def test_the_checker_runs_dev_then_test_once(
     assert "write new ones" in capsys.readouterr().out
     report = json.loads((tmp_path / "t" / "revisor" / "report.json").read_text("utf-8"))
     assert report["complete"] and (report["invented"], report["said"]) == (54, 32)
-    said = [n["veredicto"] for n in _purse(bench, tmp_path).notes("veredicto")]
+    notes = _purse(bench, tmp_path).notes("veredicto")
+    said = [n["veredicto"] for n in notes if n["mide"] != "ideas"]
     assert said == ["PASA", "PASA", report["verdict"]]
 
 
@@ -1677,7 +1735,7 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
 
     _checker(bench, monkeypatch, lambda text: [], asked)
     monkeypatch.setattr(bench, "photo_problems", lambda folder, cases: [])
-    for measures in ("revisor", "capas"):  # passed, and nothing says what it cost
+    for measures in ("revisor", "capas", "ideas"):  # passed, and nothing says what it cost
         purse.note("veredicto", {**bench._versions(measures, "dev"), "veredicto": "PASA"})
     refused(go, "revisor has no price measured on dev")
     _priced(bench, "revisor", "0.0004")
@@ -1685,11 +1743,13 @@ def test_test_opens_only_if_dev_says_there_is_enough_for_all_of_it(
     _priced(bench, "capas", "0.012")  # the average of two, one of them repaired
     _priced(bench, "capas", "0.020", "dev2")
     assert bench.measured(purse, "capas") == Decimal("0.016")
-    need = (86 * Decimal("0.0004") + 52 * Decimal("0.016")) * Decimal("1.5")
-    held = Decimal("0.0324")  # the measurement itself
+    refused(go, "ideas has no price measured on dev")
+    _priced(bench, "ideas", "0.010")
+    need = (86 * Decimal("0.0004") + 52 * Decimal("0.016") + 20 * Decimal("0.010")) * bench.MARGIN
+    held = Decimal("0.0424")  # the measurement itself
     purse.write("a", bench.TOTAL_USD - held - need + Decimal("0.0001"), "x")
-    refused(go, "US$1.300")
-    refused(["--revisor", *go], "US$1.300")  # the checker alone does not open it either
+    refused(go, "US$1.600")
+    refused(["--revisor", *go], "US$1.600")  # the checker alone does not open it either
     purse.write("a", bench.TOTAL_USD - held - need, "x")
     assert bench.main(["--revisor", *go]) == 1  # it opens, and a reader that lists nothing fails
     assert len(asked) == 86 and len(purse.notes("test")) == 1
@@ -1951,7 +2011,7 @@ def test_no_check_costs_more_than_what_its_meter_lets_through(
 def test_labels_are_part_of_the_code_and_must_be_in_the_text(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, bad: dict[str, Any]
 ) -> None:
-    before = {m: bench.code_of(m) for m in ("revisor", "capas")}
+    before = {m: bench.code_of(m) for m in ("revisor", "capas", "ideas")}
     golden = _golden()
     golden["textos"][0] |= bad
     path = tmp_path / "revisor.json"
@@ -1960,6 +2020,48 @@ def test_labels_are_part_of_the_code_and_must_be_in_the_text(
         bench.load_golden(path)
     monkeypatch.setattr(bench, "GOLDEN", path)
     assert all(bench.code_of(m) != code for m, code in before.items())
+
+
+@pytest.mark.parametrize("name", ["style_units", "style_unit_labels"])
+def test_no_old_result_is_reused_when_the_labels_code_changes(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, name: str
+) -> None:
+    before = {m: bench.code_of(m) for m in ("revisor", "capas", "ideas")}
+    module = getattr(bench, name)
+    changed = tmp_path / f"{name}.py"
+    changed.write_text(Path(str(module.__file__)).read_text("utf-8") + "\n# other\n", "utf-8")
+    monkeypatch.setattr(module, "__file__", str(changed))
+    assert all(bench.code_of(m) != code for m, code in before.items())
+
+
+def test_the_labelled_ideas_are_a_part_of_their_own(
+    bench: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert bench.main(["--etiquetas", "--only", "L01"]) == 2  # never a part of a part
+    monkeypatch.setattr(bench, "photo_problems", lambda folder, cases: pytest.fail("a photo"))
+    code, _ = _main(bench, monkeypatch, tmp_path, lambda la, t: "idea", "--etiquetas", gate=False)
+    assert code == 1  # the checker goes first, and with no answer nothing else is written
+    _pass(bench, ("revisor", "dev"))
+    code, _ = _main(bench, monkeypatch, tmp_path, lambda la, t: "idea", "--etiquetas", gate=False)
+    out = tmp_path / "salida" / "ideas"
+    report = json.loads((out / "report.json").read_text("utf-8"))
+    assert code == 0 and report["complete"] and report["layers"]["estilo"]["pieces"] == 20
+    assert len(report["etiquetas"]["sin_etiquetas"]) == 20  # the fake layer gives none
+    sheet = _csv(out / "lectura.csv")
+    assert len(sheet) == 20 and {line["orden_impresa"] for line in sheet} == {""}
+    capsys.readouterr()
+    verdict = ["--etiquetas", "--veredicto", "--out", str(tmp_path / "salida")]
+    assert bench.main(verdict) == 1 and "NO DECIDE" in capsys.readouterr().out
+    text = (out / "lectura.csv").read_text("utf-8").replace(",,\n", ",0,0\n")
+    (out / "lectura.csv").write_text(text.replace(",,\r\n", ",0,0\r\n"), "utf-8")
+    # none of its pieces says the warnings whole
+    assert bench.main(verdict) == 1 and "missing" in capsys.readouterr().out
+    purse = _purse(bench, tmp_path)
+    assert purse.notes("veredicto")[-1]["mide"] == "ideas"
+    assert bench.measured(purse, "ideas") and not bench.passed(purse, "ideas", "dev")
 
 
 def test_the_checkers_rule(bench: ModuleType) -> None:

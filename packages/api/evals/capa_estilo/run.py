@@ -1,8 +1,8 @@
 """CAPA-ESTILO-001 (m-25042550): the style's layer (`write_style_texts`, one recipe of the
 active version) against today's generic layer (`write_layers`), on the same pieces.
 
-It SPENDS MONEY (Claude Sonnet 5.5 and Haiku 5.5). Without `--i-have-spend-authorization` it only
-lists the pieces and quotes them. US$1.90 is the cap of ALL the runs together, dev, test and
+It SPENDS MONEY (Claude Sonnet 5.6 and Haiku 5.5). Without `--i-have-spend-authorization` it only
+lists the pieces and quotes them. US$2.35 is the cap of ALL the runs together, dev, test and
 repeats, in one ledger outside every checkout (`qualify_api.evals.ledger`); without it nothing is
 spent. A piece that fails is a failed row and the run goes on; the same command again runs only what
 is missing (on test, with `--continuar`).
@@ -17,8 +17,12 @@ only after dev passed with this same code, and a test text is seen ONCE, whateve
     just eval-capa-estilo --images <dir> --out <dir> --i-have-spend-authorization
     just eval-capa-estilo --hoja --images <dir> --out <dir> # draw the blind sheet, free
     just eval-capa-estilo --veredicto --out <dir>           # after a person filled revision.csv
+    just eval-capa-estilo --etiquetas --out <dir> --i-have-spend-authorization   # the 40 ideas
     just eval-capa-estilo --repuntuar --out <dir>           # judge the checker again, free
     just eval-capa-estilo --releer --out <dir>              # the same, and nothing is written
+
+`--etiquetas` runs the labelled ideas instead of the pieces (`<out>/ideas`, rule in `ideas.py`),
+after the checker too; test needs both to pass on dev.
 
 Only on dev and with `--revisor`: `--diagnostico` also asks for `diagnostico.json`, outside the
 verdict, and `--modelo sonnet` measures another reader. Only production's (`CHECK_MODEL`) opens
@@ -30,12 +34,14 @@ from __future__ import annotations
 import argparse
 import csv
 import hashlib
+import inspect
 import io
 import json
 import random
 import re
 import secrets
 import statistics
+import sys
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
@@ -67,6 +73,8 @@ from qualify_api.creative.image_pipeline import (
     style_layer,
     style_run,
     style_text_rules,
+    style_unit_labels,
+    style_units,
 )
 from qualify_api.creative.image_pipeline.layer import (
     FREE_IDEA,
@@ -95,6 +103,9 @@ from qualify_api.creative.image_pipeline.style_layer import (
 )
 from qualify_api.evals.ledger import LedgerError, Purse, one_try, one_try_client, purse_meter
 
+sys.path.insert(0, str(Path(__file__).parent))
+import ideas  # noqa: E402  beside this file
+
 HERE = Path(__file__).parent
 TENANT, BRAND, PRODUCT_ID = UUID(int=1), UUID(int=2), UUID(int=3)
 LAYERS = ("estilo", "generica")
@@ -105,7 +116,7 @@ CHECK_QUOTE_USD = Decimal("0.0004")
 #: the least a piece needs to start: one turn at its worst (US$0.0588 over these 30 cases)
 WORST_TURN_USD = Decimal("0.06")
 #: every run together, ever: not a parameter
-TOTAL_USD = Decimal("1.90")
+TOTAL_USD = Decimal("2.35")
 #: test opens only with this many times what it costs at the price measured on dev
 MARGIN = Decimal("1.5")
 CUT = "the run's cap cut this piece"
@@ -130,7 +141,7 @@ SHEET = "hoja"
 #: where the drawing service lives, with its packages installed
 RENDER = HERE.parents[3] / "packages" / "render"
 SAMPLE_LOGO = RENDER / "regression" / "brand_still" / "logo.svg"
-CHECKER, PIECES, DIAGNOSTIC = "revisor", "capas", "diagnostico"
+CHECKER, PIECES, IDEAS, DIAGNOSTIC = "revisor", "capas", "ideas", "diagnostico"
 #: who may read the texts; production's is `CHECK_MODEL`
 #: [H] one text; Sonnet costs 20 times Haiku a token, and Haiku measured US$0.00008
 READER_QUOTE_USD = {"haiku": CHECK_QUOTE_USD, "sonnet": Decimal("0.003")}
@@ -371,30 +382,49 @@ class Recorder:
         return response
 
 
-def refusals(request: StyleLayerRequest, result: Any, answer: Any) -> dict[str, list[str]]:
-    """Why each slot of an answer of the style's layer was refused, by the layer's own rules over
-    what the checker read, with the other texts of the piece beside it (`_refused`). Free."""
+def refusals(request: StyleLayerRequest, result: Any, turns: list[dict[str, Any]]) -> None:
+    """In each answer of the style's layer (`rechazos`), why each slot was refused, as the layer
+    does it: its rules over what both models had labelled up to then, with the owner's sentences
+    that the code copies and the other texts of the piece beside each one (`_refused`). Free."""
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     offered = [o for o in offers(request, system)[0] if o.recipe in result.offered]
-    piece = answer.get("pieza") if isinstance(answer, dict) else None
-    if isinstance(piece, dict) and piece.get("receta") == NO_RECIPE:
-        return {}
-    rules = style_layer._Rules(request, system)
-    judged = style_layer._judge(piece, offered, rules)
-    if isinstance(judged, str):
-        return {"receta": [judged]}
+    units, by_writer = style_layer._units(request), []
+    by_reader = result.labels.get("reader")
+    for turn in turns:
+        answer = turn["respuesta"]
+        if turn["herramienta"] != style_layer.STYLE_TOOL or answer is None:
+            continue
+        piece = answer.get("pieza") if isinstance(answer, dict) else None
+        if isinstance(piece, dict) and piece.get("receta") == NO_RECIPE:
+            turn["rechazos"] = {}
+            continue
+        rules = style_layer._Rules(request, system)
+        judged = style_layer._judge(piece, offered, rules)
+        labels = style_layer.labels_in(answer.get(style_layer.UNITS_FIELD), units, uses=True)
+        if isinstance(judged, str):
+            by_writer += [labels] if labels is not None else []
+            turn["rechazos"] = {"receta": [judged]}
+            continue
+        by_writer.append(labels)
+        reading = style_units.read_units(units, by_writer, by_reader, rules.names)
+        turn["rechazos"] = _refusals_of(judged, rules.labelled(reading), result.phrases)
+
+
+def _refusals_of(judged: Any, rules: Any, phrases: dict[str, Any]) -> dict[str, list[str]]:
+    """As `checked` of the layer, without its calls."""
+    judged.texts = style_layer._with_copies(judged.offer, judged.texts, rules)
+    style_layer._find_problems(judged, rules)
     out = dict(judged.problems)
-    # as `checked` of the layer: the texts that passed the free rules, each beside the others
     drawn, kept = {**judged.texts, **judged.ribbons}, {}
     for slot in judged.offer.slots.written:
         text = style_layer._joined(slot, drawn[slot.path])
         if not text or slot.path in out:
             continue
-        if text in result.phrases:
+        if text in phrases or rules.is_copy(text):
             kept[slot.path] = drawn[slot.path]
         elif slot.path not in judged.ribbons:
             out[slot.path] = ["it was not checked"]
-    refused = style_layer._refused(judged.offer, kept, rules, result.phrases)
+    refused = style_layer._refused(judged.offer, kept, rules, phrases)
     return out | {path: why for path, why in refused.items() if path not in judged.ribbons}
 
 
@@ -403,7 +433,8 @@ def fitted(request: StyleLayerRequest, result: Any) -> tuple[str, dict[str, str]
     do not fit leave `result.content`. Why the piece cannot be drawn, if so, and each text left out.
     Production then writes it once more, which is not paid here: the piece counts as lost."""
     plan = SimpleNamespace(request=request, document=drawable_document(request.style))
-    texts = {"recipe": result.recipe, "written": result.written, "phrases": result.phrases}
+    texts = {"recipe": result.recipe, "written": result.written}
+    texts |= {"phrases": result.phrases, "labels": result.labels}
     result.content, problems, left_out = style_run._fitted(plan, texts, result.content)
     return "; ".join(problems), left_out
 
@@ -449,15 +480,14 @@ def _run_piece(
             "dropped": list(result.dropped),
             "why_dropped": result.why_dropped | left_out,
             "offered": list(result.offered),
+            "labels": result.labels,  # of the owner's sentences, by each model
             "letters": result.invented_text,
             "price": bool((result.content.get("product") or {}).get("price"))
             or bool((result.content.get("combo") or {}).get("price")),
             "content": result.content,  # what `--hoja` draws
         }
         texts = _style_texts(request, result) if recipe else []
-        for turn in kept.turns:
-            if turn["herramienta"] == style_layer.STYLE_TOOL and turn["respuesta"] is not None:
-                turn["rechazos"] = refusals(request, result, turn["respuesta"])
+        refusals(request, result, kept.turns)
     else:
         base = generic_request(request)
         result = write_layers(base, budget=meter, **call)
@@ -620,6 +650,7 @@ def run(
     images: Path | None,
     purse: Purse,
     styles: dict[str, ActiveStyle],
+    measures: str = PIECES,
     seed: str = "",
     done: frozenset[tuple[str, str]] = frozenset(),
     save: Callable[[dict[str, Any]], None] = lambda row: None,
@@ -634,7 +665,7 @@ def run(
         request = style_request(case, styles, photo)
         pieces.append((case, request, decides(case, request)))
     rows: list[dict[str, Any]] = []
-    booked = {split: _booking(PIECES, split) for split in ("dev", "test")}
+    booked = {split: _booking(measures, split) for split in ("dev", "test")}
     for case, request, choice in pieces:
         for layer in _shuffled(seed, case["id"], layers):
             if (case["id"], layer) in done:
@@ -966,13 +997,14 @@ def _read_csv(path: Path) -> list[dict[str, str]]:
 # -- the gate ------------------------------------------------------------------------------------
 
 
-def recipes_asked() -> str:
-    """What the library makes the writer read in every case of the eval: the recipes whose data
-    fit, their slots with their lengths, and the values the code puts beside them. Not the library
-    whole: a size that is only drawn changes no text, and one that takes a recipe away does."""
+def recipes_asked(cases: list[dict[str, Any]] | None = None) -> str:
+    """What the library makes the writer read in every one of `cases`, or of those of the pieces:
+    the recipes whose data fit, their slots with their lengths, and the values the code puts beside
+    them. Not the library whole: a size that is only drawn changes no text, and one that takes a
+    recipe away does."""
     styles = load_styles(HERE / "styles.json")
     out = []
-    for case in json.loads((HERE / "cases.json").read_text("utf-8"))["cases"]:
+    for case in cases or json.loads((HERE / "cases.json").read_text("utf-8"))["cases"]:
         request = style_request(case, styles, None)
         document = drawable_document(request.style)
         system = BrandVisualSystem.model_validate(document)
@@ -989,12 +1021,17 @@ def code_of(measures: str) -> str:
     writes them and what the library asks of it, which can change under the same number. Any change
     to them needs its own dev, and test texts nobody has seen, or a `rescore` of the answers already
     paid for."""
-    modules = [style_check, style_text_rules, text_rules]
-    modules += [style_layer] if measures == PIECES else []
+    modules = [style_check, style_text_rules, text_rules, style_units, style_unit_labels]
+    writes = measures in (PIECES, IDEAS)
+    modules += [style_layer] if writes else []
     sources = b"".join(Path(str(m.__file__)).read_bytes() for m in modules)
     sources += GOLDEN.read_bytes()
-    if measures == PIECES:
-        sources += recipes_asked().encode()
+    if measures == IDEAS:
+        sources += ideas.IDEAS.read_bytes()
+    if writes:
+        # each part by its own cases: a new layout of the stories says nothing of the ideas
+        asked = [ideas.as_case(i) for i in ideas.load_ideas()] if measures == IDEAS else None
+        sources += recipes_asked(asked).encode() + inspect.getsource(style_run._fitted).encode()
         sources += f"{LAYER_MODEL.label} {LAYER_PROMPT_VERSION}".encode()
     return hashlib.sha256(sources).hexdigest()[:16]
 
@@ -1018,7 +1055,8 @@ def passed(purse: Purse, measures: str, split: str) -> bool:
 def _booking(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> str:
     """How the ledger names what a run books: by what is asked, so its price is of that. New code
     judges the checker's answers again without asking, and their price still stands."""
-    asked = code_of(PIECES) if measures == PIECES else style_check.reader(model)
+    writes = measures in (PIECES, IDEAS)
+    asked = code_of(measures) if writes else style_check.reader(model)
     return f"{measures} {split} {asked} "
 
 
@@ -1050,8 +1088,10 @@ def refusal(
     """Why this run may not spend."""
     first = {
         (PIECES, "dev"): [(CHECKER, "dev")],
-        (CHECKER, "test"): [(CHECKER, "dev"), (PIECES, "dev")],
-        (PIECES, "test"): [(CHECKER, "test"), (PIECES, "dev")],
+        (IDEAS, "dev"): [(CHECKER, "dev")],
+        (CHECKER, "test"): [(CHECKER, "dev"), (PIECES, "dev"), (IDEAS, "dev")],
+        (PIECES, "test"): [(CHECKER, "test"), (PIECES, "dev"), (IDEAS, "dev")],
+        (IDEAS, "test"): [(CHECKER, "test"), (PIECES, "dev"), (IDEAS, "dev")],
     }.get((measures, split), [])
     for other, before in first:
         if not passed(purse, other, before):
@@ -1094,7 +1134,7 @@ def _versions(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> di
     versions |= {"revision": CHECK_PROMPT_VERSION, "modelo": model.label}
     versions |= {"lector": style_check.reader(model)}
     versions |= {"etiquetas": hashlib.sha256(GOLDEN.read_bytes()).hexdigest()[:16]}
-    if measures == PIECES:
+    if measures in (PIECES, IDEAS):
         versions |= {"estilo": STYLE_PROMPT_VERSION, "generica": LAYER_PROMPT_VERSION}
         versions |= {"biblioteca": str(LIBRARY_VERSION), "escribe": LAYER_MODEL.label}
     return versions
@@ -1302,6 +1342,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path)
     parser.add_argument("--revisor", action="store_true", help="only the checker")
     parser.add_argument(
+        "--etiquetas", action="store_true", help="the labelled ideas, instead of the pieces"
+    )
+    parser.add_argument(
         "--diagnostico", action="store_true", help="dev, --revisor: also diagnostico.json"
     )
     parser.add_argument(
@@ -1339,6 +1382,10 @@ def main(argv: list[str] | None = None) -> int:
             print("--diagnostico and --modelo only go with --revisor, on dev")
             return 2
 
+    if args.etiquetas and (args.revisor or args.hoja or args.layer or args.only or args.limit):
+        print("--etiquetas runs its whole part, with the style's layer, and draws nothing")
+        return 2
+
     purse = Purse(LEDGER, TOTAL_USD)
     if args.create_ledger:
         purse.create()
@@ -1359,24 +1406,32 @@ def main(argv: list[str] | None = None) -> int:
             args.out / PIECES, whole, load_styles(args.styles), args.images, args.render
         )
     if args.veredicto:
+        if args.etiquetas:
+            whole = [ideas.as_case(i) for i in ideas.load_ideas(args.split)]
+            return _record_verdict(purse, args.out and args.out / IDEAS, whole, args.split, IDEAS)
         return _record_verdict(purse, args.out and args.out / PIECES, whole, args.split)
 
+    pieces_whole = len(whole) * len(LAYERS)
+    if args.etiquetas:
+        whole = [ideas.as_case(i) for i in ideas.load_ideas(args.split)]
     cases = [c for c in whole if not args.only or c["id"].startswith(tuple(args.only))]
     cases = cases[: args.limit or None]
-    chosen = args.layer or ("estilo" if args.split == "dev" else "ambas")
+    alone = args.split == "dev" or args.etiquetas
+    chosen = args.layer or ("estilo" if alone else "ambas")
     layers = LAYERS if chosen == "ambas" else (chosen,)
     golden = load_golden()
     if args.repuntuar:
         return _rescore(purse, args.out, golden, args.split, model)
     diagnostic = load_golden(DIAGNOSTICS)
     checked = [c for c in golden["textos"] if c["split"] == args.split]
-    calls = {CHECKER: len(checked), PIECES: 0 if args.revisor else len(cases) * len(layers)}
+    second = IDEAS if args.etiquetas else PIECES
+    calls = {CHECKER: len(checked), second: 0 if args.revisor else len(cases) * len(layers)}
     checks = len(checked) + 2 * len(cases) * ("estilo" in layers and not args.revisor)
     checks += len(diagnostic["textos"]) * args.diagnostico
-    quote = calls[PIECES] * QUOTE_USD + checks * READER_QUOTE_USD[args.modelo]
+    quote = calls[second] * QUOTE_USD + checks * READER_QUOTE_USD[args.modelo]
     left = f"US${purse.left:.4f} left" if purse.path.is_file() else "no ledger (--create-ledger)"
     print(
-        f"{args.split}: {calls[CHECKER]} texts to check, then {calls[PIECES]} pieces to write, "
+        f"{args.split}: {calls[CHECKER]} texts to check, then {calls[second]} pieces to write, "
         f"~US${quote:.3f} [H] without repairs; "
         f"{left} of US${TOTAL_USD} for every run together"
     )
@@ -1392,13 +1447,14 @@ def main(argv: list[str] | None = None) -> int:
         return 2
     # dev never opens a photo of test; test looks at all, so that none was already seen on dev
     looked = whole if args.split == "dev" else every
-    bad_photos = [] if args.revisor else photo_problems(args.images, looked)
+    bad_photos = [] if args.revisor or args.etiquetas else photo_problems(args.images, looked)
     if not args.i_have_spend_authorization:
         if args.images:
             print("\n".join(bad_photos) or f"the photos of {len(looked)} cases are right")
         print("quote only: nothing was sent")
         return 0
-    if args.split == "test" and not args.revisor and (len(cases) < len(whole) or chosen != "ambas"):
+    part = len(cases) < len(whole) or (chosen != "ambas" and second == PIECES)
+    if args.split == "test" and not args.revisor and part:
         print("test runs whole and with both layers")
         return 2
     if args.out is None or args.out.resolve().is_relative_to(HERE.parents[3]):
@@ -1408,14 +1464,15 @@ def main(argv: list[str] | None = None) -> int:
         print("\n".join(["the photos are not right, nothing was sent:", *bad_photos]))
         return 2
     claude_tools.configure_consumption_sink(lambda row: None)  # no ledger row from an eval
-    whole_split = {CHECKER: len(checked), PIECES: len(whole) * len(LAYERS)}
+    whole_split = {CHECKER: len(checked), PIECES: pieces_whole}
+    whole_split |= {IDEAS: len(ideas.load_ideas(args.split))}
     with purse.alone(), one_try():
         pending = args.diagnostico and not _finished(args.out / DIAGNOSTIC)
         if pending and _finished(args.out / CHECKER):  # cut after the checker: only the rest
             client = one_try_client(claude_tools.api_key_from_env())
             _run_diagnostic(diagnostic, args.out / DIAGNOSTIC, purse, client, model)
             return 0
-        for measures in (CHECKER, PIECES)[: 1 if args.revisor else 2]:
+        for measures in (CHECKER, second)[: 1 if args.revisor else 2]:
             if measures == CHECKER and not args.revisor and passed(purse, CHECKER, args.split):
                 continue  # already paid for
             out = args.out / measures
@@ -1436,7 +1493,7 @@ def main(argv: list[str] | None = None) -> int:
                 if pending:
                     _run_diagnostic(diagnostic, args.out / DIAGNOSTIC, purse, client, model)
             else:
-                code = _run_pieces(args, cases, layers, texts, out, purse, client)
+                code = _run_pieces(args, cases, layers, texts, out, purse, client, measures)
             if code:
                 return code
     return 0
@@ -1455,16 +1512,22 @@ def _record(
     print(f"{measures} {split}: {said}" + "".join(f"\n- {line}" for line in why))
 
 
-def _record_verdict(purse: Purse, out: Path | None, cases: list[dict[str, Any]], split: str) -> int:
+def _record_verdict(
+    purse: Purse,
+    out: Path | None,
+    cases: list[dict[str, Any]],
+    split: str,
+    measures: str = PIECES,
+) -> int:
     """Free. A test run gets one verdict: marks changed after seeing it do not count."""
     if out is None or not (out / "report.json").is_file():
         print("--out is the folder of a finished run")
         return 2
-    versions = _versions(PIECES, split)
+    versions = _versions(measures, split)
     if json.loads((out / "report.json").read_text("utf-8"))["versions"] != versions:
         print(f"{out} is another split, or the code changed since it ran")
         return 2
-    said, why = verdict(out, cases, split)
+    said, why = (ideas.verdict if measures == IDEAS else verdict)(out, cases, split)
     if said == UNDECIDED:
         print(f"{said}: {'; '.join(why)}")
         return 1
@@ -1473,7 +1536,7 @@ def _record_verdict(purse: Purse, out: Path | None, cases: list[dict[str, Any]],
         if split == "test" and given:
             print(f"this test already has its verdict: {given[-1]['veredicto']}")
             return 2
-        _record(purse, PIECES, split, said, why)
+        _record(purse, measures, split, said, why)
     return 0 if said == PASS else 1
 
 
@@ -1534,12 +1597,14 @@ def _run_pieces(
     out: Path,
     purse: Purse,
     client: Any,
+    measures: str = PIECES,
 ) -> int:
     def work(rows: list[dict[str, Any]], seed: str, save: Any) -> None:
         run(
             cases,
             layers,
-            images=args.images,
+            measures=measures,
+            images=args.images if measures == PIECES else None,
             purse=purse,
             styles=load_styles(args.styles),
             seed=seed,
@@ -1550,11 +1615,14 @@ def _run_pieces(
         )
 
     def finish(rows: list[dict[str, Any]], seed: str) -> dict[str, Any]:
+        if measures == IDEAS:
+            ideas.reading_sheet(rows, out)
+            return {"seed": seed, "etiquetas": ideas.labels_report(rows), "layers": report(rows)}
         review_sheet(rows, cases, out, seed)
         return {"seed": seed, "layers": report(rows)}
 
     calls = len(cases) * len(layers)
-    found = session(purse, PIECES, args.split, texts, out, work, finish, cases, calls)
+    found = session(purse, measures, args.split, texts, out, work, finish, cases, calls)
     missing = f"INCOMPLETE: {_missing(args.split)} runs what is missing"
     state = "complete" if found["complete"] else missing
     print(f"US${purse.spent} of US${TOTAL_USD} spent, {state}: {out}")

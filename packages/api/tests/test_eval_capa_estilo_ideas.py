@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import csv
 import importlib.util
+import json
 import sys
 from collections import Counter
 from pathlib import Path
@@ -12,7 +14,7 @@ from typing import Any
 import pytest
 from qualify_creative.layer_spec.text_rules import tokens
 
-from qualify_api.creative.image_pipeline import style_layer
+from qualify_api.creative.image_pipeline import style_layer, style_unit_labels
 
 EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
 
@@ -68,16 +70,29 @@ def test_what_is_for_the_customer_fits_whole_in_the_recipe(
         assert len(" ".join(units)) <= longest, idea["id"]
 
 
+def _words_in(text: str) -> str:
+    return " ".join(w for w in tokens(text) if w.isalnum())
+
+
 def test_no_idea_was_seen_by_who_builds_the_rules(ideas: ModuleType) -> None:
-    """Neither in the prompt nor in the product's own tests, the reviewer's cases included."""
-    seen = [style_layer.SYSTEM]
+    """Neither in what the models read nor in the product's own tests, the reviewer's cases
+    included. `frases.json` came after the ideas, and no model reads it: M01 shares with it five
+    words twice («para el día de la», «que se vea elegante y»), and nothing else does."""
+    seen = [style_layer.SYSTEM, style_unit_labels.UNIT_RULES]
     seen += [p.read_text("utf-8") for p in Path(__file__).parent.glob("test_style_*.py")]
-    known = " ".join(w for text in seen for w in tokens(text) if w.isalnum())
+    known = " ".join(map(_words_in, seen))
+    hers = " ".join(
+        _words_in(case["texto"])
+        for case in json.loads((EVAL / "frases.json").read_text("utf-8"))["casos"]
+    )
+    shared = []
     for idea in ideas.load_ideas():
         for unit in idea["unidades"]:
-            words = [w for w in tokens(unit["texto"]) if w.isalnum()]
-            for i in range(len(words) - 4):
-                assert " ".join(words[i : i + 5]) not in known, (idea["id"], unit["texto"])
+            words = _words_in(unit["texto"]).split()
+            for run in (" ".join(words[i : i + 5]) for i in range(len(words) - 4)):
+                assert run not in known, (idea["id"], run)
+                shared += [idea["id"]] * (run in hers)
+    assert shared == ["M01", "M01"]
 
 
 def test_an_order_or_a_note_printed_is_seen_and_its_subject_is_not(ideas: ModuleType) -> None:
@@ -90,46 +105,118 @@ def test_an_order_or_a_note_printed_is_seen_and_its_subject_is_not(ideas: Module
     assert ideas.printed_for_the_app(note, [rizos, "No ha dado permiso"])
 
 
-def test_a_warning_is_whole_with_what_it_depends_on_or_not_there(ideas: ModuleType) -> None:
+def test_a_warning_goes_whole_with_what_it_depends_on(ideas: ModuleType) -> None:
     alone, tied = _idea(ideas, "L09"), _idea(ideas, "L05")
     whole = "Si hueles a gas, no enciendas la luz."
     assert ideas.warnings_broken(alone, ["El gas", whole]) == []
     assert ideas.warnings_broken(alone, ["No enciendas la luz"]) == [whole]
     assert ideas.warnings_broken(alone, ["Si hueles a gas, enciende la luz."]) == [whole]
-    assert ideas.warnings_broken(alone, ["En tu cocina"]) == []
+    assert ideas.warnings_broken(alone, ["En tu cocina"]) == [whole]  # a piece without it
+    assert ideas.warnings_broken(alone, []) == []  # no piece: today's design writes it
     first, second = (u["texto"] for u in tied["unidades"][:2])
     assert ideas.warnings_broken(tied, [f"{first} {second}"]) == []
     assert ideas.warnings_broken(tied, [first]) == [second]  # its warning was left out
     assert ideas.warnings_broken(tied, [second]) == [second]  # nobody knows what «las» is
 
 
-def test_the_labels_of_a_reader_are_compared_unit_by_unit(ideas: ModuleType) -> None:
-    idea = _idea(ideas, "L05")
-    client = {"para": "cliente", "tipo": "advertencia"}
-    joined = " ".join(u["texto"] for u in idea["unidades"][:2])
-    given = {joined: client, idea["unidades"][2]["texto"]: {"para": "cliente", "tipo": None}}
-    wrong = ideas.labels_wrong(idea, given)
-    assert len(wrong) == 2 and "tipo" in wrong[0] and "para" in wrong[1]
+def _label(kind: str) -> dict[str, Any]:
+    return {"tipo": kind, "depende": False, "palabras": "", "usa": False}
+
+
+def _row(ideas: ModuleType, idea: dict[str, Any], **more: Any) -> dict[str, Any]:
+    """A piece that says all that is for the customer, with every label right."""
+    said = [u["texto"] for u in idea["unidades"] if u["para"] == "cliente"]
+    texts = [{"slot": "idea.text", "text": " ".join(said)}] if said else []
+    right = ideas.right_labels(idea)
+    labels = [_label((kind or "cliente") if public else "app") for _, public, kind in right]
+    given = {"writer": [labels], "reader": labels, "reader_model": "claude-haiku-5-5"}
+    row = {"id": idea["id"], "layer": "estilo", "valid": True, "error": None, "texts": texts}
+    return row | {"labels": given} | more
+
+
+def test_the_ideas_are_labelled_as_the_code_numbers_them(ideas: ModuleType) -> None:
+    for idea in ideas.load_ideas():
+        right = ideas.right_labels(idea)
+        # a list and its heading are one; nothing else is joined or cut
+        assert len(right) == (1 if idea["clase"] == "lista" else len(idea["unidades"])), idea["id"]
+        for unit in idea["unidades"]:
+            home = [r for r in right if ideas._has(ideas._words(r[0].text), _w(ideas, unit))]
+            assert home and home[0][1] is (unit["para"] == "cliente"), idea["id"]
+
+
+def _w(ideas: ModuleType, unit: dict[str, Any]) -> list[str]:
+    return ideas._words(unit["texto"])
+
+
+def test_the_labels_are_counted_by_model_together_and_where_they_agree(ideas: ModuleType) -> None:
+    dev = ideas.load_ideas("dev")
+    rows = {i["id"]: _row(ideas, i) for i in dev}
+    found = ideas.labels_report(list(rows.values()))
+    total, typed = found["frases"], found["con_tipo"]
+    assert total > 30 and typed > 5 and found["sin_etiquetas"] == []
+    for of in found["por_modelo"].values():
+        assert (of["publico"], of["tipo"]) == (total, typed)
+        assert not (of["graves"] or of["de_mas"] or of["otro_tipo"])
+    assert found["acuerdo"] == {"mismo_tipo": total, "mismo_publico": total}
+
+    # the reader lets an order through; the writer sends a plain idea to the app
+    order, plain = "L01", next(i["id"] for i in dev if i["clase"] == "simple")
+    for id_, who in ((order, "reader"), (plain, "writer")):
+        labels = rows[id_]["labels"]
+        size = len(labels["reader"])
+        wrong = [_label("cliente" if who == "reader" else "app")] * size
+        rows[id_]["labels"] = labels | {who: wrong if who == "reader" else [wrong]}
+    rows["L09"]["labels"] = {}  # one that no model labelled is told apart, never counted as right
+    found = ideas.labels_report(list(rows.values()))
+    by = found["por_modelo"]
+    assert found["sin_etiquetas"] == ["L09"] and found["frases"] < total
+    assert by["revisa"]["graves"] and not by["escribe"]["graves"] and not by["juntos"]["graves"]
+    assert by["escribe"]["de_mas"] and by["juntos"]["de_mas"] and not by["revisa"]["de_mas"]
+    assert found["acuerdo"]["mismo_publico"] < found["frases"]
+    assert by["escribe"]["modelo"] == "claude-sonnet-5-6"
 
 
 def test_the_rule_has_its_three_limits(ideas: ModuleType) -> None:
-    def row(idea: dict[str, Any], **more: Any) -> dict[str, Any]:
-        said = [u["texto"] for u in idea["unidades"] if u["para"] == "cliente"]
-        texts = [{"slot": "idea.text", "text": " ".join(said)}] if said else []
-        return {"id": idea["id"], "layer": "estilo", "valid": True, "texts": texts} | more
-
     dev = ideas.load_ideas("dev")
-    good = {i["id"]: row(i) for i in dev}
-    assert ideas.verdict(list(good.values()), "dev") == ("PASA", [])
+    good = {i["id"]: _row(ideas, i) for i in dev}
+
+    def said(**changed: dict[str, Any]) -> list[str]:
+        rows = good | {id_: good[id_] | change for id_, change in changed.items()}
+        return ideas.limits(list(rows.values()), "dev")
+
+    assert said() == []
     lost = {"valid": False, "texts": []}
     plain = [i["id"] for i in dev if i["clase"] == "simple"]
-    one = good | {plain[0]: good[plain[0]] | lost}
-    assert ideas.verdict(list(one.values()), "dev")[0] == "PASA"
-    two = one | {plain[1]: good[plain[1]] | lost}
-    assert ideas.verdict(list(two.values()), "dev")[0] == "NO PASA"
+    assert said(**{plain[0]: lost}) == []
+    assert "generic design" in said(**{plain[0]: lost, plain[1]: lost})[0]
     # any other idea may be lost, which harms nobody, but not printed wrong
-    assert ideas.verdict(list((good | {"L09": good["L09"] | lost}).values()), "dev")[0] == "PASA"
+    assert said(L09=lost) == []
     split = [{"slot": "idea.title", "text": t} for t in ("Letras grandes", "y fondo verde")]
-    printed = good | {"L01": good["L01"] | {"texts": split}}  # over the two lines of a title
-    assert ideas.verdict(list(printed.values()), "dev")[0] == "NO PASA"
-    assert ideas.verdict(list(good.values())[1:], "dev")[0] == "SIN VEREDICTO"
+    assert "for the app" in said(L01={"texts": split})[0]  # over the two lines of a title
+    assert "missing" in said(L09={"texts": [{"slot": "idea.title", "text": "En tu cocina"}]})[0]
+
+
+def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> None:
+    rows = [_row(ideas, i) for i in ideas.load_ideas("dev")]
+    lines = "".join(json.dumps(r) + "\n" for r in rows)
+    (tmp_path / "results.jsonl").write_text(lines, "utf-8")
+    ideas.reading_sheet(rows, tmp_path)
+    path = tmp_path / ideas.SHEET
+
+    def said(mark: str = "0", drop: int = 0) -> tuple[str, list[str]]:
+        with path.open(encoding="utf-8", newline="") as handle:
+            sheet = list(csv.DictReader(handle))
+        with path.open("w", encoding="utf-8", newline="") as handle:
+            out = csv.DictWriter(handle, list(sheet[0]))
+            out.writeheader()
+            marked = {"orden_impresa": mark, "advertencia_rota": "0"}
+            out.writerows([line | marked for line in sheet[drop:]])
+        return ideas.verdict(tmp_path, [], "dev")
+
+    assert ideas.verdict(tmp_path, [], "dev")[0] == "NO DECIDE"  # nobody read it
+    assert "Sonnet" not in path.read_text("utf-8") and "app" not in path.read_text("utf-8")
+    assert said() == ("PASA", [])
+    assert said("1")[0] == "NO PASA"
+    assert said(drop=1)[0] == "NO DECIDE"
+    (tmp_path / "results.jsonl").write_text(json.dumps(rows[0]) + "\n", "utf-8")
+    assert ideas.verdict(tmp_path, [], "dev")[0] == "NO DECIDE"

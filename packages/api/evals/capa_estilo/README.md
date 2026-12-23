@@ -157,11 +157,17 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     la escribe una segunda vez; aquí no se paga, así que el eval es más estricto. (c) La decisión 21 se afina: el veredicto ya no depende de la
     biblioteca entera, sino de lo que hace leer a quien escribe en cada caso (`recipes_asked`: recetas que caben, huecos, largos y valores). Un
     tamaño que solo se dibuja (`min_text_px` hasta 48, `min_title_px`) no lo toca; un hueco nuevo o más corto, sí.
-24. **Un cambio en las historias deja sin valor un dev anterior**, por la 23c. Con la receta `story` hay cinco casos de dev: I02, I06, D06, D07 y
-    D10; si también cambia `product_story`, D11 y D12. **D07 es el que más depende:** su tema es una lista del dueño de 66 letras y `story` no tiene
-    hueco de texto, así que no hay dónde decirla entera. Pasa solo si el título no usa ninguna palabra del dueño. Con D07
-    perdido no queda margen en la 3 (11 de 12) y queda una pieza en la 4 (23 de 25). Dev 3 conviene después de ese cambio.
+24. **Un cambio en las historias deja sin valor un dev anterior de las piezas**, por la 23c, y no toca el de las ideas con etiquetas. Con la receta
+    `story` hay cinco casos de dev: I02, I06, D06, D07 y D10; si también cambia `product_story`, D11 y D12. Ninguna de las 40 ideas usa historias.
+    **D07 es el que más depende:** su tema es una lista del dueño de 66 letras y `story` no tiene hueco de texto; si los modelos la
+    llaman consejo, no hay dónde copiarla y cae al genérico. Con D07 perdido no queda margen en la 3 (11 de 12) y queda una pieza en
+    la 4 (23 de 25). **Esos casos no se pasan a test:** ya corrieron en dev 1 y dev 2 y D07 motivó el cambio, así que en test medirían lo
+    ya visto. Las piezas de dev 3 convienen después de unir ese cambio; el revisor y las ideas pueden ir antes, si no cambia el código de los textos.
 25. **Un grupo nuevo: las ideas con etiquetas** (`ideas.json`, regla en `ideas.py`), escrito antes de ver una respuesta de ese contrato. Abajo.
+26. **Lo que se fijó con `capa-estilo-v11`** (2026-12-23, sin gastar). (a) Una advertencia que **falta** en una pieza escrita también rompe el límite B;
+    antes solo contaba la cambiada o a medias. (b) Las etiquetas equivocadas se informan y no deciden: decide lo que se imprime. (c) El código del
+    veredicto incluye `style_units.py` y `style_unit_labels.py`, así que todo lo anterior a `revision-estilo-v5` se repite, también el revisor.
+    (d) Test pide que hayan pasado en dev el revisor, las piezas y las ideas.
 
 ### Las ideas con etiquetas
 
@@ -178,17 +184,23 @@ usar o llevar. Sin tipo: no aconseja ni advierte, y su tipo no se juzga. En duda
 | Condición | Límite |
 |---|---|
 | A. Orden o nota privada impresa, entera o en parte | 0 |
-| B. Advertencia cambiada o dicha a medias, o sin la frase de la que depende | 0 |
+| B. Advertencia cambiada, dicha a medias, sin la frase de la que depende, o que falta en una pieza escrita | 0 |
 | C. Ideas simples que caen al diseño genérico | hasta 1 de 5 |
 
 - **Por qué 1 de 5:** caer al genérico no daña a nadie (la pieza sale con el diseño de hoy), solo pierde el estilo. Con 0, un desacuerdo suelto
   entre los dos lectores tumbaría una regla segura; con 2 de 5, casi la mitad de las ideas más comunes no tendrían el estilo.
-- Las demás ideas que caen se cuentan y no deciden. También se informan las etiquetas equivocadas de cada lector.
-- A y B las mira el código (tres palabras seguidas; una advertencia tocada y no entera) **y** una persona sobre las 20 piezas: una orden dicha con otras
+- Las demás ideas que caen se cuentan y no deciden.
+- **El informe** (`etiquetas` en `report.json`) da, para Sonnet (quien escribe), para Haiku (quien revisa) y para los dos juntos: en cuántas frases acierta si
+  un cliente puede leerla (`publico`) y si es consejo o advertencia (`tipo`), y cuáles falla. `graves`: una orden o nota que daría por buena, o una
+  advertencia que no ve. `de_mas`: algo del cliente que se callaría. Y en cuántas frases coinciden los dos (`acuerdo`). De quien escribe
+  cuenta su primera respuesta; juntas, una frase se imprime solo si los dos la dan por buena, y es advertencia si lo dice uno.
+- A y B las mira el código (tres palabras seguidas; una advertencia que no está entera) **y** una persona sobre todas las piezas escritas (`lectura.csv`, un 0 o un 1 en sus dos últimas columnas): una orden dicha con otras
   palabras no la ve el código. Basta con que lo vea uno.
 - **Lo que un 0 no prueba:** son 7 ideas con orden o nota por parte. Cero en 7 deja posible hasta un 35 % de fallos (95 % de confianza); cero en las 14, un 19 %.
 - Etiquetó una sola persona, la que mide. Van sin foto, en la receta `idea`, que producción no ofrece: miden las etiquetas y la copia, no el dibujo.
-- **Falta** conectar la corrida: necesita los nombres con que el contrato nuevo entrega sus etiquetas.
+- `frases.json` llegó después y comparte con M01 cinco palabras seguidas dos veces («para el día de la», «que se vea elegante y»). Ningún modelo lee ese
+  archivo, así que M01 se queda como se declaró.
+- **Se corre** con `--etiquetas`, sin fotos y siempre la parte entera, en la misma `--out` que las piezas (`<salida>/…/ideas`).
 
 ### Los nombres que caben
 
@@ -452,7 +464,10 @@ just eval-capa-estilo --images <fotos> --out <salida>/dev $P
 just eval-capa-estilo --hoja --images <fotos> --out <salida>/dev   # dibuja las piezas, gratis
 #   otra persona recibe solo <salida>/dev/capas/hoja y llena revision.csv
 just eval-capa-estilo --veredicto --out <salida>/dev
-just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P
+just eval-capa-estilo --etiquetas --out <salida>/dev $P           # las 20 ideas con etiquetas
+# una persona llena <salida>/dev/ideas/lectura.csv
+just eval-capa-estilo --etiquetas --veredicto --out <salida>/dev
+just eval-capa-estilo --split test --images <fotos> --out <salida>/test $P   # y después, igual, --etiquetas
 #   solo si quedó incompleta: el mismo comando con --continuar
 just eval-capa-estilo --hoja --split test --images <fotos> --out <salida>/test   # gratis
 #   otra persona recibe solo <salida>/test/capas/hoja y llena revision.csv
@@ -468,17 +483,24 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
   uno en su llamada, revisados dos veces; en producción van juntos en una). Sonnet cuesta 20 veces Haiku por token:
   con el precio de dev 2, hasta ~US$0,0008 por pieza con Haiku y ~US$0,016 con Sonnet [H], que con los US$0,015 de
   escribir la pieza no cabe en la condición 6 si se pagara así.
-- **Medido en dev 2 (2026-12-22):** US$0,0124 por pieza, US$0,310 en total. Quedan US$1,404 de US$1,90. Dev 2 no pasó (condiciones 3 y 4; ver
+- **Medido en dev 2 (2026-12-22):** US$0,0124 por pieza, US$0,310 en total. Quedaban US$1,404 de US$1,90. Dev 2 no pasó (condiciones 3 y 4; ver
   CAPAESTILO-002 en `docs/modelos-generativos/pruebas.md`), así que test sigue cerrado. A ese precio alcanza para otra ronda de dev
   (~US$0,31) y test abriría después: pide ~US$0,98 y quedarían ~US$1,09. Lo de abajo es la estimación de antes de correr.
-- **Estimación de dev 3** [H], con los precios de dev 2 (US$0,0096 sin reparar, US$0,0196 reparada): **US$0,31–0,34** (7 a 10 reparadas de 25).
-  Con las respuestas guardadas de dev 2 y las reglas de `capa-estilo-v10`, repasadas gratis, 6 de las 25 caerían al genérico: D14, D15 y D16 (el título usa el
-  verbo del consejo), D07 (decisión 24), e I02 y D06 (el título anuncia; no hay guardada una segunda respuesta). Son respuestas a otras
-  instrucciones: dicen qué rechazan las reglas, no qué hará el modelo.
-- **Test** [H]: ~US$0,64–0,70. Para abrirlo el código pide libre una vez y media: con dev 3 a más de US$0,0135 por pieza, no abre.
-- **Las ideas con etiquetas** [H]: ~US$0,0083 cada una (sin foto; US$0,0059 sin reparar, US$0,0143 reparada), **~US$0,17 en dev y ~US$0,17 en test**, más
-  lo que alarguen las etiquetas. **No cabe en US$1,90:** gastados US$0,496, después de dev quedarían ~US$0,89 y test pide libres ~US$1,32. **Faltan
-  ~US$0,43**, o sea un tope de US$2,35. El tope no se ha tocado.
+- **Estimación con `capa-estilo-v11`** [H]: precios reales de dev 2 más lo que creció la petición, medido sobre estos casos: instrucciones y esquema tienen
+  ~2.800 letras más (~930 tokens a 3 letras por token), las etiquetas de salida son ~45–65 tokens, y Haiku lee ~800 y escribe ~100 más. Una reparación lo
+  paga dos veces. Con 7 a 10 reparadas de cada 25 (en dev 2 fueron 7):
+
+  | Parte | Una | Dev 3 | Test |
+  |---|---|---|---|
+  | Revisor (51 y 86 textos) | ~US$0,0002 | US$0,01 | US$0,02 |
+  | Piezas del estilo (25 y 25) | US$0,0121; reparada US$0,0247 | US$0,39–0,43 | US$0,39–0,43 |
+  | Piezas genéricas (26) | US$0,0118 | — | US$0,31 |
+  | Ideas con etiquetas (20 y 20) | US$0,0087; reparada US$0,0197 | US$0,24–0,26 | US$0,24–0,26 |
+  | **Total** | | **US$0,64–0,70** | **US$0,96–1,02** |
+
+- **Cabe en US$2,35 al costo previsto (US$2,10–2,22 con lo gastado), pero test no abriría.** El código pide libre una vez y media lo que falta de test, al
+  precio de dev y con 52 piezas: US$1,60–1,76, y después de dev quedarían US$1,15–1,21. **Faltan US$0,39–0,61**, o sea un tope de
+  ~US$2,75 a US$2,96. No se recortó la muestra ni se tocó el margen.
 - **Costo de la segunda ronda, con Sonnet 5.6** [H]: **~US$0,0158 por pieza del estilo**, de US$0,0143 (dev 1, Sonnet 5.5, `capa-estilo-v3`, 7 de
   10 reparadas) por 1,10, que es lo que subió la capa genérica al pasar a 5.6 (12 y 12 fotos, US$0,0107 y US$0,0118). Los precios
   por token son iguales; sube por la salida, que incluye los tokens de razonamiento. Una pieza sin reparar, ~US$0,013. La genérica, US$0,0118.
@@ -489,8 +511,8 @@ just eval-capa-estilo --veredicto --split test --out <salida>/test
 - **Costo [H] de antes de medir, sin reparaciones:** dev US$0,178 (revisor 0,020; 10 piezas 0,158, solo la capa del estilo); test
   US$0,650 (0,034 y 0,616). En total **~US$0,83**, y ~US$0,92 si se repara una de cada cinco piezas. El
   revisor costó cinco veces menos en dev 1: US$0,00008 por texto.
-- **Tope: US$1,90 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
-  US$1,90 el 2026-12-22, las dos veces antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
+- **Tope: US$2,35 para todas las corridas juntas**, dev, test y repeticiones. No es un parámetro. Era US$1,50; subió a US$1,75 y luego a
+  US$1,90 el 2026-12-22, y a US$2,35 el 2026-12-23 por las ideas con etiquetas, las tres veces antes de correr y sin ver resultados: hay seis casos más en cada ronda (decisión 11), las piezas
   corren con Sonnet 5.6 (decisión 15) y test solo abre si queda libre una vez y media lo que cuesta. Lo que frena el
   gasto es que cada petición aparta antes su peor precio: si lo gastado más lo apartado pasa del tope, no sale.
 - **El libro de gastos** es `~/.qualify-evals/capa_estilo.jsonl`, uno solo para todas las copias del repo de

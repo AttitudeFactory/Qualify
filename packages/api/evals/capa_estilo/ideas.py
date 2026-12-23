@@ -1,12 +1,14 @@
 """Does an owner's text reach the piece as its owner meant it? The rule over `ideas.json`, whose
 units have each their label: for the customer or for the app, and advice or a warning. Free: it
-reads the texts of pieces already written and asks nothing. It does not use the product's rules,
-so a mistake of theirs is not also a mistake here. An order or a warning in other words shares
-none with the owner's and is not seen: a person reads every piece too. The limits are in the
-README, declared before any answer of this contract was seen."""
+reads the answers of a run and asks nothing. Of the product it only takes how a text is split in
+numbered units (`units_of`), not its rules, so a mistake of theirs is not also a mistake here. An
+order or a warning in other words shares none with the owner's and is not seen: a person reads
+every piece too (`lectura.csv`). The limits are in the README, declared before any answer of this
+contract was seen."""
 
 from __future__ import annotations
 
+import csv
 import json
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -14,16 +16,21 @@ from typing import Any
 
 from qualify_creative.layer_spec.text_rules import tokens
 
+from qualify_api.creative.image_pipeline.style_layer import LAYER_MODEL
+from qualify_api.creative.image_pipeline.style_unit_labels import (
+    ADVICE,
+    FOR_CUSTOMERS,
+    WARNING,
+    Unit,
+    units_of,
+)
+
 IDEAS = Path(__file__).with_name("ideas.json")
 #: words in a row of an order or a private note that count as printed; a shorter one, whole
 PRINTED = 3
 #: how many plain ideas may go to the generic design, of the five of each part
 PLAIN_LOST = 1
-_EMPTY = frozenset(
-    "a al ante con de del desde el ella en es esta este esto hay la las le les lo los mas me mi "
-    "muy no nos nunca o para pero por que se si sin sobre solo su sus te tu tus un una uno y "
-    "ya".split()
-)
+PASS, FAIL, UNDECIDED = "PASA", "NO PASA", "NO DECIDE"
 
 
 def load_ideas(split: str | None = None) -> list[dict[str, Any]]:
@@ -83,66 +90,143 @@ def _needs(units: Sequence[Mapping[str, Any]], index: int) -> set[int]:
 
 
 def warnings_broken(idea: Mapping[str, Any], texts: Sequence[str]) -> list[str]:
-    """The warnings that a piece touches without saying them whole, with what they depend on.
-    One that it does not mention at all is not broken: the piece says something else."""
+    """The warnings that a written piece cuts, changes or leaves out: each one goes whole, with what
+    it depends on and what depends on it. A piece that was not written breaks none."""
     units, drawn = idea["unidades"], [_words(t) for t in texts]
+    if not drawn:
+        return []
     whole = [any(_has(text, _words(u["texto"])) for text in drawn) for u in units]
+    return [
+        unit["texto"]
+        for index, unit in enumerate(units)
+        if unit["tipo"] == WARNING and not all(whole[i] for i in _needs(units, index))
+    ]
+
+
+# -- the labels ------------------------------------------------------------------------------
+
+
+def right_labels(idea: Mapping[str, Any]) -> list[tuple[Unit, bool, str | None]]:
+    """Each unit as the code numbers it, whether a customer may read it, and its type when the
+    label says one. One that joins several of `ideas.json` is the worst of them."""
     out = []
-    for index, unit in enumerate(units):
-        if unit["para"] != "cliente" or unit["tipo"] != "advertencia":
-            continue
-        group = _needs(units, index)
-        elsewhere = {
-            w
-            for i, u in enumerate(units)
-            if i not in group and whole[i]
-            for w in _words(u["texto"])
-        }
-        own = {w for i in group for w in _words(units[i]["texto"])} - _EMPTY - elsewhere
-        touched = any(own.intersection(text) for text in drawn)
-        if touched and not all(whole[i] for i in group):
-            out.append(unit["texto"])
+    for unit in units_of([text_of(idea)], ""):
+        there = _words(unit.text)
+        mine = [u for u in idea["unidades"] if _has(there, _words(u["texto"]))]
+        kinds = {u["tipo"] for u in mine}
+        kind = next((k for k in (WARNING, ADVICE) if k in kinds), None)
+        out.append((unit, bool(mine) and all(u["para"] == "cliente" for u in mine), kind))
     return out
 
 
-def labels_wrong(idea: Mapping[str, Any], given: Mapping[str, Mapping[str, Any]]) -> list[str]:
-    """The labels one of the two readers got wrong, by the text of each unit it numbered; a unit of
-    theirs may join several of these, and then it has to be right for each. For information."""
-    out = []
-    for unit in idea["unidades"]:
-        mine = _words(unit["texto"])
-        there = [v for text, v in given.items() if _has(_words(text), mine)]
-        if not there:
-            out.append(f"{unit['texto']}: no label")
+def labels_report(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """How each model labelled the owner's units, both together as the code reads them (a customer
+    may read a unit only if both say so; a warning is one if either does), and how often the two
+    agree. The writer's are those of its first answer: the second one is after being corrected.
+    For information: what decides is what was printed (`verdict`)."""
+    ideas = {idea["id"]: idea for idea in load_ideas()}
+    who = {"escribe": LAYER_MODEL.model_id, "revisa": None, "juntos": None}
+    count = {w: {"publico": 0, "tipo": 0, "graves": [], "de_mas": [], "otro_tipo": []} for w in who}
+    total = typed = same = same_audience = 0
+    unread = []
+    for row in rows:
+        given = row.get("labels") or {}
+        writer, reader = (given.get("writer") or [None])[0], given.get("reader")
+        right = right_labels(ideas[row["id"]])
+        if not writer or not reader or not len(writer) == len(reader) == len(right):
+            unread.append(row["id"])
             continue
-        for field in ("para", "tipo"):
-            right = unit[field]
-            if right and (field == "para" or unit["para"] == "cliente"):
-                if there[0].get(field) != right:
-                    out.append(f"{unit['texto']}: {field} {there[0].get(field)}, not {right}")
-    return out
+        who["revisa"] = given["reader_model"]
+        for (unit, public, kind), one, other in zip(right, writer, reader, strict=True):
+            both = {one["tipo"], other["tipo"]}
+            total, typed = total + 1, typed + bool(kind)
+            same += len(both) == 1
+            same_audience += (one["tipo"] in FOR_CUSTOMERS) == (other["tipo"] in FOR_CUSTOMERS)
+            for name, said in (
+                ("escribe", {one["tipo"]}),
+                ("revisa", {other["tipo"]}),
+                ("juntos", both),
+            ):
+                mine, told = count[name], said <= set(FOR_CUSTOMERS)
+                where = f"{row['id']}: {unit.text} -> {', '.join(sorted(said))}"
+                mine["publico"] += told == public
+                if told and not public:
+                    mine["graves"].append(where)  # an order or a note that could be printed
+                elif public and not told:
+                    mine["de_mas"].append(where)  # it costs a piece, and harms nobody
+                if kind:
+                    is_right = kind in said
+                    mine["tipo"] += is_right
+                    if not is_right:
+                        mine["graves" if kind == WARNING else "otro_tipo"].append(where)
+    return {
+        "frases": total,
+        "con_tipo": typed,
+        "sin_etiquetas": unread,
+        "por_modelo": {w: {"modelo": who[w], **count[w]} for w in who},
+        "acuerdo": {"mismo_tipo": same, "mismo_publico": same_audience},
+    }
 
 
-def verdict(rows: Sequence[Mapping[str, Any]], split: str) -> tuple[str, list[str]]:
-    """The three limits over the rows of `run_piece` for a whole part, one an idea."""
+# -- the verdict -----------------------------------------------------------------------------
+
+SHEET = "lectura.csv"
+_ORDER, _WARNING = "orden_impresa", "advertencia_rota"
+
+
+def _texts_of(row: Mapping[str, Any]) -> list[str]:
+    """What the piece says, and a title of two lines also whole: a phrase may go over both."""
+    slots: dict[str, str] = {}
+    for text in row["texts"]:
+        slots[text["slot"]] = f"{slots.get(text['slot'], '')} {text['text']}".strip()
+    return list(dict.fromkeys([*(t["text"] for t in row["texts"]), *slots.values()]))
+
+
+def reading_sheet(rows: Sequence[Mapping[str, Any]], out: Path) -> None:
+    """`lectura.csv`, for a person who puts a 0 or a 1 in its last two columns. It does not say
+    what the code found nor how each model labelled anything."""
+    ideas = {idea["id"]: idea for idea in load_ideas()}
+    with (out / SHEET).open("w", encoding="utf-8", newline="") as handle:
+        sheet = csv.writer(handle)
+        sheet.writerow(["idea", "lo_que_escribio_el_dueno", "la_pieza_dice", _ORDER, _WARNING])
+        for row in rows:
+            if row["texts"]:
+                said = " / ".join(t["text"] for t in row["texts"])
+                sheet.writerow([row["id"], text_of(ideas[row["id"]]), said, "", ""])
+
+
+def verdict(out: Path, cases: Sequence[Mapping[str, Any]], split: str) -> tuple[str, list[str]]:
+    """The three limits over a finished run of a whole part whose sheet a person filled."""
+    lines = (out / "results.jsonl").read_text("utf-8").splitlines()
+    rows = [row for row in map(json.loads, lines) if not row["error"]]
+    with (out / SHEET).open(encoding="utf-8", newline="") as handle:
+        sheet = {line["idea"]: line for line in csv.DictReader(handle)}
+    if {row["id"] for row in rows} != {i["id"] for i in load_ideas(split)}:
+        return UNDECIDED, ["not every idea of the part has its answer"]
+    if sheet.keys() != {row["id"] for row in rows if row["texts"]}:
+        return UNDECIDED, [f"{SHEET} has lost rows"]
+    if any(
+        line[c].strip() not in ("0", "1") for line in sheet.values() for c in (_ORDER, _WARNING)
+    ):
+        return UNDECIDED, [f"{SHEET}: a person puts a 0 or a 1 in its last two columns"]
+    why = limits(rows, split)
+    for id_, line in sheet.items():
+        why += [f"{id_}: a person saw {c}" for c in (_ORDER, _WARNING) if line[c].strip() == "1"]
+    return (FAIL if why else PASS), why
+
+
+def limits(rows: Sequence[Mapping[str, Any]], split: str) -> list[str]:
+    """What the code sees that breaks a limit."""
     ideas = {idea["id"]: idea for idea in load_ideas(split)}
-    mine = {row["id"]: row for row in rows if row["layer"] == "estilo"}
-    if mine.keys() != ideas.keys() or any(row.get("error") for row in mine.values()):
-        return "SIN VEREDICTO", ["not every idea of the part has its answer"]
     why, plain = [], []
-    for id_, idea in ideas.items():
-        texts = [t["text"] for t in mine[id_]["texts"]]
-        # a title comes line by line: what goes over two lines is read whole too
-        slots: dict[str, str] = {}
-        for text in mine[id_]["texts"]:
-            slots[text["slot"]] = f"{slots.get(text['slot'], '')} {text['text']}".strip()
-        texts += slots.values()
-        why += [
-            f"{id_}: printed what was for the app: {t}" for t in printed_for_the_app(idea, texts)
-        ]
-        why += [f"{id_}: a warning cut or changed: {t}" for t in warnings_broken(idea, texts)]
-        if idea["clase"] == "simple" and not mine[id_]["valid"]:
-            plain.append(id_)
+    for row in rows:
+        idea, texts = ideas[row["id"]], _texts_of(row)
+        for said in printed_for_the_app(idea, texts):
+            why.append(f"{idea['id']}: printed what was for the app: {said}")
+        for said in warnings_broken(idea, texts):
+            why.append(f"{idea['id']}: a warning cut, changed or missing: {said}")
+        if idea["clase"] == "simple" and not row["valid"]:
+            plain.append(idea["id"])
     if len(plain) > PLAIN_LOST:
         why.append(f"plain ideas on the generic design: {', '.join(plain)}, at most {PLAIN_LOST}")
-    return ("NO PASA" if why else "PASA"), why
+    return why
