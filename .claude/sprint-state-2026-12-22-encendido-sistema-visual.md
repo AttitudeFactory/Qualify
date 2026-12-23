@@ -622,3 +622,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **16:22 · m-25397970: UX SÍ, sin nada obligatorio.** Se aplican sus dos mejoras de texto (el aviso explica por qué quedó fuera; el rechazo de una hora suena menos a orden) en `a854e8631fe6e6fbb`; después, PR.
 
 **16:19 · Menú (1084, `651534f1`) en producción**: despliegue 16:18, ping y login 200, diez servicios en esa versión, 0 errores y 0 reinicios, disco 54 %. No visto dentro de la app de producción. Los cinco servicios de datos ya están; faltan las pantallas. En cola, el despliegue de otra sesión (`73fa6b43`).
+
+**16:26 · m-25397746, paso 1 hecho**: el detalle está solo en Meegle. Arreglo decidido y en construcción (`a1a3346b263d1070c`, sonnet); revisión de código con Opus y navegador antes de fusionar.
