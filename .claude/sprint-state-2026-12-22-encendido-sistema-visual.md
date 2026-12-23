@@ -355,3 +355,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **08:43 · DECISIÓN de Herwin: «Sí, solo con estilo».** Las cinco publicaciones con datos se ofrecen solo a negocios con estilo elegido; comentado en m-25042561 y m-25042563; `a090cbfa4b1df3ee7` avisada (quita el diseño sencillo en la parte 2). **Siguiente pregunta:** «¿Avisamos también cuando una publicación programada muestre formas de pago, contacto o precios que ya cambiaron?» (recomendado: sí).
 
 **08:46 · Examen `70313dfb`: regla 50 lista, gratis.** Corrección: el caso que la motivó fue una respuesta ya pagada de dev (L02, que pasa), no el ensayo. Las 13 ideas pagadas siguen sin romper límites. Espera la versión del producto de `a854e8631fe6e6fbb`.
+
+**08:50 · Diseño del campo de página web listo** (m-25396352, `eval-out/specs/m-25396352-ux.md`, con mis ajustes). La tarjeta queda oculta hasta que «Contacto» se pueda crear. En cola: programador (sonnet) cuando se libere un lugar y la 0213 esté en main.
