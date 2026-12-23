@@ -19,6 +19,7 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.style_layer import data_behind, refilled, still_stands
 from qualify_api.creative.image_pipeline.style_unit_labels import units_of
 from qualify_api.creative.image_pipeline.style_units import read_units
+from qualify_api.creative.image_pipeline.text_edit import lost_warning_field
 
 from .test_style_layer import (
     PROPOSAL,
@@ -334,3 +335,42 @@ def test_the_description_stays_beside_the_warnings_when_both_fit(
     room = {"4:5": 64, "1:1": 51, "9:16": 72}[fmt]  # of the recipe's description
     expected = described if len(described) <= room else " ".join(warnings)
     assert result.written["product.description"] == expected
+
+
+GLUTEN = [("product.description#0", "Contiene maní y gluten.")]
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "Contiene maní y gluten.",
+        "CONTIENE  MANI Y GLUTEN",
+        "contiene maní ygluten.",
+        "Masa de la casa. Contiene maní y gluten.",
+        "¡Contiene maní y gluten! Pídela hoy.",
+    ],
+)
+def test_a_warning_is_whole_whatever_its_capitals_accents_and_spaces(written: str) -> None:
+    values = {"product.title#0": "Torta", "product.description#0": written}
+    assert lost_warning_field(GLUTEN, values) == ""
+
+
+@pytest.mark.parametrize(
+    "written",
+    [
+        "",
+        "Contiene maní.",
+        "No contiene maní y gluten.",
+        "Contiene maní y gluten en trazas.",
+        "Contiene mañí y gluten.",
+    ],
+)
+def test_a_warning_that_is_no_longer_whole_is_said_under_its_field(written: str) -> None:
+    values = {"product.title#0": "Torta", "product.description#0": written}
+    assert lost_warning_field(GLUTEN, values) == "product.description#0"
+
+
+def test_a_warning_moved_to_another_text_is_still_there() -> None:
+    values = {"product.note#0": "Contiene maní y gluten.", "product.description#0": "Masa."}
+    assert lost_warning_field(GLUTEN, values) == ""
+    assert lost_warning_field([], values) == ""

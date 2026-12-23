@@ -495,16 +495,31 @@ lo que sigue es *(nuestro)*.
   lleve.
 - **El encargo dice quién escribió el tema** (`content_briefs.media`, claves `topic_typed` y
   `topic_unsure`; sin migración). Lo que el dueño escribió es suyo con producto o sin él: prueba datos y
-  sus advertencias van enteras o sale el aviso. Lo que propuso un ángulo, o una versión de «Mejorar mi
-  texto», no prueba nada; si el dueño la cambia, solo es suyo lo que escribió. Una frase mezclada, o
-  todo el tema de un encargo anterior a esto, no prueba nada, pero una advertencia que traiga se trata
-  como suya (`creative/topic_source.py`).
+  sus advertencias van enteras o sale el aviso. **Solo cuenta lo que dice el texto al crear la
+  publicación:** lo que borró, o no está en la tarjeta que eligió, no se imprime. Lo que propuso un ángulo,
+  o una versión de «Mejorar mi texto», no prueba nada; si el dueño la cambia, solo es suyo lo que
+  escribió. Una frase mezclada, una de la tarjeta sobre algo que él había escrito, o todo el tema de un
+  encargo anterior a esto, no prueba nada, pero una advertencia que traiga se trata como suya
+  (`creative/topic_source.py`).
 - **Una escena da el tema, no datos.** Sin foto propia, la pantalla pide «Qué se ve, dónde y cómo se
   siente». Si los dos modelos dicen que una frase es una escena (`escena`), la pieza sale con el estilo y
-  un título sobre su asunto: las palabras que ambos copiaron de la frase, comprobadas por el código, que
-  también son el título seguro. Si solo lo dice uno, es un encargo como antes. Si la frase trae además algo
-  para el cliente («…, 2x1 hoy»), la cuenta el diseño de siempre, para no perderlo. Los encargos y las
-  pruebas siguen en `nothing_to_tell`.
+  un título sobre su asunto: las palabras que ambos copiaron de la frase, comprobadas por el código, sin
+  lo que la frase afirma («Un pan», no «Un pan sin gluten»; «Músicos», no «Cuatro músicos»). Si no consta
+  que la escribió él, el título seguro es solo la cosa: «Collar», no «Collar de oro». Si no se distingue
+  cuál es («deliciosa torta»), no hay título seguro. Los encargos y las pruebas siguen en
+  `nothing_to_tell`.
+- **Lo que el dueño escribió no se pierde sin que lo lea.** Cada frase suya termina en una de tres: (a)
+  sale en la imagen; (b) queda fuera en silencio solo si los dos modelos dicen lo mismo de ella, que es
+  un encargo o una escena, y nada en ella le dice algo a un cliente (oferta, cifra, día, límite,
+  advertencia: `_says_more`); (c) en cualquier otro caso queda fuera **con un aviso** que la cita. Si los
+  modelos no coinciden, no se imprime: (c). De una frase que pudo escribir un modelo solo se avisa si le
+  dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
+  en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
+  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador.
+  Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
+  imagen», el aviso se va. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
+  modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una
+  cantidad.
 - **Las propuestas de estilo conservan su revisión** (`revision-estilo-v4`), byte por byte la que pasó
   su examen no visto; las publicaciones y «Cambiar textos» usan la `revision-estilo-v6`.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»

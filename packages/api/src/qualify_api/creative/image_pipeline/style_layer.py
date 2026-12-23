@@ -84,7 +84,7 @@ import json
 import logging
 import re
 import time
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from decimal import Decimal
 from typing import Any
@@ -111,6 +111,7 @@ from qualify_creative.layer_spec.text_rules import (
     price_problem,
     tokens,
 )
+from qualify_creative.render.brand_still import ASSET_PREFIX
 from qualify_shared import observability
 
 from qualify_api.claude_tools import (
@@ -321,6 +322,17 @@ class StyleLayerResult:
     model_id: str = LAYER_MODEL.model_id
     prompt_version: str = STYLE_PROMPT_VERSION
     repairs: int = 0
+    #: what was asked: `owner_left_out` reads the owner's words in it
+    request: StyleLayerRequest | None = field(default=None, repr=False)
+
+    @property
+    def owner_left_out(self) -> list[str]:
+        """The sentences that the owner typed, whole and in their order, that `content` does not
+        have and the notice of the piece quotes (`left_out`, which `style_run` keeps)."""
+        if self.request is None or self.recipe is None:
+            return []
+        missing = left_out(self.request, self.recipe, self.content, self.labels)
+        return [one["text"] for one in missing]
 
     @property
     def dropped(self) -> tuple[str, ...]:
@@ -1092,9 +1104,27 @@ def _with_copies(
         theirs = any(rules.reading.groups[i].typed for i in rules.reading.copied_in(whole))
         fits = free or (fits if theirs else [])
         if fits:
-            texts = {**texts, max(fits, key=lambda s: s.maximum).path: whole}
+            slot = max(fits, key=lambda s: s.maximum)
+            texts = {**texts, slot.path: _with_the_rest(offer, texts, rules, slot, whole)}
             break
     return _with_warnings(offer, texts, rules, phrases)
+
+
+def _with_the_rest(
+    offer: Offer, texts: Mapping[str, Any], rules: _Rules, slot: Slot, whole: str
+) -> str:
+    """What is copied in `slot`, with every other sentence that the owner typed for the customer
+    and no other text says, while they fit in it with their words and in their order."""
+    reading = rules.reading
+    assert reading is not None
+    own = reading.copied_in(whole)
+    others = {**offer.server, **{p: t for p, t in texts.items() if p != slot.path}}
+    for i in reading.left_out([*strings_in(others), whole]):
+        if reading.groups[i].tells:
+            more = reading.copy_of([*own, i])
+            if more and not rules.slot(slot, more):
+                own, whole = (*own, i), more
+    return whole
 
 
 def _with_warnings(
@@ -1206,12 +1236,13 @@ def _safe_title(offer: Offer, rules: _Rules) -> str | None:
     fixed = _SAFE_TITLES.get(offer.recipe)
     if not fixed and offer.titles:
         return offer.titles[0]
-    if not fixed:  # the theme of the scene that the owner described
-        fixed = _capital(rules.reading.subject() if rules.reading else "")
-    for slot in offer.slots.of(SlotKind.HEADLINE):
-        for title in _two_lines(fixed, slot.maximum):
-            if not rules.slot(slot, title):
-                return title
+    # without one of ours, the theme of the scene that the owner described
+    names = [fixed] if fixed else map(_capital, rules.reading.subjects() if rules.reading else ())
+    for name in names:
+        for slot in offer.slots.of(SlotKind.HEADLINE):
+            for title in _two_lines(name, slot.maximum):
+                if not rules.slot(slot, title):
+                    return title
     return None
 
 
@@ -1518,6 +1549,78 @@ def leaves_out_a_warning(
     return offer is not None and _leaves_out_a_warning(offer, written, rules)
 
 
+def left_out(
+    request: StyleLayerRequest,
+    recipe: str,
+    content: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+    no_room: Collection[str] = (),
+) -> list[dict[str, Any]]:
+    """The sentences that the owner typed and the drawn `content` does not have, whole or in its
+    own words, that they are told about, and whether each has room in the design beside what is
+    already theirs. `no_room`: the slots whose text did not fit in the drawing."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    reading = _rules_with(request, system, labels).reading
+    if offer is None or reading is None:
+        return []
+    # the room that nobody uses, or that a text of ours would leave
+    room = 0
+    for slot in offer.slots.of(SlotKind.BODY):
+        if slot.path not in no_room:
+            text = str(_at(content, slot.path) or "")
+            room = max(room, slot.maximum - (len(text) + 1 if reading.copied_in(text) else 0))
+    missing = [reading.groups[i] for i in reading.left_out(strings_in(content))]
+    # one that others go with needs the room of all of them
+    return [{"text": part, "fits": len(g.text) <= room} for g in missing for part in g.parts]
+
+
+def strings_in(content: Any) -> list[str]:
+    """Every text that a piece prints: ours, the owner's and their data."""
+    if isinstance(content, str):
+        return [] if content.startswith(ASSET_PREFIX) else [content.replace("|", " ")]
+    values = content.values() if isinstance(content, Mapping) else content
+    if not isinstance(content, Mapping | list | tuple):
+        return []
+    return [text for value in values for text in strings_in(value)]
+
+
+def _at(content: Mapping[str, Any], path: str) -> Any:
+    node: Any = content
+    for name in path.split("."):
+        node = node.get(name) if isinstance(node, Mapping) else None
+    return node
+
+
+def still_missing(
+    missing: Iterable[Mapping[str, Any]] | None, content: Mapping[str, Any]
+) -> list[dict[str, Any]]:
+    """What a changed image still does not say of what it had left out."""
+    printed = {w for text in strings_in(content) for w in stated_words(text)}
+    return [dict(one) for one in missing or () if not stated_words(one["text"]) <= printed]
+
+
+def carried_warnings(
+    request: StyleLayerRequest,
+    recipe: str,
+    written: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+) -> list[dict[str, str]]:
+    """The warnings that the texts of a piece have whole, each with the slot that has it: what
+    «Cambiar textos» tells the owner about when they change one. Only for the screen."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    offer = next((o for o in offers(request, system)[0] if o.recipe == recipe), None)
+    reading = _rules_with(request, system, labels).reading
+    if offer is None or reading is None:
+        return []
+    return [
+        {"slot": slot.path, "text": warning}
+        for slot in offer.slots.written
+        if written.get(slot.path)
+        for warning in reading.warnings_in(_joined(slot, written[slot.path]))
+    ]
+
+
 def refilled(
     request: StyleLayerRequest,
     recipe: str,
@@ -1562,7 +1665,10 @@ def write_style_texts(
     """One recipe of the active style with its texts, or the reason to use the generic layer,
     all inside `LAYER_DEADLINE_SECONDS`. It never raises (see the module docstring)."""
     result = StyleLayerResult(
-        request.style.version_id, request.style.library_version, model_id=config.model_id
+        request.style.version_id,
+        request.style.library_version,
+        model_id=config.model_id,
+        request=request,
     )
     budget = budget if budget is not None else DollarMeter(LAYER_BUDGET_USD)
     meter, checks, before = Meter(config), Meter(CHECK_MODEL), budget.spent_usd
@@ -1818,6 +1924,7 @@ __all__ = [
     "StyleLayerResult",
     "drawable_document",
     "leaves_out_a_warning",
+    "left_out",
     "offers",
     "price_value",
     "still_stands",

@@ -2034,11 +2034,16 @@ def _edit_actions() -> rx.Component:
     )
 
 
+WARNING_CHANGED = (
+    "Cambiaste una advertencia para tus clientes. Revisa que la imagen diga lo que deben saber."
+)
+
+
 def _image_text_field(field: rx.Var) -> rx.Component:
     value = CreativeState.image_text_values[field.name]
     # what is already printed is not the owner's to fix until they touch it: saving keeps it
     too_long = (value != field.value) & (value.length() > field.max_chars)
-    return form_field(
+    control = form_field(
         field.label,
         # no `max_length`: the browser would cut what is typed or pasted without a word
         rx.input(
@@ -2053,6 +2058,18 @@ def _image_text_field(field: rx.Var) -> rx.Component:
         ),
         counter=value.length().to_string() + "/" + field.max_chars.to_string(),
         error=rx.cond(too_long, TOO_LONG, ""),
+    )
+    return rx.box(
+        control,
+        # always there, so a screen reader hears the notice when it appears, and only then
+        rx.box(
+            rx.cond(
+                CreativeState.image_text_warning_field == field.name,
+                rx.box(callout(WARNING_CHANGED, "warn", size="1", live=False), margin_top="0.5rem"),
+            ),
+            aria_live="polite",
+        ),
+        width="100%",
     )
 
 
@@ -3910,6 +3927,7 @@ def _single_piece_detail() -> rx.Component:
             CreativeState.draft.warnings,
             lambda warning: callout(warning, "warn"),
         ),
+        rx.cond(CreativeState.draft.note != "", callout(CreativeState.draft.note, "info")),
         rx.cond(
             CreativeState.draft.is_drafting,
             # m-25026640: a Clip waiting for its AI parts lists them instead

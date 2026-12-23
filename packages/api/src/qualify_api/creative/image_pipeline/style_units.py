@@ -49,9 +49,13 @@ from collections.abc import Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from qualify_creative.layer_spec.text_rules import claims_in, tokens
+from qualify_creative.layer_spec.text_rules import WRITTEN, claims_in, price_problem, tokens
 
-from qualify_api.creative.image_pipeline.style_check import promises, stated_words
+from qualify_api.creative.image_pipeline.style_check import (
+    promises,
+    stated_words,
+    states_something,
+)
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
     FOR_CUSTOMERS,
@@ -68,10 +72,22 @@ _WARNS_OF = frozenset({WARNING, UNLABELLED["tipo"]})
 _ARTICLES = frozenset("el la los las un una unos unas mi mis tu tus su sus".split())
 #: what may join the words of a title without saying more
 _JOINERS = _ARTICLES | {"y", "e", "de", "del"}
+#: what joins the name of a thing to what it is of or with, and what says where it is: no quality
+#: is before them
+_ABOUT = frozenset("de del con y e".split())
+_PLACED = frozenset("en sobre junto para a al bajo entre".split())
+#: The adjectives that usually go before the thing («una deliciosa torta»): with another word after
+#: it, one of them is not taken for its name.
+_QUALITY = re.compile(
+    r"gran|grandes?|buen[oa]?s?|mal[oa]?s?|nuev[oa]s?|viej[oa]s?|antigu[oa]s?|pequen[oa]s?"
+    r"|lind[oa]s?|bonit[oa]s?|bell[oa]s?|ric[oa]s?|dulces?|fin[oa]s?|fresc[oa]s?|larg[oa]s?"
+    r"|autentic[oa]s?|verdader[oa]s?|elegantes?|impresionantes?|tradicional(?:es)?|artesanal(?:es)?"
+    r"|(?:primer|segund|tercer|ultim|unic)[oa]?s?|mejor(?:es)?|\w+(?:os[oa]|isim[oa]|ble)s?"
+)
+_POINTS = '.,;:!?¡¿«»"()'
 
 UNREAD = "the owner's sentences were not labelled by both models"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
-LOST = "a sentence that both models took for a scene also says something to the customer"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
     "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
@@ -123,11 +139,11 @@ class Group:
     says: tuple[str, ...] = ()
     #: False: a model may have written it
     sure: bool = True
-    #: both models say that it only describes the image; its subject, the words of both, is in
-    #: `says`
+    #: both models say that it only describes the image; its theme, in words of both, is in `says`
     scene: bool = False
-    #: …and it says something more, which would be lost
-    lost: bool = False
+    #: both say the same of it, that it describes the image or is an order to us: with nothing in it
+    #: that a customer should know, it is left out of the piece without a word
+    for_us: bool = False
 
     @property
     def tells(self) -> bool:
@@ -179,15 +195,38 @@ class Reading:
             return UNREAD
         if any(g.warns and not g.readable for g in mine):
             return _WARNS
-        if any(g.lost for g in mine):
-            return LOST
         told = any(g.readable or g.scene or g.says for g in mine)
         return None if told or not needs else NOTHING
 
     def subject(self) -> str:
-        """What the first scene that the owner describes is of, in the words that both models
-        copied; "" without one."""
-        return next((said for g in self.groups if g.typed and g.scene for said in g.says), "")
+        """What the first scene that the owner describes is of; "" without one."""
+        return next(iter(self.subjects()), "")
+
+    def subjects(self) -> list[str]:
+        """What a title may say of the scenes that the owner describes (`_themes`), in order. Of
+        one that a model may have written, only the thing: «Collar» of «Collar de oro»."""
+        scenes = [(g.sure, _themes(x)) for g in self.groups if g.typed and g.scene for x in g.says]
+        proven = [name for sure, names in scenes if sure for name in names]
+        return [*proven, *(names[-1] for sure, names in scenes if not sure and names)]
+
+    # -- what the piece leaves out
+
+    def left_out(self, texts: Iterable[str]) -> list[int]:
+        """The groups of what the owner typed that are not in the texts that the piece prints, and
+        that they have to know of: all but the orders and the scenes, as both models say, that
+        tell a customer nothing. Of one that a model may have written, only what does tell."""
+        printed = {w for text in texts for w in stated_words(text)}
+        out: dict[str, int] = {}
+        for i, g in enumerate(self.groups):
+            if not g.typed or stated_words(g.text) <= printed:
+                continue
+            rest = g.text
+            for said in g.says:  # what an order asks to say, and the piece says
+                if not g.scene and stated_words(said) <= printed:
+                    rest = re.sub(re.escape(said), " ", rest, flags=re.IGNORECASE)
+            if g.warns or (g.sure and not g.for_us) or _says_more(rest):
+                out.setdefault(_same(g.text), i)
+        return list(out.values())
 
     def copied_in(self, text: str) -> tuple[int, ...]:
         """The groups that a text is, whole, word for word and in the owner's order; () when it
@@ -217,6 +256,10 @@ class Reading:
     def _told(self, texts: Iterable[str]) -> set[str]:
         """What the owner wrote that is whole in the texts. The same sentence twice is one."""
         return {_same(self.groups[i].text) for text in texts for i in self.copied_in(text)}
+
+    def warnings_in(self, text: str) -> list[str]:
+        """The warnings that a text has whole, as the owner wrote them."""
+        return [self.groups[i].text for i in self.copied_in(text) if self.groups[i].warns]
 
     def is_copy(self, text: str) -> bool:
         """Whether a text is the owner's own, with an advice or a warning in it."""
@@ -336,6 +379,38 @@ def _bare(text: str) -> list[str]:
     return words
 
 
+def _themes(subject: str) -> list[str]:
+    """What the title of a scene may call it, the longest first: the thing, and what it is of or
+    with («una taza de café», «una taza»), never what the scene says of it («pan» of «pan sin
+    gluten», «músicos» of «cuatro músicos»). [] when its words do not tell which one is the thing
+    («deliciosa torta»)."""
+    raw = subject.split()
+    words = [word for (word,) in map(_words, raw)]
+    at = next((i for i, w in enumerate(words) if w not in _ARTICLES | WRITTEN), len(words))
+    if at == len(words):
+        return []
+    followed = at + 1 < len(words) and words[at + 1] not in _ABOUT | _PLACED
+    if followed and _QUALITY.fullmatch(words[at]):
+        return []
+    begin = 0 if _ARTICLES.issuperset(words[:at]) else at  # how many there are is a claim
+    ends = [at + 1]
+    while _joins(words, ends[-1]):
+        next_one = ends[-1] + 1
+        while next_one < len(words) and words[next_one] in _ARTICLES:
+            next_one += 1
+        if next_one >= len(words) or not (
+            next_one + 1 == len(words) or words[next_one + 1] in _ABOUT | _PLACED
+        ):
+            break
+        ends.append(next_one + 1)
+    names = (" ".join(raw[begin:end]).strip(_POINTS) for end in reversed(ends))
+    return [name for name in names if not _says_more(name)]
+
+
+def _joins(words: Sequence[str], at: int) -> bool:
+    return at < len(words) and words[at] in _ABOUT
+
+
 def _asked(unit: Unit, writer: Mapping[str, Any], reader: Mapping[str, Any]) -> str:
     """The words of an order to us that both models say the piece may have; "" when they do not
     give the same ones, or they are not the owner's."""
@@ -355,11 +430,15 @@ def _says_more(text: str) -> bool:
     """Whether a sentence that describes an image also tells the customer something: an offer, a
     figure, a day, a delivery, a warning. In doubt it does."""
     words = " ".join(tokens(text))
+    # «un sol de verano» is no amount, and «a cinco mil pesos» is one without its articles too
+    amounts = " ".join(w for w in tokens(text) if w not in _ARTICLES)
     return bool(
         any(c.isdigit() for c in words)
         or _WARNING_WORDS.search(words)
         or claims_in(text, product_names=[]).types
         or promises(text, [])
+        or price_problem(amounts)
+        or states_something(text, text)
     )
 
 
@@ -381,7 +460,7 @@ def _shared(unit: Unit, writer: str, reader: str) -> str:
         before = [whole[k - 1] for k in range(1, len(whole)) if _at(whole[k:][: len(run)], run)]
         if _TURNS.intersection(before):
             return ""
-        return " ".join(raw[i:j]).strip('.,;:!?¡¿«»"()')
+        return " ".join(raw[i:j]).strip(_POINTS)
     return ""
 
 
@@ -419,11 +498,14 @@ def read_units(
         both = [(a[i], reader[i]) for a in writer if a is not None]
         if scene:
             asks = [_shared(unit, mine["palabras"], theirs["palabras"]) for mine, theirs in both]
-            says = (min(asks, key=len),) if all(asks) else ()
+            # a sentence of one word tells no scene: «Prueba» is not the theme of a piece
+            tells = all(asks) and len(stated_words(unit.text)) > 1
+            says = tuple(_themes(min(asks, key=len))[:1]) if tells else ()
         else:
             asks = [_asked(unit, mine, theirs) for mine, theirs in both]
-            only = kinds <= {FOR_US, SCENE}  # with only one of them, it is an order to us
-            says = (asks[-1],) if only and all(a == asks[0] != "" for a in asks) else ()
+            says = (
+                (asks[-1],) if kinds == {FOR_US} and all(a == asks[0] != "" for a in asks) else ()
+            )
         one = Group(
             parts=(unit.text,),
             typed=unit.typed,
@@ -435,7 +517,7 @@ def read_units(
             says=says,
             sure=unit.sure,
             scene=scene,
-            lost=scene and _says_more(unit.text),
+            for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
         )
         needs = any(label["depende"] for label in labels)
         if needs and groups and groups[-1].typed is unit.typed:
@@ -458,8 +540,8 @@ def _together(first: Group, then: Group) -> Group:
         says=(*first.says, *then.says) if first.scene and then.scene else (),
         sure=first.sure and then.sure,
         scene=first.scene and then.scene,
-        lost=first.lost or then.lost,
+        for_us=first.for_us and then.for_us,
     )
 
 
-__all__ = ["LOST", "NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units"]
+__all__ = ["NOTHING", "UNREAD", "WARNED", "Group", "Reading", "read_units"]

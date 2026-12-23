@@ -17,6 +17,7 @@ Pins:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 
@@ -764,6 +765,22 @@ def test_the_draft_screen_reads_the_composition_warnings_of_the_draft(monkeypatc
     )
     vm = creative_provider._detail_to_vm(uuid4(), detail)
     assert vm.warnings == ("El precio no cabe completo.",)
+    assert vm.note == ""
+    left = {**cover.params, "layer_left_out": [{"text": "Los martes hay 2x1.", "fits": True}]}
+    cover = replace(cover, params=left)
+    vm = creative_provider._detail_to_vm(uuid4(), replace(detail, image=cover, media=(cover,)))
+    assert vm.warnings == ("El precio no cabe completo.",)
+    assert "«Los martes hay 2x1»" in vm.note  # m-25192166: apart, and after them
+
+
+def test_both_pages_say_after_the_warnings_what_the_image_does_not() -> None:
+    from .content_generator import _result_view
+    from .creative_pages import draft_detail_index
+
+    for page, name in ((draft_detail_index, "draft"), (_result_view, "gen_draft")):
+        drawn = str(page())
+        note = drawn.index(f'{name}_rx_state_?.["note"]')
+        assert note > drawn.index(f'{name}_rx_state_?.["warnings"]')
 
 
 def test_the_draft_page_shows_each_composition_warning_as_a_warn_callout() -> None:

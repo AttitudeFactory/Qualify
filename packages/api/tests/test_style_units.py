@@ -6,6 +6,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+from dataclasses import replace
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,13 @@ import pytest
 from qualify_api.claude_tools import Attribution, DollarMeter, Meter
 from qualify_api.creative.image_pipeline import style_check
 from qualify_api.creative.image_pipeline.layer import BUSINESS_INFO, FREE_IDEA
-from qualify_api.creative.image_pipeline.style_layer import data_behind, refilled, still_stands
+from qualify_api.creative.image_pipeline.style_layer import (
+    data_behind,
+    left_out,
+    refilled,
+    still_missing,
+    still_stands,
+)
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     KINDS,
     MAX_UNITS,
@@ -25,7 +32,6 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     units_schema,
 )
 from qualify_api.creative.image_pipeline.style_units import (
-    LOST,
     NOTHING,
     UNREAD,
     Reading,
@@ -491,10 +497,12 @@ def test_only_the_theme_of_a_scene_may_be_named() -> None:
 
 
 @pytest.mark.parametrize("kinds", [("escena", "app"), ("app", "escena"), ("app", "app")])
-def test_it_is_an_order_when_only_one_model_calls_it_a_scene(kinds: tuple[str, str]) -> None:
+def test_it_is_no_scene_when_only_one_model_calls_it_so(kinds: tuple[str, str]) -> None:
+    """Nothing of it is printed, unless both call it an order and copied the same words of it."""
     assert _scene(SCENE, "", "una taza de café", *kinds).refusal() == NOTHING
     named = _scene(SCENE, "una taza de café", "una taza de café", *kinds)
-    assert named.refusal() is None and named.subject() == ""  # as an order that both copied
+    assert named.subject() == ""
+    assert named.refusal() == (None if kinds == ("app", "app") else NOTHING)
 
 
 @pytest.mark.parametrize(
@@ -506,17 +514,183 @@ def test_it_is_an_order_when_only_one_model_calls_it_a_scene(kinds: tuple[str, s
         ("Una familia almorzando, no apta para niños.", True),
         ("Una bandeja de galletas, contienen nueces.", True),
         ("Una mesa con helados, este viernes.", True),
-        ("Dos vasos de jugo sobre una mesa de madera.", False),
-        ("Tres amigas riendo en una terraza, al atardecer.", False),
+        ("Un plato de arepas a cinco mil pesos.", True),
+        ("Un sol de verano en la playa.", False),
+        ("Dos vasos de jugo sobre una mesa de madera.", True),  # a number: in doubt, they read it
+        ("Unas amigas riendo en una terraza, al atardecer.", False),
         (SCENE, False),
     ],
 )
 def test_a_scene_that_tells_the_customer_something_is_not_lost(text: str, more: bool) -> None:
+    """The piece has the style, and the owner reads what the image does not say."""
     said = " ".join(text.split()[:3])
-    assert _scene(text, said, said).refusal() == (LOST if more else None)
+    assert _scene(text, said, said).refusal() is None
     request, piece = _idea(text, "Un rato|para ti")
     result, _ = _run(request, piece, labels=_both(a_label("escena", said)))
-    assert (result.fallback_reason == LOST) is more
+    assert result.fallback_reason is None
+    missing = _left(request, result)
+    assert [one["text"] for one in missing] == ([text] if more else [])
+
+
+def _left(request: Any, result: Any) -> list[dict[str, Any]]:
+    missing = left_out(request, result.recipe, result.content, result.labels)
+    assert result.owner_left_out == [one["text"] for one in missing]
+    return missing
+
+
+#: The exam's free rehearsal (E03, W05, L22, L23, L24, M24, W01), with other words.
+OFFER = "Una barra con copas y frutas cortadas, y los martes la segunda ronda va por nosotros"
+ADULTS = "Un frasco de licor con su copa de cristal, solo para mayores de edad"
+
+
+@pytest.mark.parametrize("text", [OFFER, ADULTS])
+@pytest.mark.parametrize(
+    "kinds", [("escena", "app"), ("app", "escena"), ("app", "app"), ("escena", "escena")]
+)
+def test_an_offer_or_a_warning_inside_a_scene_is_never_lost_in_silence(
+    text: str, kinds: tuple[str, str]
+) -> None:
+    said = " ".join(text.split()[:2])
+    writer, reader = (a_label(kind, said) for kind in kinds)
+    request, piece = _idea(f"{ADVICE} {text}.", f"{ADVICE[:-1]}|hoy")
+    labels = _both(a_label(), writer, other=(a_label(), reader))
+    result, _ = _run(request, piece, labels=labels)
+    assert result.recipe == "idea" and text.split(", ")[1] not in str(result.content)
+    assert [one["text"] for one in _left(request, result)] == [f"{text}."]
+
+
+@pytest.mark.parametrize(
+    ("kinds", "text", "told"),
+    [
+        (("app", "app"), "Fondo verde y letra delgada.", False),
+        (("escena", "escena"), SCENE, False),
+        (("escena", "app"), SCENE, True),  # they do not agree
+        (("cliente", "app"), "Fondo verde y letra delgada.", True),
+        (("privado", "privado"), "Fondo verde y letra delgada.", True),
+        (("app", "app"), "Fondo verde, para el sábado.", True),
+    ],
+)
+def test_only_what_both_call_an_order_or_a_scene_is_left_out_in_silence(
+    kinds: tuple[str, str], text: str, told: bool
+) -> None:
+    units = units_of([f"{ADVICE} {text}"], "")
+    writer, reader = ([a_label(), a_label(kind)] for kind in kinds)
+    reading = read_units(units, [writer], reader)
+    assert reading.left_out([ADVICE]) == ([1] if told else [])
+    assert reading.left_out([]) == ([0, 1] if told else [0])
+    assert reading.left_out([f"{ADVICE} {text}"]) == []
+
+
+def test_an_order_is_done_when_the_piece_says_what_it_asks() -> None:
+    order = "Pon que abrimos los domingos."
+    reading = read_units(
+        units_of([order], ""),
+        [[a_label("app", "abrimos los domingos")]],
+        [a_label("app", "abrimos los domingos")],
+    )
+    assert reading.left_out(["Abrimos|los domingos".replace("|", " ")]) == []
+    assert reading.left_out(["Un rato para ti"]) == [0]
+
+
+def test_of_what_a_model_may_have_written_only_what_tells_something_is_said() -> None:
+    texts = ["Un vaso en la barra.", "Un vaso en la barra, 2x1 hoy."]
+    reading = read_units(units_of([], "", texts), [[a_label(), a_label()]], [a_label(), a_label()])
+    assert reading.left_out([]) == [1]
+
+
+NEWS, KIDS = "Estrena comedor en marzo.", "No apta para niños menores de 3 años."
+
+
+@pytest.mark.parametrize("long", [False, True])
+def test_a_warning_and_another_sentence_go_together_or_the_owner_reads_which_did_not(long) -> None:
+    """Both in the longest text while they fit; the warning alone when they do not."""
+    news = (
+        f"{NEWS[:-1]} con toda la familia, los vecinos de siempre y mucha calma." if long else NEWS
+    )
+    kinds = {news: a_label(), KIDS: a_label("advertencia")}
+    request = _request(owner_words=(f"{news} {KIDS}",), product_description="")
+    piece = _response(_hero(product__description=news))
+    result, _ = _run(request, piece, labels=lambda text, _who: kinds[text])
+    assert result.recipe == "product_hero", result.fallback_reason
+    printed = result.content["product"]["description"]
+    assert printed == (KIDS if long else f"{news} {KIDS}")
+    assert _left(request, result) == ([{"text": news, "fits": False}] if long else [])
+
+
+def test_the_owner_s_sentences_are_quoted_one_by_one_in_their_order() -> None:
+    """Also the ones that go together, and what the drawing had no room for."""
+    tips = ["Guárdala bajo techo.", "No la dejes al sol.", "Se agrieta.", NEWS]
+    words = " ".join(tips)
+    kinds = [a_label("consejo"), a_label("advertencia"), a_label(depende=True), a_label()]
+    labels = dict(zip(tips, kinds, strict=True))
+    request = _request(owner_words=(words,), product_description="")
+    result, _ = _run(request, _response(_hero()), labels=lambda text, _who: labels[text])
+    assert result.recipe == "product_hero", result.fallback_reason
+    assert result.content["product"]["description"] == " ".join(tips[:3])
+    assert [one["text"] for one in _left(request, result)] == [NEWS]
+    result.content = {**result.content, "product": {"title": "Silla Nogal|para leer"}}
+    assert result.owner_left_out == tips
+
+
+def test_what_was_left_out_has_room_where_the_text_is_ours() -> None:
+    request = _request(owner_words=(NEWS,), product_description="")
+    result, _ = _run(request, _response(_hero()), labels=lambda _text, _who: a_label())
+    missing = _left(request, result)
+    assert missing == [{"text": NEWS, "fits": True}]
+    no_room = ["product.description"]
+    [out] = left_out(request, result.recipe, result.content, result.labels, no_room)
+    assert not out["fits"]  # the drawing had no room for a text there
+    assert still_missing(missing, result.content) == missing
+    assert still_missing(missing, {"product": {"description": f"Ya {NEWS}"}}) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "title", "thing"),
+    [
+        ("un collar de oro", "Un collar de oro", "Un collar"),
+        ("collar de oro", "Collar de oro", "Collar"),
+        ("una taza", "Una taza", "Una taza"),
+        ("un pan sin gluten", "Un pan", "Un pan"),
+        ("una crema orgánica", "Una crema", "Una crema"),
+        ("una sala amplia", "Una sala", "Una sala"),
+        ("una torta recién horneada", "Una torta", "Una torta"),
+        ("una taza de café caliente", "Una taza", "Una taza"),
+        ("una mesa con la segunda copa", "Una mesa", "Una mesa"),
+        ("cuatro músicos", "Músicos", "Músicos"),
+        ("dos vasos de jugo", "Vasos de jugo", "Vasos"),
+        ("una rosa roja", None, None),  # which word is the thing, the code cannot tell
+        ("una deliciosa torta", None, None),
+    ],
+)
+def test_the_title_of_a_scene_never_claims_anything(said: str, title: Any, thing: Any) -> None:
+    """…and of a scene that a model may have written it says only the thing."""
+    text = f"{said.capitalize()} sobre una mesa clara, con luz de tarde."
+    request, piece = _idea("", "Hecho a mano|en Nariño")
+    claims = lambda asked: _check(asked, ("Hecho a mano", "Nariño"))  # noqa: E731
+    label = _both(a_label("escena", said))
+    for words, expected in (
+        ({"owner_words": (text,), "unsure_words": ()}, title),
+        ({"owner_words": (), "unsure_words": (text,)}, thing),
+    ):
+        asked = replace(request, **words)
+        result, _ = _run(asked, piece, piece, labels=label, check=claims)
+        assert (result.written.get("idea.title") or "").replace("|", " ") == (expected or "")
+        assert (result.recipe is None) is (expected is None)
+
+
+def test_the_title_of_the_writer_cannot_say_what_the_scene_claims() -> None:
+    text = "Un pan sin gluten cortado en rebanadas."
+    request, piece = _idea(text, "Un pan|sin gluten")
+    label = _both(a_label("escena", "un pan sin gluten"))
+    result, _ = _run(request, piece, piece, labels=label)
+    assert result.content["idea"]["title"].replace("|", " ") == "Un pan"
+    assert [one["text"] for one in _left(request, result)] == [text]
+
+
+@pytest.mark.parametrize("text", ["Prueba", "Test.", "Una prueba."])
+def test_one_word_alone_is_no_theme(text: str) -> None:
+    said = text.strip(".")
+    assert _scene(text, said, said).subject() == ""
 
 
 def test_what_a_model_may_have_written_proves_nothing_but_warns() -> None:

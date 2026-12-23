@@ -5,9 +5,11 @@ that «Mejorar mi texto» wrote and the owner then edited. What the owner typed 
 says; what a model wrote proves nothing. `MediaInputs.topic_typed` and `topic_unsure` keep it with
 the brief, and nothing else may guess it: a product does not mean that the topic is a proposal.
 
-Of a proposal that the owner edited, a sentence is theirs when it keeps nothing of it. One that
-keeps two of its words in a row, or that says only what it says, is of both: it proves nothing, but
-a warning in it is not lost."""
+Only what the text says when the publication is ordered counts: what the owner typed before and
+took out, or a proposal replaced, says who wrote what is there and nothing else. A sentence that
+they typed whole is theirs, and so is a new one that keeps nothing of a proposal. One that keeps
+two words of it in a row, or that says only what it says, is of both, like a sentence of the
+model's about something that they had typed: it proves nothing, but a warning in it is not lost."""
 
 from __future__ import annotations
 
@@ -33,27 +35,36 @@ def _stated(sentence: str) -> list[str]:
 def owned(
     field: str, *, typed: Sequence[str], unsure: Sequence[str], proposed: Sequence[str]
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """What is the owner's in `field`, and what is of both. `proposed`: the texts of a model that
-    the field may come from; `typed` and `unsure`: what those were written from. When nothing of a
-    proposal is left, the field is what the owner typed and nothing else."""
+    """What is the owner's in `field`, and what is of both: sentences of `field`, never others.
+    `proposed`: the texts of a model that it may come from; `typed` and `unsure`: what those were
+    written from. When nothing of a proposal is left, the whole field is the owner's."""
+    mine = [_words(s) for text in typed for s in sentences_in(text)]
+    shared = [_words(s) for text in unsure for s in sentences_in(text)]
+    before = {stem for text in (*typed, *unsure) for stem in _stated(text)}
     theirs = [s for text in proposed for s in sentences_in(text)]
     whole = [_words(s) for s in theirs]
     words = {stem for s in theirs for stem in _stated(s)}
     pairs = {pair for s in theirs for pair in pairwise(_stated(s))}
     new: list[str] = []
     both: list[str] = []
-    copied = False
+    left = True  # nothing of a proposal is in it
     for sentence in sentences_in(field):
         said = _stated(sentence)
-        if _words(sentence) in whole:
-            copied = True
+        if _words(sentence) in mine:
+            new.append(sentence)
+        elif _words(sentence) in shared:
+            both.append(sentence)
+        elif _words(sentence) in whole:
+            left = False
+            if before.intersection(said):
+                both.append(sentence)
         elif words.issuperset(said) or pairs.intersection(pairwise(said)):
             both.append(sentence)
         else:
             new.append(sentence)
-    if not copied and not both:
+    if left and not both:
         return ((field,) if field.strip() else ()), ()
-    return tuple(dict.fromkeys([*typed, *new])), tuple(dict.fromkeys([*unsure, *both]))
+    return tuple(dict.fromkeys(new)), tuple(dict.fromkeys(both))
 
 
 def topic_words(brief: ContentBrief) -> tuple[tuple[str, ...], tuple[str, ...]]:

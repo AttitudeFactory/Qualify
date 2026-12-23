@@ -13,6 +13,14 @@ from qualify_creative.render.brand_still import TEMPLATE_ID
 #: `image_assets.params`: why the piece came out without the brand's style. `code` is one of
 #: `style_run`'s closed list; `detail` is for the team, never shown.
 STYLE_FALLBACK_PARAM = "brand_style_fallback"
+#: `image_assets.params`: the warnings a styled slide was drawn with whole, each with its slot.
+#: Only «Cambiar textos» reads it: it goes to no model.
+WARNINGS_PARAM = "layer_warnings"
+#: `image_assets.params`: what the owner typed that a styled piece does not say, and whether it has
+#: room in the design (`style_layer.left_out`).
+LEFT_OUT_PARAM = "layer_left_out"
+#: The most characters of it that the notice quotes.
+QUOTE_MAX = 60
 #: `piece_versions.failure_reason` of a new version that did not come out: this + the code.
 STYLE_CAUSE = "brand_style:"
 
@@ -146,6 +154,49 @@ def style_notice(media: Iterable[Any]) -> tuple[str, str] | None:
     return None
 
 
+def _quote(text: str) -> str:
+    """The beginning of what the owner wrote, cut between words."""
+    text = " ".join(text.split()).removesuffix(".")
+    if len(text) <= QUOTE_MAX:
+        return text
+    cut = text[:QUOTE_MAX]  # room for «…»
+    whole = cut[: cut.rfind(" ")] if " " in cut else cut[:-1]
+    return whole.rstrip(" ,;:.") + "…"
+
+
+def left_out_notice(media: Iterable[Any]) -> str:
+    """What the owner typed for the piece and its images do not say; "" when all of it is there. A
+    piece without the brand's style has its own notice, and only that one."""
+    media = list(media)
+    if style_notice(media):
+        return ""
+    missing = [e for item in media for e in (item.params or {}).get(LEFT_OUT_PARAM) or ()]
+    if not missing:
+        return ""
+    many = len(missing) > 1
+    if out := [entry for entry in missing if not entry["fits"]]:
+        said = _quote(out[0]["text"])
+        what = (
+            f"En este diseño no caben todas las frases que escribiste. Falta: «{said}»."
+            if many
+            else f"En este diseño no cabe esto que escribiste: «{said}»."
+        )
+        return (
+            f"{what} Si es para tus clientes, agrégalo al texto de la publicación con «Editar "
+            "texto»."
+        )
+    said = _quote(missing[0]["text"])
+    if many:
+        return (
+            f"No pusimos en la imagen {len(missing)} frases que escribiste. La primera: «{said}». "
+            "Si son para tus clientes, agrégalas con «Cambiar el texto de la imagen»."
+        )
+    return (
+        f"No pusimos en la imagen esto que escribiste: «{said}». Si es para tus clientes, "
+        "agrégalo con «Cambiar el texto de la imagen»."
+    )
+
+
 def styled(media: Iterable[Any]) -> bool:
     """Every image has the brand's style: its letter and colours are the style's, not the kit's,
     so the kit's warnings about them say nothing true of this piece."""
@@ -183,6 +234,7 @@ def kept_step(cause: str) -> str:
 
 
 __all__ = [
+    "LEFT_OUT_PARAM",
     "NAME_REASONS",
     "STYLE_CAUSE",
     "STYLE_FALLBACK_PARAM",
@@ -190,6 +242,7 @@ __all__ = [
     "kept_cause",
     "kept_reason",
     "kept_step",
+    "left_out_notice",
     "style_notice",
     "styled",
 ]

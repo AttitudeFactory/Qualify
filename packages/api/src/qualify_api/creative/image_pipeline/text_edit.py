@@ -33,7 +33,9 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import threading
+import unicodedata
 import uuid
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
@@ -89,6 +91,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
+from qualify_api.creative.image_pipeline.style_notices import WARNINGS_PARAM
 from qualify_api.creative.layer_store import OWNER_EDIT, append_layer, leaf_of
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
 from qualify_api.planner.fsm import EventStatus, EventTrigger
@@ -217,6 +220,8 @@ class TextSlide:
     one_of: bool = False
     #: it prints the business's saved data (hours, address, payment methods, phone)
     facts: bool = False
+    #: the warnings it was drawn with, each with the field it was in
+    warnings: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -438,7 +443,33 @@ def _styled_slide(producer: MediaProducer, tenant_id: UUID, slide: _Slide) -> Te
         return None
     if not slots:
         return None
-    return TextSlide(slide.position, slide.leaf_id, slots, price=_price_on(slide), facts=facts)
+    warnings = tuple((f"{w['slot']}#0", w["text"]) for w in slide.params.get(WARNINGS_PARAM) or ())
+    price = _price_on(slide)
+    return TextSlide(
+        slide.position, slide.leaf_id, slots, price=price, facts=facts, warnings=warnings
+    )
+
+
+def _plain(text: str) -> str:
+    """A text without its capitals, accents and spaces; the «ñ» is a letter, not an accent."""
+    decomposed = unicodedata.normalize("NFD", text.casefold())
+    kept = (c for c in decomposed if c == "\u0303" or not unicodedata.combining(c))
+    return "".join(unicodedata.normalize("NFC", "".join(kept)).split())
+
+
+def lost_warning_field(warnings: Iterable[tuple[str, str]], values: Mapping[str, str]) -> str:
+    """The field of the first warning that is no longer whole in what is written, "" when all
+    are. Whole: a sentence of its own, so that «No» before it does not pass."""
+    slots: dict[str, list[str]] = {}
+    for name, value in values.items():
+        slots.setdefault(name.partition("#")[0], []).append(value)
+    written = [_plain(" ".join(parts)) for parts in slots.values()]
+    for name, warning in warnings:
+        whole = re.escape(_plain(warning).rstrip(".!…"))
+        sentence = re.compile(rf"(?:^|[.!?¡¿…;:]){whole}(?:$|[.!?¡¿…;:])")
+        if not any(sentence.search(text) for text in written):
+            return name if name in values else next(iter(values), "")
+    return ""
 
 
 def text_slides(

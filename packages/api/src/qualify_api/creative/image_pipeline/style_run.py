@@ -96,10 +96,12 @@ from qualify_api.creative.image_pipeline.style_layer import (
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
     StyleLayerResult,
+    carried_warnings,
     data_behind,
     drawable_document,
     fitting,
     leaves_out_a_warning,
+    left_out,
     offers,
     refilled,
     still_stands,
@@ -107,10 +109,12 @@ from qualify_api.creative.image_pipeline.style_layer import (
 )
 from qualify_api.creative.image_pipeline.style_notices import (
     CUTOUT_FILE,
+    LEFT_OUT_PARAM,
     LOGO_FILE,
     NAME_REASONS,
     STYLE_FALLBACK_PARAM,
     STYLE_PHOTO_FILE,
+    WARNINGS_PARAM,
     kept_cause,
     kept_reason,
 )
@@ -1023,6 +1027,11 @@ def _params(
 ) -> dict[str, Any]:
     """The provenance the file carries in `image_assets.params` (as `compose_params`)."""
     price = plan.price
+    assert plan.request is not None
+    written = {p: t for p, t in texts["written"].items() if p not in no_room}
+    recipe, labels = texts["recipe"], texts.get("labels")
+    warnings = carried_warnings(plan.request, recipe, written, labels)
+    missing = left_out(plan.request, recipe, layer.spec["content"], labels, no_room)
     return {
         "printed": {"title": True, "price": bool(price and price.label)},
         "composer": compose_run.STYLE_COMPOSE_PIPELINE,
@@ -1043,6 +1052,8 @@ def _params(
         "layer_dropped": {**(texts.get("dropped") or {}), **no_room},
         "base_sha256": result["base_sha256"],
         **(price.provenance() if price else {}),
+        **({WARNINGS_PARAM: warnings} if warnings else {}),
+        **({LEFT_OUT_PARAM: missing} if missing else {}),
     }
 
 
