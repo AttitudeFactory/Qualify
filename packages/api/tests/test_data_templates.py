@@ -3,18 +3,25 @@
 from __future__ import annotations
 
 import json
+import random
+from collections.abc import Callable
+from contextlib import nullcontext
 from datetime import time
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
+from PIL import Image
 from qualify_creative.brand_system.ported_v0 import BrandVisualSystem
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.brand_system.slots import SlotKind, read_recipe
+from qualify_creative.render.client import RemotionRenderClient, RenderTimeout
 
 from qualify_api.business_info.hours import Shift
 from qualify_api.creative import data_template_cli
+from qualify_api.creative import data_template_piece as making
 from qualify_api.creative import data_templates as templates
 from qualify_api.creative.data_templates import REFUSALS, Template
 from qualify_api.creative.image_pipeline.style_layer import drawable_document
@@ -666,6 +673,47 @@ def test_ten_methods_in_one_currency_go_on_two_columns() -> None:
     assert not any(key.startswith("days") for key in content)
 
 
+def _dishes(*sections: tuple[str, int]) -> list[templates.Dish]:
+    return [
+        templates.Dish(name, f"{name} {n}", "$1") for name, count in sections for n in range(count)
+    ]
+
+
+def test_a_menu_page_repeats_the_title_of_a_section_that_goes_on() -> None:
+    dishes = _dishes(("Platos", 8), ("Bebidas", 8))
+    pages = templates.menu_pages(dishes, 6)
+    assert [[(r.label, len(r.lines)) for r in page] for page in pages] == [
+        [("Platos", 5)],
+        [("Platos", 3), ("Bebidas", 1)],
+        [("Bebidas", 5)],
+        [("Bebidas", 2)],
+    ]
+    # nothing lost, nothing moved
+    assert [line for page in pages for row in page for line in row.lines] == [
+        dish.line for dish in dishes
+    ]
+
+
+def test_one_section_needs_no_title_and_a_dish_without_price_says_none() -> None:
+    [[row]] = templates.menu_pages([templates.Dish("Otros", "Arepa")], 9)
+    assert row.label == "" and row.lines == ("Arepa\t",)
+    assert templates.menu_blocks([templates.Dish("Otros", "Arepa", "$3.000")]) == [
+        {"kind": "products", "label": "Arepa", "value": "Arepa · $3.000"}
+    ]
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_a_menu_page_is_one_column_at_one_size(fmt: str) -> None:
+    [page] = templates.menu_pages(_dishes(("A", 5), ("B", 5)), 12)
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.MENU, fmt, rows=page)
+    [recipe] = document["recipes"].values()
+    stacks = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    assert len(stacks) == 1
+    assert {i["size"] for i in stacks[0]["items"]} == {40}
+    assert not any(b["type"] == "icon_feature" for b in recipe["blocks"])
+
+
 @pytest.mark.parametrize("fmt", templates.FORMATS)
 def test_two_columns_of_payments_stand_56_px_apart(fmt: str) -> None:
     rows = templates.payment_rows([_method(f"M{n}") for n in range(10)])
@@ -749,6 +797,14 @@ def test_each_way_to_reach_has_its_own_stack_and_size(fmt: str) -> None:
     assert tops == sorted(tops) and len(set(tops)) == 3
 
 
+def test_the_menu_that_leaves_out_a_description_tells_the_owner() -> None:
+    plain = SimpleNamespace(params={"data_template": {"template": "menu"}})
+    left = SimpleNamespace(params={"data_template": {"descriptions_left_out": True}})
+    assert templates.menu_notices([plain, SimpleNamespace(params=None)]) == ()
+    assert templates.menu_notices([plain, left]) == (templates.MENU_NOTICE,)
+    assert templates.MENU_NOTICE.startswith("La imagen muestra solo nombres y precios.")
+
+
 def test_contact_leaves_the_same_air_above_each_datum() -> None:
     rows = templates.contact_rows("+57 300 123 4567", "mi.negocio", "minegocio.com")
     look = drawable_document(_style())
@@ -777,3 +833,166 @@ def test_contact_leaves_the_same_air_above_each_datum() -> None:
     gaps = [tops[0] - 540, tops[1] - tops[0] - 80, tops[2] - tops[1] - 80]
     assert max(gaps) - min(gaps) < 1 and gaps[0] > 0
     assert tops[2] + 80 == pytest.approx(data[2].box[1] + 80, abs=1)  # the block ends where it did
+
+
+def test_a_dish_counts_as_one_line_until_a_page_does_not_fit() -> None:
+    dishes = [
+        templates.Dish("Otros", f"Ensalada mediterránea con pollo asado {n}") for n in range(12)
+    ]
+    assert len(templates.menu_pages(dishes, 12)) == 1
+    assert len(templates.menu_pages(dishes, 12, long_names=True)) == 2
+
+
+@pytest.mark.parametrize("fmt", templates.FORMATS)
+def test_a_menu_has_its_titles_and_lines_at_one_size_between_64_px_margins(fmt: str) -> None:
+    dishes = [templates.Dish("Platos", "Arepa"), templates.Dish("Bebidas", "Agua")]
+    [rows] = templates.menu_pages(dishes, 12)
+    look = drawable_document(_style())
+    document = templates.styled_document(look, Template.MENU, fmt, rows=rows)
+    [recipe] = document["recipes"].values()
+    [stack] = [b for b in recipe["blocks"] if any(i["type"] == "body" for i in b.get("items", ()))]
+    assert {(i["size"], i["grow_to"]) for i in stack["items"]} == {(40, 40)}
+    x, _, w, _ = stack["box"]
+    assert x * 1080 == pytest.approx(64, abs=1) and (1 - x - w) * 1080 == pytest.approx(64, abs=1)
+
+
+def _assert_whole_and_drawable(
+    dishes: list[templates.Dish], capacity: int, long_names: bool = False
+) -> None:
+    pages = templates.menu_pages(dishes, capacity, long_names=long_names)
+    evened = templates.evened_pages(dishes, pages, capacity, long_names=long_names)
+    if evened:
+        assert len(evened) == len(pages)
+        _assert_pages(dishes, evened, capacity)
+    _assert_pages(dishes, pages, capacity)
+
+
+def _assert_pages(
+    dishes: list[templates.Dish], pages: tuple[tuple[templates.Row, ...], ...], capacity: int
+) -> None:
+    assert [line for page in pages for row in page for line in row.lines] == [
+        dish.line for dish in dishes
+    ]
+    look = drawable_document(_style())
+    for rows in pages:
+        assert all(row.lines for row in rows)  # no title alone
+        assert sum(len(row.lines) + bool(row.label) for row in rows) <= capacity
+        document = templates.styled_document(look, Template.MENU, "4:5", rows=rows)
+        [recipe] = document["recipes"].values()
+        assert all(len(block.get("items", ())) <= 8 for block in recipe["blocks"])
+
+
+@pytest.mark.parametrize("categories", range(1, 13))
+def test_a_page_holds_no_more_sections_than_the_render_draws(categories: int) -> None:
+    dishes = [templates.Dish(f"C{n}", f"Plato {n}") for n in range(categories)]
+    _assert_whole_and_drawable(dishes, 12)
+
+
+def test_random_menus_lose_no_dish() -> None:
+    random_ = random.Random(25042561)
+    for _ in range(300):
+        dishes = [
+            templates.Dish(category, "x" * random_.randint(3, 80) + f" {category}{n}")
+            for category in (f"C{c}" for c in range(random_.randint(1, 12)))
+            for n in range(random_.randint(1, 9))
+        ]
+        capacity = random_.choice(templates.MENU_CAPACITIES)
+        _assert_whole_and_drawable(dishes, capacity, long_names=False)
+
+
+def test_a_last_page_of_one_or_two_shares_evenly_without_more_pages() -> None:
+    dishes = [templates.Dish(f"C{n}", f"Plato {n}") for n in range(5)]
+    pages = templates.menu_pages(dishes, 12)
+    evened = templates.evened_pages(dishes, pages, 12)
+    assert [len(page) for page in pages] == [4, 1]
+    assert [len(page) for page in evened] == [3, 2]
+
+    plain = [templates.Dish("Otros", f"Plato {n:02d}") for n in range(13)]
+    evened = templates.evened_pages(plain, templates.menu_pages(plain, 12), 12)
+    assert [len(page[0].lines) for page in evened] == [7, 6]
+    enough = [templates.Dish("Otros", f"Plato {n:02d}") for n in range(15)]
+    assert templates.evened_pages(enough, templates.menu_pages(enough, 12), 12) is None
+
+
+def _menu_offline(
+    monkeypatch: pytest.MonkeyPatch, compose: Callable[..., object], products: int = 30
+) -> object:
+    """`make_template` of a menu with every read faked: a refusal stores nothing."""
+    look = drawable_document(_style())
+    dishes = tuple(templates.Dish("Otros", f"Plato {n:02d}") for n in range(products))
+    menu = making._Menu(dishes, ("p",) * products, "Nuestro menú", (False,) * products)
+    fakes = {
+        "brand_style_enabled": lambda _: True,
+        "tenant_session": lambda _: nullcontext(),
+        "_made": lambda *_: None,
+        "active_style": lambda **_: SimpleNamespace(version_id=uuid4(), library_version=3),
+        "_menu": lambda *_: menu,
+        "BrandKitService": lambda: SimpleNamespace(get_kit=lambda **_: None),
+        "drawable_document": lambda _: look,
+        "DbStyleContext": lambda: SimpleNamespace(files=lambda *_: {}),
+        "_logo": lambda *_: None,
+        "DbBrandNames": lambda: lambda **_: "Negocio de ejemplo",
+        "compose_brand_still": compose,
+        "check_render": lambda *_, **__: [],
+    }
+    for name, fake in fakes.items():
+        monkeypatch.setattr(making, name, fake)
+    monkeypatch.setattr(templates, "layout_problem", lambda *_: None)
+    monkeypatch.setattr(templates, "name_wraps", lambda *_: False)
+    return making.make_template(
+        tenant_id=uuid4(),
+        brand_id=uuid4(),
+        user_id=uuid4(),
+        template=Template.MENU,
+        fmt="9:16",
+        request_key=uuid4(),
+        gate=None,  # type: ignore[arg-type] - nothing is stored
+        render=RemotionRenderClient(),
+    )
+
+
+def _still() -> SimpleNamespace:
+    report = SimpleNamespace(smallest_text_scale=1.0, layout=None)
+    out = BytesIO()
+    Image.new("RGB", (8, 10), "white").save(out, "PNG")
+    return SimpleNamespace(png=out.getvalue(), job_id="j", report={}, piece_report=report)
+
+
+def test_a_menu_out_of_drawings_asks_for_fewer_categories(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    assert templates.menu_drawing_limit(40) == 70
+    assert templates.menu_drawing_limit(120) == templates.MENU_MAX_DRAWINGS == 90
+    monkeypatch.setattr(templates, "menu_drawing_limit", lambda _: 2)
+    drawn: list[object] = []
+
+    def compose(*_: object, **__: object) -> object:
+        drawn.append(1)
+        return _still()
+
+    refused = _menu_offline(monkeypatch, compose)
+    assert refused == templates.Unavailable("menu_too_long") and len(drawn) == 2
+    assert "Elige menos categorías" in refused.text
+
+
+def test_a_slow_render_ends_a_menu_at_its_deadline(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock, waits = [0.0], []
+    monkeypatch.setattr(making, "monotonic", lambda: clock[0])
+
+    def compose(client: RemotionRenderClient, *_: object, **kwargs: float) -> object:
+        waits.append((client._timeout, kwargs["timeout_seconds"]))
+        clock[0] += 50  # each drawing waits in the queue
+        return _still()
+
+    refused = _menu_offline(monkeypatch, compose)
+    assert refused == templates.Unavailable("not_drawn") and "Inténtalo de nuevo" in refused.text
+    assert waits == [(90, 90), (40, 40)]  # no drawing is waited for past the deadline
+
+
+def test_a_render_that_gives_up_leaves_a_menu_to_try_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def compose(*_: object, **__: object) -> object:
+        raise RenderTimeout("timeout", 504, "queued")
+
+    assert _menu_offline(monkeypatch, compose) == templates.Unavailable("not_drawn")

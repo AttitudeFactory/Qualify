@@ -47,6 +47,7 @@ class StalePieces:
     website: StaleCounts = StaleCounts()  # «página web»
     payment: StaleCounts = StaleCounts()  # «formas de pago»
     contact: StaleCounts = StaleCounts()  # WhatsApp and Instagram
+    products: StaleCounts = StaleCounts()  # the menu's names and prices
 
 
 def outdated_kinds(
@@ -57,10 +58,12 @@ def outdated_kinds(
     website: str | None = None,
     payment: str | None = None,
     contact: str | frozenset[str] | None = None,
+    products: frozenset[str] | None = None,
 ) -> set[str]:
-    """Which of «hours» / «location» / «website» / «payment» / «contact» these layer specs
-    print with a value other than today's (one removed since leaves another value, or none).
-    `contact` may be every way the business is reached today."""
+    """Which of «hours» / «location» / «website» / «payment» / «contact» / «products» these
+    layer specs print with a value other than today's (one removed since leaves another
+    value, or none). `contact` may be every way the business is reached today; `products`,
+    every line of today's menu, and None where the pieces are not menus."""
     today = {"hours": hours, "location": location, "website": website, "payment": payment}
     contacts = contact if isinstance(contact, frozenset) else frozenset({contact})
     found: set[str] = set()
@@ -70,6 +73,8 @@ def outdated_kinds(
             if kind in today and block.get("value") != today[kind]:
                 found.add(kind)
             if kind == "contact" and block.get("value") not in contacts:
+                found.add(kind)
+            if kind == "products" and products is not None and block.get("value") not in products:
                 found.add(kind)
     return found
 
@@ -162,6 +167,20 @@ def bucket(status: str, event_statuses: set[str]) -> str:
     return "pending" if status == "generated" else "approved"
 
 
+def _menu_today(tenant_id: UUID, brand_id: UUID, home: str) -> frozenset[str]:
+    """Every line a menu would print today."""
+    from qualify_api.catalog.read import price_label  # noqa: PLC0415
+    from qualify_api.creative.data_templates import Dish, menu_blocks  # noqa: PLC0415
+    from qualify_api.creative.image_pipeline.style_layer import _plain  # noqa: PLC0415
+    from qualify_api.creative.layer_store import load_menu  # noqa: PLC0415
+
+    dishes = [
+        Dish(section, _plain(name), price_label(price, currency or home))
+        for _, name, price, currency, section, _ in load_menu(tenant_id, brand_id)
+    ]
+    return frozenset(block["value"] for block in menu_blocks(dishes))
+
+
 def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
     from qualify_api.creative import models as orm  # noqa: PLC0415
     from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE  # noqa: PLC0415
@@ -229,9 +248,10 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
             [number for _, number in saved.phones] + [f"@{user}" for _, user in saved.accounts]
         )
         stale: dict[UUID, set[str]] = {}
-        for found, payment, contact in (
-            (specs, facts.payment, facts.contact),
-            (templated, listed, reached),
+        offered = _menu_today(tenant_id, brand_id, home)
+        for found, payment, contact, products in (
+            (specs, facts.payment, facts.contact, None),
+            (templated, listed, reached, offered),
         ):
             for draft_id, theirs in found.items():
                 kinds = outdated_kinds(
@@ -241,6 +261,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                     website=facts.website,
                     payment=payment,
                     contact=contact,
+                    products=products,
                 )
                 if kinds:
                     stale.setdefault(draft_id, set()).update(kinds)
@@ -262,7 +283,7 @@ def stale_pieces(tenant_id: UUID, brand_id: UUID) -> StalePieces:
                 )
             ):
                 events.setdefault(post_id, set()).add(status)
-    kinds_counted = ("hours", "location", "website", "payment", "contact")
+    kinds_counted = ("hours", "location", "website", "payment", "contact", "products")
     counts = {kind: {"week": 0, "pending": 0, "approved": 0} for kind in kinds_counted}
     for draft_id, kinds in stale.items():
         where = bucket(statuses[draft_id], events.get(draft_id, set()))
