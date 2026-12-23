@@ -102,8 +102,9 @@ def test_to_go_is_not_said_against_the_owner(kind: str) -> None:
 
 
 def test_the_check_of_the_pieces_knows_nothing_of_this() -> None:
-    """The owner's pieces keep the check they were measured with."""
-    assert style_check.CHECK_PROMPT_VERSION == "revision-estilo-v4"
+    """The pieces and the rounds each keep the check they were measured with."""
+    assert style_check.CHECK_PROMPT_VERSION == "revision-estilo-v6"
+    assert style_check.ROUND_PROMPT_VERSION == "revision-estilo-v4"
     assert "brand_style_texts" not in inspect.getsource(style_check)
     verdict = judge("Mírala de cerca", [{"frase": "Mírala de cerca", "tipo": "producto"}], FACTS)
     assert not verdict.accepted  # for a piece it is still a claim

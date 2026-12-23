@@ -97,7 +97,9 @@
   box-shadow: var(--q-elev-island), 0 0 0 1px var(--q-card-edge);
 }
 .q-rv-media--video { aspect-ratio: 9 / 16; }
-.q-rv-media--image { aspect-ratio: 4 / 5; }
+/* An image is shown whole, in its own shape: a story cut to 4:5 hid the words being approved
+   (m-25388171). */
+.q-rv-media--image { aspect-ratio: auto; height: auto; }
 /* With no media (a copy-only piece, a script): the same frame, dashed and empty. */
 .q-rv-media-empty {
   height: 275px;

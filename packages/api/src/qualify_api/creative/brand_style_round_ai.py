@@ -135,9 +135,9 @@ from qualify_api.creative.brand_style_texts import (
 )
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
-    CHECK_PROMPT_VERSION,
+    ROUND_PROMPT_VERSION,
     judge,
-    listed_phrases,
+    round_phrases,
 )
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND
 from qualify_api.creative.logo_palette import extract_palette
@@ -440,7 +440,7 @@ def check_words(
     facts = known_facts(one.inputs)
     attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
     listed, error, cost, read = _asked(
-        lambda budget, meter: listed_phrases(words, client, attribution, budget, meter),
+        lambda budget, meter: round_phrases(words, client, attribution, budget, meter),
         CHECK_CAP_USD,
         sleep,
     )
@@ -490,7 +490,7 @@ def check_words(
         "input_tokens": sum(m.input_tokens for m, _ in asked),
         "output_tokens": sum(m.output_tokens for m, _ in asked),
         "model": read.revision or CHECK_MODEL.model_id,
-        "prompt_version": CHECK_PROMPT_VERSION,
+        "prompt_version": ROUND_PROMPT_VERSION,
         "fit_prompt_version": FIT_PROMPT_VERSION,
     }
 
@@ -1158,7 +1158,7 @@ class PostgresRoundLedger:
                 feature=CHECK_FEATURE,
                 model_id=CHECK_MODEL.model_id,
                 cost_usd=unbooked.quantize(Decimal("0.000001")),
-                prompt_version=CHECK_PROMPT_VERSION,
+                prompt_version=ROUND_PROMPT_VERSION,
                 key=f"brand-style-check:{one.id}:{n}",
                 # with the first question answered, its row is not the one of the second
                 since=None if check["answered"] else held_at,

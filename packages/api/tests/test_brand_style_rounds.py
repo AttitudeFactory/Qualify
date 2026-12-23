@@ -1496,6 +1496,20 @@ def test_an_empty_answer_proves_nothing_where_our_rules_see_a_claim(world: World
     assert world.saved[1].doc["tone"]["tags"]["story"] == "Hecho a mano"
 
 
+def test_what_the_business_sells_in_several_sizes_can_be_said_by_a_style(world: World) -> None:
+    """A tag or a ribbon may say the line of several products, never one that hides what one is."""
+    said = "Helados de yogur"
+    sizes = ["Helado de yogur 8 oz", "Helado de yogur 12 oz"]
+    for names, shown in ((sizes, True), ([*sizes, "Helado de yogur vegano"], False)):
+        world = World()
+        world.material = replace(world.material, product_names=names)
+        world.claude.answer = [proposal(1, tone__tags__story=said)]
+        world.checker.finds = {said}
+        world.ask()
+        assert [a.n for a in world.work().accepted] == [1]  # one phrase does not drop a style
+        assert ("story" in world.saved[0].doc["tone"]["tags"]) == shown, names
+
+
 def test_nothing_claude_wrote_is_ever_proof(world: World) -> None:
     world.material = replace(world.material, seen=[{"nombre": "Todo es fruta"}])
     world.claude.answer = [proposal(1, tone__tags__story="Todo es fruta")]
@@ -1887,7 +1901,7 @@ def test_the_longest_check_fits_whole_under_its_cap() -> None:
     texts = json.dumps(dict.fromkeys(slots, "ñ" * 32), ensure_ascii=False)
     asked = [{"role": "user", "content": texts + "x" * 200}]
     tokens, _ = claude_tools.turn_input_ceiling(
-        style_check.SYSTEM, asked, [style_check._tool(slots)], None
+        style_check.ROUND_SYSTEM, asked, [style_check._tool(slots)], None
     )
     model, most = style_check.CHECK_MODEL.model_id, style_check.CHECK_MAX_TOKENS
     worst = claude_tools.worst_turn_usd(model, tokens, most)

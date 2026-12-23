@@ -151,6 +151,13 @@ def _seams(producer: MediaProducer) -> tuple[Callable[..., Any], ...]:
 
 
 @dataclass(frozen=True)
+class SavedProduct(CatalogProduct):
+    """A catalog product with the currency of its price: «$22.000» is money of two countries."""
+
+    currency: str = ""
+
+
+@dataclass(frozen=True)
 class PiecePrice:
     """m-25040499: the price this piece prints, decided ONCE from the catalog (ADR 49:
     «precio del catálogo»): `label` is the product's CURRENT catalog label ("" = the piece
@@ -162,6 +169,9 @@ class PiecePrice:
     brief_line: str = ""
     label: str = ""
     product_id: str = ""
+    #: the price is right and its product is not known: `product_id` is one of several, to print the
+    #: price by, and nothing else of that product may be said
+    shared: bool = False
 
     def provenance(self) -> dict[str, str]:
         return {
@@ -178,50 +188,55 @@ def resolve_piece_price(
     product_ref: str | None,
     edited: bool = False,
 ) -> tuple[tuple[CatalogProduct, ...], PiecePrice]:
-    """The brief's product among `found` (the catalog's matches for `product_ref`) and the
-    price the piece prints. The brief's `price_line` only says whether the piece shows a
-    price; the figure is the catalog's TODAY — never the stale line — except when the owner
-    typed it for this piece (`edited`, m-25042541: what the caption says, printed as is):
+    """The product of the piece among `found` (the catalog's matches for `product_ref`) and the
+    price it prints. Title, texts and price belong to ONE product, tied by its identity, so it is
+    the only one returned. When nothing tells several apart, all of them are, without a price: the
+    piece may name none.
 
-    - no `price_line` (the angle hides it): no product priced, no price;
-    - the brief's product is found and priced today: it is the ONE priced product and its
-      current label is printed, also when it changed since the brief (logged, recorded);
+    The brief's `price_line` only says whether the piece shows a price; the figure is the catalog's
+    TODAY — never the stale line — except when the owner typed it for this piece (`edited`,
+    m-25042541: what the caption says, printed as is):
+
+    - no `price_line` (the angle hides it): no price;
+    - the brief's product is found and priced today: its current label is printed, also when it
+      changed since the brief (logged, recorded);
+    - several candidates, and the owner typed the price or all have the same one: that price is
+      true of any of them, so it is printed (`PiecePrice.shared`) with the name the owner chose,
+      `product_ref`, and never that of a candidate;
     - not found, several candidates with nothing to tell them apart, or no price today: the
       piece shows no price (recorded, logged) — nothing required, nothing accepted.
 
-    The product: the one named exactly like `product_ref` (the one whose label is the
-    brief's line first, when several share the name), else the one whose label is the brief's
-    line, else the only match."""
-    line = price_line.strip()
-    unpriced = tuple(replace(p, has_price=False) for p in found)
+    The product: the only one named exactly like `product_ref`, else the only match, else, among
+    those, the only one whose label is the brief's line. A typed price tells nothing of them."""
+    line, chosen = price_line.strip(), (product_ref or "").strip()
+
+    def says_line(product: CatalogProduct) -> bool:
+        return product.price_text.strip() == line
+
+    named = [p for p in found if p.name.strip().casefold() == chosen.casefold()] or list(found)
+    if line and not edited:
+        named = list(filter(says_line, named)) or named
+    product = named[0] if len(named) == 1 else None
+    unpriced = tuple(replace(p, has_price=False) for p in ([product] if product else found))
     if not line:
         return unpriced, PiecePrice("hidden")
-    ref = (product_ref or "").strip().casefold()
-    named = [p for p in found if p.name.strip().casefold() == ref]
-    product = (
-        next((p for p in named if p.price_text.strip() == line), None)
-        or (named[0] if named else None)
-        or next((p for p in found if p.price_text.strip() == line), None)
-        or (found[0] if len(found) == 1 else None)
-    )
+    prices = {(p.price_text.strip(), getattr(p, "currency", "")) for p in named}
+    shared = len(named) > 1 and (edited or len(prices) == 1)
+    if shared:
+        product = replace(max(named, key=says_line), name=chosen)
     if product is None:
         status = "ambiguous" if found else "product_not_found"
         logger.warning("piece price: %s for %r, printed without a price", status, product_ref)
         return unpriced, PiecePrice(status, line)
-    label = product.price_text.strip()
+    label = line if edited else product.price_text.strip()
     if not label:
         logger.warning("piece price: %r has no price today, printed without one", product.name)
         return unpriced, PiecePrice("no_price_today", line, product_id=str(product.product_id))
-    status = "matches" if label == line else "changed"
-    if edited and status == "changed":
-        status, label = "edited", line
+    status = "matches" if all(map(says_line, named)) else "edited" if edited else "changed"
     if status == "changed":
         logger.warning("piece price: the catalog says %r, the brief said %r", label, line)
-    products = tuple(
-        replace(p, has_price=p is product, price_text=label if p is product else p.price_text)
-        for p in found
-    )
-    return products, PiecePrice(status, line, label, str(product.product_id))
+    priced = replace(product, has_price=True, price_text=label)
+    return (priced,), PiecePrice(status, line, label, str(product.product_id), shared)
 
 
 def piece_type(brief: ContentBrief, *, gallery: bool) -> str:
@@ -369,6 +384,8 @@ def _checkpointed(
     request: LayerRequest,
     compute: Callable[[], dict[str, Any]],
     book_failed: Callable[[Mapping[str, Any]], None] | None = None,
+    *,
+    prompt_version: str = LAYER_PROMPT_VERSION,
 ) -> dict[str, Any] | None:
     """`compute()` once per preparation: outside the queue it just runs; inside, its
     value is the step's saved result. None: an earlier pass left the step in flight or
@@ -387,7 +404,7 @@ def _checkpointed(
             {
                 "provider": "claude-layer",
                 "model_id": LAYER_MODEL.model_id,
-                "prompt_version": LAYER_PROMPT_VERSION,
+                "prompt_version": prompt_version,
                 "positions": [s.position for s in request.slides],
             },
             None,
@@ -458,16 +475,19 @@ def run_layer_stage(
     usage: list[MediaUsage] | None = None,
     env: Mapping[str, str] | None = None,
     owner_photo: bool = False,
+    spent_usd: Decimal = Decimal(0),
 ) -> LayerOutcome:
     """The layers of `scenes` (position → base), regenerating a base once when Claude saw
     invented text in it. Off (`QUALIFY_IMAGE_LAYER`), or on any failure: no layers.
     `owner_photo` (m-25017286, «Usar mi foto»): every scene is the owner's own photo — the
-    model is told so and nothing is ever regenerated."""
+    model is told so and nothing is ever regenerated. `spent_usd` (m-25192166): what the
+    brand's style already spent of this piece's cap before this stage took over."""
     scenes = dict(scenes)
     if not scenes or not layer_enabled(env, tenant_id):
         return LayerOutcome(scenes, {})
     writer, claim, context = _seams(producer)
-    budget = DollarMeter(LAYER_BUDGET_USD)  # ONE meter for every call of this piece
+    # ONE meter for every call of this piece
+    budget = DollarMeter(LAYER_BUDGET_USD, spent_usd=spent_usd)
     request: LayerRequest | None = None
     price: PiecePrice | None = None
 
@@ -505,7 +525,8 @@ def run_layer_stage(
             hook=copy.hook,
             cta=copy.cta,
             facts=facts,
-            products=products,
+            # of several, the model would name one by guessing
+            products=products if len(products) == 1 else (),
             title_font=title_font,
             price_line=price.label,  # the catalog's label today, "" = no price
             positions=tuple(sorted(scenes)),
@@ -513,9 +534,9 @@ def run_layer_stage(
         if price_required(request) and not price_slots(request):
             # m-25042541: e.g. a gallery whose only generated still is its last slide
             logger.warning("draft %s: no image can carry the price, printed without", draft_id)
-            price = PiecePrice("no_slide", price.brief_line, product_id=price.product_id)
-            products = tuple(replace(p, has_price=False) for p in products)
-            request = replace(request, products=products, price_line="")
+            price = replace(price, status="no_slide", label="")
+            unpriced = tuple(replace(p, has_price=False) for p in request.products)
+            request = replace(request, products=unpriced, price_line="")
 
         def first() -> dict[str, Any]:
             result = _paid(producer, usage, lambda: writer(request, budget=budget))

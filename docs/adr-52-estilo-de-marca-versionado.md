@@ -230,12 +230,15 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
    más largos que dibuja enteros con cualquier letra de la lista (`max_chars`, `max_ref_chars`). El
    precio más largo del catálogo («9.999.999.999,99») cabe en `center` y `title_top`; `side` llega a
    nueve caracteres («1.250.000»), y el sello a 6 y 10. El título, la etiqueta, el horario, la
-   nota y el usuario de la red se miden con las letras del propio estilo. `content_fit.content_problems` lo
+   nota y el usuario de la red se miden con las letras del propio estilo. Un estilo sin tamaños
+   mínimos (biblioteca v1 o portado) solo mide el ancho de cada línea de su título, al 40 % de su
+   tamaño: ni el alto del bloque ni un archivo de letra propio (m-25192166).
+   Ante la duda deja pasar: rechazar un título que sí se dibuja bien es peor que cobrar uno que no. `content_fit.content_problems` lo
    responde sin dibujar y `fitting_recipes` dice qué recetas sí toman el contenido o, si ninguna,
-   cuántos caracteres caben. **No mide** la descripción ni la dirección: esas solo las juzga el control
-   sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier llamada pagada:
-   m-25042550, m-25042555 y m-25192166**. Las rondas de propuestas (m-25042555) ya lo hacen antes
-   de pagar la revisión con Haiku y de dibujar; las otras dos, todavía no.
+   cuántos caracteres caben. **No mide** la descripción (la escribe el modelo) ni la dirección: esas
+   solo las juzga el control sobre la pieza dibujada. **Tienen que consultarlo antes de cualquier
+   llamada pagada: m-25042550, m-25042555 y m-25192166**. La generación ya lo hace (§2.7, paso 2) y
+   las rondas de propuestas (m-25042555) también, antes de pagar la revisión con Haiku y de dibujar.
 
    **Biblioteca v3** (m-25382506). Las propuestas nuevas se escriben con ella; las guardadas con la v1
    o la v2 se siguen dibujando igual y no ganan piezas.
@@ -360,7 +363,7 @@ para siempre.
   sigue en `layer_still` con los 7 diseños y se le dice qué le falta *(nuestro, no objetado)*.
 - Nada se recompone en masa al encender: las piezas ya compuestas se quedan como están.
 - Carrusel: un trabajo de `brand_still` por diapositiva, como `layer_still` (ADR 49 §2.2).
-- **Cómo elige la receta** *(nuestro, m-25042550, construido sin conectar)*: el servidor descarta
+- **Cómo elige la receta** *(nuestro, m-25042550; conectado en el paso 2 de m-25192166, apagado)*: el servidor descarta
   antes las recetas de otro formato, sin la foto o el dato que necesitan, o que no imprimen el precio
   de una pieza que lo tiene; si no queda ninguna, va a `layer_still` sin llamar al modelo. Claude solo
   puede escribir etiqueta, título de dos líneas, texto, sello y cinta. Cada afirmación tiene que estar en
@@ -404,8 +407,157 @@ Construido con el interruptor apagado: todavía nada dibuja con un estilo.
 - **Aprobar:** `brand_still` cuenta igual que `layer_still` (`COMPOSERS`): si la imagen cambió
   después de verla, no se aprueba. Lo que se publica es el archivo aprobado, sin volver a dibujarlo
   (test).
-- **Editar sus textos todavía no se ofrece:** hasta que se dibuje con la versión fijada, la edición
-  se rechaza en vez de rehacer la imagen con `layer_still`.
+- **Editar sus textos** se rechazaba en este paso, en vez de rehacer la imagen con `layer_still`; el
+  paso 3 lo construye.
+
+#### Adenda (2026-12-22, m-25192166, paso 2 de 3): una imagen nueva sale con el estilo
+
+Construido con `QUALIFY_BRAND_STYLE` apagado. **No se enciende con clientes reales hasta que la
+elección de receta y sus textos pasen su evaluación pagada** (`just eval-capa-estilo`,
+m-25042550) **y el revisor de textos pase su prueba ciega** (`style_check`, con textos que Haiku no ha
+leído): lo dice también el código donde se conecta. Apagado, la pieza es la de siempre, byte por byte
+(test), y la primera pasada no consulta nada; una repetida lee un paso de la cola, por si el estilo
+ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
+
+- **Qué piezas:** la «Imagen» y «Usar mi foto», una sola imagen. Carruseles y Reels siguen sin
+  estilo. La biblioteca no tiene receta de 1:1: esa imagen sale como hoy.
+- **Se decide una vez, antes de pagar la foto,** y queda guardado como un paso de la cola: si el
+  dueño cambia de estilo mientras la pieza se hace, la pieza no cambia a mitad de camino. «Pedir otra
+  versión» conserva el estilo de la pieza que se ve; si esa salió sin estilo por un fallo, lo vuelve a
+  intentar.
+- **Orden:** receta que toma el formato, el precio y los datos (`offers`, `fitting`) →
+  archivos del estilo, logo y recorte → foto → Claude → `content_problems` otra vez → `brand_still`
+  → control de render con los límites de la biblioteca de esa versión. Un texto que no cabe, o un
+  dibujo rechazado por un texto, se escribe una vez más. A Claude solo se le ofrecen las recetas donde
+  caben el precio y los datos.
+- **Un reintento usa los datos de ahora.** La cola guarda los textos, no la pieza. El precio, el
+  horario o el teléfono nuevos se dibujan y se vuelve a comprobar que quepan; un precio retirado no
+  sale. Si un texto dice algo de un dato que cambió, o cambiaron el nombre, la descripción, el rubro o
+  lo que escribió el dueño, se escribe otra vez con el mismo tope. La imagen y su procedencia salen
+  siempre de la misma lectura.
+- **Si algo falla en una pieza nueva, sale la pieza de hoy** sobre la misma foto, sin volver a cobrarla. El motivo queda
+  en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
+  pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
+  `name_too_long`, `name_has_symbol`, `name_has_link`, `name_not_a_title`, `does_not_fit`,
+  `warning_left_out`, `nothing_to_tell`, `name_and_warning`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
+  `render_failed`, `failed` o `switched_off` (adenda del paso 3). Dos casos no son del estilo: con el
+  servicio de render caído la pieza espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
+  hoy no vuelve al estilo en otra pasada.
+- **Si el dueño pide otra versión de una pieza que tiene el estilo y el estilo falla, la que ve se
+  queda** y se le devuelve la creación: nunca la reemplaza la pieza de hoy. El dueño lee que esa vez no se pudo usar el estilo o, cuando volver a intentarlo terminaría igual, por qué (no hay un diseño,
+  la advertencia no cabe, no hay nada para contar o falta un archivo); el código queda en
+  `piece_versions.failure_reason` (`brand_style:…`) de la versión que no salió, con su gasto. Una pieza
+  que no tenía el estilo sigue con la de hoy.
+- **Dinero:** el estilo gasta como máximo US$0,12 dentro de los US$0,25 de la capa, y lo que gastó se
+  le descuenta a la capa de hoy si toma el relevo. Lo gastado en una pasada anterior se lee antes de
+  que algo pueda fallar o el interruptor se apague, y se registra una vez en cualquier salida. Una
+  pasada repetida de la cola no paga nada dos veces (test).
+- **Al guardar,** `record_layers` comprueba que sigan ahí las fotos de la versión. Si el dueño quitó
+  una mientras tanto, la pieza falla y su gasto se registra igual. Con una pieza anterior a la vista,
+  esa se conserva.
+- **Logo:** una imagen nueva lleva el logo de hoy de la marca, puesto por la receta, también si el
+  pedido lo quería dentro de la escena.
+- **Recorte:** se dibuja el aprobado si la pieza lleva una sola foto de producto y no usa el lugar del
+  dueño; «Usar mi foto» solo acepta el contorno de la foto real. La escena se genera igual: dejar de
+  pagarla cuando no se ve es una decisión del fundador.
+- **Volver a dibujar** da los mismos píxeles solo con el mismo `engine_revision`; por eso lo que se
+  publica es el archivo aprobado.
+
+#### Adenda (2026-12-22, m-25192166, paso 3 de 3): cambiar sus textos y qué lee el dueño
+
+Con `QUALIFY_BRAND_STYLE` todavía apagado; las dos condiciones del paso 2 para encender siguen. Todo
+lo que sigue es *(nuestro)*.
+
+- **«Cambiar textos» usa lo fijado en la pieza:** versión, biblioteca, receta, recorte, y la foto y el
+  logo por su huella (`files` de la capa). Nunca lo activo ni «el logo de hoy»: solo una imagen nueva
+  lleva el logo de hoy. Funciona con el interruptor apagado y después de cambiar de estilo.
+- **Campos:** los de la receta, cada uno con su límite. El de cada línea del título es lo que cabe con
+  la letra del estilo (`content_fit`), no la estimación con que escribe la IA. Lo que se pasa queda
+  escrito entero, con el aviso al lado del campo: nada se corta en silencio. El precio, el horario, el teléfono, la
+  dirección y las formas de pago son datos del negocio y no se escriben ahí; se imprimen los que la
+  pieza ya llevaba.
+- **Antes de dibujar:** las reglas de texto de la receta, que quepa y el revisor de textos
+  (`style_check`). Un rechazo dice qué texto y por qué, y la publicación queda como estaba. Si el
+  revisor no responde, no se cambia nada: nunca se dibuja un texto sin revisar.
+- **Las reglas del redactor que también valen aquí:** no hay imagen sin título, y el nombre de un
+  producto va completo o no va («Cadena de oro» esconde que es laminada). Las dos, y que el título
+  quepa, se miran antes de pagar. Si varios productos comparten el precio, la descripción de uno no
+  prueba nada. Cada intento del dueño es una sola llamada: si falla, solo él la repite. Sin llave del
+  revisor no se reserva ninguna revisión del día.
+- **Costo para el dueño:** 0 creaciones y ninguna imagen generada. El revisor sí
+  gasta: como máximo US$0,01 por cambio (unos US$0,001 por llamada [H]), registrado como el resto de
+  las llamadas a Claude, con la publicación a la que pertenece (`metadata.draft_id`).
+- **Lo ya revisado no se paga otra vez.** Lo que el revisor leyó en cada texto queda junto a la imagen
+  (`image_assets.params.text_checks`, los 40 textos más nuevos) y el código lo juzga de nuevo, gratis,
+  con los datos de hoy: así pasa la frase que el dueño acaba de agregar a su producto. Dos toques a la
+  vez pagan una revisión.
+- **Tope diario, contra repeticiones sin fin** (coordinación, 2026-12-22): 20 revisiones pagadas por
+  publicación y 60 por negocio, en el día del negocio (`tenants.timezone`). Se cuentan en
+  `consumption_ledger`, función `revision-de-texto`: la fila se reserva antes de llamar, así que
+  también cuentan la revisión en curso y la que nadie respondió. Borrar un texto o repetir uno ya
+  revisado sigue funcionando en el tope (`style_checked_texts.py`).
+- **Más estricto que `layer_still`:** una afirmación cierta del dueño que no está en los datos de su
+  negocio se rechaza y se le dice dónde agregarla.
+- **Las frases del dueño que el programa copió son suyas** (m-25042550). Cambiar otro texto las deja
+  enteras, sin etiquetarlas ni pagarlas otra vez. Las palabras que la marca prohíbe se buscan solo en
+  el texto que cambia: una frase suya ya impresa no frena otro cambio.
+- **Las etiquetas de esas frases van dentro del tope de la pieza** (US$0,12): viajan en las dos
+  llamadas que la pieza ya hacía, y lo que cuestan sale del mismo medidor (test).
+- **El nombre del producto dice qué tiene:** es muy largo, lleva un símbolo, lleva algo que parece una
+  dirección web, o no sirve como título («Envío gratis»). Ninguno se cuenta como falta de diseño.
+- **Dos motivos que son de las palabras del dueño:** la advertencia no cabe entera en ninguna receta
+  (`warning_left_out`), o nada de lo que escribió es para un cliente (`nothing_to_tell`). Cada uno tiene
+  su aviso y, como otra versión terminaría igual, ninguno invita a intentarlo de nuevo. Si los modelos no
+  pudieron etiquetar sus frases, sí se invita. Aparte, si el nombre del producto habla de lo mismo
+  que su advertencia y no caben juntos (`name_and_warning`), se pide acortarla o cambiar el nombre.
+  El aviso de la advertencia pide revisar la publicación: el diseño de siempre no comprueba que la
+  lleve.
+- **El encargo dice quién escribió el tema** (`content_briefs.media`, claves `topic_typed` y
+  `topic_unsure`; sin migración). Lo que el dueño escribió es suyo con producto o sin él: prueba datos y
+  sus advertencias van enteras o sale el aviso. **Solo cuenta lo que dice el texto al crear la
+  publicación:** lo que borró, o no está en la tarjeta que eligió, no se imprime. Lo que propuso un ángulo,
+  o una versión de «Mejorar mi texto», no prueba nada; si el dueño la cambia, solo es suyo lo que
+  escribió. Una frase mezclada, una de la tarjeta sobre algo que él había escrito, o todo el tema de un
+  encargo anterior a esto, no prueba nada, pero una advertencia que traiga se trata como suya
+  (`creative/topic_source.py`).
+- **Una escena da el tema, no datos.** Sin foto propia, la pantalla pide «Qué se ve, dónde y cómo se
+  siente». Si los dos modelos dicen que una frase es una escena (`escena`), la pieza sale con el estilo y
+  un título sobre su asunto: las palabras que ambos copiaron de la frase, comprobadas por el código, sin
+  lo que la frase afirma («Un pan», no «Un pan sin gluten»; «Músicos», no «Cuatro músicos»). Si no consta
+  que la escribió él, el título seguro es solo la cosa: «Collar», no «Collar de oro». Si no se distingue
+  cuál es («deliciosa torta»), no hay título seguro. Los encargos y las pruebas siguen en
+  `nothing_to_tell`.
+- **Lo que el dueño escribió no se pierde sin que lo lea.** Cada frase suya termina en una de tres: (a)
+  sale en la imagen (sus palabras, juntas y en orden, en un mismo texto, sin mirar tildes, mayúsculas ni
+  puntuación: `says_whole`); (b) queda fuera en silencio solo si los dos modelos dicen lo mismo de ella, que es un encargo sin palabras que poner o una escena, y nada en ella le dice algo a un cliente (oferta, cifra, día, límite,
+  advertencia: `_says_more`); (c) en cualquier otro caso queda fuera **con un aviso** que la cita. Si los
+  modelos no coinciden, no se imprime: (c). De una frase que pudo escribir un modelo solo se avisa si le
+  dice algo a un cliente. Si la advertencia y otra frase no caben juntas, gana la advertencia. Se guarda
+  en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
+  y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador.
+  Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
+  imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
+  trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos
+  modelos la llaman escena. Y avisa de más: «No uses esa foto» lleva un «no», y «Cuatro músicos», una
+  cantidad.
+- **Las propuestas de estilo conservan su revisión** (`revision-estilo-v4`), byte por byte la que pasó
+  su examen no visto; las publicaciones y «Cambiar textos» usan la `revision-estilo-v6`.
+- **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
+  y el panel del Planificador lo dicen con un solo paso siguiente. Tienen frase propia los motivos
+  que el dueño puede resolver (no hay diseño, el precio o los datos no caben, falta el logo, el
+  recorte o una foto del estilo); los demás comparten una. Si falla una versión nueva, se lee que la
+  anterior se mantiene. El código y el detalle siguen siendo del equipo (`style_notices.py`).
+- Una imagen con estilo no muestra los avisos «no tiene colores» o «no tiene tipografía» de la marca:
+  sus colores y su letra son los del estilo.
+- **Apagado, «otra versión» de una pieza con estilo sale con el diseño de hoy y lo dice**
+  (`switched_off`): la anterior queda guardada y se puede aprobar desde sus botones «Versión 1»,
+  «Versión 2». Cuesta una lectura, y solo al pedir otra versión; una pieza nueva no lee nada. Al
+  encenderlo otra vez, la siguiente versión vuelve a tomar el estilo.
+- **«Se mantiene la versión anterior» no ofrece intentarlo de nuevo si el archivo ya no está**: la
+  causa guarda cuál falta (`brand_style:file_missing:logo`, `:cutout`, `:photo`).
+- **Dice «y no gastaste creaciones» solo donde se devuelve todo.** Un Clip y un video por partes no lo
+  dicen: sus partes tienen cobros propios, que no vuelven si se mantiene la versión anterior. Un plan sin límite
+  tampoco: ninguna pantalla le habla de creaciones.
 
 ### 2.8 El recorte del producto: dónde vive y cómo lo usan las recetas
 

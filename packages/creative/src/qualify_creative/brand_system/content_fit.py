@@ -13,6 +13,9 @@ the template draws them (``BrandStill.tsx``: ``Headline``, ``Tag``, ``bannerWidt
 A title with a least size (``legibility.min_title_px``, library v3) takes up to ``title_lines``
 lines, so its height counts too: it is added to what the rest of its stack needs.
 
+A style with no least sizes at all (library v1, a ported one) has one measure: each line of its
+title, which the template shrinks to ``_LEAST_SHARE`` of its size and no further.
+
 NOT covered, only the render gate knows: the texts of a ``body`` item (a product's description,
 which a model writes to a length of its own, and the address of the hours recipes), a font file of
 the brand and, up to v2, a stack that is too tall although each of its lines fits.
@@ -39,8 +42,10 @@ _HEIGHT = {"4:5": 1350, "1:1": 1080, "9:16": 1920}
 _STACK_SCALE = 0.85
 #: Kerning and rounding, which the width of each letter does not know.
 _MARGIN = 1.02
+#: What a title without a least size keeps of its own (``Headline``: ``size * 0.4``).
+_LEAST_SHARE = 0.4
 #: Default sizes of the items measured here (``DEFAULT_SIZE``) and gaps (``DEFAULT_GAP``).
-_SIZE = {"tag": 30, "note": 30, "body": 38, "price": 96, "flag": 84}
+_SIZE = {"headline": 112, "tag": 30, "note": 30, "body": 38, "price": 96, "flag": 84}
 #: The template's text and plain advance (``fit.ts``, ``readsAs``).
 _READ = "la crema de queso con pollo dorado y papas recien hechas"
 _PLAIN = 0.48
@@ -99,6 +104,22 @@ def _measure(face: Mapping[str, Any], weight: int, spacing: float, *, upper: boo
     return width
 
 
+def width_of(face: Mapping[str, Any], weight: int) -> Callable[[str, float], float] | None:
+    """How wide a text is in a face, as written; ``None`` for a font that is not in the list."""
+    return _measure(face, weight, face.get("letter_spacing_em") or 0, upper=False)
+
+
+def least_title(min_title_px: int) -> int:
+    """The least size of a title inside its stack, which may still shrink as a whole."""
+    return math.ceil(min_title_px / _STACK_SCALE)
+
+
+def title_height(face: Mapping[str, Any], size: float, lines: int) -> float:
+    """The most px that a title takes, with the air of its accents, its band and its label."""
+    line = _DEEP if face["family"] in _DEEP_FACES else face.get("line_height") or 0.98
+    return (lines * line * size + (lines - 1) * _LINE_AIR + _BAND + _LABEL_AIR) * _MARGIN
+
+
 def _at(content: Mapping[str, Any], path: str) -> Any:
     node: Any = content
     for key in path.split("."):
@@ -155,6 +176,35 @@ def _title_fits(width: Callable[[str, float], float], room: float, size: float) 
         return any(all(width(line, size) <= room for line in way) for way in ways)
 
     return fits
+
+
+def _split_title(text: str, how: str) -> list[str]:
+    """The lines of a title as the template splits it (``splitTitle``)."""
+    halves = [h.strip() for h in text.split("|")]
+    words = text.split()
+    if len(halves) != 2:
+        at = {"none": len(words), "last_word": max(1, len(words) - 1)}.get(how, 1)
+        halves = [" ".join(words[:at]), " ".join(words[at:])]
+    return [line for line in halves if line]
+
+
+def _shrunk_title_fits(
+    item: Mapping[str, Any], block: Mapping[str, Any], document: Mapping[str, Any]
+) -> Callable[[str], bool] | None:
+    """Whether each line of a title fits in a style that asks for no least size.
+
+    Without ``_MARGIN``: the letters of a line draw a little closer than their widths add up to,
+    and refusing a title that is drawn well is worse than drawing one the gate refuses.
+    """
+    face = document["typography"]["display"]
+    spacing = face.get("letter_spacing_em") or 0
+    width = _measure(face, face["weight"], spacing, upper=bool(face.get("uppercase")))
+    if width is None:
+        return None
+    size = _LEAST_SHARE * (item.get("size") or _SIZE["headline"])
+    room = block["box"][2] * _CANVAS * _MARGIN
+    how = ((document.get("components") or {}).get("headline") or {}).get("split") or "first_word"
+    return lambda text: all(width(line, size) <= room for line in _split_title(text, how))
 
 
 def _tag_fits(width: Callable[[str, float], float], room: float, size: float) -> Any:
@@ -220,6 +270,13 @@ def _reads_as(width: Callable[[str, float], float]) -> float:
     """How large a face reads next to a plain one, never more than 1: the template also looks at how
     tall its letters are, which this table does not know."""
     return min(1.0, math.sqrt(width(_READ, 1) / len(_READ) / _PLAIN))
+
+
+def read_size(face: Mapping[str, Any], size: float) -> float:
+    """What the template draws a description of ``size`` at (``readSize``) when the style asks for a
+    least one (``legibility.min_body_px``); a font that is not in the list keeps its size."""
+    width = width_of(face, face["weight"])
+    return size / _reads_as(width) if width else size
 
 
 def _second_price(
@@ -394,7 +451,7 @@ def content_problems(
     """Why ``recipe`` of a compiled style cannot draw ``content``; empty = its values fit.
 
     Each reason says how many characters do fit. A recipe without limits (a ported style, library
-    v1) has nothing to say.
+    v1) only speaks of its title.
     """
     problems = []
 
@@ -428,6 +485,11 @@ def content_problems(
                     check(slot, _at(content, slot), item.get("max_chars"))
                 text = _text(_at(content, slot) if slot else item.get("text"))
                 fits = _fit_of(item, block, document, content, fmt) if text else None
+                if fits and not fits(text):
+                    refuse(slot or item["type"], text, _longest(text, fits))
+            elif item["type"] == "headline":
+                text = _text(_at(content, slot) if slot else item.get("text"))
+                fits = _shrunk_title_fits(item, block, document) if text else None
                 if fits and not fits(text):
                     refuse(slot or item["type"], text, _longest(text, fits))
     return problems
