@@ -697,3 +697,20 @@ def test_payment_names_hold_their_line_while_they_fit() -> None:
     tied = templates.rows_content(Template.PAYMENTS, rows, None)["payments"]
     loose = templates.rows_content(Template.PAYMENTS, rows, None, tied=False)["payments"]
     assert tied["time0"] == "__Banco de ejemplo__" and loose["time0"] == "Banco de ejemplo"
+
+
+def test_the_number_an_ai_piece_prints_is_read_for_the_old_data_notice(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_creative.brand_system import slots  # noqa: PLC0415
+
+    from qualify_api.business_info.stale import outdated_kinds, styled_blocks  # noqa: PLC0415
+
+    slot = SimpleNamespace(kind=slots.SlotKind.CONTACT, path="contact.number")
+    monkeypatch.setattr(slots, "read_recipe", lambda *_: SimpleNamespace(slots=[slot]))
+    [block] = styled_blocks(_style(), {"content": {"contact": {"number": "+57 300"}}})
+    assert block == {"kind": "contact", "value": "+57 300"}
+    specs = [{"info_blocks": [block]}]
+    same = outdated_kinds(specs, hours=None, location=None, contact="+57 300")
+    assert not same
+    assert outdated_kinds(specs, hours=None, location=None, contact="+57 301") == {"contact"}
