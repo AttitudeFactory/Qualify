@@ -215,3 +215,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **04:24 · UX de los avisos del último paso de «Crear»: sí** (`…/m-25192166-ultimo-paso-ux.md`). Cuatro finales de texto mejorados; los aplica `aed518f61c30221b6` sobre `2df58bd8`.
 
 **04:07 (hora real; las de esta madrugada van unos minutos adelantadas) · CI de `1bf5c525` completo:** dos rojos con el mismo defecto (precio más largo en Unbounded, formas `badge` y `flag`, `product_hero.side`); todo lo demás en verde. `a3bed3070da59cebf` lo está corrigiendo.
+
+**04:12 · Rama de textos cerrada en `ec9ba754`** (los avisos nombran el botón real, «Regenerar»). La revisa `a21cb2ccb993c4e21` (`01b0161a..ec9ba754`) mientras `a3bed3070da59cebf` arregla el precio del PR #1067.
