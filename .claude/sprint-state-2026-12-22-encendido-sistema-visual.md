@@ -191,3 +191,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **03:28 · Unión en `ae2448b3`** (`feat/m-25192166-textos-y-avisos`, igual que `fix/m-25192166-texto-del-dueno`; contiene main). `a9244efe25626b40e` mira en el navegador el aviso de lo omitido.
 
 **03:31 · Examen de textos ensayado sobre `ae2448b3`** (`5b716b7b`), ningún límite de cero roto. Antes de pagar: los avisos innecesarios que la regla fuerza solo se informan y los que agregue un error del modelo son 2 como máximo por ronda (reemplaza el 6); tope propio US$3,80 (3,50 abría la prueba final por medio centavo). El gasto esperado no cambia: US$2,34–2,77 en total.
+
+**03:36 · Revisión de `ae2448b3`** (`…/m-25192166-texto-del-dueno-revision-2.md`): PR sí; examen pagado después de dos arreglos pequeños en `style_units.py` (frases del dueño que se pierden sin aviso). Los hace `aed518f61c30221b6` (sonnet), con el aviso que debe irse cuando el dueño lo atiende.
