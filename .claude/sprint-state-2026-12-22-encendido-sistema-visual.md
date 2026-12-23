@@ -590,3 +590,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **15:40 · Pantallas de datos `224b4ba7`**: el caso sin salida, el doble toque, el enlace como forma de pago y el nombre en «Revisar publicación» corregidos; 12.056 pruebas pasan. Quinta revisión en `a85517667c72fb9d1`; después navegador (`a9244efe25626b40e`, tras Contacto y Menú) y UX con capturas.
 
 **15:43 · m-25397970 rehecho** `cb50d668`: regla acotada, la corrección nunca empeora la pieza, sin aviso de más; solo L28 cambia frente a main. Segunda revisión en `a21cb2ccb993c4e21`; navegador (`horas-2`) tras Contacto y Menú.
+
+**15:48 · Pantallas `224b4ba7`, 5.ª revisión: todavía no**, por una sola cosa: un nombre de pago ya guardado con números no dejaba cambiar sus otros datos. Se corrige con otros tres detalles del mismo formulario en `a62755bde89d61696`. Lo demás, aprobado.
