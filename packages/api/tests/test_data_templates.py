@@ -854,11 +854,22 @@ def _assert_whole_and_drawable(
     dishes: list[templates.Dish], capacity: int, long_names: bool = False
 ) -> None:
     pages = templates.menu_pages(dishes, capacity, long_names=long_names)
+    evened = templates.evened_pages(dishes, pages, capacity, long_names=long_names)
+    if evened:
+        assert len(evened) == len(pages)
+        _assert_pages(dishes, evened, capacity)
+    _assert_pages(dishes, pages, capacity)
+
+
+def _assert_pages(
+    dishes: list[templates.Dish], pages: tuple[tuple[templates.Row, ...], ...], capacity: int
+) -> None:
     assert [line for page in pages for row in page for line in row.lines] == [
         dish.line for dish in dishes
     ]
     look = drawable_document(_style())
     for rows in pages:
+        assert all(row.lines for row in rows)  # no title alone
         assert sum(len(row.lines) + bool(row.label) for row in rows) <= capacity
         document = templates.styled_document(look, Template.MENU, "4:5", rows=rows)
         [recipe] = document["recipes"].values()
@@ -881,3 +892,17 @@ def test_random_menus_lose_no_dish() -> None:
         ]
         capacity = random_.choice(templates.MENU_CAPACITIES)
         _assert_whole_and_drawable(dishes, capacity, long_names=False)
+
+
+def test_a_last_page_of_one_or_two_shares_evenly_without_more_pages() -> None:
+    dishes = [templates.Dish(f"C{n}", f"Plato {n}") for n in range(5)]
+    pages = templates.menu_pages(dishes, 12)
+    evened = templates.evened_pages(dishes, pages, 12)
+    assert [len(page) for page in pages] == [4, 1]
+    assert [len(page) for page in evened] == [3, 2]
+
+    plain = [templates.Dish("Otros", f"Plato {n:02d}") for n in range(13)]
+    evened = templates.evened_pages(plain, templates.menu_pages(plain, 12), 12)
+    assert [len(page[0].lines) for page in evened] == [7, 6]
+    enough = [templates.Dish("Otros", f"Plato {n:02d}") for n in range(15)]
+    assert templates.evened_pages(enough, templates.menu_pages(enough, 12), 12) is None

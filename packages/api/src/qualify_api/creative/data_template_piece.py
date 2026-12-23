@@ -336,10 +336,13 @@ def _menu_drawn(
     with larger letters, if every page takes them."""
     least = templates.MENU_SIZES[0]
     # a line a dish, or two for a long name, at each capacity; the fewest pages first
-    paginations = dict.fromkeys(
-        templates.menu_pages(menu.dishes, capacity, long_names=long_names)
-        for capacity, long_names in product(templates.MENU_CAPACITIES, (False, True))
-    )
+    paginations: dict[tuple[tuple[templates.Row, ...], ...], None] = {}
+    for capacity, long_names in product(templates.MENU_CAPACITIES, (False, True)):
+        pages = templates.menu_pages(menu.dishes, capacity, long_names=long_names)
+        evened = templates.evened_pages(menu.dishes, pages, capacity, long_names=long_names)
+        if evened:  # tried before the lopsided one, which has as many pages
+            paginations[evened] = None
+        paginations[pages] = None
     for pages in sorted(paginations, key=len):
         if len(pages) > templates.MAX_PAGES:
             return Unavailable("menu_too_long")
