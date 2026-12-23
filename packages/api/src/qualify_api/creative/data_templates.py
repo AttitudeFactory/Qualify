@@ -180,7 +180,13 @@ _COLUMN_ROWS = 4
 #: What a payment link, an e-mail or a key looks like, whatever its domain: a dot with no
 #: spaces joining two words, one of them of two or more («S.A.» and «C.A.» are not).
 _DOTTED = re.compile(r"[^\W_]{2}\.[^\W_]|[^\W_]\.[^\W_]{2}")
-_SLASHED_NAMES = re.compile(r"(?<!\w)(debito/credito|credito/debito|24/7)(?!\w)")
+_ALL_HOURS = re.compile(r"(?<!\w)24/7(?!\w)")
+#: «Visa/Mastercard»: a bar between two words of letters.
+_BETWEEN_WORDS = re.compile(r"[^\W\d_] */ *(?=[^\W\d_])")
+#: What passes for a dot or an «@»: other scripts' stops, «(at)», «[.]», a dot spaced out.
+_STOPS = re.compile(r"[\u3002\uff61\u2024\ufe52]|[\[(] *\. *[\])]|(?<=\w)[·∙⋅•](?=\w)")
+_AT = re.compile(r"[\[({] *at *[\])}]", re.IGNORECASE)
+_SPACED_DOT = re.compile(r"\s+\.\s*")
 _SPOKEN_NUMBERS = frozenset(
     "cero uno un una dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce "
     "quince dieciseis diecisiete dieciocho diecinueve veinte veintiun veintiuno veintidos "
@@ -201,12 +207,18 @@ def printable_name(name: str) -> bool:
     nor link: judged by its shape. Refused whole, never cut."""
     plain = unicodedata.normalize("NFKC", name)
     plain = "".join(c for c in plain if unicodedata.category(c) != "Cf")
+    plain = _SPACED_DOT.sub(".", _AT.sub("@", _STOPS.sub(".", plain)))
     bare = "".join(
         c for c in unicodedata.normalize("NFD", plain.casefold()) if not unicodedata.combining(c)
     )
     if not any(c.isalnum() for c in plain) or "@" in plain or _DOTTED.search(plain):
         return False
-    if "/" in _SLASHED_NAMES.sub("", bare):
+    slashed = _ALL_HOURS.sub("", bare)
+    if "/" in slashed and (
+        len(_BETWEEN_WORDS.findall(slashed)) != slashed.count("/")
+        or "." in slashed
+        or any(c.isnumeric() for c in slashed)
+    ):
         return False
     if sum(unicodedata.numeric(c, None) is not None for c in plain) >= 6:
         return False
