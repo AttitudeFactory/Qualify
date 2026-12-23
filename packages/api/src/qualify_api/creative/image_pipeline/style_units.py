@@ -131,6 +131,19 @@ _WRITES = re.compile(
 )
 #: the photo itself: with one of them a «no» is about what it shows («sin personas en la foto»)
 _THE_PHOTO = re.compile(r"\b(?:fotos?|fotografias?|imagen|imagenes|fondos?|escenas?)\b")
+_WRITES_NOTHING = re.compile(rf"\b(?:no|nunca|ni|tampoco|sin) (?:{_WRITES.pattern})")
+#: an instruction and not a fact: «Que no salga gente», «Sin flores», «No pongas flores»
+_AN_ORDER = re.compile(
+    r"^\W*(?:que|sin)\b|\b(?:no|nunca|ni|tampoco) (?:se |le |lo |la )?"
+    r"(?:salgan?|aparezcan?|vean?|muestr\w+|pon(?:gan?|gas|gamos))\b"
+)
+#: how an order to write begins, that nobody says to a customer («Que en la foto se lea …»), and the
+#: words to write when nothing else goes with them: after a colon, between quotes, or a sentence
+#: with its capital
+_BE_WRITTEN = re.compile(
+    r"\W*que (?:(?:en|sobre) (?:la|el) \w+ )?(?:se lean?|digan?|pongan?)\b", re.IGNORECASE
+)
+_TO_WRITE = re.compile(r"(?:[^:«“\"]*:)?\s*(?:[«“\"]([^»”\"]+)[»”\"]\W*|([^«“\"]+))")
 
 UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
@@ -521,10 +534,11 @@ class Group:
     apart: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
 
     def is_an_instruction(self, part: str) -> bool:
-        """Whether a part is quoted, whole, only because an order or a scene with a «no» is never
-        left out in silence (`_denies`): it may well be for nobody but us. The words that an order
-        asks to write are for the customer."""
-        return part in self.asked_of_us and part not in self.says and _denies(part)
+        """Whether a part that is quoted whole is an order or a scene, or private, for every label,
+        with a «no» or about the photo itself: it may well be for nobody but us, and goes in its own
+        notice. The words that an order asks to write are for the customer."""
+        ours = part in self.asked_of_us and part not in self.says
+        return ours and (_denies(part) or is_of_the_photo(part))
 
     @property
     def in_doubt(self) -> bool:
@@ -683,13 +697,16 @@ class Reading:
     def denied(self, texts: Iterable[str]) -> list[tuple[Group, str]]:
         """What `unsaid` quotes of the sentences for us with a «no» (`_denies`): whatever the
         models and our lists read in them, none is left out in silence."""
+
+        def told(g: Group, part: str) -> bool:
+            return _denies(part) and g.is_an_instruction(part)
+
         return [
             (g, part)
             for i, quoted in self.unsaid(texts).items()
             for g in [self.groups[i]]
             for part in quoted
-            if g.is_an_instruction(part)
-            or (part in g.says and any(map(g.is_an_instruction, g.asked_of_us)))
+            if told(g, part) or (part in g.says and any(told(g, one) for one in g.asked_of_us))
         ]
 
     def keeps_back(self, texts: Iterable[str]) -> bool:
@@ -957,6 +974,51 @@ def _denies(part: str) -> bool:
     return bool(NEGATIONS.intersection(_words(part))) and not about
 
 
+def is_of_the_photo(text: str) -> bool:
+    """Whether a sentence speaks of what the photo shows and asks for no words: «No pongas flores de
+    fondo» asks for none."""
+    plain = _WRITES_NOTHING.sub(" ", normalise(text))
+    shows = _THE_PHOTO.search(plain) or any(map(_SHOWS.search, _beginnings(plain)))
+    return bool(shows) and not _WRITES.search(plain)
+
+
+def asks_for_the_photo(text: str) -> bool:
+    """Whether a sentence is written as an instruction about the photo, whatever the models said of
+    it: it is quoted after all the others. «No incluye los muebles de la foto» is not one: it may be
+    a limit, and goes in its place."""
+    return is_of_the_photo(text) and bool(_AN_ORDER.search(normalise(text)))
+
+
+def _beginnings(plain: str) -> list[str]:
+    words = plain.split()
+    return [" ".join(words[:end]) for end in range(1, len(words) + 1)]
+
+
+def _to_write(part: str) -> str | None:
+    """The words that a sentence asks to write, when a model took it for one for the customer («Que
+    se lea No apto para niños»); "" when they cannot be told apart for sure («Que se lea bien el
+    precio»), and None when it asks for none."""
+    order = _BE_WRITTEN.match(part)
+    if not order:
+        return None
+    words = _TO_WRITE.fullmatch(part[order.end() :].strip())
+    said = next(filter(None, words.groups()), "").strip() if words else ""
+    return said if said[:1].isupper() else ""
+
+
+def _without_the_order(group: Group) -> Group:
+    """A group that would be printed as it is, with only the words to write of each of its
+    sentences that ask for them; closed, so quoted, when one of those cannot be told apart."""
+    if not (group.typed and group.readable):
+        return group
+    asked = {part: said for part in group.parts if (said := _to_write(part)) is not None}
+    if not all(asked.values()):
+        return replace(group, readable=False)
+    if not asked:
+        return group
+    return replace(group, parts=tuple(asked.get(part, part) for part in group.parts))
+
+
 def _are_all_of(asked: Sequence[str], part: str) -> bool:
     """Whether the words that an order asks to write are all that it says after asking: nothing is
     left after them, or they are between quotes."""
@@ -1146,7 +1208,7 @@ def read_units(
         if needs and groups and groups[-1].typed is unit.typed:
             groups[-1] = _together(groups[-1], found.pop(0))
         groups += found
-    return Reading(tuple(groups), words)
+    return Reading(tuple(map(_without_the_order, groups)), words)
 
 
 def _of_a_sentence(
@@ -1163,13 +1225,14 @@ def _of_a_sentence(
     alone = _warning_alone(whole, clauses) if private else ""
     doubted = (private and not alone) or all(g.perhaps for g in warned)
     denied = [part for g in every for part in g.asked_of_us if _denies(part)]
+    of_photo = any(map(is_of_the_photo, (part for g in every for part in g.asked_of_us)))
     if private and denied and not alone:  # nothing private is offered for the publication
         alone = ", ".join(denied)
     one = replace(
         reduce(_together, every),
         parts=(whole,),
         ours=(whole,) if all(g.ours for g in every) else (),
-        asked_of_us=(whole,) if denied and all(g.ours for g in every) else (),
+        asked_of_us=(whole,) if (denied or of_photo) and all(g.ours for g in every) else (),
         perhaps=(whole,) if warned and doubted else (),
         quotes={whole: alone} if alone else {},
         apart={} if warned or private else _read_apart(whole, every),
