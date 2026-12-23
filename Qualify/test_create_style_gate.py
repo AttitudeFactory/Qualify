@@ -139,7 +139,9 @@ async def test_the_way_back_and_the_new_visit_read_again(monkeypatch: pytest.Mon
         ("clip_images", [{"key": "k"}]),
         ("media_product_keys", ["k"]),
         ("media_background_key", "k"),
-        ("carousel_slides", [{"source": "generated", "prompt": "Arepas"}]),
+        ("carousel_slides", [{"source": "generated", "scene": "Arepas"}]),
+        ("carousel_slides", [{"source": "generated", "photo_key": "k"}]),
+        ("carousel_slides", [{"source": "existing", "key": "k"}]),
     ],
 )
 def test_anything_the_owner_put_is_said_to_be_kept(name: str, value: object) -> None:
@@ -157,6 +159,18 @@ def test_leaving_keeps_the_same_things_as_going_to_choose(written: str) -> None:
     assert state.create_resume_pending is bool(written)
     state.choose_style_first()
     assert state.create_resume_pending is bool(written)
+
+
+@pytest.mark.parametrize("on", [True, False])
+def test_choosing_carousel_alone_leaves_nothing_to_resume(on: bool) -> None:
+    state = _image(on=on)
+    state.choose_category("carousel")
+    assert state.carousel_slides  # the three empty ones
+    state.save_for_later()
+    assert not state.create_resume_pending
+    state.set_slide_field(0, "scene", "Sobre la mesa")
+    state.save_for_later()
+    assert state.create_resume_pending
 
 
 def test_the_other_formats_show_the_list_from_its_start() -> None:

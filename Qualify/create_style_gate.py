@@ -83,7 +83,12 @@ class StyleGate(rx.State, mixin=True):
             self.selected_product_id
             or written
             or photos
-            or self.carousel_slides  # empty until the owner adds one
+            # «Carrusel» opens with empty slides: only words or a picture count
+            or any(
+                slide.get(field, "").strip()
+                for slide in self.carousel_slides
+                for field in ("scene", "photo_key", "key", "guide_key", "ref_key")
+            )
             or self.source_pins
         )
 

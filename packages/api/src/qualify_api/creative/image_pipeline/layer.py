@@ -7,7 +7,7 @@ carousel is ONE call with its N photos that returns the N layers, so the slides 
 written together (one story: cover, body, closing — catalog §6) and the photo tokens are
 paid once. Estimated [H] US$0.01-0.02 and 3-8 s per photo (m-25017292 measures).
 
-**Model:** Claude Sonnet 5.5 at low effort (`LAYER_MODEL`): ADR 49 §2.5 prices the layer on
+**Model:** Claude Sonnet 5.6 at low effort (`LAYER_MODEL`): ADR 49 §2.5 prices the layer on
 Sonnet, it reads images, and it is the house's current Sonnet (`context_ai`). It thinks,
 so — the house rule of `claude_tools` — the tool is offered with `tool_choice: auto` and
 the answer must call it (one nudge); no sampling parameters are sent.
@@ -95,7 +95,7 @@ LAYER_SWITCH_ENV = "QUALIFY_IMAGE_LAYER"
 #: `QUALIFY_HASHTAG_WEEKLY_TENANTS`. Empty or unset = nobody; an entry that is not a UUID is
 #: skipped and logged by count (a typo never turns it on for anyone).
 LAYER_TENANTS_ENV = "QUALIFY_IMAGE_LAYER_TENANTS"
-LAYER_MODEL = ModelConfig("claude-sonnet-5-5", effort="low")
+LAYER_MODEL = ModelConfig("claude-sonnet-5-6", effort="low")
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger's prompt version).
 #: v1: CAPA-001; v2: CAPA-002; v3: per-piece slot table (CAPA-003); v4: review wording
 #: (no «nuevo horario» example, «escribe corto», blocks per photo); v5: a priced single

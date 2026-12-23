@@ -24,6 +24,7 @@ from typing import Any
 from qualify_shared import observability
 
 from qualify_api.claude_tools import (
+    SCHEMA_FAILED_STOP_REASON,
     Attribution,
     CallStats,
     ClaudeToolError,
@@ -110,6 +111,11 @@ class ClaudeReplyDraftProvider:
             raise ClaudeToolError(f"{self._config.model_id} refused the draft")
         if response.stop_reason == "max_tokens":
             raise ClaudeToolError(f"{self._config.model_id} hit max_tokens={MAX_TOKENS}")
+        if response.stop_reason == SCHEMA_FAILED_STOP_REASON:
+            raise ClaudeToolError(
+                f"{self._config.model_id} answer did not match the schema "
+                f"({SCHEMA_FAILED_STOP_REASON})"
+            )
         text = "".join(
             block.text for block in response.content if getattr(block, "type", None) == "text"
         ).strip()

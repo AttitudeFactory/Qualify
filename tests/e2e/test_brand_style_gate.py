@@ -189,7 +189,10 @@ def _fits(page) -> tuple[float, float]:  # noqa: ANN001
     under = page.evaluate(
         "() => Math.min(innerHeight, ...[...document.querySelectorAll("
         "'.q-step-foot, .q-tabbar, .q-bottom-bar, nav')].map(e => e.getBoundingClientRect())"
-        ".filter(r => r.height > 0 && r.height < 300 && r.top > innerHeight / 2).map(r => r.top))"
+        ".filter(r => r.height > 0 && r.height < 300 && r.top > innerHeight / 2).map(r => r.top),"
+        # the panel cuts its content above the footer
+        " ...[...document.querySelectorAll('main.q-panel')].map(e => e.getBoundingClientRect())"
+        ".filter(r => r.height > 0).map(r => r.bottom))"
     )
     return bottom["y"] + bottom["height"], under
 

@@ -37,7 +37,7 @@ from ..claude_tools import (
 )
 from .repository import fold
 
-CAPTION_MODEL = ModelConfig("claude-haiku-4-5")
+CAPTION_MODEL = ModelConfig("claude-haiku-5-5")
 SUGGEST_TOOL = "sugerir_hashtags"
 KINDS: tuple[str, ...] = ("popular", "nicho", "marca")
 MAX_PICKS = 12

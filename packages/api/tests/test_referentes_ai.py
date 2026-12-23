@@ -144,7 +144,7 @@ def test_the_answer_comes_back_per_account_and_only_for_what_was_asked() -> None
     assert stats.model_id == REVIEW_MODEL and stats.tool_calls == 1
 
     request = client.calls[0]
-    assert (REVIEW_MODEL, REVIEW_EFFORT) == ("claude-sonnet-5", "low")  # the eval's choice
+    assert (REVIEW_MODEL, REVIEW_EFFORT) == ("claude-sonnet-5-6", "low")
     assert request["model"] == REVIEW_MODEL
     # a thinking model gets `auto`; the module checks the tool was called
     assert request["tool_choice"] == {"type": "auto"}
