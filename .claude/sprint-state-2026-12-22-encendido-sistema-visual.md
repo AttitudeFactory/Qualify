@@ -757,3 +757,8 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 1. Una nota que solo un modelo llama privada podía llegar al redactor de hoy (llegaba al pedido; no se demostró que se imprimiera).
 2. Otra versión de una pieza ya con estilo quedaba bloqueada. **Decidido:** conserva el estilo, con título y aviso, como hoy en main.
 - Corrige `a62755bde89d61696` (programador, sonnet) en la misma rama; también advertencias marcadas «cliente», frases sin final y el ADR. Después, revisión corta y prueba pagada.
+
+**HALLAZGO (gratis, comprobado por el coordinador): la parte A no generaliza.** La regla nueva puede abrirse en 0 de las 20 ideas nuevas (6 de 6 en las viejas): las listas de palabras aprendieron los ejemplos. **La prueba pagada no se lanzó.** Protocolo escrito antes: decisión 62, `7a41ba4c`, US$0,23–0,36.
+- La parte B se conserva; dos defectos en corrección (`a62755bde89d61696`).
+- **Cambio de enfoque decidido:** los modelos señalan el nombre y el mensaje dentro de la frase; el código comprueba que son palabras literales y completas; un segundo modelo confirma con preguntas cerradas. Propuesta en curso (`acbe438fe64c9ed26`, opus), sin código ni gasto. Alternativa: publicar solo B.
+- Las 20 ideas siguen sin leerse por el coordinador ni por quien construye (solo se conoce el conteo).
