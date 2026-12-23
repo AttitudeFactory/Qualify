@@ -1179,11 +1179,11 @@ def _booking(measures: str, split: str, model: ModelConfig = CHECK_MODEL) -> str
 
 def measured(purse: Purse, measures: str) -> Decimal | None:
     """What a text or a piece cost on dev on average: what the ledger booked, repairs included."""
-    booked = purse.booked(_booking(measures, "dev"))
-    if not booked:  # judged again by new code: the price is that of the code that paid
-        now = code_of(measures)
-        paid = [n for n in purse.notes("veredicto") if n["codigo"] == now and "pagado_con" in n]
-        booked = purse.booked(f"{measures} dev {paid[-1]['pagado_con']} ") if paid else []
+    booked, now = purse.booked(_booking(measures, "dev")), code_of(measures)
+    # judged again by new code: what the code that paid was charged counts too
+    paid = [n for n in purse.notes("veredicto") if n["codigo"] == now and "pagado_con" in n]
+    if paid and paid[-1]["pagado_con"] != now:
+        booked += purse.booked(f"{measures} dev {paid[-1]['pagado_con']} ")
     return sum(booked, Decimal(0)) / len(booked) if booked else None
 
 
@@ -1423,13 +1423,19 @@ class _Free:
 def _ideas_report(rows: list[dict[str, Any]], out: Path, seed: str) -> dict[str, Any]:
     ideas.reading_sheet(rows, out)
     labels = {"etiquetas": ideas.labels_report(rows), "avisos": ideas.notices_report(rows)}
-    return {"seed": seed, **labels, "layers": report(rows)}
+    found = {"seed": seed, **labels, "layers": report(rows)}
+    ran = json.loads((out / "corrida.json").read_text("utf-8"))
+    if "pagado_con" in ran:  # scored again (`rescore_ideas`), also when the rest is paid later
+        found["pagado_con"] = ran["pagado_con"]
+        found["por_leer"] = ideas.keep_marks(out.parents[1] / IDEAS, out)
+    return found
 
 
 def rescore_ideas(out: Path, styles: Path) -> tuple[Path | None, str]:
     """Free, dev: the ideas of `out` written again by today's code (sentences, checker, rules,
     notices), with the raw answers that were paid for (`crudo.jsonl`). Nothing is sent: a request
-    that nobody paid for leaves its idea without an answer, and the run incomplete. `out` stays as
+    that nobody paid for leaves its idea without an answer, and the run incomplete: the paid command
+    over the new folder asks only for those. `out` stays as
     it is: the result is another folder, for `--etiquetas --veredicto`. What the blind reader marked
     goes with each piece that says the same and tells the owner the same; any other one is read
     again. Returns the folder, or None and why it cannot."""
@@ -1467,13 +1473,13 @@ def rescore_ideas(out: Path, styles: Path) -> tuple[Path | None, str]:
     start = {**ran, "versions": versions, "pagado_con": paid}
     (to / IDEAS / "corrida.json").write_text(json.dumps(start), "utf-8")
     failed = sum(bool(row["error"]) for row in rows)
-    found = {"versions": versions, "complete": not failed, "spent_usd": 0.0, "pagado_con": paid}
+    (to / crudo.RAW).write_bytes((out / crudo.RAW).read_bytes())
+    found = {"versions": versions, "complete": not failed, "spent_usd": 0.0}
     found |= {"rows": len(rows), "errors": failed}
     found |= _ideas_report(rows, to / IDEAS, ran["seed"])
     text = json.dumps(found, ensure_ascii=False, indent=2)
     (to / IDEAS / "report.json").write_text(text, "utf-8")
-    again = ideas.keep_marks(before, to / IDEAS)
-    return to, f"to be read again: {', '.join(again) or 'none'}"
+    return to, f"to be read again: {', '.join(found['por_leer']) or 'none'}"
 
 
 def _rescore_ideas(out: Path | None, styles: Path, split: str) -> int:

@@ -295,7 +295,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     A sigan como están, dev y test fallan por esas frases, y como test pide que las ideas de dev pasen, test no abre. Eso lo decide quien aprueba el examen, no quien mide.
 42. **Las ideas se vuelven a puntuar gratis** con `--repuntuar --etiquetas --out <dev>`: el código de hoy (frases, revisor, comparación, avisos) escribe otra vez cada idea con las
     respuestas crudas ya pagadas (`crudo.jsonl`), sin llamar a un modelo. Si una petición cambió, esa idea queda sin respuesta y la corrida incompleta: hay que pagarla. Deja otra
-    carpeta, con las marcas del lector solo en las piezas que dicen lo mismo, y con ella va `--etiquetas --veredicto`. Test nunca se vuelve a puntuar.
+    carpeta, con las marcas del lector solo en las piezas que dicen lo mismo, y con ella va `--etiquetas --veredicto`. Test nunca se vuelve a puntuar. El comando pagado sobre esa
+    carpeta pide solo las ideas que quedaron sin respuesta. Las afirmaciones junto a una advertencia se revisan gratis con `advertencias.py [--revisor <dev>/diagnostico]`: 0 sin ella.
 
 ### Las ideas con etiquetas
 

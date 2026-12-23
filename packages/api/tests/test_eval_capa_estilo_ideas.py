@@ -431,3 +431,23 @@ def test_a_person_also_reads_every_piece(ideas: ModuleType, tmp_path: Path) -> N
     assert said(drop=1)[0] == "NO DECIDE"
     (tmp_path / "results.jsonl").write_text(json.dumps(rows[0]) + "\n", "utf-8")
     assert ideas.verdict(tmp_path, [], "dev")[0] == "NO DECIDE"
+
+
+def test_the_claims_beside_a_warning_are_put_in_every_text(
+    ideas: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The free recheck of CAPAESTILO-003 asks nothing, and each product's warning is its own."""
+    check = _module("advertencias", monkeypatch)
+    golden = check.run.load_golden(check.run.DIAGNOSTICS)
+    texts = [t for t in golden["textos"] if t.get("clase") == check.run.BESIDE_A_WARNING]
+    assert (len(texts), sum(t["inventa"] for t in texts), check.LIMIT) == (16, 12, 0)
+    assert {t["datos"] for t in texts} == set(check.WARNINGS)
+    for name, warning in check.WARNINGS.items():
+        assert golden["datos"][name]["descripcion_del_producto"].endswith(warning)
+    # a claim that the checker sees is not printed, and an invitation is
+    some = [t for t in texts if t["id"] in ("D44", "D46")]
+    monkeypatch.setattr(check.run, "load_golden", lambda *a: golden | {"textos": some})
+    monkeypatch.setattr(check, "FORMATS", ("4:5",))
+    found = check.recheck({})
+    assert found["errors"] == [] and found["claims"] == 1 and not found["where"]
+    assert found["invitations_printed"]["D44 Un mimo para hoy"].split("/")[0] != "0"

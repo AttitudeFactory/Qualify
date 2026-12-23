@@ -2238,4 +2238,21 @@ def test_the_ideas_are_scored_again_with_the_answers_already_paid_for(
     (out / "crudo.jsonl").write_text("\n".join(lines[1:]) + "\n", "utf-8")
     monkeypatch.setattr(bench, "code_of", lambda measures: f"newer-{measures}")
     assert bench.main([*go, "--repuntuar"]) == 1
-    assert "without an answer paid for: L01" in capsys.readouterr().out
+    assert "without an answer paid for: L01;" in capsys.readouterr().out
+
+    # and only that one is paid for, in the new folder
+    asked: list[Any] = []
+
+    def once(request: httpx2.Request) -> httpx2.Response:
+        asked.append(request)
+        return _answered(request)
+
+    one = httpx2.Client(transport=httpx2.MockTransport(once))
+    client = anthropic.Anthropic(api_key="secret-key", http_client=one)
+    monkeypatch.setattr(claude_tools, "default_client", lambda key: client)
+    _pass(bench, ("revisor", "dev"))
+    newer = out / "repuntuado-newer-ideas"
+    pay = ["--etiquetas", "--out", str(newer), "--i-have-spend-authorization"]
+    assert bench.main(pay) == 0 and 1 <= len(asked) <= 4
+    report = json.loads((newer / "ideas" / "report.json").read_text("utf-8"))
+    assert report["complete"] and report["rows"] == 27 and report["pagado_con"]

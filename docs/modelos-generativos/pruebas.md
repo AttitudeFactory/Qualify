@@ -82,6 +82,11 @@ Las dos frases de L26 se contaron a mano: el informe la deja en `sin_etiquetas` 
   ese código, las 12 afirmaciones de la clase `aviso` se ponen, gratis y con modelos de mentira, en cada hueco de texto de cada receta de producto de cada estilo del examen. El lector
   de mentira contesta de dos maneras: lo que Haiku contestó de verdad, y `invitacion` a todo. **Límite: 0 afirmaciones impresas sin la advertencia entera en la misma pieza.** Las 4
   invitaciones de verdad se cuentan aparte, sin límite: dicen cuánto se pierde.
+- **La revisión gratis está lista** (`advertencias.py`) y con el código de hoy repite lo medido: salen sin la advertencia **6 de 12** con lo que contestó Haiku y **8 de 12** si a todo
+  lo llama invitación, en 3.328 piezas de mentira y sin errores. Las 4 invitaciones salen en la mitad de sus piezas. Con el código de hoy, entonces, **no pasa**.
+- **Lo que habría que pagar cuando esté el arreglo [H]:** solo las ideas cuya petición cambie; la lista exacta la da `--repuntuar --etiquetas`, gratis, cuando el arreglo esté
+  publicado. L12 sola, ~US$0,01. Si cambian también las nueve con una advertencia (L05 a L10, L15, L23 y L27), ~US$0,09. Si cambian todas, ~US$0,22. Quedan US$3,07 de US$3,80.
+  Se paga sobre la carpeta repuntuada, que conserva las demás respuestas y sus marcas; las piezas que digan otra cosa las lee otra vez el lector a ciegas.
 
 ---
 <a id="estilomarca-003"></a>
