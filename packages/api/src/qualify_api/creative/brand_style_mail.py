@@ -66,10 +66,7 @@ def send_ready_mail(
         reads = reads or PostgresStyleMailReads()
         if reads.chosen(one.tenant_id, one.brand_id, [s.version_id for s in one.accepted]):
             return False
-        to = None
-        for auth_user_id, email in reads.owners(one.tenant_id):
-            if to := verify(auth_user_id, email):
-                break
+        to = _first_confirmed(reads.owners(one.tenant_id), verify, one)
         if to is None:
             logger.info("brand_style_mail.no_recipient tenant=%s round=%s", one.tenant_id, one.id)
             return False
@@ -94,6 +91,25 @@ def send_ready_mail(
         return False
     logger.info("brand_style_mail.sent tenant=%s round=%s", one.tenant_id, one.id)
     return True
+
+
+def _first_confirmed(
+    owners: Sequence[tuple[UUID, str]], verify: Verifier, one: StyleRound
+) -> str | None:
+    """The first confirmed address; an owner who cannot be checked is passed over."""
+    for auth_user_id, email in owners:
+        try:
+            if confirmed := verify(auth_user_id, email):
+                return confirmed
+        except Exception as exc:  # noqa: BLE001 — the next owner may still receive it
+            logger.warning(
+                "brand_style_mail.owner_unverified tenant=%s round=%s user=%s error_type=%s",
+                one.tenant_id,
+                one.id,
+                auth_user_id,
+                type(exc).__name__,
+            )
+    return None
 
 
 def _has_style(reads: StyleMailReads, one: StyleRound) -> bool:

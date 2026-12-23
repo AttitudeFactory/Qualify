@@ -860,6 +860,18 @@ def test_a_settled_round_is_history(brand: UUID) -> None:
     assert REPO.get(TENANT, done.id) == done
 
 
+def _member(tenant: UUID, role: str) -> UUID:
+    """A member with a login; returns its auth user id."""
+    auth = uuid4()
+    with admin_session() as session:
+        email = f"{auth.hex}@example.com"
+        user = User(tenant_id=tenant, auth_user_id=auth, email=email, display_name="Equipo")
+        session.add(user)
+        session.flush()
+        session.add(TenantMember(tenant_id=tenant, user_id=user.id, role=role))
+    return auth
+
+
 def test_the_email_reads_only_its_own_business(brand: UUID) -> None:
     """m-25389269: the reads of the «options ready» email go through RLS."""
     stand = Stand()
@@ -883,6 +895,11 @@ def test_the_email_reads_only_its_own_business(brand: UUID) -> None:
     )
     assert [m.to for m in outbox.sent] == [address]
     assert (login, address) in reads.owners(TENANT)
+    agent = _member(TENANT, "agent")
+    _brand(OTHER)
+    stranger = _member(OTHER, "owner")
+    found = {auth for auth, _email in reads.owners(TENANT)}
+    assert login in found and not found & {agent, stranger}
     assert reads.business(TENANT, brand)
     with pytest.raises(NoResultFound):
         reads.business(other, brand)

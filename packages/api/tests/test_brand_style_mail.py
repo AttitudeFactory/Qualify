@@ -12,6 +12,7 @@ import pytest
 from packages.api.tests import test_brand_style_rounds as offline
 
 from qualify_api.creative import brand_style_mail as sender
+from qualify_api.creative import brand_style_round_ai as ai
 from qualify_api.creative import brand_style_rounds as br
 from qualify_api.mail import FakeMailer, MailError, OutgoingMail
 from qualify_api.mail.brand_style import options_ready_mail
@@ -128,6 +129,38 @@ def test_a_failed_round_sends_nothing(world: offline.World, mail: Mail) -> None:
     world.ask()
     assert world.work().status == br.FAILED
     assert not mail.sent
+
+
+@pytest.mark.parametrize("second_confirmed", [True, False])
+def test_an_owner_who_cannot_be_checked_does_not_stop_the_next(
+    world: offline.World,
+    mail: Mail,
+    caplog: pytest.LogCaptureFixture,
+    second_confirmed: bool,
+) -> None:
+    second = (uuid4(), "socio@example.com")
+    mail.reads.people = [OWNER, second]
+
+    def verify(user: UUID, email: str) -> str | None:
+        if user == OWNER[0]:
+            raise OSError(f"identity down for {email}")
+        return email if second_confirmed else None
+
+    world.executor._notify = partial(world.executor._notify, verify=verify)
+    world.ask()
+    with caplog.at_level(logging.INFO):
+        assert world.work().status == br.READY
+    assert [m.to for m in mail.sent] == ([second[1]] if second_confirmed else [])
+    assert "brand_style_mail.owner_unverified" in caplog.text and "OSError" in caplog.text
+    assert OWNER[1] not in caplog.text
+
+
+def test_the_production_executor_sends_the_email(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qualify_shared.objects import config, s3
+
+    monkeypatch.setattr(config.R2Settings, "from_env", classmethod(lambda _cls: None))
+    monkeypatch.setattr(s3, "R2ObjectStore", lambda _settings: None)
+    assert ai.production_round_executor()._notify is sender.send_ready_mail
 
 
 def test_a_sender_that_fails_leaves_the_round_ready_and_logs_no_address(
