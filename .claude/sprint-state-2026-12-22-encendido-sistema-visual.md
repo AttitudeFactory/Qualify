@@ -487,3 +487,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:55 · PR 1076 corregido** (`72b4859f`): el límite ya no espera detrás de la indicación sobre la foto. Código en `a21cb2ccb993c4e21`, navegador (casos 1, 2, 6 y 7) en `a9244efe25626b40e` (deja `eval-out/avisos-2/INFORME.md`).
 
 **12:48 · PR 1077 FUSIONADO** (`8062ffc9`), despliegue en curso. Al terminar bien: comprobar sitio, disco y diez contenedores, y pasar m-25397510 y m-25397511 a Done (`1188916`).
+
+**12:56 · PR 1077 EN PRODUCCIÓN** (`8062ffc9`): despliegue bien 12:55, sitio 200, diez contenedores sin errores ni reinicios, disco 53 %. m-25397510 y m-25397511 en Done. **PR 1076: código NO** en `72b4859f`: quitar «Que diga» recortaba lo que va antes de dos puntos («Solo para socios: Copa gratis»). Corrige `a854e8631fe6e6fbb`; luego `a21cb2ccb993c4e21` y CI.
