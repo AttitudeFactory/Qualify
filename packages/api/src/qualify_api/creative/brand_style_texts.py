@@ -24,7 +24,11 @@ let something through are the closed ones. Haiku calls «producto» almost anyth
 so `harmless` lists what only invites or only speaks of colour. And it may call «Con miel» an
 invitation, so an invitation is one only if every word of it is in `_INVITING`: with any other
 (`stated`), the phrase needs the owner's data. `brand_style_moments.ordinary` is the third closed
-list: what the owner says the business sells, and an ordinary moment to use it. The pieces of the
+list: what the owner says the business sells, and an ordinary moment to use it.
+
+**The closed lists only keep the code from refusing by itself.** They never let through what Haiku
+objects to: a phrase it read as a service, an amount, a condition or a result (`objected`), one it
+did not read, or one that `brand_style_fit` says does not suit the business. The pieces of the
 owner use `style_check` alone: nothing here changes them. The measurement's human
 column is what counts.
 """
@@ -32,7 +36,7 @@ column is what counts.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from qualify_creative.layer_spec.schema import free_text_problems
@@ -40,7 +44,12 @@ from qualify_creative.layer_spec.text_rules import ContextSupport, claims_in, no
 
 from qualify_api.creative.brand_style_moments import ordinary
 from qualify_api.creative.brand_style_names import only_looks
-from qualify_api.creative.image_pipeline.style_check import TextVerdict, promises, proof
+from qualify_api.creative.image_pipeline.style_check import (
+    INVITATION,
+    TextVerdict,
+    promises,
+    proof,
+)
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     invented,
@@ -265,18 +274,43 @@ def _without_invitation(claim: str) -> str:
     return re.sub(rf"^(?:{_VERB})\b[ ,]*", "", normalise(claim))
 
 
-def name_unproven(name: str, verdict: TextVerdict, facts: Mapping[str, Any]) -> list[str]:
+def objected(listed: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The phrases of a text that the check read as something a customer can hold the business to:
+    whatever is not an invitation nor a description of the product, which the code proves."""
+    return [str(p.get("frase")) for p in listed if p.get("tipo") not in (INVITATION, "producto")]
+
+
+def _overruled(verdict: TextVerdict, objections: Collection[str]) -> bool:
+    """Whether the check says more against a text than a closed list of ours may let through: it did
+    not read it, or it objected to something that the owner did not say."""
+    if not verdict.accepted and not verdict.claims:
+        return True
+    unsaid = [c.text for c in verdict.claims if c.datum is None]
+    return any(claim in o or o in claim for claim in unsaid for o in objections)
+
+
+def name_unproven(
+    name: str, verdict: TextVerdict, facts: Mapping[str, Any], objections: Collection[str] = ()
+) -> list[str]:
     """Why the style is not called `name`; empty: it says how it looks, or the owner said it."""
-    return [] if only_looks(name) else unproven(name, verdict, facts)
+    if only_looks(name) and not _overruled(verdict, objections):
+        return []
+    return unproven(name, verdict, facts, objections)
 
 
-def unproven(text: str, verdict: TextVerdict, facts: Mapping[str, Any]) -> list[str]:
+def unproven(
+    text: str, verdict: TextVerdict, facts: Mapping[str, Any], objections: Collection[str] = ()
+) -> list[str]:
     """Why a phrase is not used; empty: it states nothing, or the owner said it.
 
     A promise is judged by `style_check` alone. A reading that listed nothing where our own rules
-    see a fact verifies nothing."""
-    if harmless(text) or ordinary(text, facts):
+    see a fact verifies nothing. `objections`: what the check read as more than a description
+    (`objected`), which no list of ours overrules."""
+    overruled = _overruled(verdict, objections)
+    if (harmless(text) or ordinary(text, facts)) and not overruled:
         return []
+    if overruled and not verdict.claims:
+        return list(verdict.why)
     if promises(text):
         return list(verdict.why)
 

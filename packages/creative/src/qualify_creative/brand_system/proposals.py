@@ -48,8 +48,8 @@ TAG_OF = {
 FRAMES = ("disc", "arch", "rounded", "blob")
 CUTOUT_FRAMES = ("cutout_glow", "cutout_sun")
 #: Not offered, and refused as `display`: the price is drawn in it with its letters closer
-#: together, and in this family the digits touch (dev round 1). That spacing cannot change for the
-#: documents already in use.
+#: together, and in this family the digits touch (dev round 1). `digit_air` (library v3) separates
+#: them at full size, by some 3 px in 1080: on a phone, at 360 px, «900» still reads as one stroke.
 NOT_FOR_TITLES = ("Anton",)
 
 SYSTEM = """Eres director de arte para pequeños negocios de Colombia, Venezuela y Uruguay. Propones la IDENTIDAD VISUAL de un negocio como DATOS para un motor de composición (Remotion) que ya tiene la geometría resuelta por el equipo de diseño.

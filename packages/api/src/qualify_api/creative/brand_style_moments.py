@@ -5,9 +5,11 @@ In the second dev round every tag fell. Haiku called «Tu almuerzo para llevar»
 our closed list of words did not know «almuerzo»; and «Sodas, waffles y figuras» was not proven by
 «waffles recién preparados y figuras para pintar», because a proof keeps what limits its datum.
 
-`ordinary` lets those through whatever the check calls them, by a closed grammar: a whole phrase is
-one of its shapes, and the only words that are not written here are the owner's. So a promise has no
-way in. What stays out on purpose, and needs the owner's data as any other phrase:
+`ordinary` keeps the code from refusing those by itself, by a closed grammar: a whole phrase is one
+of its shapes, and the only words that are not written here are the owner's. It approves nothing:
+the phrase still goes to Haiku, whose objection is final (`brand_style_fit`, `objected`). A list
+cannot know that «Tu té mientras sanas» says a tea heals. What stays out on purpose, and needs the
+owner's data as any other phrase:
 
 - «todo», «siempre», «más»: they state how much;
 - «refrescar», «fresco», «rico»: they state how the product is;

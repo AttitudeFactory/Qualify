@@ -31,6 +31,7 @@ from qualify_api.creative import brand_style, brand_style_switch
 from qualify_api.creative import brand_style_round_ai as ai
 from qualify_api.creative import brand_style_rounds as br
 from qualify_api.creative import brand_style_samples as samples
+from qualify_api.creative.brand_style_fit import FIT_TOOL, NO_OBJECTION
 from qualify_api.creative.brand_style_samples import Material, PhotoCut, SamplePhoto
 from qualify_api.creative.image_pipeline import style_check
 from qualify_api.creative.image_pipeline.style_check import CHECK_TOOL, INVITATION
@@ -160,10 +161,16 @@ class Claude:
 
 
 class Checker:
-    """The Haiku reading: every text is one invitation, except the ones in `finds`."""
+    """The two questions to Haiku: every text is one invitation, except the ones in `finds`, and
+    suits the business, except the ones in `objects`."""
 
     def __init__(self) -> None:
         self.finds: set[str] = set()
+        #: text -> its objection; None: the answer leaves it out
+        self.objects: dict[str, str | None] = {}
+        #: what the second question was asked, and what it raises, one each
+        self.fits: list[dict[str, Any]] = []
+        self.fit_errors: list[BaseException] = []
         self.calls: list[dict[str, str]] = []
         self.requests: list[str] = []
         #: raised by the next calls, one each
@@ -177,6 +184,13 @@ class Checker:
     def create(self, **kwargs: Any) -> Any:
         content = kwargs["messages"][0]["content"]
         texts = json.loads(content.split("<textos>\n")[1].split("\n</textos>")[0])
+        if kwargs["tools"][0]["name"] == FIT_TOOL:
+            business = json.loads(content.split("<negocio>\n")[1].split("\n</negocio>")[0])
+            self.fits.append({"business": business, "texts": texts})
+            if self.fit_errors:
+                raise self.fit_errors.pop(0)
+            said = {slot: self.objects.get(text, NO_OBJECTION) for slot, text in texts.items()}
+            return self._answer(FIT_TOOL, {k: v for k, v in said.items() if v}, output=200)
         self.calls.append(texts)
         self.requests.append(content)
         if self.errors:
@@ -185,23 +199,27 @@ class Checker:
             slot: [{"frase": text, "tipo": "producto" if text in self.finds else INVITATION}]
             for slot, text in texts.items()
         }
-        tool = SimpleNamespace(type="tool_use", name=CHECK_TOOL, input=phrases, id="t")
+        return self._answer(CHECK_TOOL, phrases, output=600)
+
+    def _answer(self, name: str, given: dict[str, Any], *, output: int) -> Any:
+        tool = SimpleNamespace(type="tool_use", name=name, input=given, id="t")
         return SimpleNamespace(
-            id=f"chk-{len(self.calls)}",
+            id=f"chk-{len(self.calls)}-{len(self.fits)}",
             model="claude-haiku-5-5",
             stop_reason=self.stop_reason,
             content=[tool],
             usage=SimpleNamespace(
                 input_tokens=1000,
-                output_tokens=600,
+                output_tokens=output,
                 cache_read_input_tokens=0,
                 cache_creation_input_tokens=0,
             ),
         )
 
 
-#: 1,000 x US$0.10 + 600 x US$0.50 a million
-CHECK_USD = Decimal("0.0004")
+#: 1,000 x US$0.10 + 600 x US$0.50 a million, and 200 x US$0.50 for the second question
+READ_USD = Decimal("0.0004")
+CHECK_USD = READ_USD + Decimal("0.0002")
 CALL_USD = Decimal("0.228000")
 
 
@@ -962,7 +980,7 @@ def test_a_round_is_one_metered_call_and_four_stored_styles(world: World) -> Non
     kinds = [b["type"] for b in call["messages"][0]["content"]]
     assert kinds == ["image", "image", "image", "text"]  # the logo and each photo once
     booked, *checks = claude_consumption
-    assert [c.attribution.feature for c in checks] == [ai.CHECK_FEATURE] * 4
+    assert [c.attribution.feature for c in checks] == [ai.CHECK_FEATURE] * 8  # two each
     assert booked.attribution.tenant_id == TENANT and booked.attribution.brand_id == BRAND
     assert booked.attribution.feature == ai.FEATURE
     # 7,000 x US$4 + 10,000 x US$20 a million
@@ -1494,6 +1512,66 @@ def test_the_check_reads_the_name_and_every_drawn_phrase_but_not_the_data(world:
     assert not any(words in world.checker.requests[0] for words in ("costeño", "Trigal"))
 
 
+def _out_of_place(world: World, sector: str, owner_words: list[str], text: str) -> None:
+    world.material = replace(world.material, sector=sector, owner_words=owner_words)
+    tags = {"product_hero": text, "story": text}
+    world.claude.answer = [proposal(1, tone__tags=tags, tone__ticker=[text, "Pide el tuyo"])]
+
+
+OUT_OF_PLACE = [
+    ("Bolsos y mochilas", ["Ideal para llevar tus cosas"], "Tu almuerzo para llevar", "no_encaja"),
+    ("Tortas y postres", ["Tortas para llevar"], "Tu almuerzo para llevar", "no_encaja"),
+    ("Té para sanar", [], "Tu té mientras sanas", "salud"),
+    ("Ferretería: tornillos y pinturas", [], "Para la merienda", "no_encaja"),
+]
+
+
+@pytest.mark.parametrize(("sector", "owner_words", "text", "objection"), OUT_OF_PLACE)
+def test_an_objection_of_who_knows_the_trade_is_final(
+    world: World, sector: str, owner_words: list[str], text: str, objection: str
+) -> None:
+    """Our closed list calls each of them an ordinary moment, and the first question, which is not
+    told whose they are, an invitation."""
+    _out_of_place(world, sector, owner_words, text)
+    world.checker.objects = {text: objection}
+    world.ask()
+    assert world.work().status == "ready"
+    assert text not in json.dumps(world.saved[0].doc, ensure_ascii=False)
+    assert text not in drawn_words(world, 1)
+    asked = world.checker.fits[0]
+    assert text in asked["texts"].values() and asked["business"]["a_que_se_dedica"] == sector
+
+
+@pytest.mark.parametrize(
+    ("sector", "owner_words", "text"),
+    [
+        ("Restaurante de comida casera", ["Todo para llevar"], "Tu almuerzo para llevar"),
+        ("Té y galletas", [], "Tu té para la merienda"),
+        ("Panadería", [], "Para la merienda"),
+    ],
+)
+@pytest.mark.parametrize("answered", [True, False])
+def test_an_ordinary_moment_needs_its_answer(
+    world: World, sector: str, owner_words: list[str], text: str, answered: bool
+) -> None:
+    _out_of_place(world, sector, owner_words, text)
+    if not answered:
+        world.checker.objects = {text: None}
+    world.ask()
+    assert world.work().status == "ready"
+    assert (text in drawn_words(world, 1)) is answered
+
+
+@pytest.mark.parametrize("error", [ApiError(500), TimeoutError()])
+def test_without_the_second_question_no_phrase_stays(world: World, error: Exception) -> None:
+    world.claude.answer = [proposal(1)]
+    world.checker.fit_errors = [error]
+    one = world.ask()
+    assert world.work().status == "ready" and drawn_words(world, 1) == []
+    spent, _ = world.ledger.checks[one.id, 1]
+    assert READ_USD < spent <= ai.CHECK_CAP_USD and len(world.checker.fits) == 1
+
+
 def test_a_name_that_says_how_it_looks_is_never_a_reason(world: World) -> None:
     names = ["Rojo y blanco", "Sol amarillo", "Noche morada", "Blanco con lunares"]
     world.claude.answer = [proposal(n, name=name) for n, name in enumerate(names, 1)]
@@ -1612,7 +1690,7 @@ def test_the_request_says_which_recipes_hold_the_business_s_longest_price(
 
 
 @pytest.mark.parametrize(
-    ("error", "cost"), [(None, CHECK_USD), (ApiError(500), None), (ApiError(400), Decimal(0))]
+    ("error", "cost"), [(None, READ_USD), (ApiError(500), None), (ApiError(400), Decimal(0))]
 )
 def test_phrases_nobody_could_check_are_not_drawn_nor_asked_again(
     world: World, error: Exception | None, cost: Decimal | None

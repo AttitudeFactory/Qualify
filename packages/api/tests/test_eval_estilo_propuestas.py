@@ -260,7 +260,8 @@ def test_a_reused_folder_never_answers_for_another_round(
         return create(self, **kwargs)
 
     monkeypatch.setattr(offline.Checker, "create", counted)
-    assert _paid(run, tmp_path, offline.Claude())["valid"] == "8/8" and len(checks) == 8
+    assert _paid(run, tmp_path, offline.Claude())["valid"] == "8/8"
+    assert len(checks) == 16  # two questions each
     monkeypatch.setattr(run, "PROPOSALS_PROMPT_VERSION", "estilo-marca-otra")
     monkeypatch.setattr(offline.Checker, "create", lambda *_a, **_k: 1 / 0)
     claude = offline.Claude()

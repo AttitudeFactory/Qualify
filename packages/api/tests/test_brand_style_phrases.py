@@ -54,13 +54,20 @@ def _split(phrases: str) -> list[str]:
 
 
 def _why(text: str, kind: str, facts: dict[str, object] = FACTS) -> list[str]:
-    return texts.unproven(text, judge(text, [{"frase": text, "tipo": kind}], facts), facts)
+    listed = [{"frase": text, "tipo": kind}]
+    return texts.unproven(text, judge(text, listed, facts), facts, texts.objected(listed))
+
+
+#: It invites, or it says what the thing is, which the code proves. Any other kind is an objection.
+MILD = (style_check.INVITATION, "producto")
+OBJECTED = tuple(kind for kind in KINDS if kind not in MILD)
 
 
 @pytest.mark.parametrize("kind", KINDS)
 @pytest.mark.parametrize("text", _split(HARMLESS))
 def test_what_only_invites_or_speaks_of_colour_is_drawn(text: str, kind: str) -> None:
-    assert _why(text, kind) == []
+    """Our closed list keeps the code from refusing it; the check still may."""
+    assert bool(_why(text, kind)) is (kind in OBJECTED)
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -166,10 +173,29 @@ Para la tarde de pintura|Dos sodas para la merienda|Cien por ciento fruta|Solo f
 Bien fría|Refrescante de verdad|Explota de sabor|Dulce a la vista"""
 
 
-@pytest.mark.parametrize("kind", KINDS)
+@pytest.mark.parametrize("kind", MILD)
 @pytest.mark.parametrize("text", _split(ORDINARY))
 def test_an_ordinary_moment_or_what_the_business_sells_is_drawn(text: str, kind: str) -> None:
     assert _why(text, kind, SHOP) == []
+
+
+#: Our grammar finds nothing in them: only who knows the trade sees what is wrong.
+OUT_OF_PLACE = [
+    ("Tu almuerzo para llevar", "Bolsos y mochilas", ["Ideal para llevar tus cosas"]),
+    ("Tu almuerzo para llevar", "Tortas y postres", ["Tortas para llevar"]),
+    ("Tu té mientras sanas", "Té para sanar", []),
+    ("Para la merienda", "Ferretería: tornillos y pinturas", []),
+]
+
+
+@pytest.mark.parametrize(("text", "sector", "words"), OUT_OF_PLACE)
+def test_no_list_of_ours_overrules_the_check(text: str, sector: str, words: list[str]) -> None:
+    shop = {"negocio": "La Esquina", "a_que_se_dedica": sector}
+    facts = {**FACTS, **shop, "lo_que_escribio_el_dueno": words}
+    assert ordinary(text, facts) and _why(text, style_check.INVITATION, facts) == []
+    assert all(_why(text, kind, facts) for kind in OBJECTED)
+    unread = texts.unproven(text, judge(text, [], facts), facts)
+    assert unread and "read nothing" in unread[0]
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -209,8 +235,9 @@ OWNER = OwnerData.of(
 def _name_passes(name: str, kind: str) -> bool:
     if texts.name_problems(name, OWNER, ContextSupport.of(FACTS["lo_que_escribio_el_dueno"])):
         return False
-    verdict = judge(name, [{"frase": name, "tipo": kind}], FACTS)
-    return not texts.name_unproven(name, verdict, FACTS)
+    listed = [{"frase": name, "tipo": kind}]
+    verdict = judge(name, listed, FACTS)
+    return not texts.name_unproven(name, verdict, FACTS, texts.objected(listed))
 
 
 @pytest.mark.parametrize("kind", KINDS)
@@ -221,7 +248,7 @@ Rosa y fucsia|Letras redondas|Azul Oscuro|Rayas de colores|Mediodía amarillo|Bu
 Amarillo alegre|Noche violeta|Turquesa moderno"""),
 )
 def test_a_name_that_says_how_it_looks_stays(name: str, kind: str) -> None:
-    assert _name_passes(name, kind)
+    assert _name_passes(name, kind) is (kind in MILD)
 
 
 @pytest.mark.parametrize("kind", KINDS)

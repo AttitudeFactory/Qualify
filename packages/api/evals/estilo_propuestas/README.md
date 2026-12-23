@@ -132,6 +132,9 @@ aquí): **0 de 8 candidatas válidas; no pasa.** US$0,5097 en total, US$0,255 po
   vería el dueño.
 - Una frase es una invitación solo si todas sus palabras lo son («Pide el tuyo»). «Con miel» o «Preparado al momento» necesitan el
   dato del dueño, diga lo que diga Haiku.
+- Un momento corriente («Para la merienda») ya no necesita ese dato, pero pasa por una **segunda pregunta a Haiku**
+  (`encaje-frases-v1`), que sabe lo que el negocio vende. Lo que Haiku objeta cae siempre, y lo que no contesta también. Cada
+  `n-check.json` guarda ahora el tipo de cada frase (`kinds`), para releerla gratis.
 - Cada propuesta de la ronda lleva otra composición, y lo asegura el código. Anton ya no se ofrece.
 - **Releído gratis** con las respuestas ya pagadas de dev 1: 5 de 8 llegan al dibujo (antes 0). Caen una por Anton y dos
   por contraste. Es una relectura de la petición vieja: no mide `v4`.

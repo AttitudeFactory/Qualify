@@ -9,12 +9,13 @@ One job, three steps of the runner:
   guard (US$0.50) and the brand's monthly budget, and the render being up. The answer goes to R2
   before anything reads it or books it;
 - `poll` — one step of one candidate per poll, so the job's lease is renewed between them. First
-  the validator and our own rules (`brand_style_candidates`) and one Haiku check of what its name
-  and its phrases claim (`style_check`, m-25042550); then the drawing of its samples, and of the
-  story the owner is not shown, and the render gate. The one that passes is stored as an
-  `ai_proposal` version, never activated; the rest is written down with its reasons. A phrase that
-  claims something the owner did not say, or that nobody could check, is removed, and a name like
-  that is changed for a neutral one: the candidate goes on and nothing is paid again;
+  the validator and our own rules (`brand_style_candidates`) and the check of its name and its
+  phrases, two short questions to Haiku: what each one claims (`style_check`, m-25042550) and
+  whether it suits what the business sells (`brand_style_fit`); then the drawing of its
+  samples, and of the story the owner is not shown, and the render gate. The one that passes is
+  stored as an `ai_proposal` version, never activated; the rest is written down with its reasons. A
+  phrase that claims something the owner did not say, or that nobody could check, is removed, and
+  a name like that is changed for a neutral one: the candidate goes on and nothing is paid again;
 - `finish` — at least one candidate stored: `ready`, with as many as there are. None: `failed`.
   A second call is never made to complete a round. Whoever settles it `ready` sends the owner
   the email of `brand_style_mail` (m-25389269).
@@ -105,6 +106,7 @@ from qualify_api.creative.brand_style_candidates import (
     ReadyStyle,
     prepare,
 )
+from qualify_api.creative.brand_style_fit import FIT_PROMPT_VERSION, objections
 from qualify_api.creative.brand_style_mail import send_ready_mail
 from qualify_api.creative.brand_style_rounds import (
     AcceptedStyle,
@@ -125,11 +127,12 @@ from qualify_api.creative.brand_style_samples import (
     request_photos,
 )
 from qualify_api.creative.brand_style_switch import brand_style_enabled
-from qualify_api.creative.brand_style_texts import name_unproven, unproven
+from qualify_api.creative.brand_style_texts import name_unproven, objected, unproven
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
-    check_texts,
+    judge,
+    listed_phrases,
 )
 from qualify_api.creative.job_queue import KIND_BRAND_STYLE_ROUND
 from qualify_api.creative.logo_palette import extract_palette
@@ -162,7 +165,8 @@ MIN_OUTPUT_TOKENS: Final = 14_000
 #: Under the runner's lease (5 min): the call is synchronous and nothing renews it meanwhile.
 CALL_TIMEOUT_SECONDS: Final = 240.0
 _FRAMING_TOKENS: Final = 1_000
-#: The most the check of one candidate may bill (~US$0.0004 [H]): kept apart from the guard.
+#: The most the check of one candidate, two questions, may bill (~US$0.0008 [H]): kept apart from
+#: the guard.
 CHECK_CAP_USD: Final = Decimal("0.01")
 CHECK_TIMEOUT_SECONDS: Final = 60.0
 #: A busy service made nothing: the check is asked for again after each of these.
@@ -396,6 +400,22 @@ def known_facts(inputs: StyleInputs) -> dict[str, Any]:
     }
 
 
+def _asked[T](
+    ask: Callable[[DollarMeter, Meter], T], left_usd: Decimal, sleep: Callable[[float], None]
+) -> tuple[T | None, Exception | None, Decimal, Meter]:
+    """One question to Haiku, again while the service is busy: its answer or the error, what it
+    cost and what it used. Never raises."""
+    for wait in (*CHECK_WAITS, None):
+        budget, meter = DollarMeter(left_usd), Meter(CHECK_MODEL)
+        try:
+            return ask(budget, meter), None, budget.spent_usd, meter
+        except Exception as exc:  # noqa: BLE001 - whatever it was, nothing was checked
+            if wait is None or not _is_busy(exc):
+                return None, exc, Decimal(0) if _nothing_created(exc) else budget.spent_usd, meter
+            sleep(wait)
+    raise AssertionError("the last wait is None")
+
+
 def check_words(
     words: Mapping[str, str],
     one: StyleRound,
@@ -404,39 +424,63 @@ def check_words(
     sleep: Callable[[float], None],
 ) -> dict[str, Any]:
     """The verdict on a candidate's texts (`Candidate.words`), as it is stored: `claims` by slot,
-    or None with the `error` when there was no complete answer. Never raises."""
+    or None with the `error` when there was no complete answer. Never raises.
+
+    Two questions to Haiku, both inside `CHECK_CAP_USD`: what each text claims (`style_check`),
+    whose claims the code proves, and whether the ones that are left suit the business
+    (`brand_style_fit`). The second one is final: nothing of ours lets through what it
+    objects to."""
     facts = known_facts(one.inputs)
     attribution = Attribution(tenant_id=one.tenant_id, feature=CHECK_FEATURE, brand_id=one.brand_id)
-    for wait in (*CHECK_WAITS, None):
-        meter = Meter(CHECK_MODEL)
-        result = check_texts(
-            words,
-            facts,
-            client=client,
-            attribution=attribution,
-            budget=DollarMeter(CHECK_CAP_USD),
-            meter=meter,
-        )
-        if wait is None or result.error is None or not _is_busy(result.error):
-            break
-        sleep(wait)
-    error, claims = result.error, None
-    if error is None:
+    listed, error, cost, read = _asked(
+        lambda budget, meter: listed_phrases(words, client, attribution, budget, meter),
+        CHECK_CAP_USD,
+        sleep,
+    )
+    claims: dict[str, list[str]] | None = None
+    asked = [(read, cost)]
+    if listed is not None:
         found = {
-            slot: (name_unproven if slot == NAME else unproven)(words[slot], v, facts)
-            for slot, v in result.texts.items()
+            slot: (name_unproven if slot == NAME else unproven)(
+                text, judge(text, listed[slot], facts), facts, objected(listed[slot])
+            )
+            for slot, text in words.items()
         }
         claims = {slot: why for slot, why in found.items() if why}
-    free = error is not None and _nothing_created(error)
+        left = {slot: text for slot, text in words.items() if slot not in claims}
+        if left:
+            unfit, error, more, meter = _asked(
+                lambda budget, meter: objections(
+                    left,
+                    facts,
+                    client=client,
+                    attribution=attribution,
+                    budget=budget,
+                    meter=meter,
+                ),
+                CHECK_CAP_USD - cost,
+                sleep,
+            )
+            cost += more
+            asked.append((meter, more))
+            # nobody answered about them: none of them stays
+            unfit = unfit if unfit is not None else dict.fromkeys(left, "it was not checked")
+            claims |= {slot: [why] for slot, why in unfit.items()}
     return {
         "claims": claims,
+        # what an eval needs to judge the same answer again, free
+        "kinds": listed
+        and {slot: [str(p.get("tipo")) for p in said] for slot, said in listed.items()},
         "error": f"{type(error).__name__} {_status_of(error) or ''}".strip() if error else None,
-        "answered": meter.turns > 0,
-        "cost_usd": str(Decimal(0) if free else result.cost_usd),
-        "input_tokens": meter.input_tokens,
-        "output_tokens": meter.output_tokens,
-        "model": meter.revision or CHECK_MODEL.model_id,
+        "answered": read.turns > 0,
+        "cost_usd": str(cost),
+        # of the questions whose answer never came: the interceptor books only the answered ones
+        "unbooked_usd": str(sum((usd for m, usd in asked if not m.turns), Decimal(0))),
+        "input_tokens": sum(m.input_tokens for m, _ in asked),
+        "output_tokens": sum(m.output_tokens for m, _ in asked),
+        "model": read.revision or CHECK_MODEL.model_id,
         "prompt_version": CHECK_PROMPT_VERSION,
+        "fit_prompt_version": FIT_PROMPT_VERSION,
     }
 
 
@@ -448,7 +492,7 @@ def unverified(verdict: Mapping[str, Any], words: Mapping[str, str]) -> list[str
 
 
 #: What stands for the check of a candidate with no text of the model left: nothing was asked.
-NOTHING_TO_CHECK: Final[Mapping[str, Any]] = {"claims": {}, "cost_usd": "0"}
+NOTHING_TO_CHECK: Final[Mapping[str, Any]] = {"claims": {}, "cost_usd": "0", "unbooked_usd": "0"}
 
 #: The verdict of a check that was started and left nothing behind.
 LOST_CHECK: Final[Mapping[str, Any]] = {
@@ -456,6 +500,7 @@ LOST_CHECK: Final[Mapping[str, Any]] = {
     "error": "its answer was lost",
     "answered": False,
     "cost_usd": str(CHECK_CAP_USD),
+    "unbooked_usd": str(CHECK_CAP_USD),
 }
 
 
@@ -1096,15 +1141,16 @@ class PostgresRoundLedger:
                 event.cost_usd = cost
                 event.input_tokens = check.get("input_tokens", 0)
                 event.output_tokens = check.get("output_tokens", 0)
-        if cost and not check["answered"]:
+        if unbooked := Decimal(check["unbooked_usd"]):
             self._ledger_row(
                 one,
                 feature=CHECK_FEATURE,
                 model_id=CHECK_MODEL.model_id,
-                cost_usd=cost,
+                cost_usd=unbooked.quantize(Decimal("0.000001")),
                 prompt_version=CHECK_PROMPT_VERSION,
                 key=f"brand-style-check:{one.id}:{n}",
-                since=held_at,
+                # with the first question answered, its row is not the one of the second
+                since=None if check["answered"] else held_at,
             )
 
     @staticmethod
