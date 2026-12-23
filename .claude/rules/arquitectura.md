@@ -55,7 +55,7 @@ substantially changed code. Existing exceptions are debt: do not retrofit them, 
 - Direct service calls are today's practice. ADR 6 (domain events as the contract) is not what the
   code does: the only event seam is `api/connections/events.py`. Do not build a bus without a decision.
 - New UI code reaches data through a `Qualify/*_provider.py` that calls a service; it does not open a
-  session itself. Several `Qualify/` modules still do.
+  session itself. Several `Qualify/` modules still do; `test_ui_database_sanctity.py` blocks new ones.
 
 ## Copy these, do not invent another
 
