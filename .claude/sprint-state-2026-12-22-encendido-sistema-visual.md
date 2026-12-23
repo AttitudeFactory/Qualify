@@ -195,3 +195,5 @@ En producción: m-25192166 parte 1, guardar y aprobar (#1016, `23ec2f7a`, migrac
 **03:36 · Revisión de `ae2448b3`** (`…/m-25192166-texto-del-dueno-revision-2.md`): PR sí; examen pagado después de dos arreglos pequeños en `style_units.py` (frases del dueño que se pierden sin aviso). Los hace `aed518f61c30221b6` (sonnet), con el aviso que debe irse cuando el dueño lo atiende.
 
 **03:38 · PR #1067, ajustes de dibujo hechos** (`bd6d8d15`, `2a2f423c`, todavía sin subir; `a3bed3070da59cebf` los sube y deja la comprobación completa a CI). Hojas de antes y después en `eval-out/m-25042555/no-visto-2/`, miradas P01–P04 y P09–P12: mejoran. En revisión: UX `a4d5c2063adf8dc24` y código `a85517667c72fb9d1`. Falta: fusionar en el PR los documentos de `test/m-25042555-no-visto`, CI en verde con las cuatro partes de `brand-still-layout`, ticket y `just merge 1067`.
+
+**03:41 · UX del redibujo: sí a fusionar, 16 de 16 publicables** (antes 13; `…/m-25042555-redibujo-ux.md`). Tres sugerencias de aire y altura quedan en un ticket P2 nuevo («Pulir el dibujo de los estilos nuevos»), junto con la estrella sobre los marcos. Falta la revisión de código.
