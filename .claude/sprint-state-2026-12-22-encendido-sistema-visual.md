@@ -461,3 +461,5 @@ Hallazgo comprobado: `layer_store.py:43` toma solo 4 formas de pago sin avisar. 
 **12:17 · PR 1076 abierto** (segundo de avisos, `6eb31c50`), código aprobado. Para fusionar faltan CI y navegador (`a9244efe25626b40e`), y anotar el resultado del navegador en el cuerpo del PR.
 
 **12:24 · Veredicto del ensayo corto:** no pasan las diez (Q08, Q10) ni dev (L25, L24, L07, L22). **Corrección:** al lector no se le preguntó por datos inventados en las piezas del estilo; no está comprobado. Con fallas: estilo 3 de 28, diseño de hoy 5 de 13, no comparables; en las nuevas, 2 de 6 contra 0 de 4. **Autorizada la comparación pareja** (41 ideas, 26 por pagar, tope US$0,30, una vez): no abre la prueba final, sirve para la decisión del fundador.
+
+**Piezas que pierden el estilo** (`…/m-25042550-piezas-sin-estilo.md`): decidido y en construcción, rama `fix/m-25042550-piezas-sin-estilo` (`a854e8631fe6e6fbb`), sobre el PR 1076. UX elige el título del programa (`a4d5c2063adf8dc24`). L22 queda como falla escrita: no se agrega un aviso inútil para pasar el examen.
