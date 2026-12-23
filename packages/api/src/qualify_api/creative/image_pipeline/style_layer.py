@@ -186,6 +186,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     Unit,
     key_of,
     labels_in,
+    lines_in,
     sentences_in,
     units_of,
     units_schema,
@@ -825,7 +826,7 @@ def _no_units(request: StyleLayerRequest) -> bool:
 
 
 def _unmarked(text: str) -> str:
-    return "\n".join(map(without_markup, text.splitlines()))
+    return "\n".join(map(without_markup, lines_in(text)))
 
 
 def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
@@ -1597,6 +1598,7 @@ def _accept(
         answer.untitled = True
         return False
     changed = {p for p in read.keys() | drawn.keys() if read.get(p) != drawn.get(p)}
+    drawn = _begun(answer.offer, drawn, rules, result.phrases)
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
     result.texts = {p: drawn[p] for p in texts if p in drawn and p not in changed}
     result.recipe, result.written = answer.offer.recipe, drawn
@@ -1611,6 +1613,24 @@ def _accept(
     result.why_dropped = broken | repeated | replaced
     result.safe_title = bool(safe) or bool(changed & set(headlines))
     return True
+
+
+def _begun(
+    offer: Offer, drawn: Mapping[str, Any], rules: _Rules, phrases: dict[str, Any]
+) -> dict[str, Any]:
+    """The texts with the first letter of a fact that was in the middle of a scene in capital: it
+    begins its text now. Only that letter: what was read in it is still what it says."""
+    slots, out = {s.path: s for s in offer.slots.written}, dict(drawn)
+    for path, value in drawn.items():
+        if rules.reading is None or not isinstance(value, str):
+            continue
+        said = _joined(slots[path], value)
+        which = rules.reading.copied_in(said)
+        if which and rules.reading.groups[which[0]].from_the_middle:
+            out[path] = value[:1].upper() + value[1:]
+            if said in phrases:
+                phrases[_joined(slots[path], out[path])] = phrases[said]
+    return out
 
 
 # -- the same texts over newer data ----------------------------------------------------------
@@ -1772,6 +1792,15 @@ def product_warnings_left_out(
     reading = _rules_with(request, system, labels).reading
     missing = reading.product_warnings_missing(strings_in(content)) if reading else []
     return missing or [""] * _alike_unread(request)
+
+
+def product_doubts_left_out(
+    request: StyleLayerRequest, content: Mapping[str, Any], labels: Mapping[str, Any] | None = None
+) -> list[str]:
+    """The other sentences of its description that nobody knows how to write on one line."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    reading = _rules_with(request, system, labels).reading
+    return reading.of_the_product_in_doubt(strings_in(content)) if reading else []
 
 
 def lacks_a_warning(
@@ -2176,6 +2205,7 @@ __all__ = [
     "left_out",
     "offers",
     "price_value",
+    "product_doubts_left_out",
     "product_warnings_left_out",
     "still_stands",
     "style_tool",

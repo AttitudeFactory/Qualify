@@ -64,7 +64,7 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
     texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
     names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
-    assert len(texts) == 11
+    assert len(texts) == 12
     assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)
     for text in texts + names:
         assert text.startswith(
@@ -87,6 +87,11 @@ def test_a_piece_whose_warning_is_not_there_asks_to_check_it() -> None:
         "publicación la diga antes de usarla. También puedes crear otra con la advertencia más "
         "corta."
     ) == notices.fallback_text(_params(style_run.WARNING_LEFT_OUT))
+    assert start + (
+        "una frase tuya está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo "
+        "que dice. Revisa que la publicación la diga bien antes de usarla, o crea otra con "
+        "ella en uno solo, con comas o puntos."
+    ) == notices.fallback_text(_params(style_run.SENTENCE_IN_LINES))
     for code in (style_run.NOTHING_TO_TELL, style_run.NAME_AND_WARNING):
         text = notices.fallback_text(_params(code))
         assert ". Revisa la publicación antes de usarla. " in text and "Revísala" not in text
@@ -111,6 +116,7 @@ def _note(detail: DraftDetail) -> str:
     [
         (style_run.WARNING_LEFT_OUT, notices.WARNING_LEFT_OUT_TEXT),
         (style_run.WARNING_IN_SCENE, notices.WARNING_IN_SCENE_TEXT),
+        (style_run.SENTENCE_IN_LINES, notices.SENTENCE_IN_LINES_TEXT),
         (style_run.NOTHING_TO_TELL, notices.NOTHING_TO_TELL_TEXT),
     ],
 )
@@ -386,9 +392,51 @@ def test_the_warning_goes_first_and_in_its_own_notice() -> None:
     assert _style_notes(draft, images) == (TOLD, theirs)  # type: ignore[arg-type]
 
 
-def test_a_break_that_can_be_read_in_two_ways_is_seen_in_the_quote() -> None:
-    note = _note(_detail(_left(("Hoy no\nabrimos mañana.", True))))
-    assert "«Hoy no / abrimos mañana»" in note
+UNJOINED = "Está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice."
+
+
+@pytest.mark.parametrize(
+    ("fits", "step", "on_crear"),
+    [
+        (
+            True,
+            "Escríbela en uno solo, con comas o puntos, con «Cambiar el texto de la imagen».",
+            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, con «Cambiar el "
+            "texto de la imagen».",
+        ),
+        (
+            False,
+            "Escríbela en uno solo, con comas o puntos, en el texto de la publicación, con «Editar "
+            "texto».",
+            "Toca «Revisar y aprobar» y escríbela en uno solo, con comas o puntos, en el texto de "
+            "la publicación, con «Editar texto».",
+        ),
+    ],
+)
+def test_a_sentence_in_lines_says_how_to_solve_it(fits: bool, step: str, on_crear: str) -> None:
+    note = _note(_detail(_left(("Hoy no\nabrimos", fits))))
+    said = f"No pusimos en la imagen esta frase que escribiste: «Hoy no / abrimos». {UNJOINED} "
+    assert note == said + step and _before(note) == said + on_crear
+
+
+@pytest.mark.parametrize("removed", [True, False])
+def test_that_of_the_product_is_edited_in_galeria(removed: bool) -> None:
+    note = _note(_detail(_warning("No contiene gluten\nLeche entera", removed=removed)))
+    said = (
+        "No pusimos en la imagen esta parte de la descripción de tu producto: «No contiene gluten "
+        "/ Leche entera». Tus clientes no la verán ahí. "
+        f"{'Por eso quitamos otras frases. ' if removed else ''}{UNJOINED} Escríbela en uno solo, "
+        "con comas o puntos, en la descripción del producto, en Galería"
+    )
+    assert note == f"{said}, y pide otra versión."
+    assert _before(note) == f"{said}. Después toca «Revisar y aprobar» y pide otra versión."
+
+
+def test_each_kind_of_notice_has_its_box_and_the_product_s_goes_first() -> None:
+    typed = (("Hoy no\nabrimos", True), ("Los martes hay 2x1.", True))
+    first, second, third = _detail(_warning(WARNING, typed=typed)).notes
+    assert first == TOLD and "2x1" in second and "Hoy no / abrimos" in third
+    assert "esto que escribiste" in second  # counted without the other one
 
 
 def test_it_goes_when_the_text_of_the_publication_says_it_or_it_is_out() -> None:

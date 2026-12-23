@@ -529,17 +529,20 @@ lo que sigue es *(nuestro)*.
   conserva el estilo, el aviso de lo que quedó por fuera la cita y dice si por ella salieron otras
   frases (`layer_left_out`, entradas con `product`); se va cuando la imagen o el texto de la
   publicación la dicen entera, o al publicar.
-- **Un salto de línea del dueño se escribe** (m-25042550). «una linterna⏎repelente» es «una linterna,
-  repelente»; tras dos puntos, coma o un signo que cierra, solo un espacio. Nunca un punto ni una
-  mayúscula: «Nota:⏎no apto para niños⏎menores de 3 años» diría otra cosa. Para `says_whole`, esa coma y
-  el salto son lo mismo. Cambia lo que se pide a los modelos solo si su texto tiene saltos de línea
-  (`style_line_breaks`). **Tras una palabra que no cierra una frase, el salto es solo un espacio:** «Hoy
-  no⏎abrimos» es «Hoy no abrimos» (lista cerrada: «no», «sin», «ni», «solo», «de», «para», «el», «más»…,
-  palabras enteras; «él», «tú» y «sí» no). «No» solo en su línea es una respuesta y lleva coma («¿Abren
-  hoy?⏎No⏎Mañana sí»). **Si se puede leer de dos formas con datos distintos, no se imprime** y el aviso lo
-  cita con sus saltos («Hoy no / abrimos mañana»): «no» antes de una mayúscula, de una línea vacía, de un
-  ítem o con dos momentos; «No⏎abrimos los lunes»; «Hoy tampoco⏎abrimos»; «Crema⏎sin⏎gluten»; «Lleva uno
-  más⏎gratis el domicilio». El dueño lo aclara escribiéndolo de una u otra forma.
+- **Un salto de línea del dueño** (m-25042550; `style_line_breaks`, una sola función para ideas y
+  descripciones). Un **bloque** son las líneas sin signo de cierre (`. ! ? : ;`) entre ellas. **Si el
+  bloque tiene un salto y una palabra que niega o limita, en cualquier parte, no se une:** «no», «sí»,
+  «si», «ni», «sin», «solo», «nunca», «tampoco», «nada», «ningún», «excepto», «salvo», «menos», «libre»,
+  «apto», «prohibido», «evitar»…, ❌ y ✅. No hay excepciones: «Hoy no⏎abrimos» tampoco sale. «Gluten
+  no⏎contiene leche» o «No contiene gluten⏎Leche entera» dirían otra cosa en un renglón. El bloque es una
+  sola frase para los modelos, no se imprime ni prueba nada, y el aviso lo cita con sus saltos y dice cómo
+  arreglarlo. Si es una advertencia, vale la regla de la que falta; si es lo único que escribió el dueño,
+  o una advertencia suya, sale el diseño de siempre (`sentence_in_lines`). Un título que niega («No
+  contiene:») alcanza a lo de abajo: solo se une si todo son ítems de una lista. Una etiqueta `<br>` y
+  «|» cuentan como salto. Se quitó lo que distinguía casos por mayúsculas, fechas o dos lecturas.
+  **Cualquier otro bloque se une:** «una linterna⏎repelente» es «una linterna, repelente», y solo un
+  espacio tras una palabra que no cierra una frase («de», «para», «el»…) o un signo suyo. Nunca un punto
+  ni una mayúscula. «Más» lleva coma: sí cierra frases («y mucho más⏎Abrimos a las 8»).
 - **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
   advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
   de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia
@@ -560,13 +563,15 @@ lo que sigue es *(nuestro)*.
   que la escribió él, el título seguro es solo la cosa: «Collar», no «Collar de oro». Si no se distingue
   cuál es («deliciosa torta»), no hay título seguro. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
-- **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa con manteles, y los lunes la
+- **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
   mi foto»), el código corta cada frase por «, », «; » y «, y », y los dos modelos etiquetan cada parte como
-  una frase más. La parte para el cliente sale sola, con las palabras del dueño, si los dos coinciden en
+  una frase más. La parte para el cliente sale sola, con las palabras del dueño y su primera letra en mayúscula, si los dos coinciden en
   todas y si sola dice lo mismo: `style_scene_clauses` tiene la lista cerrada de formas que valen (cuándo,
-  «abrimos…», «hay música», «2x1», «domicilio gratis», «solo para mayores…», «la segunda copa va…»). No sale si un «no»,
-  «sin», «ni», «solo» o «si» del resto puede alcanzarla, si le falta el sujeto («cuesta $20.000», «no apto
+  «abrimos…», «hay música», «2x1», «domicilio gratis», «solo para mayores…», «la segunda copa va…»). No sale si lo que
+  queda por fuera trae un día, fecha, hora, número, precio, edad o condición («no», «sin», «solo», «si»,
+  «desde», «hasta», «por», «con», «para»…): «Una terraza los lunes, 2x1 en cervezas» perdería el día, y por lo
+  mismo «Una mesa con dos copas, los lunes no abrimos» se queda en el aviso. Tampoco si le falta el sujeto («cuesta $20.000», «no apto
   para bebés»), si señala algo de antes («la hacemos», «la mitad va gratis») o si detrás viene un lugar. En la
   duda no sale nada de la frase y el aviso la cita entera; si lleva una advertencia, la pieza sale con el
   diseño de siempre y `warning_in_scene`, que pide escribirla en una frase aparte. Las peticiones solo
@@ -580,7 +585,8 @@ lo que sigue es *(nuestro)*.
   en `image_assets.params.layer_left_out` (el examen lee lo mismo en `StyleLayerResult.owner_left_out`)
   y el aviso va después de los demás, en la publicación, en «Crear publicación» y en el Planificador. La
   advertencia del producto y las frases del dueño van en **dos recuadros**, la advertencia primero
-  (`left_out_notices`, `DraftDetail.notes`).
+  (`left_out_notices`, `DraftDetail.notes`); una frase suya en varios renglones que nadie sabe unir va en
+  otro, con cómo arreglarla.
   Si la pieza salió sin el estilo, basta ese aviso. Al agregar la frase con «Cambiar el texto de la
   imagen» o al texto de la publicación, el aviso se va, y una pieza publicada no lo muestra. De un encargo que
   trae palabras para imprimir («Escribe: …») que faltan, el aviso cita esas palabras. **Límites:** en una escena, el código no ve «trazas de nuez» si los dos

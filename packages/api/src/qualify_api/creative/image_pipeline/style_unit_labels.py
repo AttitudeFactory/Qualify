@@ -8,11 +8,20 @@ the models' job."""
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from qualify_api.creative.image_pipeline.style_line_breaks import in_one, is_in_doubt
+from qualify_api.creative.image_pipeline.style_line_breaks import (
+    GOES_ON,
+    IS_OVER,
+    Line,
+    breaks,
+    ends_a_sentence,
+    in_one,
+    is_in_doubt,
+    is_marked,
+)
 from qualify_api.creative.image_pipeline.style_scene_clauses import clauses_in
 
 ADVICE, WARNING = "consejo", "advertencia"
@@ -54,10 +63,8 @@ helechos», «los helechos». En las demás, vacío."""
 
 _BULLET = re.compile(r"^\s*(?:[-–—•*·]|\d{1,2}[.)])\s+")
 _END = re.compile(r"[.!?…][\"»”)]*\s+(?=[\"«“¿¡(]*[A-ZÁÉÍÓÚÑÜ0-9])")
-_CLOSED = re.compile(r"[.!?…][\"»”)]*$")
 #: a text that ends in one of these has its own mark
 _ENDED = frozenset(".!?…:;,»”")
-#: after one of these a line break is only a space
 #: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
 #: else, so it stays, and no text with it is printed
 _MARKUP = re.compile(r"[<>](?!\s*\d)|[\[\]{}|]|\*\*|__")
@@ -87,13 +94,20 @@ class Unit:
     #: of a scene: the sentence that it is a clause of, and its place there; "" when it is all of it
     whole: str = ""
     place: int = 0
-    #: never printed: one of its line breaks can be read in two ways, or it is of a scene, has
-    #: clauses and there were too many units to label them apart
+    #: never printed: it is not known how its lines go on one (`style_line_breaks`), or it is of a
+    #: scene, has clauses and there were too many units to label them apart
     closed: bool = False
 
 
 def without_tags(text: str) -> str:
     return _TAG.sub(lambda tag: " " if _BREAKS.match(tag[0]) else "", text)
+
+
+def lines_in(text: str) -> list[str]:
+    """The lines of a text of the owner's. Nothing drawn can have a «|» nor a tag, so what one of
+    them parts is on two lines: «No contiene gluten<br>Leche entera»."""
+    text = _TAG.sub(lambda tag: "\n" if _BREAKS.match(tag[0]) else "", text)
+    return text.replace("|", "\n").splitlines()
 
 
 def without_markup(line: str) -> str:
@@ -118,24 +132,44 @@ def _join(before: str, after: str) -> str:
     return f"{before}{'' if ended else '.'} {after}"
 
 
-def sentences_in(text: str) -> list[str]:
-    """A text in sentences. In doubt two are one: a line that does not end begins the next (a
-    heading and its items), and an item belongs with what is above it. One with a line break that
-    can be read in two ways keeps all of its own (`in_one`)."""
-    out: list[list[tuple[str, bool]]] = []
-    empty = False
-    for raw in text.splitlines():
-        bullet = bool(_BULLET.match(raw))
-        line = without_markup(_BULLET.sub("", raw))
+def _grouped(lines: Iterable[str], clean: Callable[[str], str] = str.strip) -> list[list[Line]]:
+    """The lines of each sentence. In doubt two are one: a line that does not end begins the next (a
+    heading and its items), and an item belongs with what is above it."""
+    out: list[list[Line]] = []
+    for raw in lines:
+        item = bool(_BULLET.match(raw))
+        line = clean(_BULLET.sub("", raw))
         if not line:
-            empty = True
             continue
-        said = [line] if bullet else _sentences(line)
-        if out and (bullet or not _CLOSED.search(out[-1][-1][0])):
-            out[-1].append((said.pop(0), bullet or empty))
-        out += [[(one, False)] for one in said]
-        empty = False
-    return [in_one(lines) for lines in out]
+        said = [line] if item else _sentences(line)
+        if out and (item or not ends_a_sentence(out[-1][-1].text)):
+            out[-1].append(Line(said.pop(0), item))
+            out += [[Line(one, inline=True)] for one in said]
+        else:
+            out += [[Line(one, item, inline=i > 0)] for i, one in enumerate(said)]
+    return out
+
+
+def sentences_in(text: str) -> list[str]:
+    """A text in sentences, each on one line, but the ones that nobody knows how to join
+    (`style_line_breaks`), which keep all their lines. The only reading of a line break: that of an
+    idea, of a description and of what the piece leaves out."""
+    return [in_one(group) for group in _grouped(lines_in(text), without_markup)]
+
+
+def with_its_commas(text: str) -> str:
+    """A text to be compared: what `sentences_in` joins is joined, with the end of the line kept
+    where something ends in it."""
+    lines = text.splitlines()
+    if len(lines) < 2:
+        return text
+    out = ""
+    for group in _grouped(lines):
+        out += (" " if group[0].inline else "\n") + group[0].text
+        for before, what, line in zip(group, breaks(group), group[1:], strict=False):
+            goes_on = what == GOES_ON and not is_marked(before.text)
+            out += (" " if goes_on else " ,\n" if what == IS_OVER else "\n") + line.text
+    return out.strip()
 
 
 def _unit(text: str, typed: bool, sure: bool = True) -> Unit:
@@ -257,9 +291,11 @@ __all__ = [
     "Unit",
     "key_of",
     "labels_in",
+    "lines_in",
     "sentences_in",
     "units_of",
     "units_schema",
+    "with_its_commas",
     "without_markup",
     "without_tags",
 ]

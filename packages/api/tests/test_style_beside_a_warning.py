@@ -356,12 +356,6 @@ def test_with_no_title_left_the_owner_reads_the_notice_of_the_warning(monkeypatc
 @pytest.mark.parametrize(
     ("typed", "said"),
     [
-        # a full stop or a capital would change these two
-        (
-            "Nota:\nno apto para niños\nmenores de 3 años",
-            "Nota: no apto para niños, menores de 3 años",
-        ),
-        ("no contiene gluten\nlactosa", "no contiene gluten, lactosa"),
         (
             "Para el paseo lleva:\nun sombrero\nbloqueador\nuna toalla grande",
             "Para el paseo lleva: un sombrero, bloqueador, una toalla grande",
@@ -370,9 +364,7 @@ def test_with_no_title_left_the_owner_reads_the_notice_of_the_warning(monkeypatc
             "Lleva:\nun sombrero,\nagua;\nuna toalla\ny fruta",
             "Lleva: un sombrero, agua; una toalla, y fruta",
         ),
-        ("No abrimos hoy\nMañana sí", "No abrimos hoy, Mañana sí"),
         ("Trae\n- una silla\n- agua (fría)\n- fruta", "Trae, una silla, agua (fría), fruta"),
-        ("Al lavar:\nno uses cloro\nagua fría", "Al lavar: no uses cloro, agua fría"),
         ("Hacemos tortas para\ncumpleaños", "Hacemos tortas para cumpleaños"),
         ("Pide «Pan»\nCafé (fresco)\nLeche", "Pide «Pan», Café (fresco), Leche"),
         ("pan\nleche", "pan, leche"),
@@ -387,15 +379,14 @@ def test_a_sentence_that_ends_in_its_line_stays_apart() -> None:
     assert sentences_in("No abrimos hoy.\nMañana sí.") == ["No abrimos hoy.", "Mañana sí."]
 
 
-def test_only_the_comma_of_a_line_break_is_the_same_as_it() -> None:
+def test_a_break_beside_a_no_is_said_by_whichever_the_owner_chose() -> None:
     says = style_layer.says_whole
-    assert says("Hoy no\n¡Ven!", ["Hoy no, ¡ven!"]) and says("Hoy no, ¡ven!", ["Hoy no\n¡Ven!"])
-    for changed in ("Hoy no, abrimos", "Hoy no. Abrimos", "Hoy no: abrimos", "Hoy no; abrimos"):
-        assert not says("Hoy no\nabrimos", [changed]) and not says(changed, ["Hoy no\nabrimos"])
+    for chosen in ("Hoy no abrimos", "Hoy no, abrimos", "Hoy no. Abrimos", "Hoy no: abrimos"):
+        assert says("Hoy no\nabrimos", [chosen])
+    assert not says("Hoy no\nabrimos", ["Hoy abrimos"]) and not says("Hoy no\nabrimos", ["Hoy no"])
     assert not says("Hoy no, abrimos", ["Hoy no abrimos"])
     # the «no» of a line reaches what a comma parts from it
-    assert not says("uses cloro", sentences_in("Al lavar:\nno uses cloro\nagua fría"))
-    assert not says("lactosa", sentences_in("no contiene gluten\nlactosa"))
+    assert not says("agua fría", ["Al lavar no uses cloro, agua fría"])
 
 
 @pytest.mark.parametrize("fmt", FORMATS)

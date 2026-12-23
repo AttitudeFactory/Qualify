@@ -67,13 +67,8 @@ from qualify_api.creative.image_pipeline.style_check import (
     stated_words,
     states_something,
 )
-from qualify_api.creative.image_pipeline.style_line_breaks import (
-    GOES_ON,
-    IS_OVER,
-    MARKED,
-    between,
-    is_in_doubt,
-)
+from qualify_api.creative.image_pipeline.style_line_breaks import DENYING as _DENYING
+from qualify_api.creative.image_pipeline.style_line_breaks import is_in_doubt
 from qualify_api.creative.image_pipeline.style_scene_clauses import (
     adults_only,
     clauses_in,
@@ -87,6 +82,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     UNLABELLED,
     WARNING,
     Unit,
+    with_its_commas,
 )
 
 #: what a label says of a sentence that is, or may be, a warning
@@ -109,13 +105,11 @@ _QUALITY = re.compile(
 )
 #: a clause that begins with one of them says how or where the scene is, not what it is of
 _BESIDE = _ABOUT | _PLACED | {"sin", "desde", "hacia", "tras"}
-#: where a sentence of a line ends
-_ENDED_BEFORE = re.compile(r"(?<=[.!?…])[\"»”)]*\s+")
 _POINTS = '.,;:!?¡¿«»"()'
 
 UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
-TWO_WAYS = "a warning of the owner's has a line break that can be read in two ways"
+IN_LINES = "it is not known how the lines of a sentence of the owner's go on one"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
@@ -186,8 +180,6 @@ _LINE, _BREAK = "\x01", "\x02"
 _ENDS = f".!?:{_LINE}{_BREAK}"
 #: what turns «No abrimos» into «No, abrimos»
 _MARKS = ".,;:!?"
-#: the emoji and signs that deny: they are compared, and reach like a «no»
-_DENYING = frozenset("❌✖✗✘❎🚫⛔🙅🔞📵🚭🚱🚳🚯")
 #: «🙅» with its skin tone or gender is the same sign
 _GESTURE = re.compile("(🙅)[\U0001f3fb-\U0001f3ff]?(?:\u200d[♀♂])?\ufe0f?")
 #: a quote or a prime, and the two ways each is written after a figure; several may go together
@@ -268,34 +260,13 @@ def _picture(char: str) -> str:
     return f" {_BREAK} " if emoji else char
 
 
-def _with_its_breaks(text: str) -> str:
-    """A text where a line that only goes on is one with the next, and one that ends with no mark
-    has its comma (`style_line_breaks`)."""
-    if "\n" not in (text := "\n".join(text.splitlines())):
-        return text
-    lines = [part for part in re.split(r"(\n\s*)", text) if part.strip() or "\n" in part]
-    out = ""
-    for i, line in enumerate(lines):
-        if "\n" not in line or not out or i + 1 == len(lines):
-            out += line
-            continue
-        said, after = _ENDED_BEFORE.split(lines[i - 1].strip())[-1], lines[i + 1].strip()
-        apart = line.count("\n") > 1 or after[:2] in ("- ", "• ", "* ", "· ")
-        what = between(said, after, apart=apart)
-        if what == GOES_ON and not MARKED.search(said):
-            out += " "
-        else:
-            out += " ,\n" if what == IS_OVER else "\n"
-    return out
-
-
 def _printed(text: str) -> tuple[list[str], set[int], dict[int, set[str]], set[int]]:
     """What a text says, piece by piece: its words, its figures (the whole run without spaces that
     has a digit) and every other character not in `_DROPPED`; before which of them the reach of a
     «no» ends, before which there are marks or a line break, and before which a sentence or a line
     ends."""
     # «|» parts the two lines of a title, not two sentences
-    text = _NUMBER_SIGN.sub("nro ", _with_its_breaks(text.replace("|", " ")))
+    text = _NUMBER_SIGN.sub("nro ", with_its_commas(text.replace("|", " ")))
     text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
     text = "".join(map(_picture, _GESTURE.sub(r"\1", _measures(text))))
     plain = f" {_LINE} ".join(map(normalise, re.split(r"[\r\n]+", text)))
@@ -336,13 +307,9 @@ def _prints(there: str, said: str) -> bool:
 
 
 def _parted_alike(one: Set[str], other: Set[str]) -> bool:
-    """Whether two texts have a mark in the same place, or neither has. A line break that can be
-    read in two ways counts as no mark and as a comma, but as no other one."""
-    return (
-        bool(one - {_LINE}) == bool(other - {_LINE})
-        or {_LINE} in (one, other)
-        and "," in (one | other)
-    )
+    """Whether two texts have a mark in the same place, or neither has. A line break that nobody
+    knows how to join is as any of them: the owner chose which."""
+    return {_LINE} in (one, other) or bool(one - {_LINE}) == bool(other - {_LINE})
 
 
 def says_whole(sentence: str, texts: Iterable[str]) -> bool:
@@ -410,8 +377,13 @@ class Group:
     for_us: bool = False
     #: both models agree on every clause, and the part for the customer says nothing alone
     mixed: bool = False
-    #: they agree that a customer may read it, and one of its line breaks can be read in two ways
-    two_ways: bool = False
+    #: it was in the middle of a sentence of the scene, so it has no capital of its own
+    from_the_middle: bool = False
+
+    @property
+    def in_doubt(self) -> bool:
+        """Whether nobody knows how its lines go on one (`style_line_breaks`)."""
+        return any(map(is_in_doubt, self.parts))
 
     @property
     def of_another(self) -> bool:
@@ -467,11 +439,13 @@ class Reading:
         if self.unread:
             return UNREAD
         if closed := [g for g in mine if g.warns and not g.readable]:
-            if all(g.two_ways for g in closed):
-                return TWO_WAYS
+            if any(g.in_doubt for g in closed):
+                return IN_LINES
             return MIXED if all(g.mixed for g in closed) else _WARNS
         told = any(g.readable or g.scene or g.says for g in mine)
-        return None if told or not needs else NOTHING
+        if told or not needs:
+            return None
+        return IN_LINES if any(g.in_doubt for g in mine) else NOTHING
 
     def subject(self) -> str:
         """What the first scene that the owner describes is of; "" without one."""
@@ -587,6 +561,15 @@ class Reading:
         once: the owner did not type them for this piece, so `unsaid` has none of them."""
         texts = list(texts)
         parts = (part for g in self.groups if g.warns and not g.typed for part in g.parts)
+        return [part for part in dict.fromkeys(parts) if not says_whole(part, texts)]
+
+    def of_the_product_in_doubt(self, texts: Iterable[str]) -> list[str]:
+        """The sentences of the product's description that nobody knows how to write on one line
+        and no text has: the owner reads which. Those that may be a warning are in
+        `product_warnings_missing`."""
+        texts = list(texts)
+        mine = (g for g in self.groups if not g.typed and g.sure and not g.warns)
+        parts = (part for g in mine for part in g.parts if is_in_doubt(part))
         return [part for part in dict.fromkeys(parts) if not says_whole(part, texts)]
 
     @property
@@ -826,8 +809,9 @@ def read_units(
             sure=unit.sure,
             scene=scene,
             for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
-            two_ways=kinds <= set(FOR_CUSTOMERS) and is_in_doubt(unit.text),
         )
+        if one.in_doubt:  # never printed, not even in part, and always quoted
+            one = replace(one, says=(), subject=frozenset(), for_us=False)
         needs = any(label["depende"] for label in labels)
         found = [one]
         if unit.whole:
@@ -873,7 +857,8 @@ def _of_a_sentence(
         if not (depends or _says_more(before) or _says_more(after)) and stands_alone(
             before, said, after
         ):
-            alone = replace(reduce(_together, (every[i] for i in ours)), parts=(said,))
+            alone = reduce(_together, (every[i] for i in ours))
+            alone = replace(alone, parts=(said,), from_the_middle=ours[0] > 0)
             return [theme, alone]  # what comes next may depend on it, never on the scene
     closed = replace(one, readable=False, says=(), subject=frozenset(), mixed=agreed)
     return [replace(theme, parts=()), closed]
@@ -898,6 +883,7 @@ def _together(first: Group, then: Group) -> Group:
         subject=first.subject | then.subject,
         says=(*first.says, *then.says) if first.scene and then.scene else (),
         sure=first.sure and then.sure,
+        from_the_middle=first.from_the_middle,
         scene=first.scene and then.scene,
         for_us=first.for_us and then.for_us,
     )
@@ -907,7 +893,7 @@ __all__ = [
     "ACCEPTED",
     "MIXED",
     "NOTHING",
-    "TWO_WAYS",
+    "IN_LINES",
     "UNREAD",
     "WARNED",
     "Group",

@@ -113,6 +113,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     left_for_a_warning,
     left_out,
     offers,
+    product_doubts_left_out,
     product_warnings_left_out,
     refilled,
     still_stands,
@@ -132,7 +133,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
-from qualify_api.creative.image_pipeline.style_units import MIXED, NOTHING, TWO_WAYS
+from qualify_api.creative.image_pipeline.style_units import IN_LINES, MIXED, NOTHING
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
 from qualify_api.creative.topic_source import topic_words
@@ -169,6 +170,7 @@ STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot
 TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
 NO_TITLE_LEFT = "no title can be drawn without the warning"
 WARNING_IN_SCENE = "warning_in_scene"  # it is in the sentence of a scene, and says nothing alone
+SENTENCE_IN_LINES = "sentence_in_lines"  # it is not known how its lines go on one
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
 NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
 NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
@@ -191,7 +193,7 @@ _LEFT_FOR_GOOD = {
     style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT,
     style_layer.NAME_WARNED: NAME_AND_WARNING,
     MIXED: WARNING_IN_SCENE,
-    TWO_WAYS: WARNING_LEFT_OUT,
+    IN_LINES: SENTENCE_IN_LINES,
     NOTHING: NOTHING_TO_TELL,
 }
 
@@ -1132,6 +1134,10 @@ def _params(
     missing += [
         {"text": text, "fits": False, "product": True, "removed": removed}
         for text in product_warnings_left_out(plan.request, content, labels)
+    ]
+    missing += [
+        {"text": text, "fits": False, "product": True, "removed": False}
+        for text in product_doubts_left_out(plan.request, content, labels)
     ]
     return {
         "printed": {"title": True, "price": bool(price and price.label)},

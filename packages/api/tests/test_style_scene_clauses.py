@@ -11,7 +11,7 @@ from typing import Any
 
 import pytest
 
-from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.image_pipeline import style_layer, style_run
 from qualify_api.creative.image_pipeline.style_layer import left_out
 from qualify_api.creative.image_pipeline.style_notices import (
     WARNING_IN_SCENE_TEXT,
@@ -35,10 +35,8 @@ from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are
 from .test_style_layer import _run, _style, a_label
 from .test_style_units import _idea
 
-HONEY = "Un frasco de miel con su cuchara de madera, solo para mayores de un año"
-TABLE = (
-    "Una mesa con manteles de lino y velas encendidas, y los lunes la segunda copa va por la casa"
-)
+HONEY = "Un frasco de miel y su cuchara de madera, solo para mayores de un año"
+TABLE = "Una mesa de madera y unas velas encendidas, y los lunes la segunda copa va por la casa"
 FOR_THEM = a_label()
 EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
 
@@ -64,11 +62,11 @@ def _printed(reading: Reading) -> list[str]:
 @pytest.mark.parametrize(
     ("text", "parts"),
     [
-        (HONEY, ["Un frasco de miel con su cuchara de madera", "solo para mayores de un año"]),
+        (HONEY, ["Un frasco de miel y su cuchara de madera", "solo para mayores de un año"]),
         (
             TABLE,
             [
-                "Una mesa con manteles de lino y velas encendidas",
+                "Una mesa de madera y unas velas encendidas",
                 "los lunes la segunda copa va por la casa",
             ],
         ),
@@ -100,15 +98,18 @@ def test_a_comma_or_a_semicolon_parts_a_scene(text: str, parts: list[str]) -> No
         (HONEY, "solo para mayores de un año"),
         (TABLE, "los lunes la segunda copa va por la casa"),
         ("Una copa de vino en la barra, solo para mayores de edad", "solo para mayores de edad"),
-        ("Una terraza con luces, abrimos hasta las 10", "abrimos hasta las 10"),
+        ("Una terraza iluminada, abrimos hasta las 10", "abrimos hasta las 10"),
         ("Una torta de chocolate, domicilio gratis", "domicilio gratis"),
         ("Unos helados en la barra, y los martes 2x1", "los martes 2x1"),
-        ("Una mesa con arepas, 2x1 hoy", "2x1 hoy"),
-        ("Una terraza con plantas, no abrimos los lunes", "no abrimos los lunes"),
-        ("Una sala con cojines, te esperamos este sábado", "te esperamos este sábado"),
-        ("Una sala con cojines, los viernes hay música en vivo", "los viernes hay música en vivo"),
-        ("Una vitrina con panes, enviamos a todo el país", "enviamos a todo el país"),
-        ("Una vitrina con panes, de lunes a viernes atendemos", "de lunes a viernes atendemos"),
+        ("Una mesa y unas arepas, 2x1 hoy", "2x1 hoy"),
+        ("Una terraza y sus plantas, no abrimos los lunes", "no abrimos los lunes"),
+        ("Una sala y unos cojines, te esperamos este sábado", "te esperamos este sábado"),
+        (
+            "Una sala y cojines, los viernes hay música en vivo",
+            "los viernes hay música en vivo",
+        ),
+        ("Una vitrina de panes, enviamos a todo el país", "enviamos a todo el país"),
+        ("Una vitrina de panes, de lunes a viernes atendemos", "de lunes a viernes atendemos"),
     ],
 )
 def test_the_part_for_the_customer_goes_alone(text: str, alone: str) -> None:
@@ -153,8 +154,38 @@ def test_in_doubt_nothing_of_it_is_printed_and_the_owner_reads_it_whole(
     assert list(reading.unsaid(["Un rato para ti"]).values()) == [(text,)]
 
 
+@pytest.mark.parametrize(
+    "scene",
+    [
+        "Una terraza los lunes",
+        "Una terraza en diciembre",
+        "Una terraza de noche",
+        "Una terraza a las 5",
+        "Una mesa de 4",
+        "Una mesa de cuatro",
+        "Una jarra de $20.000",
+        "Una fiesta de mayores de 18 años",
+        "Una fiesta de adultos",
+        "Una mesa si llueve",
+        "Una mesa desde el balcón",
+        "Una mesa hasta el fondo",
+        "Una mesa por encargo",
+        "Una mesa con dos copas",
+        "Una mesa para el almuerzo",
+        "Una mesa solo de socios",
+        "Una mesa sin mantel",
+    ],
+)
+def test_a_scene_that_may_limit_the_fact_is_never_left_out(scene: str) -> None:
+    """«Una terraza los lunes, 2x1 en cervezas» without its day is another offer."""
+    for text, facts in ((f"{scene}, 2x1 en cervezas", (1,)), (f"2x1 en cervezas, {scene}", (0,))):
+        reading = _reading(text, facts, " ".join(scene.split()[:2]))
+        assert _printed(reading) == []
+        assert list(reading.unsaid(["Un rato para ti"]).values()) == [(text,)]
+
+
 def test_a_clause_that_a_model_says_depends_goes_with_nobody() -> None:
-    text = "Una terraza con luces, abrimos hasta las 10"
+    text = "Una terraza iluminada, abrimos hasta las 10"
     assert _printed(_reading(text, (1,), "Una terraza", fact=a_label(depende=True))) == []
     # who may take it is said whole whatever it is said of
     leans = a_label("advertencia", depende=True)
@@ -251,10 +282,41 @@ def test_the_piece_says_the_fact_and_not_the_scene(monkeypatch, text, kind, said
     outcome = scene.make()
     assert _missed(outcome) is None, outcome.media[0].params
     drawn = json.dumps(scene.still.requests[0].content, ensure_ascii=False).replace("|", " ")
-    assert fact[1:] in drawn
-    assert "cuchara" not in drawn and "manteles" not in drawn and "velas" not in drawn
+    begun = fact[0].upper() + fact[1:]  # it begins its text: that letter, and no other
+    assert f'"{begun}' in drawn and fact not in drawn
+    assert style_layer.says_whole(fact, [begun])
+    assert "cuchara" not in drawn and "madera" not in drawn and "velas" not in drawn
     assert "layer_left_out" not in outcome.media[0].params
     assert len(scene.claude.client.requests) == 1
+
+
+def test_a_text_that_is_no_fact_of_a_scene_keeps_its_first_letter(monkeypatch) -> None:
+    """The capital is only of what was in the middle of a sentence."""
+    typed = "los lunes la segunda copa va por la casa"
+    title = {"linea_1": "Un rato", "linea_2": "para ti"}
+    texts = {"idea__title": title, "idea__kicker": "", "idea__text": typed}
+    scene = idea_scene(monkeypatch, typed, lambda _text, _who: a_label(), **texts)
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert outcome.media[0].params["layer_dropped"] == {}
+    assert f'"{typed}' in json.dumps(scene.still.requests[0].content, ensure_ascii=False)
+
+
+def test_the_text_of_a_fact_stands_when_it_is_read_again() -> None:
+    fact = TABLE.split(", y ")[1]
+    request, piece = _idea(TABLE, "Una mesa|", fact)
+    request = replace(request, scene_words=True)
+    result, _client = _run(request, piece, labels=_labels("cliente", "Una mesa"))
+    assert result.written["idea.text"] == fact[0].upper() + fact[1:], result.fallback_reason
+    assert style_layer.still_stands(
+        request, result.recipe, result.written, result.phrases, result.labels
+    )
+    assert left_out(request, result.recipe, result.content, result.labels) == []
+
+
+@pytest.mark.parametrize("scene", ["Una mesa de 4", "Una mesa a las 5pm"])
+def test_a_figure_in_the_scene_is_a_limit_by_itself(scene: str) -> None:
+    assert not stands_alone(scene, "abrimos hasta las 10", "")
 
 
 def test_a_fact_in_doubt_is_in_the_notice_with_its_whole_sentence(monkeypatch) -> None:
