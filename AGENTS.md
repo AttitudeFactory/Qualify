@@ -31,7 +31,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 
 ## Danger: workers act for real
 
-`just calendar-tick`, `whatsapp-tick`, `creative-tick`, `conversations-tick`, `webhook-tick` and their `*-worker` variants **publish, send and spend real money** (Meta posts, WhatsApp messages, BytePlus billed renders). Scope is mandatory: locally always `--tenant <uuid>`, never `--all-tenants`. `consumption-*`, `webhook-*` and `reel-analysis-*` have no tenant flag and act on every business: do not run them locally without reading what they touch. Purge/backfill recipes are dry-run unless `--execute`. `just eval-*` experiments spend real Claude/BytePlus credits and are never part of CI.
+`just calendar-tick`, `whatsapp-tick`, `creative-tick`, `conversations-tick`, `webhook-tick` and their `*-worker` variants **publish, send and spend real money** (Meta posts, WhatsApp messages, BytePlus billed renders). Scope is mandatory: locally always `--tenant <uuid>`, never `--all-tenants`. `consumption-*`, `webhook-*` and `reel-analysis-*` have no tenant flag and are not limited to one business: do not run them locally without reading what they touch. Purge/backfill recipes are dry-run unless `--execute`. `just eval-*` experiments spend real Claude/BytePlus credits and are never part of CI.
 
 ## Conventions
 

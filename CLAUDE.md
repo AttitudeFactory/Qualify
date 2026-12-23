@@ -91,7 +91,7 @@ just merge <pr> # the merge gate — refuses unless CI is green and migrations s
 ```
 
 Workers (`*-tick`, `*-worker`) **publish or send for real**: locally always `--tenant <uuid>`;
-`consumption-*`, `webhook-*` and `reel-analysis-*` have no such flag and act on every tenant.
+`consumption-*`, `webhook-*` and `reel-analysis-*` have no such flag and are not limited to one tenant.
 
 ## Hard rules
 

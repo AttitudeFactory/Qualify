@@ -6,7 +6,7 @@ Para toda persona o agente que escribe código en este repositorio, con cualquie
 
 Si un documento y el código no coinciden, manda el código. Avisa de la diferencia o corrígela en el mismo PR.
 
-**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env`; para entrar en local sin claves de Supabase, activa ahí `QUALIFY_AUTH_FAKE=1` (nunca en producción). Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Trampas conocidas: `qualify-dev-env`.
+**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env` y activa ahí `QUALIFY_AUTH_FAKE=1` y `QUALIFY_SIGNUP_OPEN=1` (entrar sin Supabase ni invitación; nunca en producción) y `QUALIFY_CALENDAR_WORKER=off` (si no, la app publica de verdad lo programado). Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Crea tu usuario en `http://localhost:3000/registro`. Trampas conocidas: `qualify-dev-env`.
 
 **Qué es una skill.** Los nombres como `qualify-pr` son guías de procedimiento en `.claude/skills/<nombre>/SKILL.md`. Si no usas una herramienta de IA, ábrelas como cualquier documento.
 
@@ -60,7 +60,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 12. **Respeta los idiomas:** código, commits y skills en inglés; `docs/` y `README.md` en español; textos para clientes en español claro (`qualify-copy-es`).
 13. **No agregues base de datos, servicio, lenguaje ni proveedor** sin una tabla de opciones y la decisión del fundador.
 
-> **Cuidado: los workers actúan de verdad.** Las recetas `*-tick` y `*-worker` publican, envían mensajes o gastan dinero. En local usa siempre `--tenant <uuid>`, nunca `--all-tenants`. `consumption-*`, `webhook-*` y `reel-analysis-*` no tienen esa opción y actúan sobre todos los negocios: no los corras en local sin leer antes qué tocan. `just down` borra la base local.
+> **Cuidado: los workers actúan de verdad.** Las recetas `*-tick` y `*-worker` publican, envían mensajes o gastan dinero. En local usa siempre `--tenant <uuid>`, nunca `--all-tenants`. `consumption-*`, `webhook-*` y `reel-analysis-*` no tienen esa opción y no se limitan a un negocio: no los corras en local sin leer antes qué tocan. `just down` borra la base local.
 
 ## 3. Cómo trabajamos hoy
 
