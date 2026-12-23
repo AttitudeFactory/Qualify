@@ -57,7 +57,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
   available equivalents and disclose capabilities that prevent completing a task.
 - Before changing Reflex code, load `reflex-docs`, `setup-python-env` and
   `reflex-process-management`. If missing, install with `npx skills add reflex-dev/agent-skills`
-  or follow the Reflex installation instructions in `CLAUDE.md` before editing.
+  or follow the Reflex installation instructions in `.claude/rules/reflex.md` before editing.
 
 ## How to work here
 

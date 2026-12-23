@@ -468,7 +468,10 @@ def production_processor(*, worker_id: str) -> Processor:
         WHATSAPP_MESSAGES_HANDLER_KEY,
         whatsapp_messages_handler,
     )
-    from qualify_api.whatsapp.menus import load_published_menu_for_phone  # noqa: PLC0415
+    from qualify_api.whatsapp.menus import (  # noqa: PLC0415
+        load_menu_version,
+        load_published_menu_for_phone,
+    )
     from qualify_api.whatsapp.optins import PostgresOptOutRepository  # noqa: PLC0415
     from qualify_api.whatsapp.payments import load_payment_options_for_phone  # noqa: PLC0415
     from qualify_api.whatsapp.repository import PostgresWhatsAppInboxRepository  # noqa: PLC0415
@@ -506,6 +509,8 @@ def production_processor(*, worker_id: str) -> Processor:
                 resolve=resolve_phone_number,
                 repo=PostgresWhatsAppInboxRepository(),
                 menu_loader=load_published_menu_for_phone,
+                # m-25396782: an open order survives the publish of another version.
+                menu_version_loader=load_menu_version,
                 catalog_loader=load_catalog_for_phone,
                 payment_loader=load_payment_options_for_phone,
                 # m-25389303: a form order's total is shown only if Galería still sells it.

@@ -51,9 +51,7 @@ STARTER = build_starter_menu(StarterFacts(business_name="Bianki"))
 
 
 def _menu(**entry: Any) -> MenuDefinition:
-    """The starter with the option on: no new menu turns it on yet."""
     data = STARTER.model_dump(mode="json")
-    data["nodes"]["pagos"]["offers_payment_data"] = True
     data["entry"].update(entry)
     return MenuDefinition.model_validate(data)
 
@@ -180,10 +178,8 @@ def test_a_menu_published_before_this_answers_exactly_the_same() -> None:
     )
 
 
-def test_a_new_menu_does_not_turn_it_on_yet() -> None:
-    """The release before this one rejects the key: a menu published now must be readable
-    by it until every server runs this one."""
-    assert "offers_payment_data" not in json.dumps(STARTER.model_dump(mode="json"))
+def test_a_new_menu_is_born_with_it_on() -> None:
+    assert STARTER.model_dump(mode="json")["nodes"]["pagos"]["offers_payment_data"] is True
 
 
 # --- the answer ---------------------------------------------------------------------------
