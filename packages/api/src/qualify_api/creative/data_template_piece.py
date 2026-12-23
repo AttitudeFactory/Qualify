@@ -335,27 +335,22 @@ def _menu_drawn(
     """Every page drawn, with fewer lines each until they all fit; none is left out. Then
     with larger letters, if every page takes them."""
     least = templates.MENU_SIZES[0]
-    refused: set[tuple[tuple[templates.Row, ...], ...]] = set()
-    # a line a dish; where that does not fit, long names count as two, then fewer lines
-    for capacity, long_names in product(templates.MENU_CAPACITIES, (False, True)):
-        pages = templates.menu_pages(menu.dishes, capacity, long_names=long_names)
-        last = capacity == templates.MENU_CAPACITIES[-1] and long_names
-        if pages not in refused:
-            if len(pages) > templates.MAX_PAGES:
+    # a line a dish, or two for a long name, at each capacity; the fewest pages first
+    paginations = dict.fromkeys(
+        templates.menu_pages(menu.dishes, capacity, long_names=long_names)
+        for capacity, long_names in product(templates.MENU_CAPACITIES, (False, True))
+    )
+    for pages in sorted(paginations, key=len):
+        if len(pages) > templates.MAX_PAGES:
+            return Unavailable("menu_too_long")
+        data = _menu_data(menu, pages, least)
+        try:
+            done = [(page, draw(page)) for page in data]
+        except _Refused as refusal:
+            if refusal.code != "too_long":
+                raise
+            if drawings[0] >= templates.MAX_DRAWINGS:
                 return Unavailable("menu_too_long")
-            data = _menu_data(menu, pages, least)
-            try:
-                done = [(page, draw(page)) for page in data]
-            except _Refused as refusal:
-                if refusal.code != "too_long":
-                    raise
-                if drawings[0] >= templates.MAX_DRAWINGS:
-                    return Unavailable("menu_too_long")
-                refused.add(pages)
-        if pages in refused:
-            if last:
-                longest = max((dish.name for dish in menu.dishes), key=len)
-                return Unavailable("menu_name", name=longest)
             continue
         for size in templates.MENU_SIZES[1:]:
             if drawings[0] + len(pages) > templates.MAX_DRAWINGS:
@@ -365,7 +360,7 @@ def _menu_drawn(
             except _Refused:  # the drawing in hand is good: it is the piece
                 break
         return done
-    raise AssertionError("unreachable")
+    return Unavailable("menu_name", name=max((dish.name for dish in menu.dishes), key=len))
 
 
 def _menu_data(menu: _Menu, pages: Sequence[Sequence[templates.Row]], size: int) -> list[_Data]:

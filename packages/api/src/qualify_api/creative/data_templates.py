@@ -332,7 +332,7 @@ _PAGE_SECTIONS = 4
 #: What a menu keeps free at each side, px.
 _MENU_MARGIN = 64
 #: About the characters of one line of a menu at its size.
-_MENU_LINE = 36
+_MENU_LINE = 38
 #: The sizes of a menu's lines: the least, then larger ones that every page must take alike.
 MENU_SIZES = (40, 48, 56)
 
