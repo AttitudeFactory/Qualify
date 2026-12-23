@@ -52,17 +52,10 @@ helechos», «los helechos». En las demás, vacío."""
 _BULLET = re.compile(r"^\s*(?:[-–—•*·]|\d{1,2}[.)])\s+")
 _END = re.compile(r"[.!?…][\"»”)]*\s+(?=[\"«“¿¡(]*[A-ZÁÉÍÓÚÑÜ0-9])")
 _CLOSED = re.compile(r"[.!?…][\"»”)]*$")
-#: after one of these a line break is only a space
+#: a text that ends in one of these has its own mark
 _ENDED = frozenset(".!?…:;,»”")
-#: a line that ends or begins like this is one with its neighbour, also in a list
-_HANGS = re.compile(
-    r"(?<!\w)(?:a|al|con|de|del|e|el|en|la|las|lo|los|ni|no|nunca|o|para|por|que|sin|su|sus|tu|tus"
-    r"|u|un|una|y)$",
-    re.IGNORECASE,
-)
-_GOES_ON = re.compile(r"(?:e|ni|o|u|y)\b")
-_SAYS_MORE = re.compile(r"(?:a|al|con|de|del|en|para|por|que|sin)\b")
-_DENIES = re.compile(r"\b(?:jamás|ni|no|nunca|tampoco)\b", re.IGNORECASE)
+#: after one of these a line break is only a space
+_MARKED = re.compile(r"[.!?…:;,][\"»”)]*$")
 #: what the template reads as markup. «<5 °C» is a measure: without its sign it would say something
 #: else, so it stays, and no text with it is printed
 _MARKUP = re.compile(r"[<>](?!\s*\d)|[\[\]{}|]|\*\*|__")
@@ -86,7 +79,8 @@ class Unit:
     text: str
     #: they typed it for this piece; otherwise it is of the product's description
     typed: bool
-    #: False: a model may have written it, so it proves nothing
+    #: False: a model may have written it, or it is of a product that may not be the one of the
+    #: piece, so it proves nothing
     sure: bool = True
 
 
@@ -116,63 +110,47 @@ def _join(before: str, after: str) -> str:
     return f"{before}{'' if ended else '.'} {after}"
 
 
-def _wrapped(before: str, line: str, listed: bool) -> bool:
-    """Whether a line in lower case only goes on with the one before. After a heading with «:» or a
-    bullet (`listed`) «de fresa» is one more thing; in lines alone it goes on."""
-    if _HANGS.search(before) or _GOES_ON.match(line):
-        return True
-    return not listed and bool(_SAYS_MORE.match(line))
-
-
-def _in_one(lines: Sequence[tuple[str, bool]]) -> str:
-    """The lines of one unit, each with whether it had a bullet, on one line. The mark that the
-    line break stood for is written: without it two things of a list would be one («una linterna
-    repelente»). A line that was only wrapped goes on after a space."""
-    text, listed = lines[0]  # `listed`: the next line is one more thing of a list
-    bullets = any(bullet for _, bullet in lines[1:])
-    things = text[:1].islower()  # lines in lower case, one after another, look like a list
-    for i, (line, bullet) in enumerate(lines[1:]):
-        before, mark = lines[i][0], ""
-        listed = listed or text.endswith(":")
-        lower = line[:1].islower()
-        if text[-1:] in _ENDED:
-            pass
-        elif not lower:
-            mark = ":" if i == 0 and not listed and (bullets or len(lines) > 2) else "."
-        elif (listed or things) and not _wrapped(before, line, listed):
-            mark = ","
-            if _DENIES.search(before):  # its «no» is not of the next thing
-                whole = len(before.split()) > 2  # «no uses» still has to say what
-                mark, line = (".", line[:1].upper() + line[1:]) if whole else ("", line)
-        listed, things = listed or bullet or mark == ":", lower
-        text = f"{text}{mark} {line}"
+def _in_one(lines: Sequence[str]) -> str:
+    """The lines of one unit on one line. A line break is written «, », since without it two things
+    of a list would be one («una linterna repelente»), and only a space after a mark. Never a full
+    stop nor a capital: in «Nota:⏎no apto para niños⏎menores de 3 años» they change what it
+    says."""
+    text = lines[0]
+    for line in lines[1:]:
+        text = f"{text}{'' if _MARKED.search(text) else ','} {line}"
     return text
 
 
 def sentences_in(text: str) -> list[str]:
     """A text in sentences. In doubt two are one: a line that does not end begins the next (a
     heading and its items), and an item belongs with what is above it."""
-    out: list[list[tuple[str, bool]]] = []
+    out: list[list[str]] = []
     for raw in text.splitlines():
         bullet = bool(_BULLET.match(raw))
         line = without_markup(_BULLET.sub("", raw))
         if not line:
             continue
         said = [line] if bullet else _sentences(line)
-        if out and (bullet or not _CLOSED.search(out[-1][-1][0])):
-            out[-1].append((said.pop(0), bullet))
-        out += [[(one, bullet)] for one in said]
+        if out and (bullet or not _CLOSED.search(out[-1][-1])):
+            out[-1].append(said.pop(0))
+        out += [[one] for one in said]
     return [_in_one(lines) for lines in out]
 
 
 def units_of(
-    typed: Iterable[str], description: str, unsure: Iterable[str] = ()
+    typed: Iterable[str],
+    description: str,
+    unsure: Iterable[str] = (),
+    alike: Iterable[str] = (),
 ) -> tuple[Unit, ...]:
-    """The numbered units of what the owner typed, of what they may have typed and of the product's
-    description."""
+    """The numbered units of what the owner typed, of what they may have typed, of the product's
+    description and of those of the products that it may be (`alike`), where each sentence is once
+    and proves nothing."""
     said = [Unit(part, True) for text in typed for part in sentences_in(text)]
     said += [Unit(part, True, False) for text in unsure for part in sentences_in(text)]
     said += [Unit(part, False) for part in sentences_in(description)]
+    others = [part for text in alike for part in sentences_in(text)]
+    said += [Unit(part, False, False) for part in dict.fromkeys(others)]
     if len(said) <= MAX_UNITS:
         return tuple(said)
     rest = said[MAX_UNITS - 1 :]

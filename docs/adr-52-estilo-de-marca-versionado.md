@@ -518,17 +518,27 @@ lo que sigue es *(nuestro)*.
   producto y del dueño, solo puede decir el nombre del producto, su precio, frases del dueño enteras y
   una lista cerrada en el código: con WhatsApp conectado, «Consultas por WhatsApp» (sirve para tú, vos
   y usted), «Escríbenos por WhatsApp» y «Pregúntanos por WhatsApp»; siempre, «Escríbenos» y
-  «Pregúntanos». La cinta propia del estilo tampoco se cree. Si en el lugar de lo que sale cabe la advertencia, va ella. No se paga otro
-  intento: sin un título posible, la pieza usa `warning_left_out` y su aviso. Se mira de nuevo al
+  «Pregúntanos». Vale para **todo** texto dibujado: título, cuerpo, etiqueta, sello, cinta y las palabras
+  que el diseño pone solo («Para tu casa», `spec.no_fixed_texts`). Una frase del dueño que afirma algo del
+  producto («Apta para piel sensible») tampoco se queda. Si en el lugar de lo que sale cabe la
+  advertencia, va ella. No se paga otro intento: si el título no sirve va el nombre del producto y, si
+  tampoco puede ir («Torta de maní» sin «Contiene maní»), la pieza sale con el diseño de siempre y su
+  aviso (`warning_left_out` o `name_and_warning`). Se mira de nuevo al
   dibujar, por si la advertencia no cupo o los textos ya estaban guardados (`_beside_no_warning`). Lo
   que el dueño cambia a mano en su pieza sigue siendo suyo. Si la que falta es la del producto y la pieza
   conserva el estilo, el aviso de lo que quedó por fuera la cita y dice si por ella salieron otras
   frases (`layer_left_out`, entradas con `product`); se va cuando la imagen o el texto de la
   publicación la dicen entera, o al publicar.
 - **Un salto de línea del dueño se escribe** (m-25042550). «una linterna⏎repelente» es «una linterna,
-  repelente»; tras dos puntos, coma o cierre, solo un espacio; entre dos frases, o después de una línea
-  que niega, un punto. Una línea que solo estaba partida («tortas para⏎cumpleaños») sigue igual. Cambia
-  lo que se pide a los modelos solo si su texto tiene saltos de línea (`style_unit_labels._in_one`).
+  repelente»; tras dos puntos, coma o un signo que cierra, solo un espacio. Nunca un punto ni una
+  mayúscula: «Nota:⏎no apto para niños⏎menores de 3 años» diría otra cosa. Para `says_whole`, esa coma y
+  el salto son lo mismo. Cambia lo que se pide a los modelos solo si su texto tiene saltos de línea
+  (`style_unit_labels._in_one`). **Límite:** una línea cortada en «no» («Hoy no⏎abrimos») sale con coma.
+- **Varios productos con el nombre que eligió el dueño** (m-25042550). Si nada dice cuál es, cuentan las
+  advertencias de **todos** (`StyleLayerRequest.alike`), para la lista cerrada y para el aviso. El resto
+  de sus descripciones no prueba nada ni se imprime. Si una no se puede leer, vale como una advertencia
+  que falta y el aviso lo dice. Solo en ese caso cambian las llamadas: llevan esas frases, una vez cada
+  una, para etiquetarlas.
 - **El encargo dice quién escribió el tema** (`content_briefs.media`, claves `topic_typed` y
   `topic_unsure`; sin migración). Lo que el dueño escribió es suyo con producto o sin él: prueba datos y
   sus advertencias van enteras o sale el aviso. **Solo cuenta lo que dice el texto al crear la

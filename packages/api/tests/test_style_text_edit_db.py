@@ -37,6 +37,7 @@ from qualify_api.creative.image_pipeline import (
     layer,
     style_check,
     style_checked_texts,
+    style_layer,
     style_notices,
     style_run,
     style_text_edit,
@@ -182,6 +183,21 @@ def test_a_title_takes_what_the_letters_of_its_style_take(piece: Piece) -> None:
     over = piece.refused({LINE_2: "a" * (second.max_chars + 1)})
     assert over == f"Título, línea 2: admite como máximo {second.max_chars} caracteres."
     assert piece.edit({LINE_2: usual}).changed
+
+
+def test_the_words_of_the_design_that_the_piece_left_out_stay_out(piece: Piece) -> None:
+    """The piece does not have the product's warning: nor do they come back with another text."""
+    slide = _slide(piece)
+
+    def words(spec: dict[str, Any]) -> tuple[str, ...]:
+        kept = replace(slide, spec=spec)
+        design = style_text_edit.read_design(piece.scene.producer, piece.w.tenant, kept)
+        assert design.slots.written == before.slots.written
+        return design.slots.fixed_texts
+
+    before = style_text_edit.read_design(piece.scene.producer, piece.w.tenant, slide)
+    assert words(dict(slide.spec)) == before.slots.fixed_texts != ()
+    assert words({**slide.spec, style_layer.NO_FIXED_TEXTS: True}) == ()
 
 
 def test_a_style_with_its_own_font_file_keeps_the_estimate(piece: Piece) -> None:

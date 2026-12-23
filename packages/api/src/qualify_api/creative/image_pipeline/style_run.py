@@ -52,7 +52,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import re
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from decimal import Decimal
@@ -88,11 +88,17 @@ from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.creative.image_pipeline import compose_run, layer_run, style_layer
 from qualify_api.creative.image_pipeline.base import BaseScene, _image_type
 from qualify_api.creative.image_pipeline.compose_run import ComposedSlide, RenderUnavailable
-from qualify_api.creative.image_pipeline.layer import LayerRequest, SlideInput, layer_enabled
+from qualify_api.creative.image_pipeline.layer import (
+    CatalogProduct,
+    LayerRequest,
+    SlideInput,
+    layer_enabled,
+)
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
+    NO_FIXED_TEXTS,
     NOT_BESIDE_A_WARNING,
     STYLE_PROMPT_VERSION,
     StyleLayerRequest,
@@ -102,6 +108,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     data_behind,
     drawable_document,
     fitting,
+    lacks_a_warning,
     leaves_out_a_warning,
     left_for_a_warning,
     left_out,
@@ -110,6 +117,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     refilled,
     still_stands,
     without_a_warning,
+    without_fixed_texts,
     write_style_texts,
 )
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -504,6 +512,23 @@ def _stored_file(producer: MediaProducer, key: str, what: str) -> _File:
     return _File(data, _image_type(data)[0], key)
 
 
+def _descriptions(
+    context: Any, tenant_id: UUID, brand_id: UUID, products: Sequence[CatalogProduct]
+) -> tuple[tuple[str, ...], bool]:
+    """What the owner says of each of some products, and whether that of one could not be read."""
+    if not products:
+        return (), False
+    ids = [product.product_id for product in products]
+    try:
+        found = context.descriptions(tenant_id, brand_id, ids)
+    except QUEUE_SIGNALS:
+        raise
+    except Exception as exc:  # noqa: BLE001 - the piece goes on without what it may not say
+        logger.warning("the products' descriptions were not read: %s", type(exc).__name__)
+        return (), True
+    return tuple(found[i] for i in ids if found.get(i)), any(i not in found for i in ids)
+
+
 def _prepare(
     producer: MediaProducer,
     context: Any,
@@ -535,6 +560,9 @@ def _prepare(
         cut = cut_name(products[0].name, names, [saved.sector])
         if cut:
             raise _Fallback(NAME_NOT_A_TITLE, f"«{products[0].name}» hides what «{cut}» is")
+    # which one it is, nobody knows: a warning of any of them is of this piece
+    several = found if price.shared or len(products) > 1 else ()
+    alike, unread = _descriptions(context, tenant_id, brief.brand_id, several)
     logo = _stored_file(producer, logo_key, LOGO_FILE) if logo_key else None
     ids = asset_ids(document)
     keys = context.files(tenant_id, brief.brand_id, ids) if ids else {}
@@ -573,6 +601,8 @@ def _prepare(
         product_description=saved.product_description,
         owner_words=typed,
         unsure_words=unsure,
+        alike=alike,
+        alike_unread=unread,
         currency_code=saved.currency_code,
         product=product if media.product_keys else None,
         photo=ASSET_PREFIX + _PHOTO,
@@ -855,12 +885,15 @@ def _fitted(
     if problems or not no_room:
         return content, problems, no_room
     written = {p: t for p, t in written.items() if p not in no_room}
-    if not still_stands(plan.request, recipe, written, texts["phrases"], texts.get("labels")):
-        return content, list(no_room.values()), no_room  # what is left leans on what did not fit
+    labels = texts.get("labels")
     # a warning of the product's may be what did not fit
     left, content = _only_neutral(plan, texts, written, content)
     if left is None:
         return content, [NO_TITLE_LEFT], no_room
+    if not still_stands(plan.request, recipe, left, texts["phrases"], labels):
+        if product_warnings_left_out(plan.request, content, labels):
+            return content, [NO_TITLE_LEFT], no_room  # the name says what its warning does
+        return content, list(no_room.values()), no_room  # what is left leans on what did not fit
     for path in [p for p in left if left[p] != written.get(p)]:
         if content_problems(plan.document, recipe, content):
             content = _without(content, path)
@@ -873,7 +906,9 @@ def _only_neutral(
     """The texts of a piece and its content, with only what may be said when a warning is not whole
     in it (`without_a_warning`); None instead of the texts when no title is left."""
     assert plan.request is not None
-    left = without_a_warning(plan.request, texts["recipe"], written, texts.get("labels"))
+    left = without_a_warning(
+        plan.request, texts["recipe"], written, texts["phrases"], texts.get("labels")
+    )
     if left is None or left == written:
         return left, content
     for path in written:
@@ -944,6 +979,13 @@ def _render(
         "content": drawn,
         "files": {file.sha256: {"key": file.key, "role": name} for name, file in used.items()},
     }
+    recipe, document = texts["recipe"], plan.document
+    assert plan.request is not None
+    if read_recipe(BrandVisualSystem.model_validate(document), recipe).fixed_texts and (
+        lacks_a_warning(plan.request, recipe, content, texts.get("labels"))
+    ):  # nobody read them beside the warning that is not there
+        spec[NO_FIXED_TEXTS] = True
+        document = without_fixed_texts(document, recipe)
     layer = LayerWrite(
         spec=spec,
         spec_sha256=hashlib.sha256(canonical_json(spec).encode()).hexdigest(),
@@ -961,7 +1003,7 @@ def _render(
         draft_id=str(drawing.draft_id),
         style_version_id=str(version.version_id),
         recipe=texts["recipe"],
-        document=plan.document,
+        document=document,
         content=drawn,
     )
     by_ref = {file.sha256: file for file in used.values()} | dict(plan.style_files)
@@ -1081,8 +1123,9 @@ def _params(
         **dict.fromkeys(changed_in(written, content), NOT_BESIDE_A_WARNING),
         **no_room,
     }
+    removed = left_for_a_warning(dropped) or NO_FIXED_TEXTS in layer.spec
     missing += [
-        {"text": text, "fits": False, "product": True, "removed": left_for_a_warning(dropped)}
+        {"text": text, "fits": False, "product": True, "removed": removed}
         for text in product_warnings_left_out(plan.request, content, labels)
     ]
     return {

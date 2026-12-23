@@ -20,7 +20,8 @@ STYLE_FALLBACK_PARAM = "brand_style_fallback"
 WARNINGS_PARAM = "layer_warnings"
 #: `image_assets.params`: what the owner typed that a styled piece does not say, and whether it has
 #: room in the design (`style_layer.left_out`). Also, with `product`, each warning of the product
-#: that is not there, and whether other texts were `removed` because of it (m-25042550).
+#: that is not there, and whether other texts were `removed` because of it (m-25042550); its text is
+#: "" when the description that may have it could not be read.
 LEFT_OUT_PARAM = "layer_left_out"
 #: The most characters of it that the notice quotes.
 QUOTE_MAX = 60
@@ -184,7 +185,8 @@ def left_out_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> str:
         entry
         for item in media
         for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ()
-        if not says_whole(entry["text"], caption)  # they already added it there
+        # they already added it there
+        if not (entry["text"] and says_whole(entry["text"], caption))
     ]
     warnings = [entry for entry in missing if entry.get("product")]
     typed = [entry for entry in missing if not entry.get("product")]
@@ -197,6 +199,15 @@ _WARNING_STEP = (
     "Toca «{review}»: ahí puedes agregarla con «Editar texto» o, si la acortas en Galería, pedir "
     "otra versión.",
 )
+#: The same when what could not be read is a description that may have a warning.
+_NOT_READ = (
+    "Varios productos tienen este nombre y no pudimos leer la descripción de todos: alguno puede "
+    "tener una advertencia."
+)
+_NOT_READ_STEP = (
+    "Si la tiene, agrégala con «Editar texto».",
+    "Si la tiene, toca «{review}» y agrégala con «Editar texto».",
+)
 
 
 def _product_warning(missing: list[Mapping[str, Any]]) -> str:
@@ -204,6 +215,8 @@ def _product_warning(missing: list[Mapping[str, Any]]) -> str:
     if not missing:
         return ""
     removed = "Por eso quitamos otras frases. " if missing[0].get("removed") else ""
+    if not missing[0]["text"]:
+        return f"{_NOT_READ} {removed}{_NOT_READ_STEP[0]}"
     return (
         f"La advertencia de tu producto no cabe en esta imagen: «{_quote(missing[0]['text'])}». "
         f"{removed}{_WARNING_STEP[0]}"
@@ -259,8 +272,8 @@ def before_the_review(notice: str, review: str, another: str, button: str, pendi
     """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
     names. `another` and `button`: the card of that screen that asks for another version and its
     button; `pending`: the list where the publication waits."""
-    there, here = _WARNING_STEP
-    notice = notice.replace(there, here.format(review=review))
+    for there, here in (_WARNING_STEP, _NOT_READ_STEP):
+        notice = notice.replace(there, here.format(review=review))
     if "En este diseño no caben todas las frases que escribiste. Falta" in notice:  # they add them
         notice = notice.replace(
             "Si es para tus clientes, agrégalo", "Si son para tus clientes, agrégalas"

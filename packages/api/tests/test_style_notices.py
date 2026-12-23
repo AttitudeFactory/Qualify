@@ -385,6 +385,18 @@ def test_on_crear_it_names_first_the_button_that_leads_to_the_others() -> None:
     assert both == f"{alone} {_before(_detail(_left(*typed)).note)}"
 
 
+def test_a_description_that_was_not_read_has_its_own_words_on_crear() -> None:
+    entry = {"text": "", "fits": False, "product": True, "removed": False}
+    note = _detail({notices.LEFT_OUT_PARAM: [entry]}).note
+    assert note == (
+        "Varios productos tienen este nombre y no pudimos leer la descripción de todos: alguno "
+        "puede tener una advertencia. Si la tiene, agrégala con «Editar texto»."
+    )
+    assert _before(note).endswith(
+        "Si la tiene, toca «Revisar y aprobar» y agrégala con «Editar texto»."
+    )
+
+
 def test_a_product_s_description_is_edited_in_galeria() -> None:
     root = Path(__file__).resolve().parents[3] / "Qualify"
     page = (root / "catalog_page.py").read_text(encoding="utf-8")

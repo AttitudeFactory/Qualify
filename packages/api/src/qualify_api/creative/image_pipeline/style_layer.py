@@ -102,6 +102,7 @@ from qualify_creative.brand_system.slots import (
     RecipeSlots,
     Slot,
     SlotKind,
+    read_recipe,
     read_recipes,
 )
 from qualify_creative.layer_spec.schema import free_text_problems
@@ -234,6 +235,8 @@ NEUTRAL_WHATSAPP = (
 NEUTRAL = ("Escríbenos", "Pregúntanos")
 #: why a text is not on a piece like that, in its provenance
 NOT_BESIDE_A_WARNING = "the piece does not have a warning whole: only a closed list is said with it"
+#: in the `spec` of a piece like that: it is drawn without the words that its design has by itself
+NO_FIXED_TEXTS = "no_fixed_texts"
 #: The data of the business that a recipe about something else may print.
 _LOOSE = (SlotKind.HOURS, SlotKind.LOCATION, SlotKind.PAYMENT, SlotKind.DAYS)
 #: A first line never ends in one of these if it can be helped.
@@ -265,6 +268,11 @@ class StyleLayerRequest:
     #: what may be theirs or a model's (`topic_source`): it proves nothing, and a warning in it is
     #: treated as one that they typed
     unsure_words: tuple[str, ...] = ()
+    #: the description of each product that this one may be, when nothing tells which: it proves
+    #: nothing, and the warnings of all of them are those of the product
+    alike: tuple[str, ...] = ()
+    #: some of them could not be read: it may warn, so the piece lacks a warning
+    alike_unread: bool = False
     #: ISO code printed beside the price («COP»)
     currency_code: str = ""
     #: the product as `brand_still` takes it: {"photo": "asset://…", "cutout": …}
@@ -824,7 +832,12 @@ def _units(request: StyleLayerRequest) -> tuple[Unit, ...]:
     typed = [text for text in request.owner_words if not _gives_orders(text)]
     unsure = [text for text in request.unsure_words if not _gives_orders(text)]
     saved = request.product_description
-    return units_of(typed, "" if _gives_orders(saved) else saved, unsure)
+    alike = [text for text in request.alike if not _gives_orders(text)]
+    return units_of(typed, "" if _gives_orders(saved) else saved, unsure, alike)
+
+
+def _alike_unread(request: StyleLayerRequest) -> bool:
+    return request.alike_unread or any(map(_gives_orders, request.alike))
 
 
 def _numbered(units: Sequence[Unit], *, typed: bool) -> dict[str, str]:
@@ -1429,14 +1442,17 @@ def _beside_no_warning(
     offer: Offer,
     drawn: Mapping[str, Any],
     rules: _Rules,
-    phrases: Mapping[str, Any] | None = None,
+    phrases: Mapping[str, Any],
+    *,
+    writing: bool,
 ) -> dict[str, Any] | None:
     """The texts of a piece that does not have whole a warning of the product or of the owner: the
     product's name, the owner's own sentences and the closed list (`NEUTRAL`), whatever a model
-    read in the others. The warning takes the place of one of those if it fits there, and then
-    nothing else changes (only with `phrases`: the texts are still being written); if not, an
-    invitation of the list does. None when no title is left. A piece with its warnings, or with
-    nothing that warns, is the same."""
+    read in the others. The same in every slot, and also of theirs, one that says something of the
+    product (`_Rules.claiming`) or uses the words of its warning does not stay. The
+    warning takes the place of one of those if it fits there, and then nothing else changes (only
+    when `writing`); if not, an invitation of the list does. None when no title is left. A piece
+    with its warnings, or with nothing that warns, is the same."""
     reading, slots = rules.reading, {s.path: s for s in offer.slots.written}
     if reading is None:
         return dict(drawn)
@@ -1444,25 +1460,35 @@ def _beside_no_warning(
     def said(texts: Mapping[str, Any]) -> dict[str, str]:
         return {p: _joined(slots[p], value) for p, value in texts.items() if value}
 
-    if not reading.lacks_a_warning(said(drawn).values()):
+    unread = _alike_unread(request)
+    if not (unread or reading.lacks_a_warning(said(drawn).values())):
         return dict(drawn)
 
-    def stays(text: str) -> bool:
-        return _is_neutral(text) or bool(reading.copied_in(text))
+    near = reading.problems(said(drawn))  # who uses the words of a warning that is not there
+    claiming = rules.claiming(said(drawn).values(), phrases)
+
+    def stays(path: str, text: str) -> bool:
+        """Of a ribbon, each of its phrases: what is wrong with one is with all."""
+        if _is_neutral(text):
+            return True
+        whole = _joined(slots[path], drawn[path])
+        if whole in claiming or near.get(path) == WARNED:
+            return False
+        return bool(reading.copied_in(text))
 
     kept: dict[str, Any] = {}
     for path, value in drawn.items():
         slot = slots[path]
         if slot.kind is SlotKind.RIBBON:
-            value = [part for part in value if stays(part)]
+            value = [part for part in value if stays(path, part)]
         elif slot.kind is SlotKind.HEADLINE:
             text = _joined(slot, value)
             ours = [_SAFE_TITLES.get(offer.recipe, ""), rules.whole_name()]
-            if not stays(text) and tokens(text) not in [tokens(t) for t in ours if t]:
+            if not stays(path, text) and tokens(text) not in [tokens(t) for t in ours if t]:
                 value = next(iter(_name_titles(request, offer, slot, rules)), None)
                 if value is None:
                     return None
-        elif not stays(_joined(slot, value)):
+        elif not stays(path, _joined(slot, value)):
             value = None
         if value:
             kept[path] = value
@@ -1470,7 +1496,7 @@ def _beside_no_warning(
     # an invitation of the list leaves its place to the warning too
     body = {p for p in drawn if slots[p].kind is SlotKind.BODY}
     free = {p for p in body if not reading.copied_in(_joined(slots[p], drawn[p]))}
-    if phrases is not None and free:
+    if writing and free and not unread:
         texts = {p: None if p in free else drawn.get(p) for p in slots}
         with_it = {p: value for p, value in texts.items() if value}
         with_it |= _warnings_at(offer, texts, rules, phrases)
@@ -1495,6 +1521,7 @@ def without_a_warning(
     request: StyleLayerRequest,
     recipe: str,
     written: Mapping[str, Any],
+    phrases: Mapping[str, Any],
     labels: Mapping[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """The texts of a piece written earlier, or of which one had no room in the drawing, as
@@ -1505,7 +1532,8 @@ def without_a_warning(
     if offer is None:
         return dict(written)
     offer = next(iter(fitting(document, [offer])[0]), offer)  # its titles that can be drawn
-    return _beside_no_warning(request, offer, written, _rules_with(request, system, labels))
+    rules = _rules_with(request, system, labels)
+    return _beside_no_warning(request, offer, written, rules, phrases, writing=False)
 
 
 def _untold(offer: Offer, rules: _Rules) -> str | None:
@@ -1558,7 +1586,10 @@ def _accept(
     drawn = {p: value for p, value in drawn.items() if p not in alone}
     if _leaves_out_a_warning(answer.offer, drawn, rules):
         return False
-    read, drawn = drawn, _beside_no_warning(request, answer.offer, drawn, rules, result.phrases)
+    read, drawn = (
+        drawn,
+        _beside_no_warning(request, answer.offer, drawn, rules, result.phrases, writing=True),
+    )
     if drawn is None:
         answer.untitled = True
         return False
@@ -1596,6 +1627,8 @@ def data_behind(request: StyleLayerRequest) -> str:
         "business": base.brand_name,
         "facts": vars(base.facts),
     }
+    if request.alike or request.alike_unread:
+        data["alike"] = [*request.alike, request.alike_unread]
     return hashlib.sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
 
 
@@ -1729,10 +1762,41 @@ def left_out(
 def product_warnings_left_out(
     request: StyleLayerRequest, content: Mapping[str, Any], labels: Mapping[str, Any] | None = None
 ) -> list[str]:
-    """The sentences of the product's warnings that the drawn `content` does not have whole."""
+    """The sentences of the product's warnings that the drawn `content` does not have whole, and
+    "" for one that may be in a description that could not be read."""
     system = BrandVisualSystem.model_validate(drawable_document(request.style))
     reading = _rules_with(request, system, labels).reading
-    return reading.product_warnings_missing(strings_in(content)) if reading else []
+    missing = reading.product_warnings_missing(strings_in(content)) if reading else []
+    return missing or [""] * _alike_unread(request)
+
+
+def lacks_a_warning(
+    request: StyleLayerRequest,
+    recipe: str,
+    content: Mapping[str, Any],
+    labels: Mapping[str, Any] | None = None,
+) -> bool:
+    """Whether the drawn `content` is that of a piece without some warning whole
+    (`_beside_no_warning`)."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    reading = _rules_with(request, system, labels).reading
+    if reading is None or _alike_unread(request):
+        return reading is not None
+    slots = read_recipe(system, recipe).written
+    said = [_joined(s, value) for s in slots if (value := _at(content, s.path))]
+    return reading.lacks_a_warning(said)
+
+
+def without_fixed_texts(document: Mapping[str, Any], recipe: str) -> dict[str, Any]:
+    """The style's document with a recipe that draws no words of its own («Para tu casa»)."""
+    drawn = dict(document["recipes"][recipe])
+    drawn["blocks"] = [
+        {**block, "items": [i for i in block["items"] if i.get("slot") or not i.get("text")]}
+        if block.get("type") == "text_stack"
+        else block
+        for block in drawn["blocks"]
+    ]
+    return {**document, "recipes": {**document["recipes"], recipe: drawn}}
 
 
 def left_for_a_warning(dropped: Mapping[str, str]) -> bool:
@@ -1767,7 +1831,9 @@ def still_missing(
 ) -> list[dict[str, Any]]:
     """What a changed image still does not say of what it had left out."""
     printed = strings_in(content)
-    return [dict(one) for one in missing or () if not says_whole(one["text"], printed)]
+    return [
+        dict(one) for one in missing or () if not (one["text"] and says_whole(one["text"], printed))
+    ]
 
 
 def carried_warnings(
@@ -2077,16 +2143,22 @@ def _write(
         result.check_failed = failed
         everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
         last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, ["not checked"]))
-    title = _safe_title(last.offer, rules)
+    title, slots = _safe_title(last.offer, rules), last.offer.slots.of(SlotKind.HEADLINE)
+    # what is wrong with every title is the warning that the piece does not have: the name goes
+    warned = not title and any(WARNED in last.problems.get(slot.path, ()) for slot in slots)
+    if warned:
+        title = next((t for s in slots for t in _name_titles(request, last.offer, s, rules)), None)
     if title and _accept(result, request, last, rules, title):
         return None
-    if _no_place_for_the_warning(offered, rules) or any(a.untitled for a in (*answers, last)):
+    untitled = warned or any(a.untitled for a in (*answers, last))
+    if untitled or _no_place_for_the_warning(offered, rules):
         return WARNING_LEFT_OUT
     broken = "; ".join(f"{p}: {', '.join(why)}" for p, why in last.problems.items())
     return failed or f"the title is not valid after one repair ({broken})"
 
 
 __all__ = [
+    "NO_FIXED_TEXTS",
     "STYLE_PROMPT_VERSION",
     "STYLE_TOOL",
     "Offer",
@@ -2094,6 +2166,7 @@ __all__ = [
     "StyleLayerResult",
     "changed_in",
     "drawable_document",
+    "lacks_a_warning",
     "leaves_out_a_warning",
     "left_for_a_warning",
     "left_out",
@@ -2103,5 +2176,6 @@ __all__ = [
     "still_stands",
     "style_tool",
     "without_a_warning",
+    "without_fixed_texts",
     "write_style_texts",
 ]

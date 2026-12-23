@@ -46,7 +46,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass
 from typing import Any
 
@@ -247,10 +247,11 @@ def _picture(char: str) -> str:
     return f" {_BREAK} " if emoji else char
 
 
-def _printed(text: str) -> tuple[list[str], set[int], set[int], set[int]]:
+def _printed(text: str) -> tuple[list[str], set[int], dict[int, set[str]], set[int]]:
     """What a text says, piece by piece: its words, its figures (the whole run without spaces that
     has a digit) and every other character not in `_DROPPED`; before which of them the reach of a
-    «no» ends, before which there is a mark, and before which a sentence or a line ends."""
+    «no» ends, before which there are marks or a line break, and before which a sentence or a line
+    ends."""
     # «|» parts the two lines of a title, not two sentences
     text = _NUMBER_SIGN.sub("nro ", text.replace("|", " "))
     text = _HALF_DAY.sub(r"\1m", _HALF_DAY_END.sub(r"\1m.", text))
@@ -260,7 +261,7 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int], set[int]]:
     plain = _DASH.sub(f" {_BREAK} ", _RANGE.sub(r"\1-", _signed(plain)))
     words: list[str] = []
     ends: set[int] = set()
-    marks: set[int] = set()
+    marks: dict[int, set[str]] = {}
     stops: set[int] = set()
     for run in plain.split():
         if any(c.isdigit() for c in run):
@@ -278,8 +279,8 @@ def _printed(text: str) -> tuple[list[str], set[int], set[int], set[int]]:
                 continue
             if token in _ENDS:
                 ends.add(len(words))
-            if token in _MARKS:
-                marks.add(len(words))
+            if token in _MARKS or token == _LINE:
+                marks.setdefault(len(words), set()).add(token)
             if token in _ENDS and token not in (":", _BREAK):
                 stops.add(len(words))
     return words, ends, marks, stops
@@ -290,6 +291,16 @@ def _prints(there: str, said: str) -> bool:
     added = re.fullmatch(r"(?:(?:us)?[$€£¥]|bs)(\d.*)", there)
     amount = re.fullmatch(r"\d[\d.,-]*(?:mil|millon|millones)?", said)
     return there == said or bool(added and amount) and added[1] == said
+
+
+def _parted_alike(one: Set[str], other: Set[str]) -> bool:
+    """Whether two texts have a mark in the same place, or neither has. A line break counts as no
+    mark, and as the comma that it is printed as (`style_unit_labels`), but as no other one."""
+    return (
+        bool(one - {_LINE}) == bool(other - {_LINE})
+        or {_LINE} in (one, other)
+        and "," in (one | other)
+    )
 
 
 def says_whole(sentence: str, texts: Iterable[str]) -> bool:
@@ -310,11 +321,11 @@ def says_whole(sentence: str, texts: Iterable[str]) -> bool:
             # «Domicilio ❌»; in «❌ Gluten ❌ Lactosa» the second one is of what follows it
             last = at + len(said)
             if there[last : last + 1] and there[last] in _DENYING and last not in stops:
-                if last + 1 == len(there) or last + 1 in stops | marks:
+                if last + 1 == len(there) or last + 1 in stops | marks.keys():
                     continue
             # «No, abrimos hoy» is not «No abrimos hoy»
             if not any(
-                (i + 1 in cut) != (at + i + 1 in marks)
+                not _parted_alike(cut.get(i + 1, set()), marks.get(at + i + 1, set()))
                 for i in range(len(said) - 1)
                 if said[i] in denials
             ):
@@ -348,13 +359,18 @@ class Group:
     #: the words that both models gave: of its subject, or of what the owner asks to say
     subject: frozenset[str] = frozenset()
     says: tuple[str, ...] = ()
-    #: False: a model may have written it
+    #: False: a model may have written it, or it is of a product that may be another one
     sure: bool = True
     #: both models say that it only describes the image; its theme, in words of both, is in `says`
     scene: bool = False
     #: both say the same of it, that it describes the image or is an order to us: with nothing in it
     #: that a customer should know, it is left out of the piece without a word
     for_us: bool = False
+
+    @property
+    def of_another(self) -> bool:
+        """Whether it is of the description of a product that may not be the one of the piece."""
+        return not self.typed and not self.sure
 
     @property
     def tells(self) -> bool:
@@ -559,7 +575,10 @@ class Reading:
         return " ".join(dict.fromkeys(g.text for g in groups))
 
     def described(self) -> str | None:
-        """The whole description of the product; None when a customer may not read some of it."""
+        """The whole description of the product; None when a customer may not read some of it, or
+        nobody knows which product it is."""
+        if any(g.of_another for g in self.groups):
+            return None
         return self.copy_of(i for i, g in enumerate(self.groups) if not g.typed)
 
     # -- our own texts
@@ -574,7 +593,7 @@ class Reading:
         told, out = self._told(texts.values()), {}
         free = self.known | stated_words(shown)
         for group in self.groups:
-            if group.readable and not group.copied:
+            if group.readable and not group.copied and not group.of_another:
                 free |= stated_words(group.text)
             if group.scene:  # its subject is a theme: any text may name some of it
                 free |= {w for x in group.says for w in stated_words(x)}
@@ -601,7 +620,7 @@ class Reading:
                 out[slot] = _NOT_WHOLE
                 continue
             stated -= {w for x in said for w in stated_words(x)}
-            closed = (g for g in self.groups if not g.readable)
+            closed = (g for g in self.groups if not g.readable or g.of_another)
             if any(stated & stated_words(" ".join(g.parts)) for g in closed):
                 out[slot] = _ONLY_FOR_US
         return out
