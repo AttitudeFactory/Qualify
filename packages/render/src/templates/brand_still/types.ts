@@ -77,6 +77,7 @@ export type Block = {
   alone_box?: [number, number, number, number] | null;
   no_price_box?: [number, number, number, number] | null;
   no_text_box?: [number, number, number, number] | null;
+  wide_photo_box?: [number, number, number, number] | null;
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'center' | 'bottom';
   rotate_deg?: number;
@@ -94,6 +95,9 @@ export type Block = {
   contrast?: number;
   framed?: boolean;
   text_over?: boolean;
+  /** text_stack: it goes up to the text over it. product: it grows into what its texts left. */
+  rise?: boolean;
+  fill?: boolean;
   colors?: ColorRef[];
 };
 
@@ -150,6 +154,14 @@ export type BrandVisualSystem = {
     flat_dark_text?: boolean;
     outline_min_px?: number;
     outline_min_contrast?: number;
+    min_body_px?: number;
+    min_code_px?: number;
+    digit_air?: number;
+    clean_ground?: boolean;
+    quiet_dots?: boolean;
+    logo_ink?: boolean;
+    clean_price?: boolean;
+    clean_frame?: boolean;
   } | null;
   recipes: Record<string, Recipe>;
 };

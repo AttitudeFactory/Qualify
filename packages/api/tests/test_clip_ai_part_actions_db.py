@@ -21,6 +21,7 @@ from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative import models as orm
 from qualify_api.creative import parts
+from qualify_api.creative.media import MediaWrite
 from qualify_api.creative.part_extend import EXTEND_SWITCH
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, RECENT_OPENINGS, _openings
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
@@ -755,35 +756,52 @@ def test_copied_texts_leave_the_recent_openings_to_the_ones_written_or_edited(
     )
 
 
-def _made_long(tenant: UUID, part: UUID, revision: int) -> str:
-    """A version of a part that came out 8 s long (its own file and asset)."""
+def _made_long(world: dict[str, Any], part: UUID) -> str:
+    """The part's new version, 8 s long, written as the generator writes it
+    (`finish_generation`: its own version row, made the active one)."""
+    tenant, repo = world["tenant"], world["content"].repository
+    _, revision = _status(tenant, part)
     key = f"t/{tenant}/generated/{part}/r{revision}/video.mp4"
     meta = {"seconds": 5, "generation_seconds": 8, "made_seconds": 8.0, "mode": "reference"}
+    repo.finish_generation(
+        tenant_id=tenant,
+        draft_id=part,
+        brand_id=world["brand"],
+        new_status="generated",
+        failure_reason=None,
+        variants=(),
+        usage=(),
+        spent_usd=Decimal("0"),
+        media=(
+            MediaWrite(
+                position=0,
+                media_type="video",
+                media_url=key,
+                object_key=key,
+                width=480,
+                height=854,
+                aspect_ratio="9:16",
+                model_id="dreamina-seedance-2-0",
+                provider="seedance",
+                params={"duration_seconds": 8.0, "part": meta},
+            ),
+        ),
+        expected_revision=revision,
+    )
     with tenant_session(tenant) as session:
-        session.execute(
-            text("UPDATE content_drafts SET status = 'generated' WHERE id = :p"), {"p": part}
-        )
         session.execute(
             text("UPDATE creative_jobs SET status = 'succeeded' WHERE draft_id = :p"), {"p": part}
         )
-        # the version the part shows (a made-again part keeps its row's active one here)
-        active = session.scalar(
+    return key
+
+
+def _active_version(tenant: UUID, part: UUID) -> UUID:
+    with tenant_session(tenant) as session:
+        found = session.scalar(
             text("SELECT active_version_id FROM content_drafts WHERE id = :p"), {"p": part}
         )
-        session.add(
-            orm.ImageAsset(
-                tenant_id=tenant,
-                draft_id=part,
-                version_id=active,
-                media_url=key,
-                object_key=key,
-                media_type="video",
-                provider="seedance",
-                model_id="dreamina-seedance-2-0",
-                params={"duration_seconds": 8.0, "part": meta},
-            )
-        )
-    return key
+    assert found is not None
+    return found
 
 
 def test_a_part_made_again_after_a_trim_keeps_the_owners_stretch(
@@ -799,7 +817,8 @@ def test_a_part_made_again_after_a_trim_keeps_the_owners_stretch(
     content._media = _Producer(tenant)  # noqa: SLF001
     made = _create(world)
     part = made.part_ids[0]
-    old_key = _made_long(tenant, part, 1)
+    old_key = _made_long(world, part)
+    first = _active_version(tenant, part)
 
     def run() -> Any:
         content.run_generation(tenant_id=tenant, draft_id=made.clip_id)
@@ -823,7 +842,8 @@ def test_a_part_made_again_after_a_trim_keeps_the_owners_stretch(
     assert stretch(old_key) == (3.0, 8.0)
 
     world["actions"].redo_part(**args, part_id=part)
-    new_key = _made_long(tenant, part, 2)
+    new_key = _made_long(world, part)
+    assert _active_version(tenant, part) != first
     assert run().status == "generated"
     assert stretch(new_key) == (3.0, 8.0)
 

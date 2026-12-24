@@ -2228,6 +2228,101 @@ async def test_mejorar_writes_a_flyers_scene_and_needs_some_words_first(
     assert state.context_before_enhance == "" and state.context_versions == []
 
 
+@pytest.mark.asyncio
+async def test_the_brief_says_who_wrote_the_scene(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25192166: what the owner typed is theirs, a card's words are not, whatever they do next."""
+    from uuid import uuid4
+
+    from . import creative_state as module
+
+    async def ids(self: CreativeState) -> tuple[object, object, object]:
+        return uuid4(), uuid4(), uuid4()
+
+    card, second = "Un vaso de cacao orgánico servido en la barra", "La barra al atardecer"
+    cards = iter([(card, "El local", "Una mano"), (second, "Otra", "Otra más")])
+    monkeypatch.setattr(
+        module, "enhance_generator_context", lambda *a, **k: _proposal_scene(*next(cards))
+    )
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    state = CreativeState()
+    state.choose_category("image")
+
+    def says() -> tuple[object, object]:
+        media = state._media_inputs()
+        return media["topic_typed"], media["topic_unsure"]
+
+    typed = "Un vaso en la barra. 2x1 hoy. No apto para celíacos."
+    state.set_ad_scene_prompt(f" {typed} ")
+    assert says() == ([typed], [])
+    await CreativeState.enhance_context.fn(_Proxy(state))
+    assert says() == ([typed], [])  # the cards alone change nothing
+
+    # a card leaves the offer and the warning out, so they are of no publication
+    state.choose_context_version(0)
+    assert says() == ([], [card])
+    state.set_ad_scene_prompt(f"{card}. No apto para celíacos.")  # one of them back
+    assert says() == (["No apto para celíacos."], [f"{card}."])
+    state.set_ad_scene_prompt(f"{card}.")  # …and out again
+    assert says() == ([], [f"{card}."])
+    state.choose_context_version(1)  # another card: nothing of the first one, nor of its edits
+    assert says() == ([], [])
+    state.undo_enhance_context()
+    assert says() == ([typed], [])
+
+    # another round, from an edited card
+    state.choose_context_version(0)
+    state.set_ad_scene_prompt(f"{card}. Abrimos el domingo.")
+    state.choose_category("clip")
+    state.choose_category("image")  # the cards went, the text and its author stay
+    assert says() == (["Abrimos el domingo."], [f"{card}."])
+    await CreativeState.enhance_context.fn(_Proxy(state))
+    state.choose_context_version(0)
+    assert state.ad_scene_prompt == second and says() == ([], [second])
+    state.set_ad_scene_prompt("Un vaso de cacao orgánico en mi casa")  # the first card's words
+    assert says() == ([], ["Un vaso de cacao orgánico en mi casa"])
+    state.undo_enhance_context()
+    assert says() == (["Abrimos el domingo."], [f"{card}."])
+
+    # the text cleared by hand, and a new one
+    state.set_ad_scene_prompt("")
+    assert says() == ([], [])
+    state.set_ad_scene_prompt("Dos arepas en un plato")
+    assert says() == (["Dos arepas en un plato"], [])
+
+
+@pytest.mark.asyncio
+async def test_a_text_cleared_takes_its_author_with_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    """«Borrar este texto» after «Hacer otra versión de esta»: the next publication is only what is
+    typed for it, even in the words of the last one's card."""
+    from uuid import uuid4
+
+    from . import creative_state as module
+
+    async def ids(self: CreativeState) -> tuple[object, object, object]:
+        return uuid4(), uuid4(), uuid4()
+
+    card = "Un vaso de cacao servido en la barra"
+    monkeypatch.setattr(
+        module, "enhance_generator_context", lambda *a, **k: _proposal_scene(card, "Otra", "Más")
+    )
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    for clear in (CreativeState.clear_carried_text.fn, CreativeState._reset_media_inputs):
+        state = CreativeState()
+        state.choose_category("image")
+        state.set_ad_scene_prompt("Un vaso. 2x1 hoy.")
+        await CreativeState.enhance_context.fn(_Proxy(state))
+        state.choose_context_version(0)
+        state.new_generation()
+        media = state._media_inputs()
+        assert (media["topic_typed"], media["topic_unsure"]) == ([], [card])
+        clear(state)
+        media = state._media_inputs()
+        assert (media["topic_typed"], media["topic_unsure"]) == ([], [])
+        state.set_ad_scene_prompt("Un vaso de cacao")
+        media = state._media_inputs()
+        assert (media["topic_typed"], media["topic_unsure"]) == (["Un vaso de cacao"], [])
+
+
 def _proposal_scene(*texts: str) -> object:
     from qualify_api.creative.context_ai import SCENE_APPROACHES, ContextProposal, ContextVersion
 

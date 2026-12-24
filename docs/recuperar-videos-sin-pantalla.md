@@ -14,7 +14,7 @@ la `video_url` vence, la ejecución reanudada falla y devuelve las creaciones al
 ## Qué hace ahora
 
 Un paso de recuperación corre solo, cada `RECOVERY_EVERY_SECONDS` (60 s), al lado de los
-ticks del Planificador (`calendar-worker`; también en el worker embebido). Código:
+ticks del Planificador (`calendar-worker`; también en el worker embebido, apagado por defecto: `QUALIFY_CALENDAR_WORKER=embedded`). Código:
 `packages/api/src/qualify_api/creative/vendor_recovery.py`, función `recover_once`.
 
 1. **Descubrimiento** (`discover_tenants`, solo con `--all-tenants`): ids de negocios con un

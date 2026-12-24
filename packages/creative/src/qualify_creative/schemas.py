@@ -2054,6 +2054,12 @@ class MediaInputs(BaseModel):
     #: asked for — Seedream renders it with those photos as references (2026-10-07).
     ad_mode: AdImageMode | None = None
     scene_prompt: str = Field(default="", max_length=SCENE_PROMPT_MAX)
+    #: Advertising image only (m-25192166): what the owner typed of the topic, word for word
+    #: (`qualify_api.creative.topic_source`); () = nothing, a model proposed it. None = a
+    #: brief that does not say, such as every one stored before this. `topic_unsure`:
+    #: sentences of a proposal that the owner changed in part, so they are of both.
+    topic_typed: tuple[str, ...] | None = None
+    topic_unsure: tuple[str, ...] = ()
     #: «Usar mi foto» (`AdImageMode.OWN_PHOTO`, m-25017286): server-owned — the reference
     #: (`p:<product_media id>` / `n:<business_media id>`) of the catalog or Galería photo in
     #: `product_keys[0]`, resolved by `ContentService.create_draft` and locked there

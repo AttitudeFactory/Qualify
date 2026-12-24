@@ -28,12 +28,13 @@ import hashlib
 import json
 import uuid
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import cache
 from typing import Any
 
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.render.client import JobStatus, RemotionRenderClient, RenderServiceError
+from qualify_creative.render.layer_compose import _MAX_RENEWALS, _failed_before
 
 TEMPLATE_ID = "brand_still"
 TEMPLATE_VERSION = 1
@@ -208,6 +209,7 @@ def owner_notes(report: Mapping[str, Any]) -> list[str]:
     return [
         f'Tu letra no tiene el signo "{char}". Cámbialo o quítalo.'
         for char in report.get("missing_characters") or []
+        if char != "·"  # the program's, for a line break of theirs: another font draws it
     ]
 
 
@@ -230,25 +232,34 @@ def compose_brand_still(
     *,
     read_asset: AssetReader,
     timeout_seconds: float = 180.0,
+    renew_failed: bool = False,
 ) -> ComposedBrandStill:
     """Upload the assets, submit the one-port job, wait, download the PNG and hand back the
     still with its report. Nothing is stored here: the caller writes the still only after the
-    gate passed, so a failed or rejected piece never replaces what the owner already had."""
+    gate passed, so a failed or rejected piece never replaces what the owner already had.
+
+    ``renew_failed``: as in ``layer_compose.compose_layer``, for a caller that keeps no attempt
+    count: an earlier failed job of this still is submitted again under the next attempt."""
     mapping = upload_assets(client, request, read_asset)
-    job_id = request.job_id()
-    try:
-        job = client.render(
-            job_id=job_id,
-            template_id=TEMPLATE_ID,
-            version=TEMPLATE_VERSION,
-            props=build_props(request, mapping),
-            outputs=[request.port],
-        )
-    except RenderServiceError as exc:
-        # the service's 422 at submit (style vs schema, recipe vs port, a non-asset reference)
-        if exc.status == 422 or exc.code == "invalid_parameters":
-            raise BrandStillRefused(exc.code, exc.status, exc.message) from exc
-        raise
+    last_attempt = request.attempt + (_MAX_RENEWALS if renew_failed else 0)
+    while True:
+        job_id = request.job_id()
+        try:
+            job = client.render(
+                job_id=job_id,
+                template_id=TEMPLATE_ID,
+                version=TEMPLATE_VERSION,
+                props=build_props(request, mapping),
+                outputs=[request.port],
+            )
+        except RenderServiceError as exc:
+            # the service's 422 at submit (style vs schema, recipe vs port, a non-asset reference)
+            if exc.status == 422 or exc.code == "invalid_parameters":
+                raise BrandStillRefused(exc.code, exc.status, exc.message) from exc
+            raise
+        if request.attempt >= last_attempt or not _failed_before(job, request.port):
+            break
+        request = replace(request, attempt=request.attempt + 1)
     if not job.status.terminal:
         job = client.wait(job_id, timeout_seconds=timeout_seconds)
     state = job.outputs.get(request.port)

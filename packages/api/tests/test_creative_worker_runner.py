@@ -833,15 +833,18 @@ def test_a_piece_stopped_midway_is_released_not_done_and_is_no_error(
     assert "stopped_midway" in caplog.text and "preparation_failed" not in caplog.text
 
 
-def test_the_cli_gives_the_preparation_the_worker_s_stop(monkeypatch: pytest.MonkeyPatch) -> None:
-    """m-25382874: without it, a pass keeps starting paid runs after SIGTERM."""
+def test_the_cli_gives_the_worker_s_stop_to_all_that_pays(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25382874: without it, a pass keeps starting paid runs after SIGTERM. The executors
+    need it too (m-25042555): a round of styles waits for its answer."""
     from qualify_api.creative import composition
     from qualify_api.creative.worker import __main__ as cli
     from qualify_api.creative.worker import pipeline as worker_pipeline
 
     given: dict[str, Any] = {}
     monkeypatch.delenv(q.POOLS_ENV, raising=False)
-    monkeypatch.setattr(cli, "production_executors", dict)
+    monkeypatch.setattr(
+        cli, "production_executors", lambda stop: given.update(executors=stop) or {}
+    )
     monkeypatch.setattr(composition, "production_content_service", object)
     monkeypatch.setattr(
         worker_pipeline,
@@ -856,6 +859,7 @@ def test_the_cli_gives_the_preparation_the_worker_s_stop(monkeypatch: pytest.Mon
         install_signals=False,
     )
     assert given["preparation"] is given["worker"]
+    assert given["executors"] is given["worker"]
 
 
 def test_the_cli_requires_a_scope() -> None:
@@ -903,3 +907,18 @@ def test_production_registers_real_executors_for_both_vendor_pools() -> None:
     from qualify_api.creative.product_cutout_ai import production_cutout_executor
 
     assert seedream._by_kind[q.KIND_PRODUCT_CUTOUT] is production_cutout_executor  # noqa: SLF001
+
+
+def test_the_rounds_of_styles_get_the_shutdown_signal_of_the_worker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25042555: a round pays several times in one job, so it asks before each one."""
+    from qualify_api.creative import brand_style_round_ai as rounds_ai
+    from qualify_api.creative.worker import __main__ as cli
+
+    given: list[Any] = []
+    monkeypatch.setattr(rounds_ai, "production_round_executor", given.append)
+    stop = threading.Event()
+    pool = cli.production_executors(stop)[q.SEEDREAM_PRO_POOL]
+    pool._by_kind[q.KIND_BRAND_STYLE_ROUND]()  # type: ignore[attr-defined]  # noqa: SLF001
+    assert given == [stop]

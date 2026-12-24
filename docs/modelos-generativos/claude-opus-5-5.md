@@ -14,7 +14,8 @@
 
 ## Uso en las propuestas de estilo de la marca (m-25042555, 2026-12-22): dev 1 no pasó, 0 de 8
 
-- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v3`
+- **Última medición:** test no visto con `estilo-marca-v7`, **pasa**: 16 de 16 válidas, 13 publicables, US$0,2533 y ~106 s por ronda. Las frases quedaron sin medir: la revisión quitó las 67 ([ESTILOMARCA-003](pruebas.md#estilomarca-003)). Antes, dev 2: 8 de 8 ([ESTILOMARCA-002](pruebas.md#estilomarca-002)).
+- **Qué hace:** propone cuatro estilos por ronda en una sola llamada. Prompt `estilo-marca-v7`
   (`qualify_creative/brand_system/proposals.py`), esfuerzo `high`, sin caché ni herramientas,
   `max_tokens` hasta 20.000, límite de 240 s y sin reintentos del SDK.
 - **Datos que recibe:** nombre, rubro, país, colores, logo y hasta tres fotos del catálogo con su
@@ -24,6 +25,21 @@
 - **`v3` (2026-12-22, por la revisión de UX):** ya no pide «una invitación o una sensación» en etiquetas y cinta, que
   llevaba a frases de relleno repetidas en cada pieza. Pide tratar de tú, no apurar, y nombres sencillos. `v2` nunca se
   corrió.
+- **`v4` (2026-12-22, por dev 1; sin medir):** dice que una etiqueta `plain`, `outline` u `underline` se pinta con
+  `fill`, y que el titular `outline_second` pide 4,5:1 en su segunda línea; reparte las recetas para que cada propuesta
+  tenga otra composición; prefiere no poner etiqueta a poner una que serviría a cualquier negocio; no ofrece Anton. Una
+  frase que falla se quita, y un nombre que falla se cambia por uno neutro: ninguno descarta la propuesta. Releídas gratis con el código nuevo, 5 de las 8 respuestas
+  de dev 1 llegan al dibujo; las otras caen por Anton (1) y por contraste (2), lo que `v4` ahora explica.
+- **`v5` (2026-12-22, por la biblioteca v3; sin medir):** la tercera pieza es la historia de un producto, con precio, que
+  sale con la composición de `product_hero`; dice el espacio que tiene ahí la foto, que se ve entera; y pide que la
+  etiqueta diga algo cierto solo del producto de su pieza. `v4` nunca se corrió.
+- **`v6` (2026-12-22, por los cambios de la biblioteca v3; sin medir):** dice en qué composiciones no va etiqueta, para no
+  pedir ni pagar la revisión de una que nadie dibuja; avisa que la receta `story` también se dibuja, y da el espacio de la
+  foto en ella y en un producto sin precio ni descripción. `v5` nunca se corrió.
+- **Costo de una ronda de cuatro, con el razonamiento incluido:** lo normal, US$0,25–0,26 (Opus, ~6.800 tokens de entrada y
+  ~11.300 de salida, más ~US$0,0015 de cuatro revisiones con Haiku 5.5). Lo máximo que se aparta
+  son US$0,50 exactos, el tope: hasta US$0,46 de Opus y US$0,01 por cada una de las cuatro revisiones. Una ronda que
+  aparta justo el tope sí empieza.
 - **Costo [H]:** ~US$0,24 por ronda, por lo medido en SISVIS-003 con una petición casi igual
   (US$0,225–0,260). Guardia dura US$0,50 (tabla `v12`), que incluye US$0,04 apartados para revisar los
   textos con Haiku 5.5. Costo nuestro.

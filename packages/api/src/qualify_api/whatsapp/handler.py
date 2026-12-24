@@ -62,7 +62,12 @@ around `examples.BIANKI_DEMO_MENU` with no version row.
 
 **Menu version change.** When the stored `menu_version_id` differs from the loaded one,
 `node_id` is reset (the conversation re-enters the new menu at its start on the next
-unrecognized input) and `context` — the order being built — is kept.
+unrecognized input). With an order open (m-25396782) the step is kept when the new version
+still asks the same thing there, or it is the payment step (`engine.keeps_step`):
+`menu_version_loader` reads the version the customer was answering, only in that case.
+Otherwise the order keeps its lines but not its «Confirmar», and the customer is told once
+and shown the new menu's order summary, or handed to a person when it has none
+(`engine.start_over`). An order too old to keep is dropped before any of this.
 
 **Ordering, crashes and concurrency (m-25017846).** Each inbound message is ONE
 transaction (`repo.transaction()`): thread upsert, the conversation's lock
@@ -77,9 +82,9 @@ commit: it reads the stored message through another connection and is idempotent
 replay. The opt-out revoke (`optins.PostgresOptOutRepository`, its own
 `webhook_worker_session`, i.e. a second connection) runs before the commit and is
 idempotent too (`revoked_at IS NULL` guard). The loaders (`menu_loader`,
-`catalog_loader`, `payment_loader`, `cart_product_loader`) also run on a second
-connection while this transaction holds the conversation's lock: they must stay
-READ-ONLY — a loader that wrote to `threads` (or to a row this transaction holds) would
+`menu_version_loader`, `catalog_loader`, `payment_loader`, `cart_product_loader`) also
+run on a second connection while this transaction holds the conversation's lock: they must
+stay READ-ONLY — a loader that wrote to `threads` (or to a row this transaction holds) would
 wait on its own caller. The lock waits at most `LOCK_TIMEOUT_MS`
 (`repository.PostgresWhatsAppInboxRepository`, `SET LOCAL lock_timeout`): a waiter that
 times out fails into the webhook's normal retry instead of hanging the worker.
@@ -171,6 +176,15 @@ Every reply to a valid tap promises a person, so the same statement pauses a cha
 owner had resumed (with `_handoff`), never changing one already paused. A
 stale tap, a method turned off or anything typed instead is only stored.
 
+**Payment data with no order (m-25389784).** In a menu whose «Formas de pago» answer has
+`offers_payment_data`, a tap on a method there (`ipay:<method id>`) makes the engine emit
+`SendPaymentCard` with no total: one row, no `_payment`, same step and cart. It leaves the
+engine's `payment_info` mark in the context, so the next photo, PDF, video or voice note —
+or a typed «ya pagué» or reference (`phrases.says_paid`) — hands the chat to a person
+(`_handoff` reason `payment_proof`) instead of «No entendí». The mark holds the last card's
+time and counts for `WINDOW` from it; giving a paused chat back to the menu drops it
+(`chats._RESUME`, `_RESUME_AT`), whoever or whatever paused it.
+
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
 it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
 sendable Flow (`flow_loader`, production `flows.load_order_flow_for_phone`, read lazily,
@@ -248,16 +262,21 @@ from qualify_api.whatsapp.flow_trial import (
 )
 from qualify_api.whatsapp.flows import OrderFlowRef
 from qualify_api.whatsapp.menus.engine import (
+    CTX_LAST_ADDED,
+    CTX_MENU_CHANGED,
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
+    CTX_ORDER_NOTE,
     CTX_ORDER_NOTICE,
     CTX_ORDER_TOUCHED_AT,
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
+    CTX_PAYMENT_INFO,
     ENGINE_VERSION,
     PAYMENT_CHOICE_METHOD,
     PAYMENT_CHOICE_OTHER,
     PAYMENT_ON_DELIVERY_CLOSING,
+    PROOF_MEDIA_TYPES,
     CatalogItem,
     Handoff,
     OutboundAction,
@@ -272,8 +291,10 @@ from qualify_api.whatsapp.menus.engine import (
     expire_stale_order,
     inbound_from_message,
     is_menu_entry,
+    keeps_step,
     payment_card,
     payment_question,
+    start_over,
     step,
     touch_order,
 )
@@ -294,6 +315,7 @@ from qualify_api.whatsapp.orders import (
     CartProduct,
     FlowOrder,
     OrderSummary,
+    add_unfinished_cart,
     cart_needs_repair,
     cart_product_ids,
     flow_order_from_response,
@@ -308,6 +330,7 @@ from qualify_api.whatsapp.orders import (
     record_confirmed_order,
     record_flow_order,
     recorded_order_message_ids,
+    unfinished_cart_text,
 )
 from qualify_api.whatsapp.payment_status import (
     CTX_PAYMENT_RECORD,
@@ -321,14 +344,11 @@ from qualify_api.whatsapp.repository import (
     WhatsAppInboxRepository,
 )
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
+from qualify_api.whatsapp.window import WINDOW
 
 logger = logging.getLogger("qualify_api.whatsapp.handler")
 
 WHATSAPP_MESSAGES_HANDLER_KEY: Final = handler_key(OBJECT_WHATSAPP_BUSINESS_ACCOUNT, FIELD_MESSAGES)
-
-#: Inbound message types that can carry a payment proof (a photo or PDF of the receipt).
-#: A sticker is not one: nothing in it to review.
-PROOF_MEDIA_TYPES: Final = frozenset({"image", "document", "video", "audio"})
 
 # Reserved key inside `whatsapp_thread_state.context` (see the module docstring).
 CTX_HANDOFF: Final = "_handoff"
@@ -369,6 +389,8 @@ _CART_KEYS: Final = (
     CTX_ORDER_TOUCHED_AT,
     CTX_PAYMENT,
     CTX_PAYMENT_HANDOFF,
+    CTX_PAYMENT_INFO,
+    CTX_MENU_CHANGED,
 )
 #: m-25017846: the `_handoff` reason when the automation failed on the change's last
 #: attempt and the message was stored without it (see the module docs).
@@ -400,6 +422,8 @@ class PublishedMenu:
 PhoneResolver = Callable[[str], PhoneResolution]
 # By `phone_row_id`; the production implementation is `menus.load_published_menu_for_phone`.
 MenuLoader = Callable[[UUID], "tuple[MenuDefinition, UUID] | PublishedMenu | None"]
+# By `whatsapp_menu_versions.id`; production: `menus.load_menu_version`.
+MenuVersionLoader = Callable[[UUID], MenuDefinition | None]
 CatalogLoader = Callable[[UUID], Sequence[CatalogItem]]  # by `phone_row_id`
 PaymentLoader = Callable[[UUID], Sequence[PaymentOption]]  # by `phone_row_id`
 # By `phone_row_id`; production: `flows.load_order_flow_for_phone` (m-25362556).
@@ -431,6 +455,12 @@ class CampaignReceiptSink(Protocol):
 def no_menu(phone_row_id: UUID) -> tuple[MenuDefinition, UUID] | PublishedMenu | None:
     """The offline default: no number has a menu (production passes
     `menus.load_published_menu_for_phone`)."""
+    return None
+
+
+def no_menu_version(version_id: UUID) -> MenuDefinition | None:
+    """The offline default: no older version can be read (production passes
+    `menus.load_menu_version`)."""
     return None
 
 
@@ -521,6 +551,14 @@ def menu_state_from_stored(stored: StoredThreadState | None) -> ThreadMenuState:
         paused=stored.paused_at is not None,
         attempts=attempts,
     )
+
+
+def _card_is_recent(sent_at: Any, now: datetime) -> bool:
+    """`CTX_PAYMENT_INFO` holds when the last card with a method's data was sent."""
+    try:
+        return now - datetime.fromisoformat(sent_at) < WINDOW
+    except (TypeError, ValueError):  # not a time: never a reason to hand the chat over
+        return False
 
 
 def stored_context(state: ThreadMenuState) -> dict[str, Any]:
@@ -764,6 +802,7 @@ def whatsapp_messages_handler(
     resolve: PhoneResolver,
     repo: WhatsAppInboxRepository,
     menu_loader: MenuLoader = no_menu,
+    menu_version_loader: MenuVersionLoader = no_menu_version,
     catalog_loader: CatalogLoader = no_catalog,
     payment_loader: PaymentLoader = no_payments,
     cart_product_loader: CartProductLoader = no_cart_products,
@@ -829,8 +868,6 @@ def whatsapp_messages_handler(
         if menu is None:
             return
         state = menu_state_from_stored(stored)
-        if stored is not None and stored.menu_version_id != menu.version_id:
-            state = replace(state, node_id=None, attempts=0)
         # Bianki, 2026-11-30: a cart left unfinished for `CART_IDLE_TTL` is dropped, and
         # what is left is re-read from the live catalog (`live_catalog`) by the step.
         stepped_at = clock()
@@ -839,6 +876,21 @@ def whatsapp_messages_handler(
             now=stepped_at,
             last_activity=stored.updated_at if stored is not None else None,
         )
+        if stored is not None and stored.menu_version_id != menu.version_id:
+            answering = stored.menu_version_id
+            if not keeps_step(
+                menu.definition,
+                state,
+                lambda: menu_version_loader(answering) if answering is not None else None,
+            ):
+                state = start_over(state)
+        if CTX_PAYMENT_INFO in state.context and not _card_is_recent(
+            state.context[CTX_PAYMENT_INFO], stepped_at
+        ):
+            # m-25389784: a photo sent a day after the payment data is not its receipt.
+            state = replace(
+                state, context={k: v for k, v in state.context.items() if k != CTX_PAYMENT_INFO}
+            )
         inbound = inbound_from_message(message, first_message=first)
         result = step(
             menu.definition,
@@ -850,6 +902,8 @@ def whatsapp_messages_handler(
         )
 
         context = stored_context(result.state)
+        if context.get(CTX_PAYMENT_INFO) is True:  # a card goes out in this step
+            context[CTX_PAYMENT_INFO] = stepped_at.isoformat()
         new_payment_record = False
         archived = False
         flow_unavailable = False
@@ -1286,6 +1340,13 @@ def whatsapp_messages_handler(
         context = dict(stored.context) if stored is not None else {}
         now = clock()
         had_order = isinstance(context.get(CTX_ORDER_RECORD), Mapping)
+        # m-25396782: an order still being built in the menu (not one already expired).
+        cart = expire_stale_order(
+            menu_state_from_stored(stored),
+            now=now,
+            last_activity=stored.updated_at if stored is not None else None,
+        ).context
+        unfinished = unfinished_cart_text(cart.get(CTX_ORDER), cart.get(CTX_ORDER_NOTE))
         product_id = order.product_id if order is not None else None
         product = (
             cart_product_loader(ctx.phone_row_id, (product_id,)).get(str(product_id))
@@ -1305,17 +1366,24 @@ def whatsapp_messages_handler(
         if written:
             # The Flow order has no payment yet: the previous one never shows as its own.
             context.pop(CTX_PAYMENT_RECORD, None)
+            if unfinished:
+                add_unfinished_cart(context[CTX_ORDER_RECORD], unfinished)
         context[CTX_HANDOFF] = {
             "reason": FLOW_HANDOFF_REASON,
             "summary": {
                 "source": SOURCE_FLOW,
                 "order_recorded": written,
                 "engine_version": FLOW_ENGINE_VERSION,
+                **({"unfinished_cart": unfinished} if unfinished else {}),
             },
             "at": now.isoformat(),
         }
-        for key in (*_CART_KEYS, CTX_ATTEMPTS):
+        # With no order card to show it on, the cart stays open for when the menu resumes.
+        keep = {CTX_ORDER, CTX_ORDER_TOUCHED_AT} if unfinished and not written else set()
+        for key in {*_CART_KEYS, CTX_LAST_ADDED, CTX_ATTEMPTS} - keep:
             context.pop(key, None)
+        if not keep:
+            context.pop(CTX_ORDER_NOTE, None)
         summary = read_order(context) if written else None
         question = _payment_ask(ctx, summary, to=message.from_) if summary is not None else None
         if question is not None:
@@ -1678,6 +1746,7 @@ __all__ = [
     "FLOW_ON_DELIVERY_CONFIRM_CLOSING",
     "read_flow_reply",
     "MenuLoader",
+    "MenuVersionLoader",
     "PhoneResolver",
     "PublishedMenu",
     "InboundMedia",

@@ -520,7 +520,7 @@ async def test_leaving_the_page_closes_the_panel_and_stops_polling(gw: FakeGatew
     await _open(state)
     poll = state._poll_gen
     state.stop_poll()
-    assert not state.flow_open and state._poll_gen == poll + 1
+    assert not state.flow_open and state._poll_gen != poll
     await _open(state)
     state.asking, state._busy_since = True, state_module.time.time()  # on its way: kept open
     state.stop_poll()

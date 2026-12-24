@@ -1,9 +1,10 @@
 # Organización de agentes y skills de Qualify
 
 Mapa de los once roles de Qualify y sus skills compartidas en `.agents/skills/`.
-Los adaptadores nuevos de Codex viven en `.codex/agents/`; Claude conserva sus agentes
-y skills originales en `.claude/`.
-Documento vivo de organización interna, no de producto.
+Los adaptadores de Codex viven en `.codex/agents/`; Claude conserva sus agentes y skills en
+`.claude/`, y `.claude/skills/` es la fuente única de las skills que están en las dos carpetas.
+Documento vivo de organización interna, no de producto. Las reglas comunes a personas y agentes están en
+[`reglas-desarrollo.md`](reglas-desarrollo.md).
 
 **Actualizado 2026-12-20**: `programador` y `lector` pasan a ser roles transversales (también en Codex), comprobación de arranque y regla «¿hay decisión de diseño?» para elegir agente y modelo. Antes, 2026-10-28: incorporación de instrucciones transversales entre proveedores.
 
@@ -17,7 +18,7 @@ que debe leer. Se mantienen los once nombres de la tabla siguiente.
 |---|---|
 | Codex | Abrir el repositorio y pedir «Delega en `platform-engineer` la revisión del despliegue» o «Usa `principal-architect` para revisar esta propuesta». Los adaptadores TOML de `.codex/agents/` apuntan a las instrucciones compartidas. |
 | Codex como skill | Invocar `$platform-engineer` o `$principal-architect` en el prompt. Esto aplica el rol; para un contexto separado, pedir explícitamente un subagente. |
-| Claude Code | Seguir usando sus agentes por nombre, su `CLAUDE.md` y sus skills originales. La configuración de Claude se conserva completa. |
+| Claude Code | Seguir usando sus agentes por nombre, su `CLAUDE.md` y sus skills. La configuración de Claude se conserva completa. |
 | Otro cliente con Agent Skills | Configurar su descubrimiento para `.agents/skills/` y cargar `AGENTS.md`. Invocar el rol con la sintaxis de ese cliente. |
 | Cliente sin descubrimiento de skills | Pedir «Lee `AGENTS.md` y `.agents/skills/principal-architect/SKILL.md`, carga sus dependencias y revisa…». Si admite subagentes genéricos, incluir esas rutas en el encargo. |
 
@@ -29,21 +30,27 @@ subagentes, aplicar el rol en el hilo actual y señalar que no hubo revisión in
 Las skills externas `design:*`, `engineering:*`, `meegle`, etc. no se distribuyen aquí; los roles
 incluyen las instrucciones locales y distinguen las dependencias externas opcionales.
 
-Para modificar un rol transversal, editar su `SKILL.md` y regenerar los adaptadores de Codex:
+**Dónde editar:** edita en `.claude/skills` y corre `just agents-sync`. Los nueve roles de área,
+`programador`, `lector` y las skills de ClickHouse solo existen en `.agents/skills/` y se editan
+ahí; después de cambiar un rol, la misma receta regenera los adaptadores de Codex.
 
 ```bash
-python3 infra/agents/sync.py
-python3 infra/agents/sync.py --check
+just agents-sync          # regenera .agents/skills y .codex/agents
+just agents-sync --check  # no escribe; falla y nombra cada archivo distinto, ausente o sobrante
 ```
 
-El generador usa solo la biblioteca estándar de Python. El frontmatter de los nueve roles
-usa valores JSON en una línea por campo (subconjunto válido de YAML). `metadata.required-skills`
-enumera dependencias locales y `metadata.optional-skills` las externas. Las skills de apoyo
-se editan directamente en `.agents/skills/`; scripts, referencias y recursos viajan juntos.
-Las copias originales de `.claude/skills/` permanecen en sus rutas históricas. El generador
-solo escribe `.codex/agents/` y no crea enlaces ni modifica archivos de Claude. Las skills de
-ClickHouse siguen fuera de Claude conforme a ADR 31. Las tres skills de squads conservan
-invocación explícita. Si el cliente no refleja los cambios, iniciar una sesión nueva.
+La receta (`infra/agents/sync.py`, biblioteca estándar y git) copia cada skill de `.claude/skills/`
+byte por byte, con sus permisos de ejecución, y borra de la copia los archivos que salieron de la
+fuente. Solo copia lo que git ya sigue: un archivo nuevo necesita `git add`. No toca
+`<skill>/agents/` (configuración de Codex, propia de `.agents/`). Una skill que solo exista en
+`.agents/skills/` tiene que ser un rol o estar en la lista `AGENTS_ONLY` del script con su motivo;
+si no, falla, para que una skill borrada de la fuente no quede viva en la copia. El CI corre
+`--check` en el job `scope`, también en los PR de solo documentos.
+
+El frontmatter de los roles usa valores JSON en una línea por campo (subconjunto válido de YAML).
+`metadata.required-skills` enumera dependencias locales y `metadata.optional-skills` las externas.
+Las skills de ClickHouse siguen fuera de Claude conforme a ADR 31. Las tres skills de squads
+conservan invocación explícita. Si el cliente no refleja los cambios, iniciar una sesión nueva.
 
 Referencias: [skills de Codex](https://learn.chatgpt.com/docs/build-skills),
 [subagentes personalizados](https://learn.chatgpt.com/docs/agent-configuration/subagents) y
@@ -60,13 +67,13 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 
 **Regla del fundador (2026-10-22): el código y las tareas con muchos logs van a un subagente** cuando el cliente lo admite. La selección de modelo corresponde al cliente y a las preferencias de la sesión. El hilo principal coordina, decide y resume (`qualify-lead`).
 
-## Subagentes (11)
+## Subagentes (13)
 
 | Agente | Modelo en Claude | Dueño de (rutas) | Skills requeridas (abreviadas) |
 |---|---|---|---|
 | `backend-engineer` | opus | `packages/api/` (salvo creative/catalog/stock/canva), `packages/shared/`, `packages/scraper/`, `migrations/postgres/` (todas) | context, pr, dev-env, migration |
 | `creative-engineer` | opus | `packages/creative/`, `packages/render/`, `qualify_api.{creative,catalog,stock,canva}` | context, pr, dev-env, copy-es, measure |
-| `reflex-ui-engineer` | opus | `Qualify/`, `assets/`, `rxconfig.py`, E2E | context, pr, dev-env, copy-es |
+| `reflex-ui-engineer` | opus | `Qualify/`, `assets/`, `rxconfig.py`, E2E | context, pr, dev-env, copy-es, reflex |
 | `platform-engineer` | opus | `deploy/`, `.github/`, `infra/`, `docker-compose*.yml`, `justfile` | context, pr, dev-env, prod-ops |
 | `data-scientist-fde` | opus | `packages/models/`, `packages/api/evals/`, `docs/modelos-generativos/` | context, pr, dev-env, measure, business-decisions |
 | `principal-architect` | opus | `docs/arquitectura.md`, `docs/adr-*.md`, `AGENTS.md` | context, pr, migration, history, business-decisions |
@@ -75,9 +82,12 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 | `ux-designer` | opus | `docs/perfil-cliente-pyme.md`, `docs/ux-*.md`, skill `qualify-ux`; revisión de experiencia local antes de abrir cada PR; sus sugerencias van a la sección «Sugerencias de UX» del PR (solo sugiere, no escribe código de la app) | context, ux, copy-es, design:user-research, design:design-critique, design:ux-copy, design:accessibility-review |
 | `programador` | sonnet | Ninguna fija: escribe cualquier cambio de código ya decidido (código, pruebas y la documentación que toca); el hilo principal planea, revisa y abre el PR | context, dev-env, migration, copy-es |
 | `lector` | haiku | Ninguna: solo lee. Búsquedas, «dónde está / cómo funciona / quién llama», varios archivos, docs o logs largos; responde con `ruta:línea` | — |
+| `revisor` | opus | Ninguna: solo lee. Revisión de código independiente del diff final, obligatoria antes de cada PR (skill `review-agent`); reemplaza a `general-purpose` para esa tarea | review-agent |
 | `tickets` | haiku | Ninguna: no toca código. Lee y escribe tickets de Meegle por la CLI (estado, criterios, comentarios, crear y cerrar); el hilo principal decide qué dice el ticket | — |
 
 **Pareja para ahorrar tokens (fundador, 2026-12-03).** El hilo principal no escribe código ni hace lecturas amplias: el código ya decidido va a `programador` (Sonnet) y toda lectura que no sea corta va a `lector` (Haiku). Los agentes de área en Opus reciben código solo cuando el cambio todavía necesita decisiones de diseño. **Única excepción:** una lectura corta y puntual (una ruta conocida, solo las partes necesarias, menos de unas 200 líneas) de un archivo que el hilo principal va a editar o revisar la sigue haciendo él, porque delegarla cuesta más de lo que ahorra. Regla completa en `CLAUDE.md` y `qualify-lead`.
+
+**Herramientas limitadas por agente (2026-12-23).** Cada agente declara en `tools:` solo lo que usa. Sin esa lista heredaba los conectores de toda la sesión y arrancaba con 95.000–120.000 tokens; `programador` y `lector`, que ya la tenían, arrancan con unos 30.000 y 19.000. Las listas salen del uso real de los 30 días anteriores. Si a un agente le falta una herramienta, se agrega a su `tools:`; no se quita la lista. La compactación automática está en 250.000 tokens (`autoCompactWindow` en `.claude/settings.json`), el valor con menor costo al simular 374 sesiones reales de 14 días.
 
 **Comprobación al arrancar (2026-12-20).** Claude Code carga `.claude/agents/` y `.claude/skills/` desde el checkout en el que arranca la sesión. El 2026-12-20 el checkout principal (`~/dev/Qualify`) estaba en una rama del 2026-10-28, 2.692 commits por detrás de `origin/main`: `programador` y `lector` no existían en la sesión (se probó con una llamada real y respondió «Agent type not found») y `qualify-lead` era la copia de octubre. Así que, desde el 2026-12-03, la pareja probablemente no estuvo funcionando en ninguna sesión arrancada ahí. Mientras falten, `qualify-lead` §1 indica el respaldo: `general-purpose` con `model: sonnet` para código y `model: haiku` para lecturas, con el `.md` del agente como encargo. Se comprobó que funciona el mismo día. La solución de fondo es que el checkout principal siga a `main`. Eso lo decide el fundador: hay cambios sin commitear en esa rama.
 
@@ -95,6 +105,7 @@ Los nueve agentes de área precargan además `durable-findings`. `product-owner`
 | `qualify-dev-env` | Recetas `just`, tests, trampas del venv, workers que actúan de verdad | Ingenieros |
 | `qualify-migration` | Revisiones Alembic con RLS, numeración, reversibilidad | backend, architect |
 | `qualify-copy-es` | Textos para clientes en español sin anglicismos | creative, UI, ux |
+| `qualify-reflex` | Guía de Reflex: documentación oficial, correr y compilar la app, prácticas de estado y eventos, cómo corre en producción | UI; quien edite `Qualify/`, `assets/` o `rxconfig.py` |
 | `qualify-ux` | Lista de chequeo de experiencia: beneficios en vez de funcionalidades, palabras prohibidas, pasos cortos por dominio, accesibilidad y celular, cómo reportar en un PR | ux, UI |
 | `qualify-measure` | Golden sets, evals, costo, documentar cada prueba de modelo | datasci, creative |
 | `qualify-prod-ops` | Producción, despliegues, secretos, incidentes | platform |
@@ -104,7 +115,7 @@ Los nueve agentes de área precargan además `durable-findings`. `product-owner`
 | `qualify-history` | Visión original, pipeline de earned media, mapa de fases, decisiones pasadas | architect |
 | `qualify-team-dev` / `qualify-team-po` / `qualify-team-research` | Squads que dispara el fundador (`/qualify-team-…`) | Hilo principal |
 
-También del proyecto: `meegle-ticket`, `meegle-altas`, `durable-findings`, `compass-skill-synthesis`, `sage-skill-evolution`, y skills genéricas (`develop-adr`, `eval-driven-dev`, `competitor-profiling`, …). Se agregan copias transversales en `.agents/skills/` y se conservan los originales de Claude. Las skills de ClickHouse siguen fuera de `.claude/skills/` para cuando se cruce el umbral de ADR 31.
+También del proyecto: `meegle-ticket`, `meegle-altas`, `durable-findings`, `compass-skill-synthesis`, `sage-skill-evolution`, y skills genéricas (`develop-adr`, `eval-driven-dev`, `competitor-profiling`, …). Su copia en `.agents/skills/` se genera con `just agents-sync`. Las skills de ClickHouse siguen fuera de `.claude/skills/` para cuando se cruce el umbral de ADR 31.
 
 ## Qué cambió el 2026-10-22
 

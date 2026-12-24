@@ -26,6 +26,7 @@ from .brand_style_choice_vm import CatalogPhoto, ProductChoice
 from .brand_style_state import _session
 from .catalog_choose_vm import ChoiceVM, ProductChoicesVM
 from .catalog_vm import parse_price_input
+from .fresh_mark import fresh_mark, mark_field
 from .heavy_media import heavy_media_slot, run_heavy_in_thread
 from .photo_upload_vm import BUSY_TEXT, progress_text
 from .ui.steps import settle_step
@@ -108,7 +109,7 @@ class StylePhotoSteps(rx.State, mixin=True):
     #: another product and back, does not add it twice
     _draft_media: dict[str, str] = {}
     #: one per upload: a late one never answers for another
-    _upload: int = 0
+    _upload: int = mark_field()
     _photo_tries: int = 0
     #: the page load whose address says the step, as the browser confirmed: only there can an
     #: address without it mean «atrás» (a page that is closed does not always say so)
@@ -372,7 +373,7 @@ class StylePhotoSteps(rx.State, mixin=True):
     def begin_upload(self) -> rx.event.EventSpec:
         self.uploading, self.upload_percent = True, 0
         self._say_nothing()
-        self._upload += 1
+        self._upload = fresh_mark()
         return _page_state().watch_upload(self._upload)
 
     @rx.event

@@ -42,6 +42,7 @@ from qualify_api.whatsapp.payments import (
     PaymentNameRequired,
     PaymentNameTaken,
     PaymentNameTooLong,
+    PaymentNameUnprintable,
     PaymentOrderMismatch,
     PaymentPlaceholderLeft,
     PaymentTooManyActive,
@@ -657,3 +658,49 @@ def test_the_postgres_activation_rechecks_the_locked_row(monkeypatch: pytest.Mon
     with pytest.raises(PaymentMethodIncomplete):
         PostgresPaymentMethodRepository().activate(in_hand, max_active=10, by=None, at=T0)
     assert locked.active is False and written == []
+
+
+def test_a_name_a_publication_would_not_print_is_refused_on_saving(world: World) -> None:
+    saved = world.create("Efectivo")
+    attempts = (
+        lambda: world.create("mpago.la/abc"),
+        lambda: world.service.update_payment_method(
+            tenant_id=TENANT, brand_id=BRAND, method_id=saved.id, user_id=USER, name="mpago.la/abc"
+        ),
+        lambda: world.service.save_payment_method(
+            tenant_id=TENANT, brand_id=BRAND, method_id=saved.id, user_id=USER, name="mpago.la/abc"
+        ),
+    )
+    for attempt in attempts:
+        with pytest.raises(PaymentNameUnprintable) as refused:
+            attempt()
+        assert refused.value.message.startswith("Escribe solo el nombre")
+        assert "mpago" not in str(refused.value)
+    listed = world.service.list_payment_methods(tenant_id=TENANT, brand_id=BRAND)
+    assert [m.name for m in listed] == ["Efectivo"]
+
+
+def test_a_name_saved_before_never_stops_the_rest_from_being_edited(world: World) -> None:
+    old = world.create("Nequi", instructions=PAGO_MOVIL)
+    name = "Nequi 300 123 4567"
+    world.repo.save(replace(old, name=name, name_key=name.casefold()))
+    ids = {"tenant_id": TENANT, "brand_id": BRAND, "method_id": old.id}
+    saved = world.service.save_payment_method(
+        **ids, user_id=USER, name=name, currency="COP", instructions="Otros datos"
+    )
+    assert (saved.name, saved.currency, saved.instructions) == (name, "COP", "Otros datos")
+    world.service.update_payment_method(**ids, user_id=USER, name=name, instructions="Más")
+    world.service.check_name(**ids, name=name)
+    with pytest.raises(PaymentNameUnprintable):
+        world.service.check_name(**ids, name=f"{name} 9")
+
+
+@pytest.mark.parametrize("name", ["CASA.PERRO.SOL", "ANA.PEREZ.MP", "Casa.Perro.Sol"])
+def test_saving_refuses_the_aliases_the_publication_would(world: World, name: str) -> None:
+    with pytest.raises(PaymentNameUnprintable):
+        world.create(name)
+
+
+@pytest.mark.parametrize("name", ["J.P.Morgan", "Bco.Venezuela", "Zelle Ana.Perez"])
+def test_saving_takes_the_names_the_publication_prints(world: World, name: str) -> None:
+    assert world.create(name).name == name

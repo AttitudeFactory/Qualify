@@ -616,7 +616,13 @@ class PlannerState(rx.State):
 
     @rx.var
     def waiting_body(self) -> str:
-        return waiting_copy(self.waiting_count).body
+        return waiting_copy(
+            self.waiting_count,
+            # read only when nothing can be scheduled: all the panel holds is blocked
+            blocked=self.unscheduled_count,
+            has_approved=any(p.schedulable for p in self.schedulable),
+            can_repeat=any(p.repeat_note and can_schedule_again(p) for p in self.schedulable),
+        ).body
 
     @rx.var
     def waiting_action(self) -> str:

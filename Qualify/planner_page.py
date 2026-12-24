@@ -42,7 +42,6 @@ from .planner_vm import (
     EMPTY_WEEK_TITLE,
     MENU_ID_PREFIX,
     MORE_DETAILS,
-    NO_APPROVED_BODY,
     RESCHEDULE_AGAIN,
     VIEW_CALENDAR,
     VIEW_LIST,
@@ -60,6 +59,7 @@ from .post_card import (
     temperature_badge,
     thumbnail,
 )
+from .stale_notice import week_notice
 from .ui import (
     NavState,
     app_shell,
@@ -1003,7 +1003,7 @@ def _unscheduled_panel() -> rx.Component:
                 width="100%",
             ),
             rx.vstack(
-                rx.text(NO_APPROVED_BODY, size="2", color=T.TEXT_MUTED),
+                rx.text(PlannerState.waiting_body, size="2", color=T.TEXT_MUTED),
                 rx.link(
                     rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
                     href="/create",
@@ -1597,6 +1597,7 @@ def planner_index() -> rx.Component:
             assistant_toggle(count=PlannerState.assist_count, idle=PlannerState.assist_idle),
         ),
         page_body(
+            week_notice(),  # m-25042561: scheduled posts that show old data
             planner_back_link(),  # m-24986801: «‹ Aprobados» when opened from there
             rx.cond(PlannerState.load_error != "", callout(PlannerState.load_error, "error")),
             rx.cond(

@@ -31,6 +31,7 @@ from .auth_state import AuthState
 from .brand_style_choice_vm import STARTED_BY_PHOTO
 from .catalog_cutout_vm import CutoutVM
 from .creative_provider import acting_user_id, default_brand_id
+from .fresh_mark import fresh_mark, mark_field
 from .process_token import PROCESS
 from .tenant import tenant_uuid
 from .ui.steps import settle_step
@@ -119,7 +120,7 @@ class CatalogCutoutState(rx.State):
     _left: bool = False
     _epoch: int = 0
     #: Moves with every opening and closing: a read that started before is thrown away.
-    _visit: int = 0
+    _visit: int = mark_field()
     #: The process that set `saving` / `_watching`.
     _process: str = ""
 
@@ -271,7 +272,7 @@ class CatalogCutoutState(rx.State):
 
     def _clear(self) -> None:
         """The switch is off: nothing stays on screen."""
-        self._visit += 1
+        self._visit = fresh_mark()
         self.on = self.open = self.saving = False
         self.tiles = {}
         self.review_count = self.working_total = 0
@@ -342,7 +343,7 @@ class CatalogCutoutState(rx.State):
         )
 
     def _close(self) -> None:
-        self._visit += 1
+        self._visit = fresh_mark()
         self.open = self.queue_mode = self.saving = self.close_up = False
         self.shown, self.shot = CutoutVM(), ""
         self.ended = self.error = self.origin_product = ""
@@ -432,7 +433,7 @@ class CatalogCutoutState(rx.State):
     async def _ticket(self) -> int:
         """A new intention to open the drawer: it replaces the ones still reading."""
         async with self:
-            self._visit += 1
+            self._visit = fresh_mark()
             return self._visit
 
     async def _open_one(
@@ -562,7 +563,7 @@ class CatalogCutoutState(rx.State):
                     self._opened_in_app = False
                     self._close()
                 else:
-                    self._visit += 1  # «atrás» while it was still reading
+                    self._visit = fresh_mark()  # «atrás» while it was still reading
                 return
             same = self.open and (
                 (queue and self.queue_mode)
@@ -573,7 +574,7 @@ class CatalogCutoutState(rx.State):
                     return
                 self.loaded_original = self.loaded_cutout = ""  # locked until read again
                 shown_media = self.shown.media_id
-            visit = self._visit if same else self._visit + 1
+            visit = self._visit if same else fresh_mark()
             self._visit = visit
         ids = await self._ids()
         if ids is _NoIds.UNREADABLE:

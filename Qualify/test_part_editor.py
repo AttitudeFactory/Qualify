@@ -490,7 +490,7 @@ async def test_product_change_invalidates_pending_merge_and_every_new_drawer(
 
     monkeypatch.setattr(part_editor_provider, "merge_entries", delayed)
     await CreativeState.merge_reel_part.fn(EditorProxy(state))
-    assert state._reel_edit_epoch > old_epoch and not state.reel_edit_open
+    assert state._reel_edit_epoch != old_epoch and not state.reel_edit_open
     assert not state._reel_edit_draft and not state._reel_edit_merge_key
     state.add_reel_part()
     assert state.reel_edit_open and state.reel_edit_new

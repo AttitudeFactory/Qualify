@@ -41,7 +41,11 @@ from qualify_api.whatsapp.menus.schema import (
     ProductsNode,
     TextNode,
 )
-from qualify_api.whatsapp.menus.starter import reachable_nodes
+from qualify_api.whatsapp.menus.starter import (
+    PAYMENT_ANSWER_NODE_ID,
+    gives_payment_data,
+    reachable_nodes,
+)
 from qualify_api.whatsapp.models import (
     BrandPaymentMethod,
     WhatsAppMenu,
@@ -148,7 +152,10 @@ def build_report(definition: object, facts: NumberFacts) -> NumberReport:
         ends = [
             menu.nodes[i].title or i
             for i in reachable
-            if isinstance(menu.nodes[i], TextNode) and menu.nodes[i].next is None
+            if isinstance(menu.nodes[i], TextNode)
+            and menu.nodes[i].next is None
+            # Its methods are there to pick (m-25389784): the conversation goes on.
+            and not (i == PAYMENT_ANSWER_NODE_ID and facts.methods and gives_payment_data(menu))
         ]
         # A typed request for a person reaches the `persona` handoff (engine `_person_handoff`).
         lost = [

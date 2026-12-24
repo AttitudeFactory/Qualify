@@ -32,6 +32,30 @@ class ReferenceWithoutAddress(BusinessInfoError):
     message = "Para guardar una referencia, escribe también la dirección."
 
 
+class WebsiteEmpty(BusinessInfoError):
+    message = "Escribe tu página web."
+
+
+class WebsiteInvalid(BusinessInfoError):
+    message = "No parece una página web. Escríbela así: minegocio.com"
+
+
+class WebsiteTooLong(BusinessInfoError):
+    message = "Es muy larga para una imagen. Usa 60 letras o menos."
+
+
+class WebsiteIsInstagram(BusinessInfoError):
+    message = "Ese enlace es de Instagram. Conéctalo en «Tus redes». Aquí va tu página web."
+
+
+class WebsiteIsWhatsApp(BusinessInfoError):
+    message = "Ese enlace es de WhatsApp. Conéctalo en «Tus redes». Aquí va tu página web."
+
+
+class WebsiteIsFacebook(BusinessInfoError):
+    message = "Ese enlace es de Facebook. Aquí va tu página web; si no tienes, déjalo así."
+
+
 class HoursDayInvalid(BusinessInfoError):
     message = "No reconocimos uno de los días. Vuelve a elegirlo."
 

@@ -804,7 +804,8 @@ class PieceLayer(Base):
             "tenant_id", "parent_layer_id", "version_id", name="uq_piece_layers_parent"
         ),
         CheckConstraint(
-            "source IN ('model', 'owner_edit', 'owner_photo')", name="piece_layers_source_check"
+            "source IN ('model', 'owner_edit', 'owner_photo', 'template')",
+            name="piece_layers_source_check",
         ),
         Index("ix_piece_layers_draft", "tenant_id", "draft_id"),
         Index("ix_piece_layers_version", "version_id", "tenant_id"),

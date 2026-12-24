@@ -64,6 +64,7 @@ from .conversations_vm import (
     WINDOW_CLOSED_NOTICE,
     reply_sent_message,
 )
+from .fresh_mark import fresh_mark, mark_field
 from .ig_plus_provider import IG_MAX_TEXT, DirectionsUnavailable, fit_text
 from .nav_url import close_flow_script, flow_param, inbox_chat_href
 from .pending_state import PendingState
@@ -273,7 +274,7 @@ class InstagramPickState(rx.State):
     #: written): «Cómo llegar» is drawn only then (UX U1). True until read.
     pick_has_number: bool = True
 
-    _session: int = 0
+    _session: int = mark_field()
     _connection: str = ""
     _zone_name: str = ""
     _food: bool = False
@@ -437,7 +438,7 @@ class InstagramPickState(rx.State):
     # --- plumbing ------------------------------------------------------------------------
 
     def _reset(self) -> None:
-        self._session += 1
+        self._session = fresh_mark()
         self.pick_open = False
         self.pick_source = ""
         self.pick_step = 1

@@ -73,6 +73,7 @@ from .planner_vm import (
     AUTO_PUBLISH_ACTIVE,
     AUTO_PUBLISH_NO_CONNECTION,
     BACK_TO_WEEK,
+    CANCEL_QUESTION,
     DEST_PREFIX_OUT,
     DEST_PREFIX_PLANNED,
     EXPIRED_NOTE,
@@ -303,6 +304,11 @@ def _tile(post) -> rx.Component:
         ),
         rx.box(
             rx.text(post.title, size="1", weight="bold", style=T.CLAMP_2, text_align="left"),
+            # m-25398265: choosing it adds a date, said before it is chosen (it wraps)
+            rx.cond(
+                post.repeat_note != "",
+                rx.text(post.repeat_note, size="1", color=T.TEXT_MUTED, text_align="left"),
+            ),
             rx.cond(
                 post.schedulable,
                 rx.hstack(
@@ -335,7 +341,10 @@ def _tile(post) -> rx.Component:
         role="checkbox",
         aria_checked=selected,
         aria_disabled=~post.schedulable,
-        aria_label=post.kind_label + " · " + post.title,
+        aria_label=post.kind_label
+        + " · "
+        + post.title
+        + rx.cond(post.repeat_note != "", " · " + post.repeat_note, ""),
         title=rx.cond(
             post.schedulable,
             post.temperature_hint,
@@ -1042,7 +1051,12 @@ def _plan_campaign(row) -> rx.Component:
     (only once its publications were created), and the warning says it reaches every
     publication the POST already has."""
     picker = rx.select.root(
-        rx.select.trigger(placeholder="Sin campaña", aria_label="Campaña de la publicación"),
+        rx.select.trigger(
+            placeholder="Sin campaña",
+            aria_label="Campaña de la publicación",
+            max_width="100%",  # a long campaign name ends in «…»
+            min_height=T.TAP,
+        ),
         rx.select.content(
             rx.select.item("Sin campaña", value="none"),
             rx.cond(PlannerState.campaigns.length() > 0, rx.select.separator()),
@@ -1052,6 +1066,7 @@ def _plan_campaign(row) -> rx.Component:
             ),
             rx.select.separator(),
             rx.select.item("+ Nueva campaña", value="new"),
+            class_name="q-campaign-options",
         ),
         value=row.campaign_value,
         on_change=lambda v: PlannerState.set_item_campaign(row.post_id, v),
@@ -1186,6 +1201,17 @@ def _when_fields(row) -> rx.Component:
                 ),
                 rx.box(_label("Hora"), _time_picker(row)),
                 class_name="q-plan-grid",
+            ),
+        ),
+        # m-25398265: the date it already has stays, and this one is added
+        rx.cond(
+            row.other_date_note != "",
+            rx.hstack(
+                rx.icon("info", size=14, flex_shrink="0", margin_top="2px"),
+                rx.text(row.other_date_note, size="2"),
+                align="start",
+                spacing="2",
+                color=T.TEXT_MUTED,
             ),
         ),
         spacing="2",
@@ -1674,6 +1700,7 @@ def _timeline_item(row) -> rx.Component:
                     align="center",
                     spacing="1",
                     width="100%",
+                    wrap="wrap",  # m-25397511: the badges never widen a narrow card
                 ),
                 rx.text(row.title, size="2", weight="bold", style=T.CLAMP_2),
                 # m-25026481: which story is too long (the plan note counts several); on its
@@ -1912,7 +1939,7 @@ def _assign_footer() -> rx.Component:
             # m-25026384: the upload view has its own «Guardar y continuar»
             display=rx.cond(
                 PlannerState.own_upload_view & (PlannerState.form_step == STEP_POST),
-                "none",
+                "none !important",  # over the phone's `display: contents`
                 "flex",
             ),
             class_name="q-assign-foot-nav",
@@ -2209,6 +2236,11 @@ def _detail_body() -> rx.Component:
             d.destination == "story",
             callout(STORY_CAPTION_NOTE, "info"),
         ),
+        # m-25192166: before «Aprobar», as on the publication's own page
+        rx.cond(
+            d.can_reject_post,
+            rx.foreach(d.style_notes, lambda text: callout(text, "warn")),
+        ),
         # m-24842984: in review, what approving means — nothing goes out without the
         # owner, and if they approve it goes out on the day and hour they chose (N13).
         # The hour only when the worker can publish for this tenant and nothing else is
@@ -2502,8 +2534,7 @@ def _detail_footer() -> rx.Component:
         (
             CONFIRM_CANCEL,
             _confirm_bar(
-                "¿Cancelar esta publicación? Sale del calendario y vuelve a «Sin programar»; "
-                "su contenido no cambia.",
+                CANCEL_QUESTION,
                 "Sí, cancelar",
                 PlannerState.confirm_cancel,
             ),

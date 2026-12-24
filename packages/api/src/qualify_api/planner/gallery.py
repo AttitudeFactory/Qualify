@@ -18,14 +18,15 @@ Rules, in order (the first that applies wins):
   reusable: a one-shot POST (`promocional`, or an unknown reuse type) is done.
 - SCHEDULABLE — approved and publishable. A `recurrente` POST stays here however many
   times it was published; its history shows as the badge (D2: Used coexists with
-  Schedulable when the POST is reusable).
+  Schedulable when the POST is reusable). It says the POST CAN be planned, not that it
+  waits for a date: that is `PlannerService.list_unscheduled` (m-25398265).
 """
 
 from __future__ import annotations
 
 from enum import StrEnum
 
-from qualify_creative.enums import ContentKind, ReuseType
+from qualify_creative.enums import ReuseType
 
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.planner.post_reader import ApprovalStatus, PostSummary
@@ -43,19 +44,6 @@ def is_reusable(post: PostSummary) -> bool:
     """Whether the POST may be planned again while an event of it is live or published
     (QUA-118 A2): only a `recurrente` POST. A live occurrence never blocks the next one."""
     return post.reuse_type == ReuseType.RECURRENTE.value
-
-
-def is_own_media(post: PostSummary) -> bool:
-    """m-25019217: the owner's own media recorded from «Publicar» — it already went out."""
-    return post.content_kind == ContentKind.OWN_MEDIA.value
-
-
-def awaits_scheduling(post: PostSummary) -> bool:
-    """Whether a reusable POST stays in «Sin programar» (and its count) even with a live
-    or published event. A `recurrente` POST does (QUA-118 A2) — EXCEPT an own-media
-    piece (m-25019217, founder 2026-11-13): it was published from «Publicar», so it is
-    reusable (still SCHEDULABLE in the gallery and in «Aprobados») but not pending."""
-    return is_reusable(post) and not is_own_media(post)
 
 
 def is_used(post: PostSummary) -> bool:
@@ -76,9 +64,7 @@ def gallery_state(post: PostSummary) -> GalleryState:
 
 __all__ = [
     "GalleryState",
-    "awaits_scheduling",
     "gallery_state",
-    "is_own_media",
     "is_reusable",
     "is_used",
 ]

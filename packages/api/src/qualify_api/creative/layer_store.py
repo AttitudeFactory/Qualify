@@ -14,16 +14,22 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
+from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import exists, insert, select
+from sqlalchemy import exists, insert, or_, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session, aliased
 
 from qualify_api.creative import models as orm
+from qualify_api.creative.brand_style import _reference_assets
 from qualify_api.creative.brand_style_models import BrandStyleVersion
+from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
+from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE
+from qualify_api.creative.data_templates import phone_number
 from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_PIPELINE_VERSION,
@@ -40,7 +46,6 @@ OWNER_PHOTO = "owner_photo"
 
 #: catalog §1.5: payment methods shown, at most, and how they are joined.
 _PAYMENT_MAX = 4
-_PRODUCTS_MAX = 3
 
 
 class LayerWriteRefused(ValueError):
@@ -53,8 +58,8 @@ class LayerWriteRefused(ValueError):
 def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
     """The business's saved data an info block may show: the brand's address (else the one of
     its connected WhatsApp line), its opening hours on the country's clock (m-25017300), the
-    line's number and its active payment methods. The address reference is never read here:
-    it does not go on an image."""
+    line's number, its active payment methods and the brand's website. The address reference is
+    never read here: it does not go on an image."""
     from qualify_api.business_info import PostgresBusinessInfoRepository  # noqa: PLC0415
     from qualify_api.business_info.hours import piece_hours_text  # noqa: PLC0415
     from qualify_api.tenancy.locale import read_business_locale  # noqa: PLC0415
@@ -83,16 +88,127 @@ def load_business_facts(tenant_id: UUID, brand_id: UUID) -> BusinessFacts:
         ),
         contact=getattr(line, "display_phone_number", None) if line is not None else None,
         payment=" · ".join(m for m in methods if m) or None,
+        website=info.website or None,
     )
+
+
+@dataclass(frozen=True)
+class PublicContacts:
+    """The ways a customer can be shown to reach the business today, as saved, each with the
+    id the owner chooses it by. Candidates only: nothing is printed for being here."""
+
+    phones: tuple[tuple[str, str], ...] = ()  # (WhatsApp number row, number)
+    accounts: tuple[tuple[str, str], ...] = ()  # (Instagram connection, user)
+
+
+def load_public_contacts(tenant_id: UUID, brand_id: UUID) -> PublicContacts:
+    """The brand's connected WhatsApp numbers and Instagram users (m-25042561)."""
+    from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
+    from qualify_api.whatsapp.models import WhatsAppPhoneNumber  # noqa: PLC0415
+
+    connected = (
+        SocialConnection.status.in_(("active", "degraded")),
+        SocialConnection.purge_started_at.is_(None),
+    )
+    with tenant_session(tenant_id) as session:
+        lines = session.execute(
+            select(
+                WhatsAppPhoneNumber.id,
+                WhatsAppPhoneNumber.display_phone_number,
+                WhatsAppPhoneNumber.phone_number_id,
+            )
+            .join(SocialConnection, SocialConnection.id == WhatsAppPhoneNumber.connection_id)
+            .where(WhatsAppPhoneNumber.brand_id == brand_id, *connected)
+            .order_by(WhatsAppPhoneNumber.created_at)
+        ).all()
+        accounts = session.execute(
+            select(SocialConnection.id, SocialConnection.external_username)
+            .where(
+                SocialConnection.brand_id == brand_id,
+                SocialConnection.platform == "instagram",
+                SocialConnection.external_username.is_not(None),
+                *connected,
+            )
+            .order_by(SocialConnection.connected_at)
+        ).all()
+    numbers = (
+        (str(row.id), phone_number(row.display_phone_number, row.phone_number_id)) for row in lines
+    )
+    users = ((str(row.id), row.external_username.strip().lstrip("@")) for row in accounts)
+    return PublicContacts(
+        phones=tuple((key, number) for key, number in numbers if number),
+        accounts=tuple((key, user) for key, user in users if user),
+    )
+
+
+def has_products(tenant_id: UUID, brand_id: UUID) -> bool:
+    """Any product at all, offered today or not (m-25042561)."""
+    from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
+
+    with tenant_session(tenant_id) as session:
+        query = select(BrandProduct.id).where(BrandProduct.brand_id == brand_id).limit(1)
+        return session.scalar(query) is not None
+
+
+def load_menu(
+    tenant_id: UUID, brand_id: UUID
+) -> list[tuple[str, str, Decimal | None, str, str, bool]]:
+    """Every product the brand offers today, in the catalog's order: (id, name, price,
+    currency, section, has a description). Inactive and sold-out ones are not offered
+    (m-25042561)."""
+    from qualify_api.catalog.models import BrandProduct, BrandProductCategory  # noqa: PLC0415
+    from qualify_api.catalog.order import (  # noqa: PLC0415
+        canonical_labels,
+        category_key,
+        category_label,
+        order_catalog,
+    )
+
+    with tenant_session(tenant_id) as session:
+        rows = session.execute(
+            select(
+                BrandProduct.id,
+                BrandProduct.name,
+                BrandProduct.price_amount,
+                BrandProduct.price_currency,
+                BrandProduct.category,
+                BrandProduct.position,
+                BrandProduct.description,
+            ).where(
+                BrandProduct.brand_id == brand_id,
+                BrandProduct.is_active.is_(True),
+                or_(BrandProduct.stock_qty.is_(None), BrandProduct.stock_qty > 0),
+            )
+        ).all()
+        order = session.scalars(
+            select(BrandProductCategory.name_key)
+            .where(BrandProductCategory.brand_id == brand_id)
+            .order_by(BrandProductCategory.position)
+        ).all()
+    ordered = order_catalog(rows, order)
+    labels = canonical_labels(ordered)
+    return [
+        (
+            str(row.id),
+            row.name.strip(),
+            row.price_amount,
+            (row.price_currency or "").strip().upper(),
+            category_label(labels[category_key(row.category)]),
+            bool((row.description or "").strip()),
+        )
+        for row in ordered
+    ]
 
 
 def load_catalog_products(
     tenant_id: UUID, brand_id: UUID, product_ref: str | None
 ) -> tuple[CatalogProduct, ...]:
-    """The catalog products the brief names (`catalog.read._match`), each with whether
-    its price prints whole (`price_label`, the price guard's rule: whole or not at all)."""
+    """The catalog products the brief names (`catalog.read._match`), all of them, each with whether
+    its price prints whole (`price_label`, the price guard's rule: whole or not at all). Which one
+    the piece is about is `layer_run.resolve_piece_price`'s to say."""
     from qualify_api.catalog.models import BrandProduct  # noqa: PLC0415
     from qualify_api.catalog.read import _match, price_label  # noqa: PLC0415
+    from qualify_api.creative.image_pipeline.layer_run import SavedProduct  # noqa: PLC0415
 
     if not product_ref or not product_ref.strip():
         return ()
@@ -106,13 +222,14 @@ def load_catalog_products(
         )
         matches = _match(rows, product_ref.strip())
         return tuple(
-            CatalogProduct(
+            SavedProduct(
                 product_id=p.id,
                 name=p.name,
                 has_price=bool(label := price_label(p.price_amount, p.price_currency or "")),
                 price_text=label,
+                currency=p.price_currency or "",
             )
-            for p in matches[:_PRODUCTS_MAX]
+            for p in matches
         )
 
 
@@ -208,7 +325,8 @@ def _styled(item: MediaWrite) -> bool:
 
 
 def _require_style(session: Session, *, brand_id: UUID, item: MediaWrite) -> None:
-    """The file and its layer agree on the style, and the library is the version's own."""
+    """The file and its layer agree on the style, the library is the version's own, and every
+    photo the version draws is still there (`StyleAssetGone`): from here the piece holds them."""
     layer = item.layer
     if (
         layer is None
@@ -216,15 +334,16 @@ def _require_style(session: Session, *, brand_id: UUID, item: MediaWrite) -> Non
         or item.params.get("composer") != STYLE_COMPOSE_PIPELINE
     ):
         raise LayerWriteRefused(f"slide {item.position} is drawn with a style it does not name")
-    version = session.execute(
-        select(BrandStyleVersion.library_version).where(
+    version = session.scalar(
+        select(BrandStyleVersion).where(
             BrandStyleVersion.id == layer.style_version_id, BrandStyleVersion.brand_id == brand_id
         )
-    ).one_or_none()
+    )
     if version is None:
         raise LayerWriteRefused(f"slide {item.position} pins a style that is not the brand's")
     if version.library_version != layer.recipe_library_version:
         raise LayerWriteRefused(f"slide {item.position} pins another recipe library")
+    _reference_assets(session, version)
 
 
 def record_layers(
@@ -266,6 +385,53 @@ def record_layers(
             raise
         logger.warning("layers of draft %s not written: %s", draft_id, exc)
         return 0
+
+
+# -- a data template's layer ----------------------------------------------------------------
+
+
+def add_template_layer(
+    session: Session,
+    *,
+    tenant_id: UUID,
+    brand_id: UUID,
+    draft_id: UUID,
+    version_id: UUID,
+    position: int,
+    layer: LayerWrite,
+) -> None:
+    """The ROOT layer of a data template piece (m-25042561): no model, no prompt, no base
+    photo. One drawn with the brand's style holds that version's photos, like any other; it
+    raises rather than leave a piece without its layer."""
+    if layer.style_version_id is not None:
+        version = session.scalar(
+            select(BrandStyleVersion).where(
+                BrandStyleVersion.id == layer.style_version_id,
+                BrandStyleVersion.brand_id == brand_id,
+            )
+        )
+        if version is None:
+            raise LayerWriteRefused("the template pins a style that is not the brand's")
+        _reference_assets(session, version)
+    session.add(
+        orm.PieceLayer(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            draft_id=draft_id,
+            version_id=version_id,
+            position=position,
+            layout_id=layer.layout_id,
+            layout_version=layer.layout_version,
+            spec=layer.spec,
+            spec_sha256=layer.spec_sha256,
+            source=TEMPLATE_SOURCE,
+            pipeline_version=TEMPLATE_PIPELINE_VERSION,
+            style_version_id=layer.style_version_id,
+            recipe_variant_id=layer.recipe_variant_id,
+            recipe_library_version=layer.recipe_library_version,
+        )
+    )
+    session.flush()
 
 
 # -- every derived layer ------------------------------------------------------------------
