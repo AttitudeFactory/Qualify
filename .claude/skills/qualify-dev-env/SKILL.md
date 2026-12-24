@@ -48,12 +48,36 @@ just inbox-thumbs-backfill --tenant <uuid> --connection <uuid>  # m-24852202: op
 
 The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`) publishes due, approved `calendar_events` through `PublishService`. **Locally always pass `--tenant`:** `--all-tenants` is the production discovery, and this dev database holds dozens of test tenants it would act on. Decision, guarantees and UML: `docs/automatizacion-calendario-qua111.md`.
 
-**Keeping the machine current (m-25398258).** Sessions read their agents from the MAIN checkout and every worktree uses its `.venv`, so those two must not fall behind. `dev/machine-update.py` (system `python3`, stdlib) does it:
+**Keeping the machine current (m-25398258).** Sessions read their agents from the MAIN checkout and every worktree uses the MAIN checkout's `.venv`, so those two must not fall behind. `dev/machine-update.py` (system `python3`, stdlib) does it:
 
 - SessionStart hook: one line when behind (`uv.lock`, `.claude/` or `CLAUDE.md` changed, 50+ commits, or the `.venv` does not match the lock), else silent. Commit drift is read from the local `origin/main`; the fetch and the `.venv` comparison run detached every 30 min and show up in the next session.
 - `just actualizar` (from any worktree): `merge --ff-only` on the main checkout, then `uv sync --locked --inexact` (plus `--group ml` when torch is installed), unhides the `.pth` files and checks the imports. It refuses on another branch, modified files or own commits on main. When the `.venv` will need the sync and a process is using it, nothing is touched, code included (`multiprocessing` helpers orphaned for over a day and listening on no port are only listed; without `lsof` or `/proc` it asks for `--forzar`): `--esperar` waits for short runs, `--forzar` updates anyway, nothing is killed. `--check` only reports. No migrations: once the environment is current it says when `just migrate` is pending.
 - Version backups: `.git/qualify-machine-update/versions-*.txt`; the failure message prints the rollback command.
 - Not detected: a bare `python` from an activated venv that has loaded only the standard library. A checkout older than the script has no hook yet: `git fetch origin main && git merge --ff-only --no-overwrite-ignore origin/main` once.
+
+**Worktrees.** One under `.claude/worktrees/` normally has no `.venv` of its own. Run
+`<main checkout>/.venv/bin/python -m pytest …` (or `…/bin/ruff`, `…/bin/alembic`) with
+`PYTHONPATH=$PWD:$(ls -d $PWD/packages/*/src | paste -sd: -)`; without it the editable installs
+import the main checkout's code. Never `uv sync` there, and give `uv run` or a `just` recipe that
+calls it `UV_PROJECT_ENVIRONMENT=<main checkout>/.venv`, or uv creates an empty `.venv`. Run
+`just up` from the main checkout only: from a worktree it starts a second stack that collides on 5432.
+
+**Renumbered migration on the dev database** (your revision was applied locally, then `main` took
+its number): never downgrade. `alembic stamp <main's previous head>` → `alembic upgrade <main's
+new head>` → apply by hand only what changed in your migration → `alembic stamp <your new number>`.
+
+**R2 is production.** There is no development bucket (founder, 2026-11-06): a local `.env` with R2
+credentials points to production storage. Agents never write or delete R2 objects in local tests;
+use the fake bucket the tests use, `QUALIFY_OBJECT_STORE_DIR=<temp dir>` (every `R2ObjectStore`
+becomes that directory), set on the app and on every worker the run starts.
+
+**Browser tests (`tests/e2e/`, `just e2e`, not run in CI).** Also the way to SEE a logged-in
+screen: the harness boots the app with fake auth and the fake bucket on 3390/8390, its fixtures
+(`conftest.py`) sign up a business, and `page.screenshot` works at phone and desktop widths. Ports
+taken by others: 3100 main checkout, 3320 worktree preview, 3400 preview
+(`QUALIFY_E2E_BASE_URL` points the harness at a running app). Reflex keeps the client token per
+tab: a new page is a new, logged-out session. Chromium:
+`uv run --with playwright playwright install chromium`.
 
 Four operational traps worth knowing before you touch this stack:
 

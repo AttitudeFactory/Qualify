@@ -86,8 +86,14 @@ to edit or review — delegating that costs more tokens than it saves.
 The subagent sees nothing of this conversation. Every brief has: the goal and the Meegle ticket
 (`m-<id>`); what is already known or ruled out; the files to start from; the scope boundary (what
 not to touch); what to return (a summary under ~300 words, the files changed, the commands to
-verify); and "leave changes in the working tree — the main thread opens the PR". Ask for the
-verdict and the failing lines, never the full log.
+verify); and how to deliver. A subagent that writes code or docs commits early and runs
+`git push -u origin <feature-branch>` after every commit (never `main`): on 2026-10-26 a synced
+folder was wiped and two finished, unpushed branches were lost. A read or a review changes
+nothing. Either way the main thread opens the PR. Ask for the verdict and the failing lines,
+never the full log.
+
+A brief that asks to look at or verify a logged-in screen names the browser harness in
+`tests/e2e/` (`qualify-dev-env`); without it the subagent reviews from code only.
 
 ## 3. Several subagents at once
 
@@ -107,8 +113,8 @@ verdict and the failing lines, never the full log.
 
 ## 4. Delivery and synthesis
 
-- You open the PR (`qualify-pr`): run the checks through a subagent, commit, open, move the
-  ticket. Merge through `just merge` once CI is green and deploy per `qualify-prod-ops`; never
+- You open the PR (`qualify-pr`): run the checks through a subagent, commit and push what is
+  not pushed yet, open, move the ticket. Merge through `just merge` once CI is green and deploy per `qualify-prod-ops`; never
   publish or send for real.
 - Synthesis, same shape every time: PR link(s); what was built or found and how to verify; what
   the founder must do before merging; decisions that need him; next.

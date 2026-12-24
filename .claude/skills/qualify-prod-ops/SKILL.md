@@ -58,6 +58,17 @@ relevant part before acting; this skill holds the rules around it.
 10. **Health review every 4 h:** read-only (`deploy-status`, `deploy-logs`, the last deploy runs);
    anything wrong is alerted to the founder. No remediation without asking.
 
+## One-off commands over ssh
+
+This grants no permission: rules 1 and 2 still hold, and anything that writes to production needs
+the founder's yes for that step. Traps of `ssh qualify-prod 'bash -s' <<'EOF'`:
+
+- Give every `docker compose exec -T …` a **`</dev/null`**, or it swallows the rest of the heredoc
+  and the later commands silently never run.
+- Wrap a long remote command in `timeout -k 5 <secs>`, run Python with `-u`, and do not pipe it
+  through `tail`: a hung command then shows no output at all.
+- In a local zsh loop do not name a variable `status` (read-only).
+
 ## Infrastructure watchdog (m-25377742)
 
 - `calendar-worker` (`--all-tenants`) alerts the devops channel (`QUALIFY_DEVOPS_WEBHOOK_URL`,
