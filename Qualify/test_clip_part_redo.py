@@ -18,7 +18,7 @@ from uuid import UUID
 import pytest
 import reflex as rx
 from qualify_api.creative import clip_ai_part_actions as server
-from qualify_api.creative.clip_ai_parts import AiPartRow, AiPartVideo, ClipAiPartsRefused
+from qualify_api.creative.clip_ai_parts import AiPartVideo, ClipAiPartsRefused
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.queue_visibility import QueueStatus
@@ -1203,24 +1203,13 @@ def test_what_the_new_way_leaves_out_is_said_above_the_buttons_and_read_with_the
     assert "q-made-redo-cost" in js[js.index('"aria-describedby"', note) :]
 
 
-@pytest.mark.parametrize(
-    ("status", "parts", "offered"),
-    [
-        ("drafting", ("drafting", "ready"), False),
-        ("drafting", (), True),
-        ("approved", ("ready",), True),  # its 1080p final waits: nothing to do with the parts
-    ],
-)
-def test_a_clip_being_made_with_ai_parts_offers_no_cancel(
-    monkeypatch: pytest.MonkeyPatch, status: str, parts: tuple[str, ...], offered: bool
+@pytest.mark.parametrize("offered", [True, False])
+def test_cancel_is_offered_as_the_queue_says(
+    monkeypatch: pytest.MonkeyPatch, offered: bool
 ) -> None:
+    """m-25400724: a Clip with AI parts is cancelled with them; the one rule is
+    `queue_status`, the screen adds nothing."""
     monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "queue")
-    queued = QueueStatus(queued=True, can_cancel=True)
+    queued = QueueStatus(queued=True, can_cancel=offered)
     monkeypatch.setattr(creative_provider, "queue_status", lambda **_k: queued)
-    draft = SimpleNamespace(status=status)
-    rows = tuple(AiPartRow(UUID(int=i), i, state) for i, state in enumerate(parts))
-    repo = SimpleNamespace(get_draft=lambda **_k: draft)
-    store = SimpleNamespace(parts_of=lambda **_k: rows)
-    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
-    monkeypatch.setattr(creative_provider, "_plain_parts", lambda: store)
     assert creative_provider.draft_queue(_TENANT, _CLIP).can_cancel is offered

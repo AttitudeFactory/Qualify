@@ -21,6 +21,16 @@ def test_singular_and_under_a_minute() -> None:
 
 def test_cancelled_and_sent() -> None:
     assert queue_vm(cancelled=True).note == "Cancelamos tu video. Te devolvimos la creación."
+    kept = queue_vm(cancelled=True, kept_previous=True, refunded_previews=1)
+    assert kept.note == (
+        "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa."
+    )
+    free = queue_vm(cancelled=True, kept_previous=True, refunded_previews=0)
+    assert free.note == "Cancelamos el cambio. Tu video sigue como estaba."
+    one = queue_vm(cancelled=True, refunded_previews=1)
+    assert one.note == "Cancelamos tu video. Te devolvimos la vista previa."
+    two = queue_vm(cancelled=True, refunded_previews=2)
+    assert two.note == "Cancelamos tu video. Te devolvimos 2 vistas previas."
     assert not queue_vm().can_cancel
     assert queue_vm(estimated_minutes=6).note == ""
 

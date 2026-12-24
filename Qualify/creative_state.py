@@ -20566,9 +20566,9 @@ class CreativeState(StyleGate, rx.State):
                 return
             self.queue_cancelling = True
             self.action_error = ""
-        tenant_id, brand_id, _ = ids
+        tenant_id, brand_id, user_id = ids
         try:
-            await asyncio.to_thread(cancel_draft_queue, tenant_id, draft_id)
+            await asyncio.to_thread(cancel_draft_queue, tenant_id, draft_id, user_id)
         except QueueCancellationUnavailable:
             async with self:
                 self.action_error = CANCEL_NOT_AVAILABLE

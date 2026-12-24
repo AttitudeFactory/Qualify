@@ -1204,16 +1204,33 @@ class QueueVM:
     label: str = ""
 
 
+def _cancelled_note(kept_previous: bool, refunded_previews: int | None) -> str:
+    """What a cancel did, by what it really gave back (m-25400724)."""
+    if kept_previous:
+        if refunded_previews:
+            return (
+                "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa."
+            )
+        return "Cancelamos el cambio. Tu video sigue como estaba."
+    if refunded_previews == 1:
+        return "Cancelamos tu video. Te devolvimos la vista previa."
+    if refunded_previews:
+        return f"Cancelamos tu video. Te devolvimos {refunded_previews} vistas previas."
+    return "Cancelamos tu video. Te devolvimos la creación."
+
+
 def queue_vm(
     *,
     queued: bool = False,
     can_cancel: bool = False,
     cancelled: bool = False,
     estimated_minutes: int | None = None,
+    kept_previous: bool = False,
+    refunded_previews: int | None = None,
 ) -> QueueVM:
     note = ""
     if cancelled:
-        note = "Cancelamos tu video. Te devolvimos la creación."
+        note = _cancelled_note(kept_previous, refunded_previews)
     elif queued and estimated_minutes is not None and estimated_minutes >= 1:
         end = "1 minuto" if estimated_minutes == 1 else f"unos {estimated_minutes} minutos"
         note = f"Tu video está en fila. Estará listo en {end}."
