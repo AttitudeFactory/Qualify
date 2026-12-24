@@ -908,3 +908,7 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **SALIDA DADA a las tres pasadas pagadas** sobre `9c843f315` (US$2,25–2,85; se para en la primera que falle).
 - **Se agrega al constructor:** nombre de negocio guardado en mayúsculas, que hoy no puede ir de título.
 - **Falta antes del PR:** avisos nuevos y mayúsculas (con una revisión corta), saber si el texto de la publicación puede repetir la nota privada, y el navegador.
+
+**00:00 (24-dic) · Avisos nuevos entregados: `bea96a845`** (3.831 pruebas de estilo). En el panel del planificador los avisos mandan a «Ver publicación», porque allí no están esos botones. Límites: solo se detecta la nota repetida con las mismas palabras; una nota privada que además es advertencia conserva el aviso de advertencia.
+- **Respuesta a la pregunta:** el redactor del texto de la publicación recibe la nota privada entera y puede repetirla, igual en main (pasa hoy en producción, sin medir). Lo frena la aprobación del dueño. **Ticket aparte (P2)**, no bloquea el encendido.
+- **Sigue:** nombres en mayúsculas (`acbe438fe64c9ed26`), medición pagada en curso, y luego revisión corta de estos dos commits, navegador y PR.
