@@ -781,3 +781,8 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - 40 ideas nuevas más (`mezcladas-2/`, sin leer): la prueba con frases no vistas pasa de 20 a 60.
 
 **40 ideas nuevas más, congeladas** (`mezcladas-2/ideas.jsonl`, sha256 `5c0306c9b7e1579f`; 16 ofertas, 10 advertencias, 6 privadas, 4 límites de la foto, 4 con persona o animal; 29 sin ninguna coma, más de la mitad pedida). Con las 20 primeras son 60, sin repetir y sin leer.
+
+**La red, tercera revisión (opus, `8a9a387a8`): los dos defectos anteriores cerrados; un obligatorio pequeño** (si falla una lectura de la base, la versión nueva de una pieza con estilo se pierde) y mejoras baratas. Corrige `a62755bde89d61696`; si es solo eso, no hace falta otra revisión completa. Después: PR 1.
+- Límite aceptado: por motivos anteriores a este cambio, el redactor de hoy sigue recibiendo la frase privada (igual que en main) → ticket nuevo P2 en la épica.
+- `acbe438fe64c9ed26` integra marcador y juez sobre `8a9a387a8`; le falta recibir el commit final de la red.
+- main avanzó a `2f425ad6` (#1097 y #1099, de otra sesión; desplegados bien).
