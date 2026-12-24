@@ -1803,7 +1803,8 @@ def _video_draft_notice() -> rx.Component:
             direction=rx.breakpoints(initial="column", sm="row"),
             align=rx.breakpoints(initial="start", sm="center"),
             spacing="3",
-            flex="1",
+            # a phone: the whole row, so the button goes below instead of squeezing it
+            flex=rx.breakpoints(initial="1 1 100%", sm="1"),
         )
 
     return rx.cond(

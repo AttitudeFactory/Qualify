@@ -934,3 +934,11 @@ async def test_opening_a_piece_frees_a_retry_button_left_working(
     async for _event in CreativeState.load_draft.fn(state):  # type: ignore[arg-type]
         pass
     assert not state.retrying_final
+
+
+def test_on_a_phone_the_notice_takes_the_row_and_the_button_goes_below() -> None:
+    rendered = str(creative_pages._video_draft_notice())
+    wide = '["@media screen and (min-width: 0px)"] : ({ ["flex"] : "1 1 100%" })'
+    desktop = '["@media screen and (min-width: 48em)"] : ({ ["flex"] : "1" })'
+    assert wide in rendered and desktop in rendered
+    assert 'wrap:"wrap"' in rendered  # without it the whole row would not push the button
