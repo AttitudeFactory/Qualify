@@ -31,8 +31,9 @@ Python (qualify_creative.render)  ──HTTP──►  server.mjs  ──►  @r
 ## Running
 
 ```bash
-just up                 # postgres + redis + render (docker compose up -d --wait)
-just render-build       # rebuild the image after changing src/, templates/, server/
+just render-up          # start the service on :3200 (`just up` does not)
+just render-build       # rebuild the image after changing src/, templates/, server/;
+                        # `just render-up` then recreates the container
 just render-logs        # follow the container's JSON logs
 just render-smoke       # upload 2 photos, render both templates, download + `file` every output
 just render-dev         # Remotion Studio on the host with hot reload (authoring)
@@ -53,7 +54,7 @@ startup when missing) · `LOG_LEVEL` · `RENDERS_TTL_HOURS` 24 · `ASSETS_TTL_HO
 1. **Startup**: loads every `templates/*/manifest*.json`, then uses the prebuilt bundle in
    `BUNDLE_DIR` (Docker) or runs `@remotion/bundler` once (host). `/health` reports
    `bundleReady`; the compose healthcheck only passes when it is `true`, so
-   `docker compose up --wait` blocks until renders can start.
+   `just render-up` blocks until renders can start.
 2. **Assets**: `POST /assets` (multipart `file` or raw body) stores the bytes under
    `ASSETS_DIR`, content-addressed (`assetId` = sha256 hex, so re-uploads are idempotent),
    with a JSON sidecar for the mime type (sniffed from magic bytes, else the declared one).
@@ -145,4 +146,4 @@ Verified on the host (macOS, node 22.14, Remotion 4.0.532) with `scripts/smoke.s
 Docker Desktop could not pull *any* image (`node:22-bookworm-slim`, its ECR mirror, even
 `hello-world` hang indefinitely while containers inside the VM reach the registries in
 0.2 s) — see `.claude/sprint-state-2026-10-05-render-service.md`. After Docker Desktop is
-restarted, run `just render-build && docker compose up -d --wait render && just render-smoke`.
+restarted, run `just render-build && just render-up && just render-smoke`.

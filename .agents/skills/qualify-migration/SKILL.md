@@ -51,7 +51,7 @@ just test-db                     # the RLS and schema tests
 ```
 
 If you edited a revision already applied to your local DB, `just migrate` is a no-op: recreate
-with `just down && just dev` (drops the local volume — never on a shared or production DB).
+with `just reset && just dev` (drops the local volume — never on a shared or production DB).
 
 Add or extend a `-m db` test proving tenant A cannot read tenant B's rows through
 `tenant_session`.

@@ -570,7 +570,7 @@ ci-compile:
 # coverage.xml, table in coverage-summary.md (what the PR comment shows). `db` tests run in
 # their own job (`just test-db` here); `integration` never runs in CI.
 ci-test:
-    uv run --no-sync pytest -m "not integration and not db and not slow" \
+    COVERAGE_CORE=sysmon uv run --no-sync pytest -m "not integration and not db and not slow" \
         --cov=packages/api/src --cov=packages/shared/src --cov=packages/scraper/src \
         --cov=packages/creative/src --cov=Qualify \
         --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered
@@ -585,15 +585,26 @@ audit:
     -uvx "pip-audit==2.10.1" -r requirements.txt --no-deps --desc on
     if [ -f packages/render/package-lock.json ]; then (cd packages/render && npm audit --audit-level=high); fi
 
-# -v drops the pgdata volume: a clean slate for the next `just dev`.
+# `stop`, not `down`: redis has no named volume, so `down` would lose its data and leave an
+# orphan anonymous volume each time. `stop` frees the ports and the containers stay stopped.
+# Stop the local stack and KEEP its data.
 down:
-    docker compose down -v
+    docker compose --profile render stop
+
+# m-25398463: a clean slate for the next `just dev`. Asks first; refuses a remote DSN.
+# Delete this checkout's local volumes (every local database).
+reset:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/local-reset.py
 
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
     cd packages/render && npm install && npm run dev
 
-# Rebuild the render service image (packages/render/Dockerfile). `just up` starts it.
+# Start the render service (:3200) on demand; `just up` does not. Recreates it after a rebuild.
+render-up:
+    docker compose --profile render up -d --wait render
+
+# Rebuild the render service image (packages/render/Dockerfile). `just render-up` starts it.
 render-build:
     docker compose build render
 
@@ -601,11 +612,13 @@ render-logs:
     docker compose logs -f render
 
 # End-to-end smoke test against the running render service (uploads, renders, downloads).
+# Needs `just render-up` first.
 render-smoke base="http://127.0.0.1:3200":
     packages/render/scripts/smoke.sh {{base}}
 
 # m-24987158: seasonal stickers, recipe C (Remotion) next to recipe E (Pillow), on a
 # placeholder brand. Writes only to <out> (never R2: the local .env is the PROD bucket).
+# Needs `just render-up` first.
 bench-stickers out base="http://127.0.0.1:3200":
     uv run --no-sync python packages/creative/scripts/bench_stickers.py {{out}} --url {{base}}
 
@@ -625,7 +638,7 @@ sc-balance-refresh:
     uv run --no-sync $([ -f .env ] && echo --env-file .env) python -c "from qualify_api.vendors.scrapecreators import refresh_balance; print(refresh_balance())"
 
 # --- Langfuse autoalojado (docs/plan-observabilidad-langfuse.md §3, etapa A) ----------
-# Its own compose project: `just down` never touches the traces. UI on http://localhost:3100.
+# Its own compose project: `just down` and `just reset` never touch the traces. UI on http://localhost:3100.
 langfuse := "docker compose -f infra/langfuse/docker-compose.yml"
 
 # Writes infra/langfuse/.env with random secrets, the first user and the project keys.
@@ -1202,6 +1215,7 @@ graph-build force="false":
 # Playwright browser tests (tests/e2e) — never part of CI. Boots the app on 3390/8390 with
 # fake auth and open signup, or uses QUALIFY_E2E_BASE_URL. Needs the compose Postgres
 # (`just up`) and a Chromium (`uv run --with playwright playwright install chromium`).
+# The specs that render also need `just render-up`; they are skipped without it.
 e2e *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 

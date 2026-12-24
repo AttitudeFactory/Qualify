@@ -80,7 +80,7 @@ Langfuse v4 necesita dos contenedores propios (web y worker) más Postgres, **Cl
 
 Esta máquina tiene 8 núcleos y 32 GB de RAM: alcanza de sobra para pruebas.
 
-- **Un compose propio** en `infra/langfuse/docker-compose.yml`, basado en el oficial, con nombre de proyecto `qualify-langfuse`. Va separado del `docker-compose.yml` de la app para que `just down` nunca borre las trazas.
+- **Un compose propio** en `infra/langfuse/docker-compose.yml`, basado en el oficial, con nombre de proyecto `qualify-langfuse`. Va separado del `docker-compose.yml` de la app para que `just reset` nunca borre las trazas.
 - **Puertos.** Solo se publica la web, en el **3100**: el 3000 es el frontend de Reflex. Postgres, ClickHouse, Redis y MinIO quedan sin puertos al host, porque el 5432 y el 6379 ya los usa la app.
 - **Base de datos propia.** Langfuse no comparte el Postgres de la app, por aislamiento y para que sus migraciones no toquen las nuestras.
 - **Arranque sin interfaz** con las variables oficiales `LANGFUSE_INIT_ORG_ID`, `LANGFUSE_INIT_PROJECT_ID`, `LANGFUSE_INIT_PROJECT_PUBLIC_KEY`, `LANGFUSE_INIT_PROJECT_SECRET_KEY`, `LANGFUSE_INIT_USER_EMAIL` y `LANGFUSE_INIT_USER_PASSWORD`. El proyecto y las claves existen desde el primer arranque.
@@ -418,7 +418,7 @@ Las fases 1 a 5 suman **6,5 a 9 días**. La fase 4 responde la primera pregunta 
 | El SDK v4 exige servidor v4 | Desplegar la imagen v4 en ambas etapas |
 | El servidor v4 rechaza trazas por el endpoint clásico de lotes | Usar solo el SDK v4 u OTLP; el endpoint de lotes queda para puntuaciones |
 | Choque de puertos con la app | Solo se publica la web en el 3100; el resto queda interno |
-| `just down` borra volúmenes | Langfuse vive en su propio compose y su propio proyecto |
+| `just reset` borra volúmenes | Langfuse vive en su propio compose y su propio proyecto |
 | Observaciones sueltas por los hilos del dispatcher | Copiar el contexto al crear el hilo; un test lo comprueba |
 | Langfuse caído o lento | El SDK exporta en lote y en segundo plano; el envoltorio traga los errores |
 | Pérdida de trazas en la etapa A | Aceptable para pruebas. La etapa B trae copias de seguridad |

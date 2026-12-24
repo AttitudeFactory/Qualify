@@ -1,0 +1,41 @@
+# Keeps the 2 newest CodeQL databases per language in the Actions cache (10 GB for the whole
+# repo) and deletes the older ones: every merge adds ~500 MB of them.
+#
+# On every push to main, not after CodeQL: it saves its databases ~10 minutes after the push,
+# so each run clears what earlier merges left and the newest ones wait for the next merge.
+# Apart from `deploy`, so it can neither fail nor delay one. One job of seconds per merge: free
+# while the repo is public, one billed minute per merge if it goes private.
+name: cache-prune
+
+on:
+  push:
+    branches: ["main"]
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Only list what would be deleted"
+        type: boolean
+        default: true
+
+concurrency:
+  group: cache-prune
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  codeql-databases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write # delete cache entries
+      contents: read # checkout, if the repo goes private again
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          MODE: ${{ (github.event_name == 'push' || !inputs.dry_run) && '--delete' || '' }}
+        run: python3 .github/scripts/prune_codeql_cache.py --repo "$GITHUB_REPOSITORY" ${MODE:+"$MODE"}
