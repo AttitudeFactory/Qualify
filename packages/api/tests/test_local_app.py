@@ -679,7 +679,7 @@ def test_from_a_worktree_the_app_gets_that_worktree_database(start, tmp_path: Pa
     assert sum(key.endswith("_DSN") for key in env) == 9
     assert _ensured(tmp_path) == 1
     assert "Aviso" not in run.output()
-    assert "crea uno con otro correo" in run.output()
+    assert "con otro correo, o con el mismo y la misma contraseña" in run.output()
 
 
 def test_the_main_checkout_stays_on_the_shared_database(start, tmp_path: Path) -> None:  # noqa: ANN001

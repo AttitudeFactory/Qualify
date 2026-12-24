@@ -45,6 +45,11 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PORTS = (3000, 8000)
 DROPPED = ("REFLEX_ENV_FILE", "REFLEX_API_URL", "REFLEX_DEPLOY_URL")
 #: Run with the venv's python. Reads only.
+# The fake sign-in keeps its users outside the database; their businesses are inside it.
+NEW_DATABASE = (
+    "Si la base es nueva o la recreaste, vuelve a registrarte: con otro correo, o con el mismo "
+    "y la misma contraseña. Los negocios de los usuarios anteriores no están en ella.\n"
+)
 DB_CHECK = """
 import os
 from alembic.config import Config
@@ -380,6 +385,7 @@ def supervise(
     asked_to_stop: Callable[[], bool],
     record: tuple[Path, IO[str]],
     render: bool,
+    own_database: bool,
 ) -> int:
     """Run Reflex until a signal, its terminal closing or its own death, then leave none of
     its processes."""
@@ -416,6 +422,7 @@ def supervise(
                         f"({time.monotonic() - started:.0f} s).\n"
                         "Para entrar, usa el usuario que ya creaste en esta carpeta, o crea "
                         f"uno en http://localhost:{frontend}/registro\n"
+                        f"{NEW_DATABASE if own_database else ''}"
                         "Modo seguro: nada se publica, se envía ni se cobra.\n"
                         "Ciérrala con Ctrl+C."
                     )
@@ -484,7 +491,8 @@ def main() -> int:
                     raise
             if asked_to_stop():
                 return cancelled()
-            if worktree and not shell_sets_dsn(os.environ):
+            own_database = worktree and not shell_sets_dsn(os.environ)
+            if own_database:
                 try:
                     ensure_database(env, asked_to_stop)
                 except Refusal:
@@ -503,7 +511,9 @@ def main() -> int:
                         "pero puede fallar.\nPara prepararla corre `just migrate` (no lo hago "
                         "solo: la base es compartida)."
                     )
-            return supervise(ports, env, asked_to_stop, (path, record), options.render)
+            return supervise(
+                ports, env, asked_to_stop, (path, record), options.render, own_database
+            )
     except Refusal as refusal:
         say(str(refusal))
         return 1

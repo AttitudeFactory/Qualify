@@ -430,13 +430,26 @@ def ensure(recreate: bool = False) -> str:
     """This worktree's database, created or upgraded. Never recreated unless asked."""
     name = database_name()
     with _server_lock() as connection:
-        if recreate:
+        dropped = recreate and _exists(connection, name)
+        if dropped:
             _drop_own(connection, name)
+            say(f"Borré la base {name} con sus datos. La creo de nuevo.")
         if _exists(connection, name):
             _upgrade(connection, name)
         else:
-            _create(connection, name)
-    say(f"Base de datos de este worktree: {name}")
+            try:
+                _create(connection, name)
+            except BaseException as error:
+                if dropped:
+                    lost = (
+                        "La base anterior ya se borró y la nueva no quedó lista. "
+                        "Vuelve a correr `just worktree-db`."
+                    )
+                    if isinstance(error, Refusal):
+                        raise Refusal(f"{error}\n{lost}") from None
+                    say(lost)
+                raise
+    say(f"Base de este worktree lista, con las migraciones al día: {name}")
     return name
 
 
@@ -488,6 +501,10 @@ def _worktree_db(args: list[str], argv: list[str], shell: bool, in_venv: bool) -
         if command:
             require_dsns()
             return _replace(command, _branch_env())
+        say(
+            "No creé ni borré nada. Para usar la base del worktree, quita esas variables "
+            "(`env | grep '^QUALIFY_.*_DSN' | cut -d= -f1` muestra cuáles) y repite el comando."
+        )
         return 1 if recreate else 0
     if not in_venv:
         return _enter_venv(argv)
@@ -525,6 +542,7 @@ def _dispatch(argv: list[str], in_venv: bool) -> int:
     name = ensure()
     if command == "seed":
         _run(ROOT, name, STEPS["seed"])
+        say(f"Datos de ejemplo cargados en {name}.")
     return 0
 
 
