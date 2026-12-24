@@ -16,22 +16,27 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+import reflex as rx
 from qualify_api.creative import clip_ai_part_actions as server
-from qualify_api.creative.clip_ai_parts import AiPartVideo, ClipAiPartsRefused
+from qualify_api.creative.clip_ai_parts import AiPartRow, AiPartVideo, ClipAiPartsRefused
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.local_cap import LocalDailyCapReached
+from qualify_api.creative.queue_visibility import QueueStatus
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
 from qualify_creative.schemas import PartRef, SourceSegment
+from reflex_base.utils import format
 
 from . import clip_editor_vm, creative_provider, creative_state
 from . import clip_made_edit_state as made
 from . import clip_made_edit_view as view
 from . import clip_part_panel_state as panel
 from . import clip_parts_wait_state as waiting
+from . import clip_parts_wait_view as wait_view
 from . import clip_parts_wait_vm as vm
 from .clip_made_edit_state import ClipMadeEditState
 from .clip_parts_wait_state import ClipPartsWaitState
+from .clip_parts_wait_view import change_fields
 from .creative_provider import (
     ClipMadePart,
     ClipMadeParts,
@@ -993,3 +998,67 @@ def test_the_decision_and_the_text_wait_while_a_panel_is_open() -> None:
 
     assert "panel_part" in str(creative_pages._single_piece_detail().render())
     assert "panel_part" in str(creative_pages._edit_actions().render())
+
+
+# -- what the screen compiles to, and «Cancelar» ----------------------------------------------
+
+
+def _zone(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What «Subir fotos» of a made Clip's part gives its dropzone."""
+    seen: dict[str, Any] = {}
+
+    def dropzone(*_children: Any, **kwargs: Any) -> Any:
+        seen.update(kwargs)
+        return rx.fragment()
+
+    monkeypatch.setattr(wait_view, "dropzone", dropzone)
+    change_fields(ClipMadeEditState, "q-made-redo-upload")
+    return seen
+
+
+def test_a_new_choice_waits_for_the_old_upload_to_free_the_controller(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cancel, begin, upload = _zone(monkeypatch)["on_drop"]
+    js = str(format.format_event(cancel))
+    assert "__upload_controllers_q-made-redo-upload" in js and "setTimeout(done, 10)" in js
+    assert "(() => null)" in js  # with a callback the queue waits for it
+    assert begin.handler.fn.__name__ == "begin_upload"
+    assert upload.client_handler_name == "uploadFiles"
+
+
+def test_a_refused_file_sends_its_name_and_codes_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    sent = str(format.format_event(_zone(monkeypatch)["on_drop_rejected"]))
+    assert "r.file?.name ?? r.file?.path" in sent and "({code: e.code})" in sent
+
+
+def test_what_the_new_way_leaves_out_is_said_above_the_buttons_and_read_with_them() -> None:
+    js = str(view._redo_panel())
+    box = js.index('id:"q-made-redo-cost"')
+    note = js.index("jsx(RadixThemesText," + '{as:"p",size:"2"},' + json.dumps(vm.REDO_MODE_DROPS))
+    submit = js.index(json.dumps(vm.REDO_SUBMIT))
+    assert js.index(json.dumps(vm.REDO_MODE_ONLY)) < box < note < submit
+    assert "q-made-redo-cost" in js[js.index('"aria-describedby"', note) :]
+
+
+@pytest.mark.parametrize(
+    ("status", "parts", "offered"),
+    [
+        ("drafting", ("drafting", "ready"), False),
+        ("drafting", (), True),
+        ("approved", ("ready",), True),  # its 1080p final waits: nothing to do with the parts
+    ],
+)
+def test_a_clip_being_made_with_ai_parts_offers_no_cancel(
+    monkeypatch: pytest.MonkeyPatch, status: str, parts: tuple[str, ...], offered: bool
+) -> None:
+    monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "queue")
+    queued = QueueStatus(queued=True, can_cancel=True)
+    monkeypatch.setattr(creative_provider, "queue_status", lambda **_k: queued)
+    draft = SimpleNamespace(status=status)
+    rows = tuple(AiPartRow(UUID(int=i), i, state) for i, state in enumerate(parts))
+    repo = SimpleNamespace(get_draft=lambda **_k: draft)
+    store = SimpleNamespace(parts_of=lambda **_k: rows)
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
+    monkeypatch.setattr(creative_provider, "_plain_parts", lambda: store)
+    assert creative_provider.draft_queue(_TENANT, _CLIP).can_cancel is offered

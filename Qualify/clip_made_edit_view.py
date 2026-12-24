@@ -167,6 +167,7 @@ def _redo_panel() -> rx.Component:
     changing = S.panel_kind == parts_vm.CHANGE
     reason = rx.cond(CreativeState.edit_mode, TEXT_EDIT_OPEN, S.submit_reason)
     off = (reason != "") | S.saving
+    dropped = S.mode_note == parts_vm.REDO_MODE_DROPS
     return rx.vstack(
         rx.heading(parts_vm.REDO_LABEL, as_="h4", size="3", id=REDO_TITLE_ID, tab_index=-1),
         rx.text(parts_vm.REDO_ONLY_THIS, size="2"),
@@ -190,7 +191,7 @@ def _redo_panel() -> rx.Component:
             changing,
             change_fields(S, "q-made-redo-upload", note=parts_vm.REDO_SAME_WORDS),
             rx.vstack(
-                rx.text(S.mode_note, size="2"),
+                rx.cond(~dropped, rx.text(parts_vm.REDO_MODE_ONLY, size="2")),
                 rx.vstack(
                     rx.foreach(S.modes, lambda option: mode_option(S, option)),
                     role="group",
@@ -204,8 +205,14 @@ def _redo_panel() -> rx.Component:
             ),
         ),
         rx.cond(S.panel_trim_note != "", rx.text(S.panel_trim_note, size="2")),
-        # with no vista previa left the cost line IS the reason under the button: once
-        rx.box(rx.cond(~S.no_previews, rx.text(S.cost_line, size="2")), id=_REDO_COST_ID),
+        # what the tap leaves out and what it costs, right above the buttons: both are read
+        # with «Crear otra versión». With no vista previa left the cost line IS the reason
+        # under the button: once
+        rx.box(
+            rx.cond(~changing & dropped, rx.text(parts_vm.REDO_MODE_DROPS, size="2")),
+            rx.cond(~S.no_previews, rx.text(S.cost_line, size="2")),
+            id=_REDO_COST_ID,
+        ),
         rx.flex(
             rx.button(
                 parts_vm.CANCEL,

@@ -8,6 +8,7 @@ from __future__ import annotations
 from typing import Any
 
 import reflex as rx
+from reflex_base.event import parse_args_spec, passthrough_event_spec
 
 from . import clip_parts_wait_vm as vm
 from . import part_review_vm as review_vm
@@ -176,6 +177,36 @@ def _photo(state: Any, photo: rx.Var) -> rx.Component:
     )
 
 
+def rejected_files() -> rx.Var:
+    """What the browser refused, in an `on_drop_rejected`: name and error codes only, the
+    shape `photo_upload_vm.rejection_text` reads. Sent as is, a `File` loses its name (not
+    an own property, so the JSON drops it)."""
+    placeholders, _ = parse_args_spec(passthrough_event_spec(list[dict[str, Any]]))
+    return rx.Var(
+        f"(({placeholders[0]}) ?? []).map((r) => ({{"
+        "file: {name: r.file?.name ?? r.file?.path ?? ''}, "
+        "errors: (r.errors ?? []).map((e) => ({code: e.code}))}))",
+        _var_type=list[dict[str, Any]],
+    )
+
+
+def cancel_and_free(upload_id: str) -> rx.event.EventSpec:
+    """`rx.cancel_upload` that ends once the upload's controller is gone. Reflex drops it in a
+    `finally`, a moment after the abort: an upload chained right behind is discarded as
+    «already in progress». Deleting it by hand would let that late `finally` delete the next
+    one's. The queue waits for a script only when it has a callback (`[]`: does nothing).
+    Half a second at most."""
+    ref = rx.Var(f"__upload_controllers_{upload_id}")._as_ref()
+    return rx.run_script(
+        rx.Var(
+            f"(async () => {{ {ref}?.abort(); "
+            f"for (let i = 0; i < 50 && {ref}; i++) "
+            "await new Promise((done) => setTimeout(done, 10)); })()"
+        ),
+        callback=[],
+    )
+
+
 def _upload(state: Any, upload_id: str) -> rx.Component:
     """«Subir fotos»: the button opens the picker; what was picked goes up and is chosen.
     The browser refuses what is not a photo or is too heavy and says which; the rest goes
@@ -200,11 +231,11 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
             multiple=True,
             no_keyboard=True,
             on_drop=[
-                rx.cancel_upload(upload_id),
+                cancel_and_free(upload_id),
                 state.begin_upload(picked_files()),
                 state.upload_photos(rx.upload_files(upload_id=upload_id), picked_files()),
             ],
-            on_drop_rejected=state.reject_photos,
+            on_drop_rejected=state.reject_photos(rejected_files()),
             variant="bare",
         ),
         # one live region, always mounted: only its words change
