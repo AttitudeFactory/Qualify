@@ -1,4 +1,6 @@
-"""Fixed-bucket histograms of durations, small enough to keep one per minute."""
+"""Fixed-bucket histograms, small enough to keep one per minute.
+
+Durations (in ms) by default; `bounds` gives another scale, such as bytes."""
 
 from __future__ import annotations
 
@@ -18,10 +20,14 @@ BOUNDS_MS: tuple[float, ...] = (
 
 @dataclass(frozen=True)
 class Snapshot:
-    """The non-empty buckets of a period (bucket index -> samples) and the largest sample."""
+    """The non-empty buckets of a period (bucket index -> samples) and the largest sample.
+
+    `bounds` is not stored: whoever reads says which scale it wrote. `max_ms` and the
+    percentiles are in the unit of the bounds."""
 
     counts: dict[int, int] = field(default_factory=dict)
     max_ms: float = 0.0
+    bounds: tuple[float, ...] = field(default=BOUNDS_MS, compare=False, repr=False)
 
     @property
     def count(self) -> int:
@@ -30,18 +36,17 @@ class Snapshot:
     def __bool__(self) -> bool:
         return bool(self.counts)
 
-    @staticmethod
-    def bound(index: int) -> float:
-        return BOUNDS_MS[index] if index < len(BOUNDS_MS) else math.inf
+    def bound(self, index: int) -> float:
+        return self.bounds[index] if index < len(self.bounds) else math.inf
 
     def merge(self, other: Snapshot) -> Snapshot:
         counts = dict(self.counts)
         for index, number in other.counts.items():
             counts[index] = counts.get(index, 0) + number
-        return Snapshot(counts, max(self.max_ms, other.max_ms))
+        return Snapshot(counts, max(self.max_ms, other.max_ms), self.bounds)
 
     def percentile(self, percent: float) -> float | None:
-        """Upper bound (ms) of the bucket holding that percentile; `inf` in the overflow,
+        """Upper bound of the bucket holding that percentile; `inf` in the overflow,
         None without samples."""
         rank = math.ceil(self.count * percent / 100)
         seen = 0
@@ -58,29 +63,34 @@ class Snapshot:
         )
 
     @classmethod
-    def from_json(cls, raw: str) -> Snapshot:
+    def from_json(cls, raw: str, bounds: tuple[float, ...] = BOUNDS_MS) -> Snapshot:
         data = json.loads(raw)
-        return cls({int(k): int(v) for k, v in data["b"].items()}, float(data["m"]))
+        counts = {int(k): int(v) for k, v in data["b"].items()}
+        return cls(counts, float(data["m"]), bounds)
 
 
 class Histogram:
     """Thread-safe collector; `drain` hands over the period and starts a new one."""
 
-    def __init__(self) -> None:
+    def __init__(self, bounds: tuple[float, ...] = BOUNDS_MS) -> None:
+        self._bounds = bounds
         self._lock = threading.Lock()
         self._counts: dict[int, int] = {}
         self._max_ms = 0.0
 
     def record(self, seconds: float) -> None:
-        ms = seconds * 1000
-        index = bisect_left(BOUNDS_MS, ms)
+        self.add(seconds * 1000)
+
+    def add(self, value: float) -> None:
+        """A sample in the unit of the bounds."""
+        index = bisect_left(self._bounds, value)
         with self._lock:
             self._counts[index] = self._counts.get(index, 0) + 1
-            if ms > self._max_ms:
-                self._max_ms = ms
+            if value > self._max_ms:
+                self._max_ms = value
 
     def drain(self) -> Snapshot:
         with self._lock:
-            snapshot = Snapshot(self._counts, round(self._max_ms, 2))
+            snapshot = Snapshot(self._counts, round(self._max_ms, 2), self._bounds)
             self._counts, self._max_ms = {}, 0.0
         return snapshot
