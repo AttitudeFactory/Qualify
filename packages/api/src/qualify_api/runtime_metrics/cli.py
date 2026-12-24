@@ -158,7 +158,7 @@ def _render_connections(report: dict, ms: Callable[[float | str | None], str]) -
         held = ", ".join(f"{service} {opened}" for service, opened in peak["by_service"].items())
         lines += [
             f"Máximo entre todos los procesos: {peak['open']} abiertas ({peak['at']}).",
-            f"En ese minuto: {held}.",
+            *([f"En ese minuto: {held}."] if held else []),
             "Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser "
             "menos) y no cuenta migrate, respaldos ni psql.",
         ]

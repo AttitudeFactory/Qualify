@@ -13,7 +13,18 @@ from sqlalchemy import event
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from sqlalchemy.pool import NullPool, QueuePool
 
-from qualify_shared.db import connection_purge, engine, pool_metrics, pool_state
+from qualify_shared.db import (
+    admin,
+    connection_purge,
+    creative_worker,
+    credential,
+    engine,
+    pool_metrics,
+    pool_state,
+    reels_worker,
+    session,
+    webhook,
+)
 from qualify_shared.db.pool_metrics import MeasuredPool, PoolPeak, PoolState, observe
 
 
@@ -101,6 +112,23 @@ def test_overflow_connections_are_counted_and_forgotten_when_closed() -> None:
     assert pool_state() == PoolState(in_use=0, idle=1, overflow=0)
     pool.dispose()
     assert pool_state() == PoolState(in_use=0, idle=0, overflow=0)
+
+
+def test_a_closed_connection_leaves_the_count_even_if_something_still_holds_it() -> None:
+    kept: list[FakeConnection] = []  # without it the weak set would forget them by itself
+
+    def open_kept() -> FakeConnection:
+        kept.append(FakeConnection())
+        return kept[-1]
+
+    pool = MeasuredPool(open_kept, pool_size=1)
+    observe(pool)
+    pool.connect().close()
+    assert pool_state() == PoolState(in_use=0, idle=1, overflow=0)
+    pool.dispose()
+    assert pool_state() == PoolState(in_use=0, idle=0, overflow=0)
+    pool_metrics.take_peak()
+    assert pool_metrics.take_peak() == PoolPeak(open=0, in_use=0)
 
 
 def test_an_unpooled_connection_counts_while_it_lives(fresh: list[float]) -> None:
@@ -246,6 +274,26 @@ def test_a_door_keeps_its_own_connection_options(monkeypatch: pytest.MonkeyPatch
     params = _connect_params(connection_purge._get_engine())
     assert params["options"] == "-c statement_timeout=60000 -c lock_timeout=10000"
     assert params["connect_timeout"] == 10
+
+
+@pytest.mark.parametrize(
+    ("door", "cache", "getter"),
+    [
+        (session, "_engine", "_get_engine"),
+        (admin, "_admin_engine", "_get_admin_engine"),
+        (credential, "_credential_engine", "_get_credential_engine"),
+        (webhook, "_webhook_engine", "_get_webhook_engine"),
+        (webhook, "_webhook_worker_engine", "_get_webhook_worker_engine"),
+        (creative_worker, "_engine", "_get_engine"),
+        (reels_worker, "_engine", "_get_engine"),
+        (connection_purge, "_engine", "_get_engine"),
+    ],
+)
+def test_a_pooled_door_still_checks_a_connection_before_using_it(
+    door: object, cache: str, getter: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(door, cache, None)
+    assert getattr(door, getter)().pool._pre_ping is True
 
 
 @pytest.mark.parametrize(

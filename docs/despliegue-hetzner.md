@@ -731,6 +731,7 @@ Límites:
 - En un deploy, el contenedor viejo y el nuevo suman en el mismo minuto.
 - `webhook-worker`, `whatsapp-worker`, `conversations-worker`, `calendar-worker` y `ads-reads-worker` pierden el minuto en curso al detenerse: no atienden SIGTERM.
 - Un minuto sin ninguna conexión abierta no se guarda.
+- Si Postgres se reinicia o corta conexiones, las libres que ya murieron siguen contando como abiertas hasta que el proceso las reutiliza: «máximo abiertas» puede salir alto, nunca bajo.
 
 ## 8. Respaldos de Postgres
 

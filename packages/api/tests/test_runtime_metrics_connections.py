@@ -189,29 +189,40 @@ def test_a_failed_start_leaves_the_worker_running(
 
 
 @pytest.mark.parametrize(
-    "path",
+    ("path", "loop"),
     [
-        "ads/reads_cli.py",
-        "catalog/media_worker.py",
-        "connections/purge_worker.py",
-        "conversations/worker.py",
-        "creative/worker/__main__.py",
-        "planner/worker.py",
-        "referentes/worker.py",
-        "webhooks/worker.py",
-        "whatsapp/worker.py",
+        ("ads/reads_cli.py", "run"),
+        ("catalog/media_worker.py", "run_loop"),
+        ("connections/purge_worker.py", "run_worker"),
+        ("conversations/worker.py", "run_worker"),
+        ("creative/worker/__main__.py", "run_loop"),
+        ("planner/worker.py", "run_worker"),
+        ("referentes/worker.py", "run_loop"),
+        ("webhooks/worker.py", "_run_loop"),
+        ("whatsapp/worker.py", "_run_all"),
     ],
 )
-def test_every_worker_measures_its_loop(path: str) -> None:
+def test_every_worker_measures_its_loop(path: str, loop: str) -> None:
     tree = ast.parse((SRC / path).read_text(encoding="utf-8"))
     (main,) = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == "main"]
-    opened = [
-        ast.unparse(item.context_expr)
+    (measured,) = [
+        node
         for node in ast.walk(main)
         if isinstance(node, ast.With)
         for item in node.items
+        if ast.unparse(item.context_expr) == "measure_connections()"
     ]
-    assert opened.count("measure_connections()") == 1
+
+    def loop_calls(*roots: ast.AST) -> set[ast.AST]:
+        return {
+            node
+            for root in roots
+            for node in ast.walk(root)
+            if isinstance(node, ast.Call) and ast.unparse(node.func) == loop
+        }
+
+    assert loop_calls(main)
+    assert loop_calls(*measured.body) == loop_calls(main)  # none runs unmeasured
 
 
 # -- reading -------------------------------------------------------------------------------
@@ -308,6 +319,16 @@ def test_the_worst_minute_by_process_largest_first(
     _write(redis, "media-worker", "dd", Connections(30, 1), minute=1)
     assert cli.main(RANGE) == 0
     assert "En ese minuto: reflex 20, api 15, creative-worker 10." in capsys.readouterr().out
+
+
+def test_a_worst_minute_with_nothing_open_has_no_breakdown_line(
+    redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(redis, "api", "aa", Connections(0, 1))
+    assert cli.main(RANGE) == 0
+    out = capsys.readouterr().out
+    assert "0 abiertas" in out
+    assert "En ese minuto" not in out
 
 
 def test_processes_without_connections_share_one_line(
