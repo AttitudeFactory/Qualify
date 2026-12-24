@@ -153,6 +153,7 @@ def test_a_remote_or_unreadable_dsn_in_the_dotenv_is_refused(tmp_path: Path, dsn
         "TAIL/word@db.example.com/q",
         "TAIL#word@db.example.com/q",
         "TAIL?word@db.example.com/q",
+        "TAIL?word=b@db.example.com/q",
     ],
 )
 def test_a_password_cut_in_two_is_never_printed(tmp_path: Path, rest: str) -> None:
@@ -163,8 +164,8 @@ def test_a_password_cut_in_two_is_never_printed(tmp_path: Path, rest: str) -> No
     assert "word" not in output
 
 
-def test_an_at_sign_in_a_query_value_is_accepted(tmp_path: Path) -> None:
-    dsn = f"postgresql://u:{SECRET}@localhost/q?application_name=a@b"
+def test_an_encoded_at_sign_in_the_query_is_accepted(tmp_path: Path) -> None:
+    dsn = f"postgresql://u:{SECRET}@localhost/q?application_name=a%40b"
     result, calls = _reset(tmp_path, QUALIFY_APP_DSN=dsn)
     assert result.returncode == 0, result.stdout + result.stderr
     assert calls[-1] == DOWN
@@ -183,13 +184,26 @@ def test_a_hostless_dsn_follows_libpq_variables(tmp_path: Path, variable: dict[s
     assert "QUALIFY_APP_DSN" in _refused(result, calls)
 
 
-def test_libpq_variables_do_not_matter_when_the_dsn_names_a_host(tmp_path: Path) -> None:
+def test_pghost_and_pgservice_do_not_matter_when_the_dsn_names_a_host(tmp_path: Path) -> None:
     result, _ = _reset(
         tmp_path,
         QUALIFY_APP_DSN="postgresql://localhost/q",
-        PGHOSTADDR="10.0.0.5",
+        PGHOST="db.example.com",
         PGSERVICE="prod",
     )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("query", ["", "?host=localhost"])
+def test_pghostaddr_redirects_a_dsn_that_names_a_host(tmp_path: Path, query: str) -> None:
+    dsn = f"postgresql://localhost/q{query}"
+    result, calls = _reset(tmp_path, QUALIFY_APP_DSN=dsn, PGHOSTADDR="10.0.0.5")
+    assert "10.0.0.5" in _refused(result, calls)
+
+
+def test_the_dsn_hostaddr_wins_over_pghostaddr(tmp_path: Path) -> None:
+    dsn = "postgresql://localhost/q?hostaddr=127.0.0.1"
+    result, _ = _reset(tmp_path, QUALIFY_APP_DSN=dsn, PGHOSTADDR="10.0.0.5")
     assert result.returncode == 0, result.stdout + result.stderr
 
 

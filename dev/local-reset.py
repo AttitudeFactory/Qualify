@@ -66,14 +66,12 @@ def _dsn_hosts(dsn: str) -> list[str]:
     parts = urlsplit(dsn)
     if not parts.scheme.startswith("postgres") or "://" not in dsn or "$" in dsn:
         raise ValueError
-    userinfo, at, netloc = parts.netloc.rpartition("@")
     # An unescaped `/`, `?` or `#` in the password would cut the URL in the wrong place.
-    if "@" in parts.path + parts.fragment or (not at and "@" in parts.query):
+    if "@" in parts.path + parts.query + parts.fragment:
         raise ValueError
-    entries = netloc.split(",")
-    for key, value in parse_qsl(parts.query, keep_blank_values=True):
-        if "@" in key:  # the same cut, at a `?`
-            raise ValueError
+    entries = parts.netloc.rpartition("@")[2].split(",")
+    query = parse_qsl(parts.query, keep_blank_values=True)
+    for key, value in query:
         if key in ("host", "hostaddr"):
             entries += value.split(",")
         elif key == "service":  # the host would come from pg_service.conf
@@ -82,8 +80,10 @@ def _dsn_hosts(dsn: str) -> list[str]:
     if not any(hosts):  # libpq falls back to its environment variables
         if os.environ.get("PGSERVICE"):
             raise ValueError
-        fallback = f"{os.environ.get('PGHOST', '')},{os.environ.get('PGHOSTADDR', '')}"
-        hosts = [_host(entry) for entry in fallback.split(",")]
+        hosts = [_host(entry) for entry in os.environ.get("PGHOST", "").split(",")]
+    # PGHOSTADDR redirects a DSN that names a host too; only its own `hostaddr` overrides it.
+    if "hostaddr" not in dict(query):
+        hosts += [_host(entry) for entry in os.environ.get("PGHOSTADDR", "").split(",")]
     return hosts
 
 
