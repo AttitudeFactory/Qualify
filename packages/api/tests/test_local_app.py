@@ -9,8 +9,8 @@ from __future__ import annotations
 import ast
 import json
 import os
+import random
 import select
-import shutil
 import signal
 import socket
 import subprocess
@@ -26,6 +26,10 @@ if sys.platform != "win32":
 
 SCRIPT = Path(__file__).resolve().parents[3] / "dev" / "local-app.py"
 DEADLINE = 30.0
+#: Stand for 3000 and 8000 in the copied script: two suites on one machine must not share
+#: them. Below the ports the system hands out.
+FRONTEND = random.randrange(10000, 20000)
+DEFAULT_PORTS = (FRONTEND, FRONTEND + 10000)
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32", reason="POSIX process groups and shebangs; Windows is untested"
@@ -112,7 +116,11 @@ def _executable(path: Path, body: str) -> None:
 def _checkout(root: Path, venv: bool = True) -> Path:
     """A folder that looks enough like a checkout to the script."""
     (root / "dev").mkdir(parents=True, exist_ok=True)
-    shutil.copyfile(SCRIPT, root / "dev" / SCRIPT.name)
+    source = SCRIPT.read_text(encoding="utf-8")
+    real = "DEFAULT_PORTS = (3000, 8000)"
+    assert source.count(real) == 1
+    copy = source.replace(real, f"DEFAULT_PORTS = {DEFAULT_PORTS}")
+    (root / "dev" / SCRIPT.name).write_text(copy, encoding="utf-8")
     if venv:
         _executable(root / ".venv" / "bin" / "reflex", STUB_REFLEX)
         _executable(root / ".venv" / "bin" / "python", FAKE_PYTHON)
@@ -606,15 +614,12 @@ def test_a_busy_port_given_by_hand(start, extra: tuple[str, ...], advice: str) -
 def test_a_busy_default_port_says_how_to_find_the_program(start) -> None:  # noqa: ANN001
     with socket.socket() as other:
         other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-        try:
-            other.bind(("127.0.0.1", 3000))
-            other.listen()
-        except OSError:
-            pass  # someone else holds it, which serves the same
+        other.bind(("127.0.0.1", FRONTEND))
+        other.listen()
         run = start("--render", ports=())
 
         assert run.exit_code() != 0
-        assert "lsof -i :3000" in run.output()
+        assert f"lsof -i :{FRONTEND}" in run.output()
         assert "just app-render --otra" in run.output()
 
 
@@ -647,4 +652,5 @@ def test_from_a_worktree_the_messages_name_the_main_folder(start, tmp_path: Path
 
     assert run.exit_code() == 0
     assert f"`just migrate` en la carpeta principal: {main}" in run.output()
+    assert "Si el cambio es de esta rama, desde ahí no se aplica." in run.output()
     assert f"`just down` en la carpeta principal: {main}" in run.output()

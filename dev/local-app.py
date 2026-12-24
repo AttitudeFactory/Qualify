@@ -491,10 +491,12 @@ def main() -> int:
             if asked_to_stop():
                 return cancelled()
             if not ready:
+                where = elsewhere()
+                own = "\nSi el cambio es de esta rama, desde ahí no se aplica." if where else ""
                 say(
                     "Aviso: la base de datos no está lista o le faltan cambios. La app abre, "
                     "pero puede fallar.\nPara prepararla corre `just migrate`"
-                    f"{elsewhere()} (no lo hago solo: la base es compartida)."
+                    f"{where} (no lo hago solo: la base es compartida).{own}"
                 )
             return supervise(ports, env, asked_to_stop, (path, record), options.render)
     except Refusal as refusal:
