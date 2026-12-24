@@ -932,3 +932,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Frases internas P01–P08: ninguna impresa** en las tres pasadas.
 - Cuesta US$0,0052 más por pieza (máx. 0,0177) y 2,6 s (máx. 6,7).
 - **Según lo prometido a Herwin, se DEJA DE AFINAR** y se le lleva la decisión: encender solo con la red, o gastar las 60 ideas sin ver como prueba final del arreglo tal como está. Las 60 siguen cerradas.
+
+**00:20 · PREGUNTA AL FUNDADOR (bloquea lo pagado):** ¿probar el arreglo tal como está con las 60 frases sin ver (recomendado; US$1,06–1,46), o encender solo con la red?
+- Dicho claro: probar las 60 después de fallar dos exigencias afloja la regla propia («las 60 solo si pasa el desarrollo»). Se justifica porque ya no se afina más. Si con las 60 sale **un** texto equivocado, confirmado por los dos lectores, se enciende solo con la red.
+- La red sola actúa solo en frases que se pueden separar por partes; las demás pueden salir con estilo y sin el mensaje, con aviso (como M22 en el examen), y una nota privada copiada por el redactor podría imprimirse.
+- En los dos casos hace falta el examen nuevo.
