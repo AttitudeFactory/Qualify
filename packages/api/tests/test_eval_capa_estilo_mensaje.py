@@ -335,6 +335,28 @@ def test_a_sentence_with_a_call_that_failed_is_what_the_owner_gets(
     assert found["sin_respuesta"] == [] and found["veredicto"] == "PASA"
 
 
+def test_an_inconclusive_run_is_repeated_once(
+    mensaje: ModuleType, product: Product, tmp_path: Path
+) -> None:
+    out, cases = tmp_path / "o", product.cases
+
+    def again(turn: int) -> int:
+        product.turn = turn
+        return mensaje.pay(out, cases, product, "commit", "code", turn, again=True)
+
+    assert again(1) == 2  # there is nothing to repeat
+    product.says = dict.fromkeys(FAILED, TimeoutError())
+    assert _pay(mensaje, product, out, 1) == 0 and _pay(mensaje, product, out, 2) == 2
+    product.says = {}
+    assert again(1) == 0
+    found = mensaje.whole(out, cases)
+    assert found["repetidas"] == [1] and found["corridas"][1]["veredicto"] == "PASA"
+    sent = len(product.sent)
+    assert again(1) == 0 and _pay(mensaje, product, out, 1) == 2 and len(product.sent) == sent
+    assert _pay(mensaje, product, out, 2) == 0
+    assert again(2) == 2  # it passed: it is not repeated
+
+
 def test_what_the_money_of_the_exam_did_not_reach_is_no_answer(
     mensaje: ModuleType, product: Product, tmp_path: Path
 ) -> None:

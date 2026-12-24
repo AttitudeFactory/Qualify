@@ -3,6 +3,7 @@
 
     python packages/api/evals/capa_estilo/mensaje.py --producto <commit> --out <out of the repo>
         --corrida 1|2|3 [--i-have-spend-authorization]   # each case once
+        --corrida N --otra …                             # the only repeat of an inconclusive run
         --solo-juez [--i-have-spend-authorization]       # no marker: the judge, five times each
         --resultado                                      # free: the bar, and the judge alone
 
@@ -210,8 +211,14 @@ def compared(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _folder(out: Path, turn: int) -> Path:
-    return out / (f"corrida-{turn}" if turn else ALONE)
+def _folder(out: Path, turn: int, again: bool = False) -> Path:
+    return out / (f"corrida-{turn}{'-otra' if again else ''}" if turn else ALONE)
+
+
+def _held(out: Path, turn: int) -> Path:
+    """The answers that count for a run: those of its repeat, when there is one."""
+    other = _folder(out, turn, again=True)
+    return other if turn and other.is_dir() else _folder(out, turn)
 
 
 def _lines(path: Path) -> dict[str, dict[str, Any]]:
@@ -220,14 +227,22 @@ def _lines(path: Path) -> dict[str, dict[str, Any]]:
     return {row["id"]: row for row in map(json.loads, path.read_text("utf-8").splitlines())}
 
 
-def refusal(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> str:
+def refusal(out: Path, cases: Sequence[Mapping[str, Any]], turn: int, again: bool = False) -> str:
     """Why this run is not paid for; "" when it is its turn."""
     before = [result(out, cases, n) for n in range(1, turn)]
     if any(one["veredicto"] != PASSES for one in before):
         return "a run before this one did not pass"
     if _short(before):
         return "an average cannot get to the bar any more"
+    if again and result(out, cases, turn)["veredicto"] != UNKNOWN and not _started(out, turn):
+        return "only an inconclusive run is repeated"
+    if not again and _started(out, turn):
+        return "this run was already repeated"
     return ""
+
+
+def _started(out: Path, turn: int) -> bool:
+    return _folder(out, turn, again=True).is_dir()
 
 
 def _short(runs: Sequence[Mapping[str, Any]]) -> bool:
@@ -262,11 +277,12 @@ def pay(
     commit: str,
     now: str,
     turn: int,
+    again: bool = False,
 ) -> int:
-    """`turn`: the run, or 0 for the judge alone. Each case once, also when it fails, a few at the
-    same time. It stops at the second one in a row with a call that failed, and those that were
-    going end."""
-    purse, folder = run.Purse(run.LEDGER, run.TOTAL_USD), _folder(out, turn)
+    """`turn`: the run, or 0 for the judge alone. `again`: the only repeat of an inconclusive run.
+    Each case once, also when it fails, a few at the same time. It stops at the second one in a row
+    with a call that failed, and those that were going end."""
+    purse, folder = run.Purse(run.LEDGER, run.TOTAL_USD), _folder(out, turn, again)
     name = NOTE if turn else NOTE_ALONE
     if not turn:
         cases = alone_cases(cases)
@@ -277,12 +293,12 @@ def pay(
         if any(n["codigo"] != now for n in notes):
             print("this product was already asked with other code. Nothing was sent")
             return 2
-        if why := refusal(out, cases, turn) if turn else "":
+        if why := refusal(out, cases, turn, again) if turn else "":
             print(f"{why}. Nothing was sent")
             return 2
-        start = next((n for n in notes if n["corrida"] == turn), None)
+        start = next((n for n in notes if (n["corrida"], n["otra"]) == (turn, again)), None)
         if start is None:
-            start = {"corrida": turn, **same, "antes_usd": str(purse.spent)}
+            start = {"corrida": turn, "otra": again, **same, "antes_usd": str(purse.spent)}
             folder.mkdir(parents=True)
             (folder / final.START).write_text(json.dumps(start, indent=1), "utf-8")
             purse.note(name, start)
@@ -336,7 +352,7 @@ def pay(
 
 
 def _rows(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> list[dict[str, Any]]:
-    kept, rows = _lines(_folder(out, turn) / final.ROWS), []
+    kept, rows = _lines(_held(out, turn) / final.ROWS), []
     for case in cases:
         one = kept.get(case["id"])
         row = {"id": case["id"], "grupo": case["grupo"], "espera": case["espera"]}
@@ -355,7 +371,7 @@ def _rows(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> list[dict
 
 
 def result(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> dict[str, Any]:
-    asked = _lines(_folder(out, turn) / final.ASKED)
+    asked = _lines(_held(out, turn) / final.ASKED)
     return judged(_rows(out, cases, turn), len(asked) == len(cases))
 
 
@@ -373,6 +389,7 @@ def whole(out: Path, cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
         verdict = PASSES if says == [PASSES] * RUNS else UNFINISHED
     notes = [[row["nota"] for row in _rows(out, cases, n)] for n in there]
     found: dict[str, Any] = {"veredicto": verdict, "corridas": dict(zip(there, runs, strict=True))}
+    found["repetidas"] = [n for n in there if _started(out, n)]
     if runs:
         found["promedios"] = {
             name: round(statistics.mean(one[name] for one in runs), 2) for name, *_ in AVERAGES
@@ -415,6 +432,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--producto", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--corrida", type=int, choices=range(1, RUNS + 1), default=1)
+    parser.add_argument("--otra", action="store_true")
     parser.add_argument("--solo-juez", action="store_true")
     parser.add_argument("--resultado", action="store_true")
     parser.add_argument("--i-have-spend-authorization", action="store_true")
@@ -457,7 +475,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if final._committed() is None:
         print("something in packages/ is not committed: the protocol is written before paying")
         return 2
-    return pay(out, cases, product, commit, now, 0 if args.solo_juez else args.corrida)
+    return pay(out, cases, product, commit, now, 0 if args.solo_juez else args.corrida, args.otra)
 
 
 if __name__ == "__main__":
