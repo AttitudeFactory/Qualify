@@ -796,6 +796,7 @@ just deploy-logs qualify-prod postgres    # las lentas, una por una, en vivo
 
 - **Algunos errores aún pueden repetir un valor.** Postgres registra cada sentencia que falla. `log_error_verbosity=terse` quita la línea `DETAIL` (`Key (campo)=(valor) already exists`), que antes sí salía, y también `HINT` y `CONTEXT`. El mensaje principal queda, y unos pocos incluyen el valor (por ejemplo `invalid input syntax for type uuid: "…"`). La aplicación sigue recibiendo el `DETAIL` completo en su excepción.
 - Un valor escrito **dentro** del texto SQL (no mandado aparte) sí saldría en el registro. El código de la aplicación manda los valores aparte; quien escriba SQL a mano en `psql` no, así que ahí no uses datos de clientes.
+- Por lo mismo, cambia a mano la contraseña de un rol con `\password <rol>` dentro de `psql`, que solo manda el hash. Un `ALTER ROLE ... PASSWORD '...'` escrito a mano que falle, o que tarde más de 250 ms, la deja en el registro.
 - `pg_stat_statements` normaliza las constantes de las consultas, pero no garantiza ocultar todo texto: los comandos de utilidad (`SET`, `ALTER`, `COPY`…) no se cuentan, los comentarios del SQL se conservan, y hay casos raros en que una constante queda sin cambiar.
 - El informe filtra la base `qualify`; el registro de lentas incluye todo el servidor (migraciones, respaldos).
 - Guarda hasta 5000 tipos de consulta (el valor por defecto) y descarta los menos usados. Las cifras sobreviven a un reinicio ordenado.
@@ -806,7 +807,11 @@ just deploy-logs qualify-prod postgres    # las lentas, una por una, en vivo
 
 #### Ventana para activar
 
-Cambiar el `command` **recrea Postgres**. Se hace una vez, en una ventana que dé el fundador: el PR no se mergea antes. Elige una hora sin publicaciones programadas cerca y sin nadie generando piezas.
+**En corto:** la base se corta unos segundos (de 5 a 20 s, **estimado, sin medir en el servidor**; en local, recrearla tomó 6 s) y después la app se reinicia, como en cualquier deploy (cerca de 1 minuto, §7.5). El corte no llega al lanzar el deploy, sino en su paso `migrate`. El deploy completo tarda entre 6 y 8 minutos (los cuatro del 2026-12-24).
+
+Se hace una vez, en una ventana que dé el fundador: el PR no se mergea antes. Elige una hora sin publicaciones programadas cerca y sin nadie generando piezas.
+
+**Qué se corta.** Cambiar el `command` **recrea Postgres**: `dc run migrate` recrea una dependencia cuya configuración cambió, con los servicios anteriores todavía arriba. **Todos pierden la conexión.** Las peticiones de ese rato fallan y las conexiones se reabren solas (`pool_pre_ping`). Una generación pagada que justo quiera guardar su resultado puede quedar como envío incierto (§7.4): por eso la hora sin generaciones.
 
 **(a) Respaldo.**
 
@@ -817,42 +822,46 @@ just deploy-backup qualify-prod     # termina con «backup-db: <tamaño> -> <arc
 
 El último nocturno debe ser de las últimas 24 h y de un tamaño parecido a los anteriores. No sigas si el respaldo manual falla.
 
-**(b) Merge y deploy.**
+**(b) Merge y deploy**, un paso a la vez:
 
-```bash
-gh variable get QUALIFY_AUTO_DEPLOY                 # anota el valor
-gh variable set QUALIFY_AUTO_DEPLOY --body off      # para decidir tú el momento
-just merge <pr>
-gh workflow run deploy -f ref=main
-gh run watch $(gh run list --workflow deploy --limit 1 --json databaseId --jq '.[0].databaseId')
-```
-
-Antes del merge, anota el sha que está corriendo (`ssh qualify-prod 'cat /opt/qualify/current/deploy/release.env'`): es el del rollback. Al terminar, devuelve `QUALIFY_AUTO_DEPLOY` al valor anotado. El deploy lleva además todo lo que haya en `main` sin desplegar.
-
-**Qué se corta.** Postgres se recrea en el paso de `migrate` (`dc run` recrea una dependencia cuya configuración cambió), con los servicios anteriores todavía arriba. **Todos pierden la conexión** unos segundos: estimación de 5 a 20 s, sin medir en el servidor. Las peticiones de ese rato fallan y las conexiones se reabren solas (`pool_pre_ping`). Una generación pagada que justo quiera guardar su resultado puede quedar como envío incierto (§7.4): por eso la hora sin generaciones. Después viene el reinicio normal de la app de cualquier deploy (cerca de 1 minuto, §7.5).
+1. Anota la versión que corre: `ssh qualify-prod 'cat /opt/qualify/current/deploy/release.env'`. Son los 40 caracteres de `QUALIFY_IMAGE_TAG`, los que usa el rollback. Sin ese dato no sigas.
+2. Anota el modo de deploy: `gh variable get QUALIFY_AUTO_DEPLOY`.
+3. Apágalo: `gh variable set QUALIFY_AUTO_DEPLOY --body off`, y repite el paso 2: debe decir `off`.
+4. `just merge <pr>`. Producción todavía no cambia.
+5. `gh workflow run deploy -f ref=main`. **Aquí empieza la ventana.** Lleva además todo lo que haya en `main` sin desplegar.
+6. Espera unos 10 segundos y busca la corrida: `gh run list --workflow deploy --event workflow_dispatch --limit 1`. La hora debe ser la de ahora (el merge crea otra, omitida, que no es esta).
+7. Síguela: `gh run watch <id> --exit-status`. Debe terminar en verde.
+8. Haz (c). Solo si todo sale bien, devuelve el modo: `gh variable set QUALIFY_AUTO_DEPLOY --body <valor del paso 2>`.
 
 **(c) Verificar.**
 
 ```bash
-just deploy-status qualify-prod     # postgres «healthy», los demás arriba y los tres chequeos ok
+just deploy-status qualify-prod         # postgres «healthy», los demás arriba y los tres chequeos ok
 just deploy-slow-queries qualify-prod   # responde una tabla, no «todavía no están activas»
 ```
 
-Y en el servidor, con el alias `dc` de §7, los tres ajustes (`pg_stat_statements`, `250ms`, `0`):
+Y los tres ajustes, que deben decir `pg_stat_statements`, `250ms` y `0`:
 
 ```bash
-dc exec postgres psql -U qualify_owner -d qualify -c "SHOW shared_preload_libraries" -c "SHOW log_min_duration_statement" -c "SHOW log_parameter_max_length"
+ssh qualify-prod 'cd /opt/qualify/current && docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env -f deploy/docker-compose.prod.yml exec -T postgres psql -U qualify_owner -d qualify -c "SHOW shared_preload_libraries" -c "SHOW log_min_duration_statement" -c "SHOW log_parameter_max_length"' </dev/null
 ```
+
+**Si algo sale mal**, corre primero `just deploy-status qualify-prod`:
+
+- **Falló antes de `migrate`** (imágenes, disco): producción sigue igual. No hagas rollback; revisa el error.
+- **Postgres no está `healthy` o falla un chequeo:** la app puede estar sin base. Haz el rollback (d) enseguida.
+- **Falló por SSH (código 255):** no se sabe si terminó y puede seguir corriendo. No lo relances; sigue «Recuperación tras un corte SSH».
+- **Todo sano, pero el informe dice «todavía no están activas»:** no es urgente. No hagas rollback; avisa al equipo.
 
 **(d) Rollback** (lo decide el fundador):
 
 ```bash
-gh workflow run deploy -f ref=<sha anterior de 40> -f skip_migrate=true
+gh workflow run deploy -f ref=<sha del paso 1> -f skip_migrate=true
 ```
 
 El `up` usa el compose anterior, así que recrea Postgres **sin** el `command` (otro corte como el de arriba). La migración 0215 solo agrega, por eso no se revierte: la extensión queda instalada sin su biblioteca y solo falla si alguien la consulta. **`skip_migrate=true` es obligatorio**, y no uses `just deploy <sha anterior>`: ese corre `migrate`, que con el código anterior falla con «Can't locate revision» después de haber recreado ya Postgres.
 
-Si Postgres no arranca con el `command` nuevo, el deploy falla en `migrate` y la app queda sin base: haz el mismo rollback enseguida.
+Al terminar, `just deploy-status qualify-prod` debe dar postgres `healthy` y los tres chequeos ok. **Deja `QUALIFY_AUTO_DEPLOY` en `off` y avisa al equipo:** `main` todavía trae el cambio y cualquier merge lo volvería a desplegar. Devuélvelo a su valor cuando esté mergeado el PR que lo corrige o que quita el `command`; ese PR conserva la migración 0215, que producción ya tiene.
 
 ## 8. Respaldos de Postgres
 

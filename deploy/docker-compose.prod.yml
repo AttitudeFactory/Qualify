@@ -173,9 +173,10 @@ services:
     restart: unless-stopped
     # m-25398457: see slow queries (docs/despliegue-hetzner.md §7.8) without their values.
     # The app binds values apart from the SQL text, so `log_parameter_max_length*=0` keeps
-    # client text out of the log; `log_error_verbosity=terse` drops the DETAIL line of errors,
-    # which repeats values; `track_utility=off` keeps `ALTER ROLE ... PASSWORD` out of the
-    # statistics. Changing this list recreates postgres.
+    # them out of the log; `log_error_verbosity=terse` drops the DETAIL line of errors, which
+    # repeats values (a few main messages still do: `invalid input syntax ... "x"`);
+    # `track_utility=off` keeps `ALTER ROLE ... PASSWORD` out of the statistics.
+    # Changing this list recreates postgres.
     command:
       - postgres
       - -c

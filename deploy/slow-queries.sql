@@ -8,6 +8,8 @@ SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements')
 \gset
 
 \if :ready
+\echo 'Las 20 consultas que más tiempo sumaron desde la fecha de abajo (hora UTC). Tiempos en ms.'
+\echo 'Cómo leerlo: docs/despliegue-hetzner.md §7.8.'
 SELECT to_char(stats_reset AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') AS desde_utc
   FROM pg_stat_statements_info;
 

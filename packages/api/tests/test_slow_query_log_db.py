@@ -9,6 +9,7 @@ it through the app's driver and `build_engine`. Skipped where there is no Docker
 from __future__ import annotations
 
 import importlib.util
+import os
 import shutil
 import subprocess
 import threading
@@ -52,7 +53,7 @@ class _Note(_Base):
 
 def _docker(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["docker", *args], input=stdin, check=True, capture_output=True, text=True
+        ["docker", *args], input=stdin, check=True, capture_output=True, text=True, timeout=120
     )
 
 
@@ -74,12 +75,21 @@ class _Server:
         return _docker(*args, "-d", "qualify", "-f", "-", stdin=path.read_text()).stdout
 
 
+def _docker_answers() -> bool:
+    if shutil.which("docker") is None:
+        return False
+    try:
+        return subprocess.run(["docker", "info"], capture_output=True, timeout=30).returncode == 0
+    except subprocess.TimeoutExpired:
+        return False
+
+
 @pytest.fixture(scope="module")
 def server() -> Iterator[_Server]:
-    if shutil.which("docker") is None:
-        pytest.skip("needs Docker: the docker CLI is not installed")
-    if subprocess.run(["docker", "info"], capture_output=True).returncode != 0:
-        pytest.skip("needs Docker: the daemon does not answer")
+    if not _docker_answers():
+        if os.environ.get("CI"):
+            pytest.fail("CI must run this proof and Docker does not answer")
+        pytest.skip("needs Docker")
     name = f"qualify-slowlog-proof-{uuid.uuid4().hex[:8]}"
     try:
         _docker(
@@ -100,7 +110,7 @@ def server() -> Iterator[_Server]:
                 time.sleep(0.5)
         yield found
     finally:
-        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True)
+        subprocess.run(["docker", "rm", "-f", "-v", name], capture_output=True, timeout=60)
 
 
 @pytest.fixture(scope="module")
@@ -228,6 +238,10 @@ def test_a_slow_password_change_is_not_written_anywhere(
         started = time.monotonic()
         _while_roles_are_locked(server, lambda: bootstrap.apply(conn))
         assert time.monotonic() - started > 0.6, "the ALTER ROLE did wait"
+        # A failing one on the same session: its text stays out of the log too.
+        failing = sql.SQL("ALTER ROLE no_such_role PASSWORD {}").format(sql.Literal(secret))
+        with pytest.raises(psycopg.errors.UndefinedObject):
+            conn.execute(failing)
     # An ordinary slow statement, from a session that does log: the log was read past here.
     with psycopg.connect(server.libpq, autocommit=True) as conn:
         conn.execute("SELECT pg_sleep(0.3) AS after_bootstrap")
