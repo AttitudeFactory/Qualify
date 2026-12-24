@@ -187,7 +187,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
             )
             payload = plan.definition.model_dump(mode="json")
             menu_id = self.menu.menu_id
-            connection_id = await self._connection_id()
+            mark = self._editor_mark
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
                 self.upgrade_error = vm.NO_SESSION
@@ -204,14 +204,14 @@ class OrderFormUpgrade(rx.State, mixin=True):
                 logger.error("whatsapp menu upgrade check failed: %s", type(exc).__name__)
                 async with self:
                     self.saving = False
-                    if await self._still_on(connection_id, menu_id):
+                    if mark == self._editor_mark:
                         self.upgrade_error = vm.GONE if isinstance(exc, MenuNotFound) else vm.FAILED
                 return
             found = stored.versions[0].version_id if stored.versions else ""
             # A save that landed but could not be read back: this retry finds its own version.
             landed = found != newest and stored.payloads.get(found) == payload
             async with self:
-                if not await self._still_on(connection_id, menu_id):
+                if mark != self._editor_mark:
                     self.saving = False
                     return
                 if landed:
@@ -231,10 +231,10 @@ class OrderFormUpgrade(rx.State, mixin=True):
             detail: MenuDetail | None = stored
             if not landed:
                 detail = await self._save_outside_lock(
-                    tenant_id, scope, connection_id, menu_id, payload, editor=base
+                    tenant_id, scope, mark, menu_id, payload, editor=base
                 )
             async with self:
-                if not await self._still_on(connection_id, menu_id):
+                if mark != self._editor_mark:
                     return
                 if detail is None:
                     self.banner = ""  # said inside the assistant, which covers the banner

@@ -13,19 +13,29 @@ from typing import Any
 from uuid import uuid4
 
 import pytest
-from qualify_api.whatsapp.menus import MenuNotFound
+import reflex as rx
+from qualify_api.whatsapp.menus import MenuNeedsOrderFlow, MenuNotFound
 from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.schema import BUTTON_TITLE_MAX_LEN, MenuDefinition
-from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
+from qualify_api.whatsapp.menus.starter import MenuHasGaps, StarterFacts, build_starter_menu
 from sqlalchemy.exc import OperationalError
 
 from . import whatsapp_menu_state as module
 from . import whatsapp_menu_upgrade_state as upgrade_module
 from . import whatsapp_menu_upgrade_vm as vm
-from .test_whatsapp_menu_publish import V1, V2, _run, _run_plain, _summary, _version
+from .test_whatsapp_menu_publish import (
+    V1,
+    V2,
+    _fake_publish,
+    _run,
+    _run_plain,
+    _summary,
+    _version,
+)
 from .test_whatsapp_menu_publish import _state as _published_state
 from .whatsapp_menu_provider import MenuDetail
 from .whatsapp_menu_state import WhatsAppMenuState
+from .whatsapp_menu_vm import PUBLISH_PARTIAL
 
 Change = Callable[[dict[str, Any]], None]
 
@@ -484,7 +494,8 @@ async def test_another_number_or_menu_on_screen_is_left_alone(
 
 
 async def test_a_number_switched_before_its_tab_reloads(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The shell already shows another number; this tab still holds the old one's menu."""
+    """The shell already shows another number; this tab still holds the old one's menu, so
+    the result belongs on that editor."""
     _fake(monkeypatch)
     state = _state(monkeypatch)
     _to_review(state)
@@ -498,8 +509,8 @@ async def test_a_number_switched_before_its_tab_reloads(monkeypatch: pytest.Monk
         lambda: monkeypatch.setattr(WhatsAppMenuState, "_connection_id", other_number),
     )
     await _save(state)
-    assert not state.saving and state.banner == ""
-    assert [v.version_id for v in state.versions] == [V1]
+    assert not state.saving and not state.dirty and state.banner == vm.SAVED.format(n="2")
+    assert [v.version_id for v in state.versions] == [V2, V1]
 
 
 async def test_the_plain_save_keeps_a_late_edit_and_another_number(
@@ -517,6 +528,149 @@ async def test_the_plain_save_keeps_a_late_edit_and_another_number(
     _during(monkeypatch, "write", state._reset_number_scoped)
     await _run_plain(WhatsAppMenuState.save_current_version, state)
     assert not state.saving and state.menus == [] and state.banner == ""
+
+
+# --- the owner left while it waited -----------------------------------------------------------
+
+
+def _other_screen(
+    monkeypatch: pytest.MonkeyPatch, state: WhatsAppMenuState, what: str
+) -> Callable[[], None]:
+    """Another number or menu on screen, its banner marked; the returned check says it was
+    left alone."""
+    other = _detail(_menu(_no_list), str(uuid4()))
+    other = replace(other, summary=replace(other.summary, menu_id=str(uuid4())))
+
+    async def other_number(self: object) -> str:
+        return str(uuid4())
+
+    if what == "number":
+        monkeypatch.setattr(WhatsAppMenuState, "_connection_id", other_number)
+        state._reset_number_scoped()
+    else:
+        state._show_detail(other, load_form=True)
+    state.banner = "de la otra pantalla"
+
+    def untouched() -> None:
+        assert state.banner == "de la otra pantalla" and not state.just_published
+        assert state.order_form_ready is (what == "menu")
+        if what == "number":
+            assert state.menus == [] and not state.has_menu and state.versions == []
+        else:
+            assert state.menu == other.summary and state.versions == other.versions
+            assert state.editing_version_id == other.versions[0].version_id
+            assert state._valid_payload == next(iter(other.payloads.values()))
+
+    return untouched
+
+
+async def test_a_save_that_lands_after_leaving_and_coming_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake(monkeypatch)
+    state = _state(monkeypatch)
+    welcome = state.welcome
+    state.set_welcome("Hola, vecino.")
+
+    def leave_and_return() -> None:
+        _other_screen(monkeypatch, state, "menu")
+        state._show_detail(_detail(_menu(), V1), load_form=True)
+
+    _during(monkeypatch, "write", leave_and_return)
+    await _run_plain(WhatsAppMenuState.save_current_version, state)
+    assert state.welcome == welcome and state.editing_version_id == V1
+    assert not state.dirty and not state.saving and state.banner == "de la otra pantalla"
+    assert [v.version_id for v in state.versions] == [V2, V1]
+
+
+def _script(event: rx.event.EventSpec) -> str:
+    return str(event.args[0][1])
+
+
+def _warning(said: str) -> str:
+    return _script(rx.toast.warning(said, duration=module._LEFT_TOAST_MS))
+
+
+def _publishable(monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
+    """The starter menu has gaps, which block publishing; this one has none."""
+    state = _published_state(monkeypatch)
+    state.order_form_ready = True
+    return state
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        "ok",
+        "partial",
+        OperationalError("x", {}, Exception()),
+        MenuHasGaps(),
+        MenuNeedsOrderFlow(uuid4()),
+    ],
+    ids=["ok", "partial", "database", "gaps", "no-form"],
+)
+@pytest.mark.parametrize("what", ["number", "menu"])
+async def test_leaving_while_it_publishes(
+    monkeypatch: pytest.MonkeyPatch, what: str, result: str | Exception
+) -> None:
+    state = _publishable(monkeypatch)
+    name = state.menu.name
+    checks: list[Callable[[], None]] = []
+    tone = "warn" if result == "partial" else "ok"
+    fake = _fake_publish([], tone=tone)
+
+    async def publish(*args: Any, **kwargs: Any) -> Any:
+        checks.append(_other_screen(monkeypatch, state, what))
+        if isinstance(result, Exception):
+            raise result
+        return await fake(*args, **kwargs)
+
+    monkeypatch.setattr(module, "publish_version", publish)
+    events = await _run(WhatsAppMenuState.publish_current, state)
+    checks[0]()
+    assert not state.publishing
+    if result == "ok":
+        assert events == []
+    else:
+        said = module._LEFT_UNPUBLISHED.format(menu=name)
+        if result == "partial":
+            said = f"«{name}»: {PUBLISH_PARTIAL}"
+        assert [_script(e) for e in events] == [_warning(said)]
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("what", ["number", "menu"])
+async def test_leaving_while_it_saves_before_publishing(
+    monkeypatch: pytest.MonkeyPatch, what: str, fails: bool
+) -> None:
+    _fake(monkeypatch)  # publishing raises
+    state = _publishable(monkeypatch)
+    name = state.menu.name
+    state.set_welcome("Hola, vecino.")
+    checks: list[Callable[[], None]] = []
+
+    def leave() -> None:
+        checks.append(_other_screen(monkeypatch, state, what))
+        if fails:
+            raise OperationalError("x", {}, Exception())
+
+    _during(monkeypatch, "write", leave)
+    events = await _run(WhatsAppMenuState.publish_current, state)
+    checks[0]()
+    assert not state.saving and not state.publishing
+    said = (module._LEFT_UNSAVED if fails else module._LEFT_UNPUBLISHED).format(menu=name)
+    assert [_script(e) for e in events] == [_warning(said)]
+
+
+async def test_publishing_without_leaving_ends_as_usual(monkeypatch: pytest.MonkeyPatch) -> None:
+    _fake(monkeypatch)
+    calls: list[str] = []
+    monkeypatch.setattr(module, "publish_version", _fake_publish(calls))
+    state = _publishable(monkeypatch)
+    state.set_welcome("Hola, vecino.")
+    assert await _run(WhatsAppMenuState.publish_current, state) == []
+    assert calls == [f"publish:{V2}"] and state.just_published and state.banner == ""
+    assert state.editing_version_id == V2 and not state.dirty and not state.publishing
 
 
 def test_not_while_a_text_is_being_written(monkeypatch: pytest.MonkeyPatch) -> None:
