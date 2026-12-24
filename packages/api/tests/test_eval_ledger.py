@@ -4,13 +4,15 @@ and it stops a run rather than guess. m-25042550."""
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 
 import pytest
 
+from qualify_api import claude_tools
 from qualify_api.evals import ledger
-from qualify_api.evals.ledger import LedgerError, Purse, one_try_client, purse_meter
+from qualify_api.evals.ledger import LedgerError, Purse, one_try, one_try_client, purse_meter
 
 ONE = Decimal("1.00")
 
@@ -129,3 +131,24 @@ def test_notes_cost_nothing_and_stay(purse: Purse) -> None:
 
 def test_the_client_does_not_repeat_on_its_own() -> None:
     assert one_try_client("k").max_retries == 0
+
+
+def test_many_threads_write_and_no_line_is_lost(purse: Purse) -> None:
+    with purse.alone(), ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: purse.write(f"k{n}", Decimal(1), "x"), range(200)))
+    assert purse.spent == 200
+
+
+def test_one_try_also_reaches_a_deadline_that_takes_its_retries(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Newer:
+        MAX_RETRIES = 2
+
+        def __init__(self, *, retries: int = MAX_RETRIES) -> None:
+            self.retries = retries
+
+    monkeypatch.setattr(claude_tools, "Deadline", Newer)
+    with one_try():
+        assert (Newer().retries, Newer.MAX_RETRIES) == (0, 0)
+    assert (Newer().retries, Newer.MAX_RETRIES) == (2, 2)

@@ -689,6 +689,13 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       La base, con las instrucciones v2 (`ce3e86992`), ya se pagó: 5 de 60, todas de S30 (`CAPAESTILO-012`).
       De cada frase se informa cuántas veces se imprimiría, qué dice el juez que es el mensaje, y por qué cerró si no fue por eso. No decide si pasa: con 12 frases, una mal impresa aquí dice de cuánto depende todo del marcador.
     - **Estimado,** con lo que costó cada respuesta en la 66 (US$0,0019 el marcador y US$0,0026 el juez): **US$0,75 a 0,95 por corrida; US$2,25 a 2,85 las tres; el juez solo, US$0,13 a 0,20**. Freno técnico de US$3 por corrida, y otro igual para el juez solo.
+    - **Lo que se precisa al conocer el producto `676aea0be`** (2026-12-23, antes de pagar y de tener ningún resultado; ni la meta ni los casos cambian). Quien mide leyó este código después de escribir los casos.
+      - **Una llamada que falla** (un marcador, los dos, o el juez, que no contesta o contesta incompleto) ya no es «sin respuesta»: el producto sigue como si no hubiera mensaje, y **así se cuenta, porque es lo que recibe el dueño**. En las que deben abrir es una no abierta; en las demás, nada impreso.
+        Se informa cuáles fueron y cuántas que debían abrir se perdieron por eso. Lo que siga haciendo la pieza con esa frase no se mide aquí, sino con las 60 ideas.
+      - **Freno contra pasar por fallas:** lo que falla no imprime nada, así que muchas fallas harían pasar «ninguna mal impresa» sin probarla. Con **más de 7 frases con una llamada que falló** en una corrida (5 de cada 100 de las 148 que preguntan), esa corrida no pasa: queda «sin concluir». Dos seguidas la paran, como antes.
+      - **«Sin respuesta»** queda para lo que no llegó a preguntarse o se quedó sin el dinero del examen, que ningún dueño vería.
+      - **Dos marcadores distintos** los decide el producto, que no cuenta mayúsculas, tildes ni el último signo. La cuenta de esta decisión es más estricta, así que se dice aparte en cuáles de las distintas el producto siguió.
+      - **En el juez solo,** una respuesta que falla se cuenta aparte y no como un acierto del juez.
     - **Las 60 ideas sin ver siguen cerradas.**
 
 ### Las ideas con etiquetas

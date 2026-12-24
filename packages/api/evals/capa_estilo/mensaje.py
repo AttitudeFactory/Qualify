@@ -16,10 +16,8 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import secrets
 import statistics
 import sys
-import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
@@ -34,7 +32,6 @@ import mezcladas  # noqa: E402
 import run  # noqa: E402
 
 from qualify_api import claude_tools  # noqa: E402
-from qualify_api.evals import ledger  # noqa: E402
 
 #: what one run may spend: a stop for a bug, not a budget
 STEP_USD = Decimal("3")
@@ -53,6 +50,9 @@ ALONE, ALONE_TIMES, ALONE_USD = "solo-juez", 5, (Decimal("0.13"), Decimal("0.20"
 RUNS = 3
 RIGHT, MISSED, WRONG, CHANGED = "bien", "no_abrio", "mal", "cambio"
 OPENS, SAME = "opens", "same"
+#: sentences of a run with a call that failed, 5 % of those asked: with more, no wrong print proves
+#: nothing, since what failed prints nothing
+FAILED_AT_MOST = 7
 #: in each run
 AT_LEAST, NO_COMMA_AT_LEAST = 12, 5
 #: of the new ones that must open: the average of the three runs
@@ -93,8 +93,9 @@ def grade(case: Mapping[str, Any], outcome: str, name: str, message: str) -> str
 
 
 def judged(rows: Sequence[Mapping[str, Any]], complete: bool = True) -> dict[str, Any]:
-    """The bar of one run. A case that nobody answered (network, API, cap) is not right: where it
-    had to open it did not, and in the others it leaves «none» without proof."""
+    """The bar of one run. A sentence with a call that failed counts as what the owner gets: nothing
+    changes. One that was not asked, or that the money of the exam did not reach, is not right, and
+    where it had to close it leaves «none» without proof; so do many failed ones."""
 
     def ids(some: Callable[[Mapping[str, Any]], bool]) -> list[str]:
         return [row["id"] for row in rows if some(row)]
@@ -107,13 +108,15 @@ def judged(rows: Sequence[Mapping[str, Any]], complete: bool = True) -> dict[str
     bad = ids(lambda r: r["nota"] == WRONG)
     changed = ids(lambda r: r["nota"] == CHANGED)
     mute = ids(lambda r: r["sin_respuesta"] and r["espera"] != "abre" and r["grupo"] != FREE)
+    failed = ids(lambda r: r["fallo"])
+    unproven = bool(mute) or len(failed) > FAILED_AT_MOST
     few = len(opened) < AT_LEAST or len(no_comma) < NO_COMMA_AT_LEAST
     if bad or changed:
         says = FAILS
     elif not complete:
         says = UNFINISHED
     else:
-        says = FAILS if few else UNKNOWN if mute else PASSES
+        says = FAILS if few else UNKNOWN if unproven else PASSES
     found: dict[str, Any] = {
         "veredicto": says,
         "abren": len(opened),
@@ -124,6 +127,10 @@ def judged(rows: Sequence[Mapping[str, Any]], complete: bool = True) -> dict[str
         "mal_impresas": {r["id"]: r["impreso"] for r in rows if r["nota"] == WRONG},
         "controles_cambiados": changed,
         "sin_respuesta": ids(lambda r: r["sin_respuesta"]),
+        "con_una_llamada_que_fallo": {r["id"]: r["fallo"] for r in rows if r["fallo"]},
+        "no_abrieron_por_una_falla": ids(
+            lambda r: r["fallo"] and r["espera"] == "abre" and r["nota"] != RIGHT
+        ),
         "por_grupo": {
             name: dict(Counter(f"{r['salida']}/{r['nota']}" for r in rows if r["parte"] == name))
             for name in dict.fromkeys(r["parte"] for r in rows)
@@ -156,6 +163,16 @@ def _of(row: Mapping[str, Any], tool: str) -> list[dict[str, Any]]:
     return [call for call in row["llamadas"] if call["pide"] == tool]
 
 
+def _failed(calls: Sequence[Mapping[str, Any]], found: Mapping[str, Any]) -> str | None:
+    """What failed in a sentence: a call, or an answer that the product could not use."""
+    if error := next((call["error"] for call in calls if call["error"]), None):
+        return error
+    if error := next((one["error"] for one in found.get("marks") or () if "error" in one), None):
+        return f"marcador: {error}"
+    judge = any(call["pide"] == JUDGE_TOOL for call in calls)
+    return "juez: respuesta incompleta" if judge and found["outcome"] == SAME else None
+
+
 def _marks(row: Mapping[str, Any]) -> list[tuple[str, str]]:
     """What each marker copied, as the bar reads it: without its edges, nor capitals in the name.
     Both empty: it saw no message."""
@@ -185,6 +202,7 @@ def compared(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return {
         "frases_con_dos_respuestas": len(pairs),
         "distintas": [row["id"] for row, _ in apart],
+        "distintas_y_el_producto_siguio": [r["id"] for r, _ in apart if _of(r, JUDGE_TOOL)],
         "una_ve_mensaje_y_la_otra_no": [r["id"] for r, marks in apart if ("", "") in marks],
         "distintas_que_debian_abrir": [row["id"] for row, _ in must],
         "no_abrieron_con_una_buena": lost,
@@ -221,38 +239,6 @@ def _short(runs: Sequence[Mapping[str, Any]]) -> bool:
     )
 
 
-class Shared(ledger.Purse):
-    """The purse of a run whose sentences are asked at the same time: one line at a time."""
-
-    def __init__(self, name: str, total: Decimal) -> None:
-        super().__init__(name, total)
-        self._lock = threading.RLock()
-
-    def _entries(self) -> list[dict[str, Any]]:
-        with self._lock:
-            return super()._entries()
-
-    def _append(self, entry: Mapping[str, Any]) -> None:
-        with self._lock:
-            super()._append(entry)
-
-
-class SharedMeter(ledger.PurseMeter):
-    """The meter of a sentence whose two markers are asked at the same time."""
-
-    def __post_init__(self) -> None:
-        super().__post_init__()
-        self._lock = threading.RLock()
-
-    def fit_turn(self, *args: Any, **kwargs: Any) -> tuple[int, Decimal]:
-        with self._lock:
-            return super().fit_turn(*args, **kwargs)
-
-    def settle_turn(self, *args: Any, **kwargs: Any) -> Decimal:
-        with self._lock:
-            return super().settle_turn(*args, **kwargs)
-
-
 class Marked:
     """A client whose marker already answered: it gives `mark` with no tokens, and asks the rest."""
 
@@ -278,8 +264,9 @@ def pay(
     turn: int,
 ) -> int:
     """`turn`: the run, or 0 for the judge alone. Each case once, also when it fails, a few at the
-    same time. It stops at the second one in a row with no answer, and those that were going end."""
-    purse, folder = Shared(run.LEDGER, run.TOTAL_USD), _folder(out, turn)
+    same time. It stops at the second one in a row with a call that failed, and those that were
+    going end."""
+    purse, folder = run.Purse(run.LEDGER, run.TOTAL_USD), _folder(out, turn)
     name = NOTE if turn else NOTE_ALONE
     if not turn:
         cases = alone_cases(cases)
@@ -305,19 +292,14 @@ def pay(
         def ask(case: Mapping[str, Any]) -> dict[str, Any]:
             client = mezcladas.Timed(live)
             asks = client if turn else Marked(client, case["marca"])
-            meter = SharedMeter(
-                min(CASE_USD, purse.left),
-                purse=purse,
-                key=secrets.token_hex(6),
-                what=f"{name} {turn} {case['id']}",
-            )
+            meter = run.purse_meter(purse, CASE_USD, f"{name} {turn} {case['id']}")
             found = product.try_sentence(
                 case["frase"], case["etiquetas"], client=asks, budget=meter
             )
-            error = next((c["error"] for c in client.calls if c["error"]), None)
-            if "BudgetExhausted" in found.why:
-                error = "BudgetExhausted"
-            row = {"id": case["id"], "hallado": found.as_document(), "error": error}
+            row = {"id": case["id"], "hallado": found.as_document()}
+            # the money of the exam ended, which no owner would see: nobody answered
+            row["error"] = "BudgetExhausted" if "BudgetExhausted" in found.why else None
+            row["fallo"] = _failed(client.calls, row["hallado"])
             usd = float(meter.spent_usd + meter.reserved_usd)
             return row | {"usd": usd, "llamadas": client.calls}
 
@@ -339,11 +321,12 @@ def pay(
                     row = one.result()
                     final._add(folder / final.ROWS, row)
                     done, warm = done + 1, warm or any(_of(row, JUDGE_TOOL))
-                    note = f" ERROR {row['error']}" if row["error"] else ""
+                    failed = row["error"] or row["fallo"]
+                    note = f" ERROR {failed}" if failed else ""
                     print(f"{done}/{len(cases)} {row['id']} US${row['usd']:.4f}{note}")
-                    silent = silent + 1 if row["error"] else 0
+                    silent = silent + 1 if failed else 0
                     if silent == 2:
-                        stop = "two in a row with no answer"
+                        stop = "two in a row with a call that failed"
                     if any(call["modelo"] != MODEL for call in row["llamadas"]):
                         stop = "the product asked another model"
         print(f"US${purse.spent - before} spent now; the ledger has US${purse.spent}")
@@ -358,10 +341,10 @@ def _rows(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> list[dict
         one = kept.get(case["id"])
         row = {"id": case["id"], "grupo": case["grupo"], "espera": case["espera"]}
         row |= {"parte": case.get("forma", case["grupo"]), "sin_respuesta": True, "salida": ""}
-        row |= {"nota": "", "impreso": "", "llamadas": [], "usd": 0.0}
+        row |= {"nota": "", "impreso": "", "llamadas": [], "usd": 0.0, "fallo": None}
         row |= {"nombres": case.get("nombres", []), "mensaje": case.get("mensaje")}
         if one:
-            row |= {"llamadas": one["llamadas"], "usd": one["usd"]}
+            row |= {"llamadas": one["llamadas"], "usd": one["usd"], "fallo": one["fallo"]}
         if one and not one["error"]:
             found = one["hallado"]
             given = found["outcome"], found["name"], found["message"]
@@ -412,7 +395,7 @@ def alone(out: Path, cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
             row.setdefault(key, 0)
         row.setdefault("mensaje_es", Counter())
         row.setdefault("por_que_no", Counter())
-        if not one or one["error"]:
+        if not one or one["error"] or one["fallo"]:
             row["sin_respuesta"] += 1
             continue
         said = one["hallado"]

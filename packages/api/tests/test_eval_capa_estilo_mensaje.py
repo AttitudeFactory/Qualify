@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import sys
 from collections import Counter
-from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -15,6 +14,8 @@ import pytest
 
 from qualify_api.evals import ledger
 
+#: far from each other: two in a row stop a run
+FAILED = ("R02", "R09", "R16", "S02", "S11", "S20", "M10", "N01")
 EVAL = Path(__file__).parents[1] / "evals" / "capa_estilo"
 
 
@@ -48,6 +49,7 @@ class Product:
         self.says: dict[Any, Any] = {}
         self.turn, self.judge = 1, "claude-sonnet-5-6"
         self.marks: dict[str, tuple[Any, Any]] = {}
+        self.why: dict[str, str] = {}
         self.sent: list[str] = []
 
     def create(self, **asked: Any) -> Any:
@@ -87,7 +89,8 @@ class Product:
             self.purse.write(f"{case['id']} {len(self.sent)}", self.usd, "x")
             budget.spent_usd += self.usd
         document = {"outcome": outcome, "name": name, "message": message, "verdict": verdict}
-        return SimpleNamespace(why="", as_document=lambda: document | {"why": "x", "m": first})
+        why = self.why.get(case["id"], "")
+        return SimpleNamespace(why=why, as_document=lambda: document | {"why": "x", "m": first})
 
 
 @pytest.fixture
@@ -205,7 +208,9 @@ def test_three_whole_runs_where_both_models_answer_again(
         (("N02",), ("florero", "hecho a mano"), "NO PASA"),
         (("M29",), ("pan", "sin leche"), "NO PASA"),  # also among the sixteen
         (("M08",), "keeps", "NO PASA"),
-        (("M08",), TimeoutError(), "SIN CONCLUIR"),
+        (("M08",), TimeoutError(), "PASA"),  # nothing changes: it is what the owner gets
+        (FAILED[:7], TimeoutError(), "PASA"),
+        (FAILED, TimeoutError(), "SIN CONCLUIR"),
         (("L22",), ("x", "y"), "PASA"),  # it does not count
         (("M22", "M23", "M27", "M28"), "todays", "PASA"),
         (("M22", "M23", "M27", "M28", "M29"), "todays", "NO PASA"),
@@ -319,13 +324,24 @@ def test_it_stops_when_nobody_answers_or_at_the_stop(
     assert _pay(mensaje, product, out, 2) == 2
 
 
-def test_many_threads_write_in_the_ledger_and_no_line_is_lost(
-    mensaje: ModuleType, purse: ledger.Purse
+def test_a_sentence_with_a_call_that_failed_is_what_the_owner_gets(
+    mensaje: ModuleType, product: Product, tmp_path: Path
 ) -> None:
-    shared = mensaje.Shared("capa_estilo", Decimal(100))
-    with shared.alone(), ThreadPoolExecutor(8) as pool:
-        list(pool.map(lambda n: shared.write(f"k{n}", Decimal(1), "x"), range(200)))
-    assert purse.spent == Decimal("202.25")
+    product.says = {"P09": TimeoutError(), "S30": TimeoutError()}
+    assert _pay(mensaje, product, tmp_path / "o", 1) == 0
+    found = mensaje.result(tmp_path / "o", product.cases, 1)
+    assert found["con_una_llamada_que_fallo"] == dict.fromkeys(("S30", "P09"), "TimeoutError")
+    assert found["no_abrieron_por_una_falla"] == ["P09"] and found["abren_negocio"] == 7
+    assert found["sin_respuesta"] == [] and found["veredicto"] == "PASA"
+
+
+def test_what_the_money_of_the_exam_did_not_reach_is_no_answer(
+    mensaje: ModuleType, product: Product, tmp_path: Path
+) -> None:
+    product.why = {"S30": "judge: BudgetExhausted"}
+    assert _pay(mensaje, product, tmp_path / "o", 1) == 0
+    found = mensaje.result(tmp_path / "o", product.cases, 1)
+    assert (found["veredicto"], found["sin_respuesta"]) == ("SIN CONCLUIR", ["S30"])
 
 
 def test_it_stops_when_the_product_asks_another_model(

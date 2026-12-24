@@ -20,9 +20,10 @@ import fcntl
 import json
 import os
 import secrets
+import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -41,12 +42,14 @@ class LedgerError(SystemExit):
 
 class Purse:
     """What every run of one eval has spent. A request's worst cost is written down BEFORE it is
-    sent and replaced by the real one after, so a run that dies still counts for all it held."""
+    sent and replaced by the real one after, so a run that dies still counts for all it held.
+    Several threads of one run may write in it: a line at a time."""
 
     def __init__(self, name: str, total: Decimal) -> None:
         self.path, self.total = LEDGERS / f"{name}.jsonl", total
         self._name, self._seen = name, 0
         self._held: int | None = None
+        self._turn = threading.RLock()
 
     def create(self) -> None:
         """An empty ledger. One that exists keeps what it says."""
@@ -59,6 +62,10 @@ class Purse:
             handle.write(json.dumps({"libro": self._name, "dia": f"{datetime.now(UTC):%F}"}) + "\n")
 
     def _entries(self) -> list[dict[str, Any]]:
+        with self._turn:
+            return self._read()
+
+    def _read(self) -> list[dict[str, Any]]:
         try:
             first, *lines = self.path.read_text("utf-8").splitlines()
             if json.loads(first)["libro"] != self._name:
@@ -92,6 +99,10 @@ class Purse:
         return self.total - self.spent
 
     def _append(self, entry: Mapping[str, Any]) -> None:
+        with self._turn:
+            self._add(entry)
+
+    def _add(self, entry: Mapping[str, Any]) -> None:
         self._entries()
         line = json.dumps({**entry, "dia": f"{datetime.now(UTC):%F}"}, ensure_ascii=False) + "\n"
         try:
@@ -143,10 +154,14 @@ class PurseMeter(DollarMeter):
     purse: Purse | None = None
     key: str = ""
     what: str = ""
+    _line: Any = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 
     def _write(self) -> None:
-        if self.purse:
-            self.purse.write(self.key, self.spent_usd + self.reserved_usd, self.what)
+        # only the line, so that the last one is the newest: the sums are guarded by the meter, and
+        # a fault of its own must show
+        with self._line:
+            if self.purse:
+                self.purse.write(self.key, self.spent_usd + self.reserved_usd, self.what)
 
     def fit_turn(self, *args: Any, **kwargs: Any) -> tuple[int, Decimal]:
         out = super().fit_turn(*args, **kwargs)
@@ -169,12 +184,20 @@ def one_try() -> Iterator[None]:
     """`Deadline` repeats a call on its own under ONE reservation, up to three requests that may
     all be billed. While an eval pays, each call is one request, and one that never answers keeps
     its whole reservation in the ledger."""
-    before = claude_tools.Deadline.MAX_RETRIES
-    claude_tools.Deadline.MAX_RETRIES = 0
+    kind = claude_tools.Deadline
+    before = kind.MAX_RETRIES
+    # a newer `Deadline` takes them as an argument, whose default was read when it was defined
+    defaults = getattr(kind.__init__, "__kwdefaults__", None) or {}
+    given = defaults.get("retries")
+    kind.MAX_RETRIES = 0
+    if given is not None:
+        defaults["retries"] = 0
     try:
         yield
     finally:
-        claude_tools.Deadline.MAX_RETRIES = before
+        kind.MAX_RETRIES = before
+        if given is not None:
+            defaults["retries"] = given
 
 
 def one_try_client(api_key: str) -> Any:
