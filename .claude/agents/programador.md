@@ -35,6 +35,12 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 
 - Run `just ci-lint` and the tests of what you changed (targeted pytest path; the full
   suite runs in the PR's CI) through Git Bash, and fix what fails. Use `uv`, never `pip`.
+- Close what you opened: stop your test servers with Ctrl+C or SIGTERM (`kill -9` on the parent
+  leaves its `multiprocessing` workers alive, holding memory and the port), check with
+  `pgrep -fl multiprocessing` that none of yours is left, and delete the containers you created
+  with `docker rm -f -v <name>`. Only your own, never another session's.
+- Keep secrets and anything needed later out of `/private/tmp` and `/tmp`: macOS empties it on
+  restart.
 - Do not commit, push, open PRs or migrate a real database unless the brief says so — leave the
   changes in the working tree.
 - Answer in under ~300 words: files changed and why, what you verified and the result (verdict
