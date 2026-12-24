@@ -87,12 +87,12 @@ def build_production_staging_service() -> MediaStagingService:
 
 
 def build_production_media_token_store() -> MediaTokenStore:
-    """QUA-68 — same cached factory `PublishService` itself uses
-    (`publishing.composition.production_media_token_store`), reused here rather than
-    duplicated so the HTTP route and the Reflex-facing service share one Redis pool."""
-    from qualify_api.publishing.composition import production_media_token_store  # noqa: PLC0415
+    """QUA-68 — the route's own cached store (`publishing.composition`): the same Redis and
+    keys `PublishService` writes, through a client with timeouts (m-25398452), so it does
+    not share publishing's pool."""
+    from qualify_api.publishing.composition import public_media_token_store  # noqa: PLC0415
 
-    return production_media_token_store()
+    return public_media_token_store()
 
 
 def build_production_public_media_gate():  # noqa: ANN201 — see module note below

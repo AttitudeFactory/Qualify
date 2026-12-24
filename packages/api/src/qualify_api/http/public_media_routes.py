@@ -30,6 +30,7 @@ after the whole file. The token and tenant checks are exactly as before.
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from collections.abc import Callable, Iterator
 from typing import IO
@@ -41,7 +42,9 @@ from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
 from qualify_shared.objects.keys import TenantPrefixViolation
 
 from qualify_api.creative.purged_media import refuse_if_purged
-from qualify_api.publishing.media_token import MediaTokenStore
+from qualify_api.publishing.media_token import MediaTokenStore, MediaTokenTarget
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/public/media", tags=["public-media"])
 
@@ -71,6 +74,31 @@ def get_public_media_gate() -> ObjectGate:
 
 def _not_found() -> Response:
     return Response(content=_NOT_FOUND_BODY, status_code=404, media_type="application/json")
+
+
+class TokenStoreUnavailable(Exception):
+    """Redis failed while resolving a token: the route answers `unavailable()`."""
+
+
+def resolve_token(store: MediaTokenStore, token: str) -> MediaTokenTarget | None:
+    """`store.resolve`, blocking: call it from a worker thread only. Only this call turns a
+    failure into `TokenStoreUnavailable`; the object store's errors pass through."""
+    from redis.exceptions import RedisError  # noqa: PLC0415
+
+    try:
+        return store.resolve(token)
+    except (RedisError, OSError) as exc:
+        logger.warning("media_token.unavailable error=%s", type(exc).__name__)
+        raise TokenStoreUnavailable from None
+
+
+def unavailable() -> Response:
+    return Response(
+        content=b'{"detail":"temporarily unavailable"}',
+        status_code=503,
+        media_type="application/json",
+        headers={"Retry-After": "5", "Cache-Control": "no-store"},
+    )
 
 
 def _iter_chunks(fileobj: IO[bytes]) -> Iterator[bytes]:
@@ -163,21 +191,37 @@ def _open_unpurged(gate: ObjectGate, tenant_id: UUID, object_key: str) -> _Opene
     return _open(gate, tenant_id, object_key)
 
 
-@router.api_route("/{token}", methods=["GET", "HEAD"])
-async def get_public_media(
+def _resolve_and_open(
+    token: str,
+    get_store: Callable[[], MediaTokenStore],
+    get_gate: Callable[[], ObjectGate],
+) -> tuple[MediaTokenTarget, _Opened] | None:
+    """Everything that blocks before the first byte, for one worker-thread hop; None for an
+    unknown token."""
+    store, gate = get_store(), get_gate()
+    target = resolve_token(store, token)
+    if target is None:
+        return None
+    return target, _open_unpurged(gate, target.tenant_id, target.object_key)
+
+
+async def serve_public_media(
     token: str,
     request: Request,
-    store: MediaTokenStore = Depends(get_media_token_store),
-    gate: ObjectGate = Depends(get_public_media_gate),
+    get_store: Callable[[], MediaTokenStore],
+    get_gate: Callable[[], ObjectGate],
 ) -> Response:
-    target = store.resolve(token)
-    if target is None:
-        return _not_found()
-
+    """The route's answer, with the store and the gate given as factories so that callers
+    (`r2_media`) build them off the event loop too."""
     try:
-        opened = await asyncio.to_thread(_open_unpurged, gate, target.tenant_id, target.object_key)
+        found = await asyncio.to_thread(_resolve_and_open, token, get_store, get_gate)
+    except TokenStoreUnavailable:
+        return unavailable()
     except (TenantPrefixViolation, ObjectNotFound):
         return _not_found()
+    if found is None:
+        return _not_found()
+    target, opened = found
 
     size = opened.size
     wanted = parse_range(request.headers.get("range"), size)
@@ -202,3 +246,13 @@ async def get_public_media(
         media_type=target.content_type,
         headers=headers,
     )
+
+
+@router.api_route("/{token}", methods=["GET", "HEAD"])
+async def get_public_media(
+    token: str,
+    request: Request,
+    store: MediaTokenStore = Depends(get_media_token_store),
+    gate: ObjectGate = Depends(get_public_media_gate),
+) -> Response:
+    return await serve_public_media(token, request, lambda: store, lambda: gate)
