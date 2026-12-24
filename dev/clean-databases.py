@@ -17,6 +17,10 @@ from typing import Any
 import worktree_db as wt
 
 CONFIRM_WORD = "borrar"
+FLUSH_BY_HAND = (
+    " Si sabes que uno sobra, en la carpeta principal: "
+    "`docker compose exec redis redis-cli -n <número> flushdb`"
+)
 NOTHING_DELETED = "No se borró nada."
 IN_USE = "está en uso (tiene conexiones abiertas)"
 GIT_FAILED = "No pude preguntarle a git qué worktrees hay. Sin eso no borro ninguna base más."
@@ -188,8 +192,9 @@ def show(databases: list[Database], client: Any, prefix: str, own: str) -> list[
     if unknown:
         wt.say(
             "\nNúmeros de Redis con datos que ninguna base tiene anotados (no los vacío: "
-            "pueden ser de alguien). Si sabes que uno sobra, en la carpeta principal: "
-            "`docker compose exec redis redis-cli -n <número> flushdb`"
+            "pueden ser de alguien)."
+            # Another server's numbers mean nothing in the compose Redis: no command for them.
+            + ("" if os.environ.get(wt.REDIS_SERVER_VAR) else FLUSH_BY_HAND)
         )
         for number, keys in unknown:
             wt.say(f"  {number} (claves: {keys})")
@@ -267,7 +272,7 @@ def clean(delete: bool) -> int:
                 wt.say(str(refusal))
                 code = 1
                 break
-    rest = "" if dropped == len(deletable) else " Las demás siguen ahí; arriba dice por qué."
+    rest = "" if dropped == len(deletable) else " Las demás no las borré; arriba dice por qué."
     wt.say(f"Listo: borré {dropped} de {len(deletable)} bases.{rest}")
     return code
 

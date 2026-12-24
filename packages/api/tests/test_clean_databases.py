@@ -149,6 +149,27 @@ def test_a_list_without_candidates_says_so(
     assert "--borrar" not in printed and "Si moviste" not in printed
 
 
+@pytest.mark.parametrize("other_server", [False, True])
+def test_the_flush_command_is_only_for_the_compose_redis(
+    clean: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    capfd: pytest.CaptureFixture[str],
+    other_server: bool,
+) -> None:
+    _serve(clean, monkeypatch, [])
+    monkeypatch.delenv("QUALIFY_LOCAL_REDIS_URL", raising=False)
+    if other_server:
+        monkeypatch.setenv("QUALIFY_LOCAL_REDIS_URL", "redis://localhost:6390")
+    monkeypatch.setattr(clean.wt, "_redis", lambda number=0: object())
+    monkeypatch.setattr(clean, "unknown_numbers", lambda *_: [(20, 3)])
+
+    clean.clean(delete=False)
+
+    printed = capfd.readouterr().out
+    assert "20 (claves: 3)" in printed
+    assert ("flushdb" in printed) is not other_server
+
+
 def test_deleting_with_redis_off_is_refused_before_anything(
     clean: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -283,7 +304,7 @@ def test_a_database_is_dropped_only_if_the_re_check_still_says_yes(
     assert dropped == [first.name]
     printed = capfd.readouterr().out
     assert f"No borré {second.name}: está en uso. Cierra lo que esté conectado" in printed
-    assert "Listo: borré 1 de 2 bases. Las demás siguen ahí; arriba dice por qué." in printed
+    assert "Listo: borré 1 de 2 bases. Las demás no las borré; arriba dice por qué." in printed
 
 
 def test_a_redis_failure_after_a_drop_goes_on_with_the_next(
