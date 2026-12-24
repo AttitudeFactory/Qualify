@@ -986,3 +986,6 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Respuestas guardadas: con los dos primeros quedan 2 de las 4 fallas y 50 de 50 normales con estilo; con los tres, 0 fallas y 46 de 50. Avisos equivocados: 0 de 29 (uno sin texto guardado).
 - Límite: una advertencia dicha solo con sinónimos todavía se avisa como faltante.
 - En curso: revisión de código (`a85517667c72fb9d1`), de UX (`a4d5c2063adf8dc24`) y CI manual. Sigue la pregunta a Herwin: regla completa o solo ofertas.
+
+**Revisiones de `2c629da61`: NO LISTA.** Código: 1 defecto que hay que corregir (una versión nueva falla siempre y después de pagar la foto), 3 menores y 2 detalles. UX: 6 cambios de avisos (el planificador nombra «Editar texto», que no está en ese panel). Todo va en una pasada con `acbe438fe64c9ed26`; después, segunda revisión de código y UX, navegador y PR.
+- **Dato nuevo para la decisión de Herwin:** la regla de advertencias también le quita el estilo a una advertencia que hoy sale entera y bien («El pegante es inflamable»). Se cuenta cuántas de las 4 de 50 son así y si se pueden dejar fuera.
