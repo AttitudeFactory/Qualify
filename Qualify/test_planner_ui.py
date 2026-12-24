@@ -58,6 +58,7 @@ from .planner_vm import (
     AUTO_PUBLISH_ACTIVE,
     AUTO_PUBLISH_NO_CONNECTION,
     AUTO_PUBLISH_UNAVAILABLE,
+    CANCEL_QUESTION,
     COLD_MIN_USES,
     CREATE_ACTION,
     EMPTY_WEEK_TITLE,
@@ -409,6 +410,15 @@ def test_unscheduled_panel_opens_by_itself_on_a_wide_screen_when_posts_wait() ->
     assert state.unscheduled_open_wide and state.unscheduled_open_narrow
 
 
+def test_cancelling_asks_about_this_date_only() -> None:
+    assert CANCEL_QUESTION == (
+        "¿Cancelar esta publicación? Sale del calendario en esta fecha, pero no se borra."
+    )
+    source = (Path(__file__).parent / "planner_drawer.py").read_text()
+    asked = source[source.index("            CONFIRM_CANCEL,\n") :]
+    assert "CANCEL_QUESTION" in asked[: asked.index("confirm_cancel,")]
+
+
 def test_waiting_copy_counts_the_approved_publications_without_a_date() -> None:
     three = waiting_copy(3)
     assert three.body == "Tienes 3 publicaciones aprobadas esperando día y hora."
@@ -419,6 +429,14 @@ def test_waiting_copy_counts_the_approved_publications_without_a_date() -> None:
     none = waiting_copy(0)
     assert none.body == "Todavía no tienes publicaciones aprobadas."
     assert none.action == "Crear una publicación"
+    # m-25398265: all of them have their date, so «todavía no tienes» would be false
+    assert waiting_copy(0, has_approved=True).body == "No tienes publicaciones por programar."
+    repeat = waiting_copy(0, has_approved=True, can_repeat=True)
+    assert repeat.body == (
+        "No tienes publicaciones por programar. "
+        "Para repetir una, toca «Nueva publicación» y elígela."
+    )
+    assert waiting_copy(3, has_approved=True, can_repeat=True) == three
     assert EMPTY_WEEK_TITLE == "Tu semana está libre"
 
 

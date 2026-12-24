@@ -42,7 +42,6 @@ from .planner_vm import (
     EMPTY_WEEK_TITLE,
     MENU_ID_PREFIX,
     MORE_DETAILS,
-    NO_APPROVED_BODY,
     RESCHEDULE_AGAIN,
     VIEW_CALENDAR,
     VIEW_LIST,
@@ -1004,7 +1003,7 @@ def _unscheduled_panel() -> rx.Component:
                 width="100%",
             ),
             rx.vstack(
-                rx.text(NO_APPROVED_BODY, size="2", color=T.TEXT_MUTED),
+                rx.text(PlannerState.waiting_body, size="2", color=T.TEXT_MUTED),
                 rx.link(
                     rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
                     href="/create",

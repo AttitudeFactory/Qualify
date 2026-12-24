@@ -1043,8 +1043,9 @@ migration-guard pr base="main" sha="":
 architecture-guard pr base="main" sha="":
     #!/usr/bin/env bash
     set -euo pipefail
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
+    # Signals are ignored from the first one, so a second one cannot cut the removal halfway.
+    trap 'trap "" INT TERM; exit 130' INT
+    trap 'trap "" INT TERM; exit 143' TERM
     pr="{{pr}}"; base="{{base}}"; sha="{{sha}}"
     ours=AttitudeFactory/Qualify
     tests="packages/api/tests/test_module_cycles.py packages/shared/tests/test_ui_database_sanctity.py"
@@ -1101,10 +1102,12 @@ architecture-guard pr base="main" sha="":
     [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || cannot "uv.lock de $base no dice qué versión de pytest usar."
     tmp=""; pids=""
     # The tests run in the background, which ignores Ctrl-C: end them before removing the tree.
-    # Signals are ignored from here on, so a second one cannot cut the removal halfway.
+    # `jobs -p` also covers a job not yet noted in `pids`. `wait` gets the pids: without
+    # arguments, bash 5.3 can spin forever here after a signal.
     cleanup() {
       trap '' INT TERM
-      [ -z "$pids" ] || { kill $pids 2>/dev/null || true; wait 2>/dev/null || true; }
+      pids=$(jobs -p)
+      [ -z "$pids" ] || { kill $pids 2>/dev/null || true; wait $pids 2>/dev/null || true; }
       [ -z "$tmp" ] || rm -rf "$tmp"
     }
     trap cleanup EXIT
@@ -1168,7 +1171,6 @@ architecture-guard pr base="main" sha="":
         broken="$broken"$'\n'"pytest no corrió ninguna prueba de $t como se esperaba (exit $rc):"$'\n'"$(printf '%s\n' "$out" | tail -n 15)"
       fi
     done
-    pids=""
     if [ -n "$failed" ]; then
       echo "just architecture-guard: NO pasa $label: las pruebas de arquitectura FALLAN combinado con $base.$failed$broken" >&2
       echo "  $update" >&2
