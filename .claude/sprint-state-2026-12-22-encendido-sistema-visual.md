@@ -960,3 +960,9 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Luego, en los dos casos: repetir los textos en el navegador, encender (`--dry-run` primero), comprobar en producción, fusionar PR 1087 y la rama del examen, y filas en `ledger.md`.
 
 **DECISIÓN DEL FUNDADOR (2026-12-24): «Probar las 60».** El arreglo tal como está (`1977ed2fb`), hasta US$1,46. Una sola pasada; ningún ajuste después. Un texto equivocado confirmado por los dos lectores lo descarta; menos de 15 piezas abiertas, sin conclusión. Salida dada a `adc5ce35a3cf824e3`; los dos lectores a ciegas, nuevos, los lanza coordinación. A la vez, CI manual de la rama para las pruebas con base de datos.
+
+**24-dic, 02:20 · Las 60 frases (CAPAESTILO-015): YA NO PUEDE PASAR.** El arreglo actuó en 4 de 60 y hacían falta 15. El marcador solo se preguntó en 8: en 51, una etiqueta de la frase dijo «orden para nosotros» o «privada» y el producto se detuvo antes. Las pruebas de desarrollo no lo vieron porque sus etiquetas venían escritas en el caso.
+- 201 llamadas, 0 fallidas, **US$0,8768**. Libro US$6,9166. **Gasto total de la épica: US$11,28.**
+- Ajustes del programa del examen (no del producto) revisados por coordinación: subidos antes de pagar (`544793aa8`).
+- En curso: dos lectores a ciegas nuevos y, gratis con `adc5ce35a3cf824e3`, por qué se detuvo y qué haría solo la red de producción con esas mismas frases.
+- CI manual de `1977ed2fb`: en verde. No se abre PR del arreglo.
