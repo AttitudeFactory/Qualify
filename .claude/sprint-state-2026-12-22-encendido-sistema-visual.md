@@ -806,3 +806,7 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **m-25398265 · UX: no todavía, tres cambios** (enviados a `abd26dcd4c740e320`): la marca dice que suma otra fecha («Ya tiene fecha: le sumas otra», «Ya salió: la repites»); las de una sola vez llevan la misma marca y la semana no dice que no hay aprobadas; una repetible vencida sin salir vuelve a pendientes, como hoy en main. **Decisión de coordinación:** las de una sola vez vencidas siguen fuera de los contadores, como hoy. Revisión de código aún en curso.
 
 **La red (`b681349a0`): revisión de código aprobada, sin nada obligatorio** (1.917 pruebas de estilo bien, 199 omitidas; sin base de datos ni modelos reales). Límite que queda escrito en el PR: «contiene 5 % de alcohol» o «contiene 3 nueces» no se reconocen como advertencia solo por sus palabras. Para abrir el PR 1 falta el navegador (`a9244efe25626b40e`).
+
+**21:30 · Juez v2 listo para medir** (`ed660c845`, `juicio-del-mensaje-v2`; 814 pruebas sin conexión bien; marcador sin cambios). El programa deduce si el nombre está completo; el juez copia todo aquello de lo que se podría decir el mensaje y se cierra si hay más de una cosa. Va a `adc5ce35a3cf824e3`: guarda primero sus ~30 casos sin ver el juez, luego compara Haiku y Sonnet con las mismas respuestas del marcador.
+- **Decisión de coordinación, antes de esta corrida:** S08 pasa a «puede abrir», igual que S05 y S06.
+- `acbe438fe64c9ed26` sigue con la conexión, ahora sobre `b681349a0`. Las 60 ideas siguen sin abrirse.
