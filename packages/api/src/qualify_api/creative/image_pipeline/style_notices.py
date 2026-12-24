@@ -6,7 +6,7 @@ the reason itself (`style_run`'s codes, `detail`) stays for the team.
 from __future__ import annotations
 
 import re
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from qualify_creative.layer_spec.day_limits import gives_an_hour, limits_are_told
@@ -102,6 +102,17 @@ WARNING_IN_SCENE_TEXT = (
     f"{_WITHOUT}: {_WARNING_IN_SCENE}. Revisa que la publicación la diga antes de usarla, o crea "
     "otra con la advertencia en una frase aparte."
 )
+_FACT_IN_SCENE = "con ese estilo, la imagen no iba a decir lo que escribiste para tus clientes"
+_IN_ITS_OWN = "con ese mensaje en una frase corta, aparte de lo que se ve en la foto."
+FACT_IN_SCENE_TEXT = (
+    f"{_WITHOUT}: {_FACT_IN_SCENE}. Revisa que la publicación lo diga antes de usarla, o crea otra "
+    f"{_IN_ITS_OWN}"
+)
+#: The same when the publication does not say it whole either, and another notice quotes it.
+FACT_NOT_HERE_TEXT = (
+    f"{_WITHOUT}: {_FACT_IN_SCENE}, y esta tampoco lo dice completo. Puedes crear otra "
+    f"{_IN_ITS_OWN}"
+)
 _JOIN = "está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice"
 _IN_LINES = f"una frase tuya {_JOIN}"
 SENTENCE_IN_LINES_TEXT = (
@@ -190,13 +201,19 @@ _BESIDE_ITS_WARNING = (
 )
 
 
-def fallback_text(params: Mapping[str, Any] | None) -> str:
-    """The notice of one file's params, "" when it has the style or never had to."""
+def fallback_text(params: Mapping[str, Any] | None, caption: Collection[str] = ()) -> str:
+    """The notice of one file's params, "" when it has the style or never had to. `caption`: the
+    publication's text, that may say what the image does not."""
     text = _fallback_text(params)
     missing = (params or {}).get(LEFT_OUT_PARAM) or ()
     if any(entry.get(kind) for entry in missing for kind in ("warning", "product")):
         for end, beside in _BESIDE_ITS_WARNING:
             text = text.replace(end, beside)
+    if text == FACT_IN_SCENE_TEXT and any(
+        (entry.get("mixed") or entry.get("each")) and not is_told(entry, caption)
+        for entry in missing
+    ):
+        return FACT_NOT_HERE_TEXT
     # one that is told only for its «no» is for us, as both models say
     mine = (e for e in missing if e.get("text") and not (e.get("product") or e.get("for_us")))
     return WHICH_PART_TEXT if text == NOTHING_TO_TELL_TEXT and any(mine) else text
@@ -221,15 +238,18 @@ def _fallback_text(params: Mapping[str, Any] | None) -> str:
         "warning_left_out": WARNING_LEFT_OUT_TEXT,
         "warning_in_scene": WARNING_IN_SCENE_TEXT,
         "sentence_in_lines": SENTENCE_IN_LINES_TEXT,
+        "fact_in_scene": FACT_IN_SCENE_TEXT,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
         "name_and_warning": NAME_AND_WARNING_TEXT,
     }.get(code, AGAIN_TEXT)
 
 
-def style_notice(media: Iterable[Any]) -> tuple[str, str] | None:
-    """`(code, text)` of a piece made without the brand's style, one for all its images."""
+def style_notice(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple[str, str] | None:
+    """`(code, text)` of a piece made without the brand's style, one for all its images. `caption`:
+    as in `left_out_notices`, which quotes what neither says."""
+    caption = tuple(caption)
     for item in media:
-        if text := fallback_text(item.params):
+        if text := fallback_text(item.params, caption):
             return STYLE_CAUSE + str(item.params[STYLE_FALLBACK_PARAM].get("code") or ""), text
     return None
 
@@ -729,7 +749,7 @@ def kept_step(cause: str) -> str:
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
     # the same words would end the same: trying again is not offered
-    if code in ("warning_left_out", "warning_in_scene", "sentence_in_lines", "nothing_to_tell"):
+    if code in _KEPT_REASONS and code != "name_and_warning":
         return KEPT_PHOTO_STEP
     if code == "name_and_warning":
         return KEPT_NAME_AND_WARNING_STEP

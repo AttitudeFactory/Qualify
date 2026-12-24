@@ -515,7 +515,8 @@ class DraftDetail:
                 )
                 if warning.code and not (has_style and warning.code in _KIT_LOOK_WARNINGS):
                     seen.setdefault((warning.code, warning.detail), warning)
-        if notice := style_notice(self.media):  # m-25192166: made without the brand's style
+        # m-25192166: made without the brand's style
+        if notice := style_notice(self.media, self._caption):
             seen.setdefault(notice, DraftWarning(*notice))
         return tuple(seen.values())
 
@@ -525,13 +526,18 @@ class DraftDetail:
         what the owner typed, each in its own box after the warnings. None once it is published."""
         if self.published or self.status == PUBLISHED:
             return ()
+        return (*menu_notices(self.media), *left_out_notices(self.media, self._caption))
+
+    @property
+    def _caption(self) -> tuple[str, ...]:
+        """The text of the publication, as the chosen variant has it now."""
         variants = self.variants or ()
         chosen = next(
             (v for v in variants if v.id == self.selected_variant_id),
             variants[0] if variants else None,
         )
         copy = chosen and (chosen.edited_copy or chosen.copy)
-        return (*menu_notices(self.media), *left_out_notices(self.media, caption_texts(copy)))
+        return caption_texts(copy)
 
 
 @dataclass(frozen=True)

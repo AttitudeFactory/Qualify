@@ -165,11 +165,14 @@ def test_a_sentence_is_read_by_a_customer_only_if_both_say_so(writer: str, reade
     assert reading.is_copy(ADVICE) is bool(copied and not private)
     assert reading.said(typed=True) == ("" if private or copied else ADVICE)
     assert bool(reading.refusal()) is (bool(private) and {writer, reader} != {"escena"})
-    # a warning with a scene does not take the style from the piece
+    # a warning with a scene, or that one label calls private, does not take the style
     both = {writer, reader} == {"advertencia", "escena"}
-    assert reading.unplaced() == (MIXED if both else None)
+    hidden = {writer, reader} == {"advertencia", "privado"}
+    assert bool(reading.unplaced()) is (both or hidden)
+    assert (reading.unplaced() == MIXED) is both
     assert reading.to_copy([]) == ([ADVICE] if copied and not private else [])
-    assert reading.leaves_out_a_warning([]) is ("advertencia" in (writer, reader) and not both)
+    nowhere = both or hidden
+    assert reading.leaves_out_a_warning([]) is ("advertencia" in (writer, reader) and not nowhere)
 
 
 def test_a_second_answer_does_not_open_what_the_first_one_closed() -> None:
