@@ -197,7 +197,7 @@ class Server:
             env=env,
             capture_output=True,
             text=True,
-            # Against a hang only: beside other workers a slow machine needs well over 60 s.
+            # Against a hang only: a loaded machine needs well over 60 s.
             timeout=180,
             check=False,
         )
