@@ -431,6 +431,12 @@ async def schedule_plan_rows(
     return created, planned, failure
 
 
+def _set_if_changed(state: rx.State, name: str, value: object) -> None:
+    """Assign only a change: Reflex resends every assigned field, equal or not."""
+    if getattr(state, name) != value:
+        setattr(state, name, value)
+
+
 class PlannerState(rx.State):
     history_ack: str = ""
     # -- week -----------------------------------------------------------------
@@ -991,15 +997,15 @@ class PlannerState(rx.State):
     async def _load_week(self, *, quiet: bool):
         async with self:
             if not quiet:
-                self.loading = True
-            self.load_error = ""
+                _set_if_changed(self, "loading", True)
+            _set_if_changed(self, "load_error", "")
             monday_iso, connection_filter = self.monday_iso, self.connection_filter
             view_tz, tag_filter = self.view_tz, tuple(self.tag_filter)
         tenant_id = await self._tenant()
         if tenant_id is None:
             async with self:
-                self.loading = False
-                self.load_error = _NO_TENANT
+                _set_if_changed(self, "loading", False)
+                _set_if_changed(self, "load_error", _NO_TENANT)
             return
         try:
             data = await asyncio.to_thread(
@@ -1007,42 +1013,43 @@ class PlannerState(rx.State):
             )
         except PlannerError as exc:
             async with self:
-                self.loading = False
-                self.load_error = planner_error_message(exc)
+                _set_if_changed(self, "loading", False)
+                _set_if_changed(self, "load_error", planner_error_message(exc))
             return
         except Exception as exc:
             logger.error("planner load_week failed: %s", type(exc).__name__)
             async with self:
-                self.loading = False
-                self.load_error = _LOAD_FAILED
+                _set_if_changed(self, "loading", False)
+                _set_if_changed(self, "load_error", _LOAD_FAILED)
             return
         async with self:
-            self.monday_iso = data.monday_iso
-            self.today_iso = data.today_iso
-            self.week_label = data.week_label
-            self.month_label = data.month_label
-            self.tz_name = data.tz_name
-            self.days = data.days
-            self.rows = data.rows
+            _set_if_changed(self, "monday_iso", data.monday_iso)
+            _set_if_changed(self, "today_iso", data.today_iso)
+            _set_if_changed(self, "week_label", data.week_label)
+            _set_if_changed(self, "month_label", data.month_label)
+            _set_if_changed(self, "tz_name", data.tz_name)
+            _set_if_changed(self, "days", data.days)
+            _set_if_changed(self, "rows", data.rows)
             # m-25026241: forget the open groups of this week that no longer exist
-            self.open_groups = prune_open_groups(
+            open_groups = prune_open_groups(
                 self.open_groups,
                 (g.key for day in data.days for g in day.groups if g.is_group),
                 date.fromisoformat(data.monday_iso),
             )
-            self.total_events = data.total_events
-            self.unscheduled = data.unscheduled
-            self.schedulable = data.schedulable
-            self.connections = data.connections
-            self.tenant_tz = data.tenant_tz
-            self.now_hhmm = data.now_hhmm
-            self.auto_publish = data.auto_publish
-            self.season_notice = data.season_notice
-            self.tags = data.tags
-            self.campaigns = data.campaigns
+            _set_if_changed(self, "open_groups", open_groups)
+            _set_if_changed(self, "total_events", data.total_events)
+            _set_if_changed(self, "unscheduled", data.unscheduled)
+            _set_if_changed(self, "schedulable", data.schedulable)
+            _set_if_changed(self, "connections", data.connections)
+            _set_if_changed(self, "tenant_tz", data.tenant_tz)
+            _set_if_changed(self, "now_hhmm", data.now_hhmm)
+            _set_if_changed(self, "auto_publish", data.auto_publish)
+            _set_if_changed(self, "season_notice", data.season_notice)
+            _set_if_changed(self, "tags", data.tags)
+            _set_if_changed(self, "campaigns", data.campaigns)
             known = {t.id for t in data.tags}
-            self.tag_filter = [t for t in self.tag_filter if t in known]
-            self.loading = False
+            _set_if_changed(self, "tag_filter", [t for t in self.tag_filter if t in known])
+            _set_if_changed(self, "loading", False)
             # `/planner?post=<id>` (the gallery's «Asignar»): the same drawer, opened on
             # that POST once the week — and the POST list — is here. Once per id.
             wanted = self._url_post()

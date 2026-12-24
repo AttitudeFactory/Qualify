@@ -1,0 +1,300 @@
+"""m-25398453 — the Planificador's 30 s refresh sends only what changed.
+
+The real background handlers run against Reflex's own `StateProxy` over the in-memory state
+manager, so the deltas measured are the ones Reflex would emit (every `async with self`
+exit, computed vars included). `load_week` is a fake that builds FRESH equal objects."""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator, Callable
+from dataclasses import fields, replace
+from datetime import UTC, date, datetime, timedelta
+from typing import Any
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
+
+import pytest
+from reflex.istate.manager.memory import StateManagerMemory
+from reflex.istate.manager.token import BaseStateToken
+from reflex.istate.proxy import StateProxy
+from reflex.utils import format as rx_format
+from reflex_base.event.context import EventContext
+
+from . import planner_state
+from .auth_state import AuthState
+from .campaign_provider import CampaignOptionVM
+from .planner_provider import WeekData
+from .planner_state import PlannerState
+from .planner_vm import (
+    CardInput,
+    ConnectionChoiceVM,
+    PostOptionVM,
+    SeasonNoticeVM,
+    TagVM,
+    build_week,
+    month_label,
+    week_label,
+)
+
+TENANT = UUID("a0000000-0000-4000-8000-000025398453")
+ZONE = ZoneInfo("America/Caracas")
+MONDAY = date(2026, 12, 21)
+TODAY = date(2026, 12, 24)
+EVENTS = 24
+
+
+def _post(n: int, **changes: Any) -> PostOptionVM:
+    return replace(
+        PostOptionVM(
+            post_id=f"00000000-0000-4000-8000-{n:012d}",
+            title=f"Promo de la semana {n}",
+            caption_excerpt="Pide tu shawarma mixto con ensalada y bebida por un precio especial.",
+            thumbnail_url=f"/r2media/thumb-token-{n:04d}-abcdefghijklmnopqrstuvwxyz",
+            category_label="Producto",
+            approval_label="Listo para publicar",
+            approval_tone="ok",
+            detail_href=f"/creative/pieza?pieza={n}",
+            schedulable=True,
+            category="producto",
+        ),
+        **changes,
+    )
+
+
+def make_week(statuses: dict[int, str] | None = None, **overrides: Any) -> WeekData:
+    """A full week, built from scratch on every call."""
+    statuses = statuses or {}
+    tags = [TagVM(id=str(UUID(int=i)), name=f"Etiqueta {i}", color="amber") for i in (1, 2, 3)]
+    items = []
+    for n in range(EVENTS):
+        # Slots 0 and 1 of each day are one published batch (a folded group).
+        day, slot = n % 7, n // 7
+        local = datetime(2026, 12, 21 + day, 9, 0, tzinfo=ZONE) + timedelta(
+            hours=max(slot - 1, 0) * 3, minutes=min(slot, 1) * 2
+        )
+        items.append(
+            CardInput(
+                event_id=f"e{n}",
+                post_id=f"p{n}",
+                scheduled_at=local.astimezone(UTC),
+                status=statuses.get(n, "published" if slot < 2 else "scheduled"),
+                overdue=False,
+                connection_id="ig1",
+                post_title=f"Publicación {n}",
+                caption_excerpt="Ven hoy: dos por uno en ensaladas hasta las ocho de la noche.",
+                approval="approved",
+                thumbnail_url=f"/r2media/card-token-{n:04d}-abcdefghijklmnopqrstuvwxyz",
+                detail_href=f"/creative/pieza?pieza=p{n}",
+                tags=(tags[n % 3],),
+                is_publishable=True,
+            )
+        )
+    grid = build_week(
+        monday=MONDAY,
+        today=TODAY,
+        zone=ZONE,
+        items=items,
+        connections={"ig1": ("instagram", "@arepera.demo")},
+    )
+    data = WeekData(
+        monday_iso=MONDAY.isoformat(),
+        week_label=week_label(MONDAY),
+        month_label=month_label(MONDAY),
+        tz_name="America/Caracas",
+        today_iso=TODAY.isoformat(),
+        days=grid.days,
+        rows=grid.rows,
+        unscheduled=[_post(n) for n in range(100, 108)],
+        schedulable=[_post(n) for n in range(100, 130)],
+        connections=[ConnectionChoiceVM(id="ig1", label="@arepera.demo", platform="instagram")],
+        total_events=EVENTS,
+        tenant_tz="America/Caracas",
+        now_hhmm="10:00",
+        tags=tags,
+        campaigns=[CampaignOptionVM(id=f"c{i}", name=f"Navidad {i}", color="pink") for i in (1, 2)],
+        auto_publish="on",
+        season_notice=SeasonNoticeVM(
+            season_key="navidad-2026",
+            text="Navidad está cerca: crea tus stickers y videos.",
+            action_label="Crear para Navidad",
+            action_href="/brand/kit?crear=temporada",
+        ),
+    )
+    return replace(data, **overrides)
+
+
+class Session:
+    """One tab: the real handlers over Reflex's state proxy, recording each emitted delta."""
+
+    def __init__(self) -> None:
+        self.manager = StateManagerMemory()
+        self.token = str(uuid4())
+        self.deltas: list[dict[str, Any]] = []
+
+    async def _emit(self, _token: str, delta: dict[str, Any]) -> None:
+        self.deltas.append(delta)
+
+    async def _enqueue(self, _token: str, *_events: Any) -> None:
+        raise AssertionError("no event should be enqueued")
+
+    async def __aenter__(self) -> Session:
+        self._reset = EventContext.set(
+            EventContext(
+                token=self.token,
+                state_manager=self.manager,
+                enqueue_impl=self._enqueue,
+                emit_delta_impl=self._emit,
+            )
+        )
+        root = await self.manager.get_state(BaseStateToken(ident=self.token, cls=PlannerState))
+        (await root.get_state(AuthState)).session_tenant_id = str(TENANT)
+        self.state = await root.get_state(PlannerState)
+        root._clean()
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        EventContext.reset(self._reset)
+        await self.manager.close()
+
+    async def run(self, handler: Any) -> int:
+        """Run one background handler; returns the bytes of the deltas it emitted."""
+        self.deltas.clear()
+        async for _ in handler.fn(StateProxy(self.state)):
+            pass
+        return sum(len(rx_format.json_dumps(d).encode()) for d in self.deltas)
+
+    async def load(self) -> int:
+        return await self.run(PlannerState.load)
+
+    async def refresh(self) -> int:
+        return await self.run(PlannerState.refresh_week)
+
+    def sent(self) -> set[str]:
+        """The var names in the last run's deltas."""
+        return {
+            key.removesuffix("_rx_state_") for d in self.deltas for sub in d.values() for key in sub
+        }
+
+
+@pytest.fixture
+def week(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+    """What the fake `load_week` answers: `make_week(**week)`, or raises `week["fail"]`."""
+    spec: dict[str, Any] = {}
+
+    def fake_load_week(*_args: Any) -> WeekData:
+        args = dict(spec)
+        if failure := args.pop("fail", None):
+            raise failure
+        return make_week(**args)
+
+    monkeypatch.setattr(planner_state, "load_week", fake_load_week)
+    return spec
+
+
+@pytest.fixture
+async def session(week: dict[str, Any]) -> AsyncIterator[Session]:
+    async with Session() as s:
+        yield s
+
+
+async def test_an_idle_refresh_sends_almost_nothing(session: Session, week: dict[str, Any]) -> None:
+    first = await session.load()
+    assert session.state.total_events == EVENTS and len(session.state.days) == 7
+    assert session.state.loading is False and first > 10_000
+
+    week["now_hhmm"] = "10:01"
+    size = await session.refresh()
+
+    assert session.state.now_hhmm == "10:01"
+    assert size < 1024, f"{size} bytes: {sorted(session.sent())}"
+
+
+async def test_one_changed_event_reaches_the_screen(session: Session, week: dict[str, Any]) -> None:
+    await session.load()
+    week["statuses"] = {20: "published"}
+    await session.refresh()
+
+    cards = {c.event_id: c for day in session.state.days for c in day.cards}
+    assert cards["e20"].status_label == "Publicado"
+    assert "days" in session.sent()
+
+
+def _changed_days() -> list:
+    days = make_week().days
+    return [replace(days[0], title="Otro título"), *days[1:]]
+
+
+def _changed_rows() -> list:
+    rows = make_week().rows
+    return [replace(rows[0], label="otra hora"), *rows[1:]]
+
+
+CHANGES: dict[str, Callable[[], Any]] = {
+    "monday_iso": lambda: "2026-12-28",
+    "week_label": lambda: "Otra semana",
+    "month_label": lambda: "Otro mes",
+    "tz_name": lambda: "America/Bogota",
+    "today_iso": lambda: "2026-12-25",
+    "days": _changed_days,
+    "rows": _changed_rows,
+    "unscheduled": lambda: [_post(100, title="Cambió")],
+    "schedulable": lambda: [_post(100, title="Cambió")],
+    "connections": lambda: [ConnectionChoiceVM(id="ig2", label="@otra", platform="instagram")],
+    "total_events": lambda: EVENTS + 1,
+    "tenant_tz": lambda: "America/Bogota",
+    "now_hhmm": lambda: "23:59",
+    "tags": lambda: [TagVM(id="t9", name="Nueva", color="blue")],
+    "campaigns": lambda: [CampaignOptionVM(id="c9", name="Nueva", color="blue")],
+    "auto_publish": lambda: "off",
+    "season_notice": lambda: SeasonNoticeVM(),
+}
+
+
+def test_every_week_field_is_guarded() -> None:
+    assert set(CHANGES) == {f.name for f in fields(WeekData)}
+
+
+@pytest.mark.parametrize("name", sorted(CHANGES))
+async def test_a_changed_field_arrives(session: Session, week: dict[str, Any], name: str) -> None:
+    await session.load()
+    week[name] = CHANGES[name]()
+    await session.refresh()
+
+    assert session.state.get_value(name) == week[name]
+    assert name in session.sent()
+
+
+async def test_groups_and_tag_filter_are_still_pruned(
+    session: Session, week: dict[str, Any]
+) -> None:
+    await session.load()
+    group = next(g.key for day in session.state.days for g in day.groups if g.is_group)
+    tags = [t.id for t in make_week().tags]
+    session.state.open_groups = [group]
+    session.state.tag_filter = tags[:2]
+    session.state._get_root_state()._clean()
+
+    await session.refresh()
+    assert session.state.open_groups == [group] and session.state.tag_filter == tags[:2]
+    assert not {"open_groups", "tag_filter"} & session.sent()
+
+    week["statuses"] = {n: "scheduled" for n in range(EVENTS)}  # no batch is left
+    week["tags"] = make_week().tags[1:]
+    await session.refresh()
+    assert session.state.open_groups == []
+    assert session.state.tag_filter == tags[1:2]
+    assert {"open_groups", "tag_filter"} <= session.sent()
+
+
+async def test_a_good_refresh_clears_the_error_of_a_failed_one(
+    session: Session, week: dict[str, Any]
+) -> None:
+    await session.load()
+    week["fail"] = RuntimeError("db down")
+    await session.refresh()
+    assert session.state.load_error != ""
+
+    del week["fail"]
+    await session.refresh()
+    assert session.state.load_error == ""
+    assert "load_error" in session.sent()
