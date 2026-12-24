@@ -188,7 +188,7 @@ Una **campaña** es la unidad que convierte el catálogo en semanas de contenido
 
 | Día | Entrega | Verificación |
 |---|---|---|
-| Mar 6 | `packages/render/` con Remotion, `Dockerfile` y servicio `render` en `docker-compose.yml`; `just up` lo levanta; composición HelloWorld; `RemotionAdapter` por HTTP; stub primero (`MP-03`), real después (`MP-04`) | Un MP4 renderizado desde Python contra el contenedor |
+| Mar 6 | `packages/render/` con Remotion, `Dockerfile` y servicio `render` en `docker-compose.yml`; `just render-up` lo levanta; composición HelloWorld; `RemotionAdapter` por HTTP; stub primero (`MP-03`), real después (`MP-04`) | Un MP4 renderizado desde Python contra el contenedor |
 | Mié 7 | **Catálogo de producto**: pantalla mínima para crear producto con precio y subir 2 a 6 fotos; normalización con `sharp`; fotos en R2 | Fundador sube los productos reales de Bianki y Polette |
 | Mié 7 a Jue 8 | Plantilla **Promo de producto** v1 (`MP-06`): Reel + feed + historia; brand kit por props; duración desde el libreto | Tres salidas por marca, revisadas a ojo |
 | Jue 8 | Prompts v1 de los 5 ángulos por nicho; el copy del Post se genera con el prompt del nicho × ángulo y llena los puertos | Gancho, precio y CTA entran en los límites del puerto en 9 de 10 corridas |

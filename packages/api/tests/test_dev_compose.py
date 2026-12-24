@@ -48,7 +48,9 @@ def test_down_also_removes_the_on_demand_render() -> None:
 
 
 def test_render_starts_only_from_its_own_recipe() -> None:
-    assert "--profile" not in _recipe("up")
+    # Naming a service would start it too, whatever its profile.
+    assert _recipe("up").split() == ["docker", "compose", "up", "-d", "--wait"]
+    assert re.search(r"^dev: up migrate seed$", JUSTFILE, re.MULTILINE)
     render_up = _recipe("render-up").split()
     assert "--profile render up" in " ".join(render_up)
     assert render_up[-1] == "render"

@@ -29,7 +29,7 @@ just lint / fmt   # ruff check . / ruff format .
 just ci-lint      # the ruff steps of the CI `lint` job (ruff check + format --check), no sync
 just ci-test      # the CI `offline` shards in one process: offline tests + coverage per package
 just audit        # pip-audit over the lock + npm audit (packages/render) — informational
-just down         # docker compose down -v — DROPS the pgdata volume
+just down         # stops everything, render included, and DROPS the pgdata volume
 just graph-sync   # link this worktree to the CI-built code graph and download it if main moved (never `graphify update` locally)
 just graph-build [true]  # dispatch code-graph.yml now over REST (true = rebuild even if current; ~6 Actions min)
 just calendar-tick --tenant <uuid>     # QUA-111: one Planificador tick — PUBLISHES FOR REAL

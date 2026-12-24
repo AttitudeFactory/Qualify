@@ -132,7 +132,7 @@ Convención: `MP-##`. Dueños según los agentes del repo. Tamaño S/M/L.
 
 | ID | Historia | Dep. | Dueño | Tamaño |
 |---|---|---|---|---|
-| **MP-04** | Proyecto Remotion en `packages/render/` con su `Dockerfile`, y adaptador real: recibe Post + plantilla, lanza el render (`renderMedia` / `renderStill`), reporta progreso y deja las salidas en el almacenamiento del tenant. **En Docker desde la Fase 1**: servicio `render` en `docker-compose.yml`, levantado por `just up`; Fase 2 despliega la misma imagen al VPS. **Lambda no es requisito** (plan §2.3). | MP-03 | pipeline | L |
+| **MP-04** | Proyecto Remotion en `packages/render/` con su `Dockerfile`, y adaptador real: recibe Post + plantilla, lanza el render (`renderMedia` / `renderStill`), reporta progreso y deja las salidas en el almacenamiento del tenant. **En Docker desde la Fase 1**: servicio `render` en `docker-compose.yml`, levantado por `just render-up`; Fase 2 despliega la misma imagen al VPS. **Lambda no es requisito** (plan §2.3). | MP-03 | pipeline | L |
 | **MP-05** | Licencia Remotion, **resuelta en §0.1**: gratuita mientras el equipo sea de 3 personas o menos (contratistas incluidos); Automators (USD 0,01/render, piso USD 100/mes) con la cuarta persona. Queda escrita en `arquitectura.md` junto a MP-00, y el conteo de renders por corrida (video + imagen + historia = 3) entra en el modelo de costo de MP-01. | MP-00 | principal-architect | S |
 
 **Aceptación MP-04:** render de la composición de prueba desde la API en menos de 30 s, con costo real registrado.
