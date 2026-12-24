@@ -989,3 +989,7 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 
 **Revisiones de `2c629da61`: NO LISTA.** Código: 1 defecto que hay que corregir (una versión nueva falla siempre y después de pagar la foto), 3 menores y 2 detalles. UX: 6 cambios de avisos (el planificador nombra «Editar texto», que no está en ese panel). Todo va en una pasada con `acbe438fe64c9ed26`; después, segunda revisión de código y UX, navegador y PR.
 - **Dato nuevo para la decisión de Herwin:** la regla de advertencias también le quita el estilo a una advertencia que hoy sale entera y bien («El pegante es inflamable»). Se cuenta cuántas de las 4 de 50 son así y si se pueden dejar fuera.
+
+**24-dic, ~04:00 · Correcciones de las dos revisiones hechas.** `09716e890` = ofertas + avisos + correcciones, también en su propia rama `fix/m-25042550-ofertas-cortadas`; `5a50c7107` = lo mismo + regla de advertencias. Segunda revisión de código y UX y CI manual de las dos en curso.
+- **La recomendación cambia a «Solo ofertas».** Las 4 piezas normales que perderían el estilo con la regla de advertencias imprimen hoy su advertencia entera, bien y sin escena; las etiquetas no permiten distinguirlas. La regla evita 2 textos torpes (escena impresa) y quita algo que funciona. Se puede sumar después.
+- La falla de CI era un defecto del código (una oferta que faltaba con certeza salía como «quizás»), corregido; la prueba no se cambió. Falta que CI lo confirme.
