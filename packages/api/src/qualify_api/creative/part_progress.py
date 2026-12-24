@@ -61,6 +61,7 @@ from qualify_api.creative.draft_mode import draft_expired, draft_state
 from qualify_api.creative.fsm import APPROVED, DRAFTING, FAILED, GENERATED, REJECTED
 from qualify_api.creative.part_extend import continued_key, extend_is_stale, source_key
 from qualify_api.creative.part_waiting import asked_sql, holds_removal
+from qualify_api.creative.queue_dispatch import queue_on_or_off
 
 #: A part of the plan that has no child draft yet (as `parts.PLANNED`).
 PLANNED = "planned"
@@ -558,6 +559,9 @@ def read_part_progress(
             .mappings()
             .all()
         )
+    # m-25390377: with the queue off nobody would wake a waiting «Sigue a la anterior»
+    # part and no trace says it was asked: read as asked, as `remove_part` refuses it
+    queue = queue_on_or_off()
     plan = parent["plan"] if isinstance(parent["plan"], list) else []
     children = {row["part_index"]: row for row in rows}
     facts: list[PartFacts] = []
@@ -589,7 +593,7 @@ def read_part_progress(
                 has_video=bool(child["object_key"]),
                 purged=bool(child["purged"]),
                 jobs=tuple(child["jobs"] or ()),
-                asked=bool(child["asked"]),
+                asked=not queue or bool(child["asked"]),
                 removed=bool(child["removed"]),
                 video_key=child["object_key"] or None,
                 poster_key=poster_key(child["thumbnail_key"], child["preview_key"]),

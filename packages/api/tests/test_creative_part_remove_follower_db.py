@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -15,12 +16,17 @@ from qualify_creative.schemas import VideoPartPlan
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
-from qualify_api.creative.fsm import FAILED
-from qualify_api.creative.part_actions import PART_NEXT_BEING_MADE_TEXT, PartRecovery
+from qualify_api.creative.fsm import FAILED, InvalidTransition
+from qualify_api.creative.part_actions import (
+    PART_BEING_MADE_TEXT,
+    PART_NEXT_BEING_MADE_TEXT,
+    PartRecovery,
+)
 from qualify_api.creative.part_extend import EXTEND_SWITCH, DbPreviousParts
 from qualify_api.creative.part_progress import PartAction, PartState, read_part_progress
-from qualify_api.creative.parts import PartChangeRefused
+from qualify_api.creative.parts import PartChangeRefused, PartChanges, PartRemoved
 from qualify_api.creative.pipeline import CheckpointRouter, PipelineStore
+from qualify_api.creative.queue_dispatch import SWITCH
 from qualify_api.creative.service import UnknownDraft
 from qualify_api.creative.worker.pipeline import PipelinePreparation
 
@@ -75,6 +81,7 @@ class _Scene:
         create: tuple[int, ...] | None = None,
     ) -> None:
         monkeypatch.setenv(EXTEND_SWITCH, "draft")
+        monkeypatch.setenv(SWITCH, "queue")
         self.tenant, brand, self.user = _business(monkeypatch)
         _BUSINESSES.append(self.tenant)
         self.content, parts, _ = _service()
@@ -275,14 +282,16 @@ def test_a_follower_already_asked_of_the_provider_refuses_and_writes_nothing(
     assert _everything(scene) == before
 
 
-def test_with_the_queue_off_a_waiting_follower_still_holds_the_removal(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("switch", ["inline", "quue"], ids=["queue off", "misspelled switch"])
+def test_with_the_queue_off_the_screen_and_the_action_both_hold_the_removal(
+    monkeypatch: pytest.MonkeyPatch, switch: str
 ) -> None:
     """Inline generation leaves no trace and nobody would wake the follower."""
     scene = _Scene(monkeypatch, ("reference", "extend"))
     scene.fail(1)
     scene.prepare()
-    scene.recovery._parts._queue_enabled = lambda: False
+    monkeypatch.setenv(SWITCH, switch)
+    assert not scene.offered(1)
     before = _everything(scene)
     with pytest.raises(PartChangeRefused) as refused:
         scene.remove(1)
@@ -416,3 +425,115 @@ def test_another_business_cannot_remove_it(monkeypatch: pytest.MonkeyPatch) -> N
             tenant_id=other, parent_id=scene.parent, part_index=1, user_id=user
         )
     assert _everything(scene) == before
+
+
+JOBS = "SELECT count(*) FROM creative_jobs WHERE draft_id = :d"
+
+
+def _retry(scene: _Scene) -> UUID:
+    return scene.recovery.retry_part(
+        tenant_id=scene.tenant, parent_id=scene.parent, part_index=1, user_id=scene.user
+    )
+
+
+def test_a_retry_that_read_the_part_before_it_was_removed_makes_and_charges_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two tabs, two connections: «Intentar de nuevo» reads the part, «Quitar parte» takes
+    the video's lock, the retry waits for it and then finds the part removed."""
+    scene = _Scene(monkeypatch, ("reference", "reference"))
+    scene.fail(1)
+    jobs = scene.count(JOBS, 1)
+    read_done, go = Event(), Event()
+    repo = scene.content.repository
+    read, mark = repo.get_brief, repo.mark_part_removed
+
+    def read_then_pause(**kw: Any) -> Any:
+        brief = read(**kw)
+        if not read_done.is_set() and brief is not None and brief.media.part is not None:
+            read_done.set()
+            assert go.wait(timeout=30)
+        return brief
+
+    other = ThreadPoolExecutor(1)
+    monkeypatch.setattr(repo, "get_brief", read_then_pause)
+    retry = other.submit(_retry, scene)
+    assert read_done.wait(timeout=30)
+
+    def mark_while_the_retry_waits(**kw: Any) -> bool:
+        go.set()
+        with pytest.raises(TimeoutError):
+            retry.result(timeout=1)  # blocked on the video's lock
+        return mark(**kw)
+
+    monkeypatch.setattr(repo, "mark_part_removed", mark_while_the_retry_waits)
+    assert scene.remove(1) is True
+    with pytest.raises(PartRemoved):
+        retry.result(timeout=30)
+    other.shutdown()
+    assert scene.status(1) == ("failed", 1)
+    assert scene.count(CHARGES, 1) == 1
+    assert scene.count(JOBS, 1) == jobs
+
+
+def test_a_removal_during_a_retry_waits_and_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other order: the retry holds the video's lock, the removal waits and finds the
+    part being made again."""
+    scene = _Scene(monkeypatch, ("reference", "reference"))
+    scene.fail(1)
+    other = ThreadPoolExecutor(1)
+    taps: list[Any] = []
+    dispatcher = scene.content.dispatcher
+    dispatch = dispatcher.dispatch_generation
+
+    def dispatch_while_the_other_tab_removes(**kw: Any) -> None:
+        taps.append(other.submit(scene.remove, 1))
+        with pytest.raises(TimeoutError):
+            taps[0].result(timeout=1)
+        dispatch(**kw)
+
+    monkeypatch.setattr(dispatcher, "dispatch_generation", dispatch_while_the_other_tab_removes)
+    _retry(scene)
+    with pytest.raises(PartChangeRefused) as refused:
+        taps[0].result(timeout=30)
+    other.shutdown()
+    assert str(refused.value) == PART_BEING_MADE_TEXT
+    assert scene.status(1) == ("drafting", 2)
+    assert scene.count(CHARGES, 1) == 2
+    assert not scene.row(1).actions
+
+
+def test_another_version_asked_of_a_part_removed_meanwhile_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """`regenerate_part` needs no check of its own: a removed part is a failed one, and
+    the state machine refuses it before any charge."""
+    scene = _Scene(monkeypatch, ("reference", "reference"))
+    scene.fail(1)
+    parts = scene.recovery._parts
+    repo = scene.content.repository
+    read = repo.get_brief
+    removed: list[bool] = []
+
+    def read_then_the_other_tab_removes(**kw: Any) -> Any:
+        brief = read(**kw)
+        if not removed and brief is not None and brief.media.part is not None:
+            removed.append(False)
+            with ThreadPoolExecutor(1) as other:
+                removed[0] = other.submit(scene.remove, 1).result(timeout=30)
+        return brief
+
+    monkeypatch.setattr(repo, "get_brief", read_then_the_other_tab_removes)
+    jobs = scene.count(JOBS, 1)
+    with pytest.raises(InvalidTransition):
+        parts.regenerate_part(
+            tenant_id=scene.tenant,
+            parent_id=scene.parent,
+            part_index=1,
+            changes=PartChanges(),
+            user_id=scene.user,
+        )
+    assert removed == [True]
+    assert scene.status(1) == ("failed", 1)
+    assert scene.count(CHARGES, 1) == 1
+    assert scene.count(JOBS, 1) == jobs

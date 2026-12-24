@@ -69,6 +69,7 @@ from qualify_api.creative.parts import (
     PURGED_PARENT_TEXT,
     PartChangeRefused,
     PartChanges,
+    PartRemoved,
     PartsService,
     _child_brief,
     lock_parent_for_part_change,
@@ -77,6 +78,7 @@ from qualify_api.creative.parts import (
     part_changing,
     removed_part_indexes,
 )
+from qualify_api.creative.queue_dispatch import queue_on_or_off
 from qualify_api.creative.service import DraftRecord, UnknownDraft
 from qualify_api.creative.video_pipeline.local import is_local_recipe
 
@@ -546,7 +548,7 @@ class PartRecovery:
         after = _check_removable(me, facts, plan_modes)
         if after is None or after.draft_id is None or after.status != DRAFTING:
             return False
-        if not self._parts._queue_enabled():
+        if not queue_on_or_off():
             # inline generation leaves no trace of the request and wakes nothing
             raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
         take_run(session, after.draft_id)
@@ -637,13 +639,18 @@ class PartRecovery:
                 locked = session.execute(
                     text(
                         "SELECT status, revision, failure_reason, "
-                        "media_purged_at IS NOT NULL AS purged "
+                        "media_purged_at IS NOT NULL AS purged, "
+                        "part_removed_at IS NOT NULL AS removed "
                         "FROM content_drafts WHERE id = :c FOR UPDATE"
                     ),
                     {"c": child.id},
                 ).first()
                 if locked is None:
                     raise UnknownDraft(str(child.id))
+                if locked.removed:
+                    # m-25390377: «Quitar parte» committed after this part was read
+                    # (another tab): never made, nor charged, again
+                    raise PartRemoved(int(child.part_index or 0))
                 if locked.purged:  # the part's own files were purged (m-24921069)
                     raise PartChangeRefused(PURGED_PARENT_TEXT)
                 status, revision = str(locked.status), int(locked.revision)
