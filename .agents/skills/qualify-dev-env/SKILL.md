@@ -50,12 +50,46 @@ just inbox-thumbs-backfill --tenant <uuid> --connection <uuid>  # m-24852202: op
 
 The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`) publishes due, approved `calendar_events` through `PublishService`. **Locally always pass `--tenant`:** `--all-tenants` is the production discovery, and this dev database holds dozens of test tenants it would act on. Decision, guarantees and UML: `docs/automatizacion-calendario-qua111.md`.
 
-**Keeping the machine current (m-25398258).** Sessions read their agents from the MAIN checkout and every worktree uses its `.venv`, so those two must not fall behind. `dev/machine-update.py` (system `python3`, stdlib) does it:
+**Keeping the machine current (m-25398258).** Sessions read their agents from the MAIN checkout and every worktree uses the MAIN checkout's `.venv`, so those two must not fall behind. `dev/machine-update.py` (system `python3`, stdlib) does it:
 
 - SessionStart hook: one line when behind (`uv.lock`, `.claude/` or `CLAUDE.md` changed, 50+ commits, or the `.venv` does not match the lock), else silent. Commit drift is read from the local `origin/main`; the fetch and the `.venv` comparison run detached every 30 min and show up in the next session.
 - `just actualizar` (from any worktree): `merge --ff-only` on the main checkout, then `uv sync --locked --inexact` (plus `--group ml` when torch is installed), unhides the `.pth` files and checks the imports. It refuses on another branch, modified files or own commits on main. When the `.venv` will need the sync and a process is using it, nothing is touched, code included (`multiprocessing` helpers orphaned for over a day and listening on no port are only listed; without `lsof` or `/proc` it asks for `--forzar`): `--esperar` waits for short runs, `--forzar` updates anyway, nothing is killed. `--check` only reports. No migrations: once the environment is current it says when `just migrate` is pending.
 - Version backups: `.git/qualify-machine-update/versions-*.txt`; the failure message prints the rollback command.
 - Not detected: a bare `python` from an activated venv that has loaded only the standard library. A checkout older than the script has no hook yet: `git fetch origin main && git merge --ff-only --no-overwrite-ignore origin/main` once.
+
+**Worktrees.** One under `.claude/worktrees/` normally has no `.venv` of its own. Call
+`<main checkout>/.venv/bin/python -m pytest …`, `…/bin/alembic` and `…/bin/ruff` directly, with
+`PYTHONPATH=$PWD:$(ls -d $PWD/packages/*/src | paste -sd: -)`; without it the editable installs
+import the main checkout's code. `UV_PROJECT_ENVIRONMENT=<main checkout>/.venv` is allowed only
+with `uv run --no-sync` or a recipe that already passes it (`ci-lint`, `ci-test`, `e2e`), with the
+same `PYTHONPATH`. **Never `uv sync`, a plain `uv run`, or `just migrate`, `migrate-down`, `seed`,
+`test`, `test-db`, `test-db-reset`, `test-fresh`, `lint`, `fmt`, `dev` or any other recipe without `--no-sync` from a worktree:** they sync, which
+creates a `.venv` there or, with the variable, re-points the shared one to the worktree. Run
+`just up` from the main checkout only: from a worktree it starts a second stack that collides on 5432.
+
+**Renumbered migration on the dev database** (applied locally, then `main` took its number). Never
+downgrade. First merge `main` and renumber your file, and confirm the target is the local database
+(`QUALIFY_MIGRATION_DSN` unset or on localhost; never production). Then
+`alembic stamp <the down_revision your file had when you applied it>` →
+`alembic upgrade <main's head>` → apply by hand only what you changed in your migration's body →
+`alembic stamp <your new number>`. Finish with `alembic upgrade head` (it must do nothing) and
+check that `main`'s new tables exist. For `qualify_test`, recreate it with
+`<main checkout>/.venv/bin/python testing/testdb.py reset` — not `just reset`, which deletes the dev database.
+
+**R2 is production.** There is no development bucket (founder, 2026-11-06): a local `.env` with R2
+credentials points to production storage. Agents never write or delete R2 objects in local tests;
+use the fake bucket the tests use, `QUALIFY_OBJECT_STORE_DIR=<temp dir>` (every `R2ObjectStore`
+becomes that directory), set on the app and on every worker the run starts. It isolates storage
+only: Meta, Anthropic and publishing stay real.
+
+**Browser tests (`tests/e2e/`, `just e2e`, not run in CI).** Also the way to SEE a logged-in
+screen; needs Postgres and Redis up (`just up`), and `just render-up` if the test renders a piece. Prefer the app the harness boots on 3390/8390
+(fake auth, fake bucket): its fixtures (`conftest.py`) sign up a business, and `page.screenshot`
+works at phone and desktop widths. An app started any other way reads the real `.env`, so an upload
+reaches the production bucket: before setting `QUALIFY_E2E_BASE_URL`, meet the conditions in the
+docstring of `tests/e2e/conftest.py`. Ports taken by others: 3100 main checkout, 3320 worktree
+preview, 3400 preview. Reflex keeps the client token per tab: a new page is a new, logged-out
+session. Chromium: `uv run --no-sync --with playwright playwright install chromium`.
 
 Operational traps worth knowing before you touch this stack:
 

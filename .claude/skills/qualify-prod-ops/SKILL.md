@@ -20,7 +20,7 @@ relevant part before acting; this skill holds the rules around it.
 2. **Only the documented paths:** `deploy.yml` (auto per the repo variable `QUALIFY_AUTO_DEPLOY`:
    `merge`, `daily` or manual only), `gh workflow run deploy -f ref=<40-char sha>`, `just deploy`,
    `just env-push`, `just env-stage` followed by a deploy, `just edge-install`, and the remote session's rollback. Never `docker compose`
-   or edit `.env.prod` by hand on the server.
+   (except read-only `qdc`, see "Read-only diagnosis over ssh") or edit `.env.prod` by hand on the server.
 3. **A change that needs the server first** (new env var, edge proxy, volume): announce it to
    the founder and say so in the PR; auto-deploy goes off, the server is prepared, the deploy is
    run by hand, auto-deploy goes back on. Once announced, the agent may execute those steps
@@ -57,6 +57,22 @@ relevant part before acting; this skill holds the rules around it.
    measured cgroup. No-egress networking and synthetic vendors prevent paid calls.
 10. **Health review every 4 h:** read-only (`deploy-status`, `deploy-logs`, the last deploy runs);
    anything wrong is alerted to the founder. No remediation without asking.
+
+## Read-only diagnosis over ssh
+
+This grants no permission: rules 1 and 2 still hold, and any write needs the founder's yes. To
+read, use `qdc`, compose bound to the live release (`deploy/claude-server.md`), for example
+`qdc exec -T postgres psql -U qualify_owner qualify -c '<SELECT …>'`. Traps of
+`ssh qualify-prod 'bash -s' <<'EOF'`:
+
+- An `exec` that does not read its own stdin needs **`</dev/null`**, or it swallows the rest of the
+  heredoc and the later commands silently never run. Not for `psql` or `pg_restore` fed by a
+  heredoc or a dump: they would get nothing.
+- Do not pipe a long command through `tail`: if it hangs you see no output at all. Run Python with
+  `-u`.
+- A `timeout`, local or remote, ends the client and does not prove the process in the container
+  stopped: check before running it again.
+- In a local zsh loop do not name a variable `status` (read-only).
 
 ## Infrastructure watchdog (m-25377742)
 
