@@ -605,7 +605,7 @@ reset:
     p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/local-reset.py
 
 # m-25398464: the local app in safe mode (dev/safe.env), one per machine; Ctrl+C leaves no
-# process behind. Starts Postgres + Redis, never migrates. `--otra` opens a second one.
+# process behind. Starts Postgres + Redis; a worktree gets its database. `--otra`: a second one.
 # The local app, in safe mode.
 app *args:
     p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py {{args}}
