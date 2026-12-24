@@ -205,6 +205,7 @@ class PartPanelMixin(rx.State, mixin=True):
         current upload is taken: one replaced or stopped that arrives late says nothing."""
         if not self.panel_part or self._upload_for != self._upload_id(picked):
             return
+        self._upload_for = ""  # taken once: the same files picked twice share the identity
         seq, piece = self._panel_seq, self.draft_id
         room = self._photo_room()
         if not files or room <= 0:

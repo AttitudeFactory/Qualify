@@ -2933,8 +2933,8 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
 def clip_part_new_failure(tenant_id: UUID, clip_id: UUID) -> str:
     """The server's words for a part that did not come out again in the Clip's LAST new
     version ("" = none, or `QUALIFY_CLIP_AI_PARTS` off): its note is from this time when
-    the part moved after the Clip's previous version was made. An older note stays on its
-    part and says nothing about this one. Free."""
+    the part's own last version (a failed one is kept too) is newer than the Clip's previous
+    one. Not the part's `changed_at`: a 1080p final moves it. Free."""
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX  # noqa: PLC0415
     from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
 
@@ -2954,8 +2954,10 @@ def clip_part_new_failure(tenant_id: UUID, clip_id: UUID) -> str:
     since = before[-1].created_at
     for row in _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id):
         detail = row.failure_detail or ""
-        moved = row.changed_at is not None and row.changed_at > since
-        if moved and not row.removed and detail.startswith(KEPT_PREVIOUS_PREFIX):
+        if row.removed or not detail.startswith(KEPT_PREVIOUS_PREFIX):
+            continue
+        versions = repo.versions_for(tenant_id=tenant_id, draft_id=row.id)
+        if versions and versions[-1].created_at > since:
             return detail
     return ""
 

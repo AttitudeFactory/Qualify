@@ -386,9 +386,11 @@ def _clip_versions(
     versions = [
         SimpleNamespace(revision=r, created_at=_BEFORE + timedelta(hours=r - 2)) for r in revisions
     ]
+    # each part's own versions: the last one is when its note was written
+    by_draft = {row.id: [SimpleNamespace(created_at=row.failed_at)] for row in rows}
     repo = SimpleNamespace(
         get_draft=lambda **_k: SimpleNamespace(revision=3),
-        versions_for=lambda **_k: versions,
+        versions_for=lambda draft_id, **_k: by_draft.get(draft_id, versions),
     )
     monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
     monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
@@ -397,9 +399,20 @@ def _clip_versions(
     )
 
 
-def _moved(note: str | None, after_hours: float, removed: bool = False) -> Any:
-    when = _BEFORE + timedelta(hours=after_hours)
-    return SimpleNamespace(failure_detail=note, changed_at=when, removed=removed)
+def _moved(
+    note: str | None, after_hours: float, removed: bool = False, final_hours: float | None = None
+) -> Any:
+    """A part whose last version is `after_hours` from the Clip's previous one; `final_hours`:
+    its 1080p final ended then, which moves only its `changed_at`."""
+    failed_at = _BEFORE + timedelta(hours=after_hours)
+    changed_at = failed_at if final_hours is None else _BEFORE + timedelta(hours=final_hours)
+    return SimpleNamespace(
+        id=object(),
+        failure_detail=note,
+        failed_at=failed_at,
+        changed_at=changed_at,
+        removed=removed,
+    )
 
 
 @pytest.mark.parametrize(
@@ -407,6 +420,8 @@ def _moved(note: str | None, after_hours: float, removed: bool = False) -> Any:
     [
         ((_moved(_NOTE, 0.5),), (1, 2, 3), _NOTE),  # failed this time, however early
         ((_moved(_OLD_NOTE, -0.5),), (1, 2, 3), ""),  # an old note on another part
+        # its 1080p final ended since, and another change came out: the note is still old
+        ((_moved(_OLD_NOTE, -0.5, final_hours=0.5), _moved(None, 0.7)), (1, 2, 3), ""),
         ((_moved(_OLD_NOTE, -0.5), _moved(_NOTE, 0.5)), (1, 2, 3), _NOTE),
         ((_moved("otra cosa", 0.5), _moved(None, 0.5)), (1, 2, 3), ""),
         ((_moved(_NOTE, 0.5, removed=True),), (1, 2, 3), ""),
@@ -578,6 +593,17 @@ def test_a_choice_refused_whole_uploads_nothing(world: _World) -> None:
     state = _opened()
     ClipMadeEditState.begin_upload.fn(state, [])
     assert not state.uploading and state.photo_status == ""
+
+
+def test_the_same_photo_picked_twice_is_added_once(world: _World, storage: list[str]) -> None:
+    state = _opened()
+    _begin(state, _upload("a.jpg"))
+    _begin(state, _upload("a.jpg"))
+    _arrive(state, _upload("a.jpg"))
+    assert not state.uploading
+    _arrive(state, _upload("a.jpg"))
+    assert storage == ["a.jpg"] and len(state.selected) == 2 and not state.uploading
+    assert state.photo_status == vm.PHOTO_ADDED
 
 
 def test_a_replaced_upload_that_ends_late_leaves_the_new_one_going(
