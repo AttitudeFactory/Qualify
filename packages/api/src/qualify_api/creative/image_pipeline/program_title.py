@@ -22,12 +22,17 @@ PROGRAM_TITLE_SUFFIX = "+titulo-del-programa"
 #: the words of a name that keep no capital in the middle of it
 _JOINERS = frozenset("a al con de del e el en la las los o para por sin u y".split())
 _WORD = re.compile(r"[^\W\d_]+")
+#: a Roman numeral from I to MMMCMXCIX, correctly written
+_ROMAN = re.compile(r"M{0,3}(?:CM|CD|D?C{0,3})(?:XC|XL|L?X{0,3})(?:IX|IV|V?I{0,3})")
+#: numerals that in the name of a business or a product are likelier a word or a name
+_NOT_ROMAN = frozenset("MI DI LI LIV MIX".split())
 
 
 def as_a_title(name: str) -> str:
     """A saved name as a title writes it: one all in capitals, with only its initials in capitals
     («TALLER ANDINO», «PAN DE CASA» -> «Taller Andino», «Pan de Casa»). What has no vowels, and a
-    whole name of up to three letters, are initials already («JM», «BBQ», «JM Joyería»)."""
+    whole name of up to three letters, are initials already («JM», «BBQ», «JM Joyería»). A Roman
+    numeral of two letters or more after the first word stays as it is («Juan Pablo II»)."""
     if not name.isupper() or sum(map(str.isalpha, name)) <= 3:
         return name
 
@@ -37,6 +42,9 @@ def as_a_title(name: str) -> str:
             return word.lower()
         if len(word) == 1 and before[-1:] in ("'", "’") and before[:-1][-1:].isalpha():
             return word.lower()  # «MARY'S»
+        if len(word) > 1 and word not in _NOT_ROMAN and _ROMAN.fullmatch(word):
+            if _WORD.search(before):
+                return word
         return word.capitalize() if re.search("[AEIOUÁÉÍÓÚÜ]", word) else word
 
     return _WORD.sub(written, name)

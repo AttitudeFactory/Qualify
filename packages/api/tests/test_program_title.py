@@ -41,3 +41,29 @@ def test_the_titles_of_the_program_have_them_too() -> None:
         "Les contamos",
         "Pan de Casa",
     ]
+
+
+@pytest.mark.parametrize(
+    ("saved", "written"),
+    [
+        ("JUAN PABLO II", "Juan Pablo II"),
+        ("CAFÉ XXI", "Café XXI"),
+        ("TALLER III", "Taller III"),
+        ("TORRE VI", "Torre VI"),  # «VI» is kept as a numeral
+        # likelier a word or a name: a capital initial
+        ("PAN DE MI CASA", "Pan de Mi Casa"),
+        ("PASTAS DI ROMA", "Pastas Di Roma"),
+        ("COCINA LI", "Cocina Li"),
+        ("JOYAS LIV", "Joyas Liv"),
+        ("DULCE MIX", "Dulce Mix"),
+        ("PAN DE MIL HOJAS", "Pan de Mil Hojas"),  # no numeral
+        ("CAFÉ IIII", "Café Iiii"),  # nor this one, badly written
+        ("XI JARDINES", "Xi Jardines"),  # the first word is as before
+    ],
+)
+def test_a_roman_numeral_after_the_first_word_stays(saved: str, written: str) -> None:
+    assert as_a_title(saved) == written
+
+
+def test_a_name_not_all_in_capitals_is_left_as_it_is() -> None:
+    assert as_a_title("Juan Pablo Ii y el mix") == "Juan Pablo Ii y el mix"
