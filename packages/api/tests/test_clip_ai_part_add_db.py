@@ -63,6 +63,7 @@ def test_a_new_part_is_written_in_one_go_and_the_same_tap_twice_once(
     made, key = _made_clip(world)
     actions = world["actions"]
     assert actions.can_add_part(tenant_id=tenant, clip_id=made.clip_id)
+    assert actions.add_part_offer(tenant_id=uuid4(), clip_id=made.clip_id) is None  # RLS
     args: dict[str, Any] = {
         "tenant_id": tenant,
         "user_id": user,
