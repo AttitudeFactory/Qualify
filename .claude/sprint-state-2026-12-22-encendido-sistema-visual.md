@@ -800,3 +800,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **Cambio hecho por coordinación después de ver el resultado:** seis de las diez (S05, S06, S09, S10, S32, S34) dicen lo que escribió el dueño y pasan a «puede abrir». S02, S12, S14 y S33 siguen siendo fallas. La corrida 1 conserva su veredicto.
 - **Sigue:** rediseño solo del juez (`acbe438fe64c9ed26`), comparación Haiku/Sonnet con ~30 casos nuevos de desarrollo (`adc5ce35a3cf824e3`), después las 60 sin ver (US$0,82–1,22; mínimo 15 abiertas) y el examen.
 - Tiempo medido: 5,0 s de mediana y 8,8 el más lento por frase consultada.
+
+**m-25398265 construida** (`7ff91a5ec`, `fix/m-25398265-ya-programadas`; 1.061 pruebas sin conexión bien). Regla única en `PlannerService.list_unscheduled`: pendiente solo hasta tener su primera fecha; si esa única fecha se cancela o falla, vuelve a estarlo. Se puede repetir desde «Nueva publicación», «Aprobados» y «Volver a programar». En revisión: código (revisor, opus) y UX. Falta el navegador a 320 px y el PR.
