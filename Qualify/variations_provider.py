@@ -32,6 +32,7 @@ from qualify_creative.angles import DEFAULT_ANGLE_COUNT, AnglePreset
 from qualify_creative.render.client import RemotionRenderClient
 from qualify_creative.render.registry import TemplateRegistry
 
+from .creative_provider import clip_final_video
 from .creative_vm import VideoDraftVM, video_draft_vm
 from .r2_media import is_r2_key, issue_view_path
 from .variations_vm import (
@@ -357,7 +358,8 @@ def approve_variation_angle(
     )
     params = [item.params for item in getattr(detail, "media", None) or ()]
     approved = getattr(detail, "status", "") == "approved"
-    return video_draft_vm(
+    final = clip_final_video(tenant_id, getattr(detail, "id", None), params, approved=approved)
+    return final or video_draft_vm(
         *draft_summary(params, approved=approved),
         still_rendering=draft_rendering(params),
         approved=approved,

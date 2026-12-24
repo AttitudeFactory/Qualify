@@ -166,11 +166,13 @@ from .catalog_vm import (
 )
 from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
+    CLIP_FINAL_POLL_WINDOW_SECONDS,
     FINAL_POLL_WINDOW_SECONDS,
     TRIM_CAP,
     TRIM_MOVED,
     TRIM_OTHER,
     TRIM_UNSAVED_TEXT,
+    ClipApprovalFacts,
     ClipPlacementRead,
     PartsPreviewsShort,
     TrimOutcome,
@@ -188,6 +190,7 @@ from .creative_provider import (
     cancel_draft_queue,
     catalog_products,
     clip_ai_parts_read,
+    clip_approval_facts,
     clip_avatar_kinds,
     clip_avatar_reads,
     clip_part_new_failure,
@@ -252,6 +255,8 @@ from .creative_vm import (
     SHORT_ADVICE_SIMPLER,
     TO_APPROVE_TITLE,
     VIDEO_DRAFT,
+    VIDEO_NOTICE_ID,
+    VIDEO_RETRY_ID,
     VIDEO_TOO_LONG,
     VIDEO_TYPE_LABELS,
     CopyVariantVM,
@@ -1495,8 +1500,12 @@ _POLL_CAP_SECONDS = 5.0
 _POLL_BUDGET_SECONDS = 300.0
 #: m-24820142: a 1080p final is polled every few seconds, until it is settled or turns
 #: retryable (`creative_provider.FINAL_POLL_WINDOW_SECONDS`: past the stale threshold).
+#: A Clip's finals take longer (`CLIP_FINAL_POLL_WINDOW_SECONDS`), watched less often
+#: after the first window.
 _FINAL_POLL_SECONDS = 5.0
 _FINAL_POLL_BUDGET_SECONDS = float(FINAL_POLL_WINDOW_SECONDS)
+_CLIP_FINAL_POLL_BUDGET_SECONDS = float(CLIP_FINAL_POLL_WINDOW_SECONDS)
+_CLIP_FINAL_POLL_SLOW_SECONDS = 30.0
 
 #: The generation stages the progress indicator names (§6.4: a real per-stage
 #: indicator, not a blind spinner). The MVP pipeline generates copy, then verifies.
@@ -20392,6 +20401,7 @@ class CreativeState(StyleGate, rx.State):
             self._edit_revision = None
             self.image_text_position = -1
             self.image_text_saving = False
+            self.approve_ai_parts = self.approve_trimmed = False  # the other piece's
         elif not self.image_text_saving and all(
             s.position != self.image_text_position for s in vm.image_texts
         ):
@@ -20658,6 +20668,7 @@ class CreativeState(StyleGate, rx.State):
             self.poll_timed_out = False
             self.edit_mode = False
             self.just_approved = False
+            self.retrying_final = False  # a restart mid-retry left it on
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
         if draft_id is None:
@@ -21110,6 +21121,10 @@ class CreativeState(StyleGate, rx.State):
     #: (b)): «Al aprobar usas 10 de tus 40 segundos de video del mes. Te quedarían 30.»
     approve_videos_text: str = ""
     approve_videos_short: bool = False
+    #: A Clip that can be approved: it plays AI parts whose finals approving starts, and a
+    #: trimmed AI part is still charged whole (`clip_approval_facts`).
+    approve_ai_parts: bool = False
+    approve_trimmed: bool = False
 
     async def _load_approval_videos(
         self, tenant_id: UUID, draft_id: UUID, version_id: UUID | None = None
@@ -21121,9 +21136,27 @@ class CreativeState(StyleGate, rx.State):
         except Exception as exc:  # noqa: BLE001 — the service still refuses what it cannot pay
             logger.warning("approval videos unreadable: %s", type(exc).__name__)
             quote = None
+        facts = ClipApprovalFacts()
+        async with self:
+            draft = getattr(self, "draft", None)
+            # read only for a Clip that can be approved as it is shown (a previous version too)
+            is_clip = (
+                draft is not None
+                and draft.draft_id == str(draft_id)
+                and draft.kind == "clip"
+                and draft.can_approve
+            )
+        if is_clip:
+            try:
+                facts = await asyncio.to_thread(
+                    clip_approval_facts, tenant_id, draft_id, *([version_id] if version_id else [])
+                )
+            except Exception as exc:  # noqa: BLE001 — two extra lines, never the approval
+                logger.warning("clip approval facts unreadable: %s", type(exc).__name__)
         async with self:
             if self._moved_on(draft_id):
                 return
+            self.approve_ai_parts, self.approve_trimmed = facts.ai_parts, facts.trimmed
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
                 return
@@ -21425,45 +21458,52 @@ class CreativeState(StyleGate, rx.State):
         if should_poll:
             yield CreativeState.poll_draft
 
+    #: «Intentar de nuevo» is on its way: the button shows it and a second tap does nothing.
+    retrying_final: bool = False
+
     @rx.event(background=True)
     @_shows_action_error
     async def retry_final_render(self) -> AsyncIterator[rx.event.EventSpec]:
         """«Reintentar video final» (m-24820142): order again a final that failed."""
         async with self:
+            if self.retrying_final:
+                return
             self.action_error = ""
             draft_uuid = self._route_draft_id()
-        if draft_uuid is None:
-            return
-        ids = await self._session_ids()
-        if ids is None:
-            async with self:
-                self.action_error = _NO_SESSION
-            return
-        tenant_id, _, _ = ids
+            if draft_uuid is None:
+                return
+            self.retrying_final = True
+        vm, error = None, ""
         try:
-            vm = await asyncio.to_thread(retry_final, tenant_id, draft_uuid)
+            ids = await self._session_ids()
+            if ids is None:
+                error = _NO_SESSION
+            else:
+                vm = await asyncio.to_thread(retry_final, ids[0], draft_uuid)
         except UnknownDraft:
-            async with self:
-                self.action_error = _DRAFT_GONE
-            return
+            error = _DRAFT_GONE
         except InvalidTransition:
-            async with self:
-                self.action_error = (
-                    "Primero aprueba la publicación; después preparamos el video final."
-                )
-            return
+            error = "Primero aprueba la publicación; después preparamos el video final."
         except DraftExpired as exc:
-            async with self:
-                self.action_error = exc.detail
-            return
+            error = exc.detail
         except SQLAlchemyError as exc:
             logger.error("final retry failed: %s", type(exc).__name__)
+            error = _DB_ERROR
+        finally:
             async with self:
-                self.action_error = _DB_ERROR
-            return
+                self.retrying_final = False
+        rendering = False
         async with self:
-            self._apply_detail(vm)
-            rendering = self._starts_final_poll(vm)
+            if vm is None:
+                self.action_error = error
+            else:
+                self._apply_detail(vm)
+                rendering = self._starts_final_poll(vm)
+        # the button was disabled while it worked, and may be gone: the focus stays here
+        button = vm is None or vm.video_draft.can_retry
+        yield rx.call_script(
+            clip_refs_vm.focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID)
+        )
         if rendering:
             yield CreativeState.poll_final
 
@@ -21504,11 +21544,18 @@ class CreativeState(StyleGate, rx.State):
         started = time.monotonic()
         try:
             while True:
-                await asyncio.sleep(_FINAL_POLL_SECONDS)
-                last_tick = time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
+                clip = shown is not None and shown.clip_final
+                slow = clip and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
+                await asyncio.sleep(_CLIP_FINAL_POLL_SLOW_SECONDS if slow else _FINAL_POLL_SECONDS)
+                budget = _CLIP_FINAL_POLL_BUDGET_SECONDS if clip else _FINAL_POLL_BUDGET_SECONDS
+                last_tick = time.monotonic() - started >= budget
                 async with self:
                     if not self._final_poll_on_screen(polling_id):
                         return  # another piece is on screen, or another poll took over
+                    # a Clip's long watch also stops when the owner goes elsewhere (the
+                    # piece stays loaded there); opening it again starts it again
+                    if clip and self.router.url.path.rstrip("/") != f"/drafts/{polling_id}":
+                        return
                 try:
                     if os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "inline") == "queue":
                         queue = await asyncio.to_thread(draft_queue, tenant_id, draft_id)
@@ -21558,7 +21605,11 @@ class CreativeState(StyleGate, rx.State):
                         self.approved_note = note
                     yield rx.toast.success(FINAL_READY_TEXT if ready else FINAL_READY_NOT_READY)
                 elif step == FINAL_POLL_FAILED:
-                    yield rx.toast.error("No pudimos generar el video final. Puedes reintentarlo.")
+                    yield rx.toast.error(
+                        video.note
+                        if video.clip_final
+                        else "No pudimos generar el video final. Puedes reintentarlo."
+                    )
                 return
         finally:
             async with self:

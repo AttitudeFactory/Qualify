@@ -595,6 +595,9 @@ def _card_input(
         scheduled_at=event.scheduled_at,
         status=event.status,
         final_state=final_status,
+        final_badge=video.badge if video is not None and video.clip_final else "",
+        final_tone=video.tone if video is not None and video.clip_final else "",
+        final_note=video.note if video is not None and video.clip_final else "",
         overdue=planned.overdue_unapproved
         or (
             bool(final_status)
