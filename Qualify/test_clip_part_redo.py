@@ -611,14 +611,25 @@ def test_the_same_photo_picked_twice_is_added_once(world: _World, storage: list[
     assert state.photo_status == vm.PHOTO_ADDED
 
 
-def test_a_replaced_upload_that_ends_late_leaves_the_new_one_going(
+def test_a_choice_made_while_one_goes_up_does_not_replace_it(
     world: _World, storage: list[str]
 ) -> None:
     state = _opened()
     _begin(state, _upload("a.jpg"))
+    _begin(state, _upload("b.jpg"))  # the browser discards it: nothing of it ever arrives
+    ClipMadeEditState.begin_upload.fn(state, [])
+    assert state.uploading and state.submit_reason == vm.UPLOAD_WAIT
+    _arrive(state, _upload("a.jpg"))
+    assert not state.uploading and storage == ["a.jpg"]
+
+
+def test_after_stopping_another_choice_goes_up(world: _World, storage: list[str]) -> None:
+    state = _opened()
+    _begin(state, _upload("a.jpg"))
+    ClipMadeEditState.stop_upload.fn(state)
     _begin(state, _upload("b.jpg"))
     _arrive(state, _upload("a.jpg"))
-    assert state.uploading and storage == [] and state.submit_reason == vm.UPLOAD_WAIT
+    assert state.uploading and storage == []
     _arrive(state, _upload("b.jpg"))
     assert not state.uploading and storage == ["b.jpg"]
 
@@ -1016,24 +1027,50 @@ def _zone(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return seen
 
 
-def test_a_new_choice_waits_for_the_old_upload_to_free_the_controller(
+def test_the_picker_and_the_drop_are_off_while_a_photo_goes_up(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    cancel, begin, upload = _zone(monkeypatch)["on_drop"]
-    js = str(format.format_event(cancel))
-    assert "__upload_controllers_q-made-redo-upload" in js and "setTimeout(done, 10)" in js
-    assert "(() => null)" in js  # with a callback the queue waits for it
+    zone = _zone(monkeypatch)
+    assert "uploading" in str(zone["disabled"])
+    begin, upload = zone["on_drop"]
     assert begin.handler.fn.__name__ == "begin_upload"
     assert upload.client_handler_name == "uploadFiles"
+
+
+def _unmounts(component: Any) -> list[str]:
+    """What runs when each part of `component` leaves the screen."""
+    found = [
+        str(format.format_prop(chain))
+        for name, chain in component.event_triggers.items()
+        if name == "on_unmount"
+    ]
+    return found + [js for child in component.children for js in _unmounts(child)]
+
+
+def test_stopping_stays_on_and_gives_the_focus_back() -> None:
+    fields = change_fields(ClipMadeEditState, "q-made-redo-upload")
+    js = str(fields)
+    stop = js.index(json.dumps(vm.UPLOAD_STOP))
+    button = js[js.rindex("jsx(RadixThemesButton", 0, stop) : stop]
+    assert "disabled" not in button and "stop_upload" in button
+    (focus,) = _unmounts(fields)  # «Dejar de subir» gone: the upload ended or was stopped
+    assert "q-made-redo-upload-pick" in focus and "document.activeElement" in focus
+
+
+@pytest.mark.parametrize(
+    ("panel", "upload_id"),
+    [
+        (lambda: view._redo_panel(), "q-made-redo-upload"),
+        (lambda: wait_view._panel(ClipPartsWaitState.rows[0]), "q-clip-parts-upload"),
+    ],
+)
+def test_a_closed_panel_drops_its_upload(panel: Any, upload_id: str) -> None:
+    assert any(f"__upload_controllers_{upload_id}" in js for js in _unmounts(panel()))
 
 
 def test_a_refused_file_sends_its_name_and_codes_only(monkeypatch: pytest.MonkeyPatch) -> None:
     sent = str(format.format_event(_zone(monkeypatch)["on_drop_rejected"]))
     assert "r.file?.name ?? r.file?.path" in sent and "({code: e.code})" in sent
-
-
-def test_the_refusal_is_sent_after_the_upload_left(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _zone(monkeypatch)["on_drop_rejected"].event_actions == {"debounce": 50}
 
 
 def test_only_refused_files_still_say_why(world: _World) -> None:

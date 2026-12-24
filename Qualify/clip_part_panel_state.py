@@ -173,8 +173,10 @@ class PartPanelMixin(rx.State, mixin=True):
     @rx.event
     def begin_upload(self, picked: list[dict[str, Any]]) -> None:
         """Files were picked (`picked`: the ones the browser accepted): remember which
-        upload is the current one. None accepted: nothing goes up."""
-        if not self.panel_part:
+        upload is the current one. None accepted: nothing goes up. While one is going up
+        another choice is left out (the screen turns the picker off a moment later): the
+        browser discards it, so the current one must stay."""
+        if not self.panel_part or self.uploading:
             return
         self.photo_error = ""
         self.rejected_note = ""

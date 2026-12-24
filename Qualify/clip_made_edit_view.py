@@ -240,6 +240,8 @@ def _redo_panel() -> rx.Component:
         spacing="3",
         width="100%",
         align_items="start",
+        # an upload of a closed panel goes on: the next one under this id would be discarded
+        on_unmount=rx.cancel_upload("q-made-redo-upload"),
     )
 
 

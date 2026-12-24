@@ -5,6 +5,7 @@ Only the design system (`Qualify/ui/`); one `aria-live="polite"` region.
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import reflex as rx
@@ -190,35 +191,32 @@ def rejected_files() -> rx.Var:
     )
 
 
-def cancel_and_free(upload_id: str) -> rx.event.EventSpec:
-    """`rx.cancel_upload` that ends once the upload's controller is gone. Reflex drops it in a
-    `finally`, a moment after the abort: an upload chained right behind is discarded as
-    «already in progress». Deleting it by hand would let that late `finally` delete the next
-    one's. The queue waits for a script only when it has a callback (`[]`: does nothing).
-    Half a second at most."""
-    ref = rx.Var(f"__upload_controllers_{upload_id}")._as_ref()
-    return rx.run_script(
-        rx.Var(
-            f"(async () => {{ {ref}?.abort(); "
-            f"for (let i = 0; i < 50 && {ref}; i++) "
-            "await new Promise((done) => setTimeout(done, 10)); })()"
-        ),
-        callback=[],
+def _focus_picker_if_lost(pick_id: str) -> rx.event.EventSpec:
+    """For when «Dejar de subir» leaves the screen (the upload ended or was stopped): a focus
+    left nowhere goes back to «Subir fotos», on again by then."""
+    return rx.call_script(
+        "requestAnimationFrame(() => { const at = document.activeElement; "
+        "if (!at || at === document.body || at.disabled) "
+        f"document.getElementById({json.dumps(pick_id)})?.focus({{preventScroll: true}}); }})"
     )
 
 
 def _upload(state: Any, upload_id: str) -> rx.Component:
     """«Subir fotos»: the button opens the picker; what was picked goes up and is chosen.
     The browser refuses what is not a photo or is too heavy and says which; the rest goes
-    up, and the server checks it again. Never disabled while busy: an upload the network
-    cut never reaches its handler, so a new choice aborts it first and «Dejar de subir»
-    stops it. A refusal is announced (`role="alert"`), never focused too."""
+    up, and the server checks it again. While one goes up the button and the drop are off:
+    Reflex takes one upload at a time under an id, and discards a second one. The way out
+    is «Dejar de subir», always on: an upload the network cut never reaches its handler.
+    A refusal is announced (`role="alert"`), never focused too."""
+    pick_id = upload_id + "-pick"
     return rx.vstack(
         dropzone(
             rx.button(
                 rx.icon("upload", size=15),
                 vm.UPLOAD_LABEL,
+                id=pick_id,
                 type="button",
+                disabled=state.uploading,
                 variant="soft",
                 color_scheme="gray",
                 min_height="44px",
@@ -230,14 +228,12 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
             max_size=PHOTO_MAX_BYTES,
             multiple=True,
             no_keyboard=True,
+            disabled=state.uploading,
             on_drop=[
-                cancel_and_free(upload_id),
                 state.begin_upload(picked_files()),
                 state.upload_photos(rx.upload_files(upload_id=upload_id), picked_files()),
             ],
-            # late on purpose: it arrives with `on_drop`, and an event sent at once drains the
-            # queue while `cancel_and_free` waits, so the upload goes before the controller is free
-            on_drop_rejected=state.reject_photos(rejected_files()).debounce(50),
+            on_drop_rejected=state.reject_photos(rejected_files()),
             variant="bare",
         ),
         # one live region, always mounted: only its words change
@@ -256,6 +252,7 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
                 ),
                 spacing="1",
                 align_items="start",
+                on_unmount=_focus_picker_if_lost(pick_id),
             ),
         ),
         rx.box(
@@ -400,6 +397,8 @@ def _panel(row: rx.Var) -> rx.Component:
         spacing="3",
         width="100%",
         align_items="start",
+        # an upload of a closed panel goes on: the next one under this id would be discarded
+        on_unmount=rx.cancel_upload("q-clip-parts-upload"),
     )
 
 
