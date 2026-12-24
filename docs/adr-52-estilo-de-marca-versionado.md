@@ -660,6 +660,8 @@ lo que sigue es *(nuestro)*.
   Ahí dos palabras cuentan como la misma si empiezan por las mismas cuatro letras («debe» y «deben», «Pedro» y «Pedrito»),
   aunque a veces se rechace un título bueno, que solo cuesta una corrección. El nombre exacto del producto o del negocio
   sí puede ser el título aunque comparta una palabra con la frase («Pan de Casa»).
+  **El aviso** dice que nos pareció privado y pide revisar el texto de la publicación; si ese texto ya lo dice con las mismas
+  palabras, pide quitarlo. Un encargo se avisa como los demás encargos.
 
   **Tiempo:** el límite de cada llamada es de 12 s **por cada fase de la red** (esperar turno, conectar, que tiene 5 s, enviar y recibir),
   sin reintentos: una que sea lenta en todas puede tardar unos 41 s. No se pregunta si a la pieza no le quedarían 110 s para

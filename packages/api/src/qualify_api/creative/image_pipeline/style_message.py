@@ -523,6 +523,19 @@ def secret_in(document: Any) -> str:
     return str(document.get("sentence") or "") if {_OURS, _PRIVATE} & said else ""
 
 
+def private_in(found: Message) -> tuple[str, ...]:
+    """The parts of the sentence of `secret_in` that the judge says are private, as the owner wrote
+    them; () when it is only an order to us."""
+    if not secret_in(found.as_document()):
+        return ()
+    cut = cut_of(found.sentence, found.name, found.message)
+    left = found.verdict["fuera"]
+    said = [found.message] if found.verdict.get("mensaje") == _PRIVATE else []
+    if isinstance(cut, Cut):
+        said += [one for i, one in enumerate(cut.dropped) if left.get(_fragment(i)) == _PRIVATE]
+    return tuple(said) or ((found.sentence,) if _PRIVATE in left.values() else ())
+
+
 def closes(document: Mapping[str, Any] | None) -> bool:
     """Whether a decision takes the sentence out of the piece."""
     return bool(document) and document.get("outcome") in (TODAYS, KEEPS)
@@ -590,7 +603,8 @@ def read_with(
     )
     # the writer may still name the person, as in any other piece
     known = reading.known | (stated_words(found.name) if unnamed and not secret else set())
-    return replace(reading, groups=(theme, whole), known=known, unnamed=unnamed, secret=secret)
+    reading = replace(reading, groups=(theme, whole), known=known, unnamed=unnamed)
+    return replace(reading, secret=secret, private=private_in(found))
 
 
 def _opened(found: Message) -> tuple[Group, ...] | None:

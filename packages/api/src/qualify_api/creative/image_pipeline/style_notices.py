@@ -10,6 +10,7 @@ from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 from qualify_creative.layer_spec.day_limits import gives_an_hour, limits_are_told
+from qualify_creative.layer_spec.text_rules import tokens
 from qualify_creative.render.brand_still import TEMPLATE_ID
 
 from qualify_api.creative.image_pipeline.style_line_breaks import is_in_doubt, limits
@@ -35,11 +36,12 @@ WARNINGS_PARAM = "layer_warnings"
 #: that nobody can print for how it is written; `mixed`, a scene with something else, and what is
 #: not the scene in it ("": nobody knows); `perhaps`, a warning for one model and an order to us or
 #: something private for the other; `for_us`, one that the models took for an order or a scene and
-#: is quoted only for its «no»; `agreed` and `rest`, what both models say is for the customer of a
-#: sentence that they read differently, and the others of its clauses, with `image`, the sentence of
-#: the image that has the first when it does (`style_units.not_told`). Of a piece without the style
-#: (`todays`, `style_missed`): the same, only of what is for a customer, and with `unread` any
-#: sentence that no model read.
+#: is quoted only for its «no», or that the judge did (`style_message`); `private`, one with
+#: something that the judge took for private, and which parts; `agreed` and `rest`, what both
+#: models say is for the customer of a sentence that they read differently, and the others of its
+#: clauses, with `image`, the sentence of the image that has the first when it does
+#: (`style_units.not_told`). Of a piece without the style (`todays`, `style_missed`): the same, only
+#: of what is for a customer, and with `unread` any sentence that no model read.
 LEFT_OUT_PARAM = "layer_left_out"
 #: What the images of a piece say, only when one of them left out the owner's days (`"days"` in its
 #: entry, m-25397970): their notice goes once any of them, or the caption, says the same hours.
@@ -215,14 +217,31 @@ def fallback_text(params: Mapping[str, Any] | None, caption: Collection[str] = (
         for end, beside in _BESIDE_ITS_WARNING:
             text = text.replace(end, beside)
     if text.startswith(f"{_WITHOUT}: {_FACT_IN_SCENE}. ") and any(
-        (entry.get("mixed") or entry.get("each")) and not is_told(entry, caption)
-        for entry in missing
+        _asked_to_add(entry) and not is_told(entry, caption) for entry in missing
     ):
         here = text.endswith(_FROM_THE_PHOTO)
         return FACT_NOT_HERE_TEXT if here else FACT_NOT_HERE_TEXT.replace(_FROM_THE_PHOTO, ".")
     # one that is told only for its «no» is for us, as both models say
-    mine = (e for e in missing if e.get("text") and not (e.get("product") or e.get("for_us")))
+    ours = ("product", "for_us", "private")
+    mine = (e for e in missing if e.get("text") and not any(map(e.get, ours)))
     return WHICH_PART_TEXT if text == NOTHING_TO_TELL_TEXT and any(mine) else text
+
+
+def _is_theirs(entry: Mapping[str, Any]) -> bool:
+    """Whether what a piece without the style lost of a sentence is surely for their customers."""
+    return bool(entry.get("mixed") or entry.get("each") or not asks_for_the_photo(entry["text"]))
+
+
+#: the entries that have a box with other words
+_OTHER_BOXES = ("private", "for_us", "product", "warning", "unread", "perhaps", "image", "days")
+
+
+def _asked_to_add(entry: Mapping[str, Any]) -> bool:
+    """Whether another box asks to add it to the publication (`_typed_left_out`), and so says that
+    it is not there."""
+    if any(map(entry.get, _OTHER_BOXES)) or is_in_doubt(entry["text"]):
+        return False
+    return _is_theirs(entry)
 
 
 def _fallback_text(params: Mapping[str, Any] | None) -> str:
@@ -331,9 +350,13 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
         return limits_are_told(text, there, [said["hours"] for said in says])
 
     missing: dict[str, Mapping[str, Any]] = {}
+    private: dict[str, Mapping[str, Any]] = {}
     for item in media:
         for entry in (item.params or {}).get(LEFT_OUT_PARAM) or ():
             if entry["text"] in quoted or (without and not entry.get("todays")):
+                continue
+            if entry.get("private"):  # the caption may say it, and then it is told too
+                private.setdefault(entry["text"], entry)
                 continue
             told = is_told(entry, caption) or (entry.get("days") and hours_told(entry["text"]))
             left = None if told else entry  # they already added it there
@@ -371,9 +394,15 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
     said = (
         warned,
         _product_in_doubt([e for e in warnings if not e["text"]], told=_REMOVED in warned),
+        *(_taken_for_private(entry, caption) for entry in private.values()),
         _not_read(unread, also=also and not typed and not lines),
         *map(_said_in_part, partly),
-        _typed_left_out(typed, also=also and not lines, known=_is_for_them(typed, without)),
+        _typed_left_out(
+            typed,
+            also=also and not lines,
+            known=_is_for_them(typed, without),
+            scene=bool(without) and without[1].endswith(_FROM_THE_PHOTO),
+        ),
         _typed_in_lines(lines, also=also),
         _taken_for_us(orders),
     )
@@ -441,6 +470,17 @@ _ADD_STEPS = tuple(
         f"Toca «{{review}}» y agrég{what} al texto de la publicación con «Editar texto».",
     )
     for what in ("alo", "alo completo", "alas juntas")
+)
+#: The same when their sentence has the scene too, which is not for the publication's text.
+_ADD_THE_PART = (
+    "Agrega la parte para tus clientes al texto de la publicación con «Editar texto».",
+    "Toca «{review}» y agrega la parte para tus clientes al texto de la publicación con «Editar "
+    "texto».",
+)
+#: What the owner does when that text says something that we took for private.
+_TAKE_IT_OUT = (
+    "Si no es para tus clientes, quítalo con «Editar texto».",
+    "Si no es para tus clientes, toca «{review}» y quítalo con «Editar texto».",
 )
 #: The same when what could not be read is a description that may have a warning.
 _NOT_READ = (
@@ -635,14 +675,18 @@ def _is_for_them(typed: list[Mapping[str, Any]], without: tuple[str, str] | None
     their customers, so the next box does not ask it."""
     if not typed or not without or without[0] != f"{STYLE_CAUSE}fact_in_scene":
         return False
-    first = typed[0]
-    return bool(first.get("mixed") or first.get("each") or not asks_for_the_photo(first["text"]))
+    return _is_theirs(typed[0])
 
 
 def _typed_left_out(
-    missing: list[Mapping[str, Any]], *, also: bool = False, known: bool = False
+    missing: list[Mapping[str, Any]],
+    *,
+    also: bool = False,
+    known: bool = False,
+    scene: bool = False,
 ) -> str:
-    """`known`: it was already said that it is for their customers (`_is_for_them`)."""
+    """`known`: it was already said that it is for their customers (`_is_for_them`). `scene`: and
+    that it goes with what the photo shows, which nobody has to copy."""
     if not missing:
         return ""
     many, fit = sum(len(e.get("each") or "1") for e in missing), [e["fits"] for e in missing]
@@ -651,6 +695,9 @@ def _typed_left_out(
     where = _where(missing)
     # their days without the limit that they put to them (m-25397970)
     halved = "A medias podría confundir. " if all(e.get("days") for e in missing) else ""
+    in_part = (
+        known and scene and "mixed" in missing[0] and not all(map(_goes_on_the_image, missing))
+    )
     if len(missing) > 1:
         what = "No pusimos en la imagen" if any(fit) or todays else "En este diseño no caben"
         start = f"{what} {many} frases que escribiste. La primera: «{said}»."
@@ -661,6 +708,8 @@ def _typed_left_out(
             add = "Agrégalas" if known else "Si son para tus clientes, agrégalas"
             step = f"{then}{add} juntas {where}."
             return f"{start} Una sola podría confundir. {step}"
+        if in_part:
+            return f"{start} {halved}{_THEN_THE_NEXT}{_ADD_THE_PART[0]}"
         add = "Agrégala" if known else "Si es para tus clientes, agrégala"
         return f"{start} {halved}{_THEN_THE_NEXT}{add} {where}."
     what = "No pusimos en la imagen" if all(fit) or todays else "En este diseño no cabe"
@@ -669,7 +718,33 @@ def _typed_left_out(
     if missing[0].get("each"):
         whole = f"{add} completo {where}."
         return f"{start} Va junto: una sola parte podría confundir. {whole}"
+    if in_part:
+        return f"{start} {halved}{_ADD_THE_PART[0]}"
     return f"{start} {halved}{add} {where}."
+
+
+def _taken_for_private(entry: Mapping[str, Any], caption: Iterable[str]) -> str:
+    """A sentence with something that we took for private: that the image does not say it, or that
+    the publication's text does, which only the owner can judge."""
+    texts = list(caption)
+    for said in ([entry["text"]], entry["private"]):
+        if there := [one for one in said if any(_has(text, one) for text in texts)]:
+            quotes = ", ".join(f"«{_on_one_line(one)}»" for one in there)
+            return (
+                f"El texto de la publicación dice esto, que nos pareció privado: {quotes}. "
+                f"{_TAKE_IT_OUT[0]}"
+            )
+    return (
+        f"No pusimos en la imagen esto que escribiste: «{_quote_of(entry)}». Nos pareció privado: "
+        "revisa que el texto de la publicación tampoco lo diga. Si es para tus clientes, agrégalo "
+        f"{_where([entry])}."
+    )
+
+
+def _has(text: str, part: str) -> bool:
+    """Whether a text has the words of another one in a row, whatever its marks and capitals."""
+    there, said = ([t for t in tokens(one) if t[0].isalnum()] for one in (text, part))
+    return any(there[at : at + len(said)] == said for at in range(len(there) - len(said) + 1))
 
 
 def _typed_in_lines(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
@@ -724,6 +799,8 @@ _STEPS = (
     _LINES_STEP,
     _APART_STEP,
     *_ADD_STEPS,
+    _ADD_THE_PART,
+    _TAKE_IT_OUT,
     _LINES_IN_THE_IMAGE,
     _LINES_IN_THE_CAPTION,
     tuple(map(_of_this, _LINES_IN_THE_IMAGE)),
@@ -732,9 +809,9 @@ _STEPS = (
 
 
 def before_the_review(notice: str, review: str, another: str, button: str, pending: str) -> str:
-    """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
-    names. `another` and `button`: the card of that screen that asks for another version and its
-    button; `pending`: the list where the publication waits."""
+    """A notice as «Crear» and the planner show it, where only `review` leads to the screen that
+    has what it names. `another` and `button`: the card of that screen that asks for another version
+    and its button; `pending`: the list where the publication waits."""
     for there, here in _STEPS:
         if notice.endswith(there):
             return notice.removesuffix(there) + here.format(review=review)
@@ -746,6 +823,20 @@ def before_the_review(notice: str, review: str, another: str, button: str, pendi
                 + then.format(review=review, another=another, button=button, pending=pending)
                 + tail
             )
+    return notice
+
+
+def without_the_image_s_button(notice: str) -> str:
+    """The same notice for a piece whose image cannot be changed: that button is not there."""
+    for on_the_image, in_the_caption in zip(
+        _LINES_IN_THE_IMAGE, _LINES_IN_THE_CAPTION, strict=True
+    ):
+        for then in (str, _of_this):
+            if notice.endswith(then(on_the_image)):
+                return notice.removesuffix(then(on_the_image)) + then(in_the_caption)
+    end = "con «Cambiar el texto de la imagen»."
+    if notice.endswith(end):
+        return notice.removesuffix(end) + "al texto de la publicación con «Editar texto»."
     return notice
 
 
@@ -803,4 +894,5 @@ __all__ = [
     "left_out_notices",
     "style_notice",
     "styled",
+    "without_the_image_s_button",
 ]

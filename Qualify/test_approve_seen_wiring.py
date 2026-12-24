@@ -3,6 +3,8 @@ the approval, and a refusal on «Variaciones» is brought into sight."""
 
 from __future__ import annotations
 
+import inspect
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID
@@ -11,10 +13,10 @@ import pytest
 from qualify_api.creative.image_pipeline.text_edit import SEEN_CHANGED_TEXT, ApprovalUnseen
 from qualify_api.planner.post_reader import ApprovalStatus, PostSummary
 
-from . import creative_provider, planner_provider, variations_provider
+from . import creative_provider, planner_drawer, planner_provider, variations_provider
 from .creative_state import _show_action_error
 from .planner_state import PlannerState
-from .planner_vm import EventDetailVM
+from .planner_vm import SEE_PIECE_LABEL, EventDetailVM
 from .test_action_error_visible import _scripts
 from .variations_state import VARIATIONS_ERROR_ID, VariationsState
 from .variations_view import variations_view
@@ -68,7 +70,9 @@ async def test_the_event_panel_sends_what_the_reader_read(monkeypatch, approvals
         goals=(),
         publish_attempt_id=None,
     )
-    planned = SimpleNamespace(event=event, post=_summary(), expired=False, tags=())
+    note = "Si es para tus clientes, agrégalo con «Cambiar el texto de la imagen»."
+    post = replace(_summary(), style_notes=(note,))
+    planned = SimpleNamespace(event=event, post=post, expired=False, tags=())
     service = SimpleNamespace(get=lambda **_: planned)
     monkeypatch.setattr(planner_provider, "production_planner_service", lambda: service)
     monkeypatch.setattr(planner_provider, "_connection_index", lambda tenant_id: ({}, ()))
@@ -76,6 +80,12 @@ async def test_the_event_panel_sends_what_the_reader_read(monkeypatch, approvals
     state = PlannerState()
     state.detail = planner_provider.event_detail(_TENANT, _EVENT)
     assert isinstance(state.detail, EventDetailVM)
+    # the panel has none of those buttons: its own leads to them (m-25042550)
+    assert state.detail.style_notes == (
+        f"Si es para tus clientes, toca «{SEE_PIECE_LABEL}» y agrégalo con «Cambiar el texto de la "
+        "imagen».",
+    )
+    assert "SEE_PIECE_LABEL," in inspect.getsource(planner_drawer._detail_body)
     _ = [e async for e in PlannerState.approve_post_from_detail.fn(state)]
     assert approvals == ["painted"]
 

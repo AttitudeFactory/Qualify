@@ -10,6 +10,7 @@ import pytest
 
 from qualify_api.creative.image_pipeline import style_notices as notices
 from qualify_api.creative.image_pipeline import style_run
+from qualify_api.creative.image_pipeline.style_units import FACT_LOST_ALONE
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, DraftDetail, DraftWarning
 
 CODES = (
@@ -861,3 +862,123 @@ def test_when_nobody_knows_the_fact_it_is_the_whole_sentence() -> None:
     media = [SimpleNamespace(params={"layer_left_out": [{**NUTS, "mixed": ""}]})]
     assert notices.left_out_notices(media, ["Con trazas de nuez"])
     assert notices.left_out_notices(media, [NUTS["text"]]) == ()
+
+
+# -- private notes, orders to us and messages lost with a scene (m-25042550, UX review) -----------
+
+NOTE = "Pedro nos debe la harina y sale en la foto con una torta"
+GUITAR = "Una guitarra de abeto con estuche incluido colgada en la pared"
+_ON_THE_IMAGE = "con «Cambiar el texto de la imagen»."
+_IN_THE_CAPTION = "al texto de la publicación con «Editar texto»."
+
+
+def _entry(text: str = NOTE, **more: Any) -> dict[str, Any]:
+    return {"text": text, "fits": False, "todays": True, **more}
+
+
+def _private(**more: Any) -> dict[str, Any]:
+    return _entry(mixed="nos debe la harina", private=["nos debe la harina"], **more)
+
+
+def _said(params: dict[str, Any], *caption: str) -> list[str]:
+    """Every notice of the piece, that of the style first, as the two screens put them."""
+    media = [SimpleNamespace(params=params)]
+    without = notices.style_notice(media, caption)
+    return [*([without[1]] if without else []), *notices.left_out_notices(media, caption)]
+
+
+@pytest.mark.parametrize(("fits", "where"), [(True, _ON_THE_IMAGE), (False, _IN_THE_CAPTION)])
+def test_a_private_note_says_why_it_is_not_there(fits: bool, where: str) -> None:
+    params = {"layer_left_out": [_private(fits=fits)]}
+    text = (
+        f"No pusimos en la imagen esto que escribiste: «{NOTE}». Nos pareció privado: revisa que "
+        "el texto de la publicación tampoco lo diga. Si es para tus clientes, agrégalo "
+    )
+    assert _said(params) == _said(params, "Pedro hace tortas", "Harina") == [text + where]
+
+
+@pytest.mark.parametrize(
+    ("caption", "quoted"),
+    [
+        (f"Hola. {NOTE}. ¡Te esperamos!", NOTE),
+        ("Pedro ya no nos debe la harina", "nos debe la harina"),
+        ("¡Nos debe la HARINA!", "nos debe la harina"),
+    ],
+)
+def test_a_private_note_that_the_caption_says_is_told(caption: str, quoted: str) -> None:
+    assert _said({"layer_left_out": [_private()]}, "Hoy hay torta", caption) == [
+        f"El texto de la publicación dice esto, que nos pareció privado: «{quoted}». Si no es para "
+        "tus clientes, quítalo con «Editar texto»."
+    ]
+
+
+def test_an_order_that_only_the_judge_saw_is_told_as_any_other() -> None:
+    assert _said({"layer_left_out": [_entry(mixed="", for_us=True)]}) == [
+        f"Tomamos esta frase como una indicación para nosotros: «{NOTE}». Si es para tus clientes, "
+        f"agrégala {_IN_THE_CAPTION}"
+    ]
+
+
+@pytest.mark.parametrize("kind", [{"private": [NOTE]}, {"for_us": True}])
+def test_a_note_beside_the_notice_of_the_style_is_not_for_the_customers(kind: Any) -> None:
+    left = {"layer_left_out": [_entry(mixed="", **kind)]}
+    first, second = _said(_params(style_run.NOTHING_TO_TELL) | left)
+    assert first == notices.NOTHING_TO_TELL_TEXT and NOTE in second
+    # nor does it say that the publication has to have it
+    first, _second = _said(_params(style_run.FACT_IN_SCENE) | left)
+    assert "esta tampoco lo dice" not in first
+
+
+@pytest.mark.parametrize("fact", ["con estuche incluido", ""])
+def test_a_message_lost_with_a_scene_is_asked_for_without_it(fact: str) -> None:
+    params = _params(style_run.FACT_IN_SCENE) | {"layer_left_out": [_entry(GUITAR, mixed=fact)]}
+    first, second = _said(params)
+    assert first == notices.FACT_NOT_HERE_TEXT and "Revisa que" not in first
+    assert ", y esta tampoco lo dice completo. Puedes crear otra con ese mensaje en" in first
+    assert second == (
+        f"No pusimos en la imagen esto que escribiste: «{GUITAR}». Agrega la parte para tus "
+        "clientes al texto de la publicación con «Editar texto»."
+    )
+    # once the caption says it there is one notice, which has nothing to add
+    assert _said(params, GUITAR) == [notices.FACT_IN_SCENE_TEXT]
+
+
+def test_a_message_with_no_scene_is_asked_for_whole() -> None:
+    params = _params(style_run.FACT_IN_SCENE, FACT_LOST_ALONE)
+    text = "Cambiamos el aceite de tu moto y te damos café"
+    first, second = _said(params | {"layer_left_out": [_entry(text, mixed="")]})
+    assert first.endswith(
+        ", y esta tampoco lo dice completo. Puedes crear otra con ese mensaje en una frase corta."
+    )
+    assert second.endswith(f"«{text}». Agrégalo {_IN_THE_CAPTION}")
+
+
+def test_with_the_style_the_step_is_that_of_the_image() -> None:
+    entry = {"text": GUITAR, "fits": True, "mixed": "con estuche incluido"}
+    [note] = _said({"layer_left_out": [entry]})
+    assert note.endswith(f"Si es para tus clientes, agrégalo {_ON_THE_IMAGE}")
+
+
+def test_on_crear_and_on_the_panel_the_new_steps_lead_to_their_button() -> None:
+    def there(text: str) -> str:
+        return notices.before_the_review(text, "Ver publicación", "x", "y", "z")
+
+    [note] = _said({"layer_left_out": [_private(fits=True)]})
+    assert there(note).endswith(f"clientes, toca «Ver publicación» y agrégalo {_ON_THE_IMAGE}")
+    [note] = _said({"layer_left_out": [_private()]}, NOTE)
+    assert there(note).endswith("clientes, toca «Ver publicación» y quítalo con «Editar texto».")
+    lost = _params(style_run.FACT_IN_SCENE) | {"layer_left_out": [_entry(GUITAR, mixed="")]}
+    assert there(_said(lost)[1]).endswith(
+        "Toca «Ver publicación» y agrega la parte para tus clientes al texto de la publicación con "
+        "«Editar texto»."
+    )
+
+
+def test_an_image_that_cannot_be_changed_names_the_other_button() -> None:
+    lines = {"text": "Hoy no\nabrimos", "fits": True}
+    for entries in ([_private(fits=True)], [lines], [lines, _entry("Hay café", unread=True)]):
+        for note in _said({"layer_left_out": entries}):
+            other = notices.without_the_image_s_button(note)
+            assert "Cambiar el texto de la imagen" not in other
+            assert "«Editar texto»" in other
+            assert notices.without_the_image_s_button(other) == other

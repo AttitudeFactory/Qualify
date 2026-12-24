@@ -64,6 +64,7 @@ from qualify_api.creative.draft_mode import (
 )
 from qualify_api.creative.final_video import PreviewUse
 from qualify_api.creative.image_pipeline.compose_run import COMPOSERS
+from qualify_api.creative.image_pipeline.style_notices import without_the_image_s_button
 from qualify_api.creative.image_pipeline.text_edit import images_seen
 from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
 from qualify_api.creative.part_extend import extend_available
@@ -1444,6 +1445,8 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         image_texts=() if purged or preview else _image_texts(tenant_id, detail),
         images_seen=images_seen(detail.media),
     )
+    if not vm.image_texts:  # no notice names a button that this page does not have
+        vm = dataclasses.replace(vm, notes=tuple(map(without_the_image_s_button, vm.notes)))
     if preview:
         vm = dataclasses.replace(
             vm,

@@ -362,6 +362,36 @@ def test_a_first_title_with_its_words_is_not_drawn_either() -> None:
     assert _titled(result) == "Te esperamos" and len(client.requests) == 2
 
 
+@pytest.mark.parametrize("revision", [1, 2])
+@pytest.mark.parametrize("business", ["", "Taller Andino"])
+@pytest.mark.parametrize("kind", ["privado", "nosotros"])
+def test_the_owner_reads_why_a_note_is_not_there(
+    monkeypatch, kind: str, business: str, revision: int
+) -> None:
+    title = {"linea_1": "Pedro", "linea_2": ""}
+    context = Context(_style(library_version=3), shows=revision > 1)
+    more = {"idea__title": title, "idea__kicker": "", "idea__text": PEDRO}
+    scene = idea_scene(monkeypatch, PEDRO, lambda *_: a_label(), context=context, answers=3, **more)
+    scene.producer._brand_names = lambda **_who: business
+    said = _message("Pedro", "nos debe la harina", mensaje=kind, titulo="persona")
+    scene.claude.client.message = said
+    outcome = scene.make(revision=revision)
+    if revision == 2 and not business:
+        assert outcome.failure is not None  # the version before stays, with its own notices
+        return
+    without = style_notice(outcome.media)
+    assert (without is None) == bool(business)
+    assert not without or "para tus clientes" not in without[1]
+    [note] = left_out_notices(outcome.media)
+    told = left_out_notices(outcome.media, [f"Hola. {PEDRO}."])
+    if kind == "privado":
+        assert f"«{PEDRO}». Nos pareció privado: revisa que" in note
+        assert len(told) == 1 and told[0].endswith("quítalo con «Editar texto».")
+    else:
+        assert note.startswith(f"Tomamos esta frase como una indicación para nosotros: «{PEDRO}».")
+        assert told == ()
+
+
 BREAD = "Un pan recién horneado que no pagamos todavía al molino junto a un café"
 
 

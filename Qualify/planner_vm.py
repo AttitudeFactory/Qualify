@@ -584,6 +584,7 @@ REVIEW_ERROR_ID = "q-planner-review-error"
 #: m-24842984: left on the panel when «Aprobar» finds no version that passes the brand
 #: rules (or a price the catalog does not have) — where to fix it, with a link there.
 REVIEW_EDIT_NOTE = "Ninguna versión cumple las reglas de tu marca. Ábrela y edítala."
+SEE_PIECE_LABEL = "Ver publicación"
 REVIEW_EDIT_LINK = "Ver publicación ›"
 
 # What the Planificador tells the operator about automatic publication (QUA-111).

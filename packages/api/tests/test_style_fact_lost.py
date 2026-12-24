@@ -109,9 +109,11 @@ def test_the_quote_does_not_ask_again_who_it_is_for(monkeypatch) -> None:
     assert "para tus clientes" in style_notice(media)[1]
     [quoted] = left_out_notices(media)
     step = "al texto de la publicación con «Editar texto»."
-    assert quoted.endswith(f"». Agrégalo {step}") and "Si es para" not in quoted
+    # and the scene is not for the publication's text
+    part = "agrega la parte para tus clientes"
+    assert quoted.endswith(f"». A{part[1:]} {step}") and "Si es para" not in quoted
     crear = before_the_review(quoted, "Revisar", "Otra versión", "Pedir", "Pendientes")
-    assert crear.endswith(f"». Toca «Revisar» y agrégalo {step}")
+    assert crear.endswith(f"». Toca «Revisar» y {part} {step}")
     # with any other reason nobody said it, and it asks as before
     params = {**media[0].params, STYLE_FALLBACK_PARAM: {"code": "no_recipe", "detail": ""}}
     [asked] = left_out_notices([replace(media[0], params=params)])

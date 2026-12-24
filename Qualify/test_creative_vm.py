@@ -775,6 +775,11 @@ def test_the_draft_screen_reads_the_composition_warnings_of_the_draft(monkeypatc
     # m-25192166: apart, and after them; m-25042550: the product's warning first, in its own box
     warned, theirs = vm.notes
     assert "«Lleva maní»" in warned and "«Los martes hay 2x1»" in theirs
+    # m-25042550: this image cannot be changed, so the page has only the other button
+    assert theirs.endswith("agrégalo al texto de la publicación con «Editar texto».")
+    monkeypatch.setattr(creative_provider, "_image_texts", lambda t, d: (object(),))
+    vm = creative_provider._detail_to_vm(uuid4(), replace(detail, image=cover, media=(cover,)))
+    assert vm.notes[1].endswith("agrégalo con «Cambiar el texto de la imagen».")
 
 
 def test_both_pages_say_after_the_warnings_what_the_image_does_not() -> None:

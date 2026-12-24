@@ -85,6 +85,7 @@ from .planner_vm import (
     REVIEW_EDIT_LINK,
     REVIEW_ERROR_ID,
     REVIEW_NOTHING_WITHOUT_YOU,
+    SEE_PIECE_LABEL,
     STEP_POST,
     STEP_PREVIEW,
     STEP_WHEN,
@@ -2335,7 +2336,7 @@ def _detail_body() -> rx.Component:
                 # Stays in Qualify (N9: no ↗) and comes back with «‹ Tu semana».
                 rx.link(
                     rx.button(
-                        "Ver publicación",
+                        SEE_PIECE_LABEL,
                         size="2",
                         variant="ghost",
                         min_height="44px",

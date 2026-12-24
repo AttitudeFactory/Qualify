@@ -637,6 +637,8 @@ class Reading:
     #: the sentence, when the judge says that something in it is private or ours: the writer's
     #: titles may not have its words either (`style_message`)
     secret: str = ""
+    #: its parts that are private, as the judge says: only the notices read them
+    private: tuple[str, ...] = ()
 
     # -- what our own texts may be proven with
 

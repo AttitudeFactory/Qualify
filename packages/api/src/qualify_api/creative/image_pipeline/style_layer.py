@@ -2441,6 +2441,7 @@ def left_out(
         {**_told_of(g, part), "fits": len(" ".join(quoted)) <= room}
         | ({"order": True} if g.order and is_in_doubt(part) else {})
         | ({"for_us": True} if g.is_an_instruction(part) else {})
+        | _not_for_them(reading, g, part)
         | ({"warning": True, **removed} if g.unplaced else {})
         | ({"perhaps": True} if g.unplaced and part in g.perhaps else {})
         # it goes with a sentence that one model calls private: no scene keeps it out
@@ -2505,6 +2506,14 @@ def _told_of(group: Group, part: str) -> dict[str, Any]:
     return {"text": part, **mixed, **({"agreed": agreed[0], "rest": list(rest)} if known else {})}
 
 
+def _not_for_them(reading: Reading, group: Group, part: str) -> dict[str, Any]:
+    """What the notice says of a sentence that the judge took for private or for an order to us; a
+    warning is told as any other one."""
+    if group.warns or part != reading.secret:
+        return {}
+    return {"private": list(reading.private)} if reading.private else {"for_us": True}
+
+
 def warnings_unsaid(
     words: OwnerWords, labels: Sequence[Mapping[str, Any]], printed: Sequence[str]
 ) -> list[dict[str, Any]]:
@@ -2540,11 +2549,12 @@ def warnings_unsaid(
             doubt = {"perhaps": True} if warns and g.typed and part in g.perhaps else {}
             add(part, g.typed, not warns, _told_of(g, part) | doubt)
     # a sentence that is not for a customer, as every label says, is left out without a word
-    for g in (g for reading in readings if not reading.unread for g in reading.groups):
+    for reading, g in ((r, g) for r in readings if not r.unread for g in r.groups):
         for part in g.parts if g.typed and not g.warns else ():
             if part in g.ours:
                 continue
-            one = not_told({**_told_of(g, part), "fits": False, "todays": True}, printed)
+            kind = _not_for_them(reading, g, part)
+            one = not_told({**_told_of(g, part), "fits": False, "todays": True, **kind}, printed)
             if part not in found and one:
                 found[part] = one
     for reading in (reading for reading in readings if not reading.unread):
