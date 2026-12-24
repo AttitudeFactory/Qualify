@@ -154,6 +154,11 @@ def dsns(database: str) -> dict[str, str]:
     }
 
 
+def _without_dsns(error: Exception) -> str:
+    """A driver's error text, without any connection string it may quote."""
+    return re.sub(r"[a-z+]+://\S+", "<dsn>", str(error).strip())
+
+
 def require_local(dsn: str) -> None:
     """libpq lets PGHOSTADDR override the host of a DSN."""
     redirected = os.environ.get("PGHOSTADDR", "")
@@ -185,7 +190,10 @@ def _connect(database: str) -> Any:
     try:
         return psycopg.connect(url, autocommit=True, connect_timeout=5)
     except psycopg.OperationalError as error:
-        raise Refusal(f"No pude conectar con Postgres. ¿Corriste `just up`?\n{error}") from None
+        raise Refusal(
+            "No pude conectar con Postgres. Enciéndelo con `just up` en la carpeta principal: "
+            f"{main_checkout()}\n{_without_dsns(error)}"
+        ) from None
 
 
 def _sql(connection: Any, statement: str, *names: str) -> None:
@@ -544,6 +552,12 @@ def main(argv: list[str]) -> int:
         return 1
     except KeyboardInterrupt:
         return 130
+    except Exception as error:
+        psycopg = sys.modules.get("psycopg")
+        if not (psycopg and isinstance(error, psycopg.Error)):
+            raise
+        say(f"Postgres devolvió un error ({type(error).__name__}): {_without_dsns(error)}")
+        return 1
 
 
 if __name__ == "__main__":
