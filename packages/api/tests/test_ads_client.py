@@ -330,7 +330,8 @@ async def test_settings_independent(monkeypatch: pytest.MonkeyPatch) -> None:
         MarketingSettings(api_version="https://evil.invalid/?access_token=secret")
 
 
-ERROR_CASES = [(code, None, text) for code, text in CODE_MESSAGES.items()] + [
+# Sorted: some codes come from a set, and every pytest-xdist worker must see the same order.
+ERROR_CASES = [(code, None, text) for code, text in sorted(CODE_MESSAGES.items())] + [
     (100, subcode, text) for subcode, text in SUBCODE_MESSAGES.items()
 ]
 

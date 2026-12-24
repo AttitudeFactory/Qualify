@@ -196,6 +196,10 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - run: uv sync --locked
+      # Once, on every core: otherwise the 4 workers each compile the same files as they start.
+      # `|| true`: some packages ship files that are not valid Python; imports report real errors.
+      - name: Compile to bytecode
+        run: uv run python -m compileall -q -j 0 .venv/lib packages Qualify testing > /dev/null || true
       - name: pytest (offline, this shard) with coverage
         env:
           PYTHONPATH: .github/scripts
