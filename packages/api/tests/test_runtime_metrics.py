@@ -12,6 +12,7 @@ import sys
 import textwrap
 import threading
 import time
+import types
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -22,6 +23,9 @@ from qualify_api.runtime_metrics import cli, monitor, store
 from qualify_api.runtime_metrics.histogram import BOUNDS_MS, Histogram, Snapshot
 
 SWITCH = "QUALIFY_RUNTIME_METRICS"
+# Second 0 of a minute: with the wall clock stopped here, no minute or hour boundary is crossed.
+FROZEN = datetime(2026, 12, 24, 10, 0, tzinfo=UTC).timestamp()
+NOW = datetime(2026, 12, 24, 12, 0, tzinfo=UTC)
 
 
 class FakeRedis:
@@ -197,6 +201,8 @@ def test_context_manager_measures_and_flushes_on_exit(
     monkeypatch: pytest.MonkeyPatch, fake: FakeRedis
 ) -> None:
     monkeypatch.setenv(SWITCH, "1")
+    clock = types.SimpleNamespace(time=lambda: FROZEN, perf_counter=time.perf_counter)
+    monkeypatch.setattr(monitor, "time", clock)
 
     async def run() -> None:
         async with runtime_metrics.measure_runtime(service="api"):
@@ -207,8 +213,109 @@ def test_context_manager_measures_and_flushes_on_exit(
 
     asyncio.run(run())
     ((key, fields),) = fake.hashes.items()
-    assert key.startswith("qualify:runtime:api:")
+    assert key == "qualify:runtime:api:2026122410"
     assert {field.split(":")[1] for field in fields} == {"pool_wait", "loop_lag"}
+
+
+def _fail_the_metrics_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """As when the process is out of threads; only ours, the test client needs its own."""
+    start = threading.Thread.start
+
+    def fail(thread: threading.Thread) -> None:
+        if thread.name == "runtime-metrics":
+            raise RuntimeError("can't start new thread")
+        start(thread)
+
+    monkeypatch.setattr(threading.Thread, "start", fail)
+
+
+def _warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [
+        r.getMessage()
+        for r in caplog.records
+        if r.levelno == logging.WARNING and r.name == "qualify_api.runtime_metrics"
+    ]
+
+
+def test_a_failed_start_leaves_the_app_serving_unmeasured(
+    monkeypatch: pytest.MonkeyPatch, fake: FakeRedis, caplog: pytest.LogCaptureFixture
+) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setenv(SWITCH, "1")
+    _fail_the_metrics_thread(monkeypatch)
+    app = create_app(configure_production=False)
+
+    @app.get("/_probe")
+    async def probe() -> dict[str, bool]:
+        await asyncio.to_thread(sum, (1, 2))
+        executor = asyncio.get_running_loop()._default_executor
+        return {"ours": isinstance(executor, monitor.MeasuringExecutor)}
+
+    with TestClient(app) as client:
+        assert client.get("/_probe").json() == {"ours": False}
+    assert _warnings(caplog) == ["runtime.metrics.start_failed"]
+    assert fake.calls == 0
+
+
+def test_a_failure_after_the_thread_started_stops_it(
+    monkeypatch: pytest.MonkeyPatch, fake: FakeRedis, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv(SWITCH, "1")
+
+    def no_executor(waits: Histogram) -> None:
+        raise RuntimeError("no executor")
+
+    monkeypatch.setattr(monitor, "MeasuringExecutor", no_executor)
+
+    async def run() -> None:
+        tasks = len(asyncio.all_tasks())
+        async with runtime_metrics.measure_runtime(service="api"):
+            await asyncio.sleep(0.05)
+            assert len(asyncio.all_tasks()) == tasks
+            assert not [t for t in threading.enumerate() if t.name == "runtime-metrics"]
+
+    asyncio.run(run())
+    assert _warnings(caplog) == ["runtime.metrics.start_failed"]
+
+
+@pytest.mark.parametrize("broken", [None, "start", "stop"])
+def test_an_error_from_the_app_body_propagates(
+    broken: str | None, monkeypatch: pytest.MonkeyPatch, fake: FakeRedis
+) -> None:
+    monkeypatch.setenv(SWITCH, "1")
+    if broken == "start":
+        _fail_the_metrics_thread(monkeypatch)
+    elif broken == "stop":
+        monkeypatch.setattr(monitor.Flusher, "request_stop", _raise_runtime_error)
+        monkeypatch.setattr(monitor, "FINAL_FLUSH_TIMEOUT", 0.05)
+    error = KeyError("from the app")
+
+    async def run() -> None:
+        async with runtime_metrics.measure_runtime(service="api"):
+            raise error
+
+    with pytest.raises(KeyError) as raised:
+        asyncio.run(run())
+    assert raised.value is error
+
+
+def _raise_runtime_error(*args: object) -> None:
+    raise RuntimeError("teardown")
+
+
+def test_a_failed_stop_only_warns(
+    monkeypatch: pytest.MonkeyPatch, fake: FakeRedis, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv(SWITCH, "1")
+    monkeypatch.setattr(monitor.Flusher, "request_stop", _raise_runtime_error)
+
+    async def run() -> None:
+        async with runtime_metrics.measure_runtime(service="api"):
+            pass
+
+    asyncio.run(run())
+    assert _warnings(caplog) == ["runtime.metrics.stop_failed"]
 
 
 def test_redis_down_warns_once_and_reports_the_recovery(
@@ -264,7 +371,7 @@ def test_a_bad_redis_never_stops_the_app(
 def test_info_line_reaches_stdout_once_without_a_root_handler() -> None:
     """As in the api container: uvicorn configures its own loggers and nothing else."""
     script = """
-        import asyncio, logging, sys
+        import asyncio, logging, sys, time, types
         from uvicorn.config import Config
         from qualify_api import runtime_metrics
         from qualify_api.runtime_metrics import monitor
@@ -278,6 +385,8 @@ def test_info_line_reaches_stdout_once_without_a_root_handler() -> None:
             def pipeline(self): return Pipe()
 
         monitor.new_client = Redis
+        # A stopped wall clock: only the exit of each block writes a line.
+        monitor.time = types.SimpleNamespace(time=lambda: 0.0, perf_counter=time.perf_counter)
         Config("x:app").configure_logging()
         if sys.argv[1] == "basic":
             logging.basicConfig(level=logging.INFO, stream=sys.stdout)
@@ -395,7 +504,7 @@ def test_merge_across_minutes_hours_instances_and_range_edges() -> None:
     ]:
         started = base + timedelta(minutes=minute)
         store.write_minute(redis, "api", started, instance, {"loop_lag": _snapshot(value)})
-    merged = store.read_range(
+    merged, damaged = store.read_range(
         redis, "api", base + timedelta(minutes=1), base + timedelta(minutes=3)
     )
     snapshot, minutes = merged["loop_lag"]
@@ -403,13 +512,15 @@ def test_merge_across_minutes_hours_instances_and_range_edges() -> None:
     assert snapshot.max_ms == pytest.approx(4)
     assert minutes == 2
     assert merged["pool_wait"] == (Snapshot(), 0)
-    assert store.read_range(redis, "reflex", base, base + timedelta(hours=1))["loop_lag"][1] == 0
+    assert damaged == 0
+    assert store.read_range(redis, "reflex", base, base + timedelta(hours=1))[0]["loop_lag"][1] == 0
 
 
 @pytest.fixture
 def cli_redis(monkeypatch: pytest.MonkeyPatch) -> FakeRedis:
     fake = FakeRedis()
     monkeypatch.setattr(cli, "new_client", lambda: fake)
+    monkeypatch.setattr(cli, "_now", lambda: NOW)
     return fake
 
 
@@ -449,15 +560,122 @@ def test_cli_json_one_service(cli_redis: FakeRedis, capsys: pytest.CaptureFixtur
 
 def test_cli_without_data(cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(RANGE) == 0
-    assert "Sin datos" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert (
+        "Sin datos en ese rango. Se guardan 14 días y solo si QUALIFY_RUNTIME_METRICS "
+        "está encendida en el servicio." in out
+    )
+    assert (
+        "Los percentiles son el límite superior del tramo donde cae la muestra; "
+        "el máximo es exacto, por eso puede ser menor." in out
+    )
+    assert "Solo se guardan" not in out
+    assert "dañado" not in out
 
 
-def test_cli_redis_down(cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]) -> None:
+def test_cli_read_failure(cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]) -> None:
     cli_redis.fail = True
     assert cli.main(RANGE) == 1
+    assert capsys.readouterr().err == (
+        "No se pudieron leer las medidas (TimeoutError). Revisa que Redis esté arriba y que "
+        "QUALIFY_REDIS_URL sea correcta.\n"
+    )
+
+
+@pytest.mark.parametrize(
+    ("name", "raw"),
+    [
+        ("04:pool_wait:bb", "not json"),
+        ("04:pool_wait:bb", "[]"),
+        ("04:pool_wait:bb", '{"b":[],"m":1}'),
+        ("04:pool_wait:bb", '{"b":{"1":1}}'),
+        ("unexpected", "{}"),
+        ("xx:pool_wait:bb", "{}"),
+        ("99:pool_wait:bb", "{}"),
+        ("04:other:bb", "{}"),
+    ],
+)
+def test_cli_skips_and_counts_damaged_fields(
+    name: str, raw: str, cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _fill(cli_redis)
+    cli_redis.hashes["qualify:runtime:api:2026122410"][name] = raw
+    assert cli.main(RANGE) == 0
+    out = capsys.readouterr().out
+    assert "1/10" in out
+    assert "Se omitió 1 dato dañado." in out
+    assert cli.main([*RANGE, "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["damaged"] == 1
+    assert report["services"]["api"]["pool_wait"]["count"] == 2
+
+
+def test_cli_counts_several_damaged_fields(
+    cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    cli_redis.hashes["qualify:runtime:api:2026122410"] = {"a": "", "b": ""}
+    assert cli.main(RANGE) == 0
+    assert "Se omitieron 2 datos dañados." in capsys.readouterr().out
+
+
+def test_cli_clamps_the_start_to_the_retention(
+    cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    args = ["--from", "2026-01-01", "--to", "2026-12-24T10:10"]
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "Solo se guardan 14 días: se muestra desde 2026-12-10 12:00." in out
+    assert cli.main([*args, "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["from"] == "2026-12-10 12:00"
+    assert report["retention_clamped"] is True
+
+
+def test_cli_range_older_than_the_retention(
+    cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["--from", "2026-01-01", "--to", "2026-01-02", "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert report["from"] == report["to"] == "2026-12-10 12:00"
+    assert report["services"]["api"]["pool_wait"]["minutes_in_range"] == 0
+
+
+@pytest.mark.parametrize(
+    ("args", "message"),
+    [
+        (
+            ["--from", "ayer"],
+            'Fecha no válida: "ayer". Usa 2026-12-24 o 2026-12-24T15:00 (UTC si no indicas zona).',
+        ),
+        (["--to", "9999-12-31"], 'Fecha no válida: "9999-12-31".'),
+        (["--from", "2026-12-24", "--to", "2026-12-20"], "--from debe ser anterior a --to"),
+    ],
+)
+def test_cli_invalid_range(
+    args: list[str],
+    message: str,
+    cli_redis: FakeRedis,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(args) == 2
     err = capsys.readouterr().err
-    assert "Redis no responde" in err
-    assert "secret" not in err
+    assert err.startswith(message)
+    assert "isoformat" not in err
+
+
+def test_cli_help_is_spanish(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as done:
+        cli.main(["--help"])
+    assert done.value.code == 0
+    out = " ".join(capsys.readouterr().out.split())
+    for english in ("usage", "options:", "show this help", "ISO date", "team command"):
+        assert english not in out
+    assert out.startswith("uso:")
+    assert "últimas 24 horas" in out
+    assert "con solo fecha incluye ese día completo" in out
+    assert "con hora excluye ese minuto" in out
+    for option in ("--from", "--to", "--service", "--json", "--help"):
+        assert option in out
 
 
 def test_cli_dates_and_default_range() -> None:

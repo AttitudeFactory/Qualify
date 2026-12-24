@@ -57,9 +57,9 @@ def read_range(
     service: str,
     start: datetime,
     end: datetime,
-) -> dict[str, tuple[Snapshot, int]]:
+) -> tuple[dict[str, tuple[Snapshot, int]], int]:
     """Per metric, the merged histogram of the minutes in [start, end) and how many of
-    those minutes have data. Read only."""
+    those minutes have data; and how many damaged fields were skipped. Read only."""
     hours: list[datetime] = []
     hour = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     while hour < end:
@@ -70,11 +70,22 @@ def read_range(
         pipe.hgetall(hour_key(service, hour))
     merged = {metric: Snapshot() for metric in METRICS}
     minutes: dict[str, set[datetime]] = {metric: set() for metric in METRICS}
+    damaged = 0
     for hour, fields in zip(hours, pipe.execute(), strict=True):
         for name, raw in fields.items():
-            minute, metric, _instance = name.split(":")
-            at = hour + timedelta(minutes=int(minute))
-            if metric in merged and start <= at < end:
-                merged[metric] = merged[metric].merge(Snapshot.from_json(raw))
-                minutes[metric].add(at)
-    return {metric: (merged[metric], len(minutes[metric])) for metric in METRICS}
+            try:
+                minute, metric, _instance = name.split(":")
+                number = int(minute)
+                if metric not in merged or not 0 <= number < 60:
+                    raise ValueError("unexpected field name")
+                at = hour + timedelta(minutes=number)
+                if not start <= at < end:
+                    continue
+                snapshot = Snapshot.from_json(raw)
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                damaged += 1
+                continue
+            merged[metric] = merged[metric].merge(snapshot)
+            minutes[metric].add(at)
+    read = {metric: (merged[metric], len(minutes[metric])) for metric in METRICS}
+    return read, damaged
