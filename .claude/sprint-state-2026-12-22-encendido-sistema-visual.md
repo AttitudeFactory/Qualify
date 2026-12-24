@@ -912,3 +912,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 **00:00 (24-dic) · Avisos nuevos entregados: `bea96a845`** (3.831 pruebas de estilo). En el panel del planificador los avisos mandan a «Ver publicación», porque allí no están esos botones. Límites: solo se detecta la nota repetida con las mismas palabras; una nota privada que además es advertencia conserva el aviso de advertencia.
 - **Respuesta a la pregunta:** el redactor del texto de la publicación recibe la nota privada entera y puede repetirla, igual en main (pasa hoy en producción, sin medir). Lo frena la aprobación del dueño. **Ticket aparte (P2)**, no bloquea el encendido.
 - **Sigue:** nombres en mayúsculas (`acbe438fe64c9ed26`), medición pagada en curso, y luego revisión corta de estos dos commits, navegador y PR.
+
+**Ticket m-25400109 (P2) creado:** el texto de la publicación puede repetir una nota privada (Backlog, no bloquea el encendido). El agente `tickets` no puede trabajar: el programa `meegle` no tiene sesión en esta Mac; la conexión de Meegle de esta sesión sí funciona.
