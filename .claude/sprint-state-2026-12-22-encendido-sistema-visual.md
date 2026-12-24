@@ -981,3 +981,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Avisos:** la regla no los arregla; se cambian a un texto que siempre sea cierto.
 - En construcción con `acbe438fe64c9ed26` en `fix/m-25042550-frase-mezclada`: commit 1 regla A, commit 2 avisos, commit 3 advertencias (aparte). **PREGUNTA A HERWIN: ¿entra el commit 3?** Recomendado: sí. No se fusiona nada de esto antes de su respuesta.
 - Límites: las 60 se respondieron con la v15 de las instrucciones y main usa la v14; el diseño de hoy de esas piezas no se ha visto.
+
+**24-dic, 03:00 · `fix/m-25042550-frase-mezclada` construida (`2c629da61`), sin PR.** `0813480c6` regla A · `f6d81f404` avisos · `2c629da61` advertencias (se puede quitar).
+- Respuestas guardadas: con los dos primeros quedan 2 de las 4 fallas y 50 de 50 normales con estilo; con los tres, 0 fallas y 46 de 50. Avisos equivocados: 0 de 29 (uno sin texto guardado).
+- Límite: una advertencia dicha solo con sinónimos todavía se avisa como faltante.
+- En curso: revisión de código (`a85517667c72fb9d1`), de UX (`a4d5c2063adf8dc24`) y CI manual. Sigue la pregunta a Herwin: regla completa o solo ofertas.
