@@ -835,3 +835,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **m-25398265 · revisión de código aprobada** (`7a724608b`, 1.200 pruebas del planificador bien). Para abrir el PR falta solo el navegador.
 
 **22:00 · PR 1101 ABIERTO: la red de seguridad de los textos** (`b681349a0`, m-25042550). Navegador a 320 y 375 px: pasan los seis casos (`red-textos/hoja.png`, vista también por coordinación). Dos detalles de avisos pasan al PR 2. Falta CI, fusión y despliegue. El ticket sigue abierto por el PR 2.
+
+**22:18 · PR 1101 con CI en verde**, producción sana (disco 53 %, 200). Se fusiona cuando termine el despliegue de `342cef92` (PR 1102, otra sesión).
