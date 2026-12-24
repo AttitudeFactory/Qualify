@@ -9,7 +9,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 
-from qualify_api.config import redis_url
+from qualify_api.redis_env import redis_url
 from qualify_api.runtime_metrics.histogram import Snapshot
 
 SERVICES = ("api", "reflex")
