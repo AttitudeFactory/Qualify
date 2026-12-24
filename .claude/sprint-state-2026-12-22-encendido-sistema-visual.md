@@ -814,3 +814,16 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **m-25398265 · ajustes de UX aplicados** (`889e46ea0`; 1.065 pruebas sin conexión, lint y compilación bien). La revisión de código (`a1238dc160f0ead65`) se amplió a este commit. Texto del PR en `coord/pr-ya-programadas.md`. Falta: veredicto de código, navegador a 320 px (después de la red) y PR.
 
 **m-25398265 · revisión de código (opus, `889e46ea0`): la regla está bien, sin bloqueos; dos textos falsos por corregir** (al cancelar, y la semana vacía cuando hay una aprobada que no se puede programar). Más uno menor en «¿Cuándo sale?». Los corrige un programador (sonnet). Quedan escritos como límites en el PR: paquete con historia vencida y el segundo exacto de las 24 h. Después: revisión corta, navegador y PR.
+
+**21:55 · Segunda medición: NO PASA NINGUNO, pero Sonnet queda cerca** (CAPAESTILO-010, `c867122a7`; **US$0,5134 → gasto total US$7,35**).
+
+| | Listón | Haiku | Sonnet |
+|---|---|---|---|
+| Casos de antes, abren | 12/16 | 15 | 15 |
+| Sin comas | 5/8 | 7 | 8 |
+| Casos nuevos, abren | 12/15 | 6 | 12 |
+| Mal impresas (antes / nuevos) | 0 / 0 | 0 / 0 | 0 / 1 |
+
+- **Decisiones de coordinación, después de ver el resultado:** el juez pasa a Sonnet 5.6 (1,5 s de mediana contra 3,7); N28 pasa a «puede abrir», porque imprime las dos condiciones. Es el octavo caso cambiado: los casos de desarrollo ya no son evidencia limpia y el veredicto de esta corrida no cambia.
+- Un arreglo de código, sin tocar instrucciones: las palabras que ya están dentro del título no cuentan como otra cosa. Lo que no abra cae en la red.
+- **Sigue:** tres corridas completas sobre el commit conectado. Listón fijado antes de pagar: 0 mal impresas y 0 controles cambiados en cada una, 12/16 y 5/8 en cada una, y 12/15 de promedio en los nuevos (antes era por corrida). Después, las 60 sin ver.
