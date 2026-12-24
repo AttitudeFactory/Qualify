@@ -141,7 +141,7 @@ def _summary(metric: str, snapshot: Snapshot) -> str:
     def ms(value: float | None) -> str:
         if value is None:
             return "-"
-        return ">60000ms" if math.isinf(value) else f"{value:g}ms"
+        return ">60s" if math.isinf(value) else f"{value:g}ms"
 
     p50, p95, p99 = (ms(snapshot.percentile(p)) for p in (50, 95, 99))
     largest = ms(snapshot.max_ms if snapshot else None)
