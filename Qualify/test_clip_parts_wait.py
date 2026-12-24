@@ -253,14 +253,34 @@ def test_a_part_that_continues_the_own_video_does_not_follow_the_one_before() ->
     assert first.remove_confirm == ""
 
 
-@pytest.mark.parametrize("follower", ["ready", "failed"])
-def test_remove_asks_first_only_when_the_next_part_follows(follower: str) -> None:
-    assert vm.rows([_part(), _part(_B, 2, "ready")])[0].remove_confirm == ""
+_ASKS = {
+    "creating": (
+        "¿Quitar la parte con IA 1? La parte con IA 2 iba a continuarla. Si quitas esta, la "
+        "crearemos por separado, así que puede notarse el cambio entre escenas. No usa otra "
+        "vista previa.",
+        "Quitaste la parte con IA 1. Estamos creando la siguiente.",
+    ),
+    "failed": (
+        "¿Quitar la parte con IA 1? La parte con IA 2 tampoco salió. Si quitas esta, podrás "
+        "crearla por separado; usa 1 vista previa.",
+        "Quitaste la parte con IA 1. Tu video sigue sin ella.",
+    ),
+    "ready": ("", "Quitaste la parte con IA 1. Tu video sigue sin ella."),
+}
+
+
+@pytest.mark.parametrize("follower", ["creating", "failed", "ready"])
+def test_the_question_before_removing_depends_on_the_next_part(follower: str) -> None:
     first = vm.rows([_part(), _part(_B, 2, follower, mode="extend")])[0]
-    assert first.remove_confirm == (
-        "Si quitas la parte con IA 1, la 2 ya no empezará donde termina esta. Para tenerla, "
-        "inténtala de nuevo: usa 1 vista previa."
-    )
+    assert (first.remove_confirm, first.removed_says) == _ASKS[follower]
+    assert first.remove_note == ""  # «Quitar» is offered
+    # nothing that continues it: no question
+    for other in (
+        _part(_B, 2, follower),
+        _part(_B, 2, follower, mode="extend", own_video=True),
+    ):
+        row = vm.rows([_part(), other])[0]
+        assert (row.remove_confirm, row.removed_says) == ("", _ASKS["ready"][1])
 
 
 def test_a_failed_part_the_clip_no_longer_waits_for_is_not_a_decision() -> None:
@@ -351,13 +371,19 @@ def test_a_refused_photo_with_no_other_to_choose_says_what_to_do(
     initial: list[str], all_keys: list[str], choices: list[str]
 ) -> None:
     given = {"all_keys": all_keys, "choices": choices}
-    assert _reason(initial, initial, **given) == (
-        "Con esta foto no saldría y aquí todavía no puedes subir otra. Quita esta parte "
-        "para seguir con tu video."
+    # the only product photo is solved by uploading another one; a photo that is not of
+    # the product is not
+    said = (
+        "Con esta foto no saldría. Sube otra foto, o quita esta parte para seguir con tu video."
+        if initial
+        else "Esta parte no salió por una foto que no es de tu producto, y aquí no puedes "
+        "cambiarla. Quita la parte para seguir con tu video."
     )
+    assert _reason(initial, initial, **given) == said
     assert _reason(initial, initial, remove_offered=False, **given).endswith(
-        "Para usar otra foto, crea el video de nuevo."
+        "crea el video de nuevo."
     )
+    assert _reason([*initial, "new"], initial, **given) == ("" if initial else said)
 
 
 # -- the state ------------------------------------------------------------------------------
@@ -503,7 +529,13 @@ def test_an_expired_deadline_reaches_the_detail(world: _World) -> None:
 
 def _loaded_and_followed(world: _World) -> tuple[ClipPartsWaitState, list[str]]:
     state = ClipPartsWaitState()
-    return state, _run(ClipPartsWaitState.load_for, state, str(_CLIP))
+    return state, _followed(_run(ClipPartsWaitState.load_for, state, str(_CLIP)))
+
+
+def _followed(events: list[str]) -> list[str]:
+    """What `load_for` sent after the abort it always starts with."""
+    assert "__upload_controllers_q-clip-parts-upload" in events[0]
+    return events[1:]
 
 
 def test_the_poll_goes_on_while_making_and_reads_the_made_video(world: _World) -> None:
@@ -538,7 +570,7 @@ def test_leaving_stops_the_poll_and_nothing_is_written(world: _World) -> None:
     world.reads = [_wait(_part(state="creating"))]
     state = ClipPartsWaitState()
     world.on_read = lambda: ClipPartsWaitState.leave.fn(state)
-    assert _run(ClipPartsWaitState.load_for, state, str(_CLIP)) == []
+    assert _followed(_run(ClipPartsWaitState.load_for, state, str(_CLIP))) == []
     assert len(world.read_calls) == 1
     assert not state.shown and state.draft_id == ""
 
@@ -578,7 +610,7 @@ def test_a_reset_stops_the_running_poll(
         world.on_read = state.reset
     else:
         monkeypatch.setattr(st.asyncio, "sleep", reset_while_asleep)
-    assert _run(ClipPartsWaitState.load_for, state, str(_CLIP)) == []
+    assert _followed(_run(ClipPartsWaitState.load_for, state, str(_CLIP))) == []
     assert len(world.read_calls) == 1
     assert _is_reset(state)
 
@@ -684,7 +716,7 @@ def test_the_mode_panel_only_takes_a_way_with_nothing_against_it(world: _World) 
 
 
 def test_remove_asks_first_when_the_next_part_follows(world: _World) -> None:
-    world.reads = [_wait(_part(), _part(_B, 2, "ready", mode="extend"))]
+    world.reads = [_wait(_part(), _part(_B, 2, "failed", mode="extend"))]
     state, _ = _loaded(world)
     assert state.free_remove == "Quitar una parte no cuesta nada."
     _run(ClipPartsWaitState.tap, state, _A, "remove")
@@ -699,6 +731,76 @@ def test_remove_asks_first_when_the_next_part_follows(world: _World) -> None:
     assert state.announcement == state.removed_text
     assert state.free_remove == ""
     assert any(st.STATUS_ID in e for e in events)
+
+
+_ABORT = "__upload_controllers_q-clip-parts-upload"
+
+
+def _uploading(world: _World) -> ClipPartsWaitState:
+    """Part 1's panel open with a photo on its way up."""
+    world.reads = [_wait(_part(), _part(_B, 2, "failed"))]
+    state, _ = _loaded(world)
+    _run(ClipPartsWaitState.tap, state, _A, "change")
+    ClipPartsWaitState.begin_upload.fn(state, [{"name": "a.jpg", "size": 1}])
+    assert state.uploading
+    return state
+
+
+def _aborted(events: list[str]) -> int:
+    return sum(_ABORT in event for event in events)
+
+
+@pytest.mark.parametrize(
+    ("handler", "args"),
+    [
+        (ClipPartsWaitState.tap, (_B, "change")),
+        (ClipPartsWaitState.tap, (_A, "retry")),
+        (ClipPartsWaitState.tap, (_A, "remove")),
+        (ClipPartsWaitState.load_for, (str(_OTHER),)),
+    ],
+    ids=["another part", "an action that goes through", "remove", "another piece"],
+)
+def test_a_way_out_of_the_panel_aborts_its_upload(
+    world: _World, handler: Any, args: tuple[str, ...]
+) -> None:
+    state = _uploading(world)
+    assert _aborted(_run(handler, state, *args)) == 1
+    assert not state.uploading and state._upload_for == ""
+
+
+def test_cancel_and_leaving_the_page_abort_the_upload(world: _World) -> None:
+    state = _uploading(world)
+    abort, _focus = ClipPartsWaitState.close_panel.fn(state)
+    assert _ABORT in str(abort) and not state.uploading
+    state = _uploading(world)
+    assert _ABORT in str(ClipPartsWaitState.leave.fn(state))
+    assert ClipPartsWaitState.leave.fn(state) is None  # once
+
+
+def test_reading_a_piece_aborts_an_upload_a_reset_forgot(world: _World) -> None:
+    state = _uploading(world)
+    state.reset()  # another business, a logout: `uploading` is already off
+    assert _aborted(_run(ClipPartsWaitState.load_for, state, str(_CLIP))) == 1
+
+
+def test_a_read_that_closes_the_panel_aborts_its_upload(world: _World) -> None:
+    state = _uploading(world)
+    world.reads = [_wait(_part(state="creating"), _part(_B, 2, "failed"))]
+    events = _run(ClipPartsWaitState.resume, state)
+    assert state.panel_part == "" and _aborted(events) == 1
+
+
+def test_removing_with_the_next_part_waiting_says_it_is_being_made(world: _World) -> None:
+    """m-25389771: the server offers «Quitar» with the one that continues it not made."""
+    world.reads = [_wait(_part(), _part(_B, 2, "creating", mode="extend"))]
+    state, _ = _loaded(world)
+    _run(ClipPartsWaitState.tap, state, _A, "remove")
+    assert state.confirming == _A and world.actions == []
+    world.reads = [_wait(_part(_B, 2, "creating"))]
+    _run(ClipPartsWaitState.confirm_remove, state)
+    assert [a[1] for a in world.actions] == ["remove"]
+    assert state.removed_text == "Quitaste la parte con IA 1. Estamos creando la siguiente."
+    assert state.announcement == state.removed_text
 
 
 def test_a_refusal_is_focused_in_line_and_not_announced_too(world: _World) -> None:
@@ -989,7 +1091,7 @@ class _Clip:
 
         monkeypatch.setattr(provider, "_part_briefs", part_briefs)
         monkeypatch.setattr(provider, "extend_available", lambda: True)
-        monkeypatch.setattr(provider, "draft_queue", lambda *_a: SimpleNamespace(queued=True))
+        monkeypatch.setattr(provider, "draft_queued", lambda *_a: True)
         monkeypatch.setattr(provider, "_business_time", lambda _t, when: when)
         monkeypatch.setattr(
             provider, "creations_balance", lambda *_a: (0, 0, "1 de enero", 0, 0, 4, 30, ())
