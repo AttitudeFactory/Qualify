@@ -771,3 +771,7 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 
 **Red, defectos 1 y 2 corregidos en `0bf0c96ec`** (681 pruebas repetidas bien; sin base de datos). Quedaba un caso: un modelo dice «privado» y el otro «advertencia» → el redactor de hoy leía la frase; ya pasa así en main. **Decidido:** tratarla como advertencia que no se puede imprimir (estilo, frase fuera, aviso).
 - En el mismo paso `a62755bde89d61696` retira las listas de palabras (parte A). El PR 1 lleva solo la red.
+
+**Marcador y juez construidos, sin integrar** (`d7caae916`, `fix/m-25042550-mensaje-en-la-frase`; 94 pruebas con modelos simulados). Aceptadas las reglas: si falla el marcador no cambia nada; si falla el juez, se cierra; lo privado, los encargos y lo que solo es de la foto conservan el estilo.
+- **MEDICIÓN PAGADA AUTORIZADA (coordinación, dentro del permiso del fundador):** ideas usadas, ~US$0,55, tope US$0,70, `adc5ce35a3cf824e3`. Listón fijado antes, en cada una de dos pasadas: abren 12 de 16 (5 de 8 sin comas), cero textos equivocados, cero controles cambiados. Si la primera falla, no se paga la segunda. Las 20 nuevas siguen cerradas.
+- Falta: integrar tras el PR de la red, revisar código y UX, 20 ideas, examen. La pregunta al fundador (completo o solo la red) sigue abierta.
