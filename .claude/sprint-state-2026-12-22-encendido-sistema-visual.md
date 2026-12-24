@@ -876,3 +876,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 **22:53 · PR 1105 FUSIONADO** (`276d4cf3`, m-25398265): CI en verde, sin etiquetas, sitio 200, disco 53 %. Desplegando; falta comprobarlo y pasar el ticket a Done.
 
 **22:58 · m-25398265 EN PRODUCCIÓN y en Done** (`276d4cf3`): sitio 200, diez servicios sin reinicios ni errores, disco 53 %. No se abrió «Tu semana» con un negocio real. Para encender falta solo el arreglo de los textos (corrección, revisión, mediciones, examen) y repetir esa parte del recorrido.
+
+**23:02 · Arreglo entregado: `676aea0be`** (marcador doble, juez v3, M1/M2/C1/C2 corregidos con pruebas que fallan en `ce3e86992`; 3.775 pruebas de estilo y 248 de pantallas). Costo extra estimado por pieza: US$0,004–0,018 y 1,3–2,9 s.
+- **En curso:** segunda revisión de código (opus, `a85517667c72fb9d1`) y ensayo sin pago de la medición (`adc5ce35a3cf824e3`). Las tres pasadas pagadas esperan una revisión limpia.
+- **Una prueba falló con la Mac cargada** (`test_creative_memory_harness`) y pasa sola; las de base de datos corren en CI.
+- Si el juez no responde, 4 de las 71 ideas conocidas van al diseño de hoy en vez de quedar con estilo y sin mensaje.
