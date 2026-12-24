@@ -550,6 +550,14 @@ def test_a_download_that_fails_is_a_guard_that_could_not_run(repo: _Repo, tmp_pa
     assert " pytest -c " not in repo.uv_calls.read_text()
 
 
+def test_the_guard_never_waits_without_arguments() -> None:
+    # bash 5.3 can spin forever in a bare `wait` after a signal; behavioural runs rarely hit it.
+    script = _recipe('architecture-guard pr base="main" sha="":')
+    code = "\n".join(x for x in script.splitlines() if not x.lstrip().startswith("#"))
+    bare = re.findall(r"(?<![\w-])wait(?![\w-])[ \t]*(?=$|[;&|)}]|\d*[<>])", code, re.MULTILINE)
+    assert not bare, f"{len(bare)} `wait` without arguments in architecture-guard"
+
+
 def test_sigterm_to_the_whole_group_leaves_no_temporary_directory(repo: _Repo) -> None:
     repo.branch("pr", {"b.py": "\n"})
     uv = repo.uv_calls.parent / "bin" / "uv"
