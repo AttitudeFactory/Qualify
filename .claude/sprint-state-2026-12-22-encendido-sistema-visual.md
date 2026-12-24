@@ -966,3 +966,10 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Ajustes del programa del examen (no del producto) revisados por coordinación: subidos antes de pagar (`544793aa8`).
 - En curso: dos lectores a ciegas nuevos y, gratis con `adc5ce35a3cf824e3`, por qué se detuvo y qué haría solo la red de producción con esas mismas frases.
 - CI manual de `1977ed2fb`: en verde. No se abre PR del arreglo.
+
+**24-dic, 02:25 · CAPAESTILO-015: NO PASA. El arreglo `1977ed2fb` queda descartado, sin PR.** Verificado por coordinación en las dos hojas: 9 piezas con falla confirmada por los dos lectores (4 con estilo, 5 con el diseño de hoy) y 1 marcada por uno solo; ninguna con algo privado.
+- El producto solo abrió 2 frases, las dos limpias. Las 4 fallas con estilo **salen igual en main**: dos imprimen la escena entera, dos imprimen la oferta sin su producto y sin aviso.
+- Ningún mensaje se perdió entero; 3 salieron cortados sin aviso. Avisos equivocados: 18 dicen que falta algo que sí salió y 12 que no había nada para los clientes.
+- Con estas frases, el diseño de hoy: 39 de 44 completas. Ideas difíciles a propósito: no dice con qué frecuencia pasa.
+- **En estudio, gratis** (`acbe438fe64c9ed26`, sin código): frase mezclada → la pieza conserva el diseño de hoy. Falta su costo: cuántas piezas normales perderían el estilo. Después, decisión de Herwin.
+- Ticket nuevo (P2) por las 5 del diseño de hoy.
