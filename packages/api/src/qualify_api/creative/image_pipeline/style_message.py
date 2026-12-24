@@ -50,7 +50,7 @@ from qualify_api.claude_tools import (
     tool_uses,
 )
 from qualify_api.creative.image_pipeline import style_scene_clauses as clauses
-from qualify_api.creative.image_pipeline.layer import LAYER_MIN_TURN_SECONDS
+from qualify_api.creative.image_pipeline.layer import LAYER_MIN_TURN_SECONDS, LAYER_MODEL
 from qualify_api.creative.image_pipeline.style_check import _escaped
 from qualify_api.creative.image_pipeline.style_line_breaks import DOT, is_in_doubt
 from qualify_api.creative.image_pipeline.style_unit_labels import (
@@ -75,6 +75,9 @@ MARK_PROMPT_VERSION = "mensaje-en-la-frase-v1"
 JUDGE_PROMPT_VERSION = "juicio-del-mensaje-v2"
 MARK_TOOL = "marcar_mensaje"
 JUDGE_TOOL = "juzgar_mensaje"
+#: Both calls are of the same model. Haiku 5.5 as the judge opened 6 of 15 new cases and took 3.7 s;
+#: this one, 12 and 1.5 s, for US$0.0022 more a sentence (CAPAESTILO-010)
+JUDGE_MODEL = LAYER_MODEL
 #: thinking included; both answers are a few words
 MARK_MAX_TOKENS = 1_500
 JUDGE_MAX_TOKENS = 2_000
@@ -217,6 +220,7 @@ _WHOSE = frozenset("su sus tu tus mi mis nuestro nuestra nuestros nuestras este 
 #: a message that begins with one of them is said of something: it cannot be of nothing
 _LEANS = frozenset("con sin para de".split())
 #: two things in one name: «un florero y una bandeja»
+_AND = re.compile(r"\s+(?:y|e|o|u)\s+", re.IGNORECASE)
 _TWO_THINGS = re.compile(r"\b(?:y|e|o|u)\s+(?:un|una|unos|unas|el|la|los|las)\b", re.IGNORECASE)
 
 
@@ -271,11 +275,13 @@ def cut_of(sentence: str, name: Any, message: Any) -> Cut | str:
 def said_of(sentence: str, cut: Cut, quotes: Sequence[Any]) -> str:
     """Why the message may not be of the title, by everything that the judge says that it could be
     said of, copied from the sentence; "" when it is only of the title, or of nothing there because
-    it is what the business does. What is inside the message is not somebody that it is said of."""
+    it is what the business does. What is inside the message is not somebody that it is said of.
+    What is inside the title is the title («chocolate» of «barra de chocolate»), unless another word
+    of the sentence is the same, or the title is of two things («pan y café»)."""
     name, message = _find(sentence, cut.name), _find(sentence, cut.message)
     assert name and message  # `cut_of` proved them
-    others = []
-    found = False
+    others, title = [], []
+    outside = {*clauses._words(sentence[: name[0]]), *clauses._words(sentence[name[1] :])}
     for quote in quotes:
         said = (
             _without_first(quote.strip(_EDGES), _ARTICLES | _WHOSE)
@@ -287,12 +293,17 @@ def said_of(sentence: str, cut: Cut, quotes: Sequence[Any]) -> str:
             return f"«{quote}» is not in the sentence word for word, once"
         if message[0] <= place[0] and place[1] <= message[1]:
             continue
-        found = found or place[0] == name[0]
-        if place[0] != name[0]:  # «abeto» of «guitarra de abeto» is not the guitar
+        inside = name[0] <= place[0] and place[1] <= name[1]
+        words = set(clauses._words(said)) - _ARTICLES - {"de", "del", "y", "e"}
+        if place[0] == name[0] or (inside and not words & outside):
+            title.append(place)
+        else:
             others.append(said)
     if others:
         return f"it may be said of «{'», «'.join(others)}»"
-    if not found and cut.message.split()[0].lower() in _LEANS:
+    if any(a[0] == name[0] and _AND.fullmatch(sentence[a[1] : b[0]]) for a in title for b in title):
+        return "the title is of two things"
+    if not title and cut.message.split()[0].lower() in _LEANS:
         return "it is not known what it is said of"
     return ""
 
@@ -326,6 +337,8 @@ class Message:
     verdict: Mapping[str, Any] = field(default_factory=dict)
     #: the prompts that it comes from, the marker's and the judge's
     versions: tuple[str, str] = (MARK_PROMPT_VERSION, JUDGE_PROMPT_VERSION)
+    #: and the models of the two calls, in that order
+    models: tuple[str, ...] = ()
 
     def as_document(self) -> dict[str, Any]:
         """To save with the piece: it is read again when it is drawn (`saved`), and never paid for
@@ -339,6 +352,7 @@ class Message:
             "warns": self.warns,
             "verdict": dict(self.verdict),
             "versions": list(self.versions),
+            "models": list(self.models),
         }
 
 
@@ -399,7 +413,10 @@ def saved(sentence: str, document: Any, *, warned: bool = False) -> Message | No
     outcome, versions = document.get("outcome"), document.get("versions")
     if not isinstance(versions, list | tuple) or len(versions) != 2:
         return None
-    versions = str(versions[0]), str(versions[1])
+    by: dict[str, Any] = {
+        "versions": (str(versions[0]), str(versions[1])),
+        "models": tuple(map(str, document.get("models") or ())),
+    }
     if outcome != OPENS:
         if outcome not in (SAME, TODAYS, KEEPS):
             return None
@@ -408,12 +425,12 @@ def saved(sentence: str, document: Any, *, warned: bool = False) -> Message | No
         texts = {key: str(document.get(key) or "") for key in ("name", "message", "why")}
         warns, verdict = document.get("warns") is True, document.get("verdict")
         verdict = dict(verdict) if isinstance(verdict, Mapping) else {}
-        return Message(outcome, sentence, warns=warns, verdict=verdict, versions=versions, **texts)
+        return Message(outcome, sentence, warns=warns, verdict=verdict, **by, **texts)
     cut = cut_of(sentence, document.get("name"), document.get("message"))
     if isinstance(cut, str) or _checked(sentence, cut, warned):
         return None
     found = decide(sentence, cut, document.get("verdict"), warned=warned)
-    return replace(found, versions=versions) if found.outcome == OPENS else None
+    return replace(found, **by) if found.outcome == OPENS else None
 
 
 def asks(
@@ -609,13 +626,13 @@ def judge_tool(fragments: int) -> dict[str, Any]:
 @dataclass(frozen=True)
 class Calls:
     """What the calls of a piece share: its client, who pays, its limit in dollars and in time.
-    `writer` and `checks` count the tokens of each model."""
+    `writer` and `judge` count the tokens of each call: one meter when they are of one model."""
 
     client: Any
     attribution: Attribution
     budget: DollarMeter
     writer: Meter
-    checks: Meter
+    judge: Meter
     deadline: Deadline | None = None
 
     def ask(
@@ -659,6 +676,11 @@ def find_message(
     decision saved for this sentence (`as_document`), that costs nothing."""
     if known := saved(sentence, before, warned=warned):
         return known
+    models = (calls.writer.config.model_id, calls.judge.config.model_id)
+    return replace(_look_for_it(sentence, calls, warned), models=models)
+
+
+def _look_for_it(sentence: str, calls: Calls, warned: bool) -> Message:
     try:
         marked = calls.ask(
             calls.writer,
@@ -686,7 +708,7 @@ def find_message(
     }
     try:
         verdict = calls.ask(
-            calls.checks,
+            calls.judge,
             JUDGE_SYSTEM,
             JUDGE_PROMPT_VERSION,
             _data("revision", shown, f"Júzgalo con {JUDGE_TOOL}."),
@@ -700,6 +722,7 @@ def find_message(
 
 
 __all__ = [
+    "JUDGE_MODEL",
     "JUDGE_PROMPT_VERSION",
     "JUDGE_SYSTEM",
     "KEEPS",

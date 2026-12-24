@@ -2784,7 +2784,8 @@ def _write(
         sentence = asks(units, said, no_product=no_product)
         if not sentence or (rules.reading and prints_it(units, rules.reading)):
             return
-        calls = Calls(client, attribution, budget, meter, checks, deadline)
+        # both calls are of the writer's model (`JUDGE_MODEL`): one meter, at its price
+        calls = Calls(client, attribution, budget, meter, meter, deadline)
         found = find_message(sentence, calls, warned=is_warned(said))
         decided = found.as_document()
         read_labels()

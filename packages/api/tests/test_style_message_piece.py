@@ -119,7 +119,7 @@ def test_the_message_goes_whole_under_the_name_of_its_thing(text: str) -> None:
     assert _tools(client) == [MARK_TOOL, JUDGE_TOOL]
     assert len(client.requests) == len(client.checks) == 1
     # the calls go in the counts of the piece
-    assert result.stats.turns == result.check_stats.turns == 2
+    assert (result.stats.turns, result.check_stats.turns) == (3, 1)
     saved = result.labels[DECIDED]
     assert saved["outcome"] == OPENS
     assert saved["versions"] == [MARK_PROMPT_VERSION, JUDGE_PROMPT_VERSION]

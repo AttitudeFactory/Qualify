@@ -10,8 +10,8 @@ from typing import Any
 
 from qualify_api.claude_tools import Attribution, DollarMeter, Meter, ModelConfig
 from qualify_api.creative.image_pipeline.layer import LAYER_MODEL
-from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL
 from qualify_api.creative.image_pipeline.style_message import (
+    JUDGE_MODEL,
     OPENS,
     SAME,
     Calls,
@@ -39,11 +39,11 @@ def try_sentence(
     client: Any,
     budget: DollarMeter,
     attribution: Attribution | None = None,
-    judge: ModelConfig = CHECK_MODEL,
+    judge: ModelConfig = JUDGE_MODEL,
 ) -> Message:
     """What the piece would do with a sentence. `kinds`: the kind of each of its clauses, for the
     writer and for the reader; with labels that ask for nothing, no call is made. `judge`: the
-    model of the second call, to compare two with the same prompt (`LAYER_MODEL`, the marker's)."""
+    model of the second call, to compare two with the same prompt."""
     units = units_of([sentence], "", scene=True)
     labels = [[{"tipo": kind} for kind in one] for one in kinds]
     asked = asks(units, labels, no_product=True)

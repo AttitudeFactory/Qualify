@@ -101,8 +101,8 @@ class FakeClient:
 
 def _calls(client: FakeClient, limit: str = "0.12", deadline: Any = None) -> Calls:
     who = Attribution(tenant_id=uuid4(), brand_id=None, feature="capa-de-texto")
-    meters = Meter(LAYER_MODEL), Meter(CHECK_MODEL)
-    return Calls(client, who, DollarMeter(Decimal(limit)), *meters, deadline)
+    meter = Meter(sm.JUDGE_MODEL)  # as a piece does: one meter for both
+    return Calls(client, who, DollarMeter(Decimal(limit)), meter, meter, deadline)
 
 
 def _found(sentence: str, client: FakeClient, **over: Any) -> Message:
@@ -264,6 +264,10 @@ def test_an_answer_that_is_not_complete_closes(answer: Any) -> None:
 
 
 CARE = "Una vela alta para usar solo con un adulto cerca encendida junto a una bañera"
+CHOCOLATE = "Una barra de chocolate oscuro con trazas de leche partida sobre papel dorado"
+SHEETS = "Un juego de sábanas y fundas doblado en una silla, con bolsa de tela"
+BAR = "barra de chocolate oscuro"
+SET = "juego de sábanas y fundas"
 PAR = "Una vitrina llena de aretes, y hasta el sábado el segundo par sale a mitad de precio"
 
 
@@ -281,7 +285,23 @@ PAR = "Una vitrina llena de aretes, y hasta el sábado el segundo par sale a mit
         # two, or another one than the title
         (GUITAR, "guitarra de abeto", "con estuche incluido", ["guitarra", "pared"], "«pared»"),
         (GUITAR, "guitarra de abeto", "con estuche incluido", ["pared"], "«pared»"),
-        (GUITAR, "guitarra de abeto", "con estuche incluido", ["abeto"], "«abeto»"),
+        # what is inside the title is the title
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["abeto"], ""),
+        (CHOCOLATE, BAR, "con trazas de leche", ["barra de chocolate oscuro", "chocolate"], ""),
+        (SHEETS, SET, "con bolsa de tela", ["sábanas", "fundas"], ""),
+        (SHEETS, SET, "con bolsa de tela", ["sábanas", "silla"], "«silla»"),
+        # but when the same word is somewhere else in the sentence, nobody knows which it is
+        (f"{CHOCOLATE} y chocolate", BAR, "con trazas de leche", ["chocolate"], "once"),
+        (f"{CHOCOLATE} y un Chocolate", BAR, "con trazas de leche", ["Chocolate"], "once"),
+        (
+            "Una barra de chocolate oscuro sobre trozos de chocolate, con trazas de leche",
+            BAR,
+            "con trazas de leche",
+            ["chocolate oscuro"],
+            "«chocolate oscuro»",
+        ),
+        # and a title of two things is still of two
+        ("Pan y café en la barra, sin azúcar", "Pan y café", "sin azúcar", ["Pan", "café"], "two"),
         (PAR, "aretes", "el segundo par sale a mitad de precio", ["vitrina"], "«vitrina»"),
         # nothing, and a message like that is said of something
         (GUITAR, "guitarra de abeto", "con estuche incluido", [], "not known"),
@@ -381,11 +401,13 @@ def test_the_piece_has_the_two_parts_of_the_sentence(sentence: str, ledger: list
     calls = _calls(client)
     found = find_message(sentence, calls)
     assert found.outcome == OPENS and (found.name, found.message) == tuple(mark.values())[1:]
-    # each model once, each with its own meter, and one limit in dollars for both
-    assert [r["model"] for r in client.requests] == [LAYER_MODEL.model_id, CHECK_MODEL.model_id]
-    assert (calls.writer.turns, calls.checks.turns) == (1, 1)
-    spent = calls.writer.stats().cost_usd + calls.checks.stats().cost_usd
-    assert float(calls.budget.spent_usd) == pytest.approx(spent) and spent < 0.0025
+    # two calls of the same model, in one meter and with one limit in dollars
+    assert [r["model"] for r in client.requests] == ["claude-sonnet-5-6"] * 2
+    assert found.as_document()["models"] == ["claude-sonnet-5-6"] * 2
+    assert calls.writer is calls.judge and calls.writer.turns == 2
+    spent = calls.writer.stats().cost_usd
+    assert float(calls.budget.spent_usd) == pytest.approx(spent) and spent < 0.0050
+    assert [row.model_id for row in ledger] == ["claude-sonnet-5-6"] * 2
     assert [row.attribution.prompt_version for row in ledger] == [
         sm.MARK_PROMPT_VERSION,
         sm.JUDGE_PROMPT_VERSION,
@@ -573,14 +595,14 @@ def test_the_grade_tells_a_fault_from_a_sentence_that_did_not_open() -> None:
 
 def test_the_model_of_the_judge_can_be_another_with_the_same_prompt() -> None:
     sent = []
-    for more in ({}, {"judge": LAYER_MODEL}):
+    for more in ({}, {"judge": CHECK_MODEL}):
         client = FakeClient(_mark())
         budget = DollarMeter(Decimal("0.12"))
         case = CASES["R01"] | {"frase": GUITAR}
         found = evals.try_sentence(GUITAR, case["etiquetas"], client=client, budget=budget, **more)
         assert found.outcome == OPENS
         sent.append(client.requests[1])
-    assert [one["model"] for one in sent] == [CHECK_MODEL.model_id, LAYER_MODEL.model_id]
+    assert [one["model"] for one in sent] == [LAYER_MODEL.model_id, CHECK_MODEL.model_id]
     for key in ("system", "messages", "tools"):
         assert sent[0][key] == sent[1][key]
 
