@@ -1,11 +1,12 @@
 """Deal the test files among the shards of `ci.yml`'s `offline` and `db` matrices.
 
-    uv run python .github/scripts/ci_shards.py 1/8 > shard.txt        # offline
+    uv run python .github/scripts/ci_shards.py 1/4 > shard.txt        # offline
     uv run python .github/scripts/ci_shards.py --db 1/3 > shard.txt   # `db` weights
     uv run pytest @shard.txt ...
 
-A `db` shard has its own Postgres and Redis: the tests of one database still run one at a
-time (some search across every business), so never pytest-xdist on a shared one.
+`offline` runs each shard with pytest-xdist, one process per core. A `db` shard has its own
+Postgres and Redis, and some tests search across every business: never two processes on one
+database.
 
 Offline, every file pytest would collect under pyproject's `testpaths` lands in exactly one
 shard; with `--db`, only the files that can hold `db` tests (`db_test_files`), so a `db` job
@@ -175,15 +176,17 @@ def deal(
 
 # --- pytest plugin: the number of tests run (or, with --collect-only, selected) goes to
 # the file named by QUALIFY_CI_COUNT_FILE. A run that stopped early writes a lower number.
+# Under pytest-xdist this is loaded in the controller and in every worker: only the
+# controller writes. It hears `logfinish` for each test a worker finished, so the test a
+# worker crashed in is not counted.
 _ran = 0
 
 
 # The `db` tests of the whole suite, for the run that names QUALIFY_CI_DB_COUNT_FILE (`lint`'s
 # unsharded `--collect-only`): `tryfirst`, before `-m` takes them out of the items.
 @pytest.hookimpl(tryfirst=True)
-def pytest_collection_modifyitems(items: list) -> None:
-    path = os.environ.get("QUALIFY_CI_DB_COUNT_FILE")
-    if not path:
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    if not os.environ.get("QUALIFY_CI_DB_COUNT_FILE"):
         return
     count = sum(
         1
@@ -192,7 +195,24 @@ def pytest_collection_modifyitems(items: list) -> None:
         and not item.get_closest_marker("integration")
         and not item.get_closest_marker("slow")
     )
-    Path(path).write_text(f"{count}\n", encoding="utf-8")
+    # A distributed run collects in the workers only: they hand the number to the controller.
+    output = getattr(config, "workeroutput", None)
+    if output is None:
+        _write("QUALIFY_CI_DB_COUNT_FILE", count)
+    else:
+        output["ci_db_tests"] = count
+
+
+@pytest.hookimpl(optionalhook=True)  # pytest-xdist's, in the controller
+def pytest_testnodedown(node: object) -> None:
+    # Every worker collects the whole suite, so each reports the same number.
+    count = getattr(node, "workeroutput", {}).get("ci_db_tests")
+    if count is not None:
+        _write("QUALIFY_CI_DB_COUNT_FILE", count)
+
+
+def _write(variable: str, count: int) -> None:
+    Path(os.environ[variable]).write_text(f"{count}\n", encoding="utf-8")
 
 
 def pytest_runtest_logfinish() -> None:
@@ -200,9 +220,11 @@ def pytest_runtest_logfinish() -> None:
     _ran += 1
 
 
-def pytest_sessionfinish(session) -> None:  # noqa: ANN001 — pytest.Session; stdlib only here
+def pytest_sessionfinish(session: pytest.Session) -> None:
+    if hasattr(session.config, "workerinput"):
+        return  # an xdist worker
     count = session.testscollected if session.config.option.collectonly else _ran
-    Path(os.environ["QUALIFY_CI_COUNT_FILE"]).write_text(f"{count}\n", encoding="utf-8")
+    _write("QUALIFY_CI_COUNT_FILE", count)
 
 
 if __name__ == "__main__":

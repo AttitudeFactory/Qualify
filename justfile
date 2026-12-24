@@ -826,7 +826,7 @@ merge pr *flags:
     # `test` appears only once the other jobs of `ci` end (it `needs` them), so they are named
     # too: an older green `test` on the same commit does not count while a new run is going.
     required="test"
-    required_if_present="scope lint offline-1 offline-2 offline-3 offline-4 offline-5 offline-6 offline-7 offline-8 db-1 db-2 db-3 docker-deploy node-render docker-render"
+    required_if_present="scope lint offline-1 offline-2 offline-3 offline-4 db-1 db-2 db-3 docker-deploy node-render docker-render"
     pr_state=$(gh api "$repo/pulls/{{pr}}" --jq '"\(.state) \(.merged) \(.head.sha)"')
     read -r state merged sha <<<"$pr_state"
     [ "$state" = open ] || { echo "just merge: #{{pr}} no está abierto (state=$state merged=$merged)." >&2; exit 1; }

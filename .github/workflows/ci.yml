@@ -3,7 +3,7 @@
 # is documented in the `qualify-pr` skill § "CI".
 #
 #   scope ──┬── lint ────────┐
-#           ├── offline 1..8 ┼── test   <- the one required check (`just merge`, the ruleset)
+#           ├── offline 1..4 ┼── test   <- the one required check (`just merge`, the ruleset)
 #           └── db 1..3 ─────┘
 #
 #   - `scope`: is the PR docs-only? + gitleaks over the PR's own commits (the full history scan
@@ -11,7 +11,9 @@
 #     docs-only PR the other jobs are skipped, so that check lives here.
 #   - `lint`: ruff, the Reflex dry compile, and how many offline and `db` tests there are (one
 #     unsharded `--collect-only`).
-#   - `offline`: the offline suite in 8 shards (`.github/scripts/ci_shards.py`), coverage on.
+#   - `offline`: the offline suite in 4 shards (`.github/scripts/ci_shards.py`), coverage on,
+#     each shard one pytest-xdist process per core of the runner. Few jobs, because the org
+#     runs ~20 at a time and the rest queue.
 #   - `db`: the `db` tests in 3 shards, each with its own Postgres + Redis (some tests search
 #     across every business: never two processes on one database); each one also runs the
 #     migration reversibility gate. They are dealt only the files that can hold a `db` test
@@ -25,8 +27,8 @@
 # 13 of them `db` (2026-12-23).
 #
 # Minutes: the repo is PUBLIC today, where standard runners cost none. If it goes private
-# again (GitHub Free: 2,000 min/month, every job rounded UP), a run bills 14 jobs, ~50 min
-# in all (estimate): each job repeats checkout + `uv sync` + imports.
+# again (GitHub Free: 2,000 min/month, every job rounded UP), a run bills 10 jobs, and each
+# one repeats checkout + `uv sync` + imports.
 # The shards are the matrix lists below; `[1]` with a total of 1 is the old sequential suite.
 #   - PRs only. No run on push to main: the PR already ran this exact gate, and `just merge`
 #     refuses a red PR. Production is fed by deploy.yml, which builds the images of the tip of
@@ -182,7 +184,7 @@ jobs:
       matrix:
         # Another number of shards also goes in `just merge` (offline-1 …) and in the
         # «Partial» note of `test`.
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4]
     env:
       SHARD: ${{ matrix.shard }}
       SHARDS: ${{ strategy.job-total }}
@@ -203,7 +205,10 @@ jobs:
           COVERAGE_CORE: sysmon
         run: |
           uv run python .github/scripts/ci_shards.py "${SHARD}/${SHARDS}" > shard.txt
-          uv run pytest @shard.txt -p ci_shards -m "not integration and not db and not slow" \
+          # `-n 4`: the cores of a public repo's runner. `worksteal`: the heaviest files take
+          # longer than a fair share of a worker, so their tests must be able to spread.
+          uv run pytest @shard.txt -p ci_shards -n 4 --dist worksteal \
+            -m "not integration and not db and not slow" \
             --cov=packages/api/src --cov=packages/shared/src --cov=packages/scraper/src \
             --cov=packages/creative/src --cov=Qualify --cov-report=
       - name: Upload this shard's coverage data and test count
@@ -389,8 +394,8 @@ jobs:
           uv run coverage json -o coverage.json &
           wait
           uv run python .github/scripts/coverage_summary.py coverage.json > coverage-summary.md
-          if [ "$reported" -lt 8 ]; then
-            printf '\n_Partial: only %s of 8 shards reported coverage._\n' "$reported" >> coverage-summary.md
+          if [ "$reported" -lt 4 ]; then
+            printf '\n_Partial: only %s of 4 shards reported coverage._\n' "$reported" >> coverage-summary.md
           fi
           cat coverage-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload coverage reports
