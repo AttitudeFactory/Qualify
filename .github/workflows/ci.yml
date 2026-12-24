@@ -3,7 +3,7 @@
 # is documented in the `qualify-pr` skill § "CI".
 #
 #   scope ──┬── lint ────────┐
-#           ├── offline 1..4 ┼── test   <- the one required check (`just merge`, the ruleset)
+#           ├── offline 1..8 ┼── test   <- the one required check (`just merge`, the ruleset)
 #           └── db 1..3 ─────┘
 #
 #   - `scope`: is the PR docs-only? + gitleaks over the PR's own commits (the full history scan
@@ -11,9 +11,9 @@
 #     docs-only PR the other jobs are skipped, so that check lives here.
 #   - `lint`: ruff, the Reflex dry compile, and how many offline and `db` tests there are (one
 #     unsharded `--collect-only`).
-#   - `offline`: the offline suite in 4 shards (`.github/scripts/ci_shards.py`), coverage on,
-#     each shard one pytest-xdist process per core of the runner. Few jobs, because the org
-#     runs ~20 at a time and the rest queue.
+#   - `offline`: the offline suite in 8 shards (`.github/scripts/ci_shards.py`), coverage on,
+#     one process each. 4 shards with pytest-xdist `-n 4` were no faster (slowest shard 278 s
+#     and 316 s, 2026-12-24): each worker spends 85-140 s importing before its first test.
 #   - `db`: the `db` tests in 3 shards, each with its own Postgres + Redis and 4 pytest-xdist
 #     workers, each worker with its own copy of the database (testing/testdb.py: some tests
 #     search across every business, never two processes on one); each shard also runs the
@@ -28,8 +28,8 @@
 # 13 of them `db` (2026-12-23).
 #
 # Minutes: the repo is PUBLIC today, where standard runners cost none. If it goes private
-# again (GitHub Free: 2,000 min/month, every job rounded UP), a run bills 10 jobs, and each
-# one repeats checkout + `uv sync` + imports.
+# again (GitHub Free: 2,000 min/month, every job rounded UP), a run bills 14 jobs, ~50 min
+# in all (estimate): each job repeats checkout + `uv sync` + imports.
 # The shards are the matrix lists below; `[1]` with a total of 1 is the old sequential suite.
 #   - PRs only. No run on push to main: the PR already ran this exact gate, and `just merge`
 #     refuses a red PR. Production is fed by deploy.yml, which builds the images of the tip of
@@ -185,7 +185,7 @@ jobs:
       matrix:
         # Another number of shards also goes in `just merge` (offline-1 …) and in the
         # «Partial» note of `test`.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     env:
       SHARD: ${{ matrix.shard }}
       SHARDS: ${{ strategy.job-total }}
@@ -196,10 +196,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "uv.lock"
       - run: uv sync --locked
-      # Once, on every core: otherwise the 4 workers each compile the same files as they start.
-      # `|| true`: some packages ship files that are not valid Python; imports report real errors.
-      - name: Compile to bytecode
-        run: uv run python -m compileall -q -j 0 .venv/lib packages Qualify testing > /dev/null || true
       - name: pytest (offline, this shard) with coverage
         env:
           PYTHONPATH: .github/scripts
@@ -210,10 +206,7 @@ jobs:
           COVERAGE_CORE: sysmon
         run: |
           uv run python .github/scripts/ci_shards.py "${SHARD}/${SHARDS}" > shard.txt
-          # `-n 4`: the cores of a public repo's runner. `worksteal`: the heaviest files take
-          # longer than a fair share of a worker, so their tests must be able to spread.
-          uv run pytest @shard.txt -p ci_shards -n 4 --dist worksteal \
-            -m "not integration and not db and not slow" \
+          uv run pytest @shard.txt -p ci_shards -m "not integration and not db and not slow" \
             --cov=packages/api/src --cov=packages/shared/src --cov=packages/scraper/src \
             --cov=packages/creative/src --cov=Qualify --cov-report=
       - name: Upload this shard's coverage data and test count
@@ -401,8 +394,8 @@ jobs:
           uv run coverage json -o coverage.json &
           wait
           uv run python .github/scripts/coverage_summary.py coverage.json > coverage-summary.md
-          if [ "$reported" -lt 4 ]; then
-            printf '\n_Partial: only %s of 4 shards reported coverage._\n' "$reported" >> coverage-summary.md
+          if [ "$reported" -lt 8 ]; then
+            printf '\n_Partial: only %s of 8 shards reported coverage._\n' "$reported" >> coverage-summary.md
           fi
           cat coverage-summary.md >> "$GITHUB_STEP_SUMMARY"
       - name: Upload coverage reports

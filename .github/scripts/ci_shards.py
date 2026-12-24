@@ -1,12 +1,12 @@
 """Deal the test files among the shards of `ci.yml`'s `offline` and `db` matrices.
 
-    uv run python .github/scripts/ci_shards.py 1/4 > shard.txt        # offline
+    uv run python .github/scripts/ci_shards.py 1/8 > shard.txt        # offline
     uv run python .github/scripts/ci_shards.py --db 1/3 > shard.txt   # `db` weights
     uv run pytest @shard.txt ...
 
-Both run each shard with pytest-xdist, 4 processes. A `db` shard has its own Postgres and
-Redis, and each process its own database in them (`testing/testdb.py`): some tests search
-across every business, so never two processes on one database.
+A `db` shard has its own Postgres and Redis and runs 4 pytest-xdist workers, each with its own
+database in them (`testing/testdb.py`): some tests search across every business, so never two
+processes on one database.
 
 Offline, every file pytest would collect under pyproject's `testpaths` lands in exactly one
 shard; with `--db`, only the files that can hold `db` tests (`db_test_files`), so a `db` job
