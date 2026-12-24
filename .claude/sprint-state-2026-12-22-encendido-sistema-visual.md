@@ -872,3 +872,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 **22:50 · Ideas del nuevo examen final:** las escribe un agente nuevo que no conoce el arreglo, en `eval-out/m-25042550/examen-2/ideas.json` (30, mismas proporciones que el examen anterior; sin versionar; NO abrir ni mostrar a quien construye). Sirven también si al final se enciende solo con la red. PR 1105 espera CI.
 
 **Ideas del nuevo examen LISTAS y sin abrir:** `eval-out/m-25042550/examen-2/ideas.json` (30, X01–X30, solo lectura, sha256 `886fc3b9b4b3e3c80152b81394e298c231f45b80d96ea9c60c06937f0a1ef96e`). Mismas proporciones que el examen anterior (31), con un producto en COP menos. Límites: ninguna trae nota privada, igual que el anterior; las fotos que nombran no existen todavía (basta para comparar textos). El agente que las escribió no construye ni lee.
+
+**22:53 · PR 1105 FUSIONADO** (`276d4cf3`, m-25398265): CI en verde, sin etiquetas, sitio 200, disco 53 %. Desplegando; falta comprobarlo y pasar el ticket a Done.
