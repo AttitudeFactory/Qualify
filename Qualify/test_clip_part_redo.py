@@ -475,23 +475,52 @@ async def test_a_part_that_did_not_come_out_is_not_announced_as_a_new_version(
 
 def test_each_panel_says_what_it_leaves_out_of_the_other(world: _World) -> None:
     state = _opened()
-    state.panel_kind = vm.CHANGE
-    assert state.left_out_note == ""  # nothing chosen
-    state.panel_kind = vm.CHANGE_MODE
+    show = ClipMadeEditState.show_kind.fn
+    assert state.panel_kind == vm.CHANGE and state.left_out_note == ""  # nothing chosen
+    show(state, vm.CHANGE_MODE)
     own = next(m["mode"] for m in state.modes if m["chosen"])
     ClipMadeEditState.choose_mode.fn(state, own)  # the part's own way is no choice
-    state.panel_kind = vm.CHANGE
+    show(state, vm.CHANGE)
     assert state.left_out_note == ""
     other = next(m["mode"] for m in state.modes if not m["chosen"] and not m["reason"])
     ClipMadeEditState.set_description.fn(state, "Otra escena")
+    show(state, vm.CHANGE_MODE)
     ClipMadeEditState.choose_mode.fn(state, other)
+    show(state, vm.CHANGE)
     # both panels have something pending: only the one of the panel on screen is said
     assert state.left_out_note == (
         "Lo que elegiste en «¿Cómo la hacemos?» no se incluye. Son dos cambios y se hacen "
         "por separado."
     )
-    state.panel_kind = vm.CHANGE_MODE
+    show(state, vm.CHANGE_MODE)
     assert state.left_out_note == vm.REDO_MODE_DROPS
+    assert state.chosen_mode == other  # still marked on the way back
+    ClipMadeEditState.close_redo.fn(state)
+    assert state.chosen_mode == ""
+
+
+def test_a_chosen_way_is_not_sent_from_description_and_photos(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.show_kind.fn(state, vm.CHANGE_MODE)
+    other = next(m["mode"] for m in state.modes if not m["chosen"] and not m["reason"])
+    ClipMadeEditState.choose_mode.fn(state, other)
+    ClipMadeEditState.show_kind.fn(state, vm.CHANGE)
+    ClipMadeEditState.set_description.fn(state, "Otra escena")
+    _redo(state)
+    ((action, sent),) = world.actions
+    assert action == "redo" and sent["description"] == "Otra escena" and "mode" not in sent
+
+
+def test_a_photo_on_its_way_is_said_to_be_left_out_of_a_new_way(world: _World) -> None:
+    state = _uploading()
+    ClipMadeEditState.show_kind.fn(state, vm.CHANGE_MODE)
+    assert state.left_out_note == vm.REDO_MODE_DROPS
+
+
+def test_reading_a_piece_aborts_an_upload_a_reset_forgot(world: _World) -> None:
+    state = _uploading()
+    state.reset()  # another business, a logout: `uploading` is already off
+    assert _aborts(_sent(ClipMadeEditState.load_for, state, str(_CLIP))) == [True]
 
 
 def test_the_failed_notice_says_the_servers_words() -> None:

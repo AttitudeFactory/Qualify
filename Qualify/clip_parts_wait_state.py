@@ -258,7 +258,9 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
         """The detail mounted for this piece while it is being made."""
         async with self:
             self._reset_screen(draft_id if isinstance(draft_id, str) else "")
-            abort = self._abort()  # `leave` took it already, unless it never ran
+            # always: a `reset()` (another business, a logout) forgets an upload on its way
+            self._abort_upload = True
+            abort = self._abort()
             screen = self._screen
         if abort:
             yield abort

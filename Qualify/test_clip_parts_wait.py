@@ -529,7 +529,13 @@ def test_an_expired_deadline_reaches_the_detail(world: _World) -> None:
 
 def _loaded_and_followed(world: _World) -> tuple[ClipPartsWaitState, list[str]]:
     state = ClipPartsWaitState()
-    return state, _run(ClipPartsWaitState.load_for, state, str(_CLIP))
+    return state, _followed(_run(ClipPartsWaitState.load_for, state, str(_CLIP)))
+
+
+def _followed(events: list[str]) -> list[str]:
+    """What `load_for` sent after the abort it always starts with."""
+    assert "__upload_controllers_q-clip-parts-upload" in events[0]
+    return events[1:]
 
 
 def test_the_poll_goes_on_while_making_and_reads_the_made_video(world: _World) -> None:
@@ -564,7 +570,7 @@ def test_leaving_stops_the_poll_and_nothing_is_written(world: _World) -> None:
     world.reads = [_wait(_part(state="creating"))]
     state = ClipPartsWaitState()
     world.on_read = lambda: ClipPartsWaitState.leave.fn(state)
-    assert _run(ClipPartsWaitState.load_for, state, str(_CLIP)) == []
+    assert _followed(_run(ClipPartsWaitState.load_for, state, str(_CLIP))) == []
     assert len(world.read_calls) == 1
     assert not state.shown and state.draft_id == ""
 
@@ -604,7 +610,7 @@ def test_a_reset_stops_the_running_poll(
         world.on_read = state.reset
     else:
         monkeypatch.setattr(st.asyncio, "sleep", reset_while_asleep)
-    assert _run(ClipPartsWaitState.load_for, state, str(_CLIP)) == []
+    assert _followed(_run(ClipPartsWaitState.load_for, state, str(_CLIP))) == []
     assert len(world.read_calls) == 1
     assert _is_reset(state)
 
@@ -769,6 +775,12 @@ def test_cancel_and_leaving_the_page_abort_the_upload(world: _World) -> None:
     state = _uploading(world)
     assert _ABORT in str(ClipPartsWaitState.leave.fn(state))
     assert ClipPartsWaitState.leave.fn(state) is None  # once
+
+
+def test_reading_a_piece_aborts_an_upload_a_reset_forgot(world: _World) -> None:
+    state = _uploading(world)
+    state.reset()  # another business, a logout: `uploading` is already off
+    assert _aborted(_run(ClipPartsWaitState.load_for, state, str(_CLIP))) == 1
 
 
 def test_a_read_that_closes_the_panel_aborts_its_upload(world: _World) -> None:

@@ -246,8 +246,10 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
     @rx.var
     def mode_note(self) -> str:
         """What «¿Cómo la hacemos?» says about the other panel: only one of the two."""
-        dropped = self.description != self._initial_description or set(self.selected) != set(
-            self._initial
+        dropped = (
+            self.description != self._initial_description
+            or set(self.selected) != set(self._initial)
+            or self.uploading  # the photo on its way up is left out too
         )
         return parts_vm.REDO_MODE_DROPS if dropped else parts_vm.REDO_MODE_ONLY
 
@@ -324,7 +326,9 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         piece = draft_id if isinstance(draft_id, str) else ""
         async with self:
             self._reset_screen(piece)
-            abort = self._abort()  # `leave` took it already, unless it never ran
+            # always: a `reset()` (another business, a logout) forgets an upload on its way
+            self._abort_upload = True
+            abort = self._abort()
             screen = self._generation
             tenant_id = await self._tenant()
         clip_id = tenant_uuid(piece)  # UUID-or-None parse
@@ -446,7 +450,6 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         allowed = {parts_vm.CHANGE: self.panel_can_redo, parts_vm.CHANGE_MODE: self.panel_can_mode}
         if self.panel_part and not self.saving and allowed.get(kind):
             self.panel_kind = kind
-            self.chosen_mode = ""
 
     @rx.event
     def close_redo(self) -> Any:
