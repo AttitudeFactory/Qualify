@@ -22,7 +22,10 @@ def _env_file() -> str:
     if os.pathsep in path:
         raise RuntimeError(f"QUALIFY_LOCAL_ENV_FILE must name one file, got {value!r}")
     if not os.path.isfile(path):
-        raise RuntimeError(f"QUALIFY_LOCAL_ENV_FILE={value!r} is not a file: {path}")
+        raise RuntimeError(
+            f"QUALIFY_LOCAL_ENV_FILE={value!r} is not a file: {path} "
+            "(paths are relative to the repo root; safe mode is dev/safe.env)"
+        )
     return path
 
 
