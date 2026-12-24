@@ -13,6 +13,7 @@ import argparse
 import json
 import os
 import re
+import select
 import signal
 import socket
 import subprocess
@@ -322,8 +323,20 @@ def answers(url: str) -> bool:
         return False
 
 
+def hung_up(terminals: list[int]) -> bool:
+    """True once the terminal closed. The kernel signals only its session leader (`just`,
+    a script), which may not pass SIGHUP on."""
+    if not terminals or not hasattr(select, "poll"):
+        return False
+    poller = select.poll()
+    for descriptor in terminals:
+        poller.register(descriptor, select.POLLOUT)
+    return any(event & select.POLLHUP for _, event in poller.poll(0))
+
+
 def supervise(ports: tuple[int, int], env: dict[str, str], stop: list[int]) -> int:
-    """Run Reflex until a signal or its own death, then leave none of its processes."""
+    """Run Reflex until a signal, its terminal closing or its own death, then leave none of
+    its processes."""
     frontend, backend = ports
     command = [venv_tool("reflex"), "run"]
     command += ["--frontend-port", str(frontend), "--backend-port", str(backend)]
@@ -339,11 +352,15 @@ def supervise(ports: tuple[int, int], env: dict[str, str], stop: list[int]) -> i
     clean = True
     started = time.monotonic()
     ready = False
+    terminals = [descriptor for descriptor in (0, 1, 2) if os.isatty(descriptor)]
     try:
         app = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, **detached())
         watcher.stdin.write(f"{app.pid}\n")
         watcher.stdin.flush()
         while not stop and app.poll() is None:
+            if hung_up(terminals):
+                stop.append(0)
+                break
             if not ready and answers(f"http://localhost:{backend}/ping"):
                 ready = answers(f"http://localhost:{frontend}/login")
                 if ready:

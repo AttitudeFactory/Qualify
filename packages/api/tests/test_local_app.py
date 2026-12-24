@@ -161,6 +161,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., Run]]:
         root: Path | None = None,
         ports: tuple[int, int] | None = None,
         popen: dict | None = None,
+        prefix: list[str] | None = None,
         **extra: str,
     ) -> Run:
         root = root or _checkout(tmp_path / "Qualify")
@@ -180,7 +181,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., Run]]:
         with log.open("wb") as out:
             streams = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": out}
             process = subprocess.Popen(
-                [sys.executable, str(root / "dev" / SCRIPT.name), *args],
+                [*(prefix or []), sys.executable, str(root / "dev" / SCRIPT.name), *args],
                 env=env,
                 **{**streams, "start_new_session": True, **(popen or {})},
             )
@@ -235,7 +236,17 @@ def test_a_second_ctrl_c_does_not_stop_the_cleanup(start) -> None:  # noqa: ANN0
     _gone(seen)
 
 
-def test_closing_the_terminal_leaves_no_process(start) -> None:  # noqa: ANN001
+#: Stands for `just`: it owns the terminal, so only it gets the kernel's SIGHUP on a close,
+#: and it does not pass it on.
+JUST = """import signal, subprocess, sys
+signal.signal(signal.SIGHUP, lambda *_: None)
+child = subprocess.Popen(sys.argv[1:])
+sys.exit(child.wait())
+"""
+
+
+@pytest.mark.parametrize("behind_just", [False, True])
+def test_closing_the_terminal_leaves_no_process(start, behind_just: bool) -> None:  # noqa: ANN001
     import fcntl
     import pty
     import termios
@@ -249,6 +260,7 @@ def test_closing_the_terminal_leaves_no_process(start) -> None:  # noqa: ANN001
             "stderr": slave,
             "preexec_fn": lambda: fcntl.ioctl(0, termios.TIOCSCTTY, 0),
         },
+        prefix=[sys.executable, "-c", JUST] if behind_just else [],
     )
     os.close(slave)
     printed = b""
