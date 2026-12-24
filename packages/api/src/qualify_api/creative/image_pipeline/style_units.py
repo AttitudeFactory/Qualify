@@ -632,6 +632,11 @@ class Reading:
     known: frozenset[str] = frozenset()
     #: a label is missing: nothing the owner wrote is printed
     unread: bool = False
+    #: no word of the sentence may be a title of the program's: it is of a person, or `secret`
+    unnamed: bool = False
+    #: the sentence, when the judge says that something in it is private or ours: the writer's
+    #: titles may not have its words either (`style_message`)
+    secret: str = ""
 
     # -- what our own texts may be proven with
 
@@ -665,7 +670,7 @@ class Reading:
             return _WARNS
         told = any(g.readable or g.says or (g.scene and not g.in_doubt) for g in mine)
         if why := self.unplaced():
-            told = bool(self.themes())
+            told = bool(self.themes()) or self.unnamed
         if told or not needs:
             return None
         return why or (IN_LINES if any(g.in_doubt for g in mine) else NOTHING)

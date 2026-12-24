@@ -24,7 +24,7 @@ from uuid import UUID
 from pydantic import ValidationError
 from qualify_creative.layer_spec import LayerSpec, title_limit
 from qualify_creative.layer_spec.text_rules import NEGATIONS, tokens
-from qualify_creative.schemas import ContentBrief
+from qualify_creative.schemas import ContentBrief, CopyPayload
 
 from qualify_api.claude_tools import DollarMeter
 from qualify_api.creative.image_pipeline.layer import LayerRequest, piece_price_problems
@@ -37,7 +37,13 @@ from qualify_api.creative.image_pipeline.layer_run import (
 )
 from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_SUFFIX, program_titles
 from qualify_api.creative.image_pipeline.style_check import stated_words
-from qualify_api.creative.image_pipeline.style_layer import OwnerWords, _read_again
+from qualify_api.creative.image_pipeline.style_layer import (
+    DECIDED,
+    OwnerWords,
+    _read_again,
+    shares_no_word,
+)
+from qualify_api.creative.image_pipeline.style_message import secret_in
 from qualify_api.creative.image_pipeline.style_missed import words_of
 from qualify_api.creative.image_pipeline.style_run import (
     STYLE_BUDGET_USD,
@@ -98,6 +104,23 @@ def taken_from_the_scene(
                 ours += (*group.parts, *group.ours)
         out |= _denied(ours) - _denied(told)
     return frozenset(out - named)
+
+
+def without_the_secret(
+    brief: ContentBrief, copy: CopyPayload, styled: StyleOutcome | None, spend: StyleSpend
+) -> tuple[ContentBrief, CopyPayload]:
+    """What today's writer reads of a piece that lost the style: nothing of the owner's sentence
+    when the judge said that it is private or an order to us (`style_message`)."""
+    if styled is None or styled.fallback is None:
+        return brief, copy
+    decided = [(one.get("labels") or {}).get(DECIDED) for one in spend.answers.values()]
+    secret = next(filter(None, map(secret_in, decided)), "")
+    if not secret:
+        return brief, copy
+    media = brief.media.model_copy(update={"scene_prompt": ""})
+    texts = {key: shares_no_word(getattr(copy, key), secret) for key in ("hook", "cta")}
+    brief = brief.model_copy(update={"topic": "", "media": media})
+    return brief, copy.model_copy(update=texts)
 
 
 def without_the_scene(
@@ -205,4 +228,4 @@ def _drawable(
     return replace(layer, spec=spec.model_dump(mode="json"), spec_sha256=spec.spec_sha256())
 
 
-__all__ = ["denied_words", "taken_from_the_scene", "without_the_scene"]
+__all__ = ["denied_words", "taken_from_the_scene", "without_the_scene", "without_the_secret"]

@@ -181,6 +181,7 @@ from qualify_api.creative.image_pipeline.style_message import (
     is_warned,
     prints_it,
     read_with,
+    secret_in,
     undone,
 )
 from qualify_api.creative.image_pipeline.style_message import saved as saved_message
@@ -951,8 +952,28 @@ def _may_refuse(request: StyleLayerRequest) -> bool:
     return request.base.piece_type != PRODUCT_PROMOTION
 
 
+def _without_the_secret(request: StyleLayerRequest, secret: str) -> StyleLayerRequest:
+    """What the writer is given when the only sentence of the owner's is not for a customer: nothing
+    of it, nor of what a model wrote with its words."""
+    base = request.base
+    hook, cta = (shares_no_word(text, secret) for text in (base.hook, base.cta))
+    base = replace(base, topic="", scene="", hook=hook, cta=cta)
+    blank: dict[str, Any] = {"owner_words": (), "unsure_words": (), "product_description": ""}
+    return replace(request, base=base, alike=(), **blank)
+
+
+def shares_no_word(text: str, secret: str) -> str:
+    """A text that a model wrote from what the owner did, or "" when it has a word of `secret`."""
+    return "" if stated_words(text) & stated_words(secret) else text
+
+
 def _instructions(
-    request: StyleLayerRequest, system: BrandVisualSystem, offered: list[Offer], sees_photo: bool
+    request: StyleLayerRequest,
+    system: BrandVisualSystem,
+    offered: list[Offer],
+    sees_photo: bool,
+    *,
+    may_refuse: bool | None = None,
 ) -> str:
     parts = [f"<datos>\n{_data(request, system)}\n</datos>"]
     parts.append("Recetas posibles:\n" + "\n".join(_recipe_text(o) for o in offered))
@@ -961,7 +982,7 @@ def _instructions(
             "La foto de arriba es la de la pieza. foto_con_letras_inventadas: true si trae "
             "letras, carteles, botones o un logo que no son del producto real."
         )
-    if _may_refuse(request):
+    if _may_refuse(request) if may_refuse is None else may_refuse:
         parts.append(
             f"Si ninguna receta cuenta el tema de la publicación, receta «{NO_RECIPE}»: por "
             "ejemplo, el tema es una fecha especial y solo hay una receta de formas de pago."
@@ -1181,6 +1202,7 @@ class _Rules:
         reading = self.reading or Reading()
         ours = [*self.names, self.whole_name(), *_SAFE_TITLES.values()]
         ours += [] if self.sells else reading.themes()
+        ours += [self.brand] if reading.unnamed else []
         # a ribbon is read as one text
         parts = [text] if reading.is_warning(text) else sentences_in(text)
         return tokens(text) in map(tokens, filter(None, ours)) or all(
@@ -1318,6 +1340,10 @@ class _Answer:
     untold: bool = False
     #: slot path -> the sentence of the owner's that the program put there (`_in_their_words`)
     ours: dict[str, str] = field(default_factory=dict)
+
+
+def _unnamed(rules: _Rules) -> bool:
+    return rules.reading is not None and rules.reading.unnamed
 
 
 def _copied(answer: _Answer) -> _Answer:
@@ -1862,6 +1888,27 @@ def _name_titles(request: StyleLayerRequest, offer: Offer, slot: Slot, rules: _R
     ]
 
 
+def _names(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Iterator[str]:
+    """The titles of a piece that may have no word of the owner's sentence (`Reading.unnamed`): the
+    recipe's own, the products' names and the business's."""
+    if title := _safe_title(offer, rules):
+        yield title
+    for slot in offer.slots.of(SlotKind.HEADLINE):
+        yield from _name_titles(request, offer, slot, rules)
+        yield from (t for t in _two_lines(rules.brand, slot.maximum) if not rules.slot(slot, t))
+
+
+def _of_the_secret(answer: _Answer, rules: _Rules) -> None:
+    """A title with a word of a sentence that is private or ours is broken, whoever else has that
+    word, unless it is only the name of the product or of the business."""
+    secret = stated_words(rules.reading.secret) if rules.reading else set()
+    names = [tokens(name) for name in (rules.whole_name(), rules.brand) if name]
+    for slot in answer.offer.slots.of(SlotKind.HEADLINE) if secret else ():
+        said = _joined(slot, answer.texts[slot.path])
+        if stated_words(said) & secret and tokens(said) not in names:
+            answer.problems[slot.path] = [ONLY_FOR_US]
+
+
 def _own_titles(
     request: StyleLayerRequest, offer: Offer, slot: Slot, rules: _Rules
 ) -> Iterator[str]:
@@ -1926,6 +1973,7 @@ def _beside_no_warning(
         elif slot.kind is SlotKind.HEADLINE:
             text = _joined(slot, value)
             ours = [_SAFE_TITLES.get(offer.recipe, ""), rules.whole_name()]
+            ours += [rules.brand] if reading.unnamed else []
             named = tokens(text) in [tokens(t) for t in ours if t]
             if reading.unplaced():  # of a product, only its name; without one, also the theme
                 closed = text not in claiming and near.get(path) != WARNED
@@ -2281,7 +2329,8 @@ def _still_true(
             if not ours and phrases.get(said) is None:  # the program's, with all of theirs
                 mine = map(tokens, (PROGRAM_TITLE, rules.brand))
                 printed = content_of({**offer.server, **written})
-                ours = tokens(said) in mine and _tells_all(rules.reading, printed)
+                free = rules.reading is not None and rules.reading.unnamed
+                ours = tokens(said) in mine and (free or _tells_all(rules.reading, printed))
         if phrases.get(said) is None and not (ours or rules.is_copy(said)):
             return False
     return _stands(offer, written, rules, phrases)
@@ -2807,10 +2856,22 @@ def _write(
                 decided = closed(found, _NO_ROOM).as_document()
                 read_labels()
 
-    def judged_in(payload: Mapping[str, Any]) -> _Answer | str:
+    def ask_without(secret: str) -> None:
+        """The correction of a piece whose sentence is private or ours: asked as if it were the
+        first time, with nothing of that sentence, not even in the answer before."""
+        nonlocal tool, bound
+        spare = _without_the_secret(request, secret)
+        tool = style_tool(offered, sees_photo=asks_letters, may_refuse=False)
+        text = _instructions(spare, system, offered, asks_letters, may_refuse=False)
+        text += "\n\nEl dueño no escribió nada para sus clientes: invítalos sin prometer nada."
+        bound += (len(text) - len(instructions)) // 2
+        photo = [one for one in content if one["type"] != "text"]
+        messages[:] = [{"role": "user", "content": [*photo, {"type": "text", "text": text}]}]
+
+    def judged_in(payload: Mapping[str, Any], *, labelled: bool = True) -> _Answer | str:
         labels = labels_in(payload.get(UNITS_FIELD), units, uses=True)
         found = _judge(payload.get("pieza"), offered, _Rules(request, system))
-        if isinstance(found, _Answer) or labels is not None:
+        if labelled and (isinstance(found, _Answer) or labels is not None):
             by_writer.append(labels)
         return found
 
@@ -2842,6 +2903,8 @@ def _write(
             return settled(answer)
         before, words = _copied(answer), dict(refused)
         answer = settled(answer)
+        if rules.reading and rules.reading.unnamed:
+            return answer  # its title is written again, or is a name (`_names`)
         untold = _untold(answer.offer, rules)
         if untold in (FACT_LOST, FACT_LOST_ALONE):
             return answer
@@ -2885,6 +2948,7 @@ def _write(
         _name_the_thing(answer, rules)
         answer.texts = _with_copies(answer.offer, answer.texts, rules, result.phrases)
         _find_problems(answer, rules)
+        _of_the_secret(answer, rules)
         drawn = {**answer.texts, **answer.ribbons}
         kept = {p: t for p, t in drawn.items() if t and p not in answer.problems}
         for slot in slots.values():  # one that only now passes the free rules was never read
@@ -2931,7 +2995,7 @@ def _write(
         # (a text that a warning leaves out is told then, and is not worth the turn alone)
         if isinstance(judged, str) or (
             # without a sentence that was taken out, the safe title is enough
-            not (closes(decided) and draws(judged))
+            not (closes(decided) and not _unnamed(rules) and draws(judged))
             and (
                 _worth_a_turn(judged, rules)
                 or (judged.cut_again and any(why != [WARNED] for why in judged.problems.values()))
@@ -2957,10 +3021,13 @@ def _write(
                 "is_error": True,
                 "content": sent,
             }
-            reply(response, [error], sent)
+            if secret := secret_in(decided):
+                ask_without(secret)
+            else:
+                reply(response, [error], sent)
             _, use = turn()
             fixed = use.input if use is not None and isinstance(use.input, Mapping) else {}
-            judged = judged_in(fixed)
+            judged = judged_in(fixed, labelled=not secret)
             if isinstance(judged, _Answer):
                 unread = judged
                 answers.insert(0, checked(judged))
@@ -2990,6 +3057,11 @@ def _write(
         everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
         last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, [_NOT_READ]))
     alone = bool(rules.reading and rules.reading.unplaced())
+    if _unnamed(rules):
+        every = [*answers] or [last]
+        named = ((one, title) for one in every for title in _names(request, one.offer, rules))
+        if any(_accept(result, request, one, rules, title) for one, title in named):
+            return None
     title, warned = own_title(last)
     if title and _accept(result, request, last, rules, title):
         return None
@@ -3024,6 +3096,7 @@ __all__ = [
     "left_out",
     "offers",
     "price_value",
+    "shares_no_word",
     "product_doubts_left_out",
     "product_warnings_left_out",
     "keeps_back_its_warning",

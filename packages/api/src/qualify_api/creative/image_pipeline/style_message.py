@@ -62,7 +62,7 @@ from qualify_api.creative.image_pipeline.layer import (
     LAYER_MIN_TURN_SECONDS,
     LAYER_MODEL,
 )
-from qualify_api.creative.image_pipeline.style_check import _escaped
+from qualify_api.creative.image_pipeline.style_check import _escaped, stated_words
 from qualify_api.creative.image_pipeline.style_line_breaks import DOT, is_in_doubt
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     FOR_CUSTOMERS,
@@ -93,10 +93,12 @@ JUDGE_MODEL = LAYER_MODEL
 #: thinking included; both answers are a few words
 MARK_MAX_TOKENS = 1_500
 JUDGE_MAX_TOKENS = 2_000
-#: What each call may take, with no retry: the slowest one measured took 4.6 s (CAPAESTILO-011).
+#: What each phase of the network may take in a call (5 s to connect), with no retry: about 41 s for
+#: one that is slow in all of them. The slowest one measured took 4.6 s in all (CAPAESTILO-011).
 CALL_SECONDS = 12.0
 #: What stays free for the writer to correct its texts, at its slowest, and for their check to
-#: begin: with less than this and the calls, nobody is asked.
+#: begin: with less than this and the calls, nobody is asked. A call that is slow in every phase
+#: may still take some of it.
 CORRECTION_SECONDS = LAYER_ATTEMPT_SECONDS + LAYER_MIN_TURN_SECONDS
 
 #: The sentence has no message inside, or nobody could say: nothing changes.
@@ -113,8 +115,8 @@ KEEPS = "keeps"
 _PHOTO, _WARNS, _DOUBT = "foto", "advertencia", "dudo"
 _OURS, _PRIVATE = "nosotros", "privado"
 FRAGMENTS = (_PHOTO, "que_es", "limite", _WARNS, "cliente", _OURS, _PRIVATE, _DOUBT)
-_THING = "cosa"
-TITLES = (_THING, "persona", "varias", _DOUBT)
+_THING, _PERSON = "cosa", "persona"
+TITLES = (_THING, _PERSON, "varias", _DOUBT)
 MESSAGES = ("cliente", _WARNS, _PHOTO, "que_es", _OURS, _PRIVATE, "incompleto", _DOUBT)
 _GOOD_MESSAGES = frozenset({"cliente", _WARNS})
 #: beyond this many fragments nobody reads them one by one
@@ -509,6 +511,18 @@ def undone(document: Mapping[str, Any]) -> dict[str, Any]:
     return {**document, "outcome": SAME, "why": why}
 
 
+def secret_in(document: Any) -> str:
+    """The sentence of a decision that closes, when the judge says that something in it is private
+    or ours: nobody else reads it, and no title has its words."""
+    if not isinstance(document, Mapping) or not closes(document):
+        return ""
+    verdict = document.get("verdict")
+    if not isinstance(verdict, Mapping) or not isinstance(verdict.get("fuera"), Mapping):
+        return ""
+    said = {verdict.get("mensaje"), *verdict["fuera"].values()}
+    return str(document.get("sentence") or "") if {_OURS, _PRIVATE} & said else ""
+
+
 def closes(document: Mapping[str, Any] | None) -> bool:
     """Whether a decision takes the sentence out of the piece."""
     return bool(document) and document.get("outcome") in (TODAYS, KEEPS)
@@ -548,7 +562,9 @@ def read_with(
         if opened:
             return replace(reading, groups=opened)
         found = closed(found, "it cannot go as it is")
-    title = _title_of(found, reading)
+    secret = secret_in(found.as_document())
+    unnamed = bool(secret) or found.verdict.get("titulo") == _PERSON
+    title = () if unnamed else _title_of(found, reading)
     theme = Group((), True, False, False, False, False, says=title)
     theme = replace(theme, scene=True, for_us=True)
     warns = warned or found.warns or every.warns
@@ -556,7 +572,7 @@ def read_with(
         every,
         parts=(sentence,),
         readable=False,
-        copied=True,
+        copied=warns or not secret,
         warns=warns,
         subject=frozenset(),
         says=(),
@@ -572,7 +588,9 @@ def read_with(
         thing="",
         message=found.message if title else "",
     )
-    return replace(reading, groups=(theme, whole))
+    # the writer may still name the person, as in any other piece
+    known = reading.known | (stated_words(found.name) if unnamed and not secret else set())
+    return replace(reading, groups=(theme, whole), known=known, unnamed=unnamed, secret=secret)
 
 
 def _opened(found: Message) -> tuple[Group, ...] | None:
@@ -602,17 +620,13 @@ def _opened(found: Message) -> tuple[Group, ...] | None:
 def _title_of(found: Message, reading: Reading) -> tuple[str, ...]:
     """What a piece without the message may be called: the theme that both labels gave, or the name
     when the judge says that it is a thing and no word of it was left out. Only its noun when the
-    judge was not asked, or when it says that something is private or ours: without a title that
-    sentence would be printed (`undone`)."""
+    judge was not asked. Nothing of a sentence that is private, ours or of a person
+    (`Reading.unnamed`)."""
     if says := next((g.says for g in reading.groups if g.scene and g.says), ()):
         return says
     if found.verdict:
         whole = found.verdict.get("titulo") == _THING and not {"que_es", _DOUBT} & _left_in(found)
-        if found.name and whole:
-            return (found.name,)
-        ours = {_OURS, _PRIVATE} & {*_left_in(found), found.verdict.get("mensaje")}
-        if found.warns or not ours:
-            return ()
+        return (found.name,) if found.name and whole else ()
     return tuple(_themes(found.name)[-1:]) if found.name else ()
 
 
@@ -854,6 +868,7 @@ __all__ = [
     "read_with",
     "said_of",
     "saved",
+    "secret_in",
     "turns",
     "undone",
 ]

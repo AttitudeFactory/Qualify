@@ -650,11 +650,18 @@ lo que sigue es *(nuestro)*.
   | El juez duda o ve que falta algo; o el nombre o el mensaje no caben | El diseño de siempre (`fact_in_scene`) |
   | Se pierde una advertencia, así la vea una sola etiqueta | El estilo, y el aviso cita la frase |
   | Es un encargo, algo privado o solo de la foto | El estilo, y el aviso cita la frase |
-  | Se cierra y no queda ningún título posible | Lo mismo que antes: cerrar nunca deja la pieza peor que sin este paso |
+  | Se cierra y no queda ningún título posible | Lo mismo que antes: cerrar nunca deja la pieza peor que sin este paso (salvo lo privado, los encargos y las personas: abajo) |
 
-  **De algo privado o de un encargo, la pieza lleva al menos el nombre de la cosa** («Mesa»), también si el juez duda del
-  título: así la frase no se imprime ni la lee quien escribe el diseño de siempre. **Tiempo:** cada llamada tiene 12 s y
-  ningún reintento, y no se pregunta si a la pieza no le quedarían 110 s para corregir sus textos. **Dinero:** cada una
+  **Si el juez dice que algo de la frase es privado o un encargo, o que el nombre es de una persona, el programa no usa
+  ninguna palabra de esa frase como título** («Pedro», «Embargo», «Deuda»). El orden es: (1) el modelo corrige el título, una vez;
+  (2) si tampoco sirve, el nombre del producto y, si no hay, el del negocio; (3) si no hay ninguno, el diseño de siempre, y en una
+  versión nueva de una pieza se queda la anterior. Cuando es privado o un encargo, además, la corrección se pide desde cero y
+  sin la frase, un título del modelo con una palabra de ella se rechaza, y quien escribe el diseño de siempre tampoco la recibe.
+
+  **Tiempo:** el límite de cada llamada es de 12 s **por cada fase de la red** (esperar turno, conectar, que tiene 5 s, enviar y recibir),
+  sin reintentos: una que sea lenta en todas puede tardar unos 41 s. No se pregunta si a la pieza no le quedarían 110 s para
+  corregir sus textos, contando 12 s por llamada; si alguna tarda más, la corrección o su revisión pueden no caber.
+  **Dinero:** cada una
   aparta lo que pueden costar sus propias palabras, no las de quien escribe, que lleva la foto. **El aviso** de la frase
   que se cierra solo habla de la foto si alguien vio una escena en ella.
 

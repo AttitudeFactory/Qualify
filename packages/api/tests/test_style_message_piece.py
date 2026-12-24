@@ -279,21 +279,143 @@ OWED = "que todavía le debemos a Pedro"
 
 @pytest.mark.parametrize("revision", [1, 2])
 @pytest.mark.parametrize("kind", ["privado", "nosotros"])
-def test_a_private_note_with_no_sure_name_keeps_the_style_and_is_read_by_nobody(
+def test_a_private_note_keeps_the_style_and_is_read_by_nobody(
     monkeypatch, kind: str, revision: int
 ) -> None:
-    """The judge doubts of the title too: the piece has the noun, and no other turn is paid."""
+    """Both titles of the writer have words of it: the piece has the business's name."""
     title = {"linea_1": "Una mesa con velas", "linea_2": ""}
     context = Context(_style(library_version=3), shows=revision > 1)
     more = {"idea__title": title, "idea__kicker": "", "idea__text": DEBT}
     scene = idea_scene(monkeypatch, DEBT, lambda *_: a_label(), context=context, answers=3, **more)
+    scene.producer._brand_names = lambda **_who: "Taller Andino"
     client = scene.claude.client
     client.message = _message("mesa con velas", OWED, mensaje=kind, titulo="dudo")
     outcome = scene.make(revision=revision)
     assert outcome.failure is None and _missed(outcome) is None, outcome.media
     assert "Pedro" not in str(scene.still.requests[0].content)
-    assert scene.still.requests[0].content["idea"]["title"].replace("|", " ") == "Mesa"
-    assert len(client.requests) == 1 and scene.layer.budgets == []  # nor today's writer
+    assert scene.still.requests[0].content["idea"]["title"].replace("|", " ") == "Taller Andino"
+    assert len(client.requests) == 2 and scene.layer.budgets == []  # nor today's writer
+
+
+PEDRO = "Pedro nos debe la harina y sale en la foto con una torta"
+#: a private sentence, its two parts and what the judge says that its name is
+SECRETS = [
+    (PEDRO, "Pedro", "nos debe la harina", "persona"),
+    (
+        "Un embargo del local que todavía no pagamos sobre una mesa",
+        "embargo del local",
+        "que todavía no pagamos",
+        "cosa",
+    ),
+    (
+        "Una deuda con el banco que pagamos a medias junto a una calculadora",
+        "deuda con el banco",
+        "que pagamos a medias",
+        "cosa",
+    ),
+]
+
+
+def _all_for_them(_text: str, _who: str) -> dict[str, Any]:
+    return a_label()
+
+
+def _secret(case: tuple[str, ...], *titles: str, **over: Any) -> Any:
+    """A piece about a sentence that the judge says is private, with these titles, in order."""
+    text, name, said, kind = case
+    pieces = [_piece(text, f"{title}|") for title in titles]
+    request = replace(pieces[0][0], **over)
+    message = _message(name, said, mensaje="privado", titulo=kind)
+    result, client = _run(request, *(p for _r, p in pieces), labels=_all_for_them, message=message)
+    assert result.labels[DECIDED]["outcome"] == KEEPS
+    return result, client
+
+
+def _titled(result: Any) -> str:
+    assert result.recipe == "idea", result.fallback_reason
+    return result.written["idea.title"].strip("|").replace("|", " ")
+
+
+@pytest.mark.parametrize("keeps", [False, True])
+@pytest.mark.parametrize("case", SECRETS, ids=lambda one: one[1])
+def test_the_title_of_a_private_sentence_is_written_again_without_it(case: Any, keeps: bool):
+    name = case[1].capitalize()
+    result, client = _secret(case, name, "Te esperamos", keeps_style=keeps)
+    assert _titled(result) == "Te esperamos" and result.repairs == 1
+    sent = {key: client.requests[1][key] for key in ("messages", "tools")}
+    again = json.dumps(sent, ensure_ascii=False, default=vars)
+    assert len(client.requests) == 2 and name.split()[0].casefold() not in again.casefold()
+    assert case[0] not in again and "frases_del_dueno" not in again
+    assert case[1] not in str(result.content) and case[2] not in str(result.content)
+    assert result.owner_left_out == [case[0]]  # and the owner is told
+
+
+@pytest.mark.parametrize("second", ["Pedro", "Torta", "Nos debe la harina"])
+def test_a_second_title_with_its_words_is_the_name_of_the_business(second: str) -> None:
+    result, _client = _secret(SECRETS[0], "Pedro", second)
+    assert _titled(result) == "Taller Andino"
+
+
+def test_a_first_title_with_its_words_is_not_drawn_either() -> None:
+    result, client = _secret(SECRETS[0], "Una torta", "Te esperamos")
+    assert _titled(result) == "Te esperamos" and len(client.requests) == 2
+
+
+def test_a_title_of_a_private_sentence_with_none_of_its_words_costs_no_other_turn() -> None:
+    result, client = _secret(SECRETS[0], "Te esperamos")
+    assert _titled(result) == "Te esperamos" and len(client.requests) == 1
+
+
+def test_the_name_of_the_product_goes_before_that_of_the_business() -> None:
+    """A piece with a product is not asked about: it is a decision that was saved before."""
+    found, _client = _secret(SECRETS[0], "Te esperamos")
+    broken = _hero(product__title={"linea_1": "Pedro", "linea_2": ""})
+    more = {"owner_words": (PEDRO,), "scene_words": True, "product_description": ""}
+    request = _request(**more, decided=found.labels[DECIDED])
+    result, client = _run(request, _response(broken), _response(broken), labels=_all_for_them)
+    assert result.recipe == "product_hero", result.fallback_reason
+    said = str(result.content).replace("|", " ")
+    assert "Silla Nogal" in said and "Pedro" not in said and client.asked == []
+    # the correction was asked for first, with nothing of the note
+    assert len(client.requests) == 2 and "Pedro" not in str(client.requests[1]["messages"])
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+def test_with_no_name_at_all_today_s_writer_does_not_read_the_note(monkeypatch, revision) -> None:
+    title = {"linea_1": "Pedro", "linea_2": ""}
+    context = Context(_style(library_version=3), shows=revision > 1)
+    more = {"idea__title": title, "idea__kicker": "", "idea__text": PEDRO}
+    scene = idea_scene(monkeypatch, PEDRO, lambda *_: a_label(), context=context, answers=3, **more)
+    client = scene.claude.client
+    client.message = _message("Pedro", "nos debe la harina", mensaje="privado", titulo="persona")
+    read: list[Any] = []
+    today = scene.producer._layer_writer
+
+    def reads(request: Any, **more: Any) -> Any:
+        read.append(request)
+        return today(request, **more)
+
+    scene.producer._layer_writer = reads
+    outcome = scene.make(revision=revision)
+    if revision == 1:
+        assert _generic(outcome) and len(read) == 1
+        assert read[0].topic == read[0].scene == "" and "Pedro" not in str(read[0])
+        assert PEDRO in left_out_notices(outcome.media)[0]
+    else:  # the version before stays, as whenever the style of a new one fails
+        assert outcome.failure is not None and read == []
+
+
+def test_a_person_s_name_is_only_the_writer_s_to_use() -> None:
+    """Nothing is private: it may say it in its correction, and the program does not."""
+    text = "Una pareja con anillos de plata junto a una ventana"
+    message = _message("pareja", "con anillos de plata", titulo="persona")
+    for second, title in (("Una pareja", "Una pareja"), ("La mejor del país", "Taller Andino")):
+        (request, first), (_r, again) = (
+            _piece(text, f"{one}|") for one in ("La mejor del país", second)
+        )
+        request = replace(request, keeps_style=True)
+        result, _client = _run(request, first, again, labels=_all_for_them, message=message)
+        assert _titled(result) == title
 
 
 def test_a_new_version_with_no_title_left_is_what_it_was(monkeypatch) -> None:

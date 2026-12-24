@@ -62,7 +62,10 @@ from qualify_api.creative.image_pipeline.compose_run import (
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import LayerOutcome, run_layer_stage
-from qualify_api.creative.image_pipeline.style_fallen import without_the_scene
+from qualify_api.creative.image_pipeline.style_fallen import (
+    without_the_scene,
+    without_the_secret,
+)
 from qualify_api.creative.image_pipeline.style_missed import missed_params
 from qualify_api.creative.image_pipeline.style_run import (
     StyleSpend,
@@ -200,13 +203,14 @@ def ad_image(
     # QUALIFY_IMAGE_LAYER=on (off: returns at once, nothing changes); a base with invented
     # text is made again once (the scene of the same index). NO router call may follow
     # this stage: a regeneration moves `run.step` (layer_run «Step numbers»)
+    told, said = without_the_secret(brief, copy, styled or None, spend)
     outcome = run_layer_stage(
         producer,
         tenant_id=tenant_id,
         draft_id=draft_id,
         revision=save.revision,
-        brief=brief,
-        copy=copy,
+        brief=told,
+        copy=said,
         brand=brand,
         scenes=dict(enumerate(based)),
         regenerate=lambda index: flyer_scenes(producer, **scene_args, only=index)[0],
