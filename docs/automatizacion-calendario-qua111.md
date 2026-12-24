@@ -45,11 +45,13 @@ Por qué esto no reabre las objeciones de la tabla:
 - **"Se multiplica con las réplicas":** es seguro por diseño (§4). N procesos, o la app más un CLI/cron, publican cada evento una sola vez; lo cubren los tests `test_two_embedded_workers_publish_an_event_once` y `test_two_concurrent_ticks_do_not_duplicate_a_publication`.
 - **"Acopla la publicación al servidor HTTP":** el tick corre en su propio hilo, así que las llamadas síncronas a Postgres, R2 y Meta no bloquean los websockets. Quien quiera separarlo pone `QUALIFY_CALENDAR_WORKER=off` y corre el CLI de §2, que sigue igual.
 
+**Enmienda 2026-12-23 (m-25398449):** el worker embebido está apagado por defecto y solo arranca con `QUALIFY_CALENDAR_WORKER=embedded`, porque publica de verdad. Producción usa el servicio `calendar-worker`.
+
 Configuración (variables de entorno, leídas al arrancar; `.env` sirve):
 
 | Variable | Valores | Por defecto |
 |---|---|---|
-| `QUALIFY_CALENDAR_WORKER` | `embedded` \| `off` | `embedded` |
+| `QUALIFY_CALENDAR_WORKER` | `embedded` \| `off` | `off` (vacío también). `embedded` publica de verdad. `off` apaga además en local la recuperación de videos de BytePlus terminados y los reintentos de avisos de retención, que corren junto a los ticks |
 | `QUALIFY_CALENDAR_WORKER_TENANTS` | vacío o `all` \| UUIDs separados por coma | **vacío = todas las cuentas conectadas** (comportamiento normal del producto). Una lista de UUIDs es una **restricción explícita** para desarrollo o pruebas, nunca el mecanismo para habilitar una cuenta |
 | `QUALIFY_CALENDAR_WORKER_INTERVAL` | segundos, mínimo 30 | 60 |
 | `QUALIFY_VENDOR_RECOVERY` | `on` \| `off` | `on`: al lado de los ticks, cada 60 s, recupera los videos de BytePlus que terminaron sin que nadie abriera la app (m-24852492, `docs/recuperar-videos-sin-pantalla.md`) |
@@ -74,7 +76,7 @@ Configuración (variables de entorno, leídas al arrancar; `.env` sirve):
 
 Leer o escribir el latido nunca lanza: si Redis falla, el tick sigue y la pantalla cae en "no disponible". Módulo: `planner/heartbeat.py`; tests: `test_planner_heartbeat.py`.
 
-**Base de desarrollo compartida con los tests.** Con el valor por defecto, el worker local también procesa los tenants que dejan los tests `db` (hoy unos 200, con cientos de eventos en `publishing` sobre conexiones sin credenciales). No pueden llegar a Meta sin credenciales, pero cada tick tarda unos 50 s en recorrerlos. Mientras corren los tests `db`, conviene levantar la app con `QUALIFY_CALENDAR_WORKER=off` para que el worker no compita con ellos.
+**Base de desarrollo compartida con los tests.** Con `embedded`, el worker local también procesa los tenants que dejan los tests `db` (hoy unos 200, con cientos de eventos en `publishing` sobre conexiones sin credenciales). No pueden llegar a Meta sin credenciales, pero cada tick tarda unos 50 s en recorrerlos. Mientras corren los tests `db`, conviene levantar la app sin `embedded` (el valor por defecto) para que el worker no compita con ellos.
 
 **Caída y reinicio:** el primer tick corre al arrancar. Un evento vencido sigue vencido (`scheduled_at <= now`) y se ejecuta en ese tick. Un evento en `publishing` se reanuda o se avanza. Si el intento ya existía, se vuelve a enlazar por su clave de idempotencia y nunca se envía dos veces. Lo cubre el test `test_a_worker_restart_mid_publication_resumes_without_publishing_twice`.
 

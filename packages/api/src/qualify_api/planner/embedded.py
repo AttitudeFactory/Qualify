@@ -1,13 +1,13 @@
 """The calendar worker embedded in the app process (QUA-111 follow-up).
 
 QUA-111 shipped the worker as a separate CLI (`python -m qualify_api.planner.worker`)
-and left starting it to whoever runs the app. Nobody did, so due events stayed
-`scheduled` forever. This module makes the app itself the runtime: the Reflex backend
-starts ONE background thread at startup that runs the same `run_worker` loop over the
-same `TickRunner` — so "the app is up" means "scheduled publications are being
-processed". It adds no new guarantee and needs none: claim CAS, event/attempt advisory
-locks and the publisher's idempotency key already make several workers (several app
-processes, or the app plus a CLI/cron worker) safe together.
+and left starting it to whoever runs the app. With `QUALIFY_CALENDAR_WORKER=embedded` the
+app itself is the runtime: the Reflex backend starts ONE background thread at startup that
+runs the same `run_worker` loop over the same `TickRunner`, and it PUBLISHES FOR REAL. It
+is off unless set (m-25398449), so starting the app never publishes by accident; production
+runs the dedicated `calendar-worker` service. It adds no new guarantee and needs none:
+claim CAS, event/attempt advisory locks and the publisher's idempotency key already make
+several workers (several app processes, or the app plus a CLI/cron worker) safe together.
 
 Why a thread with its own event loop, not an asyncio task on the server's loop: the
 planner/publishing repositories are synchronous (SQLAlchemy sessions) and a tick can take
@@ -16,8 +16,10 @@ own thread it stalls nothing.
 
 ## Configuration (environment, read once at startup)
 
-- `QUALIFY_CALENDAR_WORKER` — `embedded` (default) runs it in this process; `off` does
-  not (use that when a dedicated `python -m qualify_api.planner.worker` runs instead).
+- `QUALIFY_CALENDAR_WORKER` — `off` (default, also when empty) does not run it;
+  `embedded` runs it in this process. `off` also turns off the two jobs that run beside its
+  ticks here: the recovery of finished BytePlus videos and the retries of retention
+  warnings.
 - `QUALIFY_CALENDAR_WORKER_TENANTS` — OPTIONAL restriction. Unset, empty or `all` (the
   product default) = discovery: every tenant with a due event on an ACTIVE connection,
   or with a publication in flight (`discovery.DiscoveredTenants`), re-evaluated on every
@@ -103,7 +105,7 @@ class EmbeddedWorkerConfig:
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> EmbeddedWorkerConfig:
         env = os.environ if env is None else env
-        raw_mode = env.get(ENV_MODE, "").strip().lower() or WorkerMode.EMBEDDED.value
+        raw_mode = env.get(ENV_MODE, "").strip().lower() or WorkerMode.OFF.value
         try:
             mode = WorkerMode(raw_mode)
         except ValueError:
@@ -196,7 +198,11 @@ class EmbeddedCalendarWorker:
     def start(self) -> bool:
         """Start the thread if the config allows it. Returns whether it is running."""
         if self._config.mode is WorkerMode.OFF:
-            logger.info("calendar.embedded.off — a dedicated worker must run elsewhere")
+            logger.info(
+                "calendar.embedded.off — this process publishes nothing; a dedicated worker "
+                "or %s=embedded does",
+                ENV_MODE,
+            )
             return False
         if self._config.problem:
             logger.warning(
