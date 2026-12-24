@@ -937,3 +937,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Dicho claro: probar las 60 después de fallar dos exigencias afloja la regla propia («las 60 solo si pasa el desarrollo»). Se justifica porque ya no se afina más. Si con las 60 sale **un** texto equivocado, confirmado por los dos lectores, se enciende solo con la red.
 - La red sola actúa solo en frases que se pueden separar por partes; las demás pueden salir con estilo y sin el mensaje, con aviso (como M22 en el examen), y una nota privada copiada por el redactor podría imprimirse.
 - En los dos casos hace falta el examen nuevo.
+
+**00:25 · Revisión corta de `1f1ca2899`: una obligatoria pequeña**, números romanos («Juan Pablo Ii»). La corrige `a62755bde89d61696` (programador, sonnet). La medición sigue valiendo (1.800 piezas simuladas, mismos pedidos). Avisos: 6.000 combinaciones, ninguno tapa a otro.
+- **Con el estilo apagado sí cambia algo:** cuando el programa reemplaza un título, un nombre guardado en mayúsculas pasa a mayúscula inicial. En producción no hay ninguno así.
+- **Puede esperar:** el panel del planificador nombra «Cambiar el texto de la imagen» aunque esa imagen no lo permita; «Ikea» y «TV Led».
+- Sigue pendiente la respuesta de Herwin.
