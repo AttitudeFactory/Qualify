@@ -638,7 +638,7 @@ sc-balance-refresh:
     uv run --no-sync $([ -f .env ] && echo --env-file .env) python -c "from qualify_api.vendors.scrapecreators import refresh_balance; print(refresh_balance())"
 
 # --- Langfuse autoalojado (docs/plan-observabilidad-langfuse.md §3, etapa A) ----------
-# Its own compose project: `just down` never touches the traces. UI on http://localhost:3100.
+# Its own compose project: `just down` and `just reset` never touch the traces. UI on http://localhost:3100.
 langfuse := "docker compose -f infra/langfuse/docker-compose.yml"
 
 # Writes infra/langfuse/.env with random secrets, the first user and the project keys.

@@ -13,7 +13,7 @@ relevant part before acting; this skill holds the rules around it.
 1. **Deploys are delegated (founder, 2026-10-23).** Agents may deploy without asking, only
    through the documented paths (`deploy.yml` / `gh workflow run deploy`, `just deploy`), and
    must verify with `just deploy-status qualify-prod` right after; a failed deploy is reported to
-   the founder. **Still ask the founder first:** `just down` (drops the volume), restoring a
+   the founder. **Still ask the founder first:** `just reset` (drops the volume), restoring a
    backup, a rollback, `env-push` or `env-stage` of a new key, `edge-install` (cuts Pedidos 1-2 s), and any
    restart outside a deploy. Read-only is always fine: `just deploy-status qualify-prod`,
    `just deploy-logs qualify-prod [service]`, `gh run list --workflow deploy`.

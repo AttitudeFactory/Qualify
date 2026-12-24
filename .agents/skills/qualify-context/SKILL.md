@@ -113,7 +113,7 @@ ADR log: `docs/arquitectura.md` §6, plus `docs/adr-NN-*.md` for the long ones.
 - **Model/prompt changes and vendor tests** — `qualify-measure` (measure before shipping,
   document the same turn in `docs/modelos-generativos/`).
 - **Anything touching production** — `qualify-prod-ops` (deploys delegated; rollbacks, restores,
-  `env-push`, `edge-install`, `just down` still ask first; documented paths only).
+  `env-push`, `edge-install`, `just reset` still ask first; documented paths only).
 - **Long tasks** — `durable-findings`: flush to disk as you go.
 - **Why things are the way they are** (original vision, earned-media pipeline, phase map) —
   `qualify-history`.
