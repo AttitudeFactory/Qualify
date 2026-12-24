@@ -57,10 +57,18 @@ from qualify_api.creative.image_pipeline.base import (
 from qualify_api.creative.image_pipeline.compose_run import (
     ComposedSlide,
     compose_slides,
+    printed_texts,
     require_price_drawn,
 )
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import LayerOutcome, run_layer_stage
+from qualify_api.creative.image_pipeline.style_fallen import without_the_scene
+from qualify_api.creative.image_pipeline.style_missed import missed_params
+from qualify_api.creative.image_pipeline.style_run import (
+    StyleSpend,
+    draw_with_style,
+    plan_style,
+)
 from qualify_api.creative.media import (
     _TASK_RUN,
     COMPOSE_MODEL,
@@ -101,11 +109,15 @@ def ad_image(
     save: _Saver,
     style: TextStyle,
     brand_refs: BrandReferencesSet,
+    brand_logo_key: str | None = None,
+    style_spend: StyleSpend | None = None,
 ) -> list[MediaWrite]:
     """The advertising image: Seedream generates the photograph with the operator's
     own product and/or background as references (one per carousel slide) — or from
     the described scene alone when they uploaded none (§ 2026-10-12) — and the
-    words and the real logo are set on top locally."""
+    words and the real logo are set on top locally — with the brand's style when the
+    business has one (`style_run`; `brand_logo_key` is its logo, also when the brief asked for
+    it inside the scene)."""
     media = brief.media
     mode = media.ad_mode or (
         AdImageMode.BOTH
@@ -153,7 +165,37 @@ def ad_image(
         "usage": usage,
         "save": save,
     }
+    # m-25192166: the brand's style, decided before the photo is paid. NOT FOR REAL CLIENTS
+    # until two paid tests pass: its texts on real pieces (`just eval-capa-estilo`) and the blind
+    # test of their checker (`style_check`). QUALIFY_BRAND_STYLE is off
+    spend = style_spend or StyleSpend()
+    plan = plan_style(
+        producer,
+        tenant_id=tenant_id,
+        draft_id=draft_id,
+        brief=brief,
+        copy=copy,
+        brand_name=brand,
+        logo_key=brand_logo_key,
+        revision=save.revision,
+        spend=spend,
+    )
     based = flyer_scenes(producer, **scene_args)
+    styled = plan and draw_with_style(
+        producer,
+        plan,
+        tenant_id=tenant_id,
+        draft_id=draft_id,
+        scene=based[0],
+        regenerate=lambda: flyer_scenes(producer, **scene_args, only=0)[0],
+        save=save,
+        usage=usage,
+        spend=spend,
+    )
+    if styled:
+        based = [styled.scene, *based[1:]]
+    if styled and styled.slide:
+        return [_styled_image(brief, mode, plans, based[0], styled.slide, products, background)]
     # m-25017283: the text layer, between the base and the composition — only with
     # QUALIFY_IMAGE_LAYER=on (off: returns at once, nothing changes); a base with invented
     # text is made again once (the scene of the same index). NO router call may follow
@@ -174,6 +216,16 @@ def ad_image(
         # m-25040499: the price Pillow prints on the cover — required there, else none at all
         price_line=media.price_line,
         usage=usage,  # m-25042157: the layer calls are part of the piece's cost
+        spent_usd=spend.usd,
+    )
+    outcome = without_the_scene(
+        producer,
+        outcome,
+        tenant_id=tenant_id,
+        brief=brief,
+        plan=plan,
+        styled=styled or None,
+        spend=spend,
     )
     based = [outcome.scenes[index] for index in range(len(based))]
     layers = outcome.layers
@@ -240,6 +292,18 @@ def ad_image(
                 layer=layers.get(0),
             )
         ]
+    first = composed.get(0)
+    # what is on the image, the only one of a piece that was to have the brand's style
+    printed = printed_texts(first.layer.spec, first.params) if first else [copy.hook]
+    missed = missed_params(
+        producer,
+        tenant_id=tenant_id,
+        brief=brief,
+        plan=plan,
+        styled=styled or None,
+        spend=spend,
+        printed=printed,
+    )
     out: list[MediaWrite] = []
     for position, png in enumerate(slides):
         drawn = composed.get(position)
@@ -281,10 +345,52 @@ def ad_image(
                     ),
                     **_base_params(bases[position] if position < len(bases) else None),
                     **(drawn.params if drawn else {}),
+                    **(missed if position == 0 else {}),
                 },
             )
         )
     return out
+
+
+def _styled_image(
+    brief: ContentBrief,
+    mode: AdImageMode,
+    plans: Any,
+    scene: BaseScene,
+    slide: ComposedSlide,
+    products: list[bytes],
+    background: bytes | None,
+) -> MediaWrite:
+    """The advertising image drawn with the brand's style (m-25192166)."""
+    width, height = brief.format.dimensions
+    return MediaWrite(
+        position=0,
+        media_type="image",
+        media_url=slide.key,
+        object_key=slide.key,
+        width=width,
+        height=height,
+        aspect_ratio=brief.format.aspect_ratio,
+        model_id=scene.stored.model_id if scene.stored else SEEDREAM,
+        provider=SEEDREAM,
+        content_type=JPEG,
+        ai_generated=True,
+        rendered_prompt=scene.prompt,
+        base=scene.stored,
+        layer=slide.layer,
+        params={
+            "ad_mode": mode.value,
+            "scene_prompt": brief.media.scene_prompt,
+            "generation_prompts": [scene.prompt],
+            "scene_reference_plans": [p.provenance() for p in plans] if plans else [],
+            "carousel": False,
+            "slides": 1,
+            "products": len(products),
+            "background": background is not None,
+            **_base_params(scene.stored),
+            **slide.params,
+        },
+    )
 
 
 def carousel(

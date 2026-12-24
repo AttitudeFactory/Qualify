@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import asdict
 from uuid import UUID
 
 import reflex as rx
@@ -23,12 +24,21 @@ from qualify_api.business_info import (
 
 from . import business_info_vm as vm
 from .auth_state import AuthState
-from .business_info_provider import BusinessData, load, save_address, save_hours
+from .business_info_provider import (
+    BusinessData,
+    load,
+    load_outdated,
+    remove_website,
+    save_address,
+    save_hours,
+    save_website,
+    sells_food_of,
+)
 from .catalog_vm import return_label_for, safe_return_path
 from .nav_url import back_url_script
 from .tenant import tenant_uuid
 from .ui.primitives import focus_field_script
-from .ui.route_history import history_ack_value, route_history_ready
+from .ui.route_history import history_ack_value, route_history_ready, visit_document
 from .ui.steps import settle_step
 
 logger = logging.getLogger(__name__)
@@ -37,6 +47,8 @@ ADDRESS_ID = "negocio-direccion"
 REFERENCE_ID = "negocio-referencia"
 HOURS_ERROR_ID = "negocio-horario-error"
 ADDRESS_ERROR_ID = "negocio-direccion-error"
+WEBSITE_ID = "negocio-web"
+WEBSITE_ERROR_ID = "negocio-web-error"
 
 
 def _save_week(tenant_id: UUID, entry: vm.Week, form: vm.Week) -> None:
@@ -52,16 +64,28 @@ class BusinessInfoState(rx.State):
     view: str = vm.VIEW_SUMMARY
     step: int = 1
     history_ack: str = ""
+    #: The page load on screen: a new one has no save of its own running.
+    _document: str = ""
     return_to: str = ""
+    #: Crear asked for the hours AND the address: after one, on to the other.
+    both: bool = False
     loading: bool = False
     loaded: bool = False
     load_error: str = ""
     #: The card that just changed: «Vale para lo que crees desde ahora…» goes under it.
     changed: str = ""
     saving: bool = False
+    #: §7: what is unpublished and still shows the old hours / address.
+    hours_stale: vm.StaleNotice = vm.StaleNotice()
+    address_stale: vm.StaleNotice = vm.StaleNotice()
+    payments_stale: vm.StaleNotice = vm.StaleNotice()
+    contact_stale: vm.StaleNotice = vm.StaleNotice()
+    menu_stale: vm.StaleNotice = vm.StaleNotice()
+    website_stale: vm.StaleNotice = vm.StaleNotice()
+    menu_published: bool = False
     #: «¿Salir sin guardar?»
     leave_open: bool = False
-    #: «¿Quitar…?» — "horario", "direccion" or "" (closed).
+    #: «¿Quitar…?» — "horario", "direccion", "web" or "" (closed).
     remove_open: str = ""
 
     # the hours being written
@@ -96,6 +120,11 @@ class BusinessInfoState(rx.State):
     _address_base: tuple[str, str] = ("", "")
     brought_from_whatsapp: bool = False
     address_error: str = ""
+
+    # the website being written
+    form_website: str = ""
+    _website_base: str = ""
+    website_error: str = ""
 
     # what was read
     _data: BusinessData | None = None
@@ -166,6 +195,11 @@ class BusinessInfoState(rx.State):
     @rx.var
     def back_label(self) -> str:
         return return_label_for(self.return_to) if self.return_to else vm.BACK_TO_BRAND
+
+    @rx.var
+    def returns_to_post(self) -> bool:
+        """Came from Crear: the last button saves and goes back in one tap."""
+        return vm.returns_to_post(self.return_to)
 
     @rx.var
     def back_href(self) -> str:
@@ -247,6 +281,14 @@ class BusinessInfoState(rx.State):
             return vm.REMOVE_ADDRESS_FALLBACK
         return vm.REMOVE_ADDRESS_BODY
 
+    @rx.var
+    def website_on(self) -> bool:
+        return bool(self._data and self._data.website_on)
+
+    @rx.var
+    def website(self) -> str:
+        return self._data.info.website if self._data else ""
+
     # -- loading ---------------------------------------------------------------------------
 
     async def _tenant(self) -> UUID | None:
@@ -283,6 +325,31 @@ class BusinessInfoState(rx.State):
             self.loaded = True
         return True
 
+    async def _read_outdated(self) -> None:
+        """§7, on opening and after a save. A failed read shows nothing."""
+        tenant_id = await self._tenant()
+        hours = address = payments = contact = web = menu = vm.StaleNotice()
+        published = False
+        if tenant_id is not None:
+            try:
+                stale, published = await asyncio.to_thread(load_outdated, tenant_id)
+                hours = vm.stale_notice("horario", **asdict(stale.hours))
+                address = vm.stale_notice("dirección", **asdict(stale.location))
+                payments = vm.stale_notice("lista de formas de pago", **asdict(stale.payment))
+                contact = vm.stale_notice("contacto", **asdict(stale.contact))
+                web = vm.stale_notice("página web", **asdict(stale.website))
+                if stale.products.total:  # named as the image titles it
+                    food = await asyncio.to_thread(sells_food_of, tenant_id)
+                    shown = "menú" if food else "lista de productos"
+                    menu = vm.stale_notice(shown, **asdict(stale.products))
+            except Exception as exc:  # noqa: BLE001
+                logger.warning("outdated pieces not read: %s", type(exc).__name__)
+        async with self:
+            self.hours_stale, self.address_stale, self.menu_published = hours, address, published
+            self.payments_stale = payments
+            self.contact_stale, self.website_stale = contact, web
+            self.menu_stale = menu
+
     @rx.event(background=True)
     async def load_card(self) -> None:
         """«Tu marca» mounts: the card's words."""
@@ -302,7 +369,13 @@ class BusinessInfoState(rx.State):
         step = int(asked) if asked in ("1", "2", "3") else 0
         async with self:
             self.history_ack = history_ack_value(lease)
+            if (document := visit_document(lease)) != self._document:
+                # left by a full load (`return_script`'s replace), `leave_page` never ran;
+                # «atrás» inside one load keeps a running save protected
+                self._document, self.saving = document, False
             self.return_to = safe_return_path(params.get("volver", ""))
+            # later entries of the visit do not repeat `ambos`: only a plain one clears it
+            self.both = bool(params.get("ambos")) or (self.both and bool(self.return_to))
             current = self.view
             leaving = current != view and self._dirty()
             if leaving:
@@ -321,13 +394,16 @@ class BusinessInfoState(rx.State):
         if same_editor:
             if view == vm.VIEW_HOURS:
                 yield settle_step("page")
-        elif await self._read():
+        elif read := await self._read():
             async with self:
                 self._show(view, step)
         else:
             async with self:
                 self.view = view
+        # armed first: the old posts are read after, and never delay «atrás»
         yield route_history_ready(vm.ROUTE, lease)
+        if not same_editor and read:
+            await self._read_outdated()
 
     @rx.event(background=True)
     async def retry(self) -> None:
@@ -336,22 +412,31 @@ class BusinessInfoState(rx.State):
         if await self._read():
             async with self:
                 self._show(view, 0)
+            await self._read_outdated()
 
     @rx.event
     def leave_page(self) -> None:
         """The page unmounted: what was not saved is dropped."""
         self.view = vm.VIEW_SUMMARY
         self.changed = ""
+        self.saving = self.both = False
+        self.hours_stale = self.address_stale = self.payments_stale = vm.StaleNotice()
+        self.contact_stale = self.website_stale = vm.StaleNotice()
+        self.menu_stale = vm.StaleNotice()
+        self.menu_published = False
         self.leave_open = self.day_open = False
         self.remove_open = ""
         self._touched = False
         self._address_base = (self.form_address, self.form_reference)
+        self._website_base = self.form_website
 
     def _dirty(self) -> bool:
         if self.view == vm.VIEW_HOURS:
             return self._touched
         if self.view == vm.VIEW_ADDRESS:
             return (self.form_address, self.form_reference) != self._address_base
+        if self.view == vm.VIEW_WEBSITE:
+            return self.form_website != self._website_base
         return False
 
     def _reachable(self, step: int) -> int:
@@ -370,7 +455,13 @@ class BusinessInfoState(rx.State):
         data = self._data
         if data is None:
             return
-        if view == vm.VIEW_HOURS:
+        if view == vm.VIEW_WEBSITE:
+            if not data.website_on:
+                self.view = vm.VIEW_SUMMARY
+                return
+            self.form_website = self._website_base = data.info.website
+            self.website_error = ""
+        elif view == vm.VIEW_HOURS:
             self._week = vm.week_from_shifts(data.info.shifts)
             self._entry_week = dict(self._week)
             self._before_all_day = []
@@ -399,6 +490,8 @@ class BusinessInfoState(rx.State):
         """A card's button."""
         if view not in vm.VIEWS or not self.loaded:
             return None
+        if view == vm.VIEW_WEBSITE and not self.website_on:
+            return None
         self.changed = ""
         self._show(view, 0)
         step = self.step if view == vm.VIEW_HOURS else 0
@@ -413,6 +506,7 @@ class BusinessInfoState(rx.State):
         self.remove_open = ""
         self._touched = False
         self._address_base = (self.form_address, self.form_reference)
+        self._website_base = self.form_website
         return rx.call_script(vm.to_summary_script(self.return_to))
 
     @rx.event
@@ -422,6 +516,11 @@ class BusinessInfoState(rx.State):
             self.leave_open = True
             return None
         return self._to_summary()
+
+    @rx.event
+    def back_to_post(self) -> rx.event.EventSpec:
+        """«Volver a tu publicación» in the ways-to-pay editor, which saves on its own."""
+        return rx.call_script(vm.return_script(self.return_to))
 
     @rx.event
     def set_leave_open(self, value: bool) -> None:
@@ -436,6 +535,8 @@ class BusinessInfoState(rx.State):
         self.leave_open = False
         if self.view == vm.VIEW_ADDRESS:
             return BusinessInfoState.submit_address
+        if self.view == vm.VIEW_WEBSITE:
+            return BusinessInfoState.submit_website
         if self.step < 3 and not self._apply_common():
             if not self.open_days:
                 self.hours_error = vm.NO_DAYS
@@ -646,7 +747,70 @@ class BusinessInfoState(rx.State):
             return False, BusinessInfoError(failed)
         return True, None
 
-    async def _saved(self, kind: str, message: str) -> AsyncIterator[rx.event.EventSpec]:
+    async def _go_on(
+        self, kind: str, message: str, back_to: str
+    ) -> AsyncIterator[rx.event.EventSpec]:
+        """Saved on the way from Crear: on to the other datum it asked for, else back to
+        the post, saying so when unpublished posts still show the old one."""
+        async with self:
+            ask_other, self.both = self.both, False
+        # `saving` stays on until the screen changes: a second tap must find it busy
+        if not await self._read():
+            async with self:
+                self.saving = False
+        await self._read_outdated()
+        old = {
+            vm.HOURS_SAVED: vm.HOURS_SAVED_OLD,
+            vm.ADDRESS_SAVED: vm.ADDRESS_SAVED_OLD,
+            vm.WEBSITE_SAVED: vm.WEBSITE_SAVED_OLD,
+        }
+        script = None
+        async with self:
+            stale = {
+                vm.VIEW_HOURS: self.hours_stale,
+                vm.VIEW_ADDRESS: self.address_stale,
+                vm.VIEW_WEBSITE: self.website_stale,
+            }[kind]
+            warn = bool(stale.text) and message in old
+            data = self._data
+            other = ""
+            if ask_other and data is not None:
+                if kind == vm.VIEW_HOURS and not data.info.address:
+                    other = vm.VIEW_ADDRESS
+                elif kind == vm.VIEW_ADDRESS and not data.info.shifts:
+                    other = vm.VIEW_HOURS
+            if other:
+                self.saving = False
+                self.changed = ""
+                self._show(other, 0)
+                step = self.step if other == vm.VIEW_HOURS else 0
+                script = vm.push_script(vm.address_for(other, step, self.return_to))
+            else:
+                self.view = vm.VIEW_SUMMARY
+                script = vm.return_script(back_to)
+        yield rx.call_script(script)
+        if other:
+            yield settle_step("page")
+        yield (
+            # at the top: at the bottom it covers «Siguiente» on a phone
+            rx.toast.warning(old[message], duration=10000, position="top-center")
+            if warn
+            else rx.toast.success(message)
+        )
+
+    async def _saved(
+        self, kind: str, message: str, *, leave: bool = False
+    ) -> AsyncIterator[rx.event.EventSpec]:
+        async with self:
+            back_to = self.return_to if leave and self.returns_to_post else ""
+            if back_to:  # nothing left unsaved
+                self._touched = False
+                self._address_base = (self.form_address, self.form_reference)
+                self._website_base = self.form_website
+        if back_to:
+            async for event in self._go_on(kind, message, back_to):
+                yield event
+            return
         await self._read()
         async with self:
             self.saving = False
@@ -654,6 +818,7 @@ class BusinessInfoState(rx.State):
             script = self._to_summary()
         yield script
         yield rx.toast.success(message)
+        await self._read_outdated()
 
     @rx.event(background=True)
     async def submit_hours(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -681,7 +846,7 @@ class BusinessInfoState(rx.State):
                 self._marked = vm.refused_days(refusal)
             yield rx.call_script(vm.show_script(HOURS_ERROR_ID))
             return
-        async for event in self._saved(vm.VIEW_HOURS, vm.HOURS_SAVED):
+        async for event in self._saved(vm.VIEW_HOURS, vm.HOURS_SAVED, leave=True):
             yield event
 
     @rx.event
@@ -729,9 +894,31 @@ class BusinessInfoState(rx.State):
             yield rx.call_script(vm.show_script(ADDRESS_ERROR_ID, field))
             return
         cleared = not vm.one_line(address)
-        async for event in self._saved(
-            vm.VIEW_ADDRESS, vm.ADDRESS_REMOVED if cleared else vm.ADDRESS_SAVED
-        ):
+        message = vm.ADDRESS_REMOVED if cleared else vm.ADDRESS_SAVED
+        async for event in self._saved(vm.VIEW_ADDRESS, message, leave=True):
+            yield event
+
+    @rx.event
+    def set_form_website(self, value: str) -> None:
+        self.form_website = value
+        self.website_error = ""
+
+    @rx.event(background=True)
+    async def submit_website(self) -> AsyncIterator[rx.event.EventSpec]:
+        async with self:
+            if self.saving or self.view != vm.VIEW_WEBSITE:
+                return
+            website = self.form_website
+            self.saving = True
+            self.website_error = ""
+        ok, refusal = await self._write(save_website, (website,), vm.WEBSITE_SAVE_FAILED)
+        if not ok:
+            async with self:
+                self.saving = False
+                self.website_error = getattr(refusal, "message", vm.WEBSITE_SAVE_FAILED)
+            yield rx.call_script(vm.show_script(WEBSITE_ERROR_ID, WEBSITE_ID))
+            return
+        async for event in self._saved(vm.VIEW_WEBSITE, vm.WEBSITE_SAVED, leave=True):
             yield event
 
     @rx.event
@@ -747,23 +934,46 @@ class BusinessInfoState(rx.State):
     async def confirm_remove(self) -> AsyncIterator[rx.event.EventSpec]:
         async with self:
             kind, self.remove_open = self.remove_open, ""
-            if self.saving or kind not in (vm.VIEW_HOURS, vm.VIEW_ADDRESS):
+            if self.saving or kind not in (vm.VIEW_HOURS, vm.VIEW_ADDRESS, vm.VIEW_WEBSITE):
                 return
             self.saving = True
-        hours = kind == vm.VIEW_HOURS
-        ok, _ = await self._write(
-            save_hours if hours else save_address,
-            ([],) if hours else ("", ""),
-            vm.HOURS_SAVE_FAILED if hours else vm.ADDRESS_SAVE_FAILED,
-        )
+        call, args, failed, unremoved, error_id, message = {
+            vm.VIEW_HOURS: (
+                save_hours,
+                ([],),
+                vm.HOURS_SAVE_FAILED,
+                vm.HOURS_REMOVE_FAILED,
+                HOURS_ERROR_ID,
+                vm.HOURS_REMOVED,
+            ),
+            vm.VIEW_ADDRESS: (
+                save_address,
+                ("", ""),
+                vm.ADDRESS_SAVE_FAILED,
+                vm.ADDRESS_REMOVE_FAILED,
+                ADDRESS_ERROR_ID,
+                vm.ADDRESS_REMOVED,
+            ),
+            vm.VIEW_WEBSITE: (
+                remove_website,
+                (),
+                vm.WEBSITE_REMOVE_FAILED,
+                vm.WEBSITE_REMOVE_FAILED,
+                WEBSITE_ERROR_ID,
+                vm.WEBSITE_REMOVED,
+            ),
+        }[kind]
+        ok, _ = await self._write(call, args, failed)
         if not ok:
             async with self:
                 self.saving = False
-                if hours:
-                    self.hours_error = vm.HOURS_REMOVE_FAILED
+                if kind == vm.VIEW_HOURS:
+                    self.hours_error = unremoved
+                elif kind == vm.VIEW_ADDRESS:
+                    self.address_error = unremoved
                 else:
-                    self.address_error = vm.ADDRESS_REMOVE_FAILED
-            yield rx.call_script(vm.show_script(HOURS_ERROR_ID if hours else ADDRESS_ERROR_ID))
+                    self.website_error = unremoved
+            yield rx.call_script(vm.show_script(error_id))
             return
-        async for event in self._saved(kind, vm.HOURS_REMOVED if hours else vm.ADDRESS_REMOVED):
+        async for event in self._saved(kind, message):
             yield event

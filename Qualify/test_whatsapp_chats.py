@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from qualify_api.whatsapp.chats import MessageRecord, ThreadSummary, WindowView
 from qualify_api.whatsapp.menus.engine import format_money as engine_format_money
-from qualify_api.whatsapp.orders import read_order
+from qualify_api.whatsapp.orders import add_unfinished_cart, read_order
 
 from .whatsapp_chats_vm import (
     MEDIA_AUDIO,
@@ -229,6 +229,17 @@ def test_thread_row_paused_assigned_and_closed() -> None:
     assert (row.mode_label, row.mode_tone) == ("Respondes tú", "info")
     assert (row.agent_initials, row.agent_name) == ("AP", "Ana María Pérez")
     assert row.is_closed
+
+
+def test_a_receipt_with_no_order_is_named_in_the_header_until_someone_answers() -> None:
+    def label(**kwargs: object) -> str:
+        return build_thread_row(_thread(**kwargs), now=NOW, zone=ZONE).proof_label
+
+    waiting = {"payment_proof": True, "automation_paused": True}
+    assert label(**waiting) == "Mandó un comprobante"
+    assert label(automation_paused=True) == ""
+    assert label(**waiting, awaiting_reply=False) == ""
+    assert label(**waiting, status="closed") == ""
 
 
 def test_thread_row_closed_window_and_empty_thread() -> None:
@@ -533,6 +544,23 @@ def test_order_card_puts_the_address_first() -> None:
     }
     card = build_order_card(read_order(context), now=NOW, zone=ZONE)
     assert [f.label for f in card.collected] == ["Dirección", "Notas", "Zona"]
+
+
+def test_the_order_card_shows_the_cart_left_behind_by_a_form() -> None:
+    record = {
+        "source": "flow",
+        "items": [{"product_id": "p2", "name": "Jugo", "qty": 1}],
+        "collected": {},
+        "confirmed_at": NOW.isoformat(),
+    }
+    add_unfinished_cart(record, "1 × Pizza")
+    card = build_order_card(read_order({"_order": record}), now=NOW, zone=ZONE)
+    assert [line.label for line in card.lines] == ["1 × Jugo"]
+    assert card.collected == [
+        OrderFieldVM(
+            label="Pregúntale si también quiere esto, que dejó pendiente", value="1 × Pizza"
+        )
+    ]
 
 
 def test_order_card_absent_without_an_order() -> None:

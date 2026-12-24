@@ -218,6 +218,10 @@ class Attribution:
     feature: str
     brand_id: UUID | None = None
     prompt_version: str | None = None
+    #: The publication the call is about, when there is one.
+    draft_id: UUID | None = None
+    #: The ledger row this call already has (`consumption.reserve`): its answer completes it.
+    reserved_key: str | None = None
 
     def __post_init__(self) -> None:
         if not self.feature or not self.feature.strip():
@@ -236,6 +240,8 @@ class Attribution:
             ("feature", feature),
             ("brand_id", None),
             ("prompt_version", prompt_version),
+            ("draft_id", None),
+            ("reserved_key", None),
         ):
             object.__setattr__(made, name, value)
         return made
@@ -299,6 +305,8 @@ def ledger_sink(record: ClaudeConsumption) -> None:
         "model_revision": record.model_revision,
         "prompt_version": attribution.prompt_version,
     }
+    if attribution.draft_id is not None:
+        metadata["draft_id"] = str(attribution.draft_id)
     if not record.priced:
         metadata["unpriced"] = True
     if attribution.tenant_id is None:
@@ -318,7 +326,24 @@ def ledger_sink(record: ClaudeConsumption) -> None:
             record.pricing_table_version,
         )
         return
-    from qualify_api.consumption import ANTHROPIC, record_now  # noqa: PLC0415 — DB layer
+    from qualify_api.consumption import (  # noqa: PLC0415 — DB layer
+        ANTHROPIC,
+        complete_reserved,
+        record_now,
+    )
+
+    if attribution.reserved_key is not None and complete_reserved(
+        tenant_id=attribution.tenant_id,
+        idempotency_key=attribution.reserved_key,
+        metadata={**metadata, "response_id": record.response_id},
+        input_tokens=record.input_tokens,
+        output_tokens=record.output_tokens,
+        cache_read_tokens=record.cache_read_tokens,
+        cache_creation_tokens=record.cache_creation_tokens,
+        cost_usd=record.cost_usd,
+        pricing_table_version=record.pricing_table_version,
+    ):
+        return
 
     # Synchronous on purpose (m-24955649 review): one short INSERT in its own
     # `tenant_session` right after the answer, so the row exists the moment the call is
@@ -834,6 +859,7 @@ def create_turn(
     budget: DollarMeter | None = None,
     input_ceiling: int | None = None,
     deadline: Deadline | None = None,
+    cache_history: bool = False,
 ) -> Any:
     """One `messages.create` with the stable system prompt cached, metered, and a
     refusal, truncation or schema failure turned into `ClaudeToolError` before `content`
@@ -852,7 +878,12 @@ def create_turn(
     `attribution` (required, m-24955649) is who pays and for what: the call is booked in
     the consumption ledger by `messages_create`.
 
-    `deadline` bounds the call and its retries in time (`Deadline`)."""
+    `deadline` bounds the call and its retries in time (`Deadline`).
+
+    `cache_history` adds the API's top-level automatic `cache_control`, which caches up to
+    the last block, so the next turn of a tool loop reads this turn's history back. Only
+    for loops: a single-shot call would pay the 1.25x cache write on its unique tail and
+    never read it."""
     reservation: Decimal | None = None
     sent = ceiling = 0
     if budget is not None:
@@ -873,6 +904,8 @@ def create_turn(
         "tools": tools,
         "tool_choice": tool_choice,
     }
+    if cache_history:
+        kwargs["cache_control"] = {"type": "ephemeral"}
     if config.effort:
         kwargs["output_config"] = {"effort": config.effort}
     try:

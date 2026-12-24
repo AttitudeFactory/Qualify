@@ -52,7 +52,8 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
-from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from qualify_api.creative.image_pipeline.style_notices import before_the_review
+from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen, lost_warning_field
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_api.creative.owner_uploads import served_upload_tenant
@@ -228,6 +229,7 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
+    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -246,7 +248,9 @@ from .creative_vm import (
     KIND_LABELS,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
+    REGENERATE_LABEL,
     SHORT_ADVICE_SIMPLER,
+    TO_APPROVE_TITLE,
     VIDEO_DRAFT,
     VIDEO_TOO_LONG,
     VIDEO_TYPE_LABELS,
@@ -307,6 +311,7 @@ from .creative_vm import (
     video_seconds_use_notice,
     videos_short_text,
 )
+from .fresh_mark import fresh_mark, mark_field
 from .gallery_state import schedule_readiness
 from .gen_gallery_pick_vm import (
     product_removed_note,
@@ -938,6 +943,8 @@ _GEN_READY_TOAST = "Tu publicación está lista. Revísala en Crear publicación
 _GEN_FAILED_TOAST = "No se pudo crear la publicación. El detalle está en Crear publicación."
 _DRAFT_READY_TOAST = "Tu nueva versión está lista. Revísala en Por aprobar."
 _DRAFT_FAILED_TOAST = "No se pudo crear la nueva versión. El detalle está en Por aprobar."
+#: The same, when the owner is on that publication's page and it already says why.
+_DRAFT_FAILED_HERE_TOAST = "No se pudo crear la nueva versión. Arriba te contamos qué pasó."
 _ASK_NOTIFICATIONS_JS = (
     "if (window.Notification && Notification.permission === 'default') "
     "{ Notification.requestPermission(); }"
@@ -962,12 +969,20 @@ async def _part_failure(tenant_id: UUID, draft_id: UUID) -> str:
         return ""
 
 
+def _new_version_outcome(vm: DraftVM) -> str:
+    """How asking for another version of a piece ended. The one before staying in its place is
+    not a new version that is ready: the page says why (m-25192166)."""
+    kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
+    return "failed" if vm.is_failed or kept else "ready"
+
+
 def _generation_done_events(
-    outcome: str, source: str = "generator", says: str = ""
+    outcome: str, source: str = "generator", says: str = "", *, detail_above: bool = False
 ) -> list[rx.event.EventSpec]:
     """What the app says when a piece lands: `outcome` is "ready" or "failed"; `source`
     is "generator" (a piece from /create) or "draft" (a draft regenerated in Borradores,
-    § pendientes-generador-contenido.md §5)."""
+    § pendientes-generador-contenido.md §5). `detail_above`: the page on screen already
+    says why the draft failed (m-25392157)."""
     texts = {
         ("generator", "ready"): _GEN_READY_TOAST,
         ("generator", "failed"): _GEN_FAILED_TOAST,
@@ -976,8 +991,10 @@ def _generation_done_events(
     }
     text = says or texts[(source, outcome)]  # `says`: the server's own words
     toast = rx.toast.success if outcome == "ready" else rx.toast.error
+    here = detail_above and (source, outcome) == ("draft", "failed")
     return [
-        toast(text, duration=8000),
+        toast(_DRAFT_FAILED_HERE_TOAST if here else text, duration=8000),
+        # the browser's notice is read from another tab: it keeps naming the place
         rx.call_script(_notify_js("Qualify", text)),
         # m-24973458: the menu's «Crear publicación» ring drops now, not on its next read
         GenerationState.refresh,
@@ -1446,6 +1463,10 @@ INSPIRATION_SLOT_LIMITS = {
     "clip_images": CLIP_MAX_IMAGES,
     "clip_videos": CLIP_MAX_VIDEOS,
 }
+_TEMPLATE_LOCKED = (
+    "Esta publicación muestra los datos que guardaste, así que no se puede pedir otra "
+    "versión. Cambia el dato en «Datos de tu negocio» y vuelve a crearla."
+)
 _NOT_REJECTABLE = (
     "Esta publicación ya no se puede descartar: ya fue descartada o aprobada. "
     "Actualiza la página para ver su estado."
@@ -1561,13 +1582,23 @@ async def _mint_sound_srcs(
     return out
 
 
+#: The foot's primary on the result; the notices of that step name it.
+REVIEW_LABEL = "Revisar y aprobar"
+
+
+def _on_create(notice: str) -> str:
+    """A notice of the piece, in the words of the last step of «Crear»."""
+    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
+    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE)
+
+
 class CreativeState(StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
         super().__setattr__(name, value)
         if name == "action_error" and value:
-            self._action_failures += 1
+            self._action_failures = fresh_mark()
 
     # -- shared -------------------------------------------------------------
     readiness: ReadinessVM | None = None
@@ -1757,8 +1788,8 @@ class CreativeState(StyleGate, rx.State):
     _reel_edit_draft: dict[str, Any] = {}
     _reel_video_seconds: dict[str, float | None] = {}
     _reel_edit_merge_key: str = ""
-    _reel_edit_epoch: int = 0
-    _reel_edit_context_epoch: int = 0
+    _reel_edit_epoch: int = mark_field()
+    _reel_edit_context_epoch: int = mark_field()
     _reel_edit_return_id: str = ""
     _create_loaded_identity: tuple[str, ...] = ()
     _reel_editor_load_context: tuple[str, ...] = ()
@@ -1802,7 +1833,7 @@ class CreativeState(StyleGate, rx.State):
     #: `_reel_poll_token` changes when a newer loop starts or the wait unmounts, and an
     #: older loop stops at its next tick.
     _reel_poll_live: bool = False
-    _reel_poll_token: int = 0
+    _reel_poll_token: int = mark_field()
     #: UI-2: when the live loop last ticked (`time.time()`): a mark left by a loop that
     #: died with the server (the state outlives it) goes stale and a new loop may start.
     _reel_poll_beat: float = 0.0
@@ -2123,7 +2154,7 @@ class CreativeState(StyleGate, rx.State):
     clip_last_frame_name: str = ""
     clip_images: list[dict[str, str]] = []
     source_pins: list[dict[str, str]] = []
-    _pinterest_context_epoch: int = 0
+    _pinterest_context_epoch: int = mark_field()
     clip_videos: list[dict[str, str]] = []
     clip_audios: list[dict[str, str]] = []
     #: ED-02 m-25026621 · ED-03 m-25026623 · ED-05 m-25026630 · ED-10 m-25026648 «Arma tu
@@ -2269,7 +2300,7 @@ class CreativeState(StyleGate, rx.State):
     #: the paths already minted, by the video's key.
     clip_ref_sounds: list[dict[str, str]] = []
     clip_ref_sounds_state: str = ""
-    _clip_ref_sounds_epoch: int = 0
+    _clip_ref_sounds_epoch: int = mark_field()
     _clip_ref_sound_srcs: dict[str, str] = {}
     #: the business the sounds were read for (code review: another one drops them).
     _clip_ref_sounds_tenant: str = ""
@@ -2291,10 +2322,10 @@ class CreativeState(StyleGate, rx.State):
     #: replace ("" = none chosen) and the request's token (a stale answer is dropped).
     _clip_left_out_spans: list[dict[str, Any]] = []
     _clip_left_out_target: str = ""
-    _clip_left_out_token: int = 0
+    _clip_left_out_token: int = mark_field()
     #: goes up when everything of it is let go (`_clip_left_out_reset`): a swap that
     #: started before changes nothing.
-    _clip_left_out_epoch: int = 0
+    _clip_left_out_epoch: int = mark_field()
     #: the tab's state: "" (nothing asked), "loading", "ready" or "error".
     clip_left_out_phase: str = ""
     #: the last swap's line, the contract's refusal and `check_after_swap`'s problems.
@@ -2533,7 +2564,7 @@ class CreativeState(StyleGate, rx.State):
     ai_hashtags_note: str = ""
     # Which call of «Sugerir etiquetas» may still land: every new call and every reset of
     # the suggestions (`_fill_edit_fields`) moves it, so a late answer finds it changed.
-    _ai_hashtags_call: int = 0
+    _ai_hashtags_call: int = mark_field()
     # The CTA field holds several calls to action (`cta_list`); this is the one typed.
     edit_cta_query: str = ""
     # The review decision asks before discarding: "reject" / "regenerate" while the
@@ -2548,8 +2579,8 @@ class CreativeState(StyleGate, rx.State):
     approved_ready: bool = True
     approved_note: str = ""
     action_error: str = ""
-    #: m-25381945: how many failures were written, so a repeated text still counts
-    _action_failures: int = 0
+    #: m-25381945: a new mark per failure written, so a repeated text still counts
+    _action_failures: int = mark_field()
     poll_timed_out: bool = False
     poll_elapsed_label: str = ""
     _polling_draft_id: str = ""
@@ -2699,7 +2730,7 @@ class CreativeState(StyleGate, rx.State):
                 return
             self.ai_hashtags_loading = True
             self.ai_hashtags_note = ""
-            self._ai_hashtags_call += 1
+            self._ai_hashtags_call = fresh_mark()
             call = self._ai_hashtags_call
         try:
             ids = await self._session_ids()
@@ -3024,7 +3055,7 @@ class CreativeState(StyleGate, rx.State):
         slides = [dict(s) for s in self.carousel_slides]
         slides[index] = slide
         self.carousel_slides = slides
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         self._prune_pinterest_sources()
         self.piece_picker_open = False
         self.carousel_notice = ""
@@ -3045,7 +3076,7 @@ class CreativeState(StyleGate, rx.State):
         if start == target or not (0 <= start < len(slides) and 0 <= target < len(slides)):
             return
         slides.insert(target, slides.pop(start))
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         self.carousel_slides = slides
         self.carousel_selected = target
 
@@ -3089,7 +3120,7 @@ class CreativeState(StyleGate, rx.State):
 
     def _replace_slide(self, index: int, **fields: str) -> None:
         if fields.keys() - {"photo_key", "photo_name", "ref_key", "ref_name"}:
-            self._pinterest_context_epoch += 1
+            self._pinterest_context_epoch = fresh_mark()
         slides = [dict(slide) for slide in self.carousel_slides]
         slides[index].update(fields)
         self.carousel_slides = slides
@@ -3098,7 +3129,7 @@ class CreativeState(StyleGate, rx.State):
     @rx.event
     def select_carousel_slide(self, index: int) -> None:
         if 0 <= int(index) < len(self.carousel_slides):
-            self._pinterest_context_epoch += 1
+            self._pinterest_context_epoch = fresh_mark()
             self.carousel_selected = int(index)
             self.carousel_adding = False
             self.piece_picker_open = False
@@ -3117,7 +3148,7 @@ class CreativeState(StyleGate, rx.State):
         """A new slide at the end of the strip, open in the editor."""
         if source not in _SLIDE_SOURCES or self.carousel_full:
             return
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         self.carousel_slides = [*self.carousel_slides, _new_slide(source)]
         self.carousel_selected = len(self.carousel_slides) - 1
         self.carousel_adding = False
@@ -3127,7 +3158,7 @@ class CreativeState(StyleGate, rx.State):
         slides = list(self.carousel_slides)
         index = int(index)
         if 0 <= index < len(slides):
-            self._pinterest_context_epoch += 1
+            self._pinterest_context_epoch = fresh_mark()
             slides.pop(index)
             self.carousel_slides = slides
             self.carousel_selected = max(0, min(self.carousel_selected, len(slides) - 1))
@@ -3139,7 +3170,7 @@ class CreativeState(StyleGate, rx.State):
         slides = list(self.carousel_slides)
         index, target = int(index), int(index) + int(delta)
         if 0 <= index < len(slides) and 0 <= target < len(slides):
-            self._pinterest_context_epoch += 1
+            self._pinterest_context_epoch = fresh_mark()
             slides[index], slides[target] = slides[target], slides[index]
             self.carousel_slides = slides
             self.carousel_selected = target
@@ -3332,7 +3363,7 @@ class CreativeState(StyleGate, rx.State):
             slides[index] = slide
         self.carousel_slides = slides
         self.carousel_selected = index
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         self._prune_pinterest_sources()
         self.piece_picker_open = False
         self.carousel_adding = False
@@ -3518,7 +3549,7 @@ class CreativeState(StyleGate, rx.State):
         (result). UI-6: a video by parts says «Crear las n partes». Uncached: it reads
         the backend-only plan."""
         if self.generator_view == "result":
-            return "Revisar y aprobar"
+            return REVIEW_LABEL
         if self.gen_is_last_view:
             if self.is_submitting:
                 return CREATING_LABEL
@@ -3658,6 +3689,18 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def gen_is_failed(self) -> bool:
         return self.gen_draft is not None and self.gen_draft.is_failed
+
+    @rx.var
+    def gen_notices(self) -> list[str]:
+        """The warnings of the piece as this screen says them: it has no button to change it."""
+        warnings = self.gen_draft.warnings if self.gen_draft is not None else ()
+        return [_on_create(warning) for warning in warnings]
+
+    @rx.var
+    def gen_notes(self) -> list[str]:
+        """`DraftVM.notes` in the same way."""
+        notes = self.gen_draft.notes if self.gen_draft is not None else ()
+        return [_on_create(note) for note in notes]
 
     @rx.var
     def gen_is_ready(self) -> bool:
@@ -4221,7 +4264,7 @@ class CreativeState(StyleGate, rx.State):
     def set_brief_topic(self, value: str) -> None:
         self.brief_topic = value
         # ED-06: typing takes «Pedir una idea»'s last error away
-        self.clip_idea_epoch += 1
+        self.clip_idea_epoch = fresh_mark()
 
     @rx.event
     def set_brief_product_ref(self, value: str) -> None:
@@ -4861,9 +4904,9 @@ class CreativeState(StyleGate, rx.State):
         self.clip_reel_blocks = False
         self.clip_reel_cut = ""
         self._clip_left_out_reset()
-        self.parts_piece += 1
+        self.parts_piece = fresh_mark()
         self._show_reel_wait(reel_wait_vm.IDLE)
-        self._reel_poll_token += 1
+        self._reel_poll_token = fresh_mark()
         self._reel_poll_live = False
 
     def _show_reel_wait(self, wait: reel_wait_vm.ReelWait) -> None:
@@ -5057,8 +5100,8 @@ class CreativeState(StyleGate, rx.State):
     def _begin_reel_edit(self, entry: dict[str, Any], *, new: bool = False) -> None:
         self.media_drawer_open = False  # one drawer at a time: the sheet is one
         self._reel_editor_load_context = ()
-        self._reel_edit_epoch += 1
-        self._reel_edit_context_epoch += 1
+        self._reel_edit_epoch = fresh_mark()
+        self._reel_edit_context_epoch = fresh_mark()
         self._reel_edit_return_id = ""
         self._reel_edit_draft = copy.deepcopy(entry)
         self.reel_edit_key = str(entry["key"])
@@ -5159,7 +5202,7 @@ class CreativeState(StyleGate, rx.State):
                 self.reel_merge_reason = reason
                 return
             self._reel_edit_draft = entry
-            self._reel_edit_epoch += 1
+            self._reel_edit_epoch = fresh_mark()
             self._reel_edit_merge_key = following
             self.reel_edit_text = str(entry["plan"]["description"])
             self.reel_edit_mode = str(entry["plan"]["mode"])
@@ -5207,14 +5250,14 @@ class CreativeState(StyleGate, rx.State):
     @rx.event
     def set_reel_edit_text(self, text: str) -> None:
         if self.reel_edit_open:
-            self._reel_edit_epoch += 1
+            self._reel_edit_epoch = fresh_mark()
             self.reel_edit_text = text
             self.reel_edit_error = ""
 
     @rx.event
     def set_reel_edit_mode(self, mode: str) -> None:
         if any(o["mode"] == mode and not o["reason"] for o in self.reel_edit_options):
-            self._reel_edit_epoch += 1
+            self._reel_edit_epoch = fresh_mark()
             self.reel_edit_mode = mode
             self.reel_edit_error = ""
 
@@ -5313,8 +5356,8 @@ class CreativeState(StyleGate, rx.State):
     def _clear_reel_edit(self, *, preserve_history_load: bool = False) -> None:
         if not preserve_history_load:
             self._reel_editor_load_context = ()
-        self._reel_edit_epoch += 1
-        self._reel_edit_context_epoch += 1
+        self._reel_edit_epoch = fresh_mark()
+        self._reel_edit_context_epoch = fresh_mark()
         self._reel_edit_return_id = ""
         self.reel_edit_open = False
         self.reel_edit_key = ""
@@ -5466,7 +5509,7 @@ class CreativeState(StyleGate, rx.State):
         if not self.reel_edit_open or field is None:
             return
         setattr(self, field, [item for item in getattr(self, field) if item["key"] != key])
-        self._reel_edit_epoch += 1
+        self._reel_edit_epoch = fresh_mark()
         if kind == "image":
             self.reel_edit_inherit_images = False
         self.reel_edit_error = ""
@@ -5497,7 +5540,7 @@ class CreativeState(StyleGate, rx.State):
                 *({"key": k, "name": n, "source": "upload", "role": "product"} for k, n in saved),
             ],
         )
-        self._reel_edit_epoch += 1
+        self._reel_edit_epoch = fresh_mark()
         self.reel_edit_error = self.upload_error or (
             "No caben todos los archivos. Quita uno para agregar otro." if len(files) > room else ""
         )
@@ -5914,7 +5957,7 @@ class CreativeState(StyleGate, rx.State):
     def leave_reel_wait(self) -> None:
         """The wait unmounted (another step, another page): the poll stops at its next
         tick; mounting the wait again starts a new one."""
-        self._reel_poll_token += 1
+        self._reel_poll_token = fresh_mark()
         self._reel_poll_live = False
         self.reel_poll_live = False
 
@@ -5968,7 +6011,7 @@ class CreativeState(StyleGate, rx.State):
                 # an `ok`/queued outcome without a readable id: nothing to wait for
                 self._show_reel_wait(reel_wait_vm.failed_error())
                 return
-            self._reel_poll_token += 1
+            self._reel_poll_token = fresh_mark()
             token = self._reel_poll_token
             self._reel_poll_live = True
             self.reel_poll_live = True
@@ -6101,7 +6144,7 @@ class CreativeState(StyleGate, rx.State):
         # m-24820837: the structured origin, kept alongside the text guidance.
         self.source_reel = source_reel_provenance(card)
         self.from_reel_ideas = True
-        self._reel_poll_token += 1  # a poll of an earlier replica stops at its next tick
+        self._reel_poll_token = fresh_mark()  # a poll of an earlier replica stops at its next tick
         self._reel_poll_live = False
         self.reel_analysis_id = analysis_id
         self.reel_analysis_status = analysis_status
@@ -6433,7 +6476,7 @@ class CreativeState(StyleGate, rx.State):
             return None
         if tab == "inspiration" and not self._inspiration_allowed(target):
             return None
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         self.picker_tabs = {**self.picker_tabs, target: tab}
         self._stop_playing()
         if tab == "pinterest":
@@ -6447,7 +6490,7 @@ class CreativeState(StyleGate, rx.State):
         """«Buscar en Pinterest», inside «Inspiración» (m-24985141: no tab of its own)."""
         if target not in PINTEREST_IMAGE_TARGETS:
             return None
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         from .pinterest_state import PinterestState  # noqa: PLC0415
 
         return PinterestState.open_picker(target)
@@ -6927,7 +6970,7 @@ class CreativeState(StyleGate, rx.State):
                 )
                 return
             setattr(self, field, held)
-            self._reel_edit_epoch += 1
+            self._reel_edit_epoch = fresh_mark()
             if image:
                 self.reel_edit_inherit_images = False
         elif target == "products":
@@ -9424,13 +9467,13 @@ class CreativeState(StyleGate, rx.State):
         dropped at its end (the token moves)."""
         self._clip_left_out_spans = []
         self._clip_left_out_target = ""
-        self._clip_left_out_token += 1
+        self._clip_left_out_token = fresh_mark()
         self.clip_left_out_phase = ""
         self.clip_left_out_said = ""
         self.clip_left_out_error = ""
         self.clip_left_out_problems = []
         self.clip_left_out_busy = False
-        self._clip_left_out_epoch += 1  # a swap still running changes nothing
+        self._clip_left_out_epoch = fresh_mark()  # a swap still running changes nothing
 
     def _clip_left_out_analysis(self) -> UUID | None:
         """The reel's analysis the laid plan came from (the server-held id)."""
@@ -9507,7 +9550,7 @@ class CreativeState(StyleGate, rx.State):
         analysis_id = self._clip_left_out_analysis()
         if analysis_id is None or not self._clip_left_out_live():
             return None
-        self._clip_left_out_token += 1
+        self._clip_left_out_token = fresh_mark()
         self.clip_left_out_phase = "loading"
         blocks = self._clip_left_out_blocks()
         used: Any = blocks if blocks is not None else self._clip_left_out_entries()
@@ -10533,7 +10576,7 @@ class CreativeState(StyleGate, rx.State):
         if source == clip_refs_vm.SRC_PINTEREST:
             from .pinterest_state import PinterestState  # noqa: PLC0415
 
-            self._pinterest_context_epoch += 1
+            self._pinterest_context_epoch = fresh_mark()
             return [PinterestState.open_picker(clip_refs_vm.PICK_TARGETS["photo"])]
         tab = {
             clip_refs_vm.SRC_PIECES: "pieces",
@@ -10746,7 +10789,7 @@ class CreativeState(StyleGate, rx.State):
 
     def _clip_sounds_watch(self) -> list[Any]:
         """A new watch of the sounds (an older one stops at its next turn)."""
-        self._clip_ref_sounds_epoch += 1
+        self._clip_ref_sounds_epoch = fresh_mark()
         if not self.clip_ref_sounds or self.clip_ref_sounds_state == "failed":
             self.clip_ref_sounds_state = "loading"
         return [CreativeState.watch_clip_ref_sounds(self._clip_ref_sounds_epoch)]
@@ -13163,7 +13206,7 @@ class CreativeState(StyleGate, rx.State):
         # m-25143472 (PR B): the seconds of the owner's audios go with them; a watch of
         # the sounds stops at its next turn (the list itself is the business's, kept)
         self._clip_ref_audio_seconds = {}
-        self._clip_ref_sounds_epoch += 1
+        self._clip_ref_sounds_epoch = fresh_mark()
         self.clip_ref_adding = False
         # ED-06: and so do the reel's plan laid as blocks and the last idea's provenance
         self.clip_reel_blocks = False
@@ -14405,7 +14448,7 @@ class CreativeState(StyleGate, rx.State):
         self.clip_flow_opener = opener
         events: list[Any] = list(self._clip_choose(clip_editor_vm.FLOW_MARK + flow))
         if flow == clip_editor_vm.FLOW_IDEA and not already:
-            self.clip_idea_epoch += 1  # ED-06: reopened, the last error goes
+            self.clip_idea_epoch = fresh_mark()  # ED-06: reopened, the last error goes
         if flow == clip_editor_vm.FLOW_EFFECT and not already:
             # ED-04: «¿En qué partes va?» opens on the block that was chosen, else on all
             ids = self._clip_media_ids()
@@ -16742,7 +16785,7 @@ class CreativeState(StyleGate, rx.State):
         the template kind, the catalog."""
         if key not in _ENABLED_KINDS:
             return None
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         if key == "template" and (
             self.brand_logo_reference_keys
             or self.brand_element_keys
@@ -17473,7 +17516,7 @@ class CreativeState(StyleGate, rx.State):
         product): back to today's Clip, its card shown again and new. A reel's plan
         stays — it describes the reel, not the product."""
         self._clear_reel_edit()
-        self.parts_piece += 1
+        self.parts_piece = fresh_mark()
         if self.parts_without_reel and not self.from_reel_ideas:
             self._set_reel_plan([])  # an empty plan without a reel is no plan
         elif self._reel_plan:
@@ -17486,7 +17529,7 @@ class CreativeState(StyleGate, rx.State):
             self._product_changed()
         else:
             self._clear_reel_edit()
-            self.parts_piece += 1  # m-24921079: a proposal still running is dropped
+            self.parts_piece = fresh_mark()  # m-24921079: a proposal still running is dropped
         self._drop_product_references()
         self.selected_product_id = ""
         self.product_source = "catalog"
@@ -18060,6 +18103,7 @@ class CreativeState(StyleGate, rx.State):
     def clear_carried_text(self) -> None:
         """«Borrarlo»: the last piece's text leaves the field (and its «Deshacer»)."""
         self._set_context_text("")
+        self._scene_source, self._round_source = {}, {}  # and who wrote it
         self._forget_context_versions()
         self.carried_text_kind = ""
 
@@ -18128,7 +18172,7 @@ class CreativeState(StyleGate, rx.State):
             self._sync_clip_frames()
 
     def _back_to_form(self) -> None:
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         self._forget_style_gate()
         self.generator_view = "form"
         self.finish_gallery_note = ""
@@ -18809,6 +18853,12 @@ class CreativeState(StyleGate, rx.State):
     #: sends them as versions not to repeat (each retry is a paid call).
     _context_rejected: list[str] = []
     _context_rejected_for: str = ""
+    #: m-25192166: where the text of the flyer's scene comes from once a card was chosen:
+    #: what the owner had typed (`typed`), what was of both (`unsure`) and what the AI wrote
+    #: (`proposed`). Empty: every word is the owner's. It stays with the text when the cards
+    #: go; `_round_source` is that of the original the cards were written from.
+    _scene_source: dict[str, list[str]] = {}
+    _round_source: dict[str, list[str]] = {}
     #: Which run owns `context_enhancing`, and since when (backend only).
     _context_enhance_token: str = ""
     _context_enhance_started: float = 0.0
@@ -18836,6 +18886,22 @@ class CreativeState(StyleGate, rx.State):
         self.context_enhancing = False
         self._context_enhance_token = ""
         return True
+
+    def _scene_owned(self) -> dict[str, list[str]]:
+        """Who wrote what the field says now. `_scene_source` only tells whose words are whose:
+        what the owner took out of the field is of no publication."""
+        source, text = self._scene_source, self.ad_scene_prompt.strip()
+        if not source:
+            return {"typed": [text] if text else [], "unsure": [], "proposed": []}
+        from qualify_api.creative.topic_source import owned  # noqa: PLC0415
+
+        typed, unsure = owned(text, **source)
+        return {"typed": list(typed), "unsure": list(unsure), "proposed": source["proposed"]}
+
+    def _original_source(self) -> dict[str, list[str]]:
+        """Where the original of the cards on screen comes from."""
+        typed = [self.context_before_enhance]
+        return self._round_source or {"typed": typed, "unsure": [], "proposed": []}
 
     def _set_context_text(self, text: str) -> None:
         """The context field of the chosen kind: the flyer's scene, else the topic."""
@@ -19007,6 +19073,8 @@ class CreativeState(StyleGate, rx.State):
                     return
                 # the foreground only; the background layer is never part of the original
                 self.context_before_enhance = text
+                if not same_round:
+                    self._round_source = self._scene_owned()
                 self.context_versions = [
                     {"label": _CONTEXT_APPROACH_LABELS.get(v.approach, ""), "text": v.text}
                     for v in versions
@@ -19033,7 +19101,11 @@ class CreativeState(StyleGate, rx.State):
         it went); the original stays restorable."""
         if self.context_enhancing or not 0 <= index < len(self.context_versions):
             return None
-        self._set_context_text(self.context_versions[index].get("text", ""))
+        text = self.context_versions[index].get("text", "")
+        self._set_context_text(text)
+        if self.brief_kind == "static_flyer":
+            before = self._original_source()
+            self._scene_source = {**before, "proposed": [text, *before["proposed"]]}
         self.context_choice = index
         self.context_enhance_error = ""
         return _scroll_field_into_view(CONTEXT_FIELD_ID)
@@ -19044,6 +19116,9 @@ class CreativeState(StyleGate, rx.State):
         stay, so another one can still be chosen."""
         if self.context_before_enhance:
             self._set_context_text(self.context_before_enhance)
+            if self.brief_kind == "static_flyer":
+                before = self._original_source()
+                self._scene_source = before if before["proposed"] else {}
         self.context_choice = -1
         self.context_enhance_error = ""
 
@@ -19725,6 +19800,8 @@ class CreativeState(StyleGate, rx.State):
         if is_ad:
             media["ad_mode"] = self._ad_mode()
             media["scene_prompt"] = self.ad_scene_prompt.strip()
+            owner = self._scene_owned()  # m-25192166: who wrote it, word for word
+            media["topic_typed"], media["topic_unsure"] = owner["typed"], owner["unsure"]
             if media["ad_mode"] == "own_photo":
                 # the owner's photo as it is: no background, no other image (m-25017286)
                 media["background_key"] = None
@@ -19776,7 +19853,7 @@ class CreativeState(StyleGate, rx.State):
         self._reel_removed = []
         self._reel_removed_before = []
         self.reel_parts_notice = ""
-        self._pinterest_context_epoch += 1
+        self._pinterest_context_epoch = fresh_mark()
         self.gallery_pick_note = ""
         self._clip_posters = {}
         # m-25188444: the reels' guides are read again (a stored copy may be purged)
@@ -19812,6 +19889,7 @@ class CreativeState(StyleGate, rx.State):
         self.avatar_prompt = ""
         self.human_avatar_prompt = ""
         self.ad_scene_prompt = ""
+        self._scene_source, self._round_source = {}, {}
         self.ad_own_photo = False
         self._forget_context_versions()  # the scene's cards go with the scene
         self.avatar_image_key = ""
@@ -20269,6 +20347,18 @@ class CreativeState(StyleGate, rx.State):
             return False
         return getattr(self, "draft_id", "") == "" or str(self._route_draft_id()) == polling_id
 
+    def _shows_why_on_screen(self, polling_id: str) -> bool:
+        """m-25392157: the owner is on that publication's own page (not the gallery, not
+        «Promocionar») and it says why the version did not come out."""
+        draft = self.draft
+        return (
+            self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
+            and draft is not None
+            and draft.draft_id == polling_id
+            and not draft.viewing_previous_version
+            and bool(draft.failure if draft.is_failed else draft.failure_detail)
+        )
+
     def _route_draft_id(self) -> UUID | None:
         """The dynamic route arg, parsed. Refuses junk rather than querying with it."""
         raw = getattr(self, "draft_id", "")
@@ -20314,9 +20404,8 @@ class CreativeState(StyleGate, rx.State):
 
     #: the image being changed (its position), -1 = the form is closed
     image_text_position: int = -1
-    image_text_title: str = ""
-    image_text_subtitle: str = ""
-    image_text_call: str = ""
+    #: what the owner is writing, by the field's name
+    image_text_values: dict[str, str] = {}
     image_text_saving: bool = False
     image_text_error: str = ""
     _image_text_layer: str = ""
@@ -20330,6 +20419,13 @@ class CreativeState(StyleGate, rx.State):
             ImageTextSlideVM(position=-1, button_label="", layer_id=""),
         )
 
+    @rx.var
+    def image_text_warning_field(self) -> str:
+        """The field under which to say that a warning was changed, "" when none was."""
+        form = self.image_text_form
+        values = {f.name: self.image_text_values.get(f.name, f.value) for f in form.fields}
+        return lost_warning_field(form.warnings, values)
+
     @rx.event
     def start_image_text(self, position: int) -> None:
         if self.draft is None or self.edit_mode or self.image_text_saving:
@@ -20339,22 +20435,14 @@ class CreativeState(StyleGate, rx.State):
             return
         self.image_text_position = slide.position
         self._image_text_layer = slide.layer_id
-        self.image_text_title = slide.title
-        self.image_text_subtitle = slide.subtitle
-        self.image_text_call = slide.call_phrase
+        self.image_text_values = {field.name: field.value for field in slide.fields}
         self.image_text_error = ""
 
     @rx.event
-    def set_image_text_title(self, value: str) -> None:
-        self.image_text_title = value
-
-    @rx.event
-    def set_image_text_subtitle(self, value: str) -> None:
-        self.image_text_subtitle = value
-
-    @rx.event
-    def set_image_text_call(self, value: str) -> None:
-        self.image_text_call = value
+    def set_image_text(self, name: str, value: str) -> None:
+        if name in self.image_text_values:
+            self.image_text_values[name] = value
+            self.image_text_error = ""
 
     @rx.event
     def cancel_image_text(self) -> None:
@@ -20373,12 +20461,7 @@ class CreativeState(StyleGate, rx.State):
             self.image_text_saving = True
             self.image_text_error = ""
             draft_id, layer_id = self._route_draft_id(), self._image_text_layer
-            typed = (
-                ("title", form.has_title, self.image_text_title),
-                ("subtitle", form.has_subtitle, self.image_text_subtitle),
-                ("call_phrase", form.has_call_phrase, self.image_text_call),
-            )
-            texts = {name: value for name, offered, value in typed if offered}
+            texts = {f.name: self.image_text_values.get(f.name, f.value) for f in form.fields}
         error, notice = "", ""
         try:
             ids = await self._session_ids()
@@ -20537,7 +20620,7 @@ class CreativeState(StyleGate, rx.State):
     def _fill_edit_fields(self) -> None:
         # Suggestions belong to the text they were made for: a call still on its way is
         # dropped and the button freed (also heals a flag a server restart left on).
-        self._ai_hashtags_call += 1
+        self._ai_hashtags_call = fresh_mark()
         self.ai_hashtags_loading = False
         for variant in self.draft.variants if self.draft is not None else ():
             if variant.variant_id == self.selected_variant_id:
@@ -20685,10 +20768,7 @@ class CreativeState(StyleGate, rx.State):
                         if current:
                             self._apply_detail(vm)
                         if not vm.is_drafting:
-                            # a new version that did not come out leaves the previous one
-                            # `generated`, told only by its note
-                            kept = vm.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
-                            outcome = "failed" if vm.is_failed or kept else "ready"
+                            outcome = _new_version_outcome(vm)
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
@@ -20708,7 +20788,11 @@ class CreativeState(StyleGate, rx.State):
                         )
                     elif on_screen and vm is not None and vm.can_finish_gallery:
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
-                    for event in _generation_done_events(outcome, source="draft", says=says):
+                    async with self:  # after the reads: he may have left the page
+                        detail_above = self._shows_why_on_screen(polling_id)
+                    for event in _generation_done_events(
+                        outcome, source="draft", says=says, detail_above=detail_above
+                    ):
                         yield event
                     return
         finally:
@@ -21501,6 +21585,7 @@ class CreativeState(StyleGate, rx.State):
             return
         tenant_id, brand_id, user_id = ids
         from qualify_api.creative.local_cap import LocalDailyCapReached
+        from qualify_api.creative.service import TemplatePieceLocked
 
         try:
             vm = await asyncio.to_thread(
@@ -21521,6 +21606,11 @@ class CreativeState(StyleGate, rx.State):
             # photos and videos — the piece stays as it was
             async with self:
                 self.action_error = exc.text
+            return
+        except TemplatePieceLocked:
+            # m-25042561: the button is not offered; a screen left open can still ask
+            async with self:
+                self.action_error = _TEMPLATE_LOCKED
             return
         except InvalidTransition:
             # The draft moved on (another tab, or an already-rejected/approved draft):

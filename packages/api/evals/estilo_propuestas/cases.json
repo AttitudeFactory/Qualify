@@ -6,20 +6,20 @@
   {"id": "dev-ceramica", "split": "dev", "logo_from_profile": false, "business_name": "Taller Barro Claro", "sector": "cerámica utilitaria", "country": "Uruguay", "city": "Colonia", "palette": ["#7A4B2E", "#F2E6D8"], "owner_words": ["Tazas y platos hechos a mano en nuestro taller."],
    "products": [
      {"name": "Taza Laguna", "description": "Taza de 300 ml hecha a mano en nuestro taller.", "price": "$ 890 UYU", "currency": "UYU"}]},
-  {"id": "test-jugos", "split": "test", "logo_from_profile": true, "business_name": "Jugos La Ribera", "sector": "jugos y batidos", "country": "Colombia", "city": "Montería", "palette": [], "owner_words": ["Batido de mango en vaso de 400 ml."],
+  {"id": "test-arepas", "split": "test", "logo_from_profile": true, "business_name": "Arepas Tumirí", "sector": "arepera", "country": "Venezuela", "city": "Mérida", "palette": [], "owner_words": ["Arepa rellena de carne mechada y queso amarillo rallado."],
    "products": [
-     {"name": "Batido de mango", "description": "Batido de mango en vaso de 400 ml.", "price": "$ 12.000 COP", "currency": "COP"},
-     {"name": "Jugo de lulo", "description": "", "price": "$ 8.000 COP", "currency": "COP"},
-     {"name": "Copa tropical", "description": "Copa para compartir.", "price": "", "currency": "COP"}]},
-  {"id": "test-ropa", "split": "test", "logo_from_profile": false, "business_name": "Nudo Norte", "sector": "ropa de mujer", "country": "Venezuela", "city": "Maracaibo", "palette": ["#1C1C1C", "#C9A27C"], "owner_words": ["Blusa de lino en tallas S a XL."],
+     {"name": "Arepa de mechada con queso", "description": "Arepa rellena de carne mechada y queso amarillo rallado.", "price": "4,50 USD", "currency": "USD"},
+     {"name": "Picada con arepitas", "description": "Plato de carnes y embutidos en trozos, con arepitas.", "price": "14,00 USD", "currency": "USD"}]},
+  {"id": "test-ropa", "split": "test", "logo_from_profile": false, "business_name": "Olvanda", "sector": "tienda de ropa", "country": "Colombia", "city": "Montería", "palette": ["#1C1C1C", "#C9A27C"], "owner_words": ["Camisa blanca de botones, con cuello."],
    "products": [
-     {"name": "Blusa Marea", "description": "Blusa de lino en tallas S a XL.", "price": "28,00 USD", "currency": "USD"},
-     {"name": "Falda Costa", "description": "Falda larga con bolsillos.", "price": "35,00 USD", "currency": "USD"}]},
-  {"id": "test-mascotas", "split": "test", "logo_from_profile": true, "business_name": "Pata y Cola", "sector": "accesorios para mascotas", "country": "Uruguay", "city": "Salto", "palette": [], "owner_words": [],
+     {"name": "Camisa blanca", "description": "Camisa blanca de botones, con cuello.", "price": "$ 89.000 COP", "currency": "COP"},
+     {"name": "Camisas de cuadros", "description": "Camisas de botones en tonos azules.", "price": "", "currency": "COP"},
+     {"name": "Bolso de tela", "description": "", "price": "$ 35.000 COP", "currency": "COP"}]},
+  {"id": "test-mascotas", "split": "test", "logo_from_profile": true, "business_name": "Mascotas Tirulé", "sector": "alimento para mascotas", "country": "Uruguay", "city": "Salto", "palette": [], "owner_words": [],
    "products": [
-     {"name": "Collar trenzado", "description": "", "price": "", "currency": "UYU"}]},
-  {"id": "test-cafe", "split": "test", "logo_from_profile": false, "business_name": "Café Nueve Lomas", "sector": "café de especialidad", "country": "Colombia", "city": "Armenia", "palette": ["#2F1B12", "#E8B23A", "#F7EFE2"], "owner_words": ["Café en grano o molido, bolsa de 340 gramos."],
+     {"name": "Alimento seco", "description": "", "price": "", "currency": "UYU"}]},
+  {"id": "test-flores", "split": "test", "logo_from_profile": false, "business_name": "Flores Amarúa", "sector": "floristería", "country": "Colombia", "city": "Armenia", "palette": ["#4A1D3A", "#E58FB0", "#F7EFE2"], "owner_words": ["Ramo de rosas rosadas, grandes y pequeñas."],
    "products": [
-     {"name": "Bolsa de café Lomas Altas", "description": "Café en grano o molido, bolsa de 340 gramos.", "price": "$ 42.000 COP", "currency": "COP"},
-     {"name": "Caja de degustación con tres cafés de la casa", "description": "Tres bolsas pequeñas para probar en casa y escoger la favorita.", "price": "$ 68.000 COP", "currency": "COP"}]}
+     {"name": "Ramo de rosas rosadas", "description": "Ramo de rosas rosadas, grandes y pequeñas.", "price": "$ 95.000 COP", "currency": "COP"},
+     {"name": "Arreglo de rosas, crisantemos morados y musgo", "description": "Rosas fucsia y crisantemos morados, con florecitas blancas, hojas y ramitas.", "price": "$ 120.000 COP", "currency": "COP"}]}
 ]

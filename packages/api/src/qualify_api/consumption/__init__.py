@@ -26,7 +26,8 @@ from typing import Any
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select
+from sqlalchemy import String, cast, literal, select, update
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import Session
 
@@ -81,6 +82,57 @@ def _write_rows(session: Session, rows: list[dict[str, Any]]) -> None:
         )
     )
     session.execute(stmt)
+
+
+#: `metadata`: the row of a paid call that is asked for and not answered yet (or never was).
+RESERVED = "reserved"
+
+
+def reserve(
+    session: Session,
+    *,
+    tenant_id: UUID,
+    brand_id: UUID | None,
+    operation: str,
+    provider: str,
+    model_id: str,
+    idempotency_key: str,
+    metadata: dict[str, Any],
+) -> None:
+    """The row of a paid call BEFORE it leaves, at US$0, so a daily limit counted over this
+    ledger sees the calls in flight. `complete_reserved` writes what it cost; without an answer it
+    stays as it is and still counts (`vendors.usage` does the same)."""
+    row = {
+        "tenant_id": tenant_id,
+        "brand_id": brand_id,
+        "operation": operation,
+        "provider": provider,
+        "model_id": model_id,
+        "cost_usd": Decimal(0),
+        "idempotency_key": idempotency_key,
+        "extra_metadata": {**metadata, RESERVED: True},
+        "pricing_table_version": DEFAULT_PRICING_TABLE_VERSION,
+    }
+    _write_rows(session, [row])
+
+
+def complete_reserved(
+    *, tenant_id: UUID, idempotency_key: str, metadata: dict[str, Any], **booked: Any
+) -> bool:
+    """What a reserved call used and cost. False when there is no such row waiting."""
+    kept = ConsumptionLedger.extra_metadata.op("-")(cast(literal(RESERVED), String))
+    with tenant_session(tenant_id) as session:
+        done = session.execute(
+            update(ConsumptionLedger)
+            .where(
+                ConsumptionLedger.tenant_id == tenant_id,
+                ConsumptionLedger.idempotency_key == idempotency_key,
+                ConsumptionLedger.extra_metadata.has_key(RESERVED),
+            )
+            .values(extra_metadata=kept.op("||")(cast(metadata, JSONB)), **booked)
+            .execution_options(synchronize_session=False)
+        )
+    return done.rowcount == 1
 
 
 def summarize_consumption(

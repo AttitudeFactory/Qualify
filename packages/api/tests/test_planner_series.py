@@ -334,9 +334,8 @@ def test_a_recurrente_post_can_get_a_second_series_while_the_first_is_live() -> 
     post = _post(reuse_type="recurrente")
     svc = _service(post)
     _series(svc, post, count=2)
-    assert [p.post_id for p in svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND)] == [
-        post.post_id
-    ]
+    # m-25398265: it already has its dates, so it no longer waits for one
+    assert svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND) == []
     _series(svc, post, first_day=date(2026, 10, 14), count=2)  # Wednesdays
     assert len(_rows(svc, post)) == 4
 

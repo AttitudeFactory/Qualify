@@ -36,7 +36,10 @@ TITLE_PRODUCT: Final = "Tu producto"
 TITLE_QUANTITY: Final = "Cantidad"
 #: An owner's screen that lost its product or quantity: its own title may name them.
 TITLE_REST: Final = "Datos de tu pedido"
-CHOOSE_PRODUCT: Final = "Elige un producto. Si quieres más de uno, escríbenos por el chat."
+CHOOSE_PRODUCT: Final = (
+    "Elige un producto. Si quieres otros productos, envía primero este pedido y luego "
+    "escríbenos cuáles por el chat."
+)
 
 # --- Meta's limits (from the docs; none verified live yet, F-7 fixes them on the test WABA)
 _COMPONENTS_DOC: Final = "https://developers.facebook.com/docs/whatsapp/flows/reference/components"

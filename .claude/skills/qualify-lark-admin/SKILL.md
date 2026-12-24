@@ -5,6 +5,11 @@ description: Administering Qualify's Lark workspace and Meegle space — creatin
 
 # Qualify — Lark and Meegle administration
 
+In a client other than Claude Code: use its connected tools and installed CLI skills; where the
+steps below say Claude in Chrome, another browser tool in the founder's authenticated session is
+equivalent, and if there is none, report the missing capability. In every client, having an MCP
+integration is not authorization for an unrelated change or message.
+
 Tickets in the house format: `meegle-ticket` (constants, format) — this skill does not repeat it.
 Client onboarding items («Alta de cliente»): `meegle-altas`. Space ids: `project_key`
 `6ad251e7ce655b7ed3a0e9b4`, simple name `5h2wsx`, host `project.larksuite.com`.

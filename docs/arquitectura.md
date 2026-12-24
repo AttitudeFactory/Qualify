@@ -10,12 +10,15 @@
 2. **Todo lo costoso es asíncrono y en cascada.** Ninguna llamada a scraping, transcripción o VLM ocurre en el request path del usuario. Cada etapa cara tiene un filtro barato delante (cascada de costos).
 3. **Dos planos LÓGICOS de datos, un solo motor (ADR 31, 2026-08-05).** El **plano transaccional** (verdad del CRM: deals, campañas, conexiones, conversaciones) y el **plano analítico** (hechos observados: posts, comentarios, transcripciones, señales, embeddings) siguen siendo dominios separados, con reglas distintas — el primero es estado mutable leído en la ruta de petición, el segundo es append-dominante y reconstruible desde R2. **Lo que cambió es que ambos viven en PostgreSQL**, en schemas distintos (`public` / `ingestion` · `search` · `signals`), no en dos motores. Consecuencia: la vieja regla *«las escrituras nunca cruzan»* existía porque cruzar era imposible; ahora es una **disciplina de módulo** (cada módulo escribe su schema) y las lecturas sí pueden unir por `creator_id`/`brand_id` con un `JOIN` real. El plano analítico vuelve a ClickHouse cuando se cruce el umbral de ADR 31.
 4. **Eventos como contrato entre módulos.** Los módulos no se llaman entre sí directamente; publican eventos de dominio (`creator.enriched`, `mention.detected`, `trend.spike`). Esto permite que el "Bucle Agentivo" observe todo sin acoplarse a nada.
+   > **Estado a 2026-12-23: el código no lo hace así.** Los módulos se llaman directamente por su servicio; el único canal de eventos es el de `connections`. Lo mismo vale para el ADR 6 (§6). Sigue como objetivo (fundador, 2026-12-23); no está construido. Regla vigente: [`reglas-desarrollo.md`](reglas-desarrollo.md) §2.
 5. **Agentes con permisos explícitos.** Los agentes (outreach, listening, gifting) operan mediante tools tipados con límites de gasto/volumen y checkpoints de aprobación humana configurables por workspace.
 6. **Provenance obligatorio.** Toda señal o enrichment derivado lleva el `post_id`/`comment_id`/`source_id` de origen más `detector_version`/`pipeline_version` (regla arquitectónica dura, no opcional). **Excepción (decisión del fundador, 2026-11-04, m-24945838):** una fila que el dueño revisa y aprueba una a una antes de guardarla —por ejemplo un producto aceptado desde la foto de su menú (m-24936840)— cuenta como entrada manual, no como fila derivada: lleva `created_by`, y la llamada al modelo que la propuso queda trazada en Langfuse (modelo, versión del prompt, tokens) sin enlazarse a la fila. Se revisa el día que ese lector sea la puerta principal del catálogo (por ejemplo ferreterías con cientos de referencias): entonces se abre un ticket con migración (`source`, `prompt_version`) para medir aceptación y correcciones.
 
 ---
 
 ## 2. Vista de contenedores
+
+> **Estado a 2026-12-23: este diagrama es un objetivo, no lo construido.** No existen en el código Celery, las colas sobre Redis, LangGraph, ClickHouse, n8n ni la tabla `agent_runs`. Hoy corre un monolito en Python con un solo Postgres; el trabajo en segundo plano son procesos de línea de comandos que leen colas guardadas en Postgres, y Redis solo guarda datos efímeros. Celery y LangGraph (ADR 2) y los eventos entre módulos (ADR 6) siguen como objetivo (fundador, 2026-12-23); no están construidos. Las reglas vigentes para escribir código están en [`reglas-desarrollo.md`](reglas-desarrollo.md).
 
 ```mermaid
 graph TB
@@ -101,6 +104,8 @@ Marca perfil como "parcial" + reintento programado con backoff
 - Cada fuente escribe con `source` y `fetched_at` — el merge es por prioridad de fuente + frescura, nunca sobrescritura ciega.
 
 ### 3.3 Social Listening & Ingesta (workers + Postgres analítico) — *Fase 1, en curso*
+> **Estado a 2026-12-23: este pipeline no está construido.** No hay Celery Beat, ni schemas `ingestion`/`search`/`signals`, ni evento `trend.spike`; lo que sigue es el diseño.
+
 Implementado como el pipeline de ingesta descrito en [plan-ingesta-social.md](plan-ingesta-social.md):
 
 - **Descubrimiento:** scheduler (Celery Beat) monitorea cuentas/hashtags configurados.
@@ -128,6 +133,8 @@ Resuelve el punto ciego del ~70% de menciones sin texto. Cada filtro descarta ca
 > **Regla que se deriva y que aplica más allá de esta tabla:** una etapa de cascada no puede reclamar una tasa de descarte en documentación hasta que exista (a) el componente que la produce y (b) una medición sobre el golden set. Mientras falte cualquiera de las dos, la cifra va marcada como objetivo.
 
 ### 3.5 Orquestador Agentivo (LangGraph)
+> **Estado a 2026-12-23: no existe.** Sigue como objetivo (fundador, 2026-12-23); no está construido. No hay LangGraph, ni grafos, ni `agent_runs`, ni otro registro de ejecuciones y pasos. El único bucle en el que un modelo elige herramientas es `select_hashtags` (`packages/api/src/qualify_api/hashtags/ai.py`), y no envía ni publica nada. «Workflows autónomos» no autoriza envíos sin aprobación humana: rige ADR 21(c). Traer un motor de agentes pide tabla de opciones y decisión del fundador.
+
 El "Bucle de Acción": convierte eventos en workflows autónomos.
 
 - **Grafo por workflow:** p. ej. *Prospección Autónoma*: `trend.spike` → buscar creadores del nicho → enriquecer (waterfall) → calificar (score fit/tracción) → encontrar email → redactar propuesta personalizada (LLM con contexto del media analizado) → insertar en etapa "Prospección" del CRM → (opcional) encolar outreach.
@@ -149,6 +156,8 @@ Principio "buy, don't build": el envío se delega a Instantly/HeyReach vía API;
 ---
 
 ## 4. Esquemas de datos (nivel entidad)
+
+> **Estado a 2026-12-23: estas listas son el diseño original, no el esquema real** (`agent_runs`, por ejemplo, no existe). El esquema real son las migraciones de `migrations/postgres/versions/`.
 
 ### PostgreSQL (transaccional)
 ```
@@ -224,6 +233,8 @@ CREATE INDEX ON crm.creator_centroids_text
 
 ## 5. Flujo end-to-end: del listening a la venta
 
+> **Estado a 2026-12-23: este flujo no está construido;** no existen el orquestador ni la cascada en ejecución (§2 y §3.5).
+
 ```mermaid
 sequenceDiagram
     participant L as Listening/Ingesta
@@ -257,11 +268,11 @@ sequenceDiagram
 | # | Decisión | Alternativa descartada | Razón |
 |---|---|---|---|
 | 1 | Monolito modular + workers | Microservicios completos | Equipo pequeño; los límites de módulo por eventos permiten extraer servicios después sin reescribir |
-| 2 | Celery/Redis (pipeline) + LangGraph (agentes) | n8n como orquestador central | n8n es excelente para prototipar, pero el grafo agentivo necesita estado tipado, checkpoints y presupuestos — LangGraph lo da nativo |
+| 2 | Celery/Redis (pipeline) + LangGraph (agentes). **Sigue como objetivo (fundador, 2026-12-23); no está construido.** | n8n como orquestador central | n8n es excelente para prototipar, pero el grafo agentivo necesita estado tipado, checkpoints y presupuestos — LangGraph lo da nativo |
 | 3 | **[SUPERADA PARA EL MVP POR ADR 31 (2026-08-05); su razonamiento se conserva como criterio de REENTRADA — ver nota A1]** ClickHouse para listening | pgvector/Timescale en Postgres | Volumen de series temporales + agregaciones de ventana + búsqueda vectorial a escala; Postgres se mantiene simple |
 | 4 | Cascada de 3 filtros multimodales **[cifra no validada — ver reconciliación en §3.4, 2026-07-24]** | VLM directo sobre todo el contenido | Reduce el costo por video ~90% **(objetivo de diseño, nunca medido: el golden set tiene 1 ítem; y hoy sólo hay 1 gate construido, no 3 — el gate F1 exigiría un clasificador de "hay señal" que no existe)**; el VLM solo ve candidatos pre-calificados |
 | 5 | Waterfall enrichment on-demand | Base de datos estática precargada | Datos frescos, costo proporcional al uso, sin mantener 380M perfiles muertos |
-| 6 | Eventos de dominio como contrato | Llamadas directas entre módulos | Desacople real; el orquestador y las alertas observan sin acoplarse |
+| 6 | Eventos de dominio como contrato. **Sigue como objetivo (fundador, 2026-12-23); no está construido.** | Llamadas directas entre módulos | Desacople real; el orquestador y las alertas observan sin acoplarse |
 | 7 | Outreach vía Instantly/HeyReach (buy) | Construir infra de envío propia | "Buy, don't build" para infra commodity; el diferencial de Qualify está en el listening y las señales |
 | 8 | Reflex (Python full-stack) para CRM UI | Next.js (React/TS) | El resto del stack ya es Python (FastAPI, Celery, LangGraph); Reflex evita mantener un segundo lenguaje/build toolchain para un equipo pequeño — ya existe un scaffold funcional (`Qualify/`) con dashboard de mentions sobre SQLModel |
 | 9 | **[MECANISMO SUPERADO POR ADR 31 — el problema que resolvía (HNSW-rebuild-on-merge) no existe en Postgres; ver nota A2. Sobrevive: nunca indexar `crm.creators` directamente, y ningún vector DB dedicado]** Lookalike sobre ClickHouse nativo (`vector_similarity`, HNSW/usearch ≥26.4), índice en snapshot con swap atómico (`EXCHANGE TABLES`) | Vector DB dedicado (Qdrant/pgvector) / índice HNSW directo sobre el ReplacingMergeTree | Lookalike busca *centroides* de creator (millones de vectores), no per-post (billones); ClickHouse HNSW lo maneja y mantiene el principio de un solo store analítico. El índice vive en una snapshot reconstruida periódicamente y swapeada atómicamente → elude HNSW-rebuild-on-merge y el bug de crash-desync (snapshot desechable). Un vector DB solo se justificaría por ANN per-post a escala de billones (búsqueda semántica global) — decisión futura separada |

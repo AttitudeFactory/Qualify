@@ -54,6 +54,7 @@ from qualify_api.creative.context_ai import (
     postgres_context_ledger,
 )
 from qualify_api.creative.creations import CreationsBalance
+from qualify_api.creative.data_templates import PIPELINE_VERSION as DATA_TEMPLATE_VERSION
 from qualify_api.creative.draft_mode import (
     FINAL_STALE_SECONDS,
     draft_expires_at,
@@ -87,6 +88,7 @@ from qualify_api.creative.readiness import readiness
 from qualify_api.creative.retention import Retention, retention_of
 from qualify_api.creative.service import DraftDetail
 from qualify_api.creative.voice_service import VoiceProfileService
+from qualify_api.planner.draft_post_reader import data_template_of
 from qualify_api.stock.keys import is_stock_key
 from qualify_api.tenancy.models import Brand
 from qualify_creative.ad_destination import AdCTA
@@ -123,6 +125,7 @@ from .creative_vm import (
     CopyVariantVM,
     DraftSummaryVM,
     DraftVM,
+    ImageTextFieldVM,
     ImageTextSlideVM,
     KitFormVM,
     MediaVM,
@@ -145,6 +148,7 @@ from .creative_vm import (
     draft_kind_label,
     failure_label,
     gallery_missing_slides,
+    image_format_label,
     purged_label,
     recreate_use_text,
     renewal_day_label,
@@ -197,11 +201,15 @@ __all__ = [
 ]
 
 
+_MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
+
+
 def _format_dt(value: datetime | None) -> str:
     """Pre-format server-side — the frontend never receives a raw datetime var."""
     if value is None:
         return ""
-    return value.strftime("%d %b %Y, %H:%M")
+    month = _MONTHS[value.month - 1]  # `strftime` would say it in English
+    return f"{value:%d} {month} {value:%Y, %H:%M}"
 
 
 # ---------------------------------------------------------------------------
@@ -971,9 +979,6 @@ def brand_media(tenant_id: UUID, brand_id: UUID) -> tuple[dict[str, str], ...]:
     return tuple(rows)
 
 
-_MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
-
-
 def _piece_label(title: str, media_type: str, created_at: object) -> str:
     """A piece by its title (§ request 2026-10-14: «el título del video, no lo del
     prompt») — its copy's hook — else by what it is and when it was made."""
@@ -1377,7 +1382,11 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
                         item.params,
                     )
                     for item in detail.media
-                ]
+                ],
+                formats={
+                    item.position: image_format_label(item.width, item.height)
+                    for item in detail.media
+                },
             ),
         )
     )
@@ -1390,6 +1399,8 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         total_cost_usd=total,
         voice_profile_version=detail.voice_profile_version,
         model_ids=model_ids,
+        data_template=getattr(detail, "pipeline_version", None) == DATA_TEMPLATE_VERSION,
+        data_template_name=data_template_of(detail.media),
         requires_ai_disclosure=detail.requires_ai_disclosure,
         created_label=_format_dt(detail.created_at),
         kind=detail.kind,
@@ -1397,6 +1408,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         media=media,
         failure_detail=detail.failure_detail,
         warnings=tuple(warning.detail for warning in detail.warnings),
+        notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
         # m-24820837: a replica names the reel it was made from (the brief's own data).
         source_reel=getattr(detail, "source_reel", None),
@@ -1552,7 +1564,9 @@ def piece_archive(tenant_id: UUID, draft_id: UUID) -> tuple[str, bytes] | None:
         return None  # m-24828907: nothing left to download (a link minted before the purge)
     store = R2ReadingMediaStore(LocalMediaStore(media_root()))
     kind_label = draft_kind_label(
-        detail.kind, has_video=any(item.media_type == "video" for item in detail.media)
+        detail.kind,
+        has_video=any(item.media_type == "video" for item in detail.media),
+        data_template=data_template_of(detail.media),
     )
     # inside the archive the files are named by what they are («clip-1.mp4»): a POST's
     # title is often its whole context, too long for a file name — that goes on the .zip
@@ -1649,6 +1663,15 @@ _PRICE_NOTES = {
 }
 
 
+#: m-25192166: an image of the brand's style may print the business's own data.
+_FACTS_NOTE = (
+    "El horario, la dirección, el teléfono y las formas de pago no se cambian aquí. Si cambió tu "
+    "horario, tu dirección o una forma de pago, corrígelo en «Tu marca», «Datos de tu negocio», y "
+    "crea una publicación nueva."
+)
+_PLACEHOLDERS = {"call_phrase": "Ej.: Pídelo hoy por WhatsApp"}
+
+
 def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM, ...]:
     """The images whose words can be changed (m-25017288). The service is asked only for a
     piece the compositor drew; a failed read offers nothing, never breaks the screen."""
@@ -1663,11 +1686,6 @@ def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM
         return ()
     out: list[ImageTextSlideVM] = []
     for slide in slides:
-        fields: dict[str, Any] = {}
-        for slot in slide.slots:
-            fields[slot.name] = slot.value
-            fields[f"has_{slot.name}"] = True
-            fields[f"{slot.name}_max"] = slot.max_chars
         label = (
             "Cambiar el texto de la imagen"
             if len(detail.media) == 1
@@ -1678,9 +1696,20 @@ def _image_texts(tenant_id: UUID, detail: DraftDetail) -> tuple[ImageTextSlideVM
                 position=slide.position,
                 button_label=label,
                 layer_id=str(slide.layer_id),
+                fields=tuple(
+                    ImageTextFieldVM(
+                        name=slot.name,
+                        label=slot.label,
+                        value=slot.value,
+                        max_chars=slot.max_chars,
+                        placeholder=_PLACEHOLDERS.get(slot.name, ""),
+                    )
+                    for slot in slide.slots
+                ),
                 price_note=_PRICE_NOTES.get(slide.price, ""),
+                facts_note=_FACTS_NOTE if slide.facts else "",
                 one_of=slide.one_of,
-                **fields,
+                warnings=slide.warnings,
             )
         )
     return tuple(out)

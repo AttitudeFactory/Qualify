@@ -10,6 +10,7 @@ with its visible label, `empty_state`, `drawer` + `step_progress`, `choice_card`
 from __future__ import annotations
 
 import reflex as rx
+from qualify_api.whatsapp.payments import PaymentNameUnprintable
 
 from .ui import (
     DragCard,
@@ -305,6 +306,9 @@ def _shortcut(key: str, name: str) -> rx.Component:
     )
 
 
+_UNPRINTABLE = PaymentNameUnprintable.message
+
+
 def _step_name() -> rx.Component:
     return rx.vstack(
         rx.grid(
@@ -326,7 +330,7 @@ def _step_name() -> rx.Component:
             aria_describedby="q-pay-name-count q-pay-name-error",
         ),
         rx.cond(
-            P.f_error != "",
+            (P.f_error != "") & (P.f_error != _UNPRINTABLE),
             rx.text(
                 P.f_error,
                 size="2",
@@ -534,8 +538,13 @@ def _footer() -> rx.Component:
         **T.tone_scheme("neutral"),
     )
     return rx.vstack(
-        # step 1's problems are the name's: they show under the name field
-        rx.cond((P.f_error != "") & (P.step != 1), callout(P.f_error, "warn")),
+        # step 1's problems are the name's: they show under the name field, but the long one
+        # goes here, where a phone always has it in view, with the id the field names
+        rx.cond(
+            (P.step == 1) & (P.f_error == _UNPRINTABLE),
+            callout(P.f_error, "warn", id="q-pay-name-error", role="alert"),
+            rx.cond((P.f_error != "") & (P.step != 1), callout(P.f_error, "warn")),
+        ),
         rx.hstack(
             rx.cond((P.step > 1) & ~(P.editing & (P.step == STEPS)), back),
             rx.spacer(),

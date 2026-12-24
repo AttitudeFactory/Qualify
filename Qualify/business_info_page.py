@@ -14,8 +14,11 @@ from .business_info_state import (
     ADDRESS_ID,
     HOURS_ERROR_ID,
     REFERENCE_ID,
+    WEBSITE_ERROR_ID,
+    WEBSITE_ID,
     BusinessInfoState,
 )
+from .catalog_vm import RETURN_LABEL
 from .ui import (
     app_shell,
     button_link,
@@ -34,6 +37,7 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.route_history import route_history
+from .whatsapp_payments_state import WhatsAppPaymentsState
 from .whatsapp_payments_vm import EMPTY_TEXT, EMPTY_TITLE
 from .whatsapp_tab_payments import payments_tab
 
@@ -98,6 +102,39 @@ def _summary_card(
 
 def _changed(view: str) -> rx.Component:
     return rx.cond(S.changed == view, _muted(vm.AFTER_CHANGE, role="status"))
+
+
+def _stale(notice: rx.Var[vm.StaleNotice]) -> rx.Component:
+    """§7: unpublished posts that still show the old datum. Nothing changes by itself."""
+    return rx.cond(
+        notice.text != "",
+        rx.vstack(
+            callout(notice.text, "warn"),
+            rx.flex(
+                rx.foreach(
+                    notice.links,
+                    lambda link: button_link(link.label, href=link.href, variant="soft", **_BIG),
+                ),
+                spacing="2",
+                wrap="wrap",
+            ),
+            spacing="2",
+            width="100%",
+            align_items="stretch",
+        ),
+    )
+
+
+def _menu_notice() -> rx.Component:
+    return rx.cond(
+        (S.changed == vm.VIEW_HOURS) & S.menu_published,
+        rx.vstack(
+            _muted(vm.MENU_NOTICE),
+            button_link(vm.SEE_MENU, href=vm.MENU_HREF, variant="ghost", **_BIG),
+            spacing="1",
+            align_items="start",
+        ),
+    )
 
 
 def _hours_card() -> rx.Component:
@@ -177,6 +214,20 @@ def _payments_card() -> rx.Component:
     )
 
 
+def _website_card() -> rx.Component:
+    return _summary_card(
+        "globe",
+        vm.WEBSITE_CARD_TITLE,
+        vm.VIEW_WEBSITE,
+        rx.cond(
+            S.website != "",
+            rx.text(S.website, size="2", overflow_wrap="anywhere"),
+            _muted(vm.NO_WEBSITE),
+        ),
+        rx.cond(S.website != "", vm.CHANGE_WEBSITE, vm.ADD_WEBSITE),
+    )
+
+
 def _back_link(label: Any, **props: Any) -> rx.Component:
     """«‹ …» as one 44 px control."""
     return rx.button(
@@ -216,11 +267,20 @@ def _summary() -> rx.Component:
                 retry_callout(S.load_error, S.retry, session_lost=S.session_lost),
                 rx.vstack(
                     _hours_card(),
+                    _stale(S.hours_stale),
                     _changed(vm.VIEW_HOURS),
+                    _menu_notice(),
                     _address_card(),
+                    _stale(S.address_stale),
                     _changed(vm.VIEW_ADDRESS),
                     _payments_card(),
+                    _stale(S.payments_stale),
+                    _stale(S.contact_stale),
+                    _stale(S.menu_stale),
                     _changed(vm.VIEW_PAYMENTS),
+                    rx.cond(S.website_on, _website_card()),
+                    _stale(S.website_stale),
+                    _changed(vm.VIEW_WEBSITE),
                     spacing="3",
                     width="100%",
                     max_width="34rem",
@@ -567,11 +627,16 @@ def _hours() -> rx.Component:
                 show_progress=~S.direct,
             ),
             foot=step_foot(
-                rx.cond(S.step == vm.HOURS_STEPS, vm.SAVE_HOURS, "Siguiente"),
+                rx.cond(
+                    S.step == vm.HOURS_STEPS,
+                    rx.cond(S.returns_to_post, vm.SAVE_AND_RETURN, vm.SAVE_HOURS),
+                    "Siguiente",
+                ),
                 step=S.step,
                 on_primary=S.next_step,
                 on_back=S.back_step,
-                primary_disabled=(S.step == 1) & (S.open_days.length() == 0),
+                # Radix: an explicit `disabled` wins over `loading`, so saving disables too
+                primary_disabled=S.saving | ((S.step == 1) & (S.open_days.length() == 0)),
                 primary_loading=S.saving,
                 reason=rx.cond((S.step == 1) & (S.open_days.length() == 0), vm.NO_DAYS, ""),
             ),
@@ -657,7 +722,7 @@ def _address() -> rx.Component:
                     ),
                 ),
                 rx.button(
-                    vm.SAVE_ADDRESS,
+                    rx.cond(S.returns_to_post, vm.SAVE_AND_RETURN, vm.SAVE_ADDRESS),
                     on_click=S.submit_address,
                     loading=S.saving,
                     type="button",
@@ -684,6 +749,75 @@ def _address() -> rx.Component:
     )
 
 
+# -- the website ---------------------------------------------------------------------------
+
+
+def _website() -> rx.Component:
+    return rx.fragment(
+        page_header(vm.WEBSITE_TITLE, kicker=_back_link(vm.TITLE, on_click=S.back)),
+        page_body(
+            rx.vstack(
+                rx.vstack(
+                    rx.el.label(vm.WEBSITE_LABEL, html_for=WEBSITE_ID, font_weight="500"),
+                    rx.input(
+                        id=WEBSITE_ID,
+                        value=S.form_website,
+                        on_change=S.set_form_website,
+                        placeholder=vm.WEBSITE_PLACEHOLDER,
+                        max_length=vm.MAX_WEBSITE_INPUT,
+                        type="text",
+                        input_mode="url",
+                        custom_attrs={
+                            "autoCapitalize": "none",
+                            "autoCorrect": "off",
+                            "spellCheck": "false",
+                        },
+                        size="3",
+                        min_height=T.TAP,
+                        width="100%",
+                    ),
+                    _muted(vm.WEBSITE_HELP),
+                    spacing="1",
+                    width="100%",
+                    align_items="stretch",
+                ),
+                rx.cond(
+                    S.website_error != "",
+                    rx.box(
+                        callout(S.website_error, "error"),
+                        id=WEBSITE_ERROR_ID,
+                        tab_index=-1,
+                        width="100%",
+                    ),
+                ),
+                rx.button(
+                    rx.cond(S.returns_to_post, vm.SAVE_AND_RETURN, vm.SAVE_WEBSITE),
+                    on_click=S.submit_website,
+                    loading=S.saving,
+                    type="button",
+                    width="100%",
+                    **_BIG,
+                ),
+                rx.cond(
+                    S.website != "",
+                    rx.button(
+                        vm.REMOVE_WEBSITE,
+                        variant="ghost",
+                        color_scheme="red",
+                        type="button",
+                        on_click=S.ask_remove(vm.VIEW_WEBSITE),
+                        **_BIG,
+                    ),
+                ),
+                spacing="3",
+                width="100%",
+                max_width="34rem",
+                align_items="stretch",
+            ),
+        ),
+    )
+
+
 # -- payments and dialogs ------------------------------------------------------------------
 
 
@@ -698,6 +832,18 @@ def _payments() -> rx.Component:
                     empty_title=rx.cond(S.has_whatsapp, EMPTY_TITLE, vm.NO_NUMBER_EMPTY_TITLE),
                     empty_text=rx.cond(S.has_whatsapp, EMPTY_TEXT, vm.NO_NUMBER_EMPTY_TEXT),
                     buttons_hint=S.has_whatsapp,
+                ),
+                rx.cond(
+                    # the list on screen: the editor saves on its own, without re-reading this page
+                    S.returns_to_post & (WhatsAppPaymentsState.rows.length() > 0),
+                    rx.button(
+                        RETURN_LABEL,
+                        on_click=S.back_to_post,
+                        type="button",
+                        width="100%",
+                        margin_top="0.75rem",
+                        **_BIG,
+                    ),
                 ),
                 width="100%",
                 max_width="34rem",
@@ -748,12 +894,18 @@ def business_info_index() -> rx.Component:
                 (vm.VIEW_HOURS, _hours()),
                 (vm.VIEW_ADDRESS, _address()),
                 (vm.VIEW_PAYMENTS, _payments()),
+                (vm.VIEW_WEBSITE, _website()),
                 _summary(),
             ),
         ),
         unsaved_dialog(
             "¿Salir sin guardar?",
-            rx.cond(S.view == vm.VIEW_HOURS, vm.DISCARD_HOURS, vm.DISCARD_ADDRESS),
+            rx.match(
+                S.view,
+                (vm.VIEW_HOURS, vm.DISCARD_HOURS),
+                (vm.VIEW_WEBSITE, vm.DISCARD_WEBSITE),
+                vm.DISCARD_ADDRESS,
+            ),
             stay="Seguir editando",
             discard="Descartar cambios",
             save="Guardar y salir",
@@ -773,6 +925,12 @@ def business_info_index() -> rx.Component:
             vm.REMOVE_ADDRESS_TITLE,
             S.remove_address_body,
             vm.REMOVE_ADDRESS_CONFIRM,
+        ),
+        _remove_dialog(
+            vm.VIEW_WEBSITE,
+            vm.REMOVE_WEBSITE_TITLE,
+            vm.REMOVE_WEBSITE_BODY,
+            vm.REMOVE_WEBSITE_CONFIRM,
         ),
     )
 

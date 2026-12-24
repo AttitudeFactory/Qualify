@@ -29,6 +29,7 @@ from qualify_api.business_info import (
     piece_hours_text,
 )
 
+from .catalog_vm import CREATE_RETURN_PATH
 from .nav_url import with_query
 
 ROUTE = "/brand/negocio"
@@ -42,7 +43,13 @@ VIEW_SUMMARY = ""
 VIEW_HOURS = "horario"
 VIEW_ADDRESS = "direccion"
 VIEW_PAYMENTS = "pagos"
-VIEWS = (VIEW_HOURS, VIEW_ADDRESS, VIEW_PAYMENTS)
+VIEW_WEBSITE = "web"
+VIEWS = (VIEW_HOURS, VIEW_ADDRESS, VIEW_PAYMENTS, VIEW_WEBSITE)
+#: «Horario, menú y más» (m-25042561): its list and the screen of each datum.
+DATA_RETURN_PATHS = (
+    "/create/datos",
+    *(f"/create/datos/{d}" for d in ("horario", "ubicacion", "pagos", "contacto", "menu")),
+)
 HOURS_STEPS = 3
 MAX_RANGES = 3
 ALL_DAY = ("00:00", "00:00")
@@ -57,6 +64,10 @@ MAX_REFERENCE = 120
 NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 LOAD_FAILED = "No pudimos cargar los datos de tu negocio. Toca «Reintentar» en un momento."
 AFTER_CHANGE = "Vale para lo que crees desde ahora. Lo que ya creaste no cambia."
+SAVE_AND_RETURN = "Guardar y volver"
+MENU_NOTICE = "Tu menú de WhatsApp no cambia solo. Si ahí dices tu horario, cámbialo también."
+SEE_MENU = "Ver mi menú"
+MENU_HREF = "/chats/ajustes/whatsapp"
 
 # -- hours --------------------------------------------------------------------------------
 
@@ -103,6 +114,10 @@ HOURS_SAVE_FAILED = "No pudimos guardar tu horario. Tus cambios siguen aquí: vu
 HOURS_REMOVE_FAILED = "No pudimos quitar tu horario. Sigue guardado: vuelve a intentarlo."
 ALSO_CLOSE = "Cerrar también"
 HOURS_SAVED = "Listo: guardamos tu horario."
+HOURS_SAVED_OLD = (
+    "Listo: guardamos tu horario. Tienes publicaciones con el anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
 HOURS_REMOVED = "Listo: quitamos tu horario."
 DISCARD_HOURS = "Tienes cambios sin guardar en tu horario."
 
@@ -399,6 +414,10 @@ ADDRESS_SAVE_FAILED = (
 ADDRESS_REMOVE_FAILED = "No pudimos quitar tu dirección. Sigue guardada: vuelve a intentarlo."
 WRITE_ADDRESS = "Escribe tu dirección."
 ADDRESS_SAVED = "Listo: guardamos tu dirección."
+ADDRESS_SAVED_OLD = (
+    "Listo: guardamos tu dirección. Tienes publicaciones con la anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
 ADDRESS_REMOVED = "Listo: quitamos tu dirección."
 DISCARD_ADDRESS = "Tienes cambios sin guardar en tu dirección."
 BROUGHT_FROM_WHATSAPP = "Trajimos la de tu WhatsApp. Revísala y guárdala."
@@ -463,6 +482,40 @@ def other_whatsapp_address(address: str, lines: Sequence[Line]) -> str:
     return ""
 
 
+# -- website ------------------------------------------------------------------------------
+
+WEBSITE_CARD_TITLE = "Página web (opcional)"
+NO_WEBSITE = "Todavía no la has puesto. Tu publicación de contacto sale sin ella."
+ADD_WEBSITE = "Agregar mi página web"
+CHANGE_WEBSITE = "Cambiar mi página web"
+WEBSITE_TITLE = "¿Cuál es tu página web?"
+WEBSITE_LABEL = "Página web"
+WEBSITE_PLACEHOLDER = "minegocio.com"
+WEBSITE_HELP = (
+    "Sale en tu publicación de contacto. Para ver cuántas personas la visitan, ve a Resultados."
+)
+#: Room for a pasted address with its scheme; the 60 of the image are checked on save.
+MAX_WEBSITE_INPUT = 300
+SAVE_WEBSITE = "Guardar página web"
+REMOVE_WEBSITE = "Quitar mi página web"
+REMOVE_WEBSITE_TITLE = "¿Quitar tu página web?"
+REMOVE_WEBSITE_BODY = (
+    "Tus publicaciones de contacto nuevas dejan de mostrarla. Las que ya creaste no cambian."
+)
+REMOVE_WEBSITE_CONFIRM = "Quitar página web"
+WEBSITE_SAVE_FAILED = (
+    "No pudimos guardar tu página web. Lo que escribiste sigue aquí: vuelve a intentarlo."
+)
+WEBSITE_REMOVE_FAILED = "No pudimos quitar tu página web. Sigue guardada: vuelve a intentarlo."
+WEBSITE_SAVED = "Listo: guardamos tu página web."
+WEBSITE_SAVED_OLD = (
+    "Listo: guardamos tu página web. Tienes publicaciones con la anterior: revísalas en "
+    "«Datos de tu negocio»."
+)
+WEBSITE_REMOVED = "Listo: quitamos tu página web."
+DISCARD_WEBSITE = "Tienes cambios sin guardar en tu página web."
+
+
 # -- payments -----------------------------------------------------------------------------
 
 PAYMENTS_TITLE = "Formas de pago"
@@ -484,6 +537,11 @@ def payments_summary(methods: Sequence[tuple[str, bool]]) -> str:
 
 
 # -- the address bar ----------------------------------------------------------------------
+
+
+def returns_to_post(return_to: str) -> bool:
+    """«Guardar y volver»: only Crear and the data publications (an allow-list)."""
+    return return_to.split("?")[0] == CREATE_RETURN_PATH or return_to in DATA_RETURN_PATHS
 
 
 def address_for(view: str, step: int = 0, return_to: str = "") -> str:
@@ -523,6 +581,17 @@ def to_summary_script(return_to: str = "") -> str:
     )
 
 
+def return_script(url: str) -> str:
+    """Back to the screen that sent the owner here, leaving behind every entry this one
+    added, so the phone's «atrás» over it never reopens an editor. Opened on its own
+    address (nothing before it), the address is replaced."""
+    return (
+        "(() => { const s = window.history.state || {};"
+        " if ((s.idx || 0) > 0) window.history.go(-((s.qNegocio || 0) + 1));"
+        f" else window.location.replace({json.dumps(url)}); }})();"
+    )
+
+
 def show_script(element_id: str, focus_id: str = "") -> str:
     """Bring `element_id` whole into view, under the fixed head, and focus `focus_id`
     (else the element itself) — on a phone too: none of these opens the keyboard. After a
@@ -535,3 +604,42 @@ def show_script(element_id: str, focus_id: str = "") -> str:
         " if (f) f.focus({ preventScroll: true });"
         "}, 250);"
     )
+
+
+# -- the posts that already exist (§7) ------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class StaleLink:
+    label: str
+    href: str
+
+
+@dataclass(frozen=True)
+class StaleNotice:
+    """ "" = nothing unpublished shows the old datum."""
+
+    text: str = ""
+    links: list[StaleLink] = field(default_factory=list)
+
+
+def stale_notice(datum: str, *, week: int, pending: int, approved: int) -> StaleNotice:
+    """`datum` is «horario», «dirección», «contacto»…."""
+    total = week + pending + approved
+    if not total:
+        return StaleNotice()
+    if total == 1:
+        text = (
+            f"1 publicación sin publicar muestra tu {datum} anterior. Revísala antes de que salga."
+        )
+    else:
+        text = (
+            f"{total} publicaciones sin publicar muestran tu {datum} anterior. "
+            "Revísalas antes de que salgan."
+        )
+    places = (
+        (week, "Tu semana", "/planner"),
+        (pending, "Por aprobar", "/drafts"),
+        (approved, "Aprobados", "/aprobados"),
+    )
+    return StaleNotice(text, [StaleLink(f"{n} en {name}", href) for n, name, href in places if n])

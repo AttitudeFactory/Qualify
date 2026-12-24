@@ -2,14 +2,25 @@
 
 from __future__ import annotations
 
+import json
 from datetime import time
+from uuid import uuid4
 
 import pytest
-from qualify_api.business_info import HoursOverlap, Shift, clean_shifts
+from qualify_api.business_info import (
+    BusinessInfoService,
+    HoursOverlap,
+    MemoryBusinessInfoRepository,
+    Shift,
+    clean_shifts,
+)
 from qualify_creative.layer_spec.schema import catalog
 
+from . import business_info_provider as provider
 from . import business_info_vm as vm
+from .business_info_page import business_info_index
 from .catalog_vm import safe_return_path
+from .connections_vm import safe_return_path as connections_return_path
 from .ui.layout import NAV_ROUTES
 from .ui.nav_vm import current_routes
 
@@ -194,3 +205,47 @@ def test_addresses_of_the_screen() -> None:
         "dato": "direccion",
         "volver": "/create",
     }
+
+
+def test_the_website_screen_in_its_literal_words() -> None:
+    page = str(business_info_index())
+    for words in (
+        "Página web (opcional)",
+        "Todavía no la has puesto. Tu publicación de contacto sale sin ella.",
+        "Agregar mi página web",
+        "Cambiar mi página web",
+        "¿Cuál es tu página web?",
+        "Sale en tu publicación de contacto. Para ver cuántas personas la visitan, ve a "
+        "Resultados.",
+        "Guardar página web",
+        "Guardar y volver",
+        "Quitar mi página web",
+        "¿Quitar tu página web?",
+        "Tus publicaciones de contacto nuevas dejan de mostrarla. Las que ya creaste no cambian.",
+        "Conservar",
+        "Quitar página web",
+        "Tienes cambios sin guardar en tu página web.",
+    ):
+        assert json.dumps(words)[1:-1] in page, words  # the page escapes non-ASCII
+    for attribute in ('inputMode:"url"', 'autoCapitalize:"none"', 'autoCorrect:"off"'):
+        assert attribute in page, attribute
+    assert 'spellCheck:"false"' in page
+
+
+@pytest.mark.parametrize("path", vm.DATA_RETURN_PATHS)
+def test_tus_redes_goes_back_to_the_data_publications(path: str) -> None:
+    assert connections_return_path(path) == path
+
+
+def test_a_second_business_never_sees_the_website(monkeypatch: pytest.MonkeyPatch) -> None:
+    first, second = uuid4(), uuid4()
+    repo = MemoryBusinessInfoRepository([(first, first), (second, second)])
+    service = BusinessInfoService(repo)
+    monkeypatch.setattr(provider, "_service", lambda: service)
+    monkeypatch.setattr(provider, "_brand", lambda tenant: tenant)
+    monkeypatch.setattr(provider, "acting_user_id", lambda _t: None)
+    provider.save_website(first, "minegocio.com")
+    assert service.get(tenant_id=first, brand_id=first).website == "minegocio.com"
+    assert service.get(tenant_id=second, brand_id=second).website == ""
+    provider.remove_website(second)
+    assert service.get(tenant_id=first, brand_id=first).website == "minegocio.com"

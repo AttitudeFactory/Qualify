@@ -39,6 +39,7 @@ from . import account_compare_vm as vm
 from .auth_state import AuthState
 from .creative_provider import default_brand_id
 from .creators_vm import BEST, MISSING
+from .fresh_mark import fresh_mark, mark_field
 from .tenant import tenant_uuid
 from .ui import callout, card, skeleton_rows, tone_badge
 from .ui import tokens as T
@@ -128,7 +129,7 @@ class AccountCompareState(rx.State):
     freshness: str = ""
     #: Over the figures when no account has enough reels yet (`vm.screen`'s notice).
     notice: str = ""
-    _load_id: int = 0
+    _load_id: int = mark_field()
 
     def _clear(self) -> None:
         self.showing = False
@@ -142,7 +143,7 @@ class AccountCompareState(rx.State):
         self.freshness = ""
         self.notice = ""
         self.kind = ""
-        self._load_id += 1  # whatever was in flight no longer paints
+        self._load_id = fresh_mark()  # whatever was in flight no longer paints
 
     def _open(self, keys: list[str], kind: str) -> None:
         self.showing = True
@@ -155,7 +156,7 @@ class AccountCompareState(rx.State):
         self.rows = []
         self.tail_rows = []
         self.notice = ""
-        self._load_id += 1
+        self._load_id = fresh_mark()
 
     @rx.event
     def start(self, keys: list[str], kind: str) -> Any:

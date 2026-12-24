@@ -446,7 +446,7 @@ async def test_a_part_that_did_not_come_out_is_not_announced_as_a_new_version(
     monkeypatch.setattr(
         creative_state,
         "_generation_done_events",
-        lambda outcome, source="generator", says="": said.append((outcome, says)) or [],
+        lambda outcome, source="generator", says="", **_: said.append((outcome, says)) or [],
     )
     await _drain(CreativeState.poll_draft.fn(state))
     assert said == [("failed", _NOTE) if fails else ("ready", "")]

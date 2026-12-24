@@ -45,6 +45,7 @@ atribuir a este modelo.
 | «Proponerme las partes» | `creative/parts_ai.py` | `medium` | 4.000 |
 | «Mejorar mi texto» | `creative/context_ai.py` | `low` | 6.144 |
 | Capa de texto de imagen y carrusel | `creative/image_pipeline/layer.py` | `low` | 4.000 |
+| Textos con el estilo de la marca (apagado, sin medir) | `creative/image_pipeline/style_layer.py` | `low` | 4.000 |
 | «Sugerir con IA» del menú de WhatsApp | `whatsapp/menus/suggest_ai.py` | `low` | 3.072 |
 | Cargar el menú desde foto o página | `whatsapp/menus/import_ai.py` | `low` | 8.000 |
 | Borrador de tickets del bot de Lark | `larkbot/draft.py` | `low` | 4.000 |

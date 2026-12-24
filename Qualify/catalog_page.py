@@ -39,7 +39,12 @@ from .catalog_cutout_page import (
     tile_cutout,
 )
 from .catalog_cutout_state import CatalogCutoutState
-from .catalog_gallery_page import gallery_dialogs, gallery_section, picked_files
+from .catalog_gallery_page import (
+    gallery_dialogs,
+    gallery_section,
+    picked_files,
+    style_images_group,
+)
 from .catalog_gallery_state import CatalogGalleryState
 from .catalog_group_page import group_drawer
 from .catalog_group_state import CatalogGroupState
@@ -98,6 +103,7 @@ from .catalog_vm import (
     STEP_PHOTO,
     ProductMediaVM,
     ProductVM,
+    can_create_with_product,
 )
 from .catalog_whatsapp_page import (
     bulk_block,
@@ -911,7 +917,7 @@ def _create_with_product_button(product: rx.Var[ProductVM]) -> rx.Component:
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.vstack(
         rx.cond(
-            product.photo_count > 0,
+            can_create_with_product(product.photo_count),
             rx.link(
                 rx.button(
                     icon,
@@ -1880,6 +1886,7 @@ def catalog_index() -> rx.Component:
                         # CM-2 (m-24955919): the business's own photos and videos, above
                         # the products («una sección junto a tus productos (arriba)»)
                         gallery_section(),
+                        style_images_group(),
                         rx.cond(
                             CatalogState.loading,
                             _loading(),

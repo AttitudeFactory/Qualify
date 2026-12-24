@@ -15,6 +15,12 @@ builds, wide searches), to a subagent** on the model the table below gives — S
 decided code, Haiku for reads, Opus only where a design decision is still open. The main thread
 keeps only conclusions.
 
+The model and tool names in this skill are Claude Code's. In another client (Codex, OpenCode):
+inherit the session's model and provider unless the user chose another supported one; use its
+follow-up tool where this says `SendMessage`; give a generic subagent the path of the role,
+`.agents/skills/<role>/SKILL.md`, and require it to read it and its required skills before
+acting; if the client cannot delegate, apply the role in the current thread and say so.
+
 **Preflight, once per session, before the first delegation.** Check that `programador` and
 `lector` appear in the Agent tool's list of types. Claude Code loads `.claude/agents/` and
 `.claude/skills/` from the checkout the session started in. On 2026-12-20 the main checkout
@@ -41,6 +47,7 @@ are missing:
 | Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` | opus |
 | Market research (name the mode: oferta / vector / demanda) | `market-analyst` | sonnet |
 | A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 | — |
+| Independent code review of the final diff (`qualify-pr` step 5) | `revisor` | opus |
 | Targeted tests for the change / read a CI run / read long logs — verdict only | `general-purpose` with `model: sonnet` (or `haiku` for plain log reading) | — |
 | **Full regression gate** | the PR's CI `test` job (Linux), read by `general-purpose` with `model: haiku` — not a local full-suite run | — |
 | Find where something is across many files | `lector` (`Explore` only as the fallback above) | — |
@@ -117,7 +124,7 @@ verdict and the failing lines, never the full log.
 - **Ledger at close, every delegating session — part of the synthesis, not optional.** Before
   writing the synthesis (§4), append one row per delegated subagent to
   `.claude/compass-sage/ledger.md`. Start the note with
-  `model=<opus|sonnet|haiku>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
+  `model=<opus|sonnet|haiku; in another client, the model it ran on>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
   scan the last ~30 rows, and in the synthesis name any trigger that crossed:
   the same agent `partial`/`failure` on the same subtask ≥2× → SAGE rebalance; `improvised` (or a
   note saying «COMPASS candidate») ≥2× for the same procedure → COMPASS. Act on it, or log that

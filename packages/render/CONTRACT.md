@@ -298,7 +298,7 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   its own letters does not) and `ornaments` = the ones drawn, with what they touch: the gate
   refuses any of both. The limits live in `recipe_library.vN.json` (`layout`)
   and Python judges. `scripts/brand-still-layout.mjs` draws every layout of the library in the
-  built image (CI; `scripts/brand-still-layout.mjs URL 3/20` draws one part) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
+  built image (CI, on PRs and manual runs, not on a push to main; `scripts/brand-still-layout.mjs URL 3/20` draws one part) and asserts them, with logos of 2:3, 1:2, 1:3 and 8:1, the longest price and
   stamp in the widest faces, prices of 6 to 16 characters and long hours in every banner shape, tall,
   wide and square cut-outs in every frame, 9:16, 4:5 and 16:9 photos in every frame, a ribbon of one phrase, and accents, tails and an outline in every face, then breaks some on purpose.
 - **A cut-out product is seen whole** under `legibility.contain_cutout`: the template places it by its
@@ -318,6 +318,33 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   still overflow, a price `circle` is drawn as a `badge` before a title shrinks. `no_price_box`,
   `no_text_box` and `alone_box` replace the box of a block when the piece has no price, no `body` text or neither, so
   that the photo takes the room.
+- **How large a text reads, and the last touches** (library v3 too, each off without its field).
+  `legibility.min_body_px` and `min_code_px` are the least size of a description and of a currency
+  code **as they read**: the px of a plain face at 1080 px wide. `fit.ts` (`readsAs`) measures how
+  tall and how wide the letters of the face are, so a condensed one (Barlow Condensed reads as 0.86
+  of its size) is drawn larger, by the same share as every size the recipe asks for. `layout.reading`
+  reports each one (`item` `text` or `code`) and the gate refuses less. `digit_air` is the least air,
+  in em, between two figures side by side: the letter spacing of a price opens as much as the face
+  needs and no more. `clean_ground` leaves out the light in the middle of the ground when it reads as
+  a smudge (`tone.ts`, `smudges`), and `quiet_dots` the dots behind a text. Two marks of a recipe
+  block are applied on the page before measuring it (`settle.ts`): `rise` takes a stack of texts up to
+  the text over it, and `fill` lets the photo grow, whole, into the height its texts left free (up to
+  half as much again; not in a piece with a seal). A stack with `valign: center` under that photo goes
+  down to the ribbon, or to the foot of the canvas without one, only as far as the photo grows.
+- **Logo, price and frame, tidied** (library v3, each off without its field, m-25042555).
+  `legibility.logo_ink` measures the logo by what it draws, without the empty margin of its file (see-through, or the
+  flat ground of an opaque one on its badge, which then takes that colour): it fills its box, or 88 % of its round badge, from
+  the smallest circle around it (`window.ts`, `logoInkOf`). A logo made of pixels is never drawn at more
+  than twice its own size: a tiny one stays smaller, in the middle of its badge. The file itself is never changed, and
+  its shape (`wide_logo_box`) is that of its ink. `clean_price` leaves out the dashes of a `ticket`,
+  which lay flat under the tilted card and showed as crumbs at its corners, and keeps the amount
+  of a `circle` 7 % of the diameter away from its edge: the circle grows for it, and when it cannot
+  the price takes its `badge`. `clean_frame` draws no `sparkle` on the frame of a photo.
+  `wide_photo_box` replaces the box of a block when the product comes in a photo 1.25 times wider than
+  tall, seen whole, with a price or a text: beside its texts it left the foot of the piece empty,
+  so the texts go over it and it fills down to the ribbon or the foot. When a stack does not fit over
+  it (under `min_text_scale`) or a seal of long words would cover more than a corner of it, the
+  piece keeps its own boxes, as with any other photo.
 - **What fits** is known before drawing: a price item says `max_chars` / `max_ref_chars` and a
   stamp `max_chars` (big, small), true for every bundled face. The template ignores them;
   `qualify_creative.brand_system.content_fit.content_problems` reads them, and measures title,
@@ -329,7 +356,9 @@ owner wrote it, only when the business has one, `hours.*`, `story.*`, `brand.log
   others, how many characters they do take. **Who has to call it BEFORE paying for anything:**
   m-25042550 (Claude picks the recipe and fills it), m-25042555 (Claude proposes styles, each with
   its recipes) and m-25192166 (the layer draws with the active style). None calls it yet.
-- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 3) is bumped with ANY change
+- **« · »** in any text of the content: no line begins with the dot. The space before it does not
+  break, in a title, a tag or a description, and the dot stays with the word before (revision 5).
+- **`engine_revision`** (`manifest.brand_still.engine_revision`, today 5) is bumped with ANY change
   under `src/templates/brand_still/`, or to `fonts.bundle.json` or its files, that can move a
   pixel; Python puts it in the job id (`qualify_creative.render.brand_still`) with the style
   version, the recipe, digests of the document and the data, the port and the attempt.

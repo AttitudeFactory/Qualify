@@ -316,6 +316,35 @@
           "description": "The box with a price and no description; one too long for it keeps its own.",
           "title": "No Text Box"
         },
+        "wide_photo_box": {
+          "anyOf": [
+            {
+              "maxItems": 4,
+              "minItems": 4,
+              "prefixItems": [
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "number"
+                }
+              ],
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The box when the product comes in a photo much wider than tall, seen whole, with a price or a description: these leave the side of the photo and go over it. Here the photo fills, the text rises and a second price sits beside the first.",
+          "title": "Wide Photo Box"
+        },
         "align": {
           "default": "left",
           "enum": [
@@ -487,6 +516,18 @@
           "default": false,
           "description": "photo: texts sit on it on purpose. The render measures their contrast and how much of the photo stays clear, instead of refusing the crossing.",
           "title": "Text Over",
+          "type": "boolean"
+        },
+        "rise": {
+          "default": false,
+          "description": "text_stack: it goes up to the text over it, as drawn.",
+          "title": "Rise",
+          "type": "boolean"
+        },
+        "fill": {
+          "default": false,
+          "description": "product: the photo grows into the height its texts left free; not with a stamp, which sits beside it.",
+          "title": "Fill",
           "type": "boolean"
         },
         "max_chars": {
@@ -1003,6 +1044,60 @@
           "minimum": 0,
           "title": "Outline Min Contrast",
           "type": "number"
+        },
+        "min_body_px": {
+          "default": 0,
+          "description": "body: no description reads smaller than a plain face at this size, at 1080 px wide: a condensed one is drawn larger, by the same share as every size of the recipe. 0 = off.",
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Min Body Px",
+          "type": "integer"
+        },
+        "min_code_px": {
+          "default": 0,
+          "description": "price: the same for the currency code. 0 = off.",
+          "maximum": 60,
+          "minimum": 0,
+          "title": "Min Code Px",
+          "type": "integer"
+        },
+        "digit_air": {
+          "default": 0,
+          "description": "price/flag: least air between the ink of two figures side by side, em: the letter spacing opens as much as the face needs. 0 = off.",
+          "maximum": 0.2,
+          "minimum": 0,
+          "title": "Digit Air",
+          "type": "number"
+        },
+        "clean_ground": {
+          "default": false,
+          "description": "background: the light of `background_alt` in the middle is not drawn when it reads as a smudge: darker and greyer than the background, or a grey where the two meet.",
+          "title": "Clean Ground",
+          "type": "boolean"
+        },
+        "quiet_dots": {
+          "default": false,
+          "description": "background: no dot is drawn behind a text.",
+          "title": "Quiet Dots",
+          "type": "boolean"
+        },
+        "logo_ink": {
+          "default": false,
+          "description": "logo: it is measured by what it draws, without the empty margin of its file, and fills its box, or the circle of its badge, up to a margin of ours. The badge takes the flat ground an opaque file has around it.",
+          "title": "Logo Ink",
+          "type": "boolean"
+        },
+        "clean_price": {
+          "default": false,
+          "description": "price: a tilted ticket shows no dashes under its corners, and an amount keeps air to the edge of its circle.",
+          "title": "Clean Price",
+          "type": "boolean"
+        },
+        "clean_frame": {
+          "default": false,
+          "description": "sparkle: none is drawn on the frame of the product's photo.",
+          "title": "Clean Frame",
+          "type": "boolean"
         }
       },
       "title": "Legibility",
@@ -2047,7 +2142,8 @@
           "idea",
           "idea_square",
           "idea_photo",
-          "idea_photo_square"
+          "idea_photo_square",
+          "location"
         ]
       },
       "title": "Recipes",

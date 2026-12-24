@@ -54,6 +54,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from qualify_creative.layer_spec import LayerSpec
+from qualify_creative.layer_spec.text_rules import normalise
 from qualify_creative.schemas import ContentBrief, CopyPayload
 
 from qualify_api.claude_tools import CallStats, ClaudeToolError, DollarMeter
@@ -76,6 +77,8 @@ from qualify_api.creative.image_pipeline.layer import (
     price_slots,
     write_layers,
 )
+from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_SUFFIX
+from qualify_api.creative.image_pipeline.style_unit_labels import sentences_in
 from qualify_api.creative.media import LayerWrite, MediaUsage, _MediaPending
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
 
@@ -88,6 +91,8 @@ logger = logging.getLogger(__name__)
 #: regeneration. Negative and fixed, like the frozen inputs (-1…-3), so they never shift
 #: the router's step numbers whether the switch is on or off.
 LAYER_STEPS = (-100, -101, -102)
+#: The one more call for the texts of a piece that lost the brand's style (`style_fallen`).
+FALLEN_STEP = -103
 #: The prompt version a rewritten layer is recorded with (its prompt carries the correction).
 REWRITE_SUFFIX = "+reescritura"
 #: The queue's signals: the stage re-raises them, never turns them into «no layer».
@@ -113,6 +118,18 @@ class LayerOutcome:
     #: m-25042541: the brief carries a price and the stage failed before it could build the
     #: request (the catalog unreadable): the piece still must not come out without it
     price_unresolved: bool = False
+    #: what a rewritten layer still has to pass, for free, in a piece that lost the brand's style
+    #: (`style_fallen`): the layer to draw, None for none
+    settle: Callable[[LayerWrite], LayerWrite | None] | None = None
+    #: m-25397970: by position, the sentences whose days are not on the image because their limit
+    #: is not (`LayerResult.days_left_out`), for the notice of what is missing; a rewrite adds its
+    #: own. Only of `owner_words`, what the owner typed or may have, never of a proposal; "" when
+    #: `style_missed` tells it, which knows what two models read
+    days: dict[int, list[str]] = field(default_factory=dict)
+    owner_words: str = ""
+    #: by position, what the compositor draws, with its own `days`, when it refuses the layer
+    #: (`LayerResult.spare`)
+    spare: dict[int, tuple[LayerWrite, list[str]]] = field(default_factory=dict)
 
 
 def _default_writer(request: LayerRequest, *, budget: DollarMeter) -> LayerResult:
@@ -151,6 +168,19 @@ def _seams(producer: MediaProducer) -> tuple[Callable[..., Any], ...]:
 
 
 @dataclass(frozen=True)
+class SavedProduct(CatalogProduct):
+    """A catalog product with the currency of its price: «$22.000» is money of two countries."""
+
+    currency: str = ""
+
+
+#: The product whose catalog price a styled image prints (its layer spec names none).
+PRICE_PRODUCT_PARAM = "price_product_id"
+#: "yes" when the price is of one of several products: whose it is cannot be told later.
+PRICE_SHARED_PARAM = "price_shared"
+
+
+@dataclass(frozen=True)
 class PiecePrice:
     """m-25040499: the price this piece prints, decided ONCE from the catalog (ADR 49:
     «precio del catálogo»): `label` is the product's CURRENT catalog label ("" = the piece
@@ -162,13 +192,25 @@ class PiecePrice:
     brief_line: str = ""
     label: str = ""
     product_id: str = ""
+    #: the price is right and its product is not known: `product_id` is one of several, to print the
+    #: price by, and nothing else of that product may be said
+    shared: bool = False
 
     def provenance(self) -> dict[str, str]:
         return {
             "price_status": self.status,
             "brief_price_line": self.brief_line,
             "catalog_price_label": self.label,
+            # always written: a kept slide's params must not keep an earlier mark
+            PRICE_SHARED_PARAM: "yes" if self.shared else "",
         }
+
+    def product_param(self) -> dict[str, str]:
+        """Which product the printed price is of; nothing when none is printed or when it
+        is one of several products (`shared`)."""
+        if not (self.label and self.product_id) or self.shared:
+            return {}
+        return {PRICE_PRODUCT_PARAM: self.product_id}
 
 
 def resolve_piece_price(
@@ -178,50 +220,55 @@ def resolve_piece_price(
     product_ref: str | None,
     edited: bool = False,
 ) -> tuple[tuple[CatalogProduct, ...], PiecePrice]:
-    """The brief's product among `found` (the catalog's matches for `product_ref`) and the
-    price the piece prints. The brief's `price_line` only says whether the piece shows a
-    price; the figure is the catalog's TODAY — never the stale line — except when the owner
-    typed it for this piece (`edited`, m-25042541: what the caption says, printed as is):
+    """The product of the piece among `found` (the catalog's matches for `product_ref`) and the
+    price it prints. Title, texts and price belong to ONE product, tied by its identity, so it is
+    the only one returned. When nothing tells several apart, all of them are, without a price: the
+    piece may name none.
 
-    - no `price_line` (the angle hides it): no product priced, no price;
-    - the brief's product is found and priced today: it is the ONE priced product and its
-      current label is printed, also when it changed since the brief (logged, recorded);
+    The brief's `price_line` only says whether the piece shows a price; the figure is the catalog's
+    TODAY — never the stale line — except when the owner typed it for this piece (`edited`,
+    m-25042541: what the caption says, printed as is):
+
+    - no `price_line` (the angle hides it): no price;
+    - the brief's product is found and priced today: its current label is printed, also when it
+      changed since the brief (logged, recorded);
+    - several candidates, and the owner typed the price or all have the same one: that price is
+      true of any of them, so it is printed (`PiecePrice.shared`) with the name the owner chose,
+      `product_ref`, and never that of a candidate;
     - not found, several candidates with nothing to tell them apart, or no price today: the
       piece shows no price (recorded, logged) — nothing required, nothing accepted.
 
-    The product: the one named exactly like `product_ref` (the one whose label is the
-    brief's line first, when several share the name), else the one whose label is the brief's
-    line, else the only match."""
-    line = price_line.strip()
-    unpriced = tuple(replace(p, has_price=False) for p in found)
+    The product: the only one named exactly like `product_ref`, else the only match, else, among
+    those, the only one whose label is the brief's line. A typed price tells nothing of them."""
+    line, chosen = price_line.strip(), (product_ref or "").strip()
+
+    def says_line(product: CatalogProduct) -> bool:
+        return product.price_text.strip() == line
+
+    named = [p for p in found if p.name.strip().casefold() == chosen.casefold()] or list(found)
+    if line and not edited:
+        named = list(filter(says_line, named)) or named
+    product = named[0] if len(named) == 1 else None
+    unpriced = tuple(replace(p, has_price=False) for p in ([product] if product else found))
     if not line:
         return unpriced, PiecePrice("hidden")
-    ref = (product_ref or "").strip().casefold()
-    named = [p for p in found if p.name.strip().casefold() == ref]
-    product = (
-        next((p for p in named if p.price_text.strip() == line), None)
-        or (named[0] if named else None)
-        or next((p for p in found if p.price_text.strip() == line), None)
-        or (found[0] if len(found) == 1 else None)
-    )
+    prices = {(p.price_text.strip(), getattr(p, "currency", "")) for p in named}
+    shared = len(named) > 1 and (edited or len(prices) == 1)
+    if shared:
+        product = replace(max(named, key=says_line), name=chosen)
     if product is None:
         status = "ambiguous" if found else "product_not_found"
         logger.warning("piece price: %s for %r, printed without a price", status, product_ref)
         return unpriced, PiecePrice(status, line)
-    label = product.price_text.strip()
+    label = line if edited else product.price_text.strip()
     if not label:
         logger.warning("piece price: %r has no price today, printed without one", product.name)
         return unpriced, PiecePrice("no_price_today", line, product_id=str(product.product_id))
-    status = "matches" if label == line else "changed"
-    if edited and status == "changed":
-        status, label = "edited", line
+    status = "matches" if all(map(says_line, named)) else "edited" if edited else "changed"
     if status == "changed":
         logger.warning("piece price: the catalog says %r, the brief said %r", label, line)
-    products = tuple(
-        replace(p, has_price=p is product, price_text=label if p is product else p.price_text)
-        for p in found
-    )
-    return products, PiecePrice(status, line, label, str(product.product_id))
+    priced = replace(product, has_price=True, price_text=label)
+    return (priced,), PiecePrice(status, line, label, str(product.product_id), shared)
 
 
 def piece_type(brief: ContentBrief, *, gallery: bool) -> str:
@@ -240,8 +287,29 @@ def _layer_write(result: LayerResult, position: int) -> LayerWrite | None:
         layout_id=spec.layout_id.value,
         layout_version=spec.layout_version,
         model_id=result.model_id,
-        prompt_version=result.prompt_version,
+        prompt_version=result.prompt_version
+        + (PROGRAM_TITLE_SUFFIX if position in result.program_titled else ""),
     )
+
+
+def _owner_words(brief: ContentBrief) -> str:
+    from qualify_api.creative.topic_source import topic_words  # noqa: PLC0415
+
+    texts = (text for some in topic_words(brief) for text in some)
+    return normalise(" ".join(sentence for text in texts for sentence in sentences_in(text)))
+
+
+def _spare_of(result: LayerResult, words: str) -> dict[int, tuple[LayerWrite, list[str]]]:
+    if result.spare is None:
+        return {}
+    days = _of_the_owner(words, result.spare.days_left_out)
+    written = {p: _layer_write(result.spare, p) for p in result.spare.specs}
+    return {p: (layer, days.get(p, [])) for p, layer in written.items() if layer}
+
+
+def _of_the_owner(words: str, days: Mapping[int, Sequence[str]]) -> dict[int, list[str]]:
+    kept = {p: [s for s in some if normalise(s) in words] for p, some in days.items()}
+    return {p: some for p, some in kept.items() if some}
 
 
 # -- the checkpoint -----------------------------------------------------------------------
@@ -255,6 +323,14 @@ def _result_json(result: LayerResult) -> dict[str, Any]:
         "model_id": result.model_id,
         "prompt_version": result.prompt_version,
         "repairs": result.repairs,
+        # only when there is some: an answer without it is saved as before
+        **({"program_titled": result.program_titled} if result.program_titled else {}),
+        **(
+            {"days_left_out": {str(p): some for p, some in result.days_left_out.items()}}
+            if result.days_left_out
+            else {}
+        ),
+        **({"spare": _result_json(result.spare)} if result.spare else {}),
         # m-25042157: what the call consumed, so every pass (a replay too) books it
         "usage": _stats_json(result.stats),
     }
@@ -361,6 +437,11 @@ def _result_from_json(data: Mapping[str, Any]) -> LayerResult:
         model_id=str(data["model_id"]),
         prompt_version=str(data["prompt_version"]),
         repairs=int(data.get("repairs", 0)),
+        program_titled=[int(p) for p in data.get("program_titled") or ()],
+        days_left_out={
+            int(p): [str(s) for s in some] for p, some in (data.get("days_left_out") or {}).items()
+        },
+        spare=_result_from_json(data["spare"]) if data.get("spare") else None,
     )
 
 
@@ -369,6 +450,8 @@ def _checkpointed(
     request: LayerRequest,
     compute: Callable[[], dict[str, Any]],
     book_failed: Callable[[Mapping[str, Any]], None] | None = None,
+    *,
+    prompt_version: str = LAYER_PROMPT_VERSION,
 ) -> dict[str, Any] | None:
     """`compute()` once per preparation: outside the queue it just runs; inside, its
     value is the step's saved result. None: an earlier pass left the step in flight or
@@ -387,7 +470,7 @@ def _checkpointed(
             {
                 "provider": "claude-layer",
                 "model_id": LAYER_MODEL.model_id,
-                "prompt_version": LAYER_PROMPT_VERSION,
+                "prompt_version": prompt_version,
                 "positions": [s.position for s in request.slides],
             },
             None,
@@ -427,7 +510,7 @@ def _checkpointed(
     return value
 
 
-def _charge_back(budget: DollarMeter, saved: Mapping[str, Any] | None) -> None:
+def charge_back(budget: DollarMeter, saved: Mapping[str, Any] | None) -> None:
     """A step read back from an earlier pass: charge this meter what the piece had spent
     by then (`spent_usd`, cumulative), so a crash never hands a later call a fresh cap."""
     if not saved:
@@ -458,16 +541,19 @@ def run_layer_stage(
     usage: list[MediaUsage] | None = None,
     env: Mapping[str, str] | None = None,
     owner_photo: bool = False,
+    spent_usd: Decimal = Decimal(0),
 ) -> LayerOutcome:
     """The layers of `scenes` (position → base), regenerating a base once when Claude saw
     invented text in it. Off (`QUALIFY_IMAGE_LAYER`), or on any failure: no layers.
     `owner_photo` (m-25017286, «Usar mi foto»): every scene is the owner's own photo — the
-    model is told so and nothing is ever regenerated."""
+    model is told so and nothing is ever regenerated. `spent_usd` (m-25192166): what the
+    brand's style already spent of this piece's cap before this stage took over."""
     scenes = dict(scenes)
     if not scenes or not layer_enabled(env, tenant_id):
         return LayerOutcome(scenes, {})
     writer, claim, context = _seams(producer)
-    budget = DollarMeter(LAYER_BUDGET_USD)  # ONE meter for every call of this piece
+    # ONE meter for every call of this piece
+    budget = DollarMeter(LAYER_BUDGET_USD, spent_usd=spent_usd)
     request: LayerRequest | None = None
     price: PiecePrice | None = None
 
@@ -505,7 +591,8 @@ def run_layer_stage(
             hook=copy.hook,
             cta=copy.cta,
             facts=facts,
-            products=products,
+            # of several, the model would name one by guessing
+            products=products if len(products) == 1 else (),
             title_font=title_font,
             price_line=price.label,  # the catalog's label today, "" = no price
             positions=tuple(sorted(scenes)),
@@ -513,9 +600,9 @@ def run_layer_stage(
         if price_required(request) and not price_slots(request):
             # m-25042541: e.g. a gallery whose only generated still is its last slide
             logger.warning("draft %s: no image can carry the price, printed without", draft_id)
-            price = PiecePrice("no_slide", price.brief_line, product_id=price.product_id)
-            products = tuple(replace(p, has_price=False) for p in products)
-            request = replace(request, products=products, price_line="")
+            price = replace(price, status="no_slide", label="")
+            unpriced = tuple(replace(p, has_price=False) for p in request.products)
+            request = replace(request, products=unpriced, price_line="")
 
         def first() -> dict[str, Any]:
             result = _paid(producer, usage, lambda: writer(request, budget=budget))
@@ -545,7 +632,7 @@ def run_layer_stage(
         saved = _checkpointed(LAYER_STEPS[0], request, first, _booker(producer, usage))
         if saved is None:
             return without_layers()
-        _charge_back(budget, saved)  # a replay: this meter has not seen the first call yet
+        charge_back(budget, saved)  # a replay: this meter has not seen the first call yet
         _book(producer, usage, saved)
         result = _result_from_json(saved["layer"])
         regenerated: list[int] = []
@@ -554,6 +641,7 @@ def run_layer_stage(
             if fresh is not None:
                 scenes[int(position)] = fresh
                 regenerated.append(int(position))
+        remade = None
         if regenerated:
             again_request = replace(
                 request,
@@ -568,7 +656,7 @@ def run_layer_stage(
                 again = _checkpointed(
                     LAYER_STEPS[1], again_request, second, _booker(producer, usage)
                 )
-                _charge_back(budget, again)
+                charge_back(budget, again)
                 _book(producer, usage, again)
             except QUEUE_SIGNALS:
                 raise
@@ -580,19 +668,40 @@ def run_layer_stage(
                     exc_info=True,
                 )
                 again = None
-            fresh_specs = _result_from_json(again["layer"]).specs if again else {}
+            remade = _result_from_json(again["layer"]) if again else None
             for position in regenerated:
-                if position in fresh_specs:
-                    result.specs[position] = fresh_specs[position]
+                result.days_left_out.pop(position, None)
+                titled = [p for p in result.program_titled if p != position]
+                if remade and position in remade.specs:
+                    result.specs[position] = remade.specs[position]
+                    titled += [position] if position in remade.program_titled else []
+                    if some := remade.days_left_out.get(position):
+                        result.days_left_out[position] = some
                 else:
                     result.specs.pop(position, None)
+                result.program_titled = titled
         layers = {p: w for p in scenes if (w := _layer_write(result, p)) is not None}
         if result.failed:
             logger.warning("draft %s: no layer for %s", draft_id, sorted(result.failed))
         # only the piece's own price can be drawn (`resolve_piece_price`)
         prices = {price.product_id: price.label} if price.label else {}
+        words = _owner_words(brief)
+        spare = {p: one for p, one in _spare_of(result, words).items() if p not in regenerated}
+        if remade:  # of a base made again, only what was written for it
+            again_spare = _spare_of(remade, words)
+            spare |= {p: again_spare[p] for p in regenerated if p in again_spare}
         return LayerOutcome(
-            scenes, layers, tuple(regenerated), request, budget, prices, price, usage
+            scenes,
+            layers,
+            tuple(regenerated),
+            request,
+            budget,
+            prices,
+            price,
+            usage,
+            days=_of_the_owner(words, result.days_left_out),
+            owner_words=words,
+            spare=spare,
         )
     except QUEUE_SIGNALS:
         raise
@@ -610,16 +719,21 @@ def rewrite_layers(
     producer: MediaProducer,
     outcome: LayerOutcome,
     notes: Mapping[int, str],
+    *,
+    step: int = LAYER_STEPS[2],
+    budget: DollarMeter | None = None,
 ) -> dict[int, LayerWrite]:
     """ONE more layer call for the images the compositor refused (`notes`: position → why,
     in the model's language), on the stage's meter. Returns the new layers it could write
     (a position missing = no layer). Raises what the call raises — the caller fails the
-    piece, never publishes it without its price — and the queue's signals as they are."""
+    piece, never publishes it without its price — and the queue's signals as they are.
+    `step` and `budget`: another one than the compositor's, on its own meter, that is one turn and
+    never more (`LayerRequest.once`)."""
     request = outcome.request
     if request is None or outcome.budget is None or not notes:
         return {}
     writer, _claim, _context = _seams(producer)
-    budget = outcome.budget
+    once, budget = budget is not None, budget or outcome.budget
     scenes = outcome.scenes
     owners = {s.position for s in request.slides if s.owner_photo}
     again = replace(
@@ -631,17 +745,26 @@ def rewrite_layers(
         # a gallery keeps its roles: the count is the whole gallery's
         slide_count=request.count if request.is_carousel else None,
         rewrite_note="\n".join(f"- imagen {p}: {why}" for p, why in sorted(notes.items())),
+        once=once,
     )
 
     def call() -> dict[str, Any]:
         answer = _paid(producer, outcome.usage, lambda: writer(again, budget=budget))
         return {"layer": _result_json(answer), "spent_usd": str(budget.spent_usd)}
 
-    saved = _checkpointed(LAYER_STEPS[2], again, call, _booker(producer, outcome.usage))
+    saved = _checkpointed(step, again, call, _booker(producer, outcome.usage))
     if saved is None:
         raise RuntimeError("the layer rewrite was left unfinished in an earlier pass")
-    _charge_back(budget, saved)
+    charge_back(budget, saved)
     _book(producer, outcome.usage, saved)
     result = _result_from_json(saved["layer"])
     result = replace(result, prompt_version=result.prompt_version + REWRITE_SUFFIX)
-    return {p: w for p in notes if (w := _layer_write(result, p)) is not None}
+    if result.spare:
+        result.spare.prompt_version += REWRITE_SUFFIX
+        outcome.spare.update(_spare_of(result, outcome.owner_words))
+    for position, some in _of_the_owner(outcome.owner_words, result.days_left_out).items():
+        outcome.days[position] = list(dict.fromkeys([*outcome.days.get(position, ()), *some]))
+    written = {p: w for p in notes if (w := _layer_write(result, p)) is not None}
+    if outcome.settle is None:
+        return written
+    return {p: one for p, w in written.items() if (one := outcome.settle(w)) is not None}

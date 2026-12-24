@@ -13,7 +13,7 @@ Grounding: adapted from Li, Zhao & Pajarinen, *Cooperative Multi-Agent Planning 
 
 Any of these is a COMPASS signal — the agent that notices it reports the gap to `qualify-lead` instead of silently improvising:
 
-1. A task requires a procedure that no installed skill (`.agents/skills/`) covers and no agent definition documents.
+1. A task requires a procedure that no installed skill (`.claude/skills/`) covers and no agent definition documents.
 2. The same multi-step procedure has been improvised ad hoc in ≥2 sessions (check `.claude/compass-sage/ledger.md` for repeated `improvised` entries).
 3. A specialist declines a task as out-of-scope and no other specialist's charter covers it.
 4. A vendor/tool integration (Zyte, ClickHouse, HF, R2, outreach APIs) is being scripted inline instead of through a reusable interface.
@@ -21,13 +21,13 @@ Any of these is a COMPASS signal — the agent that notices it reports the gap t
 ## Synthesis procedure
 
 1. **Specify the gap** in one paragraph: what capability is missing, which task(s) failed or stalled without it, and the expected reuse (which phases/squads will need it again). No expected reuse → stop, solve inline, log it as `improvised` in the ledger (see the SAGE skill) so repetition becomes detectable.
-2. **Check for near-misses first**: an existing skill that almost covers it should be *extended* (edit its SKILL.md, or add a script to its directory) rather than duplicated. Read `.agents/skills/` and `docs/equipo-agentes.md` before creating anything.
-3. **Synthesize the skill** at `.agents/skills/<kebab-name>/`:
+2. **Check for near-misses first**: an existing skill that almost covers it should be *extended* (edit its SKILL.md, or add a script to its directory) rather than duplicated. Read `.claude/skills/` and `docs/equipo-agentes.md` before creating anything.
+3. **Synthesize the skill** at `.claude/skills/<kebab-name>/`:
    - `SKILL.md` with `name` + `description` frontmatter. The description must state the trigger conditions ("Use when…") — that is what makes the skill discoverable by other agents.
    - When the capability is procedural code (a parser probe, a cost calculator, a fixture generator), include executable Python under the skill directory (e.g. `scripts/<name>.py`), typed, runnable via `uv run`, with a usage example in the SKILL.md. Executable beats prose when the procedure is deterministic.
    - English, per project convention.
-4. **Assign to the best-qualified agent** — the one whose file-ownership and charter (per `docs/equipo-agentes.md`) matches the skill's domain, not whoever discovered the gap. Add the skill to that agent's "## Skills" section in `.agents/skills/<agent>/SKILL.md` (create the section if it has none), with a one-line "use when" note.
-5. **Register**: add a row to the skills table in `docs/equipo-agentes.md`, and log a `synthesized` entry in `.claude/compass-sage/ledger.md` (skill name, gap it closes, assigned agent, date).
+4. **Assign to the best-qualified agent** — the one whose file-ownership and charter (per `docs/equipo-agentes.md`) matches the skill's domain, not whoever discovered the gap. Add the skill to that agent's "## Skills" section in `.claude/agents/<agent>.md` — and in the portable role `.agents/skills/<agent>/SKILL.md`, which other clients read — (create the section if it has none), with a one-line "use when" note.
+5. **Register**: add a row to the skills table in `docs/equipo-agentes.md`, and log a `synthesized` entry in `.claude/compass-sage/ledger.md` (skill name, gap it closes, assigned agent, date). Then `git add` the skill files, run `just agents-sync` (it copies only what git tracks) and commit the copy too.
 6. **Prove it once**: the assigned agent (not the synthesizer) runs the skill on the originating task. If it doesn't work in their hands, the synthesis isn't done — iterate before closing.
 7. **Self-reflect** (the paper's closed-loop step): after the proving run, the assignee writes 2-3 sentences of verbal feedback — what the skill got right, what was ambiguous or wrong in its instructions, what a future user needs to know — into the ledger entry's note. The synthesizer folds that feedback into the SKILL.md before the synthesis is closed. A skill that ships without a reflection pass is a first draft, not a library entry.
 

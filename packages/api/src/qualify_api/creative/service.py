@@ -103,6 +103,8 @@ from qualify_api.creative.creations import (
     CreationsLedger,
     NotEnoughCreations,
 )
+from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
+from qualify_api.creative.data_templates import menu_notices
 from qualify_api.creative.dispatch import (
     TaskDispatcher,
     claim_waiting_drafts,
@@ -126,14 +128,24 @@ from qualify_api.creative.fsm import (
     DRAFTING,
     FAILED,
     GENERATED,
+    PUBLISHED,
     REJECTED,
     DraftTrigger,
     InvalidTransition,
     apply_transition,
 )
 from qualify_api.creative.heartbeat import beating
+from qualify_api.creative.image_pipeline.style_notices import (
+    caption_texts,
+    kept_step,
+    left_out_notices,
+    style_notice,
+    styled,
+)
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import (
+    BRAND_COLORS_DEFAULT,
+    BRAND_FONT_DEFAULT,
     KEPT_FROM_REVISION,
     RESUMED_VIDEO_FAILED_TEXT,
     UNAVAILABLE_TEXT,
@@ -212,6 +224,8 @@ _MTOK = Decimal(1_000_000)
 #: (ticket 24803289: a catalog price that could not be printed whole). Not `warnings`,
 #: which a template's assets already use for the render service's own.
 COMPOSITION_WARNINGS_PARAM = "composition_warnings"
+#: The kit has no letter or no colours: not true of an image drawn with the brand's style.
+_KIT_LOOK_WARNINGS = frozenset({BRAND_FONT_DEFAULT, BRAND_COLORS_DEFAULT})
 
 
 # ---------------------------------------------------------------------------
@@ -262,6 +276,16 @@ class OwnMediaLocked(Exception):
 
     def __init__(self, draft_id: UUID) -> None:
         super().__init__(f"own-media piece {draft_id} cannot be edited or regenerated")
+        self.draft_id = draft_id
+
+
+class TemplatePieceLocked(Exception):
+    """m-25042561: a data template piece prints what the business saved. It is never
+    regenerated (a model would write it): change the data and make the template again.
+    Raised before any charge, write or dispatch."""
+
+    def __init__(self, draft_id: UUID) -> None:
+        super().__init__(f"data template piece {draft_id} cannot be regenerated")
         self.draft_id = draft_id
 
 
@@ -470,6 +494,9 @@ class DraftDetail:
     #: shows «Crear la que falta» / «Crear las que faltan» from `gallery_slides -
     #: kept_slides` instead of parsing the failure text. 0 for every other draft.
     gallery_slides: int = 0
+    #: it already went out, by the calendar or «Publicar ahora»; only asked when `notes` would
+    #: say something
+    published: bool = False
 
     @property
     def warnings(self) -> tuple[DraftWarning, ...]:
@@ -477,6 +504,7 @@ class DraftDetail:
         — kept in `image_assets.params`, so a regeneration that replaces the media
         replaces them too. Each one once, in order."""
         seen: dict[tuple[str, str], DraftWarning] = {}
+        has_style = styled(self.media)
         for item in self.media:
             raw = (item.params or {}).get(COMPOSITION_WARNINGS_PARAM) or ()
             for entry in raw if isinstance(raw, (list, tuple)) else ():
@@ -485,9 +513,31 @@ class DraftDetail:
                 warning = DraftWarning(
                     code=str(entry.get("code") or ""), detail=str(entry.get("detail") or "")
                 )
-                if warning.code:
+                if warning.code and not (has_style and warning.code in _KIT_LOOK_WARNINGS):
                     seen.setdefault((warning.code, warning.detail), warning)
+        # m-25192166: made without the brand's style
+        if notice := style_notice(self.media, self._caption):
+            seen.setdefault(notice, DraftWarning(*notice))
         return tuple(seen.values())
+
+    @property
+    def notes(self) -> tuple[str, ...]:
+        """What its images and its text do not say (m-25192166): the product's warning and then
+        what the owner typed, each in its own box after the warnings. None once it is published."""
+        if self.published or self.status == PUBLISHED:
+            return ()
+        return (*menu_notices(self.media), *left_out_notices(self.media, self._caption))
+
+    @property
+    def _caption(self) -> tuple[str, ...]:
+        """The text of the publication, as the chosen variant has it now."""
+        variants = self.variants or ()
+        chosen = next(
+            (v for v in variants if v.id == self.selected_variant_id),
+            variants[0] if variants else None,
+        )
+        copy = chosen and (chosen.edited_copy or chosen.copy)
+        return caption_texts(copy)
 
 
 @dataclass(frozen=True)
@@ -1588,13 +1638,17 @@ class PostgresContentRepository:
         template_run: TemplateRunWrite | None = None,
         requires_ai_disclosure: bool | None = None,
         expected_revision: int | None = None,
+        version_cause: str | None = None,
     ) -> None:
         """One transaction for the whole outcome. Usage rows and spend are written even
         if the draft lost a race with the reaper — the money was spent either way, and
         cost provenance over facts is the point of ``creative_usage_events``.
 
         ``requires_ai_disclosure`` (PR #100 review): the label as recomputed from the media
-        this generation actually made; ``None`` leaves the draft's value as it is."""
+        this generation actually made; ``None`` leaves the draft's value as it is.
+
+        ``version_cause`` (m-25192166): why the version did not come out, when the draft itself
+        does not fail (its previous version stays)."""
         missing_bases: list[str] = []  # m-25017279: alerted only after the commit
         with tenant_session(tenant_id) as session:
             from qualify_api.creative.versions import snapshot_current
@@ -1659,7 +1713,7 @@ class PostgresContentRepository:
                     # recorded already (m-25112161) is not added to the budget again, but
                     # it is still part of what made this version
                     spent_usd=spent_usd,
-                    failure_reason=failure_reason,
+                    failure_reason=failure_reason or version_cause,
                     failure_detail=failure_detail,
                     # 0119 (VE-08): the brief this version was made from, so an earlier
                     # version of a part keeps showing its own description
@@ -4920,6 +4974,7 @@ class ContentService:
         on its own `failed` version — the next «Crear las que faltan» starts from there."""
         media_writes: tuple[MediaWrite, ...] = ()
         template_run: TemplateRunWrite | None = None
+        cause = ""
         if (
             any_passed
             and media_failure is None
@@ -4976,6 +5031,7 @@ class ContentService:
             usage_writes.extend(self._media_usage(outcome.usage))
             media_writes = with_composition_warnings(outcome.media, outcome.warnings)
             media_failure = outcome.failure
+            cause = outcome.cause
             template_run = outcome.template_run
             # A failed run says why; a run with a sibling output missing says which
             # (the draft is `generated` with what rendered — plan §2.2).
@@ -5016,29 +5072,51 @@ class ContentService:
                 spent=spent,
                 detail=media_detail,
                 template_run=template_run,
+                cause=cause,
             )
             return
         if failure_reason is not None and brief.kind is ContentKind.CAROUSEL:
             # the draft fails WITH the slides it made: say so, and what the retry does
             media_detail = self._gallery_failure_detail(brief, media_writes, media_detail)
-        self._finish_generation(
-            draft,
-            tenant_id=tenant_id,
-            draft_id=draft.id,
-            brand_id=draft.brand_id,
-            new_status=new_status,
-            failure_reason=failure_reason,
-            variants=tuple(variant_writes),
-            usage=tuple(usage_writes),
-            spent_usd=spent,
-            media=media_writes,
-            failure_detail=media_detail or None,
-            template_run=template_run,
-            # The label follows what was MADE, not only what the brief said (PR #100
-            # review): a flyer without `ad_mode` is still Seedream's when it is wired,
-            # and a regeneration may change the vendor.
-            requires_ai_disclosure=brief.requires_ai_disclosure or ai_generated_media(media_writes),
-        )
+        try:
+            self._finish_generation(
+                draft,
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                brand_id=draft.brand_id,
+                new_status=new_status,
+                failure_reason=failure_reason,
+                variants=tuple(variant_writes),
+                usage=tuple(usage_writes),
+                spent_usd=spent,
+                media=media_writes,
+                failure_detail=media_detail or None,
+                template_run=template_run,
+                # The label follows what was MADE, not only what the brief said (PR #100
+                # review): a flyer without `ad_mode` is still Seedream's when it is wired,
+                # and a regeneration may change the vendor.
+                requires_ai_disclosure=brief.requires_ai_disclosure
+                or ai_generated_media(media_writes),
+            )
+        except CheckpointError:
+            raise
+        except Exception:
+            # m-25192166: a piece drawn with the brand's style is refused whole when its style
+            # cannot be pinned (a photo or the cutout withdrawn meanwhile), and its spend with
+            # it: recorded again with the failure. Anything else fails as it always did.
+            if not any(item.layer and item.layer.style_version_id for item in media_writes):
+                raise
+            logger.exception("draft %s: its brand style could not be pinned", draft.id)
+            self._fail(
+                tenant_id=tenant_id,
+                draft_id=draft.id,
+                reason=FailureReason.PROVIDER_ERROR.value,
+                expected_revision=draft.revision,
+                variants=variant_writes,
+                usage=usage_writes,
+                spent=spent,
+            )
+            return
         # an image or a video made by a model under test goes to the human review queue
         review.queue_media_for_review(
             draft_id=draft.id,
@@ -5114,13 +5192,18 @@ class ContentService:
         spent: Decimal,
         detail: str = "",
         template_run: TemplateRunWrite | None = None,
+        cause: str = "",
     ) -> None:
         """Settle a failed regeneration on the version the draft already shows: no new
         copy or media is written (so neither replaces the old rows — this revision's text
         over the previous revision's files would lie), the spend is recorded, and the
-        draft is `generated` again with a note saying the new version did not come out."""
+        draft is `generated` again with a note saying the new version did not come out.
+        `cause`: a code kept with that version, for the team."""
         reason = detail.rstrip(". ") if detail else "algo falló al generarla"
-        note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior."
+        free = " y no gastaste creaciones" if self._costs_nothing_kept(tenant_id, draft) else ""
+        note = f"{KEPT_PREVIOUS_PREFIX} {reason}. Se mantiene la versión anterior{free}."
+        if step := kept_step(cause):
+            note = f"{note} {step}"
         # m-25388633: a trim, rearrangement or placed block that did not come out is undone
         # in the same transaction, so asking it again builds it again
         mark = self._rebuild_to_undo(tenant_id, draft)
@@ -5140,6 +5223,7 @@ class ContentService:
                 spent_usd=spent,
                 failure_detail=note[:500],
                 template_run=template_run,
+                **({"version_cause": cause} if cause else {}),
             )
             if mark is not None:
                 # only a change really undone is told as such
@@ -5149,6 +5233,25 @@ class ContentService:
                 )
                 self._undo_owner_rebuild(tenant_id, draft, mark, undone[:500])
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
+
+    def _costs_nothing_kept(self, tenant_id: UUID, draft: DraftRecord) -> bool:
+        """Whether asking for this revision costs nothing when the version before stays: its
+        own charge is all there is, and `_refund_if_not_delivered` gives it back. A Clip and a
+        video by parts are made of parts with charges of their own, which come back only when
+        the whole fails: nothing is said of theirs. Nor to a plan without a limit, where no
+        screen speaks of creations (`creations_balance`)."""
+        try:
+            if self.creations_balance(tenant_id=tenant_id, brand_id=draft.brand_id) is None:
+                return False
+            brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)
+        except Exception:
+            logger.exception("draft %s: its creations could not be read and are not said", draft.id)
+            return False
+        return (
+            brief is not None
+            and brief.kind is not ContentKind.CLIP
+            and not brief.kind.is_parts_parent
+        )
 
     def _rebuild_to_undo(self, tenant_id: UUID, draft: DraftRecord) -> OwnerRebuild | None:
         """The owner's change to undo when this revision of a made Clip did not come out.
@@ -5279,10 +5382,19 @@ class ContentService:
         return call_cost(self._pricing, usage, model_id)
 
     def _fail(
-        self, *, tenant_id: UUID, draft_id: UUID, reason: str, expected_revision: int | None = None
+        self,
+        *,
+        tenant_id: UUID,
+        draft_id: UUID,
+        reason: str,
+        expected_revision: int | None = None,
+        variants: Sequence[VariantWrite] = (),
+        usage: Sequence[UsageWrite] = (),
+        spent: Decimal = Decimal(0),
     ) -> None:
         """Terminal-failure write, guarded by state so it never overwrites a draft some
-        other path (reaper, concurrent run) already settled."""
+        other path (reaper, concurrent run) already settled. `usage` and `spent`: what the
+        run paid and its own write could not record; the texts are kept with them."""
         draft = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft_id)
         if (
             draft is None
@@ -5294,13 +5406,26 @@ class ContentService:
             self._keep_previous_version(
                 tenant_id=tenant_id,
                 draft=draft,
-                usage=[],
-                spent=Decimal(0),
+                usage=list(usage),
+                spent=spent,
             )
             return
         new_status = apply_transition(
             draft.status, DraftTrigger.GENERATE_FAIL, failure_reason=reason
         )
+        if usage:
+            self._finish_generation(
+                draft,
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                brand_id=draft.brand_id,
+                new_status=new_status,
+                failure_reason=reason,
+                variants=tuple(variants),
+                usage=tuple(usage),
+                spent_usd=spent,
+            )
+            return
         self._repo.update_status(
             tenant_id=tenant_id, draft_id=draft_id, new_status=new_status, failure_reason=reason
         )
@@ -5329,6 +5454,7 @@ class ContentService:
                 ),
             )
         )
+        detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
         if detail.status == FAILED and detail.kind == ContentKind.CAROUSEL.value:
             kept, total = self._kept_slides(tenant_id, draft_id, record)
             return replace(detail, kept_slides=kept, gallery_slides=total if kept else 0)
@@ -5443,10 +5569,34 @@ class ContentService:
             return {}
         self._sweep(tenant_id)
         bundles = self._repo.details_for(tenant_id=tenant_id, draft_ids=draft_ids)
-        details = {draft_id: _detail(bundle) for draft_id, bundle in bundles.items()}
+        details = self._with_published(
+            tenant_id, {draft_id: _detail(bundle) for draft_id, bundle in bundles.items()}
+        )
         waiting = self._waiting(tenant_id, list(details.values()))
         return {
             draft_id: replace(detail, waiting_vendor=True) if draft_id in waiting else detail
+            for draft_id, detail in details.items()
+        }
+
+    def _with_published(
+        self, tenant_id: UUID, details: dict[UUID, DraftDetail]
+    ) -> dict[UUID, DraftDetail]:
+        """Marks the published ones among those that have something left to say (`note`)."""
+        asked = [draft_id for draft_id, detail in details.items() if detail.notes]
+        if not asked or not isinstance(self._repo, PostgresContentRepository):
+            return details
+        from qualify_api.planner.models import CalendarEvent
+
+        with tenant_session(tenant_id) as session:
+            out = set(
+                session.scalars(
+                    select(CalendarEvent.post_id).where(
+                        CalendarEvent.post_id.in_(asked), CalendarEvent.status == "published"
+                    )
+                )
+            )
+        return {
+            draft_id: replace(detail, published=True) if draft_id in out else detail
             for draft_id, detail in details.items()
         }
 
@@ -5671,7 +5821,7 @@ class ContentService:
             return ()
         from qualify_api.creative.image_pipeline.text_edit import text_slides
 
-        return text_slides(self._brand, tenant_id=tenant_id, draft_id=draft_id)
+        return text_slides(self._media, self._brand, tenant_id=tenant_id, draft_id=draft_id)
 
     def edit_image_text(
         self,
@@ -7376,6 +7526,8 @@ class ContentService:
         if regenerate:
             # before the FSM, the charge and the dispatch: nothing is written
             self._refuse_own_media(tenant_id=tenant_id, draft_id=draft_id, brief_id=record.brief_id)
+            if record.pipeline_version == TEMPLATE_PIPELINE_VERSION:
+                raise TemplatePieceLocked(draft_id)
             if record.parent_draft_id is not None:
                 stored = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
                 if stored is not None and stored.kind is ContentKind.CHARACTER_SCENE:

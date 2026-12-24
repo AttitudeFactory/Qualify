@@ -11,7 +11,7 @@ Architecture and decisions live in `docs/plan-altas-meegle.md` (§2 item, §3 wi
 carry**: where things are in the UIs, what breaks, and the safe order of operations. Read the
 filesystem before trusting any id below; re-measure if something does not match.
 
-The generic `meegle` skill (installed at `~/.agents/skills/meegle`) covers CRUD/MQL/transitions
+The generic `meegle` skill (installed at `~/.claude/skills/meegle`, or `~/.agents/skills/meegle` for other clients) covers CRUD/MQL/transitions
 through the CLI/MCP. Do not confuse its write formats with the Open API the engine uses (see §4).
 
 ## 1. The map (ids)

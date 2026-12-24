@@ -1,8 +1,8 @@
-"""The brand's address and opening hours (m-25017300).
+"""The brand's address, opening hours (m-25017300) and website (m-25396352).
 
 Owner input only (manual provenance: `updated_by`, `updated_at`). Saving is idempotent: the
-address is one row per brand, and the week is replaced whole in one transaction under the
-brand's advisory lock, so two saves at once leave one of the two weeks, never a mix.
+address and the website are one row per brand, and the week is replaced whole in one transaction
+under the brand's advisory lock, so two saves at once leave one of the two weeks, never a mix.
 """
 
 from __future__ import annotations
@@ -25,6 +25,7 @@ from qualify_api.business_info.errors import (
 )
 from qualify_api.business_info.hours import Shift, clean_shifts
 from qualify_api.business_info.models import BrandBusinessInfo, BrandOpeningHours
+from qualify_api.business_info.website import clean_website
 from qualify_api.tenancy.models import Brand
 
 MAX_ADDRESS_CHARS = 256
@@ -38,6 +39,7 @@ class BusinessInfo:
     address: str = ""
     address_reference: str = ""
     shifts: tuple[Shift, ...] = ()
+    website: str = ""
 
 
 class BusinessInfoRepository(Protocol):
@@ -53,6 +55,10 @@ class BusinessInfoRepository(Protocol):
         user_id: UUID | None,
         address: str | None,
         reference: str | None,
+    ) -> None: ...
+
+    def save_website(
+        self, *, tenant_id: UUID, brand_id: UUID, user_id: UUID | None, website: str | None
     ) -> None: ...
 
     def replace_hours(
@@ -92,6 +98,13 @@ class MemoryBusinessInfoRepository:
             address_reference=reference or "",
         )
 
+    def save_website(
+        self, *, tenant_id: UUID, brand_id: UUID, user_id: UUID | None, website: str | None
+    ) -> None:
+        self._info[(tenant_id, brand_id)] = replace(
+            self._current(tenant_id, brand_id), website=website or ""
+        )
+
     def replace_hours(
         self, *, tenant_id: UUID, brand_id: UUID, user_id: UUID | None, shifts: Sequence[Shift]
     ) -> None:
@@ -112,7 +125,11 @@ class PostgresBusinessInfoRepository:
     def get(self, *, tenant_id: UUID, brand_id: UUID) -> BusinessInfo:
         with tenant_session(tenant_id) as session:
             info = session.execute(
-                select(BrandBusinessInfo.address, BrandBusinessInfo.address_reference).where(
+                select(
+                    BrandBusinessInfo.address,
+                    BrandBusinessInfo.address_reference,
+                    BrandBusinessInfo.website,
+                ).where(
                     BrandBusinessInfo.tenant_id == tenant_id,
                     BrandBusinessInfo.brand_id == brand_id,
                 )
@@ -133,6 +150,7 @@ class PostgresBusinessInfoRepository:
             address=(info.address or "") if info else "",
             address_reference=(info.address_reference or "") if info else "",
             shifts=tuple(Shift(r.weekday, r.opens_at, r.closes_at) for r in rows),
+            website=(info.website or "") if info else "",
         )
 
     def save_address(
@@ -144,7 +162,20 @@ class PostgresBusinessInfoRepository:
         address: str | None,
         reference: str | None,
     ) -> None:
-        values = {"address": address, "address_reference": reference, "updated_by": user_id}
+        self._upsert_info(
+            tenant_id, brand_id, user_id, address=address, address_reference=reference
+        )
+
+    def save_website(
+        self, *, tenant_id: UUID, brand_id: UUID, user_id: UUID | None, website: str | None
+    ) -> None:
+        self._upsert_info(tenant_id, brand_id, user_id, website=website)
+
+    def _upsert_info(
+        self, tenant_id: UUID, brand_id: UUID, user_id: UUID | None, **fields: str | None
+    ) -> None:
+        """Write only `fields` of the brand's row, keeping the others."""
+        values = {**fields, "updated_by": user_id}
         statement = insert(BrandBusinessInfo).values(
             tenant_id=tenant_id, brand_id=brand_id, **values
         )
@@ -219,6 +250,26 @@ class BusinessInfoService:
             user_id=user_id,
             address=cleaned or None,
             reference=note or None,
+        )
+        return self.get(tenant_id=tenant_id, brand_id=brand_id)
+
+    def save_website(
+        self, *, tenant_id: UUID, brand_id: UUID, user_id: UUID | None, website: str
+    ) -> BusinessInfo:
+        """Kept as `clean_website` leaves it; an empty string is refused (`remove_website`)."""
+        self._repo.save_website(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            user_id=user_id,
+            website=clean_website(website),
+        )
+        return self.get(tenant_id=tenant_id, brand_id=brand_id)
+
+    def remove_website(
+        self, *, tenant_id: UUID, brand_id: UUID, user_id: UUID | None
+    ) -> BusinessInfo:
+        self._repo.save_website(
+            tenant_id=tenant_id, brand_id=brand_id, user_id=user_id, website=None
         )
         return self.get(tenant_id=tenant_id, brand_id=brand_id)
 

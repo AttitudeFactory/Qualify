@@ -126,7 +126,7 @@ Objetivo medible: **≤ 1.300 min/mes** (65 %). Revisión semanal del uso en *Se
 `qualify.attitudefactory.co` será **el único entorno estable**: el redirect URI que Meta revisa, el que ve el cliente cero, donde vivirán **tokens OAuth reales** (Polet, Bianki). Se llama "staging" en el CI, pero se opera con disciplina de producción en secretos, backups y migraciones. Consecuencias inmediatas:
 
 - **ADR 27 R8a se cierra en el primer deploy**: desde ese día las migraciones son **sólo aditivas**; nunca más se edita una revisión aplicada (D7).
-- **El worker del calendario publica de verdad** (`QUALIFY_CALENDAR_WORKER=embedded` por defecto arranca dentro de cada proceso backend). En staging: `QUALIFY_CALENDAR_WORKER=off` en la app y, si se decide encenderlo, **un servicio `calendar-worker` aparte** con `QUALIFY_CALENDAR_WORKER_TENANTS` explícito (D6).
+- **El worker del calendario publica de verdad** (con `QUALIFY_CALENDAR_WORKER=embedded` arranca dentro de cada proceso backend; por defecto está apagado). En staging: `QUALIFY_CALENDAR_WORKER=off` en la app y, si se decide encenderlo, **un servicio `calendar-worker` aparte** con `QUALIFY_CALENDAR_WORKER_TENANTS` explícito (D6).
 
 ### 5.2 Arquitectura en el host (Docker Compose)
 

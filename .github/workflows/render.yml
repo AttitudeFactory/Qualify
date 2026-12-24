@@ -95,14 +95,17 @@ jobs:
 
   # Every layout of the library with its longest texts, in every face: a thousand drawings, so each
   # job draws a few of the twenty parts, over the image the job above left in the cache.
+  # Not on a push to main: the PR already drew them, and ten jobs would compete with the deploy
+  # for runners. `docker-render` above still runs there: it writes the build cache PRs read.
   brand-still-layout:
     needs: docker-render
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
-        parts: ["1 2 3 4 5", "6 7 8 9 10", "11 12 13 14 15", "16 17 18 19 20"]
+        parts: ["1 2", "3 4", "5 6", "7 8", "9 10", "11 12", "13 14", "15 16", "17 18", "19 20"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1

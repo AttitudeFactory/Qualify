@@ -294,7 +294,13 @@ async def test_not_a_member_is_worded_on_every_send_and_action(
 
     # The «+» panel.
     wa = _wa()
-    plan = PickSend(session=0, source="menu", thread_id=THREAD, connection_id=CONN, request_key="k")
+    plan = PickSend(
+        session=wa._pick_session,
+        source="menu",
+        thread_id=THREAD,
+        connection_id=CONN,
+        request_key="k",
+    )
     monkeypatch.setattr(WhatsAppChatsState, "_begin_pick_send", lambda self: plan)
     monkeypatch.setattr(wa_module, "call_pick", lambda gw, *args: recorder._hit("pick"))
     await _drain(wa._send_pick())

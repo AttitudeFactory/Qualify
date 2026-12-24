@@ -42,6 +42,7 @@ from . import discover_accounts_provider as provider
 from . import discover_accounts_vm as vm
 from .auth_state import AuthState
 from .creative_provider import default_brand_id
+from .fresh_mark import fresh_mark, mark_field
 from .tenant import tenant_uuid
 from .ui import callout, drawer, loading_spinner, progress_panel, skeleton_card
 from .ui import card as ui_card
@@ -114,7 +115,7 @@ class DiscoverAccountsState(rx.State):
 
     _tenant: str = ""
     _brand: str = ""
-    _load_id: int = 0
+    _load_id: int = mark_field()
     _order: list[str] = []
     _search_cap: str = ""
     _ctx_rubro: str = ""
@@ -228,7 +229,7 @@ class DiscoverAccountsState(rx.State):
         """«Listo»: the screen shows the new accounts' cards with these filters."""
         self.drawer_open = False
         self.showing = True
-        self._load_id += 1  # whatever was in flight no longer paints
+        self._load_id = fresh_mark()  # whatever was in flight no longer paints
         # RF-10: a bar control — this view takes the place of «Comparar cuentas» too
         from .account_compare_view import AccountCompareState  # it imports the screen
 
@@ -241,7 +242,7 @@ class DiscoverAccountsState(rx.State):
         if not self.showing:
             return
         self.showing = False
-        self._load_id += 1
+        self._load_id = fresh_mark()
         self._clear_view()
 
     @rx.event
@@ -250,7 +251,7 @@ class DiscoverAccountsState(rx.State):
         the view was opened from. A bringing in flight stops at its next account (what it
         paid stays kept)."""
         self.showing = False
-        self._load_id += 1
+        self._load_id = fresh_mark()
         self._clear_view()
         from .discover_reels import DiscoverReelsState  # the screen imports this module
 
@@ -345,7 +346,7 @@ class DiscoverAccountsState(rx.State):
             if target is None:
                 return
             tenant_id, brand_text = target
-            self._load_id += 1
+            self._load_id = fresh_mark()
             load_id = self._load_id
             self._clear_view()
             self.loading = True
@@ -493,7 +494,7 @@ class DiscoverAccountsState(rx.State):
             # Deivid, 2026-11-27: the owner goes to the account's side, «Cuenta» = it alone;
             # the view of new accounts closes (a bringing in flight stops)
             self.showing = False
-            self._load_id += 1
+            self._load_id = fresh_mark()
             self._clear_view()
         text = vm.followed_text(label, f"@{handle}", created=result.created)
         return [

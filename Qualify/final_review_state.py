@@ -19,6 +19,7 @@ from .final_review_provider import (
     retry_review,
 )
 from .final_review_vm import FinalPanelVM
+from .fresh_mark import fresh_mark, mark_field
 from .tenant import tenant_uuid
 
 
@@ -30,7 +31,7 @@ class FinalReviewState(rx.State):
     success: str = ""
     panel: FinalPanelVM = FinalPanelVM()
     _manifest: tuple[FinalIdentity, ...] = ()
-    _load_token: int = 0
+    _load_token: int = mark_field()
 
     async def _identity(self) -> tuple[UUID, UUID] | None:
         async with self:
@@ -38,6 +39,16 @@ class FinalReviewState(rx.State):
             tenant = tenant_uuid(auth.session_tenant_id)
             user = tenant_uuid(auth._session_user_id)
         return (tenant, user) if tenant is not None and user is not None else None
+
+    async def _write_if_current(self, ids: tuple[UUID, UUID], token: int, **values: str) -> bool:
+        """Write `values` after a wait, only for the same business, user and video on screen."""
+        same = await self._identity() == ids
+        async with self:
+            if not same or token != self._load_token:
+                return False
+            for name, value in values.items():
+                setattr(self, name, value)
+        return True
 
     async def _read(self, piece_id: UUID, *, clear_success: bool = True) -> None:
         ids = await self._identity()
@@ -52,7 +63,7 @@ class FinalReviewState(rx.State):
             if clear_success:
                 self.success = ""
             self._manifest = ()
-            self._load_token += 1
+            self._load_token = fresh_mark()
             token = self._load_token
         try:
             panel, manifest = await asyncio.to_thread(load_final_panel, ids[0], piece_id, ids[1])
@@ -145,7 +156,7 @@ class FinalReviewState(rx.State):
     def close(self):
         self.open = False
         self._manifest = ()
-        self._load_token += 1
+        self._load_token = fresh_mark()
         return rx.call_script("""(()=>{
             window.removeEventListener('popstate',window.__qFinalBack);
             window.__qFinalBack=null;
@@ -178,22 +189,23 @@ class FinalReviewState(rx.State):
             ):
                 return
             self.busy = True
+            token = self._load_token
             note = self.panel.confirmed_note
         try:
             await asyncio.to_thread(confirm_review, ids[0], piece, ids[1], expected)
         except (ValueError, PermissionError) as exc:
-            async with self:
-                self.error = str(exc)
+            await self._write_if_current(ids, token, error=str(exc))
         except Exception:
-            async with self:
-                self.error = "No pudimos confirmar el video. Inténtalo de nuevo."
+            await self._write_if_current(
+                ids, token, error="No pudimos confirmar el video. Inténtalo de nuevo."
+            )
         else:
-            async with self:
-                self.success = note
-            await self._read(piece, clear_success=False)
+            if await self._write_if_current(ids, token, success=note):
+                await self._read(piece, clear_success=False)
         finally:
-            async with self:
-                self.busy = False
+            if await self._identity() == ids:
+                async with self:
+                    self.busy = False
 
     @rx.event(background=True)
     async def another(self) -> None:
@@ -203,18 +215,21 @@ class FinalReviewState(rx.State):
             if ids is None or piece is None or self.busy or not self.panel.can_another:
                 return
             self.busy = True
+            token = self._load_token
         try:
             await asyncio.to_thread(request_another, ids[0], piece, ids[1])
-            await self._read(piece)
+            if await self._write_if_current(ids, token):
+                await self._read(piece)
         except (ValueError, PermissionError) as exc:
-            async with self:
-                self.error = str(exc)
+            await self._write_if_current(ids, token, error=str(exc))
         except Exception:
-            async with self:
-                self.error = "No pudimos pedir otra versión. Inténtalo de nuevo."
+            await self._write_if_current(
+                ids, token, error="No pudimos pedir otra versión. Inténtalo de nuevo."
+            )
         finally:
-            async with self:
-                self.busy = False
+            if await self._identity() == ids:
+                async with self:
+                    self.busy = False
 
     @rx.event(background=True)
     async def retry(self) -> None:
@@ -224,18 +239,22 @@ class FinalReviewState(rx.State):
             if ids is None or piece is None or self.busy or not self.panel.can_retry:
                 return
             self.busy = True
+            token = self._load_token
         try:
             await asyncio.to_thread(retry_review, ids[0], piece)
-            await self._read(piece)
+            if await self._write_if_current(ids, token):
+                await self._read(piece)
         except Exception:
-            async with self:
-                self.error = (
-                    "No pudimos preparar el video final. "
-                    "Inténtalo de nuevo; no se descuentan segundos de tu mes."
-                )
+            await self._write_if_current(
+                ids,
+                token,
+                error="No pudimos preparar el video final. "
+                "Inténtalo de nuevo; no se descuentan segundos de tu mes.",
+            )
         finally:
-            async with self:
-                self.busy = False
+            if await self._identity() == ids:
+                async with self:
+                    self.busy = False
 
     @rx.event(background=True)
     async def next_review(self) -> None:

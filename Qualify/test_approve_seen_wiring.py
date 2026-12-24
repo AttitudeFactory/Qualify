@@ -106,6 +106,7 @@ async def test_a_variations_tile_sends_its_value_and_shows_the_refusal(monkeypat
         caption="",
         price_conflicts=(),
         price_problem=None,
+        draft_failure_detail=None,
         warnings=(),
         can_discard=True,
         can_retry=False,

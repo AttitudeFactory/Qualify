@@ -98,8 +98,8 @@ class PartsStartState(rx.State):
     #: The piece the card belongs to (`CreativeState.parts_piece`, -1 = none yet): once
     #: the piece changes, the card shows as new (the view compares both).
     piece: int = -1
-    #: A new random value for every proposal and every reset (`reset()` never repeats
-    #: one): a late answer of an older proposal is dropped, never applied.
+    #: A new random value for every proposal and every start over: a late answer of an
+    #: older proposal is dropped, never applied.
     _token: str = ""
 
     @rx.var

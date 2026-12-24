@@ -114,6 +114,15 @@ class PaymentNameTooLong(PaymentMethodError):
     message = f"El nombre admite hasta {MAX_NAME_CHARS} caracteres."
 
 
+class PaymentNameUnprintable(PaymentMethodError):
+    """A name a publication would refuse to draw: an account, a phone, a key or a link."""
+
+    message = (
+        "Escribe solo el nombre, sin enlaces, cuentas ni números largos. Los datos para pagar "
+        "van en «Tus datos para que te pague»."
+    )
+
+
 class PaymentNameTaken(PaymentMethodError):
     message = "Ya tienes una forma de pago con ese nombre."
 
@@ -207,6 +216,17 @@ def clean_name(name: str) -> str:
         raise PaymentNameRequired()
     if len(cleaned) > MAX_NAME_CHARS:
         raise PaymentNameTooLong()
+    return cleaned
+
+
+def owner_name(name: str) -> str:
+    """`clean_name`, and refused when the publication of the ways of paying would not print
+    it (`data_templates.printable_name`)."""
+    from qualify_api.creative.data_templates import printable_name  # noqa: PLC0415
+
+    cleaned = clean_name(name)
+    if not printable_name(cleaned):
+        raise PaymentNameUnprintable()
     return cleaned
 
 
@@ -360,7 +380,7 @@ class PaymentMethodService:
         """A new method, inactive, at the end of the list."""
         if source not in SOURCES:
             raise ValueError(f"source must be one of {SOURCES}")
-        cleaned = clean_name(name)
+        cleaned = owner_name(name)
         existing = self._repo.list(tenant_id=tenant_id, brand_id=brand_id)
         if any(m.name_key == name_key(cleaned) for m in existing):
             raise PaymentNameTaken()
@@ -385,6 +405,24 @@ class PaymentMethodService:
             )
         )
 
+    def check_name(self, *, tenant_id: UUID, brand_id: UUID, method_id: UUID, name: str) -> None:
+        """Refuse `name` for this method as a save would, writing nothing."""
+        self._new_name(self._method(tenant_id, brand_id, method_id), name)
+
+    def _new_name(self, method: PaymentMethod, name: str) -> str:
+        """The cleaned name to save. Only a new or changed one is judged: what was saved
+        before stays, and its other fields can be edited."""
+        cleaned = clean_name(name)
+        if cleaned != method.name:
+            cleaned = owner_name(cleaned)
+        key = name_key(cleaned)
+        if key != method.name_key and any(
+            m.name_key == key and m.id != method.id
+            for m in self._repo.list(tenant_id=method.tenant_id, brand_id=method.brand_id)
+        ):
+            raise PaymentNameTaken()
+        return cleaned
+
     def update_payment_method(
         self,
         *,
@@ -402,14 +440,8 @@ class PaymentMethodService:
         method = self._method(tenant_id, brand_id, method_id)
         changes: dict[str, Any] = {}
         if name is not None:
-            cleaned = clean_name(name)
-            key = name_key(cleaned)
-            if key != method.name_key and any(
-                m.name_key == key and m.id != method.id
-                for m in self._repo.list(tenant_id=tenant_id, brand_id=brand_id)
-            ):
-                raise PaymentNameTaken()
-            changes.update(name=cleaned, name_key=key)
+            cleaned = self._new_name(method, name)
+            changes.update(name=cleaned, name_key=name_key(cleaned))
         if currency is not None:
             changes["currency"] = clean_currency(currency)
         if instructions is not None:
@@ -542,14 +574,8 @@ class PaymentMethodService:
         method = self._method(tenant_id, brand_id, method_id)
         changes: dict[str, Any] = {}
         if name is not None:
-            cleaned = clean_name(name)
-            key_name = name_key(cleaned)
-            if key_name != method.name_key and any(
-                m.name_key == key_name and m.id != method.id
-                for m in self._repo.list(tenant_id=tenant_id, brand_id=brand_id)
-            ):
-                raise PaymentNameTaken()
-            changes.update(name=cleaned, name_key=key_name)
+            cleaned = self._new_name(method, name)
+            changes.update(name=cleaned, name_key=name_key(cleaned))
         if currency is not None:
             changes["currency"] = clean_currency(currency)
         if instructions is not None:

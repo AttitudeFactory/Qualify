@@ -90,7 +90,8 @@ def enabled(env: Mapping[str, str] | None = None) -> bool:
 
 def runs_in_calendar_worker(env: Mapping[str, str] | None = None) -> bool:
     """Whether the calendar worker (CLI or embedded) still runs the pass. On by default
-    so a local stack without `creative-worker` keeps recovering; off in production."""
+    so a local stack with a calendar worker (the CLI, or `QUALIFY_CALENDAR_WORKER=embedded`)
+    and no `creative-worker` keeps recovering; off in production."""
     env = os.environ if env is None else env
     return env.get(CALENDAR_SWITCH, "").strip().lower() not in _OFF
 

@@ -511,6 +511,11 @@ NEEDS_PHOTO_REASON = "Primero súbele una foto"
 SAVING_PHOTOS_REASON = "Guardando sus fotos…"
 
 
+def can_create_with_product(photo_count: int) -> bool:
+    """Whether the button is on (also takes the screen's var): a product needs a photo."""
+    return photo_count > 0
+
+
 def create_with_product_href(product_id: str) -> str:
     """`/create?producto=<id>` — the generator opens with this product chosen (N3)."""
     return f"/create?{CREATE_PRODUCT_PARAM}={product_id}"

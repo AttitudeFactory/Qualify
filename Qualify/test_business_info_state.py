@@ -9,7 +9,8 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from qualify_api.business_info import BusinessInfo, Shift, clean_shifts
+from qualify_api.business_info import BusinessInfo, Shift, clean_shifts, clean_website
+from qualify_api.business_info.stale import StaleCounts, StalePieces
 
 from . import business_info_state as module
 from . import business_info_vm as vm
@@ -28,13 +29,26 @@ class _Fake:
         self.info = BusinessInfo()
         self.lines: tuple[vm.Line, ...] = ()
         self.uy = False
+        self.website_on = True
         self.fail: BaseException | None = None
         self.saved: list[str] = []
 
     def load(self, _tenant: UUID) -> BusinessData:
         if self.fail is not None:
             raise self.fail
-        return BusinessData(self.info, self.uy, self.lines, ())
+        return BusinessData(self.info, self.uy, self.lines, (), self.website_on)
+
+    def save_website(self, _tenant: UUID, website: str) -> None:
+        if self.fail is not None:
+            raise self.fail
+        self.info = BusinessInfo(website=clean_website(website))
+        self.saved.append("website")
+
+    def remove_website(self, _tenant: UUID) -> None:
+        if self.fail is not None:
+            raise self.fail
+        self.info = BusinessInfo()
+        self.saved.append("no website")
 
     def save_hours(self, _tenant: UUID, shifts: list[Shift]) -> None:
         if self.fail is not None:
@@ -55,6 +69,10 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> _Fake:
     monkeypatch.setattr(module, "load", fake.load)
     monkeypatch.setattr(module, "save_hours", fake.save_hours)
     monkeypatch.setattr(module, "save_address", fake.save_address)
+    monkeypatch.setattr(module, "save_website", fake.save_website)
+    monkeypatch.setattr(module, "remove_website", fake.remove_website)
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (StalePieces(), False))
+    monkeypatch.setattr(module, "sells_food_of", lambda _t: True)
 
     async def tenant(_self: Any) -> UUID:
         return _T
@@ -365,3 +383,268 @@ async def test_the_business_panel_reads_and_saves_on_the_tenants_brand_not_the_n
     await _run(WhatsAppPaymentsState.save_flow.fn(state))
 
     assert used == [("read", own), ("save", own)]
+
+
+async def test_from_crear_saving_goes_back_in_one_tap(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    assert state.returns_to_post
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert fake.saved == ["address"]
+    assert "/create?paso=2" in str(events[0]) and "history.go" in str(events[0])
+    assert state.view == vm.VIEW_SUMMARY and "guardamos tu dirección." in str(events[-1])
+
+
+async def test_another_site_is_ignored_and_saving_stays(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=https%3A%2F%2Fotro.sitio%2Fcreate")
+    assert state.return_to == "" and not state.returns_to_post
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert "otro.sitio" not in str(events) and state.changed == vm.VIEW_ADDRESS
+
+
+async def test_old_pieces_are_said_under_their_card(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = StalePieces(hours=StaleCounts(week=2))
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, True))
+    state = _new()
+    await _enter(state)
+    assert state.hours_stale.text.startswith("2 publicaciones sin publicar")
+    assert state.address_stale.text == "" and state.menu_published is True
+
+    def broken(_tenant: UUID) -> None:
+        raise RuntimeError("db")
+
+    monkeypatch.setattr(module, "load_outdated", broken)
+    await _enter(state)
+    assert state.hours_stale.text == "" and not state.menu_published
+
+
+@pytest.mark.parametrize("published", [False, True])
+@pytest.mark.parametrize(
+    "stale",
+    [StalePieces(), StalePieces(products=StaleCounts(pending=1))],
+    ids=["style off: no menu pieces", "style on: an old menu piece"],
+)
+async def test_a_published_menu_is_said_only_when_there_is_one(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, stale: StalePieces, published: bool
+) -> None:
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, published))
+    state = _new()
+    await _enter(state)
+    assert state.menu_published is published
+    assert bool(state.menu_stale.text) is bool(stale.products.total)
+
+
+async def test_from_crear_the_toast_says_old_posts_remain(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = StalePieces(location=StaleCounts(week=1))
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, False))
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert "con la anterior" in str(events[-1])
+
+
+async def test_both_missing_saves_one_then_the_other_then_goes_back(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?volver=%2Fcreate%3Fpaso%3D2&ambos=1")
+    BusinessInfoState.open.fn(state, "direccion")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert state.view == vm.VIEW_HOURS and "history.go" not in str(events)
+    BusinessInfoState.toggle_day.fn(state, 1)
+    BusinessInfoState.next_step.fn(state)
+    BusinessInfoState.set_opens.fn(state, "common", 0, "16:00")
+    BusinessInfoState.set_closes.fn(state, "common", 0, "23:00")
+    BusinessInfoState.next_step.fn(state)
+    events = await _run(BusinessInfoState.submit_hours.fn(state))
+    assert fake.saved == ["address", "hours"] and "history.go" in str(events[0])
+
+
+async def test_a_second_tap_while_going_on_is_ignored(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    second: list[Any] = []
+
+    async def tap_again(_self: Any) -> None:
+        second.extend(await _run(BusinessInfoState.submit_address.fn(state)))
+
+    monkeypatch.setattr(BusinessInfoState, "_read_outdated", tap_again)
+    events = await _run(BusinessInfoState.submit_address.fn(state))
+    assert second == [] and fake.saved == ["address"]
+    assert sum("history.go" in str(e) for e in events) == 1 and state.saving
+    BusinessInfoState.leave_page.fn(state)
+    assert not state.saving
+
+
+async def test_a_failed_read_after_saving_frees_the_button(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion&volver=%2Fcreate%3Fpaso%3D2")
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    saved = fake.save_address
+
+    def save_then_break(*args: Any) -> None:
+        saved(*args)
+        fake.fail = RuntimeError("db")
+
+    monkeypatch.setattr(module, "save_address", save_then_break)
+    await _run(BusinessInfoState.submit_address.fn(state))
+    assert not state.saving
+
+
+async def test_a_new_page_load_starts_free_to_save(fake: _Fake) -> None:
+    state = _new()
+    href = "http://x/brand/negocio?dato=direccion&volver=%2Fcreate"
+    await _run(BusinessInfoState.enter_history.fn(state, {"visit": "a:1", "href": href}))
+    state.saving = True  # left so by the full load back to Crear
+    await _run(BusinessInfoState.enter_history.fn(state, {"visit": "b:1", "href": href}))
+    assert not state.saving
+    BusinessInfoState.set_form_address.fn(state, "Calle 1 # 2-3")
+    await _run(BusinessInfoState.submit_address.fn(state))
+    assert fake.saved == ["address"]
+
+
+async def test_back_inside_one_load_keeps_a_running_save_busy(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=direccion")
+    state.saving = True  # in flight
+    await _enter(state, "?dato=direccion")
+    assert state.saving
+    await _run(BusinessInfoState.submit_address.fn(state))
+    assert fake.saved == []
+
+
+async def test_the_website_is_added_and_removed_after_asking(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state)
+    assert state.website_on and state.website == ""
+    BusinessInfoState.open.fn(state, "web")
+    BusinessInfoState.set_form_website.fn(state, "HTTPS://MiNegocio.com/")
+    events = await _run(BusinessInfoState.submit_website.fn(state))
+    assert state.website == "minegocio.com" and state.view == vm.VIEW_SUMMARY
+    assert state.changed == "web" and "Listo: guardamos tu página web." in str(events)
+    BusinessInfoState.ask_remove.fn(state, "web")
+    assert fake.saved == ["website"]
+    events = await _run(BusinessInfoState.confirm_remove.fn(state))
+    assert state.website == "" and "Listo: quitamos tu página web." in str(events)
+
+
+@pytest.mark.parametrize(
+    ("typed", "said"),
+    [
+        ("  ", "Escribe tu página web."),
+        ("minegocio", "No parece una página web. Escríbela así: minegocio.com"),
+        ("a" * 60 + ".com", "Es muy larga para una imagen. Usa 60 letras o menos."),
+        ("instagram.com/x", "Ese enlace es de Instagram. Conéctalo en «Tus redes»."),
+        ("wa.me/1", "Ese enlace es de WhatsApp. Conéctalo en «Tus redes»."),
+        ("facebook.com/x", "Ese enlace es de Facebook. Aquí va tu página web;"),
+    ],
+)
+async def test_a_refused_website_stays_written(fake: _Fake, typed: str, said: str) -> None:
+    state = _new()
+    await _enter(state, "?dato=web")
+    BusinessInfoState.set_form_website.fn(state, typed)
+    await _run(BusinessInfoState.submit_website.fn(state))
+    assert state.website_error.startswith(said) and fake.saved == []
+    assert state.form_website == typed and state.view == "web" and not state.saving
+
+
+async def test_a_failed_website_write_says_so(fake: _Fake) -> None:
+    fake.info = BusinessInfo(website="minegocio.com")
+    state = _new()
+    await _enter(state, "?dato=web")
+    assert state.form_website == "minegocio.com" and not state._dirty()
+    BusinessInfoState.set_form_website.fn(state, "otro.com")
+    fake.fail = RuntimeError("down")
+    await _run(BusinessInfoState.submit_website.fn(state))
+    assert state.website_error == vm.WEBSITE_SAVE_FAILED and state.form_website == "otro.com"
+    BusinessInfoState.ask_remove.fn(state, "web")
+    await _run(BusinessInfoState.confirm_remove.fn(state))
+    assert state.website_error == vm.WEBSITE_REMOVE_FAILED and not state.saving
+
+
+async def test_leaving_a_changed_website_asks_first(fake: _Fake) -> None:
+    state = _new()
+    await _enter(state, "?dato=web")
+    BusinessInfoState.set_form_website.fn(state, "otro.com")
+    BusinessInfoState.back.fn(state)
+    assert state.leave_open and state.view == "web"
+    assert BusinessInfoState.save_and_leave.fn(state) is BusinessInfoState.submit_website
+    BusinessInfoState.discard.fn(state)
+    assert state.view == "" and fake.saved == []
+
+
+async def test_with_the_style_off_there_is_no_website(fake: _Fake) -> None:
+    fake.website_on = False
+    state = _new()
+    await _enter(state, "?dato=web")
+    assert state.view == vm.VIEW_SUMMARY and not state.website_on
+    assert BusinessInfoState.open.fn(state, "web") is None
+    await _run(BusinessInfoState.submit_website.fn(state))
+    assert fake.saved == []
+
+
+@pytest.mark.parametrize(
+    ("volver", "goes_back"),
+    [
+        *((path, True) for path in vm.DATA_RETURN_PATHS),
+        ("%2Fcreate%2Fdatos%2Fmenu", True),
+        ("/create", True),
+        ("/create/datos/otro", False),
+        ("/create/datos/menu/mas", False),
+        ("/create/datos/menu%3Fx%3D1", False),
+        ("/create/datos/../../planner", False),
+        ("/planner", False),
+        ("https%3A%2F%2Fotro.sitio%2Fcreate%2Fdatos", False),
+        ("//otro.sitio/create/datos", False),
+        ("%252Fcreate%252Fdatos", False),
+    ],
+)
+async def test_only_known_screens_get_save_and_return(
+    fake: _Fake, volver: str, goes_back: bool
+) -> None:
+    state = _new()
+    await _enter(state, f"?dato=web&volver={volver}")
+    assert state.returns_to_post is goes_back
+    BusinessInfoState.set_form_website.fn(state, "minegocio.com")
+    events = await _run(BusinessInfoState.submit_website.fn(state))
+    assert ("history.go" in str(events[0]) and "replace(" in str(events[0])) is goes_back
+
+
+async def test_the_toast_says_old_posts_show_the_old_website(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stale = StalePieces(website=StaleCounts(week=1))
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, False))
+    state = _new()
+    await _enter(state, "?dato=web&volver=/create/datos/contacto")
+    BusinessInfoState.set_form_website.fn(state, "minegocio.com")
+    events = await _run(BusinessInfoState.submit_website.fn(state))
+    assert "/create/datos/contacto" in str(events[0])
+    assert "con la anterior" in str(events[-1])
+
+
+@pytest.mark.parametrize(
+    ("food", "words"),
+    [(True, "tu menú anterior"), (False, "tu lista de productos anterior")],
+)
+async def test_the_old_data_notice_names_the_menu_as_the_image_does(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, food: bool, words: str
+) -> None:
+    stale = StalePieces(products=StaleCounts(pending=1))
+    monkeypatch.setattr(module, "load_outdated", lambda _t: (stale, False))
+    monkeypatch.setattr(module, "sells_food_of", lambda _t: food)
+    state = _new()
+    await _enter(state)
+    assert words in state.menu_stale.text
