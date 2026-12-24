@@ -258,7 +258,15 @@ def test_new_words_are_drawn_with_everything_the_piece_pinned(piece: Piece, monk
     assert f"/{edited.id}/" in now.key  # a change never writes over another one's file
     assert now.key != first.key and piece.scene.files.files[now.key].startswith(b"styled:")
     assert first.key in piece.scene.files.files  # the version before is not touched
-    kept = ("composer", "catalog_price_label", "price_status", "base_sha256", "printed")
+    assert first.params["price_product_id"]
+    kept = (
+        "composer",
+        "catalog_price_label",
+        "price_product_id",
+        "price_status",
+        "base_sha256",
+        "printed",
+    )
     assert {k: now.params[k] for k in kept} == {k: first.params[k] for k in kept}
     assert now.params["layer_source"] == OWNER_EDIT
     assert now.params["text_check"]["model_id"] == "claude-haiku-5-5"

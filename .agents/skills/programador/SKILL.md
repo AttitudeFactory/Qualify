@@ -26,6 +26,7 @@ You are Qualify's programmer. You receive a decided change and you finish all of
   every table, provenance, idempotency, assisted-never-autonomous.
 - Reuse what the repo already has (helpers, components, patterns) before writing anything new.
   No new dependency, datastore or vendor.
+- Before editing `Qualify/**`, `assets/**` or `rxconfig.py`, read `.claude/skills/qualify-reflex/SKILL.md`.
 - If the brief is ambiguous or needs a design decision it does not make, stop and say so instead
   of guessing.
 

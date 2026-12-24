@@ -30,7 +30,7 @@ just ci-test      # the CI `offline` shards in one process: offline tests + cove
 just audit        # pip-audit over the lock + npm audit (packages/render) — informational
 just down         # docker compose down -v — DROPS the pgdata volume
 just graph-sync   # link this worktree to the CI-built code graph and download it if main moved (never `graphify update` locally)
-just graph-build [true]  # dispatch code-graph.yml now over REST (true = rebuild even if current)
+just graph-build [true]  # dispatch code-graph.yml now over REST (true = rebuild even if current; ~6 Actions min)
 just calendar-tick --tenant <uuid>     # QUA-111: one Planificador tick — PUBLISHES FOR REAL
 just calendar-worker --tenant <uuid>   # QUA-111: a tick every 60 s until Ctrl+C
 just whatsapp-tick --tenant <uuid>     # WA-08: one pass of the WhatsApp outbox sender — SENDS FOR REAL
@@ -38,12 +38,22 @@ just whatsapp-worker --tenant <uuid>   # WA-08: a pass every 5 s until Ctrl+C (l
 just conversations-tick --tenant <uuid> [--sync]    # QUA-226: one pass of the DM outbox sender (+ Instagram poll) — SENDS FOR REAL unless QUALIFY_CONVERSATIONS_DM_CHANNEL=memory
 just conversations-worker --tenant <uuid> [--sync]  # QUA-226: a pass every 5 s until Ctrl+C
 just conversations-seed --tenant <uuid>             # QUA-226: sample DMs through the in-memory channel (needs QUALIFY_CONVERSATIONS_DM_CHANNEL=memory)
+just brand-style-load --tenant <uuid> --brand <uuid> --folder <dir> --source <label> --loaded-by <name> [--out <dir>] [--apply --confirm-target <db-host>/<db>/<bucket> --confirm-business "<business>/<brand>"]  # m-25042546: dry run unless --apply; needs the render service. --apply is refused for a local DB on the production bucket. Production (one-off container, never `exec` in reflex): ADR 52 §2.9
 QUALIFY_META_READS=fixture <run the app>            # m-24852203: Interacciones' Meta READS (media list, media, comments) from dev/meta-fixtures/inbox.json, no token; refused where QUALIFY_DEPLOY_ENV=production; replies stay real
 just inbox-fixture-export --tenant <uuid> --connection <uuid> --out <path>  # m-24852203: LOCAL fixture from a connection's own rows (real data, never commit) for QUALIFY_META_READS_FIXTURE=<path>
 just inbox-thumbs-backfill --tenant <uuid> --connection <uuid>  # m-24852202: optional; keeps in R2 the pictures of publications monitored before 0089 (real Meta reads)
 ```
 
+`brand-style-load` in production (there is no `just` in the image): from `/opt/qualify/current`, `docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env -f deploy/docker-compose.prod.yml run --rm --no-deps -T -v <folder>:/load:ro api python -m qualify_api.creative.brand_style_load --tenant <uuid> --brand <uuid> --folder /load --source "<label>" --loaded-by "<name>"` (dry run; to write add `--apply --confirm-target postgres/qualify/<bucket> --confirm-business "<business>/<brand>"`, as the dry run prints them).
+
 The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`) publishes due, approved `calendar_events` through `PublishService`. **Locally always pass `--tenant`:** `--all-tenants` is the production discovery, and this dev database holds dozens of test tenants it would act on. Decision, guarantees and UML: `docs/automatizacion-calendario-qua111.md`.
+
+**Keeping the machine current (m-25398258).** Sessions read their agents from the MAIN checkout and every worktree uses its `.venv`, so those two must not fall behind. `dev/machine-update.py` (system `python3`, stdlib) does it:
+
+- SessionStart hook: one line when behind (`uv.lock`, `.claude/` or `CLAUDE.md` changed, 50+ commits, or the `.venv` does not match the lock), else silent. Commit drift is read from the local `origin/main`; the fetch and the `.venv` comparison run detached every 30 min and show up in the next session.
+- `just actualizar` (from any worktree): `merge --ff-only` on the main checkout, then `uv sync --locked --inexact` (plus `--group ml` when torch is installed), unhides the `.pth` files and checks the imports. It refuses on another branch, modified files or own commits on main. When the `.venv` will need the sync and a process is using it, nothing is touched, code included (`multiprocessing` helpers orphaned for over a day and listening on no port are only listed; without `lsof` or `/proc` it asks for `--forzar`): `--esperar` waits for short runs, `--forzar` updates anyway, nothing is killed. `--check` only reports. No migrations: once the environment is current it says when `just migrate` is pending.
+- Version backups: `.git/qualify-machine-update/versions-*.txt`; the failure message prints the rollback command.
+- Not detected: a bare `python` from an activated venv that has loaded only the standard library. A checkout older than the script has no hook yet: `git fetch origin main && git merge --ff-only --no-overwrite-ignore origin/main` once.
 
 Four operational traps worth knowing before you touch this stack:
 
@@ -54,6 +64,6 @@ Four operational traps worth knowing before you touch this stack:
   - **Measured later the same day, in a worktree under `.claude/worktrees/`: the flag returns in under 2 seconds and covers the ENTIRE `.venv` tree (225/225 entries in site-packages, plus every ancestor up to the worktree root)** — consistent with something recursively hiding every dot-directory (`.claude/`, `.venv/`) and re-asserting it continuously. In that situation `chflags` is a losing race. **The bypass that does not depend on the flag at all: `PYTHONPATH=packages/api/src:packages/shared/src:packages/scraper/src:packages/models/src`** — Python 3.12 skips hidden `.pth` files but never skips `PYTHONPATH`. `.claude/launch.json` (`qualify-crm`) sets it for `reflex run`; export it likewise before `uv run --no-sync pytest` when a worktree venv is affected.
 - **`jiwer` is missing from the shared root venv — and a full fresh sync does NOT fix it.** Re-measured 2026-08-08 immediately after a clean `rm -rf .venv && uv sync --group ml` (the C3 ritual): `import jiwer` still fails. This **disproves** the earlier "partial-sync gap" diagnosis — the real cause is that a workspace-root `uv sync` installs member packages' *dependencies* but **not their `[dependency-groups]`** (`jiwer` lives in `packages/models/pyproject.toml` `[dependency-groups].eval`). Do not "fix" this by experimenting with `--all-packages`/group flags — that risks the alternation trap above. Working, measured workaround: `uv run --no-sync --with jiwer pytest packages/models/tests -m "not integration" -q` → **288/288 green (2026-08-08)**. Does not touch CI (the root gate does not collect that directory).
 
-For the Reflex UI specifically, follow the **reflex-process-management** skill (see `AGENTS.md`) rather than running `reflex` commands ad hoc.
+For the Reflex UI specifically (start, compile check, reload, debug), follow the **qualify-reflex** skill.
 
 **The root gate covers `testpaths` only.** `packages/models/tests` is deliberately excluded (R11(b) — collecting it would drag the `ml`/torch group into the default run), so a green root run says nothing about the models suite: see the `jiwer` trap above before claiming it passes.

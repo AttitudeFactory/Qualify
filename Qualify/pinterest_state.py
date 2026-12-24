@@ -10,6 +10,7 @@ import reflex as rx
 
 from . import pinterest_provider as provider
 from .auth_state import AuthState
+from .fresh_mark import fresh_mark, mark_field
 from .oauth_binding_js import bound_redirect
 from .pinterest_vm import BoardVM, PinVM, connect_notice, error_text
 from .tenant import tenant_uuid
@@ -41,7 +42,7 @@ class PinterestState(rx.State):
     _boards_next: str = ""
     _pins_next: str = ""
     _pin_pages: dict[str, str] = {}
-    _request: int = 0
+    _request: int = mark_field()
     _intent: tuple[str, ...] = ()
     _choice_actor: tuple[str, ...] = ()
     _pending_selection: bool = False
@@ -76,7 +77,7 @@ class PinterestState(rx.State):
         self._boards_next = self._pins_next = ""
         self._pin_pages = {}
         self._pending_selection = False
-        self._request += 1
+        self._request = fresh_mark()
 
     async def _current(self, owner: str, request: int, actor: tuple[str, ...]) -> bool:
         auth = await self.get_state(AuthState)
@@ -118,7 +119,7 @@ class PinterestState(rx.State):
             self.loading = True
             self.error = ""
             self.load_failed = False
-            self._request += 1
+            self._request = fresh_mark()
             request = self._request
             params = dict(self.router.url.query_parameters)
             if str(params.get("platform", "")) == "pinterest":
@@ -164,7 +165,7 @@ class PinterestState(rx.State):
             owner = auth.session_tenant_id
             actor = self._auth_context(auth)
             auth_user_id = auth._auth_user_id
-            self._request += 1
+            self._request = fresh_mark()
             request = self._request
         tenant = tenant_uuid(owner)
         if tenant is None:
@@ -197,7 +198,7 @@ class PinterestState(rx.State):
             owner = auth.session_tenant_id
             actor = self._auth_context(auth)
             auth_user_id = auth._auth_user_id
-            self._request += 1
+            self._request = fresh_mark()
             request = self._request
         tenant = tenant_uuid(owner)
         if tenant is None:
@@ -252,7 +253,7 @@ class PinterestState(rx.State):
         if not self._pending_selection:
             self.selected_id = ""
         self._pending_selection = False
-        self._request += 1
+        self._request = fresh_mark()
         self.opened = True
         self.loading = False
         self.error = ""
@@ -289,7 +290,7 @@ class PinterestState(rx.State):
         self._intent = ()
         self.selected_id = ""
         self.error = ""
-        self._request += 1
+        self._request = fresh_mark()
         self.loading = False
 
     @rx.event
@@ -306,7 +307,7 @@ class PinterestState(rx.State):
             auth = await self.get_state(AuthState)
             owner = auth.session_tenant_id
             actor = self._auth_context(auth)
-            self._request += 1
+            self._request = fresh_mark()
             request = self._request
             cursor = self._boards_next if more else ""
             self.loading = True
@@ -339,7 +340,7 @@ class PinterestState(rx.State):
             if not isinstance(board_id, str):
                 return
             if board_id == "" and not self.importing:
-                self._request += 1
+                self._request = fresh_mark()
                 self.board_id = self.board_name = self.selected_id = ""
                 self.pin_items = []
                 self._pin_pages = {}
@@ -349,7 +350,7 @@ class PinterestState(rx.State):
             board = next((board for board in self.board_items if board.id == board_id), None)
             if board is None or self.importing:
                 return
-            self._request += 1
+            self._request = fresh_mark()
             self.board_id, self.board_name = board.id, board.name
             self.pin_items = []
             self._pin_pages = {}
@@ -368,7 +369,7 @@ class PinterestState(rx.State):
             auth = await self.get_state(AuthState)
             owner = auth.session_tenant_id
             actor = self._auth_context(auth)
-            self._request += 1
+            self._request = fresh_mark()
             request = self._request
             board_id = self.board_id
             cursor = self._pins_next if more else ""
@@ -434,7 +435,7 @@ class PinterestState(rx.State):
                 self.error = _NO_SESSION
                 return
             media_snapshot = creative._pinterest_media_snapshot(target)
-            self._request += 1
+            self._request = fresh_mark()
             request = self._request
             board_id = self.board_id
             cursor = self._pin_pages.get(pin_id, "")

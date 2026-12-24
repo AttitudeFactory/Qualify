@@ -1,6 +1,7 @@
 """The old-data warning outside «Datos de tu negocio» (m-25042561): «Tu semana» and «Revisar
-publicación». It only warns, it never blocks an approval. Same rule as the other notices
-(`qualify_api.business_info.stale`); nothing is read with `QUALIFY_BRAND_STYLE` off.
+publicación», there until the piece goes out (m-25398007). It only warns, it never blocks an
+approval. Same rule as the other notices (`qualify_api.business_info.stale`); nothing is read
+with `QUALIFY_BRAND_STYLE` off.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from qualify_api.creative.brand_style_switch import brand_style_enabled
 
 from . import data_post_vm as data_vm
 from .auth_state import AuthState
+from .catalog_vm import can_create_with_product, create_with_product_href
 from .creative_provider import default_brand_id
 from .creative_state import CreativeState
 from .planner_provider import tenant_timezone
@@ -41,6 +43,7 @@ ROW_LABELS = {
     "contact": "Tu contacto",
     "website": "Tu página web",
     "products": "Tus productos",
+    "price": "El precio de un producto",
 }
 SEVERAL_LABEL = "Varios datos"
 _BIG = {"size": "3", "min_height": T.TAP}
@@ -87,6 +90,39 @@ def review_text(piece: StalePiece) -> str:
     return f"{text} Puedes crear una nueva con los datos de hoy y descartar esta."
 
 
+def _new_price_product(piece: StalePiece) -> UUID | None:
+    """The product to make today's piece with: only when its price is all that is old and
+    the Galería button would be on."""
+    if piece.kinds != {"price"} or not can_create_with_product(piece.remake_photos):
+        return None
+    return piece.remake_product
+
+
+def approved_text(piece: StalePiece) -> str:
+    """The same warning once the piece is approved or scheduled and has not gone out."""
+    several = len(piece.kinds) > 1
+    shown = data_vm.SEVERAL_OLD if several else data_vm.OLD_DATA[next(iter(piece.kinds))]
+    scheduled = piece.where == "week"
+    then = "Está programada y va a salir así." if scheduled else "Si la publicas, sale así."
+    text = f"La imagen muestra {shown}. {then}"
+    if piece.from_data:
+        today = "los datos de hoy"
+    elif _new_price_product(piece):
+        today = "el precio de hoy"
+    else:
+        # this screen discards nothing approved: it says where that is done
+        where = "cancélala en Tu semana" if scheduled else "descártala en Aprobados"
+        return f"{text} Si no la quieres así, {where}."
+    instead = "cancelar esta en Tu semana" if scheduled else "descartar esta en Aprobados"
+    return f"{text} Puedes crear una nueva con {today} y {instead}."
+
+
+def approved_href(piece: StalePiece) -> str:
+    """«Crear una nueva» once approved: for an old price, as the product's Galería button."""
+    product = _new_price_product(piece)
+    return create_with_product_href(str(product)) if product else new_href(piece)
+
+
 def new_href(piece: StalePiece) -> str:
     """Where «Crear una nueva» leads ("" = the piece was not made from the data)."""
     if not piece.from_data:
@@ -117,7 +153,9 @@ class StaleNoticeState(rx.State):
     #: the piece the review's warning is about
     piece_id: str = ""
     piece_text: str = ""
+    piece_approved_text: str = ""
     piece_href: str = ""
+    piece_approved_href: str = ""
 
     @rx.var
     def week_notice(self) -> str:
@@ -160,7 +198,8 @@ class StaleNoticeState(rx.State):
     @rx.event(background=True)
     async def load_piece(self) -> None:
         async with self:
-            self.piece_id = self.piece_text = self.piece_href = ""
+            self.piece_id = self.piece_text = self.piece_approved_text = ""
+            self.piece_href = self.piece_approved_href = ""
             raw = str(getattr(self, "draft_id", ""))
         try:
             draft_id = UUID(raw)
@@ -171,6 +210,8 @@ class StaleNoticeState(rx.State):
             if piece is not None and str(getattr(self, "draft_id", "")) == raw:
                 self.piece_id = str(draft_id)
                 self.piece_text, self.piece_href = review_text(piece), new_href(piece)
+                self.piece_approved_text = approved_text(piece)
+                self.piece_approved_href = approved_href(piece)
 
 
 S = StaleNoticeState
@@ -231,20 +272,29 @@ def week_notice() -> rx.Component:
     )
 
 
-def review_notice() -> rx.Component:
-    """Before «Aprobar», while the piece waits for approval."""
+def _notice(shown_now: rx.Var[bool], text: rx.Var[str], href: rx.Var[str]) -> rx.Component:
     return rx.cond(
-        (S.piece_text != "")
-        & (S.piece_id == CreativeState.draft.draft_id)
-        & (CreativeState.draft.status == "generated"),
+        (S.piece_text != "") & (S.piece_id == CreativeState.draft.draft_id) & shown_now,
         rx.vstack(
-            callout(S.piece_text, "warn"),
+            callout(text, "warn"),
             rx.cond(
-                S.piece_href != "",
-                button_link(CREATE_NEW, href=S.piece_href, variant="soft", **_BIG),
+                href != "",
+                button_link(CREATE_NEW, href=href, variant="soft", **_BIG),
             ),
             spacing="2",
             width="100%",
             align_items="start",
         ),
     )
+
+
+def review_notice() -> rx.Component:
+    """While the piece waits for approval: before «Aprobar»."""
+    return _notice(CreativeState.draft.status == "generated", S.piece_text, S.piece_href)
+
+
+def approved_notice() -> rx.Component:
+    """Approved or scheduled and not gone out: at the top, in view on entering."""
+    status = CreativeState.draft.status
+    waiting = (status == "approved") | (status == "staged")
+    return _notice(waiting, S.piece_approved_text, S.piece_approved_href)

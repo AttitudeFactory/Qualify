@@ -219,7 +219,7 @@ def test_publications_kept_open_on_a_kind_change_read_the_sounds(server: dict[st
     before = state._clip_ref_sounds_epoch
     events = CreativeState.set_clip_ref_kind.fn(state, "audio")
     assert state.clip_ref_source == vm.SRC_PIECES
-    assert len(events) == 1 and state._clip_ref_sounds_epoch == before + 1
+    assert len(events) == 1 and state._clip_ref_sounds_epoch != before
 
 
 # -- the rows --------------------------------------------------------------------------

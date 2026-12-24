@@ -96,8 +96,7 @@ class ClipPartsWaitState(rx.State):
     chosen_mode: str = ""
     _initial: list[str] = []
     _all_keys: list[str] = []
-    #: New each time the screen starts over: an answer from before never lands on it. Never
-    #: a counter: a logout's `reset()` would rewind it and hand out an old value again.
+    #: New each time the screen starts over: an answer from before never lands on it.
     _screen: str = ""
     #: One poll at a time: a new one (or an action, or `leave`) writes a new token.
     _token: str = ""

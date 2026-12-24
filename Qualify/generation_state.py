@@ -91,8 +91,7 @@ class GenerationState(rx.State):
             owns_loop = not alive
             loop_id = ""
             if owns_loop:
-                # never a counter: a logout resets it, and a loop started before the
-                # reset must not mistake a new one for itself
+                # a new value per loop, so one loop is never taken for another
                 loop_id = uuid4().hex
                 self._loop_id = loop_id
                 self._loop_beat = time.time()

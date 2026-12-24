@@ -60,7 +60,7 @@ Corollary, from the same ledger: leads repeatedly caught teammates reporting com
 To append a timestamped finding to the current sprint-state file without hand-formatting it:
 
 ```bash
-uv run .agents/skills/durable-findings/scripts/record_finding.py \
+uv run .claude/skills/durable-findings/scripts/record_finding.py \
   --file .claude/sprint-state-2026-07-26-c04-inflight.md \
   --agent pipeline \
   --title "Meta soft-404 on /documentation/graph-api/*" \

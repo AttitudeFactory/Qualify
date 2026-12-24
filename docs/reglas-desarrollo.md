@@ -6,7 +6,7 @@ Para toda persona o agente que escribe código en este repositorio, con cualquie
 
 Si un documento y el código no coinciden, manda el código. Avisa de la diferencia o corrígela en el mismo PR.
 
-**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env` y activa ahí `QUALIFY_AUTH_FAKE=1` y `QUALIFY_SIGNUP_OPEN=1` (entrar sin Supabase ni invitación; nunca en producción) y `QUALIFY_CALENDAR_WORKER=off` (si no, la app publica de verdad lo programado). Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Crea tu usuario en `http://localhost:3000/registro`. Trampas conocidas: `qualify-dev-env`.
+**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env` y activa ahí `QUALIFY_AUTH_FAKE=1` y `QUALIFY_SIGNUP_OPEN=1` (entrar sin Supabase ni invitación; nunca en producción). El worker del calendario viene apagado; `QUALIFY_CALENDAR_WORKER=embedded` hace que la app publique de verdad lo programado. Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Crea tu usuario en `http://localhost:3000/registro`. Trampas conocidas: `qualify-dev-env`. Antes de tocar pantallas, lee la guía `qualify-reflex` (`.claude/skills/qualify-reflex/SKILL.md`): viene con el repositorio y no hay que instalar nada.
 
 **Qué es una skill.** Los nombres como `qualify-pr` son guías de procedimiento en `.claude/skills/<nombre>/SKILL.md`. Si no usas una herramienta de IA, ábrelas como cualquier documento.
 
@@ -40,7 +40,7 @@ graph TD
 | Generación de imagen, video, voz y precios | `packages/creative/`; la composición, en `packages/render/` |
 | Producción, CI y servicios locales | `deploy/`, `.github/`, `infra/`, `docker-compose.yml` |
 
-**No existen, aunque documentos antiguos los dibujen:** Celery, colas en Redis, LangGraph, ClickHouse, n8n, una tabla `agent_runs` ni un servidor MCP propio. Redis solo guarda datos que se pueden perder.
+**No existen, aunque documentos antiguos los dibujen:** Celery, colas en Redis, LangGraph, ClickHouse, n8n, una tabla `agent_runs` ni un servidor MCP propio. Redis solo guarda datos que se pueden perder. Celery con LangGraph (ADR 2) y los eventos de dominio entre módulos (ADR 6) siguen como objetivo (fundador, 2026-12-23); hasta que se construyan vale la regla actual (workers sobre Postgres y llamar al servicio del otro módulo), y nadie empieza Celery, LangGraph ni un bus de eventos sin ticket y la decisión del fundador.
 
 Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes copiar están en [`.claude/rules/arquitectura.md`](../.claude/rules/arquitectura.md). Léelo antes de tocar `packages/` o `migrations/`. Claude Code lo carga solo; con otra herramienta, ábrelo tú. Las decisiones y sus razones están en [`arquitectura.md`](arquitectura.md) §6.
 
@@ -56,7 +56,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 8. **Reserva el gasto antes de una llamada pagada** y sácala de la petición del usuario.
 9. **Prueba cada cambio de comportamiento.** Las pruebas normales corren sin internet. Marca `db` las que usan Postgres o Redis e `integration` las que salen a la red.
 10. **Pon tipos en todas las firmas** y deja `just ci-lint` limpio.
-11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno.
+11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno. Para ponerte al día (código de la copia principal y su `.venv`) usa `just actualizar`; al abrir una sesión de Claude Code se te avisa cuando hace falta. No corre migraciones; si llegan nuevas, te pide `just migrate`.
 12. **Respeta los idiomas:** código, commits y skills en inglés; `docs/` y `README.md` en español; textos para clientes en español claro (`qualify-copy-es`).
 13. **No agregues base de datos, servicio, lenguaje ni proveedor** sin una tabla de opciones y la decisión del fundador.
 
@@ -70,7 +70,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 4. **Comprobación local:** `just ci-lint` y las pruebas de lo que tocaste. Si cambió SQL, también `just test-db`. La suite completa corre en el CI del PR.
 5. **Dos revisiones antes de abrir el PR:** código (`review-agent`) y experiencia (`ux-designer`). Las hace alguien distinto del autor. Son obligatorias aunque `just merge` no las compruebe; anota el resultado en el PR. Si no usas agentes, pídelas a otra persona del equipo con las guías `review-agent` y `qualify-ux`.
 6. **PR** con el id del ticket en la rama, en el título y como `Resolves m-<id>`. Dice qué cambia, por qué, cómo comprobarlo y qué hay que preparar antes del merge.
-7. **Merge** con `just merge <pr>`, CI en verde y ticket actualizado. Trata todo merge como un despliegue: si queda algo por preparar, espera.
+7. **Merge** con `just merge <pr>`, CI en verde y ticket actualizado. La receta corre además las pruebas de arquitectura sobre el PR combinado con `main`; antes de abrir el PR puedes hacerlo con `git fetch origin && just architecture-guard origin/main..HEAD`. Trata todo merge como un despliegue: si queda algo por preparar, espera.
 8. **Despliegue** por los caminos documentados y comprobación con `just deploy-status qualify-prod`.
 
 Un PR que solo cambia documentos sigue un camino corto: `qualify-docs-pr`.
@@ -83,7 +83,7 @@ Un PR que solo cambia documentos sigue un camino corto: `qualify-docs-pr`.
 | Hacer merge con CI en verde | Secretos nuevos o cambiados en producción |
 | Desplegar por el camino documentado y verificar | Volver a una versión anterior, restaurar un respaldo, borrar datos, tocar el proxy compartido o reiniciar fuera de un despliegue |
 
-Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas; `.claude/skills/` es la fuente única: si una skill está en las dos y difiere, vale esa.
+Fuentes: `qualify-pr` (del cambio al merge), `qualify-prod-ops` (producción), `qualify-lead` (a qué agente se le pide cada cosa) y [`equipo-agentes.md`](equipo-agentes.md) (quién cuida cada ruta). Las skills están en `.claude/skills/` para Claude Code y en `.agents/skills/` para las demás herramientas. `.claude/skills/` es la fuente única de las skills compartidas: edita ahí, corre `just agents-sync` y sube también la copia generada. Los roles se editan en `.agents/skills/` ([`equipo-agentes.md`](equipo-agentes.md)). El CI falla si algo quedó sin regenerar.
 
 ## 4. Hacia un equipo agéntico
 
@@ -106,7 +106,6 @@ Cada «hoy» se comprobó en el repositorio el 2026-12-23. El fundador aprobó l
 
 | Hoy | Siguiente paso | Cómo sabremos que está hecho |
 |---|---|---|
-| Las skills existen dos veces: 15 de las 34 comunes difieren y `qualify-docs-pr` falta en `.agents/skills/` | **Aprobado, m-25397975.** `.claude/skills/` es la fuente única; la otra copia se genera | Una comprobación en CI falla si las copias difieren |
-| `infra/agents/sync.py` solo genera los adaptadores de Codex y ningún flujo de CI lo corre | Cubrir también OpenCode y correr `--check` en CI | Cambiar un rol sin regenerar falla en CI |
+| `infra/agents/sync.py` genera los adaptadores de Codex, no los de OpenCode | Cubrir también OpenCode | Cambiar un rol sin regenerar su adaptador de OpenCode falla en CI |
 | `CLAUDE.md` y `AGENTS.md` repiten reglas a mano | Dejar en cada uno lo propio de la herramienta y enlazar lo común | Cada regla común está escrita en un solo lugar |
 | Las pruebas de navegador (`just e2e`) no corren en CI | Elegir un grupo pequeño y estable, con su costo en minutos | Ese grupo aparece como comprobación en cada PR de pantallas |

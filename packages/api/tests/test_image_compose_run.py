@@ -932,6 +932,7 @@ def test_review1_a_changed_price_prints_today_s_label_and_records_both() -> None
         "price_status": "changed",
         "brief_price_line": "$12.000",
         "catalog_price_label": "$13.500",
+        "price_shared": "",
     }
 
 

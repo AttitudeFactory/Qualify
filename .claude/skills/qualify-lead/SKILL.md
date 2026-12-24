@@ -15,6 +15,12 @@ builds, wide searches), to a subagent** on the model the table below gives — S
 decided code, Haiku for reads, Opus only where a design decision is still open. The main thread
 keeps only conclusions.
 
+The model and tool names in this skill are Claude Code's. In another client (Codex, OpenCode):
+inherit the session's model and provider unless the user chose another supported one; use its
+follow-up tool where this says `SendMessage`; give a generic subagent the path of the role,
+`.agents/skills/<role>/SKILL.md`, and require it to read it and its required skills before
+acting; if the client cannot delegate, apply the role in the current thread and say so.
+
 **Preflight, once per session, before the first delegation.** Check that `programador` and
 `lector` appear in the Agent tool's list of types. Claude Code loads `.claude/agents/` and
 `.claude/skills/` from the checkout the session started in. On 2026-12-20 the main checkout
@@ -118,7 +124,7 @@ verdict and the failing lines, never the full log.
 - **Ledger at close, every delegating session — part of the synthesis, not optional.** Before
   writing the synthesis (§4), append one row per delegated subagent to
   `.claude/compass-sage/ledger.md`. Start the note with
-  `model=<opus|sonnet|haiku>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
+  `model=<opus|sonnet|haiku; in another client, the model it ran on>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
   scan the last ~30 rows, and in the synthesis name any trigger that crossed:
   the same agent `partial`/`failure` on the same subtask ≥2× → SAGE rebalance; `improvised` (or a
   note saying «COMPASS candidate») ≥2× for the same procedure → COMPASS. Act on it, or log that

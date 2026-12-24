@@ -96,6 +96,7 @@ from .catalog_group_vm import (
 from .catalog_order_vm import order_href
 from .catalog_provider import business_currency, uncategorized_notice
 from .catalog_state import CatalogState
+from .fresh_mark import fresh_mark, mark_field
 from .nav_url import flow_param, uuid_param, with_query
 from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
@@ -645,7 +646,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
     _suggest_last: dict[str, str] = {}
     # Bumped whenever the editor loads another menu/version or number: a call in flight
     # that started under an older epoch settles without touching the new editor.
-    _suggest_epoch: int = 0
+    _suggest_epoch: int = mark_field()
     # The proposal under review, as plain JSON (see `fact_rows` / `product_rows`).
     _import_facts: list[dict[str, str]] = []
     _import_products: list[dict[str, str]] = []
@@ -655,7 +656,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
     _import_currency: str = ""  # the business's own, for a price without one
     _import_staged: str = ""  # the uploaded file, in a private temp file until read
     # Bumped by «Cancelar» / closing: a read in flight settles without reaching the screen.
-    _import_epoch: int = 0
+    _import_epoch: int = mark_field()
 
     # ==================================================================================
     # Computed vars
@@ -1852,7 +1853,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         self.suggest_notice = ""
         # `suggest_busy` stays: a call in flight still holds it until it settles (one
         # paid call at a time); its result is discarded by the epoch.
-        self._suggest_epoch += 1
+        self._suggest_epoch = fresh_mark()
 
     def _settle(self, epoch: int) -> bool:
         """Free the one-at-a-time slot; True when the result still belongs on screen."""
@@ -2237,7 +2238,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         self._import_label = ""
         self._import_added = []
         self._import_currency = ""
-        self._import_epoch += 1
+        self._import_epoch = fresh_mark()
         if not self.import_adding:
             self._discard_staged()
 

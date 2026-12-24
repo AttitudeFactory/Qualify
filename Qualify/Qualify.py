@@ -212,12 +212,11 @@ app = QualifyApp(
 )
 
 
-# QUA-111: the calendar worker runs INSIDE the backend process, so a running app means
-# scheduled posts get published — nobody has to remember a separate command. By default
-# it serves every tenant with a connected account, discovered on each tick (no per-tenant
-# config); `qualify_api.planner.embedded` documents the optional overrides. Several
-# backend processes, or the app plus a CLI worker, are safe together (claim + locks +
-# idempotency).
+# QUA-111: with QUALIFY_CALENDAR_WORKER=embedded the calendar worker runs INSIDE the
+# backend process and publishes for real; it is off unless set (m-25398449). Unless
+# restricted, it serves every tenant with a connected account, discovered on each tick;
+# `qualify_api.planner.embedded` documents the settings. Several backend processes, or the
+# app plus a CLI worker, are safe together (claim + locks + idempotency).
 @app.register_lifespan_task
 @contextlib.asynccontextmanager
 async def calendar_worker_lifespan():

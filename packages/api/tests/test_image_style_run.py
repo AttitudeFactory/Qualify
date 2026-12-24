@@ -45,6 +45,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     NAME_REASONS,
     NOTHING_TO_TELL_TEXT,
     kept_step,
+    left_out_notices,
 )
 from qualify_api.creative.media import MediaOutcome, MediaUsage, TextStyle
 from qualify_api.creative.pipeline import CheckpointRouter
@@ -351,7 +352,7 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     assert (layer.layout_id, layer.layout_version) == ("product_hero", 1)
     assert layer.style_version_id == version.version_id
     assert (layer.recipe_variant_id, layer.recipe_library_version) == ("product_hero.side", 2)
-    assert layer.prompt_version == "capa-estilo-v13" and layer.model_id == "claude-sonnet-5-6"
+    assert layer.prompt_version == "capa-estilo-v14" and layer.model_id == "claude-sonnet-5-6"
     assert write.model_id == SEEDREAM_MODEL  # the photo's, not the text's
     # the price is the catalog's, whole; the photo and the logo are named by their bytes
     drawn = scene.still.requests[0].content
@@ -365,6 +366,52 @@ def test_a_new_image_is_drawn_with_the_style_and_keeps_every_pin(monkeypatch) ->
     # the choice and its check are booked with the piece
     models = [u.model_id for u in outcome.usage]
     assert models.count("claude-sonnet-5-6") == models.count("claude-haiku-5-5") == 1
+
+
+def _priced_style(fmt: str) -> tuple[Any, ...]:
+    """A ported style that prints a price in `fmt`, the writer's answer for it and its render."""
+    blocks = [
+        {"type": "product", "box": [0.1, 0.45, 0.8, 0.4]},
+        {
+            "type": "text_stack",
+            "box": [0.08, 0.15, 0.84, 0.28],
+            "items": [
+                {"type": "headline", "slot": "product.title", "size": 120},
+                {"type": "price", "slot": "product.price", "size": 110},
+            ],
+        },
+    ]
+    style = _ported(product_hero={"format": fmt, "blocks": blocks})
+    answer = {k: HERO[k] for k in ("receta", "product__title")}
+    return Context(style), _response(answer), Still({"layout": None})
+
+
+@pytest.mark.parametrize("made", ["a post", "a story", "another version", "with the owner's photo"])
+def test_a_styled_image_keeps_whose_price_it_prints(monkeypatch, made: str) -> None:
+    if made == "a story":
+        context, answer, still = _priced_style("9:16")
+        brief = flyer(ContentFormat.STORY_9_16)
+        scene = Scene(monkeypatch, answer, context=context, still=still, brief=brief)
+    else:
+        brief = _my_photo() if made == "with the owner's photo" else flyer()
+        scene = Scene(monkeypatch, brief=brief)
+    [write] = scene.make(revision=2 if made == "another version" else 1).media
+    assert write.params["composer"] == "brand_still"
+    assert write.params["price_product_id"] == str(CHAIR.product_id)
+
+
+@pytest.mark.parametrize("why", ["no price", "one of several products"])
+def test_a_styled_image_names_no_product_it_does_not_know(monkeypatch, why: str) -> None:
+    twin = replace(CHAIR, product_id=UUID(int=5))
+    scene = Scene(
+        monkeypatch,
+        products=(CHAIR, twin) if why == "one of several products" else (CHAIR,),
+        brief=flyer(price_line="") if why == "no price" else flyer(),
+    )
+    [write] = scene.make().media
+    assert write.params["composer"] == "brand_still"
+    assert bool(write.params["catalog_price_label"]) is (why != "no price")
+    assert "price_product_id" not in write.params
 
 
 def test_the_piece_keeps_why_each_text_was_left_out(monkeypatch) -> None:
@@ -882,12 +929,21 @@ def test_a_warning_typed_for_a_product_is_never_lost_without_a_word(monkeypatch,
     a brief that does not say who wrote its topic."""
     long = f"{KIDS[:-1]}, {'ni cerca del fuego ni de la estufa, ' * 5}nunca."
     source = {"topic_typed": None if unsure else (long,)}
-    for warns, code in ((_warned, "warning_left_out"), (_reader_only, "texts_refused")):
-        scene = Scene(monkeypatch, *([_response(copy.deepcopy(HERO))] * 2))
-        scene.brief = _typed(topic=long, **source)
-        scene.claude.client.labels = warns
-        outcome = scene.make()
-        assert _generic(outcome) and _missed(outcome) == code
+    scene = Scene(monkeypatch, *([_response(copy.deepcopy(HERO))] * 2))
+    scene.brief = _typed(topic=long, **source)
+    scene.claude.client.labels = _warned
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == "warning_left_out"
+    # private for one of the two: the style stays, and the sentence is quoted
+    scene = Scene(monkeypatch, *([_response(copy.deepcopy(HERO))] * 2))
+    scene.brief = _typed(topic=long, **source)
+    scene.claude.client.labels = lambda text, who: (
+        _reader_only(text, who) if "estufa" in text else a_label()
+    )
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert "estufa" not in str(scene.still.requests[0].content)
+    assert "estufa" in left_out_notices(outcome.media)[0]
 
 
 def _reader_only(_text: str, who: str) -> dict[str, Any]:
@@ -1107,7 +1163,7 @@ def test_a_drawing_with_small_text_is_written_once_more(monkeypatch) -> None:
     outcome = scene.make()
     [write] = outcome.media
     assert write.params["composer"] == "brand_still"
-    assert write.layer.prompt_version == "capa-estilo-v13+reescritura"
+    assert write.layer.prompt_version == "capa-estilo-v14+reescritura"
     assert "shrank" in scene.claude.requests[1].base.rewrite_note
     assert scene.still.requests[1].content["product"]["title"] == "Silla|Nogal"
 

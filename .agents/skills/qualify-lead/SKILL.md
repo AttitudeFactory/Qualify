@@ -11,27 +11,46 @@ Load `qualify-context` first if it is not loaded.
 ## 1. The delegation rule (founder, 2026-10-22)
 
 **Always send code generation, and any task that produces a lot of output (test runs, CI logs,
-builds, wide searches), to a subagent** with the appropriate role. Inherit the active session's
-model/provider unless the user selected another supported model. Claude aliases apply only in
-Claude Code. If the client cannot delegate, apply the role in the current thread and disclose
-that limitation. The main thread keeps only conclusions.
+builds, wide searches), to a subagent** on the model the table below gives — Sonnet for
+decided code, Haiku for reads, Opus only where a design decision is still open. The main thread
+keeps only conclusions.
 
-| Work | Send to |
-|---|---|
-| **Any decided code change** (code, tests, docs it touches) — the default for writing code (founder, 2026-12-03) | `programador` |
-| **Any read beyond a short read of a file you are about to edit**: where/how/who calls, several files, docs, long logs | `lector` |
-| Backend code: `packages/api` (not creative), `shared`, `scraper`, migrations, workers | `backend-engineer` |
-| Generator, Brand Kit, catalog, stock, Canva, `packages/render` | `creative-engineer` |
-| Screens under `Qualify/`, design system, E2E | `reflex-ui-engineer` |
-| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR except documentation-only ones (`qualify-docs-pr`; `qualify-pr` step 5) | `ux-designer` |
-| `deploy/`, `.github/`, `infra/`, compose, `justfile`, production questions | `platform-engineer` |
-| Evals, golden sets, model/vendor tests, `packages/models` | `data-scientist-fde` |
-| Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` |
-| Market research (name the mode: oferta / vector / demanda) | `market-analyst` |
-| A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 |
-| Targeted tests for the change / read a CI run / read long logs — verdict only | the client's general-purpose worker |
-| **Full regression gate** | the PR's CI `test` job (Linux), read by the client's general-purpose worker — not a local full-suite run |
-| Find where something is across many files | `lector` (the client's exploration agent only as a fallback) |
+The model and tool names in this skill are Claude Code's. In another client (Codex, OpenCode):
+inherit the session's model and provider unless the user chose another supported one; use its
+follow-up tool where this says `SendMessage`; give a generic subagent the path of the role,
+`.agents/skills/<role>/SKILL.md`, and require it to read it and its required skills before
+acting; if the client cannot delegate, apply the role in the current thread and say so.
+
+**Preflight, once per session, before the first delegation.** Check that `programador` and
+`lector` appear in the Agent tool's list of types. Claude Code loads `.claude/agents/` and
+`.claude/skills/` from the checkout the session started in. On 2026-12-20 the main checkout
+`~/dev/Qualify` sat on a 2026-10-28 feature branch, 2,692 commits behind `origin/main`, so
+neither agent existed and this skill was the stale October copy (ledger, 2026-12-20). If they
+are missing:
+- tell the founder in one line («la sesión cargó agentes de un checkout desactualizado»);
+- **fall back without losing the model**: decided code → `general-purpose` with `model: sonnet`;
+  reads → `general-purpose` with `model: haiku` (or `Explore`). Start the brief with «Follow
+  `.claude/agents/<programador|lector>.md` as your charter». Both were verified on 2026-12-20
+  (`claude-sonnet-5-5`, `claude-haiku-5-5`);
+- never fall back to an Opus area agent just because it is the type on the list.
+
+| Work | Send to | Model |
+|---|---|---|
+| **Any decided code change** (code, tests, docs it touches) — the default for writing code (founder, 2026-12-03) | `programador` | sonnet |
+| **Any read beyond a short read of a file you are about to edit**: where/how/who calls, several files, docs, long logs | `lector` | haiku |
+| Backend code: `packages/api` (not creative), `shared`, `scraper`, migrations, workers | `backend-engineer` | opus |
+| Generator, Brand Kit, catalog, stock, Canva, `packages/render` | `creative-engineer` | opus |
+| Screens under `Qualify/`, design system, E2E | `reflex-ui-engineer` | opus |
+| UX only: client profile, user research, flow mockups, critique of a screen; the mandatory local review before opening any PR except documentation-only ones (`qualify-docs-pr`; `qualify-pr` step 5) | `ux-designer` | opus |
+| `deploy/`, `.github/`, `infra/`, compose, `justfile`, production questions | `platform-engineer` | opus |
+| Evals, golden sets, model/vendor tests, `packages/models` | `data-scientist-fde` | opus |
+| Architecture, schema design, ADRs, Meta constraints, docs↔code audit | `principal-architect` | opus |
+| Market research (name the mode: oferta / vector / demanda) | `market-analyst` | sonnet |
+| A business-technical decision for the founder (price, plan content or limits, margin, build-vs-buy with business impact) | main thread runs `qualify-business-decisions`; evidence fans out to market-analyst / datasci / architect per its step 3 | — |
+| Independent code review of the final diff (`qualify-pr` step 5) | `revisor` | opus |
+| Targeted tests for the change / read a CI run / read long logs — verdict only | `general-purpose` with `model: sonnet` (or `haiku` for plain log reading) | — |
+| **Full regression gate** | the PR's CI `test` job (Linux), read by `general-purpose` with `model: haiku` — not a local full-suite run | — |
+| Find where something is across many files | `lector` (`Explore` only as the fallback above) | — |
 
 Full-suite runs moved to CI (SAGE rebalance, 2026-12-20): the local «validation worker» was
 `partial` on the same subtask twice, 2026-11-06 (stalled at 15 %, memory-harness failures, no
@@ -42,21 +61,25 @@ as «Linux verification pending». Locally, run only the tests for the change.
 *is there a design decision still open?* (a new module, table or schema change; a contract
 between modules; a flow or behaviour nobody has specified; a choice between options that the
 founder or an ADR has not made).
-- **No** → `programador` (code) or `lector` (read), whatever area the files belong to.
-- **Yes** → the area role for that path settles the design and may write the code in the same
-  brief; or settle it first, then hand the decided change to `programador`.
+- **No** → `programador` (code) or `lector` (read), whatever area the files belong to. A bug fix
+  with a known cause, a regression the CI named, a field added to a decided contract, metadata,
+  copy, a test for existing behaviour: all **no**.
+- **Yes** → the area agent (Opus) for that path settles the design, and in the same brief may
+  write the code; or settle it first, then hand the decided change to `programador`.
 - **Not sure** → `programador`, whose charter makes it stop and report a decision it cannot make.
+  An escalation costs one round trip; Opus on decided work costs that on every turn.
 
 Write the answer in the brief («Diseño: ninguno, decidido en …» / «Diseño abierto: …») and in
-the ledger row (§5).
-
-Native client adapters load `.agents/skills/<role>/SKILL.md`. When spawning a generic worker,
-include that path and require it to read the role and its required skills before acting.
-Use the client's follow-up/message tool to resume an agent (`SendMessage` in Claude Code).
+the ledger row (§5). Why: of the 29 ledger rows from 2026-10-25 to 2026-11-13, 8 were Opus
+area agents doing work with no open design (2026-10-30 selection/preview; 2026-11-06 ×5 SEO
+metadata, regression fix, alias registration, origin decoupling, post-deploy verification — a
+read; 2026-11-09 Pinterest reference; 2026-11-13 Caddy matcher), and 0 rows show a Sonnet or
+Haiku agent having to escalate (none of them existed before 2026-12-03). That is a
+classification from one-line notes, so treat it as `[H]` until rows carry the field.
 
 Small things stay in the main thread: answering from what is already loaded, a one-line config
 or doc edit, and a short targeted read (one known path, under ~200 lines) of a file you are about
-to edit or review.
+to edit or review — delegating that costs more tokens than it saves.
 
 ## 2. Writing the brief
 
@@ -72,10 +95,10 @@ verdict and the failing lines, never the full log.
   of paths (ownership in `docs/equipo-agentes.md`). Two subagents never edit the same file.
 - Dependent work runs in order (migration → service → screen); pass the previous result, or its
   file paths, in the next brief.
-- Do not assume subagents can talk to each other. To make them challenge each other, give the second one
+- Subagents cannot talk to each other. To make them challenge each other, give the second one
   the first one's output (or file) and ask it to find what is wrong. To continue a subagent,
-  use the client's follow-up tool instead of spawning a new one.
-- **A rate-limited subagent is not dead.** Before respawning: message it, check the
+  `SendMessage` to it instead of spawning a new one.
+- **A rate-limited subagent is not dead.** Before respawning: `SendMessage` it, check the
   filesystem for its work, ask the founder if unsure. A monthly spend limit is not resumable —
   write `.claude/sprint-state-<date>-<topic>.md` and stop.
 - Don't implement while subagents work; wait for them, then review their diff.
@@ -101,11 +124,14 @@ verdict and the failing lines, never the full log.
 - **Ledger at close, every delegating session — part of the synthesis, not optional.** Before
   writing the synthesis (§4), append one row per delegated subagent to
   `.claude/compass-sage/ledger.md`. Start the note with
-  `model=<model it ran on>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
+  `model=<opus|sonnet|haiku; in another client, the model it ran on>; design=<open|none>; escalated=<yes|no>;`, then one clause. Then
   scan the last ~30 rows, and in the synthesis name any trigger that crossed:
   the same agent `partial`/`failure` on the same subtask ≥2× → SAGE rebalance; `improvised` (or a
   note saying «COMPASS candidate») ≥2× for the same procedure → COMPASS. Act on it, or log that
-  it was seen and why it was left.
+  it was seen and why it was left. Why: there are 0 rows after 2026-11-13, against 370 PRs merged
+  from 2026-11-14 to 2026-12-20, and the 2026-07-30 jurisdiction step-zero was flagged three
+  times (2026-07-30 ×3) and never reached `market-analyst`. COMPASS and SAGE only work if the
+  rows exist.
 - `sage-skill-evolution` and `compass-skill-synthesis` own the procedures; new procedures
-  become `qualify-*` skills. Never "evolve" the protected invariants (AGENTS.md hard rules,
-  ownership, the PR/merge rule).
+  become `qualify-*` skills. Never "evolve" the protected invariants (CLAUDE.md hard rules, ownership,
+  the PR/merge rule).

@@ -98,6 +98,7 @@ from .auth_state import AuthState
 from .catalog_vm import new_product_href
 from .chat_sent_preview_vm import SentMedia
 from .chat_thread_vm import order_strip_label, show_assign
+from .fresh_mark import fresh_mark, mark_field
 from .nav_url import (
     close_flow_script,
     flow_param,
@@ -642,7 +643,7 @@ class WhatsAppChatsState(rx.State):
     _tpl_request_key: str = ""
     # The picker's generation (bumped on every open and close), the chat it opened on,
     # the «Enviar» intent's key, and what the number's business is (read once per number).
-    _pick_session: int = 0
+    _pick_session: int = mark_field()
     _pick_thread: str = ""
     _pick_request_key: str = ""
     _pick_scope_for: str = ""
@@ -1976,7 +1977,7 @@ class WhatsAppChatsState(rx.State):
     def _reset_picker(self) -> None:
         # A photo send in flight still needs its temp file: `_finish_pick_send` deletes it.
         in_flight = self.pick_sending
-        self._pick_session += 1
+        self._pick_session = fresh_mark()
         self.pick_open = False
         self.pick_step = 1
         self.pick_source = ""
