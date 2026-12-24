@@ -125,6 +125,37 @@ def test_range_edges_instances_and_hours_merge() -> None:
     assert reading.events["S.e"].duration.count == 3
 
 
+class _RoundCounter(FakeRedis):
+    """How many hours were asked for in each round trip."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.rounds: list[int] = []
+
+    def pipeline(self):
+        pipe = super().pipeline()
+        execute = pipe.execute
+
+        def counted() -> list:
+            self.rounds.append(sum(name == "hgetall" for name, _, _ in pipe.commands))
+            return execute()
+
+        pipe.execute = counted
+        return pipe
+
+
+def test_a_long_range_is_read_an_hour_at_a_time() -> None:
+    redis = _RoundCounter()
+    for hours in (0, 1, 30):
+        _write(redis, AT + timedelta(hours=hours), "aa", "S.e", (0.008, 1000))
+    redis.hashes["qualify:runtime-events:reflex:2026122410"]["07:S.e:zz"] = "not json"
+    redis.rounds.clear()
+    reading = store.read_events(redis, "reflex", AT - timedelta(hours=2), AT + timedelta(days=2))
+    assert redis.rounds and max(redis.rounds) == 1
+    assert reading.events["S.e"] == _stats((0.008, 1000), (0.008, 1000), (0.008, 1000))
+    assert reading.damaged == 1
+
+
 @pytest.mark.parametrize(
     ("field", "raw"),
     [
@@ -172,6 +203,10 @@ def test_report_table_sorted_and_limited(
     assert text.index("Bg.task (en segundo plano)") < text.index("Slow.load")
     assert text.index("Slow.load") < text.index("Heavy.list")
     assert "5000 ms" in text and "MB" in text and "KB" in text
+    assert "3 eventos, de mayor a menor p95 de duración." in text
+    assert "límite superior del tramo" in text and "sin la red" in text
+    assert "no el tiempo en cola" in text and "antes de comprimir" in text
+    assert text.strip().endswith("Cómo leerlo: docs/despliegue-hetzner.md §7.7.")
     assert _report(redis, monkeypatch, "--sort", "bytes", "--limit", "1", "--json") == 0
     report = json.loads(capsys.readouterr().out)
     assert [row["event"] for row in report["events"]] == ["Heavy.list"]
@@ -182,24 +217,68 @@ def test_report_table_sorted_and_limited(
     assert report["events_total"] == 3
 
 
+@pytest.mark.parametrize(
+    ("names", "args", "heading"),
+    [
+        (
+            3,
+            ["--limit", "2"],
+            "Los 2 eventos con mayor p95 de duración, de 3. Para ver más: --limit 3.",
+        ),
+        (
+            2,
+            ["--limit", "1", "--sort", "bytes"],
+            "El evento con mayor p95 de bytes enviados, de 2. Para ver más: --limit 2.",
+        ),
+        (1, [], "1 evento."),
+    ],
+)
+def test_report_heading_says_whether_it_was_cut(
+    names: int,
+    args: list[str],
+    heading: str,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    redis = FakeRedis()
+    for number in range(names):
+        _write(redis, AT, "aa", f"S.e{number}", (0.01, 100))
+    assert _report(redis, monkeypatch, *args) == 0
+    assert heading in capsys.readouterr().out.splitlines()
+
+
 def test_report_says_when_there_is_no_data(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert _report(FakeRedis(), monkeypatch) == 0
-    assert "Sin datos de eventos en ese rango" in capsys.readouterr().out
+    assert capsys.readouterr().out.splitlines()[1:] == [
+        "Sin datos de eventos en ese rango. Puede que nadie usara la app, que "
+        "QUALIFY_RUNTIME_METRICS esté apagada en reflex o que una actualización de Reflex "
+        "impida medir: busca «event metrics» en `dc logs reflex`. Se guardan 14 días."
+    ]
+
+
+_ONLY_EVENTS = "--sort y --limit solo valen con --events. Añade --events o quítalos."
+_BAD_LIMIT = "--limit debe ser un número entero, 1 o más."
 
 
 @pytest.mark.parametrize(
-    "args",
+    ("args", "message"),
     [
-        ["--events", "--limit", "0"],
-        ["--events", "--service", "api"],
-        ["--sort", "bytes"],
-        ["--limit", "3"],
+        (["--events", "--limit", "0"], _BAD_LIMIT),
+        (["--events", "--limit", "-2"], _BAD_LIMIT),
+        (["--events", "--limit", "diez"], _BAD_LIMIT),
+        (["--events", "--sort", "size"], "--sort debe ser duration (duración) o bytes."),
+        (
+            ["--events", "--service", "api"],
+            "Los eventos solo se miden en reflex. Quita --service o usa --service reflex.",
+        ),
+        (["--sort", "bytes"], _ONLY_EVENTS),
+        (["--limit", "3"], _ONLY_EVENTS),
     ],
 )
 def test_report_refuses_options_that_mean_nothing(
-    args: list[str], capsys: pytest.CaptureFixture[str]
+    args: list[str], message: str, capsys: pytest.CaptureFixture[str]
 ) -> None:
     assert cli.main(args) == 2
-    assert capsys.readouterr().err
+    assert capsys.readouterr().err == message + "\n"

@@ -8,7 +8,7 @@ overwriting each other within the same minute. Only numbers and event names are 
 from __future__ import annotations
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -144,7 +144,7 @@ def read_range(
     minutes: dict[str, set[datetime]] = {metric: set() for metric in merged}
     connections: dict[datetime, Connections] = {}
     damaged = 0
-    for hour, fields in _read_hours(client, lambda at: hour_key(service, at), start, end):
+    for hour, fields in _read_hours(client, lambda at: hour_key(service, at), _hours(start, end)):
         for name, raw in fields.items():
             try:
                 minute, metric, _instance = name.split(":")
@@ -175,10 +175,14 @@ def read_events(
     start: datetime,
     end: datetime,
 ) -> EventReading:
-    """The minutes in [start, end). Read only."""
+    """The minutes in [start, end). Read only.
+
+    One hour per round trip, merged as it arrives: memory follows the events, not the range
+    (14 busy days held at once would not fit next to what `api` already uses)."""
     merged: dict[str, EventStats] = {}
     damaged = 0
-    for hour, fields in _read_hours(client, lambda at: events_key(service, at), start, end):
+    for hour in _hours(start, end):
+        ((_, fields),) = _read_hours(client, lambda at: events_key(service, at), [hour])
         for name, raw in fields.items():
             try:
                 minute, event, _instance = name.split(":")
@@ -195,19 +199,22 @@ def read_events(
     return EventReading(merged, damaged)
 
 
+def _hours(start: datetime, end: datetime) -> Iterator[datetime]:
+    """Every hour that [start, end) touches."""
+    hour = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    while hour < end:
+        yield hour
+        hour += timedelta(hours=1)
+
+
 def _read_hours(
     client,  # noqa: ANN001 — redis.Redis
     key: Callable[[datetime], str],
-    start: datetime,
-    end: datetime,
+    hours: Iterable[datetime],
 ) -> list[tuple[datetime, dict[str, str]]]:
-    """Every hour that [start, end) touches, with the fields of its hash."""
-    hours: list[datetime] = []
-    hour = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
-    while hour < end:
-        hours.append(hour)
-        hour += timedelta(hours=1)
+    """Those hours with the fields of their hashes, in one round trip."""
+    asked = list(hours)
     pipe = client.pipeline()
-    for hour in hours:
+    for hour in asked:
         pipe.hgetall(key(hour))
-    return list(zip(hours, pipe.execute(), strict=True))
+    return list(zip(asked, pipe.execute(), strict=True))

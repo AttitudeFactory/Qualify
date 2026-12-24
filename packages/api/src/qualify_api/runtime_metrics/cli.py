@@ -258,18 +258,40 @@ def _size(value: float | str | None) -> str:
     return f"{value / (1024 * 1024):.1f} MB"
 
 
+_EVENTS_FOOTER = (
+    "Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto.",
+    "La duración es la del servidor, sin la red ni lo que tarda el navegador en dibujar. Cuenta "
+    "desde que le llega el turno al evento: incluye la espera por el estado de la pestaña (por "
+    "ejemplo, si lo tiene uno en segundo plano), no el tiempo en cola detrás de otro evento "
+    "normal de la misma pestaña ni el guardado en disco, que va después. Un evento lento puede "
+    "hacer esperar a los siguientes sin que se note en las cifras de ellos.",
+    "Los bytes son antes de comprimir. Una subida de archivos puede salir con 0 B porque "
+    "responde por otra vía. Los de segundo plano pueden durar mucho a propósito.",
+)
+
+
+def _events_heading(report: dict) -> str:
+    shown, total = len(report["events"]), report["events_total"]
+    order = "bytes enviados" if report["sort"] == "bytes" else "duración"
+    if shown < total:
+        which = "El evento" if shown == 1 else f"Los {shown} eventos"
+        return f"{which} con mayor p95 de {order}, de {total}. Para ver más: --limit {total}."
+    if total == 1:
+        return "1 evento."
+    return f"{total} eventos, de mayor a menor p95 de {order}."
+
+
 def render_events(report: dict) -> str:
     def ms(value: float | str | None) -> str:
         if value is None:
             return "—"
         return value if isinstance(value, str) else f"{value:g} ms"
 
-    order = "bytes enviados" if report["sort"] == "bytes" else "duración"
     lines = [f"Eventos de la pantalla, {report['from']} a {report['to']} (UTC)"]
     if report["retention_clamped"]:
         lines.append(f"Solo se guardan {_RETENTION.days} días: se muestra desde {report['from']}.")
     if rows := report["events"]:
-        lines.append(f"{len(rows)} de {report['events_total']} eventos, por p95 de {order}.")
+        lines.append(_events_heading(report))
         lines.append("evento / veces / duración p50 / duración p95 / enviado p50 / enviado p95")
         for row in rows:
             mark = " (en segundo plano)" if row["background"] else ""
@@ -278,20 +300,20 @@ def render_events(report: dict) -> str:
                 f"{ms(row['duration_p95_ms'])} / {_size(row['sent_p50_bytes'])} / "
                 f"{_size(row['sent_p95_bytes'])}"
             )
-        lines.append(
-            "La duración incluye la espera por la pestaña y guardar su estado. Los bytes son "
-            "antes de comprimir y no incluyen lo que responde una subida de archivos. "
-            "Los de segundo plano duran mucho a propósito."
-        )
+        lines += _EVENTS_FOOTER
     else:
         lines.append(
-            f"Sin datos de eventos en ese rango. Se guardan {_RETENTION.days} días y solo si "
-            "QUALIFY_RUNTIME_METRICS está encendida en reflex."
+            "Sin datos de eventos en ese rango. Puede que nadie usara la app, que "
+            "QUALIFY_RUNTIME_METRICS esté apagada en reflex o que una actualización de Reflex "
+            "impida medir: busca «event metrics» en `dc logs reflex`. "
+            f"Se guardan {_RETENTION.days} días."
         )
     if damaged := report["damaged"]:
         lines.append(
             "Se omitió 1 dato dañado." if damaged == 1 else f"Se omitieron {damaged} datos dañados."
         )
+    if report["events"]:
+        lines.append("Cómo leerlo: docs/despliegue-hetzner.md §7.7.")
     return "\n".join(lines)
 
 
@@ -342,13 +364,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     options.add_argument(
         "--sort",
-        choices=("duration", "bytes"),
         metavar="ORDEN",
         help="con --events: ordena por p95 de duration (por defecto) o de bytes",
     )
     options.add_argument(
         "--limit",
-        type=int,
         metavar="N",
         help=f"con --events: cuántos eventos muestra (por defecto {DEFAULT_LIMIT})",
     )
@@ -357,14 +377,27 @@ def _parser() -> argparse.ArgumentParser:
 
 def _options_problem(args: argparse.Namespace) -> str | None:
     if not args.events:
-        if args.sort or args.limit is not None:
-            return "--sort y --limit solo valen con --events."
+        if args.sort is not None or args.limit is not None:
+            return "--sort y --limit solo valen con --events. Añade --events o quítalos."
         return None
     if args.service not in (None, EVENTS_SERVICE):
-        return f"Los eventos solo se miden en {EVENTS_SERVICE}."
-    if args.limit is not None and args.limit < 1:
-        return "--limit debe ser 1 o más."
+        return (
+            f"Los eventos solo se miden en {EVENTS_SERVICE}. "
+            f"Quita --service o usa --service {EVENTS_SERVICE}."
+        )
+    if args.sort not in (None, "duration", "bytes"):
+        return "--sort debe ser duration (duración) o bytes."
+    if args.limit is not None and _positive(args.limit) is None:
+        return "--limit debe ser un número entero, 1 o más."
     return None
+
+
+def _positive(text: str) -> int | None:
+    try:
+        value = int(text)
+    except ValueError:
+        return None
+    return value if value >= 1 else None
 
 
 def _read_failed(error: Exception) -> int:
@@ -408,7 +441,9 @@ def main(argv: Sequence[str] | None = None) -> int:
             "damaged": reading.damaged,
             "sort": sort,
             "events_total": len(reading.events),
-            "events": _event_rows(reading.events, sort, args.limit or DEFAULT_LIMIT),
+            "events": _event_rows(
+                reading.events, sort, _positive(args.limit or "") or DEFAULT_LIMIT
+            ),
         }
         print(json.dumps(report) if args.json else render_events(report))
         return 0
