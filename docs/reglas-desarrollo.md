@@ -56,7 +56,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 8. **Reserva el gasto antes de una llamada pagada** y sácala de la petición del usuario.
 9. **Prueba cada cambio de comportamiento.** Las pruebas normales corren sin internet. Marca `db` las que usan Postgres o Redis e `integration` las que salen a la red.
 10. **Pon tipos en todas las firmas** y deja `just ci-lint` limpio.
-11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno. Para ponerte al día (código de la copia principal y su `.venv`) usa `just actualizar`; al abrir una sesión de Claude Code se te avisa cuando hace falta. No corre migraciones.
+11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno. Para ponerte al día (código de la copia principal y su `.venv`) usa `just actualizar`; al abrir una sesión de Claude Code se te avisa cuando hace falta. No corre migraciones; si llegan nuevas, te pide `just migrate`.
 12. **Respeta los idiomas:** código, commits y skills en inglés; `docs/` y `README.md` en español; textos para clientes en español claro (`qualify-copy-es`).
 13. **No agregues base de datos, servicio, lenguaje ni proveedor** sin una tabla de opciones y la decisión del fundador.
 

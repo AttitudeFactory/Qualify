@@ -51,9 +51,9 @@ The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`
 **Keeping the machine current (m-25398258).** Sessions read their agents from the MAIN checkout and every worktree uses its `.venv`, so those two must not fall behind. `dev/machine-update.py` (system `python3`, stdlib) does it:
 
 - SessionStart hook: one line when behind (`uv.lock`, `.claude/` or `CLAUDE.md` changed, 50+ commits, or the `.venv` does not match the lock), else silent. Commit drift is read from the local `origin/main`; the fetch and the `.venv` comparison run detached every 30 min and show up in the next session.
-- `just actualizar` (from any worktree): `merge --ff-only` on the main checkout, then `uv sync --locked --inexact` (plus `--group ml` when torch is installed), unhides the `.pth` files and checks the imports. It refuses on another branch, modified files, own commits on main, or processes using the `.venv` (days-old `multiprocessing` orphans included): `--esperar` waits for short runs, `--forzar` updates anyway, nothing is killed. `--check` only reports. No migrations: it says when `just migrate` is pending.
+- `just actualizar` (from any worktree): `merge --ff-only` on the main checkout, then `uv sync --locked --inexact` (plus `--group ml` when torch is installed), unhides the `.pth` files and checks the imports. It refuses on another branch, modified files or own commits on main. When the `.venv` will need the sync and a process is using it, nothing is touched, code included (`multiprocessing` helpers orphaned for over a day are only listed): `--esperar` waits for short runs, `--forzar` updates anyway, nothing is killed. `--check` only reports. No migrations: once the environment is current it says when `just migrate` is pending.
 - Version backups: `.git/qualify-machine-update/versions-*.txt`; the failure message prints the rollback command.
-- Not detected: a process started from an activated venv as bare `python`. A checkout older than the script has no hook yet: `git pull --ff-only` once.
+- Not detected: a bare `python` from an activated venv that has loaded only the standard library. A checkout older than the script has no hook yet: `git pull --ff-only` once.
 
 Four operational traps worth knowing before you touch this stack:
 
