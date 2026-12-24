@@ -2,7 +2,10 @@
 parts (one panel open at a time, the editor's own `_ai_trim`) and «Guardar cambios».
 
 m-25026640 (delivery 2): above it, each part that can be made again with «Rehacer esta
-parte», folded. Only one of the two is open at a time."""
+parte», folded. Only one of the two is open at a time.
+
+m-25142982: between them, «Agregar parte con IA» and its panel — on a Clip without AI parts
+too. It is one more panel of the same kind: one open at a time."""
 
 from __future__ import annotations
 
@@ -10,10 +13,16 @@ from typing import Any
 
 import reflex as rx
 
+from . import ai_block_vm
 from . import clip_parts_wait_vm as parts_vm
 from . import part_review_vm as review_vm
 from .clip_editor_view import _ai_trim
 from .clip_made_edit_state import (
+    ADD_BUTTON_ID,
+    ADD_ERROR_ID,
+    ADD_PANEL,
+    ADD_TITLE_ID,
+    ADD_WHY_ID,
     CANCEL_LABEL,
     EDIT_BUTTON_ID,
     EDIT_LABEL,
@@ -28,7 +37,7 @@ from .clip_made_edit_state import (
     TITLE_ID,
     ClipMadeEditState,
 )
-from .clip_parts_wait_view import change_fields, mode_option
+from .clip_parts_wait_view import change_fields, description_fields, mode_option, photo_fields
 from .creative_state import CreativeState
 from .part_progress_state import BUSY_LABEL
 from .ui import tokens as T
@@ -40,6 +49,13 @@ _REDO_WHY_ID = "q-made-redo-why"
 _REDO_COST_ID = "q-made-redo-cost"
 _REDO_QUESTION_ID = "q-made-redo-question"
 _LIST_TITLE_ID = "q-made-redo-list-title"
+_ADD_REASON_ID = "q-made-add-reason"
+_ADD_MINUS_ID = "q-made-add-minus-why"
+_ADD_PLUS_ID = "q-made-add-plus-why"
+_ADD_LEFT_ID = "q-made-add-only-left"
+_ADD_COST_ID = "q-made-add-cost"
+_ADD_SECONDS_ID = "q-made-add-seconds"
+_ADD_PLACE_ID = "q-made-add-place"
 
 
 def _current() -> rx.Var:
@@ -65,7 +81,8 @@ def editing_open() -> rx.Var:
 
 
 def redo_open() -> rx.Var:
-    """A part's «Rehacer esta parte» is open: the decision bar and «Editar texto» wait."""
+    """A part's «Rehacer esta parte», or «Agregar parte con IA», is open: the decision bar
+    and «Editar texto» wait."""
     return _current() & (S.panel_part != "")
 
 
@@ -267,15 +284,18 @@ def _redo_part(row: rx.Var) -> rx.Component:
             rx.cond(
                 opened,
                 _redo_panel(),
-                rx.button(
-                    rx.cond(S.redoing_part == row["id"], BUSY_LABEL, parts_vm.REDO_LABEL),
-                    id=REDO_ID_PREFIX + row["id"],
-                    type="button",
-                    variant="soft",
-                    aria_label=rx.cond(S.redoing_part == row["id"], BUSY_LABEL, row["aria"]),
-                    aria_expanded="false",
-                    disabled=S.saving,
-                    on_click=S.open_redo(row["id"]),
+                rx.cond(
+                    S.panel_part != ADD_PANEL,
+                    rx.button(
+                        rx.cond(S.redoing_part == row["id"], BUSY_LABEL, parts_vm.REDO_LABEL),
+                        id=REDO_ID_PREFIX + row["id"],
+                        type="button",
+                        variant="soft",
+                        aria_label=rx.cond(S.redoing_part == row["id"], BUSY_LABEL, row["aria"]),
+                        aria_expanded="false",
+                        disabled=S.saving,
+                        on_click=S.open_redo(row["id"]),
+                    ),
                 ),
             ),
             spacing="2",
@@ -305,6 +325,183 @@ def _redo_list() -> rx.Component:
     return listed
 
 
+def _step_button(words: str, step: int, reason: rx.Var, why_id: rx.Var | str) -> rx.Component:
+    return rx.button(
+        words,
+        type="button",
+        variant="soft",
+        color_scheme="gray",
+        min_width="4rem",
+        aria_disabled=rx.cond((reason != "") | S.saving, "true", "false"),
+        aria_describedby=rx.cond(reason != "", why_id, ""),
+        class_name=rx.cond(reason != "", "q-button-off", ""),
+        on_click=S.add_nudge(step),
+    )
+
+
+def _add_seconds() -> rx.Component:
+    minus, plus = S.add_length["minus_reason"], S.add_length["plus_reason"]
+    left, short = S.add_length["only_left"], S.add_length["short"]
+    plus_why = rx.cond(left != "", _ADD_LEFT_ID, _ADD_PLUS_ID)
+    return rx.vstack(
+        rx.text(parts_vm.ADD_SECONDS_LABEL, size="2", weight="medium", id=_ADD_SECONDS_ID),
+        rx.flex(
+            _step_button(ai_block_vm.MINUS_LABEL, -1, minus, _ADD_MINUS_ID),
+            rx.text(
+                S.add_length["text"],
+                size="3",
+                weight="bold",
+                role="status",
+                class_name="q-nums",
+            ),
+            _step_button(ai_block_vm.PLUS_LABEL, 1, plus, plus_why),
+            role="group",
+            aria_labelledby=_ADD_SECONDS_ID,
+            gap="0.75rem",
+            align="center",
+            wrap="wrap",
+        ),
+        rx.cond(minus != "", rx.text(minus, size="1", color=T.TEXT_MUTED, id=_ADD_MINUS_ID)),
+        rx.cond(
+            (plus != "") & (left == ""),
+            rx.text(plus, size="1", color=T.TEXT_MUTED, id=_ADD_PLUS_ID),
+        ),
+        rx.cond(left != "", rx.text(left, size="2", id=_ADD_LEFT_ID)),
+        rx.cond(short != "", rx.text(short, size="2")),
+        spacing="1",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _add_place() -> rx.Component:
+    return rx.vstack(
+        rx.text(parts_vm.ADD_PLACE_LABEL, size="2", weight="medium", id=_ADD_PLACE_ID),
+        rx.select.root(
+            rx.select.trigger(aria_labelledby=_ADD_PLACE_ID, width="100%", min_height="44px"),
+            rx.select.content(
+                rx.foreach(
+                    S.add_places,
+                    lambda place: rx.select.item(place["label"], value=place["value"]),
+                ),
+            ),
+            value=S.add_place,
+            on_change=S.set_add_place,
+            disabled=S.saving,
+            size="3",
+        ),
+        spacing="1",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _add_panel() -> rx.Component:
+    """Opening it spends nothing; «Agregar parte» does, with its cost beside it."""
+    reason = rx.cond(CreativeState.edit_mode, TEXT_EDIT_OPEN, S.add_submit_reason)
+    unplaced = S.add_place == ""
+    off = (reason != "") | S.saving | unplaced
+    described = rx.cond(
+        reason != "",
+        _ADD_COST_ID + " " + ADD_WHY_ID,
+        rx.cond(unplaced, _ADD_COST_ID + " " + ADD_ERROR_ID, _ADD_COST_ID),
+    )
+    return card(
+        rx.vstack(
+            rx.heading(parts_vm.ADD_LABEL, as_="h2", size="3", id=ADD_TITLE_ID, tab_index=-1),
+            rx.text(parts_vm.ADD_ONLY_THIS, size="2"),
+            rx.vstack(
+                *description_fields(S),
+                spacing="2",
+                width="100%",
+                align_items="start",
+            ),
+            rx.cond(
+                S.add_on_tracks,
+                rx.text(parts_vm.ADD_ON_TRACKS_LINE, size="2"),
+                rx.vstack(
+                    *photo_fields(S, S.UPLOAD_ID),
+                    spacing="2",
+                    width="100%",
+                    align_items="start",
+                ),
+            ),
+            _add_seconds(),
+            _add_place(),
+            rx.box(
+                rx.cond(~S.add_no_previews, rx.text(S.add_cost_line, size="2")),
+                id=_ADD_COST_ID,
+            ),
+            # focused when a tap is refused, which reads it: no second live region
+            rx.cond(
+                S.add_error != "",
+                rx.text(S.add_error, id=ADD_ERROR_ID, tab_index=-1, size="2", weight="medium"),
+            ),
+            rx.flex(
+                rx.button(
+                    parts_vm.CANCEL,
+                    type="button",
+                    variant="soft",
+                    color_scheme="gray",
+                    disabled=S.saving,
+                    on_click=S.close_add,
+                ),
+                rx.button(
+                    rx.cond(S.saving, BUSY_LABEL, parts_vm.ADD_SUBMIT),
+                    type="button",
+                    aria_busy=rx.cond(S.saving, "true", "false"),
+                    aria_disabled=rx.cond(off, "true", "false"),
+                    aria_describedby=described,
+                    class_name=rx.cond(off, "q-button-off", ""),
+                    on_click=S.add,
+                ),
+                spacing="3",
+                wrap="wrap",
+            ),
+            rx.cond(reason != "", rx.text(reason, size="2", id=ADD_WHY_ID, tab_index=-1)),
+            spacing="3",
+            width="100%",
+            min_width="0",
+            align_items="start",
+        ),
+        padding="0.875rem 1rem",
+        width="100%",
+    )
+
+
+def _add_section() -> rx.Component:
+    """The button (off with its reason under it, hidden while another panel is open) or
+    the panel."""
+    idle = (S.panel_part == "") & ((S.redoing_part == "") | (S.redoing_part == ADD_PANEL))
+    off = S.add_reason != ""
+    return rx.cond(
+        S.panel_part == ADD_PANEL,
+        _add_panel(),
+        rx.cond(
+            idle,
+            rx.vstack(
+                rx.button(
+                    rx.icon("plus", size=15),
+                    rx.cond(S.redoing_part == ADD_PANEL, BUSY_LABEL, parts_vm.ADD_LABEL),
+                    id=ADD_BUTTON_ID,
+                    type="button",
+                    variant="soft",
+                    aria_expanded="false",
+                    aria_disabled=rx.cond(off, "true", "false"),
+                    aria_describedby=rx.cond(off, _ADD_REASON_ID, ""),
+                    class_name=rx.cond(off, "q-button-off", ""),
+                    disabled=S.saving,
+                    on_click=S.open_add,
+                ),
+                rx.cond(off, rx.text(S.add_reason, size="2", id=_ADD_REASON_ID)),
+                spacing="1",
+                width="100%",
+                align_items="start",
+            ),
+        ),
+    )
+
+
 def made_trim_section() -> rx.Component:
     """Mounted on the piece's detail; read again, and closed, for each piece."""
     draft_id = CreativeState.draft.draft_id
@@ -325,6 +522,7 @@ def made_trim_section() -> rx.Component:
                         on_click=S.open_edit,
                     ),
                 ),
+                rx.cond(_current() & S.add_offered, _add_section()),
                 spacing="3",
                 width="100%",
                 align_items="start",

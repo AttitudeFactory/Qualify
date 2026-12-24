@@ -204,6 +204,42 @@ MODE_SUBMIT: Final = "Crear esta parte"
 CANCEL: Final = "Cancelar"
 MODE_NEEDS_CHOICE: Final = "Elige otra opción."
 
+# -- «Agregar parte con IA» on a made Clip (m-25142982, words approved by the founder) -------
+ADD_LABEL: Final = "Agregar parte con IA"
+ADD_ONLY_THIS: Final = "Solo se crea esta parte. Lo demás de tu video queda igual."
+ADD_SECONDS_LABEL: Final = "¿Cuánto dura?"
+#: Under 4 s the part is made at the generation's minimum and that is what the month pays.
+ADD_SHORT_NOTE: Final = (
+    "Se crea de {min} s y, al aprobar tu video, usa {min} s de tu mes. En tu video se ven {n} s."
+)
+ADD_PLACE_LABEL: Final = "¿Dónde va?"
+ADD_PLACE_FIRST: Final = "Al principio"
+#: By what the block is: a photo or video is numbered among all the blocks, a part with AI
+#: among the parts with AI, as «Rehacer» and «Recortar» number it; an avatar among the
+#: avatars, as the editor's track does.
+ADD_PLACE_AFTER: Final = {
+    "photo": "Después de la foto {n}",
+    "video": "Después del video {n}",
+    "ai_part": "Después de la parte con IA {n}",
+    "avatar": "Después del avatar {n}",
+}
+ADD_PLACE_LAST: Final = "Al final"
+ADD_SUBMIT: Final = "Agregar parte"
+ADD_ON_TRACKS_LINE: Final = (
+    "Esta parte usará las «Fotos de referencia» y los «Videos de referencia» de tu video."
+)
+ADD_FAILED_TEXT: Final = "No pudimos agregar esta parte. Vuelve a intentarlo en un momento."
+#: The video changed under the open panel: the place is chosen again. Only this screen's
+#: (`CLIP_MOVED_TEXT` of the server stays where the panel cannot take another choice).
+ADD_MOVED_TEXT: Final = "Tu video cambió mientras tanto. Elige de nuevo dónde va esta parte."
+ADD_CAP_TEXT: Final = "Ya usaste los {cap} cambios de hoy. Mañana podrás agregar esta parte."
+#: No second left under 60 s: with «Recortar partes» on screen, and without it. Only this
+#: screen's: the editor of «Crear publicación» keeps `ai_block_vm.FULL_SECONDS_LINE`.
+ADD_FULL_TRIM_TEXT: Final = (
+    "Tu video ya dura 60 s, el máximo. Acorta una parte en «Recortar partes» para agregar otra."
+)
+ADD_FULL_TEXT: Final = "Tu video ya dura 60 s, el máximo. Crea un video nuevo para agregar más."
+
 
 @dataclass
 class PartButton:

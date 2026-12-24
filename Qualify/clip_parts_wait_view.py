@@ -260,6 +260,17 @@ def change_fields(state: Any, upload_id: str, note: str = "") -> rx.Component:
     """Description and photos of a part, on a waiting or a made Clip. `note`: a line under
     the description."""
     return rx.vstack(
+        *description_fields(state, note),
+        *photo_fields(state, upload_id),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
+def description_fields(state: Any, note: str = "") -> list[rx.Component]:
+    """«¿Qué pasa en esta parte?» (m-25142982: also a new part's)."""
+    return [
         rx.el.label(
             review_vm.DESCRIPTION_LABEL,
             html_for=_DESCRIPTION_ID,
@@ -276,6 +287,12 @@ def change_fields(state: Any, upload_id: str, note: str = "") -> rx.Component:
             width="100%",
         ),
         *([rx.text(note, size="2")] if note else []),
+    ]
+
+
+def photo_fields(state: Any, upload_id: str) -> list[rx.Component]:
+    """The part's product photos and «Subir fotos»."""
+    return [
         rx.text(review_vm.PHOTOS_LABEL, size="2", weight="medium", id=_PHOTOS_LABEL_ID),
         rx.cond(
             state.photos.length() > 0,
@@ -296,10 +313,7 @@ def change_fields(state: Any, upload_id: str, note: str = "") -> rx.Component:
             rx.text(review_vm.NO_PHOTOS_TEXT, size="2"),
         ),
         _upload(state, upload_id),
-        spacing="2",
-        width="100%",
-        align_items="start",
-    )
+    ]
 
 
 def mode_option(state: Any, option: rx.Var) -> rx.Component:

@@ -67,6 +67,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return SimpleNamespace(session_tenant_id=str(_TENANT))
 
     monkeypatch.setattr(ClipMadeEditState, "get_state", get_state)
+    monkeypatch.setattr(made, "clip_add_part_read", lambda *_a: None)
     monkeypatch.setattr(made, "clip_ai_parts_read", box.read)
     monkeypatch.setattr(made, "clip_made_parts_read", lambda *_a: None)
     monkeypatch.setattr(made, "trim_clip_ai_parts", box.trim)

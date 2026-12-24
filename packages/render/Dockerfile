@@ -48,7 +48,9 @@ COPY templates ./templates
 # falls back to bundling at startup if it does not (e.g. a bind-mounted src/).
 # No webpack cache: it left 676 MB in node_modules/.cache that nothing reads at runtime; the
 # bundle is byte-identical without it (compared 2026-12-22, m-25381468).
-RUN npx remotion bundle src/index.ts --out-dir /app/build --log=error --bundle-cache=false
+# Node caps its heap at a quarter of the machine's memory: 2 GB in a Docker with 8 GB, where this
+# step ran out of memory (2026-12-24). Set for this step only, never for the running service.
+RUN NODE_OPTIONS=--max-old-space-size=4096 npx remotion bundle src/index.ts --out-dir /app/build --log=error --bundle-cache=false
 
 COPY server.mjs ./
 COPY server ./server
