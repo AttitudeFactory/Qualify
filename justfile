@@ -1174,6 +1174,8 @@ architecture-guard pr base="main" sha="":
     # From outside the tree, so uv reads no `.venv` nor `uv.toml` of the PR, and with a clean
     # environment, so no token of this shell reaches its code. Nothing of the project: no config,
     # no conftest (they import the application). Plain asserts: the output is the tests' own.
+    # TEMP, TMP and SYSTEMROOT are Windows' own and hold no secret: without them uv writes its
+    # temporary files under C:\WINDOWS and no test runs. Unset elsewhere, so nothing is added.
     path=""
     IFS=: read -r -a dirs <<<"$PATH"
     for d in "${dirs[@]}"; do
@@ -1184,6 +1186,7 @@ architecture-guard pr base="main" sha="":
     for t in $tests; do
       i=$((i + 1))
       env -i PATH="$path" HOME="${HOME:-}" TMPDIR="${TMPDIR:-/tmp}" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+        ${TEMP:+"TEMP=$TEMP"} ${TMP:+"TMP=$TMP"} ${SYSTEMROOT:+"SYSTEMROOT=$SYSTEMROOT"} \
         ${LANG:+"LANG=$LANG"} UV_CACHE_DIR="$cache" UV_PYTHON_INSTALL_DIR="$pythons" \
         uv run --offline --no-config --no-project --python 3.12 --with "pytest==$version" pytest -c /dev/null \
         --rootdir tree --confcutdir tree --noconftest -p no:cacheprovider --import-mode=importlib \
