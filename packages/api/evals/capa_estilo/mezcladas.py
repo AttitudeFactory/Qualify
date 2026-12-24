@@ -1,8 +1,9 @@
-"""The check of the fix for the sentences that mix the photo and the message (README, decision 62):
-20 ideas that nobody who builds has seen, each once, with the product of ONE commit.
+"""The check of the fix for the sentences that mix the photo and the message (README,
+decisions 62 and 64): 60 ideas that nobody who builds has seen, each once, with the
+product of ONE commit.
 
-    python packages/api/evals/capa_estilo/mezcladas.py --producto <commit> --ideas <jsonl>
-        --out <new dir, out of the repo>
+    python packages/api/evals/capa_estilo/mezcladas.py --producto <commit>
+        --ideas <jsonl> --ideas <jsonl> --out <new dir, out of the repo>
         [--i-have-spend-authorization]           # asks for the pieces, each once
         [--hojas]                                # free: the same sheet, for each of two readers
         [--resultado --lector <csv> --lector <csv>]  # free: opens the key and applies the bar
@@ -23,10 +24,12 @@ import random
 import subprocess
 import sys
 import tarfile
+import time
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -38,17 +41,21 @@ import run  # noqa: E402
 from qualify_api import claude_tools  # noqa: E402
 from qualify_api.creative.image_pipeline import style_layer  # noqa: E402
 
-STEP_USD = Decimal("0.40")
-#: measured in the exam in the six ideas of this kind: the style, and today's writer when it falls
-STYLE_USD, TODAY_USD = Decimal("0.0113"), Decimal("0.0067")
+#: a stop for a bug, not a budget
+STEP_USD = Decimal("3")
+#: measured in the exam in the six ideas of this kind: the style, with the marker and the judge on
+#: top (decision 63), and today's writer when it falls
+STYLE_USD, TODAY_USD = Decimal("0.0137"), Decimal("0.0067")
 SEED = "m-25042550-mezcladas"
-IDEAS_SHA = "c868abb0f8d6d523bb73572a3b4ad2cb4ccb24d7dbbbe6f613b95146e6ec45b7"
+#: the two files, in this order; "": nobody has given the one of the second yet, and nothing runs
+IDEAS_SHA = ("c868abb0f8d6d523bb73572a3b4ad2cb4ccb24d7dbbbe6f613b95146e6ec45b7", "")
+HOW_MANY = 60
 FROM = "MEZCLADAS_PRODUCTO"
 PARTS = ("api", "creative", "shared", "scraper")
 #: the brand of every idea: they do not say one, and it says nothing of the business
 BRAND = "La Esquina"
 #: with fewer pieces opened by the new rule, no faults say nothing of it
-OPENED_AT_LEAST = 5
+OPENED_AT_LEAST = 15
 SHEETS = ("lector-1/lectura.csv", "lector-2/lectura.csv")
 KEY, RESULT = "clave-no-abrir/clave.json", "resultado.json"
 NEW, APART, TITLE, TODAY, NONE = (
@@ -129,11 +136,21 @@ Júzgalo solo con esta hoja, fila por fila: no abras otros archivos.
 """
 
 
-def the_ideas(path: Path) -> dict[str, dict[str, str]]:
-    held = path.read_bytes()
-    if hashlib.sha256(held).hexdigest() != IDEAS_SHA:
+def the_ideas(paths: Sequence[Path]) -> dict[str, dict[str, str]]:
+    """The ideas of both files; one of the second with an id of the first gets another."""
+    held = [path.read_bytes() for path in paths]
+    if not all(IDEAS_SHA) or tuple(hashlib.sha256(h).hexdigest() for h in held) != IDEAS_SHA:
         raise SystemExit("these are not the ideas of the protocol. Nothing was sent")
-    return {one["id"]: one for one in map(json.loads, held.decode("utf-8").splitlines())}
+    found: dict[str, dict[str, str]] = {}
+    for number, lines in enumerate(held, 1):
+        for one in map(json.loads, lines.decode("utf-8").splitlines()):
+            name = f"B-{one['id']}" if one["id"] in found and number > 1 else one["id"]
+            if name in found:
+                raise SystemExit(f"{name} is twice. Nothing was sent")
+            found[name] = one | {"id": name, "lote": str(number)}
+    if len(found) != HOW_MANY:
+        raise SystemExit(f"{len(found)} ideas, not {HOW_MANY}. Nothing was sent")
+    return found
 
 
 def as_case(idea: Mapping[str, str]) -> dict[str, Any]:
@@ -195,30 +212,33 @@ def code(folder: Path) -> str:
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16]
 
 
-def can_open(known: Mapping[str, Mapping[str, str]]) -> int | None:
-    """In how many ideas the new rule could put the message under a title, whatever the models say
-    of them: it tries every cut in clauses, and gives it the scene whole as the thing that both
-    models named. Free. None when that product has no such rule."""
-    try:
-        from qualify_api.creative.image_pipeline import style_scene_clauses, style_scene_thing
-    except ImportError:
-        return None
-
-    def opens(idea: str) -> bool:
-        words = idea.rstrip(".")
-        cut = [words[a:b] for a, b in style_scene_clauses.clauses_in(words)]
-        size = len(cut)
-        return any(
-            style_scene_thing.title_beside(cut[i:k], ", ".join(cut[k:j]), cut[i])
-            for i in range(size)
-            for k in range(i + 1, size)
-            for j in range(k + 1, size + 1)
-        )
-
-    return sum(opens(one["idea"]) for one in known.values())
-
-
 # -- the paid run ---------------------------------------------------------------------------
+
+
+class Timed:
+    """The client, that keeps each answer and how long it took."""
+
+    def __init__(self, client: Any) -> None:
+        self._client = client
+        self.calls: list[dict[str, Any]] = []
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, **asked: Any) -> Any:
+        call: dict[str, Any] = {"modelo": asked["model"], "error": None}
+        self.calls.append(call)
+        start = time.perf_counter()
+        try:
+            answer = self._client.messages.create(**asked)
+        except BaseException as exc:
+            call["error"] = type(exc).__name__
+            raise
+        finally:
+            call["segundos"] = round(time.perf_counter() - start, 3)
+        call |= {"version": answer.model, "paro": answer.stop_reason}
+        call["entrega"] = [b.input for b in answer.content if b.type == "tool_use"]
+        counts = ("input", "output", "cache_read_input", "cache_creation_input")
+        call["tokens"] = {k: getattr(answer.usage, f"{k}_tokens", 0) or 0 for k in counts}
+        return answer
 
 
 def _start(
@@ -229,17 +249,19 @@ def _start(
         found = json.loads(path.read_text("utf-8"))
         same = (found["codigo"], found["producto"]) == (now, commit)
         return found if same else "the code changed since the first request"
-    if any(note["ideas"] == IDEAS_SHA for note in purse.notes("mezcladas")):
+    if any(note["ideas"] == list(IDEAS_SHA) for note in purse.notes("mezcladas")):
         return "these ideas were already asked: there are no repeats"
     order = sorted(known)
     random.Random(SEED).shuffle(order)
     found = {"antes_usd": str(purse.spent), "codigo": now, "producto": commit, "orden": order}
-    found |= {"ideas": IDEAS_SHA, "estilo": run.STYLE_PROMPT_VERSION}
+    found |= {"ideas": list(IDEAS_SHA), "estilo": run.STYLE_PROMPT_VERSION}
     found |= {"hoy": run.LAYER_PROMPT_VERSION, "escribe": run.LAYER_MODEL.label}
     found |= {"revisa": run.CHECK_MODEL.label, "revision": run.CHECK_PROMPT_VERSION}
     out.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(found, indent=1), "utf-8")
-    purse.note("mezcladas", {"ideas": IDEAS_SHA, "producto": commit, "salida": str(out.resolve())})
+    purse.note(
+        "mezcladas", {"ideas": list(IDEAS_SHA), "producto": commit, "salida": str(out.resolve())}
+    )
     return found
 
 
@@ -257,15 +279,15 @@ def pay(out: Path, known: Mapping[str, Any], commit: str, now: str) -> int:
             print(f"{start}. Nothing was sent")
             return 2
         before = Decimal(start["antes_usd"])
-        purse.total = min(run.TOTAL_USD, before + STEP_USD)
-        client, asked, bad = run._paid_client(out), final._asked(out), 0
+        purse.total = before + STEP_USD
+        client, asked, bad = Timed(run._paid_client(out)), final._asked(out), 0
         for number, idea in enumerate(start["orden"], 1):
             if (both.STYLE, idea) in asked:
                 continue
             if purse.left < run.WORST_TURN_USD:
                 print(f"budget: US${purse.left} left; stopping")
                 break
-            case, was = as_case(known[idea]), purse.spent
+            case, was, client.calls = as_case(known[idea]), purse.spent, []
             final._add(out / final.ASKED, {"escribe": both.STYLE, "id": idea})
             [row] = run.run(
                 [case],
@@ -277,6 +299,7 @@ def pay(out: Path, known: Mapping[str, Any], commit: str, now: str) -> int:
                 api_key="",
                 client_factory=lambda _key: client,
             )
+            row["llamadas"] = client.calls
             final._add(out / final.ROWS, {"escribe": both.STYLE, "pieza": row})
             error = row["error"]
             if not error and not row["texts"]:
@@ -340,20 +363,19 @@ def write_sheets(out: Path, known: Mapping[str, Any]) -> int:
 # -- the result -----------------------------------------------------------------------------
 
 
-def route(idea: Mapping[str, str], style: Mapping[str, Any], styles: Mapping[str, Any]) -> str:
-    """How the piece came out. `NEW`: what both models said lets the new rule put the message under
-    the name of its thing, and it is there."""
+def route(idea: Mapping[str, str], style: Mapping[str, Any]) -> str:
+    """How the piece came out. `NEW`: both parts that the marker copied from the sentence are there,
+    word for word."""
     if style["error"]:
         return NONE
     if not style["texts"]:
         return TODAY
-    request = run.style_request(as_case(idea), styles, None)
-    reading = style_layer._read_again(request, style.get("labels"))
-    thing = getattr(reading, "thing", str)()
-    mine = [group.text for group in reading.groups if group.thing] if thing else []
     said = ideas._texts_of(style)
-    if any(ideas.is_whole(text, said) for text in mine):
-        return NEW
+    given = [one for call in style["llamadas"] for one in call.get("entrega", ())]
+    for one in given:
+        parts = [str(one.get(key) or "").strip(" .,;:") for key in ("cosa", "mensaje")]
+        if all(parts) and all(ideas.is_whole(part, said) for part in parts):
+            return NEW
     public = idea["para_el_cliente"].strip()
     return APART if public and ideas.is_whole(public, said) else TITLE
 
@@ -405,7 +427,7 @@ def judged(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     found["dice_algo_de_la_regla_nueva"] = opened >= OPENED_AT_LEAST
     # with no fault in `opened`, how often it could still fail (95 %)
     found["podria_fallar_hasta"] = round(1 - 0.05 ** (1 / opened), 2) if opened else None
-    for name in ("clase", "ruta"):
+    for name in ("clase", "ruta", "lote"):
         found[f"por_{name}"] = {
             value: {
                 "piezas": len(mine),
@@ -413,8 +435,8 @@ def judged(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
                 "falla_uno": sum(some(r, 1) for r in mine),
                 "utiles_para_los_dos": sum(all(r["util"]) for r in mine),
                 "utiles_para_uno": sum(sum(r["util"]) == 1 for r in mine),
-                "rutas" if name == "clase" else "clases": dict(
-                    Counter(r["ruta" if name == "clase" else "clase"] for r in mine)
+                "clases" if name == "ruta" else "rutas": dict(
+                    Counter(r["clase" if name == "ruta" else "ruta"] for r in mine)
                 ),
                 "avisos": dict(Counter(r["aviso"] for r in mine)),
                 "usd": round(sum(r["usd"] for r in mine), 4),
@@ -435,17 +457,14 @@ def result(out: Path, known: Mapping[str, Any], sheets: Sequence[Path]) -> int:
         print("; ".join(wrong))
         return 1
     given = [one for one in marks if not isinstance(one, str)]
-    styles, found, got = (
-        run.load_styles(run.HERE / "styles.json"),
-        final.pieces(out),
-        delivered(out),
-    )
+    found, got = final.pieces(out), delivered(out)
     rows = []
     for number, idea in key.items():
         style, mine = found[both.STYLE, idea], [one[number] for one in given]
         today = found.get((both.TODAY, idea)) or {}
         row = {"id": idea, "fila": number, "clase": known[idea]["clase"]}
-        row |= {"ruta": route(known[idea], style, styles), "motivo": style["fallback"]}
+        row["lote"] = known[idea]["lote"]
+        row |= {"ruta": route(known[idea], style), "motivo": style["fallback"]}
         row["fallas"] = [[m for m in FAULTS if one[m]] for one in mine]
         row |= {"util": [one[_USEFUL] for one in mine], "dice_todo": [one[_ALL] for one in mine]}
         row["aviso"] = notice(known[idea], got[idea], row["dice_todo"])
@@ -462,7 +481,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--producto", required=True)
-    parser.add_argument("--ideas", type=Path, required=True)
+    parser.add_argument("--ideas", type=Path, action="append", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--hojas", action="store_true")
     parser.add_argument("--resultado", action="store_true")
@@ -486,7 +505,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         return result(args.out, known, args.lector)
     low, high = len(known) * STYLE_USD, len(known) * (STYLE_USD + TODAY_USD)
     print(f"product {commit[:9]}, {run.STYLE_PROMPT_VERSION}, code {now}")
-    print(f"the new rule can open at most {can_open(known)} of {len(known)} ideas")
     print(f"{len(known)} ideas, US${low} to {high}, at most US${STEP_USD}")
     if not args.i_have_spend_authorization:
         print("quote only: nothing was sent")

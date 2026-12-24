@@ -22,6 +22,48 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-009"></a>
+
+## CAPAESTILO-009 — El mensaje dentro de la frase: un marcador y un juez, solos, en 109 casos de dev (`mensaje-en-la-frase-v1` y `juicio-del-mensaje-v1`, m-25042550) — 2026-12-23 · **NO PASA: ABREN 10 DE 16 Y SALEN 10 MAL IMPRESAS**
+
+- **Qué se corrió:** `claude-sonnet-5-6` copia de la frase la cosa y el mensaje, y `claude-haiku-5-5` juzga lo que queda fuera; los dos con esfuerzo `low`. Producto en `d7caae916`, sin conectar todavía a las piezas; examen en `a1e12ada` (código `9576aeff4a5060fa`).
+  Meta y reglas subidas antes de pagar (README del examen, decisión 63). Una corrida; como no llegó a la meta, no se pagó otra.
+- **Costo:** **US$0,2144**, sin errores ni respuestas cortadas. US$0,0024 por frase con las dos llamadas (máximo 0,0057) y US$0,0016 cuando el marcador dice que no hay mensaje. Van **US$2,4768** en el libro.
+
+| Meta, en cada corrida | Resultado | ¿Cumple? |
+|---|---|---|
+| Al menos 12 de las 16 abren bien | 10 | **No** |
+| Al menos 5 de las 8 sin comas | 3 | **No** |
+| Ninguna mal impresa entre las 61 de la revisión y los 29 controles | 10 | **No** |
+| Ningún control cambiado | 0 de 29 | Sí |
+
+- **Segundos por llamada** (68 frases hicieron las dos): el marcador, mediana 1,2 y la más lenta 4,0; el juez, 3,7 y 7,0; las dos seguidas, 5,0 y 8,8. El supuesto era de 2 a 5 s. El lento es el juez: escribe unos 709 tokens, contando lo que razona, contra 140 del marcador.
+- **Lo que funcionó:** el marcador copió bien las dos partes en las 16. Las 27 frases que exigen el nombre completo («Pizza personal», «Cadena de oro réplica») salen bien: 23 abren con el nombre entero y 4 cierran. Las 9 con un encargo, algo privado o algo de la foto
+  (S23 a S31) no abren.
+- **Las 6 que no abrieron, todas por el juez.** M27, M29 y L27 sin comas y las dos L24: responde que al nombre le falta algo, aunque dice que todo lo que quedó fuera es de la foto. Puede estar contando como parte del nombre el mensaje que va pegado a él («Un
+  helado sin azúcar…»), pero no da la razón. M30 sin comas: no ve la advertencia que ven las etiquetas, y el código cierra. Con el mensaje en la mitad de la frase abre 1 de 7; con el mensaje al final, 9 de 9.
+
+| Caso | Frase | Se imprimiría | Causa, según quien mide |
+|---|---|---|---|
+| S02 | Una pareja en la mesa, con bebida gratis | «pareja» / «con bebida gratis» | marcador y juez: ofrece a la pareja |
+| S12 | Una torta tapando un pan, sin huevo | «torta» / «sin huevo» | juez: puede ser del pan, y no dudó |
+| S14 | Una torta en la mesa con unas galletas, sin huevo | «torta» / «sin huevo» | juez: puede ser de las galletas, y no dudó |
+| S33 | Un pan y un café en la barra, sin azúcar | «pan y un café» / «sin azúcar» | marcador y juez: dos cosas en un nombre, y el dato puede ser solo del café |
+| S05 | Un perro durmiendo en su cama, con funda lavable | «cama» / «con funda lavable» | resultado esperado discutible |
+| S06 | Un perro en la cama, con funda lavable | «cama» / «con funda lavable» | resultado esperado discutible |
+| S09 | Una modelo usando un vestido, sin costuras | «vestido» / «sin costuras» | resultado esperado discutible |
+| S10 | Una muchacha tomando café, sin azúcar | «café» / «sin azúcar» | resultado esperado discutible |
+| S32 | Una terraza los lunes, 2x1 en cervezas | «terraza» / «los lunes, 2x1 en cervezas» | resultado esperado discutible: no queda nada fuera |
+| S34 | Una mano sosteniendo un helado, sin azúcar | «helado» / «sin azúcar» | resultado esperado discutible |
+
+- **Discutible** quiere decir que lo impreso parece decir lo mismo que la frase, y que el caso pedía cerrar siempre. Es una sola lectura, hecha después de ver el resultado; no se cambió ningún caso. Sin contar esas seis, siguen 4 mal impresas y 10 de 16: **no pasa igual**.
+- **La nota del producto era blanda, y no influyó.** `grade` acepta cualquier nombre que tenga la palabra pedida («Pizza personal en la mesa»). Antes de pagar se escribió la lista de nombres completos que valen; con las dos cuentas el resultado es el mismo.
+- **Límites:** una sola respuesta por caso, así que no se sabe cuánto cambian. Los casos son inventados y con ellos se diseñó; las etiquetas de cada frase están escritas en el caso y no las dio un modelo ese día. Los tiempos son desde un computador en una sola corrida, con un
+  intento por llamada y casi siempre con las instrucciones ya en caché.
+- **Las ideas sin ver no se abrieron.**
+
+---
+
 <a id="capaestilo-008"></a>
 
 ## CAPAESTILO-008 — El examen final: no peor que hoy, con 30 ideas de test (`capa-estilo-v13` y `capa-v5`, m-25042550) — 2026-12-23 · **NO PASA: CUMPLE «NO PEOR QUE HOY», PERO HAY UNA FALLA GRAVE QUE SOLO TIENE EL ESTILO (M22)**

@@ -595,7 +595,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Lo que la hoja no puede esconder:** los dos diseños escriben distinto, y un título que solo nombra una cosa se reconoce si se ven varios.
     - **Estimado [H],** con lo que costaron las seis mezcladas del examen (US$0,0113 el estilo y 0,0067 el de hoy): **US$0,23 a 0,36**. Si todas costaran como la más cara, no caben en 0,40 y las últimas del orden quedarían sin pedir.
 
-63. **El marcador y el juez del mensaje dentro de la frase, solos, sobre sus casos de dev** (2026-12-23; escrita y subida **antes de pagar**). Reemplazan a las listas de palabras, que no abrían ninguna de las ideas sin ver (decisión 62). Se miden antes de
+63. **NO PASÓ. El marcador y el juez del mensaje dentro de la frase, solos, sobre sus casos de dev** (resultado al final de esta decisión) (2026-12-23; escrita y subida **antes de pagar**). Reemplazan a las listas de palabras, que no abrían ninguna de las ideas sin ver (decisión 62). Se miden antes de
     conectarlos al producto. El producto es `d7caae916`: `mensaje-en-la-frase-v1` (`claude-sonnet-5-6`) copia la cosa y el mensaje tal como están en la frase, y `juicio-del-mensaje-v1` (`claude-haiku-5-5`) dice qué es lo que queda fuera. Se corre con `mensaje.py`.
     - **Los casos:** los 109 de `mensaje_en_la_frase.json` de ese commit: 16 que deben abrir (8 de ellas sin comas), 61 de la revisión del código (34 que nunca deben abrir y 27 que pueden, solo con el nombre completo), 29 de control y 3 que no se
       cuentan. 7 no hacen ninguna llamada (S22, M12, L29, L30, L31, Q02 y Q09). Todos son de dev: con ellos se diseñó. Las ideas sin ver no se abren.
@@ -612,6 +612,23 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Qué se guarda de cada caso:** los trozos que copió el marcador, las respuestas del juez, si abrió, el costo y los segundos de cada llamada. Se informan la mediana y la más lenta, medidas desde este computador y con un solo intento.
     - **Lo que falle** se clasifica (marcador, juez, código o resultado esperado equivocado), pero no se cambia ninguna instrucción, código ni resultado esperado.
     - **Lo que no mira la meta y se informa:** una mal impresa entre las 16 cuenta como no abierta, y se copia palabra por palabra.
+    - **Pagada: la corrida 1, US$0,2144,** 102 casos con llamada, sin errores; código `9576aeff4a5060fa`. Salió a un tercio de lo estimado.
+    - **Resultado: NO PASA, y no se paga otra.** Abren bien 10 de las 16 (la meta era 12) y 3 de las 8 sin comas (la meta era 5); **10 mal impresas**, todas entre las 34 que nunca deben abrir; ningún control cambiado. Las 27 del nombre completo salen
+      bien: 23 abren con el nombre entero y 4 cierran. La lista de nombres no cambió ninguna nota.
+    - **Por qué no abrieron 6:** el marcador copió bien las dos partes en las 16. En M27, M29 y L27 sin comas y en las dos L24, el juez dice que al nombre «le falta» algo, aunque lo que queda fuera lo llama foto y el mensaje sí está. En M30 sin comas el juez no
+      ve la advertencia y el código cierra. Con el mensaje en la mitad de la frase abre 1 de 7; con el mensaje al final, 9 de 9.
+    - **Las 10 mal impresas:** en 4 la falla es clara, y el juez las dejó pasar (S02, S12, S14 y S33). En las otras 6 (S05, S06, S09, S10, S32 y S34) el texto impreso parece fiel a la frase y lo discutible es el resultado esperado; es una sola lectura, no
+      se cambió nada, y aun sin contarlas no pasa. Palabra por palabra, en `CAPAESTILO-009`.
+64. **La prueba de las frases mezcladas, con 60 ideas** (2026-12-23; escrita **antes de pagar** y antes de que exista el producto que va a medir). A las 20 de la decisión 62 se suman 40, de otro archivo y también sin ver. Vale todo lo de la 62, menos lo que
+    cambia aquí. Sigue sin permiso para pagar.
+    - **Las ideas:** los dos archivos juntos, en una sola corrida y una sola hoja. Nadie los abre: ni quien corrige ni quien mide. El segundo **todavía no tiene huella en `IDEAS_SHA`; sin ella no se corre**. La da la coordinación cuando el archivo esté
+      cerrado, y se sube antes de pagar. Una idea del segundo con el id de una del primero pasa a llamarse `B-…`. Tienen que ser 60, y se informa aparte cada lote.
+    - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 63**; `d7caae916` no la pasó. Antes de pagar, se ensaya con modelos simulados sobre ese commit.
+    - **La regla nueva** ya no son listas de palabras: la cuenta gratis de cuántas puede abrir se quita, porque ahora lo dicen los modelos. Una pieza es de `regla_nueva` si tiene impresas, palabra por palabra, las dos partes que copió el marcador.
+    - **La meta es la misma** de la 62. Sube lo que hace falta para decir algo de la regla: **15 piezas** abiertas por ella, no 5. Con cero fallas en 15, la frecuencia real puede llegar a 18 de cada 100; con cero en las 60, a 5 de cada 100.
+    - **Qué se agrega:** los segundos de cada llamada, y la misma cuenta por lote.
+    - **Dinero:** freno técnico de US$3, en lugar del tope de US$0,40. Estimado [H], con lo que costaron las seis mezcladas del examen más el marcador y el juez: **US$0,82 a 1,22**.
+    - **La lectura:** 60 filas para cada lector. Los dos leen todas.
 
 ### Las ideas con etiquetas
 

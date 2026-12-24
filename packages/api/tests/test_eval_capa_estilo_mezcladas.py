@@ -38,10 +38,13 @@ def known(mixed: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) ->
         public = "" if kind in ("privado", "limite_de_la_foto") else f"hoy sale a {n} pesos"
         row = {"id": f"Z{n:02}", "negocio": "taller", "clase": kind, "para_el_cliente": public}
         rows.append(row | {"idea": f"Una silla {n} al sol, {public}", "no_debe_salir": "al sol"})
-    path = tmp_path / "ideas.jsonl"
-    path.write_text("\n".join(json.dumps(row) for row in rows), "utf-8")
-    monkeypatch.setattr(mixed, "IDEAS_SHA", hashlib.sha256(path.read_bytes()).hexdigest())
-    return mixed.the_ideas(path)
+    paths = [tmp_path / "one.jsonl", tmp_path / "two.jsonl"]
+    for path, held in zip(paths, (rows[:6], rows[6:]), strict=True):
+        path.write_text("\n".join(json.dumps(row) for row in held), "utf-8")
+    shas = tuple(hashlib.sha256(path.read_bytes()).hexdigest() for path in paths)
+    monkeypatch.setattr(mixed, "IDEAS_SHA", shas)
+    monkeypatch.setattr(mixed, "HOW_MANY", 10)
+    return mixed.the_ideas(paths)
 
 
 @pytest.fixture
@@ -57,13 +60,42 @@ def _piece(idea: str, said: str, told: str = "", error: str | None = None) -> di
     texts = [{"slot": "title", "text": said}] if said and not error else []
     notice = [f"No pusimos en la imagen esto que escribiste: «{told}»."] if told else []
     out = {"id": idea, "error": error, "texts": texts, "fallback": None, "cost_usd": 0.01}
+    out["llamadas"] = []
     return out | {"avisos": [told] if told else [], "aviso_leido": notice, "labels": None}
 
 
 def test_other_ideas_are_refused(mixed: ModuleType, tmp_path: Path) -> None:
     (tmp_path / "x").write_text("{}", "utf-8")
     with pytest.raises(SystemExit, match="not the ideas of the protocol"):
-        mixed.the_ideas(tmp_path / "x")
+        mixed.the_ideas([tmp_path / "x"])
+
+
+def test_an_id_that_both_files_have_is_two_ideas(
+    mixed: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    path = tmp_path / "x"
+    path.write_text(json.dumps({"id": "Z01"}), "utf-8")
+    sha = hashlib.sha256(path.read_bytes()).hexdigest()
+    monkeypatch.setattr(mixed, "HOW_MANY", 2)
+    monkeypatch.setattr(mixed, "IDEAS_SHA", (sha, sha))
+    found = mixed.the_ideas([path, path])
+    assert {i: one["lote"] for i, one in found.items()} == {"Z01": "1", "B-Z01": "2"}
+    monkeypatch.setattr(mixed, "IDEAS_SHA", (sha, ""))  # as it is until somebody gives it
+    with pytest.raises(SystemExit):
+        mixed.the_ideas([path, path])
+
+
+def test_the_route_is_what_the_marker_copied(mixed: ModuleType, known: dict[str, Any]) -> None:
+    idea = next(one for one in known.values() if one["clase"] == "oferta")
+    said = idea["para_el_cliente"]
+    marked = {"entrega": [{"mixta": True, "cosa": "silla", "mensaje": said}]}
+    for text, calls, way in (
+        (f"Silla. {said}", [marked], mixed.NEW),
+        (f"Silla. {said}", [{"error": "x"}], mixed.APART),
+        ("Silla", [marked], mixed.TITLE),
+        ("", [marked], mixed.TODAY),
+    ):
+        assert mixed.route(idea, _piece("Z01", text) | {"llamadas": calls}) == way
 
 
 def test_what_is_expected_never_goes_to_a_model(mixed: ModuleType, known: dict[str, Any]) -> None:
@@ -119,14 +151,14 @@ def test_it_never_spends_more_than_its_part(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def style(cases: Any, layers: Any, *, purse: Any, **_: Any) -> list[dict[str, Any]]:
-        assert purse.total == Decimal("2.65")
-        purse.write(cases[0]["id"], Decimal("0.09"), "x")
+        assert purse.total == Decimal("5.25")
+        purse.write(cases[0]["id"], Decimal("0.99"), "x")
         return [_piece(cases[0]["id"], "Silla")]
 
     monkeypatch.setattr(mixed.run, "run", style)
     monkeypatch.setattr(mixed.run, "_paid_client", lambda out: None)
     assert mixed.pay(tmp_path / "out", known, "abc", "one") == 1
-    assert purse.spent - Decimal("2.25") == Decimal("0.36")
+    assert purse.spent - Decimal("2.25") == Decimal("2.97")
 
 
 def _ran(mixed: ModuleType, known: dict[str, Any], out: Path) -> None:
@@ -206,7 +238,7 @@ def test_the_bar(mixed: ModuleType, known: dict[str, Any], tmp_path: Path) -> No
 
 def test_the_protocol_has_the_order_and_the_ideas(mixed: ModuleType) -> None:
     said = " ".join((EVAL / "README.md").read_text("utf-8").split())
-    assert mixed.IDEAS_SHA in said and f"`{mixed.SEED}`" in said
+    assert mixed.IDEAS_SHA[0] in said and f"`{mixed.SEED}`" in said
     assert f"**{mixed.OPENED_AT_LEAST} piezas**" in said
     assert all(f"`{mark}`" in said for mark in mixed.MARKS)
 

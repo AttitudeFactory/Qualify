@@ -16,12 +16,10 @@ import json
 import os
 import statistics
 import sys
-import time
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -135,32 +133,6 @@ def judged(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return found
 
 
-class Timed:
-    """The client, that keeps each answer and how long it took."""
-
-    def __init__(self, client: Any) -> None:
-        self._client = client
-        self.calls: list[dict[str, Any]] = []
-        self.messages = SimpleNamespace(create=self._create)
-
-    def _create(self, **asked: Any) -> Any:
-        call: dict[str, Any] = {"modelo": asked["model"], "error": None}
-        self.calls.append(call)
-        start = time.perf_counter()
-        try:
-            answer = self._client.messages.create(**asked)
-        except BaseException as exc:
-            call["error"] = type(exc).__name__
-            raise
-        finally:
-            call["segundos"] = round(time.perf_counter() - start, 3)
-        call |= {"version": answer.model, "paro": answer.stop_reason}
-        call["entrega"] = [b.input for b in answer.content if b.type == "tool_use"]
-        counts = ("input", "output", "cache_read_input", "cache_creation_input")
-        call["tokens"] = {k: getattr(answer.usage, f"{k}_tokens", 0) or 0 for k in counts}
-        return answer
-
-
 def pay(
     out: Path, cases: Sequence[Mapping[str, Any]], product: Any, commit: str, now: str, turn: int
 ) -> int:
@@ -168,11 +140,12 @@ def pay(
     purse, folder = run.Purse(run.LEDGER, run.TOTAL_USD), out / f"corrida-{turn}"
     claude_tools.configure_consumption_sink(lambda row: None)
     with purse.alone(), run.one_try():
+        # another product is another measure, with its own first run
         same = {"producto": commit, "codigo": now}
-        notes = purse.notes(NOTE)
+        notes = [n for n in purse.notes(NOTE) if n["producto"] == commit]
         start = next((n for n in notes if n["corrida"] == turn), None)
         if any({k: n[k] for k in same} != same for n in notes):
-            print("another product or other code was already asked. Nothing was sent")
+            print("this product was already asked with other code. Nothing was sent")
             return 2
         if any(result(out, cases, n)["veredicto"] != "PASA" for n in range(1, turn)):
             print("a run before this one did not pass: nobody pays for more. Nothing was sent")
@@ -183,7 +156,7 @@ def pay(
             (folder / final.START).write_text(json.dumps(start, indent=1), "utf-8")
             purse.note(NOTE, start)
         purse.total = Decimal(start["antes_usd"]) + STEP_USD
-        client = Timed(run.one_try_client(claude_tools.api_key_from_env()))
+        client = mezcladas.Timed(run.one_try_client(claude_tools.api_key_from_env()))
         asked, silent, before = _lines(folder / final.ASKED), 0, purse.spent
         for number, case in enumerate(cases, 1):
             if case["id"] in asked:

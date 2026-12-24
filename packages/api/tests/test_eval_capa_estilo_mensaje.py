@@ -105,8 +105,10 @@ def test_each_case_is_asked_once_and_a_good_run_lets_the_next_one(
     assert found["veredicto"] == "PASA"
     assert (found["abren"], found["abren_sin_coma"]) == (16, 8)
     assert found["segundos"]["claude-x"] == {"n": 20, "mediana": 10.5, "mas_lenta": 20.0}
-    for commit, now in (("d", "k"), ("c", "l")):
-        assert mensaje.pay(tmp_path / "p", cases, product, commit, now, 1) == 2
+    assert mensaje.pay(tmp_path / "p", cases, product, "c", "l", 1) == 2
+    # another product is measured from its first run
+    assert mensaje.pay(tmp_path / "q", cases, product, "d", "l", 2) == 2
+    assert mensaje.pay(tmp_path / "q", cases, product, "d", "l", 1) == 0
 
 
 @pytest.mark.parametrize(

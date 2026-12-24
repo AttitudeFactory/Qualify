@@ -274,6 +274,13 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 | Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
 | Medición pendiente | `just eval-capa-estilo`, que empieza por el revisor: 137 textos ficticios. Falta test, y las piezas. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen, las órdenes escondidas en los datos, las condiciones calladas y las promesas sin dato |
 
+## Uso JUICIO-MENSAJE-001 — juez del mensaje dentro de la frase (m-25042550) — 2026-12-23 · NO PASA
+
+- **Uso:** `style_message` (`juicio-del-mensaje-v1`), esfuerzo `low`, producto en `d7caae916`, sin conectar. Lee la frase del dueño, la cosa y el mensaje que copió Sonnet 5.6, y dice qué es cada trozo que queda fuera, si el nombre está completo y de qué habla el mensaje.
+- **Resultado en dev, 68 juicios:** cierra 6 de las 16 frases que debían abrir (en 5 dice que al nombre le falta algo que no le falta) y deja abrir 10 que debían cerrar, 4 con falla clara: no duda cuando el dato puede ser de una de dos cosas («Una torta tapando un
+  pan, sin huevo»). Reconoce bien una sede o un local que quedan fuera (5 de 5).
+- **Costo y tiempo:** US$0,2144 con el marcador; mediana 3,7 s por juicio y la más lenta 7,0. Detalle: [CAPAESTILO-009](pruebas.md#capaestilo-009).
+
 ## Uso en las propuestas de estilo de la marca (m-25042555) — dev 1: rechaza de más
 
 La misma revisión (`style_check`; con `revision-estilo-v4`, la misma petición, byte por byte, de su examen no visto: `ROUND_PROMPT_VERSION`, fijada por una prueba) lee el nombre, las etiquetas y la cinta de cada estilo que propone
