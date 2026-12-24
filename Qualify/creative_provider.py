@@ -3143,6 +3143,187 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     return ClipMadeParts(tuple(parts), _previews_left(tenant_id, clip.brand_id))
 
 
+@dataclasses.dataclass(frozen=True)
+class ClipAddPart:
+    """«Agregar parte con IA» on a made Clip «Por aprobar» (m-25142982). `reason`: the
+    server's words for why it is off ("" = it says none); `clip_revision`: the version
+    `places` were read from; `places`: each block of the video in order, `(kind, n)` with
+    the number its name takes; `room`: whole seconds a new part may last (0 = the video is
+    full); `photos`: the product photos it may take, `(key, url)`, none on a Clip with
+    reference tracks (`on_tracks`); `all_keys` / `roles`: every photo it takes by itself;
+    `new_role`: what a photo he adds is."""
+
+    reason: str
+    on_tracks: bool
+    clip_revision: int
+    places: tuple[tuple[str, int], ...]
+    room: int
+    only_left: str = ""
+    photos: tuple[tuple[str, str], ...] = ()
+    chosen: tuple[str, ...] = ()
+    all_keys: tuple[str, ...] = ()
+    roles: tuple[tuple[str, str], ...] = ()
+    new_role: str = "product"
+    previews: tuple[int, int, str] | None = None
+
+
+def _block_names(
+    tenant_id: UUID, store: Any, clip_id: UUID, segments: Sequence[Any]
+) -> tuple[tuple[str, int], ...]:
+    """What each block is called: a photo or video by its place among all of them; a part
+    with AI by its place among the parts, as `clip_made_parts_read` numbers them; one of
+    the Clip's own avatars by its place among the avatars, as the editor's track numbers
+    them. The avatars are looked up in one read, and only when a block plays a generated
+    file that is no part's."""
+    from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+        db_generated_sources,
+        is_generated_file,
+    )
+
+    rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    kept = [row.id for row in rows if not row.removed]
+    _videos, places = _ai_part_blocks(tenant_id, store, kept, segments)
+    parts = sorted(at for found in places.values() for at in found)
+    rest = [
+        segment.key
+        for at, segment in enumerate(segments)
+        if at not in parts and segment.kind == "video" and is_generated_file(tenant_id, segment.key)
+    ]
+    sources = db_generated_sources(tenant_id, rest) if rest else {}
+    own = {key for key, made in sources.items() if made.block and made.clip_id == clip_id}
+    avatars = [at for at, segment in enumerate(segments) if segment.key in own]
+    names = []
+    for at, segment in enumerate(segments):
+        if at in parts:
+            names.append(("ai_part", parts.index(at) + 1))
+        elif at in avatars:
+            names.append(("avatar", avatars.index(at) + 1))
+        else:
+            names.append(("photo" if segment.kind == "photo" else "video", at + 1))
+    return tuple(names)
+
+
+def clip_add_part_read(tenant_id: UUID, clip_id: UUID) -> ClipAddPart | None:
+    """What «Agregar parte con IA» offers on this Clip: the server's own rule
+    (`add_part_offer`) over reads that neither lock nor write. None when it is not offered
+    (`QUALIFY_CLIP_AI_PARTS` off reads nothing) or the Clip is not «Por aprobar». Free."""
+    from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions  # noqa: PLC0415
+    from qualify_api.creative.fsm import GENERATED  # noqa: PLC0415
+    from qualify_api.creative.parts import part_images, unroled_image_role  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
+
+    from . import ai_block_vm  # noqa: PLC0415
+
+    if not clip_ai_parts_on():
+        return None
+    repo, store = _plain_repository(), _plain_parts()
+    content = _ReadOnlyContent(production_content_service(), repo)
+    actions = ClipAiPartActions(content, parts_store=store)
+    offer = actions.add_part_offer(tenant_id=tenant_id, clip_id=clip_id)
+    clip = None if offer is None else repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if offer is None or clip is None or clip.status != GENERATED:
+        return None
+    brief = repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
+    if brief is None:
+        return None
+    segments = [s.model_dump(mode="json") for s in brief.media.segments]
+    room = ai_block_vm.room_seconds(segments)
+    keys: tuple[str, ...] = ()
+    roles: tuple[str, ...] = ()
+    unroled = unroled_image_role(brief)
+    if not offer.on_tracks:
+        # what a «Nueva» part takes when none is chosen (`parts._child_brief`)
+        keys, roles = part_images(brief.media, "reference", unroled)
+    products = _product_keys(brief.media)
+    choices = [] if offer.on_tracks else products
+    return ClipAddPart(
+        reason=offer.reason,
+        on_tracks=offer.on_tracks,
+        clip_revision=offer.clip_revision,
+        places=_block_names(tenant_id, store, clip_id, brief.media.segments),
+        room=room,
+        only_left=ai_block_vm.only_left_line(segments),
+        photos=tuple((key, clip_part_photo_url(tenant_id, key)) for key in choices),
+        chosen=tuple(k for k in keys if k in products),
+        all_keys=keys,
+        roles=tuple(zip(keys, roles, strict=True)),
+        new_role=unroled,
+        previews=_previews_left(tenant_id, clip.brand_id),
+    )
+
+
+def clip_add_part(
+    tenant_id: UUID,
+    user_id: UUID,
+    clip_id: UUID,
+    *,
+    description: str,
+    seconds: int,
+    position: int,
+    photo_keys: tuple[str, ...] | None,
+    photo_roles: tuple[str, ...],
+    request_key: UUID,
+    expected_revision: int,
+    can_trim: bool,
+) -> str:
+    """«Agregar parte»: one new «Nueva» part at `position` (from 0, every block counts),
+    with a plain cut and the Clip's texts and effects moved by the server. "" when done
+    (or already done by this `request_key`), else the Spanish words of why not.
+    `expected_revision`: the version `position` was chosen on. `can_trim`: the owner sees
+    «Recortar partes», for the words of a video that would pass 60 s."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.creations import NotEnoughCreations  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.parts import (  # noqa: PLC0415
+        PartChangeRefused,
+        PartsOverBudget,
+        PartsUnavailable,
+    )
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.recipe import RecipeRefused  # noqa: PLC0415
+    from qualify_creative.schemas import VideoPartPlan  # noqa: PLC0415
+
+    from . import ai_block_vm  # noqa: PLC0415
+    from . import clip_parts_wait_vm as vm  # noqa: PLC0415
+    from .final_video_card_state import NOT_FOUND_TEXT  # noqa: PLC0415
+    from .part_progress_state import NOT_ENOUGH_TEXT  # noqa: PLC0415
+
+    try:
+        _, fields = ai_block_vm.new_ai_block(
+            0, seconds=seconds, image_keys=photo_keys, description=description
+        )
+        entry = VideoPartPlan.model_validate({**fields, "clip_image_roles": photo_roles})
+        clip_ai_part_actions().add_part(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            clip_id=clip_id,
+            entry=entry,
+            position=position,
+            request_key=request_key,
+            expected_revision=expected_revision,
+        )
+    except ClipAiPartsRefused as exc:
+        return exc.owner_message
+    except PartChangeRefused as exc:
+        return str(exc) or vm.ADD_FAILED_TEXT
+    except LocalDailyCapReached as exc:
+        return vm.ADD_CAP_TEXT.format(cap=exc.cap)
+    except (PartsUnavailable, PartsOverBudget) as exc:
+        return exc.text
+    except NotEnoughCreations:
+        return NOT_ENOUGH_TEXT
+    except RecipeRefused as exc:
+        if any(p.code == "local_length_out_of_range" for p in exc.problems):
+            return vm.ADD_FULL_TRIM_TEXT if can_trim else vm.ADD_FULL_TEXT
+        return vm.ADD_FAILED_TEXT
+    except UnknownDraft:
+        return NOT_FOUND_TEXT
+    except Exception as exc:  # noqa: BLE001 — the boundary of the tap
+        logger.warning("ai part not added (%s)", type(exc).__name__)
+        return vm.ADD_FAILED_TEXT
+    return ""
+
+
 def clip_part_new_failure(tenant_id: UUID, clip_id: UUID) -> str:
     """The server's words for a part that did not come out again in the Clip's LAST new
     version ("" = none, or `QUALIFY_CLIP_AI_PARTS` off): its note is from this time when

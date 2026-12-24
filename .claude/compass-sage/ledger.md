@@ -293,3 +293,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-24 | programador | qualify-context, qualify-dev-env, qualify-copy-es | «Cancelar» of a Clip with AI parts takes its parts with it and gives a made Clip back as it was (m-25400724) | success | model=claude-sonnet-5-6; design=none; escalated=no; db tests on a temporary database, mutation checks, no vendor call |
 | 2026-12-24 | general-purpose | review (Opus) | m-25400724 review of «Cancelar» on a Clip with AI parts | 0 blocker, 1 should-fix, 5 nit | model=opus |
 | 2026-12-24 | ux-designer | qualify-ux | m-25400724 UX review of the cancel screen | 8 suggestions | model=opus |
+| 2026-12-24 | programador | qualify-context, qualify-reflex, qualify-copy-es | «Agregar parte con IA» on a made Clip: `add_part_offer` and the panel on the detail (m-25142982) | success | model=claude-sonnet-5-6; design=none; escalated=no; offline tests and dry compile, no vendor call |

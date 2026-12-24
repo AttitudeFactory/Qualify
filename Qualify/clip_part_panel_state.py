@@ -182,15 +182,20 @@ class PartPanelMixin(rx.State, mixin=True):
             "photo_keys": photos,
         }
 
+    def _panel_edited(self) -> None:
+        """He wrote or chose a photo: a screen drops the words of an earlier refusal."""
+
     @rx.event
     def set_description(self, value: str) -> None:
         self.description = value
+        self._panel_edited()
 
     @rx.event
     def toggle_photo(self, key: str) -> None:
         if all(photo["key"] != key for photo in self.photos):
             return
         self.photo_error = ""
+        self._panel_edited()
         if key in self.selected:
             self.selected = [k for k in self.selected if k != key]
         elif self._photo_room() <= 0:
