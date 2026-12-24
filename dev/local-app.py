@@ -3,8 +3,10 @@
 
 Starts Postgres and Redis (and the render service), then `reflex run` with
 `dev/safe.env`, and takes every process of the app down when the command ends, however it
-ends. One app per machine unless `--otra`. It never migrates, seeds or stops containers.
-Standard library only: runs outside any venv. The Windows branches are untested.
+ends. One app per machine unless `--otra`. It never stops containers, and in the main
+checkout never migrates or seeds; from a worktree it prepares that worktree's own database
+(`worktree_db.py`). Standard library only: runs outside any venv. The Windows branches are
+untested.
 """
 
 from __future__ import annotations
@@ -25,10 +27,28 @@ from contextlib import contextmanager
 from pathlib import Path
 from typing import IO
 
-WINDOWS = sys.platform == "win32"
+from worktree_db import (
+    WINDOWS,
+    Refusal,
+    code_path,
+    database_name,
+    dsns,
+    is_worktree,
+    main_checkout,
+    require_dsns,
+    say,
+    shell_sets_dsn,
+    venv_tool,
+)
+
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PORTS = (3000, 8000)
 DROPPED = ("REFLEX_ENV_FILE", "REFLEX_API_URL", "REFLEX_DEPLOY_URL")
+# The fake sign-in keeps its users outside the database; their businesses are inside it.
+NEW_DATABASE = (
+    "Si la base es nueva o la recreaste, vuelve a registrarte: con otro correo, o con el mismo "
+    "y la misma contraseña. Los negocios de los usuarios anteriores no están en ella.\n"
+)
 #: Run with the venv's python. Reads only.
 DB_CHECK = """
 import os
@@ -47,19 +67,6 @@ known = {revision.revision for revision in scripts.walk_revisions()}
 # A database ahead of this branch is not behind it.
 print("behind" if applied <= known and set(scripts.get_heads()) - applied else "ok")
 """
-
-
-class Refusal(Exception):
-    """Why the app does not start. The message is printed."""
-
-
-def say(message: str) -> None:
-    """Straight to the descriptor: a closed terminal must not break the cleanup."""
-    try:
-        encoding = sys.stdout.encoding or "utf-8"
-        os.write(1, f"{message}\n".encode(encoding, errors="replace"))
-    except OSError:
-        pass
 
 
 # -- one app per machine -----------------------------------------------------------------
@@ -221,19 +228,6 @@ def instance(options: argparse.Namespace) -> Iterator[tuple[tuple[int, int], Pat
 # -- this checkout's tools ---------------------------------------------------------------
 
 
-def main_checkout() -> Path:
-    """The checkout that owns the venv and the compose project, seen from any worktree."""
-    try:
-        result = subprocess.run(
-            ["git", "rev-parse", "--git-common-dir"], cwd=ROOT, capture_output=True, text=True
-        )
-    except OSError:
-        return ROOT
-    if result.returncode != 0:
-        return ROOT
-    return (ROOT / result.stdout.strip()).resolve().parent
-
-
 def elsewhere() -> str:
     """Says where `just` must run when this folder's compose project is not the one used."""
     main = main_checkout()
@@ -242,24 +236,11 @@ def elsewhere() -> str:
     return f" en la carpeta principal: {main}"
 
 
-def venv_tool(name: str) -> str:
-    """This folder's venv, else the main checkout's. Never creates or syncs one."""
-    for checkout in (ROOT, main_checkout()):
-        tool = checkout / ".venv" / ("Scripts" if WINDOWS else "bin") / name
-        if tool.with_suffix(".exe" if WINDOWS else "").is_file():
-            return str(tool)
-    raise Refusal(
-        "No encontré el entorno de Python (.venv) en esta carpeta ni en la principal.\n"
-        "Corre `just actualizar` (o `just sync` en la carpeta principal) y vuelve a intentarlo."
-    )
-
-
 def app_env() -> dict[str, str]:
     env = {name: value for name, value in os.environ.items() if name not in DROPPED}
     env["QUALIFY_LOCAL_ENV_FILE"] = "dev/safe.env"
     # This folder's code first: a borrowed venv has the main checkout's installed.
-    path = [str(ROOT), *sorted(str(source) for source in ROOT.glob("packages/*/src"))]
-    env["PYTHONPATH"] = os.pathsep.join([*path, *filter(None, [env.get("PYTHONPATH")])])
+    env["PYTHONPATH"] = code_path(ROOT, env.get("PYTHONPATH", ""))
     return env
 
 
@@ -280,6 +261,24 @@ def start_containers(render: bool) -> None:
             "No pude encender los contenedores. Revisa que Docker esté abierto y que sus "
             "puertos estén libres."
         )
+
+
+def ensure_database(env: dict[str, str], asked_to_stop: Callable[[], bool]) -> None:
+    """This worktree's own database, created or upgraded before the app opens."""
+    script = str(Path(__file__).with_name("worktree_db.py"))
+    process = subprocess.Popen([sys.executable, script, "worktree-db"], cwd=ROOT, env=env)
+    passed_on = False
+    while process.poll() is None:
+        # A signal may reach only this process; the other must unwind too.
+        if asked_to_stop() and not passed_on:
+            passed_on = True
+            if WINDOWS:
+                process.terminate()
+            else:
+                process.send_signal(signal.SIGINT)
+        time.sleep(0.1)
+    if process.returncode != 0:
+        raise Refusal("No abro la app: la base de este worktree no está lista (mira arriba).")
 
 
 def database_ready(env: dict[str, str]) -> bool:
@@ -386,6 +385,7 @@ def supervise(
     asked_to_stop: Callable[[], bool],
     record: tuple[Path, IO[str]],
     render: bool,
+    own_database: bool,
 ) -> int:
     """Run Reflex until a signal, its terminal closing or its own death, then leave none of
     its processes."""
@@ -422,6 +422,7 @@ def supervise(
                         f"({time.monotonic() - started:.0f} s).\n"
                         "Para entrar, usa el usuario que ya creaste en esta carpeta, o crea "
                         f"uno en http://localhost:{frontend}/registro\n"
+                        f"{NEW_DATABASE if own_database else ''}"
                         "Modo seguro: nada se publica, se envía ni se cobra.\n"
                         "Ciérrala con Ctrl+C."
                     )
@@ -479,6 +480,9 @@ def main() -> int:
     try:
         env = app_env()
         venv_tool("reflex")
+        worktree = is_worktree()
+        if worktree and shell_sets_dsn(os.environ):
+            require_dsns()
         with instance(options) as (ports, path, record):
             try:
                 start_containers(options.render)
@@ -487,18 +491,29 @@ def main() -> int:
                     raise
             if asked_to_stop():
                 return cancelled()
-            ready = database_ready(env)
-            if asked_to_stop():
-                return cancelled()
-            if not ready:
-                where = elsewhere()
-                own = "\nSi el cambio es de esta rama, desde ahí no se aplica." if where else ""
-                say(
-                    "Aviso: la base de datos no está lista o le faltan cambios. La app abre, "
-                    "pero puede fallar.\nPara prepararla corre `just migrate`"
-                    f"{where} (no lo hago solo: la base es compartida).{own}"
-                )
-            return supervise(ports, env, asked_to_stop, (path, record), options.render)
+            own_database = worktree and not shell_sets_dsn(os.environ)
+            if own_database:
+                try:
+                    ensure_database(env, asked_to_stop)
+                except Refusal:
+                    if not asked_to_stop():
+                        raise
+                if asked_to_stop():
+                    return cancelled()
+                env.update(dsns(database_name()))
+            else:
+                ready = database_ready(env)
+                if asked_to_stop():
+                    return cancelled()
+                if not ready:
+                    say(
+                        "Aviso: la base de datos no está lista o le faltan cambios. La app abre, "
+                        "pero puede fallar.\nPara prepararla corre `just migrate` (no lo hago "
+                        "solo: la base es compartida)."
+                    )
+            return supervise(
+                ports, env, asked_to_stop, (path, record), options.render, own_database
+            )
     except Refusal as refusal:
         say(str(refusal))
         return 1

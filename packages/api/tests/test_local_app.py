@@ -10,7 +10,9 @@ import ast
 import json
 import os
 import random
+import re
 import select
+import shutil
 import signal
 import socket
 import subprocess
@@ -25,6 +27,7 @@ if sys.platform != "win32":
     import fcntl
 
 SCRIPT = Path(__file__).resolve().parents[3] / "dev" / "local-app.py"
+TESTDB = SCRIPT.parents[1] / "testing" / "testdb.py"
 DEADLINE = 30.0
 #: Stand for 3000 and 8000 in the copied script: two suites on one machine must not share
 #: them. Below the ports the system hands out.
@@ -54,9 +57,17 @@ if not common:
 print(common)
 """
 
-#: Stands for the venv's python, which only answers the database check.
+#: Stands for the venv's python: the database check, and `worktree_db.py worktree-db`.
 FAKE_PYTHON = """#!{python}
-import os, time
+import os, sys, time
+if "worktree-db" in sys.argv:
+    with open(os.environ["FAKE_LOG"] + ".db", "a") as log:
+        log.write("ensure\\n")
+    hanging = os.environ.get("FAKE_ENSURE_HANG")
+    if hanging:
+        open(hanging, "w").close()
+        time.sleep(60)
+    sys.exit(int(os.environ.get("FAKE_ENSURE_EXIT", "0")))
 waiting = os.environ.get("FAKE_DB_WAIT")
 if waiting:
     open(waiting, "w").close()
@@ -121,6 +132,9 @@ def _checkout(root: Path, venv: bool = True) -> Path:
     assert source.count(real) == 1
     copy = source.replace(real, f"DEFAULT_PORTS = {DEFAULT_PORTS}")
     (root / "dev" / SCRIPT.name).write_text(copy, encoding="utf-8")
+    for relative in ("dev/worktree_db.py", "testing/testdb.py"):
+        (root / relative).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy(SCRIPT.parents[1] / relative, root / relative)
     if venv:
         _executable(root / ".venv" / "bin" / "reflex", STUB_REFLEX)
         _executable(root / ".venv" / "bin" / "python", FAKE_PYTHON)
@@ -642,15 +656,95 @@ def test_the_login_hint_names_the_user_already_created(start) -> None:  # noqa: 
     assert "usa el usuario que ya creaste en esta carpeta, o crea uno en" in run.output()
 
 
-def test_from_a_worktree_the_messages_name_the_main_folder(start, tmp_path: Path) -> None:  # noqa: ANN001
+def _worktree(start, tmp_path: Path, **extra: str) -> tuple[Run, Path, Path]:  # noqa: ANN001
     main = _checkout(tmp_path / "Qualify")
     worktree = _checkout(tmp_path / "rama", venv=False)
-    run = start(root=worktree, FAKE_GIT_COMMON=str(main / ".git"), FAKE_DB="behind")
-    run.ready()
+    run = start(root=worktree, FAKE_GIT_COMMON=str(main / ".git"), **extra)
+    return run, main, worktree
 
+
+def _ensured(tmp_path: Path) -> int:
+    log = tmp_path / "docker.log.db"
+    return len(log.read_text(encoding="utf-8").splitlines()) if log.exists() else 0
+
+
+def test_from_a_worktree_the_app_gets_that_worktree_database(start, tmp_path: Path) -> None:  # noqa: ANN001
+    run, _, worktree = _worktree(start, tmp_path, FAKE_DB="behind")
+
+    env = run.ready()["env"]
+
+    names = {value.rsplit("/", 1)[1] for key, value in env.items() if key.endswith("_DSN")}
+    [name] = names
+    assert name.startswith("qualify_wt_rama_")
+    assert sum(key.endswith("_DSN") for key in env) == 9
+    assert _ensured(tmp_path) == 1
+    assert "Aviso" not in run.output()
+    assert "con otro correo, o con el mismo y la misma contraseña" in run.output()
+
+
+def test_the_main_checkout_stays_on_the_shared_database(start, tmp_path: Path) -> None:  # noqa: ANN001
+    run = start()
+    env = run.ready()["env"]
+
+    assert "otro correo" not in run.output()
+    assert not [key for key in env if key.endswith("_DSN")]
+    assert _ensured(tmp_path) == 0
+
+
+def test_a_worktree_database_that_fails_does_not_open_the_app(start, tmp_path: Path) -> None:  # noqa: ANN001
+    run, _, worktree = _worktree(start, tmp_path, FAKE_ENSURE_EXIT="1")
+
+    assert run.exit_code() != 0
+    assert "No abro la app" in run.output()
+    assert not (worktree / "stub.json").exists()
+    assert _records(tmp_path) == []
+
+
+def test_ctrl_c_while_the_database_is_created_is_a_cancel(start, tmp_path: Path) -> None:  # noqa: ANN001
+    creating = tmp_path / "db.creating"
+    run, _, worktree = _worktree(start, tmp_path, FAKE_ENSURE_HANG=str(creating))
+    _until(creating.exists, "the creation")
+
+    # To the supervisor alone, as a signal that does not come from the terminal.
+    run.process.send_signal(signal.SIGINT)
+
+    assert run.exit_code() == 0, run.output()
+    assert "Cancelado. La app no se abrió." in run.output()
+    assert "No abro la app" not in run.output()
+    assert not (worktree / "stub.json").exists()
+
+
+def _nine(tmp_path: Path) -> dict[str, str]:
+    names = re.findall(r'^    "(QUALIFY_\w+_DSN)",$', TESTDB.read_text("utf-8"), re.MULTILINE)
+    assert len(names) == 9
+    return {name: "postgresql+psycopg://u:secret@localhost:5432/mine" for name in names}
+
+
+def test_from_a_worktree_with_the_dsns_in_the_shell_nothing_changes(start, tmp_path: Path) -> None:  # noqa: ANN001
+    mine = _nine(tmp_path)
+    run, main, _ = _worktree(start, tmp_path, FAKE_DB="behind", **mine)
+
+    env = run.ready()["env"]
     run.process.send_signal(signal.SIGINT)
 
     assert run.exit_code() == 0
-    assert f"`just migrate` en la carpeta principal: {main}" in run.output()
-    assert "Si el cambio es de esta rama, desde ahí no se aplica." in run.output()
+    assert {key: env[key] for key in env if key.endswith("_DSN")} == mine
+    assert _ensured(tmp_path) == 0
+    assert "Para prepararla corre `just migrate` (" in run.output()
     assert f"`just down` en la carpeta principal: {main}" in run.output()
+    assert "otro correo" not in run.output()
+
+
+def test_from_a_worktree_a_partial_set_of_dsns_does_not_open_the_app(
+    start,  # noqa: ANN001
+    tmp_path: Path,
+) -> None:
+    mine = _nine(tmp_path)
+    given = {"QUALIFY_APP_DSN": mine.pop("QUALIFY_APP_DSN")}
+    run, _, worktree = _worktree(start, tmp_path, **given)
+
+    assert run.exit_code() != 0
+    assert all(name in run.output() for name in mine)
+    assert "secret" not in run.output()
+    assert not (worktree / "stub.json").exists()
+    assert not (tmp_path / "docker.log").exists()

@@ -18,7 +18,16 @@ Even a scoped `calendar-tick --tenant <uuid>` READS Graph since m-25019220 (it f
 - `just app`: the local app to click through. Safe mode (below), one per machine, Ctrl+C or closing the terminal leaves no app process; containers stay up (`just down` stops them). Log in with the user you already created in that folder, or create one at `/registro`. The backend listens on 127.0.0.1 only. A second one is refused: `just app --otra` opens it on free ports, never from the same folder.
 - `just app-render`: the same plus the render service, only when the change renders images or video.
 
-`just app` never migrates or seeds (the database is shared): if it says the database is not ready, run `just migrate`. From a worktree it uses this folder's `.venv` or else the main checkout's, and the main checkout's compose project: run `just down`, `just dev` and `just migrate` in the main checkout (from a worktree they act on another compose project, or sync a venv). A migration that exists only on the branch is not applied from there.
+In the main checkout `just app` never migrates or seeds (`qualify` is not only the app's): if it says the database is not ready, run `just migrate`. From a worktree it uses this folder's `.venv` or else the main checkout's, the main checkout's compose project, and the worktree's own database (below), which it creates or upgrades before opening. Run `just down` in the main checkout.
+
+**One database per worktree** (m-25398473, `dev/worktree_db.py`). The main checkout stays on `qualify`; a worktree uses `qualify_wt_<folder>_<hash>`, so branches with different migrations do not break each other.
+
+- `just app`, `just app-render`, `just migrate`, `just seed` and `just worktree-db` create or upgrade it, with the worktree's migrations. A new one is a copy of `qualify_template`, built from the local `origin/main` ref (nothing is fetched); a branch that lacks, or has a different version of, any of `main`'s migration files is built from scratch.
+- `just worktree-db --recrear` drops and rebuilds it (its data is lost). Needed after editing a migration already applied to it, and when a branch switch or a rebase in the same folder leaves it with migration files the branch lacks or has changed (compared by content, not only by id).
+- `just worktree-db -- <command>` runs a command against it, for example `just worktree-db -- just calendar-tick --tenant <uuid>`.
+- `just migrate-down` is refused from a worktree and against these databases: roles belong to the whole server. In the main checkout it is expected to fail at `DROP ROLE` while other databases on the server hold grants (not tried).
+- If the shell sets any of the nine DSN variables of `testing/testdb.py`, the shell wins and no worktree database is created or used. A partial set is refused: `migrate`/`migrate-down` need `QUALIFY_MIGRATION_DSN`, `seed` needs `QUALIFY_ADMIN_DSN` and `QUALIFY_APP_DSN`, `just app` and `worktree-db -- <command>` need all nine.
+- **Still shared:** Redis (RL-07). **Workers run from a worktree still use `qualify`** unless run through `just worktree-db -- …`. Old databases are not deleted yet (RL-07).
 
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 
@@ -30,7 +39,8 @@ A `justfile` is the entry point for everything backend. Prefer it over ad-hoc co
 just dev          # up + migrate + seed — the full local stack from cold
 just up           # docker compose up -d --wait (postgres + redis; not render)
 just render-up    # start the render service (:3200) when a piece, smoke or e2e needs it
-just migrate      # alembic upgrade head, as qualify_owner
+just migrate      # alembic upgrade head, as qualify_owner (in a worktree: its own database)
+just worktree-db [--recrear | -- <command>]  # m-25398473: this worktree's own database
 just migrate-down # alembic downgrade base — must land clean (reversibility is a gate)
 just seed         # the two real tenants, via admin_session()
 just test         # uv run pytest -m "not integration"  — also runs db and slow tests; CI's mirror is ci-test
@@ -72,9 +82,10 @@ The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`
 `PYTHONPATH=$PWD:$(ls -d $PWD/packages/*/src | paste -sd: -)`; without it the editable installs
 import the main checkout's code. `UV_PROJECT_ENVIRONMENT=<main checkout>/.venv` is allowed only
 with `uv run --no-sync` or a recipe that already passes it (`ci-lint`, `ci-test`, `e2e`), with the
-same `PYTHONPATH`. **Never `uv sync`, a plain `uv run`, or `just migrate`, `migrate-down`, `seed`,
-`test`, `test-db`, `test-db-reset`, `test-fresh`, `lint`, `fmt`, `dev` or any other recipe without `--no-sync` from a worktree:** they sync, which
-creates a `.venv` there or, with the variable, re-points the shared one to the worktree. Run
+same `PYTHONPATH`. **Never `uv sync`, a plain `uv run`, or `just test`, `test-db`,
+`test-db-reset`, `test-fresh`, `lint`, `fmt`, `dev` or any other recipe without `--no-sync` from a
+worktree:** they sync, which creates a `.venv` there or, with the variable, re-points the shared one
+to the worktree. `just migrate`, `seed` and `worktree-db` are safe there: they never sync. Run
 `just up` from the main checkout only: from a worktree it starts a second stack that collides on 5432.
 
 **Renumbered migration on the dev database** (applied locally, then `main` took its number). Never
