@@ -685,12 +685,40 @@ def test_an_extend_after_the_removed_part_becomes_new() -> None:
     assert old is not None and old.mode == "extend"
 
 
-def test_an_extend_being_made_holds_the_removal() -> None:
+def test_an_extend_already_asked_of_the_provider_holds_the_removal() -> None:
     recovery, repo, parent, ids = _extend_world(DRAFTING)
+    repo.asked = {ids[2]}
     brief = repo.drafts[ids[2]].brief_id
     with pytest.raises(PartChangeRefused, match=PART_NEXT_BEING_MADE_TEXT):
         recovery.remove_part(tenant_id=TENANT_ID, parent_id=parent, part_index=2, user_id=USER_ID)
     assert repo.drafts[ids[2]].brief_id == brief and not getattr(repo, "removed", {})
+
+
+def test_an_extend_that_only_waits_does_not_hold_the_removal() -> None:
+    recovery, repo, parent, ids = _extend_world(DRAFTING)
+
+    assert recovery.remove_part(
+        tenant_id=TENANT_ID, parent_id=parent, part_index=2, user_id=USER_ID
+    )
+
+    brief = repo.briefs[repo.drafts[ids[2]].brief_id]
+    assert brief.media.part is not None and brief.media.part.mode == "reference"
+    assert repo.drafts[ids[2]].status == DRAFTING
+
+
+@pytest.mark.parametrize(("asked", "offered"), [(True, False), (False, True)])
+def test_the_screen_offers_the_removal_unless_the_follower_was_asked(
+    asked: bool, offered: bool
+) -> None:
+    progress = derive_progress(
+        uuid4(),
+        [
+            facts(1, status=FAILED, failure_reason="timeout"),
+            facts(2, mode="extend", status=DRAFTING, jobs=("queued",), asked=asked),
+        ],
+        now=NOW,
+    )
+    assert (PartAction.REMOVE in progress.parts[0].actions) is offered
 
 
 def _sibling(index: int, status: str = FAILED, **kw: object) -> _Sibling:
