@@ -852,10 +852,11 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                         # a reason read again is said once, under the button
                         if self.add_reason:
                             self.add_error = ""
-                        elif not self.add_place:
-                            self.add_error = CLIP_MOVED_TEXT
                         else:
-                            self.add_error = text
+                            if was_read and text == CLIP_MOVED_TEXT:
+                                self.add_place = ""  # he chooses it on the list read now
+                            moved = not self.add_place
+                            self.add_error = parts_vm.ADD_MOVED_TEXT if moved else text
                 kept = here and self.panel_part == ADD_PANEL
                 said = self.add_error
                 abort = self._abort()  # the panel closed with a photo picked meanwhile

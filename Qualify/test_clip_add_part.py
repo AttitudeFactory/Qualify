@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_api.creative import clip_ai_part_actions as server
+from qualify_api.creative import clip_avatar as avatar
 from qualify_api.creative.fsm import APPROVED, DRAFTING
 from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.service import UnknownDraft
@@ -35,6 +36,8 @@ from packages.api.tests.test_clip_ai_parts import (
     queue_on,
 )
 from packages.api.tests.test_clip_ai_parts_references_flow import _on_tracks, _ref
+from packages.api.tests.test_clip_mixed_actions import _avatar_switches, _done
+from packages.api.tests.test_clip_mixed_wait import Mixed
 from packages.api.tests.test_content_service import TENANT_ID, USER_ID
 
 from . import ai_block_vm, clip_editor_vm, creative_provider
@@ -54,6 +57,7 @@ from .final_video_card_state import NOT_FOUND_TEXT
 from .pending_state import PendingState
 
 __all__ = [  # fixtures used by name, or autouse
+    "_avatar_switches",
     "_switches",
     "assemble_at_the_sources_size",
     "assembly_files",
@@ -577,11 +581,11 @@ def test_after_the_clip_moved_the_place_is_chosen_again_and_then_it_goes_in(box:
     box.on_add = moved
     _events(ClipMadeEditState.add, state)
     assert state.panel_part == ADD_PANEL and state.add_place == ""
-    assert state.add_error == server.CLIP_MOVED_TEXT
+    assert state.add_error == vm.ADD_MOVED_TEXT
     assert (state.description, state.add_seconds, state.selected) == ("La arepa", 4, [_PHOTO])
     assert [p["value"] for p in state.add_places] == ["0", "1", "2"]
     ClipMadeEditState.set_description.fn(state, "La arepa asada")  # the words stay
-    assert state.add_error == server.CLIP_MOVED_TEXT
+    assert state.add_error == vm.ADD_MOVED_TEXT
     box.on_add = None
     box.refusal = ""
     _events(ClipMadeEditState.add, state)  # no place: nothing sent
@@ -722,3 +726,82 @@ def test_each_failure_has_its_words(
         creative_provider, "clip_ai_part_actions", lambda: SimpleNamespace(add_part=fail)
     )
     assert _send(_CLIP, 0, expected_revision=1) == words
+
+
+def test_moved_with_the_same_version_also_asks_for_the_place_again(box: _Box) -> None:
+    box.refusal = server.CLIP_MOVED_TEXT
+    state = _described()
+    _events(ClipMadeEditState.add, state)
+    assert state.add_place == "" and state.add_error == vm.ADD_MOVED_TEXT
+
+
+@pytest.mark.parametrize("reread", ["not_offered", "failed"])
+def test_moved_with_no_way_to_choose_again_keeps_words_that_fit(box: _Box, reread: str) -> None:
+    box.refusal = server.CLIP_MOVED_TEXT
+    state = _described()
+
+    def change() -> None:
+        if reread == "failed":
+            box.boom = True
+        else:
+            box.offer = None
+
+    box.on_add = change
+    events = _events(ClipMadeEditState.add, state)
+    if reread == "failed":  # the list is the old one: open the panel again
+        assert state.panel_part == ADD_PANEL and state.add_error == server.CLIP_MOVED_TEXT
+    else:  # the panel closed: said as a notice, in the server's words
+        assert state.panel_part == "" and state.add_error != vm.ADD_MOVED_TEXT
+        assert any("toast" in e.lower() for e in events)
+        assert CreativeState.load_draft.fn.__qualname__ in events
+
+
+def _count_avatar_reads(monkeypatch: pytest.MonkeyPatch, sources: Any) -> list[list[str]]:
+    asked: list[list[str]] = []
+
+    def read(tenant_id: UUID, keys: Any) -> Any:
+        asked.append(list(keys))
+        return sources(tenant_id=tenant_id, keys=keys)
+
+    monkeypatch.setattr(avatar, "db_generated_sources", read)
+    return asked
+
+
+def test_a_clip_without_avatars_reads_none(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _world()
+    made_clip, _ = _made_clip(world)
+    asked = _count_avatar_reads(monkeypatch, lambda **_k: pytest.fail("read for nothing"))
+    _wire(monkeypatch, world)
+    assert _read(made_clip.clip_id) is not None and asked == []
+
+
+def test_the_clips_own_avatar_is_named_an_avatar(monkeypatch: pytest.MonkeyPatch) -> None:
+    mixed = Mixed()
+    _done(mixed)
+    monkeypatch.setattr(
+        avatar.PostgresClipAvatarStore,
+        "generated_sources",
+        lambda _self, **kw: mixed.avatars.generated_sources(**kw),
+    )
+    asked = _count_avatar_reads(monkeypatch, mixed.avatars.generated_sources)
+    _wire(monkeypatch, mixed.world)
+    monkeypatch.setattr(creative_provider, "_plain_repository", lambda: mixed.repo)
+    monkeypatch.setattr(creative_provider, "production_content_service", lambda: mixed.content)
+    read = creative_provider.clip_add_part_read(TENANT_ID, mixed.made.clip_id)
+    assert read is not None and len(asked) == 1
+    segments = mixed.brief().media.segments
+    assert read.places[0] == ("avatar", 1)
+    assert [kind for kind, _ in read.places].count("avatar") == 1
+    for at, (kind, n) in enumerate(read.places):
+        if kind in ("video", "photo"):
+            assert n == at + 1 and segments[at].kind == kind
+
+
+def test_the_place_after_an_avatar(box: _Box) -> None:
+    box.offer = _offer(places=(("avatar", 1), ("video", 2), ("avatar", 2)))
+    assert [p["label"] for p in _opened().add_places] == [
+        "Al principio",
+        "Después del avatar 1",
+        "Después del video 2",
+        "Al final",
+    ]

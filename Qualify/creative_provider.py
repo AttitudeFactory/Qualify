@@ -3170,19 +3170,37 @@ class ClipAddPart:
 def _block_names(
     tenant_id: UUID, store: Any, clip_id: UUID, segments: Sequence[Any]
 ) -> tuple[tuple[str, int], ...]:
-    """What each block is called: a photo or video by its place among all of them, a part
-    with AI by its place among the parts, as `clip_made_parts_read` numbers them."""
-    kept = [
-        row.id for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id) if not row.removed
-    ]
-    _videos, places = _ai_part_blocks(tenant_id, store, kept, segments)
-    track = sorted(at for found in places.values() for at in found)
-    return tuple(
-        ("ai_part", track.index(at) + 1)
-        if at in track
-        else ("photo" if segment.kind == "photo" else "video", at + 1)
-        for at, segment in enumerate(segments)
+    """What each block is called: a photo or video by its place among all of them; a part
+    with AI by its place among the parts, as `clip_made_parts_read` numbers them; one of
+    the Clip's own avatars by its place among the avatars, as the editor's track numbers
+    them. The avatars are looked up in one read, and only when a block plays a generated
+    file that is no part's."""
+    from qualify_api.creative.clip_avatar import (  # noqa: PLC0415
+        db_generated_sources,
+        is_generated_file,
     )
+
+    rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    kept = [row.id for row in rows if not row.removed]
+    _videos, places = _ai_part_blocks(tenant_id, store, kept, segments)
+    parts = sorted(at for found in places.values() for at in found)
+    rest = [
+        segment.key
+        for at, segment in enumerate(segments)
+        if at not in parts and segment.kind == "video" and is_generated_file(tenant_id, segment.key)
+    ]
+    sources = db_generated_sources(tenant_id, rest) if rest else {}
+    own = {key for key, made in sources.items() if made.block and made.clip_id == clip_id}
+    avatars = [at for at, segment in enumerate(segments) if segment.key in own]
+    names = []
+    for at, segment in enumerate(segments):
+        if at in parts:
+            names.append(("ai_part", parts.index(at) + 1))
+        elif at in avatars:
+            names.append(("avatar", avatars.index(at) + 1))
+        else:
+            names.append(("photo" if segment.kind == "photo" else "video", at + 1))
+    return tuple(names)
 
 
 def clip_add_part_read(tenant_id: UUID, clip_id: UUID) -> ClipAddPart | None:
