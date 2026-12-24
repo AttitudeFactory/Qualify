@@ -86,7 +86,7 @@ def test_the_two_key_shapes() -> None:
         f"public/reel-analyses/instagram/../{_ID}/source/source.mp4",
         f"public/reel-analyses/instagram//abc/{_ID}/source/source.mp4",
         f"public/reel-covers/instagram/abc/{_ID}/source/source.mp4",
-        f"t/{uuid4()}/generated/{_ID}/source/source.mp4",
+        f"t/{UUID(int=20)}/generated/{_ID}/source/source.mp4",
         f"t/x/public/reel-analyses/instagram/abc/{_ID}/source/source.mp4",
         f"public/reel-analyses/instagram/abc/{_ID}/frames/3-1.jpg",
         f"public/reel-analyses/instagram/abc/{_ID}/frames/03-1.png",

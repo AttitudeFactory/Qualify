@@ -150,7 +150,8 @@ def test_the_media_query_round_trips_in_the_owners_order() -> None:
 
 
 @pytest.mark.parametrize(
-    "raw", ["x:" + str(uuid4()), "n:not-a-uuid", "n", ":", f"producto:{uuid4()}", "n:" + "1" * 40]
+    "raw",
+    ["x:" + str(UUID(int=6)), "n:not-a-uuid", "n", ":", f"producto:{UUID(int=7)}", "n:" + "1" * 40],
 )
 def test_a_malformed_item_is_counted_never_raised(raw: str) -> None:
     parsed = parse_media_query(f"{raw},n:{UUID(int=1)}")

@@ -11,9 +11,12 @@
 #     docs-only PR the other jobs are skipped, so that check lives here.
 #   - `lint`: ruff, the Reflex dry compile, and how many offline and `db` tests there are (one
 #     unsharded `--collect-only`).
-#   - `offline`: the offline suite in 8 shards (`.github/scripts/ci_shards.py`), coverage on.
-#   - `db`: the `db` tests in 3 shards, each with its own Postgres + Redis (some tests search
-#     across every business: never two processes on one database); each one also runs the
+#   - `offline`: the offline suite in 8 shards (`.github/scripts/ci_shards.py`), coverage on,
+#     one process each. 4 shards with pytest-xdist `-n 4` were no faster (slowest shard 278 s
+#     and 316 s, 2026-12-24): each worker spends 85-140 s importing before its first test.
+#   - `db`: the `db` tests in 3 shards, each with its own Postgres + Redis and 4 pytest-xdist
+#     workers, each worker with its own copy of the database (testing/testdb.py: some tests
+#     search across every business, never two processes on one); each shard also runs the
 #     migration reversibility gate. They are dealt only the files that can hold a `db` test
 #     (by name or by writing `mark.db`), so they do not import the rest of the suite.
 #   - `test`: green only if every job above is, AND each matrix's shards ran exactly as many
@@ -294,7 +297,9 @@ jobs:
           QUALIFY_CI_COUNT_FILE: db-tests-${{ matrix.shard }}.txt
         run: |
           uv run python .github/scripts/ci_shards.py --db "${SHARD}/${SHARDS}" > shard.txt
-          uv run pytest @shard.txt -p ci_shards -m "db and not integration and not slow"
+          # `loadfile`: a file's tests share fixtures and rows, so they stay on one worker.
+          uv run pytest @shard.txt -p ci_shards -m "db and not integration and not slow" \
+            -n 4 --dist loadfile
       # Not `offline-shard-*`: `test` adds up each matrix on its own.
       - name: Upload this shard's test count
         if: ${{ !cancelled() }}

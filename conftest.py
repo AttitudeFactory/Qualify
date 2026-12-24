@@ -9,6 +9,8 @@ development `qualify` (see `testing/testdb.py` for why and how).
   forward (never emptied), and every sanctioned door is checked to really connect there.
 - `--reset-test-db`: DROP + CREATE + migrate `qualify_test` BEFORE the run. Explicit only:
   without it, whatever a run leaves stays in `qualify_test` for inspection.
+- With pytest-xdist (`-n`): each worker has its own copy of `qualify_test`
+  (`qualify_gw0_test`, ...) and its own Redis db; `--reset-test-db` runs once, before them.
 - After collection: what collection built is frozen out of the garbage collector.
 - Every test: no export to a real Langfuse (`_no_langfuse_export`).
 """
@@ -16,6 +18,7 @@ development `qualify` (see `testing/testdb.py` for why and how).
 from __future__ import annotations
 
 import gc
+import os
 import sys
 from collections.abc import Iterator
 from pathlib import Path
@@ -28,6 +31,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "testing"))
 import testdb  # noqa: E402
 
 testdb.apply_test_defaults()
+if "PYTEST_XDIST_WORKER" in os.environ:
+    testdb.point_at_worker(os.environ["PYTEST_XDIST_WORKER"])
 
 #: The business every offline test's paid reads are charged to (ADR 42 R5).
 OFFLINE_TEST_TENANT = UUID("0ff11e00-0000-4000-8000-00000000c0de")
@@ -50,6 +55,20 @@ def pytest_configure(config: pytest.Config) -> None:
         pytest.exit(str(exc), returncode=pytest.ExitCode.USAGE_ERROR)
 
 
+# Only pytest-xdist calls it, in the controller, before any worker exists.
+@pytest.hookimpl(optionalhook=True)
+def pytest_xdist_setupnodes(config: pytest.Config) -> None:
+    if not config.getoption("--reset-test-db"):
+        return
+    try:
+        testdb.reset()
+    except Exception as exc:  # noqa: BLE001 — a refusal, or Postgres not running
+        pytest.exit(
+            f"The test database was not reset ({type(exc).__name__}: {exc})",
+            returncode=pytest.ExitCode.USAGE_ERROR,
+        )
+
+
 # `trylast`: pytest's own `-m` / `-k` deselection is ALSO a `pytest_collection_modifyitems`
 # hook, and conftest hooks run before built-in plugins. Without `trylast` this saw every
 # collected `db` test even under `-m "not db"`, tried to reach Postgres, and aborted the
@@ -57,6 +76,11 @@ def pytest_configure(config: pytest.Config) -> None:
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     needs_db = any(item.get_closest_marker("db") for item in items)
+    workerinput = getattr(config, "workerinput", None)
+    if workerinput is not None:
+        if needs_db:
+            _prepare_worker(workerinput)
+        return
     reset = config.getoption("--reset-test-db")
     if not (needs_db or reset):
         return  # no database work: unit-only runs never need Postgres up
@@ -75,6 +99,20 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     reporter = config.pluginmanager.get_plugin("terminalreporter")
     if reporter is not None:
         reporter.write_line(f"test database: {status}")
+
+
+def _prepare_worker(workerinput: dict[str, str]) -> None:
+    # `UsageError`, not `pytest.exit`: it is what xdist reports from a worker, with its text.
+    try:
+        testdb.prepare_worker(workerinput["workerid"], workerinput["testrunuid"])
+        testdb.verify_live_connections()
+    except testdb.DbGuardError as exc:
+        raise pytest.UsageError(str(exc)) from exc
+    except Exception as exc:  # noqa: BLE001 — e.g. Postgres not running: say so plainly
+        raise pytest.UsageError(
+            f"The test database is not usable ({type(exc).__name__}: {exc}). "
+            "Is Postgres up (`just up`)?"
+        ) from exc
 
 
 def pytest_collection_finish(session: pytest.Session) -> None:

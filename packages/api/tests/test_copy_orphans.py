@@ -96,7 +96,7 @@ def test_a_dry_run_only_counts() -> None:
 
 
 @pytest.mark.parametrize(
-    "name", ["copied-r1/a.mp4", "copied-copied-r2/a.mp4", f"copied-part-{uuid4()}-r1/a.mp4"]
+    "name", ["copied-r1/a.mp4", "copied-copied-r2/a.mp4", f"copied-part-{UUID(int=5)}-r1/a.mp4"]
 )
 def test_every_copy_folder_name_is_recognised(name: str) -> None:
     store = DatedStore()

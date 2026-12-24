@@ -9,7 +9,7 @@ import hashlib
 from collections.abc import AsyncIterator, Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
@@ -156,9 +156,9 @@ def test_an_interrupted_upload_deletes_its_partial_files(tmp_path: Path) -> None
 @pytest.mark.parametrize(
     "relpath",
     [
-        f"uploads/{uuid4()}/gallery-staging/{uuid4()}",  # another tenant
+        f"uploads/{UUID(int=2)}/gallery-staging/{UUID(int=3)}",  # another tenant
         f"uploads/{TENANT}/gallery-staging/../../etc/passwd",
-        f"uploads/{TENANT}/catalog/{uuid4()}",
+        f"uploads/{TENANT}/catalog/{UUID(int=4)}",
         "",
     ],
 )
