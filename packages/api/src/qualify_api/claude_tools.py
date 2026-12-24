@@ -35,6 +35,7 @@ import json
 import logging
 import os
 import random
+import threading
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
@@ -468,7 +469,10 @@ class DollarMeter:
     `refused_turns`) and nothing is sent. `settle_turn` swaps the reservation for what
     the answer billed — or keeps the whole reservation as spent when no answer came (a
     timeout may still have billed). A billed turn above its reservation is booked anyway
-    and counted in `overruns` (the input bound was wrong; tests pin 0)."""
+    and counted in `overruns` (the input bound was wrong; tests pin 0).
+
+    Two calls at the same time may share it (m-25042550): each reservation and each booking is one
+    step, so together they never reserve more than the limit."""
 
     limit_usd: Decimal
     spent_usd: Decimal = Decimal(0)
@@ -478,6 +482,7 @@ class DollarMeter:
     overruns: int = 0
     #: (what, usd) of every booking, in order.
     entries: list[tuple[str, Decimal]] = field(default_factory=list)
+    _lock: Any = field(default_factory=threading.Lock, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
         self.limit_usd = Decimal(str(self.limit_usd))
@@ -489,55 +494,58 @@ class DollarMeter:
     def charge(self, usd: Decimal, *, what: str = "") -> None:
         """Book a non-Claude cost (a ScrapeCreators credit) BEFORE it is incurred; raises
         `BudgetExhausted` — and books nothing — when it does not fit."""
-        usd = Decimal(str(usd))
-        if usd > self.remaining_usd:
-            raise BudgetExhausted(f"{what or 'charge'} of {usd} USD does not fit the meter")
-        self.spent_usd += usd
-        self.entries.append((what, usd))
+        with self._lock:
+            usd = Decimal(str(usd))
+            if usd > self.remaining_usd:
+                raise BudgetExhausted(f"{what or 'charge'} of {usd} USD does not fit the meter")
+            self.spent_usd += usd
+            self.entries.append((what, usd))
 
     def fit_turn(self, model_id: str, input_tokens: int, max_tokens: int) -> tuple[int, Decimal]:
         """`(allowed_max_tokens, reservation)` for a turn whose prompt is at most
         `input_tokens`; the reservation is held until `settle_turn`."""
-        worst = worst_turn_usd(model_id, input_tokens, max_tokens)
-        if worst is None:
-            self.refused_turns += 1
-            raise BudgetExhausted(f"{model_id} has no price: the turn cannot be bounded")
-        allowed = max_tokens
-        if worst > self.remaining_usd:
-            input_only = worst_turn_usd(model_id, input_tokens, 0) or Decimal(0)
-            per_output = Decimal(repr(PRICES[model_id][1])) / Decimal(1_000_000)
-            room = self.remaining_usd - input_only
-            allowed = 0
-            if room > 0:
-                allowed = int((room / per_output).to_integral_value(rounding=ROUND_FLOOR))
-            allowed = min(allowed, max_tokens)
-            # rounding to the nano-dollar: step down until the reservation fits
-            while allowed >= MIN_TURN_OUTPUT_TOKENS:
-                worst = worst_turn_usd(model_id, input_tokens, allowed) or worst
-                if worst <= self.remaining_usd:
-                    break
-                allowed -= 1
-            if allowed < MIN_TURN_OUTPUT_TOKENS:
+        with self._lock:
+            worst = worst_turn_usd(model_id, input_tokens, max_tokens)
+            if worst is None:
                 self.refused_turns += 1
-                raise BudgetExhausted(
-                    f"{model_id}: {self.remaining_usd} USD left does not pay a turn of "
-                    f"{input_tokens} input tokens"
-                )
-            self.lowered_turns += 1
-        self.reserved_usd += worst
-        return allowed, worst
+                raise BudgetExhausted(f"{model_id} has no price: the turn cannot be bounded")
+            allowed = max_tokens
+            if worst > self.remaining_usd:
+                input_only = worst_turn_usd(model_id, input_tokens, 0) or Decimal(0)
+                per_output = Decimal(repr(PRICES[model_id][1])) / Decimal(1_000_000)
+                room = self.remaining_usd - input_only
+                allowed = 0
+                if room > 0:
+                    allowed = int((room / per_output).to_integral_value(rounding=ROUND_FLOOR))
+                allowed = min(allowed, max_tokens)
+                # rounding to the nano-dollar: step down until the reservation fits
+                while allowed >= MIN_TURN_OUTPUT_TOKENS:
+                    worst = worst_turn_usd(model_id, input_tokens, allowed) or worst
+                    if worst <= self.remaining_usd:
+                        break
+                    allowed -= 1
+                if allowed < MIN_TURN_OUTPUT_TOKENS:
+                    self.refused_turns += 1
+                    raise BudgetExhausted(
+                        f"{model_id}: {self.remaining_usd} USD left does not pay a turn of "
+                        f"{input_tokens} input tokens"
+                    )
+                self.lowered_turns += 1
+            self.reserved_usd += worst
+            return allowed, worst
 
     def settle_turn(self, model_id: str, reserved: Decimal, usage: Any | None) -> Decimal:
         """Release `reserved` and book what the turn billed (`usage`), or the whole
         reservation when there is no usage (no answer came). Returns what was booked."""
-        self.reserved_usd -= reserved
-        billed = billed_usd(model_id, usage) if usage is not None else None
-        booked = reserved if billed is None else billed
-        if booked > reserved:
-            self.overruns += 1
-        self.spent_usd += booked
-        self.entries.append((f"claude:{model_id}", booked))
-        return booked
+        with self._lock:
+            self.reserved_usd -= reserved
+            billed = billed_usd(model_id, usage) if usage is not None else None
+            booked = reserved if billed is None else billed
+            if booked > reserved:
+                self.overruns += 1
+            self.spent_usd += booked
+            self.entries.append((f"claude:{model_id}", booked))
+            return booked
 
     def as_document(self) -> dict[str, Any]:
         return {
@@ -616,6 +624,9 @@ def default_client(api_key: str) -> Any:
     return anthropic.Anthropic(api_key=api_key)
 
 
+_COUNTS = ("input_tokens", "output_tokens", "cache_read", "cache_creation", "turns", "tool_calls")
+
+
 @dataclass
 class Meter:
     """Usage summed over every turn of one run."""
@@ -639,6 +650,12 @@ class Meter:
         self.output_tokens += usage.output_tokens
         self.cache_read += getattr(usage, "cache_read_input_tokens", 0) or 0
         self.cache_creation += getattr(usage, "cache_creation_input_tokens", 0) or 0
+
+    def add_all(self, other: Meter) -> None:
+        """What another meter of the same model counted: that of a call made at the same time."""
+        self.revision = other.revision or self.revision
+        for name in _COUNTS:
+            setattr(self, name, getattr(self, name) + getattr(other, name))
 
     def stats(self) -> CallStats:
         return CallStats(

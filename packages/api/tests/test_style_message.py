@@ -4,7 +4,10 @@ the models answer well, only a paid run says (`mensaje_en_la_frase.json`)."""
 
 from __future__ import annotations
 
+import itertools
 import json
+import threading
+import time
 from collections.abc import Callable
 from decimal import Decimal
 from types import SimpleNamespace
@@ -38,6 +41,10 @@ from qualify_api.creative.image_pipeline.style_message import (
 from qualify_api.creative.image_pipeline.style_unit_labels import units_of
 from qualify_api.evals import style_message as evals
 
+#: what is sent to the marker, and what a whole decision sends
+MARKS = [sm.MARK_TOOL] * 2
+ALL = [*MARKS, sm.JUDGE_TOOL]
+
 GUITAR = "Una guitarra de abeto colgada en la pared, con estuche incluido"
 MIDDLE = "Unos tenis para correr sin cordones junto a una maleta"
 CASES = {case["id"]: case for case in evals.load_cases()}
@@ -65,10 +72,15 @@ def _all_good(shown: dict[str, Any]) -> dict[str, Any]:
 
 
 class FakeClient:
-    """`mark` and `judge`: the answer, an exception, or a function of what the model was shown."""
+    """`mark` and `judge`: the answer, an exception, or a function of what the model was shown. The
+    marker is asked twice at once: `again` is one of its two answers when they are not the same."""
 
-    def __init__(self, mark: Any, judge: Any = _all_good, *, stop: str = "tool_use") -> None:
+    def __init__(
+        self, mark: Any, judge: Any = _all_good, *, again: Any = ..., stop: str = "tool_use"
+    ) -> None:
         self.answers = {sm.MARK_TOOL: mark, sm.JUDGE_TOOL: judge}
+        self.others = [] if again is ... else [again]
+        self.ids = itertools.count(1)
         self.stop = stop
         self.requests: list[dict[str, Any]] = []
         self.messages = SimpleNamespace(create=self._create)
@@ -76,7 +88,8 @@ class FakeClient:
     def _create(self, **kwargs: Any) -> Any:
         self.requests.append(kwargs)
         name = kwargs["tools"][0]["name"]
-        answer = self.answers[name]
+        first = name == sm.MARK_TOOL and self.others
+        answer = self.others.pop() if first else self.answers[name]
         if isinstance(answer, Exception):
             raise answer
         if callable(answer):
@@ -89,12 +102,15 @@ class FakeClient:
             cache_creation_input_tokens=0,
         )
         return SimpleNamespace(
-            id=f"msg_{len(self.requests)}",
+            id=f"msg_{next(self.ids)}",
             usage=usage,
             model=kwargs["model"],
             stop_reason=self.stop,
             content=[block] if answer is not None else [],
         )
+
+    def tools(self) -> list[str]:
+        return [request["tools"][0]["name"] for request in self.requests]
 
     def shown(self, turn: int) -> Any:
         content = self.requests[turn]["messages"][0]["content"]
@@ -184,12 +200,16 @@ def test_all_that_is_left_out_is_seen(
         ("guitarra de abeto", ["con estuche incluido"]),
     ],
 )
-def test_a_part_that_is_not_there_word_for_word_closes(name: Any, message: Any) -> None:
+def test_a_part_that_is_not_there_word_for_word_is_as_if_nothing_was_found(
+    name: Any, message: Any
+) -> None:
     assert isinstance(cut_of(GUITAR, name, message), str)
     client = FakeClient(_mark(name, message))
     found = _found(GUITAR, client)
-    assert found.outcome == TODAYS and (found.name, found.message) == ("", "")
-    assert len(client.requests) == 1  # the judge is not paid for
+    assert found.outcome == SAME and (found.name, found.message) == ("", "")
+    assert client.tools() == MARKS  # the judge is not paid for
+    # nor when only one of the two is not
+    assert _found(GUITAR, FakeClient(_mark(), again=_mark(name, message))).outcome == SAME
 
 
 def test_a_part_that_is_there_twice_or_has_half_a_quote_closes() -> None:
@@ -348,7 +368,7 @@ def test_what_was_printed_wrong_closes(case: str, name: str, answer: dict[str, A
 
 def test_a_name_of_two_things_closes_without_the_judge() -> None:
     client = FakeClient(_mark("pan y un café", "sin azúcar"))
-    assert _found(CASES["S33"]["frase"], client).outcome == TODAYS and len(client.requests) == 1
+    assert _found(CASES["S33"]["frase"], client).outcome == TODAYS and client.tools() == MARKS
     # one thing of two flavours is one
     cake = "Una torta de queso y mora en la mesa, sin gluten"
     assert _found(cake, FakeClient(_mark("torta de queso y mora", "sin gluten"))).outcome == OPENS
@@ -405,34 +425,185 @@ def test_the_piece_has_the_two_parts_of_the_sentence(sentence: str, ledger: list
     calls = _calls(client)
     found = find_message(sentence, calls)
     assert found.outcome == OPENS and (found.name, found.message) == tuple(mark.values())[1:]
-    # two calls of the same model, in one meter and with one limit in dollars
-    assert [r["model"] for r in client.requests] == ["claude-sonnet-5-6"] * 2
+    # three calls of the same model, in one meter and with one limit in dollars
+    assert client.tools() == ALL
+    assert {r["model"] for r in client.requests} == {"claude-sonnet-5-6"}
     assert found.as_document()["models"] == ["claude-sonnet-5-6"] * 2
-    assert calls.writer is calls.judge and calls.writer.turns == 2
+    assert calls.writer is calls.judge and calls.writer.turns == 3
+    assert calls.writer.tool_calls == 3 and len(calls.budget.entries) == 3
     spent = calls.writer.stats().cost_usd
-    assert float(calls.budget.spent_usd) == pytest.approx(spent) and spent < 0.0050
-    assert [row.model_id for row in ledger] == ["claude-sonnet-5-6"] * 2
+    assert float(calls.budget.spent_usd) == pytest.approx(spent) and spent < 0.0075
+    assert [row.model_id for row in ledger] == ["claude-sonnet-5-6"] * 3
+    assert len({row.response_id for row in ledger}) == 3  # none is taken for another
     assert [row.attribution.prompt_version for row in ledger] == [
+        sm.MARK_PROMPT_VERSION,
         sm.MARK_PROMPT_VERSION,
         sm.JUDGE_PROMPT_VERSION,
     ]
     assert found.as_document()["versions"] == [sm.MARK_PROMPT_VERSION, sm.JUDGE_PROMPT_VERSION]
+    assert found.as_document()["marks"] == [mark, mark]
+
+
+@pytest.mark.parametrize(
+    "again",
+    [
+        _mark("GUITARRA DE ABETO.", "con estuche incluido"),
+        _mark("guitarra de abeto", "Con estuché incluido."),
+    ],
+)
+def test_two_answers_are_compared_without_capitals_accents_or_a_last_sign(again: Any) -> None:
+    marks = [again, _mark()]
+    assert len({(sm._plain(m["cosa"]), sm._plain(m["mensaje"])) for m in marks}) == 1
+
+
+@pytest.mark.parametrize(
+    ("mark", "again"),
+    [
+        (_mark(), _mark("guitarra")),  # another name
+        (_mark(), _mark(message="en la pared, con estuche incluido")),  # another message
+        (_mark(), {"mixta": False, "cosa": "", "mensaje": ""}),  # only one finds it
+        (_mark(), RuntimeError("down")),
+        (_mark(), None),
+    ],
+    ids=["name", "message", "only one", "one fails", "one says nothing"],
+)
+def test_two_answers_that_are_not_the_same_change_nothing(
+    mark: Any, again: Any, ledger: list[Any]
+) -> None:
+    for one, other in ((mark, again), (again, mark)):
+        for warned in (False, True):
+            client = FakeClient(one, again=other)
+            calls = _calls(client)
+            found = find_message(GUITAR, calls, warned=warned)
+            assert found.outcome == SAME and found.why, found
+            assert client.tools() == MARKS  # the judge is not asked, and nobody again
+            document = json.loads(json.dumps(found.as_document()))
+            assert len(document["marks"]) == 2 and _mark() in document["marks"]
+            # both are booked, also one that has no answer in it
+            billed = 1 if isinstance(again, Exception) else 2
+            assert calls.writer.turns == billed and len(calls.budget.entries) == 2
+            # and the piece that is read again pays for nothing
+            assert _found(GUITAR, client, before=document, warned=warned) == found
+            assert client.tools() == MARKS
+    assert len(ledger) == (4 if isinstance(again, Exception) else 8)
+
+
+def test_a_last_sign_is_not_a_difference() -> None:
+    other = _mark(message=", con estuche incluido")
+    assert _found(GUITAR, FakeClient(_mark(), again=other)).outcome == OPENS
+
+
+class AtOnce(FakeClient):
+    """Neither of the two answers of the marker comes before both were sent."""
+
+    def __init__(self, *args: Any, **more: Any) -> None:
+        super().__init__(*args, **more)
+        self.both = threading.Barrier(2, timeout=5)
+
+    def _create(self, **kwargs: Any) -> Any:
+        if kwargs["tools"][0]["name"] == sm.MARK_TOOL:
+            self.both.wait()
+        return super()._create(**kwargs)
+
+
+def test_the_marker_is_asked_twice_at_the_same_time() -> None:
+    client = AtOnce(_mark())
+    assert _found(GUITAR, client).outcome == OPENS and client.tools() == ALL
+    marks = [json.dumps(r["messages"]) + str(r["system"]) for r in client.requests[:2]]
+    assert marks[0] == marks[1]  # the same question
+
+
+@pytest.fixture
+def stopped_in_the_middle(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Each thread stops between reading what is left of the money and taking it."""
+    real = DollarMeter.remaining_usd.fget
+    assert real is not None
+
+    def slow(meter: DollarMeter) -> Decimal:
+        left = real(meter)
+        time.sleep(0.02)
+        return left
+
+    monkeypatch.setattr(DollarMeter, "remaining_usd", property(slow))
+
+
+@pytest.mark.parametrize("times", ["1.1", "1.5", "1.9"])
+def test_two_calls_at_once_never_pass_the_limit_together(
+    stopped_in_the_middle: None, times: str
+) -> None:
+    """With no money for both, one of them goes with less or does not go."""
+    calls = _calls(FakeClient(_mark()))
+    held: list[Decimal] = []
+
+    def watch(budget: DollarMeter) -> None:
+        fit = budget.fit_turn
+
+        def fitted(*asked: Any) -> tuple[int, Decimal]:
+            allowed, worst = fit(*asked)
+            held.append(budget.reserved_usd + budget.spent_usd)
+            return allowed, worst
+
+        budget.fit_turn = fitted  # type: ignore[method-assign]
+
+    watch(calls.budget)
+    assert find_message(GUITAR, calls).outcome == OPENS
+    one = min(held)
+    held.clear()
+    calls = _calls(FakeClient(_mark()), limit=str(one * Decimal(times)))
+    watch(calls.budget)
+    find_message(GUITAR, calls)
+    budget = calls.budget
+    assert held and max(held) <= budget.limit_usd and budget.reserved_usd == 0
+    assert budget.refused_turns + budget.lowered_turns > 0
+    assert budget.spent_usd == sum(usd for _what, usd in budget.entries) <= budget.limit_usd
+
+
+def test_the_reservations_of_many_threads_are_one_step_each(stopped_in_the_middle: None) -> None:
+    worst = claude_tools.worst_turn_usd(sm.JUDGE_MODEL.model_id, 2_000, 1_500)
+    assert worst is not None
+    budget = DollarMeter(worst * 5 / 2)
+    start, held = threading.Barrier(8, timeout=5), []
+
+    def reserve() -> None:
+        start.wait()
+        try:
+            held.append(budget.fit_turn(sm.JUDGE_MODEL.model_id, 2_000, 1_500)[1])
+        except claude_tools.BudgetExhausted:
+            return
+        assert budget.reserved_usd + budget.spent_usd <= budget.limit_usd
+
+    threads = [threading.Thread(target=reserve) for _ in range(8)]
+    for one in threads:
+        one.start()
+    for one in threads:
+        one.join()
+    assert 2 <= len(held) <= 3 and sum(held) == budget.reserved_usd <= budget.limit_usd
+    assert len(held) + budget.refused_turns == 8
+    settle = [
+        threading.Thread(target=budget.settle_turn, args=(sm.JUDGE_MODEL.model_id, one, None))
+        for one in held
+    ]
+    for one in settle:
+        one.start()
+    for one in settle:
+        one.join()
+    assert budget.reserved_usd == 0 and budget.spent_usd == sum(held)
 
 
 def test_the_judge_sees_the_sentence_and_all_that_is_left_out() -> None:
     client = FakeClient(_mark("guitarra"))
     _found(GUITAR, client)
-    shown = client.shown(1)
+    shown = client.shown(2)
     assert shown["frase_completa"] == GUITAR
     assert shown["quedo_fuera"] == {"trozo_1": "de abeto colgada", "trozo_2": "en la pared"}
-    schema = client.requests[1]["tools"][0]["input_schema"]["properties"]["fuera"]
+    schema = client.requests[2]["tools"][0]["input_schema"]["properties"]["fuera"]
     assert schema["required"] == list(shown["quedo_fuera"]) and not schema["additionalProperties"]
 
 
 def test_with_no_message_inside_nothing_changes() -> None:
     for answer in ({"mixta": False, "cosa": "", "mensaje": ""}, {"mixta": "true"}, {}):
         client = FakeClient(answer)
-        assert _found(GUITAR, client).outcome == SAME and len(client.requests) == 1
+        assert _found(GUITAR, client).outcome == SAME and client.tools() == MARKS
 
 
 def _failing() -> list[Any]:
@@ -444,12 +615,12 @@ def _failing() -> list[Any]:
 @pytest.mark.parametrize("failure", _failing())
 def test_a_call_that_fails_never_fails_the_piece(failure: Any) -> None:
     client = FakeClient(failure)
-    assert _found(GUITAR, client).outcome == SAME and len(client.requests) == 1
+    assert _found(GUITAR, client).outcome == SAME and client.tools() == MARKS
     for warned in (False, True):  # and with no judge nothing changes either
         client = FakeClient(_mark(), failure)
         found = _found(GUITAR, client, warned=warned)
         assert found.outcome == SAME and found.why.startswith("judge")
-        assert len(client.requests) == 2  # nobody asks again
+        assert client.tools() == ALL  # nobody asks again
 
 
 @pytest.mark.parametrize("stop", ["refusal", "max_tokens"])
@@ -457,7 +628,7 @@ def test_an_answer_that_was_refused_or_cut_opens_nothing(stop: str) -> None:
     client = FakeClient(_mark(), stop=stop)
     calls = _calls(client)
     assert find_message(GUITAR, calls).outcome == SAME
-    assert len(client.requests) == 1 and calls.budget.spent_usd > 0  # it was billed
+    assert client.tools() == MARKS and calls.budget.spent_usd > 0  # it was billed
 
 
 def test_with_no_money_or_no_time_nothing_is_sent() -> None:
@@ -493,13 +664,17 @@ class Slow:
 
     def __init__(self, client: FakeClient, hangs: str = "") -> None:
         self.client, self.hangs, self.now = client, hangs, 0.0
+        self.sent = threading.Barrier(2, timeout=5)  # time passes once for the two at once
         self.timeouts: list[float] = []
         self.messages = SimpleNamespace(create=self._create)
 
     def _create(self, *, timeout: Any, **kwargs: Any) -> Any:
         self.timeouts.append(timeout.read)
-        if kwargs["tools"][0]["name"] == self.hangs:
-            self.now += timeout.read
+        name, until = kwargs["tools"][0]["name"], self.now + timeout.read
+        if name == sm.MARK_TOOL:
+            self.sent.wait()
+        if name == self.hangs:
+            self.now = until
             raise anthropic.APITimeoutError(request=httpx.Request("POST", "https://a.test"))
         return self.client.messages.create(**kwargs)
 
@@ -507,7 +682,7 @@ class Slow:
         return Deadline(seconds, 80.0, clock=lambda: self.now, sleep=lambda _s: None)
 
 
-@pytest.mark.parametrize(("hangs", "tries"), [(sm.MARK_TOOL, 1), (sm.JUDGE_TOOL, 2)])
+@pytest.mark.parametrize(("hangs", "tries"), [(sm.MARK_TOOL, 2), (sm.JUDGE_TOOL, 3)])
 def test_a_call_that_hangs_costs_its_own_short_time_and_is_not_tried_again(
     hangs: str, tries: int
 ) -> None:
@@ -520,7 +695,7 @@ def test_a_call_that_hangs_costs_its_own_short_time_and_is_not_tried_again(
 
 def test_nobody_is_asked_when_a_correction_would_have_no_time_left() -> None:
     needs = sm.CORRECTION_SECONDS + 2 * sm.CALL_SECONDS
-    for left, asked in ((needs + 1, 2), (needs - 1, 0)):
+    for left, asked in ((needs + 1, 3), (needs - 1, 0)):
         slow = Slow(FakeClient(_mark()))
         find_message(GUITAR, _calls(slow, deadline=slow.deadline(left)))  # type: ignore[arg-type]
         assert len(slow.timeouts) == asked
@@ -536,7 +711,8 @@ def test_the_sentence_is_data_for_both_models() -> None:
     """It cannot close the mark that it goes between, and it is only in the user's turn."""
     client = FakeClient(_mark("guitarra", "con estuche"))
     _found(ORDER, client)
-    for turn, (request, tag) in enumerate(zip(client.requests, ("frase", "revision"), strict=True)):
+    tags = ("frase", "frase", "revision")
+    for turn, (request, tag) in enumerate(zip(client.requests, tags, strict=True)):
         content = request["messages"][0]["content"]
         assert content.count(f"<{tag}>") == content.count(f"</{tag}>") == 1
         assert ORDER in json.dumps(client.shown(turn), ensure_ascii=False)
@@ -669,7 +845,7 @@ def test_the_model_of_the_judge_can_be_another_with_the_same_prompt() -> None:
         case = CASES["R01"] | {"frase": GUITAR}
         found = evals.try_sentence(GUITAR, case["etiquetas"], client=client, budget=budget, **more)
         assert found.outcome == OPENS
-        sent.append(client.requests[1])
+        sent.append(client.requests[2])
     assert [one["model"] for one in sent] == [LAYER_MODEL.model_id, CHECK_MODEL.model_id]
     for key in ("system", "messages", "tools"):
         assert sent[0][key] == sent[1][key]

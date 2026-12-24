@@ -62,6 +62,9 @@ CANDLE = "Una vela alta encendida junto a una bañera, para usar solo con un adu
 UNCUT_CANDLE = "Una vela alta para usar solo con un adulto cerca encendida junto a una bañera"
 CARE = "para usar solo con un adulto cerca"
 CASE = "con estuche incluido"
+#: the marker is asked twice, at once
+MARKS = [MARK_TOOL, MARK_TOOL]
+ALL = [*MARKS, JUDGE_TOOL]
 
 
 def _message(
@@ -120,11 +123,11 @@ def test_the_message_goes_whole_under_the_name_of_its_thing(text: str) -> None:
     assert result.owner_left_out == []  # nothing of the scene is told as lost
     assert "pared" not in str(result.content) and "colgada" not in str(result.content)
     assert result.safe_title
-    # one call to each model, and the writer is not asked to correct its title
-    assert _tools(client) == [MARK_TOOL, JUDGE_TOOL]
+    # the writer is not asked to correct its title
+    assert _tools(client) == ALL
     assert len(client.requests) == len(client.checks) == 1
     # the calls go in the counts of the piece
-    assert (result.stats.turns, result.check_stats.turns) == (3, 1)
+    assert (result.stats.turns, result.check_stats.turns) == (4, 1)
     saved = result.labels[DECIDED]
     assert saved["outcome"] == OPENS
     assert saved["versions"] == [MARK_PROMPT_VERSION, JUDGE_PROMPT_VERSION]
@@ -220,7 +223,7 @@ def test_what_no_model_sees_as_a_warning_is_stopped_by_the_closed_list() -> None
     opened = _message("torta", "con trazas de maní", left="foto")
     # «tres» is a figure that would be left out: the code closes it before the judge is asked
     result, client = _run(request, piece, labels=_labels(), message=opened)
-    assert _tools(client) == [MARK_TOOL] and result.recipe == "idea"
+    assert _tools(client) == MARKS and result.recipe == "idea"
     assert result.owner_left_out == [text]
     whole = _message("torta de tres pisos", "con trazas de maní")
     result, _client = _run(request, piece, labels=_labels(), message=whole)
@@ -262,7 +265,7 @@ def test_with_no_judge_the_piece_is_the_same(monkeypatch, text: str) -> None:
     name, said = ("guitarra de abeto", CASE) if kind == "cliente" else ("vela alta", CARE)
     message = _message(name, said, fails=JUDGE_TOOL)
     result, client = _run(request, piece, piece, labels=_labels(kind), message=message)
-    assert _tools(client) == [MARK_TOOL, JUDGE_TOOL]
+    assert _tools(client) == ALL
     monkeypatch.setattr(style_layer, "asks", lambda *_a, **_k: "")
     before, _client = _run(request, piece, piece, labels=_labels(kind))
     assert (result.content, result.fallback_reason) == (before.content, before.fallback_reason)
@@ -337,8 +340,23 @@ def test_a_marker_that_hangs_leaves_the_correction_its_time() -> None:
         clock=lambda: now[0],
         sleep=lambda _s: None,
     )
-    assert limits == [CALL_SECONDS]
+    assert limits == [CALL_SECONDS] * 2
     assert result.recipe == "idea" and result.repairs == 1, result.fallback_reason
+
+
+def _differs() -> Any:
+    answers = iter([CASE, "colgada en la pared, con estuche incluido"])
+    return lambda tool, kwargs: _message(said=next(answers))(tool, kwargs)
+
+
+@pytest.mark.parametrize("text", [GUITAR, UNCUT])
+def test_with_two_different_answers_the_piece_is_the_same(monkeypatch, text: str) -> None:
+    request, piece = _piece(text, "Una guitarra|")
+    result, client = _run(request, piece, piece, labels=_labels(), message=_differs())
+    assert _tools(client) == MARKS and result.labels[DECIDED]["outcome"] == SAME
+    monkeypatch.setattr(style_layer, "asks", lambda *_a, **_k: "")
+    before, _client = _run(request, piece, piece, labels=_labels())
+    assert (result.content, result.fallback_reason) == (before.content, before.fallback_reason)
 
 
 @pytest.mark.parametrize("message", [None, _message(fails=MARK_TOOL)], ids=["none", "it failed"])
@@ -347,7 +365,7 @@ def test_with_nothing_marked_the_piece_is_the_same(monkeypatch, message: Any) ->
     request, piece = _piece(text, "Tu guitarra|", text)
     more = {"message": message} if message else {}
     result, client = _run(request, piece, labels=_labels(), **more)
-    assert _tools(client) == [MARK_TOOL] and result.labels[DECIDED]["outcome"] == SAME
+    assert _tools(client) == MARKS and result.labels[DECIDED]["outcome"] == SAME
     monkeypatch.setattr(style_layer, "asks", lambda *_a, **_k: "")
     before, other = _run(request, piece, labels=_labels())
     assert other.asked == [] and result.content == before.content
@@ -415,7 +433,7 @@ def test_it_is_asked_once_when_the_piece_is_written_twice() -> None:
     request, piece = _piece(GUITAR)
     wrong = _response({"receta": "no_existe"})
     result, client = _run(request, wrong, piece, labels=_labels(), message=_message())
-    assert len(client.requests) == 2 and _tools(client) == [MARK_TOOL, JUDGE_TOOL]
+    assert len(client.requests) == 2 and _tools(client) == ALL
     assert result.written["idea.text"] == "Con estuche incluido."
 
 
@@ -473,7 +491,7 @@ def test_the_piece_is_drawn_with_it_and_a_retry_pays_nothing(monkeypatch) -> Non
     assert drawn["text"] == "Con estuche incluido." and left_out_notices(outcome.media) == ()
     assert 0 < _claude_usd(outcome) <= style_run.STYLE_BUDGET_USD
     again = scene.in_queue(rows)
-    assert _missed(again) is None and len(client.asked) == 2 and len(client.requests) == 1
+    assert _missed(again) is None and len(client.asked) == 3 and len(client.requests) == 1
 
 
 def test_today_s_piece_says_why(monkeypatch) -> None:
@@ -528,4 +546,4 @@ def test_the_same_with_a_message_is_today_s_design(monkeypatch) -> None:
     outcome = scene.make()
     assert _generic(outcome) and _missed(outcome) == style_run.FACT_IN_SCENE
     # its texts were asked for again, shorter; the decision was not
-    assert len(client.requests) == 2 and len(client.asked) == 2
+    assert len(client.requests) == 2 and len(client.asked) == 3

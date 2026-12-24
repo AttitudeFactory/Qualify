@@ -626,13 +626,17 @@ lo que sigue es *(nuestro)*.
   (`style_message`, m-25042550; 2026-12-23; `capa-estilo-v15`). «Una guitarra de abeto colgada en la pared, con estuche
   incluido» sale como «Guitarra de abeto» y «Con estuche incluido», siempre con palabras del dueño. Las listas de
   palabras que lo hacían antes abrieron 0 de 20 ideas sin ver, y se quitaron.
-  1. **El marcador** (Sonnet, `mensaje-en-la-frase-v1`) copia el nombre de la cosa y el mensaje.
+  1. **El marcador** (Sonnet, `mensaje-en-la-frase-v1`) copia el nombre de la cosa y el mensaje. **Se le pregunta dos
+     veces al mismo tiempo, y solo se sigue si las dos respuestas copian lo mismo**, sin contar mayúsculas, tildes ni el
+     signo del final. Con una sola respuesta, en 7 de 132 frases copió otra cosa de una corrida a la otra, y de ahí
+     salieron los dos errores que se imprimieron en CAPAESTILO-011.
   2. **El código** comprueba que las dos partes están en la frase letra por letra y una sola vez, y saca los trozos que
      quedarían fuera. Un número, un día, un «no» o un «solo» entre ellos cierra la frase sin preguntar más.
-  3. **El juez** (Sonnet, `juicio-del-mensaje-v2`) dice qué es cada trozo, qué son el título y el mensaje, y copia todo
+  3. **El juez** (Sonnet, `juicio-del-mensaje-v3`) dice qué es cada trozo, qué son el título y el mensaje, y copia todo
      aquello de lo que se podría decir el mensaje. El código cierra si es más de una cosa o si no es la del título.
      Una palabra que está dentro del título («chocolate» en «barra de chocolate oscuro») es la del título, salvo que
-     también esté en otra parte de la frase.
+     también esté en otra parte de la frase. Cómo funciona el negocio por dentro (sus proveedores, sus turnos, sus
+     cuentas, los arreglos del local, lo que todavía le falta) es privado; el horario y los días de entrega, no.
 
   **Cuándo se pregunta:** una vez por pieza, después de revisar la primera respuesta, si la foto no es del dueño, no
   hay producto, escribió una sola frase, alguna etiqueta dice que es para el cliente, ninguna dice que es un encargo o
@@ -641,7 +645,7 @@ lo que sigue es *(nuestro)*.
 
   | Qué pasó | Qué sale |
   |---|---|
-  | El marcador no ve un mensaje, o uno de los dos modelos falla o no contesta a tiempo | Lo mismo que antes |
+  | El marcador no ve un mensaje, sus dos respuestas no copian lo mismo, o una llamada falla o no contesta a tiempo | Lo mismo que antes |
   | Todo está bien | El nombre de título y el mensaje entero debajo. Una advertencia, solo si cabe en todas las recetas |
   | El juez duda o ve que falta algo; o el nombre o el mensaje no caben | El diseño de siempre (`fact_in_scene`) |
   | Se pierde una advertencia, así la vea una sola etiqueta | El estilo, y el aviso cita la frase |
@@ -655,12 +659,22 @@ lo que sigue es *(nuestro)*.
   que se cierra solo habla de la foto si alguien vio una escena en ella.
 
   La decisión se guarda con las etiquetas y con la versión de los dos textos de instrucciones, y se comprueba otra vez
-  cada vez que la pieza se dibuja. Una segunda redacción o un reintento no la pagan de nuevo. Las dos llamadas cuentan en
-  el límite de US$0,12 de la pieza y en el mismo registro de costos: cerca de US$0,0016 si no hay mensaje (CAPAESTILO-009) y
-  US$0,0045 si lo hay (CAPAESTILO-010), y 1,2 o 2,8 segundos más. **Por qué el juez es Sonnet 5.6 y no Haiku 5.5:** con
-  las mismas instrucciones abrió bien 12 de 15 casos nuevos contra 6, y tardó 1,5 s contra 3,7, por US$0,0022 más. **Límites:** «en diciembre», «por encargo», «entre semana» y otras
-  condiciones que no están en las listas del código dependen solo del juez, si quedan fuera. Si los dos modelos se equivocan igual, el código no sabe si una palabra que quedó
-  fuera importaba, ni de quién se dice el mensaje. Si se pierde una advertencia y nadie está seguro del nombre de la cosa,
+  cada vez que la pieza se dibuja. Una segunda redacción o un reintento no la pagan de nuevo. Se guardan
+  también las dos respuestas del marcador. Todas las llamadas cuentan en el límite de US$0,12 de la pieza y en el mismo
+  registro de costos. **Cuánto más cuesta y tarda una pieza** (estimado con las llamadas guardadas de CAPAESTILO-011, sin
+  medir todavía):
+
+  | Camino | Costo, con las instrucciones ya en la memoria de Anthropic | Costo, sin ellas (la primera pieza en 5 minutos) | Tiempo |
+  |---|---|---|---|
+  | Dos marcadores, sin juez | US$0,0037 | US$0,0101 | 1,3 s |
+  | Dos marcadores y el juez | US$0,0066 | US$0,0175 | 2,9 s (5,2 s en 1 de cada 20) |
+
+  **Por qué el juez es Sonnet 5.6 y no Haiku 5.5:** con
+  las mismas instrucciones abrió bien 12 de 15 casos nuevos contra 6, y tardó 1,5 s contra 3,7, por US$0,0022 más.
+
+  **Límites:** «en diciembre», «por encargo», «entre semana» y otras condiciones que no están en las listas del código
+  dependen solo del juez, si quedan fuera. Si los dos modelos se equivocan igual, el código no sabe si una palabra que
+  quedó fuera importaba, ni de quién se dice el mensaje. Si se pierde una advertencia y nadie está seguro del nombre de la cosa,
   no hay título posible y sale el diseño de siempre, como antes. **Falta medirlo** con las
   ideas que nadie ha visto. En los casos nuevos de desarrollo no llegó a la meta por uno que se imprimió (N28), de
   resultado discutible.
