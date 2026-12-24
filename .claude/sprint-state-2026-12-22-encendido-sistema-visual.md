@@ -952,3 +952,9 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 
 **Nombres de negocio que no pueden ir de título** (ticket m-25400714, P2): con número («Café 45», «Tres Hermanos»), punto medio o emoji. En producción, 0 de 13 negocios tienen número o punto medio (lectura). No se toca en esta rama, para que la prueba con las 60 sea sobre lo ya escrito. También: m-25400680, encabezado del planificador a 320 px.
 - **Todo lo gratis de esta parte está hecho.** Se espera la respuesta de Herwin: 60 frases o solo la red.
+
+**24-dic, 01:35 · CICLO DETENIDO a la espera de Herwin** (condición de su encargo: «cuando solo quede lo que espera mi respuesta»). Producción: sitio 200, disco 53 %, `QUALIFY_BRAND_STYLE` sin definir (apagado), último despliegue `03683965` bien.
+**Al responder:**
+- **«Probar las 60»:** dar la salida a `adc5ce35a3cf824e3` sobre `1977ed2fb` (comparar huellas; tope US$3; un texto equivocado confirmado por los dos lectores descarta el arreglo). Si pasa: PR 2 (texto, UX ya revisada), CI, fusión, despliegue; examen con `examen-2/ideas.json`, avisando antes.
+- **«Solo la red»:** examen con lo que hay en main; la rama del arreglo queda sin PR.
+- Luego, en los dos casos: repetir los textos en el navegador, encender (`--dry-run` primero), comprobar en producción, fusionar PR 1087 y la rama del examen, y filas en `ledger.md`.
