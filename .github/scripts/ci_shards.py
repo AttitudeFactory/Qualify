@@ -110,6 +110,7 @@ DB_SECONDS = {
     "Qualify/test_reels_filters_tenant_db.py": 13,
     "packages/api/tests/test_style_text_edit_db.py": 11,
     "packages/api/tests/test_planner_db.py": 9,
+    "packages/api/tests/test_slow_query_log_db.py": 7,
     "packages/api/tests/test_whatsapp_flow_endpoint_db.py": 6,
     "packages/api/tests/test_whatsapp_flow_live_db.py": 6,
     "packages/api/tests/test_creative_final_video_db.py": 5,

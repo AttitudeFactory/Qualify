@@ -42,12 +42,15 @@ class _FakeConn:
 
     def __init__(self) -> None:
         self.alters: dict[str, str] = {}
+        self.statements: list[str] = []
 
     def execute(self, query: object, params: tuple[str, ...] | None = None) -> _Row:
         if isinstance(query, str):
+            self.statements.append(query)
             return _Row(True)
         assert isinstance(query, sql.Composed)
         statement = query.as_string(None)  # e.g. ALTER ROLE "qualify_x" WITH NOLOGIN
+        self.statements.append(statement)
         role = statement.split('"')[1]
         if "WITH NOLOGIN" in statement:
             self.alters[role] = "NOLOGIN"
@@ -130,3 +133,18 @@ def test_main_raises_after_applying_everything(
         bootstrap.main()
     assert "qualify_reels_worker" not in conn.alters
     assert conn.alters["qualify_creative_worker"] == "LOGIN"
+
+
+def test_session_logging_is_off_before_any_password_is_sent(env: pytest.MonkeyPatch) -> None:
+    """m-25398457: `ALTER ROLE` carries the password in its text, so neither the slow-statement
+    log nor the error log may see this session's statements."""
+    conn = _FakeConn()
+    assert bootstrap.apply(conn) == []
+    first_password = next(i for i, s in enumerate(conn.statements) if "PASSWORD" in s)
+    before = conn.statements[:first_password]
+    for setting in (
+        "SET log_statement = 'none'",
+        "SET log_min_duration_statement = -1",
+        "SET log_min_error_statement = 'panic'",
+    ):
+        assert setting in before

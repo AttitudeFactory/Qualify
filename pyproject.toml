@@ -108,6 +108,9 @@ pythonpath = [
     "packages/scraper/src",
     "packages/creative/src",
     "packages/models/src",
+    # The repo root, for the `packages/` tests that import `Qualify`: without it they pass only
+    # when their CI shard also holds a `Qualify/` test file.
+    ".",
 ]
 markers = [
     "integration: hits an external network / paid vendor / downloads model weights (Zyte, HF, Meta) — NEVER in CI",

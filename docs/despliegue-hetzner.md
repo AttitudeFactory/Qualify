@@ -766,6 +766,104 @@ Qué mide cada cifra:
 
 **Memoria en Redis** (`qualify:runtime-events:reflex:<hora>`, 14 días): cada campo (evento y minuto) ocupa unos 190–260 B, medido en local con 1 a 5 muestras. Es `eventos distintos por minuto × minutos con uso × 14 días × 250 B`: con 20 eventos distintos por minuto durante 12 h al día, unos 50 MB; con 60 por minuto las 24 h, unos 300 MB. El uso real no está medido. El `redis` de `deploy/docker-compose.prod.yml` no tiene `maxmemory` ni `mem_limit`: no borra nada antes de tiempo, pero compite por la memoria del servidor. Para verlo: `dc exec redis redis-cli info memory`.
 
+### 7.8 Consultas lentas de Postgres (m-25398457)
+
+Para saber qué consultas se llevan el tiempo antes de tocar índices o código. Solo mide. Funciona desde que se hace la «Ventana para activar», más abajo.
+
+**Qué mide.** Dos cosas, ambas en el propio Postgres (`command` del servicio `postgres` en `deploy/docker-compose.prod.yml`):
+
+- **Estadísticas por tipo de consulta** (`pg_stat_statements`): cuántas veces corrió y cuánto tardó, sumando todas las que solo cambian en sus valores.
+- **Registro de consultas lentas:** cada sentencia de más de 250 ms sale en `dc logs postgres` con su duración (`duration: 812.3 ms … SELECT … WHERE id = $1`).
+
+```bash
+just deploy-slow-queries qualify-prod     # las 20 que más tiempo sumaron; solo lee
+just deploy-logs qualify-prod postgres    # las lentas, una por una, en vivo
+```
+
+**Cómo leerlo.** `desde_utc` dice desde cuándo se acumula. Cada fila trae `llamadas`, `total_ms`, `media_ms`, `max_ms`, `filas`, `pct_del_total` (parte del tiempo de todas las consultas de la base `qualify`) y `consulta` (con `$1`, `$2`… donde iban los valores, cortada a 200 caracteres).
+
+- `pct_del_total` alto con `media_ms` baja y muchas `llamadas`: se llama demasiado. Busca quién la repite.
+- `media_ms` alta con pocas `llamadas`: la consulta es lenta. Míralas con `EXPLAIN`.
+- `max_ms` muy por encima de `media_ms`: solo va mal a veces (bloqueos o caché fría).
+
+**Qué no se guarda.**
+
+- Los valores que la aplicación manda aparte del texto SQL (textos de clientes, teléfonos, identificadores): `log_parameter_max_length=0` y `log_parameter_max_length_on_error=0` los dejan fuera del registro, y las estadísticas los cambian por `$n`. Lo prueba `packages/api/tests/test_slow_query_log_db.py` con la misma lista de `command`.
+- Las contraseñas de `ALTER ROLE`: `pg_stat_statements.track_utility=off` las deja fuera de las estadísticas, y `deploy/bootstrap_db_roles.py` apaga el registro de su propia sesión antes de mandarlas.
+- Solo el dueño (`qualify_owner`) puede leer las estadísticas (migración 0215): los roles de la aplicación reciben «permission denied».
+
+**Límites.**
+
+- **Algunos errores aún pueden repetir un valor.** Postgres registra cada sentencia que falla. `log_error_verbosity=terse` quita la línea `DETAIL` (`Key (campo)=(valor) already exists`), que antes sí salía, y también `HINT` y `CONTEXT`. El mensaje principal queda, y unos pocos incluyen el valor (por ejemplo `invalid input syntax for type uuid: "…"`). La aplicación sigue recibiendo el `DETAIL` completo en su excepción.
+- Un valor escrito **dentro** del texto SQL (no mandado aparte) sí saldría en el registro. El código de la aplicación manda los valores aparte; quien escriba SQL a mano en `psql` no, así que ahí no uses datos de clientes.
+- Por lo mismo, cambia a mano la contraseña de un rol con `\password <rol>` dentro de `psql`, que solo manda el hash. Un `ALTER ROLE ... PASSWORD '...'` escrito a mano que falle, o que tarde más de 250 ms, la deja en el registro.
+- `pg_stat_statements` normaliza las constantes de las consultas, pero no garantiza ocultar todo texto: los comandos de utilidad (`SET`, `ALTER`, `COPY`…) no se cuentan, los comentarios del SQL se conservan, y hay casos raros en que una constante queda sin cambiar.
+- El informe filtra la base `qualify`; el registro de lentas incluye todo el servidor (migraciones, respaldos).
+- Guarda hasta 5000 tipos de consulta (el valor por defecto) y descarta los menos usados. Las cifras sobreviven a un reinicio ordenado.
+
+**Disco y memoria.** El registro de `postgres` tiene el mismo tope que los demás servicios: 5 archivos de 20 MB (100 MB); lo viejo se borra solo, así que con muchas consultas lentas abarca menos tiempo. Las estadísticas ocupan unos pocos MB de memoria compartida (estimación, sin medir en el servidor).
+
+**Respaldos.** `pg_dump` y `pg_restore` funcionan con la extensión instalada, con o sin la biblioteca cargada, y conservan los permisos (probado en local el 2026-12-24).
+
+#### Ventana para activar
+
+**En corto:** la base se corta unos segundos (de 5 a 20 s, **estimado, sin medir en el servidor**; en local, recrearla tomó 6 s) y después la app se reinicia, como en cualquier deploy (cerca de 1 minuto, §7.5). El corte no llega al lanzar el deploy, sino en su paso `migrate`. El deploy completo tarda entre 6 y 8 minutos (los últimos cinco, 2026-12-24).
+
+Se hace una vez, en una ventana que dé el fundador: el PR no se mergea antes. Elige una hora sin publicaciones programadas cerca y sin nadie generando piezas.
+
+**Qué se corta.** Cambiar el `command` **recrea Postgres**: `dc run migrate` recrea una dependencia cuya configuración cambió, con los servicios anteriores todavía arriba. **Todos pierden la conexión.** Las peticiones de ese rato fallan y las conexiones se reabren solas (`pool_pre_ping`). Una generación pagada que justo quiera guardar su resultado puede quedar como envío incierto (§7.4): por eso la hora sin generaciones.
+
+**(a) Respaldo.**
+
+```bash
+ssh qualify-prod 'ls -lh /opt/qualify/backups | tail -n 5; tail -n 3 /opt/qualify/backups/backup.log'
+just deploy-backup qualify-prod     # termina con «backup-db: <tamaño> -> <archivo>»
+```
+
+El último nocturno debe ser de las últimas 24 h y de un tamaño parecido a los anteriores. No sigas si el respaldo manual falla.
+
+**(b) Merge y deploy**, un paso a la vez:
+
+1. Anota la versión que corre: `ssh qualify-prod 'cat /opt/qualify/current/deploy/release.env'`. Son los 40 caracteres de `QUALIFY_IMAGE_TAG`, los que usa el rollback. Sin ese dato no sigas.
+2. Anota el modo de deploy: `gh variable get QUALIFY_AUTO_DEPLOY`.
+3. Apágalo: `gh variable set QUALIFY_AUTO_DEPLOY --body off`, y repite el paso 2: debe decir `off`.
+4. `just merge <pr>`. Producción todavía no cambia.
+5. `gh workflow run deploy -f ref=main`. **Aquí empieza la ventana.** Lleva además todo lo que haya en `main` sin desplegar.
+6. Espera unos 10 segundos y busca la corrida: `gh run list --workflow deploy --event workflow_dispatch --limit 1`. La hora debe ser la de ahora (el merge crea otra, omitida, que no es esta).
+7. Síguela: `gh run watch <id> --exit-status`. Debe terminar en verde.
+8. Haz (c). Solo si todo sale bien, devuelve el modo: `gh variable set QUALIFY_AUTO_DEPLOY --body <valor del paso 2>`.
+
+**(c) Verificar.**
+
+```bash
+just deploy-status qualify-prod         # postgres «healthy», los demás arriba y los tres chequeos ok
+just deploy-slow-queries qualify-prod   # responde una tabla, no «todavía no están activas»
+```
+
+Y los tres ajustes, que deben decir `pg_stat_statements`, `250ms` y `0`:
+
+```bash
+ssh qualify-prod 'cd /opt/qualify/current && docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env -f deploy/docker-compose.prod.yml exec -T postgres psql -U qualify_owner -d qualify -c "SHOW shared_preload_libraries" -c "SHOW log_min_duration_statement" -c "SHOW log_parameter_max_length"' </dev/null
+```
+
+**Si algo sale mal**, mira primero cómo terminó la corrida y corre `just deploy-status qualify-prod`. Usa el primer caso que coincida:
+
+1. **Falló por SSH (código 255):** no se sabe si terminó y puede seguir corriendo. No relances ni hagas rollback; sigue «Recuperación tras un corte SSH».
+2. **Falló antes de `migrate`** (imágenes, disco): producción sigue igual. No hagas rollback; revisa el error.
+3. **La corrida terminó y Postgres no está `healthy`, o falla un chequeo:** la app puede estar sin base. Haz el rollback (d) enseguida.
+4. **Falló en `migrate`, pero todo está sano:** la app anterior sigue atendiendo. No hagas rollback; deja `QUALIFY_AUTO_DEPLOY` en `off`, lee el error, corrígelo y repite desde el paso 5.
+5. **Todo sano, pero el informe dice «todavía no están activas»:** no es urgente. No hagas rollback; avisa al equipo.
+
+**(d) Rollback.** Lo decide el fundador: pídele el sí por adelantado, junto con la ventana. Tarda varios minutos (es un deploy completo), y si Postgres no arrancó la app sigue sin base ese rato.
+
+```bash
+gh workflow run deploy -f ref=<sha del paso 1> -f skip_migrate=true
+```
+
+El `up` usa el compose anterior, así que recrea Postgres **sin** el `command` (otro corte como el de arriba). La migración 0215 solo agrega, por eso no se revierte: la extensión queda instalada sin su biblioteca y solo falla si alguien la consulta. **`skip_migrate=true` es obligatorio**, y no uses `just deploy <sha anterior>`: ese corre `migrate`, que con el código anterior falla con «Can't locate revision» después de haber recreado ya Postgres.
+
+Al terminar, `just deploy-status qualify-prod` debe dar postgres `healthy` y los tres chequeos ok. **Deja `QUALIFY_AUTO_DEPLOY` en `off` y avisa al equipo:** `main` todavía trae el cambio y cualquier merge lo volvería a desplegar. Devuélvelo a su valor cuando esté mergeado el PR que lo corrige o que quita el `command`; ese PR conserva la migración 0215, que producción ya tiene.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:
