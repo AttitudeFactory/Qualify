@@ -881,3 +881,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **En curso:** segunda revisión de código (opus, `a85517667c72fb9d1`) y ensayo sin pago de la medición (`adc5ce35a3cf824e3`). Las tres pasadas pagadas esperan una revisión limpia.
 - **Una prueba falló con la Mac cargada** (`test_creative_memory_harness`) y pasa sola; las de base de datos corren en CI.
 - Si el juez no responde, 4 de las 71 ideas conocidas van al diseño de hoy en vez de quedar con estilo y sin mensaje.
+
+**Segunda revisión de `676aea0be` (opus): NO LISTO, una obligatoria.** M1, M2, el candado y las consultas en paralelo, confirmados (700 piezas simuladas; ninguna peor que en main). Falta: el nombre de una frase privada queda de título («Pedro nos debe la harina…» → «Pedro»; «Embargo»; «Deuda») y se salta la corrección.
+- **Regla dada:** con `privado`, `nosotros` o nombre de persona, nuestro código no usa ninguna palabra de esa frase como título: corrección, luego nombre del producto o del negocio, y si no hay, diseño de hoy sin pasarle la nota.
+- **Límite que queda:** dos consultas colgadas anotan ~US$0,05 que quizá no se cobren y dejan menos para un segundo dibujo.
+- La medición pagada sigue en espera.
