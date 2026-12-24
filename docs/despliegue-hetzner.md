@@ -807,7 +807,7 @@ just deploy-logs qualify-prod postgres    # las lentas, una por una, en vivo
 
 #### Ventana para activar
 
-**En corto:** la base se corta unos segundos (de 5 a 20 s, **estimado, sin medir en el servidor**; en local, recrearla tomó 6 s) y después la app se reinicia, como en cualquier deploy (cerca de 1 minuto, §7.5). El corte no llega al lanzar el deploy, sino en su paso `migrate`. El deploy completo tarda entre 6 y 8 minutos (los cuatro del 2026-12-24).
+**En corto:** la base se corta unos segundos (de 5 a 20 s, **estimado, sin medir en el servidor**; en local, recrearla tomó 6 s) y después la app se reinicia, como en cualquier deploy (cerca de 1 minuto, §7.5). El corte no llega al lanzar el deploy, sino en su paso `migrate`. El deploy completo tarda entre 6 y 8 minutos (los últimos cinco, 2026-12-24).
 
 Se hace una vez, en una ventana que dé el fundador: el PR no se mergea antes. Elige una hora sin publicaciones programadas cerca y sin nadie generando piezas.
 
@@ -846,14 +846,15 @@ Y los tres ajustes, que deben decir `pg_stat_statements`, `250ms` y `0`:
 ssh qualify-prod 'cd /opt/qualify/current && docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env -f deploy/docker-compose.prod.yml exec -T postgres psql -U qualify_owner -d qualify -c "SHOW shared_preload_libraries" -c "SHOW log_min_duration_statement" -c "SHOW log_parameter_max_length"' </dev/null
 ```
 
-**Si algo sale mal**, corre primero `just deploy-status qualify-prod`:
+**Si algo sale mal**, mira primero cómo terminó la corrida y corre `just deploy-status qualify-prod`. Usa el primer caso que coincida:
 
-- **Falló antes de `migrate`** (imágenes, disco): producción sigue igual. No hagas rollback; revisa el error.
-- **Postgres no está `healthy` o falla un chequeo:** la app puede estar sin base. Haz el rollback (d) enseguida.
-- **Falló por SSH (código 255):** no se sabe si terminó y puede seguir corriendo. No lo relances; sigue «Recuperación tras un corte SSH».
-- **Todo sano, pero el informe dice «todavía no están activas»:** no es urgente. No hagas rollback; avisa al equipo.
+1. **Falló por SSH (código 255):** no se sabe si terminó y puede seguir corriendo. No relances ni hagas rollback; sigue «Recuperación tras un corte SSH».
+2. **Falló antes de `migrate`** (imágenes, disco): producción sigue igual. No hagas rollback; revisa el error.
+3. **La corrida terminó y Postgres no está `healthy`, o falla un chequeo:** la app puede estar sin base. Haz el rollback (d) enseguida.
+4. **Falló en `migrate`, pero todo está sano:** la app anterior sigue atendiendo. No hagas rollback; deja `QUALIFY_AUTO_DEPLOY` en `off`, lee el error, corrígelo y repite desde el paso 5.
+5. **Todo sano, pero el informe dice «todavía no están activas»:** no es urgente. No hagas rollback; avisa al equipo.
 
-**(d) Rollback** (lo decide el fundador):
+**(d) Rollback.** Lo decide el fundador: pídele el sí por adelantado, junto con la ventana. Tarda varios minutos (es un deploy completo), y si Postgres no arrancó la app sigue sin base ese rato.
 
 ```bash
 gh workflow run deploy -f ref=<sha del paso 1> -f skip_migrate=true
