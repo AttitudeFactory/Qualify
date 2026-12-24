@@ -115,7 +115,7 @@ def test_probe_answers_the_whole_flow_and_redacts(server: flow_probe.ProbeServer
 
     captures = [p.read_text(encoding="utf-8") for p in sorted(server.out.glob("*.json"))]
     assert len(captures) == 5
-    # The space matters: captures keep the encrypted base64, where a bare "Ana" can show up by chance.
+    # With a space: captures keep the encrypted base64, which can contain "Ana" by chance.
     assert all("secret-token" not in text and "Ana Paz" not in text for text in captures)
     assert json.loads(captures[2])["request"]["data"]["product"] == "jugo_prueba"
     assert json.loads(captures[2])["key"] == "current"
