@@ -630,6 +630,10 @@ lo que sigue es *(nuestro)*.
     `_CAUTION`).
   - **Algo de lo que escribió es privado**, así lo diga un solo modelo: el diseño de siempre lo leería
     todo.
+  - **Una frase que un modelo da por privada y el otro por advertencia** se trata como una advertencia
+    que nadie puede imprimir: la pieza conserva el estilo, la frase queda fuera y el aviso la cita.
+    Excepción: si no hay escena de donde sacar el título ni producto ni datos del negocio, sale el
+    diseño de siempre, como antes, y ese diseño sí la lee.
   - **Es otra versión de una pieza que ya tiene el estilo** (`keeps_style`): no cambia de diseño ni se
     bloquea.
 - **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**

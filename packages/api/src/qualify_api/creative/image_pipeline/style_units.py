@@ -549,8 +549,11 @@ class Group:
     private: bool = False
     #: some label of some clause of it says that it is private
     some_private: bool = False
+    #: the two labels of one of its clauses are «privado» and «advertencia», and no other
+    warns_or_private: bool = False
     #: its parts that are a warning for one label and an order to us or something private for
-    #: another: only the owner knows. For the rest of the piece they are warnings as any other
+    #: another: only the owner knows. For the rest of the piece they are warnings, and one that is
+    #: private for the other label is one that nobody can print (`warns_or_private`)
     perhaps: tuple[str, ...] = ()
     #: one of its parts -> the clause of it that warns, when the rest is private: it is all that the
     #: owner is told to publish
@@ -579,9 +582,11 @@ class Group:
     @property
     def unplaced(self) -> bool:
         """Whether it is a warning typed for this piece that nobody can print, for how it is
-        written: the piece keeps the style without it, the owner is told, and beside it only goes
-        what is in a closed list (`_Rules.claiming`), whatever their other sentences say."""
-        return self.typed and self.warns and not self.readable and (self.mixed or self.in_doubt)
+        written, or because one model says that it is private: the piece keeps the style without it,
+        the owner is told, and beside it only goes what is in a closed list (`_Rules.claiming`),
+        whatever their other sentences say."""
+        hidden = self.mixed or self.in_doubt or self.warns_or_private
+        return self.typed and self.warns and not self.readable and hidden
 
     @property
     def of_another(self) -> bool:
@@ -652,10 +657,12 @@ class Reading:
         return why or (IN_LINES if any(g.in_doubt for g in mine) else NOTHING)
 
     def unplaced(self) -> str | None:
-        """Why a warning typed for this piece cannot be printed, for how it is written."""
+        """Why a warning typed for this piece cannot be printed."""
         found = [g for g in self.groups if g.unplaced]
         if not found:
             return None
+        if all(g.warns_or_private for g in found):  # nothing says that a scene is written with it
+            return _WARNS
         return IN_LINES if any(g.in_doubt for g in found) else MIXED
 
     def themes(self) -> list[str]:
@@ -1291,6 +1298,7 @@ def read_units(
             order=kinds == {FOR_US},
             private=kinds == {PRIVATE},
             some_private=PRIVATE in kinds,
+            warns_or_private=kinds == {PRIVATE, WARNING},
             mixed=SCENE in kinds and len(kinds) > 1,
             ours=() if kinds & {*FOR_CUSTOMERS, UNLABELLED["tipo"]} else (unit.text,),
             asked_of_us=(unit.text,) if kinds <= _OURS and kinds != {PRIVATE} else (),
@@ -1441,6 +1449,8 @@ def _together(first: Group, then: Group) -> Group:
         for_us=first.for_us and then.for_us,
         order=first.order and then.order,
         some_private=first.some_private or then.some_private,
+        warns_or_private=(first.warns_or_private or then.warns_or_private)
+        and all(g.warns_or_private for g in (first, then) if g.warns and not g.readable),
         ours=(*first.ours, *then.ours),
         asked_of_us=(*first.asked_of_us, *then.asked_of_us),
         perhaps=(*first.perhaps, *then.perhaps),

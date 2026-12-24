@@ -36,7 +36,7 @@ from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are
     no_generation,
     on,
 )
-from .test_style_layer import _run, _style, a_label
+from .test_style_layer import PRODUCT, _run, _style, a_label
 from .test_style_units import _idea
 
 #: the scene has a figure and what it is with: what it limits is not known
@@ -258,12 +258,12 @@ DEBT = "Todavía le debemos la harina a Pedro."
 
 
 @pytest.mark.parametrize("private_one", ["writer", "reader"])
-@pytest.mark.parametrize("other", ["cliente", "consejo"])
+@pytest.mark.parametrize("other", ["cliente", "consejo", "advertencia"])
 def test_private_for_either_model_never_reaches_today_s_writer(
     monkeypatch, private_one: str, other: str
 ) -> None:
     """One model says «privado» and the other something for the customer: today's design would
-    read it, so the style is kept."""
+    read it, so the style is kept, and the sentence is left out and quoted."""
 
     def label(clause: str, who: str) -> dict[str, Any]:
         if "Pedro" in clause:
@@ -277,6 +277,45 @@ def test_private_for_either_model_never_reaches_today_s_writer(
     assert _missed(outcome) is None, outcome.media[0].params
     assert scene.layer.requests == []
     assert "harina" not in str(scene.still.requests[0].content)
+    if other == "advertencia":  # it goes in the first notice, on its own
+        assert DEBT.rstrip(".") in left_out_notices(outcome.media)[0]
+
+
+@pytest.mark.parametrize("private_one", ["writer", "reader"])
+def test_private_or_warning_keeps_the_style_without_a_scene(private_one: str) -> None:
+    """A product gives the title: nothing of a scene is needed."""
+    request, piece = _idea(DEBT, "Torta de la casa|", "")
+    request = replace(
+        request,
+        base=replace(request.base, products=(replace(PRODUCT, name="Torta de la casa"),)),
+    )
+
+    def label(_clause: str, who: str) -> dict[str, Any]:
+        return a_label("privado" if who == private_one else "advertencia")
+
+    result, _client = _run(request, piece, piece, labels=label)
+    assert result.recipe == "idea", result.fallback_reason
+    assert "harina" not in str(result.content)
+    assert result.owner_left_out == [DEBT]
+
+
+def test_with_no_theme_nor_product_it_is_told_as_before(monkeypatch) -> None:
+    """Private for one model, a warning for the other, and nothing to title the piece with: today's
+    design, as before."""
+
+    def label(_clause: str, who: str) -> dict[str, Any]:
+        return a_label("advertencia" if who == "writer" else "privado")
+
+    outcome = idea_scene(monkeypatch, DEBT, label, answers=2, idea__kicker="").make()
+    assert _generic(outcome) and _missed(outcome) == style_run.TEXTS_REFUSED
+
+
+def test_a_warning_for_both_models_is_printed_as_before(monkeypatch) -> None:
+    labels = lambda _clause, _who: a_label("advertencia")  # noqa: E731
+    scene = idea_scene(monkeypatch, DEBT, labels, idea__kicker="")
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert DEBT in str(scene.still.requests[0].content)
 
 
 @pytest.mark.parametrize(

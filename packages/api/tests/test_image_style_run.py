@@ -45,6 +45,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     NAME_REASONS,
     NOTHING_TO_TELL_TEXT,
     kept_step,
+    left_out_notices,
 )
 from qualify_api.creative.media import MediaOutcome, MediaUsage, TextStyle
 from qualify_api.creative.pipeline import CheckpointRouter
@@ -928,12 +929,21 @@ def test_a_warning_typed_for_a_product_is_never_lost_without_a_word(monkeypatch,
     a brief that does not say who wrote its topic."""
     long = f"{KIDS[:-1]}, {'ni cerca del fuego ni de la estufa, ' * 5}nunca."
     source = {"topic_typed": None if unsure else (long,)}
-    for warns, code in ((_warned, "warning_left_out"), (_reader_only, "texts_refused")):
-        scene = Scene(monkeypatch, *([_response(copy.deepcopy(HERO))] * 2))
-        scene.brief = _typed(topic=long, **source)
-        scene.claude.client.labels = warns
-        outcome = scene.make()
-        assert _generic(outcome) and _missed(outcome) == code
+    scene = Scene(monkeypatch, *([_response(copy.deepcopy(HERO))] * 2))
+    scene.brief = _typed(topic=long, **source)
+    scene.claude.client.labels = _warned
+    outcome = scene.make()
+    assert _generic(outcome) and _missed(outcome) == "warning_left_out"
+    # private for one of the two: the style stays, and the sentence is quoted
+    scene = Scene(monkeypatch, *([_response(copy.deepcopy(HERO))] * 2))
+    scene.brief = _typed(topic=long, **source)
+    scene.claude.client.labels = lambda text, who: (
+        _reader_only(text, who) if "estufa" in text else a_label()
+    )
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    assert "estufa" not in str(scene.still.requests[0].content)
+    assert "estufa" in left_out_notices(outcome.media)[0]
 
 
 def _reader_only(_text: str, who: str) -> dict[str, Any]:

@@ -477,14 +477,14 @@ def test_a_scene_with_a_warning_and_something_private_keeps_the_style() -> None:
 
 
 def test_no_text_stays_because_of_the_doubt() -> None:
-    """For the rest of the piece it is a warning as any other."""
+    """It is a warning that nobody can print: with no theme nor product there is no title."""
     request, _piece = _idea(NOTE, "Un rato|para ti", "")
     [unit] = _read_again(request, None).groups
     labels = [a_label("privado")], [a_label("advertencia")]
     reading = read_units(_units(request), [labels[0]], labels[1])
     [group] = reading.groups
     assert group.perhaps == unit.parts and group.warns and not group.readable
-    assert reading.refusal() and reading.leaves_out_a_warning([])
+    assert reading.refusal() and reading.unplaced() and reading.lacks_a_warning([])
 
 
 # -- the thing, and not where the photo has it --------------------------------------------
