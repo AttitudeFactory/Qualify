@@ -827,3 +827,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **Decisiones de coordinación, después de ver el resultado:** el juez pasa a Sonnet 5.6 (1,5 s de mediana contra 3,7); N28 pasa a «puede abrir», porque imprime las dos condiciones. Es el octavo caso cambiado: los casos de desarrollo ya no son evidencia limpia y el veredicto de esta corrida no cambia.
 - Un arreglo de código, sin tocar instrucciones: las palabras que ya están dentro del título no cuentan como otra cosa. Lo que no abra cae en la red.
 - **Sigue:** tres corridas completas sobre el commit conectado. Listón fijado antes de pagar: 0 mal impresas y 0 controles cambiados en cada una, 12/16 y 5/8 en cada una, y 12/15 de promedio en los nuevos (antes era por corrida). Después, las 60 sin ver.
+
+**m-25398265 · textos corregidos** (`7a724608b`; 868 pruebas del planificador bien). Revisión corta en `a1238dc160f0ead65`; navegador en cola de `a9244efe25626b40e`, después de la red.
