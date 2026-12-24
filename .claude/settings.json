@@ -1,7 +1,4 @@
 {
-  "enabledPlugins": {
-    "reflex@reflex-agent-skills": true
-  },
   "hooks": {
     "SessionStart": [
       {

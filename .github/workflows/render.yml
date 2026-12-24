@@ -95,8 +95,11 @@ jobs:
 
   # Every layout of the library with its longest texts, in every face: a thousand drawings, so each
   # job draws a few of the twenty parts, over the image the job above left in the cache.
+  # Not on a push to main: the PR already drew them, and ten jobs would compete with the deploy
+  # for runners. `docker-render` above still runs there: it writes the build cache PRs read.
   brand-still-layout:
     needs: docker-render
+    if: github.event_name != 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     strategy:

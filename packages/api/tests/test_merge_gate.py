@@ -105,6 +105,16 @@ def test_the_matrix_draws_each_of_the_twenty_parts_once() -> None:
     assert any('"$part/20"' in step.get("run", "") for step in job["steps"])
 
 
+def test_the_layouts_are_drawn_on_a_pr_and_not_again_on_main() -> None:
+    """A draft skips `docker-render`, and the parts that need it with it."""
+    workflow = yaml.safe_load((ROOT / ".github/workflows/render.yml").read_text(encoding="utf-8"))
+    jobs = workflow["jobs"]
+    assert jobs["brand-still-layout"]["if"] == "github.event_name != 'push'"
+    assert jobs["brand-still-layout"]["needs"] == "docker-render"
+    for job in ("node-render", "docker-render"):
+        assert "push" not in jobs[job]["if"]
+
+
 @pytest.mark.parametrize("part", PARTS)
 @pytest.mark.parametrize("state", ["FAILURE", "CANCELLED", "TIMED_OUT", "IN_PROGRESS", "QUEUED"])
 def test_one_part_of_the_layouts_that_is_not_green_stops_the_merge(
