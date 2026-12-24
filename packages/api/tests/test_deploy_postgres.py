@@ -54,5 +54,6 @@ def test_postgres_records_slow_queries_without_their_values() -> None:
         "log_min_duration_statement=250ms",
         "log_parameter_max_length=0",
         "log_parameter_max_length_on_error=0",
+        "log_error_verbosity=terse",
         "pg_stat_statements.track_utility=off",
     ]

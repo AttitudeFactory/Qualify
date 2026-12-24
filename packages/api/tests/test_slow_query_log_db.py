@@ -24,7 +24,7 @@ import pytest
 from psycopg import sql
 from qualify_shared.db.engine import build_engine
 from sqlalchemy import Engine, text
-from sqlalchemy.exc import DataError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Mapped, Session, mapped_column
 
 yaml = pytest.importorskip("yaml")
@@ -47,7 +47,7 @@ class _Note(_Base):
     __tablename__ = "proof_notes"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    body: Mapped[str]
+    body: Mapped[str] = mapped_column(unique=True)
 
 
 def _docker(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess[str]:
@@ -151,6 +151,11 @@ def test_bound_values_reach_neither_the_log_nor_the_statistics(
     with Session(engine) as session:
         session.add(_Note(body=MARKER))
         session.commit()
+    # A repeated value: Postgres names it in the DETAIL line of the error.
+    with pytest.raises(IntegrityError, match=MARKER):
+        with Session(engine) as session:
+            session.add(_Note(body=MARKER))
+            session.commit()
     failing = text(
         "SELECT pg_sleep(0.3), 1 / (length(:body) - length(:body)) AS failing_bound FROM "
         "generate_series(1, 1)"
@@ -164,6 +169,7 @@ def test_bound_values_reach_neither_the_log_nor_the_statistics(
     assert sum("pg_sleep" in line for line in logged) >= 7, "the slow SELECT is logged"
     assert any("INSERT INTO proof_notes" in line for line in logged), "the ORM insert is logged"
     assert "division by zero" in log
+    assert "duplicate key value violates unique constraint" in log
     assert MARKER not in log
 
     with engine.connect() as conn:

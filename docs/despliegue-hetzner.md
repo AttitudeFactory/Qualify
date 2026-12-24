@@ -794,7 +794,7 @@ just deploy-logs qualify-prod postgres    # las lentas, una por una, en vivo
 
 **Límites.**
 
-- **Los errores siguen como antes.** Postgres registra cada sentencia que falla, y su línea `DETAIL` o su mensaje pueden repetir un valor (por ejemplo `Key (campo)=(valor) already exists`). Esto ya pasaba y esta medición no lo cambia.
+- **Algunos errores aún pueden repetir un valor.** Postgres registra cada sentencia que falla. `log_error_verbosity=terse` quita la línea `DETAIL` (`Key (campo)=(valor) already exists`), que antes sí salía, y también `HINT` y `CONTEXT`. El mensaje principal queda, y unos pocos incluyen el valor (por ejemplo `invalid input syntax for type uuid: "…"`). La aplicación sigue recibiendo el `DETAIL` completo en su excepción.
 - Un valor escrito **dentro** del texto SQL (no mandado aparte) sí saldría en el registro. El código de la aplicación manda los valores aparte; quien escriba SQL a mano en `psql` no, así que ahí no uses datos de clientes.
 - `pg_stat_statements` normaliza las constantes de las consultas, pero no garantiza ocultar todo texto: los comandos de utilidad (`SET`, `ALTER`, `COPY`…) no se cuentan, los comentarios del SQL se conservan, y hay casos raros en que una constante queda sin cambiar.
 - El informe filtra la base `qualify`; el registro de lentas incluye todo el servidor (migraciones, respaldos).
