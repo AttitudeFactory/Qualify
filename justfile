@@ -1208,6 +1208,7 @@ graph-build force="false":
 # Playwright browser tests (tests/e2e) — never part of CI. Boots the app on 3390/8390 with
 # fake auth and open signup, or uses QUALIFY_E2E_BASE_URL. Needs the compose Postgres
 # (`just up`) and a Chromium (`uv run --with playwright playwright install chromium`).
+# The specs that render also need `just render-up`; they are skipped without it.
 e2e *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 

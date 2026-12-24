@@ -53,7 +53,7 @@ def simulated() -> Iterator[None]:
     try:
         urllib.request.urlopen(f"{RENDER}/health", timeout=3)  # noqa: S310 — localhost
     except OSError:
-        pytest.skip(f"the render service is not running at {RENDER}")
+        pytest.skip(f"the render service is not running at {RENDER} (`just render-up`)")
     _steer(switch="off", texts="ok")
     os.environ.update(FAKE_ENV, QUALIFY_E2E_FAKE_STYLE=str(CONTROL), QUALIFY_RENDER_URL=RENDER)
     sys.path.insert(0, str(STUBS_DIR))

@@ -5,9 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
-import pytest
-
-yaml = pytest.importorskip("yaml")
+import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 SERVICES = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text(encoding="utf-8"))[
@@ -47,3 +45,10 @@ def test_local_coverage_uses_sysmon_like_ci() -> None:
 
 def test_down_also_removes_the_on_demand_render() -> None:
     assert "--profile render down" in _recipe("down")
+
+
+def test_render_starts_only_from_its_own_recipe() -> None:
+    assert "--profile" not in _recipe("up")
+    render_up = _recipe("render-up").split()
+    assert "--profile render up" in " ".join(render_up)
+    assert render_up[-1] == "render"

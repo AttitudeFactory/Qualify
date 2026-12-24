@@ -49,7 +49,7 @@ jobs:
       - run: npm run typecheck
       - run: npm test
 
-  # Build (never push) the render image so a broken Dockerfile is caught before `just up`, and
+  # Build (never push) the render image so a broken Dockerfile is caught before `just render-up`, and
   # compare what `brand_still` draws in it with the expected images.
   # Layers cached in GHA.
   docker-render:
