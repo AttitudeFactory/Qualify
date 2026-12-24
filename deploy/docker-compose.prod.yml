@@ -275,6 +275,9 @@ services:
     memswap_limit: 1g
     environment:
       <<: *app-env
+      # m-25398455: thread-pool wait and event-loop lag, read with
+      # `python -m qualify_api.runtime_metrics.cli`. Observation only.
+      QUALIFY_RUNTIME_METRICS: "1"
     command:
       - uvicorn
       - --factory
@@ -315,6 +318,9 @@ services:
       # dedicated `calendar-worker` service, and a second copy inside the UI process would
       # only add load to the one Reflex worker.
       QUALIFY_CALENDAR_WORKER: "off"
+      # m-25398455: thread-pool wait and event-loop lag, read with
+      # `python -m qualify_api.runtime_metrics.cli`. Observation only.
+      QUALIFY_RUNTIME_METRICS: "1"
       # One worker process with Reflex's default (disk) state manager. Per-tab state —
       # including the login, which lives only in backend state (Qualify/auth_state.py) — is
       # pickled to /app/.states, on a volume. Scaling past one worker needs
