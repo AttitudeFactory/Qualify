@@ -60,7 +60,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 12. **Respeta los idiomas:** código, commits y skills en inglés; `docs/` y `README.md` en español; textos para clientes en español claro (`qualify-copy-es`).
 13. **No agregues base de datos, servicio, lenguaje ni proveedor** sin una tabla de opciones y la decisión del fundador.
 
-> **Cuidado: los workers actúan de verdad.** Las recetas `*-tick` y `*-worker` publican, envían mensajes o gastan dinero. En local usa siempre `--tenant <uuid>`, nunca `--all-tenants`. `consumption-*`, `webhook-*` y `reel-analysis-*` no tienen esa opción y no se limitan a un negocio: no los corras en local sin leer antes qué tocan. `just down` borra la base local.
+> **Cuidado: los workers actúan de verdad.** Las recetas `*-tick` y `*-worker` publican, envían mensajes o gastan dinero. En local usa siempre `--tenant <uuid>`, nunca `--all-tenants`. `consumption-*`, `webhook-*` y `reel-analysis-*` no tienen esa opción y no se limitan a un negocio: no los corras en local sin leer antes qué tocan. `just down` detiene el entorno y conserva los datos; `just reset` borra la base local y pide confirmación.
 
 ## 3. Cómo trabajamos hoy
 

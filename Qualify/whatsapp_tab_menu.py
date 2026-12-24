@@ -86,6 +86,7 @@ from .whatsapp_menu_state import (
     TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
+from .whatsapp_menu_upgrade_ui import order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
     ADDRESS_SKIP,
@@ -928,6 +929,8 @@ def _menus_card() -> rx.Component:
                         align="start",
                     ),
                     rx.cond(S.dirty, tag(UNSAVED_TAG), rx.fragment()),
+                    order_form_offer(),
+                    order_form_dialog(),
                     rx.cond(S.advanced_open & S.has_menu, _publish_area(), rx.fragment()),
                     rx.cond(
                         S.has_menu & (S.error_count > 0),
