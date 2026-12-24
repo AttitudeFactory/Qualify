@@ -1262,8 +1262,8 @@ creative-queue *args:
     uv run --no-sync python -m qualify_api.creative.worker.queue_cli {{args}}
 
 # m-25398455, m-25398458: thread-pool wait and event-loop lag of `api` and `reflex`, and the
-# Postgres connections of every process; read only.
-#   just runtime-metrics [--from <ISO>] [--to <ISO>] [--service <service>] [--json]
+# Postgres connections of every process; with --events, time and bytes per event. Read only.
+#   just runtime-metrics [--from <ISO>] [--to <ISO>] [--service <service>] [--json] [--events [--sort duration|bytes] [--limit N]]
 runtime-metrics *args:
     uv run --no-sync python -m qualify_api.runtime_metrics.cli {{args}}
 
