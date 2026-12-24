@@ -3,14 +3,17 @@
 Reflex has no public hook for this (`rx.Middleware` sees neither the end of an event nor what
 is sent), so two private things are wrapped:
 
-- `BaseStateEventProcessor._execute_event` runs one event: its time includes waiting for the
-  tab's state lock and saving the state;
+- `BaseStateEventProcessor._execute_event` runs one event. Its time starts when the handler's
+  turn does: it includes waiting for the tab's state lock (a background event may hold it), not
+  the queue behind another normal event of the tab, nor the disk manager's deferred write. A
+  slow event can make the next ones wait without that showing in their own time;
 - `reflex.app._sio_dumps` serializes what goes out on the socket. Its UTF-8 size, before
   websocket compression, is added to the event running in that context. `rx.App()` keeps the
   function it finds, so `install()` runs before the app is built.
 
 What an upload handler sends (`rx.upload_files`), and what the events it chains send, answers
-that HTTP request instead of the socket: it counts as 0 bytes.
+that HTTP request instead of the socket: it counts as 0 bytes. Nor are counted the bytes sent
+by a task a handler leaves running after it ends, or by the backend exception handler.
 
 Off unless `QUALIFY_RUNTIME_METRICS` is on: then nothing is touched. `install()` refuses (and
 warns) when Reflex does not have the expected shape, `test_event_metrics.py` fails on such an
@@ -74,6 +77,9 @@ def _shape_problem() -> str | None:
         execute = inspect.signature(BaseStateEventProcessor._execute_event).parameters
         dumps = inspect.signature(reflex_app._sio_dumps).parameters.values()
         checks = {
+            # Its own, not the one it would inherit from `EventProcessor`.
+            "BaseStateEventProcessor._execute_event (own)": "_execute_event"
+            in vars(BaseStateEventProcessor),
             "BaseStateEventProcessor._execute_event": list(execute)
             == ["self", "entry", "registered_handler"]
             and execute["entry"].kind
@@ -141,7 +147,9 @@ def install() -> bool:
     have the expected shape, and the app then works unmeasured."""
     if not enabled():
         return False
-    if not _import_problem and getattr(reflex_app._sio_dumps, _INSTALLED_FLAG, False):
+    if not _import_problem and getattr(
+        getattr(reflex_app, "_sio_dumps", None), _INSTALLED_FLAG, False
+    ):
         return True
     if problem := _shape_problem():
         logger.warning("event metrics: not installed, unexpected shape of %s", problem)

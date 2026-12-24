@@ -188,8 +188,21 @@ def test_two_events_at_once_keep_their_own_bytes() -> None:
     assert 10_000 <= drained["MeteredState.send_accents"].sent.max_ms < 11_000
 
 
-def test_a_failed_and_a_cancelled_event_are_recorded_and_untouched() -> None:
+def test_a_failed_and_a_cancelled_event_are_recorded_and_untouched(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    left_over: list[object] = []
+
     async def body(running: _Running):
+        measured = BaseStateEventProcessor._execute_event
+
+        async def around(self: Any, **kwargs: Any) -> None:
+            try:
+                await measured(self, **kwargs)
+            finally:  # the event's own task and context
+                left_over.append(event_metrics._current.get())
+
+        monkeypatch.setattr(BaseStateEventProcessor, "_execute_event", around)
         failed = await running.run("tab-1", "fail", value="boom")
         with pytest.raises(KeyError, match="boom"):
             await failed
@@ -198,13 +211,13 @@ def test_a_failed_and_a_cancelled_event_are_recorded_and_untouched() -> None:
         hung.cancel()
         await asyncio.sleep(0.05)
         assert hung.cancelled()
-        assert event_metrics._current.get() is None
         return events.drain(), running.errors
 
     drained, errors = _with_app(body)
     assert drained["MeteredState.fail"].duration.count == 1
     assert drained["MeteredState.hang"].duration.max_ms >= 40
     assert [type(error) for error in errors] == [KeyError]
+    assert left_over == [None, None]
 
 
 def test_only_names_are_stored_never_values(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -293,6 +306,18 @@ def test_changed_internals_leave_reflex_as_it_is(
     assert event_metrics.install() is False
     assert BaseStateEventProcessor._execute_event is execute
     assert reflex_app._sio_dumps is dumps
+    assert "event metrics: not installed" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("owner", "name"),
+    [(reflex_app, "_sio_dumps"), (BaseStateEventProcessor, "_execute_event")],
+)
+def test_a_removed_internal_does_not_stop_the_app(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, owner: Any, name: str
+) -> None:
+    monkeypatch.delattr(owner, name)
+    assert event_metrics.install() is False
     assert "event metrics: not installed" in caplog.text
 
 
