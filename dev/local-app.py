@@ -35,6 +35,7 @@ from worktree_db import (
     dsns,
     is_worktree,
     main_checkout,
+    require_dsns,
     say,
     shell_sets_dsn,
     venv_tool,
@@ -472,6 +473,9 @@ def main() -> int:
     try:
         env = app_env()
         venv_tool("reflex")
+        worktree = is_worktree()
+        if worktree and shell_sets_dsn(os.environ):
+            require_dsns()
         with instance(options) as (ports, path, record):
             try:
                 start_containers(options.render)
@@ -480,7 +484,7 @@ def main() -> int:
                     raise
             if asked_to_stop():
                 return cancelled()
-            if is_worktree() and not shell_sets_dsn(os.environ):
+            if worktree and not shell_sets_dsn(os.environ):
                 try:
                     ensure_database(env, asked_to_stop)
                 except Refusal:

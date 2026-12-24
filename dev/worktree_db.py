@@ -33,6 +33,12 @@ PREFIX_VAR = "QUALIFY_LOCAL_DB_PREFIX"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 #: 63 is Postgres's limit, and it cuts a longer name without saying so: keep room for `_new`.
 MAX_NAME = 63 - len("_new")
+#: The DSNs each step opens. A command of the developer's (or the app) may open any.
+NEEDS = {
+    "migrate": ("QUALIFY_MIGRATION_DSN",),
+    "migrate-down": ("QUALIFY_MIGRATION_DSN",),
+    "seed": ("QUALIFY_ADMIN_DSN", "QUALIFY_APP_DSN"),
+}
 #: What the recipes run in the main checkout, and the same steps with this python.
 UV_COMMANDS = {
     "migrate": ["uv", "run", "alembic", "upgrade", "head"],
@@ -127,6 +133,17 @@ def database_name(root: Path | None = None, prefix: str | None = None) -> str:
 def shell_sets_dsn(env: Mapping[str, str]) -> bool:
     """One DSN variable set is enough: the shell chooses, and nothing is created."""
     return any(name in env for name in _testdb().DSN_VARS)
+
+
+def require_dsns(names: tuple[str, ...] | None = None) -> None:
+    """With some DSN in the shell, the ones not set would fall back to `qualify`."""
+    missing = [name for name in names or _testdb().DSN_VARS if not os.environ.get(name)]
+    if missing:
+        raise Refusal(
+            "Tu terminal define solo algunas variables de base de datos. Faltan: "
+            f"{', '.join(missing)}.\n"
+            "Sin ellas se usaría `qualify`: no hice nada. Defínelas o quítalas todas."
+        )
 
 
 def dsns(database: str) -> dict[str, str]:
@@ -446,6 +463,7 @@ def _migrate_down(shell: bool) -> int:
         )
     if not is_worktree():
         return _replace(UV_COMMANDS["migrate-down"], os.environ)
+    require_dsns(NEEDS["migrate-down"])
     return _replace([venv_tool("python"), *STEPS["migrate-down"]], _branch_env())
 
 
@@ -460,6 +478,7 @@ def _worktree_db(args: list[str], argv: list[str], shell: bool, in_venv: bool) -
     if shell:
         say("Tu terminal define QUALIFY_*_DSN: mandan esas variables, no la base del worktree.")
         if command:
+            require_dsns()
             return _replace(command, _branch_env())
         return 1 if recreate else 0
     if not in_venv:
@@ -491,6 +510,7 @@ def _dispatch(argv: list[str], in_venv: bool) -> int:
     if not is_worktree():
         return _replace(UV_COMMANDS[command], os.environ)
     if shell:
+        require_dsns(NEEDS[command])
         return _replace([venv_tool("python"), *STEPS[command]], _branch_env())
     if not in_venv:
         return _enter_venv(argv)
