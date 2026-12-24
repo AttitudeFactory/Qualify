@@ -1090,10 +1090,11 @@ class ClipAiPartActions(ClipAiPartsService):
 
     def add_part_offer(self, *, tenant_id: UUID, clip_id: UUID) -> AddPartOffer | None:
         """«Agregar → Parte con IA» on this Clip. None when it is not offered: the switch
-        off, no Clip of this business (RLS), not made or approved, something of it being
-        made, or a Clip a part cannot go into. Else why it is off now, checked as
-        `add_part` checks it and in its order (a child place, then a block); the month and
-        today's cap are told by `add_part`'s refusal. Free: nothing written or charged."""
+        off, no Clip of this business (RLS), not made or approved, its files purged,
+        something of it being made, or a Clip a part cannot go into. Else why it is off now,
+        checked as `add_part` checks it and in its order (a child place, then a block); the
+        month and today's cap are told by `add_part`'s refusal. Free: nothing written or
+        charged."""
 
         from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
 
@@ -1104,7 +1105,20 @@ class ClipAiPartActions(ClipAiPartsService):
         if clip is None or clip.parent_draft_id is not None or clip.status not in _MADE:
             return None
         brief = repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
-        if brief is None or self._add_unavailable(tenant_id, clip_id, brief) is not None:
+        if brief is None:
+            return None
+        if self._is_postgres():
+            # as `add_part`: nothing goes under a video the retention purge removed
+            from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+
+            from qualify_api.creative.parts import refuse_if_parent_purged  # noqa: PLC0415
+
+            try:
+                with tenant_session(tenant_id) as session:
+                    refuse_if_parent_purged(session, clip_id)
+            except PartChangeRefused:
+                return None
+        if self._add_unavailable(tenant_id, clip_id, brief) is not None:
             return None
         rows = self._parts.parts_of(tenant_id=tenant_id, clip_id=clip_id)
         if any(r.status == DRAFTING and not r.removed for r in rows):

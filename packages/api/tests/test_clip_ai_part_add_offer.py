@@ -4,15 +4,19 @@ takes its files from the Clip's reference tracks. Offline: the database is a set
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_shared.db import session as session_door
 
 from qualify_api.creative import clip_ai_part_actions as act
 from qualify_api.creative import clip_ai_parts as cap
+from qualify_api.creative import parts
 from qualify_api.creative.fsm import APPROVED, DRAFTING, FAILED, GENERATED, REJECTED
+from qualify_api.creative.parts import PURGED_PARENT_TEXT, PartChangeRefused
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
 
 from .test_clip_ai_part_actions import _actions, _made_clip, _Snapshot
@@ -202,6 +206,22 @@ def test_another_business_gets_none(monkeypatch: pytest.MonkeyPatch) -> None:
     )
     assert _offer(world, made.clip_id) is not None
     assert _offer(world, made.clip_id, uuid4()) is None
+
+
+def test_a_purged_clip_is_not_offered_one(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _world()
+    made, _ = _made_clip(world)
+    asked: list[UUID] = []
+
+    def purged(_session: object, clip_id: UUID) -> None:
+        asked.append(clip_id)
+        raise PartChangeRefused(PURGED_PARENT_TEXT)
+
+    monkeypatch.setattr(act.ClipAiPartActions, "_is_postgres", lambda _self: True)
+    monkeypatch.setattr(session_door, "tenant_session", lambda _tenant: nullcontext())
+    monkeypatch.setattr(parts, "refuse_if_parent_purged", purged)
+    assert _offer(world, made.clip_id) is None
+    assert asked == [made.clip_id]
 
 
 def test_offered_on_a_clip_without_parts_and_free() -> None:
