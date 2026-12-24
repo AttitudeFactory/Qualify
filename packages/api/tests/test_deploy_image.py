@@ -77,6 +77,14 @@ def test_app_image_ships_the_venv_and_weights_apart_from_our_code() -> None:
         assert sources and all(re.fullmatch(manifest, source) for source in sources), step
 
 
+def test_frontend_layer_leaves_out_what_no_image_copies() -> None:
+    # m-25406837: every code change stored npm's downloads and node_modules in the deploy cache.
+    [export] = [step for step in _steps(_stage("frontend-build")) if "reflex export" in step]
+    assert "--mount=type=cache,target=/root/.npm " in export
+    # Same RUN: a later one would not shrink the layer.
+    assert export.rstrip().endswith("&& rm -rf .web/node_modules")
+
+
 def test_render_image_does_not_store_its_files_twice() -> None:
     # m-25381468: `chown -R /app` duplicated 1.45 GB and webpack's cache added 676 MB.
     steps = _steps(RENDER_DOCKERFILE)
