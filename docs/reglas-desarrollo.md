@@ -56,7 +56,9 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 8. **Reserva el gasto antes de una llamada pagada** y sácala de la petición del usuario.
 9. **Prueba cada cambio de comportamiento.** Las pruebas normales corren sin internet. Marca `db` las que usan Postgres o Redis e `integration` las que salen a la red.
 10. **Pon tipos en todas las firmas** y deja `just ci-lint` limpio.
-11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno. Para ponerte al día (código de la copia principal y su `.venv`) usa `just actualizar`; al abrir una sesión de Claude Code se te avisa cuando hace falta. No corre migraciones; si llegan nuevas, te pide `just migrate`. Cada worktree tiene su propia base local (`just app`, `migrate` y `seed` la crean; `just worktree-db --recrear` la rehace, también tras editar una migración ya aplicada; la copia principal sigue en `qualify`). Redis sigue compartido y las bases viejas aún no se borran (RL-07); un worker desde un worktree usa `qualify` salvo que corra con `just worktree-db -- …`.
+11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno. Para ponerte al día (código de la copia principal y su `.venv`) usa `just actualizar`; al abrir una sesión de Claude Code se te avisa cuando hace falta. No corre migraciones; si llegan nuevas, te pide `just migrate`.
+
+    Cada worktree tiene su propia base de datos local; `just app`, `just migrate` y `just seed` la crean o la ponen al día, y la copia principal sigue en `qualify`. `just worktree-db --recrear` la borra CON SUS DATOS y la crea de nuevo; úsalo después de editar una migración ya aplicada. Un worker corrido desde un worktree usa `qualify`, salvo que corra con `just worktree-db -- <comando>`. Redis sigue siendo compartido y las bases viejas aún no se borran (RL-07).
 12. **Respeta los idiomas:** código, commits y skills en inglés; `docs/` y `README.md` en español; textos para clientes en español claro (`qualify-copy-es`).
 13. **No agregues base de datos, servicio, lenguaje ni proveedor** sin una tabla de opciones y la decisión del fundador.
 

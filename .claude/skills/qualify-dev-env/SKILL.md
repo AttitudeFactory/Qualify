@@ -22,11 +22,11 @@ In the main checkout `just app` never migrates or seeds (`qualify` is not only t
 
 **One database per worktree** (m-25398473, `dev/worktree_db.py`). The main checkout stays on `qualify`; a worktree uses `qualify_wt_<folder>_<hash>`, so branches with different migrations do not break each other.
 
-- `just app`, `just app-render`, `just migrate`, `just seed` and `just worktree-db` create or upgrade it, with the worktree's migrations. A new one is a copy of `qualify_template`, built from the local `origin/main` ref (nothing is fetched); a branch behind `main` is built from scratch.
-- `just worktree-db --recrear` drops and rebuilds it (its data is lost). Needed after editing a migration already applied to it, and when a branch switch in the same folder leaves it with revisions the branch does not know.
+- `just app`, `just app-render`, `just migrate`, `just seed` and `just worktree-db` create or upgrade it, with the worktree's migrations. A new one is a copy of `qualify_template`, built from the local `origin/main` ref (nothing is fetched); a branch that lacks, or has a different version of, any of `main`'s migration files is built from scratch.
+- `just worktree-db --recrear` drops and rebuilds it (its data is lost). Needed after editing a migration already applied to it, and when a branch switch or a rebase in the same folder leaves it with migration files the branch lacks or has changed (compared by content, not only by id).
 - `just worktree-db -- <command>` runs a command against it, for example `just worktree-db -- just calendar-tick --tenant <uuid>`.
-- `just migrate-down` is refused from a worktree and against these databases: roles belong to the whole server.
-- If the shell sets any of the nine DSN variables of `testing/testdb.py`, the shell wins and no worktree database is created or used.
+- `just migrate-down` is refused from a worktree and against these databases: roles belong to the whole server. In the main checkout it is expected to fail at `DROP ROLE` while other databases on the server hold grants (not tried).
+- If the shell sets any of the nine DSN variables of `testing/testdb.py`, the shell wins and no worktree database is created or used. A partial set is refused: `migrate`/`migrate-down` need `QUALIFY_MIGRATION_DSN`, `seed` needs `QUALIFY_ADMIN_DSN` and `QUALIFY_APP_DSN`, `just app` and `worktree-db -- <command>` need all nine.
 - **Still shared:** Redis (RL-07). **Workers run from a worktree still use `qualify`** unless run through `just worktree-db -- …`. Old databases are not deleted yet (RL-07).
 
 ## Reference (moved from CLAUDE.md on 2026-10-22)

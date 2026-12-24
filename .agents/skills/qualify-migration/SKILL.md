@@ -45,13 +45,20 @@ they are the style guide.
 ## Verify
 
 ```bash
-just up && just migrate          # applies on the dev DB
-just migrate-down && just migrate  # reversibility, locally
+just up && just migrate          # applies on the dev DB (in a worktree: its own database)
 just test-db                     # the RLS and schema tests
 ```
 
-If you edited a revision already applied to your local DB, `just migrate` is a no-op: recreate
-with `just reset && just dev` (drops the local volume — never on a shared or production DB).
+**Reversibility** is checked by CI's `db` job (`upgrade head → downgrade base → upgrade head`).
+To try your revision locally, use a throwaway database
+(`docker compose exec postgres createdb -U qualify_owner <name>_test`), set **all nine** DSN
+variables of `testing/testdb.py` to it in the shell, and run `uv run alembic upgrade head`, then
+`uv run alembic downgrade -1 && uv run alembic upgrade head`. Not `downgrade base`: the roles
+belong to the whole server, so it fails while other databases hold grants.
+
+If you edited a revision already applied to your local DB, recreate it: in a worktree
+`just worktree-db --recrear` (its data is lost); in the main checkout `just reset && just dev`
+(drops the local volume — never on a shared or production DB).
 
 Add or extend a `-m db` test proving tenant A cannot read tenant B's rows through
 `tenant_session`.
