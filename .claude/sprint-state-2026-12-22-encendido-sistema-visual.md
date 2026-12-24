@@ -949,3 +949,6 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Menores:** con un logo que ya dice el nombre, el nombre sale dos veces cuando también es el título; con «E2E · Arepera…» como negocio, la pieza cayó al diseño de hoy (se averigua por qué, sin cambiar código).
 - **Ticket nuevo (P2):** el encabezado del detalle del planificador se encima a 320 px; ya pasaba en main.
 - Sigue la pregunta a Herwin (60 frases o solo la red).
+
+**Nombres de negocio que no pueden ir de título** (ticket m-25400714, P2): con número («Café 45», «Tres Hermanos»), punto medio o emoji. En producción, 0 de 13 negocios tienen número o punto medio (lectura). No se toca en esta rama, para que la prueba con las 60 sea sobre lo ya escrito. También: m-25400680, encabezado del planificador a 320 px.
+- **Todo lo gratis de esta parte está hecho.** Se espera la respuesta de Herwin: 60 frases o solo la red.
