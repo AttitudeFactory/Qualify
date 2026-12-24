@@ -13,7 +13,9 @@ routes bind to.
 
 from __future__ import annotations
 
+import contextlib
 import functools
+from collections.abc import AsyncIterator
 
 from fastapi import FastAPI
 
@@ -54,6 +56,7 @@ from qualify_api.pinterest.routes import router as pinterest_router
 from qualify_api.publishing.media_token import MediaTokenStore
 from qualify_api.publishing.service import PublishService
 from qualify_api.publishing.staging import MediaStagingService
+from qualify_api.runtime_metrics import measure_runtime
 
 
 def build_production_service() -> ConnectService:
@@ -291,13 +294,20 @@ def build_production_approved_creative_reader() -> creative_routes.ApprovedCreat
     return approved_creative
 
 
+@contextlib.asynccontextmanager
+async def _lifespan(app: FastAPI) -> AsyncIterator[None]:
+    # m-25398455: thread-pool wait and event-loop lag; nothing unless switched on.
+    async with measure_runtime(service="api"):
+        yield
+
+
 def create_app(*, configure_production: bool = True) -> FastAPI:
     # QUA-68: attached unconditionally (not gated on `configure_production`) — a token must
     # never reach an access log in ANY mode, tests included, and the filter is a no-op
     # until uvicorn's own protocol layer actually emits an access-log record (which never
     # happens for the in-process ASGI transport tests in this suite use).
     access_log.configure_access_log_redaction()
-    app = FastAPI(title="Qualify API", version="0.1.0")
+    app = FastAPI(title="Qualify API", version="0.1.0", lifespan=_lifespan)
     app.include_router(connections_routes.router)
     app.include_router(tiktok_routes.router)
     app.include_router(pinterest_router)

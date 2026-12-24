@@ -7,6 +7,7 @@ from qualify_api.auth import LEGACY_SIGNUP_ROUTE, SIGNUP_ROUTE
 from qualify_api.creative.queue_dispatch import warn_if_inline
 from qualify_api.http.effect_preview_routes import router as effect_preview_router
 from qualify_api.planner.embedded import calendar_worker
+from qualify_api.runtime_metrics import measure_runtime
 
 from .ad_forms_page import ad_forms_index
 from .ad_forms_state import AdFormsState
@@ -236,6 +237,15 @@ async def calendar_worker_lifespan():
 async def creative_dispatcher_lifespan():
     warn_if_inline(logging.getLogger("Qualify.creative_dispatcher"))
     yield
+
+
+# m-25398455: how long work waits for a thread and how late the event loop runs. Observation
+# only, and nothing at all unless QUALIFY_RUNTIME_METRICS is on (production).
+@app.register_lifespan_task
+@contextlib.asynccontextmanager
+async def runtime_metrics_lifespan():
+    async with measure_runtime(service="reflex"):
+        yield
 
 
 # Living style guide: static, no tenant data, so it needs no session. Not linked from
