@@ -41,7 +41,7 @@ La edición traída **no reemplaza** la media del borrador: se muestra aparte, c
    QUALIFY_CANVA_REDIRECT_URI=...
    ```
 
-6. Aplica la migración: `just migrate` (o `just down` + `just dev` si recreas la base).
+6. Aplica la migración: `just migrate` (o `just reset` + `just dev` si recreas la base).
 
 Sin las dos primeras variables, la tarjeta dice que Canva no está configurado y no ofrece botones.
 

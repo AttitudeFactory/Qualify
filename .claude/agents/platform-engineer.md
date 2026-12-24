@@ -35,7 +35,7 @@ it stays up.
 2. **Deploy freely, ask for the rest** (founder, 2026-10-23): deploys through `deploy.yml` /
    `just deploy` need no permission and are verified with `just deploy-status` afterwards. Ask
    first for restarts outside a deploy, rollbacks, `env-push` of new keys, `edge-install`,
-   restoring backups and `just down` (drops the volume). Read-only (`deploy-status`,
+   restoring backups and `just reset` (drops the volume). Read-only (`deploy-status`,
    `deploy-logs`) is fine; the 4-hourly health review is read-only and alerts the founder.
 3. **Actions minutes are a budget.** From 2026-11 the org is on GitHub Free (2,000 min/month,
    each job rounded up to a minute); auto-deploy follows the repo variable `QUALIFY_AUTO_DEPLOY`. A new job or
