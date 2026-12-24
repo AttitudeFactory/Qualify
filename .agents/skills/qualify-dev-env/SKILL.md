@@ -15,10 +15,10 @@ Even a scoped `calendar-tick --tenant <uuid>` READS Graph since m-25019220 (it f
 **Which one to start** (m-25398464):
 
 - `just up`: only Postgres and Redis, for tests and CLIs. It also applies compose changes to the containers.
-- `just app`: the local app to click through. Safe mode (below), one per machine, Ctrl+C or closing the terminal leaves no app process; containers stay up (`just down` stops them). Log in by creating a user at `/registro`. A second one is refused: `just app --otra` opens it on free ports, never from the same folder.
+- `just app`: the local app to click through. Safe mode (below), one per machine, Ctrl+C or closing the terminal leaves no app process; containers stay up (`just down` stops them). Log in with the user you already created in that folder, or create one at `/registro`. The backend listens on 127.0.0.1 only. A second one is refused: `just app --otra` opens it on free ports, never from the same folder.
 - `just app-render`: the same plus the render service, only when the change renders images or video.
 
-`just app` never migrates or seeds (the database is shared): if it says the database is not ready, run `just dev`. From a worktree it uses this folder's `.venv` or else the main checkout's, and the main checkout's compose project.
+`just app` never migrates or seeds (the database is shared): if it says the database is not ready, run `just migrate`. From a worktree it uses this folder's `.venv` or else the main checkout's, and the main checkout's compose project: run `just down`, `just dev` and `just migrate` in the main checkout (from a worktree they act on another compose project, or sync a venv). A migration that exists only on the branch is not applied from there.
 
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 
