@@ -1,4 +1,4 @@
-"""Safe mode of the local app (m-25398451): `QUALIFY_ENV_FILE=dev/safe.env`.
+"""Safe mode of the local app (m-25398451): `QUALIFY_LOCAL_ENV_FILE=dev/safe.env`.
 
 The local `.env` holds real credentials and the production bucket, and Reflex loads it
 with `override=True`. Safe mode must therefore replace that file, not add to it.
@@ -56,7 +56,7 @@ def _example_names() -> set[str]:
 
 def _dotenv_names() -> set[str]:
     names = set(_safe_values()) | _example_names() | {"NOT_LISTED_ANYWHERE"}
-    return names - {"QUALIFY_ENV_FILE", "REFLEX_ENV_FILE"}
+    return names - {"QUALIFY_LOCAL_ENV_FILE", "REFLEX_ENV_FILE"}
 
 
 def _load_config(
@@ -101,7 +101,7 @@ def repo_copy(tmp_path: Path) -> Path:
 
 
 def test_safe_mode_lets_no_key_of_dotenv_through(repo_copy: Path) -> None:
-    result, env = _load_config(repo_copy, QUALIFY_ENV_FILE="dev/safe.env")
+    result, env = _load_config(repo_copy, QUALIFY_LOCAL_ENV_FILE="dev/safe.env")
 
     assert result.returncode == 0, result.stderr
     assert sorted(k for k, v in env.items() if FAKE in v) == []
@@ -112,7 +112,7 @@ def test_safe_mode_lets_no_key_of_dotenv_through(repo_copy: Path) -> None:
 def test_safe_mode_also_beats_keys_exported_in_the_shell(repo_copy: Path) -> None:
     exported = {name: f"shell-value-of-{name}" for name in _safe_values()}
 
-    result, env = _load_config(repo_copy, QUALIFY_ENV_FILE="dev/safe.env", **exported)
+    result, env = _load_config(repo_copy, QUALIFY_LOCAL_ENV_FILE="dev/safe.env", **exported)
 
     assert result.returncode == 0, result.stderr
     assert {name: env[name] for name in exported} == _safe_values()
@@ -129,7 +129,7 @@ def test_the_path_is_relative_to_the_repo_not_to_the_cwd(repo_copy: Path) -> Non
         env={
             "PATH": os.environ["PATH"],
             "PYTHONPATH": str(repo_copy),
-            "QUALIFY_ENV_FILE": "dev/safe.env",
+            "QUALIFY_LOCAL_ENV_FILE": "dev/safe.env",
         },
         capture_output=True,
         text=True,
@@ -140,7 +140,9 @@ def test_the_path_is_relative_to_the_repo_not_to_the_cwd(repo_copy: Path) -> Non
     assert result.stdout.strip() == str(repo_copy.resolve() / "dev" / "safe.env")
 
 
-@pytest.mark.parametrize("shell", [{}, {"QUALIFY_ENV_FILE": ""}, {"QUALIFY_ENV_FILE": ".env"}])
+@pytest.mark.parametrize(
+    "shell", [{}, {"QUALIFY_LOCAL_ENV_FILE": ""}, {"QUALIFY_LOCAL_ENV_FILE": ".env"}]
+)
 def test_without_the_variable_dotenv_is_read_as_before(
     repo_copy: Path, shell: dict[str, str]
 ) -> None:
@@ -165,7 +167,7 @@ def test_without_the_variable_a_missing_dotenv_is_harmless(tmp_path: Path) -> No
     ],
 )
 def test_a_bad_value_stops_the_app(repo_copy: Path, value: str, message: str) -> None:
-    result, env = _load_config(repo_copy, QUALIFY_ENV_FILE=value)
+    result, env = _load_config(repo_copy, QUALIFY_LOCAL_ENV_FILE=value)
 
     assert result.returncode != 0
     assert message in result.stderr
@@ -174,7 +176,9 @@ def test_a_bad_value_stops_the_app(repo_copy: Path, value: str, message: str) ->
 
 def test_safe_mode_refuses_reflex_env_file(repo_copy: Path) -> None:
     """Reflex loads `REFLEX_ENV_FILE` at import, before `rxconfig.py` can say anything."""
-    result, _env = _load_config(repo_copy, QUALIFY_ENV_FILE="dev/safe.env", REFLEX_ENV_FILE=".env")
+    result, _env = _load_config(
+        repo_copy, QUALIFY_LOCAL_ENV_FILE="dev/safe.env", REFLEX_ENV_FILE=".env"
+    )
 
     assert result.returncode != 0
     assert "REFLEX_ENV_FILE" in result.stderr
@@ -360,7 +364,7 @@ def test_e2e_derives_its_environment_from_the_safe_file(tmp_path: Path) -> None:
     assert result.returncode == 0, result.stderr
     env, fake_env = json.loads(result.stdout.splitlines()[-1])
 
-    env_file = Path(env["QUALIFY_ENV_FILE"])
+    env_file = Path(env["QUALIFY_LOCAL_ENV_FILE"])
     assert env_file.is_absolute()
     assert "REFLEX_ENV_FILE" not in env
     loaded = dotenv_values(env_file)
@@ -369,18 +373,16 @@ def test_e2e_derives_its_environment_from_the_safe_file(tmp_path: Path) -> None:
     assert set(_safe_values()) <= set(loaded)
 
 
-def test_nothing_that_ships_selects_an_env_file_for_the_app() -> None:
-    """`deploy/docker-compose.prod.yml` reads a host-side `${QUALIFY_ENV_FILE:-…}` to
-    find its own env file; nothing may hand the variable to the container."""
-    sets_it = re.compile(r"QUALIFY_ENV_FILE\s*(?:=|:(?!-))|^\s*ENV\s+QUALIFY_ENV_FILE")
-    files = [p for p in (REPO_ROOT / "deploy").rglob("*") if p.is_file()]
+def test_nothing_that_ships_names_the_safe_mode_variable() -> None:
+    """Local only: production and CI never select an env file for the app with it."""
+    folders = [REPO_ROOT / "deploy", REPO_ROOT / ".github"]
+    files = [p for folder in folders for p in folder.rglob("*") if p.is_file()]
     assert files
 
     hits = [
         str(path.relative_to(REPO_ROOT))
         for path in files
-        for line in path.read_text(encoding="utf-8", errors="ignore").splitlines()
-        if sets_it.search(line)
+        if b"QUALIFY_LOCAL_ENV_FILE" in path.read_bytes()
     ]
 
     assert hits == []

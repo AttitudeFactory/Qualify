@@ -16,7 +16,7 @@ How it runs
   notice that read the same switch) never reach Meta.
   It must also use this run's database: the root conftest points pytest at
   `qualify_test` (`testing/testdb.py`), so start that app with the same `QUALIFY_*_DSN`.
-* Simplest way to start that app: `QUALIFY_ENV_FILE=dev/safe.env QUALIFY_SIGNUP_OPEN=1`
+* Simplest way to start that app: `QUALIFY_LOCAL_ENV_FILE=dev/safe.env QUALIFY_SIGNUP_OPEN=1`
   (m-25398451). It sets the switches above, keeps `.env` out and puts the fake bucket in
   `.local/objects`, so point `QUALIFY_E2E_OBJECTS_DIR` at `<repo>/.local/objects`.
 * Or the harness boots one (it inherits the test DSNs; its environment is `dev/safe.env`
@@ -120,7 +120,7 @@ def _env_file_line(name: str, value: str) -> str:
 
 def booted_app_env() -> dict[str, str]:
     """The environment of the app the harness boots. `FAKE_ENV` also goes to a file
-    named by `QUALIFY_ENV_FILE`, which Reflex loads instead of `.env`."""
+    named by `QUALIFY_LOCAL_ENV_FILE`, which Reflex loads instead of `.env`."""
     env_file = Path(tempfile.mkdtemp(prefix="qualify-e2e-env-")) / "e2e.env"
     env_file.write_text(
         "".join(_env_file_line(name, value) for name, value in FAKE_ENV.items()),
@@ -129,7 +129,7 @@ def booted_app_env() -> dict[str, str]:
     env = fake_env()
     env.pop("REFLEX_ENV_FILE", None)  # Reflex would load it too
     env.update(
-        QUALIFY_ENV_FILE=str(env_file),
+        QUALIFY_LOCAL_ENV_FILE=str(env_file),
         QUALIFY_SIGNUP_OPEN="1",
         REFLEX_TELEMETRY_ENABLED="false",
         REFLEX_CHECK_LATEST_VERSION="false",

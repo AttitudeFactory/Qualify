@@ -7,22 +7,22 @@ import reflex as rx
 def _env_file() -> str:
     """The one dotenv file Reflex loads, with override=True (it beats the shell).
 
-    `QUALIFY_ENV_FILE` replaces `.env`, never adds to it: `dev/safe.env` is the local
+    `QUALIFY_LOCAL_ENV_FILE` replaces `.env`, never adds to it: `dev/safe.env` is the local
     safe mode (m-25398451). Anything doubtful stops the app, because Reflex silently
     skips a missing file and would run on whatever the shell holds.
     """
-    value = os.environ.get("QUALIFY_ENV_FILE", "").strip()
+    value = os.environ.get("QUALIFY_LOCAL_ENV_FILE", "").strip()
     if value in ("", ".env"):
         return ".env"
     # Reflex loads REFLEX_ENV_FILE when it is imported, before this file runs.
     if os.environ.get("REFLEX_ENV_FILE", "").strip():
-        raise RuntimeError("unset REFLEX_ENV_FILE: it would load next to QUALIFY_ENV_FILE")
+        raise RuntimeError("unset REFLEX_ENV_FILE: it would load next to QUALIFY_LOCAL_ENV_FILE")
     path = str(Path(__file__).resolve().parent / value)
     # Reflex splits `env_file` on os.pathsep.
     if os.pathsep in path:
-        raise RuntimeError(f"QUALIFY_ENV_FILE must name one file, got {value!r}")
+        raise RuntimeError(f"QUALIFY_LOCAL_ENV_FILE must name one file, got {value!r}")
     if not os.path.isfile(path):
-        raise RuntimeError(f"QUALIFY_ENV_FILE={value!r} is not a file: {path}")
+        raise RuntimeError(f"QUALIFY_LOCAL_ENV_FILE={value!r} is not a file: {path}")
     return path
 
 
