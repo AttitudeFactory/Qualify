@@ -55,6 +55,8 @@ def _upload(tenant: UUID = TENANT, name: str = "iphone.MOV") -> str:
         (f"t/{TENANT}/uploads/../{OTHER}/x.mov", False),
         ("", False),
     ],
+    # The keys hold random names: ids by position, the same in every xdist worker.
+    ids=lambda value: "key" if isinstance(value, str) else None,
 )
 def test_only_this_tenants_uploaded_videos_have_a_copy(key: str, ok: bool) -> None:
     assert is_previewable(TENANT, key) is ok

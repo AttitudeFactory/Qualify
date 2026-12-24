@@ -197,7 +197,8 @@ class Server:
             env=env,
             capture_output=True,
             text=True,
-            timeout=60,
+            # Against a hang only: beside other workers a slow machine needs well over 60 s.
+            timeout=180,
             check=False,
         )
         return Result(done.returncode, done.stdout + done.stderr, calls.read_text().splitlines())

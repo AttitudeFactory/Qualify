@@ -127,7 +127,7 @@ def service(monkeypatch: pytest.MonkeyPatch) -> FakeService:
     return fake
 
 
-@pytest.mark.parametrize("raw", ["", "  ", "stock:abc", f"t/{uuid4()}/stock/x/y.jpg", "nope"])
+@pytest.mark.parametrize("raw", ["", "  ", "stock:abc", f"t/{UUID(int=1)}/stock/x/y.jpg", "nope"])
 def test_only_catalog_product_ids_are_accepted(raw: str) -> None:
     with pytest.raises(UnknownProduct):
         provider.catalog_product_id(raw)
