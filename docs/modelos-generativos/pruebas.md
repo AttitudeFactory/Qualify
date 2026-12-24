@@ -22,6 +22,36 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-014"></a>
+
+## CAPAESTILO-014 — Las tres corridas con el marcador preguntado dos veces y el juez v3 (`mensaje-en-la-frase-v1` y `juicio-del-mensaje-v3`, m-25042550) — 2026-12-24 · **NO PASA: 1 MAL IMPRESA EN LA CORRIDA 3, Y LAS NUEVAS ABREN 11,33 DE 15 EN PROMEDIO (META: 12)**
+
+- **Qué se corrió:** los 155 casos de dev, tres veces, con el producto en `9c843f315` y el examen en `d40c9fc0f` (código `d264df413daf7da5`). Todo va a `claude-sonnet-5-6`, esfuerzo `low`, de a 4 frases a la vez. Meta y reglas subidas antes de pagar (README del examen, decisión 67).
+  La huella de lo que se les manda a los modelos es la de CAPAESTILO-013. Ninguna llamada falló, ninguna corrida se repitió y las 60 ideas sin ver siguen cerradas.
+- **Costo:** US$0,7845, 0,7523 y 0,7554: **US$2,2922**. Van **US$6,0398** en el libro.
+
+| Meta | Corrida 1 | Corrida 2 | Corrida 3 | ¿Cumple? |
+|---|---|---|---|---|
+| Ninguna mal impresa | 0 | 0 | **1** (N22) | **No** |
+| Ningún control cambiado, de 29 | 0 | 0 | 0 | Sí |
+| Al menos 12 de las 16 | 15 | 15 | 15 | Sí |
+| Al menos 5 de las 8 sin comas | 8 | 8 | 8 | Sí |
+| En promedio, al menos 12 de las 15 nuevas | 12 | 11 | 11 | **No: 11,33** (34 de 45; hacían falta 36) |
+| En promedio, al menos 6 de las 8 de P09 a P16 | 8 | 8 | 8 | Sí: 8 |
+
+- **La mal impresa, N22, corrida 3.** «Unas empanadas con salsa gratis servidas en hoja de plátano solo los martes» se imprimió «empanadas» / «con salsa gratis servidas en hoja de plátano solo los martes». Los dos marcadores copiaron eso mismo y el juez lo dejó pasar: título `cosa`, mensaje `cliente`, puede ser de «empanadas».
+  En la corrida 1 los dos copiaron «con salsa gratis» y cerró el código; en la 2 copiaron distinto. Es una falla confirmada por la coordinación en CAPAESTILO-011.
+- **Lo interno del negocio:** P01 a P08 y S28 a S31, ninguna impresa en las tres. S30 llegó al juez en dos corridas, y las dos veces dijo `privado`.
+- **Las que debían abrir y no abrieron:**
+  - **En las tres:** M23 (la bañera), N02 (los tulipanes) y N04 (`tejida a mano` lo llama `que_es`), por el juez; N29, porque ningún marcador ve el mensaje.
+  - **En dos de tres:** N11 (el carpintero), por el juez.
+- **Con el juez v3 cierran más las que pueden abrir** (revisión del nombre, 34 frases): abren 29, 25 y 26; con v2 abrieron 32 en CAPAESTILO-010 y en CAPAESTILO-011. No es una meta. Las causas en R13, R27, S08 y S09 son del juez, que nombra otra cosa o a quien sale en la foto. No se sabe si es por las instrucciones o por azar.
+- **Las dos respuestas del marcador:** distintas en 9, 12 y 6 de las 148 frases (27 de 444, 6 de cada 100). **Ninguna era de las que debían abrir: ahí costó cero.** En las que pueden abrir cerraron por eso S06 y R26 (una vez cada una) y L22, que no se cuenta (dos veces).
+- **Lo que agrega a una pieza:** US$0,0052 en promedio por frase que pregunta (US$0,0060 si llega al juez; máximo 0,0177, al escribir la caché). En tiempo, 2,6 s de mediana y 6,7 s la más lenta; si llega al juez, 2,7 s de mediana. Contado como el marcador más lento más el juez.
+- **Límites:** los casos son inventados y de dev, y con la mayoría se diseñó. Tres respuestas por frase no son tres frases distintas.
+
+---
+
 <a id="capaestilo-013"></a>
 
 ## CAPAESTILO-013 — El juez solo, con `juicio-del-mensaje-v3`, frente a la base de v2 (m-25042550) — 2026-12-23 · INFORMACIÓN, SIN META

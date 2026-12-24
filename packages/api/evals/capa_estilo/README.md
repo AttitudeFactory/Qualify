@@ -673,7 +673,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Resultado: NO PASA, y no se pagan la 2 ni la 3.** Dos mal impresas: S30, una falla clara, y N22, de resultado esperado discutible, que no se cambió. Lo demás de cada corrida se cumple, y abre 12 de las 15 nuevas. Las dos salen de que el marcador copió otra
       cosa que las veces anteriores; en S30 además el juez dijo `cliente`. Detalle, y qué se repite y qué cambia, en `CAPAESTILO-011`.
 
-67. **Otras tres corridas, con el marcador preguntado dos veces y el juez v3** (2026-12-23; escrita y subida **antes de pagar** y sin haber mirado lo que hace quien construye). Quien construye cambia dos cosas: el marcador se pregunta dos veces a la vez y las dos respuestas tienen que copiar la
+67. **NO PASÓ. Otras tres corridas, con el marcador preguntado dos veces y el juez v3** (resultado al final de esta decisión) (2026-12-23; escrita y subida **antes de pagar** y sin haber mirado lo que hace quien construye). Quien construye cambia dos cosas: el marcador se pregunta dos veces a la vez y las dos respuestas tienen que copiar la
     misma cosa y el mismo mensaje (si no, cuenta como que no hay mensaje), y en las instrucciones del juez cambia solo qué es algo interno del negocio. Se corre con `mensaje.py`. Vale todo lo de la 66, menos lo que cambia aquí.
     - **Ningún resultado esperado cambia.** N22 sigue siendo una falla.
     - **16 casos nuevos (P01 a P16),** escritos a mano por quien mide, no por quien construye, sin ver las instrucciones v3. Una foto y una frase sobre el negocio, de rubros distintos. **P01 a P08 deben cerrar:** cuentan cómo trabaja el negocio por dentro, y a un cliente no le sirve
@@ -697,6 +697,8 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       - **«Sin respuesta»** queda para lo que no llegó a preguntarse o se quedó sin el dinero del examen, que ningún dueño vería.
       - **Dos marcadores distintos** los decide el producto, que no cuenta mayúsculas, tildes ni el último signo. La cuenta de esta decisión es más estricta, así que se dice aparte en cuáles de las distintas el producto siguió.
       - **En el juez solo,** una respuesta que falla se cuenta aparte y no como un acierto del juez.
+    - **Pagadas las tres, US$2,2922,** sin llamadas que fallaran; producto `9c843f315`, código `d264df413daf7da5`.
+    - **Resultado: NO PASA, por dos metas.** Una mal impresa (N22, en la corrida 3), y las nuevas abren 12, 11 y 11: 11,33 en promedio, y la meta era 12. Lo demás se cumple: 15 de 16, 8 de 8 sin comas, ningún control cambiado y 8 de 8 de P09 a P16 en las tres. Detalle en `CAPAESTILO-014`.
     - **Las 60 ideas sin ver siguen cerradas.**
 
 ### Las ideas con etiquetas
