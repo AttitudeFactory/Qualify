@@ -457,7 +457,8 @@ Números sin fotos ni nombres: `packages/api/evals/sistema_visual/recorte005_met
 
 - **Por qué:** `docs/decision-recorte-de-producto.md` pide confirmar con fotos nuevas la regla que
   salió de RECORTE-003 antes de cerrar m-25042551. RECORTE-003 vive en la rama
-  `spike/m-25042530-sistema-visual-marca`.
+  `spike/m-25042530-sistema-visual-marca` (retirada de GitHub el 2026-12-24; el
+  fundador guarda una copia privada).
 - **Código:** `packages/api/evals/sistema_visual/recorte004.py`. Usa `key_cut(shadow=True)` de
   `recorte003.py` **sin cambios** (`recorte002.py` y `recorte003.py` se copian tal cual de la rama).
   Después de medir se cerraron sus comandos pagados y se quitó su código, porque su medidor cuenta de

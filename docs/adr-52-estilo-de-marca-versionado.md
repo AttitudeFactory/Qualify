@@ -7,7 +7,8 @@ una sola vez, etiquetas de evidencia). **Lo firmado es la arquitectura de §2.**
 dio el mismo día a las preguntas abiertas están en «Decisiones del fundador (2026-12-01)», justo
 abajo, y mandan sobre cualquier texto de este documento que diga «pregunta abierta».
 **Épica:** m-25042540 (`docs/epica-sistema-visual-marca.md`) · **Spike:** m-25042530 (rama
-`spike/m-25042530-sistema-visual-marca`) · **Recorte:** m-25042543 / m-25042551
+`spike/m-25042530-sistema-visual-marca`,
+retirada de GitHub el 2026-12-24; el fundador guarda una copia privada) · **Recorte:** m-25042543 / m-25042551
 (`docs/decision-recorte-de-producto.md`, `[FIRMADO]`).
 **Historias que se construyen sobre él:** m-25042544, m-25042545, m-25042546, m-25042547,
 m-25042548, m-25042550, m-25042551, m-25042552, m-25042555, m-25042557.

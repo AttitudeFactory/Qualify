@@ -13,6 +13,10 @@
 >   cobro en creaciones abierto, huecos ya cerrados por RECORTE-003). El 2026-12-01 el fundador
 >   decidió que el recorte no consume creaciones.
 
+> **La rama del spike** (`spike/m-25042530-sistema-visual-marca`) se retiró de GitHub el
+> 2026-12-24 y el fundador guarda una copia privada. Lo que esta página sitúa «en la rama del spike»
+> está en esa copia.
+
 ## Decisión del fundador (2026-11-30): Seedream 5.0 pro, con el contorno de Claude como respaldo
 
 > **2026-12-22 (m-25388106), decisión del fundador:** el contorno de Claude queda retirado (falló en
@@ -269,8 +273,9 @@ dueño al lado de la original o se aprueba solo con la pieza) **lo cerró el fun
 ## 8. Historia: anexo a RECORTE-001 (2026-11-27, platform-engineer; opción descartada el 2026-11-30)
 
 `docs/modelos-generativos/pruebas.md` en `main` **no tiene** la entrada RECORTE-001: vive solo en la
-rama `spike/m-25042530-sistema-visual-marca`. Por eso este anexo va aquí. Cuando esa rama llegue a
-`main`, se pasa debajo de RECORTE-001 y se corrige la ficha `isnet-general-use.md`, que dice
+rama `spike/m-25042530-sistema-visual-marca`. Por eso este anexo va aquí. La rama se
+retiró el 2026-12-24 sin fusionarse (copia privada del fundador). Si RECORTE-001 llega a `main`,
+este anexo se pasa debajo y se corrige la ficha `isnet-general-use.md`, que dice
 «~1,3 GB», «2 CPU» y «Docker Desktop».
 
 | | Valor |
