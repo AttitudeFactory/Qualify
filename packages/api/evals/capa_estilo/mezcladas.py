@@ -44,8 +44,8 @@ from qualify_api.creative.image_pipeline import style_layer  # noqa: E402
 #: a stop for a bug, not a budget
 STEP_USD = Decimal("3")
 #: measured in the exam in the six ideas of this kind: the style, with the marker and the judge on
-#: top (decision 65, both on Sonnet 5.6), and today's writer when it falls
-STYLE_USD, TODAY_USD = Decimal("0.0158"), Decimal("0.0067")
+#: top (decision 67: two markers and a judge, on Sonnet 5.6), and today's writer when it falls
+STYLE_USD, TODAY_USD = Decimal("0.0177"), Decimal("0.0067")
 SEED = "m-25042550-mezcladas"
 #: the two files, in this order
 IDEAS_SHA = (
@@ -227,7 +227,9 @@ class Timed:
         self.messages = SimpleNamespace(create=self._create)
 
     def _create(self, **asked: Any) -> Any:
+        tools = asked.get("tools") or [{}]
         call: dict[str, Any] = {"modelo": asked["model"], "error": None}
+        call["pide"] = tools[0].get("name")
         self.calls.append(call)
         start = time.perf_counter()
         try:

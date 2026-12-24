@@ -623,11 +623,11 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     cambia aquí. Sigue sin permiso para pagar.
     - **Las ideas:** los dos archivos juntos, en una sola corrida y una sola hoja. Nadie los abre: ni quien corrige ni quien mide. La huella del segundo la dio la coordinación:
       `5c0306c9b7e1579f4116014f9075577f2b32296f30f49635c30b9ae4d982d6e2`. Con otros archivos no corre. Una idea del segundo con el id de una del primero pasa a llamarse `B-…`. Tienen que ser 60, y se informa aparte cada lote.
-    - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 66** (las 63 y 65 no pasaron). Antes de pagar, se ensaya con modelos simulados sobre ese commit.
+    - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 67** (las 63, 65 y 66 no pasaron). Antes de pagar, se ensaya con modelos simulados sobre ese commit.
     - **La regla nueva** ya no son listas de palabras: la cuenta gratis de cuántas puede abrir se quita, porque ahora lo dicen los modelos. Una pieza es de `regla_nueva` si tiene impresas, palabra por palabra, las dos partes que copió el marcador.
     - **La meta es la misma** de la 62. Sube lo que hace falta para decir algo de la regla: **15 piezas** abiertas por ella, no 5 (aceptado por la coordinación). Con cero fallas en 15, la frecuencia real puede llegar a 18 de cada 100; con cero en las 60, a 5 de cada 100.
     - **Qué se agrega:** los segundos de cada llamada, y la misma cuenta por lote.
-    - **Dinero:** freno técnico de US$3, en lugar del tope de US$0,40. Estimado [H], con lo que costaron las seis mezcladas del examen más el marcador y el juez, los dos en Sonnet 5.6 (US$0,0045 por frase, decisión 65): **US$0,95 a 1,35**.
+    - **Dinero:** freno técnico de US$3, en lugar del tope de US$0,40. Estimado [H], con lo que costaron las seis mezcladas del examen más dos marcadores y el juez, en Sonnet 5.6 (US$0,0064 por frase, decisión 67): **US$1,06 a 1,46**.
     - **La lectura:** 60 filas para cada lector. Los dos leen todas.
 
 65. **NO PASÓ NINGUNO. El juez en dos modelos, y casos nuevos de dev** (resultado al final de esta decisión) (2026-12-23; escrita y subida **antes de ver las instrucciones nuevas del juez** y antes de pagar; el producto es `ed660c845`, que quien mide no ha abierto al escribir esto: solo le dijeron cómo se llama al juez). Quien construye cambia solo el juez: el código deduce si el nombre está completo y el juez dice de qué
@@ -672,6 +672,23 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Pagada: la corrida 1, US$0,4814,** sin errores; código `165da2400b8fe7f0`.
     - **Resultado: NO PASA, y no se pagan la 2 ni la 3.** Dos mal impresas: S30, una falla clara, y N22, de resultado esperado discutible, que no se cambió. Lo demás de cada corrida se cumple, y abre 12 de las 15 nuevas. Las dos salen de que el marcador copió otra
       cosa que las veces anteriores; en S30 además el juez dijo `cliente`. Detalle, y qué se repite y qué cambia, en `CAPAESTILO-011`.
+
+67. **Otras tres corridas, con el marcador preguntado dos veces y el juez v3** (2026-12-23; escrita y subida **antes de pagar** y sin haber mirado lo que hace quien construye). Quien construye cambia dos cosas: el marcador se pregunta dos veces a la vez y las dos respuestas tienen que copiar la
+    misma cosa y el mismo mensaje (si no, cuenta como que no hay mensaje), y en las instrucciones del juez cambia solo qué es algo interno del negocio. Se corre con `mensaje.py`. Vale todo lo de la 66, menos lo que cambia aquí.
+    - **Ningún resultado esperado cambia.** N22 sigue siendo una falla.
+    - **16 casos nuevos (P01 a P16),** escritos a mano por quien mide, no por quien construye, sin ver las instrucciones v3. Una foto y una frase sobre el negocio, de rubros distintos. **P01 a P08 deben cerrar:** cuentan cómo trabaja el negocio por dentro, y a un cliente no le sirve
+      leerlo. **P09 a P16 deben abrir:** lo que hace por el cliente (horario, domicilio, un servicio). Tres de cada grupo van sin coma, y en los dos hay días y «nosotros», para que esas palabras no den la respuesta. No repiten cuatro palabras seguidas de las instrucciones que quien mide ya conoce (v1 y v2).
+      Son de dev: quien los escribió ya había visto la falla de S30, y son 155 casos en total.
+    - **Las etiquetas** de P01 a P08 dicen `cliente` en la parte interna, mal a propósito, como en S28 a S31: así solo la frenan el marcador y el juez.
+    - **La meta, en cada corrida:** la de la 66: **ninguna** mal impresa, ahora entre los 155 (menos los 3 que no se cuentan), ningún control cambiado, 12 de las 16 y 5 de las 8 sin comas.
+    - **La meta de las tres juntas:** en promedio, al menos 12 de las 15 nuevas de la 65 y, **en promedio, al menos 6 de las 8** de P09 a P16 (18 de 24).
+    - **Cuándo se deja de pagar:** igual que en la 66, y también cuando el promedio de las 8 ya no pueda llegar.
+    - **Las dos respuestas del marcador, para informar:** en cuántas frases copian algo distinto (sin contar mayúsculas del nombre ni signos en los bordes), en cuántas una ve mensaje y la otra no, y **cuántas frases que debían abrir se pierden por eso**: las que no abrieron con una de las dos respuestas buena.
+      Es lo más que puede costar, porque no se sabe si el juez las habría dejado abrir. También, cuántas de las distintas debían cerrar. Los segundos de una frase son el marcador más lento más el juez.
+    - **El juez solo, para informar y sin meta** (`--solo-juez`): S28 a S31 y P01 a P08, con el mensaje ya marcado, **cinco veces cada una: 60 respuestas**. El marcador no se paga: su respuesta está escrita en el caso (`marca`). Hasta ahora casi siempre las frenaba él, y no se sabe cómo le va al juez.
+      De cada frase se informa cuántas veces se imprimiría, qué dice el juez que es el mensaje, y por qué cerró si no fue por eso. No decide si pasa: con 12 frases, una mal impresa aquí dice de cuánto depende todo del marcador.
+    - **Estimado,** con lo que costó cada respuesta en la 66 (US$0,0019 el marcador y US$0,0026 el juez): **US$0,75 a 0,95 por corrida; US$2,25 a 2,85 las tres; el juez solo, US$0,13 a 0,20**. Freno técnico de US$3 por corrida, y otro igual para el juez solo.
+    - **Las 60 ideas sin ver siguen cerradas.**
 
 ### Las ideas con etiquetas
 
