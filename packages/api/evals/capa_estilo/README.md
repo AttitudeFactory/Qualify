@@ -701,7 +701,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Resultado: NO PASA, por dos metas.** Una mal impresa (N22, en la corrida 3), y las nuevas abren 12, 11 y 11: 11,33 en promedio, y la meta era 12. Lo demás se cumple: 15 de 16, 8 de 8 sin comas, ningún control cambiado y 8 de 8 de P09 a P16 en las tres. Detalle en `CAPAESTILO-014`.
     - **Las 60 ideas sin ver siguen cerradas.**
 
-68. **La corrida de las 60 ideas, sobre el arreglo tal como está** (2026-12-24; escrita y subida **antes de pagar y antes de abrir ninguna idea**). El producto es `1977ed2fb`, sin cambiar instrucciones, código ni ideas. Vale todo lo de las decisiones 62 y 64, menos lo que cambia aquí.
+68. **NO PASÓ. La corrida de las 60 ideas, sobre el arreglo tal como está** (resultado al final de esta decisión) (2026-12-24; escrita y subida **antes de pagar y antes de abrir ninguna idea**). El producto es `1977ed2fb`, sin cambiar instrucciones, código ni ideas. Vale todo lo de las decisiones 62 y 64, menos lo que cambia aquí.
     - **Lo que hay que decir siempre,** en cada cuenta y en cada informe: CAPAESTILO-014 no llegó a dos metas de desarrollo. La regla «las ideas sin ver, solo si pasa» la relajó el fundador el 2026-12-24, porque ya no se ajusta más el arreglo.
       Así, un «pasa» de aquí no borra ese resultado: la mal impresa de N22 sigue siendo una falla conocida del arreglo.
     - **Una sola corrida.** No hay segunda corrida ni cambio del arreglo después de ver los resultados, sean los que sean.
@@ -715,7 +715,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Lo que se ajustó en el examen, y no en el producto, para imprimir lo mismo que `1977ed2fb`:** el escritor de hoy no recibe la frase que el juez dijo que es privada o una orden (`without_the_secret`); una advertencia que no cabe en el dibujo se queda fuera y la pieza conserva el estilo (`keeps_back_its_warning`);
       y el aviso de una advertencia solo habla de otras frases si las escribió el dueño. **Lo que sigue sin imitarse:** cuando un texto no cabe en el dibujo, el producto le pide otro al escritor; aquí la pieza cuenta como perdida y pasa al diseño de hoy.
     - **Antes de leer** solo se informan números (`--cuenta`): piezas abiertas, llamadas que fallaron y costo. Los dos lectores los lanza la coordinación, con la misma hoja de la 62.
-    - **Pagada, US$0,8768,** las 60, sin llamadas que fallaran (código `002007e34ccf7672`). **La regla nueva abrió 4 de 60 y hacían falta 15: ya no puede pasar.** Queda «sin concluir» o «no pasa», según la lectura, que falta. El marcador solo se preguntó en 8. Detalle en `CAPAESTILO-015`.
+    - **Pagada, US$0,8768,** las 60, sin llamadas que fallaran (código `002007e34ccf7672`). **Resultado: NO PASA.** Los dos lectores marcan una falla en 4 piezas con estilo, y ninguno marca `privado`. La regla nueva abrió 4 según la cuenta de la 64, que cuenta de más: el producto solo abrió 2. Las 4 fallas salen igual en `main`. Detalle en `CAPAESTILO-015`.
 
 ### Las ideas con etiquetas
 

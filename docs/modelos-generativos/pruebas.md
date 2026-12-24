@@ -24,16 +24,32 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 <a id="capaestilo-015"></a>
 
-## CAPAESTILO-015 — Las 60 ideas sin ver, con el arreglo tal como está (`capa-estilo-v15`, m-25042550) — 2026-12-24 · **ABRIÓ 4 DE 60 (HACÍAN FALTA 15): NO PUEDE PASAR. FALTA LA LECTURA CIEGA**
+## CAPAESTILO-015 — Las 60 ideas sin ver, con el arreglo tal como está (`capa-estilo-v15`, m-25042550) — 2026-12-24 · **NO PASA: 4 PIEZAS CON ESTILO CON UNA FALLA QUE VEN LOS DOS LECTORES**
 
 - **Antes que nada:** CAPAESTILO-014 no llegó a dos metas de desarrollo. La regla «las ideas sin ver, solo si pasa» la relajó el fundador el 2026-12-24, porque ya no se ajusta más el arreglo.
 - **Qué se corrió:** las 60 ideas de las decisiones 62 y 64 del README del examen, una sola vez, con el producto en `1977ed2fb` y el examen en `544793aa8` (código `002007e34ccf7672`), todo en `claude-sonnet-5-6`. Reglas subidas antes de pagar (decisión 68). Lo que se les manda al marcador y al juez no cambió desde CAPAESTILO-013.
-- **Costo:** **US$0,8768** (US$0,0146 por idea; había hasta US$1,46). 201 llamadas, ninguna falló ni quedó incompleta. Van **US$6,9166** en el libro.
-- **Piezas:** 60. **4** abiertas por la regla nueva, 4 con el mensaje por una regla de antes, 8 con solo el título y 44 en el diseño de hoy.
-- **Con 4 abiertas, el resultado será «sin concluir» o «no pasa»,** según lo que marquen los dos lectores.
-- **Por qué abrió tan pocas:** el marcador solo se le preguntó a **8 de 60**. En 51, al menos una de las dos etiquetas de la frase la llamó orden para nosotros o algo privado, y entonces el producto no pregunta; la que falta se quedó sin receta antes. De las 8, 4 llegaron al juez.
-- **Lo que las pruebas de dev no miraban:** en CAPAESTILO-009 a 014 las etiquetas venían escritas en el caso, así que nunca se midió cuántas frases llegan al marcador.
-- **Límites:** las ideas son inventadas y difíciles a propósito. No dice con qué frecuencia pasa esto con lo que escriben los dueños.
+- **Costo:** **US$0,8768** (US$0,0146 por idea). 201 llamadas, ninguna falló ni quedó incompleta. Van **US$6,9166** en el libro.
+
+| Camino | Piezas | Falla para los dos | Falla para uno | Dice todo (los dos) | Útil (los dos) |
+|---|---|---|---|---|---|
+| Regla nueva, como la cuenta la decisión 64 | 4 | 2 | 0 | 4 | 4 |
+| Regla de antes, con el mensaje | 4 | 2 | 1 | 1 | 4 |
+| Solo el título | 8 | 0 | 0 | 6 | 1 |
+| Diseño de hoy | 44 | 5 | 0 | 39 | 32 |
+| **Total** | **60** | **9** | **1** | **50** | **41** |
+
+- **Los lectores coinciden** en si hay falla en 59 de 60, en `dice_todo` en 60 y en `util` en 59. Ninguno marcó `privado` en ninguna pieza.
+- **Fallas con estilo, 4:** dos imprimen la frase entera, con la descripción de la foto (`instruccion_o_escena`); dos imprimen una oferta sin decir de qué producto es (`oferta_cambiada`). La que marca uno solo es una advertencia que no dice de qué producto es.
+- **Fallas en el diseño de hoy, 5** (no deciden): tres con `afirmacion_nueva` (una de ellas también con `oferta_cambiada` y `de_otra_cosa`), una con `oferta_cambiada` y una con `instruccion_o_escena`.
+- **La cuenta de la regla nueva sale inflada.** La definición de la decisión 64 cuenta también las frases impresas enteras. Según lo que decidió el producto, **solo abrió 2**, las dos sin fallas. Las otras 2 son las que imprimen la frase entera, por una regla de antes. El veredicto no cambia, y con 2 o con 4 no se llega a 15.
+- **Las 4 fallas con estilo no son del arreglo:** repetidas gratis las respuestas guardadas en `main` (`d697a1627`, `capa-estilo-v14`), salen los mismos textos. El arreglo tampoco las quita.
+- **Contra `main`, en las 56 que no abrió:** 52 iguales, 3 con otras palabras en el aviso y 1 que no se puede repetir sin pagar.
+- **Por qué abrió tan pocas:** el marcador solo se preguntó en **8 de 60**. En 51, una etiqueta llamó a la frase, o a una parte, orden para nosotros o algo privado, y el producto no pregunta: en 44 lo dijeron las dos etiquetas y en 7 solo la del revisor. La que falta se quedó sin receta antes.
+  - 15 de esas 51 no tenían mensaje para clientes: ahí está bien. Las otras **36 sí lo tenían** (22 `oferta`, 12 `advertencia`, 2 `persona`). En 29 la etiqueta cayó sobre el mensaje y en 7 solo sobre lo de la foto.
+- **¿Se perdió algún mensaje sin avisar?** De las 45 con mensaje, los dos lectores dicen que 35 lo dicen completo. De las otras 10, a 7 dueños se les avisó. **En 3, con estilo, no se avisó:** sale el mensaje, sin el producto del que habla. Son las dos ofertas y la advertencia de arriba. Ningún mensaje se perdió entero en silencio.
+- **Avisos de más:** a 18 dueños se les dijo que faltaba algo que los dos lectores dan por completo, y a 12 que no había «nada para contarles a tus clientes», cuando sí lo había.
+- **Lo que dev no miraba:** desde CAPAESTILO-009 las etiquetas venían escritas en el caso. Con las etiquetas reales de las corridas pagadas de antes, las 12 frases mezcladas distintas llegaban todas al marcador. Pero todas describían una foto y agregaban el mensaje; las de ahora casi siempre le hablan a quien hace la publicación, y esa forma nunca se había probado.
+- **Límites:** las ideas son inventadas y difíciles a propósito. No dice con qué frecuencia pasa esto con lo que escriben los dueños. El texto de la publicación, que también puede llevar el mensaje, no se midió. Las fallas del diseño de hoy valen para un fondo liso y sin gancho.
 
 ---
 
