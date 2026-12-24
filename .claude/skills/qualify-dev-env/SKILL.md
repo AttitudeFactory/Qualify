@@ -18,7 +18,8 @@ A `justfile` is the entry point for everything backend. Prefer it over ad-hoc co
 
 ```bash
 just dev          # up + migrate + seed — the full local stack from cold
-just up           # docker compose up -d --wait (postgres + redis + render)
+just up           # docker compose up -d --wait (postgres + redis; not render)
+just render-up    # start the render service (:3200) when a piece, smoke or e2e needs it
 just migrate      # alembic upgrade head, as qualify_owner
 just migrate-down # alembic downgrade base — must land clean (reversibility is a gate)
 just seed         # the two real tenants, via admin_session()
@@ -28,7 +29,7 @@ just lint / fmt   # ruff check . / ruff format .
 just ci-lint      # the ruff steps of the CI `lint` job (ruff check + format --check), no sync
 just ci-test      # the CI `offline` shards in one process: offline tests + coverage per package
 just audit        # pip-audit over the lock + npm audit (packages/render) — informational
-just down         # docker compose down -v — DROPS the pgdata volume
+just down         # stops everything, render included, and DROPS the pgdata volume
 just graph-sync   # link this worktree to the CI-built code graph and download it if main moved (never `graphify update` locally)
 just graph-build [true]  # dispatch code-graph.yml now over REST (true = rebuild even if current; ~6 Actions min)
 just calendar-tick --tenant <uuid>     # QUA-111: one Planificador tick — PUBLISHES FOR REAL
@@ -55,8 +56,9 @@ The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`
 - Version backups: `.git/qualify-machine-update/versions-*.txt`; the failure message prints the rollback command.
 - Not detected: a bare `python` from an activated venv that has loaded only the standard library. A checkout older than the script has no hook yet: `git fetch origin main && git merge --ff-only --no-overwrite-ignore origin/main` once.
 
-Four operational traps worth knowing before you touch this stack:
+Operational traps worth knowing before you touch this stack:
 
+- **A render container created before m-25398450 keeps running** (it restarts by itself and `just up` does not touch it). Stop it once: `docker stop qualify-render-1` (the prefix is the folder name of the checkout that started it).
 - **Editing an already-applied Alembic revision does not re-run it.** `just migrate` will no-op. Production is live: never edit a revision that is already on `main`, write a new one (`qualify-migration`; `just migration-guard` refuses the edit). A revision that exists only on your branch can be edited; re-verifying it means `just down` → `just dev` — a full recreate, not a re-migrate.
 - **Do not run `uv sync`/`uv venv` while other agents are working.** The shared workspace `.venv` has been broken by concurrent `uv` runs before; `uv run --no-sync pytest ...` is the safe read-only form.
 - **Do not alternate `uv sync` ↔ `uv sync --group ml` — this, not concurrency, is what actually breaks the venv.** Observed twice in sequence on 2026-07-26 with a single agent running, so the trap above does not explain it: toggling between the default groups (no `ml`) and `--group ml` corrupts the shared venv's editable-install mechanism. The packages still appear in `uv pip list`, but `import qualify_models` (etc.) fails exactly as if the venv had never been synced. The only fix that worked both times was `rm -rf .venv && uv sync --group ml`. Practical rule: always sync with `--group ml` (the `Qualify/` tests are in `testpaths` now and import `qualify_models` for real), and prefer `uv run --no-sync` for everything read-only.

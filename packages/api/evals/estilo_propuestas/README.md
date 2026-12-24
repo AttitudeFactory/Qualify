@@ -128,7 +128,7 @@ just eval-estilo-propuestas --split test --images <carpeta> --out <carpeta> --i-
   anterior, el control descarta todo lo dibujado, ya pagado. Antes de pagar se comprueba que responda y
   que ya pueda dibujar (`bundleReady`), no su versión; y otra vez antes de cada ronda: si se cayó, la corrida para sin
   pagar la siguiente. Con Docker: `just render-build` y
-  `docker compose up -d --wait render`. Sin Docker, en `packages/render`: `npm ci`,
+  `just render-up`. Sin Docker, en `packages/render`: `npm ci`,
   `npx remotion browser ensure`, `npm run bundle` y `npm run serve`. Memoria: ~1 GB por dibujo más Node; producción lo limita a 1,5 GB.
 - Un caso ya corrido con esta versión de la petición no se vuelve a pagar.
 

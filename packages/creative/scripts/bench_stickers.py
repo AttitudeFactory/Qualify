@@ -11,7 +11,7 @@ R2 bucket, so this script never touches R2, the database or any vendor:
 - `<engine>-<slot>-frames.png` — six of its frames on a light and a dark chat background;
 - a table on stdout: bytes, frames, quality, seconds, and the fallback reason if C fell back.
 
-Needs the render service running (`just up` → :3200, or `PORT=3291 node server.mjs` in
+Needs the render service running (`just render-up` → :3200, or `PORT=3291 node server.mjs` in
 packages/render) with the `sticker` template; without it every C row says `unreachable`.
 """
 
