@@ -585,9 +585,16 @@ audit:
     -uvx "pip-audit==2.10.1" -r requirements.txt --no-deps --desc on
     if [ -f packages/render/package-lock.json ]; then (cd packages/render && npm audit --audit-level=high); fi
 
-# -v drops the pgdata volume: a clean slate for the next `just dev`.
+# `stop`, not `down`: redis has no named volume, so `down` would lose its data and leave an
+# orphan anonymous volume each time. `stop` frees the ports and the containers stay stopped.
+# Stop the local stack and KEEP its data.
 down:
-    docker compose --profile render down -v
+    docker compose --profile render stop
+
+# m-25398463: a clean slate for the next `just dev`. Asks first; refuses a remote DSN.
+# Delete this checkout's local volumes (every local database).
+reset:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/local-reset.py
 
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
