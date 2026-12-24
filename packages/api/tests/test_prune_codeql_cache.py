@@ -97,9 +97,22 @@ def test_an_entry_already_gone_is_fine_and_a_real_error_is_not(prune: Any, capsy
     assert "freed 100 bytes" in capsys.readouterr().out
 
 
-def test_the_job_can_only_touch_the_cache() -> None:
+def test_the_job_can_only_write_to_the_cache() -> None:
     text = (ROOT / ".github/workflows/cache-prune.yml").read_text(encoding="utf-8")
     workflow = yaml.safe_load(text)
     (job,) = workflow["jobs"].values()
-    assert workflow["permissions"] == {} and job["permissions"] == {"actions": "write"}
+    assert workflow["permissions"] == {}
+    assert job["permissions"] == {"actions": "write", "contents": "read"}
     assert "secrets." not in text and "environment" not in job
+
+
+def test_only_a_push_to_main_or_an_explicit_choice_deletes() -> None:
+    text = (ROOT / ".github/workflows/cache-prune.yml").read_text(encoding="utf-8")
+    workflow = yaml.safe_load(text)
+    triggers = workflow[True]  # YAML 1.1 reads the key `on` as a boolean
+    assert triggers["push"] == {"branches": ["main"]} and len(triggers) == 2
+    assert triggers["workflow_dispatch"]["inputs"]["dry_run"]["default"] is True
+    (job,) = workflow["jobs"].values()
+    mode = job["steps"][-1]["env"]["MODE"]
+    expected = "github.event_name == 'push' || !inputs.dry_run"
+    assert mode == "${{ (" + expected + ") && '--delete' || '' }}"
