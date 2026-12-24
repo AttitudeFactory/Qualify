@@ -449,7 +449,18 @@ def day_title(day: date, today: date) -> str:
 
 EMPTY_WEEK_TITLE = "Tu semana está libre"
 NO_APPROVED_BODY = "Todavía no tienes publicaciones aprobadas."
+# m-25398265: some are approved, and none waits for its first date; the second when one of
+# them can be repeated.
+ALL_DATED_BODY = "No tienes publicaciones por programar."
+ALL_DATED_REPEAT_BODY = ALL_DATED_BODY + " Para repetir una, toca «Nueva publicación» y elígela."
 CREATE_ACTION = "Crear una publicación"
+BLOCKED_ONE_BODY = (
+    "Tienes una publicación aprobada que no se puede programar. Mira el motivo en «Por programar»."
+)
+BLOCKED_MANY_BODY = (
+    "Tienes publicaciones aprobadas que no se pueden programar. Mira el motivo en «Por programar»."
+)
+CANCEL_QUESTION = "¿Cancelar esta publicación? Sale del calendario en esta fecha, pero no se borra."
 
 
 @dataclass(frozen=True)
@@ -460,11 +471,23 @@ class WaitingCopy:
     action: str
 
 
-def waiting_copy(count: int) -> WaitingCopy:
+def waiting_copy(
+    count: int, *, blocked: int = 0, has_approved: bool = False, can_repeat: bool = False
+) -> WaitingCopy:
     """«Tienes 3 publicaciones aprobadas esperando día y hora.» + «Programar mis 3
-    publicaciones»; one reads in the singular; none sends to «Crear una publicación»."""
+    publicaciones»; one reads in the singular; none sends to «Crear una publicación»,
+    without denying the approved ones that already have their date (`has_approved`), and
+    says how to repeat one when there is one to repeat (`can_repeat`). With none to
+    schedule but `blocked` approved ones in the panel, it sends there for the reason."""
     if count <= 0:
-        return WaitingCopy(body=NO_APPROVED_BODY, action=CREATE_ACTION)
+        body = NO_APPROVED_BODY
+        if can_repeat:
+            body = ALL_DATED_REPEAT_BODY
+        elif has_approved:
+            body = ALL_DATED_BODY
+        if blocked > 0:
+            body = BLOCKED_ONE_BODY if blocked == 1 else BLOCKED_MANY_BODY
+        return WaitingCopy(body=body, action=CREATE_ACTION)
     if count == 1:
         return WaitingCopy(
             body="Tienes 1 publicación aprobada esperando día y hora.",
@@ -885,6 +908,32 @@ def can_schedule_again(post: PostOptionVM) -> bool:
     return post.gallery_state == "schedulable" and not post.view_only
 
 
+HAS_DATE_NOTE = "Ya tiene fecha: le sumas otra"
+WENT_OUT_NOTE = "Ya salió: la repites"
+OTHER_DATE_NOTE = "Ya está programada, y eso no cambia."
+
+
+def repeat_note(post: PostOptionVM, *, waiting: bool) -> str:
+    """What the drawer's tile says of a piece that has a live date or already went out
+    (m-25398265), reusable or one-shot, so choosing it is knowingly adding a date. "" for
+    one still `waiting` for its first date (`PlannerService.list_unscheduled`, a package
+    with an output left included), for one whose date expired (`in_calendar` is False then)
+    and for one that cannot be chosen."""
+    if waiting or not post.schedulable:
+        return ""
+    if post.in_calendar:
+        return HAS_DATE_NOTE
+    return WENT_OUT_NOTE if post.used_count > 0 else ""
+
+
+def other_date_note(post: PostOptionVM, *, series: bool) -> str:
+    """«¿Cuándo sale?» of a piece that already has a live date: this one is added to it.
+    A weekly series adds several, so it only says what is scheduled stays."""
+    if post.repeat_note != HAS_DATE_NOTE:
+        return ""
+    return OTHER_DATE_NOTE if series else OTHER_DATE_NOTE + " Con esta saldrá una vez más."
+
+
 def matches_kind(post: PostOptionVM, content_kind: str) -> bool:
     """«Tipo»: no filter, the historias, the generated group, or one kind exactly."""
     if content_kind in ("", GALLERY_FILTER_ALL):
@@ -1194,6 +1243,9 @@ class PostOptionVM:
     gallery_tone: str = "neutral"
     used_count: int = 0
     in_calendar: bool = False
+    #: m-25398265: what the drawer's tile says when choosing it adds a date (`repeat_note`);
+    #: only Tu semana's reader fills it.
+    repeat_note: str = ""
     media_label: str = ""  # "Video · Reel 9:16"
     content_kind: str = ""
     content_kind_label: str = ""
@@ -2633,6 +2685,7 @@ class PlanRowVM:
     # p. m. en Instagram @cuenta») and whether what is missing sits behind «Más opciones»
     # (then that fold opens on its own).
     now: bool = False
+    other_date_note: str = ""  # m-25398265: it already has a live date (`other_date_note`)
     accounts_line: str = ""
     sale_line: str = ""
     needs_more: bool = False
@@ -2932,6 +2985,7 @@ def build_plan_row(
         mock=mock,
         repeat_days=list(item.repeat_days),
         now=item.now,
+        other_date_note="" if reschedule else other_date_note(post, series=series.enabled),
         accounts_line=accounts_line(accounts),
         sale_line=sale_line(
             item.date,

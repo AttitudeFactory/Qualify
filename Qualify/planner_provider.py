@@ -103,6 +103,7 @@ from .planner_vm import (
     occasion_label_text,
     output_label,
     post_kind,
+    repeat_note,
     status_label,
     time_label_12h,
     week_label,
@@ -695,6 +696,7 @@ def load_week(
     ]
     schedulable = service.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
     unscheduled = service.list_unscheduled(tenant_id=tenant_id, brand_id=brand_id)
+    waiting = {str(p.post_id) for p in unscheduled}
     occupied = service.occupied_outputs(tenant_id=tenant_id, brand_id=brand_id)
     video_urls = _week_video_urls(tenant_id, planned)
     # one viewable thumbnail per POST on the page (R2 keys → `/r2media`, § 2026-10-06)
@@ -749,16 +751,19 @@ def load_week(
             ],
         ),
         schedulable=[
-            _post_option(
-                p,
-                occupied.get(p.post_id),
-                zone=zone,
-                connections=index,
-                thumbnails=thumbnails,
-                video_url=option_videos.get(str(p.post_id), ""),
-                video=video_states.get(str(p.post_id)),
+            replace(option, repeat_note=repeat_note(option, waiting=option.post_id in waiting))
+            for option in (
+                _post_option(
+                    p,
+                    occupied.get(p.post_id),
+                    zone=zone,
+                    connections=index,
+                    thumbnails=thumbnails,
+                    video_url=option_videos.get(str(p.post_id), ""),
+                    video=video_states.get(str(p.post_id)),
+                )
+                for p in schedulable
             )
-            for p in schedulable
         ],
         connections=active,
         total_events=len(planned),
