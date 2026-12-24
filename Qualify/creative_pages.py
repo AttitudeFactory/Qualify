@@ -1850,6 +1850,12 @@ def _video_draft_notice() -> rx.Component:
                 width="100%",
                 wrap="wrap",
             ),
+            # founder 2026-12-24: an expired Clip was given back and cannot be made
+            # again, so the way on is a new one; the approved card already offers it
+            rx.cond(
+                video.final_expired & ~video.can_retry & ~CreativeState.show_approved_next,
+                create_another_button(),
+            ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
             # founder 2026-10-24: what «Crearla otra vez» uses, before it is pressed
             rx.cond(
@@ -3150,6 +3156,18 @@ APPROVED_TIKTOK_GO = "Ir a enviar a TikTok"
 APPROVED_TIKTOK_WAIT_TITLE = "Aprobada. Podrás enviarla a TikTok cuando tu video final esté listo."
 
 
+def create_another_button() -> rx.Component:
+    """«Crear otra publicación»: back to the start of the generator; nothing is copied."""
+    return rx.button(
+        rx.icon("sparkles", size=16),
+        APPROVED_CREATE_ANOTHER,
+        variant="soft",
+        size="3",
+        min_height=T.TAP,
+        on_click=CreativeState.go_create_another,
+    )
+
+
 def _approved_next() -> rx.Component:
     """After approving (m-24842978, N3): say plainly that it is not out yet and take the
     owner straight to choosing when it goes out — Tu semana opens on this publication.
@@ -3195,14 +3213,7 @@ def _approved_tiktok_next() -> rx.Component:
                     href="#tiktok-borrador",
                 ),
             ),
-            rx.button(
-                rx.icon("sparkles", size=16),
-                APPROVED_CREATE_ANOTHER,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                on_click=CreativeState.go_create_another,
-            ),
+            create_another_button(),
             gap="0.75rem",
             wrap="wrap",
             width="100%",
@@ -3252,14 +3263,7 @@ def _approved_schedule_next() -> rx.Component:
                     on_click=CreativeState.go_publish_now,
                 ),
             ),
-            rx.button(
-                rx.icon("sparkles", size=16),
-                APPROVED_CREATE_ANOTHER,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                on_click=CreativeState.go_create_another,
-            ),
+            create_another_button(),
             gap="0.75rem",
             wrap="wrap",
             width="100%",

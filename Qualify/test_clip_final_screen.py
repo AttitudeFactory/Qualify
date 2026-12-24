@@ -35,6 +35,7 @@ from Qualify import creative_provider as provider
 from Qualify import creative_vm as vm
 from Qualify import test_creative_state as screen
 from Qualify.creative_state import CreativeState
+from Qualify.final_review_panel import final_review_panel
 from Qualify.final_review_vm import (
     FINAL_APPROVED_NOTE,
     FINAL_NIGHT_RUNNING_NOTE,
@@ -747,3 +748,42 @@ def test_a_previous_version_that_can_be_approved_gets_it_too(
         CreativeState._load_approval_videos(state, TENANT_ID, clip.clip, version)  # type: ignore[arg-type]
     )
     assert state.approve_ai_parts and not state.approve_trimmed
+
+
+# -- an expired Clip offers a new one (founder, 2026-12-24) --------------------------------
+
+
+def test_an_expired_clip_offers_a_new_one_and_never_to_make_it_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    clip.mark(clip.parts[0], status="failed", error=DRAFT_EXPIRED_TEXT)
+    video = clip.seen()
+    assert video.final_expired and not video.can_retry
+    assert video.state != vm.VIDEO_EXPIRED  # «Crearla otra vez» hangs off that state
+    assert _panel(monkeypatch, clip, []).create_another
+
+
+@pytest.mark.parametrize("status", ["rendering", "failed"])
+def test_a_clip_that_is_not_expired_offers_no_new_one(
+    monkeypatch: pytest.MonkeyPatch, status: str
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    clip.mark(clip.parts[0], status=status)
+    assert not clip.seen().final_expired
+    assert not _panel(monkeypatch, clip, []).create_another
+
+
+def test_the_link_is_the_approved_cards_own_button_once_per_screen() -> None:
+    notice = str(creative_pages._video_draft_notice())
+    panel = str(final_review_panel())
+    label = json.dumps(creative_pages.APPROVED_CREATE_ANOTHER)[1:-1]
+    for rendered in (notice, panel):
+        assert rendered.count(label) == 1 and "go_create_another" in rendered
+        assert "var(--q-tap)" in rendered or "44px" in rendered
+    condition = notice[: notice.index(label)]
+    for name in ("final_expired", "can_retry", "show_approved_next"):
+        assert name in condition
+    assert "create_another" in panel

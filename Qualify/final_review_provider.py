@@ -152,6 +152,7 @@ def load_final_panel(
         tone=tone,
         note=note,
         clip_note=clip_note,
+        create_another=clip is not None and clip.final_expired and not clip.can_retry,
         videos=videos,
         date_note=date_note,
         can_confirm=bool(manifest) and state == "final_ready" and not expired,

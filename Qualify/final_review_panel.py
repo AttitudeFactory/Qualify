@@ -12,6 +12,8 @@ from .ui import tokens as T
 
 
 def final_review_panel() -> rx.Component:
+    from .creative_pages import create_another_button  # noqa: PLC0415
+
     p = S.panel
     body = rx.vstack(
         rx.button(
@@ -45,6 +47,7 @@ def final_review_panel() -> rx.Component:
                     tab_index=-1,
                     role="status",
                 ),
+                rx.cond(p.create_another, create_another_button()),
                 rx.text(p.date_note, size="2", weight="medium"),
                 rx.foreach(
                     p.videos,

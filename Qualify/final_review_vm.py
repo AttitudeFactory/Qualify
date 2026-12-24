@@ -59,6 +59,8 @@ class FinalPanelVM:
     failed_parts: str = ""
     #: A Clip's own words under «No salió a las…» / «Vencido» ("" = `note` says them).
     clip_note: str = ""
+    #: An expired Clip, given back: «Crear otra publicación» goes under its words.
+    create_another: bool = False
 
 
 def final_state(
