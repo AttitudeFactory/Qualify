@@ -315,3 +315,35 @@ def test_two_tabs_give_it_back_once(monkeypatch: pytest.MonkeyPatch) -> None:
         results = sorted(pool.map(lambda _: cancel(), range(2)))
     assert results == [False, True]
     _assert_version_back(tenant, draft)
+
+
+@pytest.mark.parametrize("made", [False, True], ids=["first_run", "another_version"])
+def test_a_part_of_a_video_by_parts_is_as_before(
+    monkeypatch: pytest.MonkeyPatch, made: bool
+) -> None:
+    world, draft, _ = _piece(monkeypatch, "clip")
+    tenant = world["tenant"]
+    parent = world["content"].create_draft(
+        tenant_id=tenant,
+        brand_id=world["brand"],
+        user_id=world["user"],
+        brief=_brief(world, "static_flyer"),
+    )
+    if made:
+        _another(world, draft)
+    else:
+        draft = world["content"].create_draft(
+            tenant_id=tenant,
+            brand_id=world["brand"],
+            user_id=world["user"],
+            brief=_brief(world, "clip"),
+        )
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET parent_draft_id=:p, part_index=1 WHERE id=:d"),
+            {"p": parent, "d": draft},
+        )
+    before = _status(tenant, draft)
+    assert before.can_cancel and not before.cancels_change and not before.first_video
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    assert _state(tenant, draft)[0][0] == "failed"
