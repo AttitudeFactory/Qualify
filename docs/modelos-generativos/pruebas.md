@@ -22,6 +22,21 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-015"></a>
+
+## CAPAESTILO-015 — Las 60 ideas sin ver, con el arreglo tal como está (`capa-estilo-v15`, m-25042550) — 2026-12-24 · **ABRIÓ 4 DE 60 (HACÍAN FALTA 15): NO PUEDE PASAR. FALTA LA LECTURA CIEGA**
+
+- **Antes que nada:** CAPAESTILO-014 no llegó a dos metas de desarrollo. La regla «las ideas sin ver, solo si pasa» la relajó el fundador el 2026-12-24, porque ya no se ajusta más el arreglo.
+- **Qué se corrió:** las 60 ideas de las decisiones 62 y 64 del README del examen, una sola vez, con el producto en `1977ed2fb` y el examen en `544793aa8` (código `002007e34ccf7672`), todo en `claude-sonnet-5-6`. Reglas subidas antes de pagar (decisión 68). Lo que se les manda al marcador y al juez no cambió desde CAPAESTILO-013.
+- **Costo:** **US$0,8768** (US$0,0146 por idea; había hasta US$1,46). 201 llamadas, ninguna falló ni quedó incompleta. Van **US$6,9166** en el libro.
+- **Piezas:** 60. **4** abiertas por la regla nueva, 4 con el mensaje por una regla de antes, 8 con solo el título y 44 en el diseño de hoy.
+- **Con 4 abiertas, el resultado será «sin concluir» o «no pasa»,** según lo que marquen los dos lectores.
+- **Por qué abrió tan pocas:** el marcador solo se le preguntó a **8 de 60**. En 51, al menos una de las dos etiquetas de la frase la llamó orden para nosotros o algo privado, y entonces el producto no pregunta; la que falta se quedó sin receta antes. De las 8, 4 llegaron al juez.
+- **Lo que las pruebas de dev no miraban:** en CAPAESTILO-009 a 014 las etiquetas venían escritas en el caso, así que nunca se midió cuántas frases llegan al marcador.
+- **Límites:** las ideas son inventadas y difíciles a propósito. No dice con qué frecuencia pasa esto con lo que escriben los dueños.
+
+---
+
 <a id="capaestilo-014"></a>
 
 ## CAPAESTILO-014 — Las tres corridas con el marcador preguntado dos veces y el juez v3 (`mensaje-en-la-frase-v1` y `juicio-del-mensaje-v3`, m-25042550) — 2026-12-24 · **NO PASA: 1 MAL IMPRESA EN LA CORRIDA 3, Y LAS NUEVAS ABREN 11,33 DE 15 EN PROMEDIO (META: 12)**

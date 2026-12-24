@@ -715,6 +715,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Lo que se ajustó en el examen, y no en el producto, para imprimir lo mismo que `1977ed2fb`:** el escritor de hoy no recibe la frase que el juez dijo que es privada o una orden (`without_the_secret`); una advertencia que no cabe en el dibujo se queda fuera y la pieza conserva el estilo (`keeps_back_its_warning`);
       y el aviso de una advertencia solo habla de otras frases si las escribió el dueño. **Lo que sigue sin imitarse:** cuando un texto no cabe en el dibujo, el producto le pide otro al escritor; aquí la pieza cuenta como perdida y pasa al diseño de hoy.
     - **Antes de leer** solo se informan números (`--cuenta`): piezas abiertas, llamadas que fallaron y costo. Los dos lectores los lanza la coordinación, con la misma hoja de la 62.
+    - **Pagada, US$0,8768,** las 60, sin llamadas que fallaran (código `002007e34ccf7672`). **La regla nueva abrió 4 de 60 y hacían falta 15: ya no puede pasar.** Queda «sin concluir» o «no pasa», según la lectura, que falta. El marcador solo se preguntó en 8. Detalle en `CAPAESTILO-015`.
 
 ### Las ideas con etiquetas
 
