@@ -853,3 +853,9 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **Causa:** azar del marcador; con las mismas instrucciones copió otra cosa en 7 de 132 frases.
 - **Decisión de coordinación:** el marcador se consulta dos veces a la vez y solo sigue si las dos coinciden; si no, no cambia nada y actúa la red. Juez v3 con una sola definición más clara (lo interno del negocio). Construye `acbe438fe64c9ed26`; `adc5ce35a3cf824e3` escribe 16 casos nuevos a ciegas y mide al juez solo.
 - **Si la próxima medición tampoco pasa:** no seguir afinando; llevarle a Herwin la opción de encender solo con la red, que ya está en producción.
+
+**22:44 · Revisión de código del arreglo nuevo (opus, `ce3e86992`): NO LISTO, dos obligatorias**, ninguna imprime algo malo pero las dos empeoran respecto a main:
+- **M1:** una frase sin partes que el juez cierra puede dejar la pieza sin título válido; una nota privada llega al redactor de hoy, o una versión nueva se queda sin imagen. Regla dada: cerrar nunca deja la pieza peor que en main.
+- **M2:** una consulta colgada gasta los 240 s y quita el turno de corrección. Regla dada: 12 s por consulta, sin reintentos, con el tiempo de la corrección reservado.
+- También se corrigen: juez que no responde → no cambia nada; reserva de dinero inflada. Queda como límite en el ADR: «en diciembre», «por encargo», «entre semana» dependen solo del juez.
+Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revisión de esas partes y medición.
