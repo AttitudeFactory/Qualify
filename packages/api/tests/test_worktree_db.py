@@ -1,0 +1,264 @@
+"""`dev/worktree_db.py` (m-25398473) with a fake `git`, `uv` and venv python: no Postgres.
+
+The real databases are exercised in `test_worktree_db_db.py`.
+"""
+
+from __future__ import annotations
+
+import ast
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from types import ModuleType
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+SCRIPT = ROOT / "dev" / "worktree_db.py"
+
+posix = pytest.mark.skipif(sys.platform == "win32", reason="shebang fakes")
+
+#: `git` answers only `rev-parse --git-common-dir`; `uv` and the venv python record the call.
+FAKE_GIT = """#!{python}
+import os
+print(os.environ["FAKE_GIT_COMMON"])
+"""
+FAKE_TOOL = """#!{python}
+import json, os, sys
+with open(os.environ["FAKE_LOG"], "a") as log:
+    wanted = ("QUALIFY_", "UV_", "PYTHONPATH")
+    seen = {{k: v for k, v in os.environ.items() if k.startswith(wanted)}}
+    log.write(json.dumps([os.path.basename(sys.argv[0]), sys.argv[1:], seen]) + "\\n")
+"""
+
+
+@pytest.fixture(scope="module")
+def module() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("worktree_db", SCRIPT)
+    assert spec and spec.loader
+    loaded = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(loaded)
+    return loaded
+
+
+def test_the_name_tells_worktrees_apart_and_fits_postgres(module: ModuleType) -> None:
+    long = Path("/tmp/a") / ("Rama Ñ-larga." * 10)
+    one = module.database_name(long, "qualify")
+    two = module.database_name(Path("/tmp/b") / long.name, "qualify")
+
+    assert one != two
+    assert one.startswith("qualify_wt_rama_")
+    assert set(one) <= set("abcdefghijklmnopqrstuvwxyz0123456789_")
+    # Room for the `_new` suffix: Postgres cuts a longer identifier without saying so.
+    assert len(one + "_new") <= 63
+
+
+def test_the_prefix_can_be_replaced_and_is_checked(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QUALIFY_LOCAL_DB_PREFIX", "mine_1")
+    assert module.database_name(Path("/tmp/rama")).startswith("mine_1_wt_rama_")
+
+    monkeypatch.setenv("QUALIFY_LOCAL_DB_PREFIX", 'x"; DROP')
+    with pytest.raises(module.Refusal):
+        module.database_name(Path("/tmp/rama"))
+
+
+def test_the_nine_dsns_name_the_database(module: ModuleType) -> None:
+    dsns = module.dsns("qualify_wt_x_0")
+
+    assert len(dsns) == 9
+    assert all(dsn.endswith("@localhost:5432/qualify_wt_x_0") for dsn in dsns.values())
+
+
+def test_any_dsn_in_the_shell_wins(module: ModuleType) -> None:
+    assert not module.shell_sets_dsn({"QUALIFY_REDIS_URL": "redis://x"})
+    assert module.shell_sets_dsn({"QUALIFY_REELS_WORKER_DSN": ""})
+
+
+@pytest.mark.parametrize(
+    ("dsn", "env"),
+    [
+        ("postgresql+psycopg://u:p@db.example.com:5432/x", {}),
+        ("postgresql+psycopg://u:p@localhost:5432/x", {"PGHOSTADDR": "10.0.0.2"}),
+    ],
+)
+def test_only_a_local_server_is_touched(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, dsn: str, env: dict[str, str]
+) -> None:
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(module.Refusal):
+        module.require_local(dsn)
+
+
+def test_the_module_loads_on_the_old_system_python() -> None:
+    ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 9))
+
+
+# -- the recipes, through the script -------------------------------------------------------
+
+
+def _executable(path: Path, body: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(body.format(python=sys.executable), encoding="utf-8")
+    path.chmod(0o755)
+
+
+class Checkouts:
+    def __init__(self, tmp_path: Path) -> None:
+        self.tmp_path = tmp_path
+        self.log = tmp_path / "calls.log"
+        _executable(tmp_path / "bin" / "git", FAKE_GIT)
+        _executable(tmp_path / "bin" / "uv", FAKE_TOOL)
+        self.main = self._checkout("Qualify")
+        _executable(self.main / ".venv" / "bin" / "python", FAKE_TOOL)
+        self.worktree = self._checkout("rama")
+
+    def _checkout(self, name: str) -> Path:
+        root = self.tmp_path / name
+        for relative in ("dev/worktree_db.py", "dev/safe.env", "testing/testdb.py"):
+            (root / relative).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(ROOT / relative, root / relative)
+        return root
+
+    def run(self, root: Path, *args: str, **env: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(root / "dev" / "worktree_db.py"), *args],
+            env={
+                "PATH": f"{self.tmp_path / 'bin'}{os.pathsep}/bin{os.pathsep}/usr/bin",
+                "FAKE_GIT_COMMON": str(self.main / ".git"),
+                "FAKE_LOG": str(self.log),
+                "PYTHONIOENCODING": "utf-8",
+                **env,
+            },
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+    def calls(self) -> list[list]:
+        if not self.log.exists():
+            return []
+        return [json.loads(line) for line in self.log.read_text(encoding="utf-8").splitlines()]
+
+
+@pytest.fixture
+def checkouts(tmp_path: Path) -> Checkouts:
+    return Checkouts(tmp_path)
+
+
+@posix
+@pytest.mark.parametrize(
+    ("command", "uv"),
+    [
+        ("migrate", ["run", "alembic", "upgrade", "head"]),
+        ("seed", ["run", "python", "-m", "qualify_api.seed"]),
+        ("migrate-down", ["run", "alembic", "downgrade", "base"]),
+    ],
+)
+def test_the_main_checkout_keeps_its_commands(
+    checkouts: Checkouts, command: str, uv: list[str]
+) -> None:
+    result = checkouts.run(checkouts.main, command)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert [call[:2] for call in checkouts.calls()] == [["uv", uv]]
+
+
+@posix
+@pytest.mark.parametrize("command", ["migrate", "seed"])
+def test_a_worktree_goes_to_the_venv_python_never_to_uv(checkouts: Checkouts, command: str) -> None:
+    result = checkouts.run(checkouts.worktree, command)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [(tool, args, _)] = checkouts.calls()
+    assert tool == "python"
+    assert args[1:] == ["--in-venv", command]
+    assert not (checkouts.worktree / ".venv").exists()
+
+
+@posix
+@pytest.mark.parametrize(
+    ("command", "module_args"),
+    [
+        ("migrate", ["-m", "alembic", "upgrade", "head"]),
+        ("seed", ["-m", "qualify_api.seed"]),
+        ("migrate-down", ["-m", "alembic", "downgrade", "base"]),
+    ],
+)
+def test_a_worktree_with_a_dsn_in_the_shell_runs_on_it_with_its_own_code(
+    checkouts: Checkouts, command: str, module_args: list[str]
+) -> None:
+    mine = "postgresql+psycopg://qualify_owner:dev_only@localhost:5432/mine"
+
+    result = checkouts.run(checkouts.worktree, command, QUALIFY_MIGRATION_DSN=mine)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [(tool, args, env)] = checkouts.calls()
+    assert (tool, args) == ("python", module_args)
+    assert env["QUALIFY_MIGRATION_DSN"] == mine
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(checkouts.worktree)
+
+
+@posix
+def test_migrate_down_is_refused_in_a_worktree(checkouts: Checkouts) -> None:
+    result = checkouts.run(checkouts.worktree, "migrate-down")
+
+    assert result.returncode == 1
+    assert "just worktree-db --recrear" in result.stdout
+    assert checkouts.calls() == []
+
+
+@posix
+@pytest.mark.parametrize("database", ["qualify_wt_rama_00000000", "qualify_template"])
+@pytest.mark.parametrize("folder", ["main", "worktree"])
+def test_migrate_down_is_refused_on_a_worktree_database_from_any_folder(
+    checkouts: Checkouts, database: str, folder: str
+) -> None:
+    dsn = f"postgresql+psycopg://qualify_owner:dev_only@localhost:5432/{database}"
+
+    result = checkouts.run(getattr(checkouts, folder), "migrate-down", QUALIFY_MIGRATION_DSN=dsn)
+
+    assert result.returncode == 1
+    assert checkouts.calls() == []
+
+
+@posix
+@pytest.mark.parametrize("args", [(), ("--recrear",), ("--", "true")])
+def test_worktree_db_does_nothing_in_the_main_checkout(
+    checkouts: Checkouts, args: tuple[str, ...]
+) -> None:
+    result = checkouts.run(checkouts.main, "worktree-db", *args)
+
+    assert "`qualify`" in result.stdout
+    assert checkouts.calls() == []
+
+
+@posix
+def test_worktree_db_with_a_shell_dsn_creates_nothing(checkouts: Checkouts) -> None:
+    mine = "postgresql+psycopg://qualify_app:app_dev@localhost:5432/mine"
+
+    plain = checkouts.run(checkouts.worktree, "worktree-db", QUALIFY_APP_DSN=mine)
+    recreate = checkouts.run(checkouts.worktree, "worktree-db", "--recrear", QUALIFY_APP_DSN=mine)
+
+    assert plain.returncode == 0 and "QUALIFY_*_DSN" in plain.stdout
+    assert recreate.returncode == 1
+    assert checkouts.calls() == []
+
+
+def test_the_recipes_go_through_the_script() -> None:
+    justfile = (ROOT / "justfile").read_text(encoding="utf-8")
+
+    for recipe, command in [
+        ("migrate:", "dev/worktree_db.py migrate\n"),
+        ("seed:", "dev/worktree_db.py seed\n"),
+        ("migrate-down:", "dev/worktree_db.py migrate-down\n"),
+        ("worktree-db *args:", 'dev/worktree_db.py worktree-db "$@"\n'),
+    ]:
+        body = justfile.split(f"\n{recipe}\n", 1)[1].split("\n\n", 1)[0] + "\n"
+        assert command in body, recipe
