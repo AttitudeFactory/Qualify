@@ -31,6 +31,7 @@ from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
 from qualify_api.connections.purge import ConnectionPurgeBusy, PurgeBlocked, purge_connection
+from qualify_api.runtime_metrics import measure_connections
 
 logger = logging.getLogger(__name__)
 INTERVAL = 15 * 60
@@ -321,12 +322,13 @@ def main(argv: Sequence[str] | None = None) -> int:
         args.interval,
         args.limit,
     )
-    return run_worker(
-        PurgeRunner(tenants=args.tenant, execute=args.execute, limit=args.limit),
-        once=args.once,
-        interval=args.interval,
-        stop=shutdown,
-    )
+    with measure_connections():
+        return run_worker(
+            PurgeRunner(tenants=args.tenant, execute=args.execute, limit=args.limit),
+            once=args.once,
+            interval=args.interval,
+            stop=shutdown,
+        )
 
 
 if __name__ == "__main__":

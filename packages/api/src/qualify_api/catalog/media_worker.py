@@ -171,6 +171,7 @@ from qualify_api.creative.seasonal_job import (
     SeasonalJob,
     SeasonalMediaJobHandler,
 )
+from qualify_api.runtime_metrics import measure_connections
 
 logger = logging.getLogger("qualify_api.catalog.media_worker")
 
@@ -1682,13 +1683,14 @@ def main(
 
     signal.signal(signal.SIGTERM, _stop)
     try:
-        return run_loop(
-            runner,
-            tenants,
-            interval=args.interval,
-            limit=args.limit,
-            should_stop=lambda: stopping["stop"],
-        )
+        with measure_connections():
+            return run_loop(
+                runner,
+                tenants,
+                interval=args.interval,
+                limit=args.limit,
+                should_stop=lambda: stopping["stop"],
+            )
     except KeyboardInterrupt:
         logger.info("media_worker.stopped")
         return 0

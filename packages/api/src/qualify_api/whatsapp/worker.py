@@ -55,6 +55,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
+from qualify_api.runtime_metrics import measure_connections
 from qualify_api.whatsapp.outbox import DEFAULT_BATCH, SendReport
 
 logger = logging.getLogger("qualify_api.whatsapp.worker")
@@ -423,15 +424,16 @@ def main(
         f"{args.catalog_interval}s" if make_catalog and args.catalog_interval else "off",
     )
     try:
-        return asyncio.run(
-            _run_all(
-                make_runner,
-                make_catalog,
-                once=args.once,
-                interval=args.interval,
-                catalog_interval=args.catalog_interval,
+        with measure_connections():
+            return asyncio.run(
+                _run_all(
+                    make_runner,
+                    make_catalog,
+                    once=args.once,
+                    interval=args.interval,
+                    catalog_interval=args.catalog_interval,
+                )
             )
-        )
     except KeyboardInterrupt:
         logger.info("whatsapp.worker.stopped")
         return 0

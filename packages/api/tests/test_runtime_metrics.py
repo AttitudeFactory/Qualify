@@ -214,6 +214,7 @@ def test_context_manager_measures_and_flushes_on_exit(
     asyncio.run(run())
     ((key, fields),) = fake.hashes.items()
     assert key == "qualify:runtime:api:2026122410"
+    # No connection was open, so `db_conns` has nothing to say.
     assert {field.split(":")[1] for field in fields} == {"pool_wait", "loop_lag"}
 
 
@@ -504,16 +505,19 @@ def test_merge_across_minutes_hours_instances_and_range_edges() -> None:
     ]:
         started = base + timedelta(minutes=minute)
         store.write_minute(redis, "api", started, instance, {"loop_lag": _snapshot(value)})
-    merged, damaged = store.read_range(
+    reading = store.read_range(
         redis, "api", base + timedelta(minutes=1), base + timedelta(minutes=3)
     )
-    snapshot, minutes = merged["loop_lag"]
+    snapshot, minutes = reading.metrics["loop_lag"]
     assert snapshot.count == 3
     assert snapshot.max_ms == pytest.approx(4)
     assert minutes == 2
-    assert merged["pool_wait"] == (Snapshot(), 0)
-    assert damaged == 0
-    assert store.read_range(redis, "reflex", base, base + timedelta(hours=1))[0]["loop_lag"][1] == 0
+    assert reading.metrics["pool_wait"] == (Snapshot(), 0)
+    assert reading.damaged == 0
+    assert (
+        store.read_range(redis, "reflex", base, base + timedelta(hours=1)).metrics["loop_lag"][1]
+        == 0
+    )
 
 
 @pytest.fixture

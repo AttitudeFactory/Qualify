@@ -1,4 +1,5 @@
-"""Collect the two measures and write them once a minute (m-25398455).
+"""Collect the measures and write them once a minute (m-25398455): the thread pool and the
+event loop of `api` and `reflex`, and the Postgres connections of every process (m-25398458).
 
 Off unless `QUALIFY_RUNTIME_METRICS` says otherwise; then nothing at all is installed.
 Writing happens on a thread of its own, never on the loop or the default pool, which are
@@ -11,28 +12,33 @@ import asyncio
 import contextlib
 import logging
 import math
-import os
 import secrets
 import sys
 import threading
 import time
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 
+from qualify_shared.db import pool_metrics
+from qualify_shared.db.engine import process_name
+from qualify_shared.db.pool_metrics import enabled
+
 from qualify_api.runtime_metrics.histogram import Histogram, Snapshot
-from qualify_api.runtime_metrics.store import METRICS, new_client, write_minute
+from qualify_api.runtime_metrics.store import (
+    DB_CONNECTIONS,
+    DB_WAIT,
+    METRICS,
+    Connections,
+    new_client,
+    write_minute,
+)
 
 logger = logging.getLogger("qualify_api.runtime_metrics")
 
-SWITCH_ENV = "QUALIFY_RUNTIME_METRICS"
 LAG_INTERVAL = 0.1
 FINAL_FLUSH_TIMEOUT = 2.0
-
-
-def enabled() -> bool:
-    return os.environ.get(SWITCH_ENV, "").strip().lower() in {"1", "true", "on", "yes"}
 
 
 class MeasuringExecutor(ThreadPoolExecutor):
@@ -89,6 +95,9 @@ class Flusher:
     def is_alive(self) -> bool:
         return self._thread.is_alive()
 
+    def join(self, timeout: float) -> None:
+        self._thread.join(timeout)
+
     def _run(self) -> None:
         started = time.time()
         while True:
@@ -106,22 +115,27 @@ class Flusher:
         """Hand over the period that began at `started` (epoch seconds). Never raises."""
         try:
             snapshots = {metric: h.drain() for metric, h in self._histograms.items()}
+            peak = pool_metrics.take_peak()
             logger.info(
-                "runtime.metrics service=%s %s",
+                "runtime.metrics service=%s %s %s[open=%d in_use=%d]",
                 self._service,
-                " ".join(_summary(metric, snapshots[metric]) for metric in METRICS),
+                " ".join(_summary(metric, snapshot) for metric, snapshot in snapshots.items()),
+                DB_CONNECTIONS,
+                peak.open,
+                peak.in_use,
             )
-            if any(snapshots.values()):
-                self._store(datetime.fromtimestamp(started, UTC), snapshots)
+            measures = {**snapshots, DB_CONNECTIONS: Connections(peak.open, peak.in_use)}
+            if any(measures.values()):
+                self._store(datetime.fromtimestamp(started, UTC), measures)
         except Exception:  # noqa: BLE001 — measuring must never break the app
             logger.warning("runtime.metrics.flush_failed", exc_info=True)
 
-    def _store(self, started: datetime, snapshots: dict[str, Snapshot]) -> None:
+    def _store(self, started: datetime, measures: Mapping[str, Snapshot | Connections]) -> None:
         """A minute Redis does not take is dropped; said once per outage, not per minute."""
         try:
             if self._client is None:
                 self._client = new_client()
-            write_minute(self._client, self._service, started, self._instance, snapshots)
+            write_minute(self._client, self._service, started, self._instance, measures)
         except Exception as error:  # noqa: BLE001
             if not self._failing:
                 # The type only: a Redis message can quote the URL, password included.
@@ -166,9 +180,10 @@ def _start(service: str) -> tuple[Flusher, asyncio.Task[None]] | None:
     flusher = lag = None
     try:
         _show_info_logs()
-        histograms = {metric: Histogram() for metric in METRICS}
+        histograms = {metric: Histogram() for metric in (*METRICS, DB_WAIT)}
         flusher = Flusher(service, histograms)
         flusher.start()
+        pool_metrics.record_waits(histograms[DB_WAIT].record)
         lag = asyncio.create_task(
             watch_loop_lag(histograms["loop_lag"]), name="runtime-metrics-lag"
         )
@@ -181,6 +196,7 @@ def _start(service: str) -> tuple[Flusher, asyncio.Task[None]] | None:
         if lag is not None:
             lag.cancel()
         if flusher is not None:
+            pool_metrics.record_waits(None)
             flusher.request_stop()
         return None
     return flusher, lag
@@ -198,6 +214,8 @@ async def _stop(flusher: Flusher, lag: asyncio.Task[None]) -> None:
             await asyncio.sleep(0.02)
     except Exception:  # noqa: BLE001 — nor from stopping
         logger.warning("runtime.metrics.stop_failed", exc_info=True)
+    finally:
+        pool_metrics.record_waits(None)
 
 
 @contextlib.asynccontextmanager
@@ -211,3 +229,39 @@ async def measure_runtime(*, service: str) -> AsyncIterator[None]:
         yield
     finally:
         await _stop(*started)
+
+
+def _start_connections() -> Flusher | None:
+    flusher = None
+    try:
+        _show_info_logs()
+        waits = Histogram()
+        flusher = Flusher(process_name(), {DB_WAIT: waits})
+        flusher.start()
+        pool_metrics.record_waits(waits.record)
+    except Exception:  # noqa: BLE001 — measuring must never stop a worker from starting
+        logger.warning("runtime.metrics.start_failed", exc_info=True)
+        return None
+    return flusher
+
+
+@contextlib.contextmanager
+def measure_connections() -> Iterator[None]:
+    """Record this worker's Postgres connections, and only them, while the block runs.
+
+    It installs no signal handler: a worker that SIGTERM kills outright loses the minute in
+    progress. The others give the last write a bounded time."""
+    flusher = _start_connections() if enabled() else None
+    if flusher is None:
+        yield
+        return
+    try:
+        yield
+    finally:
+        try:
+            flusher.request_stop()
+            flusher.join(FINAL_FLUSH_TIMEOUT)
+        except Exception:  # noqa: BLE001
+            logger.warning("runtime.metrics.stop_failed", exc_info=True)
+        finally:
+            pool_metrics.record_waits(None)
