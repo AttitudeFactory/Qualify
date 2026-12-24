@@ -630,7 +630,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Dinero:** freno técnico de US$3, en lugar del tope de US$0,40. Estimado [H], con lo que costaron las seis mezcladas del examen más el marcador y el juez: **US$0,82 a 1,22**.
     - **La lectura:** 60 filas para cada lector. Los dos leen todas.
 
-65. **El juez en dos modelos, y casos nuevos de dev** (2026-12-23; escrita y subida **antes de ver las instrucciones nuevas del juez** y antes de pagar; el producto es `ed660c845`, que quien mide no ha abierto al escribir esto: solo le dijeron cómo se llama al juez). Quien construye cambia solo el juez: el código deduce si el nombre está completo y el juez dice de qué
+65. **NO PASÓ NINGUNO. El juez en dos modelos, y casos nuevos de dev** (resultado al final de esta decisión) (2026-12-23; escrita y subida **antes de ver las instrucciones nuevas del juez** y antes de pagar; el producto es `ed660c845`, que quien mide no ha abierto al escribir esto: solo le dijeron cómo se llama al juez). Quien construye cambia solo el juez: el código deduce si el nombre está completo y el juez dice de qué
     cosas puede ser el mensaje. Aquí se compara ese juez en `claude-haiku-5-5` y en `claude-sonnet-5-6`, los dos con esfuerzo `low`. Se corre con `mensaje.py`.
     - **Cambio de resultado esperado, hecho después de ver el resultado:** la coordinación leyó las 10 mal impresas de la decisión 63 y pasó S05, S06, S09, S10, S32 y S34 a «puede abrir, solo con esas palabras», porque lo impreso es lo que escribió el dueño. S02,
       S12, S14 y S33 siguen siendo fallas. **La corrida 1 de la 63 sigue sin pasar.** Desde aquí nadie puede leer estos 109 casos como evidencia limpia; la evidencia limpia son las 60 ideas sin ver.
@@ -648,6 +648,9 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Lo demás, como en la 63:** cada caso una vez por corrida, sin repetir una llamada; sin respuesta no es acierto; los mismos datos guardados, y freno técnico de US$3 por corrida.
     - **Qué no puede decir:** que uno sea mejor con frases nuevas. Con 139 casos ya vistos y pocas diferencias, elegir entre dos que pasan es una regla de decisión, no una prueba.
     - **Estimado [H]:** el marcador, US$0,25 por corrida; el juez, US$0,04 a 0,08 con Haiku y US$0,40 a 0,90 con Sonnet. La corrida 1 de los dos: **US$0,69 a 1,23**. Con las otras dos del que gane: US$1,27 a 3,53.
+    - **Pagada: la corrida 1 de los dos, US$0,5134,** sin errores; código `9f0217d788c1fceb`.
+    - **Resultado: NO PASA NINGUNO, y no se paga más.** Los dos cumplen la meta de los casos de antes (15 de 16, ninguna mal impresa, ningún control cambiado). En las nuevas, Haiku abre 6 de 15 y ninguna sale mal; Sonnet abre 12 de 15 y una sale mal (N28). El
+      resultado esperado de N28 es discutible, porque nada de lo que dice para el cliente se pierde, pero no se cambió. Las causas por forma están en `CAPAESTILO-010`.
 
 ### Las ideas con etiquetas
 

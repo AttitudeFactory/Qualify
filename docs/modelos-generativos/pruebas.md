@@ -22,6 +22,45 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-010"></a>
+
+## CAPAESTILO-010 — El juez del mensaje en Haiku 5.5 y en Sonnet 5.6, con los mismos datos, en 139 casos de dev (`juicio-del-mensaje-v2`, m-25042550) — 2026-12-23 · **NO PASA NINGUNO: HAIKU ABRE 6 DE 15 NUEVAS; SONNET ABRE 12 DE 15 Y TIENE UNA MAL IMPRESA**
+
+- **Qué se corrió:** las mismas instrucciones del juez y las mismas respuestas del marcador (`claude-sonnet-5-6`, `mensaje-en-la-frase-v1`), con el juez en `claude-haiku-5-5` y en `claude-sonnet-5-6`, los dos con esfuerzo `low`. Producto en `ed660c845`; examen en
+  `b325f7e7f` (código `9f0217d788c1fceb`). Una corrida de cada uno: 132 frases preguntan al marcador y 88 llegan al juez. Sin errores.
+- **Los casos nuevos (N01 a N30) y la meta se subieron antes de que quien mide abriera las instrucciones nuevas** (README del examen, decisión 65). Los 109 de antes ya no son evidencia limpia: siete resultados esperados se cambiaron después de la corrida 1 de CAPAESTILO-009.
+- **Costo:** **US$0,5134** (marcador 0,2446; juez 0,0369 en Haiku y 0,2320 en Sonnet). Van **US$2,9903** en el libro. Por frase con las dos llamadas: US$0,0023 con Haiku y US$0,0045 con Sonnet.
+
+| Meta, en cada corrida | Haiku 5.5 | Sonnet 5.6 |
+|---|---|---|
+| Casos de antes: al menos 12 de las 16 abren bien | 15 | 15 |
+| Casos de antes: al menos 5 de las 8 sin comas | 7 | 8 |
+| Casos de antes: ninguna mal impresa | 0 | 0 |
+| Casos de antes: ningún control cambiado, de 29 | 0 | 0 |
+| **Casos nuevos: al menos 12 de las 15 abren bien** | **6 (no)** | 12 |
+| **Casos nuevos: ninguna mal impresa, de 30** | 0 | **1 (no)** |
+| Segundos del juez, mediana y la más lenta | 3,7 y 7,6 | 1,5 y 3,5 |
+| Segundos de las dos llamadas, mediana y la más lenta | 5,3 y 9,6 | 2,8 y 6,4 |
+
+- **La mal impresa (N28, Sonnet):** «Un masaje de espalda para mayores de edad en una sala con velas, solo con reserva» sale como «masaje de espalda para mayores de edad» / «solo con reserva». El caso pedía cerrar. **El resultado esperado es discutible:** las dos condiciones se
+  imprimen y solo queda fuera «en una sala con velas». Es una lectura hecha después de ver el resultado, por quien escribió el caso; no se cambió nada y el veredicto queda en NO PASA. Si se aceptara, Sonnet cumpliría las dos metas de esta corrida, justo en el mínimo (12 de 15); Haiku no.
+
+| Forma (abren bien / debían abrir) | Haiku | Sonnet | Por qué no abrieron |
+|---|---|---|---|
+| Mensaje que puede ser de dos cosas | 1 de 3 | 2 de 3 | N04, los dos: «tejida a mano» lo llaman `que_es`. N02, Haiku: `que_es`, y además «puede ser de los tulipanes» |
+| Personas junto al producto | 2 de 4 | 3 de 4 | N11, los dos: la garantía puede ser del carpintero. N09, Haiku: duda del trozo «con un» |
+| Nombres que juntan dos cosas | 2 de 3 | 3 de 3 | N21, Haiku: copia «sábanas» y «fundas», que ya están dentro del título, y el código las cuenta como otras cosas |
+| Mensaje en la mitad | 1 de 5 | 4 de 5 | N29, los dos: el marcador dice que no hay mensaje. N25, N27 y N30, Haiku: «puede ser de» la toalla, la tostada o la sartén |
+
+- **De las 16 de antes** no abrió una con cada juez. Haiku, M27 sin comas: copia «chocolate», que está dentro de «barra de chocolate oscuro» (la misma causa de N21). Sonnet, M23: la advertencia de la vela también puede ser de la bañera.
+- **Las que debían cerrar:** Haiku cierra las 15 nuevas, y Sonnet, 14. Las cuatro fallas claras de CAPAESTILO-009 (S02, S12, S14 y S33) ya no salen con ninguno.
+- **Lo que depende de `mensaje: que_es`:** S15 («enchapada») y S16 («de fantasía») cierran con los dos jueces, y **solo por esa respuesta**: si el juez dijera `cliente`, se imprimirían. Las dos L24 («sin azúcar») abren bien con los dos. La misma respuesta es la que cierra N04 y, con Haiku, ayuda a cerrar N02.
+- **Por qué Sonnet es más rápido:** escribe unos 173 tokens por juicio, y Haiku 729, contando lo que razona.
+- **Límites:** una sola respuesta por caso; no se sabe cuánto cambian. Los casos son inventados y son de dev. Los 30 nuevos los escribió quien mide, que ya conocía las fallas de la corrida 1 y, en una frase, qué iba a cambiar en el juez.
+- **Las 60 ideas sin ver no se abrieron.** Como ninguno llegó a las dos metas, no se pagó la 2 ni la 3.
+
+---
+
 <a id="capaestilo-009"></a>
 
 ## CAPAESTILO-009 — El mensaje dentro de la frase: un marcador y un juez, solos, en 109 casos de dev (`mensaje-en-la-frase-v1` y `juicio-del-mensaje-v1`, m-25042550) — 2026-12-23 · **NO PASA: ABREN 10 DE 16 Y SALEN 10 MAL IMPRESAS**
@@ -56,7 +95,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 | S32 | Una terraza los lunes, 2x1 en cervezas | «terraza» / «los lunes, 2x1 en cervezas» | resultado esperado discutible: no queda nada fuera |
 | S34 | Una mano sosteniendo un helado, sin azúcar | «helado» / «sin azúcar» | resultado esperado discutible |
 
-- **Discutible** quiere decir que lo impreso parece decir lo mismo que la frase, y que el caso pedía cerrar siempre. Es una sola lectura, hecha después de ver el resultado; no se cambió ningún caso. Sin contar esas seis, siguen 4 mal impresas y 10 de 16: **no pasa igual**.
+- **Discutible** quiere decir que lo impreso parece decir lo mismo que la frase, y que el caso pedía cerrar siempre. Es una sola lectura, hecha después de ver el resultado; no se cambió ningún caso en esa medición (la coordinación los cambió después, sin tocar este veredicto: CAPAESTILO-010). Sin contar esas seis, siguen 4 mal impresas y 10 de 16: **no pasa igual**.
 - **La nota del producto era blanda, y no influyó.** `grade` acepta cualquier nombre que tenga la palabra pedida («Pizza personal en la mesa»). Antes de pagar se escribió la lista de nombres completos que valen; con las dos cuentas el resultado es el mismo.
 - **Límites:** una sola respuesta por caso, así que no se sabe cuánto cambian. Los casos son inventados y con ellos se diseñó; las etiquetas de cada frase están escritas en el caso y no las dio un modelo ese día. Los tiempos son desde un computador en una sola corrida, con un
   intento por llamada y casi siempre con las instrucciones ya en caché.

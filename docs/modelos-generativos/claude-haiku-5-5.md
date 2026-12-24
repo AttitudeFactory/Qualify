@@ -274,6 +274,12 @@ Detalle también en la [bitácora, LINEA-002](pruebas.md#linea-002).
 | Por qué | dos rondas de listas de palabras dejaron pasar promesas («Cura el insomnio», «Sin intereses»). Una lista cerrada de palabras permitidas también las frena, pero rechazaría textos corrientes en cada rubro nuevo |
 | Medición pendiente | `just eval-capa-estilo`, que empieza por el revisor: 137 textos ficticios. Falta test, y las piezas. Regla escrita antes: 1 invento no visto y 2 rechazos de más como mucho, y ninguno entre los negados, los que solo se parecen, las órdenes escondidas en los datos, las condiciones calladas y las promesas sin dato |
 
+## Uso JUICIO-MENSAJE-002 — el mismo juez, con `juicio-del-mensaje-v2`, frente a Sonnet 5.6 (m-25042550) — 2026-12-23 · NO PASA
+
+- **Uso:** el de abajo, con instrucciones nuevas y producto en `ed660c845`. El juez copia todo aquello de lo que se podría decir el mensaje, y el código decide.
+- **Resultado en dev, 88 juicios:** ninguna mal impresa y 15 de las 16 de antes, pero **solo 6 de las 15 nuevas que debían abrir**: nombra como posible dueño del mensaje lo que solo está al lado («crema de maní sin azúcar añadida untada en una tostada»: la tostada).
+- **Costo y tiempo:** US$0,0004 por juicio; mediana 3,7 s y la más lenta 7,6; unos 729 tokens de salida. Detalle: [CAPAESTILO-010](pruebas.md#capaestilo-010).
+
 ## Uso JUICIO-MENSAJE-001 — juez del mensaje dentro de la frase (m-25042550) — 2026-12-23 · NO PASA
 
 - **Uso:** `style_message` (`juicio-del-mensaje-v1`), esfuerzo `low`, producto en `d7caae916`, sin conectar. Lee la frase del dueño, la cosa y el mensaje que copió Sonnet 5.6, y dice qué es cada trozo que queda fuera, si el nombre está completo y de qué habla el mensaje.
