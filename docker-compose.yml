@@ -5,6 +5,8 @@
 #   - render: the Remotion render service (packages/render, CONTRACT.md) — Node +
 #     Chrome Headless Shell in one image, HTTP on :3200, renders/assets on the
 #     `renders` volume. Python talks to it over HTTP only (qualify_creative.render).
+#     Behind the `render` profile: `just up` does not start it, `just render-up` does.
+# Memory is capped on every service (mem_limit == memswap_limit, so no swap).
 # NOT here yet (added with their story): ClickHouse (Parte 3), Celery workers,
 # MinIO/R2 (no raw store this sprint).
 #
@@ -15,6 +17,8 @@
 services:
   postgres:
     image: postgres:16
+    mem_limit: 512m
+    memswap_limit: 512m
     environment:
       POSTGRES_DB: qualify
       POSTGRES_USER: qualify_owner
@@ -31,6 +35,8 @@ services:
 
   redis:
     image: redis:7
+    mem_limit: 96m
+    memswap_limit: 96m
     ports:
       - "6379:6379"
     healthcheck:
@@ -41,6 +47,9 @@ services:
 
   render:
     build: ./packages/render
+    profiles: ["render"]
+    mem_limit: 1536m
+    memswap_limit: 1536m
     ports:
       - "3200:3200"
     environment:
@@ -59,7 +68,7 @@ services:
       timeout: 4s
       retries: 12
       start_period: 30s
-    restart: unless-stopped
+    restart: "no"
 
 volumes:
   pgdata:

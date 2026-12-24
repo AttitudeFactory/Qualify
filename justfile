@@ -570,7 +570,7 @@ ci-compile:
 # coverage.xml, table in coverage-summary.md (what the PR comment shows). `db` tests run in
 # their own job (`just test-db` here); `integration` never runs in CI.
 ci-test:
-    uv run --no-sync pytest -m "not integration and not db and not slow" \
+    COVERAGE_CORE=sysmon uv run --no-sync pytest -m "not integration and not db and not slow" \
         --cov=packages/api/src --cov=packages/shared/src --cov=packages/scraper/src \
         --cov=packages/creative/src --cov=Qualify \
         --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered
@@ -587,13 +587,17 @@ audit:
 
 # -v drops the pgdata volume: a clean slate for the next `just dev`.
 down:
-    docker compose down -v
+    docker compose --profile render down -v
 
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
     cd packages/render && npm install && npm run dev
 
-# Rebuild the render service image (packages/render/Dockerfile). `just up` starts it.
+# Start the render service (:3200) on demand; `just up` does not. Recreates it after a rebuild.
+render-up:
+    docker compose --profile render up -d --wait render
+
+# Rebuild the render service image (packages/render/Dockerfile). `just render-up` starts it.
 render-build:
     docker compose build render
 
@@ -601,11 +605,13 @@ render-logs:
     docker compose logs -f render
 
 # End-to-end smoke test against the running render service (uploads, renders, downloads).
+# Needs `just render-up` first.
 render-smoke base="http://127.0.0.1:3200":
     packages/render/scripts/smoke.sh {{base}}
 
 # m-24987158: seasonal stickers, recipe C (Remotion) next to recipe E (Pillow), on a
 # placeholder brand. Writes only to <out> (never R2: the local .env is the PROD bucket).
+# Needs `just render-up` first.
 bench-stickers out base="http://127.0.0.1:3200":
     uv run --no-sync python packages/creative/scripts/bench_stickers.py {{out}} --url {{base}}
 
