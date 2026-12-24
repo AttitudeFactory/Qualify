@@ -833,3 +833,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **Protocolo de las tres corridas guardado antes de pagar** (`5deaeb239`, decisión 66; aceptado con sus reglas más estrictas: cuenta también una mal impresa entre las 16 de antes, y se deja de pagar en cuanto una corrida no llegue). US$1,35–1,65 las tres; las 60 sin ver, US$0,95–1,35. Previsión del gasto total: US$7,35 → ~9,7–10,4 antes del examen. Espera el commit conectado de `acbe438fe64c9ed26`.
 
 **m-25398265 · revisión de código aprobada** (`7a724608b`, 1.200 pruebas del planificador bien). Para abrir el PR falta solo el navegador.
+
+**22:00 · PR 1101 ABIERTO: la red de seguridad de los textos** (`b681349a0`, m-25042550). Navegador a 320 y 375 px: pasan los seis casos (`red-textos/hoja.png`, vista también por coordinación). Dos detalles de avisos pasan al PR 2. Falta CI, fusión y despliegue. El ticket sigue abierto por el PR 2.
