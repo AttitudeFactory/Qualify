@@ -788,7 +788,7 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - main avanzó a `2f425ad6` (#1097 y #1099, de otra sesión; desplegados bien).
 
 **21:16 · TERCER RECORRIDO COMPLETO EN LOCAL: nada impide encender** (`acd7cfb6`, 375 y 320 px, modelos simulados; `recorrido-3/hoja.png` e `INFORME.md`). Pasan los tres tipos de negocio, rondas (también la fallida), «Horario, menú y más», avisos y apagado con piezas ya hechas.
-- **A corregir antes de encender (decisión de coordinación, P1):** «Tu semana» ofrece programar otra vez las cinco ya programadas; alguien publicaría dos veces. Rama `fix/m-25042540-ya-programadas`, reflex-ui-engineer (opus).
+- **A corregir antes de encender (decisión de coordinación, P1):** «Tu semana» ofrece programar otra vez las cinco ya programadas; alguien publicaría dos veces. Rama `fix/m-25398265-ya-programadas`, reflex-ui-engineer (opus).
 - Al apagar el estilo desaparecen los avisos de datos viejos, también en piezas programadas (a propósito). Solo importa si hay que apagar: recordarlo entonces.
-- Tickets P2: negocio sin marca se entera al final; cuatro pruebas de navegador con datos viejos.
+- Tickets: m-25398265 (P1, ya programadas), m-25398266 (P2, cuatro pruebas de navegador viejas), m-25398267 (P2, negocio sin marca se entera al final), m-25398262 (P2, nota privada y redactor de hoy).
 - Sin comprobar: modelos reales, teléfono físico y publicación real. Falta repetir los textos con el arreglo puesto.
