@@ -159,6 +159,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     clamped = start < oldest
     if clamped:
         start, end = oldest, max(end, oldest)
+    # Nothing is stored ahead of now, and each hour in the range costs one Redis read.
+    end = max(start, min(end, now.replace(second=0, microsecond=0) + timedelta(minutes=1)))
     total = int((end - start) // timedelta(minutes=1))
     try:
         client = new_client()
