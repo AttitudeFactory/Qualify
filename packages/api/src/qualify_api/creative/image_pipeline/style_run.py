@@ -97,7 +97,7 @@ from qualify_api.creative.image_pipeline.layer import (
 from qualify_api.creative.image_pipeline.layer_run import QUEUE_SIGNALS, PiecePrice
 from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARAM
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
-from qualify_api.creative.image_pipeline.style_context import DbStyleContext
+from qualify_api.creative.image_pipeline.style_context import STYLE_TEXT_STEPS, DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
     NO_FIXED_TEXTS,
     NOT_BESIDE_A_WARNING,
@@ -122,6 +122,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     refilled,
     still_stands,
     tells_all,
+    told_in_part,
     without_a_warning,
     without_fixed_texts,
     write_style_texts,
@@ -138,7 +139,13 @@ from qualify_api.creative.image_pipeline.style_notices import (
     kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
-from qualify_api.creative.image_pipeline.style_units import FACT_LOST, IN_LINES, MIXED, NOTHING
+from qualify_api.creative.image_pipeline.style_units import (
+    CUT_FROM_AN_ORDER,
+    FACT_LOST,
+    IN_LINES,
+    MIXED,
+    NOTHING,
+)
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
 from qualify_api.creative.topic_source import topic_words
@@ -148,12 +155,8 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-#: The queue step of the decision, and those of the texts and their one rewrite. Fixed and
-#: negative like `LAYER_STEPS` (-100…-102), so they never move the router's numbering.
+#: The queue step of the decision, before those of the texts (`STYLE_TEXT_STEPS`).
 STYLE_DECISION_STEP = -110
-#: Each call takes the next one. A pass uses two at most; the others are for the texts of an
-#: earlier pass that rest on data the owner changed since.
-STYLE_TEXT_STEPS = (-111, -112, -113, -114)
 #: How many times one pass draws: as written, and once more with other texts.
 _DRAWINGS = 2
 #: Compose rounds of `attempt_step`, one per different drawing (the same piece with another price
@@ -177,7 +180,8 @@ NO_TITLE_LEFT = "no title can be drawn without the warning"
 WARNING_IN_SCENE = "warning_in_scene"  # it is in the sentence of a scene, and says nothing alone
 SENTENCE_IN_LINES = "sentence_in_lines"  # it is not known how its lines go on one
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
-FACT_IN_SCENE = "fact_in_scene"  # with the style, the piece had nothing of it for the customer
+#: with the style, the piece had nothing of it for the customer, or only a part
+FACT_IN_SCENE = "fact_in_scene"
 NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
 NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
 DRAWING_REFUSED = "drawing_refused"  # drawn, but not good enough to show
@@ -202,6 +206,7 @@ _LEFT_FOR_GOOD = {
     IN_LINES: SENTENCE_IN_LINES,
     NOTHING: NOTHING_TO_TELL,
     FACT_LOST: FACT_IN_SCENE,
+    CUT_FROM_AN_ORDER: FACT_IN_SCENE,
 }
 
 #: The piece's media in a request, before their bytes are known.
@@ -374,14 +379,32 @@ def plan_style(
     if plan and plan.request and revision > 1:
         try:
             styled = _context(producer).shows_style(tenant_id, draft_id)
+            in_part = (
+                styled
+                and not _photo_asked()
+                and _told_in_part(producer, plan, tenant_id, draft_id, revision)
+            )
         except Exception:  # noqa: BLE001 - in doubt the piece keeps the style, never lost
             logger.warning("draft %s: its style is unreadable", draft_id, exc_info=True)
-            styled = True
-        if styled:
+            styled, in_part = True, None
+        if in_part:
+            plan = StylePlan(in_part)
+        elif styled:
             plan = replace(plan, request=replace(plan.request, keeps_style=True))
     if plan is not None and plan.fallback is not None and not _photo_asked():
         _kept(_context(producer), plan.fallback, tenant_id, draft_id, revision)
     return plan
+
+
+def _told_in_part(
+    producer: MediaProducer, plan: StylePlan, tenant_id: UUID, draft_id: UUID, revision: int
+) -> StyleFallback | None:
+    """Why another version of a styled piece would tell only a part of what the owner typed, before
+    its photo is paid: by what the two models said of the same words for the version before."""
+    assert plan.request is not None and plan.version is not None
+    labels = _context(producer).labels(tenant_id, draft_id, revision)
+    why = labels and told_in_part(plan.request, labels)
+    return StyleFallback(_LEFT_FOR_GOOD[why], why, plan.version.version_id) if why else None
 
 
 def _plan(

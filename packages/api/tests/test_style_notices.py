@@ -72,6 +72,7 @@ def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
         )
         two = ("NOTHING_TO_TELL", "NAME_AND_WARNING", "WARNING_LEFT_OUT")
         steps = 2 if text in [getattr(notices, f"{name}_TEXT") for name in two] else 1
+        steps -= text == notices.WHICH_PART_TEXT  # the box beside it says what to do
         assert text.count(". ") == steps and text.endswith(".") and len(text) < 270
 
 
@@ -101,9 +102,12 @@ def test_a_piece_whose_warning_is_not_there_asks_to_check_it() -> None:
         "tu frase «Hoy no / abrimos» está escrita en varios renglones y no sabemos cómo unirla sin "
         "cambiar lo que dice"
     )
-    for code in (style_run.NOTHING_TO_TELL, style_run.NAME_AND_WARNING):
+    for code, check in (
+        (style_run.NOTHING_TO_TELL, "Revisa que la imagen diga lo importante antes de usarla."),
+        (style_run.NAME_AND_WARNING, "Revisa la publicación antes de usarla."),
+    ):
         text = notices.fallback_text(_params(code))
-        assert ". Revisa la publicación antes de usarla. " in text and "Revísala" not in text
+        assert f". {check} " in text and "Revísala" not in text
 
 
 def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
@@ -137,10 +141,14 @@ def test_the_owner_s_words_are_why(code: str, text: str) -> None:
 
 
 def test_a_piece_with_nothing_of_theirs_says_why() -> None:
-    """Never of a piece that is kept: another version of a styled one keeps the style."""
+    """And why their styled piece stays, when what is known of it says so before anything is
+    paid."""
     code, text = style_run.FACT_IN_SCENE, notices.FACT_IN_SCENE_TEXT
     assert notices.fallback_text(_params(code)) == text
     assert _detail(_params(code)).warnings == (DraftWarning(f"brand_style:{code}", text),)
+    assert notices.kept_reason(code, "") == (
+        "con el estilo de tu marca no iba a salir completo lo que escribiste para tus clientes"
+    )
 
 
 def test_the_piece_says_it_once_beside_its_other_notices() -> None:
@@ -189,7 +197,7 @@ def test_a_piece_that_stays_says_what_to_do(code: str, detail: str, step: str) -
         (
             "nothing_to_tell",
             "",
-            "no encontramos en lo que escribiste nada para contarles a tus clientes",
+            "no supimos qué mensaje querías para tus clientes",
         ),
         (
             "name_and_warning",
@@ -738,7 +746,8 @@ def test_a_warning_typed_for_the_piece_goes_before_every_other_notice() -> None:
     assert first == (
         "No pusimos en la imagen esta advertencia tuya: «Una mesa con pan, con trazas de nuez». "
         "Está en la misma frase que lo que se ve en la foto y no pudimos separarla. Por eso "
-        "quitamos otras frases. Agrégala al texto de la publicación con «Editar texto»."
+        "quitamos otras frases. Agrega la parte para tus clientes al texto de la publicación con "
+        "«Editar texto»."
     )
     assert "2x1" in second
     params[notices.LEFT_OUT_PARAM].append(product)  # with the product's, after it
@@ -861,3 +870,17 @@ def test_when_nobody_knows_the_fact_it_is_the_whole_sentence() -> None:
     media = [SimpleNamespace(params={"layer_left_out": [{**NUTS, "mixed": ""}]})]
     assert notices.left_out_notices(media, ["Con trazas de nuez"])
     assert notices.left_out_notices(media, [NUTS["text"]]) == ()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"text": "No pongas sombras", "for_us": True, "fits": False},
+        {"text": "No mojar", "product": True, "maybe": True, "fits": False},
+    ],
+)
+def test_nothing_to_tell_does_not_ask_twice_to_look(entry: dict) -> None:
+    params = {**_params(style_run.NOTHING_TO_TELL), notices.LEFT_OUT_PARAM: [entry]}
+    text = notices.fallback_text(params)
+    assert "lo importante" not in text
+    assert text.endswith("La próxima vez escribe el mensaje para ellos en una frase aparte.")

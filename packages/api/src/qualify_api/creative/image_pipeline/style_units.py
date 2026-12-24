@@ -155,10 +155,32 @@ _WRITE_ON_IT = re.compile(
     r"(?:[Ee]scrib[ea]|[Pp]on(?:le|ga)?|[Aa]grega|[Aa]gregue|[Cc]oloca|[Cc]oloque|[Aa]ñad[ea])"
     rf" {_ON_IT}(?:\s*:\s*|\s*(?=[«“\"]))"
 )
+#: The words of an order that only asks to write or to show some others, without accents: with
+#: nothing more in it, printing those others cuts nothing. Any word that is not here is something
+#: that the owner did say.
+_ASKING = re.compile(
+    r"dig[ao]n?|di(?:les|ga|gan)?|deci(?:r|les)?|escrib\w+|escrit[oa]|lean?|leer(?:se)?|titul(?:o|ar)"
+    r"|subtitulo|encabezado|texto|letrero|letras?|frase|mensaje|principal|secundario"
+    r"|pon(?:er(?:le)?|gan?|gas|gamos|e|le|ele|lo|elo|la|ela|me|eme)?|salgan?|aparezcan?|vean?"
+    r"|sepan?|muestr(?:a|ame|ale|ales|en?)|mostr(?:a|ar|ame|ale|ales)|resalt(?:a|ar|ad[oa]|alo)"
+    r"|destac(?:a|ar|ad[oa]|alo)|avis(?:a|ale|ales|ar|arle|arles|en?)|aclar\w+"
+    r"|cont(?:a|ale|ales|ar|arle|arles)|cuent(?:a|ale|ales|e|en)|recuerd(?:a|ale|ales|e|en)"
+    r"|record(?:a|ale|ales|ar|arle|arles)|anunci(?:a|ale|ales|ar|e|o)|agreg\w+|coloc\w+|anad\w+"
+    r"|inclu(?:i|ir|ya|ye|yele)|crea(?:r|me|le)?|gener(?:a|ar|ame)|disen(?:a|ar|ame|o)"
+    r"|arm(?:a|ar|ame)|prepar(?:a|ar|ame)|publi(?:ca|car|came|que|quen)|ha(?:z|zme|ga|gan|ce|ceme|cer)"
+    r"|quier[oe]|quisiera|necesit[oa]|pued[ea]s|pod(?:es|rias)|deben?|ser|sea|solo"
+    r"|fotos?|imagen|imagenes|publicacion|historia|pieza|post|posteo|estado|cartel|afiche|volante"
+    r"|clientes?|gente|que|se|en|el|la|lo|los|las|le|les|me|un|una|de|del|con|y|a|al|para|mi|mis"
+    r"|esto|aqui|bien|grandes?|arriba|abajo|centro|favor|por|porfa"
+    r"|tod[oa]s|inform(?:a|ales?|ar|arles?|en?)|hola"
+)
+#: a photo of something: what the owner asks to say may be about that
+_A_PHOTO_OF = re.compile(r"\b(?:fotos?|imagen|imagenes) (?:de|del) \w")
 #: words between quotes with nothing else
 _QUOTED = re.compile(r"[«“\"]([^«»“”\"]+)[»”\"][\s.]*")
 
 UNREAD = "the owner's sentences were not labelled by both models"
+CUT_FROM_AN_ORDER = "what the owner asks to say is only a part of what they wrote"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
 IN_LINES = "it is not known how the lines of a sentence of the owner's go on one"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
@@ -602,6 +624,19 @@ class Group:
         return stated_words(" ".join(parts))
 
     @property
+    def cuts(self) -> bool:
+        """Whether it is an order to us that asks for words with something for the customer, an
+        offer or a warning, and says something else too («Una foto de los conos, y que diga que los
+        jueves hay 2x1»): those words are a part of what the owner wrote, and the thing that they
+        are said of may be in the rest. One that only asks to write them is not (`_ASKING`)."""
+        if not (self.typed and self.order and any(map(says_more, self.says))):
+            return False
+        rest = " ".join(_words(self.text))
+        for said in self.says:
+            rest = " ".join(rest.replace(" ".join(_words(said)), " ", 1).split())
+        return bool(_A_PHOTO_OF.search(rest)) or not all(map(_ASKING.fullmatch, rest.split()))
+
+    @property
     def tells(self) -> bool:
         """Whether it can go on the piece as it is."""
         return self.readable and (self.sure or self.warns)
@@ -641,9 +676,19 @@ class Reading:
     def can_print_the_description(self) -> bool:
         return all(g.readable for g in self.groups if not g.typed)
 
-    def refusal(self, *, needs: bool = True) -> str | None:
+    def told_in_part(self) -> str | None:
+        """Why the style would not tell whole what the owner typed for the customer. Never when a
+        model says that something of it is private: today's writer reads all of it."""
+        mine = [g for g in self.groups if g.typed]
+        if self.unread or any(g.some_private for g in mine):
+            return None
+        return CUT_FROM_AN_ORDER if any(g.cuts for g in mine) else None
+
+    def refusal(self, *, needs: bool = True, keeps: bool = False) -> str | None:
         """Why today's design has to tell what the owner typed, whatever the texts say. `needs`
-        false: the piece already says something without their words."""
+        false: the piece already says something without their words. `keeps`: it is another version
+        of a piece with the style, that `told_in_part` stops before anything is paid or not at
+        all."""
         mine = [g for g in self.groups if g.typed]
         if not mine:
             return None
@@ -651,6 +696,8 @@ class Reading:
             return UNREAD
         if any(g.warns and not g.readable and not g.unplaced for g in mine):
             return _WARNS
+        if not keeps and (why := self.told_in_part()):
+            return why
         told = any(g.readable or g.says or (g.scene and not g.in_doubt) for g in mine)
         if why := self.unplaced():
             told = bool(self.themes())
@@ -1431,6 +1478,7 @@ def _together(first: Group, then: Group) -> Group:
 
 __all__ = [
     "ACCEPTED",
+    "CUT_FROM_AN_ORDER",
     "FACT_LOST",
     "MIXED",
     "NOTHING",

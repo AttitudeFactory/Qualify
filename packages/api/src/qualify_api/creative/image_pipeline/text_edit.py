@@ -95,6 +95,7 @@ from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import PRICE_PRODUCT_PARAM, PRICE_SHARED_PARAM
 from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARAM
 from qualify_api.creative.image_pipeline.style_checked_texts import CHECKED_KEY
+from qualify_api.creative.image_pipeline.style_known import still_known
 from qualify_api.creative.image_pipeline.style_notices import (
     LEFT_OUT_PARAM,
     SAYS_PARAM,
@@ -764,9 +765,9 @@ def _compose(
     if layer.spec.get("title") != slide.spec.get("title"):
         params.pop(PROGRAM_TITLE_PARAM, None)  # now it is the owner's
     # a warning that this image did not say, once it does (`style_missed`)
-    said = printed_texts(layer.spec, params)
+    said, had = printed_texts(layer.spec, params), printed_texts(slide.spec, slide.params)
     left = (not_told(one, said) for one in params.pop(LEFT_OUT_PARAM, None) or ())
-    if missing := [one for one in left if one]:
+    if missing := [still_known(one, said, had) for one in left if one]:
         params[LEFT_OUT_PARAM] = missing
     if SAYS_PARAM in params:
         params[SAYS_PARAM] = what_it_says(layer.spec, params)

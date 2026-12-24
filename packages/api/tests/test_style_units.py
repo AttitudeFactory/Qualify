@@ -654,7 +654,8 @@ def test_what_was_left_out_has_room_where_the_text_is_ours() -> None:
     no_room = ["product.description"]
     [out] = left_out(request, result.recipe, result.content, result.labels, no_room)
     assert not out["fits"]  # the drawing had no room for a text there
-    assert still_missing(missing, result.content) == missing
+    # once the owner changes a text, it may say it in other words
+    assert still_missing(missing, result.content) == [{**missing[0], "maybe": True}]
     assert still_missing(missing, {"product": {"description": f"Ya {NEWS}"}}) == []
 
 

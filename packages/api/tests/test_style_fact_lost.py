@@ -46,6 +46,12 @@ LINEN = (
 CLOSED = [LINEN, "Una torta, solo hoy", "Una torta, tenemos una", "Una torta, hay para todos"]
 
 
+BESIDE_A_CHECK = (
+    "Esta publicación salió sin el estilo de tu marca: con ese estilo no iba a salir completo lo "
+    "que escribiste para tus clientes. Puedes crear otra con ese mensaje en una frase aparte."
+)
+
+
 def _labels(kind: str = "cliente", others: dict[str, str] | None = None) -> Any:
     def label(text: str, _who: str) -> dict[str, Any]:
         if text in (others or {}):
@@ -63,7 +69,12 @@ def test_with_nothing_left_for_the_customer_it_is_today_s_design(monkeypatch, te
     assert outcome.failure is None and _generic(outcome)
     assert _missed(outcome) == style_run.FACT_IN_SCENE
     params = outcome.media[0].params
-    assert fallback_text(params) == FACT_NOT_HERE_TEXT
+    # today's writer may have said it in other words, and another box asks to look: only an offer
+    # beside texts that offer nothing is sure
+    if text == LINEN:
+        assert fallback_text(params) == FACT_NOT_HERE_TEXT
+    else:
+        assert fallback_text(params) == BESIDE_A_CHECK
     [note] = left_out_notices(outcome.media)  # and what the image does not say, as always
     assert text.split(", ")[-1].removeprefix("y ") in note
     # it is known from the first answer: no other is asked for, and nothing is drawn
@@ -78,16 +89,15 @@ def test_the_notice_says_that_it_is_not_here_only_when_it_is_not(monkeypatch) ->
     """Two notices: one says why the style is not there, and another quotes what neither the image
     nor the text of the publication says. Once one of them says it whole, only the first is left."""
     start = (
-        "Esta publicación salió sin el estilo de tu marca: con ese estilo, la imagen no iba a "
-        "decir lo que escribiste para tus clientes"
+        "Esta publicación salió sin el estilo de tu marca: con ese estilo no iba a salir "
+        "completo lo que escribiste para tus clientes"
     )
     alone = (
-        f"{start}. Revisa que la publicación lo diga antes de usarla, o crea otra con ese mensaje "
-        "en una frase corta, aparte de lo que se ve en la foto."
+        f"{start}. Revisa que la publicación lo diga, o crea otra con ese mensaje en una frase "
+        "aparte."
     )
     beside = (
-        f"{start}, y esta tampoco lo dice completo. Puedes crear otra con ese mensaje en una frase "
-        "corta, aparte de lo que se ve en la foto."
+        f"{start}, y en esta tampoco salió. Puedes crear otra con ese mensaje en una frase aparte."
     )
     assert (FACT_IN_SCENE_TEXT, FACT_NOT_HERE_TEXT) == (alone, beside)
     media = idea_scene(monkeypatch, LINEN, _labels(), answers=2, idea__kicker="").make().media
@@ -107,10 +117,15 @@ def test_when_today_s_image_says_it_the_notice_is_alone(monkeypatch) -> None:
     request, piece = _idea(LINEN, "Una mesa|", "")
     result, _client = _run(replace(request, scene_words=True), piece, labels=_labels())
     params = style_run.StyleFallback(style_run.FACT_IN_SCENE).params()
-    for said, text in ((printed, FACT_IN_SCENE_TEXT), ("La segunda copa", FACT_NOT_HERE_TEXT)):
+    for said, text, told in (
+        (printed, FACT_IN_SCENE_TEXT, False),
+        ("Copas de regalo los lunes", BESIDE_A_CHECK, True),  # it may say it in other words
+        ("La segunda copa", FACT_NOT_HERE_TEXT, True),  # and this offers nothing
+        ("Ven a vernos", FACT_NOT_HERE_TEXT, True),
+    ):
         left = warnings_unsaid(words, [result.labels], [said])
         assert fallback_text({**params, LEFT_OUT_PARAM: left}) == text
-        assert bool(left) is (text == FACT_NOT_HERE_TEXT)
+        assert bool(left) is told
 
 
 @pytest.mark.parametrize(

@@ -8,10 +8,11 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from qualify_api.catalog.business_media_models import BusinessMedia
@@ -25,6 +26,12 @@ from qualify_api.creative.brand_style import (
 )
 from qualify_api.creative.image_pipeline.style_notices import STYLE_FALLBACK_PARAM
 from qualify_api.creative.product_cutouts import Cutout, ProductCutoutService
+
+#: The queue steps of the texts of a styled piece. Fixed and negative like `LAYER_STEPS`
+#: (-100…-102), so they never move the router's numbering. Each call takes the next one. A pass
+#: uses two at most; the others are for the texts of an earlier pass that rest on data the owner
+#: changed since.
+STYLE_TEXT_STEPS = (-111, -112, -113, -114)
 
 
 @dataclass(frozen=True)
@@ -68,6 +75,20 @@ class DbStyleContext:
         """Whether the version of the piece the owner sees is drawn with the brand's style."""
         with tenant_session(tenant_id) as session:
             return self._pinned(session, draft_id) is not None
+
+    def labels(self, tenant_id: UUID, draft_id: UUID, revision: int) -> dict[str, Any] | None:
+        """What the two models said of the owner's sentences in the last version before `revision`
+        whose texts were written; None when the queue has none."""
+        with tenant_session(tenant_id) as session:
+            return session.execute(
+                text("""
+                    SELECT result->'labels' FROM creative_pipeline_steps
+                    WHERE tenant_id=:t AND draft_id=:d AND revision < :r AND step = ANY(:steps)
+                      AND jsonb_typeof(result->'labels') = 'object'
+                    ORDER BY revision DESC, step LIMIT 1
+                """),
+                {"t": tenant_id, "d": draft_id, "r": revision, "steps": list(STYLE_TEXT_STEPS)},
+            ).scalar()
 
     @staticmethod
     def _pinned(session: Session, draft_id: UUID) -> UUID | None:
