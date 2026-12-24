@@ -1,4 +1,4 @@
-"""Read-only team command: `just runtime-metrics` (m-25398455)."""
+"""Read-only team command: `just runtime-metrics` (m-25398455, m-25398458)."""
 
 from __future__ import annotations
 
@@ -6,20 +6,26 @@ import argparse
 import json
 import math
 import sys
-from collections.abc import Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
-from qualify_api.runtime_metrics.histogram import Snapshot
+from qualify_api.runtime_metrics.histogram import BOUNDS_MS, Snapshot
 from qualify_api.runtime_metrics.store import (
+    DB_WAIT,
     METRICS,
+    PROCESSES,
     SERVICES,
     TTL_SECONDS,
+    Connections,
+    Reading,
     new_client,
     read_range,
 )
 
-_LABELS = {"pool_wait": "espera del pool", "loop_lag": "retraso del loop"}
+_LABELS = {"pool_wait": "espera de un hilo", "loop_lag": "retraso del loop"}
 _OVERFLOW = ">60 s"
+#: Postgres admits 100 by default; from here on, no process gets more threads (m-25398447).
+CONNECTIONS_ALARM = 70
 _RETENTION = timedelta(seconds=TTL_SECONDS)
 
 
@@ -79,28 +85,122 @@ def _entry(snapshot: Snapshot, minutes: int, minutes_in_range: int) -> dict:
     }
 
 
+def _connections_entry(reading: Reading, minutes_in_range: int) -> dict:
+    held = reading.connections
+    waits = _entry(*reading.metrics[DB_WAIT], minutes_in_range)
+    return {
+        "max_open": max((minute.open for minute in held.values()), default=None),
+        "max_in_use": max((minute.in_use for minute in held.values()), default=None),
+        "wait": {name: waits[name] for name in ("count", "p50_ms", "p95_ms", "p99_ms", "max_ms")},
+        "minutes_with_data": len(held),
+        "minutes_in_range": minutes_in_range,
+    }
+
+
+def _peak_total(readings: Mapping[str, Reading]) -> dict | None:
+    """The minute with the most open connections, adding up every process's own maximum.
+
+    Those maxima need not coincide within the minute: an upper bound for what was recorded."""
+    totals: dict[datetime, Connections] = {}
+    for reading in readings.values():
+        for at, held in reading.connections.items():
+            totals[at] = totals.get(at, Connections()) + held
+    if not totals:
+        return None
+    at = max(sorted(totals), key=lambda minute: totals[minute].open)
+    opened = totals[at].open
+    by_service = {
+        service: reading.connections[at].open
+        for service, reading in readings.items()
+        if at in reading.connections and reading.connections[at].open
+    }
+    return {
+        "open": opened,
+        "at": f"{at:%Y-%m-%d %H:%M}",
+        "alarm": opened >= CONNECTIONS_ALARM,
+        "by_service": dict(sorted(by_service.items(), key=lambda item: -item[1])),
+    }
+
+
+def _render_connections(report: dict, ms: Callable[[float | str | None], str]) -> list[str]:
+    def number(value: int | None) -> str:
+        return "—" if value is None else str(value)
+
+    lines = [
+        "Conexiones a Postgres por proceso",
+        "proceso / máximo abiertas / máximo en uso / pedidos de conexión / espera p50 / "
+        "espera p95 / espera p99 / espera máxima / minutos con datos",
+    ]
+    services = report["connections"]["services"]
+    silent = [
+        service
+        for service, row in services.items()
+        if not (row["minutes_with_data"] or row["wait"]["count"])
+    ]
+    if len(silent) == len(services):
+        silent = []  # nothing to set apart: the rows stay, with the "no data" message
+    for service, row in services.items():
+        if service in silent:
+            continue
+        wait = row["wait"]
+        lines.append(
+            f"{service} / {number(row['max_open'])} / {number(row['max_in_use'])} / "
+            f"{wait['count']} / {ms(wait['p50_ms'])} / {ms(wait['p95_ms'])} / "
+            f"{ms(wait['p99_ms'])} / {ms(wait['max_ms'])} / "
+            f"{row['minutes_with_data']}/{row['minutes_in_range']}"
+        )
+    if silent:
+        lines.append(
+            f"Sin datos de conexiones: {', '.join(silent)}. No abrieron ninguna, están "
+            "detenidos o no miden."
+        )
+    if peak := report["connections"].get("peak_total"):
+        held = ", ".join(f"{service} {opened}" for service, opened in peak["by_service"].items())
+        lines += [
+            f"Máximo entre todos los procesos: {peak['open']} abiertas ({peak['at']}).",
+            *([f"En ese minuto: {held}."] if held else []),
+            "Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser "
+            "menos) y no cuenta migrate, respaldos ni psql.",
+        ]
+        if peak["alarm"]:
+            lines.append(
+                f"Atención: llegó a {CONNECTIONS_ALARM} o más y Postgres admite 100 por defecto. "
+                "No des más hilos a ningún proceso. Si a esa hora hubo un deploy, puede ser "
+                "pasajero: cuentan el contenedor viejo y el nuevo. Si no, mira quién las tiene: "
+                "docs/despliegue-hetzner.md §7.7."
+            )
+    return lines
+
+
 def render(report: dict) -> str:
     def ms(value: float | str | None) -> str:
         if value is None:
             return "—"
         return value if isinstance(value, str) else f"{value:g} ms"
 
-    lines = [f"Hilos y event loop, {report['from']} a {report['to']} (UTC)"]
+    threads, processes = report["services"], report["connections"]["services"]
+    title = "Hilos, event loop y conexiones" if threads else "Conexiones"
+    lines = [f"{title}, {report['from']} a {report['to']} (UTC)"]
     if report["retention_clamped"]:
         lines.append(f"Solo se guardan {_RETENTION.days} días: se muestra desde {report['from']}.")
-    lines.append("servicio / medida / muestras / p50 / p95 / p99 / máximo / minutos con datos")
-    for service, metrics in report["services"].items():
+    if threads:
+        lines.append("servicio / medida / muestras / p50 / p95 / p99 / máximo / minutos con datos")
+    for service, metrics in threads.items():
         for metric, row in metrics.items():
             lines.append(
                 f"{service} / {_LABELS[metric]} / {row['count']} / {ms(row['p50_ms'])} / "
                 f"{ms(row['p95_ms'])} / {ms(row['p99_ms'])} / {ms(row['max_ms'])} / "
                 f"{row['minutes_with_data']}/{row['minutes_in_range']}"
             )
+    lines += _render_connections(report, ms)
     lines.append(
         "Los percentiles son el límite superior del tramo donde cae la muestra; "
-        "el máximo es exacto, por eso puede ser menor."
+        "el máximo es exacto, por eso puede ser menor. "
+        f"{BOUNDS_MS[0]:g} ms es el tramo más bajo: incluye los que no esperaron."
     )
-    if not any(row["count"] for metrics in report["services"].values() for row in metrics.values()):
+    if not any(
+        row["count"] for metrics in threads.values() for row in metrics.values()
+    ) and not any(row["minutes_with_data"] or row["wait"]["count"] for row in processes.values()):
         lines.append(
             f"Sin datos en ese rango. Se guardan {_RETENTION.days} días y solo si "
             "QUALIFY_RUNTIME_METRICS está encendida en el servicio."
@@ -121,7 +221,8 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m qualify_api.runtime_metrics.cli",
         description=(
-            "Muestra la espera del pool de hilos y el retraso del event loop de api y reflex. "
+            "Muestra la espera de un hilo y el retraso del event loop de api y reflex, y "
+            "las conexiones a Postgres de cada proceso. "
             "Solo lee. Las horas son UTC. Sin --from ni --to muestra las últimas 24 horas."
         ),
         add_help=False,
@@ -145,9 +246,9 @@ def _parser() -> argparse.ArgumentParser:
     )
     options.add_argument(
         "--service",
-        choices=SERVICES,
+        choices=PROCESSES,
         metavar="SERVICIO",
-        help=f"solo un servicio ({' o '.join(SERVICES)}); por defecto, los dos",
+        help=f"solo un servicio ({', '.join(PROCESSES)}); por defecto, todos",
     )
     options.add_argument("--json", action="store_true", help="salida en JSON en vez de tabla")
     return parser
@@ -172,7 +273,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         client = new_client()
         read = {
             service: read_range(client, service, start, end)
-            for service in ([args.service] if args.service else SERVICES)
+            for service in ([args.service] if args.service else PROCESSES)
         }
     except Exception as error:  # noqa: BLE001 — a message, not a traceback with the URL
         print(
@@ -186,10 +287,18 @@ def main(argv: Sequence[str] | None = None) -> int:
         "from": f"{start:%Y-%m-%d %H:%M}",
         "to": f"{end:%Y-%m-%d %H:%M}",
         "retention_clamped": clamped,
-        "damaged": sum(damaged for _metrics, damaged in read.values()),
+        "damaged": sum(reading.damaged for reading in read.values()),
         "services": {
-            service: {metric: _entry(*metrics[metric], total) for metric in METRICS}
-            for service, (metrics, _damaged) in read.items()
+            service: {metric: _entry(*reading.metrics[metric], total) for metric in METRICS}
+            for service, reading in read.items()
+            if service in SERVICES
+        },
+        "connections": {
+            "services": {
+                service: _connections_entry(reading, total) for service, reading in read.items()
+            },
+            # A total of one process would only repeat its row.
+            **({} if args.service else {"peak_total": _peak_total(read)}),
         },
     }
     print(json.dumps(report) if args.json else render(report))

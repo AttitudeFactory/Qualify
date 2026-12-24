@@ -65,6 +65,7 @@ from qualify_api.referentes.reel_worker import (
     production_run,
     scoped_run,
 )
+from qualify_api.runtime_metrics import measure_connections
 
 logger = logging.getLogger("qualify_api.referentes.worker")
 
@@ -319,7 +320,10 @@ def main(
         args.schedule_every,
         args.batch,
     )
-    code = run_loop(worker, once=args.once, interval=args.interval, stop=stop, dry_run=args.dry_run)
+    with measure_connections():
+        code = run_loop(
+            worker, once=args.once, interval=args.interval, stop=stop, dry_run=args.dry_run
+        )
     logger.info("reels.worker.stopped code=%d", code)
     return code
 

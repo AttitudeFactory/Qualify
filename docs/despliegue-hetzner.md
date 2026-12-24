@@ -675,42 +675,63 @@ Un bloque por número:
 
 No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si leyó todo, 1 si algún negocio o menú no se pudo leer (los demás salen igual), 2 si `--tenant` no es un UUID y 4 si un negocio pedido no tiene número de WhatsApp (o, sin `--tenant`, ninguno lo tiene).
 
-### 7.7 Hilos y event loop de `api` y `reflex` (m-25398455)
+### 7.7 Hilos, event loop y conexiones a Postgres (m-25398455, m-25398458)
 
-Para saber si faltan hilos antes de cambiar nada. Solo mide: no cambia el tamaño del pool ni el comportamiento.
+Para saber si faltan hilos, y si Postgres aguanta más conexiones, antes de cambiar nada. Solo mide: no cambia el tamaño de ningún pool ni el comportamiento.
 
-- **Espera del pool:** cuánto tarda en empezar un trabajo enviado al pool por defecto del event loop (`asyncio.to_thread`; con 2 CPU son 6 hilos).
-- **Retraso del loop:** cuánto más tarde de lo previsto despierta una tarea que se ejecuta cada 100 ms.
+- **Espera de un hilo** (`api` y `reflex`): cuánto tarda en empezar un trabajo enviado al pool por defecto del event loop (`asyncio.to_thread`; con 2 CPU son 6 hilos).
+- **Retraso del loop** (`api` y `reflex`): cuánto más tarde de lo previsto despierta una tarea que se ejecuta cada 100 ms.
+- **Conexiones a Postgres** (`api`, `reflex` y cada worker):
+  - **Máximo abiertas:** las que el proceso tuvo a la vez, en uso o libres en su pool. Son las que cuentan para el límite de Postgres (100 por defecto).
+  - **Máximo en uso:** cuántas de ellas trabajaban a la vez.
+  - **Espera:** cuánto esperó cada pedido de conexión porque el pool estaba lleno (5 fijas y hasta 10 más por rol de base de datos). Cuenta 0 si había sitio, y también la espera que acaba en error. No incluye el tiempo de abrir la conexión.
 
 ```bash
 dc exec api python -m qualify_api.runtime_metrics.cli                       # últimas 24 h
-dc exec api python -m qualify_api.runtime_metrics.cli --from 2026-12-24 --to 2026-12-26 --service reflex
+dc exec api python -m qualify_api.runtime_metrics.cli --from 2026-12-24 --to 2026-12-26 --service calendar-worker
 dc exec api python -m qualify_api.runtime_metrics.cli --json
 # en local: just runtime-metrics [...]
 ```
 
 Las horas son UTC (sin zona horaria en `--from`/`--to`, se toman como UTC). Sin `--from` ni `--to` muestra las últimas 24 horas. `--to` con solo fecha incluye ese día completo; con hora, excluye ese minuto. `--help` describe cada opción.
 
+Debajo de la tabla de conexiones sale el minuto que más sumó: «Máximo entre todos los procesos: N abiertas (<minuto>).» «En ese minuto: <proceso> N, <proceso> N.» (de mayor a menor) «Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser menos) y no cuenta migrate, respaldos ni psql.» **Señal de alarma: 70 o más.** Entonces añade «Atención: llegó a 70 o más y Postgres admite 100 por defecto. No des más hilos a ningún proceso. Si a esa hora hubo un deploy, puede ser pasajero: cuentan el contenedor viejo y el nuevo. Si no, mira quién las tiene: docs/despliegue-hetzner.md §7.7.» Muchas abiertas y pocas en uso: conexiones libres en el pool. Casi todas en uso y con espera: a ese proceso le faltan conexiones. En `--json` es `connections.peak_total` (el reparto va en `by_service`). Con `--service` no sale, porque es de un solo proceso.
+
+Para ver quién tiene cada conexión ahora mismo (`application_name` es el nombre del servicio):
+
+```bash
+dc exec postgres psql -U qualify_owner qualify -c \
+  "SELECT application_name, state, count(*) FROM pg_stat_activity WHERE datname = 'qualify' GROUP BY 1, 2 ORDER BY 3 DESC;"
+```
+
+El nombre sale de `QUALIFY_PROCESS_NAME`, que cada servicio fija en `deploy/docker-compose.prod.yml`; en local es `qualify-local`, que el informe no lee: para ver un worker, lánzalo con `QUALIFY_PROCESS_NAME=<servicio>` y `QUALIFY_RUNTIME_METRICS=1`. Un comando lanzado con `dc exec api …` también se ve como `api`.
+
 Solo lee. Mensajes y códigos de salida:
 
 - **0:** hay informe. Puede añadir:
   - «Solo se guardan 14 días: se muestra desde <fecha>.» si el inicio pedido era anterior.
+  - «Sin datos de conexiones: <procesos>. No abrieron ninguna, están detenidos o no miden.» si otros procesos sí tienen datos.
   - «Sin datos en ese rango. Se guardan 14 días y solo si QUALIFY_RUNTIME_METRICS está encendida en el servicio.»
   - «Se omitieron N datos dañados.» (campos ilegibles en Redis; el resto del informe sale igual). En `--json` son `damaged` y `retention_clamped`, y `from` es el inicio efectivo.
 - **1:** «No se pudieron leer las medidas (<tipo de error>). Revisa que Redis esté arriba y que QUALIFY_REDIS_URL sea correcta.»
 - **2:** fecha no válida («Fecha no válida: "ayer". Usa 2026-12-24 o 2026-12-24T15:00 (UTC si no indicas zona).»), `--from` que no es anterior a `--to`, o una opción mal escrita.
 
-Cada proceso escribe además una línea `runtime.metrics` por minuto en su log (`dc logs api`, `dc logs reflex`).
+Cada proceso escribe además una línea `runtime.metrics` por minuto en su log (`dc logs api`, `dc logs calendar-worker`…).
 
 - **Retención:** 14 días en Redis (`qualify:runtime:<servicio>:<hora>`), solo números. Si Redis falla, los minutos de esa caída se pierden: queda un aviso cuando empieza y una línea cuando se recupera, no uno por minuto.
-- **Apagarlo:** quitar `QUALIFY_RUNTIME_METRICS` (o ponerla en `"0"`) en los servicios `api` y `reflex` de `deploy/docker-compose.prod.yml`. Necesita un **deploy**: esa línea tiene prioridad sobre `.env.prod`, así que cambiar `.env.prod` y reiniciar no basta.
+- **Apagarlo:** quitar `QUALIFY_RUNTIME_METRICS` (o ponerla en `"0"`) en `x-app-env`, en `deploy/docker-compose.prod.yml`: vale para todos los servicios. El nombre en `pg_stat_activity` se mantiene. Necesita un **deploy**: esa línea tiene prioridad sobre `.env.prod`, así que cambiar `.env.prod` y reiniciar no basta.
 
 Límites:
 
 - Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto (tramos de 0,5 ms a 60 s).
 - Una pausa del loop más corta que el intervalo (100 ms) puede verse solo en parte o no verse.
-- Un trabajo cancelado antes de empezar no cuenta en la espera del pool.
-- No cubre los endpoints síncronos de FastAPI: usan el pool propio de anyio (40 hilos). Tampoco los workers.
+- Un trabajo cancelado antes de empezar no cuenta en la espera de un hilo.
+- No cubre los endpoints síncronos de FastAPI: usan el pool propio de anyio (40 hilos). De los workers solo se miden las conexiones.
+- El total de conexiones no incluye lo que no pasa por estos procesos: `migrate`, respaldos, `psql` y comandos puntuales.
+- En un deploy, el contenedor viejo y el nuevo suman en el mismo minuto.
+- `webhook-worker`, `whatsapp-worker`, `conversations-worker`, `calendar-worker` y `ads-reads-worker` pierden el minuto en curso al detenerse: no atienden SIGTERM.
+- Un minuto sin ninguna conexión abierta no se guarda.
+- Si Postgres se reinicia o corta conexiones, las libres que ya murieron siguen contando como abiertas hasta que el proceso las reutiliza: «máximo abiertas» puede salir alto, nunca bajo.
 
 ## 8. Respaldos de Postgres
 

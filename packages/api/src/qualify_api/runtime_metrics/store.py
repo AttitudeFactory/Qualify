@@ -6,15 +6,67 @@ overwriting each other within the same minute. Only numbers are stored.
 
 from __future__ import annotations
 
+import json
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from qualify_api.redis_env import redis_url
 from qualify_api.runtime_metrics.histogram import Snapshot
 
+#: The two with an event loop to watch; every process records its connections.
 SERVICES = ("api", "reflex")
 METRICS = ("pool_wait", "loop_lag")
+#: `QUALIFY_PROCESS_NAME` of each always-on Python service (`deploy/docker-compose.prod.yml`).
+PROCESSES = (
+    *SERVICES,
+    "ads-reads-worker",
+    "calendar-worker",
+    "connection-purge-worker",
+    "conversations-worker",
+    "creative-worker",
+    "media-worker",
+    "reels-worker",
+    "webhook-worker",
+    "whatsapp-worker",
+)
+DB_WAIT = "db_wait"  # a histogram, like METRICS
+DB_CONNECTIONS = "db_conns"
 TTL_SECONDS = 14 * 24 * 3600
+
+
+@dataclass(frozen=True)
+class Connections:
+    """The most Postgres connections open, and in use, at one moment of a minute."""
+
+    open: int = 0
+    in_use: int = 0
+
+    def __bool__(self) -> bool:
+        return bool(self.open or self.in_use)
+
+    def __add__(self, other: Connections) -> Connections:
+        return Connections(self.open + other.open, self.in_use + other.in_use)
+
+    def to_json(self) -> str:
+        return json.dumps([self.open, self.in_use], separators=(",", ":"))
+
+    @classmethod
+    def from_json(cls, raw: str) -> Connections:
+        opened, in_use = json.loads(raw)
+        return cls(int(opened), int(in_use))
+
+
+@dataclass(frozen=True)
+class Reading:
+    """What one service stored in a range."""
+
+    metrics: dict[str, tuple[Snapshot, int]]
+    """Per histogram, the samples merged and how many minutes have any."""
+    connections: dict[datetime, Connections]
+    """Per minute, added up over the process instances alive in it."""
+    damaged: int
+    """Unreadable fields, skipped."""
 
 
 def new_client():  # noqa: ANN201 — redis.Redis
@@ -34,9 +86,9 @@ def write_minute(
     service: str,
     started: datetime,
     instance: str,
-    snapshots: Mapping[str, Snapshot],
+    snapshots: Mapping[str, Snapshot | Connections],
 ) -> None:
-    """Store the metrics that have samples under the minute `started` falls in."""
+    """Store the metrics that have something to say under the minute `started` falls in."""
     minute = started.astimezone(UTC).minute
     fields = {
         f"{minute:02d}:{metric}:{instance}": snapshot.to_json()
@@ -57,9 +109,8 @@ def read_range(
     service: str,
     start: datetime,
     end: datetime,
-) -> tuple[dict[str, tuple[Snapshot, int]], int]:
-    """Per metric, the merged histogram of the minutes in [start, end) and how many of
-    those minutes have data; and how many damaged fields were skipped. Read only."""
+) -> Reading:
+    """The minutes in [start, end). Read only."""
     hours: list[datetime] = []
     hour = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
     while hour < end:
@@ -68,18 +119,24 @@ def read_range(
     pipe = client.pipeline()
     for hour in hours:
         pipe.hgetall(hour_key(service, hour))
-    merged = {metric: Snapshot() for metric in METRICS}
-    minutes: dict[str, set[datetime]] = {metric: set() for metric in METRICS}
+    merged = {metric: Snapshot() for metric in (*METRICS, DB_WAIT)}
+    minutes: dict[str, set[datetime]] = {metric: set() for metric in merged}
+    connections: dict[datetime, Connections] = {}
     damaged = 0
     for hour, fields in zip(hours, pipe.execute(), strict=True):
         for name, raw in fields.items():
             try:
                 minute, metric, _instance = name.split(":")
                 number = int(minute)
-                if metric not in merged or not 0 <= number < 60:
+                if (metric not in merged and metric != DB_CONNECTIONS) or not 0 <= number < 60:
                     raise ValueError("unexpected field name")
                 at = hour + timedelta(minutes=number)
                 if not start <= at < end:
+                    continue
+                if metric == DB_CONNECTIONS:
+                    # Two instances at once (a deploy) both hold connections: they add up.
+                    held = Connections.from_json(raw)
+                    connections[at] = connections.get(at, Connections()) + held
                     continue
                 snapshot = Snapshot.from_json(raw)
             except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
@@ -87,5 +144,5 @@ def read_range(
                 continue
             merged[metric] = merged[metric].merge(snapshot)
             minutes[metric].add(at)
-    read = {metric: (merged[metric], len(minutes[metric])) for metric in METRICS}
-    return read, damaged
+    read = {metric: (merged[metric], len(minutes[metric])) for metric in merged}
+    return Reading(read, connections, damaged)

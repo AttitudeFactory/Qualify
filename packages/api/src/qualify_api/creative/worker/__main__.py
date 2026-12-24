@@ -36,6 +36,7 @@ from qualify_api.creative.worker.runner import (
     run_loop,
 )
 from qualify_api.creative.worker.store import PostgresQueueStore, QueueStore
+from qualify_api.runtime_metrics import measure_connections
 
 logger = logging.getLogger("qualify_api.creative.worker")
 
@@ -309,21 +310,22 @@ def main(
         preparation = _night_preparation(prepare_pipeline, scope_ids)
         join_grace = JOIN_SHUTDOWN_GRACE_SECONDS
 
-    try:
-        code = run_loop(
-            worker,
-            once=args.once,
-            interval=args.interval,
-            sidecar=maintenance,
-            preparation=preparation,
-            sidecar_every=RECOVERY_EVERY_SECONDS,
-            on_round=monitor.beat if monitor is not None else None,
-        )
-    finally:
-        shutdown = getattr(prepare_pipeline, "shutdown", None)
-        if callable(shutdown):
-            # `--once` waits for its join; a stopping loop waits a little, then lets it go
-            shutdown(None if args.once else join_grace)
+    with measure_connections():
+        try:
+            code = run_loop(
+                worker,
+                once=args.once,
+                interval=args.interval,
+                sidecar=maintenance,
+                preparation=preparation,
+                sidecar_every=RECOVERY_EVERY_SECONDS,
+                on_round=monitor.beat if monitor is not None else None,
+            )
+        finally:
+            shutdown = getattr(prepare_pipeline, "shutdown", None)
+            if callable(shutdown):
+                # `--once` waits for its join; a stopping loop waits a little, then lets it go
+                shutdown(None if args.once else join_grace)
     logger.info("creative.worker.stopped downloads_peak=%s", gate.peak)
     return code
 

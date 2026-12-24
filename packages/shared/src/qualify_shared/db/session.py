@@ -30,12 +30,13 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from uuid import UUID
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from qualify_shared.db.config import app_dsn
+from qualify_shared.db.engine import build_engine
 
 # Private to the module. Built lazily so importing this module never opens a socket
 # (tests that don't touch the DB, tooling, etc. import it freely).
@@ -93,7 +94,7 @@ def after_tenant_commit(tenant_id: UUID, callback: Callable[[], None]) -> None:
 def _get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(app_dsn(), pool_pre_ping=True)
+        _engine = build_engine(app_dsn(), pool_pre_ping=True)
     return _engine
 
 
@@ -107,7 +108,7 @@ def _get_ping_engine() -> Engine:
     global _ping_engine
     if _ping_engine is None:
         milliseconds = PING_TIMEOUT_SECONDS * 1000
-        _ping_engine = create_engine(
+        _ping_engine = build_engine(
             app_dsn(),
             poolclass=NullPool,
             connect_args={
