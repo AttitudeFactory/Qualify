@@ -775,3 +775,7 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **Marcador y juez construidos, sin integrar** (`d7caae916`, `fix/m-25042550-mensaje-en-la-frase`; 94 pruebas con modelos simulados). Aceptadas las reglas: si falla el marcador no cambia nada; si falla el juez, se cierra; lo privado, los encargos y lo que solo es de la foto conservan el estilo.
 - **MEDICIÓN PAGADA AUTORIZADA (coordinación, dentro del permiso del fundador):** ideas usadas, ~US$0,55, tope US$0,70, `adc5ce35a3cf824e3`. Listón fijado antes, en cada una de dos pasadas: abren 12 de 16 (5 de 8 sin comas), cero textos equivocados, cero controles cambiados. Si la primera falla, no se paga la segunda. Las 20 nuevas siguen cerradas.
 - Falta: integrar tras el PR de la red, revisar código y UX, 20 ideas, examen. La pregunta al fundador (completo o solo la red) sigue abierta.
+
+**DECISIÓN DEL FUNDADOR (2026-12-23, ~21:07), textual: «arreglo completo sin tope, sobra presupuesto».** Se hace el arreglo completo (marcador, juez y red). Para este arreglo, sus mediciones y su examen ya no rige el tope de US$15 del encargo del `/loop`, aunque el texto que se repite lo siga diciendo. Se anota cada gasto igual, con un freno técnico por corrida para que un error no gaste sin límite.
+- Medición de desarrollo sin el tope de US$0,70; si dos pasadas cumplen, una tercera para ver cuánto varía.
+- 40 ideas nuevas más (`mezcladas-2/`, sin leer): la prueba con frases no vistas pasa de 20 a 60.
