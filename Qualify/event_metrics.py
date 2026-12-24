@@ -29,7 +29,7 @@ from contextvars import ContextVar
 from typing import Any
 
 from qualify_api.runtime_metrics import events
-from qualify_shared.db.pool_metrics import enabled
+from qualify_api.runtime_metrics.monitor import enabled
 
 # Reflex's internals: a renamed one must not stop the app from starting.
 try:
