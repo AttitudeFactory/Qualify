@@ -868,3 +868,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 **22:48 · PR 1105 ABIERTO: «Tu semana» no ofrece programar otra vez lo ya programado** (`9bbce8f1c`, m-25398265 en RESOLVED). Falta CI, fusión y despliegue.
 
 **22:55 · Juez v2 solo** (CAPAESTILO-012, `389d97966`; **US$0,1381 → gasto total US$7,97**): 12 frases internas del negocio × 5. Deja pasar 5 de 60, todas S30 («los lunes compramos la harina», 5 de 5); las otras once, 0 de 55. No es azar del juez: es un hueco con una sola frase conocida. El marcador doble y el juez v3 lo atacan por los dos lados.
+
+**22:50 · Ideas del nuevo examen final:** las escribe un agente nuevo que no conoce el arreglo, en `eval-out/m-25042550/examen-2/ideas.json` (30, mismas proporciones que el examen anterior; sin versionar; NO abrir ni mostrar a quien construye). Sirven también si al final se enciende solo con la red. PR 1105 espera CI.
