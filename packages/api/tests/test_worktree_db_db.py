@@ -76,8 +76,8 @@ class Repo:
         self.git("worktree", "add", "-q", "-b", name, str(path), "main")
         return path
 
-    def start(self, tree: Path, *args: str) -> subprocess.Popen[str]:
-        """`just worktree-db` in `tree`, with no DSN in the shell."""
+    def start(self, tree: Path, *args: str, command: str = "worktree-db") -> subprocess.Popen[str]:
+        """`just <command>` in `tree`, with no DSN in the shell."""
         env = {
             name: value
             for name, value in os.environ.items()
@@ -85,22 +85,30 @@ class Repo:
         }
         env["QUALIFY_LOCAL_DB_PREFIX"] = self.prefix
         return subprocess.Popen(
-            [sys.executable, str(tree / "dev" / "worktree_db.py"), "worktree-db", *args],
+            [sys.executable, str(tree / "dev" / "worktree_db.py"), command, *args],
             env=env,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
         )
 
-    def run(self, tree: Path, *args: str) -> tuple[int, str]:
-        process = self.start(tree, *args)
+    def run(self, tree: Path, *args: str, command: str = "worktree-db") -> tuple[int, str]:
+        process = self.start(tree, *args, command=command)
         output, _ = process.communicate(timeout=600)
         return process.returncode, output
 
     def database(self, tree: Path) -> str:
         code, output = self.run(tree)
         assert code == 0, output
-        return output.rsplit("Base de datos de este worktree: ", 1)[1].strip()
+        lead = "Base de este worktree lista, con las migraciones al día: "
+        return output.rsplit(lead, 1)[1].strip()
+
+    def publish_main(self, message: str) -> None:
+        self.commit(message)
+        self.git("update-ref", "refs/remotes/origin/main", "main")
+
+    def comment(self, database: str) -> dict:
+        return json.loads(self.databases()[database][1] or "")
 
     def databases(self) -> dict[str, tuple[bool, str | None]]:
         """Ours only: name -> (accepts connections, comment)."""
@@ -127,8 +135,8 @@ def _head(tree: Path) -> str:
     return head
 
 
-def _migration(tree: Path, revision: str, statement: str) -> Path:
-    path = tree / "migrations" / "postgres" / "versions" / f"{revision}_test.py"
+def _migration(tree: Path, revision: str, statement: str, label: str = "test") -> Path:
+    path = tree / "migrations" / "postgres" / "versions" / f"{revision}_{label}.py"
     path.write_text(
         "from alembic import op\n"
         f"revision = {revision!r}\ndown_revision = {_head(tree)!r}\n"
@@ -175,7 +183,9 @@ def test_two_worktrees_starting_together_each_get_their_own_database(repo: Repo)
     databases = repo.databases()
     assert set(databases) == {f"{repo.prefix}_template", first, second}
     assert databases[f"{repo.prefix}_template"][0] is False
-    assert json.loads(databases[first][1] or "") == {"worktree": str(one.resolve())}
+    comment = repo.comment(first)
+    assert comment["worktree"] == str(one.resolve())
+    assert "versions/9001_test.py" in comment["hashes"]
 
 
 def test_a_failed_migration_of_the_branch_leaves_no_database(repo: Repo) -> None:
@@ -202,6 +212,7 @@ def test_an_unknown_revision_is_refused_until_asked_to_recreate(repo: Repo) -> N
 
     assert code == 1, output
     assert "9004" in output and "just worktree-db --recrear" in output
+    assert "Para conservar sus datos, vuelve a la rama anterior." in output
     assert repo.revisions(database) == ["9004"]
 
     with psycopg.connect(f"{repo.server}/{database}"):
@@ -211,7 +222,11 @@ def test_an_unknown_revision_is_refused_until_asked_to_recreate(repo: Repo) -> N
 
     code, output = repo.run(tree, "--recrear")
     assert code == 0, output
+    assert f"Borré la base {database} con sus datos. La creo de nuevo." in output
     assert repo.revisions(database) == [main_head]
+
+    code, output = repo.run(tree, command="seed")
+    assert code == 0 and f"Datos de ejemplo cargados en {database}." in output, output
 
     code, output = repo.run(
         tree, "--", "python", "-c", "import os; print(os.environ['QUALIFY_APP_DSN'])"
@@ -219,29 +234,102 @@ def test_an_unknown_revision_is_refused_until_asked_to_recreate(repo: Repo) -> N
     assert code == 0 and output.strip().endswith(f"/{database}"), output
 
 
-# Last: it moves `main` ahead for the rest of the module.
+def test_an_edited_migration_is_refused_and_a_failed_upgrade_says_what_to_do(repo: Repo) -> None:
+    tree = repo.worktree("edited")
+    migration = _migration(tree, "9006", "CREATE TABLE edited_table (id int)")
+    database = repo.database(tree)
+
+    # A database of the previous version has no hashes: it gets them, on its ids alone.
+    repo.sql("postgres", f"""COMMENT ON DATABASE "{database}" IS '{{}}'""")
+    assert repo.database(tree) == database
+    stored = repo.comment(database)["hashes"]
+    assert "versions/9006_test.py" in stored
+
+    original = migration.read_text(encoding="utf-8")
+    migration.write_text(original.replace("(id int)", "(id bigint)"), encoding="utf-8")
+    code, output = repo.run(tree)
+    assert code == 1 and "9006_test.py" in output, output
+    assert repo.comment(database)["hashes"] == stored
+
+    migration.write_text(original, encoding="utf-8")
+    broken = _migration(tree, "9007", "SELECT * FROM no_such_table")
+    code, output = repo.run(tree)
+    assert code == 1, output
+    assert "Corrige el error y repite el comando." in output
+    assert repo.comment(database)["hashes"] == stored
+
+    broken.unlink()
+    migration.write_text(original.replace("edited_table", "other"), encoding="utf-8")
+    _migration(tree, "9007", "SELECT * FROM no_such_table")
+    code, output = repo.run(tree, "--recrear")
+    assert code == 1, output
+    assert "La base anterior ya se borró y la nueva no quedó lista." in output
+    assert database not in repo.databases()
+
+
+def test_a_renumbered_migration_is_refused_and_nothing_is_touched(repo: Repo) -> None:
+    tree = repo.worktree("renumbered")
+    mine = _migration(tree, "9008", "CREATE TABLE mine (id int)", "mine")
+    database = repo.database(tree)
+    # After a rebase: another 9008 arrived, and this branch's one became 9009.
+    mine.unlink()
+    _migration(tree, "9008", "CREATE TABLE theirs (id int)", "theirs")
+    _migration(tree, "9009", "CREATE TABLE mine (id int)", "mine")
+
+    code, output = repo.run(tree)
+
+    assert code == 1 and "9008_mine.py" in output, output
+    assert repo.revisions(database) == ["9008"]
+    assert not repo.has_table(database, "theirs")
+
+
+# Last: they move `main` for the rest of the module.
 def test_behind_main_builds_from_scratch_and_the_template_follows_main(repo: Repo) -> None:
-    old = repo.worktree("behind")
-    before = _head(old)
-    _migration(repo.main, "9005", "CREATE TABLE from_main (id int)")
-    repo.commit("main moves")
-    repo.git("update-ref", "refs/remotes/origin/main", "main")
     template = f"{repo.prefix}_template"
+    old = repo.worktree("behind")
+    twin = repo.worktree("twin")
+    before = _head(old)
     if template not in repo.databases():  # run on its own: the template of the old main
-        repo.git("update-ref", "refs/remotes/origin/main", "main~1")
         repo.database(repo.worktree("warm"))
-        repo.git("update-ref", "refs/remotes/origin/main", "main")
-    heads = json.loads(repo.databases()[template][1] or "")["heads"]
+    stored = repo.comment(template)["hashes"]
+    _migration(repo.main, "9010", "CREATE TABLE from_main (id int)", "theirs")
+    repo.publish_main("main moves")
 
     database = repo.database(old)
 
     assert repo.revisions(database) == [before]
     assert not repo.has_table(database, "from_main")
     assert repo.sql(database, "SELECT count(*) FROM tenants")[0][0] >= 2  # seeded
-    assert json.loads(repo.databases()[template][1] or "")["heads"] == heads
+    assert repo.comment(template)["hashes"] == stored
 
     ahead = repo.database(repo.worktree("ahead"))
 
     assert repo.has_table(ahead, "from_main")
-    assert json.loads(repo.databases()[template][1] or "")["heads"] == ["9005"]
+    assert "versions/9010_theirs.py" in repo.comment(template)["hashes"]
     assert repo.databases()[template][0] is False
+
+    # The same number with another migration: the branch cannot use what has main's.
+    _migration(twin, "9010", "CREATE TABLE from_branch (id int)", "mine")
+    own = repo.database(twin)
+    assert repo.has_table(own, "from_branch") and not repo.has_table(own, "from_main")
+
+
+def test_the_template_is_rebuilt_after_an_edit_and_left_alone_when_ahead(repo: Repo) -> None:
+    template = f"{repo.prefix}_template"
+    migration = _migration(repo.main, "9011", "CREATE TABLE first_shape (id int)")
+    repo.publish_main("9011")
+    repo.database(repo.worktree("shape"))
+    text = migration.read_text(encoding="utf-8")
+    migration.write_text(text.replace("first_shape", "second_shape"), encoding="utf-8")
+    repo.publish_main("9011 edited")
+
+    database = repo.database(repo.worktree("reshaped"))
+
+    assert repo.has_table(database, "second_shape")
+    assert not repo.has_table(database, "first_shape")
+    rebuilt = repo.comment(template)["hashes"]
+
+    repo.git("update-ref", "refs/remotes/origin/main", "main~2")  # an older main here
+    repo.database(repo.worktree("older"))
+
+    assert repo.comment(template)["hashes"] == rebuilt

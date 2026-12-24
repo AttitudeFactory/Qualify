@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 from types import ModuleType
 
+import psycopg
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -96,8 +97,41 @@ def test_only_a_local_server_is_touched(
         module.require_local(dsn)
 
 
-def test_the_module_loads_on_the_old_system_python() -> None:
-    ast.parse(SCRIPT.read_text(encoding="utf-8"), feature_version=(3, 9))
+@pytest.mark.parametrize("script", ["dev/worktree_db.py", "dev/local-app.py", "testing/testdb.py"])
+def test_what_runs_outside_the_venv_loads_on_the_old_system_python(script: str) -> None:
+    ast.parse((ROOT / script).read_text(encoding="utf-8"), feature_version=(3, 9))
+
+
+def test_a_postgres_error_is_a_message_without_the_dsn(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    def fail(*_: object) -> int:
+        raise psycopg.errors.InsufficientPrivilege(
+            "denied for postgresql+psycopg://qualify_owner:dev_only@localhost:5432/x"
+        )
+
+    monkeypatch.setattr(module, "_dispatch", fail)
+
+    assert module.main(["migrate"]) == 1
+    printed = capfd.readouterr().out
+    assert "denied for" in printed
+    assert "dev_only" not in printed
+
+
+def test_a_server_that_is_off_names_the_main_checkout(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(*_: object, **__: object) -> None:
+        raise psycopg.OperationalError("connection refused")
+
+    monkeypatch.setattr(psycopg, "connect", refuse)
+
+    with pytest.raises(module.Refusal) as refusal:
+        module._connect("postgres")
+
+    message = str(refusal.value)
+    assert f"en la carpeta principal: {module.main_checkout()}" in message
+    assert "connection refused" in message
 
 
 # -- the recipes, through the script -------------------------------------------------------
@@ -182,27 +216,53 @@ def test_a_worktree_goes_to_the_venv_python_never_to_uv(checkouts: Checkouts, co
     assert not (checkouts.worktree / ".venv").exists()
 
 
+def _dsn(name: str) -> str:
+    return f"postgresql+psycopg://qualify_owner:secret-{name}@localhost:5432/mine"
+
+
 @posix
 @pytest.mark.parametrize(
-    ("command", "module_args"),
+    ("command", "module_args", "needed"),
     [
-        ("migrate", ["-m", "alembic", "upgrade", "head"]),
-        ("seed", ["-m", "qualify_api.seed"]),
-        ("migrate-down", ["-m", "alembic", "downgrade", "base"]),
+        ("migrate", ["-m", "alembic", "upgrade", "head"], ["QUALIFY_MIGRATION_DSN"]),
+        ("seed", ["-m", "qualify_api.seed"], ["QUALIFY_ADMIN_DSN", "QUALIFY_APP_DSN"]),
+        ("migrate-down", ["-m", "alembic", "downgrade", "base"], ["QUALIFY_MIGRATION_DSN"]),
     ],
 )
-def test_a_worktree_with_a_dsn_in_the_shell_runs_on_it_with_its_own_code(
-    checkouts: Checkouts, command: str, module_args: list[str]
+def test_a_worktree_with_the_dsns_of_the_step_runs_on_them_with_its_own_code(
+    checkouts: Checkouts, command: str, module_args: list[str], needed: list[str]
 ) -> None:
-    mine = "postgresql+psycopg://qualify_owner:dev_only@localhost:5432/mine"
+    mine = {name: _dsn(name) for name in needed}
 
-    result = checkouts.run(checkouts.worktree, command, QUALIFY_MIGRATION_DSN=mine)
+    result = checkouts.run(checkouts.worktree, command, **mine)
 
     assert result.returncode == 0, result.stdout + result.stderr
     [(tool, args, env)] = checkouts.calls()
     assert (tool, args) == ("python", module_args)
-    assert env["QUALIFY_MIGRATION_DSN"] == mine
+    assert {name: env[name] for name in needed} == mine
     assert env["PYTHONPATH"].split(os.pathsep)[0] == str(checkouts.worktree)
+
+
+@posix
+@pytest.mark.parametrize(
+    ("args", "given", "missing"),
+    [
+        (["migrate"], "QUALIFY_APP_DSN", ["QUALIFY_MIGRATION_DSN"]),
+        (["migrate-down"], "QUALIFY_APP_DSN", ["QUALIFY_MIGRATION_DSN"]),
+        (["seed"], "QUALIFY_MIGRATION_DSN", ["QUALIFY_ADMIN_DSN", "QUALIFY_APP_DSN"]),
+        (["seed"], "QUALIFY_ADMIN_DSN", ["QUALIFY_APP_DSN"]),
+        (["worktree-db", "--", "true"], "QUALIFY_APP_DSN", ["QUALIFY_REELS_WORKER_DSN"]),
+    ],
+)
+def test_a_partial_set_of_dsns_runs_nothing(
+    checkouts: Checkouts, args: list[str], given: str, missing: list[str]
+) -> None:
+    result = checkouts.run(checkouts.worktree, *args, **{given: _dsn(given)})
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert all(name in result.stdout for name in missing)
+    assert "secret-" not in result.stdout + result.stderr
+    assert checkouts.calls() == []
 
 
 @posix
@@ -247,6 +307,8 @@ def test_worktree_db_with_a_shell_dsn_creates_nothing(checkouts: Checkouts) -> N
     recreate = checkouts.run(checkouts.worktree, "worktree-db", "--recrear", QUALIFY_APP_DSN=mine)
 
     assert plain.returncode == 0 and "QUALIFY_*_DSN" in plain.stdout
+    assert "No creé ni borré nada." in plain.stdout
+    assert "cut -d= -f1" in plain.stdout
     assert recreate.returncode == 1
     assert checkouts.calls() == []
 

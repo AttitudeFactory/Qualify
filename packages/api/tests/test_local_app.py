@@ -10,6 +10,7 @@ import ast
 import json
 import os
 import random
+import re
 import select
 import shutil
 import signal
@@ -26,6 +27,7 @@ if sys.platform != "win32":
     import fcntl
 
 SCRIPT = Path(__file__).resolve().parents[3] / "dev" / "local-app.py"
+TESTDB = SCRIPT.parents[1] / "testing" / "testdb.py"
 DEADLINE = 30.0
 #: Stand for 3000 and 8000 in the copied script: two suites on one machine must not share
 #: them. Below the ports the system hands out.
@@ -677,11 +679,14 @@ def test_from_a_worktree_the_app_gets_that_worktree_database(start, tmp_path: Pa
     assert sum(key.endswith("_DSN") for key in env) == 9
     assert _ensured(tmp_path) == 1
     assert "Aviso" not in run.output()
+    assert "crea uno con otro correo" in run.output()
 
 
 def test_the_main_checkout_stays_on_the_shared_database(start, tmp_path: Path) -> None:  # noqa: ANN001
-    env = start().ready()["env"]
+    run = start()
+    env = run.ready()["env"]
 
+    assert "otro correo" not in run.output()
     assert not [key for key in env if key.endswith("_DSN")]
     assert _ensured(tmp_path) == 0
 
@@ -709,15 +714,37 @@ def test_ctrl_c_while_the_database_is_created_is_a_cancel(start, tmp_path: Path)
     assert not (worktree / "stub.json").exists()
 
 
-def test_from_a_worktree_with_a_dsn_in_the_shell_nothing_changes(start, tmp_path: Path) -> None:  # noqa: ANN001
-    mine = "postgresql+psycopg://qualify_app:app_dev@localhost:5432/mine"
-    run, main, _ = _worktree(start, tmp_path, FAKE_DB="behind", QUALIFY_APP_DSN=mine)
+def _nine(tmp_path: Path) -> dict[str, str]:
+    names = re.findall(r'^    "(QUALIFY_\w+_DSN)",$', TESTDB.read_text("utf-8"), re.MULTILINE)
+    assert len(names) == 9
+    return {name: "postgresql+psycopg://u:secret@localhost:5432/mine" for name in names}
+
+
+def test_from_a_worktree_with_the_dsns_in_the_shell_nothing_changes(start, tmp_path: Path) -> None:  # noqa: ANN001
+    mine = _nine(tmp_path)
+    run, main, _ = _worktree(start, tmp_path, FAKE_DB="behind", **mine)
 
     env = run.ready()["env"]
     run.process.send_signal(signal.SIGINT)
 
     assert run.exit_code() == 0
-    assert {key: env[key] for key in env if key.endswith("_DSN")} == {"QUALIFY_APP_DSN": mine}
+    assert {key: env[key] for key in env if key.endswith("_DSN")} == mine
     assert _ensured(tmp_path) == 0
     assert "Para prepararla corre `just migrate` (" in run.output()
     assert f"`just down` en la carpeta principal: {main}" in run.output()
+    assert "otro correo" not in run.output()
+
+
+def test_from_a_worktree_a_partial_set_of_dsns_does_not_open_the_app(  # noqa: ANN201
+    start,  # noqa: ANN001
+    tmp_path: Path,
+):
+    mine = _nine(tmp_path)
+    given = {"QUALIFY_APP_DSN": mine.pop("QUALIFY_APP_DSN")}
+    run, _, worktree = _worktree(start, tmp_path, **given)
+
+    assert run.exit_code() != 0
+    assert all(name in run.output() for name in mine)
+    assert "secret" not in run.output()
+    assert not (worktree / "stub.json").exists()
+    assert not (tmp_path / "docker.log").exists()
