@@ -206,6 +206,7 @@ from qualify_api.creative.image_pipeline.style_units import (
     WARNED,
     Group,
     Reading,
+    as_known,
     asks_for_the_photo,
     is_told,
     not_told,
@@ -2286,7 +2287,9 @@ def left_out(
         for g in [reading.groups[i]]
         for part in quoted
     ]
-    return _offers_together(told, _beside_an_offer(reading, unsaid, _clean_names(request)), room)
+    beside = _beside_an_offer(reading, unsaid, _clean_names(request))
+    printed = strings_in(content)
+    return [as_known(one, printed) for one in _offers_together(told, beside, room)]
 
 
 def _beside_an_offer(
@@ -2354,6 +2357,7 @@ def warnings_unsaid(
     readings = [_read_again(words, one) for one in read] or [_read_again(words, None)]
     by_both = any(not reading.unread for reading in readings)
     found: dict[str, dict[str, Any]] = {}
+    subject = {p: g.subject for one in readings for g in one.groups for p in g.parts}
     of_another = False
 
     def add(part: str, typed: bool, unread: bool, more: Mapping[str, Any]) -> None:
@@ -2408,6 +2412,7 @@ def warnings_unsaid(
         for pair in _beside_an_offer(reading, reading.unsaid(printed))
     }
     told = _offers_together(list(found.values()), beside)
+    told = [as_known(one, printed, subject.get(one["text"], ())) for one in told]
     return [*told, *([unreadable] if of_another or words.alike_unread else [])]
 
 
@@ -2492,7 +2497,8 @@ def still_missing(
 ) -> list[dict[str, Any]]:
     """What a changed image still does not say of what it had left out."""
     printed = strings_in(content)
-    return [left for one in missing or () if (left := not_told(one, printed))]
+    left = [left for one in missing or () if (left := not_told(one, printed))]
+    return [as_known(one, printed, ours=False) for one in left]
 
 
 def carried_warnings(

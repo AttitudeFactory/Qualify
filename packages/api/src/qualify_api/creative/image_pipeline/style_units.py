@@ -65,6 +65,7 @@ from qualify_creative.layer_spec.text_rules import (
 
 from qualify_api.creative.image_pipeline.style_check import (
     name_denies,
+    offers_in,
     promises,
     stated_words,
     states_something,
@@ -487,6 +488,72 @@ def not_told(entry: Mapping[str, Any], texts: Iterable[str]) -> dict[str, Any] |
         return None
     said = _affirmed_in(str(one["agreed"]), texts) if one.get("rest") else ""
     return one | ({"image": said} if said else {})
+
+
+#: a number or a month in letters, that may be a figure of the owner's; «un» only for «1»
+_SPOKEN = re.compile(
+    r"\b(?:cero|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|diez|once|doce|trece|catorce|quince"
+    r"|dieci\w+|veint\w+|treinta|cuarenta|cincuenta|sesenta|setenta|ochenta|noventa|cien\w*|mil"
+    r"|mitad|medi[oa]s?|docenas?|doble|triple|primer[oa]?|segund[oa]|tercer[oa]?|enero|febrero"
+    r"|marzo|abril|mayo|junio|julio|agosto|sep?tiembre|octubre|noviembre|diciembre)\b"
+)
+_FIGURES = re.compile(r"\d+(?:[.,\s-]+\d+)*")
+
+
+def _lacks_a_figure(said: str, there: str, spoken: Set[str]) -> bool:
+    """Whether a figure of theirs is surely not in the texts: not in another shape («1.500»,
+    «1500»), at another clock («18:00», «6 p. m.») nor in letters, but for what they wrote so
+    themselves (`spoken`)."""
+    texts = normalise(there)
+    if set(_SPOKEN.findall(texts)) - spoken:
+        return False
+    printed = {int(one) for one in re.findall(r"\d+", there)}
+    printed |= {0} | {hour % 12 for hour in printed if 12 < hour < 24}
+    if re.search(r"\bun[oa]?\b", texts):
+        printed.add(1)
+    digits = re.sub(r"\D", "", there)
+    figures = {
+        int(one)
+        for run in _FIGURES.findall(said)
+        if re.sub(r"\D", "", run) not in digits
+        for one in re.findall(r"\d+", run)
+    }
+    return any(n not in printed and not (12 < n < 24 and n % 12 in printed) for n in figures)
+
+
+def as_known(
+    entry: Mapping[str, Any],
+    texts: Iterable[str],
+    subject: Collection[str] = (),
+    *,
+    ours: bool = True,
+) -> dict[str, Any]:
+    """An entry of what an image leaves out (`not_told`) with `maybe` when nobody knows it for
+    sure: another writer may have said it in other words, and `not_told` only knows the owner's. It
+    is sure when a figure of theirs is not there, or no word that says something of a warning, an
+    offer, an order to us or a sentence that no model read, but those of its `subject`. With the
+    style, a warning is whole or not there at all, and of anything else our texts only say what its
+    words prove; not once the owner writes them (`ours`). `days` is of a piece that never was to
+    have the style."""
+    one = {key: value for key, value in entry.items() if key != "maybe"}
+    proven = ours and not entry.get("todays")
+    warns = entry.get("warning") or entry.get("product")
+    if not entry["text"] or entry.get("days") or (warns and proven):
+        return one
+    said, there = str(entry["text"]), " ".join(texts)
+    if entry.get("rest"):  # what both models say is for the customer or, once it is there, the rest
+        said = " ".join(entry["rest"]) if entry.get("image") else str(entry["agreed"])
+    said = str(entry.get("mixed") or "") or said
+    # of a scene with something else that nobody knows how to part, it may be of the scene
+    spoken = set(_SPOKEN.findall(normalise(str(entry["text"]))))
+    theirs = entry.get("mixed") != "" or entry.get("image")
+    if theirs and _lacks_a_figure(said, there, spoken):
+        return one
+    beside = stated_words(" ".join(subject))
+    known = proven or warns or entry.get("unread") or entry.get("for_us") or offers_in(said)
+    if known and not (stated_words(said) - beside) & stated_words(there):
+        return one
+    return one | {"maybe": True}
 
 
 def told_together(entry: Mapping[str, Any], each: Sequence[str]) -> dict[str, Any]:
@@ -1469,6 +1536,7 @@ __all__ = [
     "WARNED",
     "Group",
     "Reading",
+    "as_known",
     "is_told",
     "not_told",
     "read_units",

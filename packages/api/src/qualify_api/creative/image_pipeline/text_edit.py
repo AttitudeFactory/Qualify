@@ -100,7 +100,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     SAYS_PARAM,
     WARNINGS_PARAM,
 )
-from qualify_api.creative.image_pipeline.style_units import not_told
+from qualify_api.creative.image_pipeline.style_units import as_known, not_told
 from qualify_api.creative.layer_store import (
     OWNER_EDIT,
     TEMPLATE_SOURCE,
@@ -766,7 +766,7 @@ def _compose(
     # a warning that this image did not say, once it does (`style_missed`)
     said = printed_texts(layer.spec, params)
     left = (not_told(one, said) for one in params.pop(LEFT_OUT_PARAM, None) or ())
-    if missing := [one for one in left if one]:
+    if missing := [as_known(one, said, ours=False) for one in left if one]:
         params[LEFT_OUT_PARAM] = missing
     if SAYS_PARAM in params:
         params[SAYS_PARAM] = what_it_says(layer.spec, params)

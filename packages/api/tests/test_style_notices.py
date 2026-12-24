@@ -101,9 +101,12 @@ def test_a_piece_whose_warning_is_not_there_asks_to_check_it() -> None:
         "tu frase «Hoy no / abrimos» está escrita en varios renglones y no sabemos cómo unirla sin "
         "cambiar lo que dice"
     )
-    for code in (style_run.NOTHING_TO_TELL, style_run.NAME_AND_WARNING):
+    for code, check in (
+        (style_run.NOTHING_TO_TELL, "Revisa que la imagen diga lo importante antes de usarla."),
+        (style_run.NAME_AND_WARNING, "Revisa la publicación antes de usarla."),
+    ):
         text = notices.fallback_text(_params(code))
-        assert ". Revisa la publicación antes de usarla. " in text and "Revísala" not in text
+        assert f". {check} " in text and "Revísala" not in text
 
 
 def _detail(*media: dict[str, Any] | None, **over: Any) -> DraftDetail:
@@ -189,7 +192,7 @@ def test_a_piece_that_stays_says_what_to_do(code: str, detail: str, step: str) -
         (
             "nothing_to_tell",
             "",
-            "no encontramos en lo que escribiste nada para contarles a tus clientes",
+            "no supimos qué parte de lo que escribiste es para tus clientes",
         ),
         (
             "name_and_warning",

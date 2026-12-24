@@ -506,7 +506,7 @@ lo que sigue es *(nuestro)*.
 - **El nombre del producto dice qué tiene:** es muy largo, lleva un símbolo, lleva algo que parece una
   dirección web, o no sirve como título («Envío gratis»). Ninguno se cuenta como falta de diseño.
 - **Dos motivos que son de las palabras del dueño:** la advertencia no cabe entera en ninguna receta
-  (`warning_left_out`), o nada de lo que escribió es para un cliente (`nothing_to_tell`). Cada uno tiene
+  (`warning_left_out`), o no se supo qué parte de lo que escribió es para un cliente (`nothing_to_tell`). Cada uno tiene
   su aviso y, como otra versión terminaría igual, ninguno invita a intentarlo de nuevo. Si los modelos no
   pudieron etiquetar sus frases, sí se invita. Aparte, si el nombre del producto habla de lo mismo
   que su advertencia y no caben juntos (`name_and_warning`), se pide acortarla o cambiar el nombre.
@@ -591,7 +591,7 @@ lo que sigue es *(nuestro)*.
   clientes, agrégalo…» (`Group.apart`, `not_told`). Se va con el resto o con la frase entera en la publicación. Una frase que
   niega o limita no se parte así. Si los dos coinciden también en la escena y la imagen dice el dato, no hay aviso:
   la regla 48 del examen lo pide y aquí se incumple a propósito, porque al dueño no le falta nada. Cuando un aviso cita algo suyo, el
-  motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
+  motivo no pide escribirlo mejor la próxima vez: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
 - **Si con el estilo no queda nada de lo que el dueño escribió para sus clientes, sale el diseño de siempre**
@@ -746,6 +746,18 @@ lo que sigue es *(nuestro)*.
   cantidad.
 - **Las propuestas de estilo conservan su revisión** (`revision-estilo-v4`), byte por byte la que pasó
   su examen no visto; las publicaciones y «Cambiar textos» usan la `revision-estilo-v6`.
+- **Un aviso solo dice que falta algo cuando el programa lo sabe** (m-25042550, 2026-12-24; `as_known`). `is_told`
+  compara las palabras del dueño, y quien escribe la imagen de siempre las dice con otras: de las 60 ideas mezcladas
+  del examen, 29 piezas decían que faltaba algo que sí estaba, o que «no encontramos nada» para los clientes. Ahora lo que la
+  imagen puede decir con otras palabras lleva `maybe` y va en un solo recuadro, que las cita todas: «Revisa que la
+  imagen diga lo importante de: «…». Si falta algo para tus clientes, agrégalo al texto de la publicación con «Editar
+  texto».». Se sigue afirmando que falta: (a) si una cifra suya no está, ni escrita de otra forma («1.500» y
+  «1500», «18:00» y «6 p. m.») ni en letras; (b) si es una advertencia, una oferta o una frase que ningún modelo leyó y la
+  imagen no tiene ninguna de sus palabras, sin contar las de la cosa; (c) con el estilo, cualquier advertencia (sale entera o no
+  sale) y cualquier otra frase de la que no hay ninguna palabra. Al cambiar un texto de la imagen se mira otra vez.
+  `nothing_to_tell` ya no dice que «no encontramos nada», sino que no supimos qué parte es para los clientes. **Límites:** una
+  advertencia dicha solo con sinónimos, sin una palabra en común, se da por ausente; las publicaciones guardadas antes conservan su
+  aviso; y el de los días de la imagen (m-25397970), que también sale sin estilo activo, no cambia.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»
   y el panel del Planificador lo dicen con un solo paso siguiente. Tienen frase propia los motivos
   que el dueño puede resolver (no hay diseño, el precio o los datos no caben, falta el logo, el

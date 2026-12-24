@@ -63,7 +63,8 @@ def test_with_nothing_left_for_the_customer_it_is_today_s_design(monkeypatch, te
     assert outcome.failure is None and _generic(outcome)
     assert _missed(outcome) == style_run.FACT_IN_SCENE
     params = outcome.media[0].params
-    assert fallback_text(params) == FACT_NOT_HERE_TEXT
+    # today's writer may have said it in other words: only an offer with no word there is sure
+    assert fallback_text(params) == (FACT_NOT_HERE_TEXT if text == LINEN else FACT_IN_SCENE_TEXT)
     [note] = left_out_notices(outcome.media)  # and what the image does not say, as always
     assert text.split(", ")[-1].removeprefix("y ") in note
     # it is known from the first answer: no other is asked for, and nothing is drawn
@@ -107,10 +108,14 @@ def test_when_today_s_image_says_it_the_notice_is_alone(monkeypatch) -> None:
     request, piece = _idea(LINEN, "Una mesa|", "")
     result, _client = _run(replace(request, scene_words=True), piece, labels=_labels())
     params = style_run.StyleFallback(style_run.FACT_IN_SCENE).params()
-    for said, text in ((printed, FACT_IN_SCENE_TEXT), ("La segunda copa", FACT_NOT_HERE_TEXT)):
+    for said, text, told in (
+        (printed, FACT_IN_SCENE_TEXT, False),
+        ("La segunda copa", FACT_IN_SCENE_TEXT, True),  # it may say it in other words
+        ("Ven a vernos", FACT_NOT_HERE_TEXT, True),
+    ):
         left = warnings_unsaid(words, [result.labels], [said])
         assert fallback_text({**params, LEFT_OUT_PARAM: left}) == text
-        assert bool(left) is (text == FACT_NOT_HERE_TEXT)
+        assert bool(left) is told
 
 
 @pytest.mark.parametrize(
