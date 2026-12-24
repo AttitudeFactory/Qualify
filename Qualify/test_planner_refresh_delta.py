@@ -18,6 +18,7 @@ from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.token import BaseStateToken
 from reflex.istate.proxy import StateProxy
 from reflex.utils import format as rx_format
+from reflex_base.event import EventHandler
 from reflex_base.event.context import EventContext
 
 from . import planner_state
@@ -26,6 +27,7 @@ from .campaign_provider import CampaignOptionVM
 from .planner_provider import WeekData
 from .planner_state import PlannerState
 from .planner_vm import (
+    PLAN_GOALS,
     STEP_LAST,
     STEP_POST,
     CardInput,
@@ -129,6 +131,10 @@ def make_week(statuses: dict[int, str] | None = None, **overrides: Any) -> WeekD
     return replace(data, **overrides)
 
 
+def _handler_name(event: Any) -> str:
+    return getattr(event, "handler", event).fn.__name__
+
+
 class Session:
     """One tab: the real handlers over Reflex's state proxy, recording each emitted delta."""
 
@@ -136,6 +142,7 @@ class Session:
         self.manager = StateManagerMemory()
         self.token = str(uuid4())
         self.deltas: list[dict[str, Any]] = []
+        self.events: list[Any] = []  # what the last handler yielded
 
     async def _emit(self, _token: str, delta: dict[str, Any]) -> None:
         self.deltas.append(delta)
@@ -162,12 +169,21 @@ class Session:
         EventContext.reset(self._reset)
         await self.manager.close()
 
-    async def run(self, handler: Any) -> int:
+    async def run(self, handler: Any, **payload: Any) -> int:
         """Run one background handler; returns the bytes of the deltas it emitted."""
         self.deltas.clear()
-        async for _ in handler.fn(StateProxy(self.state)):
-            pass
+        self.events = [e async for e in handler.fn(StateProxy(self.state), **payload)]
         return sum(len(rx_format.json_dumps(d).encode()) for d in self.deltas)
+
+    async def follow(self, name: str) -> None:
+        """Run the yielded event `name` with the payload it carries, as Reflex would."""
+        (event,) = [e for e in self.events if _handler_name(e) == name]
+        spec = event() if isinstance(event, EventHandler) else event
+        payload = {key._js_expr: value._decode() for key, value in spec.args}
+        await self.run(spec.handler, **payload)
+
+    def yielded(self) -> list[str]:
+        return [_handler_name(e) for e in self.events]
 
     async def load(self) -> int:
         return await self.run(PlannerState.load)
@@ -334,19 +350,39 @@ def scheduled(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 async def _submit(session: Session) -> None:
-    """Confirm the open drawer, then the reload `submit_form` asks for."""
+    """Confirm the open drawer, then run the reload `submit_form` asks for."""
     session.state._get_root_state()._clean()
     await session.run(PlannerState.submit_form)
     assert session.state.form_error == "" and session.state.form_open is False
-    await session.load()
+    await session.follow("load")
 
 
 async def _assign(session: Session) -> None:
     await session.load()
     session.state._open_assign(post_id=_post(100).post_id, day_iso="2099-01-05")
     session.state._add_post(_post(101).post_id)
+    session.state.form_goals = [PLAN_GOALS[0].key]
     session.state._go_to(STEP_LAST)
     await _submit(session)
+
+
+async def _move(session: Session, event_id: str) -> None:
+    await session.load()
+    session.state.detail = EventDetailVM(
+        event_id=event_id,
+        post_id="p20",
+        local_date="2099-01-05",
+        local_time="09:00",
+        connection_id="ig1",
+        destination="post",
+    )
+    session.state.reschedule_from_detail()
+    await _submit(session)
+
+
+def _stale_url(monkeypatch: pytest.MonkeyPatch, **params: str) -> None:
+    """The address a handler and the events it chains still see after the drawer closed."""
+    monkeypatch.setattr(PlannerState, "_url_param", lambda _self, key: params.get(key, ""))
 
 
 def _address(monkeypatch: pytest.MonkeyPatch, flow: str, step: int, target: str = "") -> None:
@@ -374,6 +410,7 @@ async def test_back_after_scheduling_opens_an_empty_drawer(
     session.state.restore_flow()
     assert session.state.form_open and session.state.form_step == STEP_POST
     assert session.state.plan_items == []
+    assert session.state.form_goals == [] and session.state.form_reached == STEP_POST
 
 
 @pytest.mark.usefixtures("scheduled")
@@ -381,19 +418,47 @@ async def test_back_after_a_move_reads_the_event_again(
     session: Session, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     event_id = str(UUID(int=20))
-    await session.load()
-    session.state.detail = EventDetailVM(
-        event_id=event_id,
-        post_id="p20",
-        local_date="2099-01-05",
-        local_time="09:00",
-        connection_id="ig1",
-        destination="post",
-    )
-    session.state.reschedule_from_detail()
-    await _submit(session)
+    await _move(session, event_id)
 
     _address(monkeypatch, "reprogramar", 2, event_id)
     event = session.state.restore_flow()
     assert session.state.form_open is False
     assert "open_reschedule" in str(event) and event_id in str(event)
+
+
+@pytest.mark.usefixtures("scheduled")
+@pytest.mark.parametrize("flow", ["programar", "reprogramar"])
+async def test_the_reload_after_scheduling_does_not_reopen_the_drawer(
+    session: Session, monkeypatch: pytest.MonkeyPatch, flow: str
+) -> None:
+    event_id = str(UUID(int=20))
+    _stale_url(monkeypatch, flujo=flow, objeto=event_id)
+    if flow == "programar":
+        await _assign(session)
+    else:
+        await _move(session, event_id)
+
+    assert "restore_address" not in session.yielded()
+    assert session.state.form_open is False
+
+
+async def test_any_other_load_still_restores_the_address(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _stale_url(monkeypatch, flujo="reprogramar", objeto=str(UUID(int=20)))
+    session.events = [PlannerState.load]  # the bare reference the other handlers yield
+    await session.follow("load")
+    assert "restore_address" in session.yielded()
+
+
+async def test_a_manual_load_clears_the_error_at_once(
+    session: Session, week: dict[str, Any]
+) -> None:
+    week["fail"] = RuntimeError("db down")
+    await session.load()
+    assert session.state.load_error != ""
+
+    del week["fail"]
+    await session.load()
+    first = {key: value for sub in session.deltas[0].values() for key, value in sub.items()}
+    assert first["load_error_rx_state_"] == ""

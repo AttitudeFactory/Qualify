@@ -962,9 +962,10 @@ class PlannerState(rx.State):
             return tenant_uuid(auth.session_tenant_id)
 
     @rx.event(background=True)
-    async def load(self):
-        """Load (or reload) the week currently in `monday_iso` ("" → this week)."""
-        async for update in self._load_week(quiet=False):
+    async def load(self, restore: bool = True):
+        """Load (or reload) the week currently in `monday_iso` ("" → this week). `restore`
+        off: the address still names a flow that just ended, so nothing is reopened."""
+        async for update in self._load_week(quiet=False, restore=restore):
             yield update
 
     @rx.event(background=True)
@@ -994,7 +995,7 @@ class PlannerState(rx.State):
         except Exception as exc:  # noqa: BLE001 — at worst it shows again next week
             logger.warning("planner season dismiss failed: %s", type(exc).__name__)
 
-    async def _load_week(self, *, quiet: bool):
+    async def _load_week(self, *, quiet: bool, restore: bool = True):
         async with self:
             if not quiet:
                 _set_if_changed(self, "loading", True)
@@ -1063,7 +1064,7 @@ class PlannerState(rx.State):
             async with self:
                 address = self._sync_address()
             yield address
-            if self._url_param("ficha") or self._url_param("flujo"):
+            if restore and (self._url_param("ficha") or self._url_param("flujo")):
                 yield PlannerState.restore_address
 
     def _url_param(self, name: str) -> str:
@@ -2646,10 +2647,12 @@ class PlannerState(rx.State):
             self.flow_ready = False
             self.detail_open = False
             goals = [g.label for g in PLAN_GOALS if g.key in self.form_goals]
-            # Spent: kept, the plan is resent on every clock tick and «Atrás» shows it
-            # again; without the event id, a move's address reads the event afresh.
+            # Spent: kept, it is resent every tick and «Adelante» (or «Atrás», if the pop never
+            # ran) shows it again; with no event id, a move's address reads the event afresh.
             self.plan_items = []
             self.form_event_id = ""
+            self.form_goals = []
+            self.form_reached = STEP_POST
             # Jump to the week the first piece lands in, so the operator sees it appear.
             self.monday_iso = rows[0].date
         message = scheduled_message(
@@ -2669,7 +2672,7 @@ class PlannerState(rx.State):
         if self._url_param("flujo") in ("programar", "reprogramar"):
             yield rx.call_script(close_flow_script(self.form_flow_name))
         yield rx.toast.success(message)
-        yield PlannerState.load
+        yield PlannerState.load(False)  # this event's URL still names the closed flow
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now
 
     # -- detail (a side panel, never a modal) -------------------------------------
