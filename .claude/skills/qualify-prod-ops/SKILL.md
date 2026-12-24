@@ -20,7 +20,7 @@ relevant part before acting; this skill holds the rules around it.
 2. **Only the documented paths:** `deploy.yml` (auto per the repo variable `QUALIFY_AUTO_DEPLOY`:
    `merge`, `daily` or manual only), `gh workflow run deploy -f ref=<40-char sha>`, `just deploy`,
    `just env-push`, `just env-stage` followed by a deploy, `just edge-install`, and the remote session's rollback. Never `docker compose`
-   or edit `.env.prod` by hand on the server.
+   (except read-only `qdc`, see "Read-only diagnosis over ssh") or edit `.env.prod` by hand on the server.
 3. **A change that needs the server first** (new env var, edge proxy, volume): announce it to
    the founder and say so in the PR; auto-deploy goes off, the server is prepared, the deploy is
    run by hand, auto-deploy goes back on. Once announced, the agent may execute those steps

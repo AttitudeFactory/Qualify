@@ -61,7 +61,7 @@ The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`
 import the main checkout's code. `UV_PROJECT_ENVIRONMENT=<main checkout>/.venv` is allowed only
 with `uv run --no-sync` or a recipe that already passes it (`ci-lint`, `ci-test`, `e2e`), with the
 same `PYTHONPATH`. **Never `uv sync`, a plain `uv run`, or `just migrate`, `migrate-down`, `seed`,
-`test`, `test-db`, `test-db-reset`, `test-fresh`, `lint`, `fmt` from a worktree:** they sync, which
+`test`, `test-db`, `test-db-reset`, `test-fresh`, `lint`, `fmt`, `dev` or any other recipe without `--no-sync` from a worktree:** they sync, which
 creates a `.venv` there or, with the variable, re-points the shared one to the worktree. Run
 `just up` from the main checkout only: from a worktree it starts a second stack that collides on 5432.
 
