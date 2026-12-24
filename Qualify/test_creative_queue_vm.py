@@ -149,22 +149,48 @@ async def test_cancelling_reads_again_what_approving_and_another_version_use(
 
 
 def test_a_kept_version_says_only_what_was_given_back() -> None:
-    def note(**kw: int | bool) -> str:
-        return queue_vm(cancelled=True, kept_previous=True, **kw).note
+    def note(previews: int, creations: int, **kw: bool) -> str:
+        return queue_vm(
+            cancelled=True,
+            kept_previous=True,
+            refunded_previews=previews,
+            refunded_creations=creations,
+            **kw,
+        ).note
 
-    one = "Cancelamos el cambio. Tu pieza sigue como estaba y te devolvimos la creación."
-    assert note(refunded_previews=0, refunded_creations=1, video=False) == one
-    assert note(refunded_previews=0, refunded_creations=1) == one.replace("pieza", "video")
-    # more than one creation: no quantity is promised
-    for creations in (0, 2, 3):
-        assert note(refunded_previews=0, refunded_creations=creations, video=False) == (
-            "Cancelamos el cambio. Tu pieza sigue como estaba."
-        )
-    assert note(refunded_previews=1, refunded_creations=1, video=False) == (
-        "Cancelamos el cambio. Tu pieza sigue como estaba y te devolvimos la vista previa."
+    start = "Cancelamos el cambio. Tu publicación sigue como estaba"
+    for given, end in {
+        (0, 0): ".",
+        (0, 1): " y te devolvimos la creación.",
+        (0, 3): " y te devolvimos 3 creaciones.",
+        (1, 0): " y te devolvimos la vista previa.",
+        (2, 0): " y te devolvimos 2 vistas previas.",
+        (1, 1): " y te devolvimos la vista previa y la creación.",
+        (2, 1): " y te devolvimos 2 vistas previas y 1 creación.",
+        (1, 3): " y te devolvimos 1 vista previa y 3 creaciones.",
+    }.items():
+        assert note(*given, video=False) == start + end
+    assert note(0, 1) == (
+        "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la creación."
     )
-    change = queue_vm(can_cancel=True, cancels_change=True, video=False)
-    assert (change.button, change.button_line) == (
-        "Cancelar el cambio",
-        "Tu pieza vuelve a como estaba.",
+    assert note(0, 1, video=False, was_approved=True) == (
+        start + " y te devolvimos la creación. Apruébala de nuevo para poder programarla."
     )
+    assert note(1, 0, was_approved=True) == (
+        "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa. "
+        "Apruébalo de nuevo para poder programarlo."
+    )
+
+
+@pytest.mark.parametrize(
+    ("video", "was_approved", "line"),
+    [
+        (False, False, "Tu publicación vuelve a como estaba."),
+        (True, False, "Tu video vuelve a como estaba."),
+        (False, True, "Tu publicación vuelve a como estaba, pero tendrás que aprobarla de nuevo."),
+        (True, True, "Tu video vuelve a como estaba, pero tendrás que aprobarlo de nuevo."),
+    ],
+)
+def test_the_line_under_cancelar_el_cambio(video: bool, was_approved: bool, line: str) -> None:
+    change = queue_vm(can_cancel=True, cancels_change=True, video=video, was_approved=was_approved)
+    assert (change.button, change.button_line) == ("Cancelar el cambio", line)

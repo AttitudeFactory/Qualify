@@ -32,11 +32,15 @@ from uuid import UUID
 
 from qualify_creative.enums import ContentKind
 from qualify_creative.queue_errors import CANCELLED_TEXT
-from qualify_shared.db.session import tenant_session, tenant_unit_of_work
+from qualify_shared.db.session import tenant_unit_of_work
 from sqlalchemy import select, text
 from sqlalchemy.exc import OperationalError
 
-from qualify_api.creative.creations import refund_final_in_session, refund_in_session
+from qualify_api.creative.creations import (
+    PostgresCreationsLedger,
+    refund_final_in_session,
+    refund_in_session,
+)
 from qualify_api.creative.fsm import (
     DRAFTING,
     FAILED,
@@ -75,6 +79,9 @@ class QueueStatus:
     cancels_change: bool = False
     #: Before cancelling: the first creation of a video.
     first_video: bool = False
+    #: With `cancels_change` or `kept_previous`: the version it goes back to was approved
+    #: when the new one was asked, and has to be approved again.
+    was_approved: bool = False
 
 
 _VIDEO_KINDS = frozenset({"clip", "avatar_video", "animated_avatar_video", "shot_video"})
@@ -195,6 +202,8 @@ def _own_version(session: Any, draft: ContentDraft) -> _Scope | None:
     first creation, a part or a loose try."""
     if draft.status != DRAFTING or draft.parent_draft_id is not None or draft.try_key is not None:
         return None
+    if draft.media_purged_at is not None:
+        return None  # its files are gone: there is nothing to go back to
     from qualify_api.creative.service import (  # noqa: PLC0415
         PostgresContentRepository,
         keeps_previous_version,
@@ -280,6 +289,13 @@ class _Cancelled:
     creations: int
 
 
+def _asked_over_an_approval(draft: ContentDraft) -> bool:
+    """The revision being cancelled (or cancelled) was asked over an approved piece:
+    approving pins `approved_revision`, and another version is the next one. It stays in the
+    row, so it reads the same after a reload."""
+    return draft.approved_revision == draft.revision - 1
+
+
 def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
     """For a cancelled revision that kept the piece's version, or of a Clip with AI parts:
     what was given back. None for anything else. Read from the rows, so the screen says the
@@ -305,14 +321,22 @@ def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
                (SELECT bool_and(j.status = 'cancelled') FROM creative_jobs j
                    WHERE j.draft_id = :d AND j.revision = :r AND j.kind <> 'final') AS jobs,
                (SELECT COALESCE(sum(previews), 0) FROM given) AS previews,
-               (SELECT COALESCE(sum(weight), 0) FROM given) AS creations
+               (SELECT COALESCE(sum(weight), 0) FROM given) AS creations,
+               EXISTS (SELECT 1 FROM image_assets a
+                   WHERE a.draft_id = :d AND a.media_type = 'image'
+                     AND a.updated_at > (SELECT max(j.finished_at) FROM creative_jobs j
+                         WHERE j.draft_id = :d AND j.revision = :r
+                           AND j.kind <> 'final')) AS edited
     """),
         {"d": draft.id, "r": draft.revision},
     ).one()
     if not (row.jobs and (kept or row.has_parts)):
         return None
-    # a Clip with AI parts is told by its vistas previas alone
-    return _Cancelled(kept, int(row.previews), 0 if row.has_parts else int(row.creations))
+    if kept and row.edited:
+        # the owner has since changed the words of an image on it: the notice is old news
+        # (as `text_edit` clears a failed version's)
+        return None
+    return _Cancelled(kept, int(row.previews), int(row.creations))
 
 
 def _is_video(session: Any, draft: ContentDraft) -> bool:
@@ -327,18 +351,24 @@ def queue_status(
     load: Mapping[str, Any] | None = None,
 ) -> QueueStatus:
     at = now or datetime.now(UTC)
-    with tenant_session(tenant_id) as session:
+    with tenant_unit_of_work(tenant_id) as session:
         draft = session.get(ContentDraft, draft_id)
         if draft is None:
             return QueueStatus()
         done = _cancelled(session, draft)
         if done is not None:
+            previews, creations = done.previews, done.creations
+            if done.kept:
+                ledger = PostgresCreationsLedger()
+                if ledger.balance(tenant_id=tenant_id, brand_id=draft.brand_id).unlimited:
+                    previews = creations = 0  # no screen of that plan speaks of them
             return QueueStatus(
                 cancelled=True,
                 kept_previous=done.kept,
-                refunded_previews=done.previews,
-                refunded_creations=done.creations,
+                refunded_previews=previews,
+                refunded_creations=creations,
                 video=_is_video(session, draft),
+                was_approved=done.kept and _asked_over_an_approval(draft),
             )
         jobs = _jobs(session, draft)
         if not jobs:
@@ -350,6 +380,7 @@ def queue_status(
         can_cancel = available and allowed
         cancels_change = can_cancel and scope is not None and scope.made
         video = not cancels_change or _is_video(session, draft)
+        was_approved = cancels_change and _asked_over_an_approval(draft)
         first_video = (
             can_cancel
             and draft.status == DRAFTING  # not a queued 1080p final
@@ -392,6 +423,7 @@ def queue_status(
         video=video,
         cancels_change=cancels_change,
         first_video=first_video,
+        was_approved=was_approved,
     )
 
 
@@ -420,10 +452,12 @@ def _restore_version(
         part.status = apply_transition(part.status, DraftTrigger.GENERATE_OK)
         part.failure_reason = part.failure_detail = None
         version = session.get(PieceVersion, part.active_version_id)
+        part.pipeline_version = version.pipeline_version
         if version.brief_id is not None:
             part.brief_id = version.brief_id
     draft.status = apply_transition(draft.status, DraftTrigger.GENERATE_OK)
     draft.failure_reason = draft.failure_detail = None
+    draft.pipeline_version = session.get(PieceVersion, draft.active_version_id).pipeline_version
     session.flush()
     repo = PostgresContentRepository()
     brief = repo.get_brief(tenant_id=tenant_id, brief_id=draft.brief_id)

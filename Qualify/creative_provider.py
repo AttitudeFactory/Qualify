@@ -1654,6 +1654,7 @@ def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
         video=status.video,
         cancels_change=status.cancels_change,
         first_video=status.first_video,
+        was_approved=status.was_approved,
     )
 
 

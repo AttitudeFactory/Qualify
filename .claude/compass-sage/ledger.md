@@ -293,3 +293,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-24 | general-purpose | review (Opus) | m-25400724 review of «Cancelar» on a Clip with AI parts | 0 blocker, 1 should-fix, 5 nit | model=opus |
 | 2026-12-24 | ux-designer | qualify-ux | m-25400724 UX review of the cancel screen | 8 suggestions | model=opus |
 | 2026-12-24 | programador | qualify-context, qualify-dev-env, qualify-copy-es | «Cancelar» over a new version gives the previous one back instead of failing the piece (m-25406928) | success | reproduced first on clip, avatar video, image and gallery; no migration |
+| 2026-12-24 | general-purpose | review (Opus) | m-25406928 review of «Cancelar» keeping the version | 1 blocker, 4 nit | model=opus |
+| 2026-12-24 | ux-designer | qualify-ux | m-25406928 UX review of the cancel notices | 6 suggestions | model=opus |

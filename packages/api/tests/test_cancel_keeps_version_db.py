@@ -5,6 +5,7 @@ and RLS; no vendor is called and no worker runs."""
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from threading import Barrier
 from typing import Any
@@ -21,8 +22,10 @@ from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
 from qualify_api.creative import versions
 from qualify_api.creative.clip_avatar import ClipAvatarService
+from qualify_api.creative.creations import PostgresCreationsLedger
 from qualify_api.creative.queue_visibility import (
     QueueCancellationUnavailable,
+    QueueStatus,
     cancel_queued,
     queue_status,
 )
@@ -347,3 +350,86 @@ def test_a_part_of_a_video_by_parts_is_as_before(
     assert before.can_cancel and not before.cancels_change and not before.first_video
     assert cancel_queued(tenant_id=tenant, draft_id=draft)
     assert _state(tenant, draft)[0][0] == "failed"
+
+
+@pytest.mark.parametrize("approved", [False, True], ids=["never_approved", "approved"])
+def test_it_says_whether_it_has_to_be_approved_again(
+    monkeypatch: pytest.MonkeyPatch, approved: bool
+) -> None:
+    world, draft, variant = _piece(monkeypatch, "static_flyer")
+    tenant = world["tenant"]
+    approve = dict(tenant_id=tenant, draft_id=draft, variant_id=variant, user_id=world["user"])
+    if approved:
+        world["content"].approve(**approve)
+    _another(world, draft)
+    assert _status(tenant, draft).was_approved is approved
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    assert _status(tenant, draft).was_approved is approved  # read again, as after a reload
+    # asked again while it waits to be approved: it was not approved this time
+    _another(world, draft)
+    assert not _status(tenant, draft).was_approved
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    assert not _status(tenant, draft).was_approved
+
+
+def test_the_notice_is_gone_once_the_words_of_an_image_are_changed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, _ = _piece(monkeypatch, "static_flyer")
+    tenant = world["tenant"]
+    _another(world, draft)
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    assert _status(tenant, draft).cancelled
+    with tenant_session(tenant) as session:  # as `text_edit` saves the new words
+        session.execute(
+            text("UPDATE image_assets SET updated_at = :now WHERE draft_id = :d"),
+            {"now": datetime.now(UTC), "d": draft},
+        )
+    assert _status(tenant, draft) == QueueStatus()
+
+
+def test_a_plan_without_a_limit_is_told_of_nothing_given_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, _ = _piece(monkeypatch, "static_flyer")
+    tenant = world["tenant"]
+    _another(world, draft)
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    assert _status(tenant, draft).refunded_creations == 1
+    balance = PostgresCreationsLedger.balance
+    monkeypatch.setattr(
+        PostgresCreationsLedger,
+        "balance",
+        lambda self, **kw: replace(balance(self, **kw), unlimited=True),
+    )
+    status = _status(tenant, draft)
+    assert status.kept_previous
+    assert (status.refunded_previews, status.refunded_creations) == (0, 0)
+
+
+def test_the_pipeline_stamp_of_the_version_comes_back(monkeypatch: pytest.MonkeyPatch) -> None:
+    world, draft, _ = _piece(monkeypatch, "static_flyer")
+    tenant = world["tenant"]
+    stamp = "SELECT pipeline_version FROM content_drafts WHERE id = :d"
+    before = _scalar(tenant, stamp, d=draft)
+    _another(world, draft)
+    with tenant_session(tenant) as session:  # a newer pipeline stamped the new version
+        session.execute(
+            text("UPDATE content_drafts SET pipeline_version = 'newer' WHERE id = :d"),
+            {"d": draft},
+        )
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    assert _scalar(tenant, stamp, d=draft) == before
+
+
+def test_a_piece_whose_files_were_purged_has_nothing_to_go_back_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, _ = _piece(monkeypatch, "static_flyer")
+    tenant = world["tenant"]
+    _another(world, draft)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET media_purged_at = now() WHERE id = :d"), {"d": draft}
+        )
+    assert not _status(tenant, draft).cancels_change

@@ -1209,19 +1209,41 @@ class QueueVM:
     button_line: str = ""
 
 
+def _given_back(previews: int, creations: int) -> str:
+    """The end of a kept version's notice: only what really came back (m-25406928)."""
+    if not (previews or creations):
+        return ""
+    if previews == 1 and creations == 1:
+        said = "la vista previa y la creación"
+    elif previews and creations:
+        said = (
+            f"{previews} {'vista previa' if previews == 1 else 'vistas previas'} y "
+            f"{creations} {'creación' if creations == 1 else 'creaciones'}"
+        )
+    elif previews:
+        said = "la vista previa" if previews == 1 else f"{previews} vistas previas"
+    else:
+        said = "la creación" if creations == 1 else f"{creations} creaciones"
+    return f" y te devolvimos {said}"
+
+
 def _cancelled_note(
-    kept_previous: bool, refunded_previews: int | None, refunded_creations: int, subject: str
+    kept_previous: bool,
+    refunded_previews: int | None,
+    refunded_creations: int,
+    video: bool,
+    was_approved: bool,
 ) -> str:
     """What a cancel did, by what it really gave back (m-25400724)."""
     if kept_previous:
-        kept = f"Cancelamos el cambio. {subject} sigue como estaba"
-        if refunded_previews and refunded_previews > 1:
-            return f"{kept} y te devolvimos {refunded_previews} vistas previas."
-        if refunded_previews:
-            return f"{kept} y te devolvimos la vista previa."
-        if refunded_creations == 1:
-            return f"{kept} y te devolvimos la creación."
-        return f"{kept}."
+        subject = "Tu video" if video else "Tu publicación"
+        given = _given_back(refunded_previews or 0, refunded_creations)
+        note = f"Cancelamos el cambio. {subject} sigue como estaba{given}."
+        if not was_approved:
+            return note
+        if video:
+            return f"{note} Apruébalo de nuevo para poder programarlo."
+        return f"{note} Apruébala de nuevo para poder programarla."
     if refunded_previews == 1:
         return "Cancelamos tu video. Te devolvimos la vista previa."
     if refunded_previews:
@@ -1243,17 +1265,23 @@ def queue_vm(
     video: bool = True,
     cancels_change: bool = False,
     first_video: bool = False,
+    was_approved: bool = False,
 ) -> QueueVM:
     note = ""
-    subject = "Tu video" if video else "Tu pieza"
     if cancelled:
-        note = _cancelled_note(kept_previous, refunded_previews, refunded_creations, subject)
+        note = _cancelled_note(
+            kept_previous, refunded_previews, refunded_creations, video, was_approved
+        )
     elif queued and estimated_minutes is not None and estimated_minutes >= 1:
         end = "1 minuto" if estimated_minutes == 1 else f"unos {estimated_minutes} minutos"
         note = f"Tu video está en fila. Estará listo en {end}."
     button, button_line = "Cancelar", ""
     if cancels_change:
+        subject = "Tu video" if video else "Tu publicación"
         button, button_line = "Cancelar el cambio", f"{subject} vuelve a como estaba."
+        if was_approved:
+            again = "aprobarlo" if video else "aprobarla"
+            button_line = f"{subject} vuelve a como estaba, pero tendrás que {again} de nuevo."
     elif first_video:
         button = "Cancelar este video"
     label = "En fila" if queued and note else ""
