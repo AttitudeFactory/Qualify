@@ -31,8 +31,8 @@ Append `.md` to a page URL (without the trailing slash) for plain Markdown;
 ## Running it here
 
 `uv` only, never `pip`. Setup, `.env` flags and venv traps: `qualify-dev-env` and «Primer día» in
-`docs/reglas-desarrollo.md`. Read them before the first start: without
-`QUALIFY_CALENDAR_WORKER=off` the local app publishes for real.
+`docs/reglas-desarrollo.md`. Read them before the first start. The embedded calendar worker is
+off by default; `QUALIFY_CALENDAR_WORKER=embedded` makes the local app publish for real.
 
 - Start: `uv run --no-sync reflex run` (after `just dev`). `.claude/launch.json` has the ports
   and `PYTHONPATH`, including the worktree variant that borrows the main checkout's venv.
