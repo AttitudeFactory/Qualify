@@ -786,7 +786,7 @@ def test_the_provider_says_when_a_part_is_made_again(
     repo = SimpleNamespace(get_draft=lambda **_k: clip, get_brief=lambda **_k: None)
     monkeypatch.setattr(creative_provider, "_plain_repository", lambda: repo)
     monkeypatch.setattr(creative_provider, "_plain_parts", lambda: None)
-    monkeypatch.setattr(creative_provider, "draft_queue", lambda *_a: SimpleNamespace(queued=False))
+    monkeypatch.setattr(creative_provider, "draft_queued", lambda *_a: False)
     read = creative_provider.clip_parts_wait_read(_TENANT, _CLIP)
     assert read is not None and read.redoing is expected
 
@@ -1030,6 +1030,19 @@ def test_a_new_choice_waits_for_the_old_upload_to_free_the_controller(
 def test_a_refused_file_sends_its_name_and_codes_only(monkeypatch: pytest.MonkeyPatch) -> None:
     sent = str(format.format_event(_zone(monkeypatch)["on_drop_rejected"]))
     assert "r.file?.name ?? r.file?.path" in sent and "({code: e.code})" in sent
+
+
+def test_the_refusal_is_sent_after_the_upload_left(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert _zone(monkeypatch)["on_drop_rejected"].event_actions == {"debounce": 50}
+
+
+def test_only_refused_files_still_say_why(world: _World) -> None:
+    state = _opened()
+    ClipMadeEditState.begin_upload.fn(state, [])
+    ClipMadeEditState.reject_photos.fn(
+        state, [{"file": {"name": "mala.gif"}, "errors": [{"code": "file-invalid-type"}]}]
+    )
+    assert "mala.gif" in state.rejected_note and not state.uploading
 
 
 def test_what_the_new_way_leaves_out_is_said_above_the_buttons_and_read_with_them() -> None:

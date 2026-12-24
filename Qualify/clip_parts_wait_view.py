@@ -235,7 +235,9 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
                 state.begin_upload(picked_files()),
                 state.upload_photos(rx.upload_files(upload_id=upload_id), picked_files()),
             ],
-            on_drop_rejected=state.reject_photos(rejected_files()),
+            # late on purpose: it arrives with `on_drop`, and an event sent at once drains the
+            # queue while `cancel_and_free` waits, so the upload goes before the controller is free
+            on_drop_rejected=state.reject_photos(rejected_files()).debounce(50),
             variant="bare",
         ),
         # one live region, always mounted: only its words change

@@ -1028,7 +1028,7 @@ class _Clip:
 
         monkeypatch.setattr(provider, "_part_briefs", part_briefs)
         monkeypatch.setattr(provider, "extend_available", lambda: True)
-        monkeypatch.setattr(provider, "draft_queue", lambda *_a: SimpleNamespace(queued=True))
+        monkeypatch.setattr(provider, "draft_queued", lambda *_a: True)
         monkeypatch.setattr(provider, "_business_time", lambda _t, when: when)
         monkeypatch.setattr(
             provider, "creations_balance", lambda *_a: (0, 0, "1 de enero", 0, 0, 4, 30, ())

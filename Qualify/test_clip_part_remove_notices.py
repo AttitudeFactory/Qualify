@@ -6,7 +6,6 @@ server asks for it; `test_clip_ai_part_remove_follower_db.py` proves it happens.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -73,7 +72,7 @@ def _screen(monkeypatch: pytest.MonkeyPatch, world: World, clip_id: UUID) -> lis
             r.id: _brief_of(world, r.id) for r in rows if not r.removed
         },
         "_mode_options": lambda *_: (),
-        "draft_queue": lambda *_: SimpleNamespace(queued=False),
+        "draft_queued": lambda *_: False,
         "_previews_left": lambda *_: None,
         "_business_time": lambda _t, when: when,
         "_avatar_pending": lambda *_: False,

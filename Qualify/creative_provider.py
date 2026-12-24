@@ -1628,10 +1628,19 @@ def draft_detail(tenant_id: UUID, draft_id: UUID) -> DraftVM | None:
     return dataclasses.replace(vm, queue=queue)
 
 
+def _queue_dispatch() -> bool:
+    return os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "inline").strip().lower() == "queue"
+
+
+def draft_queued(tenant_id: UUID, draft_id: UUID) -> bool:
+    """Only whether the piece waits in line: what a read of each part of a Clip needs."""
+    return _queue_dispatch() and queue_status(tenant_id=tenant_id, draft_id=draft_id).queued
+
+
 def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
     from .creative_vm import queue_vm  # noqa: PLC0415
 
-    if os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "inline").strip().lower() != "queue":
+    if not _queue_dispatch():
         return queue_vm()
     status = queue_status(tenant_id=tenant_id, draft_id=draft_id)
     return queue_vm(
@@ -1645,7 +1654,8 @@ def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
 def _making_ai_parts(tenant_id: UUID, draft_id: UUID) -> bool:
     """m-25026640: a Clip being made with AI parts offers no «Cancelar». It would cancel only
     the Clip's own job: a made video would be left as cancelled and the parts still queued,
-    and charged."""
+    and charged. It does not read the AI parts switch, on purpose: the Clips that already have
+    parts need this with it off too."""
     from qualify_api.creative.clip_ai_parts import part_state  # noqa: PLC0415
     from qualify_api.creative.fsm import DRAFTING  # noqa: PLC0415
 
@@ -2616,7 +2626,7 @@ def clip_parts_wait_read(tenant_id: UUID, clip_id: UUID) -> ClipPartsWait | None
                 p.slot,
                 p.mode,
                 p.state,
-                queued=p.state == "creating" and draft_queue(tenant_id, p.part_id).queued,
+                queued=p.state == "creating" and draft_queued(tenant_id, p.part_id),
                 owner_text=p.owner_text or "",
                 actions=p.actions,
                 notice_text=p.notice_text or "",
