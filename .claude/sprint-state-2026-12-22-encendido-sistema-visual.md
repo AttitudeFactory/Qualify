@@ -1020,3 +1020,4 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Lector modelo (opus, nuevo) leyendo a ciegas `scratchpad/lectura-x/`; al volver, copiar su CSV junto a la corrida. NO contarle a Herwin sus marcas antes de que él termine.
 - Página enviada a Herwin: `examen-2/corrida/solo-si-conoce-los-disenos/revision.html` (solo palabras; ya conoce los diseños). Devuelve un código que empieza por «examen».
 - Después: `PRODUCTO=5c7b61999 sh eval-out/m-25042550/examen-2/correr.sh --resultado --modelo <csv> --persona <txt>`. La clave sigue sin abrir.
+- Lector modelo terminó: 50 filas completas, guardadas en `examen-2/corrida/modelo-hecha.csv` (solo lectura, sha256 `89e04d80c477f69a…`), sin que coordinación mire las marcas. **Todo lo que falta espera las respuestas de Herwin; ciclo detenido.**
