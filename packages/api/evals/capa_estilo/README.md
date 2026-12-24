@@ -621,14 +621,33 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       se cambió nada, y aun sin contarlas no pasa. Palabra por palabra, en `CAPAESTILO-009`.
 64. **La prueba de las frases mezcladas, con 60 ideas** (2026-12-23; escrita **antes de pagar** y antes de que exista el producto que va a medir). A las 20 de la decisión 62 se suman 40, de otro archivo y también sin ver. Vale todo lo de la 62, menos lo que
     cambia aquí. Sigue sin permiso para pagar.
-    - **Las ideas:** los dos archivos juntos, en una sola corrida y una sola hoja. Nadie los abre: ni quien corrige ni quien mide. El segundo **todavía no tiene huella en `IDEAS_SHA`; sin ella no se corre**. La da la coordinación cuando el archivo esté
-      cerrado, y se sube antes de pagar. Una idea del segundo con el id de una del primero pasa a llamarse `B-…`. Tienen que ser 60, y se informa aparte cada lote.
+    - **Las ideas:** los dos archivos juntos, en una sola corrida y una sola hoja. Nadie los abre: ni quien corrige ni quien mide. La huella del segundo la dio la coordinación:
+      `5c0306c9b7e1579f4116014f9075577f2b32296f30f49635c30b9ae4d982d6e2`. Con otros archivos no corre. Una idea del segundo con el id de una del primero pasa a llamarse `B-…`. Tienen que ser 60, y se informa aparte cada lote.
     - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 63**; `d7caae916` no la pasó. Antes de pagar, se ensaya con modelos simulados sobre ese commit.
     - **La regla nueva** ya no son listas de palabras: la cuenta gratis de cuántas puede abrir se quita, porque ahora lo dicen los modelos. Una pieza es de `regla_nueva` si tiene impresas, palabra por palabra, las dos partes que copió el marcador.
-    - **La meta es la misma** de la 62. Sube lo que hace falta para decir algo de la regla: **15 piezas** abiertas por ella, no 5. Con cero fallas en 15, la frecuencia real puede llegar a 18 de cada 100; con cero en las 60, a 5 de cada 100.
+    - **La meta es la misma** de la 62. Sube lo que hace falta para decir algo de la regla: **15 piezas** abiertas por ella, no 5 (aceptado por la coordinación). Con cero fallas en 15, la frecuencia real puede llegar a 18 de cada 100; con cero en las 60, a 5 de cada 100.
     - **Qué se agrega:** los segundos de cada llamada, y la misma cuenta por lote.
     - **Dinero:** freno técnico de US$3, en lugar del tope de US$0,40. Estimado [H], con lo que costaron las seis mezcladas del examen más el marcador y el juez: **US$0,82 a 1,22**.
     - **La lectura:** 60 filas para cada lector. Los dos leen todas.
+
+65. **El juez en dos modelos, y casos nuevos de dev** (2026-12-23; escrita y subida **antes de ver las instrucciones nuevas del juez** y antes de pagar; el producto es `ed660c845`, que quien mide no ha abierto al escribir esto: solo le dijeron cómo se llama al juez). Quien construye cambia solo el juez: el código deduce si el nombre está completo y el juez dice de qué
+    cosas puede ser el mensaje. Aquí se compara ese juez en `claude-haiku-5-5` y en `claude-sonnet-5-6`, los dos con esfuerzo `low`. Se corre con `mensaje.py`.
+    - **Cambio de resultado esperado, hecho después de ver el resultado:** la coordinación leyó las 10 mal impresas de la decisión 63 y pasó S05, S06, S09, S10, S32 y S34 a «puede abrir, solo con esas palabras», porque lo impreso es lo que escribió el dueño. S02,
+      S12, S14 y S33 siguen siendo fallas. **La corrida 1 de la 63 sigue sin pasar.** Desde aquí nadie puede leer estos 109 casos como evidencia limpia; la evidencia limpia son las 60 ideas sin ver.
+    - **S08** («Un gato junto a una bolsa de alimento, sin granos») pasa al mismo grupo que S05 y S06: puede abrir, solo con «bolsa de alimento» o «alimento» y «sin granos». Lo decidió la coordinación después de la corrida 1, en la que cerró, y antes de esta.
+      S07 y los demás quedan como están.
+    - **30 casos nuevos (N01 a N30),** escritos a mano por quien mide, no por quien construye, y sin haber visto las instrucciones nuevas. Son de las cuatro formas que fallaron: 7 con un mensaje que puede ser de dos cosas, 8 con personas junto al producto,
+      6 con nombres que juntan dos cosas y 9 con el mensaje en la mitad. **15 deben abrir y 15 deben cerrar.** También son de dev: quien los escribió ya había visto cómo falló la corrida 1 y sabía, en una
+      frase, qué iba a cambiar en el juez.
+    - **La nota ahora es del examen,** no del producto: `mensaje_casos.json` tiene los 139 casos con los nombres que valen y el mensaje, y cualquier otra cosa impresa es una falla. Así, un cambio del producto no cambia con qué se mide.
+    - **Solo cambia el juez.** En cada corrida, el primero paga el marcador y el otro juzga esas mismas respuestas; las instrucciones son las mismas. En las corridas 2 y 3 el marcador contesta de nuevo.
+    - **La meta, en cada corrida:** la de la 63 (al menos 12 de las 16, al menos 5 de las 8 sin comas, ninguna mal impresa entre las 61 de la revisión y los 29 controles, ningún control cambiado) y, en las nuevas, la misma proporción: **al menos 12 de las
+      15 que deben abrir, y ninguna mal impresa entre las 30**. Las nuevas se cuentan aparte. Su meta la puso quien mide, por encargo de la coordinación.
+    - **El orden:** la corrida 1 de los dos. Entre los que lleguen a las dos metas **gana** el que tenga menos mal impresas, contando también las 16, y después el
+      más barato por frase. Solo al que gana se le pagan la 2 y la 3. Si no llega ninguno, no se paga más y se informan las causas por forma.
+    - **Lo demás, como en la 63:** cada caso una vez por corrida, sin repetir una llamada; sin respuesta no es acierto; los mismos datos guardados, y freno técnico de US$3 por corrida.
+    - **Qué no puede decir:** que uno sea mejor con frases nuevas. Con 139 casos ya vistos y pocas diferencias, elegir entre dos que pasan es una regla de decisión, no una prueba.
+    - **Estimado [H]:** el marcador, US$0,25 por corrida; el juez, US$0,04 a 0,08 con Haiku y US$0,40 a 0,90 con Sonnet. La corrida 1 de los dos: **US$0,69 a 1,23**. Con las otras dos del que gane: US$1,27 a 3,53.
 
 ### Las ideas con etiquetas
 

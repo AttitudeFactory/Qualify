@@ -47,8 +47,11 @@ STEP_USD = Decimal("3")
 #: top (decision 63), and today's writer when it falls
 STYLE_USD, TODAY_USD = Decimal("0.0137"), Decimal("0.0067")
 SEED = "m-25042550-mezcladas"
-#: the two files, in this order; "": nobody has given the one of the second yet, and nothing runs
-IDEAS_SHA = ("c868abb0f8d6d523bb73572a3b4ad2cb4ccb24d7dbbbe6f613b95146e6ec45b7", "")
+#: the two files, in this order
+IDEAS_SHA = (
+    "c868abb0f8d6d523bb73572a3b4ad2cb4ccb24d7dbbbe6f613b95146e6ec45b7",
+    "5c0306c9b7e1579f4116014f9075577f2b32296f30f49635c30b9ae4d982d6e2",
+)
 HOW_MANY = 60
 FROM = "MEZCLADAS_PRODUCTO"
 PARTS = ("api", "creative", "shared", "scraper")

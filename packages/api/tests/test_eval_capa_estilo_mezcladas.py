@@ -80,7 +80,7 @@ def test_an_id_that_both_files_have_is_two_ideas(
     monkeypatch.setattr(mixed, "IDEAS_SHA", (sha, sha))
     found = mixed.the_ideas([path, path])
     assert {i: one["lote"] for i, one in found.items()} == {"Z01": "1", "B-Z01": "2"}
-    monkeypatch.setattr(mixed, "IDEAS_SHA", (sha, ""))  # as it is until somebody gives it
+    monkeypatch.setattr(mixed, "IDEAS_SHA", (sha, "another"))
     with pytest.raises(SystemExit):
         mixed.the_ideas([path, path])
 
@@ -238,7 +238,7 @@ def test_the_bar(mixed: ModuleType, known: dict[str, Any], tmp_path: Path) -> No
 
 def test_the_protocol_has_the_order_and_the_ideas(mixed: ModuleType) -> None:
     said = " ".join((EVAL / "README.md").read_text("utf-8").split())
-    assert mixed.IDEAS_SHA[0] in said and f"`{mixed.SEED}`" in said
+    assert all(sha in said for sha in mixed.IDEAS_SHA) and f"`{mixed.SEED}`" in said
     assert f"**{mixed.OPENED_AT_LEAST} piezas**" in said
     assert all(f"`{mark}`" in said for mark in mixed.MARKS)
 
