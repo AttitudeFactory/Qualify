@@ -17,6 +17,7 @@ from qualify_api.tenancy.models import TenantMember
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select
 
+from .creative_provider import clip_final_video
 from .creative_vm import previews_short_text, renewal_day_label
 from .final_review_vm import (
     FinalPanelVM,
@@ -94,6 +95,11 @@ def load_final_panel(
         else ""
     )
     hour = time_label_12h(earliest) if earliest else ""
+    # an approved Clip with AI children: the server's own state and words, over the
+    # draft summary (which does not know that block)
+    clip = clip_final_video(tenant_id, piece_id, params, approved=status == "approved")
+    if clip is not None:
+        state = clip.state
     badge, tone, note = final_state(
         state,
         nightly=nightly,
@@ -102,6 +108,8 @@ def load_final_panel(
         expired=expired,
         hour=hour,
     )
+    if clip is not None:
+        badge, tone, note = clip.badge, clip.tone, clip.note
     manifest: tuple[FinalIdentity, ...] = ()
     if state in {"final_ready", "final"} and approver:
         manifest = service.review_final(tenant_id=tenant_id, draft_id=piece_id, user_id=user_id)
@@ -141,11 +149,17 @@ def load_final_panel(
         videos=videos,
         date_note=date_note,
         can_confirm=bool(manifest) and state == "final_ready" and not expired,
-        can_retry=state == "failed"
-        and approver
-        and any(
-            final_retryable(draft_state(param), at.timestamp(), approved=True) for param in params
+        can_retry=approver
+        and (
+            clip.can_retry
+            if clip is not None
+            else state == "failed"
+            and any(
+                final_retryable(draft_state(param), at.timestamp(), approved=True)
+                for param in params
+            )
         ),
+        failed_parts=clip.failed_parts if clip is not None else "",
         can_another=can_another,
         another_note=(
             another_version_use(

@@ -50,6 +50,8 @@ class FinalPanelVM:
     next_count: int = 0
     next_label: str = ""
     other_version_pending: str = ""
+    #: «No salió: parte con IA 2.», under a Clip's final failure ("" = nothing to name).
+    failed_parts: str = ""
 
 
 def final_state(

@@ -36,6 +36,7 @@ def final_review_panel() -> rx.Component:
                     tone_badge(p.badge, "neutral"),
                 ),
                 rx.cond(p.state != "other_version", rx.text(p.note, size="2")),
+                rx.cond(p.failed_parts != "", rx.text(p.failed_parts, size="2")),
                 rx.text(p.date_note, size="2", weight="medium"),
                 rx.foreach(
                     p.videos,

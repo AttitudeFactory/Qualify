@@ -166,11 +166,13 @@ from .catalog_vm import (
 )
 from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
+    CLIP_FINAL_POLL_WINDOW_SECONDS,
     FINAL_POLL_WINDOW_SECONDS,
     TRIM_CAP,
     TRIM_MOVED,
     TRIM_OTHER,
     TRIM_UNSAVED_TEXT,
+    ClipApprovalFacts,
     ClipPlacementRead,
     PartsPreviewsShort,
     TrimOutcome,
@@ -188,6 +190,7 @@ from .creative_provider import (
     cancel_draft_queue,
     catalog_products,
     clip_ai_parts_read,
+    clip_approval_facts,
     clip_avatar_kinds,
     clip_avatar_reads,
     clip_part_new_failure,
@@ -1495,8 +1498,12 @@ _POLL_CAP_SECONDS = 5.0
 _POLL_BUDGET_SECONDS = 300.0
 #: m-24820142: a 1080p final is polled every few seconds, until it is settled or turns
 #: retryable (`creative_provider.FINAL_POLL_WINDOW_SECONDS`: past the stale threshold).
+#: A Clip's finals take longer (`CLIP_FINAL_POLL_WINDOW_SECONDS`), watched less often
+#: after the first window.
 _FINAL_POLL_SECONDS = 5.0
 _FINAL_POLL_BUDGET_SECONDS = float(FINAL_POLL_WINDOW_SECONDS)
+_CLIP_FINAL_POLL_BUDGET_SECONDS = float(CLIP_FINAL_POLL_WINDOW_SECONDS)
+_CLIP_FINAL_POLL_SLOW_SECONDS = 30.0
 
 #: The generation stages the progress indicator names (§6.4: a real per-stage
 #: indicator, not a blind spinner). The MVP pipeline generates copy, then verifies.
@@ -21100,6 +21107,10 @@ class CreativeState(StyleGate, rx.State):
     #: (b)): «Al aprobar usas 10 de tus 40 segundos de video del mes. Te quedarían 30.»
     approve_videos_text: str = ""
     approve_videos_short: bool = False
+    #: A Clip with AI children «Por aprobar»: approving it starts their finals, and a
+    #: trimmed AI part is still charged whole (`clip_approval_facts`).
+    approve_waits_final: bool = False
+    approve_trimmed: bool = False
 
     async def _load_approval_videos(
         self, tenant_id: UUID, draft_id: UUID, version_id: UUID | None = None
@@ -21111,9 +21122,25 @@ class CreativeState(StyleGate, rx.State):
         except Exception as exc:  # noqa: BLE001 — the service still refuses what it cannot pay
             logger.warning("approval videos unreadable: %s", type(exc).__name__)
             quote = None
+        facts = ClipApprovalFacts()
+        async with self:
+            draft = getattr(self, "draft", None)
+            # read only for a Clip as it is now, never while a previous version is previewed
+            is_clip = (
+                version_id is None
+                and draft is not None
+                and draft.draft_id == str(draft_id)
+                and draft.kind == "clip"
+            )
+        if is_clip:
+            try:
+                facts = await asyncio.to_thread(clip_approval_facts, tenant_id, draft_id)
+            except Exception as exc:  # noqa: BLE001 — two extra lines, never the approval
+                logger.warning("clip approval facts unreadable: %s", type(exc).__name__)
         async with self:
             if self._moved_on(draft_id):
                 return
+            self.approve_waits_final, self.approve_trimmed = facts.waits_final, facts.trimmed
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
                 return
@@ -21494,8 +21521,11 @@ class CreativeState(StyleGate, rx.State):
         started = time.monotonic()
         try:
             while True:
-                await asyncio.sleep(_FINAL_POLL_SECONDS)
-                last_tick = time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
+                clip = shown is not None and shown.clip_final
+                slow = clip and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
+                await asyncio.sleep(_CLIP_FINAL_POLL_SLOW_SECONDS if slow else _FINAL_POLL_SECONDS)
+                budget = _CLIP_FINAL_POLL_BUDGET_SECONDS if clip else _FINAL_POLL_BUDGET_SECONDS
+                last_tick = time.monotonic() - started >= budget
                 async with self:
                     if not self._final_poll_on_screen(polling_id):
                         return  # another piece is on screen, or another poll took over
@@ -21548,7 +21578,11 @@ class CreativeState(StyleGate, rx.State):
                         self.approved_note = note
                     yield rx.toast.success(FINAL_READY_TEXT if ready else FINAL_READY_NOT_READY)
                 elif step == FINAL_POLL_FAILED:
-                    yield rx.toast.error("No pudimos generar el video final. Puedes reintentarlo.")
+                    yield rx.toast.error(
+                        video.note
+                        if video.clip_final
+                        else "No pudimos generar el video final. Puedes reintentarlo."
+                    )
                 return
         finally:
             async with self:

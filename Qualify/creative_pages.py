@@ -30,6 +30,7 @@ from .creative_state import (
 from .creative_vm import (
     AI_LABEL_HINT,
     ANOTHER_VERSION_TITLE,
+    APPROVE_TRIMMED_NOTE,
     BEST_IDEA_HINT,
     BEST_IDEA_MARK,
     FINISH_GALLERY_MANY,
@@ -1831,6 +1832,10 @@ def _video_draft_notice() -> rx.Component:
                 width="100%",
                 wrap="wrap",
             ),
+            rx.cond(
+                video.failed_parts != "",
+                rx.text(video.failed_parts, size="2", color=T.TEXT_MUTED),
+            ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
             # founder 2026-10-24: what «Crearla otra vez» uses, before it is pressed
             rx.cond(
@@ -3338,7 +3343,8 @@ def _decision_bar_or_nothing() -> rx.Component:
                     icon="circle-check",
                     title=CreativeState.approve_label,
                     text=rx.cond(
-                        draft.video_draft.state == VIDEO_DRAFT,
+                        (draft.video_draft.state == VIDEO_DRAFT)
+                        | CreativeState.approve_waits_final,
                         "Te quedas con esta versión y preparamos el video en alta "
                         "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
                         "hora en que sale.",
@@ -3354,6 +3360,11 @@ def _decision_bar_or_nothing() -> rx.Component:
                                 callout(CreativeState.approve_videos_text, "warn"),
                                 callout(CreativeState.approve_videos_text, "info"),
                             ),
+                        ),
+                        rx.cond(
+                            (CreativeState.approve_videos_text != "")
+                            & CreativeState.approve_trimmed,
+                            rx.text(APPROVE_TRIMMED_NOTE, size="2", color=T.TEXT_MUTED),
                         ),
                         rx.cond(
                             CreativeState.selected_approval_label != "",
