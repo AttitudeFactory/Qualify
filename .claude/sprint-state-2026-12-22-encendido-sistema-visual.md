@@ -1011,3 +1011,7 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **CICLO DETENIDO a la espera de Herwin.** «Solo ofertas»: `just merge 1117`, despliegue, aviso y examen. «Regla completa»: sumar `5a50c7107` con los textos que pidió UX, nueva revisión, CI y navegador.
 
 **24-dic, 11:36 · Decisión de Herwin: «Solo ofertas».** La regla de advertencias (`5a50c7107`) queda fuera. `main` avanzó unas diez fusiones desde la prueba del PR 1117, sin archivos en común pero con cambios en el refresco del planificador: se unió `main` a la rama para que el CI pruebe la combinación antes de fusionar. Producción: 200, disco 53 %, último despliegue bien.
+
+**24-dic, 12:15 · PR 1117 EN PRODUCCIÓN** (`5c7b61999`, fusionado 12:08, despliegue bien): 200, disco 53 %, diez servicios en la versión nueva, 0 errores. Antes de fusionar: CI verde con el `main` de hoy (`91594037a`) y navegador repetido (`ofertas-1117/hoja.png`). Sin probar en navegador: avisos tras mover una publicación aprobada.
+- Ticket nuevo m-25406689 (P2): el rechazo de «Reprogramar» queda fuera de la vista en el teléfono. No viene del PR.
+- **EXAMEN FINAL LANZADO** con `PRODUCTO=5c7b61999` (decisión 69 del README; una sola corrida, tope US$1,20, salida `examen-2/corrida`). Desde ahora las 30 ideas quedan vistas. Sigue: `--hojas`, lector modelo a ciegas, página para Herwin, `--resultado`.
