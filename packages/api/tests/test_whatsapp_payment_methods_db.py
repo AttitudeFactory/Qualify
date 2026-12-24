@@ -87,7 +87,7 @@ def test_no_tenant_set_reads_nothing() -> None:
     """The NULLIF policy: an app connection with no `app.tenant_id` sees no row."""
     brand = _brand(TENANT_A, "A")
     _service().create_payment_method(
-        tenant_id=TENANT_A, brand_id=brand, user_id=None, name=f"N-{uuid4().hex[:6]}"
+        tenant_id=TENANT_A, brand_id=brand, user_id=None, name="Nequi"
     )
     from qualify_shared.db.config import app_dsn
     from sqlalchemy import create_engine
