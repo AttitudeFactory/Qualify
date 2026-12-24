@@ -118,11 +118,16 @@ ARG QUALIFY_PUBLIC_URL=https://qualify.attitudefactory.co
 ARG QUALIFY_FRONTEND_API_URL=http://0.0.0.0
 ENV REFLEX_API_URL=${QUALIFY_FRONTEND_API_URL} \
     REFLEX_DEPLOY_URL=${QUALIFY_PUBLIC_URL}
+# npm's downloads (Reflex installs with npm, see reflex.lock/) and node_modules stay out of
+# this layer: no image copies them, and the deploy cache (mode=max) stored both again, 213 MB,
+# on every code change (m-25406837).
 RUN --mount=type=cache,target=/root/.bun/install/cache \
+    --mount=type=cache,target=/root/.npm \
     reflex export --frontend-only --no-zip --loglevel info \
  && test -f .web/backend/stateful_pages.json \
  && mkdir -p /srv \
- && cp -a .web/build/client/. /srv/
+ && cp -a .web/build/client/. /srv/ \
+ && rm -rf .web/node_modules
 
 # Only public CSS gets a Brotli sidecar. Node's built-in encoder is build-only;
 # original CSS and Reflex's existing gzip sidecars keep their exact bytes/names.
