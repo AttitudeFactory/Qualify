@@ -26,6 +26,7 @@ from Qualify import (
     creative_pages,
     creative_state,
     final_review_provider,
+    final_review_state,
     planner_vm,
     tiktok_vm,
     variations_provider,
@@ -36,10 +37,13 @@ from Qualify import creative_vm as vm
 from Qualify import test_creative_state as screen
 from Qualify.creative_state import CreativeState
 from Qualify.final_review_panel import final_review_panel
+from Qualify.final_review_state import FinalReviewState
 from Qualify.final_review_vm import (
     FINAL_APPROVED_NOTE,
     FINAL_NIGHT_RUNNING_NOTE,
     FINAL_SCHEDULED_NOTE,
+    PANEL_NOTICE_ID,
+    PANEL_RETRY_ID,
 )
 
 _OLD = time.time() - 30 * 86400
@@ -787,3 +791,33 @@ def test_the_link_is_the_approved_cards_own_button_once_per_screen() -> None:
     for name in ("final_expired", "can_retry", "show_approved_next"):
         assert name in condition
     assert "create_another" in panel
+
+
+@pytest.mark.parametrize("still_failed", [False, True])
+async def test_the_panels_retry_keeps_the_focus_in_the_panel(
+    monkeypatch: pytest.MonkeyPatch, still_failed: bool
+) -> None:
+    class _Panel:
+        panel = SimpleNamespace(piece_id=str(UUID(int=43)), can_retry=True)
+        busy, _load_token = False, 0
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        async def _identity(self) -> tuple[UUID, UUID]:
+            return TENANT_ID, USER_ID
+
+        async def _write_if_current(self, *_a: object, **_kw: object) -> bool:
+            return True
+
+        async def _read(self, _piece: UUID) -> None:
+            self.panel.can_retry = still_failed
+
+    monkeypatch.setattr(final_review_state, "retry_review", lambda *_a: None)
+    state = _Panel()
+    event = await FinalReviewState.retry.fn(state)  # type: ignore[arg-type]
+    assert (PANEL_RETRY_ID if still_failed else PANEL_NOTICE_ID) in str(event)
+    assert not state.busy

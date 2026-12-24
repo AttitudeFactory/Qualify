@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
 from uuid import UUID
 
 import reflex as rx
@@ -234,12 +233,12 @@ class FinalReviewState(rx.State):
                     self.busy = False
 
     @rx.event(background=True)
-    async def retry(self) -> AsyncIterator[rx.event.EventSpec]:
+    async def retry(self) -> rx.event.EventSpec | None:
         ids = await self._identity()
         async with self:
             piece = tenant_uuid(self.panel.piece_id)
             if ids is None or piece is None or self.busy or not self.panel.can_retry:
-                return
+                return None
             self.busy = True
             token = self._load_token
         try:
@@ -248,7 +247,7 @@ class FinalReviewState(rx.State):
                 await self._read(piece)
                 async with self:  # the button may be gone: the focus stays in the panel
                     target = PANEL_RETRY_ID if self.panel.can_retry else PANEL_NOTICE_ID
-                yield rx.call_script(focus_script(target))
+                return rx.call_script(focus_script(target))
         except Exception:
             await self._write_if_current(
                 ids,
@@ -260,6 +259,7 @@ class FinalReviewState(rx.State):
             if await self._identity() == ids:
                 async with self:
                     self.busy = False
+        return None
 
     @rx.event(background=True)
     async def next_review(self) -> None:
