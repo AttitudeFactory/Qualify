@@ -859,3 +859,6 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **M2:** una consulta colgada gasta los 240 s y quita el turno de corrección. Regla dada: 12 s por consulta, sin reintentos, con el tiempo de la corrección reservado.
 - También se corrigen: juez que no responde → no cambia nada; reserva de dinero inflada. Queda como límite en el ADR: «en diciembre», «por encargo», «entre semana» dependen solo del juez.
 Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revisión de esas partes y medición.
+
+**Protocolo de la cuarta medición guardado antes de pagar** (`2618ce4fa`, decisión 67; 16 casos nuevos P01–P16 escritos a ciegas). Tres corridas: US$2,25–2,85. Juez v2 solo, como punto de partida: US$0,13–0,20, corriendo ya. Las 60 sin ver: US$1,06–1,46.
+- **Previsión total hasta encender: ~US$14–15,5** (7,83 + mediciones ~3,9–4,7 + examen ~0,6 + primera ronda ≤2). Lo del arreglo va sin tope (decisión de Herwin); lo demás sigue muy por debajo de US$15.
