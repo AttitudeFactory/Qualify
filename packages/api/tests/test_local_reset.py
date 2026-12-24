@@ -120,8 +120,7 @@ def test_local_dsns_are_accepted(tmp_path: Path) -> None:
 def test_a_remote_dsn_in_the_environment_is_refused(tmp_path: Path, name: str) -> None:
     result, calls = _reset(tmp_path, **{name: f"postgresql://u:{SECRET}@db.example.com:5432/q"})
     output = _refused(result, calls)
-    assert name in output
-    assert "db.example.com" in output
+    assert f"{name} apunta a db.example.com, que no es este equipo" in output
     assert calls == []
 
 
@@ -198,7 +197,7 @@ def test_pghost_and_pgservice_do_not_matter_when_the_dsn_names_a_host(tmp_path: 
 def test_pghostaddr_redirects_a_dsn_that_names_a_host(tmp_path: Path, query: str) -> None:
     dsn = f"postgresql://localhost/q{query}"
     result, calls = _reset(tmp_path, QUALIFY_APP_DSN=dsn, PGHOSTADDR="10.0.0.5")
-    assert "10.0.0.5" in _refused(result, calls)
+    assert "apunta a 10.0.0.5, que no es este equipo" in _refused(result, calls)
 
 
 def test_the_dsn_hostaddr_wins_over_pghostaddr(tmp_path: Path) -> None:
@@ -214,7 +213,7 @@ def test_the_dotenv_is_the_repo_one_wherever_it_runs_from(tmp_path: Path) -> Non
     elsewhere = tmp_path / "elsewhere"
     elsewhere.mkdir()
     result, calls = _reset(tmp_path, cwd=elsewhere)
-    assert "db.example.com" in _refused(result, calls)
+    assert "apunta a db.example.com, que no es este equipo" in _refused(result, calls)
 
 
 @pytest.mark.parametrize(
@@ -261,7 +260,7 @@ def test_an_empty_docker_endpoint_is_refused(tmp_path: Path) -> None:
 
 def test_a_remote_docker_context_is_refused(tmp_path: Path) -> None:
     result, calls = _reset(tmp_path, FAKE_CONTEXT_HOST="ssh://me@server.example.com")
-    assert "server.example.com" in _refused(result, calls)
+    assert "Docker apunta a server.example.com, no a este equipo" in _refused(result, calls)
 
 
 def test_without_volumes_nothing_is_run(tmp_path: Path) -> None:
