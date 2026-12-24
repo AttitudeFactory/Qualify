@@ -22,6 +22,21 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-013"></a>
+
+## CAPAESTILO-013 — El juez solo, con `juicio-del-mensaje-v3`, frente a la base de v2 (m-25042550) — 2026-12-23 · INFORMACIÓN, SIN META
+
+- **Qué se corrió:** lo mismo que en CAPAESTILO-012, con el producto en `18a12daee` y el examen en `2f821baa8` (código `944afb99064d25a5`): `claude-sonnet-5-6`, esfuerzo `low`, 12 frases que cuentan algo interno del negocio, cinco veces cada una, con el mensaje ya marcado.
+- **Resultado: 0 de 60 respuestas dejarían imprimir la frase; con v2 eran 5.** S30 pasa de 5 de 5 a 0 de 5. Las otras 11 (S28, S29, S31 y P01 a P08) siguen en 0 de 5. En las 60 el juez dijo `privado`, y cerraron solo por eso.
+- **Costo:** **US$0,1378**, sin errores. Van **US$3,7476** en el libro. Mediana 1,3 s y la más lenta 1,7.
+- **Lo que no puede decir:**
+  - Que v3 sea mejor en general: solo podía mejorar en S30, una frase que ya estaba vista cuando se escribieron las instrucciones.
+  - Si v3 cierra de más: aquí todas debían cerrar. Eso lo dicen las tres corridas, con P09 a P16.
+- **Para qué producto vale:** para cualquiera que les mande a los modelos lo mismo. Huella de todo lo que sale hacia ellos en los 155 casos, con respuestas simuladas y sin el tiempo de espera (instrucciones, herramientas, modelo y frase): juez `ea60f36df888b4c1`, marcador `eb7758a2b8a5664f`. Las dos son iguales en
+  `676aea0be` y `18a12daee`; en `ce3e86992`, el marcador es el mismo y el juez, v2, es `8af7db8885c09628`. Si alguna cambia en el commit final, esta medición no cuenta.
+
+---
+
 <a id="capaestilo-012"></a>
 
 ## CAPAESTILO-012 — El juez solo, con el mensaje ya marcado: la base antes de `juicio-del-mensaje-v3` (`juicio-del-mensaje-v2`, m-25042550) — 2026-12-23 · INFORMACIÓN, SIN META
