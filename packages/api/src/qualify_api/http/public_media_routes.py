@@ -10,7 +10,8 @@ instead — this one gets its own top-level `/public/` prefix because ADR 28(e) 
 that explicitly, and because a media-serving route benefits from being visually
 distinguishable from the JSON API in any log line or dashboard that groups by path prefix.
 
-**Every failure mode below answers with the SAME 404** — unknown token, expired token
+**Every failure mode below answers with the SAME 404**, except a Redis failure: 503, before
+anything is known about the token. The 404 covers: unknown token, expired token
 (Redis already collapses "expired" into "not found" for us), and an object whose token is
 still valid but whose R2 object is gone (`ObjectNotFound`) or outside its tenant's prefix
 (`TenantPrefixViolation`, structurally unreachable in practice — `MediaTokenStore` only
@@ -33,7 +34,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Callable, Iterator
-from typing import IO
+from typing import IO, Protocol
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -80,7 +81,11 @@ class TokenStoreUnavailable(Exception):
     """Redis failed while resolving a token: the route answers `unavailable()`."""
 
 
-def resolve_token(store: MediaTokenStore, token: str) -> MediaTokenTarget | None:
+class _TokenResolver[T](Protocol):
+    def resolve(self, token: str) -> T | None: ...
+
+
+def resolve_token[T](store: _TokenResolver[T], token: str) -> T | None:
     """`store.resolve`, blocking: call it from a worker thread only. Only this call turns a
     failure into `TokenStoreUnavailable`; the object store's errors pass through."""
     from redis.exceptions import RedisError  # noqa: PLC0415
