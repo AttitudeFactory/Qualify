@@ -914,3 +914,7 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Sigue:** nombres en mayúsculas (`acbe438fe64c9ed26`), medición pagada en curso, y luego revisión corta de estos dos commits, navegador y PR.
 
 **Ticket m-25400109 (P2) creado:** el texto de la publicación puede repetir una nota privada (Backlog, no bloquea el encendido). El agente `tickets` no puede trabajar: el programa `meegle` no tiene sesión en esta Mac; la conexión de Meegle de esta sesión sí funciona.
+
+**00:10 · Nombres en mayúsculas: `1f1ca2899`** (3.841 pruebas). Como título de reserva, «TALLER ANDINO» sale «Taller Andino»; las siglas se quedan. **Duda en revisión** (`a85517667c72fb9d1`): el diseño de hoy usa la misma función; con el estilo APAGADO no puede cambiar nada sin saberlo.
+- **Producto en mayúsculas pierde el estilo:** en producción hay 0 de 28 productos y 0 de 13 negocios así (lectura). Ticket P2 aparte, no bloquea.
+- Medición pagada en curso sobre `9c843f315`.
