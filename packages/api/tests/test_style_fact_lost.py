@@ -13,7 +13,6 @@ from qualify_api.creative.creations import PostgresCreationsLedger
 from qualify_api.creative.image_pipeline import style_run
 from qualify_api.creative.image_pipeline.style_layer import (
     OwnerWords,
-    still_stands,
     warnings_unsaid,
 )
 from qualify_api.creative.image_pipeline.style_notices import (
@@ -144,29 +143,6 @@ def test_a_lost_warning_keeps_the_style(monkeypatch, text: str) -> None:
     assert "no apto para bebés" in " ".join(left_out_notices(outcome.media))
 
 
-@pytest.mark.parametrize(("times", "opens"), [(1, True), (8, False), (12, False)])
-def test_a_warning_too_long_for_its_place_keeps_the_style(times: int, opens: bool) -> None:
-    """Under the name of its thing only when it is whole there; else its sentence is closed."""
-    long = f"para usar sin {'telas ni papeles ni ' * times}bombillos"
-    text = f"Una lámpara de papel en la mesa, {long}"
-    request, piece = _idea(text, "Una lámpara|", "")
-    request = replace(request, scene_words=True)
-
-    def label(clause: str, _who: str) -> dict[str, Any]:
-        scene = clause.startswith("Una ")
-        return a_label("escena", "Una lámpara de papel") if scene else a_label("advertencia")
-
-    result, _client = _run(request, piece, piece, labels=label)
-    assert result.recipe == "idea", result.fallback_reason
-    assert (long[1:] in str(result.content)) is opens
-    # and a fact that is not printed does not change the title that the model wrote
-    title = result.content["idea"]["title"].replace("|", " ").strip()
-    assert title == ("Lámpara de papel" if opens else "Una lámpara")
-    assert result.owner_left_out == ([] if opens else [text])
-    kept = (result.recipe, result.written, result.phrases)
-    assert still_stands(request, *kept, result.labels)  # it is read the same when it is drawn
-
-
 def test_it_is_one_creation_and_one_budget(monkeypatch) -> None:
     """The owner's creation is charged by the service, once for a draft and its version, before the
     piece is made: the change of design is inside it and touches no account. What the style spent is
@@ -229,29 +205,6 @@ def test_a_scene_with_nothing_for_the_customer_keeps_the_style() -> None:
     labels = _labels("escena")
     result, _client = _run(replace(request, scene_words=True), piece, labels=labels)
     assert result.recipe == "idea", result.fallback_reason
-
-
-def test_a_fact_beside_its_thing_that_fits_nowhere_is_not_lost() -> None:
-    long = f"sin leche ni {'azúcar en la masa ni ' * 12}huevo"
-    request, piece = _idea(f"Un pan redondo en la mesa, {long}", "Un pan|", "")
-    labels = lambda text, _who: (  # noqa: E731
-        a_label("escena", "Un pan redondo") if text.startswith("Un pan") else a_label()
-    )
-    result, client = _run(replace(request, scene_words=True), piece, piece, labels=labels)
-    assert result.recipe is None and not result.written, result.content
-    assert result.fallback_reason in style_run._LEFT_FOR_GOOD
-    assert len(client.requests) == 1
-
-
-def test_a_fact_with_no_room_in_the_drawing_is_today_s_design_too(monkeypatch) -> None:
-    def narrow(document: Any, recipe: str, content: dict[str, Any]) -> list[str]:
-        long = "text" in content["idea"]
-        return ["idea.text has 40 characters > 20"] if long else []
-
-    monkeypatch.setattr(style_run, "content_problems", narrow)
-    text = "Un pan redondo en la mesa, sin huevo"
-    outcome = idea_scene(monkeypatch, text, _labels(), answers=2, idea__kicker="").make()
-    assert _generic(outcome) and _missed(outcome) == style_run.FACT_IN_SCENE
 
 
 DEBT = "Todavía le debemos la harina a Pedro."

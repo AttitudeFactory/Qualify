@@ -594,37 +594,20 @@ lo que sigue es *(nuestro)*.
   motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
-- **Lo que el dueño dice de la cosa de la foto va bajo el nombre de esa cosa** (m-25042550,
-  `style_scene_thing`; 2026-12-23). «Un pan redondo recién cortado sobre una tabla de madera, sin leche ni
-  huevo» no se imprimía: sola, «Sin leche ni huevo» no dice de qué. En el examen pagado, seis de treinta
-  imágenes salieron sin nada para el cliente por eso. Ahora el título es «Pan redondo» y la parte para el
-  cliente va entera y con sus palabras. Solo si los dos modelos coinciden en cada parte de la frase, la
-  pieza no es de un producto y el dueño no escribió ninguna otra frase, sea lo que sea.
-  **Solo se abre si se conoce cada palabra** (`title_beside`), de la escena y del dato: listas cerradas de lo
-  que un negocio vende, sus colores, formas y materiales, los muebles donde puede estar, y los datos que
-  cuelgan de la cosa («sin…», «con trazas de…», «con garantía», «para usar con…») o dicen lo que hace el
-  negocio, con su día. Las listas dicen lo que puede ir, nunca lo que no: una revisión encontró «Pizza» por
-  «pizza personal», «Rojas» por «uñas rojas» y datos de una clienta o de un perro, y nadie puede enumerar
-  todo eso. Cualquier otra palabra cierra la frase, y entonces vale la regla que sigue.
-  **El título lo pone el programa** y conserva todo menos el elogio («deliciosa») y lo que es de ese momento
-  («encendida», «recién cortado»). Las ideas que ya salían bien conservan su título. No cambió lo que se le
-  pide a ningún modelo, pero sí lo que se imprime: `capa-estilo-v14`.
 - **Si con el estilo no queda nada de lo que el dueño escribió para sus clientes, sale el diseño de siempre**
   (`fact_in_scene`, m-25042550; 2026-12-23). Pasa cuando su frase mezcla la escena y el dato y no se puede
   separar sin riesgo («Una torta, solo hoy»). Solo si los dos modelos coinciden en cada parte, no hay otra
   frase para el cliente que sí se pueda imprimir, y la pieza no es de un producto ni muestra datos del
-  negocio. Se decide con las etiquetas de la primera respuesta, sin pagar otra; salvo cuando el dato
-  no cabe en el dibujo, que puede pedir otro texto dentro del mismo presupuesto. Una instrucción para
+  negocio. Se decide con las etiquetas de la primera respuesta, sin pagar otra. Una instrucción para
   nosotros («no digas que…») llega al diseño de siempre, como siempre. Mientras ni la imagen ni el texto de la
   publicación digan ese dato entero, el motivo lo dice y otro aviso cita la frase. La creación se cobra
   una vez, antes de hacer la pieza, y este cambio de diseño no la toca; lo que ya costó sigue en el mismo
-  medidor. **Estos casos conservan el estilo, con el título y el aviso:**
+  medidor. No cambió lo que se le pide a ningún modelo, pero sí lo que se imprime:
+  `capa-estilo-v14`. **Estos casos conservan el estilo, con el título y el aviso:**
   - **Se pierde una advertencia**, sola o junto con otra cosa para el cliente («Un frasco de miel en la mesa,
     no apto para bebés»). En el examen pagado, el diseño de siempre imprimió advertencias a medias, y eso es
     peor que dejarla fuera entera y decírselo al dueño. Es la misma regla de «Una advertencia que nadie puede
-    imprimir no le quita el estilo a la pieza». Por eso, una que va bajo el nombre de la cosa pero no cabe
-    entera en todas las recetas tampoco se abre: con más de 120 caracteres, más o menos, la pieza conserva
-    el estilo y el título, y el aviso la cita. Si lo que no cabe es otro dato, sale el diseño de siempre.
+    imprimir no le quita el estilo a la pieza».
   - **Lo que se pierde habla de alérgenos o seguridad** («con trazas de…», «contiene…», «no apto…»),
     aunque los dos modelos digan que es para el cliente: cuenta como advertencia (lista cerrada,
     `_CAUTION`).

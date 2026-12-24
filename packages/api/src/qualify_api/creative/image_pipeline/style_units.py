@@ -77,10 +77,6 @@ from qualify_api.creative.image_pipeline.style_scene_clauses import (
     clauses_in,
     stands_alone,
 )
-from qualify_api.creative.image_pipeline.style_scene_thing import (
-    QUALITY,
-    title_beside,
-)
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     ADVICE,
     FOR_CUSTOMERS,
@@ -105,6 +101,14 @@ _JOINERS = _ARTICLES | {"y", "e", "de", "del"}
 #: is before them
 _ABOUT = frozenset("de del con y e".split())
 _PLACED = frozenset("en sobre junto para a al bajo entre".split())
+#: The adjectives that usually go before the thing («una deliciosa torta»): with another word after
+#: it, one of them is not taken for its name.
+_QUALITY = re.compile(
+    r"gran|grandes?|buen[oa]?s?|mal[oa]?s?|nuev[oa]s?|viej[oa]s?|antigu[oa]s?|pequen[oa]s?"
+    r"|lind[oa]s?|bonit[oa]s?|bell[oa]s?|ric[oa]s?|dulces?|fin[oa]s?|fresc[oa]s?|larg[oa]s?"
+    r"|autentic[oa]s?|verdader[oa]s?|elegantes?|impresionantes?|tradicional(?:es)?|artesanal(?:es)?"
+    r"|(?:primer|segund|tercer|ultim|unic)[oa]?s?|mejor(?:es)?|\w+(?:os[oa]|isim[oa]|ble)s?"
+)
 #: a clause that begins with one of them says how or where the scene is, not what it is of
 _BESIDE = _ABOUT | _PLACED | {"sin", "desde", "hacia", "tras"}
 _POINTS = '.,;:!?¡¿«»"()'
@@ -561,8 +565,6 @@ class Group:
     #: a part whose clauses the two models read differently -> the ones that both say are for the
     #: customer, and the others but the scene. The whole sentence is quoted all the same
     apart: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
-    #: it is said of the thing of its scene, whose name is the title of the piece (`title_beside`)
-    thing: str = ""
     #: nothing of it is printed, and both models say that a part of it is for the customer and that
     #: the rest only describes the scene
     held: bool = False
@@ -695,15 +697,6 @@ class Reading:
         proven = [name for sure, names in scenes if sure for name in names]
         return [*proven, *(names[-1] for sure, names in scenes if not sure and names)]
 
-    def thing(self) -> str:
-        """The name that goes as the title with what the owner says of the thing of a scene; ""
-        when there is no such sentence."""
-        return next((g.thing for g in self.groups if g.thing and g.tells), "")
-
-    def warning_of_the_thing(self) -> str:
-        """The same sentence, when it warns; "" for any other."""
-        return next((g.text for g in self.groups if g.thing and g.tells and g.warns), "")
-
     # -- what the piece leaves out
 
     def tells_nothing(self, texts: Iterable[str] | None = None) -> bool:
@@ -720,12 +713,8 @@ class Reading:
         missing = self.unsaid(texts or ())
         if any(_CAUTION.search(" ".join(tokens(self.groups[i].text))) for i in missing):
             return False
-        lost = [g for i, g in enumerate(self.groups) if i in missing and self._of_a_scene(g, texts)]
+        lost = [g for i, g in enumerate(self.groups) if i in missing and g.held]
         return bool(lost) and not any(g.readable for g in mine if g not in lost)
-
-    @staticmethod
-    def _of_a_scene(group: Group, texts: Iterable[str] | None) -> bool:
-        return group.held or bool(group.thing and texts is not None)
 
     def left_out(self, texts: Iterable[str]) -> list[int]:
         """The groups of what the owner typed that the piece does not say (`unsaid`)."""
@@ -1013,7 +1002,7 @@ def _themes(subject: str) -> list[str]:
     if at == len(words):
         return []
     followed = at + 1 < len(words) and words[at + 1] not in _ABOUT | _PLACED
-    if followed and QUALITY.fullmatch(words[at]):
+    if followed and _QUALITY.fullmatch(words[at]):
         return []
     begin = 0 if _ARTICLES.issuperset(words[:at]) else at  # how many there are is a claim
     ends = [at + 1]
@@ -1231,12 +1220,9 @@ def read_units(
     writer: Sequence[Sequence[Mapping[str, Any]] | None],
     reader: Sequence[Mapping[str, Any]] | None,
     known: Iterable[str] = (),
-    *,
-    no_product: bool = False,
 ) -> Reading:
     """What both models' labels let the piece say. `writer`: those of each of its answers, since a
-    second one cannot open what the first closed. `no_product`: the piece is of none, so the thing
-    of a scene may be its title."""
+    second one cannot open what the first closed."""
     words = frozenset(w for text in known for w in stated_words(text))
     answers = [*writer, reader]
     if not units:
@@ -1257,9 +1243,6 @@ def read_units(
     same: dict[str, list[Mapping[str, Any]]] = {}
     for i, unit in enumerate(units):
         same.setdefault(_same(unit.text), []).extend(a[i] for a in answers if a is not None)
-    #: every sentence there is: another one may be of the same thing, and take back what this says
-    every = {unit.whole or unit.text for unit in units}
-    shown = [""]
     groups: list[Group] = []
     clauses: list[tuple[Group, bool]] = []  # of the sentence being read, and whether each depends
     for i, unit in enumerate(units):
@@ -1310,14 +1293,11 @@ def read_units(
         found = [one]
         if unit.whole:
             clauses = [*(clauses if unit.place else []), (one, needs)]
-            if not unit.place:  # what both say that the scene is of
-                shown = asks if scene and all(asks) else [""]
             if i + 1 < len(units) and units[i + 1].place:
                 continue
             needs = clauses[0][1]
             leans = needs and bool(groups) and groups[-1].typed is unit.typed
-            names = min(shown, key=len) if no_product and every == {unit.whole} else ""
-            found = _of_a_sentence(unit.whole, clauses, leans=leans, thing=names)
+            found = _of_a_sentence(unit.whole, clauses, leans=leans)
         if needs and groups and groups[-1].typed is unit.typed:
             groups[-1] = _together(groups[-1], found.pop(0))
         groups += found
@@ -1325,15 +1305,13 @@ def read_units(
 
 
 def _of_a_sentence(
-    whole: str, clauses: Sequence[tuple[Group, bool]], *, leans: bool, thing: str = ""
+    whole: str, clauses: Sequence[tuple[Group, bool]], *, leans: bool
 ) -> list[Group]:
     """The groups of a sentence whose clauses were labelled apart. It is one, as it was written,
     when all of them are of the scene or all are for the customer. With some of each, the ones for
-    the customer go alone if they say there what they say in it (`stands_alone`), or beside the
-    name of the thing that they are said of (`title_beside`). In any doubt the sentence is
-    closed: nothing of it is printed but the theme of the scene, and the owner reads all of it.
-    `leans`: it is one with the sentence before. `thing`: what both models say that the scene is of,
-    when it can be the title of the piece."""
+    the customer go alone if they say there what they say in it (`stands_alone`). In any doubt the
+    sentence is closed: nothing of it is printed but the theme of the scene, and the owner reads all
+    of it. `leans`: it is one with the sentence before."""
     every = [group for group, _ in clauses]
     warned = [group for group in every if group.warns]
     private = any(g.private for g in every)
@@ -1378,15 +1356,6 @@ def _of_a_sentence(
             alone = reduce(_together, (every[i] for i in ours))
             alone = replace(alone, parts=(said,), ours=(), perhaps=(), from_the_middle=ours[0] > 0)
             return [theme, alone]  # what comes next may depend on it, never on the scene
-        scenes = [whole[a:b] for a, b in places[: ours[0]]]
-        closed = after or not thing or not scenes or is_in_doubt(whole) or is_of_the_photo(said)
-        name = "" if closed else title_beside(scenes, said, thing)
-        if name and all(g.sure for g in every) and not says_more(name):
-            alone = reduce(_together, (every[i] for i in ours))
-            alone = replace(alone, parts=(said,), ours=(), perhaps=(), from_the_middle=True)
-            # word for word, as advice is, under the name and with nothing else of the scene
-            alone = replace(alone, copied=True, used=True, thing=name[:1].upper() + name[1:])
-            return [replace(theme, says=(name,)), alone]
     closed = replace(one, readable=False, says=(), subject=frozenset(), held=agreed and bool(ours))
     return [replace(theme, parts=()), closed]
 
