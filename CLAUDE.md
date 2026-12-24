@@ -84,7 +84,7 @@ module by module, the signed decisions and the house rules.
 ## Commands (details and traps: `qualify-dev-env`)
 
 ```bash
-just dev        # up + migrate + seed — the local stack from cold
+just dev        # up + migrate + seed — local stack from cold; stale machine: just actualizar
 just ci-lint    # ruff check + format --check, as CI
 just ci-test    # offline tests + coverage, as CI
 just test-db    # tests that need the compose Postgres/Redis

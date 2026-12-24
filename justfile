@@ -14,6 +14,12 @@ dev: up migrate seed
 sync:
     uv sync
 
+# m-25398258. Works from any worktree; runs no migrations. `--esperar` waits for processes using
+# the .venv, `--forzar` updates anyway, `--check` only reports.
+# Update this machine: fast-forward the MAIN checkout and sync its .venv.
+actualizar *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/machine-update.py --now {{args}}
+
 up:
     docker compose up -d --wait
 

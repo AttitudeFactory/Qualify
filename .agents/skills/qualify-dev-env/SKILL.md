@@ -48,6 +48,13 @@ just inbox-thumbs-backfill --tenant <uuid> --connection <uuid>  # m-24852202: op
 
 The calendar executor (QUA-111, `packages/api/src/qualify_api/planner/worker.py`) publishes due, approved `calendar_events` through `PublishService`. **Locally always pass `--tenant`:** `--all-tenants` is the production discovery, and this dev database holds dozens of test tenants it would act on. Decision, guarantees and UML: `docs/automatizacion-calendario-qua111.md`.
 
+**Keeping the machine current (m-25398258).** Sessions read their agents from the MAIN checkout and every worktree uses its `.venv`, so those two must not fall behind. `dev/machine-update.py` (system `python3`, stdlib) does it:
+
+- SessionStart hook: one line when behind (`uv.lock`, `.claude/` or `CLAUDE.md` changed, 50+ commits, or the `.venv` does not match the lock), else silent. Commit drift is read from the local `origin/main`; the fetch and the `.venv` comparison run detached every 30 min and show up in the next session.
+- `just actualizar` (from any worktree): `merge --ff-only` on the main checkout, then `uv sync --locked --inexact` (plus `--group ml` when torch is installed), unhides the `.pth` files and checks the imports. It refuses on another branch, modified files, own commits on main, or processes using the `.venv` (days-old `multiprocessing` orphans included): `--esperar` waits for short runs, `--forzar` updates anyway, nothing is killed. `--check` only reports. No migrations: it says when `just migrate` is pending.
+- Version backups: `.git/qualify-machine-update/versions-*.txt`; the failure message prints the rollback command.
+- Not detected: a process started from an activated venv as bare `python`. A checkout older than the script has no hook yet: `git pull --ff-only` once.
+
 Four operational traps worth knowing before you touch this stack:
 
 - **Editing an already-applied Alembic revision does not re-run it.** `just migrate` will no-op. Production is live: never edit a revision that is already on `main`, write a new one (`qualify-migration`; `just migration-guard` refuses the edit). A revision that exists only on your branch can be edited; re-verifying it means `just down` → `just dev` — a full recreate, not a re-migrate.
