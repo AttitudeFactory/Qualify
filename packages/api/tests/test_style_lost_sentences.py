@@ -348,8 +348,8 @@ def test_a_sentence_for_the_customer_is_counted_and_quoted(monkeypatch) -> None:
     lines = "Para tu primera clase trae:\nun delantal de tela gruesa\ndos pinceles"
     outcome = _lost(monkeypatch, lines, _all("consejo", "dos pinceles"))
     [note] = _notes(outcome)
-    assert note.startswith("Revisa que la imagen diga lo importante de: «")  # it may say it
-    assert "un delantal de tela gruesa" in note and "Si falta algo para tus clientes, a" in note
+    assert note.startswith("No pusimos en la imagen esto que escribiste: «")  # nor its «dos»
+    assert "un delantal de tela gruesa" in note and "Si es para tus clientes, agrég" in note
     assert "Puedes usarla así o pedir otra versión" in style_notice(outcome.media)[1]
 
 

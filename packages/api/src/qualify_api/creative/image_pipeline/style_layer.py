@@ -169,6 +169,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     stated_words,
     talks_to_the_reader,
 )
+from qualify_api.creative.image_pipeline.style_known import as_known, still_known
 from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt, limits
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
@@ -206,11 +207,11 @@ from qualify_api.creative.image_pipeline.style_units import (
     WARNED,
     Group,
     Reading,
-    as_known,
     asks_for_the_photo,
     is_told,
     not_told,
     read_units,
+    says_more,
     says_whole,
     told_together,
 )
@@ -1936,7 +1937,8 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
         if whole is None or not _room(offer, whole, rules):
             return NAME_WARNED
     # a product says something by itself, and so does the business's data
-    refused = rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
+    needs = not rules.names and offer.recipe not in _ESSENTIAL
+    refused = rules.reading.refusal(needs=needs, keeps=rules.keeps_style)
     return refused or (FACT_LOST if _tells_nothing(offer, rules) else None)
 
 
@@ -2236,6 +2238,15 @@ def leaves_out_the_fact(
     )
 
 
+def told_in_part(request: StyleLayerRequest, labels: Mapping[str, Any]) -> str | None:
+    """Why the style would not tell whole what the owner typed (`Reading.told_in_part`), as the
+    labels of an earlier version say: it is known before anything is paid. None when a sentence of
+    theirs has changed since."""
+    system = BrandVisualSystem.model_validate(drawable_document(request.style))
+    reading = _rules_with(request, system, labels).reading
+    return reading and reading.told_in_part()
+
+
 def leaves_out_a_warning(
     request: StyleLayerRequest,
     recipe: str,
@@ -2287,9 +2298,15 @@ def left_out(
         for g in [reading.groups[i]]
         for part in quoted
     ]
-    beside = _beside_an_offer(reading, unsaid, _clean_names(request))
-    printed = strings_in(content)
-    return [as_known(one, printed) for one in _offers_together(told, beside, room)]
+    names = _clean_names(request)
+    told = _offers_together(told, _beside_an_offer(reading, unsaid, names), room)
+    printed, about = strings_in(content), _things([reading])
+    return [as_known(one, printed, (*names, *about.get(one["text"], ()))) for one in told]
+
+
+def _things(readings: Iterable[Reading]) -> dict[str, frozenset[str]]:
+    """What each sentence is about, in the words that both models copied: naming it says nothing."""
+    return {part: g.subject for one in readings for g in one.groups for part in g.parts}
 
 
 def _beside_an_offer(
@@ -2345,6 +2362,16 @@ def _told_of(group: Group, part: str) -> dict[str, Any]:
     return {"text": part, **mixed, **({"agreed": agreed[0], "rest": list(rest)} if known else {})}
 
 
+def _asked_in(group: Group, part: str) -> dict[str, Any]:
+    """What an order to us asks to say with an offer or a warning, beside something else
+    (`Group.cuts`): `mixed` is the part for the customer, "" when there is more than one. Nothing
+    of one with something private in it."""
+    if not group.cuts or group.some_private:
+        return {}
+    said = [one for one in group.says if says_more(one) and one in part]
+    return {"text": part, "mixed": said[0] if len(said) == 1 else "", "asked": True}
+
+
 def warnings_unsaid(
     words: OwnerWords, labels: Sequence[Mapping[str, Any]], printed: Sequence[str]
 ) -> list[dict[str, Any]]:
@@ -2357,7 +2384,6 @@ def warnings_unsaid(
     readings = [_read_again(words, one) for one in read] or [_read_again(words, None)]
     by_both = any(not reading.unread for reading in readings)
     found: dict[str, dict[str, Any]] = {}
-    subject = {p: g.subject for one in readings for g in one.groups for p in g.parts}
     of_another = False
 
     def add(part: str, typed: bool, unread: bool, more: Mapping[str, Any]) -> None:
@@ -2383,9 +2409,11 @@ def warnings_unsaid(
     # a sentence that is not for a customer, as every label says, is left out without a word
     for g in (g for reading in readings if not reading.unread for g in reading.groups):
         for part in g.parts if g.typed and not g.warns else ():
-            if part in g.ours:
+            asked = _asked_in(g, part) if part in g.ours else {}
+            if part in g.ours and not asked:
                 continue
-            one = not_told({**_told_of(g, part), "fits": False, "todays": True}, printed)
+            told_of = asked or _told_of(g, part)
+            one = not_told({**told_of, "fits": False, "todays": True}, printed)
             if part not in found and one:
                 found[part] = one
     for reading in (reading for reading in readings if not reading.unread):
@@ -2412,7 +2440,8 @@ def warnings_unsaid(
         for pair in _beside_an_offer(reading, reading.unsaid(printed))
     }
     told = _offers_together(list(found.values()), beside)
-    told = [as_known(one, printed, subject.get(one["text"], ())) for one in told]
+    about = _things(readings)
+    told = [as_known(one, printed, about.get(one["text"], ())) for one in told]
     return [*told, *([unreadable] if of_another or words.alike_unread else [])]
 
 
@@ -2493,12 +2522,15 @@ def _at(content: Mapping[str, Any], path: str) -> Any:
 
 
 def still_missing(
-    missing: Iterable[Mapping[str, Any]] | None, content: Mapping[str, Any]
+    missing: Iterable[Mapping[str, Any]] | None,
+    content: Mapping[str, Any],
+    before: Mapping[str, Any] | None = None,
 ) -> list[dict[str, Any]]:
-    """What a changed image still does not say of what it had left out."""
-    printed = strings_in(content)
+    """What a changed image still does not say of what it had left out. `before`: its content until
+    now."""
+    printed, had = strings_in(content), strings_in(before or {})
     left = [left for one in missing or () if (left := not_told(one, printed))]
-    return [as_known(one, printed, ours=False) for one in left]
+    return [still_known(one, printed, had) for one in left]
 
 
 def carried_warnings(
@@ -2873,6 +2905,7 @@ __all__ = [
     "still_stands",
     "tells_all",
     "style_tool",
+    "told_in_part",
     "warnings_unsaid",
     "without_a_warning",
     "without_fixed_texts",

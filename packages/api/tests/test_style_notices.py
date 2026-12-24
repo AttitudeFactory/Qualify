@@ -72,6 +72,7 @@ def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
         )
         two = ("NOTHING_TO_TELL", "NAME_AND_WARNING", "WARNING_LEFT_OUT")
         steps = 2 if text in [getattr(notices, f"{name}_TEXT") for name in two] else 1
+        steps -= text == notices.WHICH_PART_TEXT  # the box beside it says what to do
         assert text.count(". ") == steps and text.endswith(".") and len(text) < 270
 
 
@@ -140,10 +141,14 @@ def test_the_owner_s_words_are_why(code: str, text: str) -> None:
 
 
 def test_a_piece_with_nothing_of_theirs_says_why() -> None:
-    """Never of a piece that is kept: another version of a styled one keeps the style."""
+    """And why their styled piece stays, when what is known of it says so before anything is
+    paid."""
     code, text = style_run.FACT_IN_SCENE, notices.FACT_IN_SCENE_TEXT
     assert notices.fallback_text(_params(code)) == text
     assert _detail(_params(code)).warnings == (DraftWarning(f"brand_style:{code}", text),)
+    assert notices.kept_reason(code, "") == (
+        "con ese estilo no iba a salir completo lo que escribiste para tus clientes"
+    )
 
 
 def test_the_piece_says_it_once_beside_its_other_notices() -> None:
@@ -192,7 +197,7 @@ def test_a_piece_that_stays_says_what_to_do(code: str, detail: str, step: str) -
         (
             "nothing_to_tell",
             "",
-            "no supimos qué parte de lo que escribiste es para tus clientes",
+            "no supimos qué mensaje querías para tus clientes",
         ),
         (
             "name_and_warning",
@@ -741,7 +746,8 @@ def test_a_warning_typed_for_the_piece_goes_before_every_other_notice() -> None:
     assert first == (
         "No pusimos en la imagen esta advertencia tuya: «Una mesa con pan, con trazas de nuez». "
         "Está en la misma frase que lo que se ve en la foto y no pudimos separarla. Por eso "
-        "quitamos otras frases. Agrégala al texto de la publicación con «Editar texto»."
+        "quitamos otras frases. Agrega la parte para tus clientes al texto de la publicación con "
+        "«Editar texto»."
     )
     assert "2x1" in second
     params[notices.LEFT_OUT_PARAM].append(product)  # with the product's, after it

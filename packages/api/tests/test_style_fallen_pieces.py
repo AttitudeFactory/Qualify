@@ -114,7 +114,7 @@ def test_the_part_that_the_image_says_is_not_told_as_missing() -> None:
 )
 def test_without_that_part_whole_the_sentence_is_told_as_always(printed: str) -> None:
     [_first, note] = _notices(_left(MIXED, APART, [printed]))
-    if printed in ("Ven a vernos", TABLE):  # not a word of the offer
+    if printed in ("Ven a vernos", TABLE, "Los lunes la segunda copa"):  # they offer nothing
         assert note.startswith(f"No pusimos en la imagen esto que escribiste: «{MIXED}».")
     else:
         assert note == CHECK

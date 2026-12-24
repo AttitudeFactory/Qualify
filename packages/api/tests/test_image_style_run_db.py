@@ -5,6 +5,7 @@ with the vendor, Claude and the render service faked (`test_image_style_run.Scen
 from __future__ import annotations
 
 import copy
+import json
 from dataclasses import replace
 from decimal import Decimal
 from typing import Any
@@ -22,6 +23,7 @@ from qualify_api.creative.fsm import DRAFTING, GENERATED
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.image_pipeline.style_context import (
     STYLE_FALLBACK_PARAM,
+    STYLE_TEXT_STEPS,
     DbStyleContext,
 )
 from qualify_api.creative.media import MediaOutcome, MediaUsage
@@ -430,3 +432,48 @@ def test_what_counts_is_the_version_the_owner_sees(world) -> None:  # noqa: F811
     _finish(w, draft, _file(w, draft, composer="layer_still", pins={}))
     assert not CONTEXT.shows_style(w.tenant, draft)
     assert CONTEXT.style_of(w.tenant, w.brand, draft) is None
+
+
+def test_what_was_read_of_the_words_of_an_earlier_version(world) -> None:  # noqa: F811
+    """The last version before the one asked for whose texts were written, of this business only."""
+    w, other = world["a"], world["b"]
+    draft = _draft(w)
+    first, second = STYLE_TEXT_STEPS[:2]
+    rows = [
+        (1, first, {"labels": {"units": ["one"]}}),
+        (2, first, {"labels": {"units": ["two"]}}),
+        (2, second, {"labels": {"units": ["two again"]}}),
+        (3, first, {"labels": None}),  # nothing typed
+        (4, first, None),  # it never answered
+        (5, first, {"labels": {"units": ["five"]}}),
+    ]
+    with tenant_session(w.tenant) as session:
+        for revision in range(1, 6):
+            session.execute(
+                text(
+                    "INSERT INTO creative_pipeline_runs"
+                    " (tenant_id, draft_id, revision, phase, pipeline_version)"
+                    " VALUES (:t, :d, :r, 'generation', 'test')"
+                ),
+                {"t": w.tenant, "d": draft, "r": revision},
+            )
+        for revision, step, result in rows:
+            session.execute(
+                text(
+                    "INSERT INTO creative_pipeline_steps"
+                    " (tenant_id, draft_id, revision, phase, step, request, result)"
+                    " VALUES (:t, :d, :r, 'generation', :s, '{}', CAST(:v AS jsonb))"
+                ),
+                {
+                    "t": w.tenant,
+                    "d": draft,
+                    "r": revision,
+                    "s": step,
+                    "v": None if result is None else json.dumps(result),
+                },
+            )
+    assert CONTEXT.labels(w.tenant, draft, 1) is None
+    assert CONTEXT.labels(w.tenant, draft, 2) == {"units": ["one"]}
+    # the steps go down: the last one asked for is the one that counts
+    assert CONTEXT.labels(w.tenant, draft, 5) == {"units": ["two again"]}
+    assert CONTEXT.labels(other.tenant, draft, 5) is None

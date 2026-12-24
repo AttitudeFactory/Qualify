@@ -4,11 +4,14 @@ what it may have said is `maybe`, and the owner is asked to look. Every example 
 
 from __future__ import annotations
 
+import copy
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from qualify_api.creative.image_pipeline.style_known import as_known, still_known
+from qualify_api.creative.image_pipeline.style_layer import still_missing
 from qualify_api.creative.image_pipeline.style_notices import (
     FACT_IN_SCENE_TEXT,
     FACT_NOT_HERE_TEXT,
@@ -19,7 +22,9 @@ from qualify_api.creative.image_pipeline.style_notices import (
     fallback_text,
     left_out_notices,
 )
-from qualify_api.creative.image_pipeline.style_units import as_known
+
+from .test_image_style_run import Scene, no_generation, on  # noqa: F401 - two are autouse
+from .test_style_layer import a_label
 
 IN_THE_CAPTION = "agrégalo al texto de la publicación con «Editar texto»."
 
@@ -43,10 +48,10 @@ def test_a_warning_in_other_words_is_never_told_as_missing() -> None:
     assert not _maybe(warns, "Suavidad todo el día", "Ven por la tuya")
     # its thing alone does not warn of anything
     assert _maybe(warns, "Tu crema de siempre")
-    assert not _maybe(warns, "Tu crema de siempre", subject={"crema"})
+    assert not _maybe(warns, "Tu crema de siempre", about=["crema"])
     assert _notes({**warns, "maybe": True}) == (
-        f"Revisa que la imagen diga lo importante de: «{WARNING}». Si falta algo para tus "
-        f"clientes, {IN_THE_CAPTION}",
+        f"Revisa que la imagen diga esta advertencia: «{WARNING}». Si falta, agrégala al texto de "
+        "la publicación con «Editar texto».",
     )
     [sure] = _notes(warns)
     assert "esta advertencia tuya" in sure
@@ -70,12 +75,51 @@ def test_a_warning_in_other_words_is_never_told_as_missing() -> None:
         ("Trae 3 cuadernos", "Trae tres cuadernos", True),
         ("Trae 3 cuadernos", "Trae un cuaderno", False),
         ("La segunda va gratis si llevas 3", "La segunda va gratis", False),
+        # a figure is that figure, not a part of another nor an hour that is not one
+        ("Quedan 5 cupos", "La clase es el 15", False),
+        ("Quedan 3 cupos", "La clase es el 15", False),
+        ("La clase es el 15", "Quedan 3 cupos", False),
+        ("Quedan 5 cupos", "Quedan cinco", True),
+        # amounts in words
+        ("Las sillas cuestan cinco mil pesos", "Sillas de mimbre", False),
+        ("Las sillas cuestan cinco mil pesos", "Sillas a $5.000", True),
+        ("Las sillas cuestan cinco mil pesos", "Sillas a 5 mil", True),
+        ("Las sillas cuestan cinco mil pesos", "Sillas a seis mil pesos", False),
+        ("Vale treinta y dos mil quinientos", "Llévala por $32.500", True),
+        ("Vale treinta y dos mil quinientos", "Llévala por $32.000", False),
+        ("Descuento del 20 % en sillas", "Veinte por ciento menos en sillas", True),
+        ("Te rinde cada 7 días", "Te rinde cada semana", True),
+        ("La feria es el 24/12/2031", "Te esperamos el 24 de diciembre", True),
+        # to name the thing says nothing of the offer
+        ("Envío gratis en todos los faroles", "Faroles de vidrio", False),
+        ("Envío gratis en todos los faroles", "Faroles de vidrio a $90.000", False),
+        ("Envío gratis en todos los faroles", "Faroles con domicilio sin costo", True),
+        ("Envío gratis en todos los faroles", "No pagas el envío de tus faroles", True),
+        ("Los martes la segunda silla sale gratis", "Silla de madera", False),
+        ("Los martes la segunda silla sale gratis", "Martes: te regalamos otra silla", True),
         # it neither warns nor offers and has no figure: other words may say it
         ("Arreglamos sillas de mimbre", "Vuelve a estrenar la tuya", True),
     ],
 )
 def test_a_figure_or_an_offer_left_out_is_sure(said: str, printed: str, maybe: bool) -> None:
     assert _maybe({"text": said}, printed) is maybe
+
+
+def test_with_the_style_the_name_of_the_thing_says_nothing_either() -> None:
+    offer = {"text": "Envío gratis en todos los faroles", "fits": True}
+    assert "maybe" not in as_known(offer, ["Faroles de vidrio"])
+    plain = {"text": "Los faroles se hacen a mano", "fits": True}
+    assert "maybe" not in as_known(plain, ["Faroles de vidrio"], ["los faroles"])
+    assert "maybe" in as_known(plain, ["Faroles hechos a mano"], ["los faroles"])
+
+
+def test_once_the_owner_changes_a_text_what_was_sure_goes_on_so() -> None:
+    warns = {"text": "La laca es inflamable", "warning": True, "todays": True}
+    had = ["Laca para muebles"]
+    assert still_known(warns, ["Laca brillante para muebles"], had) == warns
+    assert "maybe" in still_known(warns, ["Laca: es muy inflamable"], had)
+    # nobody knew it before either
+    assert "maybe" in still_known({**warns, "maybe": True}, ["Laca brillante"], had)
 
 
 def test_with_the_style_our_own_texts_are_known() -> None:
@@ -98,13 +142,22 @@ def test_an_entry_from_before_keeps_its_words() -> None:
     assert note.startswith("No pusimos en la imagen esto que escribiste: «Arreglamos sillas")
 
 
-def test_one_box_quotes_all_that_may_be_there_with_the_warnings_first() -> None:
+LACQUER = {"text": "La laca es inflamable", "warning": True, "maybe": True}
+
+
+def test_a_warning_goes_in_its_own_box_before_the_others() -> None:
     plain = {"text": "Arreglamos sillas de mimbre", "maybe": True}
-    warns = {"text": "La laca es inflamable", "warning": True, "maybe": True}
-    [note] = _notes(plain, warns)
-    assert note.startswith(
-        "Revisa que la imagen diga lo importante de estas frases: «La laca es inflamable», "
-        "«Arreglamos sillas de mimbre»."
+    more = {"text": "Vamos hasta tu casa", "maybe": True}
+    warned, others = _notes(plain, LACQUER, more)
+    assert warned.startswith("Revisa que la imagen diga esta advertencia: «La laca es inflamable».")
+    assert others == (
+        "Revisa que la imagen diga lo importante de estas frases: «Arreglamos sillas de mimbre», "
+        f"«Vamos hasta tu casa». Si falta algo para tus clientes, {IN_THE_CAPTION}"
+    )
+    [two] = _notes(LACQUER, {**LACQUER, "text": "No mezclar con agua"})
+    assert two == (
+        "Revisa que la imagen diga estas advertencias: «La laca es inflamable», «No mezclar con "
+        "agua». Si falta alguna, agrégala al texto de la publicación con «Editar texto»."
     )
     # what is sure goes before it, in its own box
     sure, check = _notes(plain, {"text": "Descuento del 25 % en lámparas"})
@@ -112,10 +165,14 @@ def test_one_box_quotes_all_that_may_be_there_with_the_warnings_first() -> None:
 
 
 def test_of_a_product_it_says_where_it_was_written() -> None:
-    [note] = _notes({"text": "La laca es inflamable", "product": True, "maybe": True})
+    unread = {"text": "La laca es inflamable", "product": True, "unread": True, "maybe": True}
+    [note] = _notes(unread)
     assert note.startswith(
-        "Revisa que la imagen diga lo importante de la descripción de tu producto: «La laca es"
+        "No pudimos revisar si falta una advertencia. Revisa que la imagen diga lo importante de "
+        "la descripción de tu producto: «La laca es"
     )
+    [note] = _notes({**unread, "unread": False})  # both models say that it warns
+    assert note.startswith("Revisa que la imagen diga esta advertencia: «La laca es inflamable».")
 
 
 def test_what_no_model_read_says_that_it_was_not_checked() -> None:
@@ -142,6 +199,58 @@ def test_the_first_notice_never_says_that_nothing_was_found() -> None:
     entry = {"text": "Una silla, a 25 pesos", "mixed": "a 25 pesos", "todays": True}
     params: dict[str, Any] = {STYLE_FALLBACK_PARAM: {"code": "fact_in_scene", "detail": ""}}
     assert fallback_text({**params, LEFT_OUT_PARAM: [entry]}) == FACT_NOT_HERE_TEXT
-    assert fallback_text({**params, LEFT_OUT_PARAM: [{**entry, "maybe": True}]}) == (
-        FACT_IN_SCENE_TEXT
+    assert fallback_text(params) == FACT_IN_SCENE_TEXT
+    # beside a box that already asks to look at the image, it does not ask it again
+    maybe = {**params, LEFT_OUT_PARAM: [{**entry, "maybe": True}]}
+    assert fallback_text(maybe).endswith(
+        "para tus clientes. Puedes crear otra con ese mensaje en una frase aparte."
     )
+    assert fallback_text(maybe, [str(entry["mixed"])]) == FACT_IN_SCENE_TEXT
+
+
+@pytest.mark.parametrize("code", ["name_and_warning", "sentence_in_lines", "nothing_to_tell"])
+def test_it_is_asked_only_once_to_look_at_the_piece(code: str) -> None:
+    params: dict[str, Any] = {STYLE_FALLBACK_PARAM: {"code": code, "detail": ""}}
+    check = {"text": "Arreglamos sillas de mimbre", "todays": True, "maybe": True}
+    assert "Revisa" in fallback_text(params)
+    assert "Revisa" not in fallback_text({**params, LEFT_OUT_PARAM: [check]})
+
+
+def test_with_the_scene_beside_it_only_the_part_for_the_customer_is_asked_for() -> None:
+    scene = {"text": "Una silla en el patio, a 25 pesos", "mixed": "a 25 pesos"}
+    [note] = _notes(scene)
+    assert note == (
+        "No pusimos en la imagen esto que escribiste: «Una silla en el patio, a 25 pesos». Agrega "
+        "la parte para tus clientes al texto de la publicación con «Editar texto»."
+    )
+    said = before_the_review(note, "Ver publicación", "Otra versión", "Pedir", "Por aprobar")
+    assert "». Toca «Ver publicación» y agrega la parte para tus clientes al texto" in said
+
+
+def test_each_check_says_in_other_screens_where_the_button_is() -> None:
+    asked = {"text": "Una silla, y di que hay 2x1", "mixed": "hay 2x1", "asked": True}
+    for entry, step in (
+        (LACQUER, "Si falta, toca «Ver publicación» y agrégala al texto"),
+        ({**asked, "maybe": True}, "Si falta, toca «Ver publicación» y agrégalo al texto"),
+    ):
+        [note] = _notes(entry)
+        assert step in before_the_review(note, "Ver publicación", "Otra", "Pedir", "Por aprobar")
+
+
+def test_an_offer_left_out_goes_on_missing_until_the_owner_adds_it(monkeypatch) -> None:
+    """The offline half of `test_what_was_left_out_can_be_added_and_then_nothing_is_said`: the
+    name of the chair is in the new text, and nothing of the offer."""
+    offer = "Los martes la segunda silla sale gratis."
+    scene = Scene(monkeypatch)
+    media = scene.brief.media.model_copy(update={"topic_typed": (offer,)})
+    scene.brief = scene.brief.model_copy(update={"topic": offer, "media": media})
+    scene.claude.client.labels = lambda text, _who: a_label("app" if text == offer else "cliente")
+    [made] = scene.make().media
+    left = made.params[LEFT_OUT_PARAM]
+    assert left == [{"text": offer, "fits": True}]
+    before = made.layer.spec["content"]
+    after = copy.deepcopy(before)
+    after["product"]["description"] = ["Silla de madera."]
+    assert still_missing(left, after, before) == left
+    after["product"]["description"] = [offer]
+    assert still_missing(left, after, before) == []

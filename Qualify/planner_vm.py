@@ -69,6 +69,7 @@ PLANNER_PATH = "/planner"
 BACK_TO_WEEK = "Tu semana"  # shown after a «‹» glyph — «‹ Tu semana» (N7)
 # m-24854881: a ficha not opened from Tu semana goes back to the list it belongs to.
 BACK_TO_DRAFTS = "Por aprobar"  # «‹ Por aprobar»
+SEE_PIECE = "Ver publicación"  # the panel's way to the publication's own page
 # m-24986801 (N7): a ficha or Tu semana opened from «Aprobados» goes back there.
 FROM_APPROVED = "aprobados"
 BACK_TO_APPROVED = "Aprobados"  # «‹ Aprobados»

@@ -805,7 +805,8 @@ def compose_edit(
     params.pop("layer_safe_title", None)
     params.pop(PROGRAM_TITLE_PARAM, None)
     params.pop("layer_check_failed", None)
-    if missing := still_missing(params.pop(LEFT_OUT_PARAM, None), layer.spec["content"]):
+    left = params.pop(LEFT_OUT_PARAM, None)
+    if missing := still_missing(left, layer.spec["content"], slide.spec["content"]):
         params[LEFT_OUT_PARAM] = missing
     return key, params
 
