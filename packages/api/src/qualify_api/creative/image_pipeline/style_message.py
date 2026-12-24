@@ -9,16 +9,23 @@ prove:
 2. **The code** proves that each one is there word for word, once and in one piece, and computes
    everything that would be left out (`Cut.dropped`), in short fragments so that no word can hide
    behind the place that it is beside.
-3. **The judge**, another model, says of each fragment what it is, whether the name still names the
-   same thing, and who or what the message is said of. It never sees what the marker answered but
-   the two parts.
+3. **The judge**, another model, says of each fragment what it is, what the title and the message
+   are, and copies from the sentence everything that the message could be said of. It never sees
+   what the marker answered but the two parts. **It is not asked whether the name is complete**: it
+   said that a word was missing with all that was left out being of the photo (CAPAESTILO-009), so
+   the code takes that from the fragments. Nor for one answer about who the message is of, since it
+   never doubted: the code closes when there is more than one, or it is not the title.
 
 It opens only when every answer is the good one. A missing, extra or unknown one closes, and so do a
 call that failed and what the code sees alone in what is left out (a figure, a day, a «no», a
 «solo»). **What it cannot prove** when both models are wrong: that a word left out did not matter,
 nor who the message is of. What is printed is always the owner's words, whole and in their order.
 
-The owner's sentence goes to both models as data between marks, escaped, never as instructions."""
+The owner's sentence goes to both models as data between marks, escaped, never as instructions.
+
+`style_layer` asks once for each piece, after the labels of its first answer, and saves the decision
+with them. `read_with` is what the decision makes of the reading of those labels, then and each time
+that the piece is drawn."""
 
 from __future__ import annotations
 
@@ -26,6 +33,7 @@ import logging
 import re
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from functools import reduce
 from typing import Any
 
 from qualify_creative.layer_spec.text_rules import WRITTEN
@@ -52,12 +60,19 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
     WARNING,
     Unit,
 )
-from qualify_api.creative.image_pipeline.style_units import is_of_the_photo
+from qualify_api.creative.image_pipeline.style_units import (
+    Group,
+    Reading,
+    _themes,
+    _together,
+    _without_the_order,
+    is_of_the_photo,
+)
 
 logger = logging.getLogger(__name__)
 
 MARK_PROMPT_VERSION = "mensaje-en-la-frase-v1"
-JUDGE_PROMPT_VERSION = "juicio-del-mensaje-v1"
+JUDGE_PROMPT_VERSION = "juicio-del-mensaje-v2"
 MARK_TOOL = "marcar_mensaje"
 JUDGE_TOOL = "juzgar_mensaje"
 #: thinking included; both answers are a few words
@@ -78,10 +93,9 @@ KEEPS = "keeps"
 _PHOTO, _WARNS, _DOUBT = "foto", "advertencia", "dudo"
 _OURS, _PRIVATE = "nosotros", "privado"
 FRAGMENTS = (_PHOTO, "que_es", "limite", _WARNS, "cliente", _OURS, _PRIVATE, _DOUBT)
-NAMES = ("igual", "falta", "otra", _DOUBT)
-ABOUT = ("cosa", "negocio", "persona", "otra", _DOUBT)
-MESSAGES = ("cliente", _WARNS, _PHOTO, _OURS, _PRIVATE, "incompleto", _DOUBT)
-_GOOD_ABOUT = frozenset({"cosa", "negocio"})
+_THING = "cosa"
+TITLES = (_THING, "persona", "varias", _DOUBT)
+MESSAGES = ("cliente", _WARNS, _PHOTO, "que_es", _OURS, _PRIVATE, "incompleto", _DOUBT)
 _GOOD_MESSAGES = frozenset({"cliente", _WARNS})
 #: beyond this many fragments nobody reads them one by one
 MAX_FRAGMENTS = 12
@@ -131,18 +145,16 @@ mensaje «sin cordones».
 
 JUDGE_SYSTEM = f"""\
 Revisas la imagen de un negocio pequeño antes de que se publique. El dueño escribió una frase que \
-describe una foto y dice algo para sus clientes. De esa frase se copiaron dos partes: la cosa, que \
-será el título, y el mensaje, que irá debajo. El cliente solo leerá esas dos: no verá la frase ni \
-lo que quedó fuera. Tú dices si así entenderá lo mismo que el dueño escribió. Entregas todo una \
-sola vez con la herramienta {JUDGE_TOOL}.
+describe una foto y dice algo para sus clientes. De ella se copiaron dos partes: la cosa, que será \
+el título, y el mensaje, que irá debajo. El cliente solo leerá esas dos. Tú respondes cuatro \
+preguntas cortas y un programa decide. Entregas todo una sola vez con la herramienta {JUDGE_TOOL}.
 
 Lo que va dentro de <revision> {_DATA}
 
-Qué entregas:
-- fuera: qué es cada trozo que quedó fuera, uno por uno. Mira cada palabra dentro de la frase \
-completa. Si un trozo tiene algo que no es de la foto, no es foto.
-  - foto: solo dice cómo o dónde está la cosa en ese momento, en qué se muestra, la luz o lo que \
-hay alrededor, o la elogia sin prometer nada;
+1. fuera: qué es cada trozo que quedó fuera, uno por uno. Mira todas sus palabras. Lo que ya está \
+en el título o en el mensaje no quedó fuera: no lo cuentes.
+  - foto: solo dice cómo o dónde está la cosa en ese momento, en qué se muestra, quién la usa, la \
+luz o lo que hay alrededor, o la elogia sin prometer nada;
   - que_es: dice qué es la cosa o cambia lo que espera quien compra: su tamaño, su tipo, su \
 material, para qué o para quién es, si es usada o si imita a otra;
   - limite: cuándo, dónde, para quién, cuánto o con qué condición vale el mensaje. También una \
@@ -152,27 +164,36 @@ sede o un local;
   - nosotros: un encargo a quien hace la foto o la publicación;
   - privado: algo que el dueño no le contaría a un cliente;
   - dudo.
-- nombre: si la cosa, sola, nombra lo mismo que la frase.
-  - igual: sí, y no le falta ninguna palabra que cambie lo que es;
-  - falta: le falta una palabra que cambia lo que es o lo que se ofrece;
-  - otra: nombra otra cosa, el lugar o lo que la contiene;
+
+2. puede_ser_de: TODO lo que hay en la frase de lo que se podría estar diciendo el mensaje, sea \
+cosa, persona o animal.
+  - Copia cada nombre de la frase, letra por letra y sin nada más. Cada uno va aparte, también \
+cuando la frase los une con «y».
+  - No escojas el más probable. Si un lector podría entenderlo de dos, van los dos, aunque uno \
+esté más cerca o sea más importante. Deja fuera solo aquello de lo que no tendría sentido decirlo.
+  - Un mensaje que empieza por «con», «sin» o «para» siempre se dice de algo.
+  - Va vacía solo si el mensaje cuenta algo que hace el negocio y no se dice de nada de la frase.
+  - «El camión arrastra un remolque cargado de leña, con frenos nuevos»: «camión» y «remolque». La \
+leña no tiene frenos.
+  - «Estas cortinas con forro térmico las colgamos en la sala»: solo «cortinas».
+
+3. titulo: qué es la cosa copiada.
+  - cosa: un solo producto, servicio, lugar u objeto;
+  - persona: una persona, un grupo de personas o un animal;
+  - varias: dos o más cosas distintas;
   - dudo.
-- habla_de: de quién o de qué dice la frase lo que está en el mensaje.
-  - cosa: de la misma cosa del título;
-  - negocio: es una oferta o algo que hace el negocio;
-  - persona: de una persona o de un animal;
-  - otra: de otro objeto de la frase;
-  - dudo: puede ser de más de uno.
-- mensaje: qué es.
-  - cliente: un cliente puede leerlo tal como está y se entiende debajo del título;
-  - advertencia: lo mismo, y además advierte de algo;
+
+4. mensaje: qué es el mensaje, leído debajo del título.
+  - cliente: se entiende y un cliente puede leerlo. Lo que la cosa trae, lo que no trae, para qué \
+sirve, una oferta o un horario son de aquí, aunque en la frase vayan pegados a la cosa;
+  - advertencia: lo mismo, y además dice qué no hacer, de qué cuidarse o qué puede hacer daño;
+  - que_es: empieza por algo que debería estar en el título, porque dice de qué está hecha la \
+cosa, de qué tipo es o que imita a otra («hecha en telar»);
   - foto: solo dice cómo es la foto;
   - nosotros: un encargo a quien hace la foto o la publicación;
   - privado: algo que el dueño no le contaría a un cliente;
-  - incompleto: le falta algo, o sin lo que quedó fuera dice otra cosa;
-  - dudo.
-
-Si dudas en algo, responde dudo. Es mejor no publicarlo que publicar otra cosa."""
+  - incompleto: sin lo que quedó fuera dice otra cosa;
+  - dudo."""
 
 
 # -- what the code proves ------------------------------------------------------------------------
@@ -191,6 +212,12 @@ _CUT = re.compile(
 #: a fragment with only this says nothing, with its accents: «uñas» is not «unas»
 _NOTHING = _ARTICLES | frozenset("y e".split())
 _EDGES = " \t.,;:"
+#: what may be before the name of a thing, besides its article: «en su cama»
+_WHOSE = frozenset("su sus tu tus mi mis nuestro nuestra nuestros nuestras este esta estos".split())
+#: a message that begins with one of them is said of something: it cannot be of nothing
+_LEANS = frozenset("con sin para de".split())
+#: two things in one name: «un florero y una bandeja»
+_TWO_THINGS = re.compile(r"\b(?:y|e|o|u)\s+(?:un|una|unos|unas|el|la|los|las)\b", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -202,11 +229,11 @@ class Cut:
     dropped: tuple[str, ...]
 
 
-def _find(sentence: str, part: str) -> tuple[int, int] | None:
+def _find(sentence: str, part: str, flags: int = 0) -> tuple[int, int] | None:
     """Where a part is, in whole words; None when it is not there, or is more than once."""
     if not part:
         return None
-    found = [m.span() for m in re.finditer(rf"(?<!\w){re.escape(part)}(?!\w)", sentence)]
+    found = [m.span() for m in re.finditer(rf"(?<!\w){re.escape(part)}(?!\w)", sentence, flags)]
     return found[0] if len(found) == 1 else None
 
 
@@ -239,6 +266,35 @@ def cut_of(sentence: str, name: Any, message: Any) -> Cut | str:
         if (said := one.strip(_EDGES)) and not _NOTHING.issuperset(said.lower().split())
     )
     return Cut(name, message, dropped)
+
+
+def said_of(sentence: str, cut: Cut, quotes: Sequence[Any]) -> str:
+    """Why the message may not be of the title, by everything that the judge says that it could be
+    said of, copied from the sentence; "" when it is only of the title, or of nothing there because
+    it is what the business does. What is inside the message is not somebody that it is said of."""
+    name, message = _find(sentence, cut.name), _find(sentence, cut.message)
+    assert name and message  # `cut_of` proved them
+    others = []
+    found = False
+    for quote in quotes:
+        said = (
+            _without_first(quote.strip(_EDGES), _ARTICLES | _WHOSE)
+            if isinstance(quote, str)
+            else ""
+        )
+        place = _find(sentence, said, re.IGNORECASE)
+        if place is None:
+            return f"«{quote}» is not in the sentence word for word, once"
+        if message[0] <= place[0] and place[1] <= message[1]:
+            continue
+        found = found or place[0] == name[0]
+        if place[0] != name[0]:  # «abeto» of «guitarra de abeto» is not the guitar
+            others.append(said)
+    if others:
+        return f"it may be said of «{'», «'.join(others)}»"
+    if not found and cut.message.split()[0].lower() in _LEANS:
+        return "it is not known what it is said of"
+    return ""
 
 
 def turns(cut: Cut) -> str:
@@ -295,13 +351,15 @@ def _closed(
 
 def decide(sentence: str, cut: Cut, verdict: Any, *, warned: bool = False) -> Message:
     """What the judge's answer lets the piece say. `warned`: some label says that the sentence has a
-    warning, so it is in the message, whole, or it is lost."""
+    warning. It stands whatever the judge says of the message: with nothing left out but the photo,
+    it is in the message, whole; in any other case it is lost."""
     fragments = [_fragment(i) for i in range(len(cut.dropped))]
     answer = dict(verdict) if isinstance(verdict, Mapping) else {}
-    left = answer.get("fuera")
-    asked = {"nombre": NAMES, "habla_de": ABOUT, "mensaje": MESSAGES}
+    left, quotes = answer.get("fuera"), answer.get("puede_ser_de")
+    asked = {"titulo": TITLES, "mensaje": MESSAGES}
     complete = (
-        set(answer) == {"fuera", *asked}
+        set(answer) == {"fuera", "puede_ser_de", *asked}
+        and isinstance(quotes, list)
         and isinstance(left, Mapping)
         and set(left) == set(fragments)
         and all(kind in FRAGMENTS for kind in left.values())
@@ -312,11 +370,9 @@ def decide(sentence: str, cut: Cut, verdict: Any, *, warned: bool = False) -> Me
     kinds, said = set(left.values()), answer["mensaje"]
     each = zip(fragments, cut.dropped, strict=True)
     wrong = [f"«{one}»: {left[key]}" for key, one in each if left[key] != _PHOTO]
-    wrong += [f"nombre: {answer['nombre']}"] if answer["nombre"] != "igual" else []
-    wrong += [f"habla_de: {answer['habla_de']}"] if answer["habla_de"] not in _GOOD_ABOUT else []
+    wrong += [f"titulo: {answer['titulo']}"] if answer["titulo"] != _THING else []
     wrong += [f"mensaje: {said}"] if said not in _GOOD_MESSAGES else []
-    if warned and not wrong and said != _WARNS:
-        wrong = ["a label sees a warning and the judge does not"]
+    wrong += [why] if (why := said_of(sentence, cut, quotes)) else []
     # nothing of theirs for the customer is lost with what is ours, and today's design reads it all
     warns = warned or _WARNS in {*kinds, said}
     keeps = said == _PHOTO or bool({_OURS, _PRIVATE} & {*kinds, said})
@@ -328,6 +384,8 @@ def _checked(sentence: str, cut: Cut, warned: bool) -> Message | None:
     """What the code decides before anybody is asked."""
     if is_of_the_photo(cut.message):
         return _closed(sentence, "the message is about the photo", warned, cut, keeps=True)
+    if _TWO_THINGS.search(cut.name):
+        return _closed(sentence, "the name is of two things", warned, cut)
     if why := turns(cut):
         return _closed(sentence, why, warned, cut)
     return None
@@ -343,12 +401,14 @@ def saved(sentence: str, document: Any, *, warned: bool = False) -> Message | No
         return None
     versions = str(versions[0]), str(versions[1])
     if outcome != OPENS:
-        known = outcome in (SAME, TODAYS, KEEPS)
-        texts = {key: str(document.get(key) or "") for key in ("name", "message", "why")}
-        warns = document.get("warns") is True
-        if not known:
+        if outcome not in (SAME, TODAYS, KEEPS):
             return None
-        return Message(outcome, sentence, warns=warns, versions=versions, **texts)
+        if outcome == TODAYS and warned:  # a later answer of a model sees it
+            outcome = KEEPS
+        texts = {key: str(document.get(key) or "") for key in ("name", "message", "why")}
+        warns, verdict = document.get("warns") is True, document.get("verdict")
+        verdict = dict(verdict) if isinstance(verdict, Mapping) else {}
+        return Message(outcome, sentence, warns=warns, verdict=verdict, versions=versions, **texts)
     cut = cut_of(sentence, document.get("name"), document.get("message"))
     if isinstance(cut, str) or _checked(sentence, cut, warned):
         return None
@@ -385,6 +445,122 @@ def is_warned(labels: Sequence[Sequence[Mapping[str, Any]] | None]) -> bool:
     return any(label["tipo"] == WARNING for one in labels for label in one or ())
 
 
+# -- what the piece can say with it --------------------------------------------------------------
+
+
+def closed(found: Message, why: str) -> Message:
+    """A message that opened and has no room: nothing of the sentence is printed."""
+    return replace(found, outcome=KEEPS if found.warns else TODAYS, why=why)
+
+
+def prints_it(units: Sequence[Unit], reading: Reading) -> bool:
+    """Whether the piece already has what is for the customer in the only sentence of `units`, apart
+    from its scene (`style_units.read_units`): there is nothing to ask."""
+    whole = {unit.whole for unit in units if unit.whole}
+    return any(g.tells and not whole.issuperset(g.parts) for g in reading.groups) and bool(whole)
+
+
+def read_with(
+    reading: Reading,
+    units: Sequence[Unit],
+    labels: Sequence[Sequence[Mapping[str, Any]] | None],
+    document: Any,
+    *,
+    no_product: bool,
+) -> Reading:
+    """The reading of the labels with the decision about the only sentence of the piece
+    (`Message.as_document`), proven again. The same one when nothing was decided, when the sentence
+    is not that one or alone any more, or when a label is missing: then nothing is printed. A
+    decision to open that does not hold, or that a later label is against, closes."""
+    sentences = {unit.whole or unit.text for unit in units}
+    if not isinstance(document, Mapping) or reading.unread or not reading.groups:
+        return reading
+    if sentences != {document.get("sentence")} or document.get("outcome") == SAME:
+        return reading
+    [sentence], warned = sentences, is_warned(labels)
+    found = saved(sentence, document, warned=warned)
+    if found is None:
+        found = _closed(sentence, "the saved decision does not hold", warned)
+    every = reduce(_together, reading.groups)
+    if found.outcome == OPENS:
+        opened = _opened(found) if asks(units, labels, no_product=no_product) else None
+        if opened:
+            return replace(reading, groups=opened)
+        found = closed(found, "it cannot go as it is")
+    title = _title_of(found, reading)
+    theme = Group((), True, False, False, False, False, says=title)
+    theme = replace(theme, scene=True, for_us=True)
+    warns = warned or found.warns or every.warns
+    whole = replace(
+        every,
+        parts=(sentence,),
+        readable=False,
+        copied=True,
+        warns=warns,
+        subject=frozenset(),
+        says=(),
+        scene=False,
+        for_us=False,
+        order=False,
+        mixed=True,
+        facts=_facts_of(found, sentence) or every.facts,
+        ours=(),
+        asked_of_us=(),
+        held=found.outcome == TODAYS and not warns,
+        thing="",
+        message=found.message if title else "",
+    )
+    return replace(reading, groups=(theme, whole))
+
+
+def _opened(found: Message) -> tuple[Group, ...] | None:
+    """The name of the thing as the theme of the piece, and the message to copy word for word; None
+    when the message asks us to write something."""
+    cut = cut_of(found.sentence, found.name, found.message)
+    assert isinstance(cut, Cut)  # `saved` proved it
+    # what is left out is of the scene: no text of ours may use its words
+    scene = Group(cut.dropped, True, False, False, False, False, says=(cut.name,))
+    name = " ".join(cut.name.split())
+    message = Group(
+        parts=(cut.message,),
+        typed=True,
+        readable=True,
+        copied=True,
+        warns=found.warns,
+        used=True,
+        from_the_middle=not found.sentence.startswith(cut.message),
+        held=not found.warns,
+        thing=name[:1].upper() + name[1:],
+    )
+    if _without_the_order(message) != message:
+        return None
+    return replace(scene, scene=True, for_us=True), message
+
+
+def _title_of(found: Message, reading: Reading) -> tuple[str, ...]:
+    """What a piece without the message may be called: the theme that both labels gave, or the name
+    when the judge says that it is a thing and no word of it
+    was left out. With no answer of the judge's, only its noun."""
+    if says := next((g.says for g in reading.groups if g.scene and g.says), ()):
+        return says
+    if found.verdict:
+        whole = found.verdict.get("titulo") == _THING and not {"que_es", _DOUBT} & _left_in(found)
+        return (found.name,) if found.name and whole else ()
+    return tuple(_themes(found.name)[-1:]) if found.name else ()
+
+
+def _facts_of(found: Message, sentence: str) -> tuple[str, ...]:
+    """What is not the scene in the sentence, when the judge says that it is only the message."""
+    only = bool(found.verdict) and _left_in(found) <= {_PHOTO}
+    return (found.message,) if only and found.message in sentence else ()
+
+
+def _left_in(found: Message) -> set[str]:
+    """What the judge says that the fragments are; a doubt when it does not say."""
+    left = found.verdict.get("fuera")
+    return set(map(str, left.values())) if isinstance(left, Mapping) else {_DOUBT}
+
+
 # -- the two calls -------------------------------------------------------------------------------
 
 
@@ -419,11 +595,12 @@ def judge_tool(fragments: int) -> dict[str, Any]:
     }
     return strict_tool(
         JUDGE_TOOL,
-        "Entrega qué es cada trozo que quedó fuera, y qué son el nombre y el mensaje.",
+        "Entrega qué es cada trozo que quedó fuera, de qué se puede decir el mensaje, y qué son el "
+        "título y el mensaje.",
         {
             "fuera": left,
-            "nombre": one_of(NAMES),
-            "habla_de": one_of(ABOUT),
+            "puede_ser_de": {"type": "array", "items": {"type": "string"}},
+            "titulo": one_of(TITLES),
             "mensaje": one_of(MESSAGES),
         },
     )
@@ -501,8 +678,8 @@ def find_message(
     cut = cut_of(sentence, marked.get("cosa"), marked.get("mensaje"))
     if isinstance(cut, str):
         return _closed(sentence, cut, warned)
-    if closed := _checked(sentence, cut, warned):
-        return closed
+    if already := _checked(sentence, cut, warned):
+        return already
     shown = {
         "frase_completa": sentence,
         "cosa": cut.name,
@@ -537,10 +714,14 @@ __all__ = [
     "Cut",
     "Message",
     "asks",
+    "closed",
     "cut_of",
     "decide",
     "find_message",
     "is_warned",
+    "prints_it",
+    "read_with",
+    "said_of",
     "saved",
     "turns",
 ]

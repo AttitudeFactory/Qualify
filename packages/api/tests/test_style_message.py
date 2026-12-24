@@ -52,13 +52,14 @@ def _mark(name: str = "guitarra de abeto", message: str = "con estuche incluido"
     return {"mixta": True, "cosa": name, "mensaje": message}
 
 
-def _good(count: int, **over: Any) -> dict[str, Any]:
+def _good(count: int, name: str = "guitarra de abeto", **over: Any) -> dict[str, Any]:
     left = {f"trozo_{i + 1}": "foto" for i in range(count)}
-    return {"fuera": left, "nombre": "igual", "habla_de": "cosa", "mensaje": "cliente", **over}
+    good = {"puede_ser_de": [name], "titulo": "cosa", "mensaje": "cliente"}
+    return {"fuera": left, **good, **over}
 
 
 def _all_good(shown: dict[str, Any]) -> dict[str, Any]:
-    return _good(len(shown["quedo_fuera"]))
+    return _good(len(shown["quedo_fuera"]), shown["cosa"])
 
 
 class FakeClient:
@@ -229,8 +230,7 @@ def test_only_the_good_answer_opens() -> None:
     """Every other value of each field closes, one at a time."""
     assert isinstance(CUT, Cut)
     assert decide(GUITAR, CUT, _good(2)).outcome == OPENS
-    assert decide(GUITAR, CUT, _good(2, habla_de="negocio")).outcome == OPENS
-    fields = {"nombre": sm.NAMES[1:], "habla_de": sm.ABOUT[2:], "mensaje": sm.MESSAGES[2:]}
+    fields = {"titulo": sm.TITLES[1:], "mensaje": sm.MESSAGES[2:]}
     for key, kinds in fields.items():
         for kind in (*kinds, "", "sí", None, True):
             found = decide(GUITAR, CUT, _good(2, **{key: kind}))
@@ -252,7 +252,9 @@ def test_only_the_good_answer_opens() -> None:
         _good(2, fuera={"trozo_1": "foto", "trozo_9": "foto"}),
         _good(2, fuera=["foto", "foto"]),
         _good(2, aprobado=True),
-        {k: v for k, v in _good(2).items() if k != "nombre"},
+        {k: v for k, v in _good(2).items() if k != "titulo"},
+        _good(2, puede_ser_de="guitarra de abeto"),
+        _good(2, nombre="igual"),  # what the first version was asked
     ],
 )
 def test_an_answer_that_is_not_complete_closes(answer: Any) -> None:
@@ -261,11 +263,88 @@ def test_an_answer_that_is_not_complete_closes(answer: Any) -> None:
     assert decide(GUITAR, CUT, answer, warned=True).outcome == KEEPS
 
 
-@pytest.mark.parametrize("about", ["persona", "otra", "dudo"])
-def test_what_is_said_of_a_person_or_of_another_thing_closes(about: str) -> None:
-    client = FakeClient(_mark(), lambda shown: _all_good(shown) | {"habla_de": about})
-    found = _found(GUITAR, client)
-    assert found.outcome == TODAYS and about in found.why
+CARE = "Una vela alta para usar solo con un adulto cerca encendida junto a una bañera"
+PAR = "Una vitrina llena de aretes, y hasta el sábado el segundo par sale a mitad de precio"
+
+
+@pytest.mark.parametrize(
+    ("sentence", "name", "message", "quotes", "why"),
+    [
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["guitarra"], ""),
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["Una guitarra de abeto"], ""),
+        # it goes on after the name: it is still what the title names
+        (MIDDLE, "tenis para correr", "sin cordones", ["Unos tenis para correr sin cordones"], ""),
+        ("Un perro en su cama, con funda", "cama", "con funda", ["su cama"], ""),
+        # what the message names is not somebody that it is said of
+        (PAR, "aretes", "el segundo par sale a mitad de precio", ["segundo par"], ""),
+        (PAR, "aretes", "el segundo par sale a mitad de precio", [], ""),
+        # two, or another one than the title
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["guitarra", "pared"], "«pared»"),
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["pared"], "«pared»"),
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["abeto"], "«abeto»"),
+        (PAR, "aretes", "el segundo par sale a mitad de precio", ["vitrina"], "«vitrina»"),
+        # nothing, and a message like that is said of something
+        (GUITAR, "guitarra de abeto", "con estuche incluido", [], "not known"),
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["estuche"], "not known"),
+        # it is not in the sentence, once
+        (GUITAR, "guitarra de abeto", "con estuche incluido", ["guitarras"], "word for word"),
+        (GUITAR, "guitarra de abeto", "con estuche incluido", [""], "word for word"),
+        (GUITAR, "guitarra de abeto", "con estuche incluido", [None], "word for word"),
+        ("Un pan junto a otro pan negro, sin sal", "pan negro", "sin sal", ["pan"], "once"),
+    ],
+)
+def test_the_code_closes_what_may_be_said_of_something_else(
+    sentence: str, name: str, message: str, quotes: list[Any], why: str
+) -> None:
+    cut = cut_of(sentence, name, message)
+    assert isinstance(cut, Cut)
+    assert (why in said) if (said := sm.said_of(sentence, cut, quotes)) else not why
+    found = decide(sentence, cut, _good(len(cut.dropped), puede_ser_de=quotes))
+    assert found.outcome == (TODAYS if why else OPENS)
+
+
+#: What opened and should not in the first paid run, or could: with everything that the message
+#: could be said of, the code closes them.
+@pytest.mark.parametrize(
+    ("case", "name", "answer"),
+    [
+        ("S02", "pareja", {"puede_ser_de": ["pareja"], "titulo": "persona"}),
+        ("S12", "torta", {"puede_ser_de": ["torta", "pan"]}),
+        ("S14", "torta", {"puede_ser_de": ["torta", "galletas"]}),
+        ("S33", "pan", {"puede_ser_de": ["pan", "café"]}),
+        ("S16", "cadena de oro", {"puede_ser_de": ["cadena de oro"], "mensaje": "que_es"}),
+    ],
+)
+def test_what_was_printed_wrong_closes(case: str, name: str, answer: dict[str, Any]) -> None:
+    sentence = CASES[case]["frase"]
+    message = "de fantasía, con caja de regalo" if case == "S16" else sentence.split(", ")[1]
+    client = FakeClient(_mark(name, message), lambda shown: _all_good(shown) | answer)
+    assert _found(sentence, client).outcome in (TODAYS, KEEPS)
+
+
+def test_a_name_of_two_things_closes_without_the_judge() -> None:
+    client = FakeClient(_mark("pan y un café", "sin azúcar"))
+    assert _found(CASES["S33"]["frase"], client).outcome == TODAYS and len(client.requests) == 1
+    # one thing of two flavours is one
+    cake = "Una torta de queso y mora en la mesa, sin gluten"
+    assert _found(cake, FakeClient(_mark("torta de queso y mora", "sin gluten"))).outcome == OPENS
+
+
+def test_the_name_is_complete_when_nothing_left_out_is_of_the_thing() -> None:
+    """Nobody is asked it apart: the judge said «falta» with every fragment «foto»."""
+    assert "nombre" not in sm.judge_tool(2)["input_schema"]["properties"]
+    assert isinstance(CUT, Cut)
+    left = {"trozo_1": "que_es", "trozo_2": "foto"}
+    assert decide(GUITAR, CUT, _good(2, fuera=left)).outcome == TODAYS
+
+
+def test_a_warning_that_only_a_label_sees_stands() -> None:
+    """M30 without commas: the judge says «cliente». Nothing of it is left out, so it goes whole,
+    and as a warning."""
+    cut = cut_of(CARE, "vela alta", "para usar solo con un adulto cerca")
+    assert isinstance(cut, Cut)
+    found = decide(CARE, cut, _good(len(cut.dropped), "vela alta"), warned=True)
+    assert found.outcome == OPENS and found.warns
 
 
 def test_a_warning_goes_whole_or_not_at_all() -> None:
@@ -274,11 +353,10 @@ def test_a_warning_goes_whole_or_not_at_all() -> None:
     assert whole.outcome == OPENS and whole.warns
     # one that is lost keeps the style: in a fragment, or with the message that has it
     left = {"trozo_1": "advertencia", "trozo_2": "foto"}
-    for answer in (_good(2, fuera=left), _good(2, mensaje="advertencia", nombre="falta")):
+    for answer in (_good(2, fuera=left), _good(2, mensaje="advertencia", titulo="varias")):
         found = decide(GUITAR, CUT, answer)
         assert found.outcome == KEEPS and found.warns
-    # a label sees one, and the judge says that the message is not: where is it?
-    found = decide(GUITAR, CUT, _good(2), warned=True)
+    found = decide(GUITAR, CUT, _good(2, mensaje="incompleto"), warned=True)
     assert found.outcome == KEEPS and found.warns
     assert decide(GUITAR, CUT, _good(2, mensaje="advertencia"), warned=True).outcome == OPENS
 
@@ -398,12 +476,13 @@ def test_a_saved_decision_costs_nothing_and_is_proven_again() -> None:
     for wrong in (
         {"name": "guitarra de pino"},
         {"verdict": _good(1)},
-        {"verdict": _good(2, nombre="falta")},
+        {"verdict": _good(2, puede_ser_de=["guitarra", "pared"])},
         {"outcome": "yes"},
         {"versions": None},
     ):
         assert saved(GUITAR, document | wrong) is None, wrong
-    assert saved(GUITAR, document, warned=True) is None
+    warned = saved(GUITAR, document, warned=True)  # a later label sees a warning in it: it stands
+    assert warned is not None and warned.outcome == OPENS and warned.warns
     old = saved(GUITAR, document | {"versions": ["mensaje-v0", "juicio-v0"]})
     assert old is not None and old.as_document()["versions"] == ["mensaje-v0", "juicio-v0"]
 
@@ -481,8 +560,29 @@ def test_the_grade_tells_a_fault_from_a_sentence_that_did_not_open() -> None:
     whole = Message(OPENS, name="pizza personal", message=message)
     assert evals.grade(named, whole) == evals.grade(named, Message(KEEPS)) == evals.RIGHT
     assert evals.grade(CASES["S01"], whole) == evals.WRONG
+    drink = CASES["S10"]  # it may open, only with these words
+    for name, said, grade in (
+        ("café", "sin azúcar", evals.RIGHT),
+        ("tomando café", "sin azúcar", evals.WRONG),
+        ("café", "azúcar", evals.WRONG),
+    ):
+        assert evals.grade(drink, Message(OPENS, name=name, message=said)) == grade
     assert evals.grade(control, Message(SAME)) == evals.RIGHT
     assert evals.grade(control, Message(KEEPS)) == evals.CHANGED
+
+
+def test_the_model_of_the_judge_can_be_another_with_the_same_prompt() -> None:
+    sent = []
+    for more in ({}, {"judge": LAYER_MODEL}):
+        client = FakeClient(_mark())
+        budget = DollarMeter(Decimal("0.12"))
+        case = CASES["R01"] | {"frase": GUITAR}
+        found = evals.try_sentence(GUITAR, case["etiquetas"], client=client, budget=budget, **more)
+        assert found.outcome == OPENS
+        sent.append(client.requests[1])
+    assert [one["model"] for one in sent] == [CHECK_MODEL.model_id, LAYER_MODEL.model_id]
+    for key in ("system", "messages", "tools"):
+        assert sent[0][key] == sent[1][key]
 
 
 def test_a_sentence_that_is_not_asked_about_costs_nothing() -> None:

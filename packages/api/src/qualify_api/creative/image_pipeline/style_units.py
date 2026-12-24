@@ -565,9 +565,15 @@ class Group:
     #: a part whose clauses the two models read differently -> the ones that both say are for the
     #: customer, and the others but the scene. The whole sentence is quoted all the same
     apart: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
-    #: nothing of it is printed, and both models say that a part of it is for the customer and that
-    #: the rest only describes the scene
+    #: a part of it is for the customer and the rest is the scene: without it, a piece may have
+    #: nothing of what they wrote for the customer (`Reading.tells_nothing`)
     held: bool = False
+    #: it is said of this thing, whose name, in the owner's words, is the title of the piece
+    #: (`style_message`)
+    thing: str = ""
+    #: of a sentence that is closed, only the part that is the message (`style_message`): a title
+    #: may still name the thing that it is of
+    message: str = ""
 
     def is_an_instruction(self, part: str) -> bool:
         """Whether a part that is quoted whole is an order or a scene, or private, for every label,
@@ -598,6 +604,8 @@ class Group:
     @property
     def warned_words(self) -> Set[str]:
         """The words of a warning, without those of the scene that it is written with."""
+        if self.message:
+            return stated_words(self.message)
         parts = (next((f for f in self.facts if f in part), part) for part in self.parts)
         return stated_words(" ".join(parts))
 
@@ -697,15 +705,22 @@ class Reading:
         proven = [name for sure, names in scenes if sure for name in names]
         return [*proven, *(names[-1] for sure, names in scenes if not sure and names)]
 
+    def thing(self) -> str:
+        """The name that goes as the title with the message that was inside a scene; "" when there
+        is none (`style_message.read_with`)."""
+        return next((g.thing for g in self.groups if g.thing and g.tells), "")
+
     # -- what the piece leaves out
 
     def tells_nothing(self, texts: Iterable[str] | None = None) -> bool:
         """Whether all that the owner typed for the customer is in the sentence of a scene and the
         piece does not have it. Without `texts`, whether no text may say it. False when a warning of
         theirs is lost, alone or with something else: today's design may print half of it, and here
-        it is left out whole and told; so is one of allergens or safety that both models label as
-        for the customer (`_CAUTION`). False with something private in what they typed, even for one
-        model only: today's design would read it, and here it is known not to be printed."""
+        it is left out whole and told; so is one of allergens or safety that no model sees as a
+        warning, neither in the labels nor in what `style_message` asks before (`_CAUTION`, a
+        closed list that only comes after them). False with something private in what they typed,
+        even for one model only: today's design would read it, and here it is known not to be
+        printed."""
         mine = [g for g in self.groups if g.typed]
         theirs = any(g.some_private or (g.ours and not g.for_us) for g in mine)
         if self.unread or self.unplaced() or theirs:
@@ -714,6 +729,7 @@ class Reading:
         if any(_CAUTION.search(" ".join(tokens(self.groups[i].text))) for i in missing):
             return False
         lost = [g for i, g in enumerate(self.groups) if i in missing and g.held]
+        lost = [g for g in lost if texts is not None or not g.readable]
         return bool(lost) and not any(g.readable for g in mine if g not in lost)
 
     def left_out(self, texts: Iterable[str]) -> list[int]:
@@ -1168,7 +1184,8 @@ def _asked(unit: Unit, writer: Mapping[str, Any], reader: Mapping[str, Any]) -> 
 _TURNS = frozenset("sin no ni nunca casi menos excepto salvo".split())
 #: What a scene never says, and a warning does.
 _WARNING_WORDS = re.compile(r"\b(?:no|nunca|evit\w+|cuidado|alerg\w+|contien\w+|contener)\b")
-#: What is said of allergens or of safety, whatever its label: losing it keeps the style.
+#: What is said of allergens or of safety, whatever its label: losing it keeps the style. The models
+#: decide first (the labels, and the judge of `style_message`): this only stops what they miss.
 _CAUTION = re.compile(
     r"\b(?:trazas|contien\w+|contener|alerg\w+|no (?:apt[oa]s?|recomendad[oa]s?|consumir|usar)"
     r"|fuera del alcance)\b"
