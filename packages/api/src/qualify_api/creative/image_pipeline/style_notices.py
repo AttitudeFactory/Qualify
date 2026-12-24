@@ -102,7 +102,7 @@ WARNING_IN_SCENE_TEXT = (
     f"{_WITHOUT}: {_WARNING_IN_SCENE}. Revisa que la publicación la diga antes de usarla, o crea "
     "otra con la advertencia en una frase aparte."
 )
-_FACT_IN_SCENE = "con ese estilo, la imagen no iba a decir lo que escribiste para tus clientes"
+_FACT_IN_SCENE = "con ese estilo no iba a salir completo lo que escribiste para tus clientes"
 _IN_ITS_OWN = "con ese mensaje en una frase corta, aparte de lo que se ve en la foto."
 FACT_IN_SCENE_TEXT = (
     f"{_WITHOUT}: {_FACT_IN_SCENE}. Revisa que la publicación lo diga antes de usarla, o crea otra "
@@ -110,8 +110,7 @@ FACT_IN_SCENE_TEXT = (
 )
 #: The same when the publication does not say it whole either, and another notice quotes it.
 FACT_NOT_HERE_TEXT = (
-    f"{_WITHOUT}: {_FACT_IN_SCENE}, y esta tampoco lo dice completo. Puedes crear otra "
-    f"{_IN_ITS_OWN}"
+    f"{_WITHOUT}: {_FACT_IN_SCENE}, y en esta tampoco. Puedes crear otra {_IN_ITS_OWN}"
 )
 _JOIN = "está escrita en varios renglones y no sabemos cómo unirla sin cambiar lo que dice"
 _IN_LINES = f"una frase tuya {_JOIN}"

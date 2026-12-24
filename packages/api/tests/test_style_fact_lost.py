@@ -78,16 +78,16 @@ def test_the_notice_says_that_it_is_not_here_only_when_it_is_not(monkeypatch) ->
     """Two notices: one says why the style is not there, and another quotes what neither the image
     nor the text of the publication says. Once one of them says it whole, only the first is left."""
     start = (
-        "Esta publicación salió sin el estilo de tu marca: con ese estilo, la imagen no iba a "
-        "decir lo que escribiste para tus clientes"
+        "Esta publicación salió sin el estilo de tu marca: con ese estilo no iba a salir "
+        "completo lo que escribiste para tus clientes"
     )
     alone = (
         f"{start}. Revisa que la publicación lo diga antes de usarla, o crea otra con ese mensaje "
         "en una frase corta, aparte de lo que se ve en la foto."
     )
     beside = (
-        f"{start}, y esta tampoco lo dice completo. Puedes crear otra con ese mensaje en una frase "
-        "corta, aparte de lo que se ve en la foto."
+        f"{start}, y en esta tampoco. Puedes crear otra con ese mensaje en una frase corta, "
+        "aparte de lo que se ve en la foto."
     )
     assert (FACT_IN_SCENE_TEXT, FACT_NOT_HERE_TEXT) == (alone, beside)
     media = idea_scene(monkeypatch, LINEN, _labels(), answers=2, idea__kicker="").make().media

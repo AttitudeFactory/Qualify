@@ -680,6 +680,13 @@ lo que sigue es *(nuestro)*.
   niños») el «no» es de ellas y se imprimen enteras; si el «no» quedó fuera de las palabras que dieron los modelos,
   no se imprime nada de él. Los encargos y las pruebas siguen en
   `nothing_to_tell`.
+- **De un encargo no se imprime un pedazo que le dice algo al cliente** (m-25042550, 2026-12-24;
+  `Group.cuts`). De «Una foto de los faroles, y cuenta que los jueves hay 2x1» el estilo imprimía «Los jueves
+  hay 2x1», sin decir de qué, y nadie se enteraba. Si las palabras que un encargo pide decir traen una oferta,
+  una cifra, un día o una advertencia (`says_more`) y el encargo dice algo más, la pieza queda con el
+  diseño de siempre, que lee la idea completa (`fact_in_scene`). No aplica si el encargo solo pide escribir («Que se
+  lea 2x1 en faroles», «Pon: …»; `_ASKING`, una lista cerrada: en la duda, el diseño de siempre), ni si en la idea
+  hay algo privado, que el diseño de siempre leería. No hay ninguna llamada nueva ni cambia ningún encargo a los modelos.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
   mi foto»), el código corta cada frase por «, », «; », « · » y «, y », y los dos modelos etiquetan cada parte como

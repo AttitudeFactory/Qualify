@@ -138,7 +138,13 @@ from qualify_api.creative.image_pipeline.style_notices import (
     kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
-from qualify_api.creative.image_pipeline.style_units import FACT_LOST, IN_LINES, MIXED, NOTHING
+from qualify_api.creative.image_pipeline.style_units import (
+    CUT_FROM_AN_ORDER,
+    FACT_LOST,
+    IN_LINES,
+    MIXED,
+    NOTHING,
+)
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
 from qualify_api.creative.topic_source import topic_words
@@ -177,7 +183,8 @@ NO_TITLE_LEFT = "no title can be drawn without the warning"
 WARNING_IN_SCENE = "warning_in_scene"  # it is in the sentence of a scene, and says nothing alone
 SENTENCE_IN_LINES = "sentence_in_lines"  # it is not known how its lines go on one
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
-FACT_IN_SCENE = "fact_in_scene"  # with the style, the piece had nothing of it for the customer
+#: with the style, the piece had nothing of it for the customer, or only a part
+FACT_IN_SCENE = "fact_in_scene"
 NOTHING_TO_TELL = "nothing_to_tell"  # nothing they typed is for a customer to read
 NAME_AND_WARNING = "name_and_warning"  # the product's name and its warning do not fit together
 DRAWING_REFUSED = "drawing_refused"  # drawn, but not good enough to show
@@ -202,6 +209,7 @@ _LEFT_FOR_GOOD = {
     IN_LINES: SENTENCE_IN_LINES,
     NOTHING: NOTHING_TO_TELL,
     FACT_LOST: FACT_IN_SCENE,
+    CUT_FROM_AN_ORDER: FACT_IN_SCENE,
 }
 
 #: The piece's media in a request, before their bytes are known.

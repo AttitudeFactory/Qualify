@@ -155,10 +155,23 @@ _WRITE_ON_IT = re.compile(
     r"(?:[Ee]scrib[ea]|[Pp]on(?:le|ga)?|[Aa]grega|[Aa]gregue|[Cc]oloca|[Cc]oloque|[Aa]ñad[ea])"
     rf" {_ON_IT}(?:\s*:\s*|\s*(?=[«“\"]))"
 )
+#: The words of an order that only asks to write or to show some others, without accents: with
+#: nothing more in it, printing those others cuts nothing. Any word that is not here is something
+#: that the owner did say.
+_ASKING = re.compile(
+    rf"{_WRITES.pattern}|(?:salgan?|aparezcan?|vean?|sepan?|muestr\w+|mostr\w+|resalt\w+|destac\w+"
+    r"|avis\w+|aclar\w+|cont(?:a|ale|ales|ar|arle|arles)|cuent(?:a|ale|ales|e|en)|recuerd\w+|record\w+|anunci\w+"
+    r"|agreg\w+|coloc\w+|anad\w+|inclu\w+|pon(?:e|ele|elo|ela|me|eme)|di(?:les|ga|gan)?|deci(?:les)?"
+    r"|quier[oe]|quisiera|necesit[oa]|ha(?:z|zme|ce|ceme|cer)|debe|deben|ser|sea"
+    r"|fotos?|imagen|imagenes|mensajes?|publicacion(?:es)?|historias?|piezas?|clientes?|gente"
+    r"|que|se|en|el|la|lo|los|las|le|les|me|un|una|de|del|con|y|a|al|para|mi|mis|esto|aqui"
+    r"|bien|grandes?|arriba|abajo|favor|por|porfa)"
+)
 #: words between quotes with nothing else
 _QUOTED = re.compile(r"[«“\"]([^«»“”\"]+)[»”\"][\s.]*")
 
 UNREAD = "the owner's sentences were not labelled by both models"
+CUT_FROM_AN_ORDER = "what the owner asks to say is only a part of what they wrote"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
 IN_LINES = "it is not known how the lines of a sentence of the owner's go on one"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
@@ -602,6 +615,19 @@ class Group:
         return stated_words(" ".join(parts))
 
     @property
+    def cuts(self) -> bool:
+        """Whether it is an order to us that asks for words with something for the customer, an
+        offer or a warning, and says something else too («Una foto de los conos, y que diga que los
+        jueves hay 2x1»): those words are a part of what the owner wrote, and the thing that they
+        are said of may be in the rest. One that only asks to write them is not (`_ASKING`)."""
+        if not (self.typed and self.order and any(map(says_more, self.says))):
+            return False
+        rest = " ".join(_words(self.text))
+        for said in self.says:
+            rest = rest.replace(" ".join(_words(said)), " ", 1)
+        return not all(map(_ASKING.fullmatch, rest.split()))
+
+    @property
     def tells(self) -> bool:
         """Whether it can go on the piece as it is."""
         return self.readable and (self.sure or self.warns)
@@ -651,6 +677,9 @@ class Reading:
             return UNREAD
         if any(g.warns and not g.readable and not g.unplaced for g in mine):
             return _WARNS
+        # today's writer reads all of it: never what a model says is private
+        if any(g.cuts for g in mine) and not any(g.some_private for g in mine):
+            return CUT_FROM_AN_ORDER
         told = any(g.readable or g.says or (g.scene and not g.in_doubt) for g in mine)
         if why := self.unplaced():
             told = bool(self.themes())
@@ -1431,6 +1460,7 @@ def _together(first: Group, then: Group) -> Group:
 
 __all__ = [
     "ACCEPTED",
+    "CUT_FROM_AN_ORDER",
     "FACT_LOST",
     "MIXED",
     "NOTHING",
