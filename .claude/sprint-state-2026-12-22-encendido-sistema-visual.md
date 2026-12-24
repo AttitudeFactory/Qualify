@@ -847,3 +847,9 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - Con respuestas simuladas correctas cambian 11 y abren todas, incluidas las seis que fallaron en el examen (M22, M23, M27, M28, M29, M30). Con los modelos reales dentro de la pieza aún no se ha corrido.
 - **En marcha:** tres corridas pagadas (`adc5ce35a3cf824e3`) y revisión de código opus (`a85517667c72fb9d1`). Las 60 sin ver esperan a las dos: un arreglo que cambie lo impreso las gastaría.
 - Límites a decir: S15 y S16 cierran por una sola respuesta del juez; una pieza lenta puede quedarse sin su turno de corrección (240 s compartidos).
+
+**22:42 · Tercera medición: NO PASA** (CAPAESTILO-011, `d15012db6`; **US$0,4814 → gasto total US$7,83**). Abren 15/16, 8/8 sin comas y 12/15 nuevas; 0 controles cambiados; **2 mal impresas**, así que no se pagaron las otras dos corridas.
+- S30, falla clara: «Pan redondo / los lunes compramos la harina» (algo interno del negocio). N22: imprime también cómo están servidas las empanadas. No se cambió ningún resultado esperado.
+- **Causa:** azar del marcador; con las mismas instrucciones copió otra cosa en 7 de 132 frases.
+- **Decisión de coordinación:** el marcador se consulta dos veces a la vez y solo sigue si las dos coinciden; si no, no cambia nada y actúa la red. Juez v3 con una sola definición más clara (lo interno del negocio). Construye `acbe438fe64c9ed26`; `adc5ce35a3cf824e3` escribe 16 casos nuevos a ciegas y mide al juez solo.
+- **Si la próxima medición tampoco pasa:** no seguir afinando; llevarle a Herwin la opción de encender solo con la red, que ya está en producción.
