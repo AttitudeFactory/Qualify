@@ -1553,7 +1553,8 @@ def build_card(
         badge, tone, note = final_state(
             item.final_state, overdue=item.overdue, expired=item.expired, hour=time_label_12h(local)
         )
-        if item.final_note:
+        # «No salió a las…» and «Vencido» are said first
+        if item.final_note and not (item.overdue or item.expired):
             badge, tone, note = item.final_badge, item.final_tone, item.final_note
         ready = Readiness(badge, badge, tone, note)
         pending = False

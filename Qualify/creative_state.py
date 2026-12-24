@@ -20668,6 +20668,7 @@ class CreativeState(StyleGate, rx.State):
             self.poll_timed_out = False
             self.edit_mode = False
             self.just_approved = False
+            self.retrying_final = False  # a restart mid-retry left it on
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
         if draft_id is None:

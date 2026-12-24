@@ -506,7 +506,8 @@ def test_tiktok_promises_no_minutes_for_a_clip_and_says_why_once_expired() -> No
     assert gone.note == cf.CHILD_EXPIRED_TEXT
 
 
-def test_the_weeks_card_says_the_clips_own_words() -> None:
+@pytest.mark.parametrize("missed", ["", "overdue", "expired"])
+def test_the_weeks_card_says_the_clips_own_words_unless_the_time_passed(missed: str) -> None:
     item = planner_vm.CardInput(
         event_id="e",
         post_id="p",
@@ -524,13 +525,23 @@ def test_the_weeks_card_says_the_clips_own_words() -> None:
         content_type="",
         detail_href="",
         final_state="failed",
-        overdue=True,
+        overdue=missed == "overdue",
+        expired=missed == "expired",
         final_badge="Falta el video final",
         final_tone="warn",
         final_note=cf.CHILD_EXPIRED_TEXT,
     )
     card = planner_vm.build_card(item, zone=ZoneInfo("America/Bogota"), connections={})
-    assert card.readiness_note == cf.CHILD_EXPIRED_TEXT and card.approval_tone == "warn"
+    if not missed:
+        assert card.readiness_note == cf.CHILD_EXPIRED_TEXT and card.approval_tone == "warn"
+        return
+    assert card.readiness_note != cf.CHILD_EXPIRED_TEXT
+    plain = planner_vm.build_card(
+        replace(item, final_note=""), zone=ZoneInfo("America/Bogota"), connections={}
+    )
+    assert card == plain
+    if missed == "overdue":
+        assert card.readiness_note.startswith("No salió a las")
 
 
 def _panel(monkeypatch: pytest.MonkeyPatch, clip: Parts, events: list[Any]) -> Any:
@@ -897,3 +908,29 @@ async def test_after_cancelling_a_part_the_approval_card_is_read_with_its_lines(
     assert state.approve_videos_text == vm.approval_videos_notice(1, 9, 10)
     assert state.approve_ai_parts and not state.approve_trimmed
     assert not state.queue_cancelling and not state.action_error
+
+
+async def test_opening_a_piece_frees_a_retry_button_left_working(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class _State:
+        retrying_final = True
+        detail_loading, detail_error, action_error = False, "", ""
+        poll_timed_out = edit_mode = just_approved = False
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        def _route_draft_id(self) -> UUID | None:
+            return None
+
+        async def _edit_login_context(self) -> str:
+            return ""
+
+    state = _State()
+    async for _event in CreativeState.load_draft.fn(state):  # type: ignore[arg-type]
+        pass
+    assert not state.retrying_final
