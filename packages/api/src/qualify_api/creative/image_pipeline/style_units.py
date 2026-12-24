@@ -1190,6 +1190,11 @@ _CAUTION = re.compile(
     r"\b(?:trazas|(?<!no )contien\w+\b(?! \d)|no contien\w+\b(?! (?:\d|azucar\b))|contener"
     r"|alerg\w+|no (?:es |son )?apt[oa]s?|no (?:recomendad[oa]s?|se recomienda|consumir|usar)"
     r"|ingerir|cuidado con|inflamables?|fuera del alcance)\b"
+    # how much of something it has, or one of what people cannot have («contiene 3 nueces»), and not
+    # how many pieces («contiene 6 galletas»)
+    r"|\bcontien\w+ (?:\S+ ){0,4}(?:%|(?:mg|mcg|gluten|trigo|cebada|centeno|leche|lacteos?|lactosa"
+    r"|huevos?|mani(?:es)?|cacahuates?|nuez|nueces|almendras?|avellanas?|pistachos?|ajonjoli|sesamo"
+    r"|soya|soja|pescado|mariscos?|camaron(?:es)?|mostaza|apio|sulfitos?|alcohol|cafeina)\b)"
 )
 
 

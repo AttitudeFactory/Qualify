@@ -298,6 +298,11 @@ def test_a_warning_for_both_models_is_printed_as_before(monkeypatch) -> None:
         "cuidado con la llama",
         "es inflamable",
         "fuera del alcance de niños",
+        "contiene 5 % de alcohol",
+        "contiene 30 mg de cafeína",
+        "contiene 3 nueces",
+        "contiene el 5,5% de alcohol",
+        "no contiene azúcar ni gluten",
     ],
 )
 def test_allergen_or_safety_words_keep_the_style_whatever_their_label(
