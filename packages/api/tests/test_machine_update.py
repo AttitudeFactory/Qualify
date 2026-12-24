@@ -52,7 +52,11 @@ if os.path.exists(path):
 """
 
 
-STUB_LSOF = """import os
+# Always lists some process, as the real one does; `lsof.fail` makes it fail.
+STUB_LSOF = """import os, sys
+if os.path.exists(os.path.join(os.environ["STUB_DIR"], "lsof.fail")):
+    sys.exit(2)
+print("p1\\nfcwd\\nn/")
 path = os.path.join(os.environ["STUB_DIR"], "lsof.txt")
 if os.path.exists(path):
     print(open(path).read(), end="")
@@ -63,7 +67,7 @@ STUB_GIT = """import os, signal, sys, time
 if "merge" in sys.argv:
     number = int(os.environ["STUB_SIGNAL"])
     os.killpg(os.getpgid(os.getppid()), number)
-    time.sleep(1)
+    time.sleep(0.3)
 os.execv(os.environ["REAL_GIT"], ["git", *sys.argv[1:]])
 """
 
@@ -88,29 +92,30 @@ def _commit(repo: Path, files: dict[str, str], message: str = "change") -> None:
 
 
 def _stub(path: Path, body: str) -> None:
-    path.write_text(f"#!{sys.executable}\n{body}")
+    path.write_text(f"#!{sys.executable} -IS\n{body}")  # -S: no site, much faster to start
     path.chmod(0o755)
 
 
-@pytest.fixture
-def env(tmp_path: Path) -> dict:
+@pytest.fixture(scope="module")
+def template(tmp_path_factory) -> Path:
+    """origin, its clone, a worktree of the clone and the stubs: built once, copied per test."""
     git = shutil.which("git")
     if not git:
         pytest.skip("git not available")
-    origin = tmp_path / "origin"
+    base = tmp_path_factory.mktemp("template").resolve()
+    origin = base / "origin"
     origin.mkdir()
     _git(origin, "init", "-q", "-b", "main")
     _commit(
         origin, {"uv.lock": "v1\n", ".gitignore": ".venv\nlocal.cfg\n", "app.py": "1\n"}, "init"
     )
-    main = tmp_path / "clone"
-    _git(tmp_path, "clone", "-q", str(origin), str(main))
-    worktree = tmp_path / "wt"
-    _git(main, "worktree", "add", "-q", "-b", "feature", str(worktree))
+    main = base / "clone"
+    _git(base, "clone", "-q", str(origin), str(main))
+    _git(main, "worktree", "add", "-q", "-b", "feature", str(base / "wt"))
 
-    stub, bin_dir = tmp_path / "stub", tmp_path / "bin"
-    stub.mkdir()
+    bin_dir = base / "bin"
     bin_dir.mkdir()
+    (base / "stub").mkdir()
     _stub(bin_dir / "uv", STUB_UV)
     _stub(bin_dir / "ps", STUB_PS)
     _stub(bin_dir / "lsof", STUB_LSOF)
@@ -122,23 +127,33 @@ def env(tmp_path: Path) -> dict:
     (main / ".venv" / "bin").mkdir()
     _stub(main / ".venv" / "bin" / "python", "")  # the import check
     (main / ".venv" / "bin" / "reflex").touch()
+    return base
 
+
+@pytest.fixture
+def env(template: Path, tmp_path: Path) -> dict:
+    base = tmp_path.resolve()
+    shutil.copytree(template, base, symlinks=True, dirs_exist_ok=True)
+    # git stores absolute paths in these three: point the copies at each other.
+    for name in ("clone/.git/config", "clone/.git/worktrees/wt/gitdir", "wt/.git"):
+        path = base / name
+        path.write_text(path.read_text().replace(str(template), str(base)))
+    main, bin_dir, stub = base / "clone", base / "bin", base / "stub"
     run_env = {
         "PATH": str(bin_dir),
-        "HOME": str(tmp_path),
+        "HOME": str(base),
         "STUB_DIR": str(stub),
         "QUALIFY_UPDATE_EXACT_PATH": "1",
-        "QUALIFY_UPDATE_WAIT_SECONDS": "3",
+        "QUALIFY_UPDATE_WAIT_SECONDS": "1",
         "QUALIFY_UPDATE_PROC": "",  # read open files from the fake lsof, on Linux too
     }
-    main = main.resolve()
     return {
-        "origin": origin,
+        "origin": base / "origin",
         "main": main,
-        "wt": worktree,
+        "wt": base / "wt",
         "stub": stub,
         "bin": bin_dir,
-        "site": site,
+        "site": main / ".venv" / "lib" / "python3.12" / "site-packages",
         "venv": main / ".venv",
         "state": main / ".git" / "qualify-machine-update",
         "env": run_env,
@@ -147,7 +162,7 @@ def env(tmp_path: Path) -> dict:
 
 def _run(env: dict, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, str(SCRIPT), *args],
+        [sys.executable, "-S", str(SCRIPT), *args],
         cwd=env["wt"],
         env=env["env"],
         input=stdin,
@@ -204,8 +219,15 @@ def test_small_irrelevant_drift_is_silent_and_relevant_one_warns(env) -> None:
 
 
 def test_many_commits_warn_even_without_relevant_files(env) -> None:
-    for _ in range(50):
-        _git(env["origin"], "commit", "-q", "--allow-empty", "-m", "x")
+    commit = "commit refs/heads/main\ncommitter t <t@t> 0 +0000\ndata 1\nx\n"
+    stream = commit + "from refs/heads/main^0\n" + commit * 49
+    subprocess.run(
+        ["git", "-C", str(env["origin"]), "fast-import", "--quiet"],
+        input=stream,
+        text=True,
+        check=True,
+        capture_output=True,
+    )
     _git(env["main"], "fetch", "-q", "origin", "main")
     assert "50 commits" in _hook(env)
 
@@ -422,7 +444,7 @@ def test_interrupting_the_merge_does_not_leave_it_half_done(env, number) -> None
     env["env"] |= {"REAL_GIT": real, "STUB_SIGNAL": str(int(number))}
 
     result = subprocess.run(
-        [sys.executable, str(SCRIPT), "--now"],
+        [sys.executable, "-S", str(SCRIPT), "--now"],
         cwd=env["wt"],
         env=env["env"],
         capture_output=True,
@@ -522,7 +544,7 @@ def test_process_with_a_library_of_the_venv_open_blocks(env, tmp_path, source) -
     assert "SECRET" not in result.stdout
 
 
-def test_only_day_old_orphaned_helpers_do_not_block(env) -> None:
+def test_only_day_old_orphaned_helpers_do_not_block(env, tmp_path) -> None:
     (env["stub"] / "outdated").touch()
     python = f"{env['venv']}/bin/python -B -c"
     tracker = "from multiprocessing.resource_tracker import main;main(7)"
@@ -531,6 +553,7 @@ def test_only_day_old_orphaned_helpers_do_not_block(env) -> None:
         999002, f"{python} {spawn}", "1-01:13:35"
     )
     (env["stub"] / "ps.txt").write_text(orphans)
+    (env["stub"] / "lsof.txt").write_text(_lsof(999001, tmp_path) + _lsof(999002, tmp_path))
     result = _run(env, "--now")
     assert result.returncode == 0, result.stdout
     assert "999001  40-20:17:23" in result.stdout and "999002" in result.stdout
@@ -547,6 +570,78 @@ def test_only_day_old_orphaned_helpers_do_not_block(env) -> None:
     listed = result.stdout.split("estos procesos")[1]
     assert all(str(pid) in listed for pid in (999003, 999004, 999005))
     assert "999001" not in listed and "999002" not in listed
+
+
+@pytest.mark.parametrize("why", ["listens", "unknown"])
+def test_orphaned_helper_blocks_if_it_listens_or_cannot_be_told(env, tmp_path, why) -> None:
+    (env["stub"] / "outdated").touch()
+    command = f"{env['venv']}/bin/python -c from multiprocessing.spawn import spawn_main"
+    (env["stub"] / "ps.txt").write_text(_ps_line(999001, command, "3-00:00:00"))
+    if why == "listens":
+        socket = "f3\nn127.0.0.1:8000\nTST=LISTEN\n"
+        (env["stub"] / "lsof.txt").write_text(_lsof(999001, tmp_path) + socket)
+    result = _run(env, "--now")
+    assert result.returncode == 1 and not _syncs(env)
+    assert "999001" in result.stdout.split("estos procesos")[1]
+
+
+@pytest.mark.parametrize("state", ["0A", "01", None])
+def test_orphaned_helper_in_proc_blocks_unless_known_not_to_listen(env, tmp_path, state) -> None:
+    (env["stub"] / "outdated").touch()
+    command = f"{env['venv']}/bin/python -c from multiprocessing.spawn import spawn_main"
+    (env["stub"] / "ps.txt").write_text(_ps_line(999001, command, "3-00:00:00"))
+    proc = tmp_path / "proc"
+    (proc / "999001" / "fd").mkdir(parents=True)
+    (proc / "999001" / "cwd").symlink_to(tmp_path)
+    (proc / "999001" / "fd" / "3").symlink_to("socket:[42]")
+    if state:  # None: net/tcp cannot be read
+        (proc / "net").mkdir()
+        row = f"0: 0100007F:1F40 00000000:0000 {state} 00:00 00:00 00 1000 0 42 1\n"
+        (proc / "net" / "tcp").write_text("header\n" + row)
+    env["env"]["QUALIFY_UPDATE_PROC"] = str(proc)
+    result = _run(env, "--now")
+    assert result.returncode == (0 if state == "01" else 1), result.stdout
+
+
+@pytest.mark.parametrize("problem", ["missing", "fails", "no-proc"])
+def test_unreadable_open_files_count_as_unlisted_processes(env, tmp_path, problem) -> None:
+    (env["stub"] / "outdated").touch()
+    if problem == "missing":
+        (env["bin"] / "lsof").unlink()
+    elif problem == "fails":
+        (env["stub"] / "lsof.fail").touch()
+    else:
+        env["env"]["QUALIFY_UPDATE_PROC"] = str(tmp_path / "nowhere")
+    result = _run(env, "--now")
+    assert result.returncode == 1 and "no puedo ver" in result.stdout and not _syncs(env)
+    assert _run(env, "--now", "--forzar").returncode == 0
+
+
+@pytest.mark.parametrize("problem", ["commits", "branch"])
+def test_advised_commands_keep_an_ignored_local_file(env, problem) -> None:
+    (env["origin"] / "local.cfg").write_text("theirs")
+    _git(env["origin"], "add", "-f", "local.cfg")
+    _git(env["origin"], "commit", "-q", "-m", "track it")
+    if problem == "commits":
+        _commit(env["main"], {"mine.py": "1\n"})
+    else:
+        _git(env["main"], "checkout", "-q", "-b", "other")
+        _git(env["main"], "fetch", "-q", "origin", "main")
+        _git(env["main"], "branch", "-q", "-f", "main", "origin/main")
+    (env["main"] / "local.cfg").write_text("mine")
+
+    said = _run(env, "--now").stdout
+    command = next(part for part in said.split("`") if part.startswith("git -C "))
+    done = subprocess.run(
+        [shutil.which("bash"), "-c", command],
+        cwd=env["wt"],
+        env=env["env"] | {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t"},
+        capture_output=True,
+        text=True,
+    )
+
+    assert done.returncode != 0 and "local.cfg" in done.stderr, said + done.stderr
+    assert (env["main"] / "local.cfg").read_text() == "mine"
 
 
 def test_paths_with_spaces_print_only_program_and_script(env, tmp_path) -> None:

@@ -21,9 +21,10 @@ reported while HEAD, `uv.lock` and the installed distributions are the same as t
 
 A process "uses" the `.venv` when its executable is inside it (relative ones resolved against
 its cwd), when it is a python running a path inside it, or when it has a file open under it
-(`lsof`; `/proc` on Linux). One exception: a multiprocessing helper orphaned (parent pid 1) for
-more than a day is only listed. Nothing is ever killed. Not detected: a bare `python` from an
-activated venv that has loaded only the standard library.
+(`lsof`; `/proc` on Linux). If that cannot be read, the processes count as unlisted (needs
+--forzar). One exception: a multiprocessing helper orphaned (parent pid 1) for more than a day,
+and known to listen on no TCP port, is only listed. Nothing is ever killed. Not detected: a bare
+`python` from an activated venv that has loaded only the standard library.
 
 State, locks and version backups live in `<git common dir>/qualify-machine-update/`.
 Migrations are never run. Never resets, stashes, checks out or deletes anything.
@@ -40,6 +41,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import stat
@@ -380,20 +382,26 @@ def _merge(co: Checkout) -> tuple[int, str, list[int]]:
             signal.signal(number, handler)
 
 
+def _to_main(co: Checkout) -> str:
+    """The advised way back to main: a plain `git switch` overwrites ignored local files."""
+    return f"git -C {shlex.quote(co.root)} switch --no-overwrite-ignore main"
+
+
 def checkout_refusal(co: Checkout) -> list[str]:
     """Why main must not be moved, nor the environment synced to this checkout's lock."""
     branch = _git(co.root, "branch", "--show-current")
+    git = f"git -C {shlex.quote(co.root)}"  # works from a worktree too
     if branch != "main":
         return [
             f"Código: no lo toqué, la copia principal está en «{branch or 'sin rama'}».",
-            f"  Cambia a main en {co.root} y vuelve a ejecutar {FIX}. No toco el entorno.",
+            f"  Vuelve a main con `{_to_main(co)}` y repite `{FIX}`. No toco el entorno.",
         ]
     own = _git(co.root, "rev-list", "--count", "origin/main..HEAD")
     if own != "0":
         return [
             f"Código: main tiene {own or '?'} commits propios que no están en origin/main.",
-            "  No cambié nada. Pásalos a otra rama: `git switch -c mi-rama && git branch -f main "
-            "origin/main && git switch main`.",
+            f"  No cambié nada. Pásalos a otra rama: `{git} switch -c mi-rama && "
+            f"{git} branch -f main origin/main && {_to_main(co)}`.",
             f"  Luego repite `{FIX}`.",
         ]
     return []
@@ -418,7 +426,8 @@ def update_checkout(co: Checkout) -> tuple[bool, bool]:
         print("Código: no lo toqué, hay archivos modificados en la copia principal:")
         for line in (status or "(git status falló)").splitlines()[:10]:
             print(f"  {line}")
-        print(f"  Guárdalos con un commit en otra rama, vuelve a main y repite `{FIX}`.")
+        print("  Guárdalos con un commit en otra rama, vuelve a main con")
+        print(f"  `{_to_main(co)}` y repite `{FIX}`.")
         return False, safe
     before = _git(co.root, "rev-parse", "HEAD")
     code, stderr, interrupted = _merge(co)
@@ -500,44 +509,89 @@ def _proc_dir() -> str:
     return os.environ.get("QUALIFY_UPDATE_PROC", default)  # override: tests
 
 
-def _open_files(co: Checkout, roots: tuple[str, ...]) -> tuple[dict[int, str], set[int]]:
-    """(cwd by pid, pids with a file open under the venv). Empty when it cannot be read."""
-    cwds: dict[int, str] = {}
-    holders: set[int] = set()
+Listing = tuple[dict[int, str], set[int], set[int]]
+
+
+def _open_files(co: Checkout, roots: tuple[str, ...]) -> Listing | None:
+    """(cwd by pid, pids using a file of the venv, pids known to listen on no TCP port).
+
+    None when the listing cannot be trusted: no tool, it failed, timed out or saw nothing.
+    """
     proc = _proc_dir()
     if proc:
-        deadline = time.monotonic() + 30
-        for entry in glob.glob(os.path.join(glob.escape(proc), "[0-9]*")):
-            if time.monotonic() > deadline:
-                break
-            pid = int(os.path.basename(entry))
-            try:
-                cwds[pid] = os.readlink(os.path.join(entry, "cwd"))
-                if os.readlink(os.path.join(entry, "exe")).startswith(roots):
-                    holders.add(pid)
-            except OSError:
-                pass  # gone, or another user's
-            try:
-                with open(os.path.join(entry, "maps"), errors="replace") as fh:
-                    if any(root in line for line in fh for root in roots):
-                        holders.add(pid)
-            except OSError:
-                pass
-        return cwds, holders
-    # lsof exits 1 on mere warnings, so its output counts whatever the code.
-    out = _run(["lsof", "-nP", "-w", "-F", "pfn"], co.root, timeout=60)
+        return _read_proc(proc, roots)
+    # T adds the TCP state, so one call also answers who is listening.
+    out = _run(["lsof", "-nP", "-w", "-F", "pfnT"], co.root, timeout=60)
+    if out is None or out[0] != 0:
+        return None
+    cwds: dict[int, str] = {}
+    holders: set[int] = set()
+    listening: set[int] = set()
+    seen: set[int] = set()
     pid, fd = 0, ""
-    for line in out[1].splitlines() if out else []:
+    for line in out[1].splitlines():
         kind, value = line[:1], line[1:]
         if kind == "p" and value.isdigit():
             pid = int(value)
+            seen.add(pid)
         elif kind == "f":
             fd = value
+        elif kind == "T" and value == "ST=LISTEN":
+            listening.add(pid)
         elif kind == "n" and fd == "cwd":
             cwds[pid] = value
         elif kind == "n" and value.startswith(roots):
             holders.add(pid)
-    return cwds, holders
+    return (cwds, holders, seen - listening) if seen else None
+
+
+def _listening_sockets(proc: str) -> set[str] | None:
+    """`socket:[inode]` of every listening TCP socket, as /proc/<pid>/fd links read."""
+    found = set()
+    for name in ("tcp", "tcp6"):
+        try:
+            with open(os.path.join(proc, "net", name)) as fh:
+                rows = [line.split() for line in fh]
+        except FileNotFoundError:
+            if name == "tcp6":  # IPv6 disabled
+                continue
+            return None
+        except OSError:
+            return None
+        found |= {f"socket:[{r[9]}]" for r in rows if len(r) > 9 and r[3] == "0A"}
+    return found
+
+
+def _read_proc(proc: str, roots: tuple[str, ...]) -> Listing | None:
+    cwds: dict[int, str] = {}
+    holders: set[int] = set()
+    quiet: set[int] = set()
+    sockets = _listening_sockets(proc)
+    deadline = time.monotonic() + 30
+    for entry in glob.glob(os.path.join(glob.escape(proc), "[0-9]*")):
+        if time.monotonic() > deadline:
+            return None
+        pid = int(os.path.basename(entry))
+        try:
+            cwds[pid] = os.readlink(os.path.join(entry, "cwd"))
+            if os.readlink(os.path.join(entry, "exe")).startswith(roots):
+                holders.add(pid)
+        except OSError:
+            pass  # gone, or another user's
+        try:
+            with open(os.path.join(entry, "maps"), errors="replace") as fh:
+                if any(root in line for line in fh for root in roots):
+                    holders.add(pid)
+        except OSError:
+            pass
+        if sockets is not None:
+            fds = os.path.join(entry, "fd")
+            try:
+                if not any(os.readlink(os.path.join(fds, f)) in sockets for f in os.listdir(fds)):
+                    quiet.add(pid)
+            except OSError:
+                pass  # cannot tell: stays out of `quiet`
+    return (cwds, holders, quiet) if cwds or holders else None
 
 
 Users = list[tuple[int, str, str]]
@@ -561,7 +615,10 @@ def venv_users(co: Checkout) -> tuple[Users, Users] | None:
         mine.add(pid)
         pid = rows.get(pid, (0,))[0]
     roots = tuple({co.venv + os.sep, os.path.realpath(co.venv) + os.sep})
-    cwds, holders = _open_files(co, roots)
+    listing = _open_files(co, roots)
+    if listing is None:
+        return None
+    cwds, holders, quiet = listing
     blocking: Users = []
     orphans: Users = []
     for pid, (ppid, elapsed, command) in sorted(rows.items()):
@@ -584,7 +641,12 @@ def venv_users(co: Checkout) -> tuple[Users, Users] | None:
             continue
         short = f"{name} {os.path.basename(script)}" if script else name
         # etime is [[days-]hours:]minutes:seconds, so a "-" means more than a day.
-        orphan = ppid == 1 and "-" in elapsed and any(h in command for h in _HELPERS)
+        orphan = (
+            ppid == 1
+            and "-" in elapsed
+            and pid in quiet  # one that serves a port, or may, is not dead weight
+            and any(h in command for h in _HELPERS)
+        )
         (orphans if orphan else blocking).append((pid, elapsed, short))
     return blocking, orphans
 
