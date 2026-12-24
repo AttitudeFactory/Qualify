@@ -1016,7 +1016,7 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Ticket nuevo m-25406689 (P2): el rechazo de «Reprogramar» queda fuera de la vista en el teléfono. No viene del PR.
 - **EXAMEN FINAL LANZADO** con `PRODUCTO=5c7b61999` (decisión 69 del README; una sola corrida, tope US$1,20, salida `examen-2/corrida`). Desde ahora las 30 ideas quedan vistas. Sigue: `--hojas`, lector modelo a ciegas, página para Herwin, `--resultado`.
 
-**24-dic, 12:35 · Examen final corrido: US$0,6812 (total US$11,96).** 30 ideas, una sola vez, 12:15–12:21. 25 con estilo (50 textos), 4 que conservan el diseño de hoy (cuentan como empate, no se leen), 1 fuera por falla técnica (límite: 3). n = 29.
+**24-dic, 12:25 · Examen final corrido: US$0,6812 (total US$11,96).** 30 ideas, una sola vez, 12:15–12:21. 25 con estilo (50 textos), 4 que conservan el diseño de hoy (cuentan como empate, no se leen), 1 fuera por falla técnica (límite: 3). n = 29.
 - Lector modelo (opus, nuevo) leyendo a ciegas `scratchpad/lectura-x/`; al volver, copiar su CSV junto a la corrida. NO contarle a Herwin sus marcas antes de que él termine.
 - Página enviada a Herwin: `examen-2/corrida/solo-si-conoce-los-disenos/revision.html` (solo palabras; ya conoce los diseños). Devuelve un código que empieza por «examen».
 - Después: `PRODUCTO=5c7b61999 sh eval-out/m-25042550/examen-2/correr.sh --resultado --modelo <csv> --persona <txt>`. La clave sigue sin abrir.
