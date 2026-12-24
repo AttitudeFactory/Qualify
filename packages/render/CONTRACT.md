@@ -505,9 +505,9 @@ manifest) · `dependency_failed` (an asset could not be fetched, a font failed) 
 - Image `node:22-bookworm-slim` + the shared libs Remotion documents + `npx remotion
   browser ensure` at build time; fonts: `fonts-noto-core`, `fonts-noto-color-emoji`.
   No FFmpeg install (Remotion bundles its own). Non-root user. `HEALTHCHECK` on `/health`.
-- Compose service name `render`, port `3200:3200`, volume `renders:/data`; `just up`
-  starts it with Postgres and Redis. `just render-dev` runs Remotion Studio on the host
-  (authoring with hot reload); `just render-build` rebuilds the image.
+- Compose service name `render`, port `3200:3200`, volume `renders:/data`, profile
+  `render`: `just render-up` starts it, `just up` does not. `just render-dev` runs Remotion
+  Studio on the host (authoring with hot reload); `just render-build` rebuilds the image.
 
 ## 6. Python side (`qualify_creative.render`)
 

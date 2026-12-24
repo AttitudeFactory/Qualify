@@ -2,7 +2,8 @@
 
 Every image is made by the real code and the real render service (`packages/render`,
 `QUALIFY_RENDER_URL`); only the paid models are simulated (`stubs/brand_style_fakes.py`). The
-business, its product, its photo and its two styles are invented here.
+business, its product, its photo and its two styles are invented here. Start the render
+service first (`just render-up`; `just up` does not start it).
 
     QUALIFY_RENDER_URL=http://127.0.0.1:<port> just e2e tests/e2e/test_brand_style_pieces.py
 """
