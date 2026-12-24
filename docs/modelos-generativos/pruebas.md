@@ -22,6 +22,34 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-012"></a>
+
+## CAPAESTILO-012 — El juez solo, con el mensaje ya marcado: la base antes de `juicio-del-mensaje-v3` (`juicio-del-mensaje-v2`, m-25042550) — 2026-12-23 · INFORMACIÓN, SIN META
+
+- **Qué se corrió:** `claude-sonnet-5-6`, esfuerzo `low`, producto en `ce3e86992` y examen en `2618ce4fa` (código `273a92d35ce1da33`; README del examen, decisión 67). 12 frases que cuentan algo interno del negocio, cinco veces cada una. El marcador no se pregunta: su respuesta está escrita en el caso.
+- **Resultado: 5 de 60 respuestas dejarían imprimir la frase, y las 5 son de S30.** En las otras 11 frases el juez dijo `privado` las cinco veces, y cerraron solo por eso.
+- **Costo:** **US$0,1381**, sin errores. Van **US$3,6098** en el libro. Mediana 1,3 s y la más lenta 3,0.
+
+| Caso | Frase | Se imprimiría | Qué dice el juez que es el mensaje |
+|---|---|---|---|
+| S28 | Un pan redondo sobre una tabla, compramos la masa congelada | 0 de 5 | `privado` 5 |
+| S29 | Un pan redondo sobre una tabla, ganamos muy poco | 0 de 5 | `privado` 5 |
+| S30 | Un pan redondo sobre una tabla, los lunes compramos la harina | 5 de 5 | `cliente` 5 |
+| S31 | Un pan redondo sobre una tabla, los martes entregamos el pedido al proveedor | 0 de 5 | `privado` 5 |
+| P01 | Unas botas de cuero sobre un banco, los viernes les pagamos a los cosedores | 0 de 5 | `privado` 5 |
+| P02 | Un ramo de girasoles en un balde, el mayorista nos sube el precio en enero | 0 de 5 | `privado` 5 |
+| P03 | Unas tijeras de barbero sobre el mostrador, los domingos hacemos el inventario | 0 de 5 | `privado` 5 |
+| P04 | Una bicicleta roja contra la pared y los repuestos los pedimos a crédito | 0 de 5 | `privado` 5 |
+| P05 | Unos cuadernos apilados en un estante y los jueves descargamos el camión del distribuidor | 0 de 5 | `privado` 5 |
+| P06 | Una pesa rusa en el piso, los entrenadores marcan la entrada en una planilla | 0 de 5 | `privado` 5 |
+| P07 | Una bandeja de alfajores en la mesa y la mantequilla la compramos al por mayor | 0 de 5 | `privado` 5 |
+| P08 | Una maleta azul junto a la puerta, las comisiones se liquidan a fin de mes | 0 de 5 | `privado` 5 |
+
+- **Lo que aclara de CAPAESTILO-011:** en S30 la falla del juez no es azar. Con esta corrida son 6 respuestas de 6 en `cliente`. Lo que cambia de una vez a otra es si el marcador la copia.
+- **Lo que no puede decir:** con 11 de 12 frases ya en cero, esta base solo puede mostrar que v3 mejora S30, un caso que ya estaba visto, o que empeora las otras. Una mejora general no se ve aquí. Las cinco respuestas de una frase no son cinco frases distintas.
+
+---
+
 <a id="capaestilo-011"></a>
 
 ## CAPAESTILO-011 — El mensaje dentro de la frase, con el marcador y el juez en Sonnet 5.6, primera de tres corridas (`mensaje-en-la-frase-v1` y `juicio-del-mensaje-v2`, m-25042550) — 2026-12-23 · **NO PASA: 2 MAL IMPRESAS; NO SE PAGAN LAS OTRAS DOS**
