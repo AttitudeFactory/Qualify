@@ -395,6 +395,13 @@ class AiPartsStore(Protocol):
         Clip's AI parts → that part's id."""
         ...
 
+    def file_params(
+        self, *, tenant_id: UUID, clip_id: UUID, keys: Sequence[str]
+    ) -> dict[str, Mapping[str, Any]]:
+        """m-25390354: of `keys`, each AI part file's asset params (what says where the
+        file's own interval starts)."""
+        ...
+
 
 class PostgresAiPartsStore:
     """The AI parts as Postgres keeps them — every read through `tenant_session` (RLS)."""
@@ -465,6 +472,26 @@ class PostgresAiPartsStore:
                 {"keys": list(keys), "c": clip_id},
             ).all()
         return {str(row.object_key): row.id for row in rows}
+
+    def file_params(
+        self, *, tenant_id: UUID, clip_id: UUID, keys: Sequence[str]
+    ) -> dict[str, Mapping[str, Any]]:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import bindparam, text  # noqa: PLC0415
+
+        if not keys:
+            return {}
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                text("""
+                SELECT a.object_key, a.params
+                FROM image_assets a JOIN content_drafts d ON d.id = a.draft_id
+                WHERE a.object_key IN :keys AND d.parent_draft_id = :c
+                ORDER BY a.created_at
+            """).bindparams(bindparam("keys", expanding=True)),
+                {"keys": list(keys), "c": clip_id},
+            ).all()
+        return {str(r.object_key): r.params for r in rows if isinstance(r.params, Mapping)}
 
     def part_video(self, *, tenant_id: UUID, part_id: UUID) -> AiPartVideo | None:
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
@@ -979,14 +1006,54 @@ def resolve(brief: ContentBrief, videos: Mapping[int, AiPartVideo]) -> Resolved:
     return _retimed(brief, segments, points)
 
 
-def refresh(brief: ContentBrief, swaps: Mapping[str, AiPartVideo]) -> Resolved:
-    """m-25129407: a made Clip's recipe with each stretch of an OLD version of one of its
-    parts (`swaps`: the old file → the part's active video) played from the new file — the
-    same cut where it fits (its start kept inside the interval the join keeps,
-    `part_join.part_span`, its length kept up to the file's end), its speed and join kept;
-    texts and effects moved to the new lengths as `resolve` moves them. Pure."""
+def _natural_start(params: Mapping[str, Any]) -> float:
+    """Where a part file's own interval starts, WITHOUT the owner's trim: `part_span`'s
+    start (an «Igual al original» window, an «extend» that repeats the part before). Pure."""
     from qualify_api.creative.part_join import part_span  # noqa: PLC0415
 
+    part = params.get("part")
+    if not isinstance(part, Mapping):
+        return 0.0
+    untrimmed = {k: v for k, v in part.items() if k not in ("trim_start_s", "trim_end_s")}
+    return part_span({"part": untrimmed})[0]
+
+
+def _made_bounds(video: AiPartVideo) -> tuple[float, float]:
+    """The stretch of a part's file that was really made for it, `(low, high)`: all of it,
+    after the part before in an «extend» that repeats it; never past `video.seconds`. A
+    file that was not measured counts its `generation_seconds`, else `video.seconds`.
+    Pure."""
+    from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
+    from qualify_api.creative.part_join import made_seconds  # noqa: PLC0415
+
+    part = video.params.get("part")
+    meta = part if isinstance(part, Mapping) else {}
+    low = extend_offset(meta)
+    high = made_seconds(video.params)
+    if low > 0 and (high is None or high <= low or not meta.get("made_seconds")):
+        # the generated length is the new stretch only, after the part before
+        generated = meta.get("generation_seconds")
+        high = None if not generated else low + float(generated)
+    if high is None:
+        high = video.seconds
+    elif video.seconds > low:
+        high = min(high, video.seconds)
+    return min(low, max(0.0, high - 0.1)), high
+
+
+def refresh(
+    brief: ContentBrief,
+    swaps: Mapping[str, AiPartVideo],
+    before: Mapping[str, Mapping[str, Any]] | None = None,
+) -> Resolved:
+    """m-25129407: a made Clip's recipe with each stretch of an OLD version of one of its
+    parts (`swaps`: the old file → the part's active video) played from the new file, its
+    speed and join kept; texts and effects moved to the new lengths as `resolve` moves
+    them. m-25390354: the cut is kept relative to where each file's own interval starts
+    (`_natural_start`; `before`: the old file → its asset params), with the same length,
+    anywhere inside what was made (`_made_bounds`, not only the planned seconds): slid
+    back when it does not fit at the end, the whole of it when the new file is shorter.
+    Without the old file's params the cut starts where it did. Pure."""
     points: list[tuple[float, float]] = [(0.0, 0.0)]
     segments: list[SourceSegment] = []
     for segment in brief.media.segments:
@@ -996,15 +1063,16 @@ def refresh(brief: ContentBrief, swaps: Mapping[str, AiPartVideo]) -> Resolved:
             segments.append(segment)
             points.append((e + segment.output_seconds, r + segment.output_seconds))
             continue
-        span_start, span_end = part_span(video.params)
-        end_cap = video.seconds if span_end is None else min(span_end, video.seconds)
-        low = min(max(0.0, span_start), max(0.0, end_cap - 0.1))
-        start = min(max(segment.start_s, low), max(low, end_cap - 0.1))
-        end = min(start + (segment.end_s - segment.start_s), end_cap)
+        natural = _natural_start(video.params)
+        old = (before or {}).get(segment.key)
+        offset = segment.start_s - (natural if old is None else _natural_start(old))
+        low, high = _made_bounds(video)
+        length = min(segment.end_s - segment.start_s, high - low)
+        start = min(max(natural + offset, low), high - length)
         stretch = SourceSegment(
             key=video.object_key,
             start_s=round(start, 3),
-            end_s=round(end, 3),
+            end_s=round(start + length, 3),
             # the owner's speed on that stretch is kept (review of m-25129407)
             speed=segment.speed,
             transition_in=segment.transition_in,
@@ -1265,7 +1333,8 @@ def refresh_gate(
             swaps[key] = video
     if not swaps:
         return AiPartsReady(brief, parts=len(set(played.values())), changed=False)
-    refreshed = refresh(brief, swaps)
+    before = store.file_params(tenant_id=tenant_id, clip_id=clip_id, keys=list(swaps))
+    refreshed = refresh(brief, swaps, before)
     return AiPartsReady(
         refreshed.brief,
         parts=len(set(played.values())),
