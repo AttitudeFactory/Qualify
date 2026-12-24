@@ -12,6 +12,14 @@ Even a scoped `calendar-tick --tenant <uuid>` READS Graph since m-25019220 (it f
 
 **Safe mode** (m-25398451): `QUALIFY_LOCAL_ENV_FILE=dev/safe.env uv run --no-sync reflex run` starts the app so it cannot publish, send or spend. Reflex then loads that versioned file instead of `.env` (no key of `.env` reaches the process), with override, so its lines also beat the shell; the database stays whatever the shell says (localhost by default). Stored connection tokens do not decrypt. It covers the Reflex app only: **the variable does nothing for `just *-tick` / `*-worker` or any other CLI, which load the whole `.env` and act for real**. What the app writes stays in the database: a post scheduled or a message queued in safe mode goes out for real if a normal worker later runs on it, so try those flows on a separate database (`QUALIFY_*_DSN`). Set it in the shell, not inside `.env`. A new credential variable goes into `dev/safe.env` (`test_safe_env.py`).
 
+**Which one to start** (m-25398464):
+
+- `just up`: only Postgres and Redis, for tests and CLIs. It also applies compose changes to the containers.
+- `just app`: the local app to click through. Safe mode (below), one per machine, Ctrl+C or closing the terminal leaves no app process; containers stay up (`just down` stops them). Log in by creating a user at `/registro`. A second one is refused: `just app --otra` opens it on free ports, never from the same folder.
+- `just app-render`: the same plus the render service, only when the change renders images or video.
+
+`just app` never migrates or seeds (the database is shared): if it says the database is not ready, run `just dev`. From a worktree it uses this folder's `.venv` or else the main checkout's, and the main checkout's compose project.
+
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 
 ### Commands
