@@ -520,17 +520,20 @@ class ReplyService:
         created = 0
         rejected = 0
         for candidate in candidates:
-            live = self._repo.get_live_draft(tenant_id=tenant_id, message_id=candidate.message_id)
             triage = triages.get(candidate.message_id)
             verdict = evaluate_gate(
                 self._gate_input(
                     candidate,
-                    has_live_draft=live is not None,
+                    has_live_draft=False,
                     any_comment=any_comment,
                     triage=triage,
                 )
             )
-            if not verdict.passed:
+            # The listing already leaves drafted comments out: this looks for one another
+            # process created since, so the model is not paid twice.
+            if not verdict.passed or self._repo.get_live_draft(
+                tenant_id=tenant_id, message_id=candidate.message_id
+            ):
                 rejected += 1
                 continue
             composed = self._compose(
