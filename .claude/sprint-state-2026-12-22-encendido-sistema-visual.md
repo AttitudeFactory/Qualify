@@ -829,3 +829,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - **Sigue:** tres corridas completas sobre el commit conectado. Listón fijado antes de pagar: 0 mal impresas y 0 controles cambiados en cada una, 12/16 y 5/8 en cada una, y 12/15 de promedio en los nuevos (antes era por corrida). Después, las 60 sin ver.
 
 **m-25398265 · textos corregidos** (`7a724608b`; 868 pruebas del planificador bien). Revisión corta en `a1238dc160f0ead65`; navegador en cola de `a9244efe25626b40e`, después de la red.
+
+**Protocolo de las tres corridas guardado antes de pagar** (`5deaeb239`, decisión 66; aceptado con sus reglas más estrictas: cuenta también una mal impresa entre las 16 de antes, y se deja de pagar en cuanto una corrida no llegue). US$1,35–1,65 las tres; las 60 sin ver, US$0,95–1,35. Previsión del gasto total: US$7,35 → ~9,7–10,4 antes del examen. Espera el commit conectado de `acbe438fe64c9ed26`.
