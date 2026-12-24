@@ -535,8 +535,6 @@ def cost_line(
 # -- «Crear» ----------------------------------------------------------------------------
 
 #: Deivid: after «Crear» the owner goes to «Por aprobar» (no waiting screen in the editor).
-AFTER_CREATE_ROUTE = "/drafts"
-CREATED_TOAST = LEARNING_LINE
 
 
 def refusal(

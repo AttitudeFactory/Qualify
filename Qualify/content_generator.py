@@ -43,6 +43,7 @@ from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
 from .clip_editor_view import arma_tu_video
+from .clip_wait_ui import clip_wait_one_watcher, clip_wait_or
 from .create_data_notice import CreateDataNoticeState, data_notice
 from .create_style_gate_ui import style_gate_block, style_gate_hooks
 from .creative_state import (
@@ -7378,6 +7379,13 @@ def _waiting() -> rx.Component:
     )
 
 
+def _clip_waiting() -> rx.Component:
+    """`_waiting`, or — a Clip whose avatars are being made — their box (m-25112921)."""
+    return clip_wait_or(
+        CreativeState.gen_draft_id, CreativeState.gen_draft.clip_mixed, _waiting(), _card
+    )
+
+
 def _failed() -> rx.Component:
     from .creative_pages import finish_gallery_button  # noqa: PLC0415
 
@@ -7460,8 +7468,12 @@ def _result_view() -> rx.Component:
             rx.cond(
                 CreativeState.gen_is_failed,
                 rx.cond(CreativeState.gen_draft.queue.cancelled, rx.fragment(), _failed()),
-                _waiting(),
+                _clip_waiting(),
             ),
+        ),
+        clip_wait_one_watcher(
+            CreativeState.gen_draft_id,
+            CreativeState.gen_draft.clip_avatars & CreativeState.gen_is_drafting,
         ),
         # UX review 2026-11-03: «otra» meant another publication to the owner, yet it
         # kept the last one's text, logos and products — two intentions, two buttons

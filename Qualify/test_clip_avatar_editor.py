@@ -118,7 +118,6 @@ def test_the_waiting_text_and_the_retry_question() -> None:
     assert vm.LEARNING_LINE == (
         "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
     )
-    assert vm.CREATED_TOAST == vm.LEARNING_LINE
     assert vm.RETRY == "Intentar de nuevo" and vm.REMOVE == "Quitar avatar"
     assert vm.retry_cost(5) == "Usa 1 de tus 5 avatares de hoy"
     # the 3 is the server's cap, not a number written by hand

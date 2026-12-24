@@ -1,0 +1,352 @@
+"""The avatar wait on the screens of ONE Clip (m-25112921): «Crear publicación»'s result
+and `/drafts/{id}`. The same watch as the list, one notice per landing, no time-out while
+it waits for its avatars."""
+
+from __future__ import annotations
+
+from contextlib import contextmanager
+from dataclasses import dataclass
+from types import SimpleNamespace
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+import reflex as rx
+
+from . import clip_avatar_vm as vm
+from . import clip_wait_state as wait_module
+from . import creative_provider as provider
+from . import creative_state as creative_module
+from .clip_wait_state import ClipWaitState
+from .clip_wait_ui import clip_wait_one_watcher, clip_wait_or
+from .creative_state import CreativeState
+from .test_clip_avatar_editor import _BRAND, _TENANT, _USER, _failed_row, _wait
+from .test_generator_campaign import _Proxy
+
+_CLIP = str(uuid4())
+
+
+@pytest.fixture(autouse=True)
+def _presenter(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(wait_module, "clip_avatar_kinds", lambda: {"presenter": True})
+    monkeypatch.setattr(wait_module, "clip_avatar_day", lambda t: (0, 3))
+    monkeypatch.setattr(wait_module, "POLL_SECONDS", 0.0)
+
+
+def _screen(
+    monkeypatch: pytest.MonkeyPatch, *, path: str, gen_draft_id: str = _CLIP
+) -> SimpleNamespace:
+    creative = SimpleNamespace(gen_draft_id=gen_draft_id)
+
+    async def get_state(_self: Any, cls: type) -> object:
+        return creative if cls is CreativeState else SimpleNamespace(session_tenant_id=str(_TENANT))
+
+    monkeypatch.setattr(ClipWaitState, "get_state", get_state)
+    monkeypatch.setattr(ClipWaitState, "_path", lambda self: path)
+    return creative
+
+
+def _reads(monkeypatch: pytest.MonkeyPatch, *states: str) -> list[list[str]]:
+    """One read per state, in order."""
+    queue = list(states)
+    seen: list[list[str]] = []
+
+    def waits(tenant_id: UUID, ids: list[str]) -> dict[str, dict[str, Any]]:
+        seen.append(list(ids))
+        card = vm.wait_card(_wait(queue.pop(0)))
+        return {ids[0]: {"card": card, "blocks": [_failed_row(ids[0], "b")]}}
+
+    monkeypatch.setattr(wait_module, "clip_waits", waits)
+    return seen
+
+
+async def _watch(state: ClipWaitState, clip: str = _CLIP) -> list[Any]:
+    return [e async for e in ClipWaitState.watch_clip.fn(_Proxy(state), clip)]  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("path", ["/create", f"/drafts/{_CLIP}"])
+@pytest.mark.parametrize(
+    ("states", "shown"),
+    [
+        (("waiting_blocks", "block_failed"), "block_failed"),
+        (("assembling", "ready"), "ready"),
+        (("block_failed",), "block_failed"),
+        (("ready",), "ready"),
+        (("failed",), "failed"),
+    ],
+)
+async def test_the_watch_of_one_clip_follows_each_state(
+    monkeypatch: pytest.MonkeyPatch, path: str, states: tuple[str, ...], shown: str
+) -> None:
+    _screen(monkeypatch, path=path)
+    seen = _reads(monkeypatch, *states)
+    state = ClipWaitState()
+    events = [str(e) for e in await _watch(state)]
+    assert seen == [[_CLIP]] * len(states)  # it stops by the list's own rule
+    assert state.cards[_CLIP]["state"] == shown
+    # ready / failed: no notice of its own (the piece's poll says it), only the wake
+    toasts = [e for e in events if "toast" in e.lower()]
+    assert len(toasts) == (1 if states == ("waiting_blocks", "block_failed") else 0)
+    assert any("wake_clip_poll" in e for e in events) == (shown in ("ready", "failed"))
+    assert not any("reload" in e for e in events)  # no grid on these screens
+
+
+@pytest.mark.parametrize("raw", ["", "not-a-clip", "1 OR 1=1"])
+async def test_an_id_that_is_not_a_uuid_reads_nothing(
+    monkeypatch: pytest.MonkeyPatch, raw: str
+) -> None:
+    _screen(monkeypatch, path="/create")
+    seen = _reads(monkeypatch)
+    assert await _watch(ClipWaitState(), raw) == [] and seen == []
+
+
+async def test_a_clip_the_screen_does_not_show_is_not_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _screen(monkeypatch, path="/create", gen_draft_id=str(uuid4()))
+    seen = _reads(monkeypatch)
+    state = ClipWaitState()
+    assert await _watch(state) == [] and seen == [] and state.cards == {}
+
+
+async def test_a_read_that_arrives_after_the_screen_moved_on_paints_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    creative = _screen(monkeypatch, path="/create")
+
+    def waits(tenant_id: UUID, ids: list[str]) -> dict[str, dict[str, Any]]:
+        creative.gen_draft_id = str(uuid4())  # «Crear una publicación nueva» meanwhile
+        return {ids[0]: {"card": vm.wait_card(_wait("ready")), "blocks": []}}
+
+    monkeypatch.setattr(wait_module, "clip_waits", waits)
+    state = ClipWaitState()
+    assert await _watch(state) == [] and state.cards == {}
+
+
+async def test_switches_off_read_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    _screen(monkeypatch, path="/create")
+    seen = _reads(monkeypatch)
+    monkeypatch.setattr(wait_module, "clip_avatar_kinds", lambda: {"presenter": False})
+    state = ClipWaitState()
+    assert await _watch(state) == [] and seen == [] and state._token == ""
+
+
+async def test_an_action_there_restarts_that_clips_watch_and_charges_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _screen(monkeypatch, path="/create")
+    done: list[object] = []
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", lambda *a: done.append(a))
+    block = str(uuid4())
+    state = ClipWaitState()
+    state._target = _CLIP
+    state.blocks = [_failed_row(_CLIP, block)]
+    proxy = _Proxy(state)
+    events = [
+        str(e)
+        async for e in ClipWaitState.retry.fn(proxy, _CLIP, block)  # type: ignore[arg-type]
+    ]
+    [e async for e in ClipWaitState.retry.fn(proxy, _CLIP, block)]  # type: ignore[arg-type]
+    assert len(done) == 1
+    assert any("watch_clip" in e for e in events) and any("wake_clip_poll" in e for e in events)
+
+
+async def test_the_list_says_a_landing_only_if_nobody_did(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _screen(monkeypatch, path="/drafts")
+
+    async def ids(self: ClipWaitState) -> tuple[UUID | None, list[str]]:
+        return _TENANT, [_CLIP]
+
+    monkeypatch.setattr(ClipWaitState, "_ids", ids)
+    for said_already in (True, False):
+        _reads(monkeypatch, "ready")
+        state = ClipWaitState()
+        state._states = {_CLIP: "assembling"}
+        if said_already:
+            assert state._claim_landing(_CLIP)
+        events = [str(e) async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
+        assert any("toast" in e.lower() for e in events) is not said_already
+        assert any("reload" in e for e in events)  # the grid is read again either way
+        assert state._claim_landing(_CLIP) is False
+
+
+def test_a_new_wait_makes_its_landing_news_again() -> None:
+    state = ClipWaitState()
+    assert state._claim_landing(_CLIP) and not state._claim_landing(_CLIP)
+    state._show({_CLIP: {"card": vm.wait_card(_wait("assembling")), "blocks": []}})
+    assert state._claim_landing(_CLIP)
+
+
+# -- the piece's own polls ----------------------------------------------------------------
+
+
+@dataclass
+class _Piece:
+    draft_id: str = _CLIP
+    kind: str = "clip"
+    clip_avatars: bool = True
+    is_drafting: bool = True
+    is_failed: bool = False
+    status: str = "drafting"
+    queue: Any = None
+
+    def __post_init__(self) -> None:
+        self.queue = self.queue or SimpleNamespace(queued=False, cancelled=False)
+
+
+def _poller(monkeypatch: pytest.MonkeyPatch, waits: ClipWaitState) -> CreativeState:
+    async def session_ids(self: object) -> tuple[UUID, UUID, UUID]:
+        return _TENANT, _BRAND, _USER
+
+    async def get_state(_self: Any, cls: type) -> object:
+        return waits if cls is ClipWaitState else SimpleNamespace(shown=False, draft_id="")
+
+    async def to_thread(fn: Any, *args: Any, **kw: Any) -> Any:
+        return fn(*args, **kw)
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session_ids)
+    monkeypatch.setattr(CreativeState, "get_state", get_state)
+    monkeypatch.setattr(creative_module.asyncio, "to_thread", to_thread)
+    monkeypatch.setattr(CreativeState, "_poll_on_screen", lambda self, clip: True)
+    monkeypatch.setattr(creative_module, "_POLL_DELAYS", (0.0,))
+    return CreativeState()
+
+
+def _waiting_in(card_state: str) -> ClipWaitState:
+    waits = ClipWaitState()
+    if card_state:
+        waits.cards = {_CLIP: vm.wait_card(_wait(card_state))}
+    return waits
+
+
+@pytest.mark.parametrize(
+    ("card_state", "queued", "timed_out"),
+    [
+        ("waiting_blocks", False, False),
+        ("block_failed", False, False),
+        ("block_failed", True, False),  # queued for up to 72 h: the poll still lets go
+        ("assembling", False, True),
+        ("", False, True),
+    ],
+)
+async def test_past_five_minutes_waiting_for_avatars_is_not_a_time_out(
+    monkeypatch: pytest.MonkeyPatch, card_state: str, queued: bool, timed_out: bool
+) -> None:
+    state = _poller(monkeypatch, _waiting_in(card_state))
+    state.draft = _Piece(queue=SimpleNamespace(queued=queued, cancelled=False))  # type: ignore[assignment]
+    state._polling_draft_id = _CLIP
+    monkeypatch.setattr(creative_module, "_POLL_BUDGET_SECONDS", 0.0)
+    monkeypatch.setattr(creative_module, "draft_detail", lambda *a: pytest.fail("read"))
+    [e async for e in CreativeState.poll_draft.fn(state)]
+    assert state.poll_timed_out is timed_out
+    assert state._polling_draft_id == ""
+
+
+@pytest.mark.parametrize(
+    ("card_state", "timed_out"),
+    [("waiting_blocks", False), ("block_failed", False), ("assembling", True)],
+)
+async def test_the_generator_does_not_time_out_waiting_for_avatars(
+    monkeypatch: pytest.MonkeyPatch, card_state: str, timed_out: bool
+) -> None:
+    state = _poller(monkeypatch, _waiting_in(card_state))
+    state.gen_draft_id = _CLIP
+    monkeypatch.setattr(creative_module, "_GEN_POLL_BUDGET_SECONDS", -1.0)
+    monkeypatch.setattr(creative_module, "draft_detail", lambda *a: _Piece())
+    [e async for e in CreativeState.poll_generator.fn(_Proxy(state))]  # type: ignore[arg-type]
+    assert state.gen_timed_out is timed_out
+
+
+@pytest.mark.parametrize("said_already", [True, False])
+async def test_the_pieces_poll_says_a_landing_only_if_nobody_did(
+    monkeypatch: pytest.MonkeyPatch, said_already: bool
+) -> None:
+    waits = _waiting_in("assembling")
+    state = _poller(monkeypatch, waits)
+    state.gen_draft_id = _CLIP
+    landed = _Piece(is_drafting=False, status="generated")
+
+    def detail(*a: object) -> _Piece:
+        if said_already:
+            waits._claim_landing(_CLIP)  # the list's watch got there first
+        return landed
+
+    async def no_price(self: object, tenant_id: UUID, draft_id: str) -> list[Any]:
+        return []
+
+    landed.can_finish_gallery = False  # type: ignore[attr-defined]
+    monkeypatch.setattr(CreativeState, "_sync_catalog_price", no_price)
+    monkeypatch.setattr(creative_module, "draft_detail", detail)
+    events = [str(e) async for e in CreativeState.poll_generator.fn(_Proxy(state))]  # type: ignore[arg-type]
+    assert any("toast" in e.lower() for e in events) is not said_already
+
+
+def test_the_wake_starts_the_pieces_poll_only_while_it_is_still_being_made() -> None:
+    state = CreativeState()
+    state.gen_draft_id, state.generator_view, state.gen_timed_out = _CLIP, "result", True
+    assert CreativeState.wake_clip_poll.fn(state, _CLIP) == CreativeState.poll_generator
+    assert state.gen_timed_out is False
+    assert CreativeState.wake_clip_poll.fn(state, str(uuid4())) is None
+
+
+# -- what the screens mount ---------------------------------------------------------------
+
+
+def test_the_box_takes_the_place_of_the_general_wait_never_beside_it() -> None:
+    mixed = CreativeState.gen_draft.clip_mixed
+    box = str(clip_wait_or(CreativeState.gen_draft_id, mixed, rx.text("usual wait"), rx.card))
+    assert "usual wait" in box and "q-clip-wait" in box and "?" in box
+    watcher = clip_wait_one_watcher(CreativeState.gen_draft_id, True)
+    triggers = str(_triggers(watcher))
+    assert "watch_clip" in triggers and "leave" in triggers
+
+
+def _triggers(component: rx.Component) -> list[object]:
+    found: list[object] = list(component.event_triggers.values())
+    for child in component.children:
+        found += _triggers(child)  # type: ignore[arg-type]
+    return found
+
+
+# -- the brief's two flags ----------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("avatars", "media", "source", "expected"),
+    [
+        (False, None, None, (False, False)),
+        (True, {}, None, (False, False)),
+        (True, {"clip_avatar_plan": [1]}, None, (True, False)),
+        (True, {}, {"clip_avatar_plan": [1]}, (True, False)),  # the fitted brief
+        (True, {"clip_avatar_plan": [1], "ai_parts": [1]}, None, (True, True)),
+        (True, {"ai_parts": [1]}, None, (False, False)),
+    ],
+)
+def test_the_detail_knows_a_clip_with_avatars_from_its_brief(
+    monkeypatch: pytest.MonkeyPatch,
+    avatars: bool,
+    media: dict | None,
+    source: dict | None,
+    expected: tuple[bool, bool],
+) -> None:
+    asked: list[str] = []
+
+    @contextmanager
+    def session(_tenant: UUID):  # noqa: ANN202
+        row = SimpleNamespace(intent="organic", ads_destination_url=None)
+        if avatars:
+            row.media, row.source_media = media, source
+
+        def execute(query: object) -> object:
+            asked.append(str(query))
+            return SimpleNamespace(first=lambda: row)
+
+        yield SimpleNamespace(execute=execute)
+
+    monkeypatch.setattr(provider, "tenant_session", session)
+    read = provider._brief_context(_TENANT, uuid4(), _BRAND, avatars=avatars)
+    assert read[2:] == expected
+    assert len(asked) == 1 and ("media" in asked[0]) is avatars

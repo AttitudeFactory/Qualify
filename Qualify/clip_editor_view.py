@@ -2207,6 +2207,7 @@ def _avatar_who(row: rx.Var) -> rx.Component:
         ),
         spacing="2",
         width="100%",
+        min_width="0",
         align_items="start",
     )
 
@@ -2252,6 +2253,7 @@ def _avatar_voice(row: rx.Var) -> rx.Component:
         rx.text(avatar_vm.VOICE_HELP, size="1", color=T.TEXT_MUTED, id=help_id),
         spacing="1",
         width="100%",
+        min_width="0",
         align_items="start",
     )
 
@@ -2348,6 +2350,7 @@ def _avatar_panel() -> rx.Component:
             ),
             spacing="4",
             width="100%",
+            min_width="0",
             align_items="start",
             custom_attrs={"data-avatar-panel": row["id"]},
         ),

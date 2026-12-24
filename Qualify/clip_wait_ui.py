@@ -1,10 +1,12 @@
-"""«Por aprobar»: what a Clip waiting for its avatars shows on its card (m-25112921,
-`clip_wait_state`). The words are the server's (`clip_wait`'s `owner_text`, each failed
-avatar's), the state a `tone_badge` by tone, the buttons the server offers.
+"""What a Clip waiting for its avatars shows — on its «Por aprobar» card, on «Crear
+publicación»'s result and on its own page (m-25112921, `clip_wait_state`). The words are
+the server's (`clip_wait`'s `owner_text`, each failed avatar's), the state a `tone_badge` by
+tone, the buttons the server offers.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import reflex as rx
@@ -138,6 +140,7 @@ def _avatar_row(row: Any) -> rx.Component:
             ),
             spacing="1",
             width="100%",
+            min_width="0",
             align_items="start",
         ),
     )
@@ -162,10 +165,51 @@ def clip_wait_box(post_id: Any) -> rx.Component:
             ),
             spacing="2",
             width="100%",
+            min_width="0",
             align_items="start",
             class_name="q-clip-wait",
         ),
     )
+
+
+def clip_wait_or(
+    clip_id: Any,
+    mixed: Any,
+    otherwise: rx.Component,
+    frame: Callable[[rx.Component], rx.Component],
+) -> rx.Component:
+    """On the screen of one Clip: its avatars' box (in `frame`) instead of the general
+    wait (`otherwise`), never both. `mixed` (AI parts too): only while an avatar is what
+    it waits for — «armando» would be false while its parts are still to be made."""
+    state = S.cards[clip_id]["state"]
+    an_avatar = (state == "waiting_blocks") | (state == "block_failed")
+    return rx.cond(
+        S.cards.contains(clip_id) & (~mixed | an_avatar),  # type: ignore[attr-defined]
+        frame(clip_wait_box(clip_id)),
+        otherwise,
+    )
+
+
+def clip_wait_one_watcher(clip_id: Any, waiting: Any) -> rx.Component:
+    """The watch of the ONE Clip a screen shows, mounted only while it is being made and
+    has avatars (`waiting`); it stops when it leaves or shows another."""
+    return rx.cond(
+        S.avatar_on & waiting,
+        rx.fragment(
+            rx.box(
+                display="none",
+                key=clip_id,
+                on_mount=S.watch_clip(clip_id),
+                on_unmount=S.leave,
+            ),
+            _announcer(),
+        ),
+    )
+
+
+def _announcer() -> rx.Component:
+    """The watch's one polite live region: the last change."""
+    return rx.el.span(S.announcement, style=_SR_ONLY, aria_live="polite", role="status")
 
 
 def clip_wait_watcher() -> rx.Component:
@@ -176,8 +220,8 @@ def clip_wait_watcher() -> rx.Component:
             S.avatar_on & ~GalleryState.loading,  # both switches off: not mounted at all
             rx.box(display="none", on_mount=S.watch, on_unmount=S.leave),
         ),
-        rx.el.span(S.announcement, style=_SR_ONLY, aria_live="polite", role="status"),
+        _announcer(),
     )
 
 
-__all__ = ["clip_wait_box", "clip_wait_watcher"]
+__all__ = ["clip_wait_box", "clip_wait_one_watcher", "clip_wait_or", "clip_wait_watcher"]

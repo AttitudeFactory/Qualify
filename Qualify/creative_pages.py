@@ -18,7 +18,12 @@ from qualify_creative.ad_destination import AD_CTA_LABELS
 from . import contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
-from .clip_wait_ui import clip_wait_box, clip_wait_watcher
+from .clip_wait_ui import (
+    clip_wait_box,
+    clip_wait_one_watcher,
+    clip_wait_or,
+    clip_wait_watcher,
+)
 from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
 from .creative_state import (
@@ -3971,6 +3976,10 @@ def _single_piece_detail() -> rx.Component:
             callout(CreativeState.draft.other_version_pending, "info"),
         ),
         _history_line(),
+        clip_wait_one_watcher(
+            CreativeState.draft.draft_id,
+            CreativeState.draft.clip_avatars & CreativeState.draft.is_drafting,
+        ),
         rx.cond(
             # m-25188222: one ad button — a historia's own offer takes its place
             PromotionState.entry_available & ~story_ad_offered(CreativeState.draft.draft_id),
@@ -3993,7 +4002,15 @@ def _single_piece_detail() -> rx.Component:
             # m-25026640: a Clip waiting for its AI parts lists them instead
             rx.cond(
                 CreativeState.draft.kind == "clip",
-                clip_parts_wait_section(_drafting_panel()),
+                # m-25112921: without parts listed, its avatars' box if it has them
+                clip_parts_wait_section(
+                    clip_wait_or(
+                        CreativeState.draft.draft_id,
+                        CreativeState.draft.clip_mixed,
+                        _drafting_panel(),
+                        _card,
+                    )
+                ),
                 _drafting_panel(),
             ),
             rx.cond(

@@ -23,8 +23,13 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
 - When a Clip leaves the wait (ready or failed) the screen says so as a piece that lands
   in the generator does (`creative_state._generation_done_events`: the toast, the
   browser's notification when the tab is behind) and the grid is read again.
-- The ids are the grid's own drafting videos (`GalleryState.posts`), never one the
-  browser names; the server answers None for a Clip of another business (RLS).
+- The grid's ids are its own drafting videos (`GalleryState.posts`); a screen of one Clip
+  («Crear publicación»'s result, `/drafts/{id}`) names it (`watch_clip`): a UUID, read only
+  while that screen still shows it; the server answers None for a Clip of another business
+  (RLS). Same loop, same rules.
+- **One notice per landing** (`_claim_landing`): on a screen of one Clip the piece's own
+  poll says «ready» / «failed» (this one only wakes it, `wake_clip_poll`); on the list,
+  whoever comes first says it.
 """
 
 from __future__ import annotations
@@ -126,6 +131,10 @@ class ClipWaitState(rx.State):
     #: `POLL_MAX_UNREAD` times in a row (`_misses`).
     _unread: list[str] = []
     _misses: dict[str, int] = {}
+    #: The Clip the running watch follows ("" = the grid's, «Por aprobar»).
+    _target: str = ""
+    #: Clips whose landing was already said (by this state or the piece's own poll).
+    _said: list[str] = []
 
     async def _ids(self) -> tuple[UUID | None, list[str]]:
         """The session's business and the grid's waiting videos (caller holds the lock)."""
@@ -134,6 +143,39 @@ class ClipWaitState(rx.State):
         auth = await self.get_state(AuthState)
         gallery = await self.get_state(GalleryState)
         return tenant_uuid(auth.session_tenant_id), waiting_ids(list(gallery.posts))
+
+    def _path(self) -> str:
+        return self.router.url.path.rstrip("/")
+
+    async def _watched(self, target: str) -> tuple[UUID | None, list[str]]:
+        """The session's business and what to read (caller holds the lock): the grid's
+        videos, or `target` while its screen still shows it (else nothing)."""
+        if not target:
+            return await self._ids()
+        from .creative_state import CreativeState  # noqa: PLC0415 — it imports this state
+
+        auth = await self.get_state(AuthState)
+        creative = await self.get_state(CreativeState)
+        path = self._path()
+        shown = path == f"/drafts/{target}" or (
+            path == "/create" and creative.gen_draft_id == target
+        )
+        return tenant_uuid(auth.session_tenant_id), [target] if shown else []
+
+    def _state_of(self, clip_id: str) -> str:
+        """The Clip's wait as last read ("" = not read, or no avatars)."""
+        return self.cards.get(clip_id, {}).get("state", "")
+
+    def _claim_landing(self, clip_id: str) -> bool:
+        """True for the first one to say that this Clip landed."""
+        if clip_id in self._said:
+            return False
+        self._said = [*self._said, clip_id]
+        return True
+
+    def _reopen(self, clip_id: str) -> None:
+        """The Clip waits again: its next landing is news."""
+        self._said = [clip for clip in self._said if clip != clip_id]
 
     def _show(self, read: dict[str, dict[str, Any]]) -> list[str]:
         """Write the cards read — one that could not be read now (`{}`) keeps the card
@@ -146,6 +188,9 @@ class ClipWaitState(rx.State):
         kept = set(misses)
         states = {clip: str(item["card"]["state"]) for clip, item in fresh.items()}
         done = landed(self._states, states)
+        for clip, state in states.items():
+            if state in clip_avatar_vm.POLLING_STATES:
+                self._reopen(clip)
         self._states = {**self._states, **states}
         self.cards = {
             **{clip: card for clip, card in self.cards.items() if clip in kept},
@@ -186,12 +231,28 @@ class ClipWaitState(rx.State):
 
     @rx.event(background=True)
     async def watch(self):
-        """Read the waiting Clips now, then every 3 s while one is being made (§1.2)."""
+        """Read the list's waiting Clips now, then every 3 s while one is being made
+        (§1.2)."""
+        async for event in self._follow(""):
+            yield event
+
+    @rx.event(background=True)
+    async def watch_clip(self, clip_id: str):
+        """The same watch over the ONE Clip a screen shows."""
+        try:
+            target = str(UUID(clip_id))
+        except (TypeError, ValueError):
+            return
+        async for event in self._follow(target):
+            yield event
+
+    async def _follow(self, target: str):
         if not any(clip_avatar_kinds().values()):
             return  # both switches off: no avatar exists, nothing is read or polled
         async with self:
             self._token = token = str(uuid4())
-            tenant_id, ids = await self._ids()
+            self._target = target
+            tenant_id, ids = await self._watched(target)
         if tenant_id is None:
             return
         if ids:
@@ -206,8 +267,8 @@ class ClipWaitState(rx.State):
             async with self:
                 if self._token != token:
                     return
-                now_tenant, ids = await self._ids()
-            if now_tenant != tenant_id:
+                now_tenant, ids = await self._watched(target)
+            if now_tenant != tenant_id or (target and not ids):
                 return
             try:
                 read = await asyncio.to_thread(clip_waits, tenant_id, ids) if ids else {}
@@ -217,18 +278,32 @@ class ClipWaitState(rx.State):
                 read = None
                 failures += 1
             done: list[str] = []
+            said: list[str] = []
+            wake = False
             async with self:
                 if self._token != token:
                     return
+                if target and not (await self._watched(target))[1]:
+                    return  # the screen moved on while it was read
                 if read is not None:
-                    done = [self._states.get(clip, "") for clip in self._show(read)]
+                    for clip in self._show(read):
+                        state = self._states.get(clip, "")
+                        done.append(state)
+                        # one Clip's screen: its own poll says ready / failed
+                        if state == "block_failed" or (not target and self._claim_landing(clip)):
+                            said.append(state)
+                    wake = bool(target) and self._state_of(target) in ("ready", "failed")
                 polling = self._polling()
-            for state in done:
+            for state in said:
                 if state == "block_failed":
                     await _say(self, clip_avatar_vm.LANDED_BLOCK_FAILED)
                 for event in _landed_events(state):
                     yield event
-            if any(state != "block_failed" for state in done):
+            if wake:
+                from .creative_state import CreativeState  # noqa: PLC0415
+
+                yield CreativeState.wake_clip_poll(target)
+            if not target and any(state != "block_failed" for state in done):
                 from .gallery_state import GalleryState  # noqa: PLC0415
 
                 yield GalleryState.reload
@@ -259,6 +334,7 @@ class ClipWaitState(rx.State):
             self.busy_block = block_id  # the in-flight guard: a second tap finds it set
             self.refusals = {k: v for k, v in self.refusals.items() if k != block_id}
             cap = self.day_cap
+            target = self._target
             auth = await self.get_state(AuthState)
             tenant_id = tenant_uuid(auth.session_tenant_id)
         try:
@@ -284,7 +360,7 @@ class ClipWaitState(rx.State):
                     self.refusals = {**self.refusals, block_id: words}
             await _say(self, words)
             yield rx.toast.warning(words)
-            yield ClipWaitState.watch
+            yield _again(target)
             return
         await _say(self, clip_avatar_vm.RETRIED_LINE if retry else clip_avatar_vm.WAIT_REMOVED_LINE)
         async with self:
@@ -297,7 +373,12 @@ class ClipWaitState(rx.State):
             ]
             if retry:
                 self.day_left = max(self.day_left - 1, 0) if self.day_left > 0 else self.day_left
-        yield ClipWaitState.watch
+        yield _again(target)
+        if target:
+            from .creative_state import CreativeState  # noqa: PLC0415
+
+            # the Clip is being made again: the piece's poll notices it from elsewhere too
+            yield CreativeState.wake_clip_poll(target)
 
     @rx.event(background=True)
     async def retry(self, clip_id: str, block_id: str):
@@ -311,6 +392,11 @@ class ClipWaitState(rx.State):
         """«Quitar»: the video is made with the rest; nothing is charged for it."""
         async for event in self._act(clip_id, block_id, retry=False):
             yield event
+
+
+def _again(target: str) -> Any:
+    """The watch started again after an action: the list's, or that one Clip's."""
+    return ClipWaitState.watch_clip(target) if target else ClipWaitState.watch
 
 
 def _landed_events(state: str) -> list[Any]:
