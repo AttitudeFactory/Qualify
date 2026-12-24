@@ -23,18 +23,26 @@ actualizar *args:
 up:
     docker compose up -d --wait
 
+# m-25398473: the main checkout uses `qualify`; a worktree gets a database of its own.
 # DDL + RLS + roles, run as qualify_owner (see migrations/postgres/env.py).
 migrate:
-    uv run alembic upgrade head
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py migrate
 
+# Refused from a worktree.
 # Reversible teardown of the schema (roles/tables/policies) — must land clean.
 migrate-down:
-    uv run alembic downgrade base
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py migrate-down
 
 # Seeds the two real tenants via admin_session() (qualify_admin, BYPASSRLS):
 # PuntoServis (CO, 1 owner seat) + the inmobiliaria (UY, 1 owner + N agents).
 seed:
-    uv run python -m qualify_api.seed
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py seed
+
+# `--recrear` drops and rebuilds it; `-- <command>` runs a command against it.
+# This worktree's own database: create or upgrade it.
+[positional-arguments]
+worktree-db *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py worktree-db "$@"
 
 # Invite someone to register their own business — the ONLY way in for the MVP. Stores a
 # single-use, 7-day invite and emails it via Resend (QUALIFY_RESEND_API_KEY /
