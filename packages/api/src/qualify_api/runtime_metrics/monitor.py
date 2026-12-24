@@ -1,5 +1,6 @@
 """Collect the measures and write them once a minute (m-25398455): the thread pool and the
-event loop of `api` and `reflex`, and the Postgres connections of every process (m-25398458).
+event loop of `api` and `reflex`, the Postgres connections of every process (m-25398458), and
+the time and bytes of each Reflex event (m-25398459).
 
 Off unless `QUALIFY_RUNTIME_METRICS` says otherwise; then nothing at all is installed.
 Writing happens on a thread of its own, never on the loop or the default pool, which are
@@ -25,6 +26,8 @@ from qualify_shared.db import pool_metrics
 from qualify_shared.db.engine import process_name
 from qualify_shared.db.pool_metrics import enabled
 
+from qualify_api.runtime_metrics import events as event_stats
+from qualify_api.runtime_metrics.events import EventStats
 from qualify_api.runtime_metrics.histogram import Histogram, Snapshot
 from qualify_api.runtime_metrics.store import (
     DB_CONNECTIONS,
@@ -32,6 +35,7 @@ from qualify_api.runtime_metrics.store import (
     METRICS,
     Connections,
     new_client,
+    write_events,
     write_minute,
 )
 
@@ -125,17 +129,25 @@ class Flusher:
                 peak.in_use,
             )
             measures = {**snapshots, DB_CONNECTIONS: Connections(peak.open, peak.in_use)}
-            if any(measures.values()):
-                self._store(datetime.fromtimestamp(started, UTC), measures)
+            # No log line for these: there are too many names to print every minute.
+            events = event_stats.drain() if self._service == "reflex" else {}
+            if any(measures.values()) or events:
+                self._store(datetime.fromtimestamp(started, UTC), measures, events)
         except Exception:  # noqa: BLE001 — measuring must never break the app
             logger.warning("runtime.metrics.flush_failed", exc_info=True)
 
-    def _store(self, started: datetime, measures: Mapping[str, Snapshot | Connections]) -> None:
+    def _store(
+        self,
+        started: datetime,
+        measures: Mapping[str, Snapshot | Connections],
+        events: Mapping[str, EventStats],
+    ) -> None:
         """A minute Redis does not take is dropped; said once per outage, not per minute."""
         try:
             if self._client is None:
                 self._client = new_client()
             write_minute(self._client, self._service, started, self._instance, measures)
+            write_events(self._client, self._service, started, self._instance, events)
         except Exception as error:  # noqa: BLE001
             if not self._failing:
                 # The type only: a Redis message can quote the URL, password included.

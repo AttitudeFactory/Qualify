@@ -1,17 +1,19 @@
 """Redis layout: one hash per service and UTC hour, one field per minute, metric and process.
+Reflex events (m-25398459) have their own hash, with the event name in the metric's place.
 
 The process instance in the field name keeps the old and the new container of a deploy from
-overwriting each other within the same minute. Only numbers are stored.
+overwriting each other within the same minute. Only numbers and event names are stored.
 """
 
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
 from qualify_api.redis_env import redis_url
+from qualify_api.runtime_metrics.events import EventStats
 from qualify_api.runtime_metrics.histogram import Snapshot
 
 #: The two with an event loop to watch; every process records its connections.
@@ -69,6 +71,14 @@ class Reading:
     """Unreadable fields, skipped."""
 
 
+@dataclass(frozen=True)
+class EventReading:
+    """Reflex events merged over a range."""
+
+    events: dict[str, EventStats]
+    damaged: int
+
+
 def new_client():  # noqa: ANN201 — redis.Redis
     import redis  # noqa: PLC0415 — lazy, like planner.heartbeat
 
@@ -79,6 +89,22 @@ def new_client():  # noqa: ANN201 — redis.Redis
 
 def hour_key(service: str, at: datetime) -> str:
     return f"qualify:runtime:{service}:{at.astimezone(UTC):%Y%m%d%H}"
+
+
+def events_key(service: str, at: datetime) -> str:
+    return f"qualify:runtime-events:{service}:{at.astimezone(UTC):%Y%m%d%H}"
+
+
+def write_events(
+    client,  # noqa: ANN001 — redis.Redis
+    service: str,
+    started: datetime,
+    instance: str,
+    events: Mapping[str, EventStats],
+) -> None:
+    minute = started.astimezone(UTC).minute
+    fields = {f"{minute:02d}:{name}:{instance}": stats.to_json() for name, stats in events.items()}
+    _write(client, events_key(service, started), fields)
 
 
 def write_minute(
@@ -95,9 +121,12 @@ def write_minute(
         for metric, snapshot in snapshots.items()
         if snapshot
     }
+    _write(client, hour_key(service, started), fields)
+
+
+def _write(client, key: str, fields: dict[str, str]) -> None:  # noqa: ANN001 — redis.Redis
     if not fields:
         return
-    key = hour_key(service, started)
     pipe = client.pipeline()
     pipe.hset(key, mapping=fields)
     pipe.expire(key, TTL_SECONDS)
@@ -111,19 +140,11 @@ def read_range(
     end: datetime,
 ) -> Reading:
     """The minutes in [start, end). Read only."""
-    hours: list[datetime] = []
-    hour = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
-    while hour < end:
-        hours.append(hour)
-        hour += timedelta(hours=1)
-    pipe = client.pipeline()
-    for hour in hours:
-        pipe.hgetall(hour_key(service, hour))
     merged = {metric: Snapshot() for metric in (*METRICS, DB_WAIT)}
     minutes: dict[str, set[datetime]] = {metric: set() for metric in merged}
     connections: dict[datetime, Connections] = {}
     damaged = 0
-    for hour, fields in zip(hours, pipe.execute(), strict=True):
+    for hour, fields in _read_hours(client, lambda at: hour_key(service, at), _hours(start, end)):
         for name, raw in fields.items():
             try:
                 minute, metric, _instance = name.split(":")
@@ -146,3 +167,54 @@ def read_range(
             minutes[metric].add(at)
     read = {metric: (merged[metric], len(minutes[metric])) for metric in merged}
     return Reading(read, connections, damaged)
+
+
+def read_events(
+    client,  # noqa: ANN001 — redis.Redis
+    service: str,
+    start: datetime,
+    end: datetime,
+) -> EventReading:
+    """The minutes in [start, end). Read only.
+
+    One hour per round trip, merged as it arrives: memory follows the events, not the range
+    (14 busy days held at once would not fit next to what `api` already uses)."""
+    merged: dict[str, EventStats] = {}
+    damaged = 0
+    for hour in _hours(start, end):
+        ((_, fields),) = _read_hours(client, lambda at: events_key(service, at), [hour])
+        for name, raw in fields.items():
+            try:
+                minute, event, _instance = name.split(":")
+                number = int(minute)
+                if not 0 <= number < 60:
+                    raise ValueError("unexpected field name")
+                if not start <= hour + timedelta(minutes=number) < end:
+                    continue
+                stats = EventStats.from_json(raw)
+            except (ValueError, TypeError, KeyError, AttributeError, OverflowError):
+                damaged += 1
+                continue
+            merged[event] = merged[event].merge(stats) if event in merged else stats
+    return EventReading(merged, damaged)
+
+
+def _hours(start: datetime, end: datetime) -> Iterator[datetime]:
+    """Every hour that [start, end) touches."""
+    hour = start.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+    while hour < end:
+        yield hour
+        hour += timedelta(hours=1)
+
+
+def _read_hours(
+    client,  # noqa: ANN001 — redis.Redis
+    key: Callable[[datetime], str],
+    hours: Iterable[datetime],
+) -> list[tuple[datetime, dict[str, str]]]:
+    """Those hours with the fields of their hashes, in one round trip."""
+    asked = list(hours)
+    pipe = client.pipeline()
+    for hour in asked:
+        pipe.hgetall(key(hour))
+    return list(zip(asked, pipe.execute(), strict=True))

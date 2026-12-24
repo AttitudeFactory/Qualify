@@ -1,4 +1,4 @@
-"""Read-only team command: `just runtime-metrics` (m-25398455, m-25398458)."""
+"""Read-only team command: `just runtime-metrics` (m-25398455, m-25398458, m-25398459)."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
+from qualify_api.runtime_metrics.events import BYTE_BOUNDS, EventStats
 from qualify_api.runtime_metrics.histogram import BOUNDS_MS, Snapshot
 from qualify_api.runtime_metrics.store import (
     DB_WAIT,
@@ -19,6 +20,7 @@ from qualify_api.runtime_metrics.store import (
     Connections,
     Reading,
     new_client,
+    read_events,
     read_range,
 )
 
@@ -27,6 +29,11 @@ _OVERFLOW = ">60 s"
 #: Postgres admits 100 by default; from here on, no process gets more threads (m-25398447).
 CONNECTIONS_ALARM = 70
 _RETENTION = timedelta(seconds=TTL_SECONDS)
+
+
+#: Only the Reflex backend runs events.
+EVENTS_SERVICE = "reflex"
+DEFAULT_LIMIT = 20
 
 
 def _now() -> datetime:
@@ -212,6 +219,104 @@ def render(report: dict) -> str:
     return "\n".join(lines)
 
 
+def _event_rows(events: Mapping[str, EventStats], sort: str, limit: int) -> list[dict]:
+    """The `limit` events with the highest p95 of `sort` (duration or bytes)."""
+
+    def rank(name: str) -> tuple[float, int, str]:
+        stats = events[name]
+        snapshot = stats.sent if sort == "bytes" else stats.duration
+        return (-(snapshot.percentile(95) or 0), -stats.duration.count, name)
+
+    def sent(value: float | None) -> int | str | None:
+        if value is None:
+            return None
+        return f">{_size(BYTE_BOUNDS[-1])}" if math.isinf(value) else round(value)
+
+    return [
+        {
+            "event": name,
+            "background": events[name].background,
+            "count": events[name].duration.count,
+            "duration_p50_ms": _value(events[name].duration.percentile(50)),
+            "duration_p95_ms": _value(events[name].duration.percentile(95)),
+            "sent_p50_bytes": sent(events[name].sent.percentile(50)),
+            "sent_p95_bytes": sent(events[name].sent.percentile(95)),
+        }
+        for name in sorted(events, key=rank)[:limit]
+    ]
+
+
+def _size(value: float | str | None) -> str:
+    if value is None:
+        return "—"
+    if isinstance(value, str):
+        return value
+    if value < 1024:
+        return f"{value:.0f} B"
+    if value < 1024 * 1024:
+        return f"{value / 1024:.1f} KB"
+    return f"{value / (1024 * 1024):.1f} MB"
+
+
+_EVENTS_FOOTER = (
+    "Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto.",
+    "La duración es la del servidor, sin la red ni lo que tarda el navegador en dibujar. Cuenta "
+    "desde que le llega el turno al evento: incluye la espera por el estado de la pestaña (por "
+    "ejemplo, si lo tiene uno en segundo plano), no el tiempo en cola detrás de otro evento "
+    "normal de la misma pestaña ni el guardado en disco, que va después. Un evento lento puede "
+    "hacer esperar a los siguientes sin que se note en las cifras de ellos.",
+    "Los bytes son antes de comprimir. Una subida de archivos puede salir con 0 B porque "
+    "responde por otra vía. Los de segundo plano pueden durar mucho a propósito.",
+)
+
+
+def _events_heading(report: dict) -> str:
+    shown, total = len(report["events"]), report["events_total"]
+    order = "bytes enviados" if report["sort"] == "bytes" else "duración"
+    if shown < total:
+        which = "El evento" if shown == 1 else f"Los {shown} eventos"
+        return f"{which} con mayor p95 de {order}, de {total}. Para ver más: --limit {total}."
+    if total == 1:
+        return "1 evento."
+    return f"{total} eventos, de mayor a menor p95 de {order}."
+
+
+def render_events(report: dict) -> str:
+    def ms(value: float | str | None) -> str:
+        if value is None:
+            return "—"
+        return value if isinstance(value, str) else f"{value:g} ms"
+
+    lines = [f"Eventos de la pantalla, {report['from']} a {report['to']} (UTC)"]
+    if report["retention_clamped"]:
+        lines.append(f"Solo se guardan {_RETENTION.days} días: se muestra desde {report['from']}.")
+    if rows := report["events"]:
+        lines.append(_events_heading(report))
+        lines.append("evento / veces / duración p50 / duración p95 / enviado p50 / enviado p95")
+        for row in rows:
+            mark = " (en segundo plano)" if row["background"] else ""
+            lines.append(
+                f"{row['event']}{mark} / {row['count']} / {ms(row['duration_p50_ms'])} / "
+                f"{ms(row['duration_p95_ms'])} / {_size(row['sent_p50_bytes'])} / "
+                f"{_size(row['sent_p95_bytes'])}"
+            )
+        lines += _EVENTS_FOOTER
+    else:
+        lines.append(
+            "Sin datos de eventos en ese rango. Puede que nadie usara la app, que "
+            "QUALIFY_RUNTIME_METRICS esté apagada en reflex o que una actualización de Reflex "
+            "impida medir: busca «event metrics» en `dc logs reflex`. "
+            f"Se guardan {_RETENTION.days} días."
+        )
+    if damaged := report["damaged"]:
+        lines.append(
+            "Se omitió 1 dato dañado." if damaged == 1 else f"Se omitieron {damaged} datos dañados."
+        )
+    if report["events"]:
+        lines.append("Cómo leerlo: docs/despliegue-hetzner.md §7.7.")
+    return "\n".join(lines)
+
+
 class _SpanishHelp(argparse.HelpFormatter):
     def add_usage(self, usage, actions, groups, prefix=None) -> None:  # noqa: ANN001
         super().add_usage(usage, actions, groups, "uso: " if prefix is None else prefix)
@@ -222,7 +327,8 @@ def _parser() -> argparse.ArgumentParser:
         prog="python -m qualify_api.runtime_metrics.cli",
         description=(
             "Muestra la espera de un hilo y el retraso del event loop de api y reflex, y "
-            "las conexiones a Postgres de cada proceso. "
+            "las conexiones a Postgres de cada proceso. Con --events, la duración y los "
+            "bytes enviados por cada evento de la pantalla. "
             "Solo lee. Las horas son UTC. Sin --from ni --to muestra las últimas 24 horas."
         ),
         add_help=False,
@@ -251,11 +357,63 @@ def _parser() -> argparse.ArgumentParser:
         help=f"solo un servicio ({', '.join(PROCESSES)}); por defecto, todos",
     )
     options.add_argument("--json", action="store_true", help="salida en JSON en vez de tabla")
+    options.add_argument(
+        "--events",
+        action="store_true",
+        help="duración y bytes enviados por evento, en vez de hilos y conexiones",
+    )
+    options.add_argument(
+        "--sort",
+        metavar="ORDEN",
+        help="con --events: ordena por p95 de duration (por defecto) o de bytes",
+    )
+    options.add_argument(
+        "--limit",
+        metavar="N",
+        help=f"con --events: cuántos eventos muestra (por defecto {DEFAULT_LIMIT})",
+    )
     return parser
+
+
+def _options_problem(args: argparse.Namespace) -> str | None:
+    if not args.events:
+        if args.sort is not None or args.limit is not None:
+            return "--sort y --limit solo valen con --events. Añade --events o quítalos."
+        return None
+    if args.service not in (None, EVENTS_SERVICE):
+        return (
+            f"Los eventos solo se miden en {EVENTS_SERVICE}. "
+            f"Quita --service o usa --service {EVENTS_SERVICE}."
+        )
+    if args.sort not in (None, "duration", "bytes"):
+        return "--sort debe ser duration (duración) o bytes."
+    if args.limit is not None and _positive(args.limit) is None:
+        return "--limit debe ser un número entero, 1 o más."
+    return None
+
+
+def _positive(text: str) -> int | None:
+    try:
+        value = int(text)
+    except ValueError:
+        return None
+    return value if value >= 1 else None
+
+
+def _read_failed(error: Exception) -> int:
+    print(
+        f"No se pudieron leer las medidas ({type(error).__name__}). Revisa que Redis esté "
+        "arriba y que QUALIFY_REDIS_URL sea correcta.",
+        file=sys.stderr,
+    )
+    return 1
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = _parser().parse_args(argv)
+    if problem := _options_problem(args):
+        print(problem, file=sys.stderr)
+        return 2
     now = _now()
     try:
         start, end = parse_range(args.start, args.end, now)
@@ -269,6 +427,26 @@ def main(argv: Sequence[str] | None = None) -> int:
     # Nothing is stored ahead of now, and each hour in the range costs one Redis read.
     end = max(start, min(end, now.replace(second=0, microsecond=0) + timedelta(minutes=1)))
     total = int((end - start) // timedelta(minutes=1))
+    if args.events:
+        try:
+            reading = read_events(new_client(), EVENTS_SERVICE, start, end)
+        except Exception as error:  # noqa: BLE001 — a message, not a traceback with the URL
+            return _read_failed(error)
+        sort = args.sort or "duration"
+        report = {
+            "timezone": "UTC",
+            "from": f"{start:%Y-%m-%d %H:%M}",
+            "to": f"{end:%Y-%m-%d %H:%M}",
+            "retention_clamped": clamped,
+            "damaged": reading.damaged,
+            "sort": sort,
+            "events_total": len(reading.events),
+            "events": _event_rows(
+                reading.events, sort, _positive(args.limit or "") or DEFAULT_LIMIT
+            ),
+        }
+        print(json.dumps(report) if args.json else render_events(report))
+        return 0
     try:
         client = new_client()
         read = {
@@ -276,12 +454,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             for service in ([args.service] if args.service else PROCESSES)
         }
     except Exception as error:  # noqa: BLE001 — a message, not a traceback with the URL
-        print(
-            f"No se pudieron leer las medidas ({type(error).__name__}). Revisa que Redis esté "
-            "arriba y que QUALIFY_REDIS_URL sea correcta.",
-            file=sys.stderr,
-        )
-        return 1
+        return _read_failed(error)
     report = {
         "timezone": "UTC",
         "from": f"{start:%Y-%m-%d %H:%M}",
