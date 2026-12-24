@@ -268,6 +268,11 @@ El resultado **no se bloquea**: cada parte avanza sola y se puede revisar en cua
 - **Hay que rehacerla** (cambió la parte anterior): «La parte 2 cambió y esta empieza donde
   terminaba. Créala otra vez para que siga bien.» Botón **[Crearla otra vez]**.
 
+**Cuándo sale «Quitar parte»** (m-25390377): en una parte que no salió, mientras quede otra en el video.
+Si la siguiente «Sigue a la anterior» solo está esperando, se puede quitar: la siguiente se hace «Nueva,
+inspirada en el original», con la vista previa que ya tenía apartada (no se cobra nada más). El botón no
+sale solo cuando la siguiente ya se le pidió al proveedor.
+
 ### 3e. Revisar cada parte y el video completo; aprobar
 
 **Una parte** se abre en la hoja de §3c con «Original» y «Tu versión», uno al lado del otro en escritorio y uno debajo del otro

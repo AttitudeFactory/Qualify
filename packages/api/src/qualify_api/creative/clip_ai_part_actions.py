@@ -66,7 +66,6 @@ through the repository and `tenant_session` (RLS).
 
 from __future__ import annotations
 
-import json
 import logging
 import math
 from collections.abc import Callable, Mapping, Sequence
@@ -120,6 +119,7 @@ from qualify_api.creative.fsm import (
 )
 from qualify_api.creative.part_actions import PART_NEXT_BEING_MADE_TEXT, _refusal
 from qualify_api.creative.part_progress import PartAction
+from qualify_api.creative.part_waiting import refreeze_step, take_run
 from qualify_api.creative.parts import (
     PART_SCHEDULED_TEXT,
     PURGED_PARENT_TEXT,
@@ -2023,21 +2023,9 @@ class ClipAiPartActions(ClipAiPartsService):
         if not self._is_postgres():
             return
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
-        from sqlalchemy import text  # noqa: PLC0415
 
         with tenant_session(tenant_id) as session:
-            session.execute(
-                text("""
-                INSERT INTO creative_pipeline_runs AS r
-                    (tenant_id, draft_id, revision, phase, pipeline_version)
-                SELECT tenant_id, id, revision, 'generation', pipeline_version
-                FROM content_drafts WHERE id = :p
-                ON CONFLICT (tenant_id, draft_id, revision, phase)
-                DO UPDATE SET dirty_version = r.dirty_version + 1,
-                    lease_token = NULL, lease_until = NULL
-            """),
-                {"p": row.id},
-            )
+            take_run(session, row.id)
 
     def _refreeze_as_new(self, tenant_id: UUID, row: AiPartRow) -> None:
         """m-25389771: a part that waited already froze its inputs (step -1), and the
@@ -2046,26 +2034,9 @@ class ClipAiPartActions(ClipAiPartsService):
         if not self._is_postgres():
             return
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
-        from sqlalchemy import text  # noqa: PLC0415
 
-        where = """
-            WHERE draft_id = :p AND revision = :r AND phase = 'generation' AND step = -1
-        """
-        params = {"p": row.id, "r": row.revision}
         with tenant_session(tenant_id) as session:
-            request = session.execute(
-                text("SELECT request FROM creative_pipeline_steps" + where), params
-            ).scalar()
-            if request is None:
-                return
-            frozen = ContentBrief.model_validate(
-                request["brief"], context={"preserve_stored_logo_mode": True}
-            )
-            request = {**request, "brief": _new_part_brief(frozen).model_dump(mode="json")}
-            session.execute(
-                text("UPDATE creative_pipeline_steps SET request = CAST(:q AS jsonb)" + where),
-                {**params, "q": json.dumps(request)},
-            )
+            refreeze_step(session, row.id, row.revision, _new_part_brief)
 
     def _restart_part(
         self,
