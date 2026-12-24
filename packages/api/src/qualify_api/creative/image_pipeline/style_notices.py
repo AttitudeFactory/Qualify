@@ -15,6 +15,7 @@ from qualify_creative.render.brand_still import TEMPLATE_ID
 from qualify_api.creative.image_pipeline.style_line_breaks import is_in_doubt, limits
 from qualify_api.creative.image_pipeline.style_unit_labels import sentences_in
 from qualify_api.creative.image_pipeline.style_units import (
+    FACT_LOST_ALONE,
     asks_for_the_photo,
     is_told,
     not_told,
@@ -103,7 +104,9 @@ WARNING_IN_SCENE_TEXT = (
     "otra con la advertencia en una frase aparte."
 )
 _FACT_IN_SCENE = "con ese estilo, la imagen no iba a decir lo que escribiste para tus clientes"
-_IN_ITS_OWN = "con ese mensaje en una frase corta, aparte de lo que se ve en la foto."
+#: not said to who wrote nothing about the photo
+_FROM_THE_PHOTO = ", aparte de lo que se ve en la foto."
+_IN_ITS_OWN = f"con ese mensaje en una frase corta{_FROM_THE_PHOTO}"
 FACT_IN_SCENE_TEXT = (
     f"{_WITHOUT}: {_FACT_IN_SCENE}. Revisa que la publicación lo diga antes de usarla, o crea otra "
     f"{_IN_ITS_OWN}"
@@ -205,15 +208,18 @@ def fallback_text(params: Mapping[str, Any] | None, caption: Collection[str] = (
     """The notice of one file's params, "" when it has the style or never had to. `caption`: the
     publication's text, that may say what the image does not."""
     text = _fallback_text(params)
+    if ((params or {}).get(STYLE_FALLBACK_PARAM) or {}).get("detail") == FACT_LOST_ALONE:
+        text = text.replace(_FROM_THE_PHOTO, ".")
     missing = (params or {}).get(LEFT_OUT_PARAM) or ()
     if any(entry.get(kind) for entry in missing for kind in ("warning", "product")):
         for end, beside in _BESIDE_ITS_WARNING:
             text = text.replace(end, beside)
-    if text == FACT_IN_SCENE_TEXT and any(
+    if text.startswith(f"{_WITHOUT}: {_FACT_IN_SCENE}. ") and any(
         (entry.get("mixed") or entry.get("each")) and not is_told(entry, caption)
         for entry in missing
     ):
-        return FACT_NOT_HERE_TEXT
+        here = text.endswith(_FROM_THE_PHOTO)
+        return FACT_NOT_HERE_TEXT if here else FACT_NOT_HERE_TEXT.replace(_FROM_THE_PHOTO, ".")
     # one that is told only for its «no» is for us, as both models say
     mine = (e for e in missing if e.get("text") and not (e.get("product") or e.get("for_us")))
     return WHICH_PART_TEXT if text == NOTHING_TO_TELL_TEXT and any(mine) else text

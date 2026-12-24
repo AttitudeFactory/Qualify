@@ -11,10 +11,12 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
+import anthropic
+import httpx
 import pytest
 
 from qualify_api import claude_tools
-from qualify_api.claude_tools import Attribution, Deadline, DollarMeter, Meter
+from qualify_api.claude_tools import Attribution, Deadline, DollarMeter, Meter, TurnBound
 from qualify_api.creative.image_pipeline import style_message as sm
 from qualify_api.creative.image_pipeline.layer import LAYER_MODEL
 from qualify_api.creative.image_pipeline.style_check import CHECK_MODEL
@@ -227,14 +229,16 @@ CUT = cut_of(GUITAR, "guitarra de abeto", "con estuche incluido")
 
 
 def test_only_the_good_answer_opens() -> None:
-    """Every other value of each field closes, one at a time."""
+    """Every other value of each field closes, one at a time, and one that is not a value is as if
+    the judge had not answered."""
     assert isinstance(CUT, Cut)
     assert decide(GUITAR, CUT, _good(2)).outcome == OPENS
     fields = {"titulo": sm.TITLES[1:], "mensaje": sm.MESSAGES[2:]}
     for key, kinds in fields.items():
         for kind in (*kinds, "", "sí", None, True):
             found = decide(GUITAR, CUT, _good(2, **{key: kind}))
-            assert found.outcome in (TODAYS, KEEPS), (key, kind)
+            closed = (TODAYS, KEEPS) if kind in kinds else (SAME,)
+            assert found.outcome in closed, (key, kind)
     for kind in (*sm.FRAGMENTS[1:], "", "de la foto", None):
         for left in ({"trozo_1": kind, "trozo_2": "foto"}, {"trozo_1": "foto", "trozo_2": kind}):
             assert decide(GUITAR, CUT, _good(2, fuera=left)).outcome != OPENS, kind
@@ -257,10 +261,10 @@ def test_only_the_good_answer_opens() -> None:
         _good(2, nombre="igual"),  # what the first version was asked
     ],
 )
-def test_an_answer_that_is_not_complete_closes(answer: Any) -> None:
+def test_an_answer_that_is_not_complete_changes_nothing(answer: Any) -> None:
     assert isinstance(CUT, Cut)
-    assert decide(GUITAR, CUT, answer).outcome == TODAYS
-    assert decide(GUITAR, CUT, answer, warned=True).outcome == KEEPS
+    for warned in (False, True):
+        assert decide(GUITAR, CUT, answer, warned=warned).outcome == SAME
 
 
 CARE = "Una vela alta para usar solo con un adulto cerca encendida junto a una bañera"
@@ -441,9 +445,10 @@ def _failing() -> list[Any]:
 def test_a_call_that_fails_never_fails_the_piece(failure: Any) -> None:
     client = FakeClient(failure)
     assert _found(GUITAR, client).outcome == SAME and len(client.requests) == 1
-    for warned, outcome in ((False, TODAYS), (True, KEEPS)):
+    for warned in (False, True):  # and with no judge nothing changes either
         client = FakeClient(_mark(), failure)
-        assert _found(GUITAR, client, warned=warned).outcome == outcome
+        found = _found(GUITAR, client, warned=warned)
+        assert found.outcome == SAME and found.why.startswith("judge")
         assert len(client.requests) == 2  # nobody asks again
 
 
@@ -461,6 +466,64 @@ def test_with_no_money_or_no_time_nothing_is_sent() -> None:
     late = Deadline(5.0, 5.0, clock=lambda: 0.0, sleep=lambda _s: None)
     assert find_message(GUITAR, _calls(client, deadline=late)).outcome == SAME
     assert client.requests == []
+
+
+def test_each_call_is_bounded_by_its_own_words_and_not_by_the_writer_s() -> None:
+    """What the meter has is a prompt with a photo. With US$0.08 spent the judge was refused."""
+    client = FakeClient(_mark())
+    calls = _calls(client)
+    calls.writer.last_bound = TurnBound(12_000, 9_000, 2_000, 30_000)
+    calls.budget.charge(Decimal("0.08"))
+    reserved: list[Decimal] = []
+    fit = calls.budget.fit_turn
+
+    def fitted(*asked: Any) -> tuple[int, Decimal]:
+        allowed, worst = fit(*asked)
+        reserved.append(worst)
+        return allowed, worst
+
+    calls.budget.fit_turn = fitted  # type: ignore[method-assign]
+    assert find_message(GUITAR, calls).outcome == OPENS
+    assert calls.budget.refused_turns == calls.budget.lowered_turns == 0
+    assert max(reserved) < Decimal("0.04")
+
+
+class Slow:
+    """A client whose calls take all the time that they are given, on a clock of its own."""
+
+    def __init__(self, client: FakeClient, hangs: str = "") -> None:
+        self.client, self.hangs, self.now = client, hangs, 0.0
+        self.timeouts: list[float] = []
+        self.messages = SimpleNamespace(create=self._create)
+
+    def _create(self, *, timeout: Any, **kwargs: Any) -> Any:
+        self.timeouts.append(timeout.read)
+        if kwargs["tools"][0]["name"] == self.hangs:
+            self.now += timeout.read
+            raise anthropic.APITimeoutError(request=httpx.Request("POST", "https://a.test"))
+        return self.client.messages.create(**kwargs)
+
+    def deadline(self, seconds: float) -> Deadline:
+        return Deadline(seconds, 80.0, clock=lambda: self.now, sleep=lambda _s: None)
+
+
+@pytest.mark.parametrize(("hangs", "tries"), [(sm.MARK_TOOL, 1), (sm.JUDGE_TOOL, 2)])
+def test_a_call_that_hangs_costs_its_own_short_time_and_is_not_tried_again(
+    hangs: str, tries: int
+) -> None:
+    slow = Slow(FakeClient(_mark()), hangs)
+    deadline = slow.deadline(240.0)
+    found = find_message(GUITAR, _calls(slow, deadline=deadline))  # type: ignore[arg-type]
+    assert found.outcome == SAME and slow.timeouts == [sm.CALL_SECONDS] * tries
+    assert deadline.left() == 240.0 - sm.CALL_SECONDS
+
+
+def test_nobody_is_asked_when_a_correction_would_have_no_time_left() -> None:
+    needs = sm.CORRECTION_SECONDS + 2 * sm.CALL_SECONDS
+    for left, asked in ((needs + 1, 2), (needs - 1, 0)):
+        slow = Slow(FakeClient(_mark()))
+        find_message(GUITAR, _calls(slow, deadline=slow.deadline(left)))  # type: ignore[arg-type]
+        assert len(slow.timeouts) == asked
 
 
 ORDER = (
@@ -489,7 +552,12 @@ def test_a_saved_decision_costs_nothing_and_is_proven_again() -> None:
     document = json.loads(json.dumps(first.as_document()))
     client = FakeClient(_mark())
     assert _found(GUITAR, client, before=document) == first and client.requests == []
-    for sentence, client in ((GUITAR, FakeClient(_mark(), None)), (MIDDLE, FakeClient({}))):
+    bad = _good(2, titulo="dudo")
+    for sentence, client in (
+        (GUITAR, FakeClient(_mark(), bad)),
+        (GUITAR, FakeClient(_mark(), None)),
+        (MIDDLE, FakeClient({})),
+    ):
         closed = _found(sentence, client)
         again = saved(sentence, json.loads(json.dumps(closed.as_document())))
         assert again is not None and again.outcome == closed.outcome != OPENS

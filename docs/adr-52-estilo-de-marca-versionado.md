@@ -641,17 +641,25 @@ lo que sigue es *(nuestro)*.
 
   | Qué pasó | Qué sale |
   |---|---|
-  | El marcador no ve un mensaje, o falla | Lo mismo que antes |
+  | El marcador no ve un mensaje, o uno de los dos modelos falla o no contesta a tiempo | Lo mismo que antes |
   | Todo está bien | El nombre de título y el mensaje entero debajo. Una advertencia, solo si cabe en todas las recetas |
-  | El juez duda, falla o ve que falta algo; o el nombre o el mensaje no caben | El diseño de siempre (`fact_in_scene`) |
+  | El juez duda o ve que falta algo; o el nombre o el mensaje no caben | El diseño de siempre (`fact_in_scene`) |
   | Se pierde una advertencia, así la vea una sola etiqueta | El estilo, y el aviso cita la frase |
   | Es un encargo, algo privado o solo de la foto | El estilo, y el aviso cita la frase |
+  | Se cierra y no queda ningún título posible | Lo mismo que antes: cerrar nunca deja la pieza peor que sin este paso |
+
+  **De algo privado o de un encargo, la pieza lleva al menos el nombre de la cosa** («Mesa»), también si el juez duda del
+  título: así la frase no se imprime ni la lee quien escribe el diseño de siempre. **Tiempo:** cada llamada tiene 12 s y
+  ningún reintento, y no se pregunta si a la pieza no le quedarían 110 s para corregir sus textos. **Dinero:** cada una
+  aparta lo que pueden costar sus propias palabras, no las de quien escribe, que lleva la foto. **El aviso** de la frase
+  que se cierra solo habla de la foto si alguien vio una escena en ella.
 
   La decisión se guarda con las etiquetas y con la versión de los dos textos de instrucciones, y se comprueba otra vez
   cada vez que la pieza se dibuja. Una segunda redacción o un reintento no la pagan de nuevo. Las dos llamadas cuentan en
   el límite de US$0,12 de la pieza y en el mismo registro de costos: cerca de US$0,0016 si no hay mensaje (CAPAESTILO-009) y
   US$0,0045 si lo hay (CAPAESTILO-010), y 1,2 o 2,8 segundos más. **Por qué el juez es Sonnet 5.6 y no Haiku 5.5:** con
-  las mismas instrucciones abrió bien 12 de 15 casos nuevos contra 6, y tardó 1,5 s contra 3,7, por US$0,0022 más. **Límites:** si los dos modelos se equivocan igual, el código no sabe si una palabra que quedó
+  las mismas instrucciones abrió bien 12 de 15 casos nuevos contra 6, y tardó 1,5 s contra 3,7, por US$0,0022 más. **Límites:** «en diciembre», «por encargo», «entre semana» y otras
+  condiciones que no están en las listas del código dependen solo del juez, si quedan fuera. Si los dos modelos se equivocan igual, el código no sabe si una palabra que quedó
   fuera importaba, ni de quién se dice el mensaje. Si se pierde una advertencia y nadie está seguro del nombre de la cosa,
   no hay título posible y sale el diseño de siempre, como antes. **Falta medirlo** con las
   ideas que nadie ha visto. En los casos nuevos de desarrollo no llegó a la meta por uno que se imprimió (N28), de

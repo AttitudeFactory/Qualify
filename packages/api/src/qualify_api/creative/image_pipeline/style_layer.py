@@ -176,10 +176,12 @@ from qualify_api.creative.image_pipeline.style_message import (
     Message,
     asks,
     closed,
+    closes,
     find_message,
     is_warned,
     prints_it,
     read_with,
+    undone,
 )
 from qualify_api.creative.image_pipeline.style_message import saved as saved_message
 from qualify_api.creative.image_pipeline.style_text_rules import (
@@ -213,6 +215,7 @@ from qualify_api.creative.image_pipeline.style_unit_labels import (
 )
 from qualify_api.creative.image_pipeline.style_units import (
     FACT_LOST,
+    FACT_LOST_ALONE,
     IN_LINES,
     ONLY_FOR_US,
     WARNED,
@@ -1317,6 +1320,16 @@ class _Answer:
     ours: dict[str, str] = field(default_factory=dict)
 
 
+def _copied(answer: _Answer) -> _Answer:
+    return replace(
+        answer,
+        texts=dict(answer.texts),
+        problems={path: list(why) for path, why in answer.problems.items()},
+        ribbons=dict(answer.ribbons),
+        ours=dict(answer.ours),
+    )
+
+
 def _chosen(piece: Any) -> str:
     """The recipe named; lower case, since a `const` may come back with other capitals."""
     return str(piece.get("receta") or "").strip().lower() if isinstance(piece, Mapping) else ""
@@ -1994,7 +2007,7 @@ def _untold(offer: Offer, rules: _Rules) -> str | None:
             return NAME_WARNED
     # a product says something by itself, and so does the business's data
     refused = rules.reading.refusal(needs=not rules.names and offer.recipe not in _ESSENTIAL)
-    return refused or (FACT_LOST if _tells_nothing(offer, rules) else None)
+    return refused or (rules.reading.fact_lost() if _tells_nothing(offer, rules) else None)
 
 
 def _tells_nothing(offer: Offer, rules: _Rules, content: Mapping[str, Any] | None = None) -> bool:
@@ -2806,7 +2819,7 @@ def _write(
         the texts that passed the free rules. A text is read once: a repair pays only for what it
         changed. The owner's sentences are labelled in the first of those calls. `broken`: the texts
         that broke a free rule go too, only for those labels."""
-        nonlocal by_reader
+        nonlocal by_reader, decided
         slots = {_key(s): s for s in answer.offer.slots.written}
         drawn = {**answer.texts, **answer.ribbons}
         texts = {k: _joined(s, drawn[s.path]) for k, s in slots.items()}
@@ -2825,6 +2838,48 @@ def _write(
             return answer  # every text broke a free rule: nothing was asked, and nothing is drawn
         read_labels()
         look_for_a_message(answer.offer)
+        if not closes(decided):
+            return settled(answer)
+        before, words = _copied(answer), dict(refused)
+        answer = settled(answer)
+        lost = _untold(answer.offer, rules) in (FACT_LOST, FACT_LOST_ALONE)
+        if lost or any(draws(one) for one in (answer, *answers)):
+            return answer
+        # without the sentence no title is left: the piece is what it was before this step
+        assert decided is not None
+        decided = undone(decided)
+        refused.clear()
+        refused.update(words)
+        read_labels()
+        vars(answer).update(vars(before))
+        return settled(answer)
+
+    def own_title(answer: _Answer) -> tuple[str | None, bool]:
+        """The title that needs no proof for an answer whose own is broken, and whether that is for
+        a warning that the piece does not have."""
+        title, slots = _safe_title(answer.offer, rules), answer.offer.slots.of(SlotKind.HEADLINE)
+        alone = bool(rules.reading and rules.reading.unplaced())
+        if alone:
+            title = None  # the theme of the scene may be what it warns of
+        # what is wrong with every title is the warning that the piece does not have: the name goes
+        named = alone and rules.sells  # whatever is wrong with it
+        warned = not title and (
+            named or any(WARNED in answer.problems.get(slot.path, ()) for slot in slots)
+        )
+        if warned:
+            every = (t for s in slots for t in _own_titles(request, answer.offer, s, rules))
+            title = next(every, None)
+        return title, warned
+
+    def draws(answer: _Answer) -> bool:
+        """Whether a piece comes out of an answer as it is, with its title or with one of ours."""
+        title, _warned = own_title(answer)
+        tries = [None, title] if title else [None]
+        return any(_accept(replace(result), request, _copied(answer), rules, t) for t in tries)
+
+    def settled(answer: _Answer) -> _Answer:
+        """The answer with what the program puts in it, and what is wrong with the rest."""
+        slots = {_key(s): s for s in answer.offer.slots.written}
         _name_the_thing(answer, rules)
         answer.texts = _with_copies(answer.offer, answer.texts, rules, result.phrases)
         _find_problems(answer, rules)
@@ -2872,10 +2927,13 @@ def _write(
         # only a title is worth another paid turn: the piece is drawn without any other slot. One
         # that had to be cut again is not, unless there is something else to write again with it
         # (a text that a warning leaves out is told then, and is not worth the turn alone)
-        if (
-            isinstance(judged, str)
-            or _worth_a_turn(judged, rules)
-            or (judged.cut_again and any(why != [WARNED] for why in judged.problems.values()))
+        if isinstance(judged, str) or (
+            # without a sentence that was taken out, the safe title is enough
+            not (closes(decided) and draws(judged))
+            and (
+                _worth_a_turn(judged, rules)
+                or (judged.cut_again and any(why != [WARNED] for why in judged.problems.values()))
+            )
         ):
             result.repairs = 1
             found = (
@@ -2929,24 +2987,15 @@ def _write(
         result.check_failed = failed
         everything = [s.path for s in unread.offer.slots.written if unread.texts[s.path]]
         last = _Answer(unread.offer, unread.texts, dict.fromkeys(everything, [_NOT_READ]))
-    title, slots = _safe_title(last.offer, rules), last.offer.slots.of(SlotKind.HEADLINE)
     alone = bool(rules.reading and rules.reading.unplaced())
-    if alone:
-        title = None  # the theme of the scene may be what it warns of
-    # what is wrong with every title is the warning that the piece does not have: the name goes
-    named = alone and rules.sells  # whatever is wrong with it
-    warned = not title and (
-        named or any(WARNED in last.problems.get(slot.path, ()) for slot in slots)
-    )
-    if warned:
-        title = next((t for s in slots for t in _own_titles(request, last.offer, s, rules)), None)
+    title, warned = own_title(last)
     if title and _accept(result, request, last, rules, title):
         return None
     if not (alone or warned):
         if any(_accept_with_our_title(result, request, answer, rules) for answer in answers):
             return None
     if any(a.untold for a in (*answers, last)):
-        return FACT_LOST
+        return rules.reading.fact_lost() if rules.reading else FACT_LOST
     untitled = warned or any(a.untitled for a in (*answers, last))
     if alone or untitled or _no_place_for_the_warning(offered, rules):
         return (rules.reading and rules.reading.unplaced()) or WARNING_LEFT_OUT

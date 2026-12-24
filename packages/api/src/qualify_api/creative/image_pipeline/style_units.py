@@ -163,6 +163,8 @@ MIXED = "a warning of the owner's is in the same sentence as the scene"
 IN_LINES = "it is not known how the lines of a sentence of the owner's go on one"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
 FACT_LOST = "the piece has nothing of what the owner wrote for the customer beside the scene"
+#: The same when nobody says that what they wrote has a scene (`Group.no_photo`).
+FACT_LOST_ALONE = "the piece has nothing of what the owner wrote for the customer"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
     "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
@@ -568,6 +570,8 @@ class Group:
     #: a part of it is for the customer and the rest is the scene: without it, a piece may have
     #: nothing of what they wrote for the customer (`Reading.tells_nothing`)
     held: bool = False
+    #: nobody says that a part of it is what the photo shows (`style_message`)
+    no_photo: bool = False
     #: it is said of this thing, whose name, in the owner's words, is the title of the piece
     #: (`style_message`)
     thing: str = ""
@@ -731,6 +735,10 @@ class Reading:
         lost = [g for i, g in enumerate(self.groups) if i in missing and g.held]
         lost = [g for g in lost if texts is not None or not g.readable]
         return bool(lost) and not any(g.readable for g in mine if g not in lost)
+
+    def fact_lost(self) -> str:
+        """The reason of a piece that `tells_nothing`."""
+        return FACT_LOST_ALONE if any(g.held and g.no_photo for g in self.groups) else FACT_LOST
 
     def left_out(self, texts: Iterable[str]) -> list[int]:
         """The groups of what the owner typed that the piece does not say (`unsaid`)."""
@@ -1454,6 +1462,7 @@ def _together(first: Group, then: Group) -> Group:
 __all__ = [
     "ACCEPTED",
     "FACT_LOST",
+    "FACT_LOST_ALONE",
     "MIXED",
     "NOTHING",
     "IN_LINES",

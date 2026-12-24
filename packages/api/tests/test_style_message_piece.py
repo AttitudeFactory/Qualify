@@ -9,8 +9,11 @@ import html
 import json
 from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
+import anthropic
+import httpx
 import pytest
 
 from qualify_api.claude_tools import DollarMeter
@@ -23,8 +26,10 @@ from qualify_api.creative.image_pipeline.style_layer import (
     left_out,
     refilled,
     warnings_unsaid,
+    write_style_texts,
 )
 from qualify_api.creative.image_pipeline.style_message import (
+    CALL_SECONDS,
     JUDGE_PROMPT_VERSION,
     JUDGE_TOOL,
     KEEPS,
@@ -34,8 +39,8 @@ from qualify_api.creative.image_pipeline.style_message import (
     SAME,
     TODAYS,
 )
-from qualify_api.creative.image_pipeline.style_notices import left_out_notices
-from qualify_api.creative.image_pipeline.style_units import FACT_LOST
+from qualify_api.creative.image_pipeline.style_notices import left_out_notices, style_notice
+from qualify_api.creative.image_pipeline.style_units import FACT_LOST, FACT_LOST_ALONE
 
 from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are autouse
     Context,
@@ -47,7 +52,7 @@ from .test_image_style_run import (  # noqa: F401 - `on` and `no_generation` are
     no_generation,
     on,
 )
-from .test_style_layer import _hero, _request, _response, _run, _style, a_label
+from .test_style_layer import FakeClient, _check, _hero, _request, _response, _run, _style, a_label
 from .test_style_units import _idea
 
 GUITAR = "Una guitarra de abeto colgada en la pared, con estuche incluido"
@@ -159,7 +164,6 @@ BAD = [
     {"mensaje": "que_es"},
     {"mensaje": "incompleto"},
     {"mensaje": "dudo"},
-    {"fails": JUDGE_TOOL},
 ]
 
 
@@ -169,7 +173,10 @@ def test_a_message_that_cannot_go_alone_is_today_s_design(text: str, judged: dic
     """Also of a sentence with nowhere to cut, that no label told to be mixed."""
     request, piece = _piece(text, "Una guitarra|", UNCUT if text == UNCUT else "")
     result, client = _run(request, piece, labels=_labels(), message=_message(**judged))
-    assert result.fallback_reason == FACT_LOST and result.labels[DECIDED]["outcome"] == TODAYS
+    # of the one with no scene for anybody, the notice says nothing of the photo
+    alone = text == UNCUT and judged.get("left", "foto") != "foto"
+    assert result.fallback_reason == (FACT_LOST_ALONE if alone else FACT_LOST)
+    assert result.labels[DECIDED]["outcome"] == TODAYS
     assert len(client.requests) == 1  # known from the first answer: none is asked for again
     words = OwnerWords(owner_words=(text,), scene_words=True)
     assert warnings_unsaid(words, [result.labels], ["Ven a vernos."])[0]["text"] == text
@@ -192,7 +199,7 @@ def test_what_is_ours_or_of_the_photo_keeps_the_style(text: str, judged: dict) -
 @pytest.mark.parametrize("text", [CANDLE, UNCUT_CANDLE])
 @pytest.mark.parametrize(
     "judged",
-    [{"left": "limite"}, {"puede_ser_de": ["vela", "bañera"]}, {"fails": JUDGE_TOOL}],
+    [{"left": "limite"}, {"puede_ser_de": ["vela", "bañera"]}],
     ids=str,
 )
 def test_a_lost_warning_keeps_the_style_and_is_told(text: str, judged: dict) -> None:
@@ -246,6 +253,92 @@ def test_a_message_with_no_room_is_today_s_design() -> None:
 
 
 # -- nothing changes ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("text", [GUITAR, UNCUT, CANDLE, UNCUT_CANDLE])
+def test_with_no_judge_the_piece_is_the_same(monkeypatch, text: str) -> None:
+    kind = "advertencia" if text in (CANDLE, UNCUT_CANDLE) else "cliente"
+    request, piece = _piece(text, "Una guitarra|" if kind == "cliente" else "Una vela|")
+    name, said = ("guitarra de abeto", CASE) if kind == "cliente" else ("vela alta", CARE)
+    message = _message(name, said, fails=JUDGE_TOOL)
+    result, client = _run(request, piece, piece, labels=_labels(kind), message=message)
+    assert _tools(client) == [MARK_TOOL, JUDGE_TOOL]
+    monkeypatch.setattr(style_layer, "asks", lambda *_a, **_k: "")
+    before, _client = _run(request, piece, piece, labels=_labels(kind))
+    assert (result.content, result.fallback_reason) == (before.content, before.fallback_reason)
+
+
+# -- closing never leaves a piece worse than without this step -------------------------------------
+
+DEBT = "Una mesa con velas que todavía le debemos a Pedro junto a una ventana"
+OWED = "que todavía le debemos a Pedro"
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+@pytest.mark.parametrize("kind", ["privado", "nosotros"])
+def test_a_private_note_with_no_sure_name_keeps_the_style_and_is_read_by_nobody(
+    monkeypatch, kind: str, revision: int
+) -> None:
+    """The judge doubts of the title too: the piece has the noun, and no other turn is paid."""
+    title = {"linea_1": "Una mesa con velas", "linea_2": ""}
+    context = Context(_style(library_version=3), shows=revision > 1)
+    more = {"idea__title": title, "idea__kicker": "", "idea__text": DEBT}
+    scene = idea_scene(monkeypatch, DEBT, lambda *_: a_label(), context=context, answers=3, **more)
+    client = scene.claude.client
+    client.message = _message("mesa con velas", OWED, mensaje=kind, titulo="dudo")
+    outcome = scene.make(revision=revision)
+    assert outcome.failure is None and _missed(outcome) is None, outcome.media
+    assert "Pedro" not in str(scene.still.requests[0].content)
+    assert scene.still.requests[0].content["idea"]["title"].replace("|", " ") == "Mesa"
+    assert len(client.requests) == 1 and scene.layer.budgets == []  # nor today's writer
+
+
+def test_a_new_version_with_no_title_left_is_what_it_was(monkeypatch) -> None:
+    title = {"linea_1": "Una guitarra", "linea_2": ""}
+    context = Context(_style(library_version=3), shows=True)
+    more = {"idea__title": title, "idea__kicker": "", "idea__text": UNCUT}
+    scene = idea_scene(monkeypatch, UNCUT, _labels(), context=context, answers=3, **more)
+    client = scene.claude.client
+    client.message = _message(left="dudo", titulo="dudo")
+    outcome = scene.make(revision=2)
+    assert outcome.failure is None and _missed(outcome) is None
+    assert scene.still.requests[0].content["idea"]["text"] == UNCUT
+    assert len(client.requests) == 1  # and nothing more is paid for
+
+
+def test_a_piece_with_no_scene_is_not_told_about_the_photo(monkeypatch) -> None:
+    text = "Cambiamos el aceite de tu moto y te damos café"
+    title = {"linea_1": "Tu moto", "linea_2": ""}
+    scene = idea_scene(monkeypatch, text, _labels(), idea__title=title, idea__kicker="")
+    scene.claude.client.message = _message("moto", "te damos café", left="cliente")
+    outcome = scene.make()
+    assert _missed(outcome) == style_run.FACT_IN_SCENE
+    said = style_notice(outcome.media)[1]
+    assert "foto" not in said and said.endswith("con ese mensaje en una frase corta.")
+
+
+def test_a_marker_that_hangs_leaves_the_correction_its_time() -> None:
+    request, wrong, good = _broken_then_right()
+    client = FakeClient(wrong, good, check=_check, labels=_labels())
+    now, limits = [0.0], []
+
+    def create(*, timeout: Any, **kwargs: Any) -> Any:
+        if kwargs["tools"][0]["name"] != MARK_TOOL:
+            now[0] += 15.0
+            return client._create(**kwargs)
+        limits.append(timeout.read)
+        now[0] += timeout.read
+        raise anthropic.APITimeoutError(request=httpx.Request("POST", "https://a.test"))
+
+    result = write_style_texts(
+        request,
+        api_key="k",
+        client_factory=lambda _key: SimpleNamespace(messages=SimpleNamespace(create=create)),
+        clock=lambda: now[0],
+        sleep=lambda _s: None,
+    )
+    assert limits == [CALL_SECONDS]
+    assert result.recipe == "idea" and result.repairs == 1, result.fallback_reason
 
 
 @pytest.mark.parametrize("message", [None, _message(fails=MARK_TOOL)], ids=["none", "it failed"])

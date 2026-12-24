@@ -733,15 +733,22 @@ class Deadline:
         seconds: float,
         attempt_seconds: float,
         *,
+        retries: int = MAX_RETRIES,
         clock: Callable[[], float] = time.monotonic,
         sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self._at = clock() + seconds
         self._attempt_seconds = attempt_seconds
+        self._retries = retries
         self._clock, self._sleep = clock, sleep
 
     def left(self) -> float:
         return self._at - self._clock()
+
+    def for_one_try(self, seconds: float) -> Deadline:
+        """The deadline of one call that may take `seconds` at most of this one, with no retry."""
+        seconds = min(seconds, self.left())
+        return Deadline(seconds, seconds, retries=0, clock=self._clock, sleep=self._sleep)
 
     def create(self, client: Any, kwargs: Mapping[str, Any]) -> Any:
         """`client.messages.create(**kwargs)` inside the time left. A retry whose wait does
@@ -756,7 +763,7 @@ class Deadline:
                 return client.messages.create(**kwargs, timeout=timeout)
             except Exception as exc:
                 wait = _retry_wait(exc, attempt)
-                if wait is None or attempt >= self.MAX_RETRIES or wait >= self.left():
+                if wait is None or attempt >= self._retries or wait >= self.left():
                     raise
                 self._sleep(wait)
                 attempt += 1

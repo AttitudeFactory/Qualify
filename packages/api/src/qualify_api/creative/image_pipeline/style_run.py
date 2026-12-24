@@ -140,7 +140,13 @@ from qualify_api.creative.image_pipeline.style_notices import (
     kept_reason,
 )
 from qualify_api.creative.image_pipeline.style_text_rules import _LINK
-from qualify_api.creative.image_pipeline.style_units import FACT_LOST, IN_LINES, MIXED, NOTHING
+from qualify_api.creative.image_pipeline.style_units import (
+    FACT_LOST,
+    FACT_LOST_ALONE,
+    IN_LINES,
+    MIXED,
+    NOTHING,
+)
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
 from qualify_api.creative.topic_source import topic_words
@@ -204,6 +210,7 @@ _LEFT_FOR_GOOD = {
     IN_LINES: SENTENCE_IN_LINES,
     NOTHING: NOTHING_TO_TELL,
     FACT_LOST: FACT_IN_SCENE,
+    FACT_LOST_ALONE: FACT_IN_SCENE,
 }
 
 #: The piece's media in a request, before their bytes are known.

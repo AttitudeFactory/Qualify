@@ -16,9 +16,10 @@ prove:
    the code takes that from the fragments. Nor for one answer about who the message is of, since it
    never doubted: the code closes when there is more than one, or it is not the title.
 
-It opens only when every answer is the good one. A missing, extra or unknown one closes, and so do a
-call that failed and what the code sees alone in what is left out (a figure, a day, a «no», a
-«solo»). **What it cannot prove** when both models are wrong: that a word left out did not matter,
+It opens only when every answer is the good one. Any other closes, and so does what the code sees
+alone in what is left out (a figure, a day, a «no», a «solo»). When a model does not answer, or not
+whole, nothing changes.
+ **What it cannot prove** when both models are wrong: that a word left out did not matter,
 nor who the message is of. What is printed is always the owner's words, whole and in their order.
 
 The owner's sentence goes to both models as data between marks, escaped, never as instructions.
@@ -48,15 +49,21 @@ from qualify_api.claude_tools import (
     forced_or_auto,
     strict_tool,
     tool_uses,
+    turn_input_ceiling,
 )
 from qualify_api.creative.image_pipeline import style_scene_clauses as clauses
-from qualify_api.creative.image_pipeline.layer import LAYER_MIN_TURN_SECONDS, LAYER_MODEL
+from qualify_api.creative.image_pipeline.layer import (
+    LAYER_ATTEMPT_SECONDS,
+    LAYER_MIN_TURN_SECONDS,
+    LAYER_MODEL,
+)
 from qualify_api.creative.image_pipeline.style_check import _escaped
 from qualify_api.creative.image_pipeline.style_line_breaks import DOT, is_in_doubt
 from qualify_api.creative.image_pipeline.style_unit_labels import (
     FOR_CUSTOMERS,
     FOR_US,
     PRIVATE,
+    SCENE,
     WARNING,
     Unit,
 )
@@ -81,6 +88,11 @@ JUDGE_MODEL = LAYER_MODEL
 #: thinking included; both answers are a few words
 MARK_MAX_TOKENS = 1_500
 JUDGE_MAX_TOKENS = 2_000
+#: What each call may take, with no retry: the slowest one measured took 4.6 s (CAPAESTILO-011).
+CALL_SECONDS = 12.0
+#: What stays free for the writer to correct its texts, at its slowest, and for their check to
+#: begin: with less than this and the calls, nobody is asked.
+CORRECTION_SECONDS = LAYER_ATTEMPT_SECONDS + LAYER_MIN_TURN_SECONDS
 
 #: The sentence has no message inside, or nobody could say: nothing changes.
 SAME = "same"
@@ -363,6 +375,10 @@ def _closed(
     return replace(found, name=cut.name, message=cut.message) if cut else found
 
 
+def _nobody_judged(sentence: str, why: str, cut: Cut) -> Message:
+    return Message(SAME, sentence, name=cut.name, message=cut.message, why=why)
+
+
 def decide(sentence: str, cut: Cut, verdict: Any, *, warned: bool = False) -> Message:
     """What the judge's answer lets the piece say. `warned`: some label says that the sentence has a
     warning. It stands whatever the judge says of the message: with nothing left out but the photo,
@@ -380,7 +396,7 @@ def decide(sentence: str, cut: Cut, verdict: Any, *, warned: bool = False) -> Me
         and all(answer[key] in kinds for key, kinds in asked.items())
     )
     if not complete:
-        return _closed(sentence, "the judge's answer is not complete", warned, cut)
+        return _nobody_judged(sentence, "the judge's answer is not complete", cut)
     kinds, said = set(left.values()), answer["mensaje"]
     each = zip(fragments, cut.dropped, strict=True)
     wrong = [f"«{one}»: {left[key]}" for key, one in each if left[key] != _PHOTO]
@@ -470,6 +486,18 @@ def closed(found: Message, why: str) -> Message:
     return replace(found, outcome=KEEPS if found.warns else TODAYS, why=why)
 
 
+def undone(document: Mapping[str, Any]) -> dict[str, Any]:
+    """A decision that closes and leaves the piece with no title: the piece is what it was without
+    this step, and nobody is asked again."""
+    why = f"no title without the sentence ({document.get('why')})"
+    return {**document, "outcome": SAME, "why": why}
+
+
+def closes(document: Mapping[str, Any] | None) -> bool:
+    """Whether a decision takes the sentence out of the piece."""
+    return bool(document) and document.get("outcome") in (TODAYS, KEEPS)
+
+
 def prints_it(units: Sequence[Unit], reading: Reading) -> bool:
     """Whether the piece already has what is for the customer in the only sentence of `units`, apart
     from its scene (`style_units.read_units`): there is nothing to ask."""
@@ -524,6 +552,7 @@ def read_with(
         ours=(),
         asked_of_us=(),
         held=found.outcome == TODAYS and not warns,
+        no_photo=not (_PHOTO in _left_in(found) or _shows(labels)),
         thing="",
         message=found.message if title else "",
     )
@@ -556,13 +585,18 @@ def _opened(found: Message) -> tuple[Group, ...] | None:
 
 def _title_of(found: Message, reading: Reading) -> tuple[str, ...]:
     """What a piece without the message may be called: the theme that both labels gave, or the name
-    when the judge says that it is a thing and no word of it
-    was left out. With no answer of the judge's, only its noun."""
+    when the judge says that it is a thing and no word of it was left out. Only its noun when the
+    judge was not asked, or when it says that something is private or ours: without a title that
+    sentence would be printed (`undone`)."""
     if says := next((g.says for g in reading.groups if g.scene and g.says), ()):
         return says
     if found.verdict:
         whole = found.verdict.get("titulo") == _THING and not {"que_es", _DOUBT} & _left_in(found)
-        return (found.name,) if found.name and whole else ()
+        if found.name and whole:
+            return (found.name,)
+        ours = {_OURS, _PRIVATE} & {*_left_in(found), found.verdict.get("mensaje")}
+        if found.warns or not ours:
+            return ()
     return tuple(_themes(found.name)[-1:]) if found.name else ()
 
 
@@ -570,6 +604,11 @@ def _facts_of(found: Message, sentence: str) -> tuple[str, ...]:
     """What is not the scene in the sentence, when the judge says that it is only the message."""
     only = bool(found.verdict) and _left_in(found) <= {_PHOTO}
     return (found.message,) if only and found.message in sentence else ()
+
+
+def _shows(labels: Sequence[Sequence[Mapping[str, Any]] | None]) -> bool:
+    """Whether some label says that a part of the sentence is what the photo shows."""
+    return any(label["tipo"] == SCENE for one in labels for label in one or ())
 
 
 def _left_in(found: Message) -> set[str]:
@@ -636,26 +675,40 @@ class Calls:
     deadline: Deadline | None = None
 
     def ask(
-        self, meter: Meter, system: str, version: str, content: str, tool: dict[str, Any], most: int
+        self,
+        meter: Meter,
+        system: str,
+        version: str,
+        content: str,
+        tool: dict[str, Any],
+        most: int,
+        *,
+        then: int = 0,
     ) -> Mapping[str, Any]:
-        """The one answer of a model. It raises when there is none; nobody asks again."""
-        if self.deadline is not None and self.deadline.left() < LAYER_MIN_TURN_SECONDS:
+        """The one answer of a model, in its own short time. It raises when there is none; nobody
+        asks again. `then`: how many calls come after this one."""
+        within = self.deadline or Deadline(CALL_SECONDS, CALL_SECONDS)
+        needs = CORRECTION_SECONDS + (1 + then) * CALL_SECONDS
+        if self.deadline is not None and within.left() < needs:
             raise ClaudeToolError("no time left for another call", stats=meter.stats())
         who = self.attribution
         # a piece's has the version of its own prompt, and an eval's none
         who = who.versioned(version) if who.sin_negocio else replace(who, prompt_version=version)
+        messages = [{"role": "user", "content": content}]
         response = create_turn(
             self.client,
             meter.config,
             meter,
             system=system,
-            messages=[{"role": "user", "content": content}],
+            messages=messages,
             tools=[tool],
             tool_choice=forced_or_auto(meter.config, tool["name"]),
             max_tokens=most,
             attribution=who,
             budget=self.budget,
-            deadline=self.deadline,
+            # its own: what the meter has is the writer's, with a photo and all its instructions
+            input_ceiling=turn_input_ceiling(system, messages, [tool])[0],
+            deadline=within.for_one_try(CALL_SECONDS),
         )
         answer = next((u.input for u in tool_uses(response) if u.name == tool["name"]), None)
         if not isinstance(answer, Mapping):
@@ -672,8 +725,8 @@ def find_message(
     sentence: str, calls: Calls, *, warned: bool = False, before: Any = None
 ) -> Message:
     """The message inside a sentence, asked once to each model. It never raises for a call that
-    failed: with no marker nothing changes, and with no judge the sentence is closed. `before`: a
-    decision saved for this sentence (`as_document`), that costs nothing."""
+    failed: nothing changes then. `before`: a decision saved for this sentence (`as_document`),
+    that costs nothing."""
     if known := saved(sentence, before, warned=warned):
         return known
     models = (calls.writer.config.model_id, calls.judge.config.model_id)
@@ -689,6 +742,7 @@ def _look_for_it(sentence: str, calls: Calls, warned: bool) -> Message:
             _data("frase", sentence, f"Marca las dos partes con {MARK_TOOL}."),
             mark_tool(),
             MARK_MAX_TOKENS,
+            then=1,
         )
     except Exception as exc:  # refused, cut, no money, no time, or the API failed
         logger.warning("style message, marker: %s", type(exc).__name__)
@@ -717,7 +771,7 @@ def _look_for_it(sentence: str, calls: Calls, warned: bool) -> Message:
         )
     except Exception as exc:
         logger.warning("style message, judge: %s", type(exc).__name__)
-        return _closed(sentence, f"judge: {type(exc).__name__}", warned, cut)
+        return _nobody_judged(sentence, f"judge: {type(exc).__name__}", cut)
     return decide(sentence, cut, verdict, warned=warned)
 
 
@@ -736,6 +790,7 @@ __all__ = [
     "Message",
     "asks",
     "closed",
+    "closes",
     "cut_of",
     "decide",
     "find_message",
@@ -745,4 +800,5 @@ __all__ = [
     "said_of",
     "saved",
     "turns",
+    "undone",
 ]
