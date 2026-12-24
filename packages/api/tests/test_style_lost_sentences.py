@@ -134,11 +134,17 @@ def test_a_day_beside_the_scene_is_a_fact_of_theirs_too() -> None:
     ],
 )
 def test_what_goes_with_the_thing_may_be_a_condition(scene: str) -> None:
-    """Nobody tells a cloth from a card of member: the offer is not printed without it."""
+    """Nobody tells a cloth from a card of member: the offer is not printed without it, and with
+    nothing else for the customer it is today's piece, that tells the whole sentence."""
     assert not stands_alone(scene, OFFER, "")
     topic = f"{scene}, y {OFFER}"
-    result, [left] = _parted(topic, scene, OFFER)
-    assert "copa" not in str(result.content) and left["text"] == topic
+    label = lambda text, _who: a_label("escena", scene) if text.startswith(scene) else a_label()  # noqa: E731
+    _request, result, _client = _written(topic, OFFER, label, "Un rato|para ti")
+    assert result.recipe is None and "copa" not in str(result.content)
+    assert style_run._LEFT_FOR_GOOD[result.fallback_reason] == style_run.FACT_IN_SCENE
+    words = OwnerWords(owner_words=(topic,), scene_words=True)
+    [left] = warnings_unsaid(words, [result.labels], ["Un rato para ti"])
+    assert left["text"] == topic
     [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: [left]})])
     assert f"«{topic}»" in note
 
@@ -471,14 +477,14 @@ def test_a_scene_with_a_warning_and_something_private_keeps_the_style() -> None:
 
 
 def test_no_text_stays_because_of_the_doubt() -> None:
-    """For the rest of the piece it is a warning as any other."""
+    """It is a warning that nobody can print: with no theme nor product there is no title."""
     request, _piece = _idea(NOTE, "Un rato|para ti", "")
     [unit] = _read_again(request, None).groups
     labels = [a_label("privado")], [a_label("advertencia")]
     reading = read_units(_units(request), [labels[0]], labels[1])
     [group] = reading.groups
     assert group.perhaps == unit.parts and group.warns and not group.readable
-    assert reading.refusal() and reading.leaves_out_a_warning([])
+    assert reading.refusal() and reading.unplaced() and reading.lacks_a_warning([])
 
 
 # -- the thing, and not where the photo has it --------------------------------------------

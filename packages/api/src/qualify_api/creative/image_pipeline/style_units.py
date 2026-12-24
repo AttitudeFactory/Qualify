@@ -162,6 +162,7 @@ UNREAD = "the owner's sentences were not labelled by both models"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
 IN_LINES = "it is not known how the lines of a sentence of the owner's go on one"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
+FACT_LOST = "the piece has nothing of what the owner wrote for the customer beside the scene"
 _WARNS = "a warning of the owner's cannot go on the piece whole"
 _CUT = (
     "it uses the words of an advice or a warning of the owner's: the program copies it whole when "
@@ -550,8 +551,13 @@ class Group:
     asked_of_us: tuple[str, ...] = ()
     #: every label says that it is private
     private: bool = False
+    #: some label of some clause of it says that it is private
+    some_private: bool = False
+    #: the two labels of one of its clauses are «privado» and «advertencia», and no other
+    warns_or_private: bool = False
     #: its parts that are a warning for one label and an order to us or something private for
-    #: another: only the owner knows. For the rest of the piece they are warnings as any other
+    #: another: only the owner knows. For the rest of the piece they are warnings, and one that is
+    #: private for the other label is one that nobody can print (`warns_or_private`)
     perhaps: tuple[str, ...] = ()
     #: one of its parts -> the clause of it that warns, when the rest is private: it is all that the
     #: owner is told to publish
@@ -559,6 +565,9 @@ class Group:
     #: a part whose clauses the two models read differently -> the ones that both say are for the
     #: customer, and the others but the scene. The whole sentence is quoted all the same
     apart: Mapping[str, tuple[tuple[str, ...], tuple[str, ...]]] = field(default_factory=dict)
+    #: nothing of it is printed, and both models say that a part of it is for the customer and that
+    #: the rest only describes the scene
+    held: bool = False
 
     def is_an_instruction(self, part: str) -> bool:
         """Whether a part that is quoted whole is an order or a scene, or private, for every label,
@@ -575,9 +584,11 @@ class Group:
     @property
     def unplaced(self) -> bool:
         """Whether it is a warning typed for this piece that nobody can print, for how it is
-        written: the piece keeps the style without it, the owner is told, and beside it only goes
-        what is in a closed list (`_Rules.claiming`), whatever their other sentences say."""
-        return self.typed and self.warns and not self.readable and (self.mixed or self.in_doubt)
+        written, or because one model says that it is private: the piece keeps the style without it,
+        the owner is told, and beside it only goes what is in a closed list (`_Rules.claiming`),
+        whatever their other sentences say."""
+        hidden = self.mixed or self.in_doubt or self.warns_or_private
+        return self.typed and self.warns and not self.readable and hidden
 
     @property
     def of_another(self) -> bool:
@@ -648,10 +659,12 @@ class Reading:
         return why or (IN_LINES if any(g.in_doubt for g in mine) else NOTHING)
 
     def unplaced(self) -> str | None:
-        """Why a warning typed for this piece cannot be printed, for how it is written."""
+        """Why a warning typed for this piece cannot be printed."""
         found = [g for g in self.groups if g.unplaced]
         if not found:
             return None
+        if all(g.warns_or_private for g in found):  # nothing says that a scene is written with it
+            return _WARNS
         return IN_LINES if any(g.in_doubt for g in found) else MIXED
 
     def themes(self) -> list[str]:
@@ -685,6 +698,23 @@ class Reading:
         return [*proven, *(names[-1] for sure, names in scenes if not sure and names)]
 
     # -- what the piece leaves out
+
+    def tells_nothing(self, texts: Iterable[str] | None = None) -> bool:
+        """Whether all that the owner typed for the customer is in the sentence of a scene and the
+        piece does not have it. Without `texts`, whether no text may say it. False when a warning of
+        theirs is lost, alone or with something else: today's design may print half of it, and here
+        it is left out whole and told; so is one of allergens or safety that both models label as
+        for the customer (`_CAUTION`). False with something private in what they typed, even for one
+        model only: today's design would read it, and here it is known not to be printed."""
+        mine = [g for g in self.groups if g.typed]
+        theirs = any(g.some_private or (g.ours and not g.for_us) for g in mine)
+        if self.unread or self.unplaced() or theirs:
+            return False
+        missing = self.unsaid(texts or ())
+        if any(_CAUTION.search(" ".join(tokens(self.groups[i].text))) for i in missing):
+            return False
+        lost = [g for i, g in enumerate(self.groups) if i in missing and g.held]
+        return bool(lost) and not any(g.readable for g in mine if g not in lost)
 
     def left_out(self, texts: Iterable[str]) -> list[int]:
         """The groups of what the owner typed that the piece does not say (`unsaid`)."""
@@ -1138,6 +1168,12 @@ def _asked(unit: Unit, writer: Mapping[str, Any], reader: Mapping[str, Any]) -> 
 _TURNS = frozenset("sin no ni nunca casi menos excepto salvo".split())
 #: What a scene never says, and a warning does.
 _WARNING_WORDS = re.compile(r"\b(?:no|nunca|evit\w+|cuidado|alerg\w+|contien\w+|contener)\b")
+#: What is said of allergens or of safety, whatever its label: losing it keeps the style.
+_CAUTION = re.compile(
+    r"\b(?:trazas|(?<!no )contien\w+\b(?! \d)|no contien\w+\b(?! (?:\d|azucar\b))|contener"
+    r"|alerg\w+|no (?:es |son )?apt[oa]s?|no (?:recomendad[oa]s?|se recomienda|consumir|usar)"
+    r"|ingerir|cuidado con|inflamables?|fuera del alcance)\b"
+)
 
 
 def says_more(text: str) -> bool:
@@ -1245,6 +1281,8 @@ def read_units(
             for_us=len(kinds) == 1 and kinds <= {FOR_US, SCENE},
             order=kinds == {FOR_US},
             private=kinds == {PRIVATE},
+            some_private=PRIVATE in kinds,
+            warns_or_private=kinds == {PRIVATE, WARNING},
             mixed=SCENE in kinds and len(kinds) > 1,
             ours=() if kinds & {*FOR_CUSTOMERS, UNLABELLED["tipo"]} else (unit.text,),
             asked_of_us=(unit.text,) if kinds <= _OURS and kinds != {PRIVATE} else (),
@@ -1319,7 +1357,7 @@ def _of_a_sentence(
             alone = reduce(_together, (every[i] for i in ours))
             alone = replace(alone, parts=(said,), ours=(), perhaps=(), from_the_middle=ours[0] > 0)
             return [theme, alone]  # what comes next may depend on it, never on the scene
-    closed = replace(one, readable=False, says=(), subject=frozenset())
+    closed = replace(one, readable=False, says=(), subject=frozenset(), held=agreed and bool(ours))
     return [replace(theme, parts=()), closed]
 
 
@@ -1380,6 +1418,9 @@ def _together(first: Group, then: Group) -> Group:
         scene=first.scene and then.scene,
         for_us=first.for_us and then.for_us,
         order=first.order and then.order,
+        some_private=first.some_private or then.some_private,
+        warns_or_private=(first.warns_or_private or then.warns_or_private)
+        and all(g.warns_or_private for g in (first, then) if g.warns and not g.readable),
         ours=(*first.ours, *then.ours),
         asked_of_us=(*first.asked_of_us, *then.asked_of_us),
         perhaps=(*first.perhaps, *then.perhaps),
@@ -1390,6 +1431,7 @@ def _together(first: Group, then: Group) -> Group:
 
 __all__ = [
     "ACCEPTED",
+    "FACT_LOST",
     "MIXED",
     "NOTHING",
     "IN_LINES",

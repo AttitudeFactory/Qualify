@@ -594,6 +594,32 @@ lo que sigue es *(nuestro)*.
   motivo ya no dice que «no encontramos nada»: «no supimos qué parte de lo que escribiste es para tus clientes».
   Para lo que sí sale en la pieza sigue contando como advertencia (`Group.perhaps`). Cuesta una lectura de la descripción solo en esas piezas; una sin
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
+- **Si con el estilo no queda nada de lo que el dueño escribió para sus clientes, sale el diseño de siempre**
+  (`fact_in_scene`, m-25042550; 2026-12-23). Pasa cuando su frase mezcla la escena y el dato y no se puede
+  separar sin riesgo («Una torta, solo hoy»). Solo si los dos modelos coinciden en cada parte, no hay otra
+  frase para el cliente que sí se pueda imprimir, y la pieza no es de un producto ni muestra datos del
+  negocio. Se decide con las etiquetas de la primera respuesta, sin pagar otra. Una instrucción para
+  nosotros («no digas que…») llega al diseño de siempre, como siempre. Mientras ni la imagen ni el texto de la
+  publicación digan ese dato entero, el motivo lo dice y otro aviso cita la frase. La creación se cobra
+  una vez, antes de hacer la pieza, y este cambio de diseño no la toca; lo que ya costó sigue en el mismo
+  medidor. No cambió lo que se le pide a ningún modelo, pero sí lo que se imprime:
+  `capa-estilo-v14`. **Estos casos conservan el estilo, con el título y el aviso:**
+  - **Se pierde una advertencia**, sola o junto con otra cosa para el cliente («Un frasco de miel en la mesa,
+    no apto para bebés»). En el examen pagado, el diseño de siempre imprimió advertencias a medias, y eso es
+    peor que dejarla fuera entera y decírselo al dueño. Es la misma regla de «Una advertencia que nadie puede
+    imprimir no le quita el estilo a la pieza».
+  - **Lo que se pierde habla de alérgenos o seguridad** («con trazas de…», «contiene…», «no apto…»),
+    aunque los dos modelos digan que es para el cliente: cuenta como advertencia (lista cerrada,
+    `_CAUTION`).
+  - **Algo de lo que escribió es privado**, así lo diga un solo modelo: el diseño de siempre lo leería
+    todo. Esto vale para este cambio de diseño: los caminos de antes (`texts_refused`) le siguen
+    mandando todo el tema al diseño de siempre, como en `main`.
+  - **Una frase que un modelo da por privada y el otro por advertencia** se trata como una advertencia
+    que nadie puede imprimir: la pieza conserva el estilo, la frase queda fuera y el aviso la cita.
+    Excepción: si no hay escena de donde sacar el título ni producto ni datos del negocio, sale el
+    diseño de siempre, como antes, y ese diseño sí la lee.
+  - **Es otra versión de una pieza que ya tiene el estilo** (`keeps_style`): no cambia de diseño ni se
+    bloquea.
 - **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
   (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
   demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay
