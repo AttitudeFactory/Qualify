@@ -898,3 +898,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 **Juez v3 solo** (CAPAESTILO-013, `d40c9fc0f`; **US$0,1378 → gasto total US$8,11**): deja pasar 0 de 60 (v2: 5). S30 pasa de 5/5 a 0/5; las otras once siguen en 0. Es un caso conocido: no dice si ahora cierra de más (eso lo dirán P09–P16 en las tres pasadas). Huellas de los pedidos a los dos modelos guardadas para comparar con el commit final.
 
 **Corrección de títulos entregada: `9c843f315`** (3.809 pruebas de estilo). El nombre exacto del producto o del negocio siempre vale; las formas de una palabra privada se rechazan. **En paralelo:** cuarta y última revisión de código (`a85517667c72fb9d1`, veredicto de la rama entera) y revisión de UX de los avisos (`a4d5c2063adf8dc24`). Si la de código sale limpia, arranca la primera pasada pagada.
+
+**Revisión de UX de `9c843f315` (opus):** tres cambios de avisos aceptados y enviados al constructor, en commit aparte que no toca lo que se mide: (1) la nota privada dice por qué falta y avisa si el texto de la publicación la repite; (2) no pedir revisar lo que otro aviso ya confirma; (3) pedir solo la parte para clientes.
+- **Pregunta abierta:** ¿el texto de la publicación puede repetir la nota privada? Se averigua antes del PR.
+- **Pendiente:** título que es solo el nombre del negocio, ¿decirlo en el aviso? Se mira en el navegador.
+- **Navegador (320 px), seis casos:** torta con mensaje entero; dos avisos juntos en «Crear» y «Revisar publicación»; nota privada en imagen y texto; título del negocio junto al logo; advertencia perdida más «Tampoco pusimos…»; versión nueva con nota privada.
