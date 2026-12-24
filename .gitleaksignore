@@ -13,3 +13,5 @@
 43232ceca424a1cb6a9c794158e55a1b3068142c:tests/e2e/stubs/sitecustomize.py:generic-api-key:18
 # m-25192166: a made-up key for the browser tests' fake Claude, never a credential.
 47c4f6f538b4a83e63d3efa755be843a1b18e11b:tests/e2e/stubs/brand_style_fakes.py:generic-api-key:155
+# m-25398451: the same e2e placeholder key, now also in the harness's environment.
+91188bef5ef52977c0c17be5fd70c1b24973b6d7:tests/e2e/conftest.py:generic-api-key:84

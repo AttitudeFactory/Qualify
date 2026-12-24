@@ -32,6 +32,8 @@ Qualify/fixtures/brand_connect_profile.json
 # through the Brand Kit wizard's logo step, tenant-namespaced runtime data, not
 # source.
 uploaded_files/
+# The fake object store of the local safe mode (dev/safe.env, m-25398451).
+.local/
 Qualify/fixtures/discovery_*.json
 Qualify/fixtures/discovery_raw/
 
