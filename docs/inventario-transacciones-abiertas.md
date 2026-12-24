@@ -38,13 +38,14 @@ para conectar, 60 s por lectura y reintentos.
 | # | Qué hace y dónde | A quién espera y cuánto | Si otro intenta lo mismo | Propuesta |
 |---|---|---|---|---|
 | 1 | Inicia una publicación: `planner/executor.py:301`. `calendar-worker` | R2 sin límite propio, para comprobar y leer el archivo. Redis sin tiempo máximo, para el enlace de una imagen. Meta: crear, 60 s; subir, 600 s | Recibe `BUSY` | **Dejarlo.** A propósito (`planner/locks.py:4-12`): sacar la llamada permitiría publicar dos veces |
-| 2 | Avanza una publicación: `planner/executor.py:383`. `calendar-worker` | Meta: estado, 5 s; publicar, 60 s. En un carrusel, hasta 10 archivos a la vez, cada uno con R2 o Redis y 600 s para subir | Recibe `BUSY` | **Dejarlo.** A propósito, por lo mismo |
+| 2 | Avanza una publicación: `planner/executor.py:383`. `calendar-worker` | Meta: estado, 5 s; publicar, 60 s. En un carrusel, hasta 10 archivos a la vez, por video, R2 y 600 s para subir; por imagen, Redis y 60 s | Recibe `BUSY` | **Dejarlo.** A propósito, por lo mismo |
 
 `calendar-worker` atiende las publicaciones de un negocio una tras otra, así que una subida lenta
 retrasa las siguientes. Es un costo aceptado, no un fallo del candado.
 
 Si se pone un límite a R2 también aquí, hay que tener en cuenta que una comprobación fallida del
-archivo detiene esa publicación: se trata como «archivo sin confirmar».
+archivo aplaza esa publicación: vuelve a «programada» y se intenta de nuevo en la siguiente pasada,
+hasta 24 h después de su hora.
 
 ### Otros candados por trabajo
 
@@ -65,7 +66,7 @@ archivo detiene esa publicación: se trata como «archivo sin confirmar».
 |---|---|---|---|---|
 | 7 | Borra archivos de la precarga de marca: `creative/brand_prefill_media.py:57`. `calendar-worker` y `reflex` | R2 sin límite propio | **Espera**, también quien edite esa marca | **Poner límite a R2** ([m-25406500](https://project.larksuite.com/5h2wsx/issue/detail/25406500)). El código no dice si es a propósito. Lo pendiente ya se reintenta al día siguiente |
 | 8 | Avisa al equipo que un negocio pasó su tope de gasto: `plans/cost_alerts.py:128`, llamada en `:164`. `calendar-worker` y CLI | Lark, 5 s | **Espera** | **Sacar la llamada de la transacción** ([m-25406498](https://project.larksuite.com/5h2wsx/issue/detail/25406498)). El código no dice si es a propósito. Hay que evitar el aviso repetido |
-| 9 | Borra la portada de un reel: `referentes/reel_covers.py:208`. `reels-worker` | R2 sin límite propio | **Espera** | **Poner límite a R2** ([m-25406500](https://project.larksuite.com/5h2wsx/issue/detail/25406500)). A propósito: fila y archivo cambian juntos |
+| 9 | Borra la portada de un reel: `referentes/reel_covers.py:208`. `reels-worker` y CLI | R2 sin límite propio | **Espera** | **Poner límite a R2** ([m-25406500](https://project.larksuite.com/5h2wsx/issue/detail/25406500)). A propósito: fila y archivo cambian juntos |
 | 15 | Sube un archivo de una conexión: `packages/shared/src/qualify_shared/objects/gate.py:602`. `reflex` (publicar, adjuntar, miniaturas), `api` (miniaturas) y CLI de recuperación | R2 sin límite propio, hasta 300 MB | El borrado de esa conexión **espera** | **Poner límite a R2** ([m-25406500](https://project.larksuite.com/5h2wsx/issue/detail/25406500)). A propósito: que nada se suba a una cuenta que se está borrando. Un límite total cortaría subidas grandes que avanzan |
 | 16 | Hace la lista de archivos por borrar de una conexión: `connections/purge.py:295`, llamada en `:325`. `connection-purge-worker` y CLI | R2 sin límite propio, varias páginas por lista | **Espera** quien necesite la fila de esa conexión, incluidas las subidas del caso 15 | **Poner límite a R2** ([m-25406500](https://project.larksuite.com/5h2wsx/issue/detail/25406500)). A propósito, por lo mismo que el 15 |
 
