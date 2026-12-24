@@ -862,3 +862,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 
 **Protocolo de la cuarta medición guardado antes de pagar** (`2618ce4fa`, decisión 67; 16 casos nuevos P01–P16 escritos a ciegas). Tres corridas: US$2,25–2,85. Juez v2 solo, como punto de partida: US$0,13–0,20, corriendo ya. Las 60 sin ver: US$1,06–1,46.
 - **Previsión total hasta encender: ~US$14–15,5** (7,83 + mediciones ~3,9–4,7 + examen ~0,6 + primera ronda ≤2). Lo del arreglo va sin tope (decisión de Herwin); lo demás sigue muy por debajo de US$15.
+
+**22:50 · m-25398265 · navegador: pasan los seis casos** a 320 y 375 px (`ya-programadas/hoja.png`, vista también por coordinación). Antes de abrir el PR se cambia una cuenta real de cliente por una inventada en una prueba nueva (repositorio público). Menores que no son de este cambio: el botón «Por programar» dice 0 con una bloqueada, y el encabezado del detalle se junta a 320 px.
