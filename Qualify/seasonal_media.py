@@ -60,10 +60,9 @@ def seasonal_token_store(redis: Any) -> Any:
 
 @cache
 def _token_store() -> Any:
-    import redis  # noqa: PLC0415
-    from qualify_api.config import redis_url  # noqa: PLC0415
+    from qualify_api.publishing.composition import public_media_redis  # noqa: PLC0415
 
-    return seasonal_token_store(redis.Redis.from_url(redis_url(), decode_responses=True))
+    return seasonal_token_store(public_media_redis())
 
 
 @cache
@@ -145,7 +144,7 @@ router = APIRouter()
 
 @router.api_route(SEASONAL_MEDIA_ROUTE + "/{token}", methods=["GET", "HEAD"])
 async def seasonal_media(token: str, request: Request) -> Response:
-    return await serve(token, request, _token_store(), _gate())
+    return await serve(token, request)
 
 
 def _checked(gate: Any, tenant_id: UUID, brand_id: UUID, key: str) -> int:
@@ -170,22 +169,43 @@ def _read_range(gate: Any, tenant_id: UUID, key: str, start: int, end: int) -> b
         fileobj.close()
 
 
-async def serve(token: str, request: Request, store: Any, gate: Any) -> Response:
+def _resolve_and_read(
+    token: str, sized: bool, store: Any, gate: Any
+) -> tuple[Any, Any, UUID, Any] | None:
+    """`(target, gate, brand_id, size or whole body)`, or None for an unknown token:
+    everything that blocks first, for one worker-thread hop."""
+    from qualify_api.http.public_media_routes import resolve_token  # noqa: PLC0415
+
+    store, gate = store or _token_store(), gate or _gate()
+    target = resolve_token(store, token)
+    brand_id = _brand_in(target.object_key) if target is not None else None
+    if target is None or brand_id is None:
+        return None
+    read = _checked if sized else _read_whole
+    return target, gate, brand_id, read(gate, target.tenant_id, brand_id, target.object_key)
+
+
+async def serve(token: str, request: Request, store: Any = None, gate: Any = None) -> Response:
     """One seasonal medium: HEAD, one byte range (`r2_media`'s pattern: the gate's
     `object_size` + `open_range`, after the business-bound check), or the whole object
     through `open_seasonal_media`. Every failure is the same 404."""
+    from qualify_api.http.public_media_routes import (  # noqa: PLC0415
+        TokenStoreUnavailable,
+        unavailable,
+    )
     from qualify_shared.objects.gate import ObjectNotFound  # noqa: PLC0415
     from qualify_shared.objects.keys import TenantPrefixViolation  # noqa: PLC0415
 
-    target = store.resolve(token)
-    brand_id = _brand_in(target.object_key) if target is not None else None
-    if target is None or brand_id is None:
-        return _not_found()
-    tenant_id, key = target.tenant_id, target.object_key
     header = request.headers.get("range", "")
+    sized = bool(header) or request.method == "HEAD"
     try:
-        if header or request.method == "HEAD":
-            size = await asyncio.to_thread(_checked, gate, tenant_id, brand_id, key)
+        found = await asyncio.to_thread(_resolve_and_read, token, sized, store, gate)
+        if found is None:
+            return _not_found()
+        target, gate, brand_id, first = found
+        tenant_id, key = target.tenant_id, target.object_key
+        if sized:
+            size = first
             if request.method == "HEAD":
                 return Response(
                     status_code=200,
@@ -210,7 +230,11 @@ async def serve(token: str, request: Request, store: Any, gate: Any) -> Response
                     media_type=target.content_type,
                     headers={**_BASE_HEADERS, "Content-Range": f"bytes {start}-{end}/{size}"},
                 )
-        body = await asyncio.to_thread(_read_whole, gate, tenant_id, brand_id, key)
+            body = await asyncio.to_thread(_read_whole, gate, tenant_id, brand_id, key)
+        else:
+            body = first
+    except TokenStoreUnavailable:
+        return unavailable()
     except (TenantPrefixViolation, ObjectNotFound, OSError):
         return _not_found()
     return Response(content=body, media_type=target.content_type, headers=dict(_BASE_HEADERS))

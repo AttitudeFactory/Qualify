@@ -4,16 +4,25 @@ seasonal keys, in their own namespace, served only through `open_seasonal_media`
 from __future__ import annotations
 
 import asyncio
+import contextlib
+import socket
+import threading
+import time
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
+import httpx
 import pytest
+import redis
+from fastapi import FastAPI
+from qualify_api.publishing import composition
 from qualify_api.publishing.media_token import MediaTokenStore
 from qualify_shared.objects.gate import ObjectGate
 from qualify_shared.objects.keys import TenantPrefixViolation
 from qualify_shared.objects.memory import MemoryObjectStore
 
+from . import seasonal_media
 from .seasonal_media import (
     issue_seasonal_view_path,
     require_seasonal_key,
@@ -164,3 +173,167 @@ def test_a_cached_path_is_reused_only_for_the_store_that_minted_it() -> None:
     assert path != "/r2seasonal/stale"
     assert store.resolve(path.rsplit("/", 1)[-1]) is not None
     assert issue_seasonal_view_path(TENANT, BRAND, _key(), store=store, gate=GATE) == path
+
+
+# -- m-25398452: the Redis read leaves the event loop, has timeouts and fails as a 503 ------
+
+
+class _SpyTokens:
+    """Records the thread of every `resolve`, can be slow (counting the loop's ticks
+    meanwhile) or fail."""
+
+    def __init__(self, inner, *, delay: float = 0.0, error: Exception | None = None) -> None:
+        self.inner = inner
+        self.delay = delay
+        self.error = error
+        self.threads: list[int] = []
+        self.ticks = 0
+        self.ticks_during_resolve = 0
+
+    def resolve(self, token: str):
+        self.threads.append(threading.get_ident())
+        before = self.ticks
+        time.sleep(self.delay)
+        self.ticks_during_resolve = self.ticks - before
+        if self.error is not None:
+            raise self.error
+        return self.inner.resolve(token)
+
+
+async def _send(router, method: str, url: str, headers: dict[str, str] | None = None):
+    app = FastAPI()
+    app.include_router(router)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        return await client.request(method, url, headers=headers)
+
+
+def _send_while_ticking(tokens: _SpyTokens, router, url: str):
+    async def ticker() -> None:
+        while True:
+            await asyncio.sleep(0.01)
+            tokens.ticks += 1
+
+    async def scenario():
+        ticking = asyncio.create_task(ticker())
+        try:
+            return await _send(router, "GET", url)
+        finally:
+            ticking.cancel()
+
+    return asyncio.run(scenario())
+
+
+def _assert_unavailable(response) -> None:
+    assert response.status_code == 503
+    assert response.json() == {"detail": "temporarily unavailable"}
+    assert response.headers["retry-after"] == "5"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def _assert_only_the_class_was_logged(caplog, error_type: type, token: str, tenant: UUID) -> None:
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and warnings[0].exc_info is None
+    assert error_type.__name__ in warnings[0].getMessage()
+    for record in caplog.records:
+        if not record.name.startswith("httpx"):
+            assert token not in record.getMessage() and str(tenant) not in record.getMessage()
+
+
+_ERRORS = [redis.exceptions.TimeoutError, redis.exceptions.ConnectionError]
+
+
+@pytest.fixture
+def silent_redis(monkeypatch):
+    """A TCP server that accepts and never answers. It hangs up after 5 s, so a client
+    without timeouts fails the test instead of hanging it."""
+    server = socket.create_server(("127.0.0.1", 0))
+    done = threading.Event()
+
+    def accept() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                connection = server.accept()[0]
+                threading.Thread(
+                    target=lambda c=connection: (done.wait(5), c.close()), daemon=True
+                ).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    monkeypatch.setenv("QUALIFY_REDIS_URL", f"redis://127.0.0.1:{server.getsockname()[1]}/0")
+    monkeypatch.setattr(composition, "PUBLIC_MEDIA_REDIS_TIMEOUT_SECONDS", 0.2, raising=False)
+    seasonal_media._token_store.cache_clear()
+    yield
+    seasonal_media._token_store.cache_clear()
+    done.set()
+    server.close()
+
+
+def test_the_route_client_has_timeouts_and_one_retry() -> None:
+    seasonal_media._token_store.cache_clear()
+    try:
+        pool = seasonal_media._token_store()._redis._redis.connection_pool
+        assert pool.connection_kwargs["socket_connect_timeout"] == 2
+        assert pool.connection_kwargs["socket_timeout"] == 2
+        assert pool.make_connection().retry.get_retries() == 1
+    finally:
+        seasonal_media._token_store.cache_clear()
+
+
+def _seasonal_harness(monkeypatch, **spy: Any) -> tuple[_SpyTokens, str]:
+    objects = MemoryObjectStore(locked=False)
+    objects.objects[_key(ext="mp4")] = b"0123456789"
+    inner, gate = seasonal_token_store(FakeRedis()), ObjectGate(objects)
+    path = issue_seasonal_view_path(TENANT, BRAND, _key(ext="mp4"), store=inner, gate=gate)
+    tokens = _SpyTokens(inner, **spy)
+    monkeypatch.setattr(seasonal_media, "_token_store", lambda: tokens)
+    monkeypatch.setattr(seasonal_media, "_gate", lambda: gate)
+    return tokens, path
+
+
+@pytest.mark.parametrize(
+    ("method", "query", "headers"),
+    [
+        ("GET", "", {}),
+        ("GET", "", {"Range": "bytes=0-3"}),
+        ("HEAD", "", {}),
+        ("GET", "?download=1", {}),
+        ("GET", "", {"Range": "bytes=0-1,5-9"}),
+    ],
+)
+def test_the_token_is_resolved_once_and_off_the_event_loop(
+    monkeypatch, method: str, query: str, headers: dict[str, str]
+) -> None:
+    tokens, path = _seasonal_harness(monkeypatch)
+
+    async def scenario() -> None:
+        response = await _send(seasonal_media.router, method, path + query, headers)
+        assert response.status_code in (200, 206)
+        assert len(tokens.threads) == 1
+        assert tokens.threads[0] != threading.get_ident()
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_redis_does_not_stall_the_event_loop(monkeypatch) -> None:
+    tokens, path = _seasonal_harness(monkeypatch, delay=0.3)
+
+    assert _send_while_ticking(tokens, seasonal_media.router, path).status_code == 200
+    assert tokens.ticks_during_resolve >= 5
+
+
+@pytest.mark.parametrize("error_type", _ERRORS)
+def test_a_redis_failure_is_a_503_that_logs_only_the_class(monkeypatch, caplog, error_type) -> None:
+    tokens, path = _seasonal_harness(monkeypatch)
+    token = path.rsplit("/", 1)[-1]
+    tokens.error = error_type(f"secret {token} {_key()}")
+
+    _assert_unavailable(asyncio.run(_send(seasonal_media.router, "GET", path)))
+    _assert_only_the_class_was_logged(caplog, error_type, token, TENANT)
+
+
+def test_a_redis_that_never_answers_is_a_503(silent_redis, monkeypatch) -> None:
+    monkeypatch.setattr(seasonal_media, "_gate", lambda: GATE)
+    started = time.monotonic()
+
+    _assert_unavailable(asyncio.run(_send(seasonal_media.router, "GET", "/r2seasonal/any")))
+    assert time.monotonic() - started < 3

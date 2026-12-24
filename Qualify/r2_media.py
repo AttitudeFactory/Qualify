@@ -12,7 +12,7 @@ The fix reuses QUA-68's door instead of adding a second one (ADR 28e):
   for a key under the viewing tenant's own prefix. It is called server-side while the
   draft is read through RLS, so a token can only ever name an object of a draft that
   tenant could already see.
-- `GET /r2media/{token}` answers through `public_media_routes.get_public_media` itself:
+- `GET /r2media/{token}` answers through `public_media_routes.serve_public_media` itself:
   same tenant-prefix check on the way out (`ObjectGate`), same single 404 for every
   failure. `?download=1` only adds `Content-Disposition: attachment`.
 - Tokens live `VIEW_TTL_SECONDS` (1 h): long enough to watch and download, short enough
@@ -27,6 +27,7 @@ import re
 import threading
 import time
 from functools import cache
+from typing import Any
 from uuid import UUID
 
 import reflex as rx
@@ -54,13 +55,10 @@ def is_r2_key(key: str | None) -> bool:
 
 @cache
 def _token_store():
-    import redis  # noqa: PLC0415
-    from qualify_api.config import redis_url  # noqa: PLC0415
+    from qualify_api.publishing.composition import public_media_redis  # noqa: PLC0415
     from qualify_api.publishing.media_token import MediaTokenStore  # noqa: PLC0415
 
-    return MediaTokenStore(
-        redis.Redis.from_url(redis_url(), decode_responses=True), ttl_seconds=VIEW_TTL_SECONDS
-    )
+    return MediaTokenStore(public_media_redis(), ttl_seconds=VIEW_TTL_SECONDS)
 
 
 @cache
@@ -199,66 +197,76 @@ async def r2_media(token: str, request: Request, download: int = 0) -> Response:
     return _log_served(request, await _serve(token, request, download), header)
 
 
-def _unpurged_size(gate, tenant_id: UUID, object_key: str) -> int:
-    """The object's size — `ObjectNotFound` for an object of a piece the retention rule
+def _unpurged_size(token: str) -> tuple[Any, int] | None:
+    """`(target, size)` for a range or HEAD request, or None for an unknown token: blocking,
+    one worker-thread hop. `ObjectNotFound` for an object of a piece the retention rule
     purged (m-24973446: R2 may still hold it, bucket lock on `t/`). The whole-object
-    branch below gets the same refusal inside `get_public_media`."""
+    branch below gets the same refusal inside `serve_public_media`."""
     from qualify_api.creative.purged_media import refuse_if_purged  # noqa: PLC0415
+    from qualify_api.http.public_media_routes import resolve_token  # noqa: PLC0415
 
-    refuse_if_purged(tenant_id, object_key)
-    return gate.object_size(tenant_id, object_key)
+    store, gate = _token_store(), _gate()
+    target = resolve_token(store, token)
+    if target is None:
+        return None
+    refuse_if_purged(target.tenant_id, target.object_key)
+    return target, gate.object_size(target.tenant_id, target.object_key)
 
 
 async def _serve(token: str, request: Request, download: int) -> Response:
-    from qualify_api.http.public_media_routes import _not_found, get_public_media  # noqa: PLC0415
+    from qualify_api.http.public_media_routes import (  # noqa: PLC0415
+        TokenStoreUnavailable,
+        _not_found,
+        serve_public_media,
+        unavailable,
+    )
     from qualify_shared.objects.gate import ObjectNotFound  # noqa: PLC0415
     from qualify_shared.objects.keys import TenantPrefixViolation  # noqa: PLC0415
 
-    store, gate = _token_store(), _gate()
-    target = store.resolve(token)
-    if target is None:
-        return _not_found()
     header = "" if download else request.headers.get("range", "")
+    if header:
+        try:
+            parse_range(header, 0)  # the syntax only: no token or size needed
+        except ValueError:
+            header = ""  # not understood: the whole object below
     if header or request.method == "HEAD":
         try:
-            size = await asyncio.to_thread(
-                _unpurged_size, gate, target.tenant_id, target.object_key
-            )
+            found = await asyncio.to_thread(_unpurged_size, token)
+        except TokenStoreUnavailable:
+            return unavailable()
         except (TenantPrefixViolation, ObjectNotFound):
             return _not_found()
+        if found is None:
+            return _not_found()
+        target, size = found
         if request.method == "HEAD":
             return Response(
                 status_code=200,
                 media_type=target.content_type,
                 headers={**_BASE_HEADERS, "Content-Length": str(size)},
             )
-        try:
-            wanted = parse_range(header, size)
-        except ValueError:
-            wanted = (0, size - 1) if size else None
-            header = ""  # not understood: fall through to the whole object below
-        if header:
-            if wanted is None:
-                return Response(
-                    status_code=416, headers={**_BASE_HEADERS, "Content-Range": f"bytes */{size}"}
-                )
-            start, end = wanted
-            try:
-                body = await asyncio.to_thread(
-                    lambda: gate.open_range(target.tenant_id, target.object_key, start, end).read()
-                )
-            except (TenantPrefixViolation, ObjectNotFound):
-                return _not_found()
+        wanted = parse_range(header, size)
+        if wanted is None:
             return Response(
-                content=body,
-                status_code=206,
-                media_type=target.content_type,
-                headers={**_BASE_HEADERS, "Content-Range": f"bytes {start}-{end}/{size}"},
+                status_code=416, headers={**_BASE_HEADERS, "Content-Range": f"bytes */{size}"}
             )
+        start, end = wanted
+        try:
+            body = await asyncio.to_thread(
+                lambda: _gate().open_range(target.tenant_id, target.object_key, start, end).read()
+            )
+        except (TenantPrefixViolation, ObjectNotFound):
+            return _not_found()
+        return Response(
+            content=body,
+            status_code=206,
+            media_type=target.content_type,
+            headers={**_BASE_HEADERS, "Content-Range": f"bytes {start}-{end}/{size}"},
+        )
 
     # No range (or a download): the whole object, through QUA-68's own route — same
     # tenant-prefix check and the same single 404.
-    response = await get_public_media(token, request, store=store, gate=gate)
+    response = await serve_public_media(token, request, _token_store, _gate)
     if response.status_code == 200:
         response.headers["Accept-Ranges"] = "bytes"
         if download:
