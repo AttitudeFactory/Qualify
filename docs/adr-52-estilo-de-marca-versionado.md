@@ -657,6 +657,9 @@ lo que sigue es *(nuestro)*.
   (2) si tampoco sirve, el nombre del producto y, si no hay, el del negocio; (3) si no hay ninguno, el diseño de siempre, y en una
   versión nueva de una pieza se queda la anterior. Cuando es privado o un encargo, además, la corrección se pide desde cero y
   sin la frase, un título del modelo con una palabra de ella se rechaza, y quien escribe el diseño de siempre tampoco la recibe.
+  Ahí dos palabras cuentan como la misma si empiezan por las mismas cuatro letras («debe» y «deben», «Pedro» y «Pedrito»),
+  aunque a veces se rechace un título bueno, que solo cuesta una corrección. El nombre exacto del producto o del negocio
+  sí puede ser el título aunque comparta una palabra con la frase («Pan de Casa»).
 
   **Tiempo:** el límite de cada llamada es de 12 s **por cada fase de la red** (esperar turno, conectar, que tiene 5 s, enviar y recibir),
   sin reintentos: una que sea lenta en todas puede tardar unos 41 s. No se pregunta si a la pieza no le quedarían 110 s para

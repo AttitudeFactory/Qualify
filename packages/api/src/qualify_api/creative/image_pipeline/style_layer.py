@@ -166,6 +166,7 @@ from qualify_api.creative.image_pipeline.style_check import (
     offers_in,
     promises_something,
     read_texts,
+    share_a_word,
     stated_words,
     talks_to_the_reader,
 )
@@ -964,7 +965,7 @@ def _without_the_secret(request: StyleLayerRequest, secret: str) -> StyleLayerRe
 
 def shares_no_word(text: str, secret: str) -> str:
     """A text that a model wrote from what the owner did, or "" when it has a word of `secret`."""
-    return "" if stated_words(text) & stated_words(secret) else text
+    return "" if share_a_word(text, secret) else text
 
 
 def _instructions(
@@ -1209,6 +1210,23 @@ class _Rules:
             _is_neutral(part) or reading.is_warning(part) for part in parts
         )
 
+    def is_a_name(self, text: str) -> bool:
+        """Whether a text is the name of the product or of the business and nothing else: it may go
+        beside a sentence that nothing may be taken from, whatever words they share."""
+        names = (*self.names, self.whole_name(), self.brand)
+        return tokens(text.replace("|", " ")) in [tokens(name) for name in names if name]
+
+    def near(
+        self, texts: Mapping[str, str], shown: str = "", claiming: Collection[str] = ()
+    ) -> dict[str, str]:
+        """`Reading.problems`, where a name (`is_a_name`) takes nothing from a sentence that may
+        give no title (`Reading.unnamed`). What a warning says of it stands."""
+        reading = self.reading or Reading()
+        found = reading.problems(texts, shown, claiming)
+        if not reading.unnamed:
+            return found
+        return {p: w for p, w in found.items() if w == WARNED or not self.is_a_name(texts[p])}
+
     def labelled(self, reading: Reading) -> _Rules:
         return _Rules(*self._made_of, reading)
 
@@ -1371,7 +1389,7 @@ def _with_copies(
     slots = [s for s in offer.slots.written if texts[s.path]]
     said = {s.path: _joined(s, texts[s.path]) for s in slots}
     claiming = rules.claiming(said.values(), phrases)
-    wrong = rules.reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
+    wrong = rules.near(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
     for whole in rules.reading.to_copy(said.values()):
         fits = [s for s in offer.slots.of(SlotKind.BODY) if len(whole) <= s.maximum]
         # a text of ours that can stay gives its place only to what the owner typed for this piece
@@ -1449,7 +1467,7 @@ def _warnings_at(
                 if whole and slot in _room(offer, whole, rules):
                     return {slot.path: whole}
     if whole := reading.copy_of(needed):
-        wrong = reading.problems({**said, "": whole}, _SAFE_TITLES.get(offer.recipe, ""), claiming)
+        wrong = rules.near({**said, "": whole}, _SAFE_TITLES.get(offer.recipe, ""), claiming)
         stay = [path for path in said if not wrong.get(path)]
         # typed warnings are not part of the product's description
         typed = any(reading.groups[i].typed for i in needed)
@@ -1691,7 +1709,7 @@ def _refused(
         found: dict[Slot, list[str]] = {}
         said = {slot.path: text for slot, text in texts.items()}
         claiming = rules.claiming(said.values(), phrases)
-        near = reading.problems(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
+        near = rules.near(said, _SAFE_TITLES.get(offer.recipe, ""), claiming)
         drawn = {s.path: value for s, value in left.items()}
         alone = _without_the_rest(offer, drawn, rules, beside)
         for slot, text in texts.items():
@@ -1876,7 +1894,7 @@ def _name_titles(request: StyleLayerRequest, offer: Offer, slot: Slot, rules: _R
         return []
     name, document = rules.whole_name(), drawable_document(request.style)
     denied = [name] if any(map(name_denies, rules.names)) else []
-    if rules.reading.problems({slot.path: name}, "", denied).get(slot.path):
+    if rules.near({slot.path: name}, "", denied).get(slot.path):
         return []
     return [
         title
@@ -1899,13 +1917,12 @@ def _names(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Iterator[
 
 
 def _of_the_secret(answer: _Answer, rules: _Rules) -> None:
-    """A title with a word of a sentence that is private or ours is broken, whoever else has that
-    word, unless it is only the name of the product or of the business."""
-    secret = stated_words(rules.reading.secret) if rules.reading else set()
-    names = [tokens(name) for name in (rules.whole_name(), rules.brand) if name]
+    """A title with a word of a sentence that is private or ours, in any of its forms, is broken,
+    whoever else has that word, unless it is only a name (`_Rules.is_a_name`)."""
+    secret = rules.reading.secret if rules.reading else ""
     for slot in answer.offer.slots.of(SlotKind.HEADLINE) if secret else ():
         said = _joined(slot, answer.texts[slot.path])
-        if stated_words(said) & secret and tokens(said) not in names:
+        if share_a_word(said, secret) and not rules.is_a_name(said):
             answer.problems[slot.path] = [ONLY_FOR_US]
 
 
@@ -1953,7 +1970,7 @@ def _beside_no_warning(
     if not (unread or reading.lacks_a_warning(said(drawn).values())):
         return dict(drawn)
 
-    near = reading.problems(said(drawn))  # who uses the words of a warning that is not there
+    near = rules.near(said(drawn))  # who uses the words of a warning that is not there
     claiming = rules.claiming(said(drawn).values(), phrases)
 
     def stays(path: str, text: str) -> bool:
@@ -2010,7 +2027,7 @@ def _beside_no_warning(
         for slot in (s for s in out if s.kind is kind):
             for phrase in invitations:
                 value = [phrase] if kind is SlotKind.RIBBON else phrase
-                near = reading.problems({**said(kept), slot.path: phrase})
+                near = rules.near({**said(kept), slot.path: phrase})
                 if not rules.slot(slot, value) and not near.get(slot.path):
                     return {**kept, slot.path: value}
     return kept

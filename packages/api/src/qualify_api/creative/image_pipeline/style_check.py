@@ -385,6 +385,19 @@ def stated_words(text: str) -> set[str]:
     return set(_needed(tokens(_one(text))))
 
 
+def share_a_word(one: str, other: str) -> bool:
+    """Whether two texts have a word that says something in common, in any of its forms: without
+    capitals nor accents, the same stem or the same first four letters («debe», «deben»; «Pedro»,
+    «Pedrito»). It also joins some that are not the same («casa», «casado»), so it is only for
+    what is better left out in doubt."""
+
+    def begin(text: str) -> set[str]:
+        words = (w for w in tokens(_one(text)) if w not in _EMPTY and w not in _DENIALS)
+        return {w[:4] for w in words if w.isalpha() and len(w) >= 4}
+
+    return bool(stated_words(one) & stated_words(other) or begin(one) & begin(other))
+
+
 def _implied(key: str, value: str) -> set[str]:
     words = _IMPLIED.get(key, "").split()
     if key == "horario":
@@ -1432,6 +1445,7 @@ __all__ = [
     "read_texts",
     "round_phrases",
     "seen_by_rules",
+    "share_a_word",
     "stated_words",
     "states_something",
     "talks_to_the_reader",

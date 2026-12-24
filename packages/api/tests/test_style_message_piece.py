@@ -18,6 +18,7 @@ import pytest
 
 from qualify_api.claude_tools import DollarMeter
 from qualify_api.creative.image_pipeline import style_layer, style_run
+from qualify_api.creative.image_pipeline.style_check import share_a_word
 from qualify_api.creative.image_pipeline.style_layer import (
     DECIDED,
     OwnerWords,
@@ -359,6 +360,76 @@ def test_a_second_title_with_its_words_is_the_name_of_the_business(second: str) 
 def test_a_first_title_with_its_words_is_not_drawn_either() -> None:
     result, client = _secret(SECRETS[0], "Una torta", "Te esperamos")
     assert _titled(result) == "Te esperamos" and len(client.requests) == 2
+
+
+BREAD = "Un pan recién horneado que no pagamos todavía al molino junto a un café"
+
+
+@pytest.mark.parametrize("revision", [1, 2])
+@pytest.mark.parametrize(
+    ("case", "business", "title"),
+    [
+        ((BREAD, "pan recién horneado", "que no pagamos todavía"), "Pan de Casa", "Pan caliente"),
+        ((PEDRO, "Pedro", "nos debe la harina"), "Donde Pedro", "Pedro"),
+        ((PEDRO, "Pedro", "nos debe la harina"), "Harina y Sal", "Pedro"),
+    ],
+    ids=lambda one: one if isinstance(one, str) else "",
+)
+def test_the_business_s_name_may_share_a_word_with_the_note(
+    monkeypatch, case: Any, business: str, title: str, revision: int
+) -> None:
+    text, name, said = case
+    context = Context(_style(library_version=3), shows=revision > 1)
+    lines = {"idea__title": {"linea_1": title, "linea_2": ""}, "idea__kicker": ""}
+    scene = idea_scene(monkeypatch, text, _all_for_them, context=context, answers=2, **lines)
+    scene.producer._brand_names = lambda **_who: business
+    scene.claude.client.message = _message(name, said, mensaje="privado")
+    outcome = scene.make(revision=revision)
+    assert outcome.failure is None and _missed(outcome) is None, outcome.media
+    assert scene.still.requests[0].content["idea"]["title"].replace("|", " ") == business
+    assert scene.layer.budgets == []
+
+
+@pytest.mark.parametrize("keeps", [False, True])
+@pytest.mark.parametrize(
+    ("case", "title"), [(0, "Nos deben"), (0, "Pedrito"), (1, "Embargados"), (2, "Deudores")]
+)
+def test_another_form_of_a_private_word_is_no_title(case: int, title: str, keeps: bool) -> None:
+    result, client = _secret(SECRETS[case], title, "Te esperamos", keeps_style=keeps)
+    assert _titled(result) == "Te esperamos" and len(client.requests) == 2
+    result, _client = _secret(SECRETS[case], title, title, keeps_style=keeps)
+    assert _titled(result) == "Taller Andino"
+
+
+def test_words_that_only_begin_alike_are_one_only_beside_a_private_sentence() -> None:
+    assert share_a_word("Cerrado", "cerramos temprano") and not share_a_word("Sal", "Salsa")
+    assert not share_a_word("Para ti", "algo para todos")
+    text = "Una torta de queso colgada en la pared, con caja de regalo"
+    request, piece = _piece(text, "Una tortita|")
+    judged = _message("torta de queso", "con caja de regalo", mensaje="foto")
+    result, client = _run(request, piece, labels=_labels(), message=judged)
+    assert result.labels[DECIDED]["outcome"] == KEEPS and len(client.requests) == 1
+
+
+@pytest.mark.parametrize("keeps", [False, True])
+@pytest.mark.parametrize("recipe", ["product_hero", "idea"])
+def test_the_product_s_name_may_share_a_word_with_the_note(recipe: str, keeps: bool) -> None:
+    text = "Una silla que todavía no pagamos al taller junto a una lámpara"
+    case = (text, "silla", "que todavía no pagamos", "cosa")
+    found, _client = _secret(case, "Te esperamos")
+    more = {"owner_words": (text,), "scene_words": True, "product_description": ""}
+    more |= {"decided": found.labels[DECIDED], "keeps_style": keeps}
+    title = {"linea_1": "Una silla", "linea_2": ""}
+    if recipe == "product_hero":
+        request, answer = _request(**more), _response(_hero(product__title=title))
+    else:
+        request, answer = _piece(text, "Una silla|")
+        products = _request().base.products
+        request = replace(request, base=replace(request.base, products=products), **more)
+    result, _client = _run(request, answer, answer, labels=_all_for_them)
+    assert result.recipe == recipe, result.fallback_reason
+    said = [v for k, v in result.written.items() if k.endswith("title")]
+    assert [one.strip("|").replace("|", " ") for one in said] == ["Silla Nogal"]
 
 
 def test_a_title_of_a_private_sentence_with_none_of_its_words_costs_no_other_turn() -> None:
