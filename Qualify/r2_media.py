@@ -14,7 +14,8 @@ The fix reuses QUA-68's door instead of adding a second one (ADR 28e):
   tenant could already see.
 - `GET /r2media/{token}` answers through `public_media_routes.serve_public_media` itself:
   same tenant-prefix check on the way out (`ObjectGate`), same single 404 for every
-  failure. `?download=1` only adds `Content-Disposition: attachment`.
+  failure except a Redis failure: 503, before anything is known about the token.
+  `?download=1` only adds `Content-Disposition: attachment`.
 - Tokens live `VIEW_TTL_SECONDS` (1 h): long enough to watch and download, short enough
   that a copied link dies. Reloading the draft mints fresh ones.
 """
@@ -26,7 +27,8 @@ import logging
 import re
 import threading
 import time
-from functools import cache
+from collections.abc import Callable
+from functools import cache, wraps
 from typing import Any
 from uuid import UUID
 
@@ -53,7 +55,22 @@ def is_r2_key(key: str | None) -> bool:
     return bool(key) and key.startswith(_R2_PREFIXES)
 
 
-@cache
+def locked_cache[T](factory: Callable[[], T]) -> Callable[[], T]:
+    """`functools.cache` for a client first asked for from worker threads: `cache` alone
+    lets every concurrent first call build its own. Keeps `cache_clear`."""
+    cached = cache(factory)
+    lock = threading.Lock()
+
+    @wraps(factory)
+    def build_once() -> T:
+        with lock:
+            return cached()
+
+    build_once.cache_clear = cached.cache_clear  # type: ignore[attr-defined]
+    return build_once
+
+
+@locked_cache
 def _token_store():
     from qualify_api.publishing.composition import public_media_redis  # noqa: PLC0415
     from qualify_api.publishing.media_token import MediaTokenStore  # noqa: PLC0415
@@ -61,7 +78,7 @@ def _token_store():
     return MediaTokenStore(public_media_redis(), ttl_seconds=VIEW_TTL_SECONDS)
 
 
-@cache
+@locked_cache
 def _gate():
     from qualify_shared.objects.config import R2Settings  # noqa: PLC0415
     from qualify_shared.objects.gate import ObjectGate  # noqa: PLC0415

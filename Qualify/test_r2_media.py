@@ -23,9 +23,11 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from qualify_api.publishing import composition
 from qualify_api.publishing.media_token import MediaTokenStore
+from qualify_shared.objects import s3
+from qualify_shared.objects.config import R2Settings
 from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
 
-from . import creative_provider, planner_provider, r2_media
+from . import creative_provider, piece_download, planner_provider, r2_media, seasonal_media
 from .creative_vm import MediaVM, build_media_vms
 
 TENANT_A = UUID("a0000000-0000-4000-8000-00000000000a")
@@ -679,3 +681,46 @@ def test_a_redis_that_never_answers_is_a_503(silent_redis, monkeypatch) -> None:
 
     _assert_unavailable(asyncio.run(_send(r2_media.router, "GET", "/r2media/any-token")))
     assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        r2_media._token_store,
+        r2_media._gate,
+        seasonal_media._token_store,
+        seasonal_media._gate,
+        piece_download._store,
+    ],
+    ids=["r2-tokens", "r2-gate", "seasonal-tokens", "seasonal-gate", "piece-tokens"],
+)
+def test_concurrent_first_requests_build_one_client(monkeypatch, factory) -> None:
+    """The factories are first called from worker threads (`asyncio.to_thread`)."""
+    builds: list[int] = []
+
+    def slow_build(*_args: object) -> object:
+        builds.append(1)
+        time.sleep(0.05)
+        return object()
+
+    monkeypatch.setattr(composition, "public_media_redis", slow_build)
+    monkeypatch.setattr(R2Settings, "from_env", slow_build)
+    monkeypatch.setattr(s3, "R2ObjectStore", lambda _settings: object())
+    start = threading.Barrier(8)
+    built: list[object] = []
+
+    def first_request() -> None:
+        start.wait()
+        built.append(factory())
+
+    factory.cache_clear()
+    try:
+        threads = [threading.Thread(target=first_request) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+        assert len(builds) == 1
+        assert len(built) == 8 and len({id(client) for client in built}) == 1
+    finally:
+        factory.cache_clear()

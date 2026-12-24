@@ -15,7 +15,8 @@ tenant — no business bound. Seasonal media belong to ONE business, so:
   resolve a generic token.
 - `GET /r2seasonal/{token}` reads only through `ObjectGate.open_seasonal_media`, which
   re-checks the exact key shape for the tenant on the token and the business in the key.
-  Every failure is the same 404. Same TTL and `Cache-Control` as `r2_media`.
+  Every failure is the same 404, except a Redis failure: 503, before anything is known
+  about the token. Same TTL and `Cache-Control` as `r2_media`.
 """
 
 from __future__ import annotations
@@ -24,13 +25,12 @@ import asyncio
 import logging
 import threading
 import time
-from functools import cache
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Request, Response
 
-from .r2_media import _BASE_HEADERS, VIEW_TTL_SECONDS, parse_range
+from .r2_media import _BASE_HEADERS, VIEW_TTL_SECONDS, locked_cache, parse_range
 
 logger = logging.getLogger(__name__)
 
@@ -58,14 +58,14 @@ def seasonal_token_store(redis: Any) -> Any:
     return MediaTokenStore(_NamespacedRedis(redis), ttl_seconds=VIEW_TTL_SECONDS)
 
 
-@cache
+@locked_cache
 def _token_store() -> Any:
     from qualify_api.publishing.composition import public_media_redis  # noqa: PLC0415
 
     return seasonal_token_store(public_media_redis())
 
 
-@cache
+@locked_cache
 def _gate() -> Any:
     from qualify_shared.objects.config import R2Settings  # noqa: PLC0415
     from qualify_shared.objects.gate import ObjectGate  # noqa: PLC0415
@@ -188,7 +188,8 @@ def _resolve_and_read(
 async def serve(token: str, request: Request, store: Any = None, gate: Any = None) -> Response:
     """One seasonal medium: HEAD, one byte range (`r2_media`'s pattern: the gate's
     `object_size` + `open_range`, after the business-bound check), or the whole object
-    through `open_seasonal_media`. Every failure is the same 404."""
+    through `open_seasonal_media`. Every failure is the same 404, except a Redis failure:
+    503, before anything is known about the token."""
     from qualify_api.http.public_media_routes import (  # noqa: PLC0415
         TokenStoreUnavailable,
         unavailable,

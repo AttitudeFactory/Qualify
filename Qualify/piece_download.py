@@ -16,11 +16,12 @@ import hashlib
 import json
 import logging
 import secrets
-from functools import cache
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response
+
+from .r2_media import locked_cache
 
 logger = logging.getLogger(__name__)
 
@@ -58,12 +59,11 @@ class PieceTokenStore:
             return None
 
 
-@cache
+@locked_cache
 def _store() -> PieceTokenStore:
-    import redis  # noqa: PLC0415
-    from qualify_api.config import redis_url  # noqa: PLC0415
+    from qualify_api.publishing.composition import public_media_redis  # noqa: PLC0415
 
-    return PieceTokenStore(redis.Redis.from_url(redis_url(), decode_responses=True))
+    return PieceTokenStore(public_media_redis())
 
 
 def issue_download_path(
