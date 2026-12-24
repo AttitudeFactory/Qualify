@@ -19,6 +19,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable, Iterator
+from contextlib import suppress
 from pathlib import Path
 
 import pytest
@@ -236,8 +237,10 @@ def start(tmp_path: Path) -> Iterator[Callable[..., Run]]:
     for state in tmp_path.glob("*/stub.json"):
         seen = json.loads(state.read_text(encoding="utf-8"))
         for pid in (seen["pid"], seen["grandchild"]):
-            if _alive(pid):
-                os.kill(pid, signal.SIGKILL)
+            # It may end by itself between the question and the signal.
+            with suppress(ProcessLookupError):
+                if _alive(pid):
+                    os.kill(pid, signal.SIGKILL)
 
 
 def _gone(seen: dict) -> None:
