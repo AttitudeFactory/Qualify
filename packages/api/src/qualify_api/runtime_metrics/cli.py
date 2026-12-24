@@ -44,7 +44,13 @@ def parse_range(start: str | None, end: str | None, now: datetime) -> tuple[date
             last += timedelta(days=1)
         except OverflowError:
             raise _invalid_date(end) from None
-    first = parse(start) if start else last - timedelta(hours=24)
+    if start:
+        first = parse(start)
+    else:  # counted from now when `end` is ahead of it
+        try:
+            first = min(last, now.astimezone(UTC)) - timedelta(hours=24)
+        except OverflowError:
+            raise _invalid_date(end or "") from None
     first = first.replace(second=0, microsecond=0)
     if last.second or last.microsecond:
         last = last.replace(second=0, microsecond=0) + timedelta(minutes=1)

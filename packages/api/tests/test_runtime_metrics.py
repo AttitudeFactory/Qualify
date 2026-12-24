@@ -638,6 +638,14 @@ def test_cli_never_reads_past_now(cli_redis: FakeRedis, capsys: pytest.CaptureFi
     assert report["services"]["api"]["pool_wait"]["minutes_in_range"] == 12 * 60 + 1
 
 
+def test_cli_future_end_without_start_shows_the_last_day(
+    cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert cli.main(["--to", "2026-12-25", "--json"]) == 0
+    report = json.loads(capsys.readouterr().out)
+    assert (report["from"], report["to"]) == ("2026-12-23 12:00", "2026-12-24 12:01")
+
+
 def test_cli_range_older_than_the_retention(
     cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -655,6 +663,7 @@ def test_cli_range_older_than_the_retention(
             'Fecha no válida: "ayer". Usa 2026-12-24 o 2026-12-24T15:00 (UTC si no indicas zona).',
         ),
         (["--to", "9999-12-31"], 'Fecha no válida: "9999-12-31".'),
+        (["--to", "0001-01-01T00:00"], 'Fecha no válida: "0001-01-01T00:00".'),
         (["--from", "2026-12-24", "--to", "2026-12-20"], "--from debe ser anterior a --to"),
     ],
 )
