@@ -99,14 +99,14 @@ class _World:
             posts=_Posts(self.repo, self.posts),
             connections=_Connections(),
         )
-        account = ConnectionChoiceVM(id=str(CONN), label="@bianki", platform="instagram")
+        account = ConnectionChoiceVM(id=str(CONN), label="@arepera.demo", platform="instagram")
         fakes = {
             "production_planner_service": lambda: self.service,
             "default_brand_id": lambda _t: BRAND,
             "tenant_timezone": lambda _t: "America/Caracas",
             "view_zone": lambda _t, _z: "America/Caracas",
             "_connection_index": lambda _t: (
-                {str(CONN): ("instagram", "@bianki")},
+                {str(CONN): ("instagram", "@arepera.demo")},
                 [account],
             ),
             "_permalinks": lambda _t, _ids: {},
