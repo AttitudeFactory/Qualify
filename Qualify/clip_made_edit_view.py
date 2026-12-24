@@ -189,7 +189,7 @@ def _redo_panel() -> rx.Component:
         ),
         rx.cond(
             changing,
-            change_fields(S, "q-made-redo-upload", note=parts_vm.REDO_SAME_WORDS),
+            change_fields(S, S.UPLOAD_ID, note=parts_vm.REDO_SAME_WORDS),
             rx.vstack(
                 rx.cond(~dropped, rx.text(parts_vm.REDO_MODE_ONLY, size="2")),
                 rx.vstack(
@@ -209,7 +209,7 @@ def _redo_panel() -> rx.Component:
         # with «Crear otra versión». With no vista previa left the cost line IS the reason
         # under the button: once
         rx.box(
-            rx.cond(~changing & dropped, rx.text(parts_vm.REDO_MODE_DROPS, size="2")),
+            rx.cond(S.left_out_note != "", rx.text(S.left_out_note, size="2")),
             rx.cond(~S.no_previews, rx.text(S.cost_line, size="2")),
             id=_REDO_COST_ID,
         ),
@@ -240,8 +240,6 @@ def _redo_panel() -> rx.Component:
         spacing="3",
         width="100%",
         align_items="start",
-        # an upload of a closed panel goes on: the next one under this id would be discarded
-        on_unmount=rx.cancel_upload("q-made-redo-upload"),
     )
 
 

@@ -22,7 +22,7 @@ import asyncio
 import logging
 import time
 from collections.abc import AsyncIterator
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 from uuid import UUID, uuid4
 
 import reflex as rx
@@ -63,6 +63,7 @@ CONFIRM_NO_ID: Final = "q-clip-part-keep"
 
 
 class ClipPartsWaitState(PartPanelMixin, rx.State):
+    UPLOAD_ID: ClassVar[str] = "q-clip-parts-upload"
     #: The piece on screen ("" = none).
     draft_id: str = ""
     #: The Clip waits for its parts (or is being assembled from them): the list shows.
@@ -230,6 +231,9 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
                     next_wait = self._apply(read)
                     if read is not None and read.clip_status != DRAFTING:
                         done = await self._still_drafting(piece)
+                abort = self._abort()  # the read closed the panel with a photo on its way
+            if abort:
+                yield abort
             if done:
                 yield CreativeState.load_draft
             if not failed:
@@ -254,7 +258,10 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
         """The detail mounted for this piece while it is being made."""
         async with self:
             self._reset_screen(draft_id if isinstance(draft_id, str) else "")
+            abort = self._abort()  # `leave` took it already, unless it never ran
             screen = self._screen
+        if abort:
+            yield abort
         async for event in self._follow(screen):
             yield event
 
@@ -267,8 +274,9 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             yield event
 
     @rx.event
-    def leave(self) -> None:
+    def leave(self) -> rx.event.EventSpec | None:
         self._reset_screen()
+        return self._abort()
 
     @rx.event(background=True)
     async def tap(self, part_id: str, action: str) -> AsyncIterator[Any]:
@@ -285,7 +293,10 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
         if action == vm.REMOVE and asks:
             async with self:
                 self._close_panel()
+                abort = self._abort()
                 self.confirming = part_id
+            if abort:
+                yield abort
             yield rx.call_script(focus_script(CONFIRM_NO_ID))
             return
         async for event in self._act(part_id, action):
@@ -297,9 +308,12 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             self.confirming = ""
             self._close_panel()
             self.errors = {k: v for k, v in self.errors.items() if k != part_id}
+            abort = self._abort()
             self.busy_part, self.busy_action = part_id, ""
             screen, piece = self._screen, self.draft_id
             tenant_id = await self._tenant()
+        if abort:
+            yield abort
         clip_id, part = tenant_uuid(piece), tenant_uuid(part_id)
         fields = None
         if tenant_id is not None and clip_id is not None and part is not None:
@@ -320,12 +334,12 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
         yield rx.call_script(focus_script(target))
 
     @rx.event
-    def close_panel(self) -> rx.event.EventSpec | None:
+    def close_panel(self) -> Any:
         part_id = self.panel_part
         if not part_id or self.busy_part:
             return None
         self._close_panel()
-        return rx.call_script(focus_script(NAME_ID_PREFIX + part_id))
+        return self._with_abort(rx.call_script(focus_script(NAME_ID_PREFIX + part_id)))
 
     @rx.event(background=True)
     async def submit(self) -> AsyncIterator[Any]:
@@ -414,6 +428,9 @@ class ClipPartsWaitState(PartPanelMixin, rx.State):
             kept = self.shown and not moved and any(r.part_id == part_id for r in self.rows)
             if text and kept:  # focused below, which reads it: never announced too
                 self.errors = {**self.errors, part_id: text}
+            abort = self._abort()
+        if abort:
+            yield abort
         if text and not kept:
             yield rx.toast.warning(text)
         if text:

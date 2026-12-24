@@ -5,7 +5,6 @@ Only the design system (`Qualify/ui/`); one `aria-live="polite"` region.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import reflex as rx
@@ -191,16 +190,6 @@ def rejected_files() -> rx.Var:
     )
 
 
-def _focus_picker_if_lost(pick_id: str) -> rx.event.EventSpec:
-    """For when «Dejar de subir» leaves the screen (the upload ended or was stopped): a focus
-    left nowhere goes back to «Subir fotos», on again by then."""
-    return rx.call_script(
-        "requestAnimationFrame(() => { const at = document.activeElement; "
-        "if (!at || at === document.body || at.disabled) "
-        f"document.getElementById({json.dumps(pick_id)})?.focus({{preventScroll: true}}); }})"
-    )
-
-
 def _upload(state: Any, upload_id: str) -> rx.Component:
     """«Subir fotos»: the button opens the picker; what was picked goes up and is chosen.
     The browser refuses what is not a photo or is too heavy and says which; the rest goes
@@ -252,7 +241,6 @@ def _upload(state: Any, upload_id: str) -> rx.Component:
                 ),
                 spacing="1",
                 align_items="start",
-                on_unmount=_focus_picker_if_lost(pick_id),
             ),
         ),
         rx.box(
@@ -356,7 +344,7 @@ def _panel(row: rx.Var) -> rx.Component:
         ),
         rx.cond(
             changing,
-            change_fields(S, "q-clip-parts-upload"),
+            change_fields(S, S.UPLOAD_ID),
             rx.vstack(
                 rx.foreach(S.modes, lambda option: mode_option(S, option)),
                 role="group",
@@ -397,8 +385,6 @@ def _panel(row: rx.Var) -> rx.Component:
         spacing="3",
         width="100%",
         align_items="start",
-        # an upload of a closed panel goes on: the next one under this id would be discarded
-        on_unmount=rx.cancel_upload("q-clip-parts-upload"),
     )
 
 

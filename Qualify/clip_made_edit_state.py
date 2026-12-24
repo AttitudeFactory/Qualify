@@ -17,7 +17,7 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
-from typing import Any, Final
+from typing import Any, ClassVar, Final
 from uuid import UUID
 
 import reflex as rx
@@ -143,6 +143,8 @@ def _keeping_choices(
 class ClipMadeEditState(PartPanelMixin, rx.State):
     """The trim and the remaking of one made Clip's AI parts, from its detail."""
 
+    UPLOAD_ID: ClassVar[str] = "q-made-redo-upload"
+
     #: The piece on screen ("" = none).
     draft_id: str = ""
     editing: bool = False
@@ -250,16 +252,25 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         return parts_vm.REDO_MODE_DROPS if dropped else parts_vm.REDO_MODE_ONLY
 
     @rx.var
+    def left_out_note(self) -> str:
+        """What «Crear otra versión» leaves out of the other panel ("" = nothing). One
+        note: the one of the panel on screen."""
+        if self.panel_kind == parts_vm.CHANGE:
+            return parts_vm.REDO_CHANGE_DROPS if self.chosen_mode else ""
+        dropped = self.mode_note == parts_vm.REDO_MODE_DROPS
+        return parts_vm.REDO_MODE_DROPS if dropped else ""
+
+    @rx.var
     def submit_reason(self) -> str:
         """Why «Crear otra versión» is off ("" = on)."""
         if not self.panel_part:
             return ""
         if self.no_previews:
             return self.cost_line
+        if self.panel_kind == parts_vm.CHANGE_MODE:  # no photo is sent with it
+            return "" if self.chosen_mode else parts_vm.MODE_NEEDS_CHOICE
         if self.uploading:
             return parts_vm.UPLOAD_WAIT
-        if self.panel_kind == parts_vm.CHANGE_MODE:
-            return "" if self.chosen_mode else parts_vm.MODE_NEEDS_CHOICE
         if self.description != self._initial_description and not self.description.strip():
             return DESCRIPTION_REQUIRED
         if self._initial and not self.selected:
@@ -307,17 +318,18 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         return tenant_uuid(auth.session_tenant_id) if auth.session_tenant_id else None
 
     @rx.event(background=True)
-    async def load_for(self, draft_id: str) -> None:
+    async def load_for(self, draft_id: str) -> rx.event.EventSpec | None:
         """The detail mounted for this piece: read what of it can be trimmed and what can be
         made again (free, through the tenant's session). Each needs its switches on."""
         piece = draft_id if isinstance(draft_id, str) else ""
         async with self:
             self._reset_screen(piece)
+            abort = self._abort()  # `leave` took it already, unless it never ran
             screen = self._generation
             tenant_id = await self._tenant()
         clip_id = tenant_uuid(piece)  # UUID-or-None parse
         if tenant_id is None or clip_id is None:
-            return
+            return abort
         reads: Sequence[Any] = ()
         if _switches_on():
             try:
@@ -333,10 +345,12 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if self.draft_id == piece and self._generation == screen:
                 self.parts = _entries(reads)
                 self._apply_made(made)
+        return abort
 
     @rx.event
-    def leave(self) -> None:
+    def leave(self) -> rx.event.EventSpec | None:
         self._reset_screen()
+        return self._abort()
 
     @rx.event
     def open_edit(self) -> rx.event.EventSpec | None:
@@ -389,10 +403,13 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if busy or self.editing or self._redo_row(part_id) is None:
                 return
             self._close_panel()
+            abort = self._abort()
             self.redo_errors = {}
             self.redoing_part = part_id
             screen, piece = self._generation, self.draft_id
             tenant_id = await self._tenant()
+        if abort:
+            yield abort
         clip_id, part = tenant_uuid(piece), tenant_uuid(part_id)
         fields, made, was_read = None, None, False
         if tenant_id is not None and clip_id is not None and part is not None:
@@ -432,12 +449,12 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             self.chosen_mode = ""
 
     @rx.event
-    def close_redo(self) -> rx.event.EventSpec | None:
+    def close_redo(self) -> Any:
         part_id = self.panel_part
         if not part_id or self.saving:
             return None
         self._close_panel()
-        return rx.call_script(focus_script(REDO_ID_PREFIX + part_id))
+        return self._with_abort(rx.call_script(focus_script(REDO_ID_PREFIX + part_id)))
 
     @rx.event(background=True)
     async def redo(self) -> AsyncIterator[Any]:
@@ -463,11 +480,15 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             tenant_id = await self._tenant()
             if clip_id is None or part is None:
                 return
+            self._drop_upload()  # «¿Cómo la hacemos?» does not wait for a photo
+            abort = self._abort()
             self.saving = True
             self.redoing_part = part_id
             self.redo_errors = {}
             self._in_flight = [*self._in_flight, piece]
             generation = self._generation
+        if abort:
+            yield abort
         text = NO_SESSION_TEXT if tenant_id is None else GENERIC_ERROR_TEXT
         made, was_read = None, False
         try:
@@ -505,12 +526,15 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                     if self._redo_row(part_id) is not None:
                         self.redo_errors = {part_id: text}
                 kept = here and self._redo_row(part_id) is not None
+                abort = self._abort()  # the panel closed with a photo picked meanwhile
         finally:
             async with self:
                 self._in_flight = [p for p in self._in_flight if p != piece]
                 if self.draft_id == piece:
                     self.saving = False
                     self.redoing_part = ""
+        if abort:
+            yield abort
         if not text:
             if here:  # the detail is replaced while it is read: the focus waits on its title
                 yield rx.call_script(focus_script(DETAIL_TITLE_ID))

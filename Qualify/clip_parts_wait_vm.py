@@ -158,6 +158,11 @@ REDO_MODE_DROPS: Final = (
     "Lo que cambiaste en «Descripción y fotos» no se incluye. Son dos cambios y se hacen "
     "por separado."
 )
+#: Its mirror in «Descripción y fotos», with a way chosen in the other panel.
+REDO_CHANGE_DROPS: Final = (
+    "Lo que elegiste en «¿Cómo la hacemos?» no se incluye. Son dos cambios y se hacen "
+    "por separado."
+)
 REDO_MODE_ONLY: Final = "Solo cambia la forma. La descripción y las fotos quedan como estaban."
 #: The cost, on one line. With the vistas previas unknown the count is not said.
 REDO_COST: Final = "Usa 1 vista previa (te quedan {n}) y 1 de tus {cap} cambios de hoy."

@@ -25,6 +25,7 @@ from qualify_api.creative.queue_visibility import QueueStatus
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
 from qualify_creative.schemas import PartRef, SourceSegment
+from reflex_base.event import EventSpec
 from reflex_base.utils import format
 
 from . import clip_editor_vm, creative_provider, creative_state
@@ -470,6 +471,27 @@ async def test_a_part_that_did_not_come_out_is_not_announced_as_a_new_version(
     )
     await _drain(CreativeState.poll_draft.fn(state))
     assert said == [("failed", _NOTE) if fails else ("ready", "")]
+
+
+def test_each_panel_says_what_it_leaves_out_of_the_other(world: _World) -> None:
+    state = _opened()
+    state.panel_kind = vm.CHANGE
+    assert state.left_out_note == ""  # nothing chosen
+    state.panel_kind = vm.CHANGE_MODE
+    own = next(m["mode"] for m in state.modes if m["chosen"])
+    ClipMadeEditState.choose_mode.fn(state, own)  # the part's own way is no choice
+    state.panel_kind = vm.CHANGE
+    assert state.left_out_note == ""
+    other = next(m["mode"] for m in state.modes if not m["chosen"] and not m["reason"])
+    ClipMadeEditState.set_description.fn(state, "Otra escena")
+    ClipMadeEditState.choose_mode.fn(state, other)
+    # both panels have something pending: only the one of the panel on screen is said
+    assert state.left_out_note == (
+        "Lo que elegiste en «¿Cómo la hacemos?» no se incluye. Son dos cambios y se hacen "
+        "por separado."
+    )
+    state.panel_kind = vm.CHANGE_MODE
+    assert state.left_out_note == vm.REDO_MODE_DROPS
 
 
 def test_the_failed_notice_says_the_servers_words() -> None:
@@ -1037,35 +1059,96 @@ def test_the_picker_and_the_drop_are_off_while_a_photo_goes_up(
     assert upload.client_handler_name == "uploadFiles"
 
 
-def _unmounts(component: Any) -> list[str]:
-    """What runs when each part of `component` leaves the screen."""
-    found = [
-        str(format.format_prop(chain))
-        for name, chain in component.event_triggers.items()
-        if name == "on_unmount"
-    ]
-    return found + [js for child in component.children for js in _unmounts(child)]
+def _js(event: Any) -> str:
+    # a bare handler (read again, poll) carries no script
+    return str(format.format_event(event)) if isinstance(event, EventSpec) else ""
 
 
-def test_stopping_stays_on_and_gives_the_focus_back() -> None:
-    fields = change_fields(ClipMadeEditState, "q-made-redo-upload")
-    js = str(fields)
-    stop = js.index(json.dumps(vm.UPLOAD_STOP))
-    button = js[js.rindex("jsx(RadixThemesButton", 0, stop) : stop]
-    assert "disabled" not in button and "stop_upload" in button
-    (focus,) = _unmounts(fields)  # «Dejar de subir» gone: the upload ended or was stopped
-    assert "q-made-redo-upload-pick" in focus and "document.activeElement" in focus
+def _aborts(events: list[Any]) -> list[bool]:
+    """Of what a handler sent, which events abort the browser's upload."""
+    return ["__upload_controllers_q-made-redo-upload" in _js(e) for e in events]
+
+
+def _sent(handler: Any, state: Any, *args: Any) -> list[Any]:
+    """The events a handler sends, whatever its shape."""
+    result = handler.fn(state, *args)
+    if hasattr(result, "__aiter__"):
+
+        async def run() -> list[Any]:
+            return [event async for event in result]
+
+        return asyncio.run(run())
+    if asyncio.iscoroutine(result):
+        result = asyncio.run(result)
+    if result is None:
+        return []
+    return list(result) if isinstance(result, list) else [result]
+
+
+def _uploading() -> ClipMadeEditState:
+    state = _opened()
+    _begin(state, _upload("a.jpg"))
+    return state
 
 
 @pytest.mark.parametrize(
-    ("panel", "upload_id"),
+    "path",
     [
-        (lambda: view._redo_panel(), "q-made-redo-upload"),
-        (lambda: wait_view._panel(ClipPartsWaitState.rows[0]), "q-clip-parts-upload"),
+        lambda state: _sent(ClipMadeEditState.close_redo, state),
+        lambda state: _sent(ClipMadeEditState.open_redo, state, _B),
+        lambda state: _sent(ClipMadeEditState.leave, state),
+        lambda state: _sent(ClipMadeEditState.load_for, state, str(_OTHER)),
     ],
+    ids=["cancel", "another part", "leaves the page", "another piece"],
 )
-def test_a_closed_panel_drops_its_upload(panel: Any, upload_id: str) -> None:
-    assert any(f"__upload_controllers_{upload_id}" in js for js in _unmounts(panel()))
+def test_every_way_out_of_the_panel_aborts_its_upload(world: _World, path: Any) -> None:
+    state = _uploading()
+    assert _aborts(path(state)).count(True) == 1
+    assert not state.uploading and state._upload_for == ""
+    assert not any(_aborts(_sent(ClipMadeEditState.leave, state)))  # once
+
+
+def test_closing_without_an_upload_aborts_nothing(world: _World) -> None:
+    assert _aborts(_sent(ClipMadeEditState.close_redo, _opened())) == [False]
+
+
+def test_a_new_way_does_not_wait_for_the_photo_and_drops_it(world: _World) -> None:
+    state = _uploading()
+    assert state.submit_reason == vm.UPLOAD_WAIT  # «Descripción y fotos» does wait
+    state.panel_kind = vm.CHANGE_MODE
+    other = next(m["mode"] for m in state.modes if not m["chosen"] and not m["reason"])
+    ClipMadeEditState.choose_mode.fn(state, other)
+    assert state.submit_reason == ""
+    events = _sent(ClipMadeEditState.redo, state)
+    assert _aborts(events)[0] and _aborts(events).count(True) == 1
+    assert world.actions[0][0] == "change_mode" and not state.uploading
+
+
+def test_a_refresh_that_closes_the_panel_leaves_the_abort_to_send(world: _World) -> None:
+    state = _uploading()
+    state._apply_made(None)  # the part is no longer offered
+    assert state.panel_part == "" and _aborts([state._abort()]) == [True]
+
+
+@pytest.mark.parametrize("end", ["stopped", "done"])
+def test_the_end_of_an_upload_gives_the_focus_back(
+    world: _World, storage: list[str], end: str
+) -> None:
+    state = _uploading()
+    if end == "stopped":
+        sent = _sent(ClipMadeEditState.stop_upload, state)
+    else:
+        files = [_upload("a.jpg")]
+        sent = _sent(ClipMadeEditState.upload_photos, state, files, _picked(*files))
+    (focus,) = sent
+    assert "q-made-redo-upload-pick" in _js(focus) and "el.disabled" in _js(focus)
+
+
+def test_stopping_stays_on() -> None:
+    js = str(change_fields(ClipMadeEditState, "q-made-redo-upload"))
+    stop = js.index(json.dumps(vm.UPLOAD_STOP))
+    button = js[js.rindex("jsx(RadixThemesButton", 0, stop) : stop]
+    assert "disabled" not in button and "stop_upload" in button
 
 
 def test_a_refused_file_sends_its_name_and_codes_only(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1085,7 +1168,7 @@ def test_only_refused_files_still_say_why(world: _World) -> None:
 def test_what_the_new_way_leaves_out_is_said_above_the_buttons_and_read_with_them() -> None:
     js = str(view._redo_panel())
     box = js.index('id:"q-made-redo-cost"')
-    note = js.index("jsx(RadixThemesText," + '{as:"p",size:"2"},' + json.dumps(vm.REDO_MODE_DROPS))
+    note = js.index("left_out_note", box)
     submit = js.index(json.dumps(vm.REDO_SUBMIT))
     assert js.index(json.dumps(vm.REDO_MODE_ONLY)) < box < note < submit
     assert "q-made-redo-cost" in js[js.index('"aria-describedby"', note) :]

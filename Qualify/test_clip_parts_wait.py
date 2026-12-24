@@ -727,6 +727,57 @@ def test_remove_asks_first_when_the_next_part_follows(world: _World) -> None:
     assert any(st.STATUS_ID in e for e in events)
 
 
+_ABORT = "__upload_controllers_q-clip-parts-upload"
+
+
+def _uploading(world: _World) -> ClipPartsWaitState:
+    """Part 1's panel open with a photo on its way up."""
+    world.reads = [_wait(_part(), _part(_B, 2, "failed"))]
+    state, _ = _loaded(world)
+    _run(ClipPartsWaitState.tap, state, _A, "change")
+    ClipPartsWaitState.begin_upload.fn(state, [{"name": "a.jpg", "size": 1}])
+    assert state.uploading
+    return state
+
+
+def _aborted(events: list[str]) -> int:
+    return sum(_ABORT in event for event in events)
+
+
+@pytest.mark.parametrize(
+    ("handler", "args"),
+    [
+        (ClipPartsWaitState.tap, (_B, "change")),
+        (ClipPartsWaitState.tap, (_A, "retry")),
+        (ClipPartsWaitState.tap, (_A, "remove")),
+        (ClipPartsWaitState.load_for, (str(_OTHER),)),
+    ],
+    ids=["another part", "an action that goes through", "remove", "another piece"],
+)
+def test_a_way_out_of_the_panel_aborts_its_upload(
+    world: _World, handler: Any, args: tuple[str, ...]
+) -> None:
+    state = _uploading(world)
+    assert _aborted(_run(handler, state, *args)) == 1
+    assert not state.uploading and state._upload_for == ""
+
+
+def test_cancel_and_leaving_the_page_abort_the_upload(world: _World) -> None:
+    state = _uploading(world)
+    abort, _focus = ClipPartsWaitState.close_panel.fn(state)
+    assert _ABORT in str(abort) and not state.uploading
+    state = _uploading(world)
+    assert _ABORT in str(ClipPartsWaitState.leave.fn(state))
+    assert ClipPartsWaitState.leave.fn(state) is None  # once
+
+
+def test_a_read_that_closes_the_panel_aborts_its_upload(world: _World) -> None:
+    state = _uploading(world)
+    world.reads = [_wait(_part(state="creating"), _part(_B, 2, "failed"))]
+    events = _run(ClipPartsWaitState.resume, state)
+    assert state.panel_part == "" and _aborted(events) == 1
+
+
 def test_removing_with_the_next_part_waiting_says_it_is_being_made(world: _World) -> None:
     """m-25389771: the server offers «Quitar» with the one that continues it not made."""
     world.reads = [_wait(_part(), _part(_B, 2, "creating", mode="extend"))]

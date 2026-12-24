@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import json
 import logging
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 import reflex as rx
@@ -73,7 +73,24 @@ async def store_part_photos(
     return saved, ""
 
 
+def focus_picker_script(pick_id: str) -> str:
+    """Once «Subir fotos» is on again (tried each frame, for up to ~2 s): a focus left nowhere
+    goes back to it. «Dejar de subir» leaves the screen with the upload."""
+    return (
+        "(function () { var tries = 0; (function go() {"
+        f" var el = document.getElementById({json.dumps(pick_id)});"
+        " if (el && !el.disabled) { var at = document.activeElement;"
+        " if (!at || at === document.body || at.disabled) el.focus({preventScroll: true}); }"
+        " else if (tries++ < 120) { requestAnimationFrame(go); }"
+        " })(); })()"
+    )
+
+
 class PartPanelMixin(rx.State, mixin=True):
+    #: The id of the screen's upload; the button that picks files is this id plus «-pick».
+    UPLOAD_ID: ClassVar[str] = ""
+    #: An upload was dropped here and the browser's request is still to be aborted.
+    _abort_upload: bool = False
     #: The open panel: its part and which one (`change` / `change_mode`).
     panel_part: str = ""
     panel_kind: str = ""
@@ -97,7 +114,30 @@ class PartPanelMixin(rx.State, mixin=True):
     _panel_seq: str = ""
     _upload_for: str = ""
 
+    def _drop_upload(self) -> None:
+        """Leave out the upload on its way, if any: `_abort` then stops the browser's."""
+        if self.uploading:
+            self._abort_upload = True
+            self._upload_for = ""
+            self._end_upload()
+
+    def _abort(self) -> rx.event.EventSpec | None:
+        """What a handler sends the browser after dropping an upload (once). Without it the
+        request goes on, and the next one under the same id is discarded as a second one."""
+        if not self._abort_upload:
+            return None
+        self._abort_upload = False
+        return rx.cancel_upload(self.UPLOAD_ID)
+
+    def _with_abort(self, then: rx.event.EventSpec) -> Any:
+        abort = self._abort()
+        return then if abort is None else [abort, then]
+
+    def _focus_picker(self) -> rx.event.EventSpec:
+        return rx.call_script(focus_picker_script(self.UPLOAD_ID + "-pick"))
+
     def _close_panel(self) -> None:
+        self._drop_upload()
         self._panel_seq = str(uuid4())
         self.panel_part = ""
         self.panel_kind = ""
@@ -191,18 +231,21 @@ class PartPanelMixin(rx.State, mixin=True):
         self.rejected_note = photo_upload_vm.rejection_text(rejected)
 
     @rx.event
-    def stop_upload(self) -> None:
+    def stop_upload(self) -> rx.event.EventSpec:
         """«Dejar de subir» (the browser aborts the request beside this): what arrives of
         it anyway is left out. What he wrote stays."""
         self._upload_for = ""
         self._end_upload()
+        return self._focus_picker()
 
     def _end_upload(self, status: str = "") -> None:
         self.uploading = False
         self.photo_status = status
 
     @rx.event
-    async def upload_photos(self, files: list[rx.UploadFile], picked: list[dict[str, Any]]) -> None:
+    async def upload_photos(
+        self, files: list[rx.UploadFile], picked: list[dict[str, Any]]
+    ) -> rx.event.EventSpec | None:
         """Keep the picked photos and choose them. Nothing is made or charged. Only the
         current upload is taken: one replaced or stopped that arrives late says nothing."""
         if not self.panel_part or self._upload_for != self._upload_id(picked):
@@ -214,12 +257,12 @@ class PartPanelMixin(rx.State, mixin=True):
             self._end_upload()
             if files:
                 self.photo_error = vm.NO_ROOM_TEXT
-            return
+            return self._focus_picker()
         tenant_id = await self._tenant()
         if tenant_id is None:
             self._end_upload()
             self.photo_error = vm.UPLOAD_FAILED_TEXT
-            return
+            return self._focus_picker()
         saved, error = await store_part_photos(tenant_id, files, room)
         urls = [clip_part_photo_url(tenant_id, key) for key, _ in saved]
         if self._panel_seq != seq or self.draft_id != piece:
@@ -238,3 +281,4 @@ class PartPanelMixin(rx.State, mixin=True):
         self.photo_error = error or (
             vm.SOME_DID_NOT_FIT_TEXT.format(k=len(saved), n=len(files)) if left_out else ""
         )
+        return self._focus_picker()
