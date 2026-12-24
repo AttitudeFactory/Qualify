@@ -313,6 +313,25 @@ def test_worktree_db_with_a_shell_dsn_creates_nothing(checkouts: Checkouts) -> N
     assert checkouts.calls() == []
 
 
+@posix
+def test_a_command_with_the_dsns_in_the_shell_gets_the_same_tools(
+    checkouts: Checkouts, module: ModuleType
+) -> None:
+    mine = module.dsns("mine")
+
+    result = checkouts.run(checkouts.worktree, "worktree-db", "--", "uv", "run", "x", **mine)
+
+    assert result.returncode == 0, result.stdout + result.stderr
+    [(tool, args, env)] = checkouts.calls()
+    venv = checkouts.main / ".venv"
+    assert (tool, args) == ("uv", ["run", "x"])
+    assert env["UV_NO_SYNC"] == "1"
+    assert env["UV_PROJECT_ENVIRONMENT"] == str(venv)
+    assert env["PATH"].split(os.pathsep)[0] == str(venv / "bin")
+    assert env["PYTHONPATH"].split(os.pathsep)[0] == str(checkouts.worktree)
+    assert {name: env[name] for name in mine} == mine
+
+
 def test_the_recipes_go_through_the_script() -> None:
     justfile = (ROOT / "justfile").read_text(encoding="utf-8")
 

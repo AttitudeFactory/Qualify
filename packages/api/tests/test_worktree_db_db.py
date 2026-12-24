@@ -14,6 +14,7 @@ import subprocess
 import sys
 import uuid
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -283,6 +284,53 @@ def test_a_renumbered_migration_is_refused_and_nothing_is_touched(repo: Repo) ->
     assert not repo.has_table(database, "theirs")
 
 
+@contextmanager
+def _stops_after_upgrading(tree: Path, database_suffix: str) -> Iterator[None]:
+    """The upgrade commits and the script stops before writing anything about it."""
+    script = tree / "dev" / "worktree_db.py"
+    original = script.read_text(encoding="utf-8")
+    marker = "def _drop_own("
+    assert marker in original
+    stop = (
+        "_real_run = _run\n\n\n"
+        "def _run(tree, database, args):\n"
+        "    _real_run(tree, database, args)\n"
+        f"    if database.endswith({database_suffix!r}):\n"
+        "        raise KeyboardInterrupt\n\n\n"
+    )
+    script.write_text(original.replace(marker, stop + marker), encoding="utf-8")
+    try:
+        yield
+    finally:
+        script.write_text(original, encoding="utf-8")
+
+
+def test_an_edit_after_an_interrupted_upgrade_is_refused(repo: Repo) -> None:
+    tree = repo.worktree("interrupted")
+    database = repo.database(tree)
+    migration = _migration(tree, "9012", "CREATE TABLE first (id int)")
+    with _stops_after_upgrading(tree, database):
+        code, output = repo.run(tree)
+    assert code == 130, output
+    assert repo.revisions(database) == ["9012"]
+
+    original = migration.read_text(encoding="utf-8")
+    migration.write_text(original.replace("first", "second"), encoding="utf-8")
+    code, output = repo.run(tree)
+    assert code == 1 and "9012_test.py" in output, output
+
+    migration.write_text(original, encoding="utf-8")
+    assert repo.database(tree) == database
+
+    # A new one that never applied can be fixed and retried.
+    broken = _migration(tree, "9013", "SELECT * FROM no_such_table")
+    code, output = repo.run(tree)
+    assert code == 1, output
+    broken.write_text(broken.read_text("utf-8").replace("* FROM no_such_table", "1"), "utf-8")
+    assert repo.database(tree) == database
+    assert repo.revisions(database) == ["9013"]
+
+
 # Last: they move `main` for the rest of the module.
 def test_behind_main_builds_from_scratch_and_the_template_follows_main(repo: Repo) -> None:
     template = f"{repo.prefix}_template"
@@ -330,6 +378,25 @@ def test_the_template_is_rebuilt_after_an_edit_and_left_alone_when_ahead(repo: R
     rebuilt = repo.comment(template)["hashes"]
 
     repo.git("update-ref", "refs/remotes/origin/main", "main~2")  # an older main here
-    repo.database(repo.worktree("older"))
+    code, output = repo.run(repo.worktree("older"))
 
+    assert code == 0, output
+    assert "La plantilla tiene migraciones que main ya no tiene" in output
     assert repo.comment(template)["hashes"] == rebuilt
+
+
+def test_a_template_left_half_upgraded_is_rebuilt(repo: Repo) -> None:
+    template = f"{repo.prefix}_template"
+    repo.git("update-ref", "refs/remotes/origin/main", "main")
+    repo.database(repo.worktree("current"))
+    _migration(repo.main, "9014", "CREATE TABLE late (id int)")
+    repo.publish_main("9014")
+    tree = repo.worktree("cut")
+    with _stops_after_upgrading(tree, "_template"):
+        code, output = repo.run(tree)
+    assert code == 130, output
+
+    code, output = repo.run(tree)
+
+    assert code == 0 and "Rehaciendo la plantilla" in output, output
+    assert "versions/9014_test.py" in repo.comment(template)["hashes"]

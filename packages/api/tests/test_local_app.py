@@ -735,10 +735,10 @@ def test_from_a_worktree_with_the_dsns_in_the_shell_nothing_changes(start, tmp_p
     assert "otro correo" not in run.output()
 
 
-def test_from_a_worktree_a_partial_set_of_dsns_does_not_open_the_app(  # noqa: ANN201
+def test_from_a_worktree_a_partial_set_of_dsns_does_not_open_the_app(
     start,  # noqa: ANN001
     tmp_path: Path,
-):
+) -> None:
     mine = _nine(tmp_path)
     given = {"QUALIFY_APP_DSN": mine.pop("QUALIFY_APP_DSN")}
     run, _, worktree = _worktree(start, tmp_path, **given)
