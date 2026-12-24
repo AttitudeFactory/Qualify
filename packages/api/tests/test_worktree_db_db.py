@@ -20,6 +20,7 @@ from urllib.parse import urlsplit
 
 import psycopg
 import pytest
+import redis
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 
@@ -50,7 +51,13 @@ class Repo:
         skip = shutil.ignore_patterns("__pycache__", "*.egg-info")
         for source in [ROOT / "migrations", *ROOT.glob("packages/*/src")]:
             shutil.copytree(source, self.main / source.relative_to(ROOT), ignore=skip)
-        for relative in ("alembic.ini", "dev/worktree_db.py", "dev/safe.env", "testing/testdb.py"):
+        for relative in (
+            "alembic.ini",
+            "dev/worktree_db.py",
+            "dev/clean-databases.py",
+            "dev/safe.env",
+            "testing/testdb.py",
+        ):
             (self.main / relative).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / relative, self.main / relative)
         testdb = self.main / "testing" / "testdb.py"
@@ -77,26 +84,53 @@ class Repo:
         self.git("worktree", "add", "-q", "-b", name, str(path), "main")
         return path
 
-    def start(self, tree: Path, *args: str, command: str = "worktree-db") -> subprocess.Popen[str]:
-        """`just <command>` in `tree`, with no DSN in the shell."""
+    def env(self, **extra: str) -> dict[str, str]:
+        """A shell with no DSN, on this run's prefix."""
         env = {
             name: value
             for name, value in os.environ.items()
             if not (name.startswith(("QUALIFY_", "GIT_")) or name == "PYTHONPATH")
         }
         env["QUALIFY_LOCAL_DB_PREFIX"] = self.prefix
+        return {**env, **extra}
+
+    def start(
+        self, tree: Path, *args: str, command: str = "worktree-db", **env: str
+    ) -> subprocess.Popen[str]:
+        """`just <command>` in `tree`."""
         return subprocess.Popen(
             [sys.executable, str(tree / "dev" / "worktree_db.py"), command, *args],
-            env=env,
+            env=self.env(**env),
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
         )
 
-    def run(self, tree: Path, *args: str, command: str = "worktree-db") -> tuple[int, str]:
-        process = self.start(tree, *args, command=command)
+    def run(
+        self, tree: Path, *args: str, command: str = "worktree-db", **env: str
+    ) -> tuple[int, str]:
+        process = self.start(tree, *args, command=command, **env)
         output, _ = process.communicate(timeout=600)
         return process.returncode, output
+
+    def cleanup(self, *args: str, answer: str | None = None, **env: str) -> tuple[int, str]:
+        """`just limpiar-bases` in the main checkout; `answer` is typed on a terminal."""
+        command = [sys.executable, str(self.main / "dev" / "clean-databases.py"), *args]
+        options: dict = {"env": self.env(**env), "text": True, "timeout": 600}
+        options |= {"stdout": subprocess.PIPE, "stderr": subprocess.STDOUT}
+        if answer is None:
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, **options)
+        else:
+            import pty
+
+            master, terminal = pty.openpty()
+            try:
+                os.write(master, f"{answer}\n".encode())
+                result = subprocess.run(command, stdin=terminal, **options)
+            finally:
+                os.close(master)
+                os.close(terminal)
+        return result.returncode, result.stdout
 
     def database(self, tree: Path) -> str:
         code, output = self.run(tree)
@@ -186,6 +220,7 @@ def test_two_worktrees_starting_together_each_get_their_own_database(repo: Repo)
     assert databases[f"{repo.prefix}_template"][0] is False
     comment = repo.comment(first)
     assert comment["worktree"] == str(one.resolve())
+    assert comment["checkout"] == str(repo.main.resolve())
     assert "versions/9001_test.py" in comment["hashes"]
 
 
@@ -329,6 +364,154 @@ def test_an_edit_after_an_interrupted_upgrade_is_refused(repo: Repo) -> None:
     broken.write_text(broken.read_text("utf-8").replace("* FROM no_such_table", "1"), "utf-8")
     assert repo.database(tree) == database
     assert repo.revisions(database) == ["9013"]
+
+
+def test_cleanup_lists_first_and_drops_only_the_orphans(repo: Repo) -> None:
+    orphan_tree, busy_tree, kept_tree = (repo.worktree(n) for n in ("orphan", "busy", "kept"))
+    orphan, busy, kept = map(repo.database, (orphan_tree, busy_tree, kept_tree))
+    repo.git("worktree", "remove", "--force", str(busy_tree))
+    shutil.rmtree(orphan_tree)  # git still has it registered
+
+    code, output = repo.cleanup()
+    assert code == 0 and "git worktree prune" in output, output
+    repo.git("worktree", "prune")
+
+    before = set(repo.databases())
+    with psycopg.connect(f"{repo.server}/{busy}"):
+        code, output = repo.cleanup()
+        assert code == 0, output
+        deletable = output.split("No se borran")[0]
+        assert orphan in deletable and busy not in deletable and kept not in deletable
+        assert "está en uso" in output
+        assert set(repo.databases()) == before
+
+        code, output = repo.cleanup("--borrar")
+        assert code == 1 and "en una terminal" in output, output
+        code, output = repo.cleanup("--borrar", answer="no")
+        assert code == 1 and "No se borró nada." in output, output
+        assert set(repo.databases()) == before
+
+        code, output = repo.cleanup("--borrar", answer="borrar")
+        assert code == 0 and f"Borré {orphan}." in output, output
+        assert set(repo.databases()) == before - {orphan}
+
+
+def test_recreating_with_redis_off_drops_nothing(repo: Repo) -> None:
+    tree = repo.worktree("noredis")
+    database = repo.database(tree)
+    comment = {**repo.comment(database), "redis": 17}
+    repo.sql("postgres", f"""COMMENT ON DATABASE "{database}" IS '{json.dumps(comment)}'""")
+    repo.sql(database, "CREATE TABLE still_here (id int)")
+    off = {"QUALIFY_LOCAL_REDIS_URL": "redis://localhost:1"}
+
+    code, output = repo.run(tree, "--recrear", **off)
+    assert code == 1 and "No pude conectar con Redis" in output, output
+    code, output = repo.run(tree, "--", "true", **off)
+    assert code == 1 and "No pude conectar con Redis" in output, output
+
+    assert repo.has_table(database, "still_here")
+    # `just migrate` and `seed` do not need it, and keep what is noted.
+    code, output = repo.run(tree, command="migrate", **off)
+    assert code == 0, output
+    assert repo.comment(database)["redis"] == 17
+    assert repo.comment(database)["used"] >= comment["used"]
+
+
+#: The real-Redis test takes its numbers from here up.
+TEST_FIRST_REDIS = 100
+
+
+def _starts_high(tree: Path) -> None:
+    """It empties what it takes and cannot see other registries: stay away from low numbers."""
+    script = tree / "dev" / "worktree_db.py"
+    text = script.read_text(encoding="utf-8")
+    real = "FIRST_WORKTREE_REDIS = 16\n"
+    assert text.count(real) == 1
+    script.write_text(
+        text.replace(real, f"FIRST_WORKTREE_REDIS = {TEST_FIRST_REDIS}\n"), encoding="utf-8"
+    )
+
+
+@pytest.fixture
+def big_redis(repo: Repo) -> Iterator[str]:
+    """A throwaway server with a database per worktree. Opt in by naming it: the numbers a
+    test gets are emptied, and CI's service has only 16."""
+    url = os.environ.get("QUALIFY_LOCAL_REDIS_URL")
+    if not url:
+        pytest.skip("set QUALIFY_LOCAL_REDIS_URL to a throwaway Redis with 128 databases")
+    with redis.Redis.from_url(url) as client:
+        if int(client.config_get("databases")["databases"]) < TEST_FIRST_REDIS + 8:
+            pytest.skip("this Redis has no databases for worktrees")
+    script = repo.main / "dev" / "worktree_db.py"
+    original = script.read_text(encoding="utf-8")
+    _starts_high(repo.main)  # the cleanup runs this copy
+    try:
+        yield url.rstrip("/")
+    finally:
+        script.write_text(original, encoding="utf-8")
+
+
+def test_each_worktree_has_a_redis_of_its_own(repo: Repo, big_redis: str) -> None:
+    server = {"QUALIFY_LOCAL_REDIS_URL": big_redis}
+    read = "import os; print(os.environ['QUALIFY_REDIS_URL'])"
+
+    def worktree(name: str) -> Path:
+        tree = repo.worktree(name)
+        _starts_high(tree)
+        return tree
+
+    one, two, three = (worktree(n) for n in ("cache_a", "cache_b", "cache_c"))
+
+    def url(tree: Path) -> str:
+        code, output = repo.run(tree, "--", "python", "-c", read, **server)
+        assert code == 0, output
+        return output.strip().splitlines()[-1]
+
+    first, second = url(one), url(two)
+    assert first != second and url(one) == first
+    assert int(first.rsplit("/", 1)[1]) >= TEST_FIRST_REDIS
+    with redis.Redis.from_url(first) as a, redis.Redis.from_url(second) as b:
+        a.set("only-mine", "1")
+        assert b.get("only-mine") is None
+
+        # A number with keys is nobody's to take.
+        following = int(second.rsplit("/", 1)[1]) + 1
+        with redis.Redis.from_url(f"{big_redis}/{following}") as squatter:
+            squatter.set("unknown", "1")
+            assert int(url(three).rsplit("/", 1)[1]) > following
+
+            # Connected to it: kept as it is. Then emptied, and still its own.
+            code, output = repo.run(one, "--recrear", **server)
+            assert code == 0 and "hay un programa conectado" in output, output
+            assert a.dbsize() == 1
+            a.connection_pool.disconnect()
+            code, output = repo.run(one, "--recrear", **server)
+            assert code == 0 and "Vacié el Redis" in output, output
+            assert a.dbsize() == 0
+            a.connection_pool.disconnect()
+            assert url(one) == first
+
+            # A client connected to it keeps a dropped database's number as it is.
+            repo.git("worktree", "remove", "--force", str(two))
+            b.set("leftover", "1")
+            code, output = repo.cleanup("--borrar", answer="borrar", **server)
+            assert code == 0 and "hay un programa conectado" in output, output
+            assert b.dbsize() == 1
+            b.flushdb()
+            b.close()
+            b.connection_pool.disconnect()
+
+            four = worktree("cache_d")
+            fourth = url(four)
+            with redis.Redis.from_url(fourth) as d:
+                d.set("leftover", "1")
+            repo.git("worktree", "remove", "--force", str(four))
+            code, output = repo.cleanup("--borrar", answer="borrar", **server)
+            assert code == 0 and "Vacié el Redis" in output, output
+            with redis.Redis.from_url(fourth) as d:
+                assert d.dbsize() == 0
+            assert f"{following} (claves: 1)" in output and squatter.get("unknown")
+            squatter.flushdb()
 
 
 # Last: they move `main` for the rest of the module.

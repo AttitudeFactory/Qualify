@@ -20,6 +20,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from collections.abc import Callable, Iterator
@@ -264,9 +265,19 @@ def start_containers(render: bool) -> None:
 
 
 def ensure_database(env: dict[str, str], asked_to_stop: Callable[[], bool]) -> None:
-    """This worktree's own database, created or upgraded before the app opens."""
+    """This worktree's own database, created or upgraded before the app opens. Puts its
+    Redis URL in `env`, unless the shell already set one."""
+    with tempfile.TemporaryDirectory(prefix="qualify-app-") as folder:
+        url_file = Path(folder) / "redis"
+        _prepare(env, asked_to_stop, url_file)
+        if url_file.is_file() and (url := url_file.read_text(encoding="utf-8")):
+            env["QUALIFY_REDIS_URL"] = url
+
+
+def _prepare(env: dict[str, str], asked_to_stop: Callable[[], bool], url_file: Path) -> None:
     script = str(Path(__file__).with_name("worktree_db.py"))
-    process = subprocess.Popen([sys.executable, script, "worktree-db"], cwd=ROOT, env=env)
+    command = [sys.executable, script, "worktree-db", "--redis-a", str(url_file)]
+    process = subprocess.Popen(command, cwd=ROOT, env=env)
     passed_on = False
     while process.poll() is None:
         # A signal may reach only this process; the other must unwind too.

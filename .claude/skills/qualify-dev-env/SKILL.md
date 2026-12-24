@@ -27,7 +27,15 @@ In the main checkout `just app` never migrates or seeds (`qualify` is not only t
 - `just worktree-db -- <command>` runs a command against it, for example `just worktree-db -- just calendar-tick --tenant <uuid>`.
 - `just migrate-down` is refused from a worktree and against these databases: roles belong to the whole server. In the main checkout it is expected to fail at `DROP ROLE` while other databases on the server hold grants (not tried).
 - If the shell sets any of the nine DSN variables of `testing/testdb.py`, the shell wins and no worktree database is created or used. A partial set is refused: `migrate`/`migrate-down` need `QUALIFY_MIGRATION_DSN`, `seed` needs `QUALIFY_ADMIN_DSN` and `QUALIFY_APP_DSN`, `just app` and `worktree-db -- <command>` need all nine.
-- **Still shared:** Redis (RL-07). **Workers run from a worktree still use `qualify`** unless run through `just worktree-db -- …`. Old databases are not deleted yet (RL-07).
+- **Workers run from a worktree still use `qualify`** unless run through `just worktree-db -- …`.
+
+**One Redis database per worktree** (m-25398483). The local Redis has 128: 0 is the main checkout, 1–15 are for tests, 16–127 for worktrees. The number is noted in the worktree database's `COMMENT`.
+
+- Assigned only when something runs (`just app`, `just worktree-db -- <command>`), as `QUALIFY_REDIS_URL`; `migrate` and `seed` work with Redis off. A `QUALIFY_REDIS_URL` set in the shell wins.
+- A Redis container created before this change still has 16: the command warns and uses db 0. `just up` in the main checkout, with `main` up to date, recreates it (its data is lost).
+- `just worktree-db --recrear` also empties this worktree's number, unless another database notes it (a new one is assigned on the next run) or a client is connected to it (kept).
+
+**Leftover databases:** `just limpiar-bases` only lists them (size, last use, folder, Redis number, why each stays). `--borrar` asks for the typed word, needs a terminal and Redis up, and drops only the `qualify_wt_*` of this clone (the `checkout` in the comment; one without it gets it when its worktree next runs) whose folder is gone from disk and from `git worktree list` and that have no connections; `*_test` databases are never dropped. Server for both: `QUALIFY_LOCAL_REDIS_URL` (default `redis://localhost:6379`, local only).
 
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 
@@ -41,6 +49,7 @@ just up           # docker compose up -d --wait (postgres + redis; not render)
 just render-up    # start the render service (:3200) when a piece, smoke or e2e needs it
 just migrate      # alembic upgrade head, as qualify_owner (in a worktree: its own database)
 just worktree-db [--recrear | -- <command>]  # m-25398473: this worktree's own database
+just limpiar-bases [--borrar]  # m-25398483: list (or delete) databases of removed worktrees
 just migrate-down # alembic downgrade base — must land clean (reversibility is a gate)
 just seed         # the two real tenants, via admin_session()
 just test         # uv run pytest -m "not integration"  — also runs db and slow tests; CI's mirror is ci-test
