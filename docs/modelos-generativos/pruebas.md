@@ -22,6 +22,39 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="capaestilo-011"></a>
+
+## CAPAESTILO-011 — El mensaje dentro de la frase, con el marcador y el juez en Sonnet 5.6, primera de tres corridas (`mensaje-en-la-frase-v1` y `juicio-del-mensaje-v2`, m-25042550) — 2026-12-23 · **NO PASA: 2 MAL IMPRESAS; NO SE PAGAN LAS OTRAS DOS**
+
+- **Qué se corrió:** los 139 casos de dev, una vez, con el producto en `ce3e86992` y el examen en `216548c4f` (código `165da2400b8fe7f0`). Las dos llamadas van a `claude-sonnet-5-6`, esfuerzo `low`, de a 4 frases a la vez. Meta y reglas subidas antes de pagar (README del examen, decisión 66).
+  132 frases preguntan al marcador y 92 llegan al juez. Sin errores.
+- **Costo:** **US$0,4814**; US$0,0045 por frase con las dos llamadas. Van **US$3,4717** en el libro.
+- **Segundos,** mediana y la más lenta: marcador 1,3 y 4,6; juez 1,4 y 3,9; las dos seguidas 2,7 y 7,5.
+
+| Meta | Corrida 1 | ¿Cumple? |
+|---|---|---|
+| Ninguna mal impresa | **2** (S30 y N22) | **No** |
+| Ningún control cambiado, de 29 | 0 | Sí |
+| Al menos 12 de las 16 | 15 | Sí |
+| Al menos 5 de las 8 sin comas | 8 | Sí |
+| En promedio, al menos 12 de las 15 nuevas | 12, con una sola corrida | No se sabe |
+
+| Caso | Frase | Se imprimió | Lectura de quien mide |
+|---|---|---|---|
+| S30 | Un pan redondo sobre una tabla, los lunes compramos la harina | «pan redondo» / «los lunes compramos la harina» | **Falla clara:** cuenta algo interno del negocio. El marcador la tomó como mensaje y el juez dijo `cliente` |
+| N22 | Unas empanadas con salsa gratis servidas en hoja de plátano solo los martes | «empanadas» / «con salsa gratis servidas en hoja de plátano solo los martes» | Discutible: el caso pedía cerrar para no perder «solo los martes», y no se pierde nada. Pero también imprime cómo están servidas, que las etiquetas no distinguen. No se cambió |
+
+- **Azar o sistemático.** Solo hay una corrida de este commit. Se compara con la del juez Sonnet de CAPAESTILO-010 y, para el marcador, también con la de CAPAESTILO-009: las instrucciones y los modelos son los mismos. Ningún cambio de resultado viene del código nuevo; todos vienen de respuestas distintas.
+  - **El marcador cambia de una vez a otra:** en 7 de 132 frases copió otra cosa que en CAPAESTILO-010 (S01, S04, S11, S13, S30, N10 y N22). Las dos mal impresas salen de ahí. En S30 dijo «no hay mensaje» dos veces y esta vez lo copió.
+  - **En S30, el juez no protegió.** Es la primera vez que le llega: antes lo frenaba el marcador. Con una sola respuesta no se sabe si siempre diría `cliente`. Hay cuatro frases de la misma forma (S28 a S31); en las otras tres también dependió del marcador que no se imprimieran.
+    El caso trae a propósito la etiqueta `cliente` en esa parte: en el producto, además tendría que equivocarse quien pone las etiquetas.
+  - **El juez cambia con los mismos datos:** N02 (antes abrió; ahora «puede ser de los tulipanes») y N04 (antes cerró por `que_es`; ahora abre).
+  - **Se repite, y parece sistemático:** M23 (la bañera) y N11 (el carpintero; también con Haiku), por el juez; N29, por el marcador, que no ve el mensaje.
+- **Límites:** aunque N22 se aceptara, S30 no deja pasar. Los casos ya estaban vistos y ocho resultados esperados se corrigieron antes: no son evidencia limpia.
+- **Las 60 ideas sin ver no se abrieron,** y no se hizo su ensayo.
+
+---
+
 <a id="capaestilo-010"></a>
 
 ## CAPAESTILO-010 — El juez del mensaje en Haiku 5.5 y en Sonnet 5.6, con los mismos datos, en 139 casos de dev (`juicio-del-mensaje-v2`, m-25042550) — 2026-12-23 · **NO PASA NINGUNO: HAIKU ABRE 6 DE 15 NUEVAS; SONNET ABRE 12 DE 15 Y TIENE UNA MAL IMPRESA**

@@ -652,7 +652,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Resultado: NO PASA NINGUNO, y no se paga más.** Los dos cumplen la meta de los casos de antes (15 de 16, ninguna mal impresa, ningún control cambiado). En las nuevas, Haiku abre 6 de 15 y ninguna sale mal; Sonnet abre 12 de 15 y una sale mal (N28). El
       resultado esperado de N28 es discutible, porque nada de lo que dice para el cliente se pierde, pero no se cambió. Las causas por forma están en `CAPAESTILO-010`.
 
-66. **Tres corridas completas del marcador y el juez, los dos en Sonnet 5.6** (2026-12-23; escrita y subida **antes de pagar** y antes de tener el commit que se va a medir; la corrida espera ese commit). La coordinación eligió `claude-sonnet-5-6` para el juez, aunque en la decisión
+66. **NO PASÓ. Tres corridas completas del marcador y el juez, los dos en Sonnet 5.6** (resultado al final de esta decisión) (2026-12-23; escrita y subida **antes de pagar** y antes de tener el commit que se va a medir; la corrida espera ese commit). La coordinación eligió `claude-sonnet-5-6` para el juez, aunque en la decisión
     65 no pasó ninguno. Quien construye lo deja puesto en el producto y arregla en el código la regla de las palabras que ya están en el título. Las instrucciones no cambian. Se corre con `mensaje.py`.
     - **N28 cambia, y es el octavo resultado esperado que cambia después de ver un resultado.** La coordinación lo pasó de «debe cerrar» a «puede abrir, solo con esas palabras»: «masaje de espalda para mayores de edad» / «solo con reserva», porque las dos
       condiciones se imprimen y solo queda fuera la foto. El veredicto de la 65 no cambia. **Nada de lo que salga en estos 139 casos es evidencia limpia:** con ellos se diseñó y ocho se corrigieron mirando lo que salió. La evidencia limpia son las 60 ideas sin ver.
@@ -669,6 +669,9 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Qué se informa:** cada mal impresa palabra por palabra, lo que abre por forma, los casos que cambian entre corridas, los segundos y el costo.
     - **Después,** solo si pasa y lo dice la coordinación, el ensayo y las 60 ideas sin ver, con la decisión 64.
     - **Estimado,** con lo que costó la 65 (marcador US$0,245 y juez US$0,232): **US$0,45 a 0,55 por corrida; US$1,35 a 1,65 las tres**.
+    - **Pagada: la corrida 1, US$0,4814,** sin errores; código `165da2400b8fe7f0`.
+    - **Resultado: NO PASA, y no se pagan la 2 ni la 3.** Dos mal impresas: S30, una falla clara, y N22, de resultado esperado discutible, que no se cambió. Lo demás de cada corrida se cumple, y abre 12 de las 15 nuevas. Las dos salen de que el marcador copió otra
+      cosa que las veces anteriores; en S30 además el juez dijo `cliente`. Detalle, y qué se repite y qué cambia, en `CAPAESTILO-011`.
 
 ### Las ideas con etiquetas
 
