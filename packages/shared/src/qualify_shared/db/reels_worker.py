@@ -36,11 +36,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from qualify_shared.db.config import reels_worker_dsn
+from qualify_shared.db.engine import build_engine
 
 _engine: Engine | None = None
 
@@ -48,7 +48,7 @@ _engine: Engine | None = None
 def _get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(reels_worker_dsn(), pool_pre_ping=True)
+        _engine = build_engine(reels_worker_dsn(), pool_pre_ping=True)
     return _engine
 
 

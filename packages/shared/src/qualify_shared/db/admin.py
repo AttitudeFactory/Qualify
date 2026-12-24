@@ -15,11 +15,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from qualify_shared.db.config import admin_dsn
+from qualify_shared.db.engine import build_engine
 
 _admin_engine: Engine | None = None
 
@@ -27,7 +27,7 @@ _admin_engine: Engine | None = None
 def _get_admin_engine() -> Engine:
     global _admin_engine
     if _admin_engine is None:
-        _admin_engine = create_engine(admin_dsn(), pool_pre_ping=True)
+        _admin_engine = build_engine(admin_dsn(), pool_pre_ping=True)
     return _admin_engine
 
 
