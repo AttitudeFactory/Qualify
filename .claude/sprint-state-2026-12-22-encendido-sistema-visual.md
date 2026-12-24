@@ -886,3 +886,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Regla dada:** con `privado`, `nosotros` o nombre de persona, nuestro código no usa ninguna palabra de esa frase como título: corrección, luego nombre del producto o del negocio, y si no hay, diseño de hoy sin pasarle la nota.
 - **Límite que queda:** dos consultas colgadas anotan ~US$0,05 que quizá no se cobren y dejan menos para un segundo dibujo.
 - La medición pagada sigue en espera.
+
+**Medición ensayada y lista** (`1221f1006`, decisión 67), sin pagar. Aceptado: una consulta que falla cuenta como lo que recibe el dueño (nada impreso; si debía abrir, es un fallo); más de 7 frases con consultas fallidas en una pasada (5 %) la dejan **sin conclusión**, no aprobada. **Al dar la salida, decir también:** una pasada sin conclusión se repite una sola vez; si vuelve a pasar, se para. Espera el commit con la corrección de privacidad y su revisión.
