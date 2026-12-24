@@ -942,3 +942,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Con el estilo apagado sí cambia algo:** cuando el programa reemplaza un título, un nombre guardado en mayúsculas pasa a mayúscula inicial. En producción no hay ninguno así.
 - **Puede esperar:** el panel del planificador nombra «Cambiar el texto de la imagen» aunque esa imagen no lo permita; «Ikea» y «TV Led».
 - Sigue pendiente la respuesta de Herwin.
+
+**00:30 · Números romanos corregidos: `1977ed2fb`** (pruebas de estilo y ruff bien). Se quedan con mayúscula inicial MI, DI, LI, LIV, MIX y MIL. La rama espera la respuesta de Herwin para las 60 frases.
