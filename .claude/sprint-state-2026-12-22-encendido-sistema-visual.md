@@ -794,3 +794,9 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - Sin comprobar: modelos reales, teléfono físico y publicación real. Falta repetir los textos con el arreglo puesto.
 
 **La red lista en `b681349a0`** (con main dentro; pruebas de estilo, lint y arquitectura bien). Antes de abrir el PR 1: revisión corta de lo último (`a85517667c72fb9d1`) y navegador a 320 px (`a9244efe25626b40e`, hoja `red-textos/`). Texto del PR en `coord/pr-red-textos.md`, con la línea del navegador por completar.
+
+**21:22 · Primera medición del marcador y el juez: NO PASA** (CAPAESTILO-009, `83a15b33c`; **US$0,2144 → gasto total US$6,83**). Abren 10 de 16 (listón 12), 3 de 8 sin comas (listón 5), 10 mal impresas (listón 0), 0 controles cambiados. No se pagó otra pasada.
+- El marcador copió bien las 16. **Falla el juez (Haiku):** se contradice (dice que al nombre le falta algo y que lo omitido es solo foto) y no duda cuando el mensaje puede ser de dos cosas.
+- **Cambio hecho por coordinación después de ver el resultado:** seis de las diez (S05, S06, S09, S10, S32, S34) dicen lo que escribió el dueño y pasan a «puede abrir». S02, S12, S14 y S33 siguen siendo fallas. La corrida 1 conserva su veredicto.
+- **Sigue:** rediseño solo del juez (`acbe438fe64c9ed26`), comparación Haiku/Sonnet con ~30 casos nuevos de desarrollo (`adc5ce35a3cf824e3`), después las 60 sin ver (US$0,82–1,22; mínimo 15 abiertas) y el examen.
+- Tiempo medido: 5,0 s de mediana y 8,8 el más lento por frase consultada.
