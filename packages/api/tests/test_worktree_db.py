@@ -102,6 +102,7 @@ def test_only_a_local_server_is_touched(
     [
         "dev/worktree_db.py",
         "dev/local-app.py",
+        "dev/clean-databases.py",
         "testing/testdb.py",
     ],
 )

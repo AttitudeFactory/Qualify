@@ -44,6 +44,11 @@ seed:
 worktree-db *args:
     p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py worktree-db "$@"
 
+# Only lists; `--borrar` deletes those of folders that no longer exist, after asking (m-25398483).
+# Leftover worktree databases.
+limpiar-bases *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/clean-databases.py {{args}}
+
 # Invite someone to register their own business — the ONLY way in for the MVP. Stores a
 # single-use, 7-day invite and emails it via Resend (QUALIFY_RESEND_API_KEY /
 # QUALIFY_MAIL_FROM; signed as QUALIFY_INVITE_SIGNER). The link is printed too, so it can be
