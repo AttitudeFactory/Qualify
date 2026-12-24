@@ -8,11 +8,13 @@ jobs, turns and charges of their own: one rule (`_clip_scope`) for the screen an
 all or nothing. A made Clip goes back to the version it had.
 
 Lock order of the action: preparation runs (the Clip's and its parts'), the Clip's row, its
-parts' rows, their jobs, then the charges. All but the charges are `NOWAIT`, so whoever holds
-one of them first (the worker's claim or pass, `_remake`, `_touch_clip`, «Quitar», «Aprobar»)
-makes this a safe refusal, never a deadlock: this never waits while holding a lock another
-writer needs. A charge row is only waited for, and its holders already hold the draft's row
-(taken here) or hold nothing else.
+parts' rows, their jobs, then the charges. Every lock asked for before the charges is
+`NOWAIT`, so whoever holds one of them first (the worker's claim or pass, `_remake`,
+`_touch_clip`, «Quitar», «Aprobar») makes this a safe refusal, never a deadlock. Two writes can
+wait while those locks are held: the charge rows of the refund, whose holders already hold the
+draft's row (taken here) or hold nothing else, and the runs of the loose «Sigue a la anterior»
+tries that `release_followers_of_clip_parts` wakes (no `NOWAIT`: it waits for whoever writes
+them).
 """
 
 from __future__ import annotations
@@ -63,6 +65,13 @@ class QueueStatus:
     kept_previous: bool = False
     #: The vistas previas that cancel really gave back; None for every other piece.
     refunded_previews: int | None = None
+    #: Before cancelling: it goes back to the version it had (`_clip_scope`).
+    cancels_change: bool = False
+    #: Before cancelling: the first creation of a video.
+    first_video: bool = False
+
+
+_VIDEO_KINDS = frozenset({"clip", "avatar_video", "animated_avatar_video", "shot_video"})
 
 
 def estimate_minutes(jobs_ahead: int, free_slots: int, mean_seconds: float) -> int | None:
@@ -286,7 +295,15 @@ def queue_status(
         cancelled = all(row["status"] == "cancelled" for row in jobs)
         queued = all(row["status"] == "queued" and not row["vendor_task_id"] for row in jobs)
         available = queued and not _preparing(session, draft, jobs, at)
-        can_cancel = available and _clip_scope(session, draft, at)[0]
+        allowed, scope = _clip_scope(session, draft, at) if available else (False, None)
+        can_cancel = available and allowed
+        cancels_change = can_cancel and scope is not None and scope.made
+        first_video = (
+            can_cancel
+            and draft.status == DRAFTING  # not a queued 1080p final
+            and draft.active_version_id is None
+            and session.get(ContentBrief, draft.brief_id).kind in _VIDEO_KINDS
+        )
     estimates = []
     values = _load() if load is None else load
     for job in jobs if queued else ():
@@ -314,7 +331,14 @@ def queue_status(
             continue
         if estimate is not None:
             estimates.append(estimate)
-    return QueueStatus(available, can_cancel, cancelled, max(estimates) if estimates else None)
+    return QueueStatus(
+        available,
+        can_cancel,
+        cancelled,
+        max(estimates) if estimates else None,
+        cancels_change=cancels_change,
+        first_video=first_video,
+    )
 
 
 def _restore_clip(

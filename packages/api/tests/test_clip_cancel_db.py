@@ -180,7 +180,8 @@ def test_cancelling_a_redone_part_leaves_the_clip_as_it_was(
     brief, clip_brief_id = clip.brief(), _brief_of(clip, clip.clip)
     part_brief = _brief_of(clip, part)
     _redo(clip)
-    assert queue_status(tenant_id=clip.tenant, draft_id=clip.clip, load={}).can_cancel
+    before = queue_status(tenant_id=clip.tenant, draft_id=clip.clip, load={})
+    assert before.can_cancel and before.cancels_change and not before.first_video
     assert cancel_queued(tenant_id=clip.tenant, draft_id=clip.clip)
     _assert_back(clip, part, brief, part_brief)
     assert _brief_of(clip, clip.clip) == clip_brief_id
@@ -318,7 +319,8 @@ def test_cancelling_a_first_creation_cancels_every_part(monkeypatch: pytest.Monk
     monkeypatch.setattr(
         part_extend, "release_followers_of_clip_parts", lambda _s, clip_id: woken.append(clip_id)
     )
-    assert queue_status(tenant_id=tenant, draft_id=made.clip_id, load={}).can_cancel
+    before = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    assert before.can_cancel and before.first_video and not before.cancels_change
     assert cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
     assert woken == [made.clip_id]
     for draft in (made.clip_id, *made.part_ids):

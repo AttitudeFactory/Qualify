@@ -12,6 +12,7 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
 from qualify_api.creative import job_queue as q
+from qualify_api.creative import versions
 from qualify_api.creative.creations import PostgresCreationsLedger
 from qualify_api.creative.models import ContentDraft, CreationCharge, ImageAsset
 from qualify_api.creative.queue_visibility import (
@@ -370,3 +371,42 @@ def test_retry_visibility_and_cancel_use_current_attempt_not_paid_history():
         assert rows == [("failed", "paid-final-0"), ("cancelled", None)]
         block = session.get(ImageAsset, asset).params["draft"]
         assert block["failure_reason"] == "cancelled" and block["final_attempt"] == 1
+
+
+@pytest.mark.parametrize(
+    ("kind", "made", "first_video"),
+    [("carousel", False, False), ("clip", False, True), ("clip", True, False)],
+    ids=["images", "first_video", "plain_clip_with_a_version"],
+)
+def test_what_cancelar_says_beyond_a_clip_with_ai_parts(
+    kind: str, made: bool, first_video: bool
+) -> None:
+    tenant, _, draft, *_ = _setup()
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE content_briefs SET kind=:k WHERE id="
+                "(SELECT brief_id FROM content_drafts WHERE id=:d)"
+            ),
+            {"k": kind, "d": draft},
+        )
+        if made:  # a version is saved from the media the piece already had
+            session.add(
+                ImageAsset(
+                    id=uuid4(), tenant_id=tenant, draft_id=draft, media_type="video", params={}
+                )
+            )
+            session.flush()
+            record = session.get(ContentDraft, draft)
+            versions.snapshot_current(session, record)
+            assert record.active_version_id is not None
+    status = queue_status(tenant_id=tenant, draft_id=draft, load={})
+    # a Clip without AI parts fails when cancelled, version or not: never «el cambio»
+    assert status.can_cancel and not status.cancels_change
+    assert status.first_video is first_video
+
+
+def test_a_queued_final_is_not_a_first_video() -> None:
+    tenant, _, draft, *_ = _setup(final=True)
+    status = queue_status(tenant_id=tenant, draft_id=draft, load={})
+    assert status.can_cancel and not status.first_video and not status.cancels_change
