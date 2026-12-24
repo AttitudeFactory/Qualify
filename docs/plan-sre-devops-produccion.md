@@ -89,7 +89,7 @@ El primer deploy con este cambio recrea `api`/`reflex` una vez, por el cambio de
 ### Punto 3 — `deploy/Dockerfile` se construye en el CI (2026-10-06)
 
 Job `ci` / `docker-deploy`:
-- **Qué hace:** construye `web` y `app` sin publicarlos, con caché de GHA (`scope=deploy`), y después corre dos smoke tests: el backend de Reflex arranca y responde `/ping` 200, y Caddy sirve `/`, `/login` y una ruta dinámica.
+- **Qué hace:** construye `web` y `app` sin publicarlos, con caché de GHA (`scope=deploy`; sin caché desde 2026-12-23, ver `images.yml`), y después corre dos smoke tests: el backend de Reflex arranca y responde `/ping` 200, y Caddy sirve `/`, `/login` y una ruta dinámica.
 - **Cuándo corre:** en PRs que tocan alguna entrada de las imágenes (`deploy/**`, `Qualify/**`, `packages/*/src/**`, locks, `rxconfig.py`, `assets/**`, `migrations/**`) y siempre en `main`. Un PR sólo de docs no lo corre.
 
 Un Dockerfile roto, o una página que rompe `reflex export`, se descubre en el PR y ya no en el servidor de producción. *(2026-11-06, m-24971869: `docker-deploy` ya no corre en PRs de código; lo que rompe `reflex export` en el código —un import o una página— lo atrapa el paso «Reflex app imports and compiles» de `ci`/`test`, `just ci-compile`.)* Entra en la lista de checks que exige `just merge` (y en `infra/github/ruleset-main.json`), junto con `changes`. Cuando se salta, el check queda `skipped` y cuenta como verde, así que `changes` también tiene que ser requerido: si fallara, `docker-deploy` y `node-render` se saltarían y pasarían como verdes. **Efecto en PRs abiertos antes de este cambio:** no tienen ese check, así que `just merge` los rechaza hasta que se les mergee `main` (o se fuerza con `--admin`).
