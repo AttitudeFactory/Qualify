@@ -2170,8 +2170,8 @@ def _ai_part_numbers(tenant_id: UUID, clip_id: UUID, children: Sequence[UUID]) -
 
 @dataclasses.dataclass(frozen=True)
 class ClipApprovalFacts:
-    #: approving it starts finals: the owner waits before choosing a day
-    waits_final: bool = False
+    #: approving it starts the finals of AI parts it plays (character scenes alone do not)
+    ai_parts: bool = False
     #: a saved trim leaves some AI part playing less than was made, and it is charged whole
     trimmed: bool = False
 
@@ -2216,27 +2216,18 @@ def clip_approval_facts(
     clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
     if clip is None or (version_id is None and clip.status != GENERATED):
         return ClipApprovalFacts()
-    if version_id is None:
-        brief_id = None
-        media = repo.media_for(tenant_id=tenant_id, draft_id=clip_id)
-    else:
-        brief_id = _version_brief_id(tenant_id, clip_id, version_id)
-        media = (
-            production_content_service()
-            .preview_version(tenant_id=tenant_id, draft_id=clip_id, version_id=version_id)
-            .media
-        )
+    brief_id = None if version_id is None else _version_brief_id(tenant_id, clip_id, version_id)
     segments, videos, places = _clip_ai_part_blocks(tenant_id, clip_id, brief_id)
-    children = _clip_children(tenant_id, clip_id, media)
+    played = [part_id for part_id, found in places.items() if found]
     # a part approved already is paid: nothing of it is counted now
-    unpaid = {
+    unpaid = [
         part_id
-        for part_id, found in places.items()
-        if found and repo.get_draft(tenant_id=tenant_id, draft_id=part_id).status != APPROVED
-    }
+        for part_id in played
+        if repo.get_draft(tenant_id=tenant_id, draft_id=part_id).status != APPROVED
+    ]
     return ClipApprovalFacts(
-        waits_final=any(
-            repo.draft_videos_for(tenant_id=tenant_id, draft_id=child) for child in children
+        ai_parts=any(
+            repo.draft_videos_for(tenant_id=tenant_id, draft_id=part_id) for part_id in played
         ),
         trimmed=any(
             _plays_less([segments[at] for at in places[part_id]], videos[part_id])

@@ -5,6 +5,7 @@ backend suite's memory world, read by the screen's own functions."""
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
@@ -15,14 +16,14 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.creative import clip_final as cf
-from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT, draft_state
+from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT, draft_state, draft_summary
 from qualify_api.creative.fsm import APPROVED, GENERATED
 
 from packages.api.tests import test_clip_ai_parts as ai
 from packages.api.tests import test_clip_final as back
 from packages.api.tests.test_content_service import TENANT_ID, USER_ID
-from Qualify import creative_provider as provider
 from Qualify import (
+    creative_pages,
     creative_state,
     final_review_provider,
     planner_vm,
@@ -30,6 +31,7 @@ from Qualify import (
     variations_provider,
     variations_state,
 )
+from Qualify import creative_provider as provider
 from Qualify import creative_vm as vm
 from Qualify import test_creative_state as screen
 from Qualify.creative_state import CreativeState
@@ -254,7 +256,7 @@ def test_what_is_announced_is_what_approving_charges_with_a_trimmed_part(
 ) -> None:
     clip = Parts(monkeypatch, count)
     assert provider.clip_approval_facts(TENANT_ID, clip.clip) == provider.ClipApprovalFacts(
-        waits_final=True, trimmed=False
+        ai_parts=True, trimmed=False
     )
     record = clip.world.repo.drafts[clip.clip]
     brief = clip.world.repo.briefs[record.brief_id]
@@ -276,7 +278,7 @@ def test_a_failed_scene_shows_no_part_line(monkeypatch: pytest.MonkeyPatch) -> N
     world = back._world()
     made = back._made_scene_clip(world, duration=6)
     _wire(monkeypatch, world.content, world.repo, SimpleNamespace(parts_of=lambda **_kw: ()))
-    assert provider.clip_approval_facts(TENANT_ID, made.clip_id).waits_final
+    assert not provider.clip_approval_facts(TENANT_ID, made.clip_id).ai_parts
     back._approve(world, made)
     world.repo.set_video_draft(
         tenant_id=TENANT_ID, asset_id=made.scene_asset, changes={"status": "failed"}
@@ -341,7 +343,7 @@ def test_the_approval_card_reads_the_clips_facts_only_for_a_clip(
 
     def facts(_tenant: UUID, draft_id: UUID, *_v: UUID) -> provider.ClipApprovalFacts:
         asked.append(draft_id)
-        return provider.ClipApprovalFacts(waits_final=True, trimmed=True)
+        return provider.ClipApprovalFacts(ai_parts=True, trimmed=True)
 
     monkeypatch.setattr(creative_state, "clip_approval_facts", facts)
     monkeypatch.setattr(creative_state, "approval_videos", lambda *_a: (10, 30, 40, "1"))
@@ -363,7 +365,7 @@ def test_the_approval_card_reads_the_clips_facts_only_for_a_clip(
     state = _State()
     asyncio.run(CreativeState._load_approval_videos(state, TENANT_ID, piece, version))  # type: ignore[arg-type]
     assert len(asked) == reads
-    assert state.approve_waits_final is state.approve_trimmed is bool(reads)
+    assert state.approve_ai_parts is state.approve_trimmed is bool(reads)
 
 
 @pytest.mark.parametrize("count", [2, 3])
@@ -647,14 +649,10 @@ def test_the_trim_note_is_only_for_a_trim_of_a_part_still_to_pay(
     assert not play(own, *halves, *rest)  # split, all of it played
     assert play(own, short, *rest)
     assert play(own, short, short, *rest)
-    # the same on a previous version, read with its own brief and video
+    # the same on a previous version, read with its own brief
     monkeypatch.setattr(provider, "_version_brief_id", lambda *_a: record.brief_id)
-    media = tuple(repo.media[clip.clip])
-    monkeypatch.setattr(
-        clip.world.content, "preview_version", lambda **_kw: SimpleNamespace(media=media)
-    )
     facts = provider.clip_approval_facts(TENANT_ID, clip.clip, uuid4())
-    assert facts == provider.ClipApprovalFacts(waits_final=True, trimmed=True)
+    assert facts == provider.ClipApprovalFacts(ai_parts=True, trimmed=True)
     # paid already: nothing of it is counted now
     first = clip.parts[0]
     repo.drafts[first] = replace(repo.drafts[first], status=APPROVED)
@@ -665,9 +663,87 @@ def test_the_other_piece_does_not_keep_the_approval_lines(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = screen._state(monkeypatch)
-    state.approve_waits_final = state.approve_trimmed = True
+    state.approve_ai_parts = state.approve_trimmed = True
     monkeypatch.setattr(CreativeState, "_fill_edit_fields", lambda _s: None)
     other = screen._final_vm(str(UUID(int=42)), "draft")
     other.variants, other.image_texts = (), ()
     CreativeState._apply_detail(state, other)
-    assert not state.approve_waits_final and not state.approve_trimmed
+    assert not state.approve_ai_parts and not state.approve_trimmed
+
+
+# -- the sentence before approving (founder, 2026-12-24) ----------------------------------
+
+
+def test_the_card_puts_the_ai_parts_sentence_over_the_other_two() -> None:
+    rendered = str(creative_pages._decision_bar())
+    encoded = [
+        json.dumps(text)[1:-1]
+        for text in (
+            vm.APPROVE_AI_PARTS_NOTE,
+            "Tarda unos minutos. Cuando esté listo eliges el día",
+            "Te quedas con esta versión. Después eliges el día",
+        )
+    ]
+    assert vm.APPROVE_AI_PARTS_NOTE == (
+        "Te quedas con esta versión y preparamos el video en alta calidad. Puede estar en "
+        "unos minutos o mañana temprano. Antes de que salga, lo miras y lo confirmas."
+    )
+    at = [rendered.index(text) for text in encoded]
+    assert rendered.index("approve_ai_parts") < at[0] < at[1] < at[2]
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_a_clip_with_ai_parts_gets_the_new_sentence(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    clip = Parts(monkeypatch, count)
+    assert provider.clip_approval_facts(TENANT_ID, clip.clip).ai_parts
+
+
+def test_a_clip_with_only_scenes_keeps_the_sentence_it_had(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = back._world()
+    made = back._made_scene_clip(world)
+    _wire(monkeypatch, world.content, world.repo, SimpleNamespace(parts_of=lambda **_kw: ()))
+    assert not provider.clip_approval_facts(TENANT_ID, made.clip_id).ai_parts
+    # and its own video has no vista previa: the plain «Después eliges…»
+    params = [item.params for item in world.repo.media[made.clip_id]]
+    assert draft_summary(params)[0] == ""
+
+
+def test_any_other_video_keeps_its_sentence(monkeypatch: pytest.MonkeyPatch) -> None:
+    piece = SimpleNamespace(status=GENERATED, brief_id=uuid4())
+    repo = SimpleNamespace(get_draft=lambda **_kw: piece)
+    _wire(monkeypatch, None, repo, SimpleNamespace(parts_of=lambda **_kw: ()))
+    assert not provider.clip_approval_facts(TENANT_ID, uuid4()).ai_parts
+    assert draft_summary([{"draft": back._draft()}])[0] == vm.VIDEO_DRAFT
+
+
+def test_a_previous_version_that_can_be_approved_gets_it_too(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = Parts(monkeypatch)
+    record = clip.world.repo.drafts[clip.clip]
+    monkeypatch.setattr(provider, "_version_brief_id", lambda *_a: record.brief_id)
+    piece, version = str(clip.clip), uuid4()
+
+    class _State:
+        draft = SimpleNamespace(draft_id=piece, kind="clip", can_approve=True)
+        approve_videos_text, approve_videos_short = "", False
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        def _moved_on(self, _draft_id: UUID) -> bool:
+            return False
+
+    monkeypatch.setattr(creative_state, "approval_videos", lambda *_a: None)
+    state = _State()
+    asyncio.run(
+        CreativeState._load_approval_videos(state, TENANT_ID, clip.clip, version)  # type: ignore[arg-type]
+    )
+    assert state.approve_ai_parts and not state.approve_trimmed

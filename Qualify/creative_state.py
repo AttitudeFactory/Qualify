@@ -20396,7 +20396,7 @@ class CreativeState(StyleGate, rx.State):
             self._edit_revision = None
             self.image_text_position = -1
             self.image_text_saving = False
-            self.approve_waits_final = self.approve_trimmed = False  # the other piece's
+            self.approve_ai_parts = self.approve_trimmed = False  # the other piece's
         elif not self.image_text_saving and all(
             s.position != self.image_text_position for s in vm.image_texts
         ):
@@ -21110,9 +21110,9 @@ class CreativeState(StyleGate, rx.State):
     #: (b)): «Al aprobar usas 10 de tus 40 segundos de video del mes. Te quedarían 30.»
     approve_videos_text: str = ""
     approve_videos_short: bool = False
-    #: A Clip with AI children «Por aprobar»: approving it starts their finals, and a
+    #: A Clip that can be approved: it plays AI parts whose finals approving starts, and a
     #: trimmed AI part is still charged whole (`clip_approval_facts`).
-    approve_waits_final: bool = False
+    approve_ai_parts: bool = False
     approve_trimmed: bool = False
 
     async def _load_approval_videos(
@@ -21145,7 +21145,7 @@ class CreativeState(StyleGate, rx.State):
         async with self:
             if self._moved_on(draft_id):
                 return
-            self.approve_waits_final, self.approve_trimmed = facts.waits_final, facts.trimmed
+            self.approve_ai_parts, self.approve_trimmed = facts.ai_parts, facts.trimmed
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
                 return

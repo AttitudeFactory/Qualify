@@ -2088,6 +2088,7 @@ __all__ = [
     "videos_short_text",
     "previews_short_text",
     "previews_left_label",
+    "APPROVE_AI_PARTS_NOTE",
     "APPROVE_TRIMMED_NOTE",
     "approval_videos_notice",
     "draft_expiry_text",
@@ -2782,6 +2783,14 @@ def video_seconds_use_notice(seconds: int, seconds_left: int, seconds_quota: int
 
 #: Next to that line, when an AI part of the Clip plays less than its whole file.
 APPROVE_TRIMMED_NOTE = "Cuentan los segundos completos de cada parte, aunque la hayas recortado."
+
+
+#: The approval card of a Clip with AI parts (founder, 2026-12-24): their finals take
+#: minutes or wait for the night.
+APPROVE_AI_PARTS_NOTE = (
+    "Te quedas con esta versión y preparamos el video en alta calidad. Puede estar en unos "
+    "minutos o mañana temprano. Antes de que salga, lo miras y lo confirmas."
+)
 
 
 def approval_videos_notice(videos: int, videos_left: int, video_quota: int) -> str:

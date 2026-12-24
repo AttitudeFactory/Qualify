@@ -30,6 +30,7 @@ from .creative_state import (
 from .creative_vm import (
     AI_LABEL_HINT,
     ANOTHER_VERSION_TITLE,
+    APPROVE_AI_PARTS_NOTE,
     APPROVE_TRIMMED_NOTE,
     BEST_IDEA_HINT,
     BEST_IDEA_MARK,
@@ -3356,12 +3357,16 @@ def _decision_bar_or_nothing() -> rx.Component:
                     icon="circle-check",
                     title=CreativeState.approve_label,
                     text=rx.cond(
-                        (draft.video_draft.state == VIDEO_DRAFT)
-                        | CreativeState.approve_waits_final,
-                        "Te quedas con esta versión y preparamos el video en alta "
-                        "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
-                        "hora en que sale.",
-                        "Te quedas con esta versión. Después eliges el día y la hora en que sale.",
+                        CreativeState.approve_ai_parts,
+                        APPROVE_AI_PARTS_NOTE,
+                        rx.cond(
+                            draft.video_draft.state == VIDEO_DRAFT,
+                            "Te quedas con esta versión y preparamos el video en alta "
+                            "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
+                            "hora en que sale.",
+                            "Te quedas con esta versión. Después eliges el día y la hora en que "
+                            "sale.",
+                        ),
                     ),
                     button=rx.vstack(
                         # founder 2026-10-24: what approving uses of the month's videos —
