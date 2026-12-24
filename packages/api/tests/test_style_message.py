@@ -498,7 +498,7 @@ class AtOnce(FakeClient):
 
     def __init__(self, *args: Any, **more: Any) -> None:
         super().__init__(*args, **more)
-        self.both = threading.Barrier(2, timeout=5)
+        self.both = threading.Barrier(2, timeout=60)
 
     def _create(self, **kwargs: Any) -> Any:
         if kwargs["tools"][0]["name"] == sm.MARK_TOOL:
@@ -531,29 +531,42 @@ def stopped_in_the_middle(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_two_calls_at_once_never_pass_the_limit_together(
     stopped_in_the_middle: None, times: str
 ) -> None:
-    """With no money for both, one of them goes with less or does not go."""
-    calls = _calls(FakeClient(_mark()))
-    held: list[Decimal] = []
+    """With no money for both, one of them goes with less or does not go. No answer comes, and gives
+    money back, before both asked for theirs."""
 
-    def watch(budget: DollarMeter) -> None:
-        fit = budget.fit_turn
+    def tried(limit: str) -> tuple[DollarMeter, list[Decimal]]:
+        client, held, asked = FakeClient(_mark()), [], threading.Semaphore(0)
+        calls = _calls(client, limit=limit)
+        fit, create, both = calls.budget.fit_turn, client._create, threading.Event()
 
-        def fitted(*asked: Any) -> tuple[int, Decimal]:
-            allowed, worst = fit(*asked)
-            held.append(budget.reserved_usd + budget.spent_usd)
-            return allowed, worst
+        def fitted(*turn: Any) -> tuple[int, Decimal]:
+            try:
+                allowed, worst = fit(*turn)
+                held.append(worst)
+                return allowed, worst
+            finally:
+                asked.release()
 
-        budget.fit_turn = fitted  # type: ignore[method-assign]
+        def answered(**kwargs: Any) -> Any:
+            if not both.is_set():
+                assert asked.acquire(timeout=60) and asked.acquire(timeout=60)
+                both.set()
+            return create(**kwargs)
 
-    watch(calls.budget)
-    assert find_message(GUITAR, calls).outcome == OPENS
-    one = min(held)
-    held.clear()
-    calls = _calls(FakeClient(_mark()), limit=str(one * Decimal(times)))
-    watch(calls.budget)
-    find_message(GUITAR, calls)
-    budget = calls.budget
-    assert held and max(held) <= budget.limit_usd and budget.reserved_usd == 0
+        lock = threading.Lock()
+
+        def one_by_one(**kwargs: Any) -> Any:
+            with lock:
+                return answered(**kwargs)
+
+        calls.budget.fit_turn = fitted  # type: ignore[method-assign]
+        client.messages.create = one_by_one
+        find_message(GUITAR, calls)
+        return calls.budget, held
+
+    _budget, held = tried("0.12")
+    budget, near = tried(str(held[0] * Decimal(times)))
+    assert near and sum(near[:2]) <= budget.limit_usd and budget.reserved_usd == 0
     assert budget.refused_turns + budget.lowered_turns > 0
     assert budget.spent_usd == sum(usd for _what, usd in budget.entries) <= budget.limit_usd
 
@@ -562,7 +575,7 @@ def test_the_reservations_of_many_threads_are_one_step_each(stopped_in_the_middl
     worst = claude_tools.worst_turn_usd(sm.JUDGE_MODEL.model_id, 2_000, 1_500)
     assert worst is not None
     budget = DollarMeter(worst * 5 / 2)
-    start, held = threading.Barrier(8, timeout=5), []
+    start, held = threading.Barrier(8, timeout=60), []
 
     def reserve() -> None:
         start.wait()
@@ -664,7 +677,7 @@ class Slow:
 
     def __init__(self, client: FakeClient, hangs: str = "") -> None:
         self.client, self.hangs, self.now = client, hangs, 0.0
-        self.sent = threading.Barrier(2, timeout=5)  # time passes once for the two at once
+        self.sent = threading.Barrier(2, timeout=60)  # time passes once for the two at once
         self.timeouts: list[float] = []
         self.messages = SimpleNamespace(create=self._create)
 

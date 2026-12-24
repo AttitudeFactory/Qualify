@@ -2842,10 +2842,12 @@ def _write(
             return settled(answer)
         before, words = _copied(answer), dict(refused)
         answer = settled(answer)
-        lost = _untold(answer.offer, rules) in (FACT_LOST, FACT_LOST_ALONE)
-        if lost or any(draws(one) for one in (answer, *answers)):
+        untold = _untold(answer.offer, rules)
+        if untold in (FACT_LOST, FACT_LOST_ALONE):
             return answer
-        # without the sentence no title is left: the piece is what it was before this step
+        if not untold and any(draws(one) for one in (answer, *answers)):
+            return answer
+        # without the sentence no piece is left: it is what it was before this step
         assert decided is not None
         decided = undone(decided)
         refused.clear()
