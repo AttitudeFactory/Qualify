@@ -10,6 +10,8 @@ Run `just --list` for the live recipe list; the notes below are what the list do
 **Workers that act for real** (`calendar-tick`, `whatsapp-tick`, `conversations-tick` and their `*-worker` loops) publish or send through the real Meta/WhatsApp APIs. Locally always pass `--tenant <uuid>`, never `--all-tenants`: the dev database holds dozens of test tenants.
 Even a scoped `calendar-tick --tenant <uuid>` READS Graph since m-25019220 (it fills missing Instagram permalinks of published attempts, up to 50 reads/hour per connection): with real credentials in the local database those are real Meta calls on the account's budget.
 
+**Safe mode** (m-25398451): `QUALIFY_ENV_FILE=dev/safe.env uv run --no-sync reflex run` starts the app so it cannot publish, send or spend. Reflex then loads that versioned file instead of `.env` (no key of `.env` reaches the process), with override, so its lines also beat the shell; the database stays whatever the shell says (localhost by default). Stored connection tokens do not decrypt. It covers the Reflex app only: CLI workers still call `load_dotenv(".env")` and pick up the names the file does not list. A new credential variable goes into `dev/safe.env` (`test_safe_env.py`).
+
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 
 ### Commands
