@@ -58,15 +58,20 @@ relevant part before acting; this skill holds the rules around it.
 10. **Health review every 4 h:** read-only (`deploy-status`, `deploy-logs`, the last deploy runs);
    anything wrong is alerted to the founder. No remediation without asking.
 
-## One-off commands over ssh
+## Read-only diagnosis over ssh
 
-This grants no permission: rules 1 and 2 still hold, and anything that writes to production needs
-the founder's yes for that step. Traps of `ssh qualify-prod 'bash -s' <<'EOF'`:
+This grants no permission: rules 1 and 2 still hold, and any write needs the founder's yes. To
+read, use `qdc`, compose bound to the live release (`deploy/claude-server.md`), for example
+`qdc exec -T postgres psql -U qualify_owner qualify -c '<SELECT …>'`. Traps of
+`ssh qualify-prod 'bash -s' <<'EOF'`:
 
-- Give every `docker compose exec -T …` a **`</dev/null`**, or it swallows the rest of the heredoc
-  and the later commands silently never run.
-- Wrap a long remote command in `timeout -k 5 <secs>`, run Python with `-u`, and do not pipe it
-  through `tail`: a hung command then shows no output at all.
+- An `exec` that does not read its own stdin needs **`</dev/null`**, or it swallows the rest of the
+  heredoc and the later commands silently never run. Not for `psql` or `pg_restore` fed by a
+  heredoc or a dump: they would get nothing.
+- Do not pipe a long command through `tail`: if it hangs you see no output at all. Run Python with
+  `-u`.
+- A `timeout`, local or remote, ends the client and does not prove the process in the container
+  stopped: check before running it again.
 - In a local zsh loop do not name a variable `status` (read-only).
 
 ## Infrastructure watchdog (m-25377742)
