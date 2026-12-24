@@ -66,6 +66,7 @@ from .creators_page import creators_index
 from .creators_state import CreatorsCompareState, CreatorSheetState, CreatorsState
 from .data_post_page import data_post_index
 from .data_post_vm import DATA as DATA_POSTS
+from .event_metrics import install as install_event_metrics
 from .final_review_state import FinalReviewState
 from .gallery_state import GalleryState
 from .home_page import home_index
@@ -141,6 +142,9 @@ install_state_keepalive()
 # m-25384399: a tab that comes back before the server noticed it left (Atrás while loading,
 # a change of network) keeps its session instead of being taken for a duplicate.
 install_tab_relink()
+# m-25398459: time and bytes per event. Before `rx.App` is built: it keeps the socket's
+# serializer it finds. Nothing is touched unless QUALIFY_RUNTIME_METRICS is on.
+install_event_metrics()
 
 
 # R2-only media for the draft screen (`r2_media.py`), on the same backend FastAPI app the
