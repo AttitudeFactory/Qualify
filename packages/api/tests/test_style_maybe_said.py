@@ -256,25 +256,21 @@ def test_an_offer_left_out_goes_on_missing_until_the_owner_adds_it(monkeypatch) 
     assert still_missing(left, after, before) == []
 
 
-@pytest.mark.parametrize(
-    ("said", "there"),
-    [
-        ("Entregamos tu cuadro en 24 horas", "Tu cuadro se entrega en un día"),
-        ("Entregamos tu cuadro en un día", "Tu cuadro se entrega en 24 horas"),
-        ("Tu cuadro enmarcado en 60 minutos", "Tu cuadro en una hora"),
-        ("Tu cuadro enmarcado en una hora", "Tu cuadro en 60 minutos"),
-        ("Recibimos cuadros hasta las 12", "Recibimos cuadros hasta el mediodía"),
-        ("Recibimos cuadros de 8 a 12", "Recibimos cuadros de 8 a mediodía"),
-        ("Recibimos cuadros hasta el mediodía", "Recibimos cuadros hasta las 12"),
-    ],
-)
-def test_the_same_said_two_ways_is_only_to_check(said: str, there: str) -> None:
-    entry = {"text": said, "fits": False, "todays": True}
-    assert as_known(entry, [there]).get("maybe") is True
-
-
 def test_an_offer_or_a_warning_with_a_span_is_still_missing() -> None:
     offer = {"text": "Envío gratis en 24 horas", "fits": False, "todays": True}
     warns = {"text": "No dejar al sol más de 24 horas", "warning": True, "todays": True}
     for entry in (offer, warns):
         assert "maybe" not in as_known(entry, ["Faroles listos en un día"])
+
+
+@pytest.mark.parametrize(
+    ("said", "there"),
+    [
+        ("Faroles a $20.000 este mes", "Faroles que alegran tu día"),
+        ("Almuerzo a $18.000", "Te esperamos al mediodía"),
+    ],
+)
+def test_a_price_that_is_not_there_is_told_as_missing(said: str, there: str) -> None:
+    one = as_known({"text": said, "fits": False, "todays": True}, [there])
+    [note] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: [one]})])
+    assert "maybe" not in one and note.startswith("No pusimos en la imagen")

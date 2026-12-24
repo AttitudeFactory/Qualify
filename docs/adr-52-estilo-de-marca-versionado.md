@@ -767,7 +767,8 @@ lo que sigue es *(nuestro)*.
   advertencia (sale entera o no sale) y cualquier otra frase de la que no hay ninguna palabra. Al cambiar un texto de la
   imagen se mira otra vez. `nothing_to_tell` ya no dice que «no encontramos nada», sino que no supimos qué mensaje quería.
   Dos recuadros no piden revisar lo mismo: si uno ya lo pide, el del motivo solo dice cómo crear otra.
-  **Límites:** una advertencia dicha solo con sinónimos, sin una palabra en común, se da por ausente; las publicaciones
+  **Límites:** una advertencia dicha solo con sinónimos, sin una palabra en común, se da por ausente; un lapso dicho en
+  otra unidad («24 horas» por «un día») también se da por ausente; las publicaciones
   guardadas antes conservan su aviso; y el de los días de la imagen (m-25397970), que también sale sin estilo activo, no
   cambia.
 - **Avisos.** Si salió sin el estilo, la página de la publicación, el resultado de «Crear publicación»

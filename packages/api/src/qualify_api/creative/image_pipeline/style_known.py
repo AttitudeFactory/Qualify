@@ -52,12 +52,11 @@ _YEAR = re.compile(r"(?<=\d[/-])20\d\d\b")
 #: a figure said in a way that is not compared: «a mitad de precio», «la segunda», «una docena»
 _LOOSE = re.compile(
     r"\b(?:mitad|medi[oa]s?|cuart[oa]s?|docenas?|doble|triple|duplica\w*|par|pareja|trio"
-    r"|primer[oa]?|segund[oa]|tercer[oa]?|ambos|ambas|mediodia)\b"
+    r"|primer[oa]?|segund[oa]|tercer[oa]?|ambos|ambas)\b"
 )
-#: a span, that another text may say in another unit: «cada 7 días», «cada semana»
-_SPAN = re.compile(
-    r"\b(?:(dia|hora|ano)s?|(semana|quincena|mensual|anual)\w*|(min)(?:uto)?s?|(mes)(?:es)?)\b"
-)
+#: days or hours said as another span: «cada 7 días», «cada semana»
+_DAYS = re.compile(r"\b(?:dias|horas|meses)\b")
+_SPAN = re.compile(r"\b(?:semana\w*|quincena\w*|mes|mensual\w*|ano|anual\w*|todo el dia)\b")
 _HOUR = re.compile(
     r"\blas? (\d{1,2})\b|\b(\d{1,2})(?=(?:[:.]\d\d)? ?(?:[ap]\. ?m|[ap]m\b|h\b|hs\b|horas\b"
     r"|de la (?:manana|tarde|noche)))|\b(\d{1,2})(?=:\d\d)"
@@ -121,7 +120,7 @@ def lacks_a_figure(said: str, there: str, whole: str = "") -> bool:
     mine, texts = _YEAR.sub("", normalise(said)), normalise(there)
     if set(_LOOSE.findall(texts)) - set(_LOOSE.findall(normalise(f"{said} {whole}"))):
         return False
-    if (unit := set(_SPAN.findall(mine))) and set(_SPAN.findall(texts)) - unit:
+    if _DAYS.search(mine) and set(_SPAN.findall(texts)) - set(_SPAN.findall(mine)):
         return False
     digits = re.sub(r"\D", "", texts)
     for run in _PHONE.findall(mine):
