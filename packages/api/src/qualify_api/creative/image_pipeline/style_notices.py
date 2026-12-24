@@ -119,8 +119,9 @@ SENTENCE_IN_LINES_TEXT = (
     "un solo renglón."
 )
 _WHICH_PART = "no supimos qué mensaje querías para tus clientes"
+_CHECK_WHAT_MATTERS = "Revisa que la imagen diga lo importante antes de usarla. "
 NOTHING_TO_TELL_TEXT = (
-    f"{_WITHOUT}: {_WHICH_PART}. Revisa que la imagen diga lo importante antes de usarla. La "
+    f"{_WITHOUT}: {_WHICH_PART}. {_CHECK_WHAT_MATTERS}La "
     "próxima vez escribe el mensaje para ellos en una frase aparte."
 )
 #: The same when it is told beside it what of theirs the image does not have, or may not.
@@ -147,6 +148,10 @@ KEPT_CUTOUT_STEP = (
     "En Galería toca «Ver foto sin fondo», luego «Dejar de usarla», y pide otra versión."
 )
 KEPT_PHOTO_STEP = "Puedes seguir con ella."
+#: The one before may print only a part too: it is not recommended without looking.
+KEPT_FACT_STEP = (
+    "Revisa que esta lo diga completo, o crea otra con ese mensaje en una frase aparte."
+)
 KEPT_NAME_AND_WARNING_STEP = (
     "En Galería acorta la advertencia o cambia el nombre, y pide otra versión."
 )
@@ -162,7 +167,9 @@ _KEPT_REASONS = {
     "warning_in_scene": _WARNING_IN_SCENE,
     "sentence_in_lines": _IN_LINES,
     "nothing_to_tell": _WHICH_PART,
-    "fact_in_scene": _FACT_IN_SCENE,
+    "fact_in_scene": (
+        "con el estilo de tu marca no iba a salir completo lo que escribiste para tus clientes"
+    ),
     "name_and_warning": _NAME_AND_WARNING,
 }
 _GONE_REASONS = {
@@ -222,7 +229,13 @@ def fallback_text(params: Mapping[str, Any] | None, caption: Collection[str] = (
             text = text.replace(end, beside)
     # one that is told only for its «no» is for us, as both models say
     mine = (e for e in missing if e.get("text") and not (e.get("product") or e.get("for_us")))
-    return WHICH_PART_TEXT if text == NOTHING_TO_TELL_TEXT and any(mine) else text
+    if text != NOTHING_TO_TELL_TEXT:
+        return text
+    if any(mine):
+        return WHICH_PART_TEXT
+    # another notice already quotes what to look for
+    quoted = any(entry.get("for_us") or entry.get("maybe") for entry in missing)
+    return text.replace(_CHECK_WHAT_MATTERS, "") if quoted else text
 
 
 def _is_for_us(entry: Mapping[str, Any]) -> bool:
@@ -872,6 +885,8 @@ def kept_step(cause: str) -> str:
     if not cause.startswith(STYLE_CAUSE):
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
+    if code == "fact_in_scene":
+        return KEPT_FACT_STEP
     # the same words would end the same: trying again is not offered
     if code in _KEPT_REASONS and code != "name_and_warning":
         return KEPT_PHOTO_STEP

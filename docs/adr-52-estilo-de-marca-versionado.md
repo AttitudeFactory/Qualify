@@ -690,9 +690,12 @@ lo que sigue es *(nuestro)*.
   se cita si la imagen de siempre no lo dice. No hay ninguna llamada nueva ni cambia ningún encargo a los modelos.
 - **Otra versión se detiene antes de pagar, o sale** (m-25042550, 2026-12-24; `style_run._told_in_part`). Lo que cada
   frase del dueño es se sabe con la respuesta de los textos, después de pagar la foto. En otra versión de una pieza con
-  estilo se leen antes las etiquetas guardadas de la versión anterior, sin ningún cobro: si con esas mismas palabras el
+  estilo se leen antes las etiquetas guardadas de la versión anterior, antes de pagar la foto y los textos de la imagen
+  (el texto de la publicación ya se escribió, y ese sí tiene costo): si con esas mismas palabras el
   estilo diría solo una parte, se mantiene la versión anterior y el aviso dice por qué. Si no hay etiquetas guardadas, o
   el dueño cambió su idea, la versión nueva sale con el estilo, como antes de esta regla: ya pagada, no se descarta.
+  Si por eso puede imprimir solo una parte de un encargo, un aviso cita la frase entera y pide revisar que la imagen la
+  diga completa.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
   mi foto»), el código corta cada frase por «, », «; », « · » y «, y », y los dos modelos etiquetan cada parte como

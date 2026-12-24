@@ -66,6 +66,31 @@ _GIVES = re.compile(
     r"\b(?:regal\w+|obsequi\w*|(?:no|sin) (?:pag|cobr)\w*|la casa|menos|mitad|doble|bonific\w*"
     r"|gan(?:a|as|ate)|(?:llev|pag)\w+ (?:\d|un[oa]?\b|dos|tres)|inclu\w+)"
 )
+#: one span or hour said two ways, each with its figure: «24 horas» and «un día»
+_EQUAL = (
+    (
+        (re.compile(r"\b(?:24|veinticuatro) ?(?:horas|hs|h)\b"), {24}),
+        (re.compile(r"\b(?:un|1) dia\b"), {1}),
+    ),
+    (
+        (re.compile(r"\b(?:60|sesenta) min\w*"), {60}),
+        (re.compile(r"\b(?:una|1) hora\b"), {1}),
+    ),
+    (
+        (re.compile(r"\b(?:a|las) (?:12|doce)\b(?![.,:]?\d)"), {12}),
+        (re.compile(r"\bmedio ?dia\b"), set()),
+    ),
+)
+
+
+def _said_otherwise(mine: str, texts: str) -> set[int] | None:
+    """The figures of theirs that the texts say in another way (`_EQUAL`); None without any."""
+    found: set[int] | None = None
+    for pair in _EQUAL:
+        for (said, figures), (there, _) in (pair, pair[::-1]):
+            if said.search(mine) and there.search(texts):
+                found = (found or set()) | figures
+    return found
 
 
 def _figures(text: str, *, theirs: bool) -> set[int]:
@@ -126,7 +151,7 @@ def lacks_a_figure(said: str, there: str, whole: str = "") -> bool:
     for run in _PHONE.findall(mine):
         if re.sub(r"\D", "", run) in digits:
             mine = mine.replace(run, " ")
-    printed = _figures(texts, theirs=False) | {0}
+    printed = _figures(texts, theirs=False) | {0} | (_said_otherwise(mine, texts) or set())
     printed |= {i + 1 for i, month in enumerate(_MONTHS) if re.search(rf"\b{month}\b", texts)}
     hours, shown = _hours(mine), _hours(texts)
     return any(
@@ -184,6 +209,8 @@ def as_known(
     theirs = entry.get("mixed") != "" or entry.get("image")
     if theirs and lacks_a_figure(said, there, str(entry["text"])):
         return one
+    if _said_otherwise(normalise(said), normalise(there)) is not None:
+        return one | {"maybe": True}
     shared = _shared(said, there, " ".join(about))
     if _gives(said):
         sure = not (_gives(there) or _GIVES.search(normalise(there))) or (proven and not shared)

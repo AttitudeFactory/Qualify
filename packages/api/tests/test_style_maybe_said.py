@@ -254,3 +254,25 @@ def test_an_offer_left_out_goes_on_missing_until_the_owner_adds_it(monkeypatch) 
     assert still_missing(left, after, before) == left
     after["product"]["description"] = [offer]
     assert still_missing(left, after, before) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "there"),
+    [
+        ("Entregamos tu cuadro en 24 horas", "Tu cuadro se entrega en un día"),
+        ("Entregamos tu cuadro en un día", "Tu cuadro se entrega en 24 horas"),
+        ("Tu cuadro enmarcado en 60 minutos", "Tu cuadro en una hora"),
+        ("Tu cuadro enmarcado en una hora", "Tu cuadro en 60 minutos"),
+        ("Recibimos cuadros hasta las 12", "Recibimos cuadros hasta el mediodía"),
+        ("Recibimos cuadros de 8 a 12", "Recibimos cuadros de 8 a mediodía"),
+        ("Recibimos cuadros hasta el mediodía", "Recibimos cuadros hasta las 12"),
+    ],
+)
+def test_the_same_said_two_ways_is_only_to_check(said: str, there: str) -> None:
+    entry = {"text": said, "fits": False, "todays": True}
+    assert as_known(entry, [there]).get("maybe") is True
+
+
+def test_another_figure_is_still_missing() -> None:
+    entry = {"text": "Entregamos 3 cuadros en 24 horas", "fits": False, "todays": True}
+    assert "maybe" not in as_known(entry, ["Tus cuadros en un día"])

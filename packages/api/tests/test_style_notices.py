@@ -147,7 +147,7 @@ def test_a_piece_with_nothing_of_theirs_says_why() -> None:
     assert notices.fallback_text(_params(code)) == text
     assert _detail(_params(code)).warnings == (DraftWarning(f"brand_style:{code}", text),)
     assert notices.kept_reason(code, "") == (
-        "con ese estilo no iba a salir completo lo que escribiste para tus clientes"
+        "con el estilo de tu marca no iba a salir completo lo que escribiste para tus clientes"
     )
 
 
@@ -870,3 +870,17 @@ def test_when_nobody_knows_the_fact_it_is_the_whole_sentence() -> None:
     media = [SimpleNamespace(params={"layer_left_out": [{**NUTS, "mixed": ""}]})]
     assert notices.left_out_notices(media, ["Con trazas de nuez"])
     assert notices.left_out_notices(media, [NUTS["text"]]) == ()
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"text": "No pongas sombras", "for_us": True, "fits": False},
+        {"text": "No mojar", "product": True, "maybe": True, "fits": False},
+    ],
+)
+def test_nothing_to_tell_does_not_ask_twice_to_look(entry: dict) -> None:
+    params = {**_params(style_run.NOTHING_TO_TELL), notices.LEFT_OUT_PARAM: [entry]}
+    text = notices.fallback_text(params)
+    assert "lo importante" not in text
+    assert text.endswith("La próxima vez escribe el mensaje para ellos en una frase aparte.")

@@ -188,10 +188,13 @@ def test_it_never_says_that_nothing_was_found_beside_what_it_quotes() -> None:
 def test_with_nothing_for_a_customer_the_first_notice_is_the_same() -> None:
     left = _left("Que se vea elegante.", _all("app"), ["Ven a vernos"])
     assert left == [] and _notices(left) == [NOTHING_TO_TELL_TEXT]
-    # nor with what is quoted only for its «no»
+    # with what is quoted for its «no», that notice already says what to look for
     left = _left("No pongas flores rojas.", _all("app"), ["Ven a vernos"])
     first, note = _notices(left)
-    assert first == NOTHING_TO_TELL_TEXT and note.startswith("Tomamos esta frase")
+    assert first == NOTHING_TO_TELL_TEXT.replace(
+        "Revisa que la imagen diga lo importante antes de usarla. ", ""
+    )
+    assert note.startswith("Tomamos esta frase")
 
 
 def test_another_reason_is_never_changed() -> None:

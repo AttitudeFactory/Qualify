@@ -190,7 +190,13 @@ def test_another_version_that_would_be_cut_costs_nothing_and_the_one_before_stay
     assert outcome.media == () and outcome.cause == "brand_style:fact_in_scene"
     assert outcome.usage == () and scene.vendor.requests == [] and scene.claude.requests == []
     assert outcome.detail == kept_reason("fact_in_scene", "") != ""
-    assert kept_step(outcome.cause) == "Puedes seguir con ella."  # never «inténtalo de nuevo»
+    assert outcome.detail == (
+        "con el estilo de tu marca no iba a salir completo lo que escribiste para tus clientes"
+    )
+    # the one before is not recommended without looking, and never «inténtalo de nuevo»
+    assert kept_step(outcome.cause) == (
+        "Revisa que esta lo diga completo, o crea otra con ese mensaje en una frase aparte."
+    )
 
 
 @pytest.mark.parametrize("saved", [None, {}, {"units": ["of other words"], "writer": []}])
@@ -200,9 +206,35 @@ def test_without_what_was_read_before_the_new_version_comes_out(monkeypatch, sav
     scene = _again(monkeypatch, LAMPS + DEAL, _order(DEAL), saved, idea__title=title)
     outcome = scene.make(revision=2)
     assert outcome.failure is None and _missed(outcome) is None and len(outcome.media) == 1
+    assert left_out_notices(outcome.media) == (
+        f"Revisa que la imagen diga completo esto: «{LAMPS}{DEAL}». Si falta, agrégalo al texto "
+        "de la publicación con «Editar texto».",
+    )
 
 
 def test_a_new_piece_never_asks_for_what_was_read_before(monkeypatch) -> None:
     scene = _again(monkeypatch, LAMPS + DEAL, _order(DEAL), None, answers=2)
     assert _missed(scene.make()) == style_run.FACT_IN_SCENE
     assert "labels" not in scene.context.asked
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        "Muestra el letrero y di que ",
+        "Una foto con mi gente y di que ",
+        "Que salga mi letrero y avisa que ",
+    ],
+)
+def test_a_thing_to_show_is_not_an_order_that_only_writes(before: str) -> None:
+    result, _client = _written(before + DEAL, DEAL, "Los jueves|llevas 3 y pagas 2")
+    assert result.recipe is None and result.fallback_reason == CUT_FROM_AN_ORDER
+
+
+@pytest.mark.parametrize(
+    "before",
+    ["Diles a todos que ", "Informa que ", "Hola, pon que ", "Muestra el texto y di que "],
+)
+def test_who_it_is_told_to_keeps_the_style(before: str) -> None:
+    result, _client = _written(before + DEAL, DEAL, "Los jueves|llevas 3 y pagas 2")
+    assert result.recipe == "idea", result.fallback_reason

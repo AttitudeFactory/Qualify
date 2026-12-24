@@ -172,11 +172,20 @@ _ASKING = re.compile(
     r"|fotos?|imagen|imagenes|publicacion|historia|pieza|post|posteo|estado|cartel|afiche|volante"
     r"|clientes?|gente|que|se|en|el|la|lo|los|las|le|les|me|un|una|de|del|con|y|a|al|para|mi|mis"
     r"|esto|aqui|bien|grandes?|arriba|abajo|centro|favor|por|porfa"
+    r"|tod[oa]s|inform(?:a|ales?|ar|arles?|en?)|hola"
 )
 #: a photo of something: what the owner asks to say may be about that
 _A_PHOTO_OF = re.compile(
     r"\b(?:fotos?|imagen|imagenes|publicacion|historia|pieza|post|posteo|cartel|afiche)"
     r" (?:de|del) \w"
+)
+#: a thing that the photo shows, that is not the words to write: «muestra el letrero», «una foto
+#: con mi gente»
+_A_THING_SHOWN = re.compile(
+    r"\b(?:(?:muestr(?:a|ame|en?)|mostr(?:a|ar|ame)|salgan?|aparezcan?|vean?)"
+    r" (?:el|la|los|las|un|una|unos|unas|mi|mis)"
+    r"|(?:fotos?|imagen|imagenes|publicacion|historia|pieza|post|posteo|cartel|afiche) con)"
+    r" (?!(?:(?:el|la|un|una) )?(?:texto|frase|mensaje|titulo|subtitulo|encabezado|letras?)\b)\w"
 )
 #: words between quotes with nothing else
 _QUOTED = re.compile(r"[«“\"]([^«»“”\"]+)[»”\"][\s.]*")
@@ -636,7 +645,9 @@ class Group:
         rest = " ".join(_words(self.text))
         for said in self.says:
             rest = " ".join(rest.replace(" ".join(_words(said)), " ", 1).split())
-        return bool(_A_PHOTO_OF.search(rest)) or not all(map(_ASKING.fullmatch, rest.split()))
+        if _A_PHOTO_OF.search(rest) or _A_THING_SHOWN.search(rest):
+            return True
+        return not all(map(_ASKING.fullmatch, rest.split()))
 
     @property
     def tells(self) -> bool:
