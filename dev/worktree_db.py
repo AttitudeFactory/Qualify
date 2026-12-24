@@ -291,32 +291,48 @@ def _export_main(folder: Path) -> Path | None:
     return None
 
 
+def _hashes(tree: Path) -> dict[str, str]:
+    """The content of each migration file: ids are bare numbers, two branches repeat them."""
+    hashes = _testdb().migration_hashes(tree / "migrations" / "postgres")
+    return {name: value for name, value in hashes.items() if name != "env.py"}
+
+
 def _current_template(connection: Any, main: Path) -> str | None:
-    """The template, brought up to main's head. None when it holds what main does not."""
+    """The template, with main's migrations. None when it holds files main does not have."""
     name = f"{_prefix()}_template"
-    heads = sorted(_scripts(main).get_heads())
+    hashes = _hashes(main)
 
     def fill(database: str) -> None:
         _run(main, database, STEPS["migrate"])
         _run(main, database, STEPS["seed"])
-        _comment(connection, database, {"heads": heads})
+        _comment(connection, database, {"hashes": hashes})
 
     # Closed to connections except while building it: Postgres cannot copy a database in use.
     closed = "ALTER DATABASE {} ALLOW_CONNECTIONS false"
-    if not _exists(connection, name):
+    build = not _exists(connection, name)
+    upgrade = False
+    if build:
         say("Preparando primero la plantilla, con el código de main...")
-        _build(connection, name, fill)
     else:
-        stored = _read_comment(connection, name).get("heads")
-        if stored != heads:
-            if not stored or not set(stored) <= _known(main):
-                return None  # built from a newer main: left alone
-            say("Poniendo al día la plantilla con main...")
-            _sql(connection, "ALTER DATABASE {} ALLOW_CONNECTIONS true", name)
-            try:
-                fill(name)
-            finally:
-                _admin(closed, name)
+        stored = _read_comment(connection, name).get("hashes")
+        # Without hashes (an older version of this script) its content is unknown.
+        diff = _testdb().diff_migrations(stored, hashes) if stored else None
+        if diff and diff.removed:
+            return None  # built from a newer main: left alone
+        build = diff is None or bool(diff.changed)
+        upgrade = bool(diff and diff.added) and not build
+        if build:
+            say("Rehaciendo la plantilla: no coincide con las migraciones de main...")
+            _sql(connection, "DROP DATABASE {}", name)
+    if build:
+        _build(connection, name, fill)
+    elif upgrade:
+        say("Poniendo al día la plantilla con main...")
+        _sql(connection, "ALTER DATABASE {} ALLOW_CONNECTIONS true", name)
+        try:
+            fill(name)
+        finally:
+            _admin(closed, name)
     _sql(connection, closed, name)
     return name
 
@@ -326,33 +342,48 @@ def _create(connection: Any, name: str) -> None:
     template = None
     with tempfile.TemporaryDirectory(prefix="qualify-main-") as folder:
         main = _export_main(Path(folder))
-        # A branch behind main cannot use a database that already has main's changes.
-        if main and set(_scripts(main).get_heads()) <= _known(ROOT):
+        # Only for a branch that has every migration of main, with the same content.
+        if main and _hashes(main).items() <= _hashes(ROOT).items():
             template = _current_template(connection, main)
 
     def fill(database: str) -> None:
         _run(ROOT, database, STEPS["migrate"])
         if not template:
             _run(ROOT, database, STEPS["seed"])
-        _comment(connection, database, {"worktree": str(ROOT)})
+        _comment(connection, database, {"worktree": str(ROOT), "hashes": _hashes(ROOT)})
 
     _build(connection, name, fill, template)
 
 
-def _upgrade(name: str) -> None:
-    with _connect(name) as connection:
+def _upgrade(connection: Any, name: str) -> None:
+    with _connect(name) as database:
         applied: set[str] = set()
-        if connection.execute("SELECT to_regclass('alembic_version')").fetchone()[0]:
-            rows = connection.execute("SELECT version_num FROM alembic_version")
+        if database.execute("SELECT to_regclass('alembic_version')").fetchone()[0]:
+            rows = database.execute("SELECT version_num FROM alembic_version")
             applied = {row[0] for row in rows}
-    unknown = sorted(applied - _known(ROOT))
-    if unknown:
+    current = _hashes(ROOT)
+    stored = _read_comment(connection, name).get("hashes")
+    different: list[str] = []
+    if stored:
+        diff = _testdb().diff_migrations(stored, current)
+        different = [Path(file).name for file in (*diff.changed, *diff.removed)]
+    # The files first: alembic cannot even read a history with a piece missing.
+    different = different or sorted(applied - _known(ROOT))
+    if different:
         raise Refusal(
-            f"La base {name} tiene migraciones que esta rama no conoce ({', '.join(unknown)}). "
-            "¿Cambiaste de rama en esta carpeta?\n"
+            f"La base {name} se preparó con migraciones que esta rama no tiene o tiene "
+            f"distintas ({', '.join(different)}). ¿Cambiaste de rama en esta carpeta?\n"
+            "Para conservar sus datos, vuelve a la rama anterior.\n"
             "Para recrearla (se pierden sus datos): `just worktree-db --recrear`"
         )
-    _run(ROOT, name, STEPS["migrate"])
+    try:
+        _run(ROOT, name, STEPS["migrate"])
+    except Refusal as refusal:
+        raise Refusal(
+            f"{refusal}\nCorrige el error y repite el comando. Si editaste una migración que ya "
+            "estaba aplicada, recrea la base (se pierden sus datos): `just worktree-db --recrear`"
+        ) from None
+    _comment(connection, name, {"worktree": str(ROOT), "hashes": current})
 
 
 def _drop_own(connection: Any, name: str) -> None:
@@ -377,7 +408,7 @@ def ensure(recreate: bool = False) -> str:
         if recreate:
             _drop_own(connection, name)
         if _exists(connection, name):
-            _upgrade(name)
+            _upgrade(connection, name)
         else:
             _create(connection, name)
     say(f"Base de datos de este worktree: {name}")
