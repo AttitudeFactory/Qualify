@@ -958,3 +958,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **«Probar las 60»:** dar la salida a `adc5ce35a3cf824e3` sobre `1977ed2fb` (comparar huellas; tope US$3; un texto equivocado confirmado por los dos lectores descarta el arreglo). Si pasa: PR 2 (texto, UX ya revisada), CI, fusión, despliegue; examen con `examen-2/ideas.json`, avisando antes.
 - **«Solo la red»:** examen con lo que hay en main; la rama del arreglo queda sin PR.
 - Luego, en los dos casos: repetir los textos en el navegador, encender (`--dry-run` primero), comprobar en producción, fusionar PR 1087 y la rama del examen, y filas en `ledger.md`.
+
+**DECISIÓN DEL FUNDADOR (2026-12-24): «Probar las 60».** El arreglo tal como está (`1977ed2fb`), hasta US$1,46. Una sola pasada; ningún ajuste después. Un texto equivocado confirmado por los dos lectores lo descarta; menos de 15 piezas abiertas, sin conclusión. Salida dada a `adc5ce35a3cf824e3`; los dos lectores a ciegas, nuevos, los lanza coordinación. A la vez, CI manual de la rama para las pruebas con base de datos.
