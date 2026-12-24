@@ -319,6 +319,32 @@ def _worktree_comments(connection: Any) -> dict[str, dict]:
     return {row[0]: _read_comment(connection, row[0]) for row in rows}
 
 
+def empty_redis(connection: Any, client: Any, name: str, number: int) -> str:
+    """Empty the Redis database `name` had, only if it is nobody else's; says what happened.
+
+    Returns emptied, noted (another database has it), connected, absent (not a worktree
+    number of this server) or failed. Never raises for Redis: something is already dropped.
+    """
+    import redis
+
+    try:
+        if not FIRST_WORKTREE_REDIS <= number < _redis_databases(client):
+            return "absent"
+        others = _worktree_comments(connection).items()
+        if any(redis_number(note) == number for other, note in others if other != name):
+            say(f"No vacié el Redis {number}: otra base lo tiene anotado.")
+            return "noted"
+        if any(str(entry.get("db")) == str(number) for entry in client.client_list()):
+            say(f"No vacié el Redis {number}: hay un programa conectado.")
+            return "connected"
+        _redis(number).flushdb()
+    except (redis.RedisError, Refusal):
+        say(f"No vacié el Redis {number}: Redis dejó de responder.")
+        return "failed"
+    say(f"Vacié el Redis {number}.")
+    return "emptied"
+
+
 def _redis_for_command(connection: Any, name: str) -> str | None:
     """The Redis of a worktree about to run something. None: the shell already chose one.
 
@@ -330,9 +356,10 @@ def _redis_for_command(connection: Any, name: str) -> str | None:
     databases = _redis_databases(client)
     if databases <= FIRST_WORKTREE_REDIS:
         say(
-            "Redis todavía no tiene una base para cada worktree: este usa la misma que la "
-            "carpeta principal. Para separarlas, corre `just up` en la carpeta principal con "
-            f"`main` al día: {main_checkout()}"
+            "Redis todavía no tiene una base para cada worktree: este worktree usa la misma "
+            "que la carpeta principal. Para separarlas, corre `just up` en la carpeta principal "
+            "con `main` al día (recrea Redis y se pierde lo que tenga guardado): "
+            f"{main_checkout()}"
         )
         return redis_url(0)
     comments = _worktree_comments(connection)
@@ -470,6 +497,11 @@ def _current_template(connection: Any, main: Path) -> str | None:
     return name
 
 
+def _owner() -> dict[str, str]:
+    """Whose a database is: the folder, and the clone its `git worktree list` belongs to."""
+    return {"worktree": str(ROOT), "checkout": str(main_checkout())}
+
+
 def _create(connection: Any, name: str) -> None:
     say(f"Creando la base de datos de este worktree ({name}); puede tardar un minuto...")
     template = None
@@ -483,7 +515,7 @@ def _create(connection: Any, name: str) -> None:
         _run(ROOT, database, STEPS["migrate"])
         if not template:
             _run(ROOT, database, STEPS["seed"])
-        _annotate(connection, database, worktree=str(ROOT), hashes=_hashes(ROOT))
+        _annotate(connection, database, hashes=_hashes(ROOT), **_owner())
 
     _build(connection, name, fill, template)
 
@@ -520,7 +552,7 @@ def _upgrade(connection: Any, name: str) -> None:
             "Para conservar sus datos, vuelve a la rama anterior.\n"
             "Para recrearla (se pierden sus datos): `just worktree-db --recrear`"
         )
-    _annotate(connection, name, worktree=str(ROOT), hashes=stored, pending=current)
+    _annotate(connection, name, hashes=stored, pending=current, **_owner())
     try:
         _run(ROOT, name, STEPS["migrate"])
     except Refusal as refusal:
@@ -528,7 +560,7 @@ def _upgrade(connection: Any, name: str) -> None:
             f"{refusal}\nCorrige el error y repite el comando. Si editaste una migración que ya "
             "estaba aplicada, recrea la base (se pierden sus datos): `just worktree-db --recrear`"
         ) from None
-    _annotate(connection, name, worktree=str(ROOT), hashes=current, pending=None)
+    _annotate(connection, name, hashes=current, pending=None, **_owner())
 
 
 def _drop_own(connection: Any, name: str) -> None:
@@ -559,14 +591,10 @@ def ensure(recreate: bool = False, running: bool = False) -> tuple[str, str | No
             number = redis_number(_read_comment(connection, name))
             # Answering before anything is dropped.
             client = None if number is None else _redis()
-            if client and number >= _redis_databases(client):
-                client = None  # this server does not have it: nothing to empty
             _drop_own(connection, name)
-            emptied = ""
-            if client:
-                _redis(number).flushdb()
-                emptied = f" y vacié su Redis (número {number})"
-            say(f"Borré la base {name} con sus datos{emptied}. La creo de nuevo.")
+            say(f"Borré la base {name} con sus datos. La creo de nuevo.")
+            if client and empty_redis(connection, client, name, number) == "noted":
+                number = None  # somebody else's too: the next run gets another one
         if _exists(connection, name):
             _upgrade(connection, name)
         else:
@@ -583,7 +611,8 @@ def ensure(recreate: bool = False, running: bool = False) -> tuple[str, str | No
                     say(lost)
                 raise
         used = datetime.now().isoformat(timespec="seconds")
-        _annotate(connection, name, used=used, **({} if number is None else {"redis": number}))
+        kept = {} if number is None else {"redis": number}
+        _annotate(connection, name, used=used, checkout=str(main_checkout()), **kept)
         url = _redis_for_command(connection, name) if running else None
     say(f"Base de este worktree lista, con las migraciones al día: {name}")
     return name, url

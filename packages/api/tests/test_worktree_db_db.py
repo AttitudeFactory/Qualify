@@ -220,6 +220,7 @@ def test_two_worktrees_starting_together_each_get_their_own_database(repo: Repo)
     assert databases[f"{repo.prefix}_template"][0] is False
     comment = repo.comment(first)
     assert comment["worktree"] == str(one.resolve())
+    assert comment["checkout"] == str(repo.main.resolve())
     assert "versions/9001_test.py" in comment["hashes"]
 
 
@@ -416,23 +417,50 @@ def test_recreating_with_redis_off_drops_nothing(repo: Repo) -> None:
     assert repo.comment(database)["used"] >= comment["used"]
 
 
+#: The real-Redis test takes its numbers from here up.
+TEST_FIRST_REDIS = 100
+
+
+def _starts_high(tree: Path) -> None:
+    """It empties what it takes and cannot see other registries: stay away from low numbers."""
+    script = tree / "dev" / "worktree_db.py"
+    text = script.read_text(encoding="utf-8")
+    real = "FIRST_WORKTREE_REDIS = 16\n"
+    assert text.count(real) == 1
+    script.write_text(
+        text.replace(real, f"FIRST_WORKTREE_REDIS = {TEST_FIRST_REDIS}\n"), encoding="utf-8"
+    )
+
+
 @pytest.fixture
-def big_redis() -> str:
+def big_redis(repo: Repo) -> Iterator[str]:
     """A throwaway server with a database per worktree. Opt in by naming it: the numbers a
     test gets are emptied, and CI's service has only 16."""
     url = os.environ.get("QUALIFY_LOCAL_REDIS_URL")
     if not url:
         pytest.skip("set QUALIFY_LOCAL_REDIS_URL to a throwaway Redis with 128 databases")
     with redis.Redis.from_url(url) as client:
-        if int(client.config_get("databases")["databases"]) <= 16:
+        if int(client.config_get("databases")["databases"]) < TEST_FIRST_REDIS + 8:
             pytest.skip("this Redis has no databases for worktrees")
-    return url.rstrip("/")
+    script = repo.main / "dev" / "worktree_db.py"
+    original = script.read_text(encoding="utf-8")
+    _starts_high(repo.main)  # the cleanup runs this copy
+    try:
+        yield url.rstrip("/")
+    finally:
+        script.write_text(original, encoding="utf-8")
 
 
 def test_each_worktree_has_a_redis_of_its_own(repo: Repo, big_redis: str) -> None:
     server = {"QUALIFY_LOCAL_REDIS_URL": big_redis}
     read = "import os; print(os.environ['QUALIFY_REDIS_URL'])"
-    one, two, three = (repo.worktree(n) for n in ("cache_a", "cache_b", "cache_c"))
+
+    def worktree(name: str) -> Path:
+        tree = repo.worktree(name)
+        _starts_high(tree)
+        return tree
+
+    one, two, three = (worktree(n) for n in ("cache_a", "cache_b", "cache_c"))
 
     def url(tree: Path) -> str:
         code, output = repo.run(tree, "--", "python", "-c", read, **server)
@@ -441,6 +469,7 @@ def test_each_worktree_has_a_redis_of_its_own(repo: Repo, big_redis: str) -> Non
 
     first, second = url(one), url(two)
     assert first != second and url(one) == first
+    assert int(first.rsplit("/", 1)[1]) >= TEST_FIRST_REDIS
     with redis.Redis.from_url(first) as a, redis.Redis.from_url(second) as b:
         a.set("only-mine", "1")
         assert b.get("only-mine") is None
@@ -451,9 +480,16 @@ def test_each_worktree_has_a_redis_of_its_own(repo: Repo, big_redis: str) -> Non
             squatter.set("unknown", "1")
             assert int(url(three).rsplit("/", 1)[1]) > following
 
+            # Connected to it: kept as it is. Then emptied, and still its own.
             code, output = repo.run(one, "--recrear", **server)
-            assert code == 0 and "vacié su Redis" in output, output
-            assert a.dbsize() == 0 and url(one) == first
+            assert code == 0 and "hay un programa conectado" in output, output
+            assert a.dbsize() == 1
+            a.connection_pool.disconnect()
+            code, output = repo.run(one, "--recrear", **server)
+            assert code == 0 and "Vacié el Redis" in output, output
+            assert a.dbsize() == 0
+            a.connection_pool.disconnect()
+            assert url(one) == first
 
             # A client connected to it keeps a dropped database's number as it is.
             repo.git("worktree", "remove", "--force", str(two))
@@ -465,7 +501,7 @@ def test_each_worktree_has_a_redis_of_its_own(repo: Repo, big_redis: str) -> Non
             b.close()
             b.connection_pool.disconnect()
 
-            four = repo.worktree("cache_d")
+            four = worktree("cache_d")
             fourth = url(four)
             with redis.Redis.from_url(fourth) as d:
                 d.set("leftover", "1")

@@ -33,9 +33,9 @@ In the main checkout `just app` never migrates or seeds (`qualify` is not only t
 
 - Assigned only when something runs (`just app`, `just worktree-db -- <command>`), as `QUALIFY_REDIS_URL`; `migrate` and `seed` work with Redis off. A `QUALIFY_REDIS_URL` set in the shell wins.
 - A Redis container created before this change still has 16: the command warns and uses db 0. `just up` in the main checkout, with `main` up to date, recreates it (its data is lost).
-- `just worktree-db --recrear` also empties this worktree's number.
+- `just worktree-db --recrear` also empties this worktree's number, unless another database notes it (a new one is assigned on the next run) or a client is connected to it (kept).
 
-**Leftover databases:** `just limpiar-bases` only lists them (size, last use, folder, Redis number, why each stays). `--borrar` asks for the typed word, needs a terminal and Redis up, and drops only the `qualify_wt_*` whose folder is gone from disk and from `git worktree list` and that have no connections; `*_test` databases are never dropped. Server for both: `QUALIFY_LOCAL_REDIS_URL` (default `redis://localhost:6379`, local only).
+**Leftover databases:** `just limpiar-bases` only lists them (size, last use, folder, Redis number, why each stays). `--borrar` asks for the typed word, needs a terminal and Redis up, and drops only the `qualify_wt_*` of this clone (the `checkout` in the comment; one without it gets it when its worktree next runs) whose folder is gone from disk and from `git worktree list` and that have no connections; `*_test` databases are never dropped. Server for both: `QUALIFY_LOCAL_REDIS_URL` (default `redis://localhost:6379`, local only).
 
 ## Reference (moved from CLAUDE.md on 2026-10-22)
 

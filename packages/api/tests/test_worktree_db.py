@@ -12,11 +12,13 @@ import os
 import shutil
 import subprocess
 import sys
+from contextlib import nullcontext
 from pathlib import Path
 from types import ModuleType
 
 import psycopg
 import pytest
+import redis
 
 ROOT = Path(__file__).resolve().parents[3]
 SCRIPT = ROOT / "dev" / "worktree_db.py"
@@ -460,6 +462,110 @@ def test_writing_the_comment_keeps_the_other_keys(
     module._annotate(None, "x", used="now", pending=None)
 
     assert written == [{"worktree": "/w", "redis": 16, "used": "now"}]
+
+
+class FlushServer(FakeRedis):
+    """Also who is connected, and what got emptied."""
+
+    def __init__(self, *, connected: tuple[int, ...] = (), broken: bool = False) -> None:
+        super().__init__(databases=64)
+        self.connected, self.broken, self.flushed = connected, broken, []
+
+    def client_list(self) -> list[dict[str, str]]:
+        return [{"db": str(number)} for number in self.connected]
+
+    def of(self, number: int) -> object:
+        server = self
+
+        class One:
+            def flushdb(self) -> None:
+                if server.broken:
+                    raise redis.ConnectionError("gone")
+                server.flushed.append(number)
+
+        return One()
+
+
+def _flushing(
+    module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    server: FlushServer,
+    comments: dict[str, dict],
+) -> None:
+    monkeypatch.setattr(module, "_redis", lambda number=0: server.of(number) if number else server)
+    monkeypatch.setattr(module, "_worktree_comments", lambda _: comments)
+
+
+@pytest.mark.parametrize(
+    ("number", "comments", "connected", "outcome"),
+    [
+        (20, {}, (), "emptied"),
+        (20, {"mine": {"redis": 20}}, (), "emptied"),
+        (20, {"other": {"redis": 20}}, (), "noted"),
+        (20, {}, (20,), "connected"),
+        (64, {}, (), "absent"),
+        (15, {}, (), "absent"),
+        (0, {}, (), "absent"),
+    ],
+)
+def test_a_redis_number_is_emptied_only_when_nobody_else_has_it(
+    module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    number: int,
+    comments: dict[str, dict],
+    connected: tuple[int, ...],
+    outcome: str,
+) -> None:
+    server = FlushServer(connected=connected)
+    _flushing(module, monkeypatch, server, comments)
+
+    assert module.empty_redis(None, server, "mine", number) == outcome
+    assert server.flushed == ([number] if outcome == "emptied" else [])
+
+
+def test_a_redis_that_fails_while_emptying_is_reported_not_raised(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    server = FlushServer(broken=True)
+    _flushing(module, monkeypatch, server, {})
+
+    assert module.empty_redis(None, server, "mine", 20) == "failed"
+    assert "No vacié el Redis 20" in capfd.readouterr().out
+
+
+@pytest.mark.parametrize(
+    ("comments", "connected", "kept", "flushed"),
+    [
+        ({}, (), 20, [20]),
+        ({"other": {"redis": 20}}, (), None, []),
+        ({}, (20,), 20, []),
+    ],
+)
+def test_recreating_keeps_the_number_only_while_it_is_its_own(
+    module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    comments: dict[str, dict],
+    connected: tuple[int, ...],
+    kept: int | None,
+    flushed: list[int],
+) -> None:
+    server = FlushServer(connected=connected)
+    _flushing(module, monkeypatch, server, comments)
+    written: dict[str, object] = {}
+    exists = iter([True, False])
+    monkeypatch.setattr(module, "_server_lock", lambda: nullcontext())
+    monkeypatch.setattr(module, "_exists", lambda *_: next(exists))
+    monkeypatch.setattr(module, "_read_comment", lambda *_: {"redis": 20})
+    monkeypatch.setattr(module, "_drop_own", lambda *_: None)
+    monkeypatch.setattr(module, "_create", lambda *_: None)
+    monkeypatch.setattr(module, "_annotate", lambda _, __, **changes: written.update(changes))
+
+    module.ensure(recreate=True)
+
+    assert server.flushed == flushed
+    assert written.get("redis") == kept
+    # Every run notes which copy of the repo the database belongs to.
+    assert written["checkout"] == str(module.main_checkout())
 
 
 def test_the_local_compose_gives_every_worktree_a_redis_database() -> None:
