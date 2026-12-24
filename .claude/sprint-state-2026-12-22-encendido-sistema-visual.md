@@ -896,3 +896,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Corriendo, pagado:** juez v3 solo, 60 respuestas (US$0,13–0,20), porque la corrección no toca los modelos. Las tres pasadas esperan. Regla añadida antes de ver resultados: una pasada sin conclusión se repite una vez; si se repite, se para.
 
 **Juez v3 solo** (CAPAESTILO-013, `d40c9fc0f`; **US$0,1378 → gasto total US$8,11**): deja pasar 0 de 60 (v2: 5). S30 pasa de 5/5 a 0/5; las otras once siguen en 0. Es un caso conocido: no dice si ahora cierra de más (eso lo dirán P09–P16 en las tres pasadas). Huellas de los pedidos a los dos modelos guardadas para comparar con el commit final.
+
+**Corrección de títulos entregada: `9c843f315`** (3.809 pruebas de estilo). El nombre exacto del producto o del negocio siempre vale; las formas de una palabra privada se rechazan. **En paralelo:** cuarta y última revisión de código (`a85517667c72fb9d1`, veredicto de la rama entera) y revisión de UX de los avisos (`a4d5c2063adf8dc24`). Si la de código sale limpia, arranca la primera pasada pagada.
