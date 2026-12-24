@@ -631,9 +631,7 @@ def test_cli_clamps_the_start_to_the_retention(
     assert report["retention_clamped"] is True
 
 
-def test_cli_never_reads_past_now(
-    cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]
-) -> None:
+def test_cli_never_reads_past_now(cli_redis: FakeRedis, capsys: pytest.CaptureFixture[str]) -> None:
     assert cli.main(["--from", "2026-12-24", "--to", "2090-01-01", "--json"]) == 0
     report = json.loads(capsys.readouterr().out)
     assert report["to"] == "2026-12-24 12:01"
