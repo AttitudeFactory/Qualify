@@ -112,6 +112,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
         return box.refusal
 
     monkeypatch.setattr(ClipMadeEditState, "get_state", get_state)
+    monkeypatch.setattr(made, "clip_add_part_read", lambda *_a: None)
     monkeypatch.setattr(made, "clip_ai_parts_read", lambda *_a: ())
     monkeypatch.setattr(made, "clip_made_parts_read", read)
     monkeypatch.setattr(made, "clip_part_action", act)

@@ -3143,6 +3143,141 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     return ClipMadeParts(tuple(parts), _previews_left(tenant_id, clip.brand_id))
 
 
+@dataclasses.dataclass(frozen=True)
+class ClipAddPart:
+    """«Agregar parte con IA» on a made Clip «Por aprobar» (m-25142982). `reason`: why it
+    is off ("" = on); `blocks`: how many the video has; `room`: whole seconds a new part may
+    last; `photos`: the product photos it may take, `(key, url)`, none on a Clip with
+    reference tracks (`on_tracks`); `all_keys` / `roles`: every photo it takes by itself;
+    `new_role`: what a photo he adds is."""
+
+    reason: str
+    on_tracks: bool
+    blocks: int
+    room: int
+    only_left: str = ""
+    photos: tuple[tuple[str, str], ...] = ()
+    chosen: tuple[str, ...] = ()
+    all_keys: tuple[str, ...] = ()
+    roles: tuple[tuple[str, str], ...] = ()
+    new_role: str = "product"
+    previews: tuple[int, int, str] | None = None
+
+
+def clip_add_part_read(tenant_id: UUID, clip_id: UUID) -> ClipAddPart | None:
+    """What «Agregar parte con IA» offers on this Clip: the server's own rule
+    (`add_part_offer`) over reads that neither lock nor write. None when it is not offered
+    (`QUALIFY_CLIP_AI_PARTS` off reads nothing) or the Clip is not «Por aprobar». Free."""
+    from qualify_api.creative.clip_ai_part_actions import ClipAiPartActions  # noqa: PLC0415
+    from qualify_api.creative.fsm import GENERATED  # noqa: PLC0415
+    from qualify_api.creative.parts import part_images, unroled_image_role  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
+
+    from . import ai_block_vm  # noqa: PLC0415
+
+    if not clip_ai_parts_on():
+        return None
+    repo = _plain_repository()
+    content = _ReadOnlyContent(production_content_service(), repo)
+    actions = ClipAiPartActions(content, parts_store=_plain_parts())
+    offer = actions.add_part_offer(tenant_id=tenant_id, clip_id=clip_id)
+    clip = None if offer is None else repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if offer is None or clip is None or clip.status != GENERATED:
+        return None
+    brief = repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
+    if brief is None:
+        return None
+    segments = [s.model_dump(mode="json") for s in brief.media.segments]
+    room = ai_block_vm.room_seconds(segments)
+    reason = offer.reason or ("" if room else ai_block_vm.FULL_SECONDS_LINE)
+    keys: tuple[str, ...] = ()
+    roles: tuple[str, ...] = ()
+    unroled = unroled_image_role(brief)
+    if not offer.on_tracks:
+        # what a «Nueva» part takes when none is chosen (`parts._child_brief`)
+        keys, roles = part_images(brief.media, "reference", unroled)
+    products = _product_keys(brief.media)
+    choices = [] if offer.on_tracks else products
+    return ClipAddPart(
+        reason=reason,
+        on_tracks=offer.on_tracks,
+        blocks=len(segments),
+        room=room,
+        only_left=ai_block_vm.only_left_line(segments),
+        photos=tuple((key, clip_part_photo_url(tenant_id, key)) for key in choices),
+        chosen=tuple(k for k in keys if k in products),
+        all_keys=keys,
+        roles=tuple(zip(keys, roles, strict=True)),
+        new_role=unroled,
+        previews=_previews_left(tenant_id, clip.brand_id),
+    )
+
+
+def clip_add_part(
+    tenant_id: UUID,
+    user_id: UUID,
+    clip_id: UUID,
+    *,
+    description: str,
+    seconds: int,
+    position: int,
+    photo_keys: tuple[str, ...] | None,
+    photo_roles: tuple[str, ...],
+    request_key: UUID,
+) -> str:
+    """«Agregar parte»: one new «Nueva» part at `position` (from 0, every block counts),
+    with a plain cut and the Clip's texts and effects moved by the server. "" when done
+    (or already done by this `request_key`), else the Spanish words of why not."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.creations import NotEnoughCreations  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.parts import (  # noqa: PLC0415
+        PartChangeRefused,
+        PartsOverBudget,
+        PartsUnavailable,
+    )
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.recipe import RecipeRefused  # noqa: PLC0415
+    from qualify_creative.schemas import VideoPartPlan  # noqa: PLC0415
+
+    from . import ai_block_vm  # noqa: PLC0415
+    from .part_progress_state import (  # noqa: PLC0415
+        GENERIC_ERROR_TEXT,
+        NOT_ENOUGH_TEXT,
+        UNKNOWN_PART_TEXT,
+    )
+
+    try:
+        _, fields = ai_block_vm.new_ai_block(
+            0, seconds=seconds, image_keys=photo_keys, description=description
+        )
+        entry = VideoPartPlan.model_validate({**fields, "clip_image_roles": photo_roles})
+        clip_ai_part_actions().add_part(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            clip_id=clip_id,
+            entry=entry,
+            position=position,
+            request_key=request_key,
+        )
+    except ClipAiPartsRefused as exc:
+        return exc.owner_message
+    except PartChangeRefused as exc:
+        return str(exc) or GENERIC_ERROR_TEXT
+    except (LocalDailyCapReached, PartsUnavailable, PartsOverBudget) as exc:
+        return exc.text
+    except NotEnoughCreations:
+        return NOT_ENOUGH_TEXT
+    except RecipeRefused:
+        return GENERIC_ERROR_TEXT
+    except UnknownDraft:
+        return UNKNOWN_PART_TEXT
+    except Exception as exc:  # noqa: BLE001 — the boundary of the tap
+        logger.warning("ai part not added (%s)", type(exc).__name__)
+        return GENERIC_ERROR_TEXT
+    return ""
+
+
 def clip_part_new_failure(tenant_id: UUID, clip_id: UUID) -> str:
     """The server's words for a part that did not come out again in the Clip's LAST new
     version ("" = none, or `QUALIFY_CLIP_AI_PARTS` off): its note is from this time when
