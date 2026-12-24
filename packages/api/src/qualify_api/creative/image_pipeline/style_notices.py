@@ -367,7 +367,7 @@ def left_out_notices(media: Iterable[Any], caption: Iterable[str] = ()) -> tuple
         _product_in_doubt([e for e in warnings if not e["text"]], told=_REMOVED in warned),
         _not_read(unread, also=also and not typed and not lines),
         *map(_said_in_part, partly),
-        _typed_left_out(typed, also=also and not lines),
+        _typed_left_out(typed, also=also and not lines, known=_is_for_them(typed, without)),
         _typed_in_lines(lines, also=also),
         _taken_for_us(orders),
     )
@@ -427,6 +427,14 @@ _LINES_IN_THE_CAPTION = (
 _APART_STEP = (
     "Agrégala al texto de la publicación con «Editar texto».",
     "Toca «{review}» y agrégala al texto de la publicación con «Editar texto».",
+)
+#: The same of what else they wrote, when it is known that it is for their customers.
+_ADD_STEPS = tuple(
+    (
+        f"Agrég{what} al texto de la publicación con «Editar texto».",
+        f"Toca «{{review}}» y agrég{what} al texto de la publicación con «Editar texto».",
+    )
+    for what in ("alo", "alo completo", "alas juntas")
 )
 #: The same when what could not be read is a description that may have a warning.
 _NOT_READ = (
@@ -616,7 +624,19 @@ def _said_in_part(entry: Mapping[str, Any]) -> str:
     return f"Escribiste: «{said}». De eso, la imagen solo dice: «{there}». {step}"
 
 
-def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
+def _is_for_them(typed: list[Mapping[str, Any]], without: tuple[str, str] | None) -> bool:
+    """Whether the notice of a piece without the style already says that the first of `typed` is for
+    their customers, so the next box does not ask it."""
+    if not typed or not without or without[0] != f"{STYLE_CAUSE}fact_in_scene":
+        return False
+    first = typed[0]
+    return bool(first.get("mixed") or first.get("each") or not asks_for_the_photo(first["text"]))
+
+
+def _typed_left_out(
+    missing: list[Mapping[str, Any]], *, also: bool = False, known: bool = False
+) -> str:
+    """`known`: it was already said that it is for their customers (`_is_for_them`)."""
     if not missing:
         return ""
     many, fit = sum(len(e.get("each") or "1") for e in missing), [e["fits"] for e in missing]
@@ -632,15 +652,18 @@ def _typed_left_out(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
         if missing[0].get("each"):
             start = start.replace("La primera: ", "Estas van juntas: ")
             then = _THEN_THE_NEXT.replace("la agregues", "las agregues")
-            step = f"{then}Si son para tus clientes, agrégalas juntas {where}."
+            add = "Agrégalas" if known else "Si son para tus clientes, agrégalas"
+            step = f"{then}{add} juntas {where}."
             return f"{start} Una sola podría confundir. {step}"
-        return f"{start} {halved}{_THEN_THE_NEXT}Si es para tus clientes, agrégala {where}."
+        add = "Agrégala" if known else "Si es para tus clientes, agrégala"
+        return f"{start} {halved}{_THEN_THE_NEXT}{add} {where}."
     what = "No pusimos en la imagen" if all(fit) or todays else "En este diseño no cabe"
     start = _also_left_out(1, said) if also else f"{what} esto que escribiste: «{said}»."
+    add = "Agrégalo" if known else "Si es para tus clientes, agrégalo"
     if missing[0].get("each"):
-        whole = f"Si es para tus clientes, agrégalo completo {where}."
+        whole = f"{add} completo {where}."
         return f"{start} Va junto: una sola parte podría confundir. {whole}"
-    return f"{start} {halved}Si es para tus clientes, agrégalo {where}."
+    return f"{start} {halved}{add} {where}."
 
 
 def _typed_in_lines(missing: list[Mapping[str, Any]], *, also: bool = False) -> str:
@@ -694,6 +717,7 @@ _STEPS = (
     _NOT_READ_STEP,
     _LINES_STEP,
     _APART_STEP,
+    *_ADD_STEPS,
     _LINES_IN_THE_IMAGE,
     _LINES_IN_THE_CAPTION,
     tuple(map(_of_this, _LINES_IN_THE_IMAGE)),

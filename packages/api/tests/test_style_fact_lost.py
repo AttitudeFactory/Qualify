@@ -19,6 +19,8 @@ from qualify_api.creative.image_pipeline.style_notices import (
     FACT_IN_SCENE_TEXT,
     FACT_NOT_HERE_TEXT,
     LEFT_OUT_PARAM,
+    STYLE_FALLBACK_PARAM,
+    before_the_review,
     fallback_text,
     left_out_notices,
     style_notice,
@@ -99,6 +101,44 @@ def test_the_notice_says_that_it_is_not_here_only_when_it_is_not(monkeypatch) ->
     for caption in ((LINEN,), (f"{OFFER[0].upper()}{OFFER[1:]}.",)):
         assert style_notice(media, caption) == (code, alone)
         assert left_out_notices(media, caption) == ()
+
+
+def test_the_quote_does_not_ask_again_who_it_is_for(monkeypatch) -> None:
+    """The notice beside it already took it as a message for their customers."""
+    media = idea_scene(monkeypatch, LINEN, _labels(), answers=2, idea__kicker="").make().media
+    assert "para tus clientes" in style_notice(media)[1]
+    [quoted] = left_out_notices(media)
+    step = "al texto de la publicación con «Editar texto»."
+    assert quoted.endswith(f"». Agrégalo {step}") and "Si es para" not in quoted
+    crear = before_the_review(quoted, "Revisar", "Otra versión", "Pedir", "Pendientes")
+    assert crear.endswith(f"». Toca «Revisar» y agrégalo {step}")
+    # with any other reason nobody said it, and it asks as before
+    params = {**media[0].params, STYLE_FALLBACK_PARAM: {"code": "no_recipe", "detail": ""}}
+    [asked] = left_out_notices([replace(media[0], params=params)])
+    assert asked.endswith(f"». Si es para tus clientes, agrégalo {step}")
+
+
+@pytest.mark.parametrize(("more", "others"), [("", False), (" Abrimos los domingos.", True)])
+def test_a_lost_warning_says_that_others_went_only_when_they_did(
+    monkeypatch, more: str, others: bool
+) -> None:
+    """A text of ours that went with it is not one of their sentences."""
+    text = f"Un frasco de miel en la mesa, no apto para bebés.{more}"
+    honey = {"linea_1": "Un frasco de miel", "linea_2": ""}
+
+    def label(clause: str, _who: str) -> dict[str, Any]:
+        if clause.startswith("Un "):
+            return a_label("escena", "Un frasco de miel")
+        return a_label("cliente" if "domingos" in clause else "advertencia")
+
+    scene = idea_scene(
+        monkeypatch, text, label, answers=3, idea__title=honey, idea__text="Ideal para tu bebé"
+    )
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    first = left_out_notices(outcome.media)[0]
+    assert "no apto para bebés" in first
+    assert ("Por eso quitamos otras frases." in first) is others, first
 
 
 def test_when_today_s_image_says_it_the_notice_is_alone(monkeypatch) -> None:

@@ -561,7 +561,8 @@ lo que sigue es *(nuestro)*.
   otras advertencias del dueño que sí se pueden imprimir. Ninguna lista de palabras sabe que «Endulza el
   tetero» es un riesgo junto a una miel que no es para bebés. Las demás frases que escribió para la pieza
   quedan fuera, contadas y citadas en los avisos. Las de la descripción del producto también quedan
-  fuera, sin citarlas ni contarlas: lo dice «Por eso quitamos otras frases.». Vuelven cuando escribe la
+  fuera, sin citarlas ni contarlas: lo dice «Por eso quitamos otras frases.». Con una advertencia que
+  escribió para la pieza, eso solo sale si quedó fuera otra frase suya, no un texto nuestro. Vuelven cuando escribe la
   advertencia de forma que quepa en la imagen; que ya esté en el texto de la publicación no cambia la
   imagen. Con producto, el título es siempre su nombre, nunca el tema: «Un bebé con miel» no puede ser el
   de una miel que no es para bebés. Sin producto ni tema de la escena no hay título: sale el diseño de siempre, sin pagar otro

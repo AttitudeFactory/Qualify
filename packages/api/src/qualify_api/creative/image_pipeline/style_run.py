@@ -1193,16 +1193,24 @@ def _params(
     removed = left_for_a_warning(dropped) or NO_FIXED_TEXTS in layer.spec
     doubts = product_doubts_left_out(plan.request, content, labels)
     if any(one.get("warning") for one in missing):  # it takes them all out: it is what is told
-        removed, doubts = removed or bool(doubts), []
+        removed = removed or bool(doubts)
+    # beside a warning that they typed, only their own sentences count, and not a text of ours that
+    # went with it: they did not write «otras frases»
+    theirs = bool(doubts) or any(
+        not (one.get("warning") or one.get("for_us") or one.get("order")) for one in missing
+    )
     missing = [
-        {**one, "removed": removed or "removed" in one} if one.get("warning") else one
+        {**one, "removed": (removed and theirs) or "removed" in one} if one.get("warning") else one
         for one in missing
     ]
     missing += [
         {"text": text, "fits": False, "product": True, "removed": removed}
         for text in product_warnings_left_out(plan.request, content, labels)
     ]
-    missing += [{"text": text, "fits": False, "product": True, "removed": False} for text in doubts]
+    if not any(one.get("warning") for one in missing):
+        missing += [
+            {"text": text, "fits": False, "product": True, "removed": False} for text in doubts
+        ]
     return {
         "printed": {"title": True, "price": bool(price and price.label)},
         "composer": compose_run.STYLE_COMPOSE_PIPELINE,
