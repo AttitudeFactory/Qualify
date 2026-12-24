@@ -439,7 +439,7 @@ ya gastó en ella antes de apagarse. Todo lo que sigue es *(nuestro)*.
   en `image_assets.params.brand_style_fallback` (`code`, `detail`, `style_version_id`), para que una
   pantalla pueda decir «Esta publicación salió sin el estilo de tu marca». `code`: `no_recipe`,
   `name_too_long`, `name_has_symbol`, `name_has_link`, `name_not_a_title`, `does_not_fit`,
-  `warning_left_out`, `nothing_to_tell`, `name_and_warning`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
+  `warning_left_out`, `warning_with_thing`, `nothing_to_tell`, `name_and_warning`, `file_missing`, `style_unreadable`, `texts_refused`, `drawing_refused`,
   `render_failed`, `failed` o `switched_off` (adenda del paso 3). Dos casos no son del estilo: con el
   servicio de render caído la pieza espera como hoy, y si el archivo no se puede guardar, falla como hoy. Una pieza que ya cayó a la de
   hoy no vuelve al estilo en otra pasada.
@@ -693,6 +693,14 @@ lo que sigue es *(nuestro)*.
   estilo se leen antes las etiquetas guardadas de la versión anterior, sin ningún cobro: si con esas mismas palabras el
   estilo diría solo una parte, se mantiene la versión anterior y el aviso dice por qué. Si no hay etiquetas guardadas, o
   el dueño cambió su idea, la versión nueva sale con el estilo, como antes de esta regla: ya pagada, no se descarta.
+- **Una advertencia que empieza por su cosa queda con el diseño de siempre** (m-25042550, 2026-12-24;
+  `warning_with_thing`, `Group.starts_with_its_thing`). Una advertencia se imprime entera, así que «Unos tarros de
+  pegante en la repisa que no se dejen al sol» salía con la descripción de la foto incluida. Si la primera palabra de una
+  advertencia escrita para la pieza, sin contar el artículo, es la cosa que marcaron los dos modelos, el estilo no la
+  imprime. También se decide antes de pagar en otra versión. **Cuesta de más:** las etiquetas no distinguen esa frase de
+  una que solo advierte («El pegante es inflamable»): de las 50 ideas corrientes del examen que salen con el estilo, lo
+  quita a 4, y las 4 imprimían su advertencia entera, correcta y sin escena. No aplica si en la idea hay algo privado. Va
+  en un cambio aparte porque el dueño del producto decide si entra.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
   mi foto»), el código corta cada frase por «, », «; », « · » y «, y », y los dos modelos etiquetan cada parte como

@@ -103,6 +103,11 @@ WARNING_IN_SCENE_TEXT = (
     f"{_WITHOUT}: {_WARNING_IN_SCENE}. Revisa que la publicación la diga antes de usarla, o crea "
     "otra con la advertencia en una frase aparte."
 )
+_WARNING_WITH_THING = "no supimos qué parte de tu frase es la advertencia"
+_BEGINS_WITH_IT = "crea otra que empiece por ella, como «No apto para niños»."
+WARNING_WITH_THING_TEXT = (
+    f"{_WITHOUT}: {_WARNING_WITH_THING}. Revisa que la publicación la diga, o {_BEGINS_WITH_IT}"
+)
 _FACT_IN_SCENE = "con ese estilo no iba a salir completo lo que escribiste para tus clientes"
 _IN_ITS_OWN = "con ese mensaje en una frase aparte."
 FACT_IN_SCENE_TEXT = (
@@ -160,6 +165,7 @@ _GONE_STEPS = {_LOGO: KEPT_LOGO_STEP, _CUTOUT: KEPT_CUTOUT_STEP, _PHOTO: KEPT_PH
 _KEPT_REASONS = {
     "warning_left_out": "tu advertencia no cabe completa en ese diseño y no quisimos cortarla",
     "warning_in_scene": _WARNING_IN_SCENE,
+    "warning_with_thing": _WARNING_WITH_THING,
     "sentence_in_lines": _IN_LINES,
     "nothing_to_tell": _WHICH_PART,
     "fact_in_scene": _FACT_IN_SCENE,
@@ -183,6 +189,10 @@ def _gone_file(detail: str) -> str:
 #: The end of a reason, and the same when the warning is told apart (`left_out_notices`): that
 #: notice says what to do about it, and it is not «así» that they may use the piece.
 _BESIDE_ITS_WARNING = (
+    (
+        f"Revisa que la publicación la diga, o {_BEGINS_WITH_IT}",
+        f"Puedes {_BEGINS_WITH_IT.replace('crea', 'crear', 1)}",
+    ),
     (" Puedes usarla así.", ""),
     ("Puedes usarla así o ", "Puedes "),
     (
@@ -249,6 +259,7 @@ def _fallback_text(params: Mapping[str, Any] | None) -> str:
         "switched_off": SWITCHED_OFF_TEXT,
         "warning_left_out": WARNING_LEFT_OUT_TEXT,
         "warning_in_scene": WARNING_IN_SCENE_TEXT,
+        "warning_with_thing": WARNING_WITH_THING_TEXT,
         "sentence_in_lines": SENTENCE_IN_LINES_TEXT,
         "fact_in_scene": FACT_IN_SCENE_TEXT,
         "nothing_to_tell": NOTHING_TO_TELL_TEXT,
@@ -663,7 +674,8 @@ def _warnings_left_out(missing: list[Mapping[str, Any]], *, why: str = "") -> st
         return f"{said} {_UNJOINED} {then}{_LINES_STEP[0]}"
     told = why == f"{STYLE_CAUSE}warning_in_scene"
     if told or ((first.get("todays") or first.get("hidden")) and "mixed" not in first):
-        step = f"{_ONLY_THEIRS} {_IN_THE_CAPTION}." if "mixed" in first else _APART_STEP[0]
+        scene = "mixed" in first or (mine and why == f"{STYLE_CAUSE}warning_with_thing")
+        step = f"{_ONLY_THEIRS} {_IN_THE_CAPTION}." if scene else _APART_STEP[0]
         return f"{said} {removed}{then}{step}"
     if mine:
         return (

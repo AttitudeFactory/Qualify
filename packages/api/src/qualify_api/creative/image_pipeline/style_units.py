@@ -183,6 +183,7 @@ _QUOTED = re.compile(r"[«“\"]([^«»“”\"]+)[»”\"][\s.]*")
 
 UNREAD = "the owner's sentences were not labelled by both models"
 CUT_FROM_AN_ORDER = "what the owner asks to say is only a part of what they wrote"
+WITH_ITS_THING = "a warning of the owner's begins with its thing, and may have the scene in it"
 MIXED = "a warning of the owner's is in the same sentence as the scene"
 IN_LINES = "it is not known how the lines of a sentence of the owner's go on one"
 NOTHING = "nothing of what the owner wrote is for a customer to read"
@@ -639,6 +640,16 @@ class Group:
         return bool(_A_PHOTO_OF.search(rest)) or not all(map(_ASKING.fullmatch, rest.split()))
 
     @property
+    def starts_with_its_thing(self) -> bool:
+        """Whether it is a warning that would be printed whole and begins with the thing that both
+        models say it is of. That is how a sentence that also describes the photo is written («Unos
+        tarros de pegante en la repisa que no se dejen al sol»), and also some that only warn («El
+        pegante es inflamable»): the labels do not say which one it is."""
+        if not (self.typed and self.warns and self.readable):
+            return False
+        return any(set(_bare(part)[:1]) & self.subject for part in self.parts)
+
+    @property
     def tells(self) -> bool:
         """Whether it can go on the piece as it is."""
         return self.readable and (self.sure or self.warns)
@@ -679,12 +690,15 @@ class Reading:
         return all(g.readable for g in self.groups if not g.typed)
 
     def told_in_part(self) -> str | None:
-        """Why the style would not tell whole what the owner typed for the customer. Never when a
-        model says that something of it is private: today's writer reads all of it."""
+        """Why the style would not tell whole what the owner typed for the customer, or would tell
+        the scene with it. Never when a model says that something of it is private: today's writer
+        reads all of it."""
         mine = [g for g in self.groups if g.typed]
         if self.unread or any(g.some_private for g in mine):
             return None
-        return CUT_FROM_AN_ORDER if any(g.cuts for g in mine) else None
+        if any(g.cuts for g in mine):
+            return CUT_FROM_AN_ORDER
+        return WITH_ITS_THING if any(g.starts_with_its_thing for g in mine) else None
 
     def refusal(self, *, needs: bool = True, keeps: bool = False) -> str | None:
         """Why today's design has to tell what the owner typed, whatever the texts say. `needs`
@@ -1487,6 +1501,7 @@ __all__ = [
     "IN_LINES",
     "UNREAD",
     "WARNED",
+    "WITH_ITS_THING",
     "Group",
     "Reading",
     "is_told",

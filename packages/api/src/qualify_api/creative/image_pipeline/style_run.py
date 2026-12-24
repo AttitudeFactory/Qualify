@@ -145,6 +145,7 @@ from qualify_api.creative.image_pipeline.style_units import (
     IN_LINES,
     MIXED,
     NOTHING,
+    WITH_ITS_THING,
 )
 from qualify_api.creative.media import JPEG, LayerWrite, MediaUsage, _MediaFailed, _Saver
 from qualify_api.creative.product_cutouts import Cutout
@@ -178,6 +179,7 @@ STYLE_UNREADABLE = "style_unreadable"  # the style or the business's data cannot
 TEXTS_REFUSED = "texts_refused"  # no text could be used, or the call failed
 NO_TITLE_LEFT = "no title can be drawn without the warning"
 WARNING_IN_SCENE = "warning_in_scene"  # it is in the sentence of a scene, and says nothing alone
+WARNING_WITH_THING = "warning_with_thing"  # it begins with its thing, and may have the scene in it
 SENTENCE_IN_LINES = "sentence_in_lines"  # it is not known how its lines go on one
 WARNING_LEFT_OUT = "warning_left_out"  # what the owner warns of does not go whole in any design
 #: with the style, the piece had nothing of it for the customer, or only a part
@@ -203,6 +205,7 @@ _LEFT_FOR_GOOD = {
     style_layer.WARNING_LEFT_OUT: WARNING_LEFT_OUT,
     style_layer.NAME_WARNED: NAME_AND_WARNING,
     MIXED: WARNING_IN_SCENE,
+    WITH_ITS_THING: WARNING_WITH_THING,
     IN_LINES: SENTENCE_IN_LINES,
     NOTHING: NOTHING_TO_TELL,
     FACT_LOST: FACT_IN_SCENE,
