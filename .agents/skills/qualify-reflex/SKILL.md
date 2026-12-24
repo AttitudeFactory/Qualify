@@ -34,7 +34,8 @@ Append `.md` to a page URL (without the trailing slash) for plain Markdown;
 `docs/reglas-desarrollo.md`. Read them before the first start. The embedded calendar worker is
 off by default; `QUALIFY_CALENDAR_WORKER=embedded` makes the local app publish for real.
 
-- Start: `just app` (safe mode; its supervisor closes every process, even if it is killed).
+- Start: `just app` (safe mode; its supervisor closes every process, even if it is killed; the
+  containers stay up; a second app needs `--otra`).
   Plain `uv run --no-sync reflex run` (after `just dev`) has no supervisor: stop it with Ctrl+C or
   SIGTERM. After `kill -9` its `multiprocessing.spawn` worker stays alive with its port and
   memory (reproduced with granian 2026-12-24). `.claude/launch.json` has the ports

@@ -39,9 +39,10 @@ module by module, the signed decisions and the house rules.
   research, mockups, and the mandatory local suggestions-only review before opening any PR
   that is not documentation-only, see `qualify-docs-pr`). Ownership map: `docs/equipo-agentes.md`.
 - **Close what you open**, every agent, before answering: stop the test servers you started (Ctrl+C
-  or SIGTERM, never `kill -9` on the parent: its workers survive it), delete the containers you
-  created with `docker rm -f -v <name>`, and remove your own worktree once its work is pushed and
-  `git status` is clean (`git worktree remove`, never `--force`). Never touch another session's.
+  or SIGTERM, never `kill -9` on the parent: its workers survive it) and delete the containers you
+  created with `docker run` (`docker rm -f -v <name>`), never the shared compose ones. Only who
+  created a worktree removes it, once its PR is merged or nobody needs it (how: `qualify-lead` §4).
+  Never touch another session's.
   No secrets or data anyone needs in `/private/tmp` or `/tmp`: macOS empties it on restart.
 - **Squads** are skills the founder triggers: `/qualify-team-dev`, `/qualify-team-po`,
   `/qualify-team-research`. Agent teams (experimental) are off.
