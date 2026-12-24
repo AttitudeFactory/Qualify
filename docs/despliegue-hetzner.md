@@ -745,7 +745,7 @@ dc exec api python -m qualify_api.runtime_metrics.cli --events --sort bytes --li
 # en local: just runtime-metrics --events [...]
 ```
 
-Admite `--from`, `--to` y `--json`. Cada fila trae el evento (`Clase.función`), las veces, p50 y p95 de duración y p50 y p95 de bytes enviados al navegador; «(en segundo plano)» marca los que duran mucho a propósito. Solo se guardan nombres y números, nunca valores. Debajo de la tabla salen estas mismas advertencias y «Cómo leerlo: docs/despliegue-hetzner.md §7.7.»
+Admite `--from`, `--to` y `--json`. Cada fila trae el evento (`Clase.función`), las veces, p50 y p95 de duración y p50 y p95 de bytes enviados al navegador; «(en segundo plano)» marca los que duran mucho a propósito. Solo se guardan nombres y números, nunca valores. Debajo de la tabla salen las principales advertencias y «Cómo leerlo: docs/despliegue-hetzner.md §7.7.»
 
 **Cómo leerlo:**
 

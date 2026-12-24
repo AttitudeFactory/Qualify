@@ -101,6 +101,8 @@ def _shape_problem() -> str | None:
             "App._setup_event_processor": "BaseStateEventProcessor("
             in inspect.getsource(reflex_app.App._setup_event_processor),
         }
+    except AttributeError as exc:
+        return exc.name or "AttributeError"
     except Exception as exc:
         return type(exc).__name__
     return ", ".join(name for name, ok in checks.items() if not ok) or None
