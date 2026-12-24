@@ -6,7 +6,7 @@ Para toda persona o agente que escribe código en este repositorio, con cualquie
 
 Si un documento y el código no coinciden, manda el código. Avisa de la diferencia o corrígela en el mismo PR.
 
-**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env` y activa ahí `QUALIFY_AUTH_FAKE=1` y `QUALIFY_SIGNUP_OPEN=1` (entrar sin Supabase ni invitación; nunca en producción) y `QUALIFY_CALENDAR_WORKER=off` (si no, la app publica de verdad lo programado). Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Crea tu usuario en `http://localhost:3000/registro`. Trampas conocidas: `qualify-dev-env`. Antes de tocar pantallas, lee la guía `qualify-reflex` (`.claude/skills/qualify-reflex/SKILL.md`): viene con el repositorio y no hay que instalar nada.
+**Primer día.** Instala `uv`, `just` y Docker. Copia `.env.example` a `.env` y activa ahí `QUALIFY_AUTH_FAKE=1` y `QUALIFY_SIGNUP_OPEN=1` (entrar sin Supabase ni invitación; nunca en producción). El worker del calendario viene apagado; `QUALIFY_CALENDAR_WORKER=embedded` hace que la app publique de verdad lo programado. Corre `uv sync`, luego `just dev` (base de datos y datos de prueba) y `uv run reflex run` (la app). Crea tu usuario en `http://localhost:3000/registro`. Trampas conocidas: `qualify-dev-env`. Antes de tocar pantallas, lee la guía `qualify-reflex` (`.claude/skills/qualify-reflex/SKILL.md`): viene con el repositorio y no hay que instalar nada.
 
 **Qué es una skill.** Los nombres como `qualify-pr` son guías de procedimiento en `.claude/skills/<nombre>/SKILL.md`. Si no usas una herramienta de IA, ábrelas como cualquier documento.
 
@@ -56,7 +56,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 8. **Reserva el gasto antes de una llamada pagada** y sácala de la petición del usuario.
 9. **Prueba cada cambio de comportamiento.** Las pruebas normales corren sin internet. Marca `db` las que usan Postgres o Redis e `integration` las que salen a la red.
 10. **Pon tipos en todas las firmas** y deja `just ci-lint` limpio.
-11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno.
+11. **Usa `uv`, nunca `pip` ni `conda`.** No corras `uv sync` mientras otra sesión usa el mismo entorno. Para ponerte al día (código de la copia principal y su `.venv`) usa `just actualizar`; al abrir una sesión de Claude Code se te avisa cuando hace falta. No corre migraciones; si llegan nuevas, te pide `just migrate`.
 12. **Respeta los idiomas:** código, commits y skills en inglés; `docs/` y `README.md` en español; textos para clientes en español claro (`qualify-copy-es`).
 13. **No agregues base de datos, servicio, lenguaje ni proveedor** sin una tabla de opciones y la decisión del fundador.
 

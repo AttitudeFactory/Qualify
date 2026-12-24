@@ -1,7 +1,8 @@
 """QUA-111 follow-up: the calendar worker embedded in the app process.
 
-No DB, no Meta: the runner is a fake. Pinned here: the scope is still mandatory (no
-default means "everyone"), `off` never starts, the thread ticks immediately, keeps
+No DB, no Meta: the runner is a fake. Pinned here: the mode defaults to `off` (the worker
+publishes for real, so it only runs when `embedded` is set), an embedded worker with no scope
+serves every tenant, `off` never starts, the thread ticks immediately, keeps
 ticking, survives a failing tick, stops promptly, and reports whether a tenant is covered.
 """
 
@@ -25,16 +26,28 @@ from qualify_api.planner.tick import TickReport
 
 T1 = UUID("f7000000-0000-4000-8000-000000000001")
 T2 = UUID("f7000000-0000-4000-8000-000000000002")
+EMBEDDED = {ENV_MODE: "embedded"}
 
 
 # --- configuration ------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("env", [{}, {ENV_TENANTS: ""}, {ENV_TENANTS: "all"}])
-def test_the_default_is_every_connected_tenant_with_nothing_configured(
-    env: dict[str, str],
-) -> None:
+@pytest.mark.parametrize("env", [{}, {ENV_MODE: ""}, {ENV_MODE: "  "}, {ENV_TENANTS: "all"}])
+def test_without_an_explicit_mode_the_worker_is_off(env: dict[str, str]) -> None:
     config = EmbeddedWorkerConfig.from_env(env)
+    assert config.mode is WorkerMode.OFF and not config.startable and not config.problem
+    assert not config.covers(T1)
+
+    runner = FakeRunner()
+    worker = EmbeddedCalendarWorker(config, make_runner=lambda: runner)
+    assert not worker.start()
+    assert worker._thread is None
+    assert not worker.status().running and runner.ticks == 0
+
+
+@pytest.mark.parametrize("scope", [{}, {ENV_TENANTS: ""}, {ENV_TENANTS: "all"}])
+def test_embedded_with_no_scope_is_every_connected_tenant(scope: dict[str, str]) -> None:
+    config = EmbeddedWorkerConfig.from_env({**EMBEDDED, **scope})
     assert config.mode is WorkerMode.EMBEDDED and config.startable
     assert config.all_tenants and config.tenant_ids == ()
     assert config.covers(UUID(int=42))  # any tenant, including one created later
@@ -47,14 +60,14 @@ def test_off_mode_never_starts() -> None:
 
 
 def test_a_tenant_list_is_an_explicit_restriction() -> None:
-    config = EmbeddedWorkerConfig.from_env({ENV_TENANTS: f" {T1} , {T2},{T1}"})
+    config = EmbeddedWorkerConfig.from_env({**EMBEDDED, ENV_TENANTS: f" {T1} , {T2},{T1}"})
     assert config.startable and config.tenant_ids == (T1, T2)
     assert config.covers(T1) and config.covers(T2)
     assert not config.covers(UUID(int=7))
 
 
 def test_all_tenants_scope() -> None:
-    config = EmbeddedWorkerConfig.from_env({ENV_TENANTS: "ALL"})
+    config = EmbeddedWorkerConfig.from_env({**EMBEDDED, ENV_TENANTS: "ALL"})
     assert config.startable and config.all_tenants and config.covers(UUID(int=7))
 
 
@@ -69,12 +82,12 @@ def test_all_tenants_scope() -> None:
     ],
 )
 def test_invalid_configs_refuse_to_start(env: dict[str, str]) -> None:
-    config = EmbeddedWorkerConfig.from_env(env)
+    config = EmbeddedWorkerConfig.from_env({**EMBEDDED, **env})
     assert not config.startable and config.problem
 
 
 def test_interval_override() -> None:
-    assert EmbeddedWorkerConfig.from_env({ENV_TENANTS: "all", ENV_INTERVAL: "30"}).interval == 30
+    assert EmbeddedWorkerConfig.from_env({**EMBEDDED, ENV_INTERVAL: "30"}).interval == 30
 
 
 # --- the thread ---------------------------------------------------------------------
@@ -95,7 +108,7 @@ class FakeRunner:
 
 
 def _config(**overrides) -> EmbeddedWorkerConfig:
-    base = {ENV_TENANTS: str(T1), ENV_INTERVAL: "30"}
+    base = {**EMBEDDED, ENV_TENANTS: str(T1), ENV_INTERVAL: "30"}
     return EmbeddedWorkerConfig.from_env({**base, **overrides})
 
 
