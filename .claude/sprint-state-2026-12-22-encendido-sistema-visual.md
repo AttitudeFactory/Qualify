@@ -1003,3 +1003,9 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 
 **24-dic, 04:35 · PR 1117 listo para fusionar, solo espera a Herwin.** CI verde en `f0a626a3b`; navegador: pasan los ocho casos (`ofertas-cortadas/hoja.png`, vista por coordinación). Producción usa la cola (`QUALIFY_CREATIVE_DISPATCHER=queue` en los tres servicios, lectura), así que otra versión detenida no cobra. Menores: el aviso puede pedir revisar una oferta que sí salió, partida entre título y subtítulo.
 - Mientras tanto, ensayo gratis del examen final con modelos simulados (`adc5ce35a3cf824e3`), sin abrir `examen-2`.
+
+**24-dic · Examen final listo, sin pagar** (`examen_2.py`, decisión 69, `0e350ca1d` en la rama del examen; ideas comprobadas solo por su huella). Ensayo completo con ideas inventadas y modelos simulados: bien. Hasta 56 textos para Herwin (~25 min); US$0,55–0,73, tope US$1,20. Las etiquetas salen solo de los modelos.
+- Orden: `sh eval-out/m-25042550/examen-2/correr.sh --i-have-spend-authorization` (con `PRODUCTO=<commit>` si cambia) y después `--hojas`. **Avisar a Herwin antes de lanzarlo.**
+- Límite: probablemente trae pocas frases mezcladas; pasarlo no prueba por sí solo la regla del PR 1117.
+- Previsión: US$11,28 + 0,73 + primera ronda (hasta 2) = hasta ~US$14.
+- **CICLO DETENIDO a la espera de Herwin.** «Solo ofertas»: `just merge 1117`, despliegue, aviso y examen. «Regla completa»: sumar `5a50c7107` con los textos que pidió UX, nueva revisión, CI y navegador.
