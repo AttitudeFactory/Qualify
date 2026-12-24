@@ -267,6 +267,7 @@ def test_every_switch_is_read_as_off_or_fake() -> None:
     assert not vendor_recovery.enabled()
     assert not paid_switch_on()
     assert fake_auth_enabled()
+    assert os.environ["QUALIFY_SIGNUP_OPEN"] == "1"  # fake auth starts with no users
     assert fake_copy_enabled()
     assert simulator_enabled()
     assert dm_channel_mode() == "memory"
