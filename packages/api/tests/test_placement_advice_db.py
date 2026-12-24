@@ -135,8 +135,8 @@ def test_two_reservations_per_video_then_piece_cap() -> None:
 def test_concurrent_reservations_respect_the_fleet_cap() -> None:
     # The fleet cap counts EVERY business's placement rows in `qualify_test`: the cap is
     # read here as «what is there now + 1». Locally this can fail if another run writes
-    # placement rows into the same `qualify_test` at the same time (pytest in parallel,
-    # two worktrees); CI runs it alone on its own database.
+    # placement rows into the same `qualify_test` at the same time (two
+    # worktrees); pytest-xdist workers and CI each have their own database.
     tenant, brand = _business()
     other_tenant, other_brand = _business()
     counter = adv.AdminFleetCounter()

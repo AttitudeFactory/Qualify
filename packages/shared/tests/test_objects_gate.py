@@ -352,15 +352,15 @@ def test_delete_prefix_batches_at_the_s3_limit() -> None:
 @pytest.mark.parametrize(
     "prefix",
     [
-        f"{tenant_prefix(_OTHER_TENANT)}generated/{uuid4()}/",  # another tenant
+        f"{tenant_prefix(_OTHER_TENANT)}generated/{UUID(int=15)}/",  # another tenant
         f"{tenant_prefix(_TENANT)}",  # the whole tenant
         f"{tenant_prefix(_TENANT)}generated/",  # every piece at once
         f"{tenant_prefix(_TENANT)}brand/",  # a root that is not purgeable
-        f"{tenant_prefix(_TENANT)}media/{uuid4()}/",  # publish media
-        f"{tenant_prefix(_TENANT)}generated/{uuid4()}",  # no trailing slash
+        f"{tenant_prefix(_TENANT)}media/{UUID(int=16)}/",  # publish media
+        f"{tenant_prefix(_TENANT)}generated/{UUID(int=17)}",  # no trailing slash
         f"{tenant_prefix(_TENANT)}generated//",  # empty segment
         f"{tenant_prefix(_TENANT)}generated/../brand/",  # traversal
-        f"generated/{_TENANT}/{uuid4()}/",  # the legacy local store, not R2
+        f"generated/{_TENANT}/{UUID(int=18)}/",  # the legacy local store, not R2
     ],
 )
 def test_delete_prefix_refuses_anything_but_one_piece_folder(prefix: str) -> None:
@@ -448,7 +448,7 @@ def test_delete_gallery_media_is_idempotent() -> None:
     assert gate.delete_gallery_media(_TENANT, media) == PrefixDeletion(0, 0)
 
 
-@pytest.mark.parametrize("bad", ["", "../brand", f"{uuid4()}/../..", "generated/"])
+@pytest.mark.parametrize("bad", ["", "../brand", f"{UUID(int=19)}/../..", "generated/"])
 def test_delete_gallery_media_accepts_only_a_uuid(bad: str) -> None:
     store = ListingStore()
     store.objects[f"{tenant_prefix(_TENANT)}brand/logo.png"] = (b"1", "image/png")

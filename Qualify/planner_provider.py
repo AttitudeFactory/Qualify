@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.ads.unpublished_repository import story_ads
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
+from qualify_api.creative.image_pipeline.style_notices import before_the_review
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, UploadedPiece, record_planner_upload
 from qualify_api.creative.service import ApprovalBlocked
@@ -70,11 +71,17 @@ from sqlalchemy import select
 from .campaign_provider import CampaignOptionVM, brand_campaign_options
 from .connections_provider import acting_user_id, connections_for
 from .creative_provider import default_brand_id, final_video_state, recreate_note
-from .creative_vm import OWN_MEDIA_KIND, VideoDraftVM
+from .creative_vm import (
+    ANOTHER_VERSION_TITLE,
+    OWN_MEDIA_KIND,
+    REGENERATE_LABEL,
+    VideoDraftVM,
+)
 from .planner_vm import (
     AUTO_PUBLISH_UNAVAILABLE,
     CALENDAR_DEFAULT_TZ,
     DESTINATION_LABELS,
+    SEE_PIECE,
     SERIES_MESSAGES,
     SERIES_UNKNOWN_MESSAGE,
     CardInput,
@@ -1081,6 +1088,12 @@ def _video_url(tenant_id: UUID, key: str | None) -> str:
         return ""
 
 
+def _on_the_panel(notice: str) -> str:
+    """A notice of the piece as the panel says it: the buttons it names are on the publication's
+    own page (m-25042550)."""
+    return before_the_review(notice, SEE_PIECE, ANOTHER_VERSION_TITLE, REGENERATE_LABEL, SEE_PIECE)
+
+
 def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> EventDetailVM:
     planned = production_planner_service().get(
         tenant_id=tenant_id, event_id=_uuid(event_id, UnknownEvent)
@@ -1110,7 +1123,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
     )
     return EventDetailVM(
         images_seen=post.images_seen if post is not None else "",
-        style_notes=post.style_notes if post is not None else (),
+        style_notes=tuple(map(_on_the_panel, post.style_notes)) if post is not None else (),
         final_review=post is not None and _draft_pending(post),
         event_id=str(event.id),
         post_id=str(event.post_id),

@@ -68,6 +68,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
 
     monkeypatch.setattr(ClipMadeEditState, "get_state", get_state)
     monkeypatch.setattr(made, "clip_ai_parts_read", box.read)
+    monkeypatch.setattr(made, "clip_made_parts_read", lambda *_a: None)
     monkeypatch.setattr(made, "trim_clip_ai_parts", box.trim)
     monkeypatch.setattr(made, "acting_user_id", lambda _tenant: _USER)
     return box
@@ -398,7 +399,8 @@ def test_the_text_cannot_be_edited_while_the_trim_is_open() -> None:
     from . import creative_pages
 
     rendered = str(creative_pages._edit_actions().render())
-    assert f"disabled:{view.editing_open() | view.saving_here()!s}" in rendered
+    waits = view.editing_open() | view.saving_here() | view.redo_open()
+    assert f"disabled:{waits!s}" in rendered
 
 
 def test_coming_back_to_a_piece_being_saved_still_counts_as_saving(world: _World) -> None:

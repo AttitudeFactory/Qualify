@@ -61,6 +61,10 @@ from .test_style_units import _idea
 MIXED = f"{TABLE}, y {OFFER}"
 PRINTED = "Los lunes, la segunda copa va por la casa"
 IN_THE_CAPTION = "agrégalo al texto de la publicación con «Editar texto»."
+CHECK = (
+    f"Revisa que la imagen diga lo importante de: «{MIXED}». Si falta algo para tus clientes, "
+    f"{IN_THE_CAPTION}"
+)
 
 
 def _left(topic: str, label: Any, printed: list[str]) -> list[dict[str, Any]]:
@@ -86,12 +90,15 @@ APART = _by({"Una mesa": ("escena", "cliente")})
 
 
 def test_the_part_that_the_image_says_is_not_told_as_missing() -> None:
-    left = _left(MIXED, APART, ["Una mesa para ti", PRINTED])
-    assert _notices(left) == [
+    seats = f"Una mesa con 4 sillas, y {OFFER}"  # nobody says that figure in other words
+    assert _notices(_left(seats, APART, ["Una mesa para ti", PRINTED])) == [
         WHICH_PART_TEXT,
-        f"Escribiste: «{MIXED}». De eso, la imagen solo dice: «{PRINTED}». Si el resto es para tus "
+        f"Escribiste: «{seats}». De eso, la imagen solo dice: «{PRINTED}». Si el resto es para tus "
         f"clientes, {IN_THE_CAPTION}",
     ]
+    # and of the rest that it may say in other words, the owner is asked to look
+    left = _left(MIXED, APART, ["Una mesa para ti", PRINTED])
+    assert _notices(left) == [WHICH_PART_TEXT, CHECK]
 
 
 @pytest.mark.parametrize(
@@ -107,7 +114,10 @@ def test_the_part_that_the_image_says_is_not_told_as_missing() -> None:
 )
 def test_without_that_part_whole_the_sentence_is_told_as_always(printed: str) -> None:
     [_first, note] = _notices(_left(MIXED, APART, [printed]))
-    assert note.startswith(f"No pusimos en la imagen esto que escribiste: «{MIXED}».")
+    if printed in ("Ven a vernos", TABLE, "Los lunes la segunda copa"):  # they offer nothing
+        assert note.startswith(f"No pusimos en la imagen esto que escribiste: «{MIXED}».")
+    else:
+        assert note == CHECK
 
 
 def test_the_notice_goes_only_with_the_rest_or_all_of_it() -> None:
@@ -148,12 +158,16 @@ def test_when_both_agree_on_the_scene_nothing_is_told() -> None:
 
 
 def test_in_crear_it_says_where_to_add_the_rest() -> None:
-    [_first, note] = _notices(_left(MIXED, APART, [PRINTED]))
-    said = before_the_review(note, "Revisar", "Otra versión", "Pedir", "Por aprobar")
-    assert said.endswith(
-        "Si el resto es para tus clientes, toca «Revisar» y agrégalo al texto de la publicación "
-        "con «Editar texto»."
-    )
+    seats = f"Una mesa con 4 sillas, y {OFFER}"
+    for topic, start in (
+        (seats, "Si el resto es para tus clientes"),
+        (MIXED, "Si falta algo para tus clientes"),
+    ):
+        [_first, note] = _notices(_left(topic, APART, [PRINTED]))
+        said = before_the_review(note, "Revisar", "Otra versión", "Pedir", "Por aprobar")
+        assert said.endswith(
+            f"{start}, toca «Revisar» y agrégalo al texto de la publicación con «Editar texto»."
+        )
 
 
 # -- the first notice ---------------------------------------------------------------------------
@@ -168,16 +182,19 @@ def test_it_never_says_that_nothing_was_found_beside_what_it_quotes() -> None:
 
     first, note = _notices(_left(f"{tip} {doubt}", label, ["Cuida tu puerta"]))
     assert first == WHICH_PART_TEXT and "La próxima vez" not in first
-    assert note.startswith(f"No pusimos en la imagen esto que escribiste: «{tip[:-1]}».")
+    assert note.startswith(f"Revisa que la imagen diga lo importante de: «{tip[:-1]}».")
 
 
 def test_with_nothing_for_a_customer_the_first_notice_is_the_same() -> None:
     left = _left("Que se vea elegante.", _all("app"), ["Ven a vernos"])
     assert left == [] and _notices(left) == [NOTHING_TO_TELL_TEXT]
-    # nor with what is quoted only for its «no»
+    # with what is quoted for its «no», that notice already says what to look for
     left = _left("No pongas flores rojas.", _all("app"), ["Ven a vernos"])
     first, note = _notices(left)
-    assert first == NOTHING_TO_TELL_TEXT and note.startswith("Tomamos esta frase")
+    assert first == NOTHING_TO_TELL_TEXT.replace(
+        "Revisa que la imagen diga lo importante antes de usarla. ", ""
+    )
+    assert note.startswith("Tomamos esta frase")
 
 
 def test_another_reason_is_never_changed() -> None:

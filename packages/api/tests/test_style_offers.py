@@ -258,12 +258,12 @@ def test_todays_design_tells_them_together_too(
 
 def test_todays_design_with_a_third_sentence(monkeypatch: pytest.MonkeyPatch) -> None:
     outcome = _lost(monkeypatch, f"{OFFER} Pagando en efectivo. {SOUP}", _all("cliente"))
-    assert _notes(outcome) == (
-        "No pusimos en la imagen 3 frases que escribiste. Estas van juntas: «Descuento del 20 % en "
-        "tortas. Pagando en efectivo». Una sola podría confundir. Cuando las agregues, verás la "
-        "siguiente. Si son para tus clientes, agrégalas juntas al texto de la publicación con "
-        "«Editar texto».",
+    sure, check = _notes(outcome)
+    assert sure.startswith(
+        "No pusimos en la imagen esto que escribiste: «Descuento del 20 % en tortas. Pagando en "
+        "efectivo»."
     )
+    assert check.startswith(f"Revisa que la imagen diga lo importante de: «{SOUP[:-1]}».")
 
 
 def test_the_same_sentence_twice_has_an_end() -> None:

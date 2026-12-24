@@ -516,9 +516,10 @@ def test_a_live_form_turned_off_is_deprecated_only_after_7_days_and_then_made_ag
     "allowed, message",
     [
         ("", "no está autorizado"),
-        (str(uuid4()), "no está autorizado"),
+        (str(UUID(int=13)), "no está autorizado"),
         (f"{TENANT},bianki", "no es un UUID"),
     ],
+    ids=["empty", "another business", "not a uuid"],
 )
 def test_cli_publishes_live_only_for_listed_businesses(
     monkeypatch: pytest.MonkeyPatch,

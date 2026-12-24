@@ -132,6 +132,19 @@ def test_the_footer_offers_aprobar_and_no_la_quiero_for_a_publication_in_review(
     assert "Aprobar" in str(planner_drawer._detail_footer())
 
 
+def test_the_panel_sends_the_owner_to_the_button_that_a_notice_names() -> None:
+    """«Editar texto» and «Pedir otra versión» are on the publication's own page (m-25042550)."""
+    add = "Agrégala al texto de la publicación con «Editar texto»."
+    said = planner_provider._on_the_panel(f"No pusimos en la imagen esta advertencia. {add}")
+    assert said.endswith(
+        "Toca «Ver publicación» y agrégala al texto de la publicación con «Editar texto»."
+    )
+    assert planner_provider._on_the_panel("Puedes usarla así.") == "Puedes usarla así."
+    detail = inspect.getsource(planner_provider)
+    assert "map(_on_the_panel, post.style_notes)" in detail
+    assert "SEE_PIECE" in inspect.getsource(planner_drawer._detail_body)
+
+
 # --- the provider: the gallery's approval, nothing that publishes ----------------------
 
 

@@ -88,9 +88,17 @@ UNTIL_ADDED: Final = "Elige antes del {when}. Si no, tu video queda como estaba,
 FREE_REMOVE: Final = "Quitar una parte no cuesta nada."
 
 REMOVED_TEXT: Final = "Quitaste la parte con IA {n}. Tu video sigue sin ella."
-REMOVE_CONFIRM: Final = (
-    "Si quitas la parte con IA {n}, la {next} ya no empezará donde termina esta. Para "
-    "tenerla, inténtala de nuevo: usa 1 vista previa."
+#: Asked before removing a part the next one continues: that one not made yet…
+REMOVE_CONFIRM_WAITING: Final = (
+    "¿Quitar la parte con IA {n}? La parte con IA {next} iba a continuarla. Si quitas esta, "
+    "la crearemos por separado, así que puede notarse el cambio entre escenas. No usa otra "
+    "vista previa."
+)
+REMOVED_NEXT_TEXT: Final = "Quitaste la parte con IA {n}. Estamos creando la siguiente."
+#: …or failed too.
+REMOVE_CONFIRM_FAILED: Final = (
+    "¿Quitar la parte con IA {n}? La parte con IA {next} tampoco salió. Si quitas esta, "
+    "podrás crearla por separado; usa 1 vista previa."
 )
 #: Why a failed part has no «Quitar» while the one that continues it is not made.
 NO_REMOVE: Final = "No puedes quitarla porque la parte con IA {next} empieza donde termina esta."
@@ -109,17 +117,66 @@ STOPPED_READING_TEXT: Final = (
 )
 
 CHANGE_TITLE: Final = "Cambia la descripción o las fotos"
-PHOTOS_HINT: Final = (
-    "Toca una foto para usarla o quitarla. Aquí todavía no puedes subir fotos nuevas."
+PHOTOS_HINT: Final = "Toca una foto para usarla o quitarla."
+UPLOAD_LABEL: Final = "Subir fotos"
+UPLOAD_ARIA: Final = "Subir fotos de tu producto"
+UPLOAD_STOP: Final = "Dejar de subir"
+UPLOADING_TEXT: Final = "Subiendo tu foto…"
+PHOTO_ADDED: Final = "Foto agregada."
+#: After the reason, when one bad file of several keeps all of them out.
+NONE_ADDED: Final = "No agregamos ninguna. Quita esa y vuelve a elegirlas."
+SOME_DID_NOT_FIT_TEXT: Final = (
+    "Agregamos {k} de tus {n} fotos; no caben más. Para usar otra, quita una."
 )
+NO_ROOM_TEXT: Final = "No caben más fotos en esta parte. Quita una para agregar otra."
+UPLOAD_FAILED_TEXT: Final = "No pudimos subir tu foto. Vuelve a intentarlo en un momento."
+UPLOAD_WAIT: Final = "Espera a que termine de subir tu foto."
+OPEN_FAILED_TEXT: Final = "No pudimos abrir esta parte. Vuelve a intentarlo en un momento."
 #: The photos were refused and there is no other to choose.
 STUCK_REMOVE: Final = (
-    "Con esta foto no saldría y aquí todavía no puedes subir otra. "
-    "Quita esta parte para seguir con tu video."
+    "Con esta foto no saldría. Sube otra foto, o quita esta parte para seguir con tu video."
 )
-STUCK_NEW: Final = (
-    "Con esta foto no saldría y aquí todavía no puedes subir otra. "
-    "Para usar otra foto, crea el video de nuevo."
+STUCK_NEW: Final = "Con esta foto no saldría. Sube otra foto, o crea el video de nuevo."
+#: The part's photos are not of the product: they cannot be taken out here, so uploading
+#: another one does not help.
+_STUCK_OTHER: Final = (
+    "Esta parte no salió por una foto que no es de tu producto, y aquí no puedes cambiarla. "
+)
+STUCK_OTHER_REMOVE: Final = _STUCK_OTHER + "Quita la parte para seguir con tu video."
+STUCK_OTHER_NEW: Final = _STUCK_OTHER + "Para seguir, crea el video de nuevo."
+
+# -- a part of a made Clip (delivery 2) -----------------------------------------------------
+REDO_LABEL: Final = "Rehacer esta parte"
+REDO_ARIA: Final = "Rehacer esta parte: parte con IA {n}"
+REDO_SUBMIT: Final = "Crear otra versión"
+REDO_TAB_WORDS: Final = "Descripción y fotos"
+REDO_QUESTION: Final = "¿Qué quieres cambiar?"
+REDO_ONLY_THIS: Final = "Cambia solo esta parte; las demás quedan igual."
+REDO_SAME_WORDS: Final = "Puedes dejarla igual para probar otra vez."
+#: «¿Cómo la hacemos?», with and without changes waiting in «Descripción y fotos».
+REDO_MODE_DROPS: Final = (
+    "Lo que cambiaste en «Descripción y fotos» no se incluye. Son dos cambios y se hacen "
+    "por separado."
+)
+#: Its mirror in «Descripción y fotos», with a way chosen in the other panel.
+REDO_CHANGE_DROPS: Final = (
+    "Lo que elegiste en «¿Cómo la hacemos?» no se incluye. Son dos cambios y se hacen por separado."
+)
+REDO_MODE_ONLY: Final = "Solo cambia la forma. La descripción y las fotos quedan como estaban."
+#: The cost, on one line. With the vistas previas unknown the count is not said.
+REDO_COST: Final = "Usa 1 vista previa (te quedan {n}) y 1 de tus {cap} cambios de hoy."
+REDO_COST_LAST: Final = "Usa 1 vista previa (te queda 1) y 1 de tus {cap} cambios de hoy."
+REDO_COST_UNKNOWN: Final = "Usa 1 vista previa y 1 de tus {cap} cambios de hoy."
+#: Beside «Editar texto», off while a part's panel is open.
+TEXT_WAITS_FOR_PARTS: Final = "Termina o cancela lo de tus partes antes."
+#: A part with a saved trim: the new version keeps that stretch's length.
+REDO_TRIM_NOTE: Final = "Se mantiene tu recorte: seguirá durando lo mismo."
+REDO_CAP_TEXT: Final = "Ya usaste los {cap} cambios de hoy. Mañana podrás rehacer esta parte."
+#: While a part of a made Clip is made again.
+REDOING_STATUS: Final = "Estamos creando otra versión de la parte con IA {n}."
+REDOING_KEEPS: Final = (
+    "Si la parte no sale, tu video queda como está y te devolvemos la vista previa. "
+    "El cambio de hoy sí cuenta."
 )
 
 RETRY: Final = "retry"
@@ -173,6 +230,8 @@ class PartRow:
     remove_confirm: str = ""
     #: why there is no «Quitar parte" ("" = nothing to say)
     remove_note: str = ""
+    #: what is said once it is removed
+    removed_says: str = ""
 
 
 def rows(parts: Sequence[Any]) -> list[PartRow]:
@@ -205,10 +264,16 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
                 detail = NO_REASON_TEXT
         buttons = [_button(a, n) for a in part.actions if _offered(a, part)]
         confirm = note = ""
+        removed = REMOVED_TEXT
         if at + 1 < len(kept) and follows[at + 1]:
+            following = kept[at + 1].state
             if REMOVE in part.actions:
-                confirm = REMOVE_CONFIRM.format(n=n, next=n + 1)
-            elif state == FAILED and kept[at + 1].state == CREATING:
+                if following == CREATING:  # waiting: it is made on its own, free
+                    confirm, removed = REMOVE_CONFIRM_WAITING, REMOVED_NEXT_TEXT
+                elif following == FAILED:
+                    confirm = REMOVE_CONFIRM_FAILED
+                confirm = confirm.format(n=n, next=n + 1)
+            elif state == FAILED and following == CREATING:
                 note = NO_REMOVE.format(next=n + 1)
         out.append(
             PartRow(
@@ -223,6 +288,7 @@ def rows(parts: Sequence[Any]) -> list[PartRow]:
                 buttons=buttons,
                 remove_confirm=confirm,
                 remove_note=note,
+                removed_says=removed.format(n=n),
             )
         )
     return out
@@ -260,9 +326,15 @@ def to_decide(shown: Sequence[PartRow]) -> int:
     return sum(1 for row in shown if row.state == FAILED)
 
 
-def status_line(shown: Sequence[PartRow], *, avatar_pending: bool = False) -> str:
+def status_line(
+    shown: Sequence[PartRow], *, avatar_pending: bool = False, redoing: bool = False
+) -> str:
     """With no part listed (the only one was removed) only the video is left to put
-    together."""
+    together. `redoing`: a made Clip, one of its parts being made again."""
+    if redoing:
+        again = next((row for row in shown if row.state in (QUEUED, CREATING)), None)
+        if again is not None:
+            return REDOING_STATUS.format(n=again.n)
     total = len(shown)
     if not total:
         return NEEDS_AVATAR if avatar_pending else ASSEMBLING
@@ -318,6 +390,19 @@ def cost_line(previews: tuple[int, int, str] | None) -> tuple[str, bool]:
     return part_review_vm.CHANGE_USE_TEXT.format(p=left), False
 
 
+def redo_cost_line(previews: tuple[int, int, str] | None, *, cap: int) -> tuple[str, bool]:
+    """(the one line beside «Crear otra versión», no vista previa left — then it is only
+    the reason). `previews` as `cost_line`."""
+    line, out = cost_line(previews)
+    if out:
+        return line, True
+    if previews is None or previews[1] <= 0:
+        return REDO_COST_UNKNOWN.format(cap=cap), False
+    if previews[0] == 1:
+        return REDO_COST_LAST.format(cap=cap), False
+    return REDO_COST.format(n=previews[0], cap=cap), False
+
+
 def change_reason(
     description: str,
     selected: Collection[str],
@@ -333,10 +418,11 @@ def change_reason(
     Without «Intentar de nuevo» on the part, its photos are what was refused: they have to
     change, and when they cannot the owner is told what to do instead. A part whose only
     photos are not of the product cannot change them here."""
-    if not retry_offered:
-        can_change = (
-            bool(initial) and (len(initial) > 1 or bool(set(choices) - set(initial)))
-        ) or (not all_keys and bool(choices))
+    if not retry_offered and all_keys and not initial:
+        return STUCK_OTHER_REMOVE if remove_offered else STUCK_OTHER_NEW
+    if not retry_offered and not set(selected) - set(initial):
+        # nothing new chosen yet: can the owner change the photos with the ones on screen?
+        can_change = len(initial) > 1 or bool(set(choices) - set(initial))
         if not can_change:
             return STUCK_REMOVE if remove_offered else STUCK_NEW
     if not description.strip():

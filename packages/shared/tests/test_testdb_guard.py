@@ -7,6 +7,7 @@ edits are told apart from new migrations.
 
 from __future__ import annotations
 
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -100,6 +101,198 @@ def test_reset_refuses_the_development_database_before_any_connection(monkeypatc
 def test_the_cli_takes_no_database_name(capsys) -> None:
     assert testdb.main(["reset", "qualify"]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+# --- pytest-xdist: a database and a Redis db per worker ----------------------------------
+
+
+def _worker_env(worker: str, **extra: str) -> dict[str, str]:
+    env = dict(extra)
+    testdb.apply_test_defaults(env)
+    testdb.point_at_worker(worker, env)
+    return env
+
+
+def test_a_worker_moves_every_dsn_together_and_stays_inside_the_guard() -> None:
+    env = _worker_env("gw3")
+    base: dict[str, str] = {}
+    testdb.apply_test_defaults(base)
+    assert testdb.require_safe(env) == "qualify_gw3_test"
+    for var in testdb.DSN_VARS:  # role, password and host as they were
+        assert env[var] == base[var].replace("/qualify_test", "/qualify_gw3_test")
+
+
+def test_no_two_workers_share_a_database_or_a_redis_db() -> None:
+    envs = [_worker_env(f"gw{n}") for n in range(14)]
+    assert len({env["QUALIFY_APP_DSN"] for env in envs}) == 14
+    redis_dbs = {testdb._redis_db(env["QUALIFY_REDIS_URL"]) for env in envs}
+    assert len(redis_dbs) == 14
+    assert redis_dbs.isdisjoint({0, 15})  # the app's, and the one runs without xdist use
+
+
+def test_the_redis_db_never_becomes_0_and_the_url_keeps_the_rest() -> None:
+    url = "rediss://user:pw@cache:6380/3?ssl_cert_reqs=none"
+    for n in range(40):
+        moved = _worker_env(f"gw{n}", QUALIFY_REDIS_URL=url)["QUALIFY_REDIS_URL"]
+        assert testdb._redis_db(moved) not in (0, 3, None)
+        assert moved.startswith("rediss://user:pw@cache:6380/")
+        assert moved.endswith("?ssl_cert_reqs=none")
+
+
+def test_pointing_twice_at_the_same_worker_changes_nothing() -> None:
+    env = _worker_env("gw0")
+    again = dict(env)
+    testdb.point_at_worker("gw0", again)  # a pytest started by a worker's own test
+    assert again == env
+
+
+def test_a_worker_of_the_development_configuration_is_refused_and_moves_nothing() -> None:
+    env = dict(DEV)
+    with pytest.raises(testdb.DbGuardError, match="Refusing"):
+        testdb.point_at_worker("gw0", env)
+    assert env == DEV
+
+
+@pytest.mark.parametrize(
+    ("base", "worker"),
+    [
+        ("qualify", "gw0"),
+        ("postgres", "gw0"),
+        ("qualify_test", "master"),
+        ("qualify_test", 'gw0"; --'),
+        ("qualify_test", ""),
+        ("q" * 58 + "_test", "gw0"),  # Postgres would cut it: two workers, one database
+    ],
+)
+def test_no_worker_name_outside_the_guard(base: str, worker: str) -> None:
+    with pytest.raises(testdb.DbGuardError):
+        testdb.worker_database(base, worker)
+
+
+def _point_process_at(monkeypatch: pytest.MonkeyPatch, env: dict[str, str]) -> None:
+    for name, value in env.items():
+        monkeypatch.setenv(name, value)
+
+
+class _Server:
+    """The owner's connection to `postgres`: records the statements, answers the queries."""
+
+    def __init__(self, *, lock_free: bool = True, base_ready: bool = False) -> None:
+        self.lock_free, self.base_ready = lock_free, base_ready
+        self.statements: list[str] = []
+        self.closed = False
+
+    def connect(self) -> _Server:
+        return self
+
+    def execute(self, statement: object, _params: object = None) -> _Server:
+        self._last = str(statement)
+        self.statements.append(self._last)
+        return self
+
+    exec_driver_sql = execute
+
+    def scalar(self) -> object:
+        if "pg_try_advisory_lock" in self._last:
+            return self.lock_free
+        return int(self.base_ready) if "count(*)" in self._last else "qualify_owner"
+
+    def invalidate(self) -> None:
+        self.closed = True
+
+    def ran(self, verb: str) -> list[str]:
+        return [s for s in self.statements if s.startswith(verb)]
+
+
+@pytest.fixture
+def ensured(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """`prepare_worker` without Postgres nor Redis: the bases it asked to migrate."""
+    bases: list[str] = []
+    monkeypatch.setattr(testdb, "_ensure_base", bases.append)
+    monkeypatch.setattr(testdb, "_flush_test_redis", lambda: None)
+    monkeypatch.setattr(testdb, "_worker_lock", None)
+    return bases
+
+
+@pytest.mark.parametrize(("worker", "base_ready"), [("gw0", False), ("gw1", True)])
+def test_every_run_replaces_the_workers_copy_and_only_reads_the_base(
+    monkeypatch: pytest.MonkeyPatch, ensured: list[str], worker: str, base_ready: bool
+) -> None:
+    _point_process_at(monkeypatch, _worker_env(worker))
+    server = _Server(base_ready=base_ready)
+    monkeypatch.setattr(testdb, "_owner_engine", lambda _db: server)
+    testdb.prepare_worker(worker, "run1")
+    name = f"qualify_{worker}_test"
+    # The copy of an older run goes first: never a stale schema.
+    drop = f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'
+    create = f'CREATE DATABASE "{name}" OWNER "qualify_owner" TEMPLATE "qualify_test"'
+    assert server.ran("DROP") == [drop]
+    assert server.ran("CREATE") == [create]
+    assert server.statements.index(drop) < server.statements.index(create)
+    assert server.ran("COMMENT")[0].endswith("IS 'qualify-test-run:run1'")
+    assert ensured == ([] if base_ready else ["qualify_test"])  # once per run
+    assert not server.closed  # it holds the worker's lock
+
+
+def test_a_copy_in_use_by_another_run_is_not_dropped(
+    monkeypatch: pytest.MonkeyPatch, ensured: list[str]
+) -> None:
+    _point_process_at(monkeypatch, _worker_env("gw0"))
+    server = _Server(lock_free=False)
+    monkeypatch.setattr(testdb, "_owner_engine", lambda _db: server)
+    with pytest.raises(testdb.DbGuardError, match="in use"):
+        testdb.prepare_worker("gw0", "run1")
+    assert server.ran("DROP") == server.ran("CREATE") == ensured == []
+    assert server.closed
+
+
+@pytest.mark.parametrize(
+    ("worker", "env"),
+    [
+        ("gw0", DEV),
+        ("gw0", dict(testdb.TEST_DEFAULTS)),  # the base itself
+        ("gw1", _worker_env("gw0")),  # another worker's
+        ("gw14", _worker_env("gw14")),  # its Redis db would be another worker's
+    ],
+    ids=["dev", "base", "another-worker", "too-many-workers"],
+)
+def test_a_worker_refuses_any_database_but_its_own_before_connecting(
+    monkeypatch: pytest.MonkeyPatch, worker: str, env: dict[str, str]
+) -> None:
+    _point_process_at(monkeypatch, env)
+
+    def _no_connection(*_a: object, **_k: object) -> None:
+        raise AssertionError("it must refuse before opening any connection")
+
+    monkeypatch.setattr(testdb, "_owner_engine", _no_connection)
+    with pytest.raises(testdb.DbGuardError):
+        testdb.prepare_worker(worker, "run1")
+
+
+@pytest.mark.parametrize(
+    "name", ["qualify", "postgres", "qualify_test", "other_test", "qualify_gw0", "gw0_test"]
+)
+def test_only_a_workers_copy_is_dropped(name: str) -> None:
+    server = _Server()
+    with pytest.raises(testdb.DbGuardError, match="refusing to drop"):
+        testdb._drop_worker_database(server, name)
+    assert server.statements == []
+
+
+def test_the_base_is_migrated_by_a_process_that_names_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    _point_process_at(monkeypatch, _worker_env("gw2"))
+    seen: dict[str, str] = {}
+
+    def _run(command: list[str], *, env: dict[str, str], **_k: object) -> object:
+        assert command[-1] == "ensure"  # never `reset`
+        seen.update(env)
+        return subprocess.CompletedProcess(command, 1, "", "modified in place\n")
+
+    monkeypatch.setattr(testdb.subprocess, "run", _run)
+    with pytest.raises(testdb.DbGuardError, match="modified in place"):
+        testdb._ensure_base("qualify_test")
+    assert testdb.require_safe(seen) == "qualify_test"
+    assert testdb.require_safe() == "qualify_gw2_test"
 
 
 # --- migration fingerprint ---------------------------------------------------------------

@@ -190,6 +190,7 @@ from .creative_provider import (
     clip_ai_parts_read,
     clip_avatar_kinds,
     clip_avatar_reads,
+    clip_part_new_failure,
     clip_placement_advice,
     clip_text_look,
     configured_video_engine,
@@ -959,6 +960,15 @@ def _notify_js(title: str, body: str) -> str:
     )
 
 
+async def _part_failure(tenant_id: UUID, draft_id: UUID) -> str:
+    """`clip_part_new_failure` for the poll: "" when it cannot be read."""
+    try:
+        return await asyncio.to_thread(clip_part_new_failure, tenant_id, draft_id)
+    except Exception as exc:  # noqa: BLE001 — only picks the words of the final notice
+        logger.warning("parts of a polled clip not read (%s)", type(exc).__name__)
+        return ""
+
+
 def _new_version_outcome(vm: DraftVM) -> str:
     """How asking for another version of a piece ended. The one before staying in its place is
     not a new version that is ready: the page says why (m-25192166)."""
@@ -967,7 +977,7 @@ def _new_version_outcome(vm: DraftVM) -> str:
 
 
 def _generation_done_events(
-    outcome: str, source: str = "generator", *, detail_above: bool = False
+    outcome: str, source: str = "generator", says: str = "", *, detail_above: bool = False
 ) -> list[rx.event.EventSpec]:
     """What the app says when a piece lands: `outcome` is "ready" or "failed"; `source`
     is "generator" (a piece from /create) or "draft" (a draft regenerated in Borradores,
@@ -979,7 +989,7 @@ def _generation_done_events(
         ("draft", "ready"): _DRAFT_READY_TOAST,
         ("draft", "failed"): _DRAFT_FAILED_TOAST,
     }
-    text = texts[(source, outcome)]
+    text = says or texts[(source, outcome)]  # `says`: the server's own words
     toast = rx.toast.success if outcome == "ready" else rx.toast.error
     here = detail_above and (source, outcome) == ("draft", "failed")
     return [
@@ -20357,6 +20367,12 @@ class CreativeState(StyleGate, rx.State):
         except (ValueError, AttributeError):
             return None
 
+    def _moved_on(self, draft_id: UUID) -> bool:
+        """The screen is on another piece's page: what was read for `draft_id` (its cost)
+        arrived late and is not written over it (m-25026640)."""
+        route = self._route_draft_id()
+        return route is not None and route != draft_id
+
     def _apply_detail(self, vm: DraftVM) -> None:
         keep_edit = (
             self.edit_mode
@@ -20756,6 +20772,12 @@ class CreativeState(StyleGate, rx.State):
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
+                    says = ""
+                    if outcome == "ready" and vm is not None and vm.kind == "clip":
+                        # a part that did not come out again: the Clip is put together
+                        # with the previous one, which is not «your new version»
+                        says = await _part_failure(tenant_id, draft_id)
+                        outcome = "failed" if says else outcome
                     if current and vm is not None:
                         # read while `drafting`: what approving and another version use
                         # are only true now (m-25367033)
@@ -20769,7 +20791,7 @@ class CreativeState(StyleGate, rx.State):
                     async with self:  # after the reads: he may have left the page
                         detail_above = self._shows_why_on_screen(polling_id)
                     for event in _generation_done_events(
-                        outcome, source="draft", detail_above=detail_above
+                        outcome, source="draft", says=says, detail_above=detail_above
                     ):
                         yield event
                     return
@@ -21090,6 +21112,8 @@ class CreativeState(StyleGate, rx.State):
             logger.warning("approval videos unreadable: %s", type(exc).__name__)
             quote = None
         async with self:
+            if self._moved_on(draft_id):
+                return
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
                 return
@@ -21117,7 +21141,8 @@ class CreativeState(StyleGate, rx.State):
             except Exception as exc:  # noqa: BLE001 — the button still says what it does
                 logger.warning("recreate note unreadable: %s", type(exc).__name__)
         async with self:
-            self.recreate_note = note
+            if not self._moved_on(draft_id):
+                self.recreate_note = note
 
     @rx.event(background=True)
     @_shows_action_error
@@ -21235,6 +21260,8 @@ class CreativeState(StyleGate, rx.State):
             logger.warning("finish note unreadable: %s", type(exc).__name__)
             quote = None
         async with self:
+            if self._moved_on(draft_id):
+                return
             self.finish_gallery_note = _finish_note(quote)
 
     async def _load_regen_creations(self, tenant_id: UUID, brand_id: UUID, draft_id: UUID) -> None:
@@ -21244,6 +21271,8 @@ class CreativeState(StyleGate, rx.State):
             logger.warning("regeneration creations unreadable: %s", type(exc).__name__)
             quote = None
         async with self:
+            if self._moved_on(draft_id):
+                return
             self.finish_gallery_note = _finish_note(quote)
             if quote is None:
                 self.regen_creations_text, self.regen_creations_short = "", False

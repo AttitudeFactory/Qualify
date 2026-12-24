@@ -479,7 +479,12 @@ def _wait_for_a_blocked_advisory_lock(owner: Engine) -> None:  # noqa: F811
     while time.monotonic() < deadline:
         with owner.connect() as conn:
             waiting = conn.execute(
-                text("SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted")
+                # pg_locks shows the whole server: only this database's.
+                text(
+                    "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted "
+                    "AND database = (SELECT oid FROM pg_database "
+                    "WHERE datname = current_database())"
+                )
             ).scalar_one()
         if waiting:
             return

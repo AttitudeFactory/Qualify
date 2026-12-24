@@ -53,7 +53,8 @@ just limpiar-bases [--borrar]  # m-25398483: list (or delete) databases of remov
 just migrate-down # alembic downgrade base — must land clean (reversibility is a gate)
 just seed         # the two real tenants, via admin_session()
 just test         # uv run pytest -m "not integration"  — also runs db and slow tests; CI's mirror is ci-test
-just test-db      # only the tests needing the compose Postgres/Redis
+just test-db      # only the tests needing the compose Postgres/Redis, in one process on `qualify_test`
+uv run --no-sync pytest -m db -n 4 --dist loadfile  # the same in parallel, as CI: each worker on a new copy (`qualify_gw0_test`, …) and its own Redis db (14 downward, never 0; flushed at the start); one such run at a time per server, and nothing else connected to `qualify_test`
 just lint / fmt   # ruff check . / ruff format .
 just ci-lint      # the ruff steps of the CI `lint` job (ruff check + format --check), no sync
 just ci-test      # the CI `offline` shards in one process: offline tests + coverage per package

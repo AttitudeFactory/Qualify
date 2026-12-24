@@ -33,7 +33,7 @@ from qualify_api.creative.video_pipeline.local_sources import normalized_key
 
 TENANT = UUID("a0000000-0000-4000-8000-0000000c4c01")
 NOW = datetime(2026, 11, 17, 12, 0, tzinfo=UTC)
-SOURCE_KEY = f"t/{TENANT}/uploads/{uuid4()}/iphone.mov"
+SOURCE_KEY = f"t/{TENANT}/uploads/{UUID(int=100)}/iphone.mov"
 TARGET_KEY = normalized_key(TENANT, SOURCE_KEY)
 BIG = SourceHeader(width=5120, height=2880, pix_fmt="yuv420p10le", duration_s=42.0)
 FOUR_K = SourceHeader(width=3840, height=2160, pix_fmt="yuv420p", duration_s=42.0)
@@ -224,8 +224,8 @@ def test_a_copy_too_large_to_store_fails_and_an_r2_hiccup_retries(
 @pytest.mark.parametrize(
     ("source_key", "target_key"),
     [
-        (f"t/{uuid4()}/uploads/x/otro.mov", TARGET_KEY),  # another tenant's file
-        (SOURCE_KEY, f"t/{uuid4()}/normalized/x/video.mp4"),  # a copy for another tenant
+        (f"t/{UUID(int=8)}/uploads/x/otro.mov", TARGET_KEY),  # another tenant's file
+        (SOURCE_KEY, f"t/{UUID(int=9)}/normalized/x/video.mp4"),  # a copy for another tenant
         (SOURCE_KEY, f"t/{TENANT}/generated/x/video.mp4"),  # outside the copies' folder
     ],
 )

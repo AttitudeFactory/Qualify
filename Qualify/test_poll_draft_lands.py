@@ -41,7 +41,7 @@ async def _land(
     monkeypatch.setattr(
         creative_state_module,
         "_generation_done_events",
-        lambda outcome, source="generator", **kwargs: said.append(outcome) or [],
+        lambda outcome, source="generator", says="", **kwargs: said.append(outcome + says) or [],
     )
     events = await _drain(CreativeState.poll_draft.fn(state))
     return state, events, said

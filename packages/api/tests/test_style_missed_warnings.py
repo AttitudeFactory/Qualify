@@ -399,7 +399,7 @@ def test_the_reason_and_the_warning_say_each_thing_once(code: str, alone: str, b
     [note] = _notes(missing)
     assert ("no pudimos separarla" in note) is (code != "warning_in_scene")
     assert f"«{COOKIES}»" in note and note.endswith(
-        "Agrégala al texto de la publicación con «Editar texto»."
+        "Agrega la parte para tus clientes al texto de la publicación con «Editar texto»."
     )
 
 

@@ -348,6 +348,7 @@ def test_a_sentence_for_the_customer_is_counted_and_quoted(monkeypatch) -> None:
     lines = "Para tu primera clase trae:\nun delantal de tela gruesa\ndos pinceles"
     outcome = _lost(monkeypatch, lines, _all("consejo", "dos pinceles"))
     [note] = _notes(outcome)
+    assert note.startswith("No pusimos en la imagen esto que escribiste: «")  # nor its «dos»
     assert "un delantal de tela gruesa" in note and "Si es para tus clientes, agrég" in note
     assert "Puedes usarla así o pedir otra versión" in style_notice(outcome.media)[1]
 
@@ -364,7 +365,11 @@ def test_all_of_them_one_by_one_and_none_that_is_not_for_a_customer(monkeypatch)
     said = [entry["text"] for entry in outcome.media[0].params[LEFT_OUT_PARAM]]
     assert said == ["Hoy hay sopa.", "Los lunes hay caldo de pollo."]
     [note] = _notes(outcome)
-    assert "No pusimos en la imagen 2 frases que escribiste. La primera: «Los lunes" in note
+    assert note == (  # today's writer may have said them in other words
+        "Revisa que la imagen diga lo importante de estas frases: «Los lunes hay caldo de pollo», "
+        "«Hoy hay sopa». Si falta algo para tus clientes, agrégalo al texto de la publicación con "
+        "«Editar texto»."
+    )
     [note] = _notes(outcome, "Los lunes hay caldo de pollo.")
     assert "«Hoy hay sopa»" in note
     assert _notes(outcome, " ".join(said)) == ()
@@ -945,10 +950,8 @@ def test_an_instruction_goes_last_and_out_of_the_queue(monkeypatch) -> None:
     outcome = _lost(monkeypatch, topic, label)
     warned, queue, ours = _notes(outcome)
     assert "advertencia" in warned and "«Contiene maní»" in warned
-    assert queue == (
-        f"Tampoco pusimos en la imagen 2 frases más. La primera: «{CLOSED}». Cuando la agregues, "
-        "verás la siguiente. Si es para tus clientes, agrégala al texto de la publicación con "
-        "«Editar texto»."
+    assert queue.startswith(
+        f"Revisa que la imagen diga lo importante de estas frases: «{CLOSED}», «Hoy hay sopa»."
     )
     assert ours == (
         f"Tomamos estas frases como indicaciones para nosotros: «{NO_PEOPLE}», «{NO_CLOTH}». Si "
@@ -970,7 +973,7 @@ def test_an_instruction_goes_last_and_out_of_the_queue(monkeypatch) -> None:
 def test_the_queue_alone_does_not_go_on_from_the_instructions(monkeypatch) -> None:
     label = _by({"Que no": "app"})
     queue, ours = _notes(_lost(monkeypatch, f"{NO_PEOPLE}. {CLOSED}.", label))
-    assert queue.startswith(f"No pusimos en la imagen esto que escribiste: «{CLOSED}».")
+    assert queue.startswith(f"Revisa que la imagen diga lo importante de: «{CLOSED}».")
     assert NO_PEOPLE in ours and CLOSED not in ours and NO_PEOPLE not in queue
 
 
@@ -1037,9 +1040,10 @@ def test_a_limit_never_waits_behind_an_instruction(monkeypatch, order: str, kind
     request, result, _client = _written(topic, "Ven a vernos.", label)
     missing = left_out(request, result.recipe, result.content, result.labels)
     [styled] = left_out_notices([SimpleNamespace(params={LEFT_OUT_PARAM: missing})])
-    [fallen] = _notes(_lost(monkeypatch, topic, label))
-    for note in (styled, fallen):
-        assert "3 frases" in note and f"La primera: «{PER_PERSON}»" in note
+    assert "3 frases" in styled and f"La primera: «{PER_PERSON}»" in styled
+    first, *others = _notes(_lost(monkeypatch, topic, label))  # its figure is surely not there
+    assert first.startswith(f"No pusimos en la imagen esto que escribiste: «{PER_PERSON}».")
+    assert any(f"«{order}»" in note for note in others)
     # once the others are added, the instruction is quoted: it is never silent
     [last] = _notes(_lost(monkeypatch, topic, label), f"Hoy hay sopa. {PER_PERSON}.")
     assert f"«{order}»" in last
@@ -1048,7 +1052,7 @@ def test_a_limit_never_waits_behind_an_instruction(monkeypatch, order: str, kind
 def test_a_limit_that_names_the_photo_keeps_its_place(monkeypatch) -> None:
     limit = "No incluye los muebles de la foto"
     [note] = _notes(_lost(monkeypatch, f"Ven a vernos. {limit}.", _all("cliente")))
-    assert f"La primera: «{limit}»" in note
+    assert f"estas frases: «{limit}», «Ven a vernos»" in note
 
 
 @pytest.mark.parametrize("kind", ["cliente", "advertencia", "consejo"])

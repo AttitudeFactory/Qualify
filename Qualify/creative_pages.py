@@ -1933,7 +1933,8 @@ def _edit_actions() -> rx.Component:
     """One action bar, always at the foot of the copy, in both modes: «Editar texto»
     while reading; «Cancelar» and «Guardar cambios» while editing (saving re-runs the
     brand rules). Same size, same shape, every button with its glyph."""
-    from .clip_made_edit_view import editing_open, saving_here  # noqa: PLC0415
+    from .clip_made_edit_view import editing_open, redo_open, saving_here  # noqa: PLC0415
+    from .clip_parts_wait_vm import TEXT_WAITS_FOR_PARTS  # noqa: PLC0415
 
     draft = CreativeState.draft
     return rx.cond(
@@ -2022,9 +2023,11 @@ def _edit_actions() -> rx.Component:
                         on_click=CreativeState.start_edit,
                         # m-25367033: saving a trim reads the piece again and would lose
                         # what he typed
-                        disabled=editing_open() | saving_here(),
+                        # m-25026640: nor with «Rehacer esta parte» open
+                        disabled=editing_open() | saving_here() | redo_open(),
                         size="2",
                     ),
+                    rx.cond(redo_open(), rx.text(TEXT_WAITS_FOR_PARTS, size="2")),
                     align="center",
                     justify="between",
                     gap="0.75rem",
@@ -3911,7 +3914,11 @@ def _detail_status() -> rx.Component:
 
 def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
-    from .clip_made_edit_view import editing_open, made_trim_section  # noqa: PLC0415
+    from .clip_made_edit_view import (  # noqa: PLC0415
+        editing_open,
+        made_trim_section,
+        redo_open,
+    )
     from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
@@ -3978,7 +3985,8 @@ def _single_piece_detail() -> rx.Component:
                     # m-25367033: «Recortar partes» of a made Clip; while it is open the
                     # decision waits (approving would lose what he chose)
                     made_trim_section(),
-                    rx.cond(editing_open(), rx.fragment(), _decision_bar()),
+                    # m-25026640: the same while a part's «Rehacer esta parte» is open
+                    rx.cond(editing_open() | redo_open(), rx.fragment(), _decision_bar()),
                     # m-24945889: the business's offer for its
                     # WhatsApp chats («Tu oferta»)
                     offer_mark_control(
