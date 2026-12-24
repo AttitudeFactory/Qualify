@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """`just reset` (m-25398463): delete this checkout's local Docker volumes, after asking.
 
-Refuses, deleting nothing, when `DATABASE_URL` or a `QUALIFY_*_DSN` (process environment or
-`./.env`) or the Docker daemon is not on this machine, or cannot be read. There is no flag to
-skip the confirmation. Standard library only: runs outside any venv.
+Refuses, deleting nothing, when `DATABASE_URL`, a `QUALIFY_*_DSN` (process environment or the
+repo's `.env`) or the Docker daemon is not on this machine, or cannot be read. There is no flag
+to skip the confirmation. Standard library only: runs outside any venv.
 """
 
 from __future__ import annotations
@@ -68,17 +68,22 @@ def _dsn_hosts(dsn: str) -> list[str]:
         raise ValueError
     userinfo, at, netloc = parts.netloc.rpartition("@")
     # An unescaped `/`, `?` or `#` in the password would cut the URL in the wrong place.
-    if not at and "@" in parts.path + parts.query + parts.fragment:
+    if "@" in parts.path + parts.fragment or (not at and "@" in parts.query):
         raise ValueError
     entries = netloc.split(",")
     for key, value in parse_qsl(parts.query, keep_blank_values=True):
+        if "@" in key:  # the same cut, at a `?`
+            raise ValueError
         if key in ("host", "hostaddr"):
             entries += value.split(",")
         elif key == "service":  # the host would come from pg_service.conf
             raise ValueError
     hosts = [_host(entry) for entry in entries]
-    if not any(hosts):  # libpq falls back to PGHOST
-        hosts = [_host(entry) for entry in os.environ.get("PGHOST", "").split(",")]
+    if not any(hosts):  # libpq falls back to its environment variables
+        if os.environ.get("PGSERVICE"):
+            raise ValueError
+        fallback = f"{os.environ.get('PGHOST', '')},{os.environ.get('PGHOSTADDR', '')}"
+        hosts = [_host(entry) for entry in fallback.split(",")]
     return hosts
 
 
@@ -99,17 +104,28 @@ def check_dsns() -> None:
         try:
             hosts = _dsn_hosts(dsn)
         except ValueError:
-            raise Refusal(f"No pude leer a qué servidor apunta {name}.") from None
+            raise Refusal(
+                f"No pude leer a qué servidor apunta {name}. Revísalo en tu entorno o en .env."
+            ) from None
         for host in hosts:
             if not _is_local(host):
-                raise Refusal(f"{name} apunta a {host}, que no es este equipo.")
+                raise Refusal(
+                    f"{name} apunta a {host}, que no es este equipo. "
+                    "Cámbialo en tu entorno o en .env y vuelve a intentarlo."
+                )
 
 
 def _docker(cmd: list[str]) -> str:
-    """Standard output of a read-only docker command."""
-    result = subprocess.run(cmd, stdout=subprocess.PIPE, text=True, encoding="utf-8")
+    """Standard output of a read-only docker command.
+
+    Its stderr is dropped: compose quotes the lines of a malformed `.env`, secrets included.
+    """
+    result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
     if result.returncode != 0:
-        raise Refusal(f"Falló `{' '.join(cmd[:3])}`. Revisa que Docker esté encendido.")
+        raise Refusal(
+            f"Falló `{' '.join(cmd[:3])}`. Revisa que Docker esté encendido "
+            "y que .env esté bien escrito."
+        )
     return result.stdout.strip()
 
 
@@ -132,7 +148,11 @@ def check_daemon() -> None:
 def reset() -> int:
     check_dsns()
     check_daemon()
-    project = json.loads(_docker([*COMPOSE, "config", "--format", "json"]))["name"]
+    config = _docker([*COMPOSE, "config", "--format", "json"])
+    try:
+        project = json.loads(config)["name"]
+    except (ValueError, KeyError, TypeError):
+        raise Refusal("No pude leer la configuración de Docker Compose.") from None
     volumes = _docker(
         [
             "docker",
@@ -151,7 +171,10 @@ def reset() -> int:
     print("Se van a borrar estos volúmenes:")
     for volume in volumes:
         print(f"  - {volume}")
-    print("Se pierden todas las bases de datos locales que hay en ellos. No se puede deshacer.")
+    print(
+        "Se pierden todas las bases de datos locales que hay en ellos "
+        "y los datos del Redis local. No se puede deshacer."
+    )
     try:
         answer = input(f"Escribe «{CONFIRM_WORD}» para continuar: ")
     except (EOFError, KeyboardInterrupt):
@@ -160,10 +183,15 @@ def reset() -> int:
         print(f"\n{NOTHING_DELETED}")
         return 1
     sys.stdout.flush()
-    return subprocess.run([*COMPOSE, "down", "-v"]).returncode
+    code = subprocess.run([*COMPOSE, "down", "-v"]).returncode
+    if code == 0:
+        print("Listo. Para empezar de cero, corre `just dev`.")
+    return code
 
 
 def main() -> int:
+    # The repo root, not the cwd, decides which `.env`, compose file and project are used.
+    os.chdir(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     try:
         return reset()
     except Refusal as refusal:
