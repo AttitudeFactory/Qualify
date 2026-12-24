@@ -1261,6 +1261,11 @@ brand-style-load *args:
 creative-queue *args:
     uv run --no-sync python -m qualify_api.creative.worker.queue_cli {{args}}
 
+# m-25398455: thread-pool wait and event-loop lag of `api` and `reflex`; read only.
+#   just runtime-metrics [--from <ISO>] [--to <ISO>] [--service api|reflex] [--json]
+runtime-metrics *args:
+    uv run --no-sync python -m qualify_api.runtime_metrics.cli {{args}}
+
 # m-24789547: scoped IG/FB deletion; dry run unless --execute. Always --tenant UUID.
 # Manual support request: --tenant UUID --connection UUID --request --execute.
 # Automatic production scheduling lives in connection-purge-worker (no cron setup).

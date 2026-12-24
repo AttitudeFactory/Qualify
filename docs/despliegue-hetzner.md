@@ -675,6 +675,32 @@ Un bloque por número:
 
 No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si leyó todo, 1 si algún negocio o menú no se pudo leer (los demás salen igual), 2 si `--tenant` no es un UUID y 4 si un negocio pedido no tiene número de WhatsApp (o, sin `--tenant`, ninguno lo tiene).
 
+### 7.7 Hilos y event loop de `api` y `reflex` (m-25398455)
+
+Para saber si faltan hilos antes de cambiar nada. Solo mide: no cambia el tamaño del pool ni el comportamiento.
+
+- **Espera del pool:** cuánto tarda en empezar un trabajo enviado al pool por defecto del event loop (`asyncio.to_thread`; con 2 CPU son 6 hilos).
+- **Retraso del loop:** cuánto más tarde de lo previsto despierta una tarea que se ejecuta cada 100 ms.
+
+```bash
+dc exec api python -m qualify_api.runtime_metrics.cli                       # últimas 24 h
+dc exec api python -m qualify_api.runtime_metrics.cli --from 2026-12-24 --to 2026-12-26 --service reflex
+dc exec api python -m qualify_api.runtime_metrics.cli --json
+# en local: just runtime-metrics [...]
+```
+
+Las horas son UTC (sin zona horaria en `--from`/`--to`, se toman como UTC). Solo lee. Termina con 1 si Redis no responde. Cada proceso escribe además una línea `runtime.metrics` por minuto en su log (`dc logs api`, `dc logs reflex`).
+
+- **Retención:** 14 días en Redis (`qualify:runtime:<servicio>:<hora>`), solo números. Si Redis falla, ese minuto se pierde y queda un aviso.
+- **Apagarlo:** quitar `QUALIFY_RUNTIME_METRICS` (o ponerla en `"0"`) en los servicios `api` y `reflex` de `deploy/docker-compose.prod.yml`. Necesita un **deploy**: esa línea tiene prioridad sobre `.env.prod`, así que cambiar `.env.prod` y reiniciar no basta.
+
+Límites:
+
+- Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto (tramos de 0,5 ms a 60 s).
+- Una pausa del loop más corta que el intervalo (100 ms) puede verse solo en parte o no verse.
+- Un trabajo cancelado antes de empezar no cuenta en la espera del pool.
+- No cubre los endpoints síncronos de FastAPI: usan el pool propio de anyio (40 hilos). Tampoco los workers.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:
