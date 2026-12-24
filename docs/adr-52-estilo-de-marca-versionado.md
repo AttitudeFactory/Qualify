@@ -596,9 +596,10 @@ lo que sigue es *(nuestro)*.
   estilo activo, o con el interruptor apagado desde el principio, no cambia.
 - **Si con el estilo no queda nada de lo que el dueño escribió para sus clientes, sale el diseño de siempre**
   (`fact_in_scene`, m-25042550; 2026-12-23). Pasa cuando su frase mezcla la escena y el dato y no se puede
-  separar sin riesgo («Una torta, solo hoy»). Solo si los dos modelos coinciden en cada parte, no hay otra
-  frase para el cliente que sí se pueda imprimir, y la pieza no es de un producto ni muestra datos del
-  negocio. Se decide con las etiquetas de la primera respuesta, sin pagar otra. Una instrucción para
+  separar sin riesgo («Una torta, solo hoy»). Solo si los dos modelos coinciden en cada parte, o el marcador del
+  punto siguiente encontró un mensaje que no se puede imprimir solo (también en una frase sin comas), si no hay otra
+  frase para el cliente que sí se pueda imprimir, y si la pieza no es de un producto ni muestra datos del
+  negocio. Se decide con la primera respuesta, sin pedir los textos otra vez. Una instrucción para
   nosotros («no digas que…») llega al diseño de siempre, como siempre. Mientras ni la imagen ni el texto de la
   publicación digan ese dato entero, el motivo lo dice y otro aviso cita la frase. La creación se cobra
   una vez, antes de hacer la pieza, y este cambio de diseño no la toca; lo que ya costó sigue en el mismo
@@ -610,7 +611,7 @@ lo que sigue es *(nuestro)*.
     imprimir no le quita el estilo a la pieza».
   - **Lo que se pierde habla de alérgenos o seguridad** («con trazas de…», «contiene…», «no apto…»),
     aunque los dos modelos digan que es para el cliente: cuenta como advertencia (lista cerrada,
-    `_CAUTION`).
+    `_CAUTION`). Es solo el último freno: antes deciden las etiquetas y el juez.
   - **Algo de lo que escribió es privado**, así lo diga un solo modelo: el diseño de siempre lo leería
     todo.
   - **Una frase que un modelo da por privada y el otro por advertencia** se trata como una advertencia
@@ -619,6 +620,36 @@ lo que sigue es *(nuestro)*.
     diseño de siempre, como antes, y ese diseño sí la lee.
   - **Es otra versión de una pieza que ya tiene el estilo** (`keeps_style`): no cambia de diseño ni se
     bloquea.
+- **El mensaje para el cliente que va dentro de la frase de una foto lo buscan dos modelos, y el código comprueba**
+  (`style_message`, m-25042550; 2026-12-23; `capa-estilo-v15`). «Una guitarra de abeto colgada en la pared, con estuche
+  incluido» sale como «Guitarra de abeto» y «Con estuche incluido», siempre con palabras del dueño. Las listas de
+  palabras que lo hacían antes abrieron 0 de 20 ideas sin ver, y se quitaron.
+  1. **El marcador** (Sonnet, `mensaje-en-la-frase-v1`) copia el nombre de la cosa y el mensaje.
+  2. **El código** comprueba que las dos partes están en la frase letra por letra y una sola vez, y saca los trozos que
+     quedarían fuera. Un número, un día, un «no» o un «solo» entre ellos cierra la frase sin preguntar más.
+  3. **El juez** (Haiku, `juicio-del-mensaje-v2`) dice qué es cada trozo, qué son el título y el mensaje, y copia todo
+     aquello de lo que se podría decir el mensaje. El código cierra si es más de una cosa o si no es la del título.
+
+  **Cuándo se pregunta:** una vez por pieza, después de revisar la primera respuesta, si la foto no es del dueño, no
+  hay producto, escribió una sola frase, alguna etiqueta dice que es para el cliente, ninguna dice que es un encargo o
+  algo privado, y la pieza no imprime ya ese mensaje aparte. En las 71 ideas ya usadas son 34. Lo que se les pide a los
+  otros dos modelos no cambió ni en una letra, con mensaje o sin él, en la primera respuesta.
+
+  | Qué pasó | Qué sale |
+  |---|---|
+  | El marcador no ve un mensaje, o falla | Lo mismo que antes |
+  | Todo está bien | El nombre de título y el mensaje entero debajo. Una advertencia, solo si cabe en todas las recetas |
+  | El juez duda, falla o ve que falta algo; o el nombre o el mensaje no caben | El diseño de siempre (`fact_in_scene`) |
+  | Se pierde una advertencia, así la vea una sola etiqueta | El estilo, y el aviso cita la frase |
+  | Es un encargo, algo privado o solo de la foto | El estilo, y el aviso cita la frase |
+
+  La decisión se guarda con las etiquetas y con la versión de los dos textos de instrucciones, y se comprueba otra vez
+  cada vez que la pieza se dibuja. Una segunda redacción o un reintento no la pagan de nuevo. Las dos llamadas cuentan en
+  el límite de US$0,12 de la pieza: US$0,0016 si no hay mensaje y US$0,0024 si lo hay (CAPAESTILO-009, con la primera
+  versión del juez). **Límites:** si los dos modelos se equivocan igual, el código no sabe si una palabra que quedó
+  fuera importaba, ni de quién se dice el mensaje. Si se pierde una advertencia y nadie está seguro del nombre de la cosa,
+  no hay título posible y sale el diseño de siempre, como antes. **Falta medirlo** antes de encenderlo: la primera
+  versión del juez no pasó.
 - **Si el modelo dijo una frase del dueño con otras palabras y no pasó, el programa pone la del dueño**
   (m-25042550, `_in_their_words`): entera, tal como la escribió y sola, en el mismo hueco, si cabe y pasa las
   demás reglas (día, límites, advertencias, notas, encargos, horario). Nunca se corta, nunca se unen dos y no hay

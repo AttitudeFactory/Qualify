@@ -170,6 +170,18 @@ from qualify_api.creative.image_pipeline.style_check import (
     talks_to_the_reader,
 )
 from qualify_api.creative.image_pipeline.style_line_breaks import DOT, IS_OVER, is_in_doubt, limits
+from qualify_api.creative.image_pipeline.style_message import (
+    OPENS,
+    Calls,
+    Message,
+    asks,
+    closed,
+    find_message,
+    is_warned,
+    prints_it,
+    read_with,
+)
+from qualify_api.creative.image_pipeline.style_message import saved as saved_message
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     about_visiting,
@@ -217,8 +229,11 @@ from qualify_api.creative.image_pipeline.style_units import (
 logger = logging.getLogger(__name__)
 
 #: Prompt provenance (`piece_layers.prompt_version`, the ledger). Not measured yet.
-STYLE_PROMPT_VERSION = "capa-estilo-v14"
+STYLE_PROMPT_VERSION = "capa-estilo-v15"
 STYLE_TOOL = "escribir_receta"
+#: in the saved labels: the decision about the message inside the owner's sentence
+DECIDED = "message"
+_NO_ROOM = "it has no room"
 #: The answer when no offered recipe tells the piece's topic (never for a product's piece).
 NO_RECIPE = "ninguna"
 #: How the reason starts when only the product's name keeps a recipe from the piece.
@@ -298,6 +313,9 @@ class StyleLayerRequest:
     #: another version of a piece that has the style: it is not left to today's design for saying
     #: nothing that they typed for the customer
     keeps_style: bool = False
+    #: what was already decided, and paid for, about the message inside the owner's sentence, in an
+    #: earlier answer for this piece (`style_message.Message.as_document`)
+    decided: Mapping[str, Any] | None = None
     #: ISO code printed beside the price («COP»)
     currency_code: str = ""
     #: the product as `brand_still` takes it: {"photo": "asset://…", "cutout": …}
@@ -1532,14 +1550,54 @@ def _safe_title(offer: Offer, rules: _Rules) -> str | None:
     fixed = _SAFE_TITLES.get(offer.recipe)
     if not fixed and offer.titles:
         return offer.titles[0]
-    # without one of ours, the theme of the scene that the owner described
-    names = [fixed] if fixed else map(_capital, rules.reading.subjects() if rules.reading else ())
+    # without one of ours, the thing that the message is of, or the theme of the owner's scene
+    thing = rules.reading.thing() if rules.reading else ""
+    about = [thing] if thing else rules.reading.subjects() if rules.reading else ()
+    names = [fixed] if fixed else map(_capital, about)
     for name in names:
         for slot in offer.slots.of(SlotKind.HEADLINE):
             for title in _two_lines(name, slot.maximum):
                 if not rules.slot(slot, title):
                     return title
     return None
+
+
+def _name_the_thing(answer: _Answer, rules: _Rules) -> None:
+    """The message that was inside a scene goes under the plain name of its thing («Guitarra de
+    abeto»), not under what the model made of the scene."""
+    thing = rules.reading.thing() if rules.reading else ""
+    if thing and (title := _safe_title(answer.offer, rules)):
+        answer.texts = {**answer.texts, **dict.fromkeys(answer.offer.headlines, title)}
+
+
+def _is_under_its_name(offer: Offer, drawn: Mapping[str, Any], rules: _Rules) -> bool:
+    """Whether the title of a piece with such a message is that name, and nothing else."""
+    thing = rules.reading.thing() if rules.reading else ""
+    titles = [str(drawn.get(path) or "").replace("|", " ") for path in offer.headlines]
+    return not thing or titles == [thing] * len(titles)
+
+
+def _fits_in_all(
+    document: Mapping[str, Any], offered: Sequence[Offer], found: Message, rules: _Rules
+) -> bool:
+    """Whether every recipe has room for the name of the thing as its title and, when the message
+    warns, for all of it under that name: the piece may be written again with another one."""
+    reading = rules.reading
+    assert reading is not None
+    whole = next((g.text for g in reading.groups if g.thing), "")
+
+    def fits(offer: Offer) -> bool:
+        title = _safe_title(offer, rules)
+        if not title:
+            return False
+        values = {**offer.server, **dict.fromkeys(offer.headlines, title)}
+        bodies = [{s.path: whole} for s in _room(offer, whole, rules)] if found.warns else [{}]
+        return any(
+            not content_problems(document, offer.recipe, content_of({**values, **body}))
+            for body in bodies
+        )
+
+    return all(fits(offer) for offer in offered if offer.recipe not in _ESSENTIAL)
 
 
 def _saved_description(
@@ -1997,6 +2055,9 @@ def _accept(
     if _tells_nothing(answer.offer, rules, content_of({**answer.offer.server, **drawn})):
         answer.untold = True
         return False
+    if not _is_under_its_name(answer.offer, drawn, rules):
+        answer.untold = True
+        return False
     result.recipe_variant_id = _variant_id(request.style, answer.offer.recipe)
     result.texts = {p: drawn[p] for p in texts if p in drawn and p not in changed}
     result.recipe, result.written = answer.offer.recipe, drawn
@@ -2010,7 +2071,8 @@ def _accept(
     replaced = {p: NOT_BESIDE_A_WARNING for p in read if p in changed}
     result.why_dropped = broken | repeated | replaced | held
     result.program_words = [p for p, text in answer.ours.items() if drawn.get(p) == text]
-    result.safe_title = bool(safe) or bool(changed & set(headlines))
+    named = bool(rules.reading and rules.reading.thing())
+    result.safe_title = bool(safe) or named or bool(changed & set(headlines))
     return True
 
 
@@ -2124,10 +2186,16 @@ def _digest(unit: Unit) -> str:
 
 
 def _labels(
-    units: Sequence[Unit], writer: Sequence[Any], reader: Any, reader_model: str
+    units: Sequence[Unit],
+    writer: Sequence[Any],
+    reader: Any,
+    reader_model: str,
+    decided: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """The labels as they are saved: whose they are, and of which sentences."""
+    """The labels as they are saved: whose they are, and of which sentences. With them, what was
+    decided about the message inside one (`style_message`)."""
     return {
+        **({DECIDED: dict(decided)} if decided else {}),
         "units": [_digest(unit) for unit in units],
         "writer": list(writer),
         "reader": reader,
@@ -2162,7 +2230,23 @@ def _read_again(
     writer, reader = [now(one) for one in saved.get("writer") or []], now(saved.get("reader"))
     if any(unit.typed and i is None for unit, i in zip(units, places, strict=True)):
         reader = None
-    return read_units(units, writer, reader, known)
+    reading = read_units(units, writer, reader, known)
+    # of a piece that is drawn without the style only the sentence is known: it had no product
+    no_product = not (isinstance(request, StyleLayerRequest) and request.base.products)
+    decided = saved.get(DECIDED)
+    return read_with(reading, units, [*writer, reader], decided, no_product=no_product)
+
+
+def keeps_back_its_warning(labels: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    """The labels of a piece whose message warns and had no room in the drawing, with its sentence
+    closed: the piece keeps the style without it, and the owner is told. None for any other."""
+    decided = (labels or {}).get(DECIDED)
+    if not isinstance(decided, Mapping) or decided.get("outcome") != OPENS:
+        return None
+    found = saved_message(str(decided.get("sentence")), decided, warned=bool(decided.get("warns")))
+    if labels is None or found is None or not found.warns:
+        return None
+    return {**labels, DECIDED: closed(found, _NO_ROOM).as_document()}
 
 
 def _still_true(
@@ -2675,13 +2759,37 @@ def _write(
     rules = _Rules(request, system)
     by_writer: list[list[dict[str, Any]] | None] = []  # the labels of each answer
     by_reader: list[dict[str, Any]] | None = None
+    decided = request.decided  # about the message inside the owner's only sentence
+    no_product = not base.products
 
     def read_labels() -> None:
         """The rules with what both models said, up to now, of the owner's sentences."""
         nonlocal rules
-        rules = rules.labelled(read_units(units, by_writer, by_reader, rules.names))
+        reading = read_units(units, by_writer, by_reader, rules.names)
+        said = [*by_writer, by_reader]
+        rules = rules.labelled(read_with(reading, units, said, decided, no_product=no_product))
         if units:
-            result.labels = _labels(units, by_writer, by_reader, checks.config.model_id)
+            model = checks.config.model_id
+            result.labels = _labels(units, by_writer, by_reader, model, decided)
+
+    def look_for_a_message(offer: Offer) -> None:
+        """Asks once whether the owner's sentence has a message inside the scene, when the labels
+        leave a doubt and the piece does not print it already. What was decided stays."""
+        nonlocal decided
+        said = [*by_writer, by_reader]
+        if decided or not request.scene_words or offer.recipe in _ESSENTIAL:
+            return
+        sentence = asks(units, said, no_product=no_product)
+        if not sentence or (rules.reading and prints_it(units, rules.reading)):
+            return
+        calls = Calls(client, attribution, budget, meter, checks, deadline)
+        found = find_message(sentence, calls, warned=is_warned(said))
+        decided = found.as_document()
+        read_labels()
+        if found.outcome == OPENS and rules.reading and rules.reading.thing():
+            if not _fits_in_all(document, offered, found, rules):
+                decided = closed(found, _NO_ROOM).as_document()
+                read_labels()
 
     def judged_in(payload: Mapping[str, Any]) -> _Answer | str:
         labels = labels_in(payload.get(UNITS_FIELD), units, uses=True)
@@ -2713,6 +2821,8 @@ def _write(
         if units and not by_reader and not checks.turns:
             return answer  # every text broke a free rule: nothing was asked, and nothing is drawn
         read_labels()
+        look_for_a_message(answer.offer)
+        _name_the_thing(answer, rules)
         answer.texts = _with_copies(answer.offer, answer.texts, rules, result.phrases)
         _find_problems(answer, rules)
         drawn = {**answer.texts, **answer.ribbons}
@@ -2842,6 +2952,7 @@ def _write(
 
 
 __all__ = [
+    "DECIDED",
     "NO_FIXED_TEXTS",
     "STYLE_PROMPT_VERSION",
     "STYLE_TOOL",
@@ -2861,6 +2972,7 @@ __all__ = [
     "price_value",
     "product_doubts_left_out",
     "product_warnings_left_out",
+    "keeps_back_its_warning",
     "leaves_out_the_fact",
     "still_stands",
     "tells_all",

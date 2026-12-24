@@ -99,6 +99,7 @@ from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE_PARA
 from qualify_api.creative.image_pipeline.style_check import clean_name, cut_name
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
 from qualify_api.creative.image_pipeline.style_layer import (
+    DECIDED,
     NO_FIXED_TEXTS,
     NOT_BESIDE_A_WARNING,
     STYLE_PROMPT_VERSION,
@@ -111,6 +112,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     fitting,
     in_lines,
     keeps_back,
+    keeps_back_its_warning,
     lacks_a_warning,
     leaves_out_a_warning,
     leaves_out_the_fact,
@@ -758,7 +760,12 @@ def _draw(drawing: _Drawing) -> ComposedSlide:
     steps = iter(STYLE_TEXT_STEPS)
     for _drawing in range(_DRAWINGS):
         texts, content = _texts(drawing, steps, note)
-        content, problems, no_room = _fitted(plan, texts, content)
+        fitted = _fitted(plan, texts, content)
+        if fitted[1] and _no_room_code(plan, texts, fitted[2]) == WARNING_LEFT_OUT:
+            if labels := keeps_back_its_warning(texts.get("labels")):  # the style without it
+                texts = {**texts, "labels": labels}
+                fitted = _fitted(plan, texts, content)
+        content, problems, no_room = fitted
         if problems:
             if problems == [NO_TITLE_LEFT]:  # no other words would do, so none are asked for
                 raise _Fallback(WARNING_LEFT_OUT, NO_TITLE_LEFT)
@@ -832,7 +839,9 @@ def _write(drawing: _Drawing, step: int, note: str, shown: _File) -> Mapping[str
     generated = plan.shows_photo and not plan.owner_photo
     slide = SlideInput(0, shown.data, shown.content_type, owner_photo=not generated)
     base = replace(plan.request.base, slides=(slide,), rewrite_note=note)
-    request = replace(plan.request, base=base)
+    # what an earlier answer decided of the owner's sentence is not asked nor paid for again
+    before = [(one.get("labels") or {}).get(DECIDED) for one in drawing.spend.answers.values()]
+    request = replace(plan.request, base=base, decided=next(filter(None, before), None))
     writer = getattr(drawing.producer, "_style_writer", None) or _default_writer
     _writer, claim, _layer_context = layer_run._seams(drawing.producer)
     # one cap for every call of the piece, whatever the pass

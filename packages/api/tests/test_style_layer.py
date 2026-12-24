@@ -47,6 +47,7 @@ from qualify_api.creative.image_pipeline.style_layer import (
     price_value,
     write_style_texts,
 )
+from qualify_api.creative.image_pipeline.style_message import JUDGE_TOOL, MARK_TOOL
 from qualify_api.creative.image_pipeline.style_text_rules import (
     OwnerData,
     hours_facts,
@@ -228,23 +229,55 @@ def _sentences(kwargs: dict[str, Any], *fields: str) -> dict[str, str]:
     return {key: said for one in shown for key, said in one.items()}
 
 
+def _no_message(_tool: str, _kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The marker's answer for a sentence with no message inside: nothing changes."""
+    return {"mixta": False, "cosa": "", "mensaje": ""}
+
+
+def _tool_answer(answer: Any, tool: str) -> Any:
+    usage = SimpleNamespace(
+        input_tokens=700,
+        output_tokens=90,
+        cache_read_input_tokens=0,
+        cache_creation_input_tokens=0,
+    )
+    block = SimpleNamespace(type="tool_use", name=tool, input=answer, id="m")
+    return SimpleNamespace(
+        id="msg_m", usage=usage, model="claude", stop_reason="tool_use", content=[block]
+    )
+
+
 class FakeClient:
     """`requests`: the writer's turns, answered in order; `checks`: the second check's, answered
     by `check` (a function of the request, or an exception). `labels`: what a model says of a
     sentence of the owner's, by its text and who is asked («writer» or «reader»), when its answer
-    does not say it."""
+    does not say it. `message`: the answer about the message inside a sentence, by the tool and the
+    request (`style_message`)."""
 
     def __init__(
-        self, *responses: Any, check: Any = _check, labels: Any = lambda text, who: a_label()
+        self,
+        *responses: Any,
+        check: Any = _check,
+        labels: Any = lambda text, who: a_label(),
+        message: Any = _no_message,
     ) -> None:
         self.responses = list(responses)
         self.check = check
         self.labels = labels
+        self.message = message
         self.requests: list[dict[str, Any]] = []
         self.checks: list[dict[str, Any]] = []
+        #: what is asked of the message inside a sentence (`style_message`), in order
+        self.asked: list[dict[str, Any]] = []
         self.messages = SimpleNamespace(create=self._create)
 
     def _create(self, **kwargs: Any) -> Any:
+        if (tool := kwargs["tools"][0]["name"]) in (MARK_TOOL, JUDGE_TOOL):
+            self.asked.append(copy.deepcopy(kwargs))
+            answer = self.message(tool, kwargs)
+            if isinstance(answer, Exception):
+                raise answer
+            return _tool_answer(answer, tool)
         if kwargs["tools"][0]["name"] == style_check.CHECK_TOOL:
             self.checks.append(copy.deepcopy(kwargs))
             if isinstance(self.check, Exception):
@@ -284,8 +317,9 @@ def _run(
     budget: DollarMeter | None = None,
     check: Any = _check,
     labels: Any = lambda text, who: a_label(),
+    message: Any = _no_message,
 ) -> tuple[StyleLayerResult, FakeClient]:
-    client = FakeClient(*responses, check=check, labels=labels)
+    client = FakeClient(*responses, check=check, labels=labels, message=message)
     result = write_style_texts(
         request, api_key="k", client_factory=lambda _key: client, budget=budget
     )
@@ -341,10 +375,10 @@ def test_the_answer_is_a_recipe_with_its_data_ready_to_draw(ledger: list[Any]) -
     refs = {"silla": "asset://1", "logo": "asset://2"}
     assert build_props(still, refs)["content"]["product"]["photo"] == "asset://1"
     # provenance and cost, as the existing layer
-    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v14"
+    assert result.model_id == "claude-sonnet-5-6" and result.prompt_version == "capa-estilo-v15"
     assert result.stats is not None and result.stats.cost_usd == pytest.approx(0.011)
     assert [(r.attribution.feature, r.attribution.prompt_version) for r in ledger] == [
-        ("capa-de-texto", "capa-estilo-v14"),
+        ("capa-de-texto", "capa-estilo-v15"),
         ("capa-de-texto", "revision-estilo-v6"),
     ]
     assert result.check_stats is not None and result.check_stats.model_id == "claude-haiku-5-5"
@@ -2274,7 +2308,7 @@ def test_a_recipe_that_cannot_take_the_price_is_not_among_the_choices() -> None:
 def test_the_prompt_does_not_rush_the_customer_nor_ask_for_generic_phrases() -> None:
     for said in ("No apures al cliente", "«últimas unidades»", "servirían para cualquier negocio"):
         assert said in style_layer.SYSTEM
-    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v14"
+    assert style_layer.STYLE_PROMPT_VERSION == "capa-estilo-v15"
 
 
 def test_the_prompt_says_what_the_code_will_not_draw() -> None:
