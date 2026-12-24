@@ -1009,3 +1009,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Límite: probablemente trae pocas frases mezcladas; pasarlo no prueba por sí solo la regla del PR 1117.
 - Previsión: US$11,28 + 0,73 + primera ronda (hasta 2) = hasta ~US$14.
 - **CICLO DETENIDO a la espera de Herwin.** «Solo ofertas»: `just merge 1117`, despliegue, aviso y examen. «Regla completa»: sumar `5a50c7107` con los textos que pidió UX, nueva revisión, CI y navegador.
+
+**24-dic, 11:40 · Decisión de Herwin: «Solo ofertas».** La regla de advertencias (`5a50c7107`) queda fuera. `main` avanzó unas diez fusiones desde la prueba del PR 1117, sin archivos en común pero con cambios en el refresco del planificador: se unió `main` a la rama para que el CI pruebe la combinación antes de fusionar. Producción: 200, disco 53 %, último despliegue bien.
