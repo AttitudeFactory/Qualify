@@ -159,28 +159,55 @@ def _show_info_logs() -> None:
     logger.setLevel(logging.INFO)
 
 
-@contextlib.asynccontextmanager
-async def measure_runtime(*, service: str) -> AsyncIterator[None]:
-    """Measure this process's default pool and event loop while the block runs."""
-    if not enabled():
-        yield
-        return
-    _show_info_logs()
-    loop = asyncio.get_running_loop()
-    histograms = {metric: Histogram() for metric in METRICS}
-    # Stays installed after the block: the loop shuts its default executor down itself,
-    # and other shutdown hooks still use it. An executor someone already used is left
-    # alone: its queued work finishes there and the interpreter joins its threads at exit.
-    loop.set_default_executor(MeasuringExecutor(histograms["pool_wait"]))
-    flusher = Flusher(service, histograms)
-    flusher.start()
-    lag = asyncio.create_task(watch_loop_lag(histograms["loop_lag"]), name="runtime-metrics-lag")
+def _start(service: str) -> tuple[Flusher, asyncio.Task[None]] | None:
+    """Install the measures; None, with a warning and nothing left behind, if that fails.
+
+    The default executor is replaced last: it is the one step that cannot be undone."""
+    flusher = lag = None
     try:
-        yield
-    finally:
+        _show_info_logs()
+        histograms = {metric: Histogram() for metric in METRICS}
+        flusher = Flusher(service, histograms)
+        flusher.start()
+        lag = asyncio.create_task(
+            watch_loop_lag(histograms["loop_lag"]), name="runtime-metrics-lag"
+        )
+        # Stays installed after the block: the loop shuts its default executor down itself,
+        # and other shutdown hooks still use it. An executor someone already used is left
+        # alone: its queued work finishes there and the interpreter joins its threads at exit.
+        asyncio.get_running_loop().set_default_executor(MeasuringExecutor(histograms["pool_wait"]))
+    except Exception:  # noqa: BLE001 — measuring must never stop the app from starting
+        logger.warning("runtime.metrics.start_failed", exc_info=True)
+        if lag is not None:
+            lag.cancel()
+        if flusher is not None:
+            flusher.request_stop()
+        return None
+    return flusher, lag
+
+
+async def _stop(flusher: Flusher, lag: asyncio.Task[None]) -> None:
+    """Stop the lag task and give the last flush a bounded time. Raises only CancelledError."""
+    try:
         lag.cancel()
         await asyncio.wait([lag])
         flusher.request_stop()
+        loop = asyncio.get_running_loop()
         deadline = loop.time() + FINAL_FLUSH_TIMEOUT
         while flusher.is_alive() and loop.time() < deadline:
             await asyncio.sleep(0.02)
+    except Exception:  # noqa: BLE001 — nor from stopping
+        logger.warning("runtime.metrics.stop_failed", exc_info=True)
+
+
+@contextlib.asynccontextmanager
+async def measure_runtime(*, service: str) -> AsyncIterator[None]:
+    """Measure this process's default pool and event loop while the block runs."""
+    started = _start(service) if enabled() else None
+    if started is None:
+        yield
+        return
+    try:
+        yield
+    finally:
+        await _stop(*started)
