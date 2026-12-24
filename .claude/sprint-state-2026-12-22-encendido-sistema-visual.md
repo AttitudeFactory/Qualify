@@ -944,3 +944,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - Sigue pendiente la respuesta de Herwin.
 
 **00:30 · Números romanos corregidos: `1977ed2fb`** (pruebas de estilo y ruff bien). Se quedan con mayúscula inicial MI, DI, LI, LIV, MIX y MIL. La rama espera la respuesta de Herwin para las 60 frases.
+
+**00:55 · Navegador del arreglo (`1977ed2fb`), 320 y 375 px: pasan los siete casos**, con modelos simulados (`mensaje-en-la-frase/hoja.png`, vista también por coordinación). Avisos completos y ciertos; los botones que nombran existen.
+- **Menores:** con un logo que ya dice el nombre, el nombre sale dos veces cuando también es el título; con «E2E · Arepera…» como negocio, la pieza cayó al diseño de hoy (se averigua por qué, sin cambiar código).
+- **Ticket nuevo (P2):** el encabezado del detalle del planificador se encima a 320 px; ya pasaba en main.
+- Sigue la pregunta a Herwin (60 frases o solo la red).
