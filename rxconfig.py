@@ -1,4 +1,30 @@
+import os
+from pathlib import Path
+
 import reflex as rx
+
+
+def _env_file() -> str:
+    """The one dotenv file Reflex loads, with override=True (it beats the shell).
+
+    `QUALIFY_ENV_FILE` replaces `.env`, never adds to it: `dev/safe.env` is the local
+    safe mode (m-25398451). Anything doubtful stops the app, because Reflex silently
+    skips a missing file and would run on whatever the shell holds.
+    """
+    value = os.environ.get("QUALIFY_ENV_FILE", "").strip()
+    if value in ("", ".env"):
+        return ".env"
+    # Reflex loads REFLEX_ENV_FILE when it is imported, before this file runs.
+    if os.environ.get("REFLEX_ENV_FILE", "").strip():
+        raise RuntimeError("unset REFLEX_ENV_FILE: it would load next to QUALIFY_ENV_FILE")
+    path = str(Path(__file__).resolve().parent / value)
+    # Reflex splits `env_file` on os.pathsep.
+    if os.pathsep in path:
+        raise RuntimeError(f"QUALIFY_ENV_FILE must name one file, got {value!r}")
+    if not os.path.isfile(path):
+        raise RuntimeError(f"QUALIFY_ENV_FILE={value!r} is not a file: {path}")
+    return path
+
 
 # `api_url` / `deploy_url` are deliberately NOT set here: Reflex reads every Config field from
 # a `REFLEX_<FIELD>` env var, so local dev keeps the localhost defaults while production sets
@@ -16,7 +42,7 @@ config = rx.Config(
     # every setting that reads os.environ (MetaOAuthSettings.from_env, R2Settings.from_env)
     # silently sees nothing and fails as "not configured" even though the file is right
     # there. Harmless if .env is absent (e.g. CI) — Reflex skips a missing env_file.
-    env_file=".env",
+    env_file=_env_file(),
     plugins=[
         rx.plugins.SitemapPlugin(),
         # The visual identity is a theme decision, made once here (docs/design-system.md §3):

@@ -26,6 +26,7 @@ coverage*.json
 reflex.db
 *.db
 uploaded_files
+.local
 Qualify/fixtures/discovery_*.json
 Qualify/fixtures/discovery_raw
 Qualify/fixtures/brand_connect_profile.json
