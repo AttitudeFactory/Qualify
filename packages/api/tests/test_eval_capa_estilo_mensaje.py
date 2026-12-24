@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
@@ -50,8 +51,6 @@ class Product:
 
     def create(self, **asked: Any) -> Any:
         self.sent.append(asked["tools"][0]["name"])
-        if self.usd:
-            self.purse.write(f"{len(self.sent)}", self.usd, "x")
         block = SimpleNamespace(type="tool_use", input={"cosa": f"answer {len(self.sent)}"})
         if self.sent[-1] == "judge":
             block.input = {"nombre": "igual"}
@@ -78,6 +77,9 @@ class Product:
             name, message = case.get("nombres", ["x"])[0], case["mensaje"]
         if outcome != "same":
             self._ask(client, self.judge, "judge", "nombre")
+        if self.usd:
+            self.purse.write(case["id"], self.usd, "x")
+            budget.spent_usd += self.usd
         document = {"outcome": outcome, "name": name, "message": message, "marked": marked}
         return SimpleNamespace(why="", as_document=lambda: document)
 
@@ -175,12 +177,13 @@ def test_three_whole_runs_where_both_models_answer_again(
     assert _pay(mensaje, product, out, 3) == 2
     for turn in (2, 3):
         assert _pay(mensaje, product, out, turn) == 0
-    assert product.sent == product.sent[:each] * 3 and set(product.sent) == {"mark", "judge"}
+    assert Counter(product.sent) == {k: 3 * n for k, n in Counter(product.sent[:each]).items()}
+    assert set(product.sent) == {"mark", "judge"}
     found = mensaje.whole(out, cases)
     assert found["veredicto"] == "PASA" and found["cambian_entre_corridas"] == []
     one = found["corridas"][1]
     assert (one["abren"], one["abren_sin_coma"], one["abren_nuevas"]) == (16, 8, 15)
-    assert one["pagado_usd"] == pytest.approx(each * 0.001)
+    assert one["pagado_usd"] == pytest.approx(len(cases) * 0.001)
     assert one["por_frase_con_las_dos_usd"] == pytest.approx(0.004)  # two calls of 1,000 tokens
     assert mensaje.pay(out, cases, product, "commit", "other code", 1) == 2
 
@@ -244,15 +247,28 @@ def test_it_stops_when_nobody_answers_or_at_the_stop(
     mensaje: ModuleType, product: Product, tmp_path: Path
 ) -> None:
     ids, out = [case["id"] for case in product.cases], tmp_path / "o"
-    product.says = dict.fromkeys(ids[1:3], TimeoutError())
-    _pay(mensaje, product, out, 1)
-    assert list(mensaje._lines(out / "corrida-1" / "pedidas.jsonl")) == ids[:3]
+    product.says = dict.fromkeys(ids, TimeoutError())
+    assert _pay(mensaje, product, out, 1) == 1
+    asked = mensaje._lines(out / "corrida-1" / "pedidas.jsonl")
+    assert list(asked) == ids[: len(asked)] and len(asked) <= 1 + mensaje.AT_ONCE
+    # what was going is written too
+    assert mensaje._lines(out / "corrida-1" / "piezas.jsonl").keys() == asked.keys()
+    product.says = {}
     product.usd = Decimal("0.25")
     _pay(mensaje, product, out, 1)
     spent = product.purse.spent - Decimal("2.25")
-    assert Decimal("2.5") < spent <= Decimal("3.4")  # the US$3, and the case that was going
+    assert Decimal("2") < spent <= Decimal("3.8")  # the US$3, and those that were going
     assert mensaje.result(out, product.cases, 1)["veredicto"] == "INCOMPLETA"
     assert _pay(mensaje, product, out, 2) == 2
+
+
+def test_many_threads_write_in_the_ledger_and_no_line_is_lost(
+    mensaje: ModuleType, purse: ledger.Purse
+) -> None:
+    shared = mensaje.Shared("capa_estilo", Decimal(100))
+    with shared.alone(), ThreadPoolExecutor(8) as pool:
+        list(pool.map(lambda n: shared.write(f"k{n}", Decimal(1), "x"), range(200)))
+    assert purse.spent == Decimal("202.25")
 
 
 def test_it_stops_when_the_product_asks_another_model(

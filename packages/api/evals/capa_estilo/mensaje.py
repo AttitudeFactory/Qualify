@@ -17,8 +17,10 @@ import json
 import os
 import statistics
 import sys
+import threading
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
+from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -29,10 +31,13 @@ import mezcladas  # noqa: E402
 import run  # noqa: E402
 
 from qualify_api import claude_tools  # noqa: E402
+from qualify_api.evals import ledger  # noqa: E402
 
 #: what one run may spend: a stop for a bug, not a budget
 STEP_USD = Decimal("3")
 CASE_USD = Decimal("0.12")
+#: sentences at the same time
+AT_ONCE = 4
 CASES = Path(__file__).parent / "mensaje_casos.json"
 #: what the product has to ask in both calls; with another model it stops
 MODEL = "claude-sonnet-5-6"
@@ -147,6 +152,22 @@ def _short(runs: Sequence[Mapping[str, Any]]) -> bool:
     return most < NEW_AT_LEAST * RUNS
 
 
+class Shared(ledger.Purse):
+    """The purse of a run whose sentences are asked at the same time: one line at a time."""
+
+    def __init__(self, name: str, total: Decimal) -> None:
+        super().__init__(name, total)
+        self._lock = threading.RLock()
+
+    def _entries(self) -> list[dict[str, Any]]:
+        with self._lock:
+            return super()._entries()
+
+    def _append(self, entry: Mapping[str, Any]) -> None:
+        with self._lock:
+            super()._append(entry)
+
+
 def pay(
     out: Path,
     cases: Sequence[Mapping[str, Any]],
@@ -155,8 +176,9 @@ def pay(
     now: str,
     turn: int,
 ) -> int:
-    """Each case once, also when it fails. It stops at the second one in a row with no answer."""
-    purse, folder = run.Purse(run.LEDGER, run.TOTAL_USD), _folder(out, turn)
+    """Each case once, also when it fails, a few at the same time. It stops at the second one in
+    a row with no answer, and those that were going end."""
+    purse, folder = Shared(run.LEDGER, run.TOTAL_USD), _folder(out, turn)
     claude_tools.configure_consumption_sink(lambda row: None)
     with purse.alone(), run.one_try():
         same = {"producto": commit, "codigo": now}
@@ -174,37 +196,50 @@ def pay(
             (folder / final.START).write_text(json.dumps(start, indent=1), "utf-8")
             purse.note(NOTE, start)
         purse.total = Decimal(start["antes_usd"]) + STEP_USD
-        client = mezcladas.Timed(run.one_try_client(claude_tools.api_key_from_env()))
-        asked, silent, before = _lines(folder / final.ASKED), 0, purse.spent
-        for number, case in enumerate(cases, 1):
-            if case["id"] in asked:
-                continue
-            if purse.left < CASE_USD:
-                print(f"stop: US${purse.left} left; stopping")
-                break
-            was, client.calls = purse.spent, []
-            final._add(folder / final.ASKED, {"id": case["id"]})
+        live = run.one_try_client(claude_tools.api_key_from_env())
+
+        def ask(case: Mapping[str, Any]) -> dict[str, Any]:
+            client = mezcladas.Timed(live)
             meter = run.purse_meter(purse, CASE_USD, f"mensaje {turn} {case['id']}")
             found = product.try_sentence(
                 case["frase"], case["etiquetas"], client=client, budget=meter
             )
-            if any(call["modelo"] != MODEL for call in client.calls):
-                print("the product asked another model: stopped")
-                return 1
-            usd = purse.spent - was
             error = next((c["error"] for c in client.calls if c["error"]), None)
             if "BudgetExhausted" in found.why:
                 error = "BudgetExhausted"
             row = {"id": case["id"], "hallado": found.as_document(), "error": error}
-            final._add(folder / final.ROWS, row | {"usd": float(usd), "llamadas": client.calls})
-            note = f" ERROR {error}" if error else ""
-            print(f"{number}/{len(cases)} {case['id']} US${usd:.4f}{note}")
-            silent = silent + 1 if error else 0
-            if silent == 2:
-                print("stopped")
-                break
+            usd = float(meter.spent_usd + meter.reserved_usd)
+            return row | {"usd": usd, "llamadas": client.calls}
+
+        asked, silent, before = _lines(folder / final.ASKED), 0, purse.spent
+        waiting = [case for case in cases if case["id"] not in asked]
+        done, stop, warm, going = len(asked), "", False, set[Future[dict[str, Any]]]()
+        with ThreadPoolExecutor(AT_ONCE) as pool:
+            while going or (waiting and not stop):
+                # one by one until both prompts are in the cache: together, each would write them
+                while waiting and not stop and len(going) < (AT_ONCE if warm else 1):
+                    if purse.left < CASE_USD * AT_ONCE:
+                        stop = f"US${purse.left} left"
+                        break
+                    case = waiting.pop(0)
+                    final._add(folder / final.ASKED, {"id": case["id"]})
+                    going.add(pool.submit(ask, case))
+                ended, going = wait(going, return_when=FIRST_COMPLETED)
+                for one in ended:
+                    row = one.result()
+                    final._add(folder / final.ROWS, row)
+                    done, warm = done + 1, warm or len(row["llamadas"]) > 1
+                    note = f" ERROR {row['error']}" if row["error"] else ""
+                    print(f"{done}/{len(cases)} {row['id']} US${row['usd']:.4f}{note}")
+                    silent = silent + 1 if row["error"] else 0
+                    if silent == 2:
+                        stop = "two in a row with no answer"
+                    if any(call["modelo"] != MODEL for call in row["llamadas"]):
+                        stop = "the product asked another model"
         print(f"US${purse.spent - before} spent now; the ledger has US${purse.spent}")
-    return 0
+        if stop:
+            print(f"stopped: {stop}")
+    return 1 if stop else 0
 
 
 def _rows(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> list[dict[str, Any]]:
