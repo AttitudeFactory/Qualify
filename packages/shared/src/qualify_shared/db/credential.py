@@ -27,11 +27,12 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from qualify_shared.db.config import credential_dsn
+from qualify_shared.db.engine import build_engine
 
 # Private to the module, built lazily — importing this never opens a socket.
 _credential_engine: Engine | None = None
@@ -40,7 +41,7 @@ _credential_engine: Engine | None = None
 def _get_credential_engine() -> Engine:
     global _credential_engine
     if _credential_engine is None:
-        _credential_engine = create_engine(credential_dsn(), pool_pre_ping=True)
+        _credential_engine = build_engine(credential_dsn(), pool_pre_ping=True)
     return _credential_engine
 
 

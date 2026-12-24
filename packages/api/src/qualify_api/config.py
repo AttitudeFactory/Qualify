@@ -19,6 +19,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass
 
+from qualify_api.redis_env import redis_url as redis_url  # re-exported
+
 # Dev-only fallbacks. Any real deployment overrides all three; the connect flow against
 # real Meta credentials cannot work with these anyway (the app id/secret are not valid),
 # so a forgotten override fails at the platform, not silently with weak crypto.
@@ -174,12 +176,6 @@ class TikTokSettings:
             upload_mode=os.environ.get("TIKTOK_UPLOAD_MODE", "FILE_UPLOAD"),
             redirect_hosts=public_hosts(),
         )
-
-
-def redis_url() -> str:
-    """Redis for the one-shot `state` jti (C-04.2), the refresh lock (C-03.4), and — since
-    QUA-68 — the public-media token store (`publishing/media_token.py`)."""
-    return os.environ.get("QUALIFY_REDIS_URL", "redis://localhost:6379/0")
 
 
 class PublicMediaConfigurationError(Exception):

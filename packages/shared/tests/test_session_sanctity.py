@@ -28,12 +28,15 @@ _SANCTIONED = {
     # ADR 44 (m-24921056): the shared reel analyses' only writer, NOBYPASSRLS (0119); and
     # ADR 42 R8 (m-24854855): the reels-worker's scheduler and queue reader (0134).
     _REPO_ROOT / "packages/shared/src/qualify_shared/db/reels_worker.py",
+    # m-25398458: `build_engine`, the `create_engine` those doors share.
+    _REPO_ROOT / "packages/shared/src/qualify_shared/db/engine.py",
 }
 
 _FORBIDDEN = {
     "Session",
     "sessionmaker",
     "create_engine",
+    "build_engine",
     "create_async_engine",
     "async_sessionmaker",
 }

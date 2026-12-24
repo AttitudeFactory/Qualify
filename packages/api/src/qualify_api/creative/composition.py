@@ -291,8 +291,8 @@ class PublicReferenceLinks:
 
 
 DEFAULT_SEEDANCE_RESOLUTION = "720p"
-#: The Remotion render service (packages/render, CONTRACT.md §4). `just up` starts it in
-#: compose on 3200; in the VPS it is the same container next to the app.
+#: The Remotion render service (packages/render, CONTRACT.md §4). `just render-up` starts it
+#: in compose on 3200; in the VPS it is the same container next to the app.
 RENDER_URL_ENV = "QUALIFY_RENDER_URL"
 DEFAULT_RENDER_URL = "http://localhost:3200"
 

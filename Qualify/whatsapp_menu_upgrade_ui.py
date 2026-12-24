@@ -1,0 +1,276 @@
+"""«Usar mi formulario de pedido» (m-25362551): the offer in «Tu menú de bienvenida» and its
+dialog, one decision per step. The words are in `whatsapp_menu_upgrade_vm.py`."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import reflex as rx
+
+from . import whatsapp_menu_upgrade_vm as vm
+from .ui import callout, choice_card, choice_card_check, tone_badge
+from .ui import tokens as T
+from .ui.steps import step_progress
+from .whatsapp_menu_state import WhatsAppMenuState as S
+from .whatsapp_menu_upgrade_state import HEADING_ID
+from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
+
+_COLUMN = {"spacing": "3", "width": "100%", "align_items": "start"}
+_PICK_ID = "whatsapp-menu-upgrade-pick"
+_COUNT_ID = "whatsapp-menu-upgrade-count"
+_FOLLOW_ID = "whatsapp-menu-upgrade-follow"
+
+
+def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
+    return rx.button(
+        label, on_click=on_click, type="button", **{"size": "3", "min_height": T.TAP, **props}
+    )
+
+
+def order_form_offer() -> rx.Component:
+    """Nothing unless this menu can start using the form. With unsaved changes, the way to
+    save them: they are never saved for the owner nor lost."""
+    return rx.cond(
+        S.offers_order_form,
+        rx.vstack(
+            rx.text(vm.OFFER_TITLE, size="2", weight="medium"),
+            rx.text(
+                rx.cond(S.dirty, vm.OFFER_UNSAVED, vm.OFFER_TEXT), size="2", color=T.TEXT_MUTED
+            ),
+            rx.cond(
+                S.dirty,
+                _button(
+                    vm.OFFER_SAVE,
+                    S.save_current_version,
+                    variant="soft",
+                    disabled=~S.can_save | S.publishing,
+                    loading=S.saving,
+                ),
+                _button(
+                    vm.OFFER_BUTTON,
+                    S.open_upgrade,
+                    variant="soft",
+                    disabled=S.saving
+                    | S.publishing
+                    | S.opening
+                    | S.pausing
+                    | (S.card_busy != "")
+                    | (S.suggest_busy != ""),
+                ),
+            ),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+        rx.fragment(),
+    )
+
+
+def _choice(
+    title: rx.Var | str, detail: rx.Var | str, *extra: rx.Component, selected: rx.Var, **props: Any
+) -> rx.Component:
+    return choice_card(
+        rx.hstack(
+            rx.vstack(
+                rx.flex(
+                    rx.text(title, size="3", weight="medium", overflow_wrap="anywhere"),
+                    *extra,
+                    gap="0.5rem",
+                    wrap="wrap",
+                    align="center",
+                ),
+                rx.text(detail, size="2", color=T.TEXT_MUTED, overflow_wrap="anywhere"),
+                spacing="1",
+                align_items="start",
+                min_width="0",
+                flex="1",
+            ),
+            rx.cond(selected, choice_card_check(), rx.fragment()),
+            width="100%",
+            align="center",
+        ),
+        selected=selected,
+        width="100%",
+        min_height=T.TAP,
+        padding="0.75rem 1rem",
+        **props,
+    )
+
+
+def _door(door: rx.Var[vm.DoorVM]) -> rx.Component:
+    return _choice(
+        door.title,
+        door.detail,
+        selected=S.upgrade_picked.contains(door.index) | door.follows,
+        role="checkbox",
+        soft_off=door.follows,
+        aria_describedby=rx.cond(door.follows, _FOLLOW_ID, ""),
+        on_select=S.toggle_upgrade_door(door.index),
+    )
+
+
+def _doors() -> rx.Component:
+    return rx.vstack(
+        rx.box(
+            rx.vstack(rx.foreach(S.upgrade_doors, _door), spacing="2", width="100%"),
+            role="group",
+            aria_label=vm.TITLES[vm.STEP_DOORS],
+            width="100%",
+        ),
+        rx.cond(
+            S.upgrade_has_follower,
+            rx.text(vm.DOORS_FOLLOW, size="2", id=_FOLLOW_ID),
+            rx.fragment(),
+        ),
+        rx.cond(
+            S.upgrade_picked.length() == 0,
+            rx.text(vm.DOORS_PICK_ONE, size="2", color=T.TEXT_MUTED, id=_PICK_ID),
+            rx.fragment(),
+        ),
+        **_COLUMN,
+    )
+
+
+def _mode(mode: str, title: str, text: str, recommended: rx.Var[bool]) -> rx.Component:
+    return _choice(
+        title,
+        text,
+        rx.cond(recommended, tone_badge(vm.RECOMMENDED, "ok"), rx.fragment()),
+        selected=S.upgrade_mode == mode,
+        on_select=S.set_upgrade_mode(mode),
+    )
+
+
+def _modes() -> rx.Component:
+    return rx.vstack(
+        rx.vstack(
+            _mode(vm.MODE_BOTH, vm.MODE_BOTH_TITLE, vm.MODE_BOTH_TEXT, ~S.order_form_live),
+            _mode(vm.MODE_REPLACE, vm.MODE_REPLACE_TITLE, vm.MODE_REPLACE_TEXT, S.order_form_live),
+            role="radiogroup",
+            aria_label=vm.TITLES[vm.STEP_MODE],
+            spacing="2",
+            width="100%",
+        ),
+        rx.text(
+            rx.cond(S.order_form_live, vm.WHY_REPLACE, vm.WHY_BOTH), size="2", color=T.TEXT_MUTED
+        ),
+        **_COLUMN,
+    )
+
+
+def _line(when: str, what: rx.Var[str], **props: Any) -> rx.Component:
+    return rx.text(rx.text.strong(f"{when}: "), what, size="2", overflow_wrap="anywhere", **props)
+
+
+def _change(row: rx.Var[vm.ChangeVM]) -> rx.Component:
+    return rx.el.li(
+        rx.text(row.title, size="2", weight="medium", overflow_wrap="anywhere"),
+        _line(vm.BEFORE, row.before, color=T.TEXT_MUTED),
+        _line(vm.AFTER, row.after),
+        padding_y="0.625rem",
+        border_bottom=T.BORDER,
+    )
+
+
+def _review() -> rx.Component:
+    return rx.vstack(
+        rx.el.ul(
+            rx.foreach(S.upgrade_rows, _change),
+            list_style="none",
+            padding="0",
+            margin="0",
+            width="100%",
+        ),
+        rx.cond(
+            S.upgrade_label_text != "",
+            rx.el.label(
+                rx.checkbox(
+                    checked=S.upgrade_rename,
+                    on_change=S.set_upgrade_rename,
+                    disabled=S.saving,
+                    size="3",
+                ),
+                rx.text(S.upgrade_label_text, as_="span", size="2", overflow_wrap="anywhere"),
+                display="flex",
+                align_items="center",
+                gap="0.75rem",
+                min_height=T.TAP,
+                cursor="pointer",
+            ),
+            rx.fragment(),
+        ),
+        **_COLUMN,
+    )
+
+
+def _foot() -> rx.Component:
+    unpicked = (S.upgrade_step == vm.STEP_DOORS) & (S.upgrade_picked.length() == 0)
+    neutral = {"variant": "soft", "disabled": S.saving, **T.tone_scheme("neutral")}
+    return rx.flex(
+        _button(CANCEL_BUTTON, S.set_upgrade_open(False), **neutral),
+        rx.cond(
+            S.upgrade_number > 1,
+            _button(vm.BACK_BUTTON, S.upgrade_back, **neutral),
+            rx.fragment(),
+        ),
+        rx.match(
+            S.upgrade_step,
+            (vm.STEP_NO_DOORS, _button(vm.ADD_ANSWER, S.upgrade_add_answer)),
+            (vm.STEP_REVIEW, _button(SAVE_ONLY_BUTTON, S.save_upgrade, loading=S.saving)),
+            _button(
+                vm.NEXT_BUTTON,
+                S.upgrade_next,
+                disabled=unpicked,
+                aria_describedby=rx.cond(unpicked, _PICK_ID, ""),
+            ),
+        ),
+        gap="0.75rem",
+        justify="end",
+        wrap="wrap",
+        width="100%",
+    )
+
+
+def order_form_dialog() -> rx.Component:
+    def words(by_step: dict[str, Any]) -> rx.Var:
+        return rx.match(S.upgrade_step, *by_step.items(), "")
+
+    doors_help = rx.cond(
+        S.upgrade_steps.contains(vm.STEP_MODE), vm.HELP[vm.STEP_DOORS], vm.HELP_DOORS_NO_LIST
+    )
+    return rx.dialog.root(
+        rx.dialog.content(
+            rx.vstack(
+                rx.cond(
+                    S.upgrade_steps.length() > 1,
+                    step_progress(S.upgrade_number, S.upgrade_steps.length(), count_id=_COUNT_ID),
+                    rx.fragment(),
+                ),
+                rx.dialog.title(
+                    words(vm.TITLES),
+                    margin="0",
+                    id=HEADING_ID,
+                    # the title takes the focus on each step; as kwargs these become CSS
+                    custom_attrs={"size": "4", "tabIndex": -1, "aria-describedby": _COUNT_ID},
+                ),
+                rx.dialog.description(
+                    words({**vm.HELP, vm.STEP_DOORS: doors_help}), size="2", color=T.TEXT_MUTED
+                ),
+                rx.match(
+                    S.upgrade_step,
+                    (vm.STEP_DOORS, _doors()),
+                    (vm.STEP_MODE, _modes()),
+                    (vm.STEP_REVIEW, _review()),
+                    rx.fragment(),
+                ),
+                rx.cond(S.upgrade_error != "", callout(S.upgrade_error, "error"), rx.fragment()),
+                _foot(),
+                **_COLUMN,
+            ),
+            max_width="34rem",
+            # our id replaces the one Radix gives the title, so the name is wired here
+            custom_attrs={"aria-labelledby": HEADING_ID},
+        ),
+        open=S.upgrade_step != "",
+        on_open_change=S.set_upgrade_open,
+    )

@@ -156,7 +156,7 @@ def _module_edges(root: Path) -> Edges:
                 if len(name) > 1 and name[0] == root.name and name[1] in modules
             }
             for target in sorted(targets - {source}):
-                site = f"{path.relative_to(root.parent)}:{node.lineno}"
+                site = f"{path.relative_to(root.parent).as_posix()}:{node.lineno}"
                 edges.setdefault((source, target), []).append(site)
     return edges
 

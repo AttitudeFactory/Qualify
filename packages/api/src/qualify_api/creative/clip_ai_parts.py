@@ -116,7 +116,7 @@ from qualify_api.creative.clip_avatar import (
     script_seconds,
 )
 from qualify_api.creative.clip_avatar import virtual_brief as avatar_virtual_brief
-from qualify_api.creative.fsm import DRAFTING
+from qualify_api.creative.part_waiting import asked_sql, holds_removal
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT, queue_on_or_off
 from qualify_api.creative.video_pipeline.ai_parts import (
     AI_CHILDREN_MAX,
@@ -357,7 +357,7 @@ def removal_blocked(rows: Sequence[AiPartRow], slot: int) -> bool:
     depends on it is being made AND the provider was already asked for it. One that only
     waits becomes «Nueva». The one rule of the screen, the action and the email. Pure."""
     follower = dependent_follower(rows, slot)
-    return follower is not None and follower.status == DRAFTING and follower.asked
+    return follower is not None and holds_removal(follower.status, follower.asked)
 
 
 @dataclass(frozen=True)
@@ -412,22 +412,13 @@ class PostgresAiPartsStore:
 
         with tenant_session(tenant_id) as session:
             rows = session.execute(
-                text("""
+                text(f"""
                 SELECT d.id, d.part_index, d.status, d.part_removed_at IS NOT NULL AS removed,
                        d.failure_reason, d.revision, d.failure_detail,
                        COALESCE(b.media->'part'->>'mode', 'reference') AS mode,
                        COALESCE(jsonb_typeof(b.media->'part'->'extend_own') = 'object', false)
                            AS own_video,
-                       -- m-25389771: steps below 0 are frozen inputs, not requests
-                       (EXISTS (SELECT 1 FROM creative_pipeline_steps s
-                                WHERE s.draft_id = d.id AND s.revision = d.revision
-                                  AND s.step >= 0)
-                        OR EXISTS (SELECT 1 FROM creative_vendor_tasks t
-                                   WHERE t.draft_id = d.id AND t.revision = d.revision)
-                        OR EXISTS (SELECT 1 FROM creative_jobs q
-                                   WHERE q.draft_id = d.id AND q.revision = d.revision
-                                     AND (q.vendor_task_id IS NOT NULL OR q.status <> 'queued'))
-                       ) AS asked,
+                       {asked_sql("d")} AS asked,
                        -- m-25129407 (review): when the part last moved. A failure does not
                        -- always write `updated_at` (`finish_generation`, the reaper), but it
                        -- always gives its vista previa back at its revision and ends its job

@@ -597,6 +597,15 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 | una categoría/etiqueta libre | `tag` (`surface`) | color de tono |
 | la acción principal | `rx.button` `solid` | un badge |
 
+**Isotipo de Qualify** (decidido el 2026-10-12): el icono `radar` de Lucide girado 90°, de modo que la aguja es la cola de una Q.
+
+- Un solo tono, teal, en dos capas: la **Q** (anillo interior, punto central y aguja) en `--accent-11`; las **ondas** (anillo exterior y punto suelto) en `--accent-9` al 45 %. No se le agrega un segundo color.
+- En la app se usa `ui.qualify_mark()` (sigue el modo claro u oscuro), nunca `rx.icon("radar")` como marca. Fuera de la app: `assets/qualify-mark.svg` (fondo oscuro), `qualify-mark-light.svg` (fondo claro) y `qualify-icon.svg` (icono con fondo). En los correos va `assets/qualify-icon-email.png`.
+- En hexadecimal: sobre fondo oscuro, Q `#0BD8B6` y ondas `#11544d`; sobre fondo claro, Q `#008573` y ondas `#93d5ce`. Las ondas ya traen el 45 % aplicado: no se les baja la opacidad otra vez.
+- Es decorativo y va junto a la palabra «Qualify» (`ui.brand_mark()`). Si va solo en un enlace o botón, ese control lleva `aria-label`; en una imagen, `alt="Qualify"`.
+- No se gira, no se deforma ni se redibuja. La excepción es la animación de trazo de `ui.loading_spinner` (§5.4).
+- A una herramienta externa de diseño se le describe este isotipo; no se le pide uno nuevo.
+
 ### 5.4 Feedback y espera
 
 **La regla de espera (fundador, 2026-10-08; D12):** hay dos formas de esperar y no son intercambiables. **Skeleton = carga de contenido, SIEMPRE**: algo se está *leyendo* y va a aparecer en ese sitio — el placeholder tiene la forma de lo que viene. **Spinner = trabajo en curso**: algo se está *haciendo* — scraping, generación, sync, publicación, subida, clonado de voz — y no hay «forma» todavía, hay trabajo; el cargador va junto a la frase que dice qué pasa. Un spinner sobre una lista vacía no dice nada; un skeleton sobre un scraping mentiría. Las dos puertas son `ui.skeleton_card`/`ui.skeleton_rows` y `ui.loading_spinner`; `test_design_system_guard.py` falla el build ante un `rx.skeleton(` o un `rx.spinner(` en una página (§9.1). Un `rx.button(loading=…)` es un prop, no una llamada, y sigue permitido.

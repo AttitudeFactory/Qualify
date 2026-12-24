@@ -13,7 +13,7 @@ import logging
 import time
 from dataclasses import dataclass
 from functools import cache
-from typing import IO
+from typing import IO, TYPE_CHECKING
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
@@ -40,6 +40,9 @@ from qualify_api.publishing.service import (
 )
 from qualify_api.publishing.staging import MediaStagingService
 from qualify_api.tenancy.acting import require_acting_member
+
+if TYPE_CHECKING:
+    from redis import Redis
 
 # QUA-102 discovery follow-up — staging (the R2 upload phase) happens BEFORE any
 # `publish_attempts` row exists, so it cannot use `PublishService._log_stage` (private,
@@ -114,6 +117,33 @@ def production_media_token_store() -> MediaTokenStore:
     import redis  # noqa: PLC0415
 
     return MediaTokenStore(redis.Redis.from_url(redis_url(), decode_responses=True))
+
+
+#: Socket limit, to connect and to answer, of the Redis behind the media routes (m-25398452).
+PUBLIC_MEDIA_REDIS_TIMEOUT_SECONDS = 2.0
+
+
+def public_media_redis() -> Redis:
+    """The Redis client of the routes that serve media (`/public/media`, `/r2media`,
+    `/r2seasonal`): bounded, with one immediate retry, so a slow Redis becomes a 503."""
+    import redis  # noqa: PLC0415
+    from redis.backoff import NoBackoff  # noqa: PLC0415
+    from redis.retry import Retry  # noqa: PLC0415
+
+    return redis.Redis.from_url(
+        redis_url(),
+        decode_responses=True,
+        socket_connect_timeout=PUBLIC_MEDIA_REDIS_TIMEOUT_SECONDS,
+        socket_timeout=PUBLIC_MEDIA_REDIS_TIMEOUT_SECONDS,
+        retry=Retry(NoBackoff(), 1),
+    )
+
+
+@cache
+def public_media_token_store() -> MediaTokenStore:
+    """`/public/media`'s own store: same Redis, keys and TTL as
+    `production_media_token_store`, whose client publishing keeps as it was."""
+    return MediaTokenStore(public_media_redis())
 
 
 @cache

@@ -2,7 +2,8 @@
 
 Every image is made by the real code and the real render service (`packages/render`,
 `QUALIFY_RENDER_URL`); only the paid models are simulated (`stubs/brand_style_fakes.py`). The
-business, its product, its photo and its two styles are invented here.
+business, its product, its photo and its two styles are invented here. Start the render
+service first (`just render-up`; `just up` does not start it).
 
     QUALIFY_RENDER_URL=http://127.0.0.1:<port> just e2e tests/e2e/test_brand_style_pieces.py
 """
@@ -52,7 +53,7 @@ def simulated() -> Iterator[None]:
     try:
         urllib.request.urlopen(f"{RENDER}/health", timeout=3)  # noqa: S310 — localhost
     except OSError:
-        pytest.skip(f"the render service is not running at {RENDER}")
+        pytest.skip(f"the render service is not running at {RENDER} (`just render-up`)")
     _steer(switch="off", texts="ok")
     os.environ.update(FAKE_ENV, QUALIFY_E2E_FAKE_STYLE=str(CONTROL), QUALIFY_RENDER_URL=RENDER)
     sys.path.insert(0, str(STUBS_DIR))

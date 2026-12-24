@@ -8,16 +8,26 @@ real `r2_media.router`, served by FastAPI's TestClient.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import io
+import socket
+import threading
+import time
 from uuid import UUID
 
+import httpx
 import pytest
+import redis
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from qualify_api.publishing import composition
 from qualify_api.publishing.media_token import MediaTokenStore
+from qualify_shared.objects import s3
+from qualify_shared.objects.config import R2Settings
 from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
 
-from . import creative_provider, planner_provider, r2_media
+from . import creative_provider, piece_download, planner_provider, r2_media, seasonal_media
 from .creative_vm import MediaVM, build_media_vms
 
 TENANT_A = UUID("a0000000-0000-4000-8000-00000000000a")
@@ -505,3 +515,212 @@ def test_a_purged_piece_is_not_served_by_any_method_although_r2_holds_it(
         assert client.get(r2_media.issue_view_path(TENANT_A, KEY_A, "video")).status_code == 200
     finally:
         purged_media.clear_cache()
+
+
+# -- m-25398452: the Redis read leaves the event loop, has timeouts and fails as a 503 ------
+
+
+class _SpyTokens:
+    """Records the thread of every `resolve`, can be slow (counting the loop's ticks
+    meanwhile) or fail."""
+
+    def __init__(self, inner, *, delay: float = 0.0, error: Exception | None = None) -> None:
+        self.inner = inner
+        self.delay = delay
+        self.error = error
+        self.threads: list[int] = []
+        self.ticks = 0
+        self.ticks_during_resolve = 0
+
+    def resolve(self, token: str):
+        self.threads.append(threading.get_ident())
+        before = self.ticks
+        time.sleep(self.delay)
+        self.ticks_during_resolve = self.ticks - before
+        if self.error is not None:
+            raise self.error
+        return self.inner.resolve(token)
+
+
+async def _send(router, method: str, url: str, headers: dict[str, str] | None = None):
+    app = FastAPI()
+    app.include_router(router)
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        return await client.request(method, url, headers=headers)
+
+
+def _send_while_ticking(tokens: _SpyTokens, router, url: str):
+    async def ticker() -> None:
+        while True:
+            await asyncio.sleep(0.01)
+            tokens.ticks += 1
+
+    async def scenario():
+        ticking = asyncio.create_task(ticker())
+        try:
+            return await _send(router, "GET", url)
+        finally:
+            ticking.cancel()
+
+    return asyncio.run(scenario())
+
+
+def _assert_unavailable(response) -> None:
+    assert response.status_code == 503
+    assert response.json() == {"detail": "temporarily unavailable"}
+    assert response.headers["retry-after"] == "5"
+    assert response.headers["cache-control"] == "no-store"
+
+
+def _assert_only_the_class_was_logged(caplog, error_type: type, token: str, tenant: UUID) -> None:
+    warnings = [r for r in caplog.records if r.levelname == "WARNING"]
+    assert len(warnings) == 1 and warnings[0].exc_info is None
+    assert error_type.__name__ in warnings[0].getMessage()
+    for record in caplog.records:
+        if not record.name.startswith("httpx"):
+            assert token not in record.getMessage() and str(tenant) not in record.getMessage()
+
+
+_ERRORS = [redis.exceptions.TimeoutError, redis.exceptions.ConnectionError]
+
+
+@pytest.fixture
+def silent_redis(monkeypatch):
+    """A TCP server that accepts and never answers. It hangs up after 5 s, so a client
+    without timeouts fails the test instead of hanging it."""
+    server = socket.create_server(("127.0.0.1", 0))
+    done = threading.Event()
+
+    def accept() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                connection = server.accept()[0]
+                threading.Thread(
+                    target=lambda c=connection: (done.wait(5), c.close()), daemon=True
+                ).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    monkeypatch.setenv("QUALIFY_REDIS_URL", f"redis://127.0.0.1:{server.getsockname()[1]}/0")
+    monkeypatch.setattr(composition, "PUBLIC_MEDIA_REDIS_TIMEOUT_SECONDS", 0.2, raising=False)
+    r2_media._token_store.cache_clear()
+    yield
+    r2_media._token_store.cache_clear()
+    done.set()
+    server.close()
+
+
+def test_the_route_client_has_timeouts_and_one_retry() -> None:
+    r2_media._token_store.cache_clear()
+    try:
+        pool = r2_media._token_store()._redis.connection_pool
+        assert pool.connection_kwargs["socket_connect_timeout"] == 2
+        assert pool.connection_kwargs["socket_timeout"] == 2
+        assert pool.make_connection().retry.get_retries() == 1
+    finally:
+        r2_media._token_store.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("method", "query", "headers"),
+    [
+        ("GET", "", {}),
+        ("GET", "", {"Range": "bytes=0-3"}),
+        ("HEAD", "", {}),
+        ("GET", "?download=1", {}),
+        ("GET", "?download=1", {"Range": "bytes=0-3"}),
+        ("GET", "", {"Range": "bytes=0-1,5-9"}),
+    ],
+)
+def test_the_token_is_resolved_once_and_off_the_event_loop(
+    backend, monkeypatch, method: str, query: str, headers: dict[str, str]
+) -> None:
+    _client, inner = backend
+    path = r2_media.issue_view_path(TENANT_A, KEY_A, "video")
+    tokens = _SpyTokens(inner)
+    monkeypatch.setattr(r2_media, "_token_store", lambda: tokens)
+
+    async def scenario() -> None:
+        response = await _send(r2_media.router, method, path + query, headers)
+        assert response.status_code in (200, 206)
+        assert len(tokens.threads) == 1
+        assert tokens.threads[0] != threading.get_ident()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("headers", [{}, {"Range": "bytes=0-3"}])
+def test_a_slow_redis_does_not_stall_the_event_loop(backend, monkeypatch, headers) -> None:
+    _client, inner = backend
+    path = r2_media.issue_view_path(TENANT_A, KEY_A, "video")
+    tokens = _SpyTokens(inner, delay=0.3)
+    monkeypatch.setattr(r2_media, "_token_store", lambda: tokens)
+
+    assert _send_while_ticking(tokens, r2_media.router, path).status_code == 200
+    assert tokens.ticks_during_resolve >= 5
+
+
+@pytest.mark.parametrize("headers", [{}, {"Range": "bytes=0-3"}])
+@pytest.mark.parametrize("error_type", _ERRORS)
+def test_a_redis_failure_is_a_503_that_logs_only_the_class(
+    backend, monkeypatch, caplog, error_type, headers
+) -> None:
+    _client, inner = backend
+    path = r2_media.issue_view_path(TENANT_A, KEY_A, "video")
+    token = path.rsplit("/", 1)[-1]
+    tokens = _SpyTokens(inner, error=error_type(f"secret {token} {KEY_A}"))
+    monkeypatch.setattr(r2_media, "_token_store", lambda: tokens)
+
+    _assert_unavailable(asyncio.run(_send(r2_media.router, "GET", path, headers)))
+    _assert_only_the_class_was_logged(caplog, error_type, token, TENANT_A)
+
+
+def test_a_redis_that_never_answers_is_a_503(silent_redis, monkeypatch) -> None:
+    monkeypatch.setattr(r2_media, "_gate", lambda: ObjectGate(_Store({})))
+    started = time.monotonic()
+
+    _assert_unavailable(asyncio.run(_send(r2_media.router, "GET", "/r2media/any-token")))
+    assert time.monotonic() - started < 3
+
+
+@pytest.mark.parametrize(
+    "factory",
+    [
+        r2_media._token_store,
+        r2_media._gate,
+        seasonal_media._token_store,
+        seasonal_media._gate,
+        piece_download._store,
+    ],
+    ids=["r2-tokens", "r2-gate", "seasonal-tokens", "seasonal-gate", "piece-tokens"],
+)
+def test_concurrent_first_requests_build_one_client(monkeypatch, factory) -> None:
+    """The factories are first called from worker threads (`asyncio.to_thread`)."""
+    builds: list[int] = []
+
+    def slow_build(*_args: object) -> object:
+        builds.append(1)
+        time.sleep(0.05)
+        return object()
+
+    monkeypatch.setattr(composition, "public_media_redis", slow_build)
+    monkeypatch.setattr(R2Settings, "from_env", slow_build)
+    monkeypatch.setattr(s3, "R2ObjectStore", lambda _settings: object())
+    start = threading.Barrier(8)
+    built: list[object] = []
+
+    def first_request() -> None:
+        start.wait()
+        built.append(factory())
+
+    factory.cache_clear()
+    try:
+        threads = [threading.Thread(target=first_request) for _ in range(8)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(timeout=5)
+        assert len(builds) == 1
+        assert len(built) == 8 and len({id(client) for client in built}) == 1
+    finally:
+        factory.cache_clear()

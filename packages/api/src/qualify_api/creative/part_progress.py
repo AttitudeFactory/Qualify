@@ -60,6 +60,8 @@ from sqlalchemy import text
 from qualify_api.creative.draft_mode import draft_expired, draft_state
 from qualify_api.creative.fsm import APPROVED, DRAFTING, FAILED, GENERATED, REJECTED
 from qualify_api.creative.part_extend import continued_key, extend_is_stale, source_key
+from qualify_api.creative.part_waiting import asked_sql, holds_removal
+from qualify_api.creative.queue_dispatch import queue_on_or_off
 
 #: A part of the plan that has no child draft yet (as `parts.PLANNED`).
 PLANNED = "planned"
@@ -149,6 +151,8 @@ class PartFacts:
     purged: bool = False
     #: the statuses of its generation jobs at its current revision (never finals)
     jobs: tuple[str, ...] = ()
+    #: m-25390377: the provider was already asked for its current revision
+    asked: bool = False
     #: m-24985192: the owner took it out of the video («Quitar parte»): no row
     removed: bool = False
     #: m-24992894: the active video's R2 key, its poster (the asset's `thumbnail_key`,
@@ -388,6 +392,9 @@ def derive_progress(
 ) -> PartProgress:
     """Every planned part's row, in plan order. Pure.
 
+    m-25390377: «Quitar parte» is not offered while the «Sigue a la anterior» part after
+    it is being made and the provider was already asked for it (`holds_removal`).
+
     m-24985192: a part the owner removed («Quitar parte») has no row; the others are
     numbered without a gap (`number`, `total` = the parts kept), the part before a kept
     one is the kept part before it, and `waiting_for` / `changed_part` say the number
@@ -401,6 +408,13 @@ def derive_progress(
         actions = row.actions
         if len(ordered) < 2:
             # the last part left cannot be removed (`remove_part` refuses it too)
+            actions = tuple(a for a in actions if a is not PartAction.REMOVE)
+        following = ordered[position + 1] if position + 1 < len(ordered) else None
+        if (
+            following is not None
+            and following.mode == EXTEND
+            and holds_removal(following.status, following.asked)
+        ):
             actions = tuple(a for a in actions if a is not PartAction.REMOVE)
         media: dict[str, Any] = {}
         if row.has_preview and facts.video_key:
@@ -514,8 +528,9 @@ def read_part_progress(
             return None
         rows = (
             session.execute(
-                text("""
+                text(f"""
                 SELECT c.id, c.part_index, c.status, c.failure_reason, c.failure_detail,
+                       {asked_sql("c")} AS asked,
                        c.media_purged_at IS NOT NULL AS purged, cb.media->'part' AS part,
                        c.part_removed_at IS NOT NULL AS removed,
                        a.object_key, a.params->'draft' AS block, a.params->'part' AS made,
@@ -544,6 +559,9 @@ def read_part_progress(
             .mappings()
             .all()
         )
+    # m-25390377: with the queue off nobody would wake a waiting «Sigue a la anterior»
+    # part and no trace says it was asked: read as asked, as `remove_part` refuses it
+    queue = queue_on_or_off()
     plan = parent["plan"] if isinstance(parent["plan"], list) else []
     children = {row["part_index"]: row for row in rows}
     facts: list[PartFacts] = []
@@ -575,6 +593,7 @@ def read_part_progress(
                 has_video=bool(child["object_key"]),
                 purged=bool(child["purged"]),
                 jobs=tuple(child["jobs"] or ()),
+                asked=not queue or bool(child["asked"]),
                 removed=bool(child["removed"]),
                 video_key=child["object_key"] or None,
                 poster_key=poster_key(child["thumbnail_key"], child["preview_key"]),
