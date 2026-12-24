@@ -153,13 +153,13 @@ def _git(*args: str) -> bytes:
     return done.stdout
 
 
-def product_of(commit: str, beside: Path) -> tuple[str, Path]:
-    """The sources of the product as they are in `commit`, in a new folder. Of the exam, only its
-    ledger, which that commit may have in an older version."""
+def product_of(commit: str, beside: Path, more: Sequence[str] = ()) -> tuple[str, Path]:
+    """The sources of the product as they are in `commit`, and `more` files, in a new folder. Of
+    the exam, only its ledger, which that commit may have in an older version."""
     whole = _git("rev-parse", f"{commit}^{{commit}}").decode().strip()
     folder = beside / f"producto-{whole[:12]}"
     if not folder.is_dir():
-        names = [f"packages/{part}/src" for part in PARTS]
+        names = [*(f"packages/{part}/src" for part in PARTS), *more]
         root = _git("rev-parse", "--show-toplevel").decode().strip()
         held = _git("-C", root, "archive", whole, *names)
         with tarfile.open(fileobj=io.BytesIO(held)) as tar:
@@ -169,14 +169,20 @@ def product_of(commit: str, beside: Path) -> tuple[str, Path]:
     return whole, folder
 
 
-def _with_that_product(commit: str, beside: Path, argv: Sequence[str]) -> None:
-    """Starts again, with the modules of that commit."""
+def _with_that_product(
+    commit: str,
+    beside: Path,
+    argv: Sequence[str],
+    script: str = __file__,
+    more: Sequence[str] = (),
+) -> None:
+    """Starts `script` again, with the modules of that commit."""
     beside.mkdir(parents=True, exist_ok=True)
-    whole, folder = product_of(commit, beside)
+    whole, folder = product_of(commit, beside, more)
     path = [str(folder / "packages" / part / "src") for part in PARTS]
     env = {**os.environ, FROM: f"{whole} {folder}", "PYTHONPATH": os.pathsep.join(path)}
     env |= {"PYTHONDONTWRITEBYTECODE": "1", "PYTHONUNBUFFERED": "1"}
-    os.execve(sys.executable, [sys.executable, str(Path(__file__).resolve()), *argv], env)
+    os.execve(sys.executable, [sys.executable, str(Path(script).resolve()), *argv], env)
 
 
 def code(folder: Path) -> str:

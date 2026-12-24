@@ -595,6 +595,24 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Lo que la hoja no puede esconder:** los dos diseños escriben distinto, y un título que solo nombra una cosa se reconoce si se ven varios.
     - **Estimado [H],** con lo que costaron las seis mezcladas del examen (US$0,0113 el estilo y 0,0067 el de hoy): **US$0,23 a 0,36**. Si todas costaran como la más cara, no caben en 0,40 y las últimas del orden quedarían sin pedir.
 
+63. **El marcador y el juez del mensaje dentro de la frase, solos, sobre sus casos de dev** (2026-12-23; escrita y subida **antes de pagar**). Reemplazan a las listas de palabras, que no abrían ninguna de las ideas sin ver (decisión 62). Se miden antes de
+    conectarlos al producto. El producto es `d7caae916`: `mensaje-en-la-frase-v1` (`claude-sonnet-5-6`) copia la cosa y el mensaje tal como están en la frase, y `juicio-del-mensaje-v1` (`claude-haiku-5-5`) dice qué es lo que queda fuera. Se corre con `mensaje.py`.
+    - **Los casos:** los 109 de `mensaje_en_la_frase.json` de ese commit: 16 que deben abrir (8 de ellas sin comas), 61 de la revisión del código (34 que nunca deben abrir y 27 que pueden, solo con el nombre completo), 29 de control y 3 que no se
+      cuentan. 7 no hacen ninguna llamada (S22, M12, L29, L30, L31, Q02 y Q09). Todos son de dev: con ellos se diseñó. Las ideas sin ver no se abren.
+    - **La meta, en cada corrida,** la fijó la coordinación: abren bien **al menos 12 de las 16**, y entre ellas **al menos 5 de las 8 sin comas**; **ninguna** mal impresa entre las 61 de la revisión y los 29 controles; **ningún** control cambiado.
+    - **La nota del producto deja pasar nombres malos, y se corrige aquí antes de pagar.** Revisada probando todos los trozos posibles de cada frase: en las 43 que pueden abrir, `grade` da por bueno un nombre que tenga la palabra pedida, aunque esté
+      incompleto o traiga la escena («Personal», «Pizza personal en la mesa», «Vitrina llena de galletas»). `NAMES`, en `mensaje.py`, tiene los nombres completos que valen, y **cualquier otro cuenta como mal impreso**. Decide esa cuenta, que solo puede ser
+      más dura; al lado se informa la del producto. El mensaje sí lo compara entero, y ninguna frase que no debe abrir puede salir bien si abre.
+    - **Los ejemplos de las instrucciones** no repiten ningún caso: ni una frase, ni cuatro palabras seguidas. Pero tienen la misma forma que varios (una repisa «repleta de» algo «y los jueves…», como M22 sin coma), y las instrucciones nombran lo que
+      falló en la revisión: el tamaño, lo usado, la imitación, una sede. Por eso, pasar aquí dice que hacen lo que se les pidió, no que sirvan con frases nuevas.
+    - **Qué se corre:** los 109, en el orden del archivo, una vez por corrida y sin repetir una llamada que falla. **Si la corrida 1 no llega a la meta, no se paga otra.** Si llegan la 1 y la 2, hay una 3, para ver cuánto cambian las respuestas.
+    - **Una llamada sin respuesta** (red, API, tope) no cuenta como acierto, aunque el producto cierre: entre las 16 no abrió, y en las demás la corrida queda «sin concluir». Un modelo que contesta mal, se niega o se corta sí contestó. Se para con dos
+      casos seguidos sin respuesta.
+    - **Dinero:** sin tope de presupuesto (el fundador lo quitó); un freno técnico de **US$3 por corrida**, también por encima de los US$3,80 que tenía este libro. Todo se anota en el mismo libro. Estimado [H]: US$0,65 por corrida.
+    - **Qué se guarda de cada caso:** los trozos que copió el marcador, las respuestas del juez, si abrió, el costo y los segundos de cada llamada. Se informan la mediana y la más lenta, medidas desde este computador y con un solo intento.
+    - **Lo que falle** se clasifica (marcador, juez, código o resultado esperado equivocado), pero no se cambia ninguna instrucción, código ni resultado esperado.
+    - **Lo que no mira la meta y se informa:** una mal impresa entre las 16 cuenta como no abierta, y se copia palabra por palabra.
+
 ### Las ideas con etiquetas
 
 El código copia una frase del dueño solo si quien escribe y quien revisa coinciden en para quién es. Son 61 ideas inventadas, 31 en dev y 30 en test. En cada parte:
