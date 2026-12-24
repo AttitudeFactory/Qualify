@@ -336,10 +336,13 @@ class ClipAiPartsView:
 
 @dataclass(frozen=True)
 class AddPartOffer:
-    """«Agregar → Parte con IA» on a Clip that offers it (`add_part_offer`). `reason`: why
-    it is off now ("" = on), `add_part`'s own words. `on_tracks`: the new part takes its
-    photos and videos from the Clip's reference tracks, so it takes none of its own."""
+    """«Agregar → Parte con IA» on a Clip that offers it (`add_part_offer`).
+    `clip_revision`: the Clip's version this was read from — `add_part`'s
+    `expected_revision`, so a part never lands on another timeline. `reason`: why it is off
+    now ("" = on), `add_part`'s own words. `on_tracks`: the new part takes its photos and
+    videos from the Clip's reference tracks, so it takes none of its own."""
 
+    clip_revision: int
     reason: str = ""
     on_tracks: bool = False
 
@@ -1133,7 +1136,9 @@ class ClipAiPartActions(ClipAiPartsService):
             update={"derived_from_brief_id": brief.media.derived_from_brief_id or clip.brief_id}
         )
         on_tracks = self._with_asked_tracks(tenant_id, brief.model_copy(update={"media": asked}))
-        return AddPartOffer(reason=reason, on_tracks=on_tracks is not None)
+        return AddPartOffer(
+            clip_revision=clip.revision, reason=reason, on_tracks=on_tracks is not None
+        )
 
     def add_part(
         self,
@@ -1147,6 +1152,7 @@ class ClipAiPartActions(ClipAiPartsService):
         text_layers: Sequence[VideoTextLayer] | None = None,
         effects: Sequence[EffectUse] | None = None,
         request_key: UUID | None = None,
+        expected_revision: int | None = None,
     ) -> UUID:
         """«Agregar → Parte con IA» on a made Clip («Por aprobar»): ONE new AI part (`entry`,
         a `VideoPartPlan` as the editor sends it) at `position` on the timeline (from 0)
@@ -1156,7 +1162,8 @@ class ClipAiPartActions(ClipAiPartsService):
         Clip's assembly counts in today's local cap (§13.5). The texts and effects move
         with the timeline (`with_block_added`; given ones are kept as sent). The new
         part's id. `request_key`: the same tap again returns that part, nothing written
-        or dispatched.
+        or dispatched. `expected_revision`: the Clip's version the owner's `position` was
+        chosen on (`AddPartOffer.clip_revision`); another one now is `clip_moved`.
 
         Refused with nothing written nor paid: the switch is off; the Clip is approved
         (`clip_approved`), failed, scheduled or published, not made yet, or something of
@@ -1230,9 +1237,13 @@ class ClipAiPartActions(ClipAiPartsService):
         problem = self._place_problem(places, self._out_of_video(tenant_id, clip_id, current, rows))
         if problem is not None:
             raise ClipAiPartsRefused(*problem)
+        # the owner's screen showed another timeline (the Clip moved meanwhile)
         if not 0 <= position <= len(current.media.segments):
-            # the owner's screen showed another timeline (the Clip moved meanwhile)
             raise ClipAiPartsRefused("clip_moved", CLIP_MOVED_TEXT, raw=f"position {position}")
+        if expected_revision is not None and expected_revision != clip.revision:
+            raise ClipAiPartsRefused(
+                "clip_moved", CLIP_MOVED_TEXT, raw=f"revision {expected_revision}"
+            )
         slot = max((place for place, _ in places), default=0) + 1
         if len(current.media.segments) >= SEGMENTS_MAX:
             raise ClipAiPartsRefused("too_many_blocks", ADD_TOO_MANY_BLOCKS_TEXT)

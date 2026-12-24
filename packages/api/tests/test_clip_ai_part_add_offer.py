@@ -150,7 +150,7 @@ def test_the_reason_is_what_add_part_refuses_with(change: Any, reason: str) -> N
     made, _ = _made_clip(world)
     change(world, made.clip_id)
     offer = _offer(world, made.clip_id)
-    assert offer == act.AddPartOffer(reason=reason)
+    assert offer == act.AddPartOffer(clip_revision=1, reason=reason)
     with pytest.raises(cap.ClipAiPartsRefused) as refused:
         _add(world, made.clip_id)
     assert refused.value.owner_message == reason
@@ -229,7 +229,7 @@ def test_offered_on_a_clip_without_parts_and_free() -> None:
     plain = _plain_draft(world)
     world.content.run_generation(tenant_id=TENANT_ID, draft_id=plain)
     snap = _Snapshot(world)
-    assert _offer(world, plain) == act.AddPartOffer()
+    assert _offer(world, plain) == act.AddPartOffer(clip_revision=1)
     assert snap.same(world)
 
 
@@ -242,3 +242,41 @@ def test_on_tracks_is_what_add_part_decides(tracks: bool) -> None:
         made, _ = _made_clip(world)
     offer = _offer(world, made.clip_id)
     assert offer is not None and offer.on_tracks is tracks
+
+
+def _move(world: World, clip_id: UUID) -> None:
+    """Another tab changed the Clip: one more block, one more version."""
+    _blocks(world, clip_id, 1)
+    clip = world.repo.drafts[clip_id]
+    world.repo.drafts[clip_id] = replace(clip, revision=clip.revision + 1)
+
+
+def test_a_part_asked_on_another_version_writes_charges_and_dispatches_nothing() -> None:
+    world = _world()
+    made, _ = _made_clip(world)
+    offer = _offer(world, made.clip_id)
+    assert offer is not None
+    _move(world, made.clip_id)
+    snap = _Snapshot(world)
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        _add(world, made.clip_id, position=4, expected_revision=offer.clip_revision)
+    assert (refused.value.code, refused.value.owner_message) == (
+        "clip_moved",
+        act.CLIP_MOVED_TEXT,
+    )
+    assert snap.same(world)
+
+
+def test_a_part_asked_on_the_version_read_goes_in_and_its_key_still_answers() -> None:
+    world = _world()
+    made, _ = _made_clip(world)
+    offer = _offer(world, made.clip_id)
+    assert offer is not None
+    key = uuid4()
+    asked = {"request_key": key, "expected_revision": offer.clip_revision}
+    new = _add(world, made.clip_id, **asked)
+    assert world.repo.drafts[made.clip_id].revision == offer.clip_revision + 1
+    snap = _Snapshot(world)
+    # the same tap again, after the version changed: the same part, nothing more
+    assert _add(world, made.clip_id, **asked) == new
+    assert snap.same(world)

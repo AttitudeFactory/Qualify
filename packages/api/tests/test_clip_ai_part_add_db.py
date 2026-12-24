@@ -129,3 +129,31 @@ def test_an_approved_clip_takes_no_new_part_and_nothing_is_written(
     assert refused.value.code == "clip_approved"
     assert _count(tenant, "SELECT count(*) FROM creation_charges") == charges
     assert _count(tenant, "SELECT count(*) FROM content_drafts") == drafts
+
+
+def test_a_clip_changed_between_the_offer_and_the_tap_takes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world(monkeypatch)
+    tenant, user = world["tenant"], world["user"]
+    made, _ = _made_clip(world)
+    actions = world["actions"]
+    offer = actions.add_part_offer(tenant_id=tenant, clip_id=made.clip_id)
+    assert offer is not None
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET revision = revision + 1 WHERE id = :c"),
+            {"c": made.clip_id},
+        )
+    total = _count(tenant, "SELECT count(*) FROM creation_charges")
+    with pytest.raises(cap.ClipAiPartsRefused) as refused:
+        actions.add_part(
+            tenant_id=tenant,
+            user_id=user,
+            clip_id=made.clip_id,
+            entry=_entry(),
+            position=1,
+            expected_revision=offer.clip_revision,
+        )
+    assert refused.value.code == "clip_moved"
+    assert _count(tenant, "SELECT count(*) FROM creation_charges") == total
