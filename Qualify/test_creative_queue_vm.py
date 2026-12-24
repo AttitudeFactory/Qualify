@@ -1,8 +1,14 @@
 """Owner-facing queue facts: estimates, cancellation and ordinary generation."""
 
+from uuid import UUID, uuid4
+
+import pytest
 from qualify_api.creative.queue_visibility import estimate_minutes
 
 from Qualify.creative_vm import queue_vm
+
+from .test_creative_state import _DRAFT_UUID, _approvable_state
+from .test_piece_ad_destination import _Proxy
 
 
 def test_six_minutes_from_real_load() -> None:
@@ -31,6 +37,12 @@ def test_cancelled_and_sent() -> None:
     assert one.note == "Cancelamos tu video. Te devolvimos la vista previa."
     two = queue_vm(cancelled=True, refunded_previews=2)
     assert two.note == "Cancelamos tu video. Te devolvimos 2 vistas previas."
+    assert queue_vm(cancelled=True, refunded_previews=0).note == "Cancelamos tu video."
+    both = queue_vm(cancelled=True, kept_previous=True, refunded_previews=2)
+    assert both.note == (
+        "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos 2 vistas previas."
+    )
+    assert both.kept_previous and not two.kept_previous
     assert not queue_vm().can_cancel
     assert queue_vm(estimated_minutes=6).note == ""
 
@@ -46,7 +58,7 @@ def test_notice_compiles_with_actual_state_vars() -> None:
     from Qualify.queue_notice import queue_notice
 
     component = str(queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id))
-    assert "Cancelar" in component
+    assert "button_line" in component and "button" in component
     assert "44px" in component
     assert "cancel_queue" in component
 
@@ -76,3 +88,61 @@ def test_cancelled_final_is_not_retryable_even_without_queue_visibility() -> Non
     vm = video_draft_vm("failed", None, CANCELLED_TEXT, approved=True)
     assert not vm.can_retry
     assert vm.badge == "Cancelado"
+
+
+def test_the_button_says_what_cancelling_does() -> None:
+    change = queue_vm(can_cancel=True, cancels_change=True)
+    assert (change.button, change.button_line) == (
+        "Cancelar el cambio",
+        "Tu video vuelve a como estaba.",
+    )
+    first = queue_vm(can_cancel=True, first_video=True)
+    assert (first.button, first.button_line) == ("Cancelar este video", "")
+    other = queue_vm(can_cancel=True)
+    assert (other.button, other.button_line) == ("Cancelar", "")
+
+
+def test_the_video_draft_notice_stays_after_a_cancel_that_kept_the_version() -> None:
+    from Qualify.creative_pages import _video_draft_notice
+
+    assert "kept_previous" in str(_video_draft_notice())
+
+
+@pytest.mark.parametrize("is_failed", [False, True], ids=["change_kept", "video_cancelled"])
+async def test_cancelling_reads_again_what_approving_and_another_version_use(
+    monkeypatch: pytest.MonkeyPatch, is_failed: bool
+) -> None:
+    from dataclasses import replace
+
+    from Qualify import creative_state
+    from Qualify.creative_state import CreativeState
+
+    state = _approvable_state(monkeypatch)
+    after = replace(
+        state.draft,
+        is_failed=is_failed,
+        queue=queue_vm(cancelled=True, kept_previous=not is_failed),
+    )
+    read: list[str] = []
+
+    async def session(self) -> tuple[UUID, UUID, UUID]:
+        return (uuid4(), uuid4(), uuid4())
+
+    async def regen(self, *_args) -> None:
+        read.append("regen")
+
+    async def approval(self, *_args) -> None:
+        read.append("approval")
+
+    async def creations(self, *_args) -> None:
+        return None
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session)
+    monkeypatch.setattr(CreativeState, "_load_regen_creations", regen)
+    monkeypatch.setattr(CreativeState, "_load_approval_videos", approval)
+    monkeypatch.setattr(CreativeState, "_refresh_creations", creations)
+    monkeypatch.setattr(creative_state, "cancel_draft_queue", lambda *_args: None)
+    monkeypatch.setattr(creative_state, "draft_detail", lambda *_args: after)
+    handler = CreativeState.event_handlers["cancel_queue"]
+    await handler.fn(_Proxy(state), str(_DRAFT_UUID))
+    assert read == ([] if is_failed else ["regen", "approval"])

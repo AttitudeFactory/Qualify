@@ -186,6 +186,24 @@ def test_cancelled_generation_cannot_be_opened_from_the_sticky_review_action() -
     assert state.create_continue() is None
 
 
+def test_a_cancelled_change_leaves_the_clip_ready_to_review() -> None:
+    from .creative_vm import queue_vm
+
+    state = _chosen()
+    state.generator_view = "result"
+    state.gen_draft_id = "kept-draft"
+    state.gen_draft = DraftVM(
+        draft_id=state.gen_draft_id,
+        status="generated",
+        status_label="Listo",
+        status_tone="green",
+        queue=queue_vm(cancelled=True, kept_previous=True, refunded_previews=1),
+    )
+    assert state.gen_is_done
+    assert not state.create_primary_disabled
+    assert not state.create_reason.startswith("Cancelamos")
+
+
 def test_invalid_cold_step_without_a_product_returns_guarded_entry_ack() -> None:
     state = CreativeState()
     state.router = RouterData(url=ReflexURL("http://localhost:3000/create?paso=99"))
