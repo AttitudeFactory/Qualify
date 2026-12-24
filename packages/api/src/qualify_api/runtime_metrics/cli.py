@@ -6,10 +6,10 @@ import argparse
 import json
 import math
 import sys
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 
-from qualify_api.runtime_metrics.histogram import Snapshot
+from qualify_api.runtime_metrics.histogram import BOUNDS_MS, Snapshot
 from qualify_api.runtime_metrics.store import (
     DB_WAIT,
     METRICS,
@@ -22,7 +22,7 @@ from qualify_api.runtime_metrics.store import (
     read_range,
 )
 
-_LABELS = {"pool_wait": "espera del pool", "loop_lag": "retraso del loop"}
+_LABELS = {"pool_wait": "espera de un hilo", "loop_lag": "retraso del loop"}
 _OVERFLOW = ">60 s"
 #: Postgres admits 100 by default; from here on, no process gets more threads (m-25398447).
 CONNECTIONS_ALARM = 70
@@ -97,19 +97,29 @@ def _connections_entry(reading: Reading, minutes_in_range: int) -> dict:
     }
 
 
-def _peak_total(readings: Iterable[Reading]) -> dict | None:
+def _peak_total(readings: Mapping[str, Reading]) -> dict | None:
     """The minute with the most open connections, adding up every process's own maximum.
 
     Those maxima need not coincide within the minute: an upper bound for what was recorded."""
     totals: dict[datetime, Connections] = {}
-    for reading in readings:
+    for reading in readings.values():
         for at, held in reading.connections.items():
             totals[at] = totals.get(at, Connections()) + held
     if not totals:
         return None
     at = max(sorted(totals), key=lambda minute: totals[minute].open)
     opened = totals[at].open
-    return {"open": opened, "at": f"{at:%Y-%m-%d %H:%M}", "alarm": opened >= CONNECTIONS_ALARM}
+    by_service = {
+        service: reading.connections[at].open
+        for service, reading in readings.items()
+        if at in reading.connections and reading.connections[at].open
+    }
+    return {
+        "open": opened,
+        "at": f"{at:%Y-%m-%d %H:%M}",
+        "alarm": opened >= CONNECTIONS_ALARM,
+        "by_service": dict(sorted(by_service.items(), key=lambda item: -item[1])),
+    }
 
 
 def _render_connections(report: dict, ms: Callable[[float | str | None], str]) -> list[str]:
@@ -118,10 +128,20 @@ def _render_connections(report: dict, ms: Callable[[float | str | None], str]) -
 
     lines = [
         "Conexiones a Postgres por proceso",
-        "proceso / máximo abiertas / máximo en uso / pedidos / espera p50 / p95 / p99 / máxima / "
-        "minutos con datos",
+        "proceso / máximo abiertas / máximo en uso / pedidos de conexión / espera p50 / "
+        "espera p95 / espera p99 / espera máxima / minutos con datos",
     ]
-    for service, row in report["connections"]["services"].items():
+    services = report["connections"]["services"]
+    silent = [
+        service
+        for service, row in services.items()
+        if not (row["minutes_with_data"] or row["wait"]["count"])
+    ]
+    if len(silent) == len(services):
+        silent = []  # nothing to set apart: the rows stay, with the "no data" message
+    for service, row in services.items():
+        if service in silent:
+            continue
         wait = row["wait"]
         lines.append(
             f"{service} / {number(row['max_open'])} / {number(row['max_in_use'])} / "
@@ -129,15 +149,25 @@ def _render_connections(report: dict, ms: Callable[[float | str | None], str]) -
             f"{ms(wait['p99_ms'])} / {ms(wait['max_ms'])} / "
             f"{row['minutes_with_data']}/{row['minutes_in_range']}"
         )
-    if peak := report["connections"].get("peak_total"):
+    if silent:
         lines.append(
-            f"Máximo entre todos los procesos: {peak['open']} abiertas ({peak['at']}). Suma el "
-            "máximo de cada proceso en ese minuto: el real pudo ser menor."
+            f"Sin datos de conexiones: {', '.join(silent)}. No abrieron ninguna, están "
+            "detenidos o no miden."
         )
+    if peak := report["connections"].get("peak_total"):
+        held = ", ".join(f"{service} {opened}" for service, opened in peak["by_service"].items())
+        lines += [
+            f"Máximo entre todos los procesos: {peak['open']} abiertas ({peak['at']}).",
+            f"En ese minuto: {held}.",
+            "Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser "
+            "menos) y no cuenta migrate, respaldos ni psql.",
+        ]
         if peak["alarm"]:
             lines.append(
-                f"Atención: llegó a {CONNECTIONS_ALARM} o más. Postgres admite 100 por defecto: "
-                "no des más hilos a ningún proceso."
+                f"Atención: llegó a {CONNECTIONS_ALARM} o más y Postgres admite 100 por defecto. "
+                "No des más hilos a ningún proceso. Si a esa hora hubo un deploy, puede ser "
+                "pasajero: cuentan el contenedor viejo y el nuevo. Si no, mira quién las tiene: "
+                "docs/despliegue-hetzner.md §7.7."
             )
     return lines
 
@@ -165,7 +195,8 @@ def render(report: dict) -> str:
     lines += _render_connections(report, ms)
     lines.append(
         "Los percentiles son el límite superior del tramo donde cae la muestra; "
-        "el máximo es exacto, por eso puede ser menor."
+        "el máximo es exacto, por eso puede ser menor. "
+        f"{BOUNDS_MS[0]:g} ms es el tramo más bajo: incluye los que no esperaron."
     )
     if not any(
         row["count"] for metrics in threads.values() for row in metrics.values()
@@ -190,7 +221,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m qualify_api.runtime_metrics.cli",
         description=(
-            "Muestra la espera del pool de hilos y el retraso del event loop de api y reflex, y "
+            "Muestra la espera de un hilo y el retraso del event loop de api y reflex, y "
             "las conexiones a Postgres de cada proceso. "
             "Solo lee. Las horas son UTC. Sin --from ni --to muestra las últimas 24 horas."
         ),
@@ -267,7 +298,7 @@ def main(argv: Sequence[str] | None = None) -> int:
                 service: _connections_entry(reading, total) for service, reading in read.items()
             },
             # A total of one process would only repeat its row.
-            **({} if args.service else {"peak_total": _peak_total(read.values())}),
+            **({} if args.service else {"peak_total": _peak_total(read)}),
         },
     }
     print(json.dumps(report) if args.json else render(report))

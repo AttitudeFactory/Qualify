@@ -679,7 +679,7 @@ No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si
 
 Para saber si faltan hilos, y si Postgres aguanta más conexiones, antes de cambiar nada. Solo mide: no cambia el tamaño de ningún pool ni el comportamiento.
 
-- **Espera del pool** (`api` y `reflex`): cuánto tarda en empezar un trabajo enviado al pool por defecto del event loop (`asyncio.to_thread`; con 2 CPU son 6 hilos).
+- **Espera de un hilo** (`api` y `reflex`): cuánto tarda en empezar un trabajo enviado al pool por defecto del event loop (`asyncio.to_thread`; con 2 CPU son 6 hilos).
 - **Retraso del loop** (`api` y `reflex`): cuánto más tarde de lo previsto despierta una tarea que se ejecuta cada 100 ms.
 - **Conexiones a Postgres** (`api`, `reflex` y cada worker):
   - **Máximo abiertas:** las que el proceso tuvo a la vez, en uso o libres en su pool. Son las que cuentan para el límite de Postgres (100 por defecto).
@@ -695,7 +695,7 @@ dc exec api python -m qualify_api.runtime_metrics.cli --json
 
 Las horas son UTC (sin zona horaria en `--from`/`--to`, se toman como UTC). Sin `--from` ni `--to` muestra las últimas 24 horas. `--to` con solo fecha incluye ese día completo; con hora, excluye ese minuto. `--help` describe cada opción.
 
-El informe termina con el minuto que más conexiones sumó: «Máximo entre todos los procesos: N abiertas (<minuto>). Suma el máximo de cada proceso en ese minuto: el real pudo ser menor.» **Señal de alarma: 70 o más.** Entonces añade «Atención: llegó a 70 o más. Postgres admite 100 por defecto: no des más hilos a ningún proceso.» En `--json` es `connections.peak_total`. Con `--service` no sale, porque es de un solo proceso.
+Debajo de la tabla de conexiones sale el minuto que más sumó: «Máximo entre todos los procesos: N abiertas (<minuto>).» «En ese minuto: <proceso> N, <proceso> N.» (de mayor a menor) «Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser menos) y no cuenta migrate, respaldos ni psql.» **Señal de alarma: 70 o más.** Entonces añade «Atención: llegó a 70 o más y Postgres admite 100 por defecto. No des más hilos a ningún proceso. Si a esa hora hubo un deploy, puede ser pasajero: cuentan el contenedor viejo y el nuevo. Si no, mira quién las tiene: docs/despliegue-hetzner.md §7.7.» Muchas abiertas y pocas en uso: conexiones libres en el pool. Casi todas en uso y con espera: a ese proceso le faltan conexiones. En `--json` es `connections.peak_total` (el reparto va en `by_service`). Con `--service` no sale, porque es de un solo proceso.
 
 Para ver quién tiene cada conexión ahora mismo (`application_name` es el nombre del servicio):
 
@@ -704,12 +704,13 @@ dc exec postgres psql -U qualify_owner qualify -c \
   "SELECT application_name, state, count(*) FROM pg_stat_activity WHERE datname = 'qualify' GROUP BY 1, 2 ORDER BY 3 DESC;"
 ```
 
-El nombre sale de `QUALIFY_PROCESS_NAME`, que cada servicio fija en `deploy/docker-compose.prod.yml`; en local es `qualify-local`. Un comando lanzado con `dc exec api …` también se ve como `api`.
+El nombre sale de `QUALIFY_PROCESS_NAME`, que cada servicio fija en `deploy/docker-compose.prod.yml`; en local es `qualify-local`, que el informe no lee: para ver un worker, lánzalo con `QUALIFY_PROCESS_NAME=<servicio>` y `QUALIFY_RUNTIME_METRICS=1`. Un comando lanzado con `dc exec api …` también se ve como `api`.
 
 Solo lee. Mensajes y códigos de salida:
 
 - **0:** hay informe. Puede añadir:
   - «Solo se guardan 14 días: se muestra desde <fecha>.» si el inicio pedido era anterior.
+  - «Sin datos de conexiones: <procesos>. No abrieron ninguna, están detenidos o no miden.» si otros procesos sí tienen datos.
   - «Sin datos en ese rango. Se guardan 14 días y solo si QUALIFY_RUNTIME_METRICS está encendida en el servicio.»
   - «Se omitieron N datos dañados.» (campos ilegibles en Redis; el resto del informe sale igual). En `--json` son `damaged` y `retention_clamped`, y `from` es el inicio efectivo.
 - **1:** «No se pudieron leer las medidas (<tipo de error>). Revisa que Redis esté arriba y que QUALIFY_REDIS_URL sea correcta.»
@@ -724,7 +725,7 @@ Límites:
 
 - Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto (tramos de 0,5 ms a 60 s).
 - Una pausa del loop más corta que el intervalo (100 ms) puede verse solo en parte o no verse.
-- Un trabajo cancelado antes de empezar no cuenta en la espera del pool.
+- Un trabajo cancelado antes de empezar no cuenta en la espera de un hilo.
 - No cubre los endpoints síncronos de FastAPI: usan el pool propio de anyio (40 hilos). De los workers solo se miden las conexiones.
 - El total de conexiones no incluye lo que no pasa por estos procesos: `migrate`, respaldos, `psql` y comandos puntuales.
 - En un deploy, el contenedor viejo y el nuevo suman en el mismo minuto.

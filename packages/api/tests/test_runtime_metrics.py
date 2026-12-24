@@ -692,6 +692,7 @@ def test_cli_help_is_spanish(capsys: pytest.CaptureFixture[str]) -> None:
         assert english not in out
     assert out.startswith("uso:")
     assert "últimas 24 horas" in out
+    assert "la espera de un hilo" in out and "pool" not in out
     assert "con solo fecha incluye ese día completo" in out
     assert "con hora excluye ese minuto" in out
     for option in ("--from", "--to", "--service", "--json", "--help"):

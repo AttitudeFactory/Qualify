@@ -268,6 +268,7 @@ def test_the_report_has_each_process_and_the_worst_minute(
         "open": 19,
         "at": "2026-12-24 10:04",
         "alarm": False,
+        "by_service": {"api": 10, "media-worker": 9},
     }
     assert set(report["services"]) == {"api", "reflex"}
     assert set(report["connections"]["services"]) == set(store.PROCESSES)
@@ -282,15 +283,73 @@ def test_the_alarm(
     assert cli.main(RANGE) == 0
     out = capsys.readouterr().out
     assert (
-        f"Máximo entre todos los procesos: {opened} abiertas (2026-12-24 10:03). Suma el "
-        "máximo de cada proceso en ese minuto: el real pudo ser menor." in out
+        f"Máximo entre todos los procesos: {opened} abiertas (2026-12-24 10:03).\n"
+        f"En ese minuto: api 40, reflex {opened - 40}.\n"
+        "Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser "
+        "menos) y no cuenta migrate, respaldos ni psql." in out
     )
     warning = (
-        "Atención: llegó a 70 o más. Postgres admite 100 por defecto: "
-        "no des más hilos a ningún proceso."
+        "Atención: llegó a 70 o más y Postgres admite 100 por defecto. No des más hilos a "
+        "ningún proceso. Si a esa hora hubo un deploy, puede ser pasajero: cuentan el "
+        "contenedor viejo y el nuevo. Si no, mira quién las tiene: "
+        "docs/despliegue-hetzner.md §7.7."
     )
     assert (warning in out) is alarm
-    assert "Sin datos" not in out
+    assert "Sin datos en ese rango" not in out
+
+
+def test_the_worst_minute_by_process_largest_first(
+    redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _write(redis, "api", "old", Connections(8, 1))
+    _write(redis, "api", "new", Connections(7, 1))
+    _write(redis, "creative-worker", "cc", Connections(10, 1))
+    _write(redis, "reflex", "bb", Connections(20, 1))
+    _write(redis, "media-worker", "dd", Connections(30, 1), minute=1)
+    assert cli.main(RANGE) == 0
+    assert "En ese minuto: reflex 20, api 15, creative-worker 10." in capsys.readouterr().out
+
+
+def test_processes_without_connections_share_one_line(
+    redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    for service in store.PROCESSES:
+        if service not in ("media-worker", "reels-worker"):
+            _write(redis, service, "aa", Connections(1, 1))
+    assert cli.main(RANGE) == 0
+    out = capsys.readouterr().out
+    assert (
+        "Sin datos de conexiones: media-worker, reels-worker. No abrieron ninguna, están "
+        "detenidos o no miden." in out
+    )
+    assert "media-worker /" not in out and "reels-worker /" not in out
+    assert "api / 1 / 1 / 0 /" in out
+
+
+def test_no_connections_at_all_keeps_the_rows_and_the_message(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert cli.main(RANGE) == 0
+    out = capsys.readouterr().out
+    assert "Sin datos en ese rango." in out
+    assert "Sin datos de conexiones" not in out
+    assert "media-worker / — / — / 0 /" in out
+
+
+def test_the_headers_and_the_percentile_note(
+    redis: FakeRedis, capsys: pytest.CaptureFixture[str]
+) -> None:
+    store.write_minute(redis, "api", AT, "aa", {"pool_wait": _snapshot(2)})
+    assert cli.main(RANGE) == 0
+    out = capsys.readouterr().out
+    assert "api / espera de un hilo / 1 /" in out
+    assert (
+        "proceso / máximo abiertas / máximo en uso / pedidos de conexión / espera p50 / "
+        "espera p95 / espera p99 / espera máxima / minutos con datos" in out
+    )
+    assert (
+        "por eso puede ser menor. 0.5 ms es el tramo más bajo: incluye los que no esperaron." in out
+    )
 
 
 def test_one_worker_alone(redis: FakeRedis, capsys: pytest.CaptureFixture[str]) -> None:
