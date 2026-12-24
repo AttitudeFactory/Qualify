@@ -218,7 +218,7 @@ def code(folder: Path) -> str:
     if not Path(str(style_layer.__file__)).resolve().is_relative_to(folder.resolve()):
         raise SystemExit("the product that is loaded is another one. Nothing was sent")
     files = [p for p in (*folder.rglob("*"), *run.HERE.glob("*")) if p.is_file()]
-    kept = sorted(p for p in files if p.suffix in (".py", ".json"))
+    kept = sorted(p for p in files if p.suffix in (".py", ".json", ".html"))
     lines = [f"{p.name} {hashlib.sha256(p.read_bytes()).hexdigest()}" for p in kept]
     return hashlib.sha256("\n".join(lines).encode()).hexdigest()[:16]
 

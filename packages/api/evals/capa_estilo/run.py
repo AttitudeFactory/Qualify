@@ -543,12 +543,12 @@ def notices_one_by_one(
     pending.pop((missed or {}).get("text"), None)  # the other notice has it
     missing, added, read = len(pending), [], []
     while notices := style_notices.left_out_notices(media, ["\n".join(added)]):
-        quoted = []
-        for notice in notices:
-            of = (t for t, e in pending.items() if f"«{style_notices._quote_of(e)}»" in notice)
-            quoted += [next(of, None)]
+        quoted, told = [], 0
+        for notice in notices:  # some of them quote every sentence of their box
+            of = [t for t, e in pending.items() if f"«{style_notices._quote_of(e)}»" in notice]
+            quoted += of
+            told += max(_how_many(notice), len(of)) if of else 0
         if not read:
-            told = sum(_how_many(n) for n, text in zip(notices, quoted, strict=True) if text)
             if told != missing:
                 return list(notices)
         read += [notice for notice in notices if notice not in read]
@@ -982,6 +982,7 @@ def run(
     seed: str = "",
     done: frozenset[tuple[str, str]] = frozenset(),
     save: Callable[[dict[str, Any]], None] = lambda row: None,
+    request_of: Callable[..., StyleLayerRequest] = style_request,
     **call: Any,
 ) -> list[dict[str, Any]]:
     """Every piece through each layer but the `done` ones, never above what the purse has left. A
@@ -990,7 +991,7 @@ def run(
     for case in cases:  # all read before the first call: a bad case costs nothing
         path = photo_of(images, case) if images else None
         photo = path.read_bytes() if path and path.is_file() else None
-        request = style_request(case, styles, photo)
+        request = request_of(case, styles, photo)
         pieces.append((case, request, decides(case, request)))
     rows: list[dict[str, Any]] = []
     booked = {split: _booking(measures, split) for split in ("dev", "test", ideas.NEW)}

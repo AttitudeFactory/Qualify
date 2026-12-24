@@ -48,7 +48,7 @@ def sheets(final: ModuleType, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -
     """Writes made-up pieces and their sheets: `lost` have no style, `refused` cannot be drawn."""
 
     def write(lost: tuple[str, ...] = (), refused: tuple[str, ...] = (), **bad: str) -> Path:
-        def drawn(mine: Any, folder: Path) -> dict[tuple[str, str], bytes | None]:
+        def drawn(mine: Any, folder: Path, exam: Any) -> dict[tuple[str, str], bytes | None]:
             return {(w, i): None if w == "estilo" and i in refused else b"jpg" for w, i, _ in mine}
 
         monkeypatch.setattr(final, "drawn", drawn)

@@ -23,7 +23,8 @@ import subprocess
 import sys
 import tempfile
 from base64 import b64encode
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -65,6 +66,28 @@ HOW_TO_READ = (
 
 def the_ideas() -> dict[str, dict[str, Any]]:
     return {idea["id"]: idea for idea in ideas.load_ideas("test")}
+
+
+@dataclass(frozen=True)
+class Exam:
+    """What is of one exam and not of the next: the sheets, the readers and the rule are not here.
+    `about`: the business, what the owner asked for and their saved data."""
+
+    ideas: Callable[[], Mapping[str, Mapping[str, Any]]]
+    case: Callable[[Mapping[str, Any]], dict[str, Any]]
+    about: Callable[[Mapping[str, Any]], tuple[str, str, str]]
+    seed: str
+    #: with a number, an idea that is the same piece on both sides is not read, and at most this
+    #: many are (README, decision 69)
+    pairs: int | None = None
+
+
+def _about(idea: Mapping[str, Any]) -> tuple[str, str, str]:
+    return idea["sector"], ideas.text_of(idea), both._product(idea)
+
+
+def the_first() -> Exam:
+    return Exam(the_ideas, ideas.as_case, _about, SEED)
 
 
 def code() -> str:
@@ -183,11 +206,11 @@ def _asked(out: Path) -> set[tuple[str, str]]:
     return {(row["escribe"], row["id"]) for row in _lines(out / ASKED)}
 
 
-def out_of_count(out: Path) -> list[str]:
+def out_of_count(out: Path, known: Mapping[str, Any] | None = None) -> list[str]:
     """The ideas that cannot be compared: a technical failure of the style, one that was never
     asked, or no text on either side."""
     found, gone = pieces(out), []
-    for idea in the_ideas():
+    for idea in the_ideas() if known is None else known:
         style, today = (found.get((who, idea)) for who in (both.STYLE, both.TODAY))
         if not style or style["error"] or not (style["texts"] or (today and today["texts"])):
             gone.append(idea)
@@ -201,18 +224,20 @@ def _minutes(rows: Sequence[Mapping[str, Any]]) -> int:
 
 
 def drawn(
-    mine: Sequence[tuple[str, str, Mapping[str, Any]]], folder: Path
+    mine: Sequence[tuple[str, str, Mapping[str, Any]]], folder: Path, exam: Exam | None = None
 ) -> dict[tuple[str, str], bytes | None]:
     """Each piece as the product's render draws it, small and with no data in the file; None for
     one that the product would refuse. The logo and the photo are samples, the same for all."""
     import dibujar  # noqa: PLC0415  only this step needs Node
 
     dibujar.READY_SECONDS = 450
-    known, styles = the_ideas(), run.load_styles(run.HERE / "styles.json")
+    exam = exam or the_first()
+    known, styles = exam.ideas(), run.load_styles(run.HERE / "styles.json")
     asked: list[Any] = []
     for number, (who, idea, piece) in enumerate(mine):
-        case, target = ideas.as_case(known[idea]), folder / f"{number}.png"
-        style, photo = styles[case["style"]], folder / "photo.jpg"
+        case, target = exam.case(known[idea]), folder / f"{number}.png"
+        shape = case["format"].replace(":", "x")  # they are drawn when all of them are here
+        style, photo = styles[case["style"]], folder / f"photo-{shape}.jpg"
         photo.write_bytes(run._plain_scene(case["format"]))
         document, price = run.drawable_document(style), (case["product"] or {}).get("price", "")
         if who == both.STYLE:
@@ -244,24 +269,34 @@ def _small(path: Path) -> bytes:
     return held.getvalue()
 
 
-def write_sheets(out: Path) -> int:
+def write_sheets(out: Path, exam: Exam | None = None) -> int:
     """The same mixed rows for both readers; whose each one is, apart, in `KEY`. The person gets
     the drawn pieces, and a second page with only their words, for one who knows the designs."""
     if (out / KEY).is_file():
         print("the sheets are already written: a reader may be filling one")
         return 2
-    known, gone = the_ideas(), out_of_count(out)
+    exam = exam or the_first()
+    known = exam.ideas()
+    gone = out_of_count(out, known)
     mine = [(w, i, p) for (w, i), p in pieces(out).items() if p["texts"] and i not in gone]
     mine.sort(key=lambda one: one[:2])
     with tempfile.TemporaryDirectory(prefix="final-") as folder:
-        images = drawn(mine, Path(folder))
+        images = drawn(mine, Path(folder), exam)
     # a style piece that the render refuses never reaches the owner: today's does
     whole = [one for one in mine if one[0] == both.TODAY or images[one[0], one[1]]]
-    random.Random(f"{SEED}-hoja").shuffle(whole)
+    same: list[str] = []  # today's on both sides: it says nothing of one against the other
+    left: list[str] = []  # more than what a person is asked to read, by chance
+    if exam.pairs is not None:
+        styled = {idea for who, idea, _ in whole if who == both.STYLE}
+        same = sorted(known.keys() - styled - set(gone))
+        order = sorted(styled)
+        random.Random(f"{exam.seed}-lectura").shuffle(order)
+        left = sorted(order[exam.pairs :])
+        whole = [one for one in whole if one[1] in styled and one[1] not in left]
+    random.Random(f"{exam.seed}-hoja").shuffle(whole)
     lines, page, key = [], [], {}
     for number, (who, idea, piece) in enumerate(whole, 1):
-        about, told = known[idea], ideas.told_in(piece)
-        said = (about["sector"], ideas.text_of(about), both._product(about))
+        said, told = exam.about(known[idea]), ideas.told_in(piece)
         lines.append([str(number), *said, ideas._printed(piece), " / ".join(told)])
         texts = [text["text"] for text in piece["texts"]]
         page.append(dict(zip(("negocio", "pidio", "datos"), said, strict=True)))
@@ -284,9 +319,11 @@ def write_sheets(out: Path) -> int:
         html = html.replace("__HOJA__", sheet).replace("__AVISO__", how)
         data = json.dumps(rows, ensure_ascii=False).replace("<", "\\u003c")
         (out / name).write_text(html.replace("__FILAS__", data), "utf-8")
-    (out / KEY).write_text(json.dumps({"hoja": sheet, "filas": key}, indent=1), "utf-8")
+    held = {"hoja": sheet, "filas": key, "iguales": same, "no_se_leen": left}
+    (out / KEY).write_text(json.dumps(held, indent=1), "utf-8")
     refused = sum(not x for x in images.values())
     print(f"{len(lines)} rows, about {_minutes(page)} minutes; out of the count: {len(gone)}")
+    print(f"the same on both sides, not read: {len(same)}; left out by chance: {len(left)}")
     print(f"the product's render refuses {refused}")
     return 0
 
@@ -321,13 +358,19 @@ def of_the_person(said: str, rows: Sequence[str], sheet: str) -> Marks | str:
     return {n: {"grave": first, "falla": first or second} for n, (first, second) in marks.items()}
 
 
-def judged(key: Mapping[str, Mapping[str, str]], readers: Sequence[Marks]) -> dict[str, Any]:
+def judged(
+    key: Mapping[str, Mapping[str, str]],
+    readers: Sequence[Marks],
+    known: Sequence[str] | None = None,
+    same: Sequence[str] = (),
+) -> dict[str, Any]:
     """The signed rule. An idea without a style piece is today's on both sides; one without today's
-    counts today's as clean; one without any row is out of the count."""
+    counts today's as clean; one without any row is out of the count, but for those in `same`:
+    nobody read them, and whatever they have, both sides have it."""
     row = {(one["escribe"], one["idea"]): number for number, one in key.items()}
-    seen = {idea for _, idea in row}
-    counted = [i for i in the_ideas() if i in seen]
-    gone = [i for i in the_ideas() if i not in seen]
+    seen, asked = {idea for _, idea in row} | set(same), known or list(the_ideas())
+    counted = [i for i in asked if i in seen]
+    gone = [i for i in asked if i not in seen]
 
     def says(who: str, idea: str, what: str, marks: Marks) -> bool:
         number = row.get((who, idea)) or (row.get((both.TODAY, idea)) if who == both.STYLE else "")
@@ -363,10 +406,34 @@ def judged(key: Mapping[str, Mapping[str, str]], readers: Sequence[Marks]) -> di
         "2_sin_graves_solo_del_estilo": second,
         "graves_solo_estilo": grave,
         "ideas": len(counted),
+        "iguales_sin_leer": len(same),
         "fuera_de_la_cuenta": gone,
         "falla_que_marcan_los_dos": main_,
         "falla_que_marca_alguno": counts(False),
     }
+
+
+def result(out: Path, model: Path | None, person: Path | None, exam: Exam | None = None) -> int:
+    """Opens the key, once both readers are in, and applies the rule."""
+    if not model or not person:
+        print("both readers are needed before the key is opened")
+        return 2
+    key = json.loads((out / KEY).read_text("utf-8"))
+    rows, left = list(key["filas"]), key.get("no_se_leen", [])
+    marks = [
+        of_the_model(model, rows),
+        of_the_person(person.read_text("utf-8"), rows, key["hoja"]),
+    ]
+    if wrong := [one for one in marks if isinstance(one, str)]:
+        print("; ".join(wrong))
+        return 1
+    readers = [one for one in marks if not isinstance(one, str)]
+    known = [i for i in (exam or the_first()).ideas() if i not in left]
+    said = judged(key["filas"], readers, known, key.get("iguales", ())) | {"no_se_leen": left}
+    found = json.dumps(said, indent=1)
+    (out / RESULT).write_text(found, "utf-8")
+    print(found)
+    return 0
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -381,21 +448,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.hojas:
         return write_sheets(args.out)
     if args.resultado:
-        if not args.modelo or not args.persona:
-            print("both readers are needed before the key is opened")
-            return 2
-        key = json.loads((args.out / KEY).read_text("utf-8"))
-        rows = list(key["filas"])
-        said = args.persona.read_text("utf-8")
-        marks = [of_the_model(args.modelo, rows), of_the_person(said, rows, key["hoja"])]
-        if wrong := [one for one in marks if isinstance(one, str)]:
-            print("; ".join(wrong))
-            return 1
-        readers = [one for one in marks if not isinstance(one, str)]
-        found = json.dumps(judged(key["filas"], readers), indent=1)
-        (args.out / RESULT).write_text(found, "utf-8")
-        print(found)
-        return 0
+        return result(args.out, args.modelo, args.persona)
     print(f"{len(the_ideas())} ideas, ~US${len(the_ideas()) * IDEA_USD}, at most US${STEP_USD}")
     if not args.i_have_spend_authorization:
         print("quote only: nothing was sent")

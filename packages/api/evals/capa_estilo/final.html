@@ -93,7 +93,7 @@ if(en>=FILAS.length){$("texto").value="examen "+HOJA+" "+r.map((x,i)=>(i+1)+x.jo
 if(en<0){$("cuantas").textContent=FILAS.length;return}
 const f=FILAS[en];$("donde").textContent="Imagen "+(en+1)+" de "+FILAS.length;$("avance").style.width=100*en/FILAS.length+"%";
 $("negocio").textContent="Negocio: "+f.negocio;$("pidio").textContent=f.pidio;
-$("datos").textContent=f.datos?"Datos guardados del producto, son ciertos: "+f.datos:"";$("datos").hidden=!f.datos;
+$("datos").textContent=f.datos?"Datos guardados, son ciertos: "+f.datos:"";$("datos").hidden=!f.datos;
 $("dice").hidden=!!f.imagen;$("foto").hidden=!f.imagen;if(f.imagen){$("foto").src=f.imagen;$("foto").alt="Imagen que dice: "+f.dice.join(" / ")}
 $("dice").replaceChildren(...f.dice.map(t=>{const p=document.createElement("p");p.textContent=t;return p}));
 $("falta").textContent=f.falta.length?"Le avisamos al dueño que esto no salió: «"+f.falta.map(t=>t.replace(/\.$/,"")).join("» «")+"».":"No le avisamos al dueño que faltara algo.";

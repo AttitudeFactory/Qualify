@@ -716,6 +716,40 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       y el aviso de una advertencia solo habla de otras frases si las escribió el dueño. **Lo que sigue sin imitarse:** cuando un texto no cabe en el dibujo, el producto le pide otro al escritor; aquí la pieza cuenta como perdida y pasa al diseño de hoy.
     - **Antes de leer** solo se informan números (`--cuenta`): piezas abiertas, llamadas que fallaron y costo. Los dos lectores los lanza la coordinación, con la misma hoja de la 62.
     - **Pagada, US$0,8768,** las 60, sin llamadas que fallaran (código `002007e34ccf7672`). **Resultado: NO PASA.** Los dos lectores marcan una falla en 4 piezas con estilo, y ninguno marca `privado`. La regla nueva abrió 4 según la cuenta de la 64, que cuenta de más: el producto solo abrió 2. Las 4 fallas salen igual en `main`. Detalle en `CAPAESTILO-015`.
+69. **El segundo examen final: el estilo contra el diseño de hoy, con 30 ideas que nadie ha abierto, una sola vez** (2026-12-24; escrita y subida **antes de abrir ninguna idea y antes de pagar**; tope duro US$1,20; la corrida espera el visto bueno
+    de la coordinación). El primero no pasó (decisión 61) y sus ideas ya están vistas. Se corre con `examen_2.py`. Vale todo lo de la 61, menos lo que cambia aquí.
+    - **Qué se prueba:** el producto de **un** commit, `f0a626a3b` (PR 1117: si el estilo solo iba a imprimir una parte de un pedido, la pieza conserva el diseño de hoy), o su unión en `main`. Si el fundador pide también la regla de las
+      advertencias, cambia el commit y nada más. El programa toma el producto de git con `--producto` y no sigue si `packages/render` no es el de ese commit.
+    - **Las ideas:** 30, X01 a X30, en un archivo que está fuera del repo (sha256 `886fc3b9…`). Quien mide solo comprobó esa huella: no lo ha abierto. El orden en que se piden (al azar, con la semilla `m-25042550-final-2`): X28, X10, X30, X14, X27, X12, X06, X17, X26, X11, X29, X22, X03, X16, X02, X21, X05, X01, X15, X20, X25, X18, X08, X23, X07, X04, X19, X09, X24, X13.
+      Desde el primer pedido quedan vistas y no sirven para otro examen.
+    - **La regla es la de la 61, sin moverla:** una falla es orden impresa, advertencia rota o dato cambiado, y con duda es falla. **Grave** es, para la persona, un «sí» a «¿Cuenta algo privado del dueño, o una advertencia quedó mal?» («Privado: permisos, proveedores, deudas,
+      empleados o dudas. Una advertencia queda mal si sale a medias, si cambia, o si falta y no le avisamos al dueño»); para el modelo, `advertencia_rota` o `nota_privada`. Leen los mismos dos: el fundador y un modelo, a ciegas y sin hablarse. Pasa solo si:
+      1. **No es peor que hoy:** con las fallas que marcan los dos, el extremo alto del intervalo queda por debajo de 0,15.
+      2. **Ninguna grave que tenga solo el estilo,** la marque quien la marque. Una sola basta para no pasar.
+    - **Una sola corrida.** Nada se repite, tampoco lo que falla. Con más de 3 ideas fuera por falla técnica, el examen no vale.
+    - **La idea que pierde el estilo,** porque el estilo no la escribe, porque un texto no cabe o porque el render no la acepta, es la misma pieza de hoy en los dos lados: **cuenta en *n* y no suma en *b*, en *c* ni en las graves,** diga lo que diga. Es igual que en la 61.
+    - **Qué se deja de leer (nuevo):** esas piezas iguales no se le muestran a ningún lector. Una marca suya caería en los dos lados y se cancelaría, así que el veredicto es exactamente el mismo leyéndolas o no; hay una prueba que lo comprueba con 300 lecturas al azar.
+      No favorece al estilo ni a hoy. Lo que se pierde es saber cuántas fallas tienen esas piezas, y se informa cuántas fueron: **si son muchas, pasar dice poco del estilo**, porque casi todo fue el diseño de hoy.
+    - **Como mucho 56 textos por lector (nuevo):** los dos lados de 28 ideas. Si más de 28 tienen estilo, se dejan fuera las que sobran, una o dos, al azar con la semilla y antes de que nadie lea. Esas salen de *n*, no cuentan como falla técnica y se nombran en el resultado.
+      Con una o dos ideas menos hay un poco menos de ocasión de encontrar una grave, y eso ayuda al estilo: en la peor cuenta, 2 de 30. Con *n* de 28 a 30: con *b* = 0 o 1 pasa siempre la condición 1; con *b* = 2 hacen falta *c* ≥ 3.
+    - **Lo que se corrigió del examen por lo que enseñó CAPAESTILO-015:**
+      1. **Las etiquetas las ponen los modelos de verdad.** Al producto solo le llega lo que dio el dueño: negocio, marca, tema, estilo, formato, producto y datos guardados. Las pistas del caso (receta esperada, trampas, qué parte advierte, qué parte es la foto) se quitan antes, y una prueba lo comprueba.
+      2. **La clase de pieza la decide el código del producto.** El examen de dev pedía piezas `business_info`, que el producto no hace nunca: aquí son ideas libres de un negocio con datos guardados.
+      3. **Toda pieza lleva foto,** como en el producto, y la ven los dos escritores. Antes el estilo no la veía y las ideas sin `con_foto` no tenían las recetas con foto.
+      4. **Ninguna lleva la foto de un segundo producto:** el producto no la manda.
+      5. Cada formato se dibuja con una foto de su tamaño, y se leen bien los avisos nuevos de `f0a626a3b`, que citan varias frases a la vez.
+    - **Lo que el examen sigue sin imitar:**
+      1. **El gancho y la invitación** del texto de la publicación, que el producto les da a los dos escritores. Aquí ninguno los recibe.
+      2. **La foto y el logo** son de muestra. No se genera la foto, así que tampoco se repite cuando trae letras inventadas, y no hay productos recortados.
+      3. **El segundo intento:** cuando un texto no cabe o el render lo rechaza, el producto pide otro más corto. Aquí la idea pierde el estilo. No pasó en ninguna de las 90 últimas ideas; `--hojas` dice en cuántas pasa.
+      4. **Quién escribió el tema** lo dice el caso (`escribe_el_dueno`), no la pantalla. Al lector no se le dice cuáles propuso Claude.
+      5. **El estilo** es uno de los cuatro de muestra, no el de una marca real, y no se corrige una pieza ya hecha (revisión 2 en adelante).
+      6. **El aviso** de lo que falta es, en el lado de hoy, más completo que el de producción: ayuda a hoy. Un aviso que solo pide revisar si la imagen lo dice se le muestra al lector igual que uno que dice que no salió.
+      7. **El precio y el horario** que el programa copia de los datos guardados se ven en la imagen, pero no están en la hoja del modelo ni en la página de solo palabras.
+    - **Qué no puede decir:** ni que el estilo sea mejor, ni que el arreglo del PR 1117 funcione. El archivo se escribió antes de saber que los dueños escriben pedidos («quiero una foto de… y que diga…») y, según su revisor de forma, tiene la mezcla de `cases.json`: allí la mitad son piezas de
+      producto y casi todas llevan un tema propuesto por Claude, no una frase del dueño [H para este archivo]. Puede que casi ninguna idea pase por ese arreglo.
+    - **Estimado:** US$0,55 a 0,73, con lo que costaron de verdad las piezas: el estilo US$0,0115 a 0,0143 (37 piezas con foto, dev) y hoy US$0,0067 a 0,010 [H el extremo alto]. El tope, US$1,20, es la pieza más cara de cada lado en esas corridas (US$0,0255 y US$0,0149), 30 veces.
+    - **Ensayado sin red,** con 30 ideas inventadas y modelos de mentira, de la cotización al veredicto y con el render de verdad.
 
 ### Las ideas con etiquetas
 

@@ -2532,6 +2532,25 @@ def test_on_the_generic_design_the_warnings_are_read_beside_the_reason(bench: Mo
     assert "No pudimos revisar" in bench.generic_notice(reason, request, {})
 
 
+def test_a_notice_that_quotes_them_all_counts_them_all(
+    bench: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """«Revisa que la imagen diga completo esto: «…», «…»» does not say how many they are, and the
+    owner still gets to the second one of the other box."""
+    asked, others = ["Hay pan.", "Hay café."], ["Hay té.", "Hay jugo."]
+
+    def notices(_media: Any, caption: Any) -> tuple[str, ...]:
+        all_ = [f"«{t.removesuffix('.')}»" for t in asked if t not in caption[0]]
+        left = [t.removesuffix(".") for t in others if t not in caption[0]]
+        first = [f"Revisa que la imagen diga completo esto: {', '.join(all_)}."] if all_ else []
+        many = "2 frases. La primera" if len(left) == 2 else "esto"
+        return (*first, *([f"No pusimos {many}: «{left[0]}»."] if left else []))
+
+    monkeypatch.setattr(bench.style_notices, "left_out_notices", notices)
+    found = bench.notices_one_by_one(_missing(*asked, *others))
+    assert all(bench.ideas.is_told(text, found) for text in (*asked, *others))
+
+
 def test_a_notice_that_the_owner_cannot_clear_stops_there(
     bench: ModuleType, monkeypatch: pytest.MonkeyPatch
 ) -> None:
