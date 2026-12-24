@@ -6,6 +6,7 @@ reaches Docker, Reflex or the network outside localhost.
 
 from __future__ import annotations
 
+import ast
 import json
 import os
 import select
@@ -20,6 +21,9 @@ from pathlib import Path
 
 import pytest
 
+if sys.platform != "win32":
+    import fcntl
+
 SCRIPT = Path(__file__).resolve().parents[3] / "dev" / "local-app.py"
 DEADLINE = 30.0
 
@@ -31,6 +35,10 @@ FAKE_DOCKER = """#!{python}
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as log:
     log.write(json.dumps([sys.argv[1:], os.environ.get("COMPOSE_PROJECT_NAME")]) + "\\n")
+if os.environ.get("FAKE_DOCKER_HANG"):
+    import time
+    open(os.environ["FAKE_DOCKER_HANG"], "w").close()
+    time.sleep(30)
 sys.exit(int(os.environ.get("FAKE_DOCKER_EXIT", "0")))
 """
 
@@ -44,7 +52,12 @@ print(common)
 
 #: Stands for the venv's python, which only answers the database check.
 FAKE_PYTHON = """#!{python}
-import os
+import os, time
+waiting = os.environ.get("FAKE_DB_WAIT")
+if waiting:
+    open(waiting, "w").close()
+    while not os.path.exists(waiting + ".go"):
+        time.sleep(0.05)
 print(os.environ.get("FAKE_DB", "ok"))
 """
 
@@ -162,6 +175,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., Run]]:
         ports: tuple[int, int] | None = None,
         popen: dict | None = None,
         prefix: list[str] | None = None,
+        python: str = sys.executable,
         **extra: str,
     ) -> Run:
         root = root or _checkout(tmp_path / "Qualify")
@@ -181,7 +195,7 @@ def start(tmp_path: Path) -> Iterator[Callable[..., Run]]:
         with log.open("wb") as out:
             streams = {"stdin": subprocess.DEVNULL, "stdout": out, "stderr": out}
             process = subprocess.Popen(
-                [*(prefix or []), sys.executable, str(root / "dev" / SCRIPT.name), *args],
+                [*(prefix or []), python, str(root / "dev" / SCRIPT.name), *args],
                 env=env,
                 **{**streams, "start_new_session": True, **(popen or {})},
             )
@@ -247,7 +261,6 @@ sys.exit(child.wait())
 
 @pytest.mark.parametrize("behind_just", [False, True])
 def test_closing_the_terminal_leaves_no_process(start, behind_just: bool) -> None:  # noqa: ANN001
-    import fcntl
     import pty
     import termios
 
@@ -285,7 +298,7 @@ def test_a_killed_supervisor_leaves_no_process_and_no_refusal(start, tmp_path: P
     run.process.wait(timeout=DEADLINE)
 
     _gone(seen)
-    assert len(_records(tmp_path)) == 1  # nobody removed it
+    _until(lambda: not _records(tmp_path), "the guardian to remove the record")
     again = start()
     again.ready()
     assert len(_records(tmp_path)) == 1
@@ -436,11 +449,202 @@ def test_a_database_behind_is_reported_and_not_migrated(start) -> None:  # noqa:
 
     run.ready()
 
-    assert "just dev" in run.output()
+    assert "corre `just migrate`" in run.output()
 
 
 def test_the_recipes_run_the_script() -> None:
     justfile = (SCRIPT.parents[1] / "justfile").read_text(encoding="utf-8")
 
-    assert '"$p" dev/local-app.py {{args}}' in justfile
-    assert '"$p" dev/local-app.py --render {{args}}' in justfile
+    assert 'exec "$p" dev/local-app.py {{args}}' in justfile
+    assert 'exec "$p" dev/local-app.py --render {{args}}' in justfile
+
+
+def test_the_script_needs_nothing_newer_than_python_3_9() -> None:
+    """The recipe takes whatever `python3` is on PATH; macOS ships 3.9."""
+    source = SCRIPT.read_text(encoding="utf-8")
+
+    ast.parse(source, feature_version=(3, 9))
+    assert "strict=" not in source
+
+
+def test_it_runs_on_the_old_system_python(start) -> None:  # noqa: ANN001
+    old = "/usr/bin/python3"
+    probe = "import sys; sys.exit(sys.version_info >= (3, 10))"
+    if not os.path.exists(old) or subprocess.run([old, "-c", probe], timeout=60).returncode:
+        pytest.skip("no Python older than 3.10 here")
+
+    start(python=old).ready()
+
+
+#: Stands for a parent of the supervisor that dies without passing anything on.
+PARENT = """import subprocess, sys
+sys.exit(subprocess.Popen(sys.argv[1:]).wait())
+"""
+
+#: Starts the supervisor only once its own parent is gone.
+ORPHAN = """import os, subprocess, sys, time
+if sys.argv[1] == "go":
+    parent = int(sys.argv[2])
+    while os.getppid() == parent:
+        time.sleep(0.02)
+    os.execv(sys.argv[3], sys.argv[3:])
+subprocess.Popen([sys.executable, "-c", sys.argv[1], "go", str(os.getpid()), *sys.argv[2:]])
+"""
+
+
+def test_a_dead_parent_closes_the_app(start, tmp_path: Path) -> None:  # noqa: ANN001
+    run = start(prefix=[sys.executable, "-c", PARENT])
+    seen = run.ready()
+
+    run.process.kill()
+    run.process.wait(timeout=DEADLINE)
+
+    _gone(seen)
+    _until(lambda: not _records(tmp_path), "the record to go")
+
+
+def test_a_parent_already_gone_at_start_does_not_close_the_app(start, tmp_path: Path) -> None:  # noqa: ANN001
+    script = ORPHAN.replace('sys.argv[1], "go"', 'CODE, "go"')
+    run = start(prefix=[sys.executable, "-c", f"CODE = {ORPHAN!r}\n{script}"])
+    _until(lambda: "Qualify está lista" in run.output(), "the app")
+    seen = json.loads((run.root / "stub.json").read_text(encoding="utf-8"))
+    supervisor = json.loads(_records(tmp_path)[0].read_text(encoding="utf-8"))["pid"]
+    try:
+        # Several turns of the supervisor's loop.
+        until = time.monotonic() + 1
+        _until(lambda: time.monotonic() > until, "a second")
+        assert _alive(seen["pid"])
+        assert "Cerrando" not in run.output()
+    finally:
+        os.kill(supervisor, signal.SIGTERM)
+    _gone(seen)
+
+
+def test_records_that_vanish_or_are_half_written_are_ignored(start, tmp_path: Path) -> None:  # noqa: ANN001
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "instance-1.json").symlink_to(state / "deleted-meanwhile")
+    (state / "instance-2.json").write_text("", encoding="utf-8")
+    (state / "instance-3.json").write_text('{"pid": 3, "po', encoding="utf-8")
+    with (state / "instance-4.json").open("w+") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+
+        start().ready()
+
+
+def test_ctrl_c_while_the_containers_start_is_a_cancel(start, tmp_path: Path) -> None:  # noqa: ANN001
+    started = tmp_path / "docker.started"
+    run = start(FAKE_DOCKER_HANG=str(started))
+    _until(started.exists, "docker")
+
+    os.killpg(run.process.pid, signal.SIGINT)
+
+    assert run.exit_code() == 0, run.output()
+    assert "Cancelado. La app no se abrió." in run.output()
+    assert "No pude" not in run.output()
+    assert not (run.root / "stub.json").exists()
+
+
+def test_ctrl_c_during_the_database_check_starts_nothing(start, tmp_path: Path) -> None:  # noqa: ANN001
+    waiting = tmp_path / "db.waiting"
+    run = start(FAKE_DB="behind", FAKE_DB_WAIT=str(waiting))
+    _until(waiting.exists, "the check")
+
+    run.process.send_signal(signal.SIGINT)
+    Path(f"{waiting}.go").touch()
+
+    assert run.exit_code() == 0, run.output()
+    assert "Cancelado. La app no se abrió." in run.output()
+    assert "Aviso" not in run.output()
+    assert not (run.root / "stub.json").exists()
+
+
+@pytest.mark.parametrize("extra", [(), ("--otra",)])
+def test_a_restart_while_the_guardian_closes_is_told_so(  # noqa: ANN201
+    start,  # noqa: ANN001
+    tmp_path: Path,
+    extra: tuple[str, ...],
+):
+    run = start(STUB_STUBBORN="1", QUALIFY_LOCAL_APP_GRACE="3")
+    seen = run.ready()
+    run.process.kill()
+    run.process.wait(timeout=DEADLINE)
+
+    again = start(*extra)
+
+    assert again.exit_code() != 0, again.output()
+    assert "se está cerrando" in again.output()
+    assert "puerto" not in again.output()
+    _gone(seen)
+    _until(lambda: not _records(tmp_path), "the guardian to remove the record")
+
+
+def test_the_backend_listens_on_this_machine_only(start) -> None:  # noqa: ANN001
+    args = start().ready()["args"]
+
+    assert args[args.index("--backend-host") + 1] == "127.0.0.1"
+
+
+@pytest.mark.parametrize(
+    ("extra", "advice"),
+    [((), "y usa `just app --otra`"), (("--otra",), "para que yo busque uno libre")],
+)
+def test_a_busy_port_given_by_hand(start, extra: tuple[str, ...], advice: str) -> None:  # noqa: ANN001
+    with socket.socket() as other:
+        other.bind(("127.0.0.1", 0))
+        other.listen()
+        port = other.getsockname()[1]
+
+        run = start(*extra, ports=(port, _free_ports()[1]))
+
+        assert run.exit_code() != 0
+        assert f"El puerto {port} está ocupado. Elige otro" in run.output()
+        assert advice in run.output()
+        assert "no arrancó" not in run.output()
+
+
+def test_a_busy_default_port_says_how_to_find_the_program(start) -> None:  # noqa: ANN001
+    with socket.socket() as other:
+        other.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            other.bind(("127.0.0.1", 3000))
+            other.listen()
+        except OSError:
+            pass  # someone else holds it, which serves the same
+        run = start("--render", ports=())
+
+        assert run.exit_code() != 0
+        assert "lsof -i :3000" in run.output()
+        assert "just app-render --otra" in run.output()
+
+
+def test_an_app_that_died_says_so_first_and_names_every_container(start) -> None:  # noqa: ANN001
+    run = start("--render")
+    run.ready()
+
+    (run.root / "crash").touch()
+
+    assert run.exit_code() == 3
+    output = run.output()
+    assert output.index("se cerró sola") < output.index("siguen encendidos")
+    assert "Postgres, Redis y render siguen encendidos" in output
+
+
+def test_the_login_hint_names_the_user_already_created(start) -> None:  # noqa: ANN001
+    run = start()
+    run.ready()
+
+    assert "usa el usuario que ya creaste en esta carpeta, o crea uno en" in run.output()
+
+
+def test_from_a_worktree_the_messages_name_the_main_folder(start, tmp_path: Path) -> None:  # noqa: ANN001
+    main = _checkout(tmp_path / "Qualify")
+    worktree = _checkout(tmp_path / "rama", venv=False)
+    run = start(root=worktree, FAKE_GIT_COMMON=str(main / ".git"), FAKE_DB="behind")
+    run.ready()
+
+    run.process.send_signal(signal.SIGINT)
+
+    assert run.exit_code() == 0
+    assert f"`just migrate` en la carpeta principal: {main}" in run.output()
+    assert f"`just down` en la carpeta principal: {main}" in run.output()
