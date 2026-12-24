@@ -6,6 +6,7 @@ worker."""
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,9 +19,11 @@ from sqlalchemy import text
 from qualify_api.creative import models as orm
 from qualify_api.creative import versions
 from qualify_api.creative.creations import NotEnoughCreations, PostgresCreationsLedger
-from qualify_api.creative.queue_visibility import cancel_queued
+from qualify_api.creative.draft_mode import draft_summary
+from qualify_api.creative.queue_visibility import cancel_queued, queue_status
 
 from .test_cancel_keeps_version_db import _another, _brief, _rows, _state
+from .test_clip_ai_part_actions_db import _came_back, _Made
 from .test_clip_ai_parts import (
     assemble_at_the_sources_size,
     assembly_files,
@@ -201,6 +204,9 @@ def test_approving_the_version_kept_charges_it(monkeypatch: pytest.MonkeyPatch, 
     world, draft, variant = _piece(monkeypatch)
     lost(world, draft)
     assert _state(world["tenant"], draft)[0][:2] == ("generated", 2)
+    # the screen's video notice has something to say about the video that stayed
+    state = world["content"].video_drafts_state(tenant_id=world["tenant"], draft_id=draft)
+    assert state is not None and draft_summary(list(state[1]), approved=False)[0] == "draft"
     assert _quote(world, draft) == SECONDS  # i. what is said is what is charged
     _approve(world, draft, variant)
     assert _outcome(world, draft) == PLAIN
@@ -299,12 +305,30 @@ def test_g_an_edited_text_around_a_cancel(monkeypatch: pytest.MonkeyPatch, befor
     assert _outcome(world, draft) == PLAIN
 
 
-@pytest.mark.parametrize("cancelled", [False, True], ids=["plain", "h_after_a_cancel"])
-def test_h_a_clip_with_ai_parts(monkeypatch: pytest.MonkeyPatch, cancelled: bool) -> None:
+def _cancel_clip(clip: _Made) -> None:
+    _redo_part(clip)
+    assert cancel_queued(tenant_id=clip.tenant, draft_id=clip.clip)
+    status = queue_status(tenant_id=clip.tenant, draft_id=clip.clip)
+    assert status.cancelled and status.kept_previous
+
+
+def _fail_part(clip: _Made) -> None:
+    """The part's new version does not come out: the Clip keeps the previous one."""
+    _redo_part(clip)
+    _came_back(clip.tenant, clip.parts[0])
+    clip.fail()
+    assert clip.draft().status == "generated"
+
+
+@pytest.mark.parametrize(
+    "lost", [None, _cancel_clip, _fail_part], ids=["plain", "h_cancelled", "h_failed"]
+)
+def test_h_a_clip_with_ai_parts(
+    monkeypatch: pytest.MonkeyPatch, lost: Callable[[_Made], None] | None
+) -> None:
     clip = _made_clip(monkeypatch)
-    if cancelled:
-        _redo_part(clip)
-        assert cancel_queued(tenant_id=clip.tenant, draft_id=clip.clip)
+    if lost:
+        lost(clip)
     ledger = PostgresCreationsLedger()
     brand = clip.world["brand"]
     quote = clip.content.approval_videos(tenant_id=clip.tenant, draft_id=clip.clip)
