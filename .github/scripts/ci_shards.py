@@ -4,9 +4,9 @@
     uv run python .github/scripts/ci_shards.py --db 1/3 > shard.txt   # `db` weights
     uv run pytest @shard.txt ...
 
-`offline` runs each shard with pytest-xdist, one process per core. A `db` shard has its own
-Postgres and Redis, and some tests search across every business: never two processes on one
-database.
+Both run each shard with pytest-xdist, 4 processes. A `db` shard has its own Postgres and
+Redis, and each process its own database in them (`testing/testdb.py`): some tests search
+across every business, so never two processes on one database.
 
 Offline, every file pytest would collect under pyproject's `testpaths` lands in exactly one
 shard; with `--db`, only the files that can hold `db` tests (`db_test_files`), so a `db` job

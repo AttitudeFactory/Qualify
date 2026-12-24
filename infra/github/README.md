@@ -12,7 +12,7 @@ public` y la regla dejaría de aplicarse.
 
 `ruleset-main.json` es la regla aplicada: exige PR y exige en verde el job `test` de
 `.github/workflows/ci.yml`, el último del workflow: solo queda verde si pasaron los demás (lint,
-tests offline en 8 partes, migraciones + tests con base en 3). Corre solo en PRs, y solo los PRs que no son borrador publican el nombre `test` (`test (draft)` y `test (manual)` no cuentan). Los checks de
+tests offline en 4 partes, migraciones + tests con base en 3). Corre solo en PRs, y solo los PRs que no son borrador publican el nombre `test` (`test (draft)` y `test (manual)` no cuentan). Los checks de
 `images.yml` (`docker-deploy`) y `render.yml` (`node-render`, `docker-render`, `brand-still-layout`) **no** van en la
 regla: esos workflows tienen filtro por rutas, y un check requerido que nunca se reporta deja el PR
 bloqueado para siempre. `just merge` los exige solo cuando se reportaron. También prohíbe borrar o
