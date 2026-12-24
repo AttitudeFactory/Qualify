@@ -376,7 +376,7 @@ _PUBLISH_GAPS = (
     "Esta versión tiene datos por completar. Complétalos o quita esas respuestas y vuelve a "
     "publicar. Si los corchetes son a propósito, cámbialos por paréntesis ( )."
 )
-# Said when the owner left before a confirmed publish ended. They stay until closed.
+# Said when the owner left before a confirmed publish ended. Up to 10 minutes, or until closed.
 _LEFT_UNPUBLISHED = (
     "Guardamos tus cambios en «{menu}», pero no los publicamos porque saliste antes. Vuelve a "
     "ese menú, en el número donde estabas, elige la versión más nueva y publícala."
@@ -394,9 +394,8 @@ _LEFT_UNCONFIRMED = (
     "estabas, y revísalo."
 )
 _LEFT_PARTIAL = (
-    "Tu menú «{menu}» ya está activo en WhatsApp, pero no tomó las preguntas iniciales. Vuelve "
-    "a ese menú, en el número donde estabas, y publícalo otra vez: ahí te decimos si hay algo "
-    "que cambiar."
+    "Publicamos «{menu}», pero WhatsApp no tomó las preguntas iniciales. Vuelve a ese menú, en "
+    "el número donde estabas, y publícalo otra vez: ahí te decimos si hay algo que cambiar."
 )
 _LEFT_TOAST_MS = 600_000
 _PAUSE_FAILED = "No se pudo cambiar la pausa del menú. Vuelve a intentarlo en un momento."
