@@ -33,7 +33,7 @@ def test_every_service_is_capped_without_swap() -> None:
         name: (svc.get("mem_limit"), svc.get("memswap_limit")) for name, svc in SERVICES.items()
     }
     assert caps == {
-        "postgres": ("512m", "512m"),
+        "postgres": ("1024m", "1024m"),
         "redis": ("96m", "96m"),
         "render": ("1536m", "1536m"),
     }

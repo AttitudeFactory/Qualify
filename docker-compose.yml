@@ -7,6 +7,8 @@
 #     `renders` volume. Python talks to it over HTTP only (qualify_creative.render).
 #     Behind the `render` profile: `just up` does not start it, `just render-up` does.
 # Memory is capped on every service (mem_limit == memswap_limit, so no swap).
+# postgres: one `db` suite fits in 512 MB, but every worktree shares this server and three
+# suites at once got it OOM-killed there; they peak at 784 MB (m-25398450).
 # NOT here yet (added with their story): ClickHouse (Parte 3), Celery workers,
 # MinIO/R2 (no raw store this sprint).
 #
@@ -17,8 +19,8 @@
 services:
   postgres:
     image: postgres:16
-    mem_limit: 512m
-    memswap_limit: 512m
+    mem_limit: 1024m
+    memswap_limit: 1024m
     environment:
       POSTGRES_DB: qualify
       POSTGRES_USER: qualify_owner
