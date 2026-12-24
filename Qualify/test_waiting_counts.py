@@ -22,6 +22,9 @@ from .planner_state import PlannerState
 from .planner_vm import (
     ALL_DATED_BODY,
     ALL_DATED_REPEAT_BODY,
+    BLOCKED_MANY_BODY,
+    BLOCKED_ONE_BODY,
+    CREATE_ACTION,
     HAS_DATE_NOTE,
     NO_APPROVED_BODY,
     WENT_OUT_NOTE,
@@ -197,11 +200,11 @@ def test_the_owner_can_still_repeat_it_by_choosing_it(monkeypatch) -> None:
     # «¿Cuándo sale?»: the date it has stays; a weekly series adds more than one
     [row] = state.plan_rows
     assert row.other_date_note == (
-        "Ya tiene otra fecha, que no cambia. Con esta saldrá una vez más."
+        "Ya está programada, y eso no cambia. Con esta saldrá una vez más."
     )
     state._update_item(post_id, repeat=True)
     [row] = state.plan_rows
-    assert row.other_date_note == "Ya tiene otra fecha, que no cambia."
+    assert row.other_date_note == "Ya está programada, y eso no cambia."
 
     world.set_status(first, "published")
     [tile] = world.assert_waiting(0).form_tiles
@@ -246,6 +249,24 @@ def test_only_an_expired_one_shot_piece_is_not_a_repeat(monkeypatch) -> None:
     world = _World(monkeypatch, "promocional")
     world.expire(world.schedule(0))
     assert world.assert_waiting(0).waiting_body == ALL_DATED_BODY
+
+
+@pytest.mark.parametrize(("blocked", "body"), [(1, BLOCKED_ONE_BODY), (2, BLOCKED_MANY_BODY)])
+def test_approved_pieces_that_cannot_be_scheduled_are_not_denied(
+    monkeypatch, blocked: int, body: str
+) -> None:
+    world = _World(monkeypatch, *["recurrente"] * (blocked + 1))
+    for post in world.posts[1:]:  # the fake reads this same dict
+        world.service._posts._posts[post.post_id] = replace(
+            post, is_publishable=False, unpublishable_reason="Los archivos no están."
+        )
+    world.schedule(0)
+    state = world.week()
+    assert (state.waiting_count, state.unscheduled_count) == (0, blocked)
+    assert state.waiting_body == body  # even with a dated one to repeat
+    assert state.waiting_action == CREATE_ACTION
+    # «Por programar»'s card says why
+    assert [p.readiness_note for p in state.unscheduled] == ["Los archivos no están."] * blocked
 
 
 def test_with_nothing_approved_the_text_stays(monkeypatch) -> None:

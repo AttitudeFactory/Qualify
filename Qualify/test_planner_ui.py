@@ -58,6 +58,7 @@ from .planner_vm import (
     AUTO_PUBLISH_ACTIVE,
     AUTO_PUBLISH_NO_CONNECTION,
     AUTO_PUBLISH_UNAVAILABLE,
+    CANCEL_QUESTION,
     COLD_MIN_USES,
     CREATE_ACTION,
     EMPTY_WEEK_TITLE,
@@ -407,6 +408,15 @@ def test_unscheduled_panel_opens_by_itself_on_a_wide_screen_when_posts_wait() ->
     assert not state.unscheduled_open_wide and not state.unscheduled_open_narrow
     state.toggle_unscheduled(False)
     assert state.unscheduled_open_wide and state.unscheduled_open_narrow
+
+
+def test_cancelling_asks_about_this_date_only() -> None:
+    assert CANCEL_QUESTION == (
+        "¿Cancelar esta publicación? Sale del calendario en esta fecha, pero no se borra."
+    )
+    source = (Path(__file__).parent / "planner_drawer.py").read_text()
+    asked = source[source.index("            CONFIRM_CANCEL,\n") :]
+    assert "CANCEL_QUESTION" in asked[: asked.index("confirm_cancel,")]
 
 
 def test_waiting_copy_counts_the_approved_publications_without_a_date() -> None:

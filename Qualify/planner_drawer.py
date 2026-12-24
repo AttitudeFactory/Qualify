@@ -73,6 +73,7 @@ from .planner_vm import (
     AUTO_PUBLISH_ACTIVE,
     AUTO_PUBLISH_NO_CONNECTION,
     BACK_TO_WEEK,
+    CANCEL_QUESTION,
     DEST_PREFIX_OUT,
     DEST_PREFIX_PLANNED,
     EXPIRED_NOTE,
@@ -2533,8 +2534,7 @@ def _detail_footer() -> rx.Component:
         (
             CONFIRM_CANCEL,
             _confirm_bar(
-                "¿Cancelar esta publicación? Sale del calendario y vuelve a «Sin programar»; "
-                "su contenido no cambia.",
+                CANCEL_QUESTION,
                 "Sí, cancelar",
                 PlannerState.confirm_cancel,
             ),
