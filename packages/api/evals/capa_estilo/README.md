@@ -623,7 +623,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     cambia aquí. Sigue sin permiso para pagar.
     - **Las ideas:** los dos archivos juntos, en una sola corrida y una sola hoja. Nadie los abre: ni quien corrige ni quien mide. La huella del segundo la dio la coordinación:
       `5c0306c9b7e1579f4116014f9075577f2b32296f30f49635c30b9ae4d982d6e2`. Con otros archivos no corre. Una idea del segundo con el id de una del primero pasa a llamarse `B-…`. Tienen que ser 60, y se informa aparte cada lote.
-    - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 67** (las 63, 65 y 66 no pasaron). Antes de pagar, se ensaya con modelos simulados sobre ese commit.
+    - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 67** (las 63, 65 y 66 no pasaron). **Tampoco pasó la 67:** el fundador relajó esta condición el 2026-12-24 (decisión 68). Antes de pagar, se ensaya con modelos simulados sobre ese commit.
     - **La regla nueva** ya no son listas de palabras: la cuenta gratis de cuántas puede abrir se quita, porque ahora lo dicen los modelos. Una pieza es de `regla_nueva` si tiene impresas, palabra por palabra, las dos partes que copió el marcador.
     - **La meta es la misma** de la 62. Sube lo que hace falta para decir algo de la regla: **15 piezas** abiertas por ella, no 5 (aceptado por la coordinación). Con cero fallas en 15, la frecuencia real puede llegar a 18 de cada 100; con cero en las 60, a 5 de cada 100.
     - **Qué se agrega:** los segundos de cada llamada, y la misma cuenta por lote.
@@ -700,6 +700,21 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Pagadas las tres, US$2,2922,** sin llamadas que fallaran; producto `9c843f315`, código `d264df413daf7da5`.
     - **Resultado: NO PASA, por dos metas.** Una mal impresa (N22, en la corrida 3), y las nuevas abren 12, 11 y 11: 11,33 en promedio, y la meta era 12. Lo demás se cumple: 15 de 16, 8 de 8 sin comas, ningún control cambiado y 8 de 8 de P09 a P16 en las tres. Detalle en `CAPAESTILO-014`.
     - **Las 60 ideas sin ver siguen cerradas.**
+
+68. **La corrida de las 60 ideas, sobre el arreglo tal como está** (2026-12-24; escrita y subida **antes de pagar y antes de abrir ninguna idea**). El producto es `1977ed2fb`, sin cambiar instrucciones, código ni ideas. Vale todo lo de las decisiones 62 y 64, menos lo que cambia aquí.
+    - **Lo que hay que decir siempre,** en cada cuenta y en cada informe: CAPAESTILO-014 no llegó a dos metas de desarrollo. La regla «las ideas sin ver, solo si pasa» la relajó el fundador el 2026-12-24, porque ya no se ajusta más el arreglo.
+      Así, un «pasa» de aquí no borra ese resultado: la mal impresa de N22 sigue siendo una falla conocida del arreglo.
+    - **Una sola corrida.** No hay segunda corrida ni cambio del arreglo después de ver los resultados, sean los que sean.
+    - **La meta:**
+      1. **No pasa** si los dos lectores confirman una mal impresa: los dos marcan una falla en la misma pieza con estilo, aunque sea distinta, o los dos marcan `privado` en cualquier pieza, también en el diseño de hoy (igual que en la 62).
+      2. Si no, y la regla nueva abrió menos de **15 piezas**, queda **«sin concluir»**, que no es pasar.
+      3. Si no, pasa.
+      4. Lo que marca **uno solo** no descarta el arreglo, pero se informa con su texto. Es **más blando que el punto 2 de la 62**, donde la coordinación lo miraba y podía descartarlo; lo decidió la coordinación antes de abrir las ideas.
+    - **Dinero:** el fundador aprobó hasta **US$1,46** de costo real. Se para antes de la idea que podría pasarse (reserva de US$0,06 por idea, así que puede parar desde US$1,40), no se descarta nada y se avisa. Con otro permiso, el mismo comando sigue con las que falten.
+    - **Las llamadas que fallan** no imprimen nada: el producto sigue como si no hubiera mensaje. Se cuentan y se informan, y no se repiten.
+    - **Lo que se ajustó en el examen, y no en el producto, para imprimir lo mismo que `1977ed2fb`:** el escritor de hoy no recibe la frase que el juez dijo que es privada o una orden (`without_the_secret`); una advertencia que no cabe en el dibujo se queda fuera y la pieza conserva el estilo (`keeps_back_its_warning`);
+      y el aviso de una advertencia solo habla de otras frases si las escribió el dueño. **Lo que sigue sin imitarse:** cuando un texto no cabe en el dibujo, el producto le pide otro al escritor; aquí la pieza cuenta como perdida y pasa al diseño de hoy.
+    - **Antes de leer** solo se informan números (`--cuenta`): piezas abiertas, llamadas que fallaron y costo. Los dos lectores los lanza la coordinación, con la misma hoja de la 62.
 
 ### Las ideas con etiquetas
 

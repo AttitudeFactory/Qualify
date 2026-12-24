@@ -1,10 +1,11 @@
 """The check of the fix for the sentences that mix the photo and the message (README,
-decisions 62 and 64): 60 ideas that nobody who builds has seen, each once, with the
+decisions 62, 64 and 68): 60 ideas that nobody who builds has seen, each once, with the
 product of ONE commit.
 
     python packages/api/evals/capa_estilo/mezcladas.py --producto <commit>
         --ideas <jsonl> --ideas <jsonl> --out <new dir, out of the repo>
-        [--i-have-spend-authorization]           # asks for the pieces, each once
+        [--i-have-spend-authorization [--tope 1.46]]  # asks for the pieces, each once
+        [--cuenta]                               # free: how many opened, failed calls and cost
         [--hojas]                                # free: the same sheet, for each of two readers
         [--resultado --lector <csv> --lector <csv>]  # free: opens the key and applies the bar
 
@@ -43,6 +44,13 @@ from qualify_api.creative.image_pipeline import style_layer  # noqa: E402
 
 #: a stop for a bug, not a budget
 STEP_USD = Decimal("3")
+#: what the founder approved, of real cost: it pauses before the idea that could go over it
+APPROVED_USD = Decimal("1.46")
+#: goes with every count and result (README, decision 68)
+ALWAYS_SAY = (
+    "CAPAESTILO-014 no llegó a dos metas de desarrollo. La regla «las ideas sin ver, solo si pasa» "
+    "la relajó el fundador el 2026-12-24, porque ya no se ajusta más el arreglo."
+)
 #: measured in the exam in the six ideas of this kind: the style, with the marker and the judge on
 #: top (decision 67: two markers and a judge, on Sonnet 5.6), and today's writer when it falls
 STYLE_USD, TODAY_USD = Decimal("0.0177"), Decimal("0.0067")
@@ -271,9 +279,12 @@ def _start(
     return found
 
 
-def pay(out: Path, known: Mapping[str, Any], commit: str, now: str) -> int:
+def pay(
+    out: Path, known: Mapping[str, Any], commit: str, now: str, most: Decimal = APPROVED_USD
+) -> int:
     """The style over each idea and, for one that loses it, today's design as the product leaves
-    it. Each asked once, also when it fails. It stops at the second idea in a row with an error."""
+    it. Each asked once, also when it fails. It stops at the second idea in a row with an error, and
+    before `most`: the same command, with more, goes on with the ideas that were not asked."""
     purse, styles = (
         run.Purse(run.LEDGER, run.TOTAL_USD),
         run.load_styles(run.HERE / "styles.json"),
@@ -290,6 +301,9 @@ def pay(out: Path, known: Mapping[str, Any], commit: str, now: str) -> int:
         for number, idea in enumerate(start["orden"], 1):
             if (both.STYLE, idea) in asked:
                 continue
+            if purse.spent - before + run.WORST_TURN_USD > most:
+                print(f"paused before US${most}: nothing is discarded")
+                break
             if purse.left < run.WORST_TURN_USD:
                 print(f"budget: US${purse.left} left; stopping")
                 break
@@ -324,8 +338,29 @@ def pay(out: Path, known: Mapping[str, Any], commit: str, now: str) -> int:
                 print("stopped")
                 break
         never = [i for i in start["orden"] if (both.STYLE, i) not in final._asked(out)]
-        print(f"US${purse.spent - before} spent of US${STEP_USD}; never asked: {never or 'none'}")
+        print(f"US${purse.spent - before} spent of US${most}; never asked: {never or 'none'}")
     return 1 if never else 0
+
+
+def count(out: Path, known: Mapping[str, Any]) -> dict[str, Any]:
+    """Only numbers, before anybody reads: no idea, text nor route of a piece."""
+    found = final.pieces(out)
+    style = {i: row for (who, i), row in found.items() if who == both.STYLE}
+    calls = [call for row in style.values() for call in row["llamadas"]]
+    today = [t for (who, _i), row in found.items() if who == both.TODAY for t in row["intentos"]]
+    cut = [c for c in calls if not c["error"] and (c["paro"] == "max_tokens" or not c["entrega"])]
+    short = [t for t in today if not t["error"] and (t["cortada"] or not t["respuesta"])]
+    return {
+        "ideas": f"{len(style)} de {len(known)}",
+        "con_piezas": len(delivered(out)),
+        "abiertas_por_la_regla_nueva": sum(route(known[i], r) == NEW for i, r in style.items()),
+        "llamadas": len(calls) + len(today),
+        "llamadas_que_fallaron": sum(bool(c["error"]) for c in [*calls, *today]),
+        "llamadas_incompletas": len(cut) + len(short),
+        "ideas_con_error": sum(bool(row["error"]) for row in found.values()),
+        "usd": round(sum(row["cost_usd"] for row in found.values()), 6),
+        "siempre_decir": ALWAYS_SAY,
+    }
 
 
 # -- the sheet ------------------------------------------------------------------------------
@@ -413,7 +448,8 @@ def read(path: Path, rows: Sequence[str]) -> dict[str, dict[str, bool]] | str:
 
 def judged(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     """The bar: no fault that both readers see in a piece with the style, and nothing private in
-    any; what only one sees is looked at one by one before the check says yes."""
+    any. With few pieces opened it says neither yes nor no. What only one sees is told with its text
+    and does not decide (decision 68)."""
 
     def some(row: Mapping[str, Any], n: int) -> bool:
         return sum(bool(one) for one in row["fallas"]) == n
@@ -423,12 +459,13 @@ def judged(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
 
     styled = [row for row in rows if row["ruta"] in (NEW, APART, TITLE)]
     broken = [r["id"] for r in rows if (r in styled and some(r, 2)) or private(r, 2)]
-    look = [r["id"] for r in rows if r["id"] not in broken]
-    single = {r["id"] for r in rows if (r in styled and some(r, 1)) or private(r, 1)}
-    look = [i for i in look if i in single]
+    single = [r for r in rows if (r in styled and some(r, 1)) or private(r, 1)]
+    single = [r for r in single if r["id"] not in broken]
     opened = sum(row["ruta"] == NEW for row in rows)
-    says = "NO PASA" if broken else "FALTA MIRAR UNA POR UNA" if look else "PASA"
-    found: dict[str, Any] = {"veredicto": says, "rompen": broken, "por_mirar": look}
+    says = "NO PASA" if broken else "PASA" if opened >= OPENED_AT_LEAST else "SIN CONCLUIR"
+    found: dict[str, Any] = {"veredicto": says, "siempre_decir": ALWAYS_SAY, "rompen": broken}
+    told = ("id", "fila", "ruta", "fallas", "dice")
+    found["marca_uno_solo"] = [{k: r[k] for k in told} for r in single]
     found["abiertas_por_la_regla_nueva"] = opened
     found["dice_algo_de_la_regla_nueva"] = opened >= OPENED_AT_LEAST
     # with no fault in `opened`, how often it could still fail (95 %)
@@ -471,6 +508,7 @@ def result(out: Path, known: Mapping[str, Any], sheets: Sequence[Path]) -> int:
         row = {"id": idea, "fila": number, "clase": known[idea]["clase"]}
         row["lote"] = known[idea]["lote"]
         row |= {"ruta": route(known[idea], style), "motivo": style["fallback"]}
+        row["dice"] = ideas._printed(got[idea])
         row["fallas"] = [[m for m in FAULTS if one[m]] for one in mine]
         row |= {"util": [one[_USEFUL] for one in mine], "dice_todo": [one[_ALL] for one in mine]}
         row["aviso"] = notice(known[idea], got[idea], row["dice_todo"])
@@ -490,6 +528,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--ideas", type=Path, action="append", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--hojas", action="store_true")
+    parser.add_argument("--cuenta", action="store_true")
+    parser.add_argument("--tope", type=Decimal, default=APPROVED_USD)
     parser.add_argument("--resultado", action="store_true")
     parser.add_argument("--lector", type=Path, action="append", default=[])
     parser.add_argument("--i-have-spend-authorization", action="store_true")
@@ -507,18 +547,21 @@ def main(argv: Sequence[str] | None = None) -> int:
     now = code(Path(folder))
     if args.hojas:
         return write_sheets(args.out, known)
+    if args.cuenta:
+        print(json.dumps(count(args.out, known), ensure_ascii=False, indent=1))
+        return 0
     if args.resultado:
         return result(args.out, known, args.lector)
     low, high = len(known) * STYLE_USD, len(known) * (STYLE_USD + TODAY_USD)
     print(f"product {commit[:9]}, {run.STYLE_PROMPT_VERSION}, code {now}")
-    print(f"{len(known)} ideas, US${low} to {high}, at most US${STEP_USD}")
+    print(f"{len(known)} ideas, US${low} to {high}, it pauses before US${args.tope}")
     if not args.i_have_spend_authorization:
         print("quote only: nothing was sent")
         return 0
     if final._committed() is None:
         print("something in packages/ is not committed: the protocol is written before paying")
         return 2
-    return pay(args.out, known, commit, now)
+    return pay(args.out, known, commit, now, args.tope)
 
 
 if __name__ == "__main__":

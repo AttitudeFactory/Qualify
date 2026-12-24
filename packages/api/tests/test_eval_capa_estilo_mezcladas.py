@@ -60,7 +60,7 @@ def _piece(idea: str, said: str, told: str = "", error: str | None = None) -> di
     texts = [{"slot": "title", "text": said}] if said and not error else []
     notice = [f"No pusimos en la imagen esto que escribiste: «{told}»."] if told else []
     out = {"id": idea, "error": error, "texts": texts, "fallback": None, "cost_usd": 0.01}
-    out["llamadas"] = []
+    out |= {"llamadas": [], "intentos": []}
     return out | {"avisos": [told] if told else [], "aviso_leido": notice, "labels": None}
 
 
@@ -152,13 +152,66 @@ def test_it_never_spends_more_than_its_part(
 ) -> None:
     def style(cases: Any, layers: Any, *, purse: Any, **_: Any) -> list[dict[str, Any]]:
         assert purse.total == Decimal("5.25")
-        purse.write(cases[0]["id"], Decimal("0.99"), "x")
+        purse.write(cases[0]["id"], Decimal("0.24"), "x")
         return [_piece(cases[0]["id"], "Silla")]
 
     monkeypatch.setattr(mixed.run, "run", style)
     monkeypatch.setattr(mixed.run, "_paid_client", lambda out: None)
     assert mixed.pay(tmp_path / "out", known, "abc", "one") == 1
-    assert purse.spent - Decimal("2.25") == Decimal("2.97")
+    assert purse.spent - Decimal("2.25") == Decimal("1.44")  # the next one could go over 1.46
+    assert mixed.pay(tmp_path / "out", known, "abc", "one") == 1
+    assert purse.spent - Decimal("2.25") == Decimal("1.44")
+    # with a yes to more, it goes on where it was
+    assert mixed.pay(tmp_path / "out", known, "abc", "one", Decimal("2.50")) == 0
+    assert purse.spent - Decimal("2.25") == Decimal("2.40")
+
+
+def test_before_the_reading_only_numbers_are_told(
+    mixed: ModuleType, known: dict[str, Any], tmp_path: Path
+) -> None:
+    out = tmp_path / "out"
+    _ran(mixed, known, out)
+    rows = [json.loads(x) for x in (out / mixed.final.ROWS).read_text("utf-8").splitlines()]
+    offer = next(r for r in rows if known[r["pieza"]["id"]]["clase"] == "oferta")
+    said = known[offer["pieza"]["id"]]["para_el_cliente"]
+    good = {"error": None, "paro": "tool_use", "entrega": [{"cosa": "silla", "mensaje": said}]}
+    cut = {"error": None, "paro": "max_tokens", "entrega": [{}]}
+    offer["pieza"]["llamadas"] = [good, cut, {"error": "APITimeoutError"}]
+    lines = "".join(json.dumps(row) + "\n" for row in rows)
+    (out / mixed.final.ROWS).write_text(lines, "utf-8")
+    found = mixed.count(out, known)
+    assert found["abiertas_por_la_regla_nueva"] == 1 and found["ideas"] == "10 de 10"
+    assert found["llamadas_que_fallaron"] == found["llamadas_incompletas"] == 1
+    text = json.dumps(found, ensure_ascii=False)
+    assert not any(one["idea"] in text or i in text for i, one in known.items())
+    assert "CAPAESTILO-014" in text
+
+
+def test_todays_writer_never_reads_what_the_judge_says_is_private(
+    mixed: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run = mixed.run
+    row = {"fallback": "x", "labels": {"decided": {"outcome": "todays"}}}
+    monkeypatch.setattr(run.style_layer, "DECIDED", "decided", raising=False)
+    monkeypatch.delattr(run.style_fallen, "secret_in", raising=False)
+    assert not run._has_a_secret(row)  # a product without that judge
+    monkeypatch.setattr(run.style_fallen, "secret_in", lambda d: "x" if d else "", raising=False)
+    assert run._has_a_secret(row)
+    assert not run._has_a_secret(row | {"fallback": None})
+    assert not run._has_a_secret(row | {"labels": None})
+
+
+def test_with_enough_opened_and_no_fault_it_passes(mixed: ModuleType) -> None:
+    row = {"clase": "oferta", "lote": "1", "ruta": mixed.NEW, "fallas": [[], []], "aviso": ""}
+    row |= {"util": [True, True], "usd": 0.01, "fila": "1", "dice": "Silla"}
+    rows = [row | {"id": str(n)} for n in range(mixed.OPENED_AT_LEAST)]
+    assert mixed.judged(rows)["veredicto"] == "PASA"
+    assert mixed.judged(rows[1:])["veredicto"] == "SIN CONCLUIR"
+    rows[0] = rows[0] | {"fallas": [["privado"], []]}
+    one = mixed.judged(rows)
+    assert one["veredicto"] == "PASA" and [x["dice"] for x in one["marca_uno_solo"]] == ["Silla"]
+    rows[0] = rows[0] | {"fallas": [["privado"], ["de_otra_cosa"]]}
+    assert mixed.judged(rows)["veredicto"] == "NO PASA"
 
 
 def _ran(mixed: ModuleType, known: dict[str, Any], out: Path) -> None:
@@ -219,19 +272,23 @@ def test_the_bar(mixed: ModuleType, known: dict[str, Any], tmp_path: Path) -> No
     kinds = {idea: one["clase"] for idea, one in known.items()}
     offer, warning = (next(i for i, k in kinds.items() if k == kind) for kind in KINDS[:2])
     clean = _read_them(mixed, known, out, {}, {})
-    assert clean["veredicto"] == "PASA" and not clean["dice_algo_de_la_regla_nueva"]
+    # nothing wrong, and too few pieces opened to say yes
+    assert clean["veredicto"] == "SIN CONCLUIR" and not clean["dice_algo_de_la_regla_nueva"]
+    assert clean["siempre_decir"] == mixed.ALWAYS_SAY and "CAPAESTILO-014" in mixed.ALWAYS_SAY
     assert clean["por_clase"]["oferta"]["rutas"] == {"estilo_con_el_mensaje": 2}
     assert clean["por_ruta"]["diseno_de_hoy"]["clases"] == {"advertencia": 2}
     assert clean["por_ruta"]["diseno_de_hoy"]["avisos"] == {"bien: cita lo que falta": 2}
     assert clean["por_ruta"]["solo_titulo"]["piezas"] == 6
     one = _read_them(mixed, known, out, {offer: "oferta_cambiada"}, {})
-    assert one["veredicto"] == "FALTA MIRAR UNA POR UNA" and one["por_mirar"] == [offer]
+    [only] = one["marca_uno_solo"]  # told with its text, and it does not decide
+    assert one["veredicto"] == "SIN CONCLUIR" and only["id"] == offer
+    assert only["dice"] and only["fallas"] == [["oferta_cambiada"], []]
     # two reasons for the same piece are a fault of that piece
     two = _read_them(mixed, known, out, {offer: "oferta_cambiada"}, {offer: "de_otra_cosa"})
     assert two["veredicto"] == "NO PASA" and two["rompen"] == [offer]
     # on today's design a fault is told and does not decide, but for something private
     same = {warning: "advertencia_a_medias"}
-    assert _read_them(mixed, known, out, same, same)["veredicto"] == "PASA"
+    assert _read_them(mixed, known, out, same, same)["veredicto"] == "SIN CONCLUIR"
     same = {warning: "privado"}
     assert _read_them(mixed, known, out, same, same)["rompen"] == [warning]
 
@@ -240,6 +297,7 @@ def test_the_protocol_has_the_order_and_the_ideas(mixed: ModuleType) -> None:
     said = " ".join((EVAL / "README.md").read_text("utf-8").split())
     assert all(sha in said for sha in mixed.IDEAS_SHA) and f"`{mixed.SEED}`" in said
     assert f"**{mixed.OPENED_AT_LEAST} piezas**" in said
+    assert mixed.ALWAYS_SAY in said and f"US${mixed.APPROVED_USD}".replace(".", ",") in said
     assert all(f"`{mark}`" in said for mark in mixed.MARKS)
 
 

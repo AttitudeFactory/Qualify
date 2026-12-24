@@ -485,7 +485,14 @@ def fitted(request: StyleLayerRequest, result: Any) -> tuple[str, dict[str, str]
     texts = {"recipe": result.recipe, "written": result.written}
     texts |= {"phrases": result.phrases, "labels": result.labels}
     texts |= {"program_title": result.program_title, "program_words": result.program_words}
-    result.content, problems, left_out = style_run._fitted(plan, texts, result.content)
+    whole = result.content
+    result.content, problems, left_out = style_run._fitted(plan, texts, whole)
+    keeps = getattr(style_layer, "keeps_back_its_warning", None)  # since the judge of the message
+    no_room = problems and keeps and style_run._no_room_code(plan, texts, left_out)
+    if no_room == style_run.WARNING_LEFT_OUT and keeps and (labels := keeps(result.labels)):
+        result.labels = labels  # the style without it, as `style_run._draw`
+        texts |= {"labels": labels}
+        result.content, problems, left_out = style_run._fitted(plan, texts, whole)
     return "; ".join(problems), left_out
 
 
@@ -503,10 +510,14 @@ def read_notices(request: StyleLayerRequest, result: Any, no_room: Collection[st
     kept = style_layer.left_out(request, result.recipe, result.content, result.labels, no_room)
     removed = bool(style_run.left_for_a_warning({**result.why_dropped, **no_room}))
     doubts = style_layer.product_doubts_left_out(*said)
+    had = bool(doubts)
     if any(one.get("warning") for one in kept):
         removed, doubts = removed or bool(doubts), []
+    # beside a warning, only their own sentences count
+    beside = ("warning", "for_us", "order")
+    theirs = removed and (had or any(not any(map(one.get, beside)) for one in kept))
     kept = [
-        {**one, "removed": removed or "removed" in one} if one.get("warning") else one
+        {**one, "removed": theirs or "removed" in one} if one.get("warning") else one
         for one in kept
     ]
     more = {"fits": False, "product": True}
@@ -633,6 +644,8 @@ def todays_piece(
     try:
         scene = _plain_scene(request.base.format)
         base = replace(request.base, slides=(replace(request.base.slides[0], photo=scene),))
+        if _has_a_secret(row):
+            base = replace(base, topic="", scene="")
         result = write_layers(base, budget=meter, api_key="", client_factory=lambda _key: kept)
         found["fallback"] = result.failed.get(0)
         first = layer_run._layer_write(result, 0)
@@ -654,6 +667,16 @@ def todays_piece(
         row["fallback"], request, row.get("labels"), printed
     )
     return found | {"cost_usd": float(meter.spent_usd), "intentos": kept.turns}
+
+
+def _has_a_secret(row: Mapping[str, Any]) -> bool:
+    """Whether the judge of the message said that the sentence of a piece that lost the style is
+    private or an order to us: today's writer never reads it (`style_fallen.without_the_secret`; a
+    product without that judge reads it all)."""
+    secret_in = getattr(style_fallen, "secret_in", None)
+    if secret_in is None or not row["fallback"]:
+        return False
+    return bool(secret_in((row.get("labels") or {}).get(style_layer.DECIDED)))
 
 
 def _without_the_scene(
