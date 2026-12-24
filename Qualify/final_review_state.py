@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from uuid import UUID
 
 import reflex as rx
 from qualify_api.creative.final_review import FinalIdentity
 
 from .auth_state import AuthState
+from .clip_refs_vm import focus_script
 from .final_review_provider import (
     candidate_ids,
     confirm_review,
@@ -18,7 +20,7 @@ from .final_review_provider import (
     request_another,
     retry_review,
 )
-from .final_review_vm import FinalPanelVM
+from .final_review_vm import PANEL_NOTICE_ID, PANEL_RETRY_ID, FinalPanelVM
 from .fresh_mark import fresh_mark, mark_field
 from .tenant import tenant_uuid
 
@@ -232,7 +234,7 @@ class FinalReviewState(rx.State):
                     self.busy = False
 
     @rx.event(background=True)
-    async def retry(self) -> None:
+    async def retry(self) -> AsyncIterator[rx.event.EventSpec]:
         ids = await self._identity()
         async with self:
             piece = tenant_uuid(self.panel.piece_id)
@@ -244,6 +246,9 @@ class FinalReviewState(rx.State):
             await asyncio.to_thread(retry_review, ids[0], piece)
             if await self._write_if_current(ids, token):
                 await self._read(piece)
+                async with self:  # the button may be gone: the focus stays in the panel
+                    target = PANEL_RETRY_ID if self.panel.can_retry else PANEL_NOTICE_ID
+                yield rx.call_script(focus_script(target))
         except Exception:
             await self._write_if_current(
                 ids,

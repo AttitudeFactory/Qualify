@@ -93,7 +93,7 @@ _NOTHING_TO_GENERATE = "No queda ningún ángulo por generar."
 _APPROVED_ELSEWHERE = "Ábrela"
 _APPROVED_ELSEWHERE_NO_DRAFT = "Ábrela en Por aprobar"
 #: `approval_notice` kinds → this screen's toast tones.
-_NOTICE_TONES = {"success": "ok", "error": "error", "info": "info"}
+_NOTICE_TONES = {"success": "ok", "error": "error", "info": "info", "warning": "warn"}
 #: the failure callout at the top of the screen, brought into sight on a refused «Aprobar»
 VARIATIONS_ERROR_ID = "q-variations-error"
 _RETRYING = "Reintentando esa pieza."

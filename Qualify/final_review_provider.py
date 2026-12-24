@@ -11,6 +11,7 @@ from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
+from qualify_api.creative.pieces import orm_top_level_piece
 from qualify_api.planner.composition import tenant_timezone
 from qualify_api.planner.models import CalendarEvent
 from qualify_api.tenancy.models import TenantMember
@@ -108,8 +109,12 @@ def load_final_panel(
         expired=expired,
         hour=hour,
     )
+    clip_note = ""
     if clip is not None:
-        badge, tone, note = clip.badge, clip.tone, clip.note
+        if expired or overdue:  # that the publication missed its time is said first
+            clip_note = clip.note
+        else:
+            badge, tone, note = clip.badge, clip.tone, clip.note
     manifest: tuple[FinalIdentity, ...] = ()
     if state in {"final_ready", "final"} and approver:
         manifest = service.review_final(tenant_id=tenant_id, draft_id=piece_id, user_id=user_id)
@@ -146,6 +151,7 @@ def load_final_panel(
         badge=badge,
         tone=tone,
         note=note,
+        clip_note=clip_note,
         videos=videos,
         date_note=date_note,
         can_confirm=bool(manifest) and state == "final_ready" and not expired,
@@ -253,6 +259,8 @@ def failed_candidate_ids(tenant_id: UUID) -> tuple[str, ...]:
             .join(ImageAsset, ImageAsset.draft_id == ContentDraft.id)
             .where(
                 ContentDraft.status == "approved",
+                # a Clip's AI part or scene is never a publication of its own
+                orm_top_level_piece(),
                 ImageAsset.params["draft"]["status"].astext == "failed",
             )
             .distinct()

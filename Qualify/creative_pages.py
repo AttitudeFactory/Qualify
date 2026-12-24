@@ -43,6 +43,8 @@ from .creative_vm import (
     SOURCE_REEL_HINT,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
+    VIDEO_NOTICE_ID,
+    VIDEO_RETRY_ID,
     CopyVariantVM,
     GapVM,
     MediaVM,
@@ -1782,10 +1784,23 @@ def _video_draft_notice() -> rx.Component:
 
     def toned(tone: str) -> rx.Component:
         # the pill and the callout take their tone as a plain string
-        return rx.hstack(
+        return rx.flex(
             signal_pill(video.badge, tone),
-            rx.box(callout(video.note, tone), flex="1"),
-            align="center",
+            # one announced region: the notice and which part did not come out
+            rx.box(
+                callout(video.note, tone, live=False),
+                rx.cond(
+                    video.failed_parts != "",
+                    rx.text(video.failed_parts, size="2", color=T.TEXT_MUTED),
+                ),
+                id=VIDEO_NOTICE_ID,
+                tab_index=-1,
+                role="alert" if tone == "error" else "status",
+                flex="1",
+                width="100%",
+            ),
+            direction=rx.breakpoints(initial="column", sm="row"),
+            align=rx.breakpoints(initial="start", sm="center"),
             spacing="3",
             flex="1",
         )
@@ -1802,9 +1817,11 @@ def _video_draft_notice() -> rx.Component:
                     rx.button(
                         rx.icon("refresh-cw", size=15),
                         "Intentar de nuevo",
+                        id=VIDEO_RETRY_ID,
                         variant="soft",
                         size="2",
                         min_height=T.TAP,
+                        loading=CreativeState.retrying_final,
                         on_click=CreativeState.retry_final_render,
                     ),
                 ),
@@ -1831,10 +1848,6 @@ def _video_draft_notice() -> rx.Component:
                 spacing="3",
                 width="100%",
                 wrap="wrap",
-            ),
-            rx.cond(
-                video.failed_parts != "",
-                rx.text(video.failed_parts, size="2", color=T.TEXT_MUTED),
             ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
             # founder 2026-10-24: what «Crearla otra vez» uses, before it is pressed
@@ -3364,7 +3377,7 @@ def _decision_bar_or_nothing() -> rx.Component:
                         rx.cond(
                             (CreativeState.approve_videos_text != "")
                             & CreativeState.approve_trimmed,
-                            rx.text(APPROVE_TRIMMED_NOTE, size="2", color=T.TEXT_MUTED),
+                            rx.text(APPROVE_TRIMMED_NOTE, size="1", color=T.TEXT_MUTED),
                         ),
                         rx.cond(
                             CreativeState.selected_approval_label != "",

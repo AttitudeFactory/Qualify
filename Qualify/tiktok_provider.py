@@ -152,7 +152,13 @@ def tiktok_final_wait(tenant_id: UUID, post_id: UUID, output_port: str = "") -> 
     video = final_video_state(tenant_id, post_id)
     if video is None:
         return final_wait_vm(reason)
-    return final_wait_vm(reason, video.state, video.note)
+    return final_wait_vm(
+        reason,
+        video.state,
+        video.note,
+        clip_final=video.clip_final,
+        expired=video.final_expired,
+    )
 
 
 def _draft_rows(tenant_id: UUID, post_id: UUID, output_port: str):  # type: ignore[no-untyped-def]

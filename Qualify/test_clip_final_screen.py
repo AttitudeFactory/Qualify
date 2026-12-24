@@ -7,23 +7,37 @@ from __future__ import annotations
 import asyncio
 import time
 from dataclasses import replace
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.creative import clip_final as cf
 from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT, draft_state
-from qualify_api.creative.fsm import GENERATED
+from qualify_api.creative.fsm import APPROVED, GENERATED
 
 from packages.api.tests import test_clip_ai_parts as ai
 from packages.api.tests import test_clip_final as back
 from packages.api.tests.test_content_service import TENANT_ID, USER_ID
 from Qualify import creative_provider as provider
-from Qualify import creative_state, final_review_provider, variations_provider
+from Qualify import (
+    creative_state,
+    final_review_provider,
+    planner_vm,
+    tiktok_vm,
+    variations_provider,
+    variations_state,
+)
 from Qualify import creative_vm as vm
 from Qualify import test_creative_state as screen
 from Qualify.creative_state import CreativeState
+from Qualify.final_review_vm import (
+    FINAL_APPROVED_NOTE,
+    FINAL_NIGHT_RUNNING_NOTE,
+    FINAL_SCHEDULED_NOTE,
+)
 
 _OLD = time.time() - 30 * 86400
 
@@ -120,7 +134,7 @@ def test_a_failed_part_is_named_and_offers_a_retry(
     assert video.state == vm.VIDEO_FAILED and video.can_retry and not video.expired
     assert video.note == cf.CHILD_FINAL_FAILED_TEXT and video.tone == "error"
     assert video.failed_parts == "No salió: parte con IA 2."
-    assert vm.final_poll_step(video) == vm.FINAL_POLL_FAILED
+    assert vm.final_poll_step(video) == vm.FINAL_POLL_CONTINUE
     assert vm.approval_notice(video).kind == "error"
     assert vm.approval_notice(video).text == cf.CHILD_FINAL_FAILED_TEXT
     assert vm.final_pending_note(video) == cf.CHILD_FINAL_FAILED_TEXT
@@ -187,7 +201,7 @@ def test_expired_and_given_back_has_no_button_and_never_recreate(
     video = clip.seen()
     assert video.note == cf.CHILD_EXPIRED_TEXT and video.tone == "warn"
     assert not video.can_retry and not video.expired and video.failed_parts == ""
-    assert vm.approval_notice(video) == ("error", cf.CHILD_EXPIRED_TEXT, True, False)
+    assert vm.approval_notice(video) == ("warning", cf.CHILD_EXPIRED_TEXT, True, False)
     assert vm.final_pending_note(video) == cf.CHILD_EXPIRED_TEXT
 
 
@@ -280,6 +294,11 @@ def test_the_part_line_is_sorted_without_repeats() -> None:
     assert replace(vm.NO_VIDEO_DRAFT).failed_parts == ""
 
 
+def _on_route(monkeypatch: pytest.MonkeyPatch, path: str) -> None:
+    router = SimpleNamespace(url=SimpleNamespace(path=path, query_parameters={}))
+    monkeypatch.setattr(CreativeState, "router", property(lambda _s: router), raising=False)
+
+
 # -- the screen's state: the approval card, the poll and «Revisa el video» ----------------
 
 
@@ -309,6 +328,7 @@ async def test_a_clips_final_is_watched_past_the_usual_window(
     monkeypatch.setattr(creative_state, "_FINAL_POLL_BUDGET_SECONDS", 0)
     monkeypatch.setattr(creative_state, "_CLIP_FINAL_POLL_SLOW_SECONDS", 0)
     state.draft.video_draft = waiting
+    _on_route(monkeypatch, f"/drafts/{UUID(int=31)}")
     events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
     assert len(light) == 3 and len(events) == 1
 
@@ -319,7 +339,7 @@ def test_the_approval_card_reads_the_clips_facts_only_for_a_clip(
 ) -> None:
     asked: list[UUID] = []
 
-    def facts(_tenant: UUID, draft_id: UUID) -> provider.ClipApprovalFacts:
+    def facts(_tenant: UUID, draft_id: UUID, *_v: UUID) -> provider.ClipApprovalFacts:
         asked.append(draft_id)
         return provider.ClipApprovalFacts(waits_final=True, trimmed=True)
 
@@ -328,7 +348,7 @@ def test_the_approval_card_reads_the_clips_facts_only_for_a_clip(
     piece = UUID(int=32)
 
     class _State:
-        draft = SimpleNamespace(draft_id=str(piece), kind=kind)
+        draft = SimpleNamespace(draft_id=str(piece), kind=kind, can_approve=True)
         approve_videos_text, approve_videos_short = "", False
 
         async def __aenter__(self) -> Any:
@@ -386,3 +406,268 @@ def test_revisa_el_video_shows_the_clips_failure_not_the_drafts(
     assert panel.state == vm.VIDEO_FAILED and panel.can_retry and not panel.can_confirm
     assert panel.note == cf.CHILD_FINAL_FAILED_TEXT
     assert panel.failed_parts == "No salió: parte con IA 2."
+
+
+# -- after the UX and code reviews --------------------------------------------------------
+
+
+class _Night(back.FinalsDispatcher):
+    supports_deferred_final = True
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_finals_left_to_the_night_say_what_any_other_video_says(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    clip = Parts(monkeypatch, count)
+    clip.world.content.dispatcher = _Night()
+    clip.approve()
+    video = clip.seen()
+    assert video.state == vm.VIDEO_FINAL_SCHEDULED and video.badge == "Video final mañana"
+    assert video.note == "Tu video final estará listo mañana temprano."
+    assert not video.rendering and not video.clip_final
+    assert vm.final_poll_step(video) == vm.FINAL_POLL_STOP
+    assert vm.approval_notice(video).text == FINAL_APPROVED_NOTE
+    wait = tiktok_vm.final_wait_vm(tiktok_vm.REASON_DRAFT_PENDING, video.state, video.note)
+    assert wait.note == tiktok_vm.FINAL_WAIT_TOMORROW
+
+
+def test_the_night_run_is_watched_and_one_part_at_once_is_not_the_night(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.world.content.dispatcher = _Night()
+    clip.approve()
+    for part in clip.parts:
+        clip.mark(part, status="rendering")
+    video = clip.seen()
+    assert video.rendering and video.badge == "Video final mañana"
+    assert video.note in (FINAL_NIGHT_RUNNING_NOTE, FINAL_SCHEDULED_NOTE)
+    clip.mark(clip.parts[0], final_nightly=False)
+    assert clip.seen().note == cf.WAITING_TEXT
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_a_failed_part_keeps_watching_the_others_and_the_line_grows(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    clip = Parts(monkeypatch, count)
+    clip.approve()
+    clip.mark(clip.parts[0], status="failed")
+    video = clip.seen()
+    assert video.state == vm.VIDEO_FAILED and video.can_retry and video.rendering
+    assert vm.final_poll_step(video) == vm.FINAL_POLL_CONTINUE
+    assert vm.approval_notice(video).kind == "error"
+    clip.mark(clip.parts[1], status="failed")
+    later = clip.seen()
+    assert later != video and later.failed_parts == "No salieron: partes con IA 1 y 2."
+    assert later.rendering is (count == 3)
+
+
+def test_a_failed_scene_besides_a_part_leaves_the_line_out(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    for part in clip.parts:
+        clip.mark(part, status="failed")
+    # one of the two has no «Parte con IA n»: naming the other would tell half of it
+    monkeypatch.setattr(provider, "_ai_part_numbers", lambda *_a: [1])
+    assert clip.seen().failed_parts == ""
+
+
+def test_elsewhere_the_toast_is_the_label_with_the_way_to_the_piece() -> None:
+    for state, retry, kind in (("waiting", False, "info"), ("failed", True, "error")):
+        video = vm.clip_final_video_vm(cf.ClipFinalView(state, "texto", can_retry=retry))
+        assert video is not None
+        notice = vm.approval_notice(video, ready=True, elsewhere="Ábrela")
+        assert notice == (kind, video.badge, False, True)
+    gone = vm.clip_final_video_vm(cf.ClipFinalView("expired", cf.CHILD_EXPIRED_TEXT))
+    assert gone is not None
+    notice = vm.approval_notice(gone, elsewhere="Ábrela")
+    assert notice == ("warning", "Falta el video final", False, True)
+    assert variations_state._NOTICE_TONES[notice.kind] == "warn"
+
+
+def test_tiktok_promises_no_minutes_for_a_clip_and_says_why_once_expired() -> None:
+    reason = tiktok_vm.REASON_DRAFT_PENDING
+    waiting = tiktok_vm.final_wait_vm(reason, "rendering", cf.WAITING_TEXT, clip_final=True)
+    assert waiting.note == tiktok_vm.FINAL_WAIT_NOTE
+    gone = tiktok_vm.final_wait_vm(
+        reason, "failed", cf.CHILD_EXPIRED_TEXT, clip_final=True, expired=True
+    )
+    assert gone.note == cf.CHILD_EXPIRED_TEXT
+
+
+def test_the_weeks_card_says_the_clips_own_words() -> None:
+    item = planner_vm.CardInput(
+        event_id="e",
+        post_id="p",
+        scheduled_at=datetime(2026, 12, 30, 15, tzinfo=UTC),
+        status="scheduled",
+        connection_id="c",
+        approval=None,
+        is_publishable=False,
+        unpublishable_reason="",
+        post_title="Video",
+        caption_excerpt="",
+        thumbnail_url=None,
+        category="",
+        item_count=1,
+        content_type="",
+        detail_href="",
+        final_state="failed",
+        overdue=True,
+        final_badge="Falta el video final",
+        final_tone="warn",
+        final_note=cf.CHILD_EXPIRED_TEXT,
+    )
+    card = planner_vm.build_card(item, zone=ZoneInfo("America/Bogota"), connections={})
+    assert card.readiness_note == cf.CHILD_EXPIRED_TEXT and card.approval_tone == "warn"
+
+
+def _panel(monkeypatch: pytest.MonkeyPatch, clip: Parts, events: list[Any]) -> Any:
+    repo = clip.world.repo
+    queries: list[str] = []
+
+    class _Session:
+        def __enter__(self) -> Any:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+        def get(self, _model: Any, _id: UUID) -> Any:
+            return SimpleNamespace(
+                title="Video", status="approved", brand_id=back.BRAND_ID, revision=1
+            )
+
+        def scalars(self, query: Any) -> list[Any]:
+            queries.append(str(query))
+            text = str(query)
+            if "FROM image_assets" in text:
+                return repo.media[clip.clip]
+            return events if "FROM calendar_events" in text else []
+
+        def scalar(self, _query: Any) -> Any:
+            return SimpleNamespace(role="owner")
+
+    monkeypatch.setattr(final_review_provider, "tenant_session", lambda _t: _Session())
+    monkeypatch.setattr(final_review_provider, "tenant_timezone", lambda _t: "America/Bogota")
+    monkeypatch.setattr(final_review_provider, "candidate_ids", lambda _t: ())
+    monkeypatch.setattr(final_review_provider, "issue_view_path", lambda *_a: "/v")
+    monkeypatch.setattr(
+        final_review_provider,
+        "production_content_service",
+        lambda: SimpleNamespace(creations_balance=lambda **_kw: None),
+    )
+    panel, _manifest = final_review_provider.load_final_panel(TENANT_ID, clip.clip, USER_ID)
+    final_review_provider.failed_candidate_ids(TENANT_ID)
+    assert "parent_draft_id IS NULL" in queries[-1] and "try_key IS NULL" in queries[-1]
+    return panel
+
+
+@pytest.mark.parametrize("hours", [-2, -48])
+def test_a_missed_time_is_still_said_above_the_clips_words(
+    monkeypatch: pytest.MonkeyPatch, hours: int
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    clip.mark(clip.parts[1], status="failed")
+    event = SimpleNamespace(id=uuid4(), scheduled_at=datetime.now(UTC) + timedelta(hours=hours))
+    panel = _panel(monkeypatch, clip, [event])
+    assert panel.note.startswith("No salió a las" if hours == -2 else "La hora de esta")
+    assert panel.clip_note == cf.CHILD_FINAL_FAILED_TEXT
+    assert panel.failed_parts == "No salió: parte con IA 2." and panel.can_retry
+
+
+@pytest.mark.parametrize("still_failed", [False, True])
+async def test_the_retry_button_shows_it_works_takes_one_tap_and_keeps_the_focus(
+    monkeypatch: pytest.MonkeyPatch, still_failed: bool
+) -> None:
+    state = screen._state(monkeypatch)
+    piece = UUID(int=40)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda _s: piece)
+    calls: list[UUID] = []
+    busy: list[bool] = []
+
+    def retry(_tenant: UUID, draft_id: UUID) -> Any:
+        calls.append(draft_id)
+        busy.append(state.retrying_final)
+        return SimpleNamespace(video_draft=SimpleNamespace(can_retry=still_failed))
+
+    monkeypatch.setattr(creative_state, "retry_final", retry)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda _s, _vm: None)
+    monkeypatch.setattr(CreativeState, "_starts_final_poll", lambda _s, _vm: False)
+    events = [e async for e in CreativeState.retry_final_render.fn(state)]
+    assert calls == [piece] and busy == [True] and not state.retrying_final
+    wanted = vm.VIDEO_RETRY_ID if still_failed else vm.VIDEO_NOTICE_ID
+    assert len(events) == 1 and wanted in str(events[0])
+    state.retrying_final = True  # the second tap, while the first is on its way
+    assert [e async for e in CreativeState.retry_final_render.fn(state)] == []
+    assert calls == [piece]
+
+
+async def test_a_clips_watch_stops_once_the_owner_goes_elsewhere(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waiting = vm.clip_final_video_vm(cf.ClipFinalView("waiting", cf.WAITING_TEXT))
+    assert waiting is not None
+    monkeypatch.delenv("QUALIFY_CREATIVE_DISPATCHER", raising=False)
+    state, light, _full = screen._polling(monkeypatch, str(UUID(int=41)), [waiting])
+    state.draft.video_draft = waiting
+    _on_route(monkeypatch, "/planner")
+    events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
+    assert events == [] and light == [] and state._final_polling_id == ""
+
+
+@pytest.mark.parametrize("count", [2, 3])
+def test_the_trim_note_is_only_for_a_trim_of_a_part_still_to_pay(
+    monkeypatch: pytest.MonkeyPatch, count: int
+) -> None:
+    clip = Parts(monkeypatch, count)
+    repo = clip.world.repo
+    record = repo.drafts[clip.clip]
+    brief = repo.briefs[record.brief_id]
+    own, part, *rest = brief.media.segments
+
+    def play(*segments: Any) -> bool:
+        media = brief.media.model_copy(update={"segments": tuple(segments)})
+        repo.briefs[record.brief_id] = brief.model_copy(update={"media": media})
+        return provider.clip_approval_facts(TENANT_ID, clip.clip).trimmed
+
+    middle = (part.start_s + part.end_s) / 2
+    halves = (
+        part.model_copy(update={"end_s": middle}),
+        part.model_copy(update={"start_s": middle}),
+    )
+    short = part.model_copy(update={"end_s": part.end_s - 2})
+    assert not play(own, part, *rest)
+    assert not play(own, part, part, *rest)  # twice on the track
+    assert not play(own, *halves, *rest)  # split, all of it played
+    assert play(own, short, *rest)
+    assert play(own, short, short, *rest)
+    # the same on a previous version, read with its own brief and video
+    monkeypatch.setattr(provider, "_version_brief_id", lambda *_a: record.brief_id)
+    media = tuple(repo.media[clip.clip])
+    monkeypatch.setattr(
+        clip.world.content, "preview_version", lambda **_kw: SimpleNamespace(media=media)
+    )
+    facts = provider.clip_approval_facts(TENANT_ID, clip.clip, uuid4())
+    assert facts == provider.ClipApprovalFacts(waits_final=True, trimmed=True)
+    # paid already: nothing of it is counted now
+    first = clip.parts[0]
+    repo.drafts[first] = replace(repo.drafts[first], status=APPROVED)
+    assert not provider.clip_approval_facts(TENANT_ID, clip.clip).trimmed
+
+
+def test_the_other_piece_does_not_keep_the_approval_lines(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = screen._state(monkeypatch)
+    state.approve_waits_final = state.approve_trimmed = True
+    monkeypatch.setattr(CreativeState, "_fill_edit_fields", lambda _s: None)
+    other = screen._final_vm(str(UUID(int=42)), "draft")
+    other.variants, other.image_texts = (), ()
+    CreativeState._apply_detail(state, other)
+    assert not state.approve_waits_final and not state.approve_trimmed

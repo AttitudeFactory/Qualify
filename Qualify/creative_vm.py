@@ -1393,6 +1393,8 @@ class VideoDraftVM:
     clip_final: bool = False
     #: «No salió: parte con IA 2.» under that failure ("" = nothing to name).
     failed_parts: str = ""
+    #: That Clip's final expired: nothing to wait for any more.
+    final_expired: bool = False
 
     @property
     def expired(self) -> bool:
@@ -1442,7 +1444,13 @@ def clip_final_video_vm(view: ClipFinal) -> VideoDraftVM | None:
         view.owner_text,
         can_retry=view.can_retry,
         clip_final=True,
+        final_expired=view.state == "expired",
     )
+
+
+#: The video notice above a piece, and its «Intentar de nuevo»: where the focus goes.
+VIDEO_NOTICE_ID = "q-final-video-notice"
+VIDEO_RETRY_ID = "q-final-video-retry"
 
 
 def failed_parts_line(numbers: Sequence[int]) -> str:
@@ -1526,9 +1534,12 @@ def approval_notice(
 
         return ApprovalNotice("info", FINAL_READY_NOTE, ready, bool(elsewhere))
     if video.clip_final:
-        return ApprovalNotice(
-            "info" if video.rendering else "error", video.note, ready, bool(elsewhere)
-        )
+        # in the piece's own tone; elsewhere its label, since the server's words point at
+        # what only the piece's page has («aquí», «Intentar de nuevo»)
+        kind = {"error": "error", "warn": "warning"}.get(video.tone, "info")
+        if elsewhere:
+            return ApprovalNotice(kind, video.badge, False, True)
+        return ApprovalNotice(kind, video.note, ready)
     if video.rendering:
         return ApprovalNotice(
             "info",
