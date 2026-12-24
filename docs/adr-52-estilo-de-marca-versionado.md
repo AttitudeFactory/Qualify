@@ -685,17 +685,17 @@ lo que sigue es *(nuestro)*.
   hay 2x1», sin decir de qué, y nadie se enteraba. Si las palabras que un encargo pide decir traen una oferta,
   una cifra, un día o una advertencia (`says_more`) y el encargo dice algo más, la pieza queda con el
   diseño de siempre, que lee la idea completa (`fact_in_scene`). No aplica si el encargo solo pide escribir («Que se
-  lea 2x1 en faroles», «Crea una imagen que diga…»; `_ASKING`, una lista cerrada: en la duda, el diseño de siempre) y no
-  pide una foto de algo, ni si en la idea hay algo privado, que el diseño de siempre leería. Lo que el encargo pedía decir
-  se cita si la imagen de siempre no lo dice. No hay ninguna llamada nueva ni cambia ningún encargo a los modelos.
+  lea 2x1 en faroles», «Crea una imagen que diga…»; `_ASKING`, una lista cerrada) y no
+  pide una foto de algo. **Límite:** una palabra de esa lista que sea lo que se vende («Muestra la pieza y di que…») no se
+  cuenta como algo que falte. Tampoco aplica si en la idea hay algo privado, que el diseño de siempre leería. Lo que
+  el encargo pedía decir se cita si la imagen de siempre no lo dice. No hay ninguna llamada nueva ni cambia ningún encargo a los modelos.
 - **Otra versión se detiene antes de pagar, o sale** (m-25042550, 2026-12-24; `style_run._told_in_part`). Lo que cada
   frase del dueño es se sabe con la respuesta de los textos, después de pagar la foto. En otra versión de una pieza con
   estilo se leen antes las etiquetas guardadas de la versión anterior, antes de pagar la foto y los textos de la imagen
   (el texto de la publicación ya se escribió, y ese sí tiene costo): si con esas mismas palabras el
   estilo diría solo una parte, se mantiene la versión anterior y el aviso dice por qué. Si no hay etiquetas guardadas, o
   el dueño cambió su idea, la versión nueva sale con el estilo, como antes de esta regla: ya pagada, no se descarta.
-  Si por eso puede imprimir solo una parte de un encargo, un aviso cita la frase entera y pide revisar que la imagen la
-  diga completa.
+  En ese caso puede imprimir solo una parte de un encargo, y ningún aviso lo dice.
 - **De una escena con un dato solo se imprime el dato** (m-25042550). «Una mesa de madera, y los lunes la
   segunda copa va por la casa» ya no sale entera: solo en el texto de «Describe la escena» (nunca en «Usar
   mi foto»), el código corta cada frase por «, », «; », « · » y «, y », y los dos modelos etiquetan cada parte como

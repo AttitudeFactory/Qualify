@@ -52,11 +52,12 @@ _YEAR = re.compile(r"(?<=\d[/-])20\d\d\b")
 #: a figure said in a way that is not compared: «a mitad de precio», «la segunda», «una docena»
 _LOOSE = re.compile(
     r"\b(?:mitad|medi[oa]s?|cuart[oa]s?|docenas?|doble|triple|duplica\w*|par|pareja|trio"
-    r"|primer[oa]?|segund[oa]|tercer[oa]?|ambos|ambas)\b"
+    r"|primer[oa]?|segund[oa]|tercer[oa]?|ambos|ambas|mediodia)\b"
 )
-#: days or hours said as another span: «cada 7 días», «cada semana»
-_DAYS = re.compile(r"\b(?:dias|horas|meses)\b")
-_SPAN = re.compile(r"\b(?:semana\w*|quincena\w*|mes|mensual\w*|ano|anual\w*|todo el dia)\b")
+#: a span, that another text may say in another unit: «cada 7 días», «cada semana»
+_SPAN = re.compile(
+    r"\b(?:(dia|hora|ano)s?|(semana|quincena|mensual|anual)\w*|(min)(?:uto)?s?|(mes)(?:es)?)\b"
+)
 _HOUR = re.compile(
     r"\blas? (\d{1,2})\b|\b(\d{1,2})(?=(?:[:.]\d\d)? ?(?:[ap]\. ?m|[ap]m\b|h\b|hs\b|horas\b"
     r"|de la (?:manana|tarde|noche)))|\b(\d{1,2})(?=:\d\d)"
@@ -66,31 +67,6 @@ _GIVES = re.compile(
     r"\b(?:regal\w+|obsequi\w*|(?:no|sin) (?:pag|cobr)\w*|la casa|menos|mitad|doble|bonific\w*"
     r"|gan(?:a|as|ate)|(?:llev|pag)\w+ (?:\d|un[oa]?\b|dos|tres)|inclu\w+)"
 )
-#: one span or hour said two ways, each with its figure: «24 horas» and «un día»
-_EQUAL = (
-    (
-        (re.compile(r"\b(?:24|veinticuatro) ?(?:horas|hs|h)\b"), {24}),
-        (re.compile(r"\b(?:un|1) dia\b"), {1}),
-    ),
-    (
-        (re.compile(r"\b(?:60|sesenta) min\w*"), {60}),
-        (re.compile(r"\b(?:una|1) hora\b"), {1}),
-    ),
-    (
-        (re.compile(r"\b(?:a|las) (?:12|doce)\b(?![.,:]?\d)"), {12}),
-        (re.compile(r"\bmedio ?dia\b"), set()),
-    ),
-)
-
-
-def _said_otherwise(mine: str, texts: str) -> set[int] | None:
-    """The figures of theirs that the texts say in another way (`_EQUAL`); None without any."""
-    found: set[int] | None = None
-    for pair in _EQUAL:
-        for (said, figures), (there, _) in (pair, pair[::-1]):
-            if said.search(mine) and there.search(texts):
-                found = (found or set()) | figures
-    return found
 
 
 def _figures(text: str, *, theirs: bool) -> set[int]:
@@ -145,13 +121,13 @@ def lacks_a_figure(said: str, there: str, whole: str = "") -> bool:
     mine, texts = _YEAR.sub("", normalise(said)), normalise(there)
     if set(_LOOSE.findall(texts)) - set(_LOOSE.findall(normalise(f"{said} {whole}"))):
         return False
-    if _DAYS.search(mine) and set(_SPAN.findall(texts)) - set(_SPAN.findall(mine)):
+    if (unit := set(_SPAN.findall(mine))) and set(_SPAN.findall(texts)) - unit:
         return False
     digits = re.sub(r"\D", "", texts)
     for run in _PHONE.findall(mine):
         if re.sub(r"\D", "", run) in digits:
             mine = mine.replace(run, " ")
-    printed = _figures(texts, theirs=False) | {0} | (_said_otherwise(mine, texts) or set())
+    printed = _figures(texts, theirs=False) | {0}
     printed |= {i + 1 for i, month in enumerate(_MONTHS) if re.search(rf"\b{month}\b", texts)}
     hours, shown = _hours(mine), _hours(texts)
     return any(
@@ -209,8 +185,6 @@ def as_known(
     theirs = entry.get("mixed") != "" or entry.get("image")
     if theirs and lacks_a_figure(said, there, str(entry["text"])):
         return one
-    if _said_otherwise(normalise(said), normalise(there)) is not None:
-        return one | {"maybe": True}
     shared = _shared(said, there, " ".join(about))
     if _gives(said):
         sure = not (_gives(there) or _GIVES.search(normalise(there))) or (proven and not shared)

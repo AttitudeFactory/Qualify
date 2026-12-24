@@ -2301,14 +2301,7 @@ def left_out(
     names = _clean_names(request)
     told = _offers_together(told, _beside_an_offer(reading, unsaid, names), room)
     printed, about = strings_in(content), _things([reading])
-    told = [as_known(one, printed, (*names, *about.get(one["text"], ()))) for one in told]
-    if request.keeps_style:  # nothing told it before paying: the owner looks at the image
-        told += [
-            {"text": g.text, "mixed": "", "asked": True, "maybe": True, "fits": False}
-            for i, g in enumerate(reading.groups)
-            if g.cuts and not g.some_private and i not in unsaid
-        ]
-    return told
+    return [as_known(one, printed, (*names, *about.get(one["text"], ()))) for one in told]
 
 
 def _things(readings: Iterable[Reading]) -> dict[str, frozenset[str]]:

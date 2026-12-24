@@ -273,6 +273,8 @@ def test_the_same_said_two_ways_is_only_to_check(said: str, there: str) -> None:
     assert as_known(entry, [there]).get("maybe") is True
 
 
-def test_another_figure_is_still_missing() -> None:
-    entry = {"text": "Entregamos 3 cuadros en 24 horas", "fits": False, "todays": True}
-    assert "maybe" not in as_known(entry, ["Tus cuadros en un día"])
+def test_an_offer_or_a_warning_with_a_span_is_still_missing() -> None:
+    offer = {"text": "Envío gratis en 24 horas", "fits": False, "todays": True}
+    warns = {"text": "No dejar al sol más de 24 horas", "warning": True, "todays": True}
+    for entry in (offer, warns):
+        assert "maybe" not in as_known(entry, ["Faroles listos en un día"])

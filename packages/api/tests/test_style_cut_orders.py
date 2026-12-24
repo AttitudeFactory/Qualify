@@ -206,10 +206,6 @@ def test_without_what_was_read_before_the_new_version_comes_out(monkeypatch, sav
     scene = _again(monkeypatch, LAMPS + DEAL, _order(DEAL), saved, idea__title=title)
     outcome = scene.make(revision=2)
     assert outcome.failure is None and _missed(outcome) is None and len(outcome.media) == 1
-    assert left_out_notices(outcome.media) == (
-        f"Revisa que la imagen diga completo esto: «{LAMPS}{DEAL}». Si falta, agrégalo al texto "
-        "de la publicación con «Editar texto».",
-    )
 
 
 def test_a_new_piece_never_asks_for_what_was_read_before(monkeypatch) -> None:
@@ -221,20 +217,19 @@ def test_a_new_piece_never_asks_for_what_was_read_before(monkeypatch) -> None:
 @pytest.mark.parametrize(
     "before",
     [
-        "Muestra el letrero y di que ",
-        "Una foto con mi gente y di que ",
-        "Que salga mi letrero y avisa que ",
+        "Diles a todos que ",
+        "Informa que ",
+        "Hola, pon que ",
+        "Muestra el texto y di que ",
+        "Haz un post con esto: ",
+        "Que vean mis clientes que ",
+        "Una publicación con mi mensaje: ",
+        "Haz una publicación de esto: ",
+        "Que salga la imagen con el texto ",
+        "Que salga un letrero que diga que ",
+        "Una foto con mi gente y di que ",  # nothing of the offer is cut
     ],
 )
-def test_a_thing_to_show_is_not_an_order_that_only_writes(before: str) -> None:
-    result, _client = _written(before + DEAL, DEAL, "Los jueves|llevas 3 y pagas 2")
-    assert result.recipe is None and result.fallback_reason == CUT_FROM_AN_ORDER
-
-
-@pytest.mark.parametrize(
-    "before",
-    ["Diles a todos que ", "Informa que ", "Hola, pon que ", "Muestra el texto y di que "],
-)
-def test_who_it_is_told_to_keeps_the_style(before: str) -> None:
+def test_an_order_that_cuts_nothing_keeps_the_style(before: str) -> None:
     result, _client = _written(before + DEAL, DEAL, "Los jueves|llevas 3 y pagas 2")
     assert result.recipe == "idea", result.fallback_reason
