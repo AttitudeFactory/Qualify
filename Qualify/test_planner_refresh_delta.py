@@ -26,8 +26,12 @@ from .campaign_provider import CampaignOptionVM
 from .planner_provider import WeekData
 from .planner_state import PlannerState
 from .planner_vm import (
+    STEP_LAST,
+    STEP_POST,
     CardInput,
     ConnectionChoiceVM,
+    DestinationChoiceVM,
+    EventDetailVM,
     PostOptionVM,
     SeasonNoticeVM,
     TagVM,
@@ -56,6 +60,8 @@ def _post(n: int, **changes: Any) -> PostOptionVM:
             detail_href=f"/creative/pieza?pieza={n}",
             schedulable=True,
             category="producto",
+            destinations=[DestinationChoiceVM(key="post", label="Publicación", available=True)],
+            default_destination="post",
         ),
         **changes,
     )
@@ -250,7 +256,7 @@ CHANGES: dict[str, Callable[[], Any]] = {
 }
 
 
-def test_every_week_field_is_guarded() -> None:
+def test_the_changes_table_lists_every_week_data_field() -> None:
     assert set(CHANGES) == {f.name for f in fields(WeekData)}
 
 
@@ -298,3 +304,96 @@ async def test_a_good_refresh_clears_the_error_of_a_failed_one(
     await session.refresh()
     assert session.state.load_error == ""
     assert "load_error" in session.sent()
+
+
+async def test_a_refresh_with_nothing_new_emits_no_delta(session: Session) -> None:
+    await session.load()
+    await session.refresh()
+    assert session.deltas == []
+
+
+async def test_a_persisting_failure_sends_the_error_only_once(
+    session: Session, week: dict[str, Any]
+) -> None:
+    await session.load()
+    week["fail"] = RuntimeError("db down")
+    await session.refresh()
+    assert "load_error" in session.sent()
+
+    await session.refresh()
+    assert session.deltas == []
+    assert session.state.load_error != ""
+
+
+@pytest.fixture
+def scheduled(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def fake_schedule(_tenant: UUID, rows: list, **_kwargs: Any) -> tuple:
+        return len(rows), [row.post_id for row in rows], ""
+
+    monkeypatch.setattr(planner_state, "schedule_plan_rows", fake_schedule)
+
+
+async def _submit(session: Session) -> None:
+    """Confirm the open drawer, then the reload `submit_form` asks for."""
+    session.state._get_root_state()._clean()
+    await session.run(PlannerState.submit_form)
+    assert session.state.form_error == "" and session.state.form_open is False
+    await session.load()
+
+
+async def _assign(session: Session) -> None:
+    await session.load()
+    session.state._open_assign(post_id=_post(100).post_id, day_iso="2099-01-05")
+    session.state._add_post(_post(101).post_id)
+    session.state._go_to(STEP_LAST)
+    await _submit(session)
+
+
+def _address(monkeypatch: pytest.MonkeyPatch, flow: str, step: int, target: str = "") -> None:
+    monkeypatch.setattr(planner_state, "scalar_param", lambda *_args: flow)
+    monkeypatch.setattr(planner_state, "flow_param", lambda *_args: step)
+    monkeypatch.setattr(planner_state, "uuid_param", lambda *_args: target)
+
+
+@pytest.mark.usefixtures("scheduled")
+async def test_a_refresh_after_scheduling_sends_almost_nothing(
+    session: Session, week: dict[str, Any]
+) -> None:
+    await _assign(session)
+    week["now_hhmm"] = "10:01"
+    size = await session.refresh()
+    assert size < 1024, f"{size} bytes: {sorted(session.sent())}"
+
+
+@pytest.mark.usefixtures("scheduled")
+async def test_back_after_scheduling_opens_an_empty_drawer(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    await _assign(session)
+    _address(monkeypatch, "programar", 3)
+    session.state.restore_flow()
+    assert session.state.form_open and session.state.form_step == STEP_POST
+    assert session.state.plan_items == []
+
+
+@pytest.mark.usefixtures("scheduled")
+async def test_back_after_a_move_reads_the_event_again(
+    session: Session, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    event_id = str(UUID(int=20))
+    await session.load()
+    session.state.detail = EventDetailVM(
+        event_id=event_id,
+        post_id="p20",
+        local_date="2099-01-05",
+        local_time="09:00",
+        connection_id="ig1",
+        destination="post",
+    )
+    session.state.reschedule_from_detail()
+    await _submit(session)
+
+    _address(monkeypatch, "reprogramar", 2, event_id)
+    event = session.state.restore_flow()
+    assert session.state.form_open is False
+    assert "open_reschedule" in str(event) and event_id in str(event)

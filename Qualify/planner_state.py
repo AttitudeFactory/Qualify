@@ -998,7 +998,8 @@ class PlannerState(rx.State):
         async with self:
             if not quiet:
                 _set_if_changed(self, "loading", True)
-            _set_if_changed(self, "load_error", "")
+                # A quiet refresh keeps the error until a read succeeds: no blink.
+                _set_if_changed(self, "load_error", "")
             monday_iso, connection_filter = self.monday_iso, self.connection_filter
             view_tz, tag_filter = self.view_tz, tuple(self.tag_filter)
         tenant_id = await self._tenant()
@@ -1023,6 +1024,7 @@ class PlannerState(rx.State):
                 _set_if_changed(self, "load_error", _LOAD_FAILED)
             return
         async with self:
+            _set_if_changed(self, "load_error", "")
             _set_if_changed(self, "monday_iso", data.monday_iso)
             _set_if_changed(self, "today_iso", data.today_iso)
             _set_if_changed(self, "week_label", data.week_label)
@@ -2644,6 +2646,10 @@ class PlannerState(rx.State):
             self.flow_ready = False
             self.detail_open = False
             goals = [g.label for g in PLAN_GOALS if g.key in self.form_goals]
+            # Spent: kept, the plan is resent on every clock tick and «Atrás» shows it
+            # again; without the event id, a move's address reads the event afresh.
+            self.plan_items = []
+            self.form_event_id = ""
             # Jump to the week the first piece lands in, so the operator sees it appear.
             self.monday_iso = rows[0].date
         message = scheduled_message(
