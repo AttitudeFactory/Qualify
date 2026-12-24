@@ -733,6 +733,26 @@ Límites:
 - Un minuto sin ninguna conexión abierta no se guarda.
 - Si Postgres se reinicia o corta conexiones, las libres que ya murieron siguen contando como abiertas hasta que el proceso las reutiliza: «máximo abiertas» puede salir alto, nunca bajo.
 
+#### Duración y bytes por evento de la pantalla (m-25398459)
+
+Con el mismo interruptor, `reflex` mide cada evento (un toque, una carga de página) y se lee así:
+
+```bash
+dc exec api python -m qualify_api.runtime_metrics.cli --events                          # 20 con mayor p95 de duración
+dc exec api python -m qualify_api.runtime_metrics.cli --events --sort bytes --limit 50  # los que más envían
+# en local: just runtime-metrics --events [...]
+```
+
+Admite `--from`, `--to` y `--json`. Cada fila trae el evento (`Clase.función`), las veces, p50 y p95 de duración y p50 y p95 de bytes enviados al navegador; «(en segundo plano)» marca los que duran mucho a propósito. Solo se guardan nombres y números, nunca valores.
+
+- **Duración:** desde que el evento empieza hasta que termina, incluida la espera por el estado de la pestaña (un solo evento normal a la vez) y guardarlo.
+- **Bytes:** el texto que sale por el websocket, en UTF-8 y **antes de comprimir**: lo que viaja por la red suele ser bastante menos. 1 KB = 1024 B.
+- **Subidas de archivos:** lo que responde un evento de subida (y los eventos que encadena) va por esa petición HTTP, no por el websocket: sale como 0 B. Afecta a los que reciben `list[rx.UploadFile]` (catálogo, marca, crear pieza, publicar, chats); las subidas por partes de la galería van en segundo plano y sus cambios sí van por el websocket.
+- Los percentiles son el límite superior del tramo (bytes: dentro del 10 %; duración: los tramos de abajo).
+- Se apoya en dos piezas internas de Reflex (`Qualify/event_metrics.py`). Si una actualización las cambia, `reflex` arranca sin medir eventos, avisa en el log («event metrics: not installed») y `Qualify/test_event_metrics.py` falla.
+
+**Memoria en Redis** (`qualify:runtime-events:reflex:<hora>`, 14 días): cada campo (evento y minuto) ocupa unos 190–260 B, medido en local con 1 a 5 muestras. Es `eventos distintos por minuto × minutos con uso × 14 días × 250 B`: con 20 eventos distintos por minuto durante 12 h al día, unos 50 MB; con 60 por minuto las 24 h, unos 300 MB. El uso real no está medido. El `redis` de `deploy/docker-compose.prod.yml` no tiene `maxmemory` ni `mem_limit`: no borra nada antes de tiempo, pero compite por la memoria del servidor. Para verlo: `dc exec redis redis-cli info memory`.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:
