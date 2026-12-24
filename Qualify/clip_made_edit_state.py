@@ -24,7 +24,12 @@ from typing import Any, ClassVar, Final
 from uuid import UUID, uuid4
 
 import reflex as rx
+from qualify_api.creative.clip_ai_part_actions import (
+    ADD_NEEDS_DESCRIPTION_TEXT,
+    CLIP_MOVED_TEXT,
+)
 from qualify_api.creative.local_cap import local_daily_cap
+from qualify_creative.schemas import PART_GENERATION_MIN_SECONDS
 
 from . import ai_block_vm, clip_editor_vm
 from . import clip_parts_wait_vm as parts_vm
@@ -77,23 +82,14 @@ REDO_TITLE_ID: Final = "q-made-redo-title"
 REDO_ID_PREFIX: Final = "q-made-redo-"
 REDO_ERROR_ID_PREFIX: Final = "q-made-redo-error-"
 
-#: m-25142982 «Agregar parte con IA»: the panel's name, its words and ids.
+#: m-25142982 «Agregar parte con IA»: the panel's name (its words are `clip_parts_wait_vm`'s).
 ADD_PANEL: Final = "add"
-ADD_LABEL: Final = "Agregar parte con IA"
-ADD_ONLY_THIS: Final = "Solo se crea esta parte. Lo demás de tu video queda igual."
-ADD_SECONDS_LABEL: Final = "¿Cuánto dura?"
-ADD_PLACE_LABEL: Final = "¿Dónde va?"
-ADD_PLACE_FIRST: Final = "Al principio"
-ADD_PLACE_AFTER: Final = "Después de la parte {n}"
-ADD_PLACE_LAST: Final = "Al final"
-ADD_SUBMIT: Final = "Agregar parte"
-ADD_ON_TRACKS_LINE: Final = (
-    "Esta parte usará las «Fotos de referencia» y los «Videos de referencia» de tu video."
-)
 
 ADD_BUTTON_ID: Final = "q-made-add-open"
 ADD_TITLE_ID: Final = "q-made-add-title"
 ADD_ERROR_ID: Final = "q-made-add-error"
+#: Why «Agregar parte» is off, under it in the panel.
+ADD_WHY_ID: Final = "q-made-add-why"
 
 
 def focus_script(element_id: str) -> str:
@@ -188,14 +184,17 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
     redo_errors: dict[str, str] = {}
     #: m-25142982: «Agregar parte con IA» is offered, and why it is off ("" = on).
     add_offered: bool = False
-    add_reason: str = ""
+    #: The server's own reason; the 60 s are this screen's (`add_reason`).
+    _add_said: str = ""
     add_on_tracks: bool = False
     add_seconds: int = 0
     add_room: int = 0
     add_only_left: str = ""
-    #: How many blocks the video has, and the new part's `position` among them.
-    add_blocks: int = 0
-    add_place: str = "0"
+    #: The video's blocks as he sees them, the version they are of, and the new part's
+    #: `position` among them ("" = to be chosen again: the video changed).
+    add_track: list[dict[str, str]] = []
+    _add_revision: int = 0
+    add_place: str = ""
     add_cost_line: str = ""
     add_no_previews: bool = False
     add_error: str = ""
@@ -322,33 +321,49 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         return ""
 
     @rx.var
+    def add_reason(self) -> str:
+        """Why «Agregar parte con IA» is off ("" = on)."""
+        if self._add_said or not self.add_offered or self.add_room >= ai_block_vm.SECONDS_MIN:
+            return self._add_said
+        return parts_vm.ADD_FULL_TRIM_TEXT if self.parts else parts_vm.ADD_FULL_TEXT
+
+    @rx.var
     def add_places(self) -> list[dict[str, str]]:
         """«¿Dónde va?»: first, after each block but the last (that is «Al final»), last."""
         after = [
-            {"value": str(n), "label": ADD_PLACE_AFTER.format(n=n)}
-            for n in range(1, self.add_blocks)
+            {"value": str(at), "label": parts_vm.ADD_PLACE_AFTER[b["kind"]].format(n=b["n"])}
+            for at, b in enumerate(self.add_track[:-1], start=1)
         ]
-        first = {"value": "0", "label": ADD_PLACE_FIRST}
-        last = {"value": str(self.add_blocks), "label": ADD_PLACE_LAST}
+        first = {"value": "0", "label": parts_vm.ADD_PLACE_FIRST}
+        last = {"value": str(len(self.add_track)), "label": parts_vm.ADD_PLACE_LAST}
         return [first, *after, last]
 
     @rx.var
     def add_length(self) -> dict[str, str]:
-        """«¿Cuánto dura?»: the value and why «− 1 s» / «+ 1 s» is off ("" = on)."""
+        """«¿Cuánto dura?»: the value, why «− 1 s» / «+ 1 s» is off ("" = on), the «only
+        n s left» line while that is the length (then it is the «+»'s reason) and the note
+        of a part under the generation's minimum."""
         value = self.add_seconds
+        only_left = self.add_only_left if value == self.add_room else ""
         if value >= ai_block_vm.SECONDS_MAX:
             plus = ai_block_vm.PLUS_OFF_MAX
         else:
             plus = ai_block_vm.PLUS_OFF_CLIP if value >= self.add_room else ""
+        short = ""
+        if value < PART_GENERATION_MIN_SECONDS:
+            short = parts_vm.ADD_SHORT_NOTE.format(min=PART_GENERATION_MIN_SECONDS, n=value)
         return {
             "text": ai_block_vm.seconds_text(value),
             "minus_reason": ai_block_vm.MINUS_OFF if value <= ai_block_vm.SECONDS_MIN else "",
             "plus_reason": plus,
+            "only_left": only_left,
+            "short": short,
         }
 
     @rx.var
     def add_submit_reason(self) -> str:
-        """Why «Agregar parte» is off ("" = on)."""
+        """Why «Agregar parte» is off ("" = on, or the place is to be chosen again: the
+        words of the change are on screen, `add_error`)."""
         if self.panel_part != ADD_PANEL:
             return ""
         if self.add_reason:
@@ -357,9 +372,15 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             return self.add_cost_line
         if self.uploading:
             return parts_vm.UPLOAD_WAIT
+        if not self.description.strip():
+            return ADD_NEEDS_DESCRIPTION_TEXT
         if self._initial and not self.selected:
             return PHOTO_REQUIRED
         return ""
+
+    def _panel_edited(self) -> None:
+        if self.add_place:  # without a place, the words say why the button is off
+            self.add_error = ""
 
     def _apply_add(self, read: ClipAddPart | None) -> None:
         if read is None:
@@ -367,15 +388,19 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if self.panel_part == ADD_PANEL:
                 self._close_panel()
             return
-        at_end = self.add_place == str(self.add_blocks)
+        moved = self.panel_part == ADD_PANEL and read.clip_revision != self._add_revision
         self.add_offered = True
-        self.add_reason = read.reason
+        self._add_said = read.reason
         self.add_on_tracks = read.on_tracks
         self.add_room = read.room
         self.add_only_left = read.only_left
-        self.add_blocks = read.blocks
-        if at_end or int(self.add_place) > read.blocks:
-            self.add_place = str(read.blocks)
+        # the list and its version together, never one without the other
+        self.add_track = [{"kind": kind, "n": str(n)} for kind, n in read.places]
+        self._add_revision = read.clip_revision
+        if moved:
+            self.add_place = ""
+        elif self.panel_part != ADD_PANEL:
+            self.add_place = str(len(read.places))
         self.add_seconds = max(min(self.add_seconds, read.room), ai_block_vm.SECONDS_MIN)
         self.add_cost_line, self.add_no_previews = parts_vm.redo_cost_line(
             read.previews, cap=local_daily_cap()
@@ -419,10 +444,10 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         self.redoing_part = ""
         self.redo_errors = {}
         self.add_offered = False
-        self.add_reason = ""
+        self._add_said = ""
         self.add_error = ""
-        self.add_blocks = 0
-        self.add_place = "0"
+        self.add_track = []
+        self.add_place = ""
         self._close_panel()
 
     async def _tenant(self) -> UUID | None:
@@ -522,6 +547,8 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         async with self:
             busy = self.saving or self.redoing_part or self.draft_id in self._in_flight
             if busy or self.editing or self._redo_row(part_id) is None:
+                return
+            if self.panel_part == ADD_PANEL:  # what he wrote for the new part stays
                 return
             self._close_panel()
             abort = self._abort()
@@ -704,7 +731,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                 self._apply_add(read)
             if read is None:
                 target = ADD_BUTTON_ID if not was_read else DETAIL_TITLE_ID
-            elif read.reason:  # off meanwhile: said under the button
+            elif self.add_reason:  # off meanwhile: said under the button
                 target = ADD_BUTTON_ID
             else:
                 fields = ClipPartFields(
@@ -716,12 +743,12 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                 )
                 self._fill_panel(ADD_PANEL, ADD_PANEL, fields)
                 self.add_seconds = min(ai_block_vm.SECONDS_DEFAULT, read.room)
-                self.add_place = str(read.blocks)
+                self.add_place = str(len(read.places))
                 self.add_error = ""
                 self._add_key = str(uuid4())
                 target = ADD_TITLE_ID
         if not was_read:
-            yield rx.toast.warning(GENERIC_ERROR_TEXT)
+            yield rx.toast.warning(parts_vm.ADD_FAILED_TEXT)
         yield rx.call_script(focus_script(target))
         if target == DETAIL_TITLE_ID:
             yield CreativeState.load_draft
@@ -735,7 +762,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         value = max(ai_block_vm.SECONDS_MIN, min(self.add_seconds + step, longest))
         if value != self.add_seconds:
             self.add_seconds = value
-            self.add_error = ""
+            self._panel_edited()
 
     @rx.event
     def set_add_place(self, value: str) -> None:
@@ -758,6 +785,8 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         async with self:
             busy = self.saving or self.redoing_part or self.draft_id in self._in_flight
             if busy or self.editing or self.panel_part != ADD_PANEL or self.add_submit_reason:
+                return
+            if not self.add_place:  # the video changed: he chooses the place again
                 return
             creative = await self.get_state(CreativeState)
             if creative.edit_mode:  # reading the piece again would lose what he typed
@@ -782,13 +811,15 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                     self._add_roles.get(key, self._add_new_role) for key in photos or ()
                 ),
                 "request_key": UUID(self._add_key),
+                "expected_revision": self._add_revision,
+                "can_trim": bool(self.parts),
             }
             self.saving = True
             self.redoing_part = ADD_PANEL
             self.add_error = ""
             self._in_flight = [*self._in_flight, piece]
             generation = self._generation
-        text = NO_SESSION_TEXT if tenant_id is None else GENERIC_ERROR_TEXT
+        text = NO_SESSION_TEXT if tenant_id is None else parts_vm.ADD_FAILED_TEXT
         read, was_read = None, False
         try:
             if tenant_id is not None:
@@ -818,8 +849,15 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                     if was_read:
                         self._apply_add(read)
                     if self.panel_part == ADD_PANEL:
-                        self.add_error = text
+                        # a reason read again is said once, under the button
+                        if self.add_reason:
+                            self.add_error = ""
+                        elif not self.add_place:
+                            self.add_error = CLIP_MOVED_TEXT
+                        else:
+                            self.add_error = text
                 kept = here and self.panel_part == ADD_PANEL
+                said = self.add_error
                 abort = self._abort()  # the panel closed with a photo picked meanwhile
         finally:
             async with self:
@@ -838,7 +876,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         elif not here:
             return
         elif kept:
-            yield rx.call_script(focus_script(ADD_ERROR_ID))
+            yield rx.call_script(focus_script(ADD_ERROR_ID if said else ADD_WHY_ID))
         else:
             yield rx.toast.warning(text)
             yield rx.call_script(focus_script(DETAIL_TITLE_ID))

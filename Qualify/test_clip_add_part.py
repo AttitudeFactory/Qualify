@@ -13,7 +13,10 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_api.creative import clip_ai_part_actions as server
 from qualify_api.creative.fsm import APPROVED, DRAFTING
+from qualify_api.creative.local_cap import LocalDailyCapReached
+from qualify_api.creative.service import UnknownDraft
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
+from qualify_api.creative.video_pipeline.recipe import RecipeRefused
 
 from packages.api.tests.test_clip_ai_part_actions import _actions, _made_clip, _Snapshot
 from packages.api.tests.test_clip_ai_part_add import _plain_draft
@@ -34,13 +37,20 @@ from packages.api.tests.test_clip_ai_parts import (
 from packages.api.tests.test_clip_ai_parts_references_flow import _on_tracks, _ref
 from packages.api.tests.test_content_service import TENANT_ID, USER_ID
 
-from . import ai_block_vm, creative_provider
+from . import ai_block_vm, clip_editor_vm, creative_provider
 from . import clip_made_edit_state as made
 from . import clip_made_edit_view as view
 from . import clip_parts_wait_vm as vm
 from .clip_made_edit_state import ADD_PANEL, ClipMadeEditState
-from .creative_provider import ClipAddPart, ClipMadePart, ClipMadeParts, ClipPartFields
+from .creative_provider import (
+    ClipAddPart,
+    ClipAiPartRead,
+    ClipMadePart,
+    ClipMadeParts,
+    ClipPartFields,
+)
 from .creative_state import CreativeState
+from .final_video_card_state import NOT_FOUND_TEXT
 from .pending_state import PendingState
 
 __all__ = [  # fixtures used by name, or autouse
@@ -64,6 +74,14 @@ def _wire(monkeypatch: pytest.MonkeyPatch, world: World, previews: int = 10) -> 
     monkeypatch.setattr(creative_provider, "clip_part_photo_url", lambda _t, key: f"/r2media/{key}")
 
 
+def _revision(clip_id: UUID) -> int:
+    try:
+        read = _read(clip_id)
+    except Exception:  # noqa: BLE001 — a test with the server faked: nothing to read
+        return 1
+    return read.clip_revision if read is not None else 1
+
+
 def _read(clip_id: UUID) -> ClipAddPart | None:
     return creative_provider.clip_add_part_read(TENANT_ID, clip_id)
 
@@ -76,6 +94,8 @@ def _send(clip_id: UUID, position: int, **over: Any) -> str:
         "photo_keys": None,
         "photo_roles": (),
         "request_key": uuid4(),
+        "expected_revision": _revision(clip_id),
+        "can_trim": False,
     }
     asked.update(over)
     return creative_provider.clip_add_part(TENANT_ID, USER_ID, clip_id, **asked)
@@ -99,7 +119,7 @@ def test_a_clip_without_ai_parts_is_offered_one(monkeypatch: pytest.MonkeyPatch)
     _wire(monkeypatch, world)
     read = _read(plain)
     assert read is not None and read.reason == "" and not read.on_tracks
-    assert (read.blocks, read.room, read.only_left) == (2, 10, "")
+    assert (read.places, read.room, read.only_left) == ((("video", 1), ("video", 2)), 10, "")
     assert _send(plain, 1) == ""
     assert [s.kind for s in _brief_of(world, plain).media.segments] == ["video", "ai_part", "video"]
 
@@ -129,7 +149,7 @@ def test_not_offered_off_por_aprobar(monkeypatch: pytest.MonkeyPatch, state: str
     ("cap", "reason"),
     [
         ("blocks", server.ADD_TOO_MANY_BLOCKS_TEXT),
-        ("seconds", ai_block_vm.FULL_SECONDS_LINE),
+        ("seconds", ""),  # the 60 s are the screen's words: it hears of no room
         ("parts", server.ADD_MAX_PARTS_TEXT),
     ],
 )
@@ -151,6 +171,7 @@ def test_each_cap_says_its_reason(monkeypatch: pytest.MonkeyPatch, cap: str, rea
     _wire(monkeypatch, world)
     read = _read(clip_id)
     assert read is not None and read.reason == reason
+    assert (read.room == 0) is (cap == "seconds")
 
 
 def test_less_than_five_seconds_left_is_said(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -200,10 +221,10 @@ def test_the_same_key_twice_adds_one_part(monkeypatch: pytest.MonkeyPatch) -> No
     world = _world()
     made_clip, _ = _made_clip(world)
     _wire(monkeypatch, world)
-    key = uuid4()
-    assert _send(made_clip.clip_id, 0, request_key=key) == ""
+    asked = {"request_key": uuid4(), "expected_revision": _revision(made_clip.clip_id)}
+    assert _send(made_clip.clip_id, 0, **asked) == ""
     snap = _Snapshot(world)
-    assert _send(made_clip.clip_id, 0, request_key=key) == ""
+    assert _send(made_clip.clip_id, 0, **asked) == ""
     assert snap.same(world)
 
 
@@ -244,7 +265,8 @@ def _offer(**over: Any) -> ClipAddPart:
     read = ClipAddPart(
         reason="",
         on_tracks=False,
-        blocks=3,
+        clip_revision=1,
+        places=(("video", 1), ("ai_part", 1), ("photo", 3)),
         room=10,
         photos=((_PHOTO, "/r2media/a"),),
         chosen=(_PHOTO,),
@@ -320,6 +342,12 @@ def _opened() -> ClipMadeEditState:
     return state
 
 
+def _described() -> ClipMadeEditState:
+    state = _opened()
+    ClipMadeEditState.set_description.fn(state, "La arepa")
+    return state
+
+
 def test_offered_on_a_clip_without_parts_and_opening_spends_nothing(box: _Box) -> None:
     state = _loaded()
     assert state.add_offered and state.redo_rows == [] and state.panel_part == ""
@@ -331,8 +359,8 @@ def test_offered_on_a_clip_without_parts_and_opening_spends_nothing(box: _Box) -
     assert state.add_cost_line == "Usa 1 vista previa (te quedan 10) y 1 de tus 10 cambios de hoy."
     assert [(p["value"], p["label"]) for p in state.add_places] == [
         ("0", "Al principio"),
-        ("1", "Después de la parte 1"),
-        ("2", "Después de la parte 2"),
+        ("1", "Después del video 1"),
+        ("2", "Después de la parte con IA 1"),
         ("3", "Al final"),
     ]
 
@@ -343,6 +371,15 @@ def test_the_switch_off_reads_nothing_and_offers_nothing(
     monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH)
     state = _loaded()
     assert box.reads == 0 and not state.add_offered
+
+
+def test_a_photo_block_is_named_by_its_place(box: _Box) -> None:
+    box.offer = _offer(places=(("photo", 1), ("video", 2)))
+    assert [p["label"] for p in _opened().add_places] == [
+        "Al principio",
+        "Después de la foto 1",
+        "Al final",
+    ]
 
 
 def test_with_a_reason_the_button_does_not_open(box: _Box) -> None:
@@ -388,7 +425,7 @@ def test_a_double_tap_sends_one_and_untouched_photos_are_the_videos_own(box: _Bo
 
 def test_a_refusal_keeps_the_panel_and_what_was_typed_and_the_key(box: _Box) -> None:
     box.refusal = server.ADD_NEEDS_DESCRIPTION_TEXT
-    state = _opened()
+    state = _described()
     ClipMadeEditState.toggle_photo.fn(state, _PHOTO)
     state.selected = [_PHOTO, "new"]
     state.photos = [*state.photos, {"key": "new", "url": "", "label": "n"}]
@@ -396,6 +433,7 @@ def test_a_refusal_keeps_the_panel_and_what_was_typed_and_the_key(box: _Box) -> 
     ClipMadeEditState.add_nudge.fn(state, -1)
     events = _events(ClipMadeEditState.add, state)
     assert any(made.ADD_ERROR_ID in e for e in events)
+    assert state.add_place == "3"  # the same version: the place stays
     assert state.panel_part == ADD_PANEL and state.add_error == server.ADD_NEEDS_DESCRIPTION_TEXT
     assert (state.description, state.add_seconds, state.selected) == (
         "lo que escribí",
@@ -411,7 +449,7 @@ def test_a_refusal_keeps_the_panel_and_what_was_typed_and_the_key(box: _Box) -> 
 
 def test_a_refusal_of_a_clip_that_takes_none_now_closes_and_reads_the_detail(box: _Box) -> None:
     box.refusal = server.CLIP_BUSY_TEXT
-    state = _opened()
+    state = _described()
 
     def gone() -> None:
         box.offer = None
@@ -437,13 +475,16 @@ def test_cancel_gives_the_focus_back_to_the_button(box: _Box) -> None:
     assert made.ADD_BUTTON_ID in str(event)
 
 
-def test_one_panel_at_a_time(box: _Box) -> None:
+def test_one_panel_at_a_time_and_what_was_typed_stays(box: _Box) -> None:
     box.parts = ClipMadeParts((ClipMadePart(_PART, 1, ("redo",)),), (10, 30, ""))
-    state = _opened()
+    state = _loaded()
     _events(ClipMadeEditState.open_redo, state, _PART)
     assert state.panel_part == _PART
     _events(ClipMadeEditState.open_add, state)
     assert state.panel_part == ADD_PANEL
+    ClipMadeEditState.set_description.fn(state, "lo que escribí")
+    _events(ClipMadeEditState.open_redo, state, _PART)  # nothing: the text would be lost
+    assert state.panel_part == ADD_PANEL and state.description == "lo que escribí"
     ClipMadeEditState.open_edit.fn(state)
     assert not state.editing
 
@@ -454,6 +495,7 @@ def test_a_read_that_fails_on_opening_says_so(box: _Box) -> None:
     events = _events(ClipMadeEditState.open_add, state)
     assert state.panel_part == "" and state.redoing_part == ""
     assert any("toast" in e.lower() for e in events)
+    assert "agregar esta parte" in vm.ADD_FAILED_TEXT
 
 
 def test_no_preview_left_keeps_the_button_of_the_panel_off(box: _Box) -> None:
@@ -469,6 +511,214 @@ def test_the_section_is_on_the_detail_and_the_decision_waits_for_the_panel() -> 
 
     rendered = str(creative_pages._single_piece_detail().render())
     # the rendered tree escapes accents: the ASCII stretches of the plan's words
-    for words in (made.ADD_LABEL, "Solo se crea esta parte.", made.ADD_SUBMIT, "nde va?"):
+    for words in (vm.ADD_LABEL, "Solo se crea esta parte.", vm.ADD_SUBMIT, "nde va?"):
         assert words in rendered
+    for ids in ("q-made-add-minus-why", "q-made-add-plus-why", "q-made-add-only-left"):
+        assert ids in rendered
+    # the order: the list, «Recortar partes», «Agregar parte con IA»
+    assert rendered.index("q-made-redo-list-title") < rendered.index("q-made-trim-open")
+    assert rendered.index("q-made-trim-open") < rendered.index("q-made-add-open")
     assert str(view.redo_open()) in rendered
+
+
+# -- after the reviews ----------------------------------------------------------------------
+
+
+def test_why_the_button_is_off_in_order(box: _Box) -> None:
+    box.offer = _offer(previews=(0, 30, ""))
+    state = _opened()
+    assert state.add_submit_reason == state.add_cost_line  # before the description
+    box.offer = _offer()
+    state = _opened()
+    assert state.add_submit_reason == server.ADD_NEEDS_DESCRIPTION_TEXT
+    state.uploading = True
+    assert state.add_submit_reason == vm.UPLOAD_WAIT
+    state.uploading = False
+    ClipMadeEditState.set_description.fn(state, "La arepa")
+    assert state.add_submit_reason == ""
+    ClipMadeEditState.toggle_photo.fn(state, _PHOTO)
+    assert state.add_submit_reason == made.PHOTO_REQUIRED
+
+
+@pytest.mark.parametrize("touch", ["write", "photo"])
+def test_writing_or_choosing_a_photo_drops_the_old_refusal(box: _Box, touch: str) -> None:
+    box.refusal = server.CLIP_BUSY_TEXT
+    state = _described()
+    _events(ClipMadeEditState.add, state)
+    assert state.add_error == server.CLIP_BUSY_TEXT
+    if touch == "write":
+        ClipMadeEditState.set_description.fn(state, "Otra cosa")
+    else:
+        ClipMadeEditState.toggle_photo.fn(state, _PHOTO)
+    assert state.add_error == ""
+
+
+def test_a_reason_read_again_is_said_once(box: _Box) -> None:
+    box.refusal = server.ADD_MAX_PARTS_TEXT
+    state = _described()
+
+    def full() -> None:
+        box.offer = _offer(reason=server.ADD_MAX_PARTS_TEXT)
+
+    box.on_add = full
+    events = _events(ClipMadeEditState.add, state)
+    assert state.add_error == "" and state.add_submit_reason == server.ADD_MAX_PARTS_TEXT
+    assert any(made.ADD_WHY_ID in e for e in events)
+
+
+def test_after_the_clip_moved_the_place_is_chosen_again_and_then_it_goes_in(box: _Box) -> None:
+    box.refusal = server.CLIP_MOVED_TEXT
+    state = _described()
+    ClipMadeEditState.add_nudge.fn(state, -1)
+
+    def moved() -> None:
+        box.offer = _offer(clip_revision=2, places=(("video", 1), ("video", 2)))
+
+    box.on_add = moved
+    _events(ClipMadeEditState.add, state)
+    assert state.panel_part == ADD_PANEL and state.add_place == ""
+    assert state.add_error == server.CLIP_MOVED_TEXT
+    assert (state.description, state.add_seconds, state.selected) == ("La arepa", 4, [_PHOTO])
+    assert [p["value"] for p in state.add_places] == ["0", "1", "2"]
+    ClipMadeEditState.set_description.fn(state, "La arepa asada")  # the words stay
+    assert state.add_error == server.CLIP_MOVED_TEXT
+    box.on_add = None
+    box.refusal = ""
+    _events(ClipMadeEditState.add, state)  # no place: nothing sent
+    assert len(box.sent) == 1
+    ClipMadeEditState.set_add_place.fn(state, "1")
+    assert state.add_error == ""
+    _events(ClipMadeEditState.add, state)
+    first, second = box.sent
+    assert (first["expected_revision"], second["expected_revision"]) == (1, 2)
+    assert second["position"] == 1 and state.panel_part == ""
+
+
+def test_the_screen_sends_the_version_it_shows_to_the_real_server(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world()
+    made_clip, _ = _made_clip(world)
+    clip_id = made_clip.clip_id
+    _wire(monkeypatch, world)
+    seen = _read(clip_id)
+    assert seen is not None
+    clip = world.repo.drafts[clip_id]
+    world.repo.drafts[clip_id] = replace(clip, revision=clip.revision + 1)
+    snap = _Snapshot(world)
+    assert _send(clip_id, 4, expected_revision=seen.clip_revision) == server.CLIP_MOVED_TEXT
+    assert snap.same(world)
+    assert _send(clip_id, 4) == ""
+
+
+def test_the_blocks_are_named_as_the_other_two_tools_name_them(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world()
+    made_clip, _ = _made_clip(world)
+    _wire(monkeypatch, world)
+    read = _read(made_clip.clip_id)
+    assert read is not None
+    segments = _brief_of(world, made_clip.clip_id).media.segments
+    assert [kind for kind, _ in read.places].count("ai_part") == 2
+    assert [n for kind, n in read.places if kind == "ai_part"] == [1, 2]
+    for at, (kind, n) in enumerate(read.places):
+        if kind != "ai_part":
+            assert (kind, n) == ("photo" if segments[at].kind == "photo" else "video", at + 1)
+
+
+@pytest.mark.parametrize(("parts", "words"), [(True, "TRIM"), (False, "NEW")])
+def test_sixty_seconds_in_the_words_of_what_he_can_do(
+    box: _Box, monkeypatch: pytest.MonkeyPatch, parts: bool, words: str
+) -> None:
+    box.offer = _offer(room=0)
+    if parts:
+        monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", True)
+        monkeypatch.setattr(
+            made,
+            "clip_ai_parts_read",
+            lambda *_a: (ClipAiPartRead(_PART, 1, "to_review", 6.0, 0.0, 5.0, (1,)),),
+        )
+    state = _loaded()
+    expected = vm.ADD_FULL_TRIM_TEXT if words == "TRIM" else vm.ADD_FULL_TEXT
+    assert state.add_reason == expected != ai_block_vm.FULL_SECONDS_LINE
+
+
+def test_the_only_left_line_shows_only_at_that_length(box: _Box) -> None:
+    line = ai_block_vm.ONLY_LEFT_LINE.format(n=3)
+    box.offer = _offer(room=3, only_left=line)
+    state = _opened()
+    assert state.add_length["only_left"] == line
+    ClipMadeEditState.add_nudge.fn(state, -1)
+    assert state.add_length["only_left"] == "" and state.add_length["plus_reason"] == ""
+
+
+@pytest.mark.parametrize("seconds", [1, 3, 4])
+def test_the_note_of_a_short_part(box: _Box, seconds: int) -> None:
+    state = _opened()
+    state.add_seconds = seconds
+    note = state.add_length["short"]
+    if seconds < 4:
+        assert note == (
+            "Se crea de 4 s y, al aprobar tu video, usa 4 s de tu mes. "
+            f"En tu video se ven {seconds} s."
+        )
+    else:
+        assert note == ""
+
+
+def test_a_part_under_four_seconds_is_made_at_four_and_charges_one_preview(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _world()
+    made_clip, _ = _made_clip(world)
+    _wire(monkeypatch, world)
+    assert world.ledger is not None
+    charged = sum(c.price.videos for c in world.ledger.rows.values())
+    assert _send(made_clip.clip_id, 0, seconds=2) == ""
+    block = _brief_of(world, made_clip.clip_id).media.segments[0]
+    assert (block.start_s, block.end_s) == (0.0, 2.0)
+    new = next(d for d, (c, slot) in world.repo.parents.items() if slot == 3)
+    child = _brief_of(world, new).media
+    assert child.duration_seconds == 4 and child.part is not None and child.part.seconds == 2
+    assert sum(c.price.videos for c in world.ledger.rows.values()) == charged + 1
+
+
+@pytest.mark.parametrize(
+    ("code", "can_trim", "words"),
+    [
+        ("local_length_out_of_range", True, vm.ADD_FULL_TRIM_TEXT),
+        ("local_length_out_of_range", False, vm.ADD_FULL_TEXT),
+        ("another_rule", True, vm.ADD_FAILED_TEXT),
+    ],
+)
+def test_a_refused_recipe_is_said(
+    monkeypatch: pytest.MonkeyPatch, code: str, can_trim: bool, words: str
+) -> None:
+    def refuse(**_k: Any) -> None:
+        raise RecipeRefused([SimpleNamespace(code=code)])  # type: ignore[list-item]
+
+    monkeypatch.setattr(
+        creative_provider, "clip_ai_part_actions", lambda: SimpleNamespace(add_part=refuse)
+    )
+    assert _send(_CLIP, 0, expected_revision=1, can_trim=can_trim) == words
+
+
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (LocalDailyCapReached(used=10, cap=10), vm.ADD_CAP_TEXT.format(cap=10)),
+        (UnknownDraft("x"), NOT_FOUND_TEXT),
+        (RuntimeError("x"), vm.ADD_FAILED_TEXT),
+    ],
+)
+def test_each_failure_has_its_words(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, words: str
+) -> None:
+    def fail(**_k: Any) -> None:
+        raise error
+
+    monkeypatch.setattr(
+        creative_provider, "clip_ai_part_actions", lambda: SimpleNamespace(add_part=fail)
+    )
+    assert _send(_CLIP, 0, expected_revision=1) == words
