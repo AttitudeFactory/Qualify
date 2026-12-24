@@ -11,10 +11,10 @@ at all, not even a disabled one). A comment passes when ALL of these hold:
 - `channel` is `'comment'`. A DM-shaped input is refused with a reason that names the
   real blocker, not a generic "wrong channel".
 - The comment text is non-empty after stripping — nothing generates a reply to silence.
-- No LIVE draft exists for this comment (0080's `uq_reply_draft_live_message`; the gate
-  re-checks it so a rejection carries a reason instead of a raw `IntegrityError`).
-  Regeneration (`ReplyService.regenerate`) evaluates the gate with this condition off,
-  because it replaces the live draft itself.
+- No LIVE draft exists for this comment (0080's `uq_reply_draft_live_message`).
+  `ReplyService` evaluates the gate with this condition off: `generate_drafts` looks the
+  draft up itself, only for comments that pass and right before paying the model, and
+  `regenerate` replaces the live draft.
 - It has a signal that earns a public reply — either:
   - `sentiment_label == 'POS'` (QUA-22: "sólo con polaridad positiva") → route
     `sentiment`, the original thank-you reply; or

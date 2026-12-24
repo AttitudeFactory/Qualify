@@ -48,7 +48,7 @@ el orden, los tickets y las dependencias.
 | RL-16 | [m-25398474](https://project.larksuite.com/5h2wsx/issue/detail/25398474) | Tamaño del grupo de hilos según la medición | P2 | RL-15 |
 | RL-17 | [m-25398485](https://project.larksuite.com/5h2wsx/issue/detail/25398485) | Hilos aparte para las llamadas a proveedores | P2 | RL-16 |
 | RL-18 | [m-25398475](https://project.larksuite.com/5h2wsx/issue/detail/25398475) | Tiempo máximo por consulta en la app web | P2 | RL-15 |
-| RL-19 | [m-25398461](https://project.larksuite.com/5h2wsx/issue/detail/25398461) | Inventario de transacciones abiertas durante llamadas externas | P2 | — |
+| RL-19 | [m-25398461](https://project.larksuite.com/5h2wsx/issue/detail/25398461) | [Inventario de transacciones abiertas durante llamadas externas](inventario-transacciones-abiertas.md) | P2 | — |
 | RL-20 | [m-25398476](https://project.larksuite.com/5h2wsx/issue/detail/25398476) | Índice de mensajes recibidos, solo si EXPLAIN lo confirma | P2 | RL-15 |
 | RL-21 | [m-25398477](https://project.larksuite.com/5h2wsx/issue/detail/25398477) | Servir `/r2media` desde `api` y no desde Reflex | P2 | RL-08, RL-15 |
 | RL-22 | [m-25398481](https://project.larksuite.com/5h2wsx/issue/detail/25398481) | Crear pieza: revisar las 30 variables que se recalculan siempre | P2 | RL-15 |
@@ -86,7 +86,7 @@ el orden, los tickets y las dependencias.
 - `LISTEN/NOTIFY`, una cola nueva, un segundo worker de Reflex o reescribir las políticas RLS:
   no hay evidencia de que sean el cuello de botella.
 - `idle_in_transaction_session_timeout` en los workers que publican: soltaría el candado que
-  evita publicar dos veces (RL-19 hace antes el inventario).
+  evita publicar dos veces ([inventario de RL-19](inventario-transacciones-abiertas.md)).
 - Un runtime, proveedor o base de datos nuevos.
 
 ## Relacionado, no se duplica

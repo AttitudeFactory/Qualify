@@ -3,7 +3,7 @@
 # docker-compose.yml (v4, read 2026-10-13); the changes, and why:
 #
 # - Its OWN compose project (`qualify-langfuse`), apart from the app's docker-compose.yml,
-#   so `just down` (which drops the app's volumes) never touches the traces.
+#   so `just reset` (which drops the app's volumes) never touches the traces.
 # - Only two host ports, both bound to 127.0.0.1: the UI on 3100 (3000 is Reflex) and
 #   MinIO on 9190 (presigned media links for the browser). Postgres, ClickHouse and Redis
 #   publish nothing: the app already holds 5432 and 6379, and nothing outside this

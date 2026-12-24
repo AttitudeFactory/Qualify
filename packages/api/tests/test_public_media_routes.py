@@ -11,15 +11,25 @@ incidental detail worth a looser assertion.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import io
+import socket
+import threading
+import time
+from collections.abc import Iterator
 from uuid import UUID
 
+import httpx
 import pytest
+import redis
 from fastapi.testclient import TestClient
 from qualify_shared.objects.gate import ObjectGate, ObjectNotFound
+from redis.backoff import NoBackoff
 
 from qualify_api.http import public_media_routes
-from qualify_api.http.app import create_app
+from qualify_api.http.app import build_production_media_token_store, create_app
+from qualify_api.publishing import composition
 from qualify_api.publishing.media_token import MediaTokenStore
 
 TENANT = UUID("55555555-5555-4555-8555-555555555555")
@@ -227,10 +237,10 @@ def test_the_object_is_opened_off_the_event_loop(
     monkeypatch.setattr(public_media_routes.asyncio, "to_thread", recording)
     token = _issue_valid_token(token_store, store)
     assert client.get(f"/public/media/{token}").status_code == 200
-    assert offloaded == ["_open_unpurged"]
+    assert offloaded == ["_resolve_and_open"]
     offloaded.clear()
     assert client.head(f"/public/media/{token}").status_code == 200
-    assert offloaded == ["_open_unpurged"]
+    assert offloaded == ["_resolve_and_open"]
 
 
 # -- m-24820842: length, ranges and ranged reads (BytePlus fetching reference videos) -------
@@ -424,3 +434,198 @@ def test_keys_outside_a_piece_folder_never_ask_about_purges(
     token = _issue_valid_token(token_store, store)
     assert client.get(f"/public/media/{token}").status_code == 200
     assert purged_lookup == []
+
+
+# -- m-25398452: the Redis read leaves the event loop, has timeouts and fails as a 503 --------
+
+
+class SpyTokens:
+    """Records the thread of every `resolve`, can be slow (counting the loop's ticks
+    meanwhile) or fail."""
+
+    def __init__(
+        self, inner: MediaTokenStore, *, delay: float = 0.0, error: Exception | None = None
+    ) -> None:
+        self.inner = inner
+        self.delay = delay
+        self.error = error
+        self.threads: list[int] = []
+        self.ticks = 0
+        self.ticks_during_resolve = 0
+
+    def resolve(self, token: str):  # noqa: ANN201
+        self.threads.append(threading.get_ident())
+        before = self.ticks
+        time.sleep(self.delay)
+        self.ticks_during_resolve = self.ticks - before
+        if self.error is not None:
+            raise self.error
+        return self.inner.resolve(token)
+
+
+def _app_with(tokens: object, store: MemoryStore):  # noqa: ANN202
+    app = create_app(configure_production=False)
+    app.dependency_overrides[public_media_routes.get_media_token_store] = lambda: tokens
+    app.dependency_overrides[public_media_routes.get_public_media_gate] = lambda: ObjectGate(store)
+    return app
+
+
+async def _send(app, method: str, url: str, headers: dict[str, str] | None = None):  # noqa: ANN001, ANN202
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        return await client.request(method, url, headers=headers)
+
+
+REQUEST_KINDS = [
+    ("GET", "", {}),
+    ("GET", "", {"Range": "bytes=0-3"}),
+    ("HEAD", "", {}),
+    ("GET", "?download=1", {}),
+    ("GET", "", {"Range": "bytes=0-1,5-9"}),
+]
+
+
+@pytest.mark.parametrize(("method", "query", "headers"), REQUEST_KINDS)
+def test_the_token_is_resolved_once_and_off_the_event_loop(
+    method: str, query: str, headers: dict[str, str]
+) -> None:
+    inner, store = MediaTokenStore(FakeRedis()), MemoryStore()
+    tokens = SpyTokens(inner)
+    token = _issue_valid_token(inner, store)
+
+    async def scenario() -> None:
+        response = await _send(
+            _app_with(tokens, store), method, f"/public/media/{token}{query}", headers
+        )
+        assert response.status_code in (200, 206)
+        assert len(tokens.threads) == 1
+        assert tokens.threads[0] != threading.get_ident()
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_redis_does_not_stall_the_event_loop() -> None:
+    inner, store = MediaTokenStore(FakeRedis()), MemoryStore()
+    tokens = SpyTokens(inner, delay=0.3)
+    token = _issue_valid_token(inner, store)
+
+    async def ticker() -> None:
+        while True:
+            await asyncio.sleep(0.01)
+            tokens.ticks += 1
+
+    async def scenario() -> None:
+        ticking = asyncio.create_task(ticker())
+        try:
+            response = await _send(_app_with(tokens, store), "GET", f"/public/media/{token}")
+        finally:
+            ticking.cancel()
+        assert response.status_code == 200
+
+    asyncio.run(scenario())
+    assert tokens.ticks_during_resolve >= 5
+
+
+def _assert_unavailable(response: httpx.Response) -> None:
+    assert response.status_code == 503
+    assert response.json() == {"detail": "temporarily unavailable"}
+    assert response.headers["retry-after"] == "5"
+    assert response.headers["cache-control"] == "no-store"
+
+
+@pytest.mark.parametrize(
+    "error_type", [redis.exceptions.TimeoutError, redis.exceptions.ConnectionError, OSError]
+)
+def test_a_redis_failure_is_a_503_that_logs_only_the_class(
+    error_type: type[Exception], caplog: pytest.LogCaptureFixture
+) -> None:
+    inner, store = MediaTokenStore(FakeRedis()), MemoryStore()
+    token = _issue_valid_token(inner, store)
+    tokens = SpyTokens(inner, error=error_type(f"secret {token} t/{TENANT}/media"))
+
+    response = asyncio.run(_send(_app_with(tokens, store), "GET", f"/public/media/{token}"))
+
+    _assert_unavailable(response)
+    records = [r for r in caplog.records if not r.name.startswith("httpx")]
+    assert [r.levelname for r in records] == ["WARNING"]
+    assert error_type.__name__ in records[0].getMessage()
+    assert records[0].exc_info is None
+    assert token not in records[0].getMessage() and str(TENANT) not in records[0].getMessage()
+
+
+def test_an_r2_oserror_is_not_turned_into_a_503() -> None:
+    class BrokenStore(MemoryStore):
+        def open(self, key: str) -> io.BytesIO:
+            raise OSError("r2")
+
+    inner, store = MediaTokenStore(FakeRedis()), BrokenStore()
+    token = _issue_valid_token(inner, store)
+
+    with pytest.raises(OSError, match="r2"):
+        asyncio.run(_send(_app_with(inner, store), "GET", f"/public/media/{token}"))
+
+
+@pytest.fixture
+def fresh_factories() -> Iterator[None]:
+    composition.production_media_token_store.cache_clear()
+    composition.public_media_token_store.cache_clear()
+    yield
+    composition.production_media_token_store.cache_clear()
+    composition.public_media_token_store.cache_clear()
+
+
+def test_the_public_route_has_its_own_redis_client_with_timeouts(fresh_factories: None) -> None:
+    public = build_production_media_token_store()
+    publishing = composition.production_media_token_store()
+
+    assert public is composition.public_media_token_store()
+    pool = public._redis.connection_pool  # noqa: SLF001
+    assert pool.connection_kwargs["socket_connect_timeout"] == 2
+    assert pool.connection_kwargs["socket_timeout"] == 2
+    retry = pool.make_connection().retry
+    assert retry.get_retries() == 1
+    assert isinstance(retry._backoff, NoBackoff)  # noqa: SLF001
+    untouched = publishing._redis.connection_pool.connection_kwargs  # noqa: SLF001
+    assert not {"socket_timeout", "socket_connect_timeout", "retry"} & set(untouched)
+    assert public._ttl == publishing._ttl  # noqa: SLF001
+
+
+@pytest.fixture
+def silent_redis(monkeypatch: pytest.MonkeyPatch, fresh_factories: None) -> Iterator[None]:
+    """A TCP server that accepts and never answers. It hangs up after 5 s, so a client
+    without timeouts fails the test instead of hanging it."""
+    server = socket.create_server(("127.0.0.1", 0))
+    accepted: list[socket.socket] = []
+    done = threading.Event()
+
+    def accept() -> None:
+        with contextlib.suppress(OSError):
+            while True:
+                connection = server.accept()[0]
+                accepted.append(connection)
+                threading.Thread(
+                    target=lambda c=connection: (done.wait(5), c.close()), daemon=True
+                ).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    monkeypatch.setenv("QUALIFY_REDIS_URL", f"redis://127.0.0.1:{server.getsockname()[1]}/0")
+    monkeypatch.setattr(composition, "PUBLIC_MEDIA_REDIS_TIMEOUT_SECONDS", 0.2, raising=False)
+    yield
+    done.set()
+    server.close()
+
+
+def test_a_redis_that_never_answers_is_a_503(silent_redis: None) -> None:
+    app = create_app(configure_production=False)
+    app.dependency_overrides[public_media_routes.get_media_token_store] = (
+        build_production_media_token_store
+    )
+    app.dependency_overrides[public_media_routes.get_public_media_gate] = lambda: ObjectGate(
+        MemoryStore()
+    )
+    started = time.monotonic()
+
+    response = asyncio.run(_send(app, "GET", "/public/media/any-token"))
+
+    _assert_unavailable(response)
+    assert time.monotonic() - started < 3

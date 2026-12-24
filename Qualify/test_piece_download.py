@@ -4,16 +4,25 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import threading
 from typing import Any
 from uuid import uuid4
 
 import pytest
+import redis
 import reflex as rx
 
 from . import creative_provider
 from . import piece_download as pd
 from .creative_state import CreativeState
 from .creative_vm import build_draft_vm
+from .test_r2_media import (
+    _assert_only_the_class_was_logged,
+    _assert_unavailable,
+    _send,
+    _send_while_ticking,
+    _SpyTokens,
+)
 
 
 class FakeRedis:
@@ -77,6 +86,60 @@ def test_the_route_serves_the_zip_or_one_404(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(creative_provider, "piece_archive", boom)
     assert asyncio.run(pd.piece_download(token)).status_code == 404
+
+
+def _minted(monkeypatch: pytest.MonkeyPatch, **spy: Any) -> tuple[_SpyTokens, str, str, Any]:
+    """A token for one piece, behind a spy store, and an archive that always exists."""
+    inner = pd.PieceTokenStore(FakeRedis())
+    tenant = uuid4()
+    token = inner.issue(tenant_id=tenant, draft_id=uuid4())
+    tokens = _SpyTokens(inner, **spy)
+    monkeypatch.setattr(pd, "_store", lambda: tokens)
+    monkeypatch.setattr(creative_provider, "piece_archive", lambda t, d: ("a.zip", b"PK"))
+    return tokens, f"{pd.DOWNLOAD_ROUTE}/{token}", token, tenant
+
+
+def test_the_token_is_resolved_once_and_off_the_event_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    tokens, path, _token, _tenant = _minted(monkeypatch)
+
+    async def scenario() -> None:
+        assert (await _send(pd.router, "GET", path)).status_code == 200
+        assert len(tokens.threads) == 1
+        assert tokens.threads[0] != threading.get_ident()
+
+    asyncio.run(scenario())
+
+
+def test_a_slow_redis_does_not_stall_the_event_loop(monkeypatch: pytest.MonkeyPatch) -> None:
+    tokens, path, _token, _tenant = _minted(monkeypatch, delay=0.3)
+    assert _send_while_ticking(tokens, pd.router, path).status_code == 200
+    assert tokens.ticks_during_resolve >= 5
+
+
+@pytest.mark.parametrize(
+    "error_type", [redis.exceptions.TimeoutError, redis.exceptions.ConnectionError]
+)
+def test_a_redis_failure_is_a_503_that_logs_only_the_class(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, error_type: type
+) -> None:
+    tokens, path, token, tenant = _minted(monkeypatch)
+    tokens.error = error_type(f"secret {token} {tenant}")
+    _assert_unavailable(asyncio.run(_send(pd.router, "GET", path)))
+    _assert_only_the_class_was_logged(caplog, error_type, token, tenant)
+
+
+def test_a_redis_error_from_the_archive_is_still_the_404(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _tokens, path, _token, _tenant = _minted(monkeypatch)
+
+    def boom(t: Any, d: Any) -> None:
+        raise redis.exceptions.ConnectionError("redis")
+
+    monkeypatch.setattr(creative_provider, "piece_archive", boom)
+    assert asyncio.run(_send(pd.router, "GET", path)).status_code == 404
 
 
 def _vm(status: str) -> Any:

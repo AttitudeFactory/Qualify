@@ -43,8 +43,19 @@ def test_local_coverage_uses_sysmon_like_ci() -> None:
     assert "COVERAGE_CORE=sysmon" in _recipe("ci-test")
 
 
-def test_down_also_removes_the_on_demand_render() -> None:
-    assert "--profile render down" in _recipe("down")
+def test_down_stops_everything_and_keeps_the_data() -> None:
+    body = _recipe("down")
+    assert body.split() == ["docker", "compose", "--profile", "render", "stop"]
+
+
+def test_reset_runs_the_confirming_script() -> None:
+    assert "dev/local-reset.py" in _recipe("reset")
+
+
+def test_only_langfuse_reset_drops_volumes_from_the_justfile() -> None:
+    recipes = re.findall(r"^([a-z][\w-]*)[^:=\n]*:(?!=).*\n((?:[ \t]+.*\n)+)", JUSTFILE, re.M)
+    dropping = [name for name, body in recipes if re.search(r"down .*(-v\b|--volumes)", body)]
+    assert dropping == ["langfuse-reset"]
 
 
 def test_render_starts_only_from_its_own_recipe() -> None:

@@ -144,8 +144,7 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Own cache scope: ci/docker-deploy builds amd64 into `deploy`, so its layers never
-      # match these arm64 ones.
+      # Only this workflow reads or writes this scope: images.yml builds amd64, with no cache.
       - name: Build and push qualify-app
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:

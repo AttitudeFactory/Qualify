@@ -15,7 +15,7 @@ the author's self-review, or the user's authorization to publish or merge.
   fresh context. The author never runs this on their own diff. If no independent executor is
   available, say so explicitly — do not silently downgrade to a self-review.
 - **Read-only:** no edits to any file **inside the repo**, no commits, no branch or DB
-  operations that mutate state (never `just test-db-reset`, `just down -v`, `just migrate`).
+  operations that mutate state (never `just test-db-reset`, `just reset`, `just migrate`).
   Scratch space OUTSIDE the repo (a temp dir for a `git archive` extraction, the report
   itself) is fine and sometimes necessary — see step 2. **Never** run worker or
   spend-money recipes (`*-tick`, `*-worker`, `just eval-*`, `refresh-referentes`,
