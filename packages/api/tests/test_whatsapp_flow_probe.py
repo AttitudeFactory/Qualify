@@ -104,7 +104,7 @@ def test_probe_answers_the_whole_flow_and_redacts(server: flow_probe.ProbeServer
     assert _exchange(server, {"version": "3.0", "action": "ping"}) == {"data": {"status": "active"}}
     assert _exchange(server, {**base, "action": "INIT"})["screen"] == "PRODUCTS"
     step = {**base, "action": "data_exchange", "screen": "PRODUCTS"}
-    confirm = _exchange(server, {**step, "data": {"product": "jugo_prueba", "name": "Ana"}})
+    confirm = _exchange(server, {**step, "data": {"product": "jugo_prueba", "name": "Ana Paz"}})
     assert confirm["screen"] == "CONFIRM"
     done = _exchange(server, {**step, "screen": "CONFIRM", "data": confirm["data"]})
     assert done["screen"] == "SUCCESS"
@@ -115,7 +115,8 @@ def test_probe_answers_the_whole_flow_and_redacts(server: flow_probe.ProbeServer
 
     captures = [p.read_text(encoding="utf-8") for p in sorted(server.out.glob("*.json"))]
     assert len(captures) == 5
-    assert all("secret-token" not in text and "Ana" not in text for text in captures)
+    # The space matters: captures keep the encrypted base64, where a bare "Ana" can show up by chance.
+    assert all("secret-token" not in text and "Ana Paz" not in text for text in captures)
     assert json.loads(captures[2])["request"]["data"]["product"] == "jugo_prueba"
     assert json.loads(captures[2])["key"] == "current"
 
