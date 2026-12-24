@@ -97,7 +97,14 @@ def test_only_a_local_server_is_touched(
         module.require_local(dsn)
 
 
-@pytest.mark.parametrize("script", ["dev/worktree_db.py", "dev/local-app.py", "testing/testdb.py"])
+@pytest.mark.parametrize(
+    "script",
+    [
+        "dev/worktree_db.py",
+        "dev/local-app.py",
+        "testing/testdb.py",
+    ],
+)
 def test_what_runs_outside_the_venv_loads_on_the_old_system_python(script: str) -> None:
     ast.parse((ROOT / script).read_text(encoding="utf-8"), feature_version=(3, 9))
 
@@ -343,3 +350,118 @@ def test_the_recipes_go_through_the_script() -> None:
     ]:
         body = justfile.split(f"\n{recipe}\n", 1)[1].split("\n\n", 1)[0] + "\n"
         assert command in body, recipe
+
+
+# -- Redis (m-25398483): a fake server, so no test depends on how many databases it has ------
+
+
+class FakeRedis:
+    def __init__(self, databases: int = 128, busy: tuple[int, ...] = ()) -> None:
+        self.databases, self.busy = databases, busy
+
+    def config_get(self, name: str) -> dict[str, str]:
+        return {name: str(self.databases)}
+
+    def info(self, section: str) -> dict[str, dict]:
+        return {f"db{number}": {"keys": 1} for number in self.busy}
+
+
+def _registry(
+    module: ModuleType,
+    monkeypatch: pytest.MonkeyPatch,
+    server: FakeRedis,
+    comments: dict[str, dict],
+) -> None:
+    monkeypatch.delenv("QUALIFY_REDIS_URL", raising=False)
+    monkeypatch.delenv("QUALIFY_LOCAL_REDIS_URL", raising=False)
+    monkeypatch.setattr(module, "_redis", lambda number=0: server)
+    monkeypatch.setattr(module, "_worktree_comments", lambda _: comments)
+    monkeypatch.setattr(
+        module, "_annotate", lambda _, name, **changes: comments[name].update(changes)
+    )
+
+
+def test_each_worktree_gets_a_redis_number_that_nobody_has_nor_holds_keys(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    comments: dict[str, dict] = {"one": {"redis": 16}, "two": {}, "three": {}}
+    _registry(module, monkeypatch, FakeRedis(busy=(0, 15, 17)), comments)
+
+    assert module._redis_for_command(None, "two") == "redis://localhost:6379/18"
+    assert module._redis_for_command(None, "three") == "redis://localhost:6379/19"
+    # Its own number stays, keys or not.
+    assert module._redis_for_command(None, "one") == "redis://localhost:6379/16"
+    assert comments["two"] == {"redis": 18}
+
+
+def test_no_free_redis_number_points_to_the_cleanup(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    comments: dict[str, dict] = {"one": {"redis": 16}, "two": {}}
+    _registry(module, monkeypatch, FakeRedis(databases=17), comments)
+
+    with pytest.raises(module.Refusal, match="just limpiar-bases"):
+        module._redis_for_command(None, "two")
+
+
+def test_a_redis_with_16_databases_warns_and_keeps_db_0(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    comments: dict[str, dict] = {"one": {}}
+    _registry(module, monkeypatch, FakeRedis(databases=16), comments)
+
+    assert module._redis_for_command(None, "one") == "redis://localhost:6379/0"
+    assert comments == {"one": {}}
+    printed = capfd.readouterr().out
+    assert "Redis todavía no tiene una base para cada worktree" in printed
+    assert str(module.main_checkout()) in printed
+
+
+def test_a_redis_url_of_the_shell_wins(module: ModuleType, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUALIFY_REDIS_URL", "")
+    monkeypatch.setattr(module, "_redis", lambda number=0: pytest.fail("Redis was touched"))
+
+    assert module._redis_for_command(None, "one") is None
+
+
+@pytest.mark.parametrize(
+    "url", ["redis://cache.example.com:6379", "rediss://localhost:6379", "unix:///tmp/r.sock"]
+)
+def test_only_a_local_redis_is_touched(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv("QUALIFY_LOCAL_REDIS_URL", url)
+
+    with pytest.raises(module.Refusal):
+        module.redis_url(16)
+
+
+def test_a_redis_that_is_off_names_the_main_checkout(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("QUALIFY_LOCAL_REDIS_URL", "redis://localhost:1")
+
+    with pytest.raises(module.Refusal) as refusal:
+        module._redis()
+
+    assert f"en la carpeta principal: {module.main_checkout()}" in str(refusal.value)
+    assert "redis://" not in str(refusal.value)
+
+
+def test_writing_the_comment_keeps_the_other_keys(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    stored = {"worktree": "/w", "redis": 16, "pending": {}}
+    written: list[dict] = []
+    monkeypatch.setattr(module, "_read_comment", lambda *_: dict(stored))
+    monkeypatch.setattr(module, "_comment", lambda _, __, content: written.append(content))
+
+    module._annotate(None, "x", used="now", pending=None)
+
+    assert written == [{"worktree": "/w", "redis": 16, "used": "now"}]
+
+
+def test_the_local_compose_gives_every_worktree_a_redis_database() -> None:
+    compose = (ROOT / "docker-compose.yml").read_text(encoding="utf-8")
+
+    assert '["redis-server", "--databases", "128"]' in compose

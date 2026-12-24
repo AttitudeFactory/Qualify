@@ -3,9 +3,10 @@
 
 The main checkout stays on `qualify`. A worktree gets `qualify_wt_<folder>_<hash>`, copied
 from `qualify_template` (built with main's code) and migrated with the branch's. `just app`,
-`migrate`, `seed`, `migrate-down` and `worktree-db` go through here.
-Standard library only at import time, Python 3.9 included: psycopg and alembic load inside
-the venv's python.
+`migrate`, `seed`, `migrate-down` and `worktree-db` go through here. A worktree that runs
+something also gets a Redis database of its own, noted in its database's comment (m-25398483).
+Standard library only at import time, Python 3.9 included: psycopg, redis and alembic load
+inside the venv's python.
 """
 
 from __future__ import annotations
@@ -23,6 +24,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -33,6 +35,10 @@ PREFIX_VAR = "QUALIFY_LOCAL_DB_PREFIX"
 LOCAL_HOSTS = ("localhost", "127.0.0.1", "::1")
 #: 63 is Postgres's limit, and it cuts a longer name without saying so: keep room for `_new`.
 MAX_NAME = 63 - len("_new")
+REDIS_VAR = "QUALIFY_REDIS_URL"  # what the code reads
+REDIS_SERVER_VAR = "QUALIFY_LOCAL_REDIS_URL"  # the server of these recipes (tests)
+#: Below it: 0 the main checkout, 1-14 the pytest workers, 15 the tests.
+FIRST_WORKTREE_REDIS = 16
 #: The DSNs each step opens. A command of the developer's (or the app) may open any.
 NEEDS = {
     "migrate": ("QUALIFY_MIGRATION_DSN",),
@@ -260,6 +266,91 @@ def _read_comment(connection: Any, name: str) -> dict:
     return content if isinstance(content, dict) else {}
 
 
+def _annotate(connection: Any, name: str, **changes: object) -> None:
+    """Every write of a comment: the other keys stay. None removes one."""
+    content = {**_read_comment(connection, name), **changes}
+    _comment(connection, name, {key: value for key, value in content.items() if value is not None})
+
+
+# -- Redis --------------------------------------------------------------------------------
+
+
+def redis_url(number: int) -> str:
+    server = urlsplit(os.environ.get(REDIS_SERVER_VAR) or "redis://localhost:6379")
+    if server.scheme != "redis" or server.hostname not in LOCAL_HOSTS:
+        raise Refusal("Solo trabajo con un Redis de esta máquina.")
+    return f"redis://{server.netloc}/{number}"
+
+
+def _redis(number: int = 0) -> Any:
+    """A client of one database, already answering."""
+    import redis
+
+    client = redis.Redis.from_url(
+        redis_url(number), socket_connect_timeout=5, socket_timeout=5, decode_responses=True
+    )
+    try:
+        client.ping()
+    except redis.RedisError as error:
+        raise Refusal(
+            "No pude conectar con Redis. Enciéndelo con `just up` en la carpeta principal: "
+            f"{main_checkout()}\n{_without_dsns(error)}"
+        ) from None
+    return client
+
+
+def _redis_databases(client: Any) -> int:
+    return int(client.config_get("databases")["databases"])
+
+
+def _redis_keys(client: Any) -> dict[int, int]:
+    """Database number -> how many keys, only those that hold some."""
+    return {int(name[2:]): stats["keys"] for name, stats in client.info("keyspace").items()}
+
+
+def redis_number(comment: Mapping[str, Any]) -> int | None:
+    value = comment.get("redis")
+    return value if type(value) is int and value >= FIRST_WORKTREE_REDIS else None
+
+
+def _worktree_comments(connection: Any) -> dict[str, dict]:
+    query = "SELECT datname FROM pg_database WHERE starts_with(datname, %s)"
+    rows = connection.execute(query, [f"{_prefix()}_wt_"]).fetchall()
+    return {row[0]: _read_comment(connection, row[0]) for row in rows}
+
+
+def _redis_for_command(connection: Any, name: str) -> str | None:
+    """The Redis of a worktree about to run something. None: the shell already chose one.
+
+    Call it under the server lock: the comments are the registry of who has which number.
+    """
+    if REDIS_VAR in os.environ:
+        return None
+    client = _redis()
+    databases = _redis_databases(client)
+    if databases <= FIRST_WORKTREE_REDIS:
+        say(
+            "Redis todavía no tiene una base para cada worktree: este usa la misma que la "
+            "carpeta principal. Para separarlas, corre `just up` en la carpeta principal con "
+            f"`main` al día: {main_checkout()}"
+        )
+        return redis_url(0)
+    comments = _worktree_comments(connection)
+    number = redis_number(comments.get(name, {}))
+    if number is None or number >= databases:
+        # One with keys may belong to somebody: it is skipped, never emptied.
+        taken = {redis_number(comment) for comment in comments.values()} | set(_redis_keys(client))
+        free = (n for n in range(FIRST_WORKTREE_REDIS, databases) if n not in taken)
+        number = next(free, None)
+        if number is None:
+            raise Refusal(
+                "No quedan bases de Redis libres para este worktree. Mira qué se puede borrar "
+                "con `just limpiar-bases`."
+            )
+        _annotate(connection, name, redis=number)
+    return redis_url(number)
+
+
 def _build(
     connection: Any, name: str, fill: Callable[[str], None], template: str | None = None
 ) -> None:
@@ -342,7 +433,7 @@ def _current_template(connection: Any, main: Path) -> str | None:
     def fill(database: str) -> None:
         _run(main, database, STEPS["migrate"])
         _run(main, database, STEPS["seed"])
-        _comment(connection, database, {"hashes": hashes})
+        _annotate(connection, database, hashes=hashes, pending=None)
 
     # Closed to connections except while building it: Postgres cannot copy a database in use.
     closed = "ALTER DATABASE {} ALLOW_CONNECTIONS false"
@@ -369,7 +460,7 @@ def _current_template(connection: Any, main: Path) -> str | None:
         _build(connection, name, fill)
     elif upgrade:
         say("Poniendo al día la plantilla con main...")
-        _comment(connection, name, {"hashes": stored, "pending": hashes})
+        _annotate(connection, name, hashes=stored, pending=hashes)
         _sql(connection, "ALTER DATABASE {} ALLOW_CONNECTIONS true", name)
         try:
             fill(name)
@@ -392,7 +483,7 @@ def _create(connection: Any, name: str) -> None:
         _run(ROOT, database, STEPS["migrate"])
         if not template:
             _run(ROOT, database, STEPS["seed"])
-        _comment(connection, database, {"worktree": str(ROOT), "hashes": _hashes(ROOT)})
+        _annotate(connection, database, worktree=str(ROOT), hashes=_hashes(ROOT))
 
     _build(connection, name, fill, template)
 
@@ -429,7 +520,7 @@ def _upgrade(connection: Any, name: str) -> None:
             "Para conservar sus datos, vuelve a la rama anterior.\n"
             "Para recrearla (se pierden sus datos): `just worktree-db --recrear`"
         )
-    _comment(connection, name, {"worktree": str(ROOT), "hashes": stored, "pending": current})
+    _annotate(connection, name, worktree=str(ROOT), hashes=stored, pending=current)
     try:
         _run(ROOT, name, STEPS["migrate"])
     except Refusal as refusal:
@@ -437,11 +528,11 @@ def _upgrade(connection: Any, name: str) -> None:
             f"{refusal}\nCorrige el error y repite el comando. Si editaste una migración que ya "
             "estaba aplicada, recrea la base (se pierden sus datos): `just worktree-db --recrear`"
         ) from None
-    _comment(connection, name, {"worktree": str(ROOT), "hashes": current})
+    _annotate(connection, name, worktree=str(ROOT), hashes=current, pending=None)
 
 
 def _drop_own(connection: Any, name: str) -> None:
-    """The only drop of a finished database: this worktree's own, never forced."""
+    """`--recrear`: this worktree's own database, never forced."""
     from psycopg import errors
 
     if not (name.startswith(f"{_prefix()}_wt_") and name == database_name()):
@@ -455,14 +546,27 @@ def _drop_own(connection: Any, name: str) -> None:
         ) from None
 
 
-def ensure(recreate: bool = False) -> str:
-    """This worktree's database, created or upgraded. Never recreated unless asked."""
+def ensure(recreate: bool = False, running: bool = False) -> tuple[str, str | None]:
+    """This worktree's database, created or upgraded, and, when something is about to run on
+    it (`running`), its Redis URL. Never recreated unless asked."""
     name = database_name()
     with _server_lock() as connection:
+        if running and REDIS_VAR not in os.environ:
+            _redis()  # off: say so before any slow work
         dropped = recreate and _exists(connection, name)
+        number = None
         if dropped:
+            number = redis_number(_read_comment(connection, name))
+            # Answering before anything is dropped.
+            client = None if number is None else _redis()
+            if client and number >= _redis_databases(client):
+                client = None  # this server does not have it: nothing to empty
             _drop_own(connection, name)
-            say(f"Borré la base {name} con sus datos. La creo de nuevo.")
+            emptied = ""
+            if client:
+                _redis(number).flushdb()
+                emptied = f" y vacié su Redis (número {number})"
+            say(f"Borré la base {name} con sus datos{emptied}. La creo de nuevo.")
         if _exists(connection, name):
             _upgrade(connection, name)
         else:
@@ -478,8 +582,11 @@ def ensure(recreate: bool = False) -> str:
                         raise Refusal(f"{error}\n{lost}") from None
                     say(lost)
                 raise
+        used = datetime.now().isoformat(timespec="seconds")
+        _annotate(connection, name, used=used, **({} if number is None else {"redis": number}))
+        url = _redis_for_command(connection, name) if running else None
     say(f"Base de este worktree lista, con las migraciones al día: {name}")
-    return name
+    return name, url
 
 
 # -- the recipes --------------------------------------------------------------------------
@@ -520,7 +627,9 @@ def _migrate_down(shell: bool) -> int:
 def _worktree_db(args: list[str], argv: list[str], shell: bool, in_venv: bool) -> int:
     command = args[1:] if args[:1] == ["--"] else []
     recreate = args == ["--recrear"]
-    if args and not (command or recreate):
+    # `just app`'s own: prepare for running and leave the Redis URL in this file.
+    url_file = args[1] if len(args) == 2 and args[0] == "--redis-a" else None
+    if args and not (command or recreate or url_file):
         raise Refusal("Uso: just worktree-db [--recrear | -- <comando>]")
     if not is_worktree():
         say("Esta es la carpeta principal: usa la base `qualify`. No hice nada.")
@@ -537,10 +646,13 @@ def _worktree_db(args: list[str], argv: list[str], shell: bool, in_venv: bool) -
         return 1 if recreate else 0
     if not in_venv:
         return _enter_venv(argv)
-    name = ensure(recreate)
+    name, url = ensure(recreate, running=bool(command or url_file))
+    if url_file:
+        Path(url_file).write_text(url or "", encoding="utf-8")
     if not command:
         return 0
-    return _replace(command, _command_env(dsns(name)))
+    redis = {REDIS_VAR: url} if url else {}
+    return _replace(command, _command_env({**dsns(name), **redis}))
 
 
 def _dispatch(argv: list[str], in_venv: bool) -> int:
@@ -559,7 +671,7 @@ def _dispatch(argv: list[str], in_venv: bool) -> int:
         return _replace([venv_tool("python"), *STEPS[command]], _branch_env())
     if not in_venv:
         return _enter_venv(argv)
-    name = ensure()
+    name, _ = ensure()
     if command == "seed":
         _run(ROOT, name, STEPS["seed"])
         say(f"Datos de ejemplo cargados en {name}.")
@@ -579,23 +691,37 @@ def _interrupt_once() -> None:
         signal.signal(getattr(signal, name), stop)
 
 
-def main(argv: list[str]) -> int:
-    in_venv = argv[:1] == ["--in-venv"]
+def reported(action: Callable[[], int]) -> int:
+    """Run a recipe: what stops it becomes a message, without any connection string."""
     try:
-        if in_venv:
-            _interrupt_once()
-        return _dispatch(argv[1:] if in_venv else argv, in_venv)
+        return action()
     except Refusal as refusal:
         say(str(refusal))
         return 1
     except KeyboardInterrupt:
         return 130
     except Exception as error:
-        psycopg = sys.modules.get("psycopg")
-        if not (psycopg and isinstance(error, psycopg.Error)):
-            raise
-        say(f"Postgres devolvió un error ({type(error).__name__}): {_without_dsns(error)}")
-        return 1
+        for module, base, label in (
+            ("psycopg", "Error", "Postgres"),
+            ("redis", "RedisError", "Redis"),
+        ):
+            library = sys.modules.get(module)
+            if library and isinstance(error, getattr(library, base)):
+                detail = _without_dsns(error)
+                say(f"{label} devolvió un error ({type(error).__name__}): {detail}")
+                return 1
+        raise
+
+
+def main(argv: list[str]) -> int:
+    in_venv = argv[:1] == ["--in-venv"]
+
+    def action() -> int:
+        if in_venv:
+            _interrupt_once()
+        return _dispatch(argv[1:] if in_venv else argv, in_venv)
+
+    return reported(action)
 
 
 if __name__ == "__main__":

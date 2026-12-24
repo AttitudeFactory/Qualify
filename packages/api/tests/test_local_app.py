@@ -67,6 +67,9 @@ if "worktree-db" in sys.argv:
     if hanging:
         open(hanging, "w").close()
         time.sleep(60)
+    if os.environ.get("FAKE_REDIS_URL") and "--redis-a" in sys.argv:
+        with open(sys.argv[sys.argv.index("--redis-a") + 1], "w") as out:
+            out.write(os.environ["FAKE_REDIS_URL"])
     sys.exit(int(os.environ.get("FAKE_ENSURE_EXIT", "0")))
 waiting = os.environ.get("FAKE_DB_WAIT")
 if waiting:
@@ -447,6 +450,33 @@ def test_a_worktree_uses_the_main_checkout_venv_and_compose_project(  # noqa: AN
     call = (tmp_path / "docker.log").read_text(encoding="utf-8").splitlines()[0]
     assert json.loads(call)[1] == "qualify"
     assert not (worktree / ".venv").exists()
+
+
+@pytest.mark.parametrize(
+    ("given", "seen"),
+    [
+        ({}, "redis://localhost:6379/17"),
+        ({"QUALIFY_REDIS_URL": "redis://localhost:6379/3"}, "redis://localhost:6379/3"),
+    ],
+)
+def test_a_worktree_app_gets_its_redis_unless_the_shell_has_one(
+    start,  # noqa: ANN001
+    tmp_path: Path,
+    given: dict[str, str],
+    seen: str,
+) -> None:
+    main = _checkout(tmp_path / "Qualify")
+    worktree = _checkout(tmp_path / "rama", venv=False)
+    assigned = "" if given else "redis://localhost:6379/17"
+
+    env = start(
+        root=worktree,
+        FAKE_GIT_COMMON=str(main / ".git"),
+        FAKE_REDIS_URL=assigned,
+        **given,
+    ).ready()["env"]
+
+    assert env["QUALIFY_REDIS_URL"] == seen
 
 
 def test_without_a_venv_it_says_what_to_do(start, tmp_path: Path) -> None:  # noqa: ANN001
