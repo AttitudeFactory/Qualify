@@ -779,3 +779,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **DECISIÓN DEL FUNDADOR (2026-12-23, ~21:07), textual: «arreglo completo sin tope, sobra presupuesto».** Se hace el arreglo completo (marcador, juez y red). Para este arreglo, sus mediciones y su examen ya no rige el tope de US$15 del encargo del `/loop`, aunque el texto que se repite lo siga diciendo. Se anota cada gasto igual, con un freno técnico por corrida para que un error no gaste sin límite.
 - Medición de desarrollo sin el tope de US$0,70; si dos pasadas cumplen, una tercera para ver cuánto varía.
 - 40 ideas nuevas más (`mezcladas-2/`, sin leer): la prueba con frases no vistas pasa de 20 a 60.
+
+**40 ideas nuevas más, congeladas** (`mezcladas-2/ideas.jsonl`, sha256 `5c0306c9b7e1579f`; 16 ofertas, 10 advertencias, 6 privadas, 4 límites de la foto, 4 con persona o animal; 29 sin ninguna coma, más de la mitad pedida). Con las 20 primeras son 60, sin repetir y sin leer.
