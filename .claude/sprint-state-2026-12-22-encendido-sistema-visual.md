@@ -888,3 +888,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - La medición pagada sigue en espera.
 
 **Medición ensayada y lista** (`1221f1006`, decisión 67), sin pagar. Aceptado: una consulta que falla cuenta como lo que recibe el dueño (nada impreso; si debía abrir, es un fallo); más de 7 frases con consultas fallidas en una pasada (5 %) la dejan **sin conclusión**, no aprobada. **Al dar la salida, decir también:** una pasada sin conclusión se repite una sola vez; si vuelve a pasar, se para. Espera el commit con la corrección de privacidad y su revisión.
+
+**Corrección de privacidad entregada: `18a12daee`** (3.790 pruebas de estilo). Con una frase privada, ningún título comparte una palabra con ella; luego nombre del producto, del negocio o diseño de hoy. En una versión nueva sin ninguno de los dos nombres se queda la anterior. **Tercera revisión en curso** (`a85517667c72fb9d1`), con una duda concreta: si el dibujo no cabe, el segundo pedido al redactor todavía lleva la frase.
