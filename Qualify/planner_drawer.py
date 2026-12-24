@@ -303,7 +303,7 @@ def _tile(post) -> rx.Component:
         ),
         rx.box(
             rx.text(post.title, size="1", weight="bold", style=T.CLAMP_2, text_align="left"),
-            # m-25398265: choosing it again is a repeat, said before it is chosen
+            # m-25398265: choosing it adds a date, said before it is chosen (it wraps)
             rx.cond(
                 post.repeat_note != "",
                 rx.text(post.repeat_note, size="1", color=T.TEXT_MUTED, text_align="left"),
@@ -1200,6 +1200,17 @@ def _when_fields(row) -> rx.Component:
                 ),
                 rx.box(_label("Hora"), _time_picker(row)),
                 class_name="q-plan-grid",
+            ),
+        ),
+        # m-25398265: the date it already has stays, and this one is added
+        rx.cond(
+            row.other_date_note != "",
+            rx.hstack(
+                rx.icon("info", size=14, flex_shrink="0", margin_top="2px"),
+                rx.text(row.other_date_note, size="2"),
+                align="start",
+                spacing="2",
+                color=T.TEXT_MUTED,
             ),
         ),
         spacing="2",

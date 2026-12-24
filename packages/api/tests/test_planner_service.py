@@ -13,7 +13,7 @@ import pytest
 
 from qualify_api.planner.post_reader import ApprovalStatus, PostOutput, PostSummary
 from qualify_api.planner.repository import MemoryPlannerRepository
-from qualify_api.planner.rules import ExecutionDecision, decide_execution
+from qualify_api.planner.rules import EXECUTION_WINDOW, ExecutionDecision, decide_execution
 from qualify_api.planner.service import (
     DuplicateEvent,
     EventConflict,
@@ -475,6 +475,52 @@ def test_a_recurrente_post_whose_only_date_is_cancelled_waits_again() -> None:
     _set_status(svc, _schedule(svc, post).id, "published")
     svc.cancel_and_delete(tenant_id=TENANT, event_id=_schedule(svc, post, hours=48).id)
     assert _unscheduled(svc) == []
+
+
+def _expire(svc: PlannerService, event_id: UUID) -> None:
+    past = NOW - EXECUTION_WINDOW
+    svc._repo._rows[event_id] = replace(svc._repo._rows[event_id], scheduled_at=past)
+
+
+def test_an_expired_only_date_waits_again_for_a_recurrente_post_alone() -> None:
+    """m-25398265: it went nowhere and never will, so a new date cannot publish it twice.
+    A one-shot POST stays out of the count, as always."""
+    recurring, one_shot = _post(reuse_type="recurrente"), _post(reuse_type="promocional")
+    svc = _service(recurring, one_shot)
+    expired = _schedule(svc, recurring)
+    _expire(svc, _schedule(svc, one_shot).id)
+    assert _unscheduled(svc) == []
+    # one second inside the window it may still go out: not pending
+    late = NOW - EXECUTION_WINDOW + timedelta(seconds=1)
+    svc._repo._rows[expired.id] = replace(svc._repo._rows[expired.id], scheduled_at=late)
+    assert _unscheduled(svc) == []
+    assert expired.id in {e.id for e in svc.list_due(tenant_id=TENANT)}
+    _expire(svc, expired.id)
+    assert _unscheduled(svc) == [recurring.post_id]
+    assert svc.list_due(tenant_id=TENANT) == []  # the worker never takes the expired one
+    assert (
+        svc._repo.claim(
+            tenant_id=TENANT, event_id=expired.id, expected_revision=expired.revision, now=NOW
+        )
+        is None
+    )
+    again = _schedule(svc, recurring, hours=48)
+    assert _unscheduled(svc) == []  # the new date stands, whatever the expired one says
+    _set_status(svc, again.id, "published")
+    assert _unscheduled(svc) == []
+
+
+def test_a_recurrente_package_waits_again_only_for_its_expired_output() -> None:
+    outputs = tuple(
+        PostOutput(port=port, media_type="image", is_publishable=True) for port in ("feed", "story")
+    )
+    post = _post(reuse_type="recurrente", outputs=outputs)
+    svc = _service(post)
+    _schedule(svc, post, output_port="feed")
+    story = _schedule(svc, post, output_port="story")
+    assert _unscheduled(svc) == []
+    _expire(svc, story.id)
+    assert _unscheduled(svc) == [post.post_id]
 
 
 @pytest.mark.parametrize("reuse_type", ["recurrente", "promocional"])

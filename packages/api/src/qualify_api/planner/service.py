@@ -21,6 +21,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from qualify_api.planner.fsm import EventStatus, EventTrigger, InvalidTransition, apply_transition
+from qualify_api.planner.gallery import is_reusable
 from qualify_api.planner.models import EVENT_GOALS, TAG_COLORS
 from qualify_api.planner.post_reader import (
     ApprovalStatus,
@@ -751,19 +752,35 @@ class PlannerService:
         A2) made «Programar mis N publicaciones» publish everything twice. A live or
         published occurrence still never blocks the next one: the owner repeats it by
         choosing it, from `list_schedulable` («Nueva publicación»), «Aprobados» or «Volver
-        a programar»."""
-        occupied = self.occupied_outputs(tenant_id=tenant_id, brand_id=brand_id)
+        a programar».
+
+        An EXPIRED date (`rules.is_expired_scheduled`, by this service's clock) went
+        nowhere and never will: the worker only takes events inside their window
+        (`list_due`, `claim`), so planning again cannot publish twice. It does not count
+        as the date of a `recurrente` POST, which waits again. A one-shot POST stays out,
+        as always: its event is on the calendar as «Vencido», to be moved from there."""
+        now = self._clock()
+        planned: dict[UUID, set[str | None]] = {}
+        standing: dict[UUID, set[str | None]] = {}  # the same, without the expired dates
+        for event in self._repo.list_occupying(tenant_id=tenant_id, brand_id=brand_id):
+            planned.setdefault(event.post_id, set()).add(event.output_port)
+            if not is_expired_scheduled(
+                status=event.status, scheduled_at=event.scheduled_at, now=now
+            ):
+                standing.setdefault(event.post_id, set()).add(event.output_port)
         return [
             post
             for post in self._posts.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
-            if not self._fully_planned(post, occupied.get(post.post_id, {}))
+            if not self._fully_planned(
+                post, (standing if is_reusable(post) else planned).get(post.post_id, set())
+            )
         ]
 
     @staticmethod
-    def _fully_planned(post: PostSummary, occupied: dict[str | None, EventRecord]) -> bool:
+    def _fully_planned(post: PostSummary, ports: set[str | None]) -> bool:
         if post.outputs:
-            return all(port in occupied for port in post.output_ports)
-        return bool(occupied)
+            return all(port in ports for port in post.output_ports)
+        return bool(ports)
 
     def occupied_outputs(
         self, *, tenant_id: UUID, brand_id: UUID

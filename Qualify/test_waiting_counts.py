@@ -14,16 +14,19 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_api.planner.post_reader import ApprovalStatus, PostSummary
 from qualify_api.planner.repository import MemoryPlannerRepository
+from qualify_api.planner.rules import EXECUTION_WINDOW, is_expired_scheduled
 from qualify_api.planner.service import PlannerService
 
 from . import pending_provider, planner_provider
 from .planner_state import PlannerState
 from .planner_vm import (
     ALL_DATED_BODY,
+    ALL_DATED_REPEAT_BODY,
+    HAS_DATE_NOTE,
     NO_APPROVED_BODY,
+    WENT_OUT_NOTE,
     ConnectionChoiceVM,
     SeasonNoticeVM,
-    repeat_note,
 )
 
 TENANT, BRAND, CONN, USER = uuid4(), uuid4(), uuid4(), uuid4()
@@ -37,8 +40,11 @@ class _Posts:
         self._posts = {p.post_id: p for p in posts}
 
     def _read(self, post: PostSummary) -> PostSummary:
+        now = datetime.now(UTC)
         states = [
-            e.status for e in self._repo.list_for_post(tenant_id=TENANT, post_id=post.post_id)
+            e.status
+            for e in self._repo.list_for_post(tenant_id=TENANT, post_id=post.post_id)
+            if not is_expired_scheduled(status=e.status, scheduled_at=e.scheduled_at, now=now)
         ]
         return replace(
             post,
@@ -127,6 +133,10 @@ class _World:
     def set_status(self, event_id: UUID, status: str) -> None:
         self.repo._rows[event_id] = replace(self.repo._rows[event_id], status=status)
 
+    def expire(self, event_id: UUID) -> None:
+        past = datetime.now(UTC) - EXECUTION_WINDOW - timedelta(minutes=1)
+        self.repo._rows[event_id] = replace(self.repo._rows[event_id], scheduled_at=past)
+
     def week(self) -> PlannerState:
         data = planner_provider.load_week(TENANT, "", "all")
         state = PlannerState()
@@ -175,41 +185,71 @@ def test_the_owner_can_still_repeat_it_by_choosing_it(monkeypatch) -> None:
     post_id = str(world.posts[0].post_id)
     first = world.schedule(0)
     state = world.assert_waiting(0)
-    assert state.waiting_body == ALL_DATED_BODY  # and the empty week says where
+    assert state.waiting_body == ALL_DATED_REPEAT_BODY  # and the empty week says where
     # «Nueva publicación»: listed, choosable, and said to have its date already
     [tile] = state.form_tiles
-    assert (tile.post_id, tile.schedulable, tile.repeat_note) == (post_id, True, "Ya tiene fecha")
+    assert (tile.post_id, tile.schedulable, tile.repeat_note) == (post_id, True, HAS_DATE_NOTE)
     # «Aprobados» («Elegir día y hora») and «Volver a programar» offer it
     assert (tile.card_state, tile.card_action_label) == ("ready", "Elegir día y hora")
     assert state.schedulable_ids == [post_id]
     state.open_assign_for_post(post_id)
     assert state.form_selected_ids == [post_id]
+    # «¿Cuándo sale?»: the date it has stays; a weekly series adds more than one
+    [row] = state.plan_rows
+    assert row.other_date_note == (
+        "Ya tiene otra fecha, que no cambia. Con esta saldrá una vez más."
+    )
+    state._update_item(post_id, repeat=True)
+    [row] = state.plan_rows
+    assert row.other_date_note == "Ya tiene otra fecha, que no cambia."
 
     world.set_status(first, "published")
     [tile] = world.assert_waiting(0).form_tiles
-    assert tile.repeat_note == "Ya salió"
+    assert tile.repeat_note == WENT_OUT_NOTE
     world.schedule(0, days=3)
     [tile] = world.assert_waiting(0).form_tiles
-    assert tile.repeat_note == "Ya tiene fecha"
+    assert tile.repeat_note == HAS_DATE_NOTE
 
 
-def test_a_one_shot_piece_keeps_its_tile_and_the_empty_text(monkeypatch) -> None:
+def test_a_one_shot_piece_says_it_too_and_stays_choosable(monkeypatch) -> None:
     world = _World(monkeypatch, "promocional")
-    world.schedule(0)
+    [tile] = world.assert_waiting(1).form_tiles
+    assert tile.repeat_note == ""
+    event = world.schedule(0)
+    for status, note in (("scheduled", HAS_DATE_NOTE), ("published", WENT_OUT_NOTE)):
+        world.set_status(event, status)
+        state = world.assert_waiting(0)
+        assert state.waiting_body == ALL_DATED_BODY  # approved, and nothing to repeat
+        [tile] = state.form_tiles
+        assert (tile.schedulable, tile.repeat_note) == (True, note)
+        state.open_assign_for_post(tile.post_id)
+        assert state.form_selected_ids == [tile.post_id]
+        assert (state.plan_rows[0].other_date_note != "") is (status == "scheduled")
+
+
+def test_an_expired_date_puts_back_only_the_recurring_piece_and_marks_none(monkeypatch) -> None:
+    world = _World(monkeypatch, "recurrente", "promocional")
+    recurring, one_shot = world.schedule(0), world.schedule(1)
+    world.assert_waiting(0)
+    world.expire(one_shot)
+    world.assert_waiting(0)
+    world.expire(recurring)
+    state = world.assert_waiting(1)
+    assert [p.post_id for p in state.unscheduled] == [str(world.posts[0].post_id)]
+    assert [t.repeat_note for t in state.form_tiles] == ["", ""]
+    world.schedule(0, days=3)  # its new date stands
     state = world.assert_waiting(0)
-    assert state.waiting_body == NO_APPROVED_BODY
-    assert [t.repeat_note for t in state.form_tiles] == [""]
+    assert {t.repeat_note for t in state.form_tiles} == {HAS_DATE_NOTE, ""}
 
 
-def test_the_note_waits_until_the_whole_package_has_its_dates() -> None:
-    def note(state: str, port: str = "", *, live: bool = True, times: int = 0) -> str:
-        return repeat_note(state, in_calendar=live, times_published=times, next_port=port)
+def test_only_an_expired_one_shot_piece_is_not_a_repeat(monkeypatch) -> None:
+    world = _World(monkeypatch, "promocional")
+    world.expire(world.schedule(0))
+    assert world.assert_waiting(0).waiting_body == ALL_DATED_BODY
 
-    assert note("schedulable") == "Ya tiene fecha"
-    assert note("schedulable", "story") == ""  # one output still waits for its first date
-    assert note("schedulable", live=False) == ""
-    assert note("schedulable", live=False, times=2) == "Ya salió"
-    assert note("used") == ""
+
+def test_with_nothing_approved_the_text_stays(monkeypatch) -> None:
+    assert _World(monkeypatch).assert_waiting(0).waiting_body == NO_APPROVED_BODY
 
 
 def test_the_drawers_tile_says_the_note() -> None:
@@ -217,3 +257,5 @@ def test_the_drawers_tile_says_the_note() -> None:
     tile = source[source.index("def _tile(") : source.index("def _legend")]
     assert "rx.text(post.repeat_note" in tile
     assert '" · " + post.repeat_note' in tile  # read aloud too
+    note = tile[tile.index("rx.text(post.repeat_note") :].splitlines()[0]
+    assert "ONE_LINE" not in note and "CLAMP" not in note  # it wraps, never cut
