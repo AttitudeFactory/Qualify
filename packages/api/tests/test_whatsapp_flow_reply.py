@@ -616,7 +616,7 @@ async def test_a_product_without_a_price_is_not_a_mismatch() -> None:
     assert order.confirmable and not order.lines[0].price_mismatch and not order.has_prices
 
 
-@pytest.mark.parametrize("product_id", [str(uuid4()), "1; DROP TABLE", "", 7, None, ["x"]])
+@pytest.mark.parametrize("product_id", [str(UUID(int=14)), "1; DROP TABLE", "", 7, None, ["x"]])
 async def test_an_unknown_product_leaves_a_readable_unlinked_order(product_id: Any) -> None:
     order = await _live_order({"product_id": product_id})
     (line,) = order.lines

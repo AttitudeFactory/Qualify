@@ -184,6 +184,82 @@ def test_the_db_tests_are_counted_before_the_marker_expression(tmp_path: Path) -
     assert count(expression="db and not integration and not slow")[0] == "2\n"
 
 
+#: Writes down every write of a count file, by whichever process makes it.
+SPY = """
+from pathlib import Path
+
+real = Path.write_text
+
+def spy(self, data, *args, **kwargs):
+    if self.name.endswith("count"):
+        with open(f"{self}.writes", "a", encoding="utf-8") as log:
+            log.write(data)
+    return real(self, data, *args, **kwargs)
+
+Path.write_text = spy
+"""
+
+
+def run_counted(folder: Path, body: str, *args: str) -> tuple[int, dict[str, str]]:
+    """A tiny suite in a real pytest subprocess with the plugin: its exit code, and what was
+    written to each count file (every write, in order)."""
+    (folder / "pytest.ini").write_text("[pytest]\nmarkers =\n    db\n    integration\n    slow\n")
+    (folder / "conftest.py").write_text(SPY)
+    (folder / "test_tiny.py").write_text(f"import os\nimport pytest\n{body}")
+    env = {
+        **os.environ,
+        "PYTHONPATH": os.pathsep.join(filter(None, [str(SCRIPTS), os.environ.get("PYTHONPATH")])),
+        "QUALIFY_CI_COUNT_FILE": str(folder / "count"),
+        "QUALIFY_CI_DB_COUNT_FILE": str(folder / "db-count"),
+    }
+    command = [sys.executable, "-m", "pytest", "-p", "ci_shards", *args]
+    done = subprocess.run(command, cwd=folder, env=env, capture_output=True, text=True)
+    written = {path.stem: path.read_text() for path in folder.glob("*.writes")}
+    return done.returncode, written
+
+
+#: Four offline tests and two `db` ones.
+TINY = (
+    "@pytest.mark.parametrize('n', range(4))\n"
+    "def test_offline(n): pass\n"
+    "@pytest.mark.db\n"
+    "@pytest.mark.parametrize('n', range(2))\n"
+    "def test_db(n): pass\n"
+)
+
+
+@pytest.mark.parametrize("args", [[], ["-n", "2"]], ids=["one process", "xdist"])
+@pytest.mark.parametrize("collect_only", [False, True], ids=["run", "collect-only"])
+def test_each_count_is_written_once(tmp_path: Path, args: list[str], collect_only: bool) -> None:
+    extra = ["--collect-only"] if collect_only else []
+    code, written = run_counted(tmp_path, TINY, "-m", "not db", *args, *extra)
+    assert code == 0
+    assert written["count"] == "4\n"
+    # In a distributed run every worker reports the same number as it goes down.
+    assert set(written["db-count"].split()) == {"2"}
+    if not args or collect_only:
+        assert written["db-count"] == "2\n"
+
+
+def test_a_crashed_worker_leaves_the_count_short(tmp_path: Path) -> None:
+    body = (
+        "@pytest.mark.parametrize('n', range(6))\n"
+        "def test_a(n):\n"
+        "    if n == 2:\n"
+        "        os._exit(1)\n"
+    )
+    code, written = run_counted(tmp_path, body, "-n", "2")
+    assert code != 0
+    assert written["count"] == "5\n"
+
+
+def test_an_early_stop_leaves_the_count_short(tmp_path: Path) -> None:
+    body = "@pytest.mark.parametrize('n', range(200))\ndef test_a(n): assert n\n"
+    code, written = run_counted(tmp_path, body, "-n", "2", "-x")
+    assert code != 0
+    assert int(written["count"]) < 200
+
+
 def test_just_merge_names_every_shard_of_the_workflow() -> None:
     recipe = (ROOT / "justfile").read_text(encoding="utf-8")
     named = re.search(r'required_if_present="([^"]*)"', recipe)

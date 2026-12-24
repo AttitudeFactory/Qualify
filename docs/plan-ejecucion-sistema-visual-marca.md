@@ -167,8 +167,9 @@ queda en `.claude/sprint-state-2026-12-20-sistema-visual.md`.
 
 ## El código del prototipo
 
-No está en `main`: vive en `spike/m-25042530-sistema-visual-marca`, que choca con `main` en
-`docs/modelos-generativos/pruebas.md`. No se fusiona la rama: cada historia **copia los archivos
+No está en `main`. Vivía en `spike/m-25042530-sistema-visual-marca`, que se retiró de GitHub el
+2026-12-24. El fundador guarda una copia privada: el código que falte se le pide. La rama no se
+vuelve a subir ni se fusiona: cada historia **copia los archivos
 que le tocan**, revisando que no lleven nombres de negocios ni archivos de clientes.
 m-25042530 se cierra cuando lo útil esté copiado.
 

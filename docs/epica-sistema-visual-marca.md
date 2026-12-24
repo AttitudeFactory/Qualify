@@ -144,7 +144,8 @@ principal (no son de esta épica).
 ## Recorte de historias (2026-11-30)
 
 Rehecho por product-owner con lo aprendido después del plan del 2026-11-17: el resultado del spike
-(SISVIS-001/002, RECORTE-001/002/003, rama `spike/m-25042530-sistema-visual-marca`), el ADR 52
+(SISVIS-001/002, RECORTE-001/002/003, rama `spike/m-25042530-sistema-visual-marca`,
+retirada de GitHub el 2026-12-24; el fundador guarda una copia privada), el ADR 52
 (`docs/adr-52-estilo-de-marca-versionado.md`, entonces `[PROPUESTO]`, firmado el 2026-12-01), la decisión del recorte
 (`docs/decision-recorte-de-producto.md`, `[FIRMADO]`, misma rama) y las decisiones del fundador del
 2026-11-26, 2026-11-30 y 2026-12-01 (abajo).
@@ -498,7 +499,8 @@ la anterior cuando quieras.»**
 El fundador lo juzga mirando lado a lado; el spike entrega los renders y los números.
 
 **Resultado del spike (m-25042530, `docs/spike-sistema-visual-marca.md` en la rama
-`spike/m-25042530-sistema-visual-marca`)** `[V]`:
+`spike/m-25042530-sistema-visual-marca`,
+retirada de GitHub el 2026-12-24; el fundador guarda una copia privada)** `[V]`:
 - **Bianki:** su sistema transcrito a datos y dibujado en Remotion sale casi idéntico a los
   originales: horario y formas de pago idénticos píxel a píxel; los 4 shawarmas y el combo con
   menos del 0,5 % de píxeles distintos; la historia con 0,7 % (bordes, el original es JPG).
