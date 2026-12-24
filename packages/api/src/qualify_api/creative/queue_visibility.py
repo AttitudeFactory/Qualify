@@ -3,9 +3,10 @@
 The UI reads only its own jobs. Shared load estimates come from anonymous Redis
 aggregates; cross-tenant queue reads remain in the worker, never in a request.
 
-A Clip with AI parts (m-25400724) is cancelled with its parts, which are child drafts with
-jobs, turns and charges of their own: one rule (`_clip_scope`) for the screen and the action,
-all or nothing. A made Clip goes back to the version it had.
+One rule (`_cancel_scope`) for the screen and the action says what a cancel does. A piece
+with a version a failure would keep goes back to it (m-25406928). A Clip with AI parts
+(m-25400724) is cancelled with its parts, which are child drafts with jobs, turns and charges
+of their own, all or nothing.
 
 Lock order of the action: preparation runs (the Clip's and its parts'), the Clip's row, its
 parts' rows, their jobs, then the charges. Every lock asked for before the charges is
@@ -29,6 +30,7 @@ from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
+from qualify_creative.enums import ContentKind
 from qualify_creative.queue_errors import CANCELLED_TEXT
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import select, text
@@ -61,11 +63,15 @@ class QueueStatus:
     can_cancel: bool = False
     cancelled: bool = False
     estimated_minutes: int | None = None
-    #: A Clip with AI parts whose change was cancelled: it kept the version it had.
+    #: A change was cancelled and the piece kept the version it had.
     kept_previous: bool = False
-    #: The vistas previas that cancel really gave back; None for every other piece.
+    #: The vistas previas that cancel really gave back; None when not read from the rows.
     refunded_previews: int | None = None
-    #: Before cancelling: it goes back to the version it had (`_clip_scope`).
+    #: The creations that cancel gave back to a piece that kept its version.
+    refunded_creations: int = 0
+    #: With `cancels_change` or `kept_previous`: whether the piece is a video.
+    video: bool = True
+    #: Before cancelling: it goes back to the version it had (`_cancel_scope`).
     cancels_change: bool = False
     #: Before cancelling: the first creation of a video.
     first_video: bool = False
@@ -161,13 +167,14 @@ def _preparing(session: Any, draft: ContentDraft, jobs: list[Any], now: datetime
 
 
 @dataclass(frozen=True)
-class _ClipScope:
-    """What cancelling a Clip with AI parts cancels besides the Clip."""
+class _Scope:
+    """What a cancel does beyond the piece's own jobs."""
 
-    #: It has a version to go back to; a first creation fails as a whole.
+    #: It has a version to go back to; otherwise it fails as a whole.
     made: bool
-    #: The part drafts the change in the queue made (every one of them on a first creation).
-    parts: tuple[UUID, ...]
+    #: The part drafts of a Clip cancelled with it: those the change in the queue made (every
+    #: one of them on a first creation).
+    parts: tuple[UUID, ...] = ()
 
 
 def _is_clip(session: Any, draft_id: UUID) -> bool:
@@ -182,16 +189,36 @@ def _is_clip(session: Any, draft_id: UUID) -> bool:
     )
 
 
-def _clip_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[bool, _ClipScope | None]:
-    """The one rule of «Cancelar» over a piece's family, beyond its own jobs: (allowed, what
-    goes with it). `(True, None)` for a piece this rule does not touch. A child of a Clip is
+def _own_version(session: Any, draft: ContentDraft) -> _Scope | None:
+    """A new version, in the queue, of a piece on its own that had a good one: it goes back
+    to it, by the rule a failed generation keeps it (`keeps_previous_version`). None for a
+    first creation, a part or a loose try."""
+    if draft.status != DRAFTING or draft.parent_draft_id is not None or draft.try_key is not None:
+        return None
+    from qualify_api.creative.service import (  # noqa: PLC0415
+        PostgresContentRepository,
+        keeps_previous_version,
+    )
+
+    kept = keeps_previous_version(
+        PostgresContentRepository(),
+        tenant_id=draft.tenant_id,
+        draft=draft,
+        kind=ContentKind(session.get(ContentBrief, draft.brief_id).kind),
+    )
+    return _Scope(made=True) if kept else None
+
+
+def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[bool, _Scope | None]:
+    """The one rule of «Cancelar», beyond the piece's own jobs: (allowed, what it does).
+    `(True, None)`: the piece fails as a whole (or it is a 1080p final). A child of a Clip is
     cancelled from the Clip; a Clip waiting for avatars or character scenes is not
     cancellable; a Clip with AI parts is only while neither it nor any part the change made
     was asked of a provider."""
     if draft.parent_draft_id is not None:
         return (not _is_clip(session, draft.parent_draft_id), None)
     if draft.status != DRAFTING or not _is_clip(session, draft.id):
-        return (True, None)
+        return (True, _own_version(session, draft))
     plan = session.execute(
         text("SELECT media->'clip_avatar_plan' FROM content_briefs WHERE id = :b"),
         {"b": draft.brief_id},
@@ -228,7 +255,7 @@ def _clip_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[bool,
     if plan or any(c.status in (DRAFTING, FAILED) for c in blocks):
         return (False, None)
     if not any(c.is_part for c in children):
-        return (True, None)
+        return (True, _own_version(session, draft))
     made = draft.active_version_id is not None
     parts = [c for c in live if c.is_part and (not made or c.status == DRAFTING or c.changed)]
     asked_clip = session.execute(
@@ -241,37 +268,55 @@ def _clip_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[bool,
         or any(c.status != DRAFTING or c.asked or c.preparing for c in parts)
     ):
         return (False, None)
-    return (True, _ClipScope(made, tuple(c.id for c in parts)))
+    return (True, _Scope(made, tuple(c.id for c in parts)))
 
 
-def _cancelled_clip(session: Any, draft: ContentDraft) -> tuple[bool, int] | None:
-    """For a Clip with AI parts whose current revision was cancelled: (it kept its version,
-    the vistas previas given back). None for anything else. Read from the rows, so the
-    screen says the same after a reload."""
+@dataclass(frozen=True)
+class _Cancelled:
+    """What a cancel of the current revision left, read from the rows."""
+
+    kept: bool
+    previews: int
+    creations: int
+
+
+def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
+    """For a cancelled revision that kept the piece's version, or of a Clip with AI parts:
+    what was given back. None for anything else. Read from the rows, so the screen says the
+    same after a reload."""
     kept = draft.status == GENERATED and draft.failure_reason is None
     failed = draft.status == FAILED and draft.failure_reason == "cancelled"
     if not (kept or failed) or draft.parent_draft_id is not None:
         return None
     row = session.execute(
         text("""
+        WITH given AS (
+            SELECT c.previews, c.weight FROM creation_charges c
+            WHERE c.refund_reason = 'queue_cancelled'
+              AND c.refunded_at = (SELECT own.refunded_at FROM creation_charges own
+                  WHERE own.draft_id = :d AND own.revision = :r
+                    AND own.refund_reason = 'queue_cancelled')
+              AND c.draft_id IN (SELECT id FROM content_drafts
+                  WHERE id = :d OR parent_draft_id = :d)
+        )
         SELECT EXISTS (SELECT 1 FROM content_drafts c JOIN content_briefs b ON b.id = c.brief_id
                    WHERE c.parent_draft_id = :d
                      AND jsonb_typeof(b.media->'part') = 'object') AS has_parts,
                (SELECT bool_and(j.status = 'cancelled') FROM creative_jobs j
                    WHERE j.draft_id = :d AND j.revision = :r AND j.kind <> 'final') AS jobs,
-               (SELECT COALESCE(sum(c.previews), 0) FROM creation_charges c
-                   WHERE c.refund_reason = 'queue_cancelled'
-                     AND c.refunded_at = (SELECT own.refunded_at FROM creation_charges own
-                         WHERE own.draft_id = :d AND own.revision = :r
-                           AND own.refund_reason = 'queue_cancelled')
-                     AND c.draft_id IN (SELECT id FROM content_drafts
-                         WHERE id = :d OR parent_draft_id = :d)) AS previews
+               (SELECT COALESCE(sum(previews), 0) FROM given) AS previews,
+               (SELECT COALESCE(sum(weight), 0) FROM given) AS creations
     """),
         {"d": draft.id, "r": draft.revision},
     ).one()
-    if not (row.has_parts and row.jobs):
+    if not (row.jobs and (kept or row.has_parts)):
         return None
-    return (kept, int(row.previews))
+    # a Clip with AI parts is told by its vistas previas alone
+    return _Cancelled(kept, int(row.previews), 0 if row.has_parts else int(row.creations))
+
+
+def _is_video(session: Any, draft: ContentDraft) -> bool:
+    return session.get(ContentBrief, draft.brief_id).kind in _VIDEO_KINDS
 
 
 def queue_status(
@@ -286,23 +331,31 @@ def queue_status(
         draft = session.get(ContentDraft, draft_id)
         if draft is None:
             return QueueStatus()
-        clip = _cancelled_clip(session, draft)
-        if clip is not None:
-            return QueueStatus(cancelled=True, kept_previous=clip[0], refunded_previews=clip[1])
+        done = _cancelled(session, draft)
+        if done is not None:
+            return QueueStatus(
+                cancelled=True,
+                kept_previous=done.kept,
+                refunded_previews=done.previews,
+                refunded_creations=done.creations,
+                video=_is_video(session, draft),
+            )
         jobs = _jobs(session, draft)
         if not jobs:
             return QueueStatus()
         cancelled = all(row["status"] == "cancelled" for row in jobs)
         queued = all(row["status"] == "queued" and not row["vendor_task_id"] for row in jobs)
         available = queued and not _preparing(session, draft, jobs, at)
-        allowed, scope = _clip_scope(session, draft, at) if available else (False, None)
+        allowed, scope = _cancel_scope(session, draft, at) if available else (False, None)
         can_cancel = available and allowed
         cancels_change = can_cancel and scope is not None and scope.made
+        video = not cancels_change or _is_video(session, draft)
         first_video = (
             can_cancel
             and draft.status == DRAFTING  # not a queued 1080p final
+            and draft.parent_draft_id is None
             and draft.active_version_id is None
-            and session.get(ContentBrief, draft.brief_id).kind in _VIDEO_KINDS
+            and _is_video(session, draft)
         )
     estimates = []
     values = _load() if load is None else load
@@ -336,12 +389,13 @@ def queue_status(
         can_cancel,
         cancelled,
         max(estimates) if estimates else None,
+        video=video,
         cancels_change=cancels_change,
         first_video=first_video,
     )
 
 
-def _restore_clip(
+def _restore_version(
     session: Any,
     tenant_id: UUID,
     user_id: UUID | None,
@@ -349,9 +403,10 @@ def _restore_clip(
     parts: list[ContentDraft],
     at: datetime,
 ) -> None:
-    """A made Clip and the parts its cancelled change made, back to what they were: each
-    part to its version and that version's brief (a new one, with none, is taken out of the
-    video), the Clip to the brief and the kept intervals it had before the change."""
+    """A piece and the parts its cancelled change made, back to what they were: each part to
+    its version and that version's brief (a new one, with none, is taken out of the video),
+    the piece to its version and, when the change was marked (`owner_rebuild`), to the brief
+    and the kept intervals it had before it."""
     from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore  # noqa: PLC0415
     from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415
 
@@ -404,15 +459,16 @@ def _cancel_queued(
 
     Locking jobs fences the claim query. A claimed job is rejected even before its
     vendor id is persisted. The same transaction fences preparation and refunds the
-    existing ledger entry once; no per-scene new refund records are created. A Clip with
-    AI parts takes its parts with it (`_clip_scope`) in that same transaction.
+    existing ledger entry once; no per-scene new refund records are created. What the piece
+    goes back to, and the parts it takes with it (`_cancel_scope`), are written in that same
+    transaction.
     """
     at = now or datetime.now(UTC)
     with tenant_unit_of_work(tenant_id) as session:
         draft = session.get(ContentDraft, draft_id)
         if draft is None:
             raise QueueCancellationUnavailable(CANCEL_NOT_AVAILABLE)
-        if _cancelled_clip(session, draft) is not None:
+        if _cancelled(session, draft) is not None:
             return False
         revision = draft.revision
         generation = draft.status == DRAFTING or draft.failure_reason == "cancelled"
@@ -485,7 +541,7 @@ def _cancel_queued(
             or _preparing(session, draft, jobs, at)
         ):
             raise QueueCancellationUnavailable(CANCEL_NOT_AVAILABLE)
-        allowed, scope = _clip_scope(session, draft, at)
+        allowed, scope = _cancel_scope(session, draft, at)
         if not allowed:
             raise QueueCancellationUnavailable(CANCEL_NOT_AVAILABLE)
         parts: list[ContentDraft] = []
@@ -527,7 +583,7 @@ def _cancel_queued(
 
                 release_followers_of_clip_parts(session, draft_id)
             if scope is not None and scope.made:
-                _restore_clip(session, tenant_id, user_id, draft, parts, at)
+                _restore_version(session, tenant_id, user_id, draft, parts, at)
             else:
                 for piece in (draft, *parts):
                     _fail_cancelled(piece)

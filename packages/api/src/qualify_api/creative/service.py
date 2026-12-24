@@ -2712,6 +2712,25 @@ def fenced_regeneration(method: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
+def keeps_previous_version(
+    repo: ContentRepository, *, tenant_id: UUID, draft: Any, kind: ContentKind
+) -> bool:
+    """A REGENERATION that did not come out, over a draft (`id`, `revision`) that still shows
+    a version (its copy and, for a kind with media, its files): that version stays instead of
+    an empty piece (m-24828909). A first generation, or a draft whose previous run also
+    failed, has nothing to keep. One rule for a failure and for «Cancelar» (m-25406928)."""
+    if draft.revision <= 1:
+        return False
+    if not repo.variants_for(tenant_id=tenant_id, draft_id=draft.id):
+        return False
+    # a script and the parent of a video by parts (ADR 44) are whole without media
+    return (
+        kind is ContentKind.CREATOR_SCRIPT
+        or kind.is_parts_parent
+        or bool(repo.media_for(tenant_id=tenant_id, draft_id=draft.id))
+    )
+
+
 class ContentService:
     """Draft lifecycle: create → (out-of-band) generate → HITL #2 → approve/reject.
 
@@ -5168,20 +5187,7 @@ class ContentService:
     def _keeps_previous_version(
         self, *, tenant_id: UUID, draft: DraftRecord, kind: ContentKind
     ) -> bool:
-        """A failed REGENERATION over a draft that still shows a version (its copy and,
-        for a kind with media, its files): that version stays instead of an empty piece
-        (m-24828909). A first generation, or a draft whose previous run also failed, has
-        nothing to keep and fails as before."""
-        if draft.revision <= 1:
-            return False
-        if not self._repo.variants_for(tenant_id=tenant_id, draft_id=draft.id):
-            return False
-        # a script and the parent of a video by parts (ADR 44) are whole without media
-        return (
-            kind is ContentKind.CREATOR_SCRIPT
-            or kind.is_parts_parent
-            or bool(self._repo.media_for(tenant_id=tenant_id, draft_id=draft.id))
-        )
+        return keeps_previous_version(self._repo, tenant_id=tenant_id, draft=draft, kind=kind)
 
     def _keep_previous_version(
         self,
