@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import os
+import select
 import shutil
 import signal
 import socket
@@ -189,8 +190,14 @@ def start(tmp_path: Path) -> Iterator[Callable[..., Run]]:
     yield _start
     for run in runs:
         if run.process.poll() is None:
-            run.process.send_signal(signal.SIGTERM)
+            run.process.kill()
             run.process.wait(timeout=DEADLINE)
+    # A failing test must not leave its stub processes behind.
+    for state in tmp_path.glob("*/stub.json"):
+        seen = json.loads(state.read_text(encoding="utf-8"))
+        for pid in (seen["pid"], seen["grandchild"]):
+            if _alive(pid):
+                os.kill(pid, signal.SIGKILL)
 
 
 def _gone(seen: dict) -> None:
@@ -248,7 +255,8 @@ def test_closing_the_terminal_leaves_no_process(start) -> None:  # noqa: ANN001
     deadline = time.monotonic() + DEADLINE
     while "Qualify está lista".encode() not in printed:
         assert time.monotonic() < deadline, printed
-        printed += os.read(master, 4096)
+        if select.select([master], [], [], 0.1)[0]:
+            printed += os.read(master, 4096)
     seen = json.loads((run.root / "stub.json").read_text(encoding="utf-8"))
 
     os.close(master)  # the kernel sends SIGHUP and every later write fails
@@ -306,13 +314,12 @@ def test_otra_starts_a_second_instance_on_free_ports(start, tmp_path: Path) -> N
 def test_the_same_folder_is_refused_even_with_otra(start) -> None:  # noqa: ANN001
     first = start()
     first.ready()
-    stub = (first.root / "stub.json").read_text(encoding="utf-8")
 
     second = start("--otra")
 
     assert second.exit_code() != 0
     assert "esta misma carpeta" in second.output()
-    (first.root / "stub.json").write_text(stub, encoding="utf-8")
+    assert first.process.poll() is None
 
 
 def test_two_simultaneous_starts_leave_one_app(start, tmp_path: Path) -> None:  # noqa: ANN001
