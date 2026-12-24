@@ -209,8 +209,8 @@ ADD_ON_TRACKS_TEXT = (
 ADD_NEEDS_DESCRIPTION_TEXT = "Cuéntanos qué se ve en esta parte con IA antes de agregarla."
 #: m-25142982: the Clip has its 8 blocks already.
 ADD_TOO_MANY_BLOCKS_TEXT = (
-    "Tu video ya tiene 8 fotos, videos o partes con IA. "
-    "Quita una de tu video y vuelve a agregar esta."
+    "Tu video ya tiene 8 fotos, videos o partes con IA, el máximo. "
+    "Crea un video nuevo para agregar más."
 )
 #: m-25142982: a Clip a part cannot go into (not vertical, not made of your blocks, or
 #: with your character or avatar in it).
