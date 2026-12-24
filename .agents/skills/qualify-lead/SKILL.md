@@ -119,6 +119,13 @@ A brief that asks to look at or verify a logged-in screen names the browser harn
   publish or send for real.
 - Synthesis, same shape every time: PR link(s); what was built or found and how to verify; what
   the founder must do before merging; decisions that need him; next.
+- **Close the machine too** (2026-12-24: orphaned test servers held about 3 GB). Every
+  brief that starts a server or a `docker run` container says to stop it and to `docker rm -f -v`
+  it; the compose containers are shared by every worktree and stay up. When a subagent finishes,
+  check that its ports are free (`lsof -i :<port>`) and its containers gone (`docker ps -a`).
+  Remove a worktree only if you created it and its PR is merged or nobody needs it: first
+  `git status --ignored`, because `git worktree remove` deletes ignored files (`.env`) without
+  asking; never `--force`; unpushed commits or files mean ask first.
 - **Status brief** when asked: shipped (merged PRs/deploys), in flight (open PRs, Meegle in
   progress), blocked or waiting on the founder, next. Sources: `git log`, `gh pr list` (REST in
   the cloud), the Meegle queue (`meegle`).
