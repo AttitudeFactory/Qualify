@@ -5,12 +5,15 @@ from __future__ import annotations
 import reflex as rx
 
 from .final_review_state import FinalReviewState as S
+from .final_review_vm import PANEL_NOTICE_ID, PANEL_RETRY_ID
 from .r2_media import BACKEND_BASE
 from .ui import callout, drawer, skeleton_card, tone_badge
 from .ui import tokens as T
 
 
 def final_review_panel() -> rx.Component:
+    from .creative_pages import create_another_button  # noqa: PLC0415
+
     p = S.panel
     body = rx.vstack(
         rx.button(
@@ -35,7 +38,16 @@ def final_review_panel() -> rx.Component:
                     ("warn", tone_badge(p.badge, "warn")),
                     tone_badge(p.badge, "neutral"),
                 ),
-                rx.cond(p.state != "other_version", rx.text(p.note, size="2")),
+                # one announced region: the notice and which part did not come out
+                rx.box(
+                    rx.cond(p.state != "other_version", rx.text(p.note, size="2")),
+                    rx.cond(p.clip_note != "", rx.text(p.clip_note, size="2")),
+                    rx.cond(p.failed_parts != "", rx.text(p.failed_parts, size="2")),
+                    id=PANEL_NOTICE_ID,
+                    tab_index=-1,
+                    role="status",
+                ),
+                rx.cond(p.create_another, create_another_button()),
                 rx.text(p.date_note, size="2", weight="medium"),
                 rx.foreach(
                     p.videos,
@@ -84,6 +96,7 @@ def final_review_panel() -> rx.Component:
             p.can_retry,
             rx.button(
                 "Intentar de nuevo",
+                id=PANEL_RETRY_ID,
                 on_click=S.retry,
                 loading=S.busy,
                 size="3",

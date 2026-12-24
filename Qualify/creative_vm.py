@@ -22,7 +22,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
 from qualify_creative.enums import AwarenessLevel, ContentType, DraftStatus, ImageRoute
@@ -1456,6 +1456,13 @@ class VideoDraftVM:
     #: When that vista previa expires (Unix seconds; 0 = none) — «Por aprobar» sorted
     #: by expiry when opened from Inicio's «videos vencen pronto».
     expires_at: float = 0.0
+    #: An approved Clip with AI children waiting for (or failed at) its final
+    #: (`clip_final_video_vm`): `note` is the server's own words, said everywhere.
+    clip_final: bool = False
+    #: «No salió: parte con IA 2.» under that failure ("" = nothing to name).
+    failed_parts: str = ""
+    #: That Clip's final expired: nothing to wait for any more.
+    final_expired: bool = False
 
     @property
     def expired(self) -> bool:
@@ -1472,6 +1479,57 @@ FINAL_POLL_CONTINUE = "continue"
 FINAL_POLL_DONE = "done"
 FINAL_POLL_FAILED = "failed"
 FINAL_POLL_STOP = "stop"
+
+
+class ClipFinal(Protocol):
+    """What this module reads of `clip_final.ClipFinalView` (never imported: pure)."""
+
+    state: str
+    owner_text: str
+    can_retry: bool
+
+
+def clip_final_video_vm(view: ClipFinal) -> VideoDraftVM | None:
+    """An approved Clip's final (`ContentService.clip_final_view`) as the piece's video
+    state, in the server's words. None once it is `ready`: the same path as any other
+    video («Revisar video»). A final that expired is never `VIDEO_EXPIRED`: «Crearla otra
+    vez» belongs to an expired vista previa, not to this."""
+    if view.state == "ready":
+        return None
+    if view.state == "waiting":
+        return VideoDraftVM(
+            VIDEO_RENDERING,
+            FINAL_PREPARING_LABEL,
+            "info",
+            view.owner_text,
+            rendering=True,
+            clip_final=True,
+        )
+    return VideoDraftVM(
+        VIDEO_FAILED,
+        "Falta el video final",
+        "error" if view.can_retry else "warn",
+        view.owner_text,
+        can_retry=view.can_retry,
+        clip_final=True,
+        final_expired=view.state == "expired",
+    )
+
+
+#: The video notice above a piece, and its «Intentar de nuevo»: where the focus goes.
+VIDEO_NOTICE_ID = "q-final-video-notice"
+VIDEO_RETRY_ID = "q-final-video-retry"
+
+
+def failed_parts_line(numbers: Sequence[int]) -> str:
+    """Which AI parts did not come out, by the number the owner knows them by
+    («Parte con IA n»); "" without any."""
+    found = [str(n) for n in sorted(set(numbers))]
+    if not found:
+        return ""
+    if len(found) == 1:
+        return f"No salió: parte con IA {found[0]}."
+    return f"No salieron: partes con IA {', '.join(found[:-1])} y {found[-1]}."
 
 
 def final_poll_step(video: VideoDraftVM) -> str:
@@ -1543,6 +1601,13 @@ def approval_notice(
         from .final_review_vm import FINAL_READY_NOTE
 
         return ApprovalNotice("info", FINAL_READY_NOTE, ready, bool(elsewhere))
+    if video.clip_final:
+        # in the piece's own tone; elsewhere its label, since the server's words point at
+        # what only the piece's page has («aquí», «Intentar de nuevo»)
+        kind = {"error": "error", "warn": "warning"}.get(video.tone, "info")
+        if elsewhere:
+            return ApprovalNotice(kind, video.badge, False, True)
+        return ApprovalNotice(kind, video.note, ready)
     if video.rendering:
         return ApprovalNotice(
             "info",
@@ -1583,6 +1648,8 @@ def final_pending_note(video: VideoDraftVM) -> str:
     """Why an approved publication cannot be given a day and time because of its own
     video (m-24820142): its 1080p final is being made, or could not be ordered. Empty
     when its video does not hold it back."""
+    if video.clip_final:
+        return video.note
     if video.state == VIDEO_FINAL_SCHEDULED:
         return "Tu video final estará listo mañana temprano."
     if video.state == VIDEO_FINAL_READY:
@@ -2062,6 +2129,8 @@ __all__ = [
     "ToneRowVM",
     "VoiceProposalVM",
     "build_draft_summary_vm",
+    "clip_final_video_vm",
+    "failed_parts_line",
     "build_draft_vm",
     "build_readiness_vm",
     "AUDIENCE_LABELS",
@@ -2087,6 +2156,8 @@ __all__ = [
     "videos_short_text",
     "previews_short_text",
     "previews_left_label",
+    "APPROVE_AI_PARTS_NOTE",
+    "APPROVE_TRIMMED_NOTE",
     "approval_videos_notice",
     "draft_expiry_text",
     "RECREATE_LABEL",
@@ -2776,6 +2847,18 @@ def video_seconds_use_notice(seconds: int, seconds_left: int, seconds_quota: int
         f"Este video usa {seconds} de tus {seconds_label(seconds_quota)} de video del mes "
         f"cuando lo apruebes. {remain} {seconds_label(after)}."
     )
+
+
+#: Next to that line, when an AI part of the Clip plays less than its whole file.
+APPROVE_TRIMMED_NOTE = "Cuentan los segundos completos de cada parte, aunque la hayas recortado."
+
+
+#: The approval card of a Clip with AI parts (founder, 2026-12-24): their finals take
+#: minutes or wait for the night.
+APPROVE_AI_PARTS_NOTE = (
+    "Te quedas con esta versión y preparamos el video en alta calidad. Puede estar en unos "
+    "minutos o mañana temprano. Antes de que salga, lo miras y lo confirmas."
+)
 
 
 def approval_videos_notice(videos: int, videos_left: int, video_quota: int) -> str:

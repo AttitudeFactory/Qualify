@@ -1469,6 +1469,11 @@ class CardInput:
     unpublishable_reason: str = ""  # `PostSummary.unpublishable_reason`
     video_url: str = ""  # backend path of the POST's R2-only video (`r2_media`), or ""
     final_state: str = ""
+    #: A Clip's final in the server's words (`VideoDraftVM.clip_final`), over
+    #: `final_state`'s own; `final_note` "" = none.
+    final_badge: str = ""
+    final_tone: str = ""
+    final_note: str = ""
     expired: bool = False  # QUA-115: `PlannedEvent.expired` — past the execution window
     output_port: str | None = None  # MP-11: `EventRecord.output_port`
     destination: str | None = None  # QUA-118 v2: `EventRecord.destination`
@@ -1548,6 +1553,9 @@ def build_card(
         badge, tone, note = final_state(
             item.final_state, overdue=item.overdue, expired=item.expired, hour=time_label_12h(local)
         )
+        # «No salió a las…» and «Vencido» are said first
+        if item.final_note and not (item.overdue or item.expired):
+            badge, tone, note = item.final_badge, item.final_tone, item.final_note
         ready = Readiness(badge, badge, tone, note)
         pending = False
     s_label, s_tone = status_label(item.status, pending=pending, expired=item.expired)

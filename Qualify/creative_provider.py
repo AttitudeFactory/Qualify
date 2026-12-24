@@ -36,6 +36,7 @@ from qualify_api.claude_tools import Attribution
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_api.creative.brand_service import BrandKitService
+from qualify_api.creative.clip_final import FINISH_CLIP_FINAL, child_final_state
 from qualify_api.creative.clip_text_ai import ClipTextSuggestion
 from qualify_api.creative.composition import (
     PRESENTER_KEY_ENVS,
@@ -56,6 +57,8 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import CreationsBalance
 from qualify_api.creative.data_templates import PIPELINE_VERSION as DATA_TEMPLATE_VERSION
 from qualify_api.creative.draft_mode import (
+    DRAFT_FINAL,
+    DRAFT_FINAL_READY,
     FINAL_STALE_SECONDS,
     draft_expires_at,
     draft_rendering,
@@ -87,6 +90,7 @@ from qualify_api.creative.queue_visibility import cancel_queued, queue_status
 from qualify_api.creative.readiness import readiness
 from qualify_api.creative.retention import Retention, retention_of
 from qualify_api.creative.service import DraftDetail
+from qualify_api.creative.video_pipeline.ai_parts import AI_CHILDREN_MAX
 from qualify_api.creative.voice_service import VoiceProfileService
 from qualify_api.planner.draft_post_reader import data_template_of
 from qualify_api.stock.keys import is_stock_key
@@ -122,6 +126,7 @@ from .connections_provider import acting_user_id
 from .creative_vm import (
     VIDEO_DRAFT,
     VIDEO_FAILED,
+    VIDEO_FINAL_SCHEDULED,
     CopyVariantVM,
     DraftSummaryVM,
     DraftVM,
@@ -144,8 +149,10 @@ from .creative_vm import (
     build_route_options,
     build_variant_vm,
     build_voice_proposal_vm,
+    clip_final_video_vm,
     draft_expiry_text,
     draft_kind_label,
+    failed_parts_line,
     failure_label,
     gallery_missing_slides,
     image_format_label,
@@ -1459,7 +1466,8 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
     approved = detail.status == "approved"
     vm = dataclasses.replace(
         vm,
-        video_draft=_with_expiry(
+        video_draft=clip_final_video(tenant_id, detail.id, video_params, approved=approved)
+        or _with_expiry(
             tenant_id,
             video_draft_vm(
                 # approved with a video still at its draft: its final was never ordered
@@ -1996,6 +2004,9 @@ def retry_final(tenant_id: UUID, draft_id: UUID) -> DraftVM:
 #: after its work last started, the one source of truth), plus a margin for the order
 #: to be claimed; the last look then shows «Reintentar» without a reload.
 FINAL_POLL_WINDOW_SECONDS = FINAL_STALE_SECONDS + 2 * 60
+#: An approved Clip with AI children waits for up to `AI_CHILDREN_MAX` finals, made one
+#: after another in the worst case, and then its assembly: one window for each.
+CLIP_FINAL_POLL_WINDOW_SECONDS = FINAL_POLL_WINDOW_SECONDS * (AI_CHILDREN_MAX + 1)
 
 
 def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
@@ -2007,7 +2018,7 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
         return None
     status, params = state
     approved = status == "approved"
-    return _with_expiry(
+    return clip_final_video(tenant_id, draft_id, list(params), approved=approved) or _with_expiry(
         tenant_id,
         video_draft_vm(
             *draft_summary(list(params), approved=approved),
@@ -2016,6 +2027,204 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
         ),
         list(params),
         approved=approved,
+    )
+
+
+def clip_final_video(
+    tenant_id: UUID,
+    draft_id: UUID,
+    params: Sequence[Mapping[str, object] | None],
+    *,
+    approved: bool,
+) -> VideoDraftVM | None:
+    """The video state of an approved Clip with AI children while its final is not in
+    place (`ContentService.clip_final_view`; `draft_summary` does not know that block).
+    None for every other piece and once the final is ready, without a read."""
+    if not approved:
+        return None
+    blocks = [draft_state(p) or {} for p in params]
+    if not any(
+        b.get("finish") == FINISH_CLIP_FINAL
+        and b.get("status") not in (DRAFT_FINAL_READY, DRAFT_FINAL)
+        for b in blocks
+    ):
+        return None
+    view = production_content_service().clip_final_view(tenant_id=tenant_id, clip_id=draft_id)
+    video = None if view is None else clip_final_video_vm(view)
+    if video is None:
+        return None
+    try:
+        children = _clip_child_params(tenant_id, draft_id)
+    except Exception as exc:  # noqa: BLE001 — the server's own state still shows
+        logger.warning("clip children not read (%s)", type(exc).__name__)
+        return video
+    if view.state == "waiting":
+        return _waiting_clip_final(tenant_id, video, children)
+    # a part that failed does not stop the others: keep watching, as other videos do
+    video = dataclasses.replace(video, rendering=draft_rendering(children))
+    if view.state != "failed" or not view.failed_children:
+        return video
+    try:
+        numbers = _ai_part_numbers(tenant_id, draft_id, view.failed_children)
+    except Exception as exc:  # noqa: BLE001 — an extra line never hides the failure
+        logger.warning("failed clip parts not numbered (%s)", type(exc).__name__)
+        return video
+    # a character scene has no number: naming only the parts would tell half of it
+    if len(numbers) != len(view.failed_children):
+        return video
+    return dataclasses.replace(video, failed_parts=failed_parts_line(numbers))
+
+
+def _waiting_clip_final(
+    tenant_id: UUID, video: VideoDraftVM, children: Sequence[Mapping[str, object] | None]
+) -> VideoDraftVM:
+    """A Clip waiting only for finals left to the night says what any other video says."""
+    missing = [p for p in children if child_final_state(p) == "waiting"]
+    blocks = [draft_state(p) or {} for p in missing]
+    if not blocks:
+        return video
+    if all(block.get("status") == VIDEO_FINAL_SCHEDULED for block in blocks):
+        return video_draft_vm(VIDEO_FINAL_SCHEDULED, None)
+    if all(block.get("final_nightly") for block in blocks):
+        return _with_expiry(tenant_id, video, missing, approved=True)
+    return video
+
+
+def _clip_children(tenant_id: UUID, clip_id: UUID, media: Sequence[Any]) -> list[UUID]:
+    """The AI parts a Clip keeps, and the character scenes its video (`media`) plays."""
+    rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    children = [row.id for row in rows if not row.removed]
+    for item in media:
+        local = (item.params or {}).get("local")
+        if isinstance(local, Mapping):
+            children += [
+                UUID(str(scene["draft_id"])) for scene in local.get("character_scenes") or ()
+            ]
+    return children
+
+
+def _clip_child_params(tenant_id: UUID, clip_id: UUID) -> list[Mapping[str, object] | None]:
+    """The draft videos of a Clip's AI children (`video_drafts_state`)."""
+    media = _plain_repository().media_for(tenant_id=tenant_id, draft_id=clip_id)
+    content = production_content_service()
+    found: list[Mapping[str, object] | None] = []
+    for child in _clip_children(tenant_id, clip_id, media):
+        state = content.video_drafts_state(tenant_id=tenant_id, draft_id=child)
+        if state is not None:
+            found.extend(state[1])
+    return found
+
+
+def _ai_part_blocks(
+    tenant_id: UUID, store: Any, parts: Sequence[UUID], segments: Sequence[Any]
+) -> tuple[dict[UUID, Any], dict[UUID, list[int]]]:
+    """Each AI part's video and the places of the Clip's blocks that play it."""
+    videos: dict[UUID, Any] = {}
+    places: dict[UUID, list[int]] = {}
+    for part_id in parts:
+        video = store.part_video(tenant_id=tenant_id, part_id=part_id)
+        videos[part_id] = video
+        places[part_id] = [
+            at
+            for at, s in enumerate(segments)
+            if video is not None and s.kind == "video" and s.key == video.object_key
+        ]
+    return videos, places
+
+
+def _clip_ai_part_blocks(
+    tenant_id: UUID, clip_id: UUID, brief_id: UUID | None = None
+) -> tuple[Sequence[Any], dict[UUID, Any], dict[UUID, list[int]]]:
+    """A Clip's blocks (its own brief's, or `brief_id`'s), and `_ai_part_blocks` of the
+    parts it keeps; empty without them."""
+    repo, store = _plain_repository(), _plain_parts()
+    rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    parts = [row.id for row in rows if not row.removed]
+    clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id) if parts else None
+    brief = (
+        None
+        if clip is None
+        else repo.get_brief(tenant_id=tenant_id, brief_id=brief_id or clip.brief_id)
+    )
+    if brief is None:
+        return (), {}, {}
+    segments = brief.media.segments
+    return segments, *_ai_part_blocks(tenant_id, store, parts, segments)
+
+
+def _ai_part_numbers(tenant_id: UUID, clip_id: UUID, children: Sequence[UUID]) -> list[int]:
+    """The «Parte con IA n» of each of `children` that is an AI part on the Clip's track,
+    numbered as `clip_made_parts_read` numbers them. A character scene has none."""
+    _segments, _videos, places = _clip_ai_part_blocks(tenant_id, clip_id)
+    track = sorted(at for found in places.values() for at in found)
+    return [track.index(places[c][0]) + 1 for c in children if places.get(c)]
+
+
+@dataclasses.dataclass(frozen=True)
+class ClipApprovalFacts:
+    #: approving it starts the finals of AI parts it plays (character scenes alone do not)
+    ai_parts: bool = False
+    #: a saved trim leaves some AI part playing less than was made, and it is charged whole
+    trimmed: bool = False
+
+
+def _plays_less(segments: Sequence[Any], video: Any) -> bool:
+    """Whether these blocks together cover less of a part's file than was made of it: a
+    trim. A block repeated, or the part split in two, covers no less."""
+    from qualify_api.creative.clip_ai_parts import part_stretch  # noqa: PLC0415
+
+    meta = video.params.get("part")
+    meta = meta if isinstance(meta, Mapping) else {}
+    plain = {k: v for k, v in meta.items() if k not in ("trim_start_s", "trim_end_s")}
+    seconds = plain.get("seconds")
+    whole = part_stretch(
+        segments[0],
+        dataclasses.replace(video, params={**video.params, "part": plain}),
+        float(seconds) if isinstance(seconds, int | float) else None,
+    )
+    covered, reached = 0.0, 0.0
+    for start, end in sorted((s.start_s, s.end_s) for s in segments):
+        covered += max(0.0, end - max(start, reached))
+        reached = max(reached, end)
+    return covered < whole.end_s - whole.start_s - 0.05
+
+
+def _version_brief_id(tenant_id: UUID, draft_id: UUID, version_id: UUID) -> UUID | None:
+    from qualify_api.creative.versions import version_row  # noqa: PLC0415
+
+    with tenant_session(tenant_id) as session:
+        return version_row(session, draft_id, version_id).brief_id
+
+
+def clip_approval_facts(
+    tenant_id: UUID, clip_id: UUID, version_id: UUID | None = None
+) -> ClipApprovalFacts:
+    """What the approval card of a Clip says of its AI children, as it is «Por aprobar»
+    or as the previous version `version_id` would be approved. Reads only; the service
+    decides again when it is approved."""
+    from qualify_api.creative.fsm import APPROVED, GENERATED  # noqa: PLC0415
+
+    repo = _plain_repository()
+    clip = repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
+    if clip is None or (version_id is None and clip.status != GENERATED):
+        return ClipApprovalFacts()
+    brief_id = None if version_id is None else _version_brief_id(tenant_id, clip_id, version_id)
+    segments, videos, places = _clip_ai_part_blocks(tenant_id, clip_id, brief_id)
+    played = [part_id for part_id, found in places.items() if found]
+    # a part approved already is paid: nothing of it is counted now
+    unpaid = [
+        part_id
+        for part_id in played
+        if repo.get_draft(tenant_id=tenant_id, draft_id=part_id).status != APPROVED
+    ]
+    return ClipApprovalFacts(
+        ai_parts=any(
+            repo.draft_videos_for(tenant_id=tenant_id, draft_id=part_id) for part_id in played
+        ),
+        trimmed=any(
+            _plays_less([segments[at] for at in places[part_id]], videos[part_id])
+            for part_id in unpaid
+        ),
     )
 
 
@@ -2910,18 +3119,9 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     if not offered or clip is None:
         return None
     segments = _video_segments(tenant_id, clip.brief_id)
-    videos: dict[UUID, Any] = {}
-    places: dict[UUID, list[int]] = {}
-    for part in view.parts:
-        if part.state == "removed":
-            continue
-        video = store.part_video(tenant_id=tenant_id, part_id=part.part_id)
-        videos[part.part_id] = video
-        places[part.part_id] = [
-            at
-            for at, s in enumerate(segments)
-            if video is not None and s.kind == "video" and s.key == video.object_key
-        ]
+    videos, places = _ai_part_blocks(
+        tenant_id, store, [p.part_id for p in view.parts if p.state != "removed"], segments
+    )
     # numbered as «Recortar partes» numbers them: every block of a part counts
     track = sorted(at for found in places.values() for at in found)
     rows = {row.id: row for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id)}

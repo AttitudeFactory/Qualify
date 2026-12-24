@@ -30,6 +30,8 @@ from .creative_state import (
 from .creative_vm import (
     AI_LABEL_HINT,
     ANOTHER_VERSION_TITLE,
+    APPROVE_AI_PARTS_NOTE,
+    APPROVE_TRIMMED_NOTE,
     BEST_IDEA_HINT,
     BEST_IDEA_MARK,
     FINISH_GALLERY_MANY,
@@ -42,6 +44,8 @@ from .creative_vm import (
     SOURCE_REEL_HINT,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
+    VIDEO_NOTICE_ID,
+    VIDEO_RETRY_ID,
     CopyVariantVM,
     GapVM,
     MediaVM,
@@ -1781,12 +1785,26 @@ def _video_draft_notice() -> rx.Component:
 
     def toned(tone: str) -> rx.Component:
         # the pill and the callout take their tone as a plain string
-        return rx.hstack(
+        return rx.flex(
             signal_pill(video.badge, tone),
-            rx.box(callout(video.note, tone), flex="1"),
-            align="center",
+            # one announced region: the notice and which part did not come out
+            rx.box(
+                callout(video.note, tone, live=False),
+                rx.cond(
+                    video.failed_parts != "",
+                    rx.text(video.failed_parts, size="2", color=T.TEXT_MUTED),
+                ),
+                id=VIDEO_NOTICE_ID,
+                tab_index=-1,
+                role="alert" if tone == "error" else "status",
+                flex="1",
+                width="100%",
+            ),
+            direction=rx.breakpoints(initial="column", sm="row"),
+            align=rx.breakpoints(initial="start", sm="center"),
             spacing="3",
-            flex="1",
+            # a phone: the whole row, so the button goes below instead of squeezing it
+            flex=rx.breakpoints(initial="1 1 100%", sm="1"),
         )
 
     return rx.cond(
@@ -1802,9 +1820,11 @@ def _video_draft_notice() -> rx.Component:
                     rx.button(
                         rx.icon("refresh-cw", size=15),
                         "Intentar de nuevo",
+                        id=VIDEO_RETRY_ID,
                         variant="soft",
                         size="2",
                         min_height=T.TAP,
+                        loading=CreativeState.retrying_final,
                         on_click=CreativeState.retry_final_render,
                     ),
                 ),
@@ -1831,6 +1851,12 @@ def _video_draft_notice() -> rx.Component:
                 spacing="3",
                 width="100%",
                 wrap="wrap",
+            ),
+            # founder 2026-12-24: an expired Clip was given back and cannot be made
+            # again, so the way on is a new one; the approved card already offers it
+            rx.cond(
+                video.final_expired & ~video.can_retry & ~CreativeState.show_approved_next,
+                create_another_button(),
             ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
             # founder 2026-10-24: what «Crearla otra vez» uses, before it is pressed
@@ -3132,6 +3158,18 @@ APPROVED_TIKTOK_GO = "Ir a enviar a TikTok"
 APPROVED_TIKTOK_WAIT_TITLE = "Aprobada. Podrás enviarla a TikTok cuando tu video final esté listo."
 
 
+def create_another_button() -> rx.Component:
+    """«Crear otra publicación»: back to the start of the generator; nothing is copied."""
+    return rx.button(
+        rx.icon("sparkles", size=16),
+        APPROVED_CREATE_ANOTHER,
+        variant="soft",
+        size="3",
+        min_height=T.TAP,
+        on_click=CreativeState.go_create_another,
+    )
+
+
 def _approved_next() -> rx.Component:
     """After approving (m-24842978, N3): say plainly that it is not out yet and take the
     owner straight to choosing when it goes out — Tu semana opens on this publication.
@@ -3177,14 +3215,7 @@ def _approved_tiktok_next() -> rx.Component:
                     href="#tiktok-borrador",
                 ),
             ),
-            rx.button(
-                rx.icon("sparkles", size=16),
-                APPROVED_CREATE_ANOTHER,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                on_click=CreativeState.go_create_another,
-            ),
+            create_another_button(),
             gap="0.75rem",
             wrap="wrap",
             width="100%",
@@ -3234,14 +3265,7 @@ def _approved_schedule_next() -> rx.Component:
                     on_click=CreativeState.go_publish_now,
                 ),
             ),
-            rx.button(
-                rx.icon("sparkles", size=16),
-                APPROVED_CREATE_ANOTHER,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                on_click=CreativeState.go_create_another,
-            ),
+            create_another_button(),
             gap="0.75rem",
             wrap="wrap",
             width="100%",
@@ -3339,11 +3363,16 @@ def _decision_bar_or_nothing() -> rx.Component:
                     icon="circle-check",
                     title=CreativeState.approve_label,
                     text=rx.cond(
-                        draft.video_draft.state == VIDEO_DRAFT,
-                        "Te quedas con esta versión y preparamos el video en alta "
-                        "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
-                        "hora en que sale.",
-                        "Te quedas con esta versión. Después eliges el día y la hora en que sale.",
+                        CreativeState.approve_ai_parts,
+                        APPROVE_AI_PARTS_NOTE,
+                        rx.cond(
+                            draft.video_draft.state == VIDEO_DRAFT,
+                            "Te quedas con esta versión y preparamos el video en alta "
+                            "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
+                            "hora en que sale.",
+                            "Te quedas con esta versión. Después eliges el día y la hora en que "
+                            "sale.",
+                        ),
                     ),
                     button=rx.vstack(
                         # founder 2026-10-24: what approving uses of the month's videos —
@@ -3355,6 +3384,11 @@ def _decision_bar_or_nothing() -> rx.Component:
                                 callout(CreativeState.approve_videos_text, "warn"),
                                 callout(CreativeState.approve_videos_text, "info"),
                             ),
+                        ),
+                        rx.cond(
+                            (CreativeState.approve_videos_text != "")
+                            & CreativeState.approve_trimmed,
+                            rx.text(APPROVE_TRIMMED_NOTE, size="1", color=T.TEXT_MUTED),
                         ),
                         rx.cond(
                             CreativeState.selected_approval_label != "",
