@@ -171,6 +171,18 @@ def _branch_env() -> dict[str, str]:
     return {**os.environ, "PYTHONPATH": code_path(ROOT, os.environ.get("PYTHONPATH", ""))}
 
 
+def _command_env(database_dsns: Mapping[str, str]) -> dict[str, str]:
+    """For a command of the developer's: `uv run` inside it must use the borrowed venv as it is."""
+    venv = Path(venv_tool("python")).parent
+    return {
+        **_branch_env(),
+        **database_dsns,
+        "PATH": f"{venv}{os.pathsep}{os.environ.get('PATH', '')}",
+        "UV_PROJECT_ENVIRONMENT": str(venv.parent),
+        "UV_NO_SYNC": "1",
+    }
+
+
 def _safe_env() -> dict[str, str]:
     """`dev/safe.env`: what builds a database never calls a vendor nor touches R2."""
     lines = (ROOT / "dev" / "safe.env").read_text(encoding="utf-8").splitlines()
@@ -339,10 +351,14 @@ def _current_template(connection: Any, main: Path) -> str | None:
     if build:
         say("Preparando primero la plantilla, con el código de main...")
     else:
-        stored = _read_comment(connection, name).get("hashes")
-        # Without hashes (an older version of this script) its content is unknown.
-        diff = _testdb().diff_migrations(stored, hashes) if stored else None
+        comment = _read_comment(connection, name)
+        stored = comment.get("hashes")
+        # Without hashes (an older version of this script), or left half upgraded by an
+        # interrupted run, its content is unknown.
+        known = stored and not comment.get("pending")
+        diff = _testdb().diff_migrations(stored, hashes) if known else None
         if diff and diff.removed:
+            say("La plantilla tiene migraciones que main ya no tiene: la base se crea desde cero.")
             return None  # built from a newer main: left alone
         build = diff is None or bool(diff.changed)
         upgrade = bool(diff and diff.added) and not build
@@ -353,6 +369,7 @@ def _current_template(connection: Any, main: Path) -> str | None:
         _build(connection, name, fill)
     elif upgrade:
         say("Poniendo al día la plantilla con main...")
+        _comment(connection, name, {"hashes": stored, "pending": hashes})
         _sql(connection, "ALTER DATABASE {} ALLOW_CONNECTIONS true", name)
         try:
             fill(name)
@@ -387,13 +404,24 @@ def _upgrade(connection: Any, name: str) -> None:
             rows = database.execute("SELECT version_num FROM alembic_version")
             applied = {row[0] for row in rows}
     current = _hashes(ROOT)
-    stored = _read_comment(connection, name).get("hashes")
-    different: list[str] = []
-    if stored:
-        diff = _testdb().diff_migrations(stored, current)
-        different = [Path(file).name for file in (*diff.changed, *diff.removed)]
+    comment = _read_comment(connection, name)
+    stored = dict(comment.get("hashes") or {})
+
+    def changed() -> list[str]:
+        diff = _testdb().diff_migrations(stored, current) if stored else None
+        return [Path(file).name for file in (*diff.changed, *diff.removed)] if diff else []
+
     # The files first: alembic cannot even read a history with a piece missing.
-    different = different or sorted(applied - _known(ROOT))
+    different = changed() or sorted(applied - _known(ROOT))
+    pending = comment.get("pending")
+    if pending and applied and not different:
+        # An interrupted upgrade: what it did apply counts too, what it did not can be fixed.
+        history = _scripts(ROOT).iterate_revisions(tuple(applied), "base")
+        done = {script.revision for script in history}
+        for file, value in pending.items():
+            if Path(file).name.split("_")[0] in done:
+                stored[file] = value
+        different = changed()
     if different:
         raise Refusal(
             f"La base {name} se preparó con migraciones que esta rama no tiene o tiene "
@@ -401,6 +429,7 @@ def _upgrade(connection: Any, name: str) -> None:
             "Para conservar sus datos, vuelve a la rama anterior.\n"
             "Para recrearla (se pierden sus datos): `just worktree-db --recrear`"
         )
+    _comment(connection, name, {"worktree": str(ROOT), "hashes": stored, "pending": current})
     try:
         _run(ROOT, name, STEPS["migrate"])
     except Refusal as refusal:
@@ -500,7 +529,7 @@ def _worktree_db(args: list[str], argv: list[str], shell: bool, in_venv: bool) -
         say("Tu terminal define QUALIFY_*_DSN: mandan esas variables, no la base del worktree.")
         if command:
             require_dsns()
-            return _replace(command, _branch_env())
+            return _replace(command, _command_env({}))
         say(
             "No creé ni borré nada. Para usar la base del worktree, quita esas variables "
             "(`env | grep '^QUALIFY_.*_DSN' | cut -d= -f1` muestra cuáles) y repite el comando."
@@ -511,16 +540,7 @@ def _worktree_db(args: list[str], argv: list[str], shell: bool, in_venv: bool) -
     name = ensure(recreate)
     if not command:
         return 0
-    # `uv run` inside the command must use the borrowed venv as it is.
-    venv = Path(venv_tool("python")).parent
-    env = {
-        **_branch_env(),
-        **dsns(name),
-        "PATH": f"{venv}{os.pathsep}{os.environ.get('PATH', '')}",
-        "UV_PROJECT_ENVIRONMENT": str(venv.parent),
-        "UV_NO_SYNC": "1",
-    }
-    return _replace(command, env)
+    return _replace(command, _command_env(dsns(name)))
 
 
 def _dispatch(argv: list[str], in_venv: bool) -> int:

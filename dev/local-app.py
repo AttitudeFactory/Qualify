@@ -44,12 +44,12 @@ from worktree_db import (
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PORTS = (3000, 8000)
 DROPPED = ("REFLEX_ENV_FILE", "REFLEX_API_URL", "REFLEX_DEPLOY_URL")
-#: Run with the venv's python. Reads only.
 # The fake sign-in keeps its users outside the database; their businesses are inside it.
 NEW_DATABASE = (
     "Si la base es nueva o la recreaste, vuelve a registrarte: con otro correo, o con el mismo "
     "y la misma contraseña. Los negocios de los usuarios anteriores no están en ella.\n"
 )
+#: Run with the venv's python. Reads only.
 DB_CHECK = """
 import os
 from alembic.config import Config

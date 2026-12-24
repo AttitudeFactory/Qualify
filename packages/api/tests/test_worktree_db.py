@@ -31,7 +31,7 @@ print(os.environ["FAKE_GIT_COMMON"])
 FAKE_TOOL = """#!{python}
 import json, os, sys
 with open(os.environ["FAKE_LOG"], "a") as log:
-    wanted = ("QUALIFY_", "UV_", "PYTHONPATH")
+    wanted = ("QUALIFY_", "UV_", "PYTHONPATH", "PATH")
     seen = {{k: v for k, v in os.environ.items() if k.startswith(wanted)}}
     log.write(json.dumps([os.path.basename(sys.argv[0]), sys.argv[1:], seen]) + "\\n")
 """
