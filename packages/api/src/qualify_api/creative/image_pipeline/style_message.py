@@ -625,10 +625,8 @@ class Calls:
         if self.deadline is not None and self.deadline.left() < LAYER_MIN_TURN_SECONDS:
             raise ClaudeToolError("no time left for another call", stats=meter.stats())
         who = self.attribution
-        if who.sin_negocio:  # an eval
-            who = Attribution.no_business(who.feature, prompt_version=version)
-        else:
-            who = replace(who, prompt_version=version)
+        # a piece's has the version of its own prompt, and an eval's none
+        who = who.versioned(version) if who.sin_negocio else replace(who, prompt_version=version)
         response = create_turn(
             self.client,
             meter.config,
