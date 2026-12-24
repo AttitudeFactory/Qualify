@@ -50,11 +50,20 @@ just test-db                     # the RLS and schema tests
 ```
 
 **Reversibility** is checked by CI's `db` job (`upgrade head → downgrade base → upgrade head`).
-To try your revision locally, use a throwaway database
-(`docker compose exec postgres createdb -U qualify_owner <name>_test`), set **all nine** DSN
-variables of `testing/testdb.py` to it in the shell, and run `uv run alembic upgrade head`, then
-`uv run alembic downgrade -1 && uv run alembic upgrade head`. Not `downgrade base`: the roles
-belong to the whole server, so it fails while other databases hold grants.
+To try your revision locally, from a worktree, use a throwaway database and set **all nine** DSN
+variables of `testing/testdb.py` to it in the shell:
+
+```bash
+docker exec qualify-postgres-1 createdb -U qualify_owner <name>_test
+just worktree-db -- alembic upgrade head
+just worktree-db -- alembic downgrade -1
+just worktree-db -- alembic upgrade head
+docker exec qualify-postgres-1 dropdb -U qualify_owner <name>_test
+```
+
+In the main checkout, where `just worktree-db` does nothing, run the three `alembic` steps with
+`uv run`. Not `downgrade base`: the roles belong to the whole server, so it fails while other
+databases hold grants.
 
 If you edited a revision already applied to your local DB, recreate it: in a worktree
 `just worktree-db --recrear` (its data is lost); in the main checkout `just reset && just dev`
