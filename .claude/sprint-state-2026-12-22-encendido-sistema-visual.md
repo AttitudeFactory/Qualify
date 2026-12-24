@@ -810,3 +810,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **21:30 · Juez v2 listo para medir** (`ed660c845`, `juicio-del-mensaje-v2`; 814 pruebas sin conexión bien; marcador sin cambios). El programa deduce si el nombre está completo; el juez copia todo aquello de lo que se podría decir el mensaje y se cierra si hay más de una cosa. Va a `adc5ce35a3cf824e3`: guarda primero sus ~30 casos sin ver el juez, luego compara Haiku y Sonnet con las mismas respuestas del marcador.
 - **Decisión de coordinación, antes de esta corrida:** S08 pasa a «puede abrir», igual que S05 y S06.
 - `acbe438fe64c9ed26` sigue con la conexión, ahora sobre `b681349a0`. Las 60 ideas siguen sin abrirse.
+
+**m-25398265 · ajustes de UX aplicados** (`889e46ea0`; 1.065 pruebas sin conexión, lint y compilación bien). La revisión de código (`a1238dc160f0ead65`) se amplió a este commit. Texto del PR en `coord/pr-ya-programadas.md`. Falta: veredicto de código, navegador a 320 px (después de la red) y PR.
