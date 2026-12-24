@@ -837,3 +837,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **22:00 · PR 1101 ABIERTO: la red de seguridad de los textos** (`b681349a0`, m-25042550). Navegador a 320 y 375 px: pasan los seis casos (`red-textos/hoja.png`, vista también por coordinación). Dos detalles de avisos pasan al PR 2. Falta CI, fusión y despliegue. El ticket sigue abierto por el PR 2.
 
 **22:18 · PR 1101 con CI en verde**, producción sana (disco 53 %, 200). Se fusiona cuando termine el despliegue de `342cef92` (PR 1102, otra sesión).
+
+**22:22 · PR 1101 FUSIONADO** (`65a06b79`, m-25042550, la red de seguridad de los textos), con CI en verde y disco al 53 %. Despliegue en curso. El ticket sigue abierto por el PR 2. No hay otra fusión hasta que termine bien.
