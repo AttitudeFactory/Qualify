@@ -792,3 +792,5 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 - Al apagar el estilo desaparecen los avisos de datos viejos, también en piezas programadas (a propósito). Solo importa si hay que apagar: recordarlo entonces.
 - Tickets: m-25398265 (P1, ya programadas), m-25398266 (P2, cuatro pruebas de navegador viejas), m-25398267 (P2, negocio sin marca se entera al final), m-25398262 (P2, nota privada y redactor de hoy).
 - Sin comprobar: modelos reales, teléfono físico y publicación real. Falta repetir los textos con el arreglo puesto.
+
+**La red lista en `b681349a0`** (con main dentro; pruebas de estilo, lint y arquitectura bien). Antes de abrir el PR 1: revisión corta de lo último (`a85517667c72fb9d1`) y navegador a 320 px (`a9244efe25626b40e`, hoja `red-textos/`). Texto del PR en `coord/pr-red-textos.md`, con la línea del navegador por completar.
