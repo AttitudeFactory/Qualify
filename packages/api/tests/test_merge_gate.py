@@ -554,8 +554,24 @@ def test_the_guard_never_waits_without_arguments() -> None:
     # bash 5.3 can spin forever in a bare `wait` after a signal; behavioural runs rarely hit it.
     script = _recipe('architecture-guard pr base="main" sha="":')
     code = "\n".join(x for x in script.splitlines() if not x.lstrip().startswith("#"))
-    bare = re.findall(r"(?<![\w-])wait(?![\w-])[ \t]*(?=$|[;&|)}]|\d*[<>])", code, re.MULTILINE)
+    bare = re.findall(r"(?<![\w-])wait(?![\w-])[ \t]*(?=$|[;&|)}#]|\d*[<>])", code, re.MULTILINE)
     assert not bare, f"{len(bare)} `wait` without arguments in architecture-guard"
+
+
+def test_the_guard_traps_ignore_further_signals_before_exiting() -> None:
+    # A second signal before `cleanup` runs would leave the temporary directory behind.
+    def unprotected(script: str) -> list[str]:
+        return [
+            name
+            for name, code in (("INT", 130), ("TERM", 143))
+            if not re.search(rf"""^trap 'trap "" INT TERM; exit {code}' {name}$""", script, re.M)
+        ]
+
+    script = _recipe('architecture-guard pr base="main" sha="":')
+    assert not unprotected(script)
+    for name, code in (("INT", 130), ("TERM", 143)):
+        reverted = script.replace(f"""trap "" INT TERM; exit {code}""", f"exit {code}")
+        assert unprotected(reverted) == [name]
 
 
 def test_sigterm_to_the_whole_group_leaves_no_temporary_directory(repo: _Repo) -> None:
