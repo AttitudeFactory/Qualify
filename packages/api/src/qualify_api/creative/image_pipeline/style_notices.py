@@ -573,7 +573,7 @@ def _warnings_left_out(missing: list[Mapping[str, Any]], *, why: str = "") -> st
     if lines:
         return f"{said} {_UNJOINED} {then}{_LINES_STEP[0]}"
     told = why == f"{STYLE_CAUSE}warning_in_scene"
-    if told or (first.get("todays") and "mixed" not in first):
+    if told or ((first.get("todays") or first.get("hidden")) and "mixed" not in first):
         return f"{said} {removed}{then}{_APART_STEP[0]}"
     if mine:
         return (

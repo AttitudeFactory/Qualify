@@ -2364,6 +2364,8 @@ def left_out(
         | ({"for_us": True} if g.is_an_instruction(part) else {})
         | ({"warning": True, **removed} if g.unplaced else {})
         | ({"perhaps": True} if g.unplaced and part in g.perhaps else {})
+        # it goes with a sentence that one model calls private: no scene keeps it out
+        | ({"hidden": True} if g.warns_or_private else {})
         for i, quoted in unsaid.items()
         for g in [reading.groups[i]]
         for part in quoted

@@ -1187,8 +1187,9 @@ _WARNING_WORDS = re.compile(r"\b(?:no|nunca|evit\w+|cuidado|alerg\w+|contien\w+|
 #: What is said of allergens or of safety, whatever its label: losing it keeps the style. The models
 #: decide first (the labels, and the judge of `style_message`): this only stops what they miss.
 _CAUTION = re.compile(
-    r"\b(?:trazas|contien\w+|contener|alerg\w+|no (?:apt[oa]s?|recomendad[oa]s?|consumir|usar)"
-    r"|fuera del alcance)\b"
+    r"\b(?:trazas|(?<!no )contien\w+\b(?! \d)|no contien\w+\b(?! (?:\d|azucar\b))|contener"
+    r"|alerg\w+|no (?:es |son )?apt[oa]s?|no (?:recomendad[oa]s?|se recomienda|consumir|usar)"
+    r"|ingerir|cuidado con|inflamables?|fuera del alcance)\b"
 )
 
 
