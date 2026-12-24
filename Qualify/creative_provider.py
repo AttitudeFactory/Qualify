@@ -1650,6 +1650,8 @@ def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
         estimated_minutes=status.estimated_minutes,
         kept_previous=status.kept_previous,
         refunded_previews=status.refunded_previews,
+        refunded_creations=status.refunded_creations,
+        video=status.video,
         cancels_change=status.cancels_change,
         first_video=status.first_video,
     )

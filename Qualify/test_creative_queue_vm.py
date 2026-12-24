@@ -146,3 +146,25 @@ async def test_cancelling_reads_again_what_approving_and_another_version_use(
     handler = CreativeState.event_handlers["cancel_queue"]
     await handler.fn(_Proxy(state), str(_DRAFT_UUID))
     assert read == ([] if is_failed else ["regen", "approval"])
+
+
+def test_a_kept_version_says_only_what_was_given_back() -> None:
+    def note(**kw: int | bool) -> str:
+        return queue_vm(cancelled=True, kept_previous=True, **kw).note
+
+    one = "Cancelamos el cambio. Tu pieza sigue como estaba y te devolvimos la creación."
+    assert note(refunded_previews=0, refunded_creations=1, video=False) == one
+    assert note(refunded_previews=0, refunded_creations=1) == one.replace("pieza", "video")
+    # more than one creation: no quantity is promised
+    for creations in (0, 2, 3):
+        assert note(refunded_previews=0, refunded_creations=creations, video=False) == (
+            "Cancelamos el cambio. Tu pieza sigue como estaba."
+        )
+    assert note(refunded_previews=1, refunded_creations=1, video=False) == (
+        "Cancelamos el cambio. Tu pieza sigue como estaba y te devolvimos la vista previa."
+    )
+    change = queue_vm(can_cancel=True, cancels_change=True, video=False)
+    assert (change.button, change.button_line) == (
+        "Cancelar el cambio",
+        "Tu pieza vuelve a como estaba.",
+    )

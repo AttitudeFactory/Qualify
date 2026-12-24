@@ -1209,19 +1209,19 @@ class QueueVM:
     button_line: str = ""
 
 
-def _cancelled_note(kept_previous: bool, refunded_previews: int | None) -> str:
+def _cancelled_note(
+    kept_previous: bool, refunded_previews: int | None, refunded_creations: int, subject: str
+) -> str:
     """What a cancel did, by what it really gave back (m-25400724)."""
     if kept_previous:
+        kept = f"Cancelamos el cambio. {subject} sigue como estaba"
         if refunded_previews and refunded_previews > 1:
-            return (
-                "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos "
-                f"{refunded_previews} vistas previas."
-            )
+            return f"{kept} y te devolvimos {refunded_previews} vistas previas."
         if refunded_previews:
-            return (
-                "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa."
-            )
-        return "Cancelamos el cambio. Tu video sigue como estaba."
+            return f"{kept} y te devolvimos la vista previa."
+        if refunded_creations == 1:
+            return f"{kept} y te devolvimos la creación."
+        return f"{kept}."
     if refunded_previews == 1:
         return "Cancelamos tu video. Te devolvimos la vista previa."
     if refunded_previews:
@@ -1239,18 +1239,21 @@ def queue_vm(
     estimated_minutes: int | None = None,
     kept_previous: bool = False,
     refunded_previews: int | None = None,
+    refunded_creations: int = 0,
+    video: bool = True,
     cancels_change: bool = False,
     first_video: bool = False,
 ) -> QueueVM:
     note = ""
+    subject = "Tu video" if video else "Tu pieza"
     if cancelled:
-        note = _cancelled_note(kept_previous, refunded_previews)
+        note = _cancelled_note(kept_previous, refunded_previews, refunded_creations, subject)
     elif queued and estimated_minutes is not None and estimated_minutes >= 1:
         end = "1 minuto" if estimated_minutes == 1 else f"unos {estimated_minutes} minutos"
         note = f"Tu video está en fila. Estará listo en {end}."
     button, button_line = "Cancelar", ""
     if cancels_change:
-        button, button_line = "Cancelar el cambio", "Tu video vuelve a como estaba."
+        button, button_line = "Cancelar el cambio", f"{subject} vuelve a como estaba."
     elif first_video:
         button = "Cancelar este video"
     label = "En fila" if queued and note else ""
