@@ -179,6 +179,19 @@ def test_another_version_of_a_styled_piece_keeps_the_style(monkeypatch) -> None:
     assert OFFER in note
 
 
+def test_a_new_version_comes_out_when_its_style_cannot_be_read(monkeypatch) -> None:
+    class Unreadable(Context):
+        def shows_style(self, *_args: Any) -> bool:
+            raise RuntimeError("the database is away")
+
+    context = Unreadable(_style(library_version=3))
+    scene = idea_scene(
+        monkeypatch, LINEN, _labels(), context=context, idea__title=_TABLE, idea__kicker=""
+    )
+    again = scene.make(revision=2)
+    assert again.failure is None and _missed(again) is None, again.failure
+
+
 OPEN = "Abrimos los domingos."
 
 
@@ -273,7 +286,19 @@ def test_a_warning_for_both_models_is_printed_as_before(monkeypatch) -> None:
 
 @pytest.mark.parametrize(
     "fact",
-    ["con trazas de maní", "contiene lactosa", "no apto para bebés", "fuera del alcance de niños"],
+    [
+        "con trazas de maní",
+        "contiene lactosa",
+        "no contiene maní",
+        "no apto para bebés",
+        "no es apta para celíacos",
+        "no son aptas para niños",
+        "no se recomienda en el embarazo",
+        "no se debe ingerir",
+        "cuidado con la llama",
+        "es inflamable",
+        "fuera del alcance de niños",
+    ],
 )
 def test_allergen_or_safety_words_keep_the_style_whatever_their_label(
     monkeypatch, fact: str
@@ -283,3 +308,27 @@ def test_allergen_or_safety_words_keep_the_style_whatever_their_label(
     outcome = scene.make()
     assert _missed(outcome) is None, outcome.media[0].params
     assert fact in " ".join(left_out_notices(outcome.media))
+
+
+@pytest.mark.parametrize("fact", ["no contiene azúcar", "contiene 6 galletas", "contienen 2 velas"])
+def test_what_only_counts_or_has_no_sugar_is_no_caution(monkeypatch, fact: str) -> None:
+    text = f"Una mesa con manteles de lino y dos velas, {fact}"
+    scene = idea_scene(monkeypatch, text, _labels(), answers=2, idea__title=_TABLE, idea__kicker="")
+    assert _missed(scene.make()) == style_run.FACT_IN_SCENE
+
+
+def test_a_warning_joined_to_a_private_one_gives_no_false_reason(monkeypatch) -> None:
+    text = "Una mesa con dos velas. No apta para celíacos. Ojo que la batidora toca maní."
+
+    def label(clause: str, who: str) -> dict[str, Any]:
+        if clause.startswith("Una"):
+            return a_label("escena", "Una mesa")
+        if "batidora" in clause:
+            return a_label("privado" if who == "writer" else "advertencia", depende=True)
+        return a_label("advertencia")
+
+    scene = idea_scene(monkeypatch, text, label, answers=2, idea__title=_TABLE, idea__kicker="")
+    outcome = scene.make()
+    assert _missed(outcome) is None, outcome.media[0].params
+    said = " ".join(left_out_notices(outcome.media))
+    assert "No apta para celíacos" in said and "misma frase" not in said, said

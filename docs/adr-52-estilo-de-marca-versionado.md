@@ -612,7 +612,8 @@ lo que sigue es *(nuestro)*.
     aunque los dos modelos digan que es para el cliente: cuenta como advertencia (lista cerrada,
     `_CAUTION`).
   - **Algo de lo que escribió es privado**, así lo diga un solo modelo: el diseño de siempre lo leería
-    todo.
+    todo. Esto vale para este cambio de diseño: los caminos de antes (`texts_refused`) le siguen
+    mandando todo el tema al diseño de siempre, como en `main`.
   - **Una frase que un modelo da por privada y el otro por advertencia** se trata como una advertencia
     que nadie puede imprimir: la pieza conserva el estilo, la frase queda fuera y el aviso la cita.
     Excepción: si no hay escena de donde sacar el título ni producto ni datos del negocio, sale el
