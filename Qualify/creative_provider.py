@@ -1645,29 +1645,18 @@ def draft_queue(tenant_id: UUID, draft_id: UUID) -> QueueVM:
     status = queue_status(tenant_id=tenant_id, draft_id=draft_id)
     return queue_vm(
         queued=status.queued,
-        can_cancel=status.can_cancel and not _making_ai_parts(tenant_id, draft_id),
+        can_cancel=status.can_cancel,
         cancelled=status.cancelled,
         estimated_minutes=status.estimated_minutes,
+        kept_previous=status.kept_previous,
+        refunded_previews=status.refunded_previews,
+        cancels_change=status.cancels_change,
+        first_video=status.first_video,
     )
 
 
-def _making_ai_parts(tenant_id: UUID, draft_id: UUID) -> bool:
-    """m-25026640: a Clip being made with AI parts offers no «Cancelar». It would cancel only
-    the Clip's own job: a made video would be left as cancelled and the parts still queued,
-    and charged. It does not read the AI parts switch, on purpose: the Clips that already have
-    parts need this with it off too."""
-    from qualify_api.creative.clip_ai_parts import part_state  # noqa: PLC0415
-    from qualify_api.creative.fsm import DRAFTING  # noqa: PLC0415
-
-    draft = _plain_repository().get_draft(tenant_id=tenant_id, draft_id=draft_id)
-    if draft is None or draft.status != DRAFTING:
-        return False
-    rows = _plain_parts().parts_of(tenant_id=tenant_id, clip_id=draft_id)
-    return any(part_state(row) != "removed" for row in rows)
-
-
-def cancel_draft_queue(tenant_id: UUID, draft_id: UUID) -> None:
-    cancel_queued(tenant_id=tenant_id, draft_id=draft_id)
+def cancel_draft_queue(tenant_id: UUID, draft_id: UUID, user_id: UUID) -> None:
+    cancel_queued(tenant_id=tenant_id, draft_id=draft_id, user_id=user_id)
 
 
 # ---------------------------------------------------------------------------

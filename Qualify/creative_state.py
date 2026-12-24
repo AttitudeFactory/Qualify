@@ -3564,7 +3564,11 @@ class CreativeState(StyleGate, rx.State):
             return (
                 self.gen_draft_id == ""
                 or not self.gen_is_done
-                or (self.gen_draft is not None and self.gen_draft.queue.cancelled)
+                or (
+                    self.gen_draft is not None
+                    and self.gen_draft.queue.cancelled
+                    and self.gen_draft.is_failed  # a cancelled change keeps a good Clip
+                )
             )
         if self.gen_is_last_view:
             if self.is_submitting or self.gen_generating:
@@ -3593,8 +3597,9 @@ class CreativeState(StyleGate, rx.State):
     def create_reason(self) -> str:
         """Why the primary is disabled, read beside the button (§5.8). Empty when valid."""
         if self.generator_view == "result":
-            if self.gen_draft is not None and self.gen_draft.queue.cancelled:
-                return self.gen_draft.queue.note
+            draft = self.gen_draft
+            if draft is not None and draft.queue.cancelled and draft.is_failed:
+                return draft.queue.note
             return (
                 "Disponible cuando termine de crearse la publicación."
                 if not self.gen_is_done
@@ -20566,9 +20571,9 @@ class CreativeState(StyleGate, rx.State):
                 return
             self.queue_cancelling = True
             self.action_error = ""
-        tenant_id, brand_id, _ = ids
+        tenant_id, brand_id, user_id = ids
         try:
-            await asyncio.to_thread(cancel_draft_queue, tenant_id, draft_id)
+            await asyncio.to_thread(cancel_draft_queue, tenant_id, draft_id, user_id)
         except QueueCancellationUnavailable:
             async with self:
                 self.action_error = CANCEL_NOT_AVAILABLE
@@ -20592,6 +20597,11 @@ class CreativeState(StyleGate, rx.State):
                             self._final_polling_id = ""
                         if self._polling_draft_id == str(draft_id):
                             self._polling_draft_id = ""
+                if vm is not None and vm.queue.cancelled and not vm.is_failed:
+                    # the version stays: what approving and another version use was read
+                    # while the change was waiting (m-25400724)
+                    await self._load_regen_creations(tenant_id, brand_id, draft_id)
+                    await self._load_approval_videos(tenant_id, draft_id)
             except SQLAlchemyError:
                 async with self:
                     self.action_error = _DB_ERROR
