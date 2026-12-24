@@ -866,3 +866,5 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 **22:50 · m-25398265 · navegador: pasan los seis casos** a 320 y 375 px (`ya-programadas/hoja.png`, vista también por coordinación). Antes de abrir el PR se cambia una cuenta real de cliente por una inventada en una prueba nueva (repositorio público). Menores que no son de este cambio: el botón «Por programar» dice 0 con una bloqueada, y el encabezado del detalle se junta a 320 px.
 
 **22:48 · PR 1105 ABIERTO: «Tu semana» no ofrece programar otra vez lo ya programado** (`9bbce8f1c`, m-25398265 en RESOLVED). Falta CI, fusión y despliegue.
+
+**22:55 · Juez v2 solo** (CAPAESTILO-012, `389d97966`; **US$0,1381 → gasto total US$7,97**): 12 frases internas del negocio × 5. Deja pasar 5 de 60, todas S30 («los lunes compramos la harina», 5 de 5); las otras once, 0 de 55. No es azar del juez: es un hueco con una sola frase conocida. El marcador doble y el juez v3 lo atacan por los dos lados.
