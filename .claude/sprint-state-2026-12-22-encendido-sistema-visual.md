@@ -903,3 +903,8 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - **Pregunta abierta:** ¿el texto de la publicación puede repetir la nota privada? Se averigua antes del PR.
 - **Pendiente:** título que es solo el nombre del negocio, ¿decirlo en el aviso? Se mira en el navegador.
 - **Navegador (320 px), seis casos:** torta con mensaje entero; dos avisos juntos en «Crear» y «Revisar publicación»; nota privada en imagen y texto; título del negocio junto al logo; advertencia perdida más «Tampoco pusimos…»; versión nueva con nota privada.
+
+**23:50 · Revisión de código de la rama entera (opus): LISTO en `9c843f315`, sin obligatorias** (8.565 pruebas sobre la mezcla con main; dos de memoria fallaron por carga y pasan solas; base de datos, en CI).
+- **SALIDA DADA a las tres pasadas pagadas** sobre `9c843f315` (US$2,25–2,85; se para en la primera que falle).
+- **Se agrega al constructor:** nombre de negocio guardado en mayúsculas, que hoy no puede ir de título.
+- **Falta antes del PR:** avisos nuevos y mayúsculas (con una revisión corta), saber si el texto de la publicación puede repetir la nota privada, y el navegador.
