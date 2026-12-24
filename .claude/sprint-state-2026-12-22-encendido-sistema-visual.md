@@ -995,3 +995,6 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - La falla de CI era un defecto del código (una oferta que faltaba con certeza salía como «quizás»), corregido; la prueba no se cambió. Falta que CI lo confirme.
 
 **Segunda revisión:** código LISTO en las dos versiones, sin nada que lo frene; UX aprueba `09716e890` con un cambio de texto y recomienda dejar fuera la regla de advertencias (sus avisos necesitarían otra vuelta). Ajustes menores con `a62755bde89d61696` (sonnet) sobre `fix/m-25042550-ofertas-cortadas`; luego navegador (`a9244efe25626b40e`) y PR. **La fusión espera la respuesta de Herwin.**
+
+**24-dic, ~04:15 · `fix/m-25042550-ofertas-cortadas` en `136e5272a`.** Los ajustes de `50086f29e` traían un aviso de más y quitaban el estilo sin motivo a pedidos de solo texto; se simplificó (32 líneas nuevas, 81 menos). Límites escritos en la ADR 52: otra versión sin etiquetas guardadas puede salir con la oferta cortada y sin aviso, como en main; «Muestra la pieza y di que…» conserva el estilo.
+- En curso: revisión corta de código, CI y navegador (empezado en `50086f29e`; el caso 5 cambia). La fusión espera la respuesta de Herwin.
