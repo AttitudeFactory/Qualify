@@ -376,13 +376,29 @@ _PUBLISH_GAPS = (
     "Esta versión tiene datos por completar. Complétalos o quita esas respuestas y vuelve a "
     "publicar. Si los corchetes son a propósito, cámbialos por paréntesis ( )."
 )
-_SAVED_NOT_PUBLISHED = "Guardamos tus cambios, pero todavía no se publicaron. Vuelve a publicar."
-_LEFT_UNPUBLISHED = "No publicamos «{menu}». Ábrelo y toca «Publicar en mi WhatsApp»."
-_LEFT_UNSAVED = (
-    "No pudimos guardar tus cambios en «{menu}» y no lo publicamos. Ábrelo y hazlos otra vez."
+# Said when the owner left before a confirmed publish ended. They stay until closed.
+_LEFT_UNPUBLISHED = (
+    "Guardamos tus cambios en «{menu}», pero no los publicamos porque saliste antes. Vuelve a "
+    "ese menú, en el número donde estabas, elige la versión más nueva y publícala."
 )
-_LEFT_PARTIAL = "«{menu}»: {notice}"
-_LEFT_TOAST_MS = 10_000
+_LEFT_NOT_SENT = (
+    "No publicamos «{menu}» porque saliste antes. Vuelve a ese menú, en el número donde "
+    "estabas, y publícalo."
+)
+_LEFT_UNSAVED = (
+    "No pudimos confirmar que tus cambios en «{menu}» se guardaron, y no los publicamos. Vuelve "
+    "a ese menú, en el número donde estabas, y revísalo."
+)
+_LEFT_UNCONFIRMED = (
+    "No pudimos confirmar que «{menu}» quedó publicado. Vuelve a ese menú, en el número donde "
+    "estabas, y revísalo."
+)
+_LEFT_PARTIAL = (
+    "Tu menú «{menu}» ya está activo en WhatsApp, pero no tomó las preguntas iniciales. Vuelve "
+    "a ese menú, en el número donde estabas, y publícalo otra vez: ahí te decimos si hay algo "
+    "que cambiar."
+)
+_LEFT_TOAST_MS = 600_000
 _PAUSE_FAILED = "No se pudo cambiar la pausa del menú. Vuelve a intentarlo en un momento."
 _MENU_GONE = "Ese menú ya no está en este número. Actualizamos la lista."
 _NAME_TAKEN = "Ya hay un menú con ese nombre en este número."
@@ -1147,6 +1163,11 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         if any(m.menu_id == detail.summary.menu_id for m in self.menus):
             self._absorb_detail(detail)
 
+    def _left_editor(self, mark: int) -> bool:
+        """For a confirmed publish: the editor's content was replaced, or is about to be
+        (another menu is loading and would clear the banner)."""
+        return mark != self._editor_mark or self.opening
+
     def _show_detail(self, detail: MenuDetail, *, load_form: bool) -> None:
         if load_form:
             self.pick_pending = ""  # the editor now holds the menu the select shows
@@ -1305,6 +1326,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
             }:
                 target = requested_menu if requested_menu != self.menu.menu_id else ""
             if not keep:
+                self._editor_mark = fresh_mark()
                 self.menu = EMPTY_MENU
         if target:
             yield WhatsAppMenuState.open_menu(target)
@@ -2948,29 +2970,26 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
                 self.saving = self.publishing = False
                 self.banner, self.banner_tone = _NO_SESSION, "error"
             return
-        # The owner confirmed it: once they have left, a toast says it did not happen.
-        unpublished = rx.toast.warning(_LEFT_UNPUBLISHED.format(menu=name), duration=_LEFT_TOAST_MS)
         if must_save:
             detail = await self._save_outside_lock(tenant_id, scope, mark, menu_id, payload)
             if detail is None or not detail.versions:
                 async with self:
                     self.publishing = False
-                    left = mark != self._editor_mark
+                    left = self._left_editor(mark)
                 if left:
                     yield rx.toast.warning(_LEFT_UNSAVED.format(menu=name), duration=_LEFT_TOAST_MS)
                 return
             version_id = detail.versions[0].version_id
         async with self:
             # The editor must still hold what was confirmed (no other menu opened meanwhile).
-            left = mark != self._editor_mark
-            if left or self.opening:
+            left = self._left_editor(mark)
+            if left:
                 self.publishing = False
-                if not left:
-                    self.banner, self.banner_tone = _SAVED_NOT_PUBLISHED, "warn"
-                    return
         if left:
-            yield unpublished
+            unsent = _LEFT_UNPUBLISHED if must_save else _LEFT_NOT_SENT
+            yield rx.toast.warning(unsent.format(menu=name), duration=_LEFT_TOAST_MS)
             return
+        unconfirmed = rx.toast.warning(_LEFT_UNCONFIRMED.format(menu=name), duration=_LEFT_TOAST_MS)
         try:
             user_id = await asyncio.to_thread(user_id_for, tenant_id, email)
             outcome = await publish_version(
@@ -2984,63 +3003,72 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         except MenuHasGaps:
             async with self:
                 self.publishing = False
-                if mark == self._editor_mark:
+                if not self._left_editor(mark):
                     self.banner, self.banner_tone = _PUBLISH_GAPS, "warn"
                     return
-            yield unpublished
+            yield unconfirmed
             return
         except MenuNeedsOrderFlow:
             # The form went away since the tab loaded: `publish_block_reason` now says so
             # by the button, and the button stays off until there is one again.
             async with self:
                 self.publishing = False
-                if mark == self._editor_mark:
+                if self._scope_value() == scope:  # a fact about the number, not the menu
                     self.order_form_ready = False
+                if not self._left_editor(mark):
                     return
-            yield unpublished
+            yield unconfirmed
             return
         except (SQLAlchemyError, MenuNotFound, MenuVersionNotFound) as exc:
             logger.error("whatsapp menu publish failed: %s", type(exc).__name__)
             async with self:
                 self.publishing = False
-                if mark == self._editor_mark:
+                if not self._left_editor(mark):
                     self.banner, self.banner_tone = _PUBLISH_FAILED, "error"
                     return
-            yield unpublished
+            yield unconfirmed
             return
+        # One lock block: nothing can open another menu between the check and the screen.
         async with self:
             self.publishing = False
-            left = mark != self._editor_mark
+            left = self._left_editor(mark)
             if left:
                 self._absorb_if_listed(outcome.detail)
+            else:
+                # Also demotes the number's other menus (`_absorb_detail`).
+                self._show_detail(outcome.detail, load_form=False)
+                # A clean publish says «listo» right where the owner tapped (the toolbar)
+                # with the next step (the QR); a partial failure shows only its banner —
+                # what to fix comes before what to do next.
+                self.just_published = outcome.graph_ok
+                self._forget_answer_moves()
+                if not outcome.graph_ok:
+                    self.banner, self.banner_tone = outcome.notice, outcome.tone
+                if self._guided_started_at:
+                    # m-24848536: how long an owner takes from opening the menu to
+                    # publishing it (goal ≤ 5 min from the template; measured, never
+                    # enforced).
+                    logger.info(
+                        "whatsapp_menu_guided_publish seconds=%d advanced=%s",
+                        int(time.time() - self._guided_started_at),
+                        self._guided_used_advanced,
+                    )
+                    self._guided_started_at = 0.0
         if left:
+            live = next(
+                (v.label for v in outcome.detail.versions if v.version_id == version_id), ""
+            )
+            number = live.removeprefix("Versión ").strip()
             if not outcome.graph_ok:
+                yield rx.toast.warning(_LEFT_PARTIAL.format(menu=name), duration=_LEFT_TOAST_MS)
+            elif outcome.detail.summary.is_paused:
                 yield rx.toast.warning(
-                    _LEFT_PARTIAL.format(menu=name, notice=outcome.notice),
-                    duration=_LEFT_TOAST_MS,
+                    _CARD_PUBLISHED_PAUSED.format(n=number, name=name), duration=_CARD_TOAST_MS
                 )
-            if outcome.auth_error:
-                yield WhatsAppState.load_numbers
-            return
-        async with self:
-            # Also demotes the number's other menus (`_absorb_detail`).
-            self._show_detail(outcome.detail, load_form=False)
-            # A clean publish says «listo» right where the owner tapped (the toolbar)
-            # with the next step (the QR); a partial failure shows only its banner — what
-            # to fix comes before what to do next.
-            self.just_published = outcome.graph_ok
-            self._forget_answer_moves()
-            if not outcome.graph_ok:
-                self.banner, self.banner_tone = outcome.notice, outcome.tone
-            if self._guided_started_at:
-                # m-24848536: how long an owner takes from opening the menu to publishing
-                # it (goal ≤ 5 min from the template; measured, never enforced).
-                logger.info(
-                    "whatsapp_menu_guided_publish seconds=%d advanced=%s",
-                    int(time.time() - self._guided_started_at),
-                    self._guided_used_advanced,
+            else:
+                yield rx.toast.success(
+                    _CARD_PUBLISHED.format(n=number, name=name), duration=_CARD_TOAST_MS
                 )
-                self._guided_started_at = 0.0
         if outcome.auth_error:
             yield WhatsAppState.load_numbers
 

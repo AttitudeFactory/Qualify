@@ -96,7 +96,7 @@ def test_the_owner_takes_a_menu_to_the_form(chats_page, width: int) -> None:  # 
         expect(following).to_be_disabled()
         dialog.get_by_role("checkbox", name=re.compile("«Pedir», en")).press("Space")
         dialog.get_by_role("checkbox", name=re.compile("«Ver menú y pedir», en")).click()
-        expect(dialog.get_by_text("Cambia junto con lo que marcaste.").first).to_be_visible()
+        expect(dialog.get_by_text("Las opciones marcadas en gris cambian")).to_be_visible()
         follows = dialog.get_by_role("checkbox", name=re.compile("escribe «menu»"))
         follows.press("Space")  # the keyboard reaches it, but it is not a choice
         expect(follows).to_be_focused()

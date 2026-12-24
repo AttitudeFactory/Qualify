@@ -894,13 +894,11 @@ async def test_nothing_publishes_while_another_menu_opens(
         return _detail(_input())
 
     monkeypatch.setattr(module, "save_version", save)
-    await _run(WhatsAppMenuState.publish_current, state)
+    events = await _run(WhatsAppMenuState.publish_current, state)
     assert called == [] and not state.publishing
-    # Saved, not published — and the owner is told.
-    assert (state.banner, state.banner_tone) == (
-        "Guardamos tus cambios, pero todavía no se publicaron. Vuelve a publicar.",
-        "warn",
-    )
+    # Saved, not published — a toast says so: the menu that is opening would clear a banner.
+    assert state.banner == "" and len(events) == 1
+    assert "pero no los publicamos" in str(events[0].args[0][1])
 
 
 async def test_nothing_is_saved_while_another_menu_opens(

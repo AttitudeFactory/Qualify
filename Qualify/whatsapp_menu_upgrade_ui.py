@@ -18,6 +18,7 @@ from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
 _COLUMN = {"spacing": "3", "width": "100%", "align_items": "start"}
 _PICK_ID = "whatsapp-menu-upgrade-pick"
 _COUNT_ID = "whatsapp-menu-upgrade-count"
+_FOLLOW_ID = "whatsapp-menu-upgrade-follow"
 
 
 def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
@@ -99,10 +100,11 @@ def _choice(
 def _door(door: rx.Var[vm.DoorVM]) -> rx.Component:
     return _choice(
         door.title,
-        rx.cond(door.follows, vm.DOOR_FOLLOWS, door.detail),
+        door.detail,
         selected=S.upgrade_picked.contains(door.index) | door.follows,
         role="checkbox",
         soft_off=door.follows,
+        aria_describedby=rx.cond(door.follows, _FOLLOW_ID, ""),
         on_select=S.toggle_upgrade_door(door.index),
     )
 
@@ -114,6 +116,11 @@ def _doors() -> rx.Component:
             role="group",
             aria_label=vm.TITLES[vm.STEP_DOORS],
             width="100%",
+        ),
+        rx.cond(
+            S.upgrade_has_follower,
+            rx.text(vm.DOORS_FOLLOW, size="2", id=_FOLLOW_ID),
+            rx.fragment(),
         ),
         rx.cond(
             S.upgrade_picked.length() == 0,
@@ -261,6 +268,8 @@ def order_form_dialog() -> rx.Component:
                 **_COLUMN,
             ),
             max_width="34rem",
+            # our id replaces the one Radix gives the title, so the name is wired here
+            custom_attrs={"aria-labelledby": HEADING_ID},
         ),
         open=S.upgrade_step != "",
         on_open_change=S.set_upgrade_open,

@@ -59,6 +59,10 @@ class OrderFormUpgrade(rx.State, mixin=True):
         return self.has_menu and self.order_form_ready and self.takes_order_form
 
     @rx.var
+    def upgrade_has_follower(self) -> bool:
+        return any(d.follows for d in self.upgrade_doors)
+
+    @rx.var
     def upgrade_number(self) -> int:
         steps = self.upgrade_steps
         return steps.index(self.upgrade_step) + 1 if self.upgrade_step in steps else 1

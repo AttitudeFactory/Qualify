@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 import reflex as rx
+from pydantic import ValidationError
 from qualify_api.whatsapp.menus import MenuNeedsOrderFlow, MenuNotFound
 from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.schema import BUTTON_TITLE_MAX_LEN, MenuDefinition
@@ -27,6 +28,7 @@ from .test_whatsapp_menu_publish import (
     V1,
     V2,
     _fake_publish,
+    _Proxy,
     _run,
     _run_plain,
     _summary,
@@ -35,7 +37,7 @@ from .test_whatsapp_menu_publish import (
 from .test_whatsapp_menu_publish import _state as _published_state
 from .whatsapp_menu_provider import MenuDetail
 from .whatsapp_menu_state import WhatsAppMenuState
-from .whatsapp_menu_vm import PUBLISH_PARTIAL
+from .whatsapp_state import WhatsAppState
 
 Change = Callable[[dict[str, Any]], None]
 
@@ -535,11 +537,12 @@ async def test_the_plain_save_keeps_a_late_edit_and_another_number(
 
 def _other_screen(
     monkeypatch: pytest.MonkeyPatch, state: WhatsAppMenuState, what: str
-) -> Callable[[], None]:
-    """Another number or menu on screen, its banner marked; the returned check says it was
-    left alone."""
+) -> Callable[..., None]:
+    """The owner leaves (`what`), the banner marked; the returned check says the screen they
+    went to was left alone."""
     other = _detail(_menu(_no_list), str(uuid4()))
     other = replace(other, summary=replace(other.summary, menu_id=str(uuid4())))
+    old_version = str(uuid4())
 
     async def other_number(self: object) -> str:
         return str(uuid4())
@@ -547,19 +550,29 @@ def _other_screen(
     if what == "number":
         monkeypatch.setattr(WhatsAppMenuState, "_connection_id", other_number)
         state._reset_number_scoped()
-    else:
+    elif what == "menu":
         state._show_detail(other, load_form=True)
+    elif what == "version":
+        state._load_definition(_menu(_no_list), old_version)
+    elif what == "deleted":
+        state.menus, state._cards = [], []
+        state._clear_open_menu()
+    else:
+        state.opening = True
     state.banner = "de la otra pantalla"
 
-    def untouched() -> None:
+    def untouched(*, form_ready: bool = True) -> None:
         assert state.banner == "de la otra pantalla" and not state.just_published
-        assert state.order_form_ready is (what == "menu")
-        if what == "number":
+        assert state.order_form_ready is (form_ready and what != "number")
+        if what in ("number", "deleted"):
             assert state.menus == [] and not state.has_menu and state.versions == []
-        else:
+        elif what == "menu":
             assert state.menu == other.summary and state.versions == other.versions
             assert state.editing_version_id == other.versions[0].version_id
             assert state._valid_payload == next(iter(other.payloads.values()))
+        elif what == "version":
+            assert state.editing_version_id == old_version
+            assert state._valid_payload == _menu(_no_list).model_dump(mode="json")
 
     return untouched
 
@@ -587,8 +600,8 @@ def _script(event: rx.event.EventSpec) -> str:
     return str(event.args[0][1])
 
 
-def _warning(said: str) -> str:
-    return _script(rx.toast.warning(said, duration=module._LEFT_TOAST_MS))
+def _toast(said: str, *, kind: str = "warning", ms: int = module._LEFT_TOAST_MS) -> str:
+    return _script(getattr(rx.toast, kind)(said, duration=ms))
 
 
 def _publishable(monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
@@ -602,64 +615,131 @@ def _publishable(monkeypatch: pytest.MonkeyPatch) -> WhatsAppMenuState:
     "result",
     [
         "ok",
+        "paused",
         "partial",
+        "auth",
         OperationalError("x", {}, Exception()),
         MenuHasGaps(),
         MenuNeedsOrderFlow(uuid4()),
     ],
-    ids=["ok", "partial", "database", "gaps", "no-form"],
+    ids=["ok", "paused", "partial", "auth", "database", "gaps", "no-form"],
 )
-@pytest.mark.parametrize("what", ["number", "menu"])
+@pytest.mark.parametrize("what", ["number", "menu", "version", "deleted", "opening"])
 async def test_leaving_while_it_publishes(
     monkeypatch: pytest.MonkeyPatch, what: str, result: str | Exception
 ) -> None:
     state = _publishable(monkeypatch)
     name = state.menu.name
-    checks: list[Callable[[], None]] = []
-    tone = "warn" if result == "partial" else "ok"
-    fake = _fake_publish([], tone=tone)
+    checks: list[Callable[..., None]] = []
+    tone = "warn" if result in ("partial", "auth") else "ok"
+    fake = _fake_publish([], tone=tone, auth_error=result == "auth")
 
     async def publish(*args: Any, **kwargs: Any) -> Any:
         checks.append(_other_screen(monkeypatch, state, what))
         if isinstance(result, Exception):
             raise result
-        return await fake(*args, **kwargs)
+        outcome = await fake(*args, **kwargs)
+        if result == "paused":
+            summary = replace(outcome.detail.summary, is_paused=True)
+            outcome = replace(outcome, detail=replace(outcome.detail, summary=summary))
+        return outcome
 
     monkeypatch.setattr(module, "publish_version", publish)
     events = await _run(WhatsAppMenuState.publish_current, state)
-    checks[0]()
+    checks[0](form_ready=not isinstance(result, MenuNeedsOrderFlow))
     assert not state.publishing
     if result == "ok":
-        assert events == []
+        said = module._CARD_PUBLISHED.format(n="2", name=name)
+        expected = _toast(said, kind="success", ms=module._CARD_TOAST_MS)
+    elif result == "paused":
+        said = module._CARD_PUBLISHED_PAUSED.format(n="2", name=name)
+        expected = _toast(said, ms=module._CARD_TOAST_MS)
+    elif result in ("partial", "auth"):
+        expected = _toast(module._LEFT_PARTIAL.format(menu=name))
     else:
-        said = module._LEFT_UNPUBLISHED.format(menu=name)
-        if result == "partial":
-            said = f"«{name}»: {PUBLISH_PARTIAL}"
-        assert [_script(e) for e in events] == [_warning(said)]
+        expected = _toast(module._LEFT_UNCONFIRMED.format(menu=name))
+    assert _script(events[0]) == expected
+    assert events[1:] == ([WhatsAppState.load_numbers] if result == "auth" else [])
 
 
-@pytest.mark.parametrize("fails", [False, True])
-@pytest.mark.parametrize("what", ["number", "menu"])
+def _invalid() -> ValidationError:
+    try:
+        MenuDefinition.model_validate({})
+    except ValidationError as exc:
+        return exc
+    raise AssertionError("an empty menu is not valid")
+
+
+@pytest.mark.parametrize(
+    "error",
+    [None, OperationalError("x", {}, Exception()), _invalid()],
+    ids=["ok", "database", "invalid"],
+)
+@pytest.mark.parametrize("what", ["number", "menu", "version", "deleted"])
 async def test_leaving_while_it_saves_before_publishing(
-    monkeypatch: pytest.MonkeyPatch, what: str, fails: bool
+    monkeypatch: pytest.MonkeyPatch, what: str, error: Exception | None
 ) -> None:
     _fake(monkeypatch)  # publishing raises
     state = _publishable(monkeypatch)
     name = state.menu.name
     state.set_welcome("Hola, vecino.")
-    checks: list[Callable[[], None]] = []
+    checks: list[Callable[..., None]] = []
 
     def leave() -> None:
         checks.append(_other_screen(monkeypatch, state, what))
-        if fails:
-            raise OperationalError("x", {}, Exception())
+        if error:
+            raise error
 
     _during(monkeypatch, "write", leave)
     events = await _run(WhatsAppMenuState.publish_current, state)
     checks[0]()
     assert not state.saving and not state.publishing
-    said = (module._LEFT_UNSAVED if fails else module._LEFT_UNPUBLISHED).format(menu=name)
-    assert [_script(e) for e in events] == [_warning(said)]
+    said = module._LEFT_UNSAVED if error else module._LEFT_UNPUBLISHED
+    assert [_script(e) for e in events] == [_toast(said.format(menu=name))]
+
+
+class _Releasing(_Proxy):
+    """A lock that, once armed, lets another menu load the moment it is released."""
+
+    def __init__(self, state: WhatsAppMenuState, on_release: list[Callable[[], None]]) -> None:
+        super().__init__(state)
+        object.__setattr__(self, "_on_release", on_release)
+
+    async def __aexit__(self, *exc: object) -> None:
+        if self._on_release:
+            self._on_release.pop()()
+
+
+@pytest.mark.parametrize("when", ["before it is sent", "after it is published"])
+async def test_a_menu_that_loads_as_the_lock_is_released(
+    monkeypatch: pytest.MonkeyPatch, when: str
+) -> None:
+    state = _publishable(monkeypatch)
+    name = state.menu.name
+    checks: list[Callable[..., None]] = []
+    armed: list[Callable[[], None]] = []
+    calls: list[str] = []
+    fake = _fake_publish(calls)
+
+    def load() -> None:
+        checks.append(_other_screen(monkeypatch, state, "menu"))
+
+    async def publish(*args: Any, **kwargs: Any) -> Any:
+        armed.append(load)
+        return await fake(*args, **kwargs)
+
+    monkeypatch.setattr(module, "publish_version", publish)
+    if when == "before it is sent":
+        armed.append(load)
+    proxy = _Releasing(state, armed)
+    events = [e async for e in WhatsAppMenuState.publish_current.fn(proxy)]
+    # published and shown first, the other menu then covers it: its banner and its form stay
+    checks[0]()
+    if when == "before it is sent":
+        assert calls == []
+        assert [_script(e) for e in events] == [_toast(module._LEFT_NOT_SENT.format(menu=name))]
+    else:
+        assert events == []
 
 
 async def test_publishing_without_leaving_ends_as_usual(monkeypatch: pytest.MonkeyPatch) -> None:

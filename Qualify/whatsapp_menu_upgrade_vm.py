@@ -46,8 +46,8 @@ OFFER_TEXT: Final = (
 )
 OFFER_BUTTON: Final = "Usar mi formulario de pedido"
 OFFER_UNSAVED: Final = (
-    "Tienes cambios sin guardar. Guárdalos primero para seguir; tus clientes no los ven hasta "
-    "que publiques."
+    "Tienes cambios sin guardar. Guárdalos primero para poder usar tu formulario de pedido; tus "
+    "clientes no los ven hasta que publiques."
 )
 OFFER_SAVE: Final = "Guardar mis cambios"
 
@@ -60,7 +60,8 @@ TITLES: Final[dict[str, str]] = {
 HELP: Final[dict[str, str]] = {
     STEP_NO_DOORS: (
         "El formulario se abre desde un botón o una opción de tu menú, y este no tiene "
-        "ninguno. Agrega una respuesta, por ejemplo «Hacer un pedido», guarda y vuelve aquí."
+        "ninguno. Agrega una respuesta, por ejemplo «Hacer un pedido», guarda y toca "
+        "otra vez «Usar mi formulario de pedido»."
     ),
     STEP_DOORS: "Marca lo que debe abrir tu formulario de pedido. Puedes marcar más de uno.",
     STEP_MODE: "Elige qué verá tu cliente cuando quiera hacer un pedido.",
@@ -73,7 +74,9 @@ HELP_DOORS_NO_LIST: Final = (
 )
 ADD_ANSWER: Final = "Agregar una respuesta"
 DOORS_PICK_ONE: Final = "Marca al menos una opción para seguir."
-DOOR_FOLLOWS: Final = "Cambia junto con lo que marcaste."
+DOORS_FOLLOW: Final = (
+    "Las opciones marcadas en gris cambian junto con las que elegiste. No tienes que tocarlas."
+)
 RECOMMENDED: Final = "Recomendado"
 MODE_BOTH_TITLE: Final = "Formulario y lista"
 MODE_BOTH_TEXT: Final = "Tu cliente elige: llena el formulario o escoge de tu lista, como hoy."

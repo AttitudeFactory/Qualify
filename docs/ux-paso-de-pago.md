@@ -182,7 +182,8 @@ cualquier negocio y solo mueve los caminos que calcula `menus/order_form_upgrade
 guardar, en su lugar se ofrece «Guardar mis cambios»: Qualify no los guarda ni los pierde por su cuenta.
 
 1. **«¿Dónde piden tus clientes?»** Solo si no está claro. Nada viene marcado y se puede marcar más de
-   uno; lo que cambia junto con lo marcado (por ejemplo, escribir «pedir») se muestra marcado y no se puede cambiar.
+   uno; lo que cambia junto con lo marcado (por ejemplo, escribir «pedir») se muestra marcado y en gris, no
+   se puede cambiar y una sola línea bajo el grupo lo explica.
    Si el menú no tiene lista, avisa que, si ninguno es para pedir, hay que agregar una respuesta. Sin
    botones ni opciones, lo dice y lleva a «Agregar una respuesta».
 2. **«¿Cómo quieres que pidan?»** Solo si el menú tiene lista. «Formulario y lista» es lo recomendado
