@@ -425,50 +425,64 @@ def test_unscheduled_lists_schedulable_posts_without_an_active_event() -> None:
     assert unscheduled == {free.post_id}  # D1: a pending POST is not schedulable any more
 
 
-def test_a_recurrente_post_stays_unscheduled_while_an_occurrence_is_live_or_published() -> None:
-    """QUA-118 A2: a live or published occurrence never blocks the next one."""
-    post = _post(reuse_type="recurrente")
+def _unscheduled(svc: PlannerService) -> list[UUID]:
+    return [p.post_id for p in svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND)]
+
+
+def _set_status(svc: PlannerService, event_id: UUID, status: str) -> None:
+    svc._repo._rows[event_id] = replace(svc._repo._rows[event_id], status=status)
+
+
+@pytest.mark.parametrize("reuse_type", ["recurrente", "promocional", None])
+@pytest.mark.parametrize("content_kind", ["static_flyer", "own_media"])
+def test_only_a_post_without_its_first_date_waits_for_one(
+    reuse_type: str | None, content_kind: str
+) -> None:
+    """m-25398265: one rule for every publication, recurring ones included. Scheduled,
+    going out or published, it waits for nothing."""
+    post = _post(reuse_type=reuse_type, content_kind=content_kind)
     svc = _service(post)
+    assert _unscheduled(svc) == [post.post_id]
     event = _schedule(svc, post)
-
-    def unscheduled() -> list[UUID]:
-        return [p.post_id for p in svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND)]
-
-    assert unscheduled() == [post.post_id]
-    svc._repo._rows[event.id] = replace(svc._repo._rows[event.id], status="published")
-    assert unscheduled() == [post.post_id]
-    one_shot = _post(reuse_type="promocional")
-    svc._posts.by_id[one_shot.post_id] = one_shot
-    _schedule(svc, one_shot)
-    assert unscheduled() == [post.post_id]
+    assert _unscheduled(svc) == []
+    for status in ("publishing", "published"):
+        _set_status(svc, event.id, status)
+        assert _unscheduled(svc) == []
 
 
-def test_an_own_media_piece_already_published_is_not_pending_but_can_be_planned_again() -> None:
-    """m-25019217: a piece recorded from «Publicar» went out already. Unlike a generated
-    `recurrente` POST (A2, above), its published event takes it out of «Sin programar»
-    and its count; it stays schedulable (gallery, «Aprobados») and planning it again
-    creates an ordinary scheduled event."""
+def test_a_recurrente_post_can_be_scheduled_again_by_choosing_it() -> None:
+    """QUA-118 A2 stands: a live or published occurrence never blocks the next one; it is
+    only no longer pending (m-25398265)."""
     from qualify_api.planner.gallery import GalleryState, gallery_state
 
-    own = _post(reuse_type="recurrente", content_kind="own_media", times_published=1)
-    generated = _post(reuse_type="recurrente", times_published=1)
-    svc = _service(own, generated)
-    for post in (own, generated):
-        published = _schedule(svc, post, hours=1)
-        svc._repo._rows[published.id] = replace(svc._repo._rows[published.id], status="published")
-
-    unscheduled = [p.post_id for p in svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND)]
-    assert unscheduled == [generated.post_id]  # the generated one keeps A2
-    assert own.post_id in {
-        p.post_id for p in svc.list_schedulable(tenant_id=TENANT, brand_id=BRAND)
-    }
-    assert gallery_state(own) is GalleryState.SCHEDULABLE
-
-    again = _schedule(svc, own, hours=48)
+    post = _post(reuse_type="recurrente", times_published=1, has_live_event=True)
+    svc = _service(post)
+    _set_status(svc, _schedule(svc, post, hours=1).id, "published")
+    choosable = svc.list_schedulable(tenant_id=TENANT, brand_id=BRAND)
+    assert [p.post_id for p in choosable] == [post.post_id]
+    assert gallery_state(post) is GalleryState.SCHEDULABLE
+    again = _schedule(svc, post, hours=48)
     assert (again.status, again.revision, again.publish_attempt_id) == ("scheduled", 1, None)
-    assert own.post_id not in {
-        p.post_id for p in svc.list_unscheduled(tenant_id=TENANT, brand_id=BRAND)
-    }
+    assert _unscheduled(svc) == []
+
+
+def test_a_recurrente_post_whose_only_date_is_cancelled_waits_again() -> None:
+    post = _post(reuse_type="recurrente")
+    svc = _service(post)
+    svc.cancel_and_delete(tenant_id=TENANT, event_id=_schedule(svc, post).id)
+    assert _unscheduled(svc) == [post.post_id]
+    # ...but not when another of its dates stands, or it already went out
+    _set_status(svc, _schedule(svc, post).id, "published")
+    svc.cancel_and_delete(tenant_id=TENANT, event_id=_schedule(svc, post, hours=48).id)
+    assert _unscheduled(svc) == []
+
+
+@pytest.mark.parametrize("reuse_type", ["recurrente", "promocional"])
+def test_a_post_whose_only_date_failed_waits_again(reuse_type: str) -> None:
+    post = _post(reuse_type=reuse_type)
+    svc = _service(post)
+    _set_status(svc, _schedule(svc, post).id, "failed")
+    assert _unscheduled(svc) == [post.post_id]
 
 
 def test_cancelling_frees_the_post_back_into_unscheduled() -> None:

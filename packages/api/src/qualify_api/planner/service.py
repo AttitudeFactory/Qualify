@@ -21,7 +21,6 @@ from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from qualify_api.planner.fsm import EventStatus, EventTrigger, InvalidTransition, apply_transition
-from qualify_api.planner.gallery import awaits_scheduling
 from qualify_api.planner.models import EVENT_GOALS, TAG_COLORS
 from qualify_api.planner.post_reader import (
     ApprovalStatus,
@@ -741,23 +740,23 @@ class PlannerService:
         return self._posts.list_for_brand(tenant_id=tenant_id, brand_id=brand_id)
 
     def list_unscheduled(self, *, tenant_id: UUID, brand_id: UUID) -> list[PostSummary]:
-        """Schedulable POSTs with no scheduled/publishing/published event — the "Sin
-        programar" panel. A cancelled or failed event frees its POST.
+        """Schedulable POSTs with no scheduled/publishing/published event: what still
+        waits for its FIRST date. A cancelled or failed event frees its POST. The one rule
+        behind «Tu semana»'s notice and its button, «Por programar» and the menu's number.
 
         MP-11: a POST with template outputs stays here while at least one of its outputs
         has no live event — the panel is where the remaining outputs get planned from.
 
-        QUA-118 A2: a `recurrente` POST is always here — a live or published occurrence
-        never blocks the next one (`gallery.is_reusable`). m-25019217: except an
-        own-media piece, which already went out from «Publicar»: once it has its event it
-        leaves this panel and its count, and stays plannable from the gallery
-        (`gallery.awaits_scheduling`)."""
+        m-25398265: a `recurrente` POST follows the same rule. Listing it forever (QUA-118
+        A2) made «Programar mis N publicaciones» publish everything twice. A live or
+        published occurrence still never blocks the next one: the owner repeats it by
+        choosing it, from `list_schedulable` («Nueva publicación»), «Aprobados» or «Volver
+        a programar»."""
         occupied = self.occupied_outputs(tenant_id=tenant_id, brand_id=brand_id)
         return [
             post
             for post in self._posts.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
-            if awaits_scheduling(post)
-            or not self._fully_planned(post, occupied.get(post.post_id, {}))
+            if not self._fully_planned(post, occupied.get(post.post_id, {}))
         ]
 
     @staticmethod

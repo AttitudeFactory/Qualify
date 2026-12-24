@@ -449,6 +449,10 @@ def day_title(day: date, today: date) -> str:
 
 EMPTY_WEEK_TITLE = "Tu semana está libre"
 NO_APPROVED_BODY = "Todavía no tienes publicaciones aprobadas."
+# m-25398265: nothing waits for a first date, but some approved piece can be repeated.
+ALL_DATED_BODY = (
+    "No tienes publicaciones por programar. Para repetir una, toca «Nueva publicación»."
+)
 CREATE_ACTION = "Crear una publicación"
 
 
@@ -460,11 +464,13 @@ class WaitingCopy:
     action: str
 
 
-def waiting_copy(count: int) -> WaitingCopy:
+def waiting_copy(count: int, *, can_repeat: bool = False) -> WaitingCopy:
     """«Tienes 3 publicaciones aprobadas esperando día y hora.» + «Programar mis 3
-    publicaciones»; one reads in the singular; none sends to «Crear una publicación»."""
+    publicaciones»; one reads in the singular; none sends to «Crear una publicación», and
+    says how to repeat one when there is one to repeat (`can_repeat`)."""
     if count <= 0:
-        return WaitingCopy(body=NO_APPROVED_BODY, action=CREATE_ACTION)
+        body = ALL_DATED_BODY if can_repeat else NO_APPROVED_BODY
+        return WaitingCopy(body=body, action=CREATE_ACTION)
     if count == 1:
         return WaitingCopy(
             body="Tienes 1 publicación aprobada esperando día y hora.",
@@ -885,6 +891,20 @@ def can_schedule_again(post: PostOptionVM) -> bool:
     return post.gallery_state == "schedulable" and not post.view_only
 
 
+def repeat_note(
+    gallery_state: str, *, in_calendar: bool, times_published: int, next_port: str = ""
+) -> str:
+    """What the drawer's tile says of a piece that can be repeated and already had its
+    first date (m-25398265), so choosing it is knowingly choosing it again. "" for a piece
+    still waiting for one (a package with an output left, `next_port`, included) and for a
+    one-shot piece."""
+    if gallery_state != "schedulable" or next_port:
+        return ""
+    if in_calendar:
+        return "Ya tiene fecha"
+    return "Ya salió" if times_published > 0 else ""
+
+
 def matches_kind(post: PostOptionVM, content_kind: str) -> bool:
     """«Tipo»: no filter, the historias, the generated group, or one kind exactly."""
     if content_kind in ("", GALLERY_FILTER_ALL):
@@ -1194,6 +1214,7 @@ class PostOptionVM:
     gallery_tone: str = "neutral"
     used_count: int = 0
     in_calendar: bool = False
+    repeat_note: str = ""  # m-25398265: «Ya tiene fecha» / «Ya salió» on the drawer's tile
     media_label: str = ""  # "Video · Reel 9:16"
     content_kind: str = ""
     content_kind_label: str = ""
@@ -1876,6 +1897,7 @@ def build_post_option(
     kind, aspect = frame_shape(category or "", "", len(media_types), image_size)
     ratio = aspect.replace(" / ", ":")
     medium = "Video" if video_url else "Imagen"
+    next_port = next((chip.port for chip in chips if not chip.scheduled), "")
     return PostOptionVM(
         post_id=post_id,
         title=title,
@@ -1889,7 +1911,7 @@ def build_post_option(
         readiness_note=ready.note,
         outputs=chips,
         has_outputs=bool(chips),
-        next_port=next((chip.port for chip in chips if not chip.scheduled), ""),
+        next_port=next_port,
         category=category or "",
         schedulable=approval == "approved" and (is_publishable or can_schedule_pending_final),
         video_url=video_url,
@@ -1898,6 +1920,12 @@ def build_post_option(
         gallery_tone=g_tone,
         used_count=times_published,
         in_calendar=has_live_event,
+        repeat_note=repeat_note(
+            gallery_state,
+            in_calendar=has_live_event,
+            times_published=times_published,
+            next_port=next_port,
+        ),
         media_label=f"{medium} · {kind}" + ("" if ratio in kind else f" {ratio}"),
         content_kind=content_kind,
         content_kind_label=KIND_LABELS.get(content_kind, ""),

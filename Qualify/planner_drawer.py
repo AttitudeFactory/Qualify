@@ -303,6 +303,11 @@ def _tile(post) -> rx.Component:
         ),
         rx.box(
             rx.text(post.title, size="1", weight="bold", style=T.CLAMP_2, text_align="left"),
+            # m-25398265: choosing it again is a repeat, said before it is chosen
+            rx.cond(
+                post.repeat_note != "",
+                rx.text(post.repeat_note, size="1", color=T.TEXT_MUTED, text_align="left"),
+            ),
             rx.cond(
                 post.schedulable,
                 rx.hstack(
@@ -335,7 +340,10 @@ def _tile(post) -> rx.Component:
         role="checkbox",
         aria_checked=selected,
         aria_disabled=~post.schedulable,
-        aria_label=post.kind_label + " · " + post.title,
+        aria_label=post.kind_label
+        + " · "
+        + post.title
+        + rx.cond(post.repeat_note != "", " · " + post.repeat_note, ""),
         title=rx.cond(
             post.schedulable,
             post.temperature_hint,

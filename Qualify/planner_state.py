@@ -616,7 +616,7 @@ class PlannerState(rx.State):
 
     @rx.var
     def waiting_body(self) -> str:
-        return waiting_copy(self.waiting_count).body
+        return waiting_copy(self.waiting_count, can_repeat=bool(self.schedulable_ids)).body
 
     @rx.var
     def waiting_action(self) -> str:
