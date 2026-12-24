@@ -841,3 +841,9 @@ Examen en preparación en `adc5ce35a3cf824e3` (tope US$0,90). No quedan pregunta
 **22:22 · PR 1101 FUSIONADO** (`65a06b79`, m-25042550, la red de seguridad de los textos), con CI en verde y disco al 53 %. Despliegue en curso. El ticket sigue abierto por el PR 2. No hay otra fusión hasta que termine bien.
 
 **22:31 · PR 1101 EN PRODUCCIÓN** (`65a06b79`): diez servicios en marcha, 0 reinicios, 0 errores, 200, disco 53 %. Libre para la siguiente fusión (m-25398265, en el navegador, punto 5 de 6).
+
+**22:35 · Marcador y juez CONECTADOS a la pieza** (`ce3e86992`, `fix/m-25042550-mensaje-en-la-frase`, `capa-estilo-v15`, ADR 52). 3.746 pruebas de estilo y ~18.000 más de `packages/api` bien; sin base de datos; `test_merge_gate.py` y `test_server_deploy_disk.py` los confirma CI.
+- Solo pregunta si el dueño escribió una única frase, sin producto ni foto suya, con algo para clientes y nada privado. De las 71 ideas: 37 no preguntan, 23 usan una llamada (1,2 s, US$0,0016) y 11 las dos (2,8 s de mediana, 6,4 máximo, US$0,0045).
+- Con respuestas simuladas correctas cambian 11 y abren todas, incluidas las seis que fallaron en el examen (M22, M23, M27, M28, M29, M30). Con los modelos reales dentro de la pieza aún no se ha corrido.
+- **En marcha:** tres corridas pagadas (`adc5ce35a3cf824e3`) y revisión de código opus (`a85517667c72fb9d1`). Las 60 sin ver esperan a las dos: un arreglo que cambie lo impreso las gastaría.
+- Límites a decir: S15 y S16 cierran por una sola respuesta del juez; una pieza lenta puede quedarse sin su turno de corrección (240 s compartidos).
