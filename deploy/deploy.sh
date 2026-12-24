@@ -5,6 +5,7 @@
 #   deploy/deploy.sh status <ssh-target>             containers + health checks through Caddy
 #   deploy/deploy.sh logs   <ssh-target> [service]   follow logs (all services, or one)
 #   deploy/deploy.sh backup <ssh-target>             pg_dump now (same script as the nightly cron)
+#   deploy/deploy.sh slow-queries <ssh-target>       the 20 queries that took most time (reads only)
 #   deploy/deploy.sh env-push <ssh-target> [--dry-run] KEY...
 #                                                    copy KEYs from your local .env into .env.prod
 #   deploy/deploy.sh env-stage <ssh-target> [--dry-run] KEY...
@@ -41,7 +42,7 @@ KEEP_RELEASES=5
 die() { echo "deploy.sh: $*" >&2; exit 1; }
 
 usage() {
-  sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
   exit "${1:-1}"
 }
 
@@ -117,6 +118,13 @@ cmd_logs() {
 
 cmd_backup() {
   remote "$REMOTE_ROOT/current/deploy/backup-db.sh"
+}
+
+# m-25398457. The LOCAL copy of the SQL is piped, as `status` does with its script. psql reads
+# it on stdin inside the container, over the local socket: no password or DSN anywhere.
+cmd_slow_queries() {
+  remote "$COMPOSE exec -T postgres psql -X -q -U qualify_owner -d qualify -f -" \
+    <"$(git rev-parse --show-toplevel)/deploy/slow-queries.sql"
 }
 
 # Keys env-push refuses, with the command that does change them correctly.
@@ -232,7 +240,7 @@ action=$1
 shift
 case "$action" in
   -h | --help | help) usage 0 ;;
-  deploy | status | logs | backup | env-push | env-stage) ;;
+  deploy | status | logs | backup | slow-queries | env-push | env-stage) ;;
   *) usage ;;
 esac
 [[ $# -ge 1 ]] || die "missing <ssh-target> (e.g. deploy@203.0.113.10)"
@@ -244,5 +252,6 @@ case "$action" in
   status) cmd_status ;;
   logs) cmd_logs "$@" ;;
   backup) cmd_backup ;;
+  slow-queries) cmd_slow_queries ;;
   env-push | env-stage) cmd_env_update "$action" "$@" ;;
 esac

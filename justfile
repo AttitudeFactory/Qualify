@@ -472,6 +472,11 @@ deploy target ref="origin/main":
 deploy-status target:
     deploy/deploy.sh status {{target}}
 
+# m-25398457: the 20 queries that took most time in production, without their values.
+# READ-ONLY. How to read it: docs/despliegue-hetzner.md §7.8.
+deploy-slow-queries target:
+    deploy/deploy.sh slow-queries {{target}}
+
 # Read-only ads observations. Local scope is mandatory; no all-tenant wrapper.
 ads-reads-tick tenant limit="100":
     uv run --no-sync python -m qualify_api.ads.reads_cli --tenant {{tenant}} --once --limit {{limit}}
