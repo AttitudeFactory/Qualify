@@ -44,8 +44,8 @@ from qualify_api.creative.image_pipeline import style_layer  # noqa: E402
 #: a stop for a bug, not a budget
 STEP_USD = Decimal("3")
 #: measured in the exam in the six ideas of this kind: the style, with the marker and the judge on
-#: top (decision 63), and today's writer when it falls
-STYLE_USD, TODAY_USD = Decimal("0.0137"), Decimal("0.0067")
+#: top (decision 65, both on Sonnet 5.6), and today's writer when it falls
+STYLE_USD, TODAY_USD = Decimal("0.0158"), Decimal("0.0067")
 SEED = "m-25042550-mezcladas"
 #: the two files, in this order
 IDEAS_SHA = (
@@ -241,6 +241,7 @@ class Timed:
         call["entrega"] = [b.input for b in answer.content if b.type == "tool_use"]
         counts = ("input", "output", "cache_read_input", "cache_creation_input")
         call["tokens"] = {k: getattr(answer.usage, f"{k}_tokens", 0) or 0 for k in counts}
+        call["usd"] = float(claude_tools.billed_usd(asked["model"], answer.usage) or 0)
         return answer
 
 

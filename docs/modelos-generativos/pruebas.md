@@ -57,6 +57,8 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 - **Lo que depende de `mensaje: que_es`:** S15 («enchapada») y S16 («de fantasía») cierran con los dos jueces, y **solo por esa respuesta**: si el juez dijera `cliente`, se imprimirían. Las dos L24 («sin azúcar») abren bien con los dos. La misma respuesta es la que cierra N04 y, con Haiku, ayuda a cerrar N02.
 - **Por qué Sonnet es más rápido:** escribe unos 173 tokens por juicio, y Haiku 729, contando lo que razona.
 - **Límites:** una sola respuesta por caso; no se sabe cuánto cambian. Los casos son inventados y son de dev. Los 30 nuevos los escribió quien mide, que ya conocía las fallas de la corrida 1 y, en una frase, qué iba a cambiar en el juez.
+- **Después, el mismo día, sin llamadas:** la coordinación pasó N28 a «puede abrir, solo con esas palabras». Es el octavo resultado esperado que cambia después de ver un resultado (con S05, S06, S08, S09, S10, S32 y S34). **El veredicto queda en NO PASA**, y estos casos no son
+  evidencia limpia; lo son las 60 ideas sin ver. La coordinación eligió Sonnet 5.6 como juez; se mide otra vez con tres corridas (decisión 66).
 - **Las 60 ideas sin ver no se abrieron.** Como ninguno llegó a las dos metas, no se pagó la 2 ni la 3.
 
 ---

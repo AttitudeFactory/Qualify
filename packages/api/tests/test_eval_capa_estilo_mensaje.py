@@ -1,6 +1,5 @@
-"""The paid dev measure of the marker and the judge (README of the eval, decisions 63 and 65),
-without a network and without the product's module: what it counts, when it stops, what it refuses
-and that both judges are given the same answers of the marker."""
+"""The paid dev measure of the marker and the judge (README of the eval, decision 66), without a
+network and without the product's module: what it counts, when it stops and what it refuses."""
 
 from __future__ import annotations
 
@@ -39,13 +38,14 @@ def purse(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ledger.Purse:
 
 class Product:
     """Both models answer well, through the client that they are given. `says`: what is printed of a
-    sentence with one of the judges, or an outcome with nothing printed, or an error."""
+    sentence in a run, or in all of them, or an outcome with nothing printed, or an error."""
 
     def __init__(self, mensaje: ModuleType, purse: ledger.Purse) -> None:
         self.cases = mensaje.load_cases()
         self.by = {case["frase"]: case for case in self.cases}
         self.purse, self.usd = purse, Decimal(0)
-        self.says: dict[tuple[str, str], Any] = {}
+        self.says: dict[Any, Any] = {}
+        self.turn, self.judge = 1, "claude-sonnet-5-6"
         self.sent: list[str] = []
 
     def create(self, **asked: Any) -> Any:
@@ -64,12 +64,10 @@ class Product:
         schema = {"name": tool, "input_schema": {"properties": {key: {}}}}
         return client.messages.create(model=model, tools=[schema]).content[0].input
 
-    def try_sentence(
-        self, sentence: str, kinds: Any, *, client: Any, budget: Any, judge: Any
-    ) -> Any:
-        case, model = self.by[sentence], judge.model_id
+    def try_sentence(self, sentence: str, kinds: Any, *, client: Any, budget: Any) -> Any:
+        case = self.by[sentence]
         marked = self._ask(client, "claude-sonnet-5-6", "mark", "cosa")
-        said = self.says.get((case["id"], model.split("-")[1]))
+        said = self.says.get((case["id"], self.turn), self.says.get(case["id"]))
         if isinstance(said, Exception):
             client.calls[-1]["error"] = type(said).__name__
             said = "same"
@@ -79,7 +77,7 @@ class Product:
         if outcome == "opens" and not said:
             name, message = case.get("nombres", ["x"])[0], case["mensaje"]
         if outcome != "same":
-            self._ask(client, model, "judge", "nombre")
+            self._ask(client, self.judge, "judge", "nombre")
         document = {"outcome": outcome, "name": name, "message": message, "marked": marked}
         return SimpleNamespace(why="", as_document=lambda: document)
 
@@ -93,8 +91,9 @@ def product(mensaje: ModuleType, purse: ledger.Purse, monkeypatch: pytest.Monkey
     return found
 
 
-def _pay(mensaje: ModuleType, product: Product, out: Path, judge: str, turn: int) -> int:
-    return mensaje.pay(out, product.cases, product, "commit", "code", judge, turn)
+def _pay(mensaje: ModuleType, product: Product, out: Path, turn: int) -> int:
+    product.turn = turn
+    return mensaje.pay(out, product.cases, product, "commit", "code", turn)
 
 
 def test_the_cases_are_whole(mensaje: ModuleType) -> None:
@@ -112,7 +111,8 @@ def test_the_cases_are_whole(mensaje: ModuleType) -> None:
     }
     assert Counter(c["espera"] for c in cases if c["grupo"] == "nuevo") == {
         "abre": 15,
-        "cierra": 15,
+        "nombre_completo": 1,
+        "cierra": 14,
     }
     assert [c["id"] for c in cases if c.get("cambiado")] == [
         "S05",
@@ -122,6 +122,7 @@ def test_the_cases_are_whole(mensaje: ModuleType) -> None:
         "S10",
         "S32",
         "S34",
+        "N28",
     ]
     for case in cases:
         opens = case["espera"] in ("abre", "nombre_completo")
@@ -144,6 +145,8 @@ def test_only_the_whole_name_and_message_are_right(mensaje: ModuleType) -> None:
         ("S08", "alimento", "sin granos", "bien"),
         ("S08", "gato", "sin granos", "mal"),
         ("S12", "torta", "sin huevo", "mal"),
+        ("N28", "masaje de espalda para mayores de edad", "solo con reserva", "bien"),
+        ("N28", "masaje de espalda", "solo con reserva", "mal"),
         ("M18", "x", "y", "mal"),
         ("L22", "x", "y", "libre"),
     ):
@@ -158,35 +161,28 @@ def test_only_the_whole_name_and_message_are_right(mensaje: ModuleType) -> None:
         assert mensaje.grade(by[case], outcome, "", "") == grade, case
 
 
-def test_the_second_judge_has_the_same_answers_of_the_marker(
+def test_three_whole_runs_where_both_models_answer_again(
     mensaje: ModuleType, product: Product, tmp_path: Path
 ) -> None:
     out, cases = tmp_path / "o", product.cases
+    assert _pay(mensaje, product, out, 2) == 2 and not product.sent
     product.usd = Decimal("0.001")
-    assert _pay(mensaje, product, out, "haiku", 1) == 0
-    first = len(product.sent)
-    assert _pay(mensaje, product, out, "haiku", 1) == 0 and len(product.sent) == first
-    assert _pay(mensaje, product, out, "haiku", 2) == 2  # the other one goes first
-    assert _pay(mensaje, product, out, "sonnet", 1) == 0
-    assert set(product.sent[first:]) == {"judge"}
-    rows = [mensaje._lines(out / f"{judge}-1" / "piezas.jsonl") for judge in mensaje.JUDGES]
-    marked = [{i: row["hallado"]["marked"] for i, row in one.items()} for one in rows]
-    assert marked[0] == marked[1] and len(marked[0]) == len(cases)
-    # what the marker cost is in the price of a sentence with either judge, and is paid once
-    one, two = (mensaje.result(out, cases, judge, 1) for judge in mensaje.JUDGES)
-    assert one["pagado_usd"] > two["pagado_usd"]
-    assert one["por_frase_con_las_dos_usd"] < two["por_frase_con_las_dos_usd"]
-    assert one["veredicto"] == two["veredicto"] == "PASA"
-    assert (one["abren"], one["abren_sin_coma"], one["abren_nuevas"]) == (16, 8, 15)
-    # as many faults, and cheaper: only that one goes on, and the marker answers it again
+    assert _pay(mensaje, product, out, 1) == 0
+    each = len(product.sent)
+    assert _pay(mensaje, product, out, 1) == 0 and len(product.sent) == each  # nothing twice
     product.usd = Decimal(0)
-    assert mensaje.compared(out, cases)["gana_la_1"] == "haiku"
-    assert _pay(mensaje, product, out, "sonnet", 2) == 2
-    assert _pay(mensaje, product, out, "haiku", 3) == 2
-    sent = len(product.sent)
-    assert _pay(mensaje, product, out, "haiku", 2) == 0 and "mark" in product.sent[sent:]
-    assert _pay(mensaje, product, out, "haiku", 3) == 0
-    assert mensaje.pay(out, cases, product, "commit", "other code", "haiku", 1) == 2
+    assert mensaje.whole(out, cases)["veredicto"] == "INCOMPLETA"
+    assert _pay(mensaje, product, out, 3) == 2
+    for turn in (2, 3):
+        assert _pay(mensaje, product, out, turn) == 0
+    assert product.sent == product.sent[:each] * 3 and set(product.sent) == {"mark", "judge"}
+    found = mensaje.whole(out, cases)
+    assert found["veredicto"] == "PASA" and found["cambian_entre_corridas"] == []
+    one = found["corridas"][1]
+    assert (one["abren"], one["abren_sin_coma"], one["abren_nuevas"]) == (16, 8, 15)
+    assert one["pagado_usd"] == pytest.approx(each * 0.001)
+    assert one["por_frase_con_las_dos_usd"] == pytest.approx(0.004)  # two calls of 1,000 tokens
+    assert mensaje.pay(out, cases, product, "commit", "other code", 1) == 2
 
 
 @pytest.mark.parametrize(
@@ -196,61 +192,80 @@ def test_the_second_judge_has_the_same_answers_of_the_marker(
         (("S12",), ("torta", "sin huevo"), "NO PASA"),
         (("N01",), ("hamburguesa", "sin lactosa"), "NO PASA"),
         (("N02",), ("florero", "hecho a mano"), "NO PASA"),
+        (("M29",), ("pan", "sin leche"), "NO PASA"),  # also among the sixteen
         (("M08",), "keeps", "NO PASA"),
         (("M08",), TimeoutError(), "SIN CONCLUIR"),
         (("L22",), ("x", "y"), "PASA"),  # it does not count
         (("M22", "M23", "M27", "M28"), "todays", "PASA"),
         (("M22", "M23", "M27", "M28", "M29"), "todays", "NO PASA"),
         (tuple(f"{i}-sin-coma" for i in ("M22", "M23", "M27", "M28")), "todays", "NO PASA"),
-        (("N02", "N04", "N06"), "todays", "PASA"),
-        (("N02", "N04", "N06", "N09"), "todays", "NO PASA"),
     ],
 )
-def test_the_bar(
+def test_the_bar_of_each_run(
     mensaje: ModuleType, product: Product, tmp_path: Path, ids: Any, said: Any, verdict: str
 ) -> None:
     out = tmp_path / "o"
-    product.says = {(one, "haiku"): said for one in ids}
-    for judge in mensaje.JUDGES:
-        _pay(mensaje, product, out, judge, 1)
-    assert mensaje.result(out, product.cases, "haiku", 1)["veredicto"] == verdict
+    product.says = dict.fromkeys(ids, said)
+    _pay(mensaje, product, out, 1)
+    assert mensaje.result(out, product.cases, 1)["veredicto"] == verdict
     held = len(product.sent)
-    assert _pay(mensaje, product, out, "haiku", 2) == (0 if verdict == "PASA" else 2)
+    assert _pay(mensaje, product, out, 2) == (0 if verdict == "PASA" else 2)
     assert (len(product.sent) > held) == (verdict == "PASA")
-    # with the bar missed by one, the other is the one that goes on
-    assert _pay(mensaje, product, out, "sonnet", 2) == (2 if verdict == "PASA" else 0)
+    whole = mensaje.whole(out, product.cases)["veredicto"]
+    assert whole == ("INCOMPLETA" if verdict == "PASA" else verdict)
 
 
-def test_a_wrong_print_among_the_sixteen_decides_between_two_that_pass(
-    mensaje: ModuleType, product: Product, tmp_path: Path
+@pytest.mark.parametrize(
+    ("closed", "paid", "verdict"),
+    [
+        ((4, 3, 2), 3, "PASA"),  # 11, 12 and 13: 12 on average, with one run under it
+        ((4, 3, 3), 3, "NO PASA"),
+        ((9, 0, 0), 3, "PASA"),
+        ((10, 0, 0), 1, "NO PASA"),  # the other two cannot make up for it
+        ((5, 5, 0), 2, "NO PASA"),
+    ],
+)
+def test_the_new_ones_are_an_average(
+    mensaje: ModuleType,
+    product: Product,
+    tmp_path: Path,
+    closed: tuple[int, ...],
+    paid: int,
+    verdict: str,
 ) -> None:
-    product.says = {("M29", "haiku"): ("pan", "sin leche")}
-    for judge in mensaje.JUDGES:
-        assert _pay(mensaje, product, tmp_path / "o", judge, 1) == 0
-    found = mensaje.compared(tmp_path / "o", product.cases)
-    assert found["gana_la_1"] == "sonnet"
-    assert found["corridas"]["haiku-1"]["impreso_mal"] == {"M29": "pan / sin leche"}
-    assert found["distintos_en_la_1"] == {"M29": ["mal", "bien"]}
+    news = [c["id"] for c in product.cases if c["grupo"] == "nuevo" and c["espera"] == "abre"]
+    product.says = {(i, n): "todays" for n, some in enumerate(closed, 1) for i in news[:some]}
+    given = [_pay(mensaje, product, tmp_path / "o", turn) for turn in (1, 2, 3)]
+    assert given == [0] * paid + [2] * (3 - paid)
+    assert mensaje.whole(tmp_path / "o", product.cases)["veredicto"] == verdict
 
 
 def test_it_stops_when_nobody_answers_or_at_the_stop(
     mensaje: ModuleType, product: Product, tmp_path: Path
 ) -> None:
     ids, out = [case["id"] for case in product.cases], tmp_path / "o"
-    product.says = {(one, "haiku"): TimeoutError() for one in ids[1:3]}
-    _pay(mensaje, product, out, "haiku", 1)
-    asked = mensaje._lines(out / "haiku-1" / "pedidas.jsonl")
-    assert list(asked) == ids[:3]
-    assert _pay(mensaje, product, out, "sonnet", 1) == 2  # half of the marker's answers
+    product.says = dict.fromkeys(ids[1:3], TimeoutError())
+    _pay(mensaje, product, out, 1)
+    assert list(mensaje._lines(out / "corrida-1" / "pedidas.jsonl")) == ids[:3]
     product.usd = Decimal("0.25")
-    _pay(mensaje, product, out, "haiku", 1)
+    _pay(mensaje, product, out, 1)
     spent = product.purse.spent - Decimal("2.25")
     assert Decimal("2.5") < spent <= Decimal("3.4")  # the US$3, and the case that was going
-    assert mensaje.result(out, product.cases, "haiku", 1)["veredicto"] == "NO PASA"
+    assert mensaje.result(out, product.cases, 1)["veredicto"] == "INCOMPLETA"
+    assert _pay(mensaje, product, out, 2) == 2
+
+
+def test_it_stops_when_the_product_asks_another_model(
+    mensaje: ModuleType, product: Product, tmp_path: Path
+) -> None:
+    product.judge = "claude-haiku-5-5"
+    assert _pay(mensaje, product, tmp_path / "o", 1) == 1
+    assert product.sent == ["mark", "judge"]
 
 
 def test_the_protocol_has_the_bar(mensaje: ModuleType) -> None:
     said = " ".join((EVAL / "README.md").read_text("utf-8").split())
     assert f"al menos {mensaje.AT_LEAST} de las 16" in said
     assert f"al menos {mensaje.NO_COMMA_AT_LEAST} de las 8 sin comas" in said
-    assert f"al menos {mensaje.NEW_AT_LEAST} de las 15 que deben abrir" in said
+    assert f"al menos {mensaje.NEW_AT_LEAST} de las {mensaje.NEW_OPEN} que deben abrir" in said
+    assert f"en promedio, al menos {mensaje.NEW_AT_LEAST} de las {mensaje.NEW_OPEN} nuevas" in said

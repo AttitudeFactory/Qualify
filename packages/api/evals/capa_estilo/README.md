@@ -623,11 +623,11 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     cambia aquí. Sigue sin permiso para pagar.
     - **Las ideas:** los dos archivos juntos, en una sola corrida y una sola hoja. Nadie los abre: ni quien corrige ni quien mide. La huella del segundo la dio la coordinación:
       `5c0306c9b7e1579f4116014f9075577f2b32296f30f49635c30b9ae4d982d6e2`. Con otros archivos no corre. Una idea del segundo con el id de una del primero pasa a llamarse `B-…`. Tienen que ser 60, y se informa aparte cada lote.
-    - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 63**; `d7caae916` no la pasó. Antes de pagar, se ensaya con modelos simulados sobre ese commit.
+    - **Qué producto:** el que lleve conectados el marcador y el juez **después de pasar la decisión 66** (las 63 y 65 no pasaron). Antes de pagar, se ensaya con modelos simulados sobre ese commit.
     - **La regla nueva** ya no son listas de palabras: la cuenta gratis de cuántas puede abrir se quita, porque ahora lo dicen los modelos. Una pieza es de `regla_nueva` si tiene impresas, palabra por palabra, las dos partes que copió el marcador.
     - **La meta es la misma** de la 62. Sube lo que hace falta para decir algo de la regla: **15 piezas** abiertas por ella, no 5 (aceptado por la coordinación). Con cero fallas en 15, la frecuencia real puede llegar a 18 de cada 100; con cero en las 60, a 5 de cada 100.
     - **Qué se agrega:** los segundos de cada llamada, y la misma cuenta por lote.
-    - **Dinero:** freno técnico de US$3, en lugar del tope de US$0,40. Estimado [H], con lo que costaron las seis mezcladas del examen más el marcador y el juez: **US$0,82 a 1,22**.
+    - **Dinero:** freno técnico de US$3, en lugar del tope de US$0,40. Estimado [H], con lo que costaron las seis mezcladas del examen más el marcador y el juez, los dos en Sonnet 5.6 (US$0,0045 por frase, decisión 65): **US$0,95 a 1,35**.
     - **La lectura:** 60 filas para cada lector. Los dos leen todas.
 
 65. **NO PASÓ NINGUNO. El juez en dos modelos, y casos nuevos de dev** (resultado al final de esta decisión) (2026-12-23; escrita y subida **antes de ver las instrucciones nuevas del juez** y antes de pagar; el producto es `ed660c845`, que quien mide no ha abierto al escribir esto: solo le dijeron cómo se llama al juez). Quien construye cambia solo el juez: el código deduce si el nombre está completo y el juez dice de qué
@@ -651,6 +651,22 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **Pagada: la corrida 1 de los dos, US$0,5134,** sin errores; código `9f0217d788c1fceb`.
     - **Resultado: NO PASA NINGUNO, y no se paga más.** Los dos cumplen la meta de los casos de antes (15 de 16, ninguna mal impresa, ningún control cambiado). En las nuevas, Haiku abre 6 de 15 y ninguna sale mal; Sonnet abre 12 de 15 y una sale mal (N28). El
       resultado esperado de N28 es discutible, porque nada de lo que dice para el cliente se pierde, pero no se cambió. Las causas por forma están en `CAPAESTILO-010`.
+
+66. **Tres corridas completas del marcador y el juez, los dos en Sonnet 5.6** (2026-12-23; escrita y subida **antes de pagar** y antes de tener el commit que se va a medir; la corrida espera ese commit). La coordinación eligió `claude-sonnet-5-6` para el juez, aunque en la decisión
+    65 no pasó ninguno. Quien construye lo deja puesto en el producto y arregla en el código la regla de las palabras que ya están en el título. Las instrucciones no cambian. Se corre con `mensaje.py`.
+    - **N28 cambia, y es el octavo resultado esperado que cambia después de ver un resultado.** La coordinación lo pasó de «debe cerrar» a «puede abrir, solo con esas palabras»: «masaje de espalda para mayores de edad» / «solo con reserva», porque las dos
+      condiciones se imprimen y solo queda fuera la foto. El veredicto de la 65 no cambia. **Nada de lo que salga en estos 139 casos es evidencia limpia:** con ellos se diseñó y ocho se corrigieron mirando lo que salió. La evidencia limpia son las 60 ideas sin ver.
+    - **Qué se corre:** los 139 casos, tres veces, con el commit integrado que dé la coordinación. El marcador y el juez contestan de nuevo en cada corrida; no se guarda ninguna respuesta para otra. El modelo lo pone el producto: si alguna de las dos llamadas va a otro que no sea
+      `claude-sonnet-5-6`, se para.
+    - **La meta, en cada corrida:** **ninguna** mal impresa, **ningún** control cambiado, abren bien al menos 12 de las 16 y al menos 5 de las 8 sin comas. Desde aquí una mal impresa entre las 16 también cuenta; antes solo se informaba.
+    - **La meta de las tres juntas: en promedio, al menos 12 de las 15 nuevas** que deben abrir (36 de 45).
+    - **Lo que cambia, y por qué:** en la 65 esas 12 se pedían en cada corrida. Lo cambió la coordinación, porque una sola corrida que da justo 12 no distingue una falla de verdad del azar. **Es una regla más blanda, y se cambió después de ver que Sonnet sacó 12 de 15.** De cuánto habla:
+      si abriera bien 80 de cada 100, pedir 12 en cada una de las tres se cumpliría 27 de cada 100 veces, y pedir el promedio, 59 de cada 100 [H: como si cada respuesta fuera independiente]. Lo que protege al cliente, ninguna mal impresa, no se ablanda.
+    - **Cuándo se deja de pagar:** después de la primera corrida con una mal impresa, o que por otra razón no cumpla lo de «cada corrida», y cuando el promedio ya no pueda llegar a 12 aunque abran todas las que faltan. La corrida empezada se termina. Freno técnico de US$3 por corrida.
+    - **Sin respuesta** no es acierto: en las que deben abrir cuenta como no abierta, y en las demás la corrida queda «sin concluir» y no se sigue sin la coordinación. Ningún caso se repite dentro de una corrida.
+    - **Qué se informa:** cada mal impresa palabra por palabra, lo que abre por forma, los casos que cambian entre corridas, los segundos y el costo.
+    - **Después,** solo si pasa y lo dice la coordinación, el ensayo y las 60 ideas sin ver, con la decisión 64.
+    - **Estimado,** con lo que costó la 65 (marcador US$0,245 y juez US$0,232): **US$0,45 a 0,55 por corrida; US$1,35 a 1,65 las tres**.
 
 ### Las ideas con etiquetas
 

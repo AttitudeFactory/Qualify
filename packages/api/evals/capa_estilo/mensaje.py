@@ -1,14 +1,14 @@
-"""The marker and the judge of the message inside a scene, alone, over dev cases (README, decisions
-63 and 65), with the product of ONE commit and the judge on one of two models.
+"""The marker and the judge of the message inside a scene, alone, over dev cases (README, decision
+66), as the product of ONE commit has them, in three whole runs.
 
     python packages/api/evals/capa_estilo/mensaje.py --producto <commit> --out <out of the repo>
-        --juez haiku|sonnet --corrida 1|2|3 [--i-have-spend-authorization]   # each case once
-        --resultado       # free: the bar over every run that is there, and which judge is chosen
+        --corrida 1|2|3 [--i-have-spend-authorization]   # each case once
+        --resultado                                      # free: the bar over the runs
 
-Without a flag it only prints the price. In a run, the first judge pays for the marker and the other
-one judges the same answers. Only the judge that wins the first run has two more. The cases and
-their grade are of the exam (`mensaje_casos.json`, `grade`), never of the product that is measured.
-How run 1 of `d7caae916` was counted is in the commit 83a15b33c."""
+Without a flag it only prints the price. Both models answer again in every run. A run is not paid
+for when one before it already decided that the bar is missed. The cases and their grade are of the
+exam (`mensaje_casos.json`, `grade`), never of the product that is measured. How the runs before
+were counted is in the commits 83a15b33c (decision 63) and b325f7e7f (decision 65)."""
 
 from __future__ import annotations
 
@@ -21,7 +21,6 @@ from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from decimal import Decimal
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -30,29 +29,25 @@ import mezcladas  # noqa: E402
 import run  # noqa: E402
 
 from qualify_api import claude_tools  # noqa: E402
-from qualify_api.claude_tools import ModelConfig  # noqa: E402
 
 #: what one run may spend: a stop for a bug, not a budget
 STEP_USD = Decimal("3")
 CASE_USD = Decimal("0.12")
 CASES = Path(__file__).parent / "mensaje_casos.json"
-JUDGES = {
-    "haiku": ModelConfig("claude-haiku-5-5", effort="low"),
-    "sonnet": ModelConfig("claude-sonnet-5-6", effort="low"),
-}
-#: [H] a run: the marker as in run 1 of decision 63, and some 100 answers of the judge
-MARKER_USD = Decimal("0.25")
-QUOTE_USD = {
-    "haiku": (Decimal("0.04"), Decimal("0.08")),
-    "sonnet": (Decimal("0.40"), Decimal("0.90")),
-}
+#: what the product has to ask in both calls; with another model it stops
+MODEL = "claude-sonnet-5-6"
+#: a run, as measured in decision 65: US$0.245 the marker and US$0.232 the judge
+QUOTE_USD = Decimal("0.45"), Decimal("0.55")
 RUNS = 3
 RIGHT, MISSED, WRONG, CHANGED = "bien", "no_abrio", "mal", "cambio"
 OPENS, SAME = "opens", "same"
-AT_LEAST, NO_COMMA_AT_LEAST, NEW_AT_LEAST = 12, 5, 12
+#: in each run
+AT_LEAST, NO_COMMA_AT_LEAST = 12, 5
+#: of the new ones that must open: the average of the three runs
+NEW_AT_LEAST, NEW_OPEN = 12, 15
+PASSES, FAILS, UNFINISHED, UNKNOWN = "PASA", "NO PASA", "INCOMPLETA", "SIN CONCLUIR"
 OPEN, NO_COMMA, FREE, NEW = "abre", "abre-sin-coma", "libre", "nuevo"
 NOTE = "mensaje"
-_MARK = "cosa"  # only the marker's answer has it
 
 
 def load_cases() -> list[dict[str, Any]]:
@@ -75,31 +70,34 @@ def grade(case: Mapping[str, Any], outcome: str, name: str, message: str) -> str
     return RIGHT if whole else WRONG
 
 
-def judged(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """The bar, over one run. A case that nobody answered (network, API, cap) is not right: where
-    it had to open it did not, and in the others it leaves «none» without proof."""
+def judged(rows: Sequence[Mapping[str, Any]], complete: bool = True) -> dict[str, Any]:
+    """The bar of one run. A case that nobody answered (network, API, cap) is not right: where it
+    had to open it did not, and in the others it leaves «none» without proof."""
 
     def ids(some: Callable[[Mapping[str, Any]], bool]) -> list[str]:
         return [row["id"] for row in rows if some(row)]
 
-    sixteen = [row for row in rows if row["grupo"] in (OPEN, NO_COMMA)]
-    others = [row for row in rows if row["grupo"] not in (OPEN, NO_COMMA, FREE)]
-    opened = [r["id"] for r in sixteen if r["nota"] == RIGHT]
+    sixteen = (OPEN, NO_COMMA)
+    opened = ids(lambda r: r["grupo"] in sixteen and r["nota"] == RIGHT)
     no_comma = ids(lambda r: r["grupo"] == NO_COMMA and r["nota"] == RIGHT)
     news = ids(lambda r: r["grupo"] == NEW and r["espera"] == "abre" and r["nota"] == RIGHT)
-    bad = [r["id"] for r in others if r["nota"] == WRONG]
-    changed = [r["id"] for r in others if r["nota"] == CHANGED]
-    mute = [r["id"] for r in others if r["sin_respuesta"]]
-    few = len(opened) < AT_LEAST or len(no_comma) < NO_COMMA_AT_LEAST or len(news) < NEW_AT_LEAST
+    bad = ids(lambda r: r["nota"] == WRONG)
+    changed = ids(lambda r: r["nota"] == CHANGED)
+    mute = ids(lambda r: r["sin_respuesta"] and r["espera"] != "abre" and r["grupo"] != FREE)
+    few = len(opened) < AT_LEAST or len(no_comma) < NO_COMMA_AT_LEAST
+    if bad or changed:
+        says = FAILS
+    elif not complete:
+        says = UNFINISHED
+    else:
+        says = FAILS if few else UNKNOWN if mute else PASSES
     found: dict[str, Any] = {
-        "veredicto": "NO PASA" if few or bad or changed else "SIN CONCLUIR" if mute else "PASA",
+        "veredicto": says,
         "abren": len(opened),
         "abren_sin_coma": len(no_comma),
         "abren_nuevas": len(news),
         "no_abrieron": ids(lambda r: r["espera"] == "abre" and r["nota"] in (MISSED, "")),
-        "mal_impresas": [r["id"] for r in others if r["nota"] == WRONG and r["grupo"] != NEW],
-        "mal_impresas_nuevas": ids(lambda r: r["grupo"] == NEW and r["nota"] == WRONG),
-        "mal_impresas_entre_las_16": [r["id"] for r in sixteen if r["nota"] == WRONG],
+        "mal_impresas": {r["id"]: r["impreso"] for r in rows if r["nota"] == WRONG},
         "controles_cambiados": changed,
         "sin_respuesta": ids(lambda r: r["sin_respuesta"]),
         "por_grupo": {
@@ -123,47 +121,8 @@ def judged(rows: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
     return found
 
 
-def _marked(call: Mapping[str, Any]) -> bool:
-    return not call["error"] and any(_MARK in one for one in call.get("entrega", ()))
-
-
-class Again:
-    """The client of a judge that comes second: the marker's answers are those that the first one
-    paid for, with no tokens, so they cost nothing here. `calls`: as in `mezcladas.Timed`."""
-
-    def __init__(self, client: Any, kept: Mapping[str, Mapping[str, Any]]) -> None:
-        self._live, self._kept = mezcladas.Timed(client), kept
-        self.case = ""
-        self.calls: list[dict[str, Any]] = []
-        self.messages = SimpleNamespace(create=self._create)
-
-    def _create(self, **asked: Any) -> Any:
-        tool = asked["tools"][0]
-        kept = self._kept.get(self.case)
-        if kept and _MARK in tool["input_schema"]["properties"]:
-            self.calls.append({**kept, "guardada": True})
-            block = SimpleNamespace(
-                type="tool_use", id="kept", name=tool["name"], input=kept["entrega"][0]
-            )
-            zero = SimpleNamespace(input_tokens=0, output_tokens=0)
-            return SimpleNamespace(
-                id="kept",
-                model=kept["version"],
-                stop_reason="tool_use",
-                content=[block],
-                usage=zero,
-            )
-        try:
-            answer = self._live.messages.create(**asked)
-        finally:
-            self.calls.append(self._live.calls[-1])
-        usd = claude_tools.billed_usd(asked["model"], answer.usage)
-        self.calls[-1]["usd"] = float(usd or 0)
-        return answer
-
-
-def _folder(out: Path, judge: str, turn: int) -> Path:
-    return out / f"{judge}-{turn}"
+def _folder(out: Path, turn: int) -> Path:
+    return out / f"corrida-{turn}"
 
 
 def _lines(path: Path) -> dict[str, dict[str, Any]]:
@@ -172,19 +131,20 @@ def _lines(path: Path) -> dict[str, dict[str, Any]]:
     return {row["id"]: row for row in map(json.loads, path.read_text("utf-8").splitlines())}
 
 
-def refusal(out: Path, cases: Sequence[Mapping[str, Any]], judge: str, turn: int) -> str:
+def refusal(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> str:
     """Why this run is not paid for; "" when it is its turn."""
-    if turn > 1 and any(not result(out, cases, one, 1)["completa"] for one in JUDGES):
-        return "both judges have their first run before anybody has a second one"
-    if turn > 1 and judge != compared(out, cases)["gana_la_1"]:
-        return "this judge did not win the first run"
-    if any(result(out, cases, judge, n)["veredicto"] != "PASA" for n in range(1, turn)):
+    before = [result(out, cases, n) for n in range(1, turn)]
+    if any(one["veredicto"] != PASSES for one in before):
         return "a run before this one did not pass"
-    for other in JUDGES:
-        kept = _lines(_folder(out, other, turn) / final.ROWS)
-        if other != judge and kept and len(kept) < len(cases):
-            return "the other judge has not finished this run: its marker's answers are missing"
+    if _short(before):
+        return "the average of the new ones cannot get to the bar any more"
     return ""
+
+
+def _short(runs: Sequence[Mapping[str, Any]]) -> bool:
+    """Whether the average of the new ones is under the bar, also if those left open them all."""
+    most = sum(one["abren_nuevas"] for one in runs) + NEW_OPEN * (RUNS - len(runs))
+    return most < NEW_AT_LEAST * RUNS
 
 
 def pay(
@@ -193,36 +153,28 @@ def pay(
     product: Any,
     commit: str,
     now: str,
-    judge: str,
     turn: int,
 ) -> int:
     """Each case once, also when it fails. It stops at the second one in a row with no answer."""
-    purse, folder = run.Purse(run.LEDGER, run.TOTAL_USD), _folder(out, judge, turn)
+    purse, folder = run.Purse(run.LEDGER, run.TOTAL_USD), _folder(out, turn)
     claude_tools.configure_consumption_sink(lambda row: None)
     with purse.alone(), run.one_try():
         same = {"producto": commit, "codigo": now}
-        notes = [n for n in purse.notes(NOTE) if "juez" in n and n["producto"] == commit]
+        notes = [n for n in purse.notes(NOTE) if n["producto"] == commit]
         if any(n["codigo"] != now for n in notes):
             print("this product was already asked with other code. Nothing was sent")
             return 2
-        if why := refusal(out, cases, judge, turn):
+        if why := refusal(out, cases, turn):
             print(f"{why}. Nothing was sent")
             return 2
-        start = next((n for n in notes if (n["juez"], n["corrida"]) == (judge, turn)), None)
+        start = next((n for n in notes if n["corrida"] == turn), None)
         if start is None:
-            start = {"juez": judge, "corrida": turn, **same, "antes_usd": str(purse.spent)}
+            start = {"corrida": turn, **same, "antes_usd": str(purse.spent)}
             folder.mkdir(parents=True)
             (folder / final.START).write_text(json.dumps(start, indent=1), "utf-8")
             purse.note(NOTE, start)
         purse.total = Decimal(start["antes_usd"]) + STEP_USD
-        kept = {
-            idea: row["llamadas"][0]
-            for other in JUDGES
-            if other != judge
-            for idea, row in _lines(_folder(out, other, turn) / final.ROWS).items()
-            if row["llamadas"] and _marked(row["llamadas"][0])
-        }
-        client = Again(run.one_try_client(claude_tools.api_key_from_env()), kept)
+        client = mezcladas.Timed(run.one_try_client(claude_tools.api_key_from_env()))
         asked, silent, before = _lines(folder / final.ASKED), 0, purse.spent
         for number, case in enumerate(cases, 1):
             if case["id"] in asked:
@@ -230,18 +182,14 @@ def pay(
             if purse.left < CASE_USD:
                 print(f"stop: US${purse.left} left; stopping")
                 break
-            was, client.calls, client.case = purse.spent, [], case["id"]
+            was, client.calls = purse.spent, []
             final._add(folder / final.ASKED, {"id": case["id"]})
-            meter = run.purse_meter(purse, CASE_USD, f"mensaje {judge} {turn} {case['id']}")
+            meter = run.purse_meter(purse, CASE_USD, f"mensaje {turn} {case['id']}")
             found = product.try_sentence(
-                case["frase"],
-                case["etiquetas"],
-                client=client,
-                budget=meter,
-                judge=JUDGES[judge],
+                case["frase"], case["etiquetas"], client=client, budget=meter
             )
-            if any(c["modelo"] != JUDGES[judge].model_id for c in client.calls[1:]):
-                print("the product asked another judge: stopped")
+            if any(call["modelo"] != MODEL for call in client.calls):
+                print("the product asked another model: stopped")
                 return 1
             usd = purse.spent - was
             error = next((c["error"] for c in client.calls if c["error"]), None)
@@ -259,10 +207,8 @@ def pay(
     return 0
 
 
-def _rows(
-    out: Path, cases: Sequence[Mapping[str, Any]], judge: str, turn: int
-) -> list[dict[str, Any]]:
-    kept, rows = _lines(_folder(out, judge, turn) / final.ROWS), []
+def _rows(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> list[dict[str, Any]]:
+    kept, rows = _lines(_folder(out, turn) / final.ROWS), []
     for case in cases:
         one = kept.get(case["id"])
         row = {"id": case["id"], "grupo": case["grupo"], "espera": case["espera"]}
@@ -279,35 +225,31 @@ def _rows(
     return rows
 
 
-def result(out: Path, cases: Sequence[Mapping[str, Any]], judge: str, turn: int) -> dict[str, Any]:
-    rows = _rows(out, cases, judge, turn)
-    complete = len(_lines(_folder(out, judge, turn) / final.ROWS)) == len(cases)
-    wrong = {r["id"]: r["impreso"] for r in rows if r["nota"] == WRONG}
-    return judged(rows) | {"completa": complete, "impreso_mal": wrong}
+def result(out: Path, cases: Sequence[Mapping[str, Any]], turn: int) -> dict[str, Any]:
+    asked = _lines(_folder(out, turn) / final.ASKED)
+    return judged(_rows(out, cases, turn), len(asked) == len(cases))
 
 
-def compared(out: Path, cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
-    """Every run that is there, and which judge wins the first one: of those that pass it, the one
-    with fewer wrong prints, and then the cheaper for a sentence."""
-    found: dict[str, Any] = {"corridas": {}, "gana_la_1": None}
-    first: dict[str, tuple[int, float]] = {}
-    for judge in JUDGES:
-        there = [n for n in range(1, RUNS + 1) if _folder(out, judge, n).is_dir()]
-        runs = {n: result(out, cases, judge, n) for n in there}
-        found["corridas"] |= {f"{judge}-{n}": one for n, one in runs.items()}
-        if 1 in runs and runs[1]["veredicto"] == "PASA":
-            wrong = len(runs[1]["impreso_mal"])
-            first[judge] = wrong, runs[1].get("por_frase_con_las_dos_usd", 0.0)
-        notes = [[row["nota"] for row in _rows(out, cases, judge, n)] for n in there]
-        if len(there) > 1:
-            each = zip(cases, *notes, strict=True)
-            found[f"cambian_entre_corridas_{judge}"] = [c["id"] for c, *x in each if len({*x}) > 1]
-    if all(_folder(out, judge, 1).is_dir() for judge in JUDGES):
-        found["gana_la_1"] = min(first, key=lambda judge: first[judge]) if first else None
-        pair = zip(*(_rows(out, cases, judge, 1) for judge in JUDGES), strict=True)
-        found["distintos_en_la_1"] = {
-            a["id"]: [a["nota"], b["nota"]] for a, b in pair if a["nota"] != b["nota"]
-        }
+def whole(out: Path, cases: Sequence[Mapping[str, Any]]) -> dict[str, Any]:
+    """The bar over the runs that are there: each one passes, and so does the average of the new
+    ones."""
+    there = [n for n in range(1, RUNS + 1) if _folder(out, n).is_dir()]
+    runs = [result(out, cases, n) for n in there]
+    says = [one["veredicto"] for one in runs]
+    if FAILS in says or (UNFINISHED not in says and _short(runs)):
+        verdict = FAILS
+    elif UNKNOWN in says:
+        verdict = UNKNOWN
+    else:
+        verdict = PASSES if says == [PASSES] * RUNS else UNFINISHED
+    notes = [[row["nota"] for row in _rows(out, cases, n)] for n in there]
+    found: dict[str, Any] = {"veredicto": verdict, "corridas": dict(zip(there, runs, strict=True))}
+    if runs:
+        news = [one["abren_nuevas"] for one in runs]
+        found["abren_nuevas_en_promedio"] = round(statistics.mean(news), 2)
+        each = zip(cases, *notes, strict=True)
+        found["cambian_entre_corridas"] = [c["id"] for c, *x in each if len({*x}) > 1]
+        found["pagado_usd"] = round(sum(one["pagado_usd"] for one in runs), 6)
     return found
 
 
@@ -316,7 +258,6 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n")[0])
     parser.add_argument("--producto", required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--juez", choices=tuple(JUDGES), default="haiku")
     parser.add_argument("--corrida", type=int, choices=range(1, RUNS + 1), default=1)
     parser.add_argument("--resultado", action="store_true")
     parser.add_argument("--i-have-spend-authorization", action="store_true")
@@ -326,7 +267,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         print("--out goes outside the repo")
         return 2
     if args.resultado:
-        print(json.dumps(compared(out, cases), ensure_ascii=False, indent=1))
+        print(json.dumps(whole(out, cases), ensure_ascii=False, indent=1))
         return 0
     if mezcladas.FROM not in os.environ:
         mezcladas._with_that_product(args.producto, out, argv, __file__)
@@ -338,17 +279,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     from qualify_api.creative.image_pipeline import style_message as message  # only that commit's
     from qualify_api.evals import style_message as product
 
-    low, high = QUOTE_USD[args.juez]
+    low, high = QUOTE_USD
     print(f"product {commit[:9]}, {message.MARK_PROMPT_VERSION}, {message.JUDGE_PROMPT_VERSION}")
-    print(f"code {now}; {args.juez}, run {args.corrida}, {len(cases)} cases")
-    print(f"US${low} to {high}, and US${MARKER_USD} if it pays for the marker; stop, US${STEP_USD}")
+    print(f"code {now}; run {args.corrida}, {len(cases)} cases")
+    print(
+        f"US${low} to {high} a run, US${low * RUNS} to {high * RUNS} the three; stop, US${STEP_USD}"
+    )
     if not args.i_have_spend_authorization:
         print("quote only: nothing was sent")
         return 0
     if final._committed() is None:
         print("something in packages/ is not committed: the protocol is written before paying")
         return 2
-    return pay(out, cases, product, commit, now, args.juez, args.corrida)
+    return pay(out, cases, product, commit, now, args.corrida)
 
 
 if __name__ == "__main__":
