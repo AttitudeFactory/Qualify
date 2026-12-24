@@ -100,6 +100,7 @@ DB_DEFAULT_SECONDS = 0.4
 DB_MIXED_SECONDS = 0.1
 DB_SECONDS = {
     "packages/api/tests/test_clip_approved_edit_db.py": 46,
+    "packages/api/tests/test_worktree_db_db.py": 45,
     "packages/api/tests/test_brand_style_rounds_db.py": 20,
     "packages/api/tests/test_local_media_move_db.py": 19,
     "packages/api/tests/test_creative_part_final_db.py": 16,

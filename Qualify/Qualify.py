@@ -7,6 +7,7 @@ from qualify_api.auth import LEGACY_SIGNUP_ROUTE, SIGNUP_ROUTE
 from qualify_api.creative.queue_dispatch import warn_if_inline
 from qualify_api.http.effect_preview_routes import router as effect_preview_router
 from qualify_api.planner.embedded import calendar_worker
+from qualify_api.runtime_metrics import measure_runtime
 
 from .ad_forms_page import ad_forms_index
 from .ad_forms_state import AdFormsState
@@ -65,6 +66,7 @@ from .creators_page import creators_index
 from .creators_state import CreatorsCompareState, CreatorSheetState, CreatorsState
 from .data_post_page import data_post_index
 from .data_post_vm import DATA as DATA_POSTS
+from .event_metrics import install as install_event_metrics
 from .final_review_state import FinalReviewState
 from .gallery_state import GalleryState
 from .home_page import home_index
@@ -140,6 +142,9 @@ install_state_keepalive()
 # m-25384399: a tab that comes back before the server noticed it left (Atrás while loading,
 # a change of network) keeps its session instead of being taken for a duplicate.
 install_tab_relink()
+# m-25398459: time and bytes per event. Before `rx.App` is built: it keeps the socket's
+# serializer it finds. Nothing is touched unless QUALIFY_RUNTIME_METRICS is on.
+install_event_metrics()
 
 
 # R2-only media for the draft screen (`r2_media.py`), on the same backend FastAPI app the
@@ -236,6 +241,15 @@ async def calendar_worker_lifespan():
 async def creative_dispatcher_lifespan():
     warn_if_inline(logging.getLogger("Qualify.creative_dispatcher"))
     yield
+
+
+# m-25398455: how long work waits for a thread and how late the event loop runs. Observation
+# only, and nothing at all unless QUALIFY_RUNTIME_METRICS is on (production).
+@app.register_lifespan_task
+@contextlib.asynccontextmanager
+async def runtime_metrics_lifespan():
+    async with measure_runtime(service="reflex"):
+        yield
 
 
 # Living style guide: static, no tenant data, so it needs no session. Not linked from

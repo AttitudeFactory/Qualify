@@ -38,7 +38,7 @@ Un comentario pasa solo si se cumplen **todas**:
 
 1. El canal es `comment`. Un DM se rechaza nombrando el bloqueo real (Advanced Access y verificación del negocio, QUA-20/QUA-69).
 2. El texto no está vacío.
-3. No hay un borrador **vivo** para ese comentario (`proposed`, `accepted`, `edited`, `sending`, `send_ambiguous` o `sent`; índice parcial `uq_reply_draft_live_message`, migración 0080). «Regenerar» evalúa la puerta sin esta condición, porque reemplaza el borrador vivo.
+3. No hay un borrador **vivo** para ese comentario (`proposed`, `accepted`, `edited`, `sending`, `send_ambiguous` o `sent`; índice parcial `uq_reply_draft_live_message`, migración 0080). Al generar en lote, el servicio lo consulta después de la puerta, solo para los comentarios que pasan y justo antes de llamar al modelo. «Regenerar» no aplica esta condición, porque reemplaza el borrador vivo.
 4. Nadie aprobó ya un mensaje privado para ese comentario (seguimiento de Fase C en `approved`). Uno `open` o `discarded` no bloquea.
 5. Tiene una señal que merece respuesta pública:
    - intención comercial **en la versión actual** del detector → ruta `commercial` (este documento);

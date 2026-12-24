@@ -1,7 +1,7 @@
 # Local development infra.
 # Services:
 #   - postgres 16: CRM transactional plane (tenancy C-01, connections C-03) with RLS.
-#   - redis 7: refresh lock (C-03.4) and one-time OAuth `state` (C-04.2).
+#   - redis 7: refresh lock (C-03.4) and one-time OAuth `state` (C-04.2), 128 databases.
 #   - render: the Remotion render service (packages/render, CONTRACT.md) — Node +
 #     Chrome Headless Shell in one image, HTTP on :3200, renders/assets on the
 #     `renders` volume. Python talks to it over HTTP only (qualify_creative.render).
@@ -37,6 +37,8 @@ services:
 
   redis:
     image: redis:7
+    # 0: main checkout; 1-15: tests; 16-127: one per worktree (dev/worktree_db.py).
+    command: ["redis-server", "--databases", "128"]
     mem_limit: 96m
     memswap_limit: 96m
     ports:

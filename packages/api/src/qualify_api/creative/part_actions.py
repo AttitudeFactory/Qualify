@@ -58,11 +58,18 @@ from qualify_api.creative.part_progress import (
     failed_part,
     read_part_progress,
 )
+from qualify_api.creative.part_waiting import (
+    asked_sql,
+    holds_removal,
+    refreeze_step,
+    take_run,
+)
 from qualify_api.creative.parts import (
     PART_SCHEDULED_TEXT,
     PURGED_PARENT_TEXT,
     PartChangeRefused,
     PartChanges,
+    PartRemoved,
     PartsService,
     _child_brief,
     lock_parent_for_part_change,
@@ -71,6 +78,7 @@ from qualify_api.creative.parts import (
     part_changing,
     removed_part_indexes,
 )
+from qualify_api.creative.queue_dispatch import queue_on_or_off
 from qualify_api.creative.service import DraftRecord, UnknownDraft
 from qualify_api.creative.video_pipeline.local import is_local_recipe
 
@@ -95,8 +103,9 @@ PART_LAST_MAKE_NEW_TEXT = (
 PART_CAME_OUT_TEXT = "Esta parte salió bien, así que se queda en tu video."
 #: «Quitar parte» on a part in any other state that does not offer it.
 PART_NOT_REMOVABLE_TEXT = "Solo puedes quitar una parte que no salió."
-#: «Quitar parte» while the «Sigue a la anterior» part after it is being made: it would
-#: be made continuing a part that is no longer in the video.
+#: «Quitar parte» while the «Sigue a la anterior» part after it is being made and the
+#: provider was already asked for it: it would be made continuing a part that is no longer
+#: in the video. One that only waits becomes «Nueva» (m-25390377).
 PART_NEXT_BEING_MADE_TEXT = (
     "La parte que sigue a esta se está creando ahora. Cuando termine, podrás quitar esta."
 )
@@ -140,6 +149,21 @@ def _refusal(action: PartAction, mode: str, failure_reason: str | None) -> str |
     return PART_SAME_PHOTOS_TEXT
 
 
+def _reference_brief(old: ContentBrief) -> ContentBrief:
+    """A part's brief made «Nueva, inspirada en el original». Pure."""
+    assert old.media.part is not None
+    return ContentBrief.model_validate(
+        {
+            **old.model_dump(),
+            "media": {
+                **old.media.model_dump(),
+                "part": old.media.part.model_copy(update={"mode": "reference"}),
+                "clip_reference_mode": "motion",
+            },
+        }
+    )
+
+
 @dataclass(frozen=True)
 class _Sibling:
     """One part of the video as «Quitar parte» judges it."""
@@ -151,6 +175,9 @@ class _Sibling:
     mode: str
     removed: bool = False
     purged: bool = False
+    revision: int = 1
+    #: m-25390377: the provider was already asked for this revision (`asked_sql`)
+    asked: bool = False
 
 
 def _with_plan(parts: Sequence[_Sibling], plan_modes: Sequence[str]) -> list[_Sibling]:
@@ -197,7 +224,7 @@ def _check_removable(
         return None
     # an `extend` continues the part right before it (`check_extend_parts`): with that
     # part gone it would continue nothing
-    if after.status == DRAFTING:
+    if holds_removal(after.status, after.asked):
         raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
     return after
 
@@ -215,8 +242,9 @@ def _siblings(session: Any, parent_id: UUID, *, lock: Sequence[UUID] = ()) -> li
         )
     rows = (
         session.execute(
-            text("""
-            SELECT c.id, c.part_index, c.status, c.failure_reason,
+            text(f"""
+            SELECT c.id, c.part_index, c.status, c.failure_reason, c.revision,
+                   {asked_sql("c")} AS asked,
                    c.part_removed_at IS NOT NULL AS removed,
                    c.media_purged_at IS NOT NULL AS purged,
                    b.media->'part'->>'mode' AS mode
@@ -238,6 +266,8 @@ def _siblings(session: Any, parent_id: UUID, *, lock: Sequence[UUID] = ()) -> li
             mode=str(row["mode"] or "reference"),
             removed=bool(row["removed"]),
             purged=bool(row["purged"]),
+            revision=int(row["revision"]),
+            asked=bool(row["asked"]),
         )
         for row in rows
     ]
@@ -423,10 +453,20 @@ class PartRecovery:
         Nothing is deleted or charged: its charges (its vista previa was given back when
         it failed), jobs, versions and provenance stay, and the retention purge takes its
         files with its video. A «Sigue a la anterior» (`extend`) part right after it
+        (made, failed, or only waiting for this one: m-25390377)
         loses the part it continues, so it becomes «Nueva, inspirada en el original»
         (`reference`): a NEW brief (`replace_brief`), so the versions it already made keep
         the brief they were made from. The video is joined again without the part
         (`mark_parent_dirty`).
+
+        A follower that only waits (`drafting`, the provider never asked) keeps its
+        revision and its vista previa already charged: its preparation is taken from any
+        worker, its frozen inputs (step -1) are rewritten and it is woken, all in the same
+        transaction. Lock order: parent (calendar events → video) → follower's run → part
+        rows. The video goes first so no `retry` can set this part being made again after
+        it was read as failed: its settling would hold the part's row and want the
+        follower's run (`part_extend.release_next_extend`). The worker of a waiting
+        follower never locks the video, only its run and then its own row.
 
         In ONE `tenant_unit_of_work` under the parent's fence (`part_changing`: calendar
         events → video → part; a video being published, scheduled, staged/published or
@@ -434,7 +474,8 @@ class PartRecovery:
         (`PartChangeRefused`, nothing written): the last part left (`PART_LAST_TEXT`), a
         part being made (`PART_BEING_MADE_TEXT`), one that came out
         (`PART_NOT_REMOVABLE_TEXT`), a part whose files were purged, or while the
-        «Sigue a la anterior» part after it is being made (`PART_NEXT_BEING_MADE_TEXT`).
+        «Sigue a la anterior» part after it is being made and the provider was already
+        asked for it, or the generation queue is off (`PART_NEXT_BEING_MADE_TEXT`).
         `UnknownDraft` for no such video or part of this business (RLS)."""
         parent, parent_brief = self._parts._parent(tenant_id, parent_id)
         plan_modes = tuple(entry.mode for entry in parent_brief.media.parts)
@@ -456,6 +497,9 @@ class PartRecovery:
                 raise UnknownDraft(f"{parent_id}#{part_index}")
             if child["removed"]:
                 return False
+            waiting = self._take_waiting_follower(
+                tenant_id, session, parent_id, part_index, plan_modes
+            )
             with part_changing(session, tenant_id, parent_id, child["id"], "part_removed"):
                 # The fence locked the video, which serializes every removal of its parts
                 # (the count of parts left cannot move under us). Only the part removed and
@@ -476,12 +520,39 @@ class PartRecovery:
                 after = _check_removable(me, facts, plan_modes)
                 if after is not None and after.draft_id is not None:
                     self._as_reference(tenant_id, after.draft_id, user_id)
+                    if waiting and after.status == DRAFTING:
+                        refreeze_step(session, after.draft_id, after.revision, _reference_brief)
                 if not self._repo.mark_part_removed(
                     tenant_id=tenant_id, draft_id=me.draft_id, user_id=user_id
                 ):
                     return False
                 mark_parent_dirty(session, me.draft_id)
             return True
+
+    def _take_waiting_follower(
+        self,
+        tenant_id: UUID,
+        session: Any,
+        parent_id: UUID,
+        part_index: int,
+        plan_modes: Sequence[str],
+    ) -> bool:
+        """m-25390377: under the video's lock and before any part's row, the refusals are
+        checked and, when the follower only waits, its run is taken (`take_run`). True
+        when it was. The caller reads and checks again with the rows locked."""
+        lock_parent_for_part_change(session, parent_id)
+        facts = _siblings(session, parent_id)
+        me = next(f for f in facts if f.index == part_index)
+        if me.removed:
+            return False
+        after = _check_removable(me, facts, plan_modes)
+        if after is None or after.draft_id is None or after.status != DRAFTING:
+            return False
+        if not queue_on_or_off():
+            # inline generation leaves no trace of the request and wakes nothing
+            raise PartChangeRefused(PART_NEXT_BEING_MADE_TEXT)
+        take_run(session, after.draft_id)
+        return True
 
     def _remove_in_memory(
         self,
@@ -514,6 +585,8 @@ class PartRecovery:
                     status=record.status,
                     failure_reason=record.failure_reason,
                     mode=part.mode if part is not None else "reference",
+                    # the double keeps no trace of a request: a test names the asked ones
+                    asked=record.id in getattr(self._repo, "asked", ()),
                 )
             )
         me = next((f for f in facts if f.index == part_index), None)
@@ -539,18 +612,8 @@ class PartRecovery:
         )
         if old is None or old.media.part is None:
             raise UnknownDraft(str(draft_id))
-        fresh = ContentBrief.model_validate(
-            {
-                **old.model_dump(),
-                "media": {
-                    **old.media.model_dump(),
-                    "part": old.media.part.model_copy(update={"mode": "reference"}),
-                    "clip_reference_mode": "motion",
-                },
-            }
-        )
         self._repo.replace_brief(
-            tenant_id=tenant_id, draft_id=draft_id, user_id=user_id, brief=fresh
+            tenant_id=tenant_id, draft_id=draft_id, user_id=user_id, brief=_reference_brief(old)
         )
 
     def _restart(
@@ -576,13 +639,18 @@ class PartRecovery:
                 locked = session.execute(
                     text(
                         "SELECT status, revision, failure_reason, "
-                        "media_purged_at IS NOT NULL AS purged "
+                        "media_purged_at IS NOT NULL AS purged, "
+                        "part_removed_at IS NOT NULL AS removed "
                         "FROM content_drafts WHERE id = :c FOR UPDATE"
                     ),
                     {"c": child.id},
                 ).first()
                 if locked is None:
                     raise UnknownDraft(str(child.id))
+                if locked.removed:
+                    # m-25390377: «Quitar parte» committed after this part was read
+                    # (another tab): never made, nor charged, again
+                    raise PartRemoved(int(child.part_index or 0))
                 if locked.purged:  # the part's own files were purged (m-24921069)
                     raise PartChangeRefused(PURGED_PARENT_TEXT)
                 status, revision = str(locked.status), int(locked.revision)

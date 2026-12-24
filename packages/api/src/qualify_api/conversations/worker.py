@@ -61,6 +61,7 @@ from qualify_api.conversations.outbox import DEFAULT_BATCH
 from qualify_api.conversations.sender import SendReport
 from qualify_api.conversations.sync import SyncReport
 from qualify_api.followups.notice import NoticeReport
+from qualify_api.runtime_metrics import measure_connections
 
 logger = logging.getLogger("qualify_api.conversations.worker")
 
@@ -751,7 +752,8 @@ def main(
         args.limit,
     )
     try:
-        return asyncio.run(run_worker(make_runner, once=args.once, interval=args.interval))
+        with measure_connections():
+            return asyncio.run(run_worker(make_runner, once=args.once, interval=args.interval))
     except KeyboardInterrupt:
         logger.info("conversations.worker.stopped")
         return 0

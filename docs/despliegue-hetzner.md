@@ -675,6 +675,97 @@ Un bloque por número:
 
 No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si leyó todo, 1 si algún negocio o menú no se pudo leer (los demás salen igual), 2 si `--tenant` no es un UUID y 4 si un negocio pedido no tiene número de WhatsApp (o, sin `--tenant`, ninguno lo tiene).
 
+### 7.7 Hilos, event loop, conexiones a Postgres y eventos de la pantalla (m-25398455, m-25398458, m-25398459)
+
+Para saber si faltan hilos, y si Postgres aguanta más conexiones, antes de cambiar nada. Solo mide: no cambia el tamaño de ningún pool ni el comportamiento.
+
+- **Espera de un hilo** (`api` y `reflex`): cuánto tarda en empezar un trabajo enviado al pool por defecto del event loop (`asyncio.to_thread`; con 2 CPU son 6 hilos).
+- **Retraso del loop** (`api` y `reflex`): cuánto más tarde de lo previsto despierta una tarea que se ejecuta cada 100 ms.
+- **Conexiones a Postgres** (`api`, `reflex` y cada worker):
+  - **Máximo abiertas:** las que el proceso tuvo a la vez, en uso o libres en su pool. Son las que cuentan para el límite de Postgres (100 por defecto).
+  - **Máximo en uso:** cuántas de ellas trabajaban a la vez.
+  - **Espera:** cuánto esperó cada pedido de conexión porque el pool estaba lleno (5 fijas y hasta 10 más por rol de base de datos). Cuenta 0 si había sitio, y también la espera que acaba en error. No incluye el tiempo de abrir la conexión.
+
+```bash
+dc exec api python -m qualify_api.runtime_metrics.cli                       # últimas 24 h
+dc exec api python -m qualify_api.runtime_metrics.cli --from 2026-12-24 --to 2026-12-26 --service calendar-worker
+dc exec api python -m qualify_api.runtime_metrics.cli --json
+# en local: just runtime-metrics [...]
+```
+
+Las horas son UTC (sin zona horaria en `--from`/`--to`, se toman como UTC). Sin `--from` ni `--to` muestra las últimas 24 horas. `--to` con solo fecha incluye ese día completo; con hora, excluye ese minuto. `--help` describe cada opción.
+
+Debajo de la tabla de conexiones sale el minuto que más sumó: «Máximo entre todos los procesos: N abiertas (<minuto>).» «En ese minuto: <proceso> N, <proceso> N.» (de mayor a menor) «Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser menos) y no cuenta migrate, respaldos ni psql.» **Señal de alarma: 70 o más.** Entonces añade «Atención: llegó a 70 o más y Postgres admite 100 por defecto. No des más hilos a ningún proceso. Si a esa hora hubo un deploy, puede ser pasajero: cuentan el contenedor viejo y el nuevo. Si no, mira quién las tiene: docs/despliegue-hetzner.md §7.7.» Muchas abiertas y pocas en uso: conexiones libres en el pool. Casi todas en uso y con espera: a ese proceso le faltan conexiones. En `--json` es `connections.peak_total` (el reparto va en `by_service`). Con `--service` no sale, porque es de un solo proceso.
+
+Para ver quién tiene cada conexión ahora mismo (`application_name` es el nombre del servicio):
+
+```bash
+dc exec postgres psql -U qualify_owner qualify -c \
+  "SELECT application_name, state, count(*) FROM pg_stat_activity WHERE datname = 'qualify' GROUP BY 1, 2 ORDER BY 3 DESC;"
+```
+
+El nombre sale de `QUALIFY_PROCESS_NAME`, que cada servicio fija en `deploy/docker-compose.prod.yml`; en local es `qualify-local`, que el informe no lee: para ver un worker, lánzalo con `QUALIFY_PROCESS_NAME=<servicio>` y `QUALIFY_RUNTIME_METRICS=1`. Un comando lanzado con `dc exec api …` también se ve como `api`.
+
+Solo lee. Mensajes y códigos de salida:
+
+- **0:** hay informe. Puede añadir:
+  - «Solo se guardan 14 días: se muestra desde <fecha>.» si el inicio pedido era anterior.
+  - «Sin datos de conexiones: <procesos>. No abrieron ninguna, están detenidos o no miden.» si otros procesos sí tienen datos.
+  - «Sin datos en ese rango. Se guardan 14 días y solo si QUALIFY_RUNTIME_METRICS está encendida en el servicio.»
+  - Con `--events`, sin datos: «Sin datos de eventos en ese rango. Puede que nadie usara la app, que QUALIFY_RUNTIME_METRICS esté apagada en reflex o que una actualización de Reflex impida medir: busca «event metrics» en `dc logs reflex`. Se guardan 14 días.»
+  - Con `--events`, sobre la tabla: «Los N eventos con mayor p95 de duración, de M. Para ver más: --limit M.» si no caben todos (o «bytes enviados» con `--sort bytes`), o «M eventos, de mayor a menor p95 de duración.» si salen todos.
+  - «Se omitieron N datos dañados.» (campos ilegibles en Redis; el resto del informe sale igual). En `--json` son `damaged` y `retention_clamped`, y `from` es el inicio efectivo.
+- **1:** «No se pudieron leer las medidas (<tipo de error>). Revisa que Redis esté arriba y que QUALIFY_REDIS_URL sea correcta.»
+- **2:** fecha no válida («Fecha no válida: "ayer". Usa 2026-12-24 o 2026-12-24T15:00 (UTC si no indicas zona).»), `--from` que no es anterior a `--to`, o una opción mal escrita. Sobre los eventos: «--sort y --limit solo valen con --events. Añade --events o quítalos.», «Los eventos solo se miden en reflex. Quita --service o usa --service reflex.», «--sort debe ser duration (duración) o bytes.» y «--limit debe ser un número entero, 1 o más.»
+
+Cada proceso escribe además una línea `runtime.metrics` por minuto en su log (`dc logs api`, `dc logs calendar-worker`…).
+
+- **Retención:** 14 días en Redis (`qualify:runtime:<servicio>:<hora>`), solo números. Si Redis falla, los minutos de esa caída se pierden: queda un aviso cuando empieza y una línea cuando se recupera, no uno por minuto.
+- **Apagarlo:** quitar `QUALIFY_RUNTIME_METRICS` (o ponerla en `"0"`) en `x-app-env`, en `deploy/docker-compose.prod.yml`: vale para todos los servicios. El nombre en `pg_stat_activity` se mantiene. Necesita un **deploy**: esa línea tiene prioridad sobre `.env.prod`, así que cambiar `.env.prod` y reiniciar no basta.
+
+Límites:
+
+- Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto (tramos de 0,5 ms a 60 s).
+- Una pausa del loop más corta que el intervalo (100 ms) puede verse solo en parte o no verse.
+- Un trabajo cancelado antes de empezar no cuenta en la espera de un hilo.
+- No cubre los endpoints síncronos de FastAPI: usan el pool propio de anyio (40 hilos). De los workers solo se miden las conexiones.
+- El total de conexiones no incluye lo que no pasa por estos procesos: `migrate`, respaldos, `psql` y comandos puntuales.
+- En un deploy, el contenedor viejo y el nuevo suman en el mismo minuto.
+- `webhook-worker`, `whatsapp-worker`, `conversations-worker`, `calendar-worker` y `ads-reads-worker` pierden el minuto en curso al detenerse: no atienden SIGTERM.
+- Un minuto sin ninguna conexión abierta no se guarda.
+- Si Postgres se reinicia o corta conexiones, las libres que ya murieron siguen contando como abiertas hasta que el proceso las reutiliza: «máximo abiertas» puede salir alto, nunca bajo.
+
+#### Duración y bytes por evento de la pantalla (m-25398459)
+
+Con el mismo interruptor, `reflex` mide cada evento (un toque, una carga de página) y se lee así:
+
+```bash
+dc exec api python -m qualify_api.runtime_metrics.cli --events                          # 20 con mayor p95 de duración
+dc exec api python -m qualify_api.runtime_metrics.cli --events --sort bytes --limit 50  # los que más envían
+# en local: just runtime-metrics --events [...]
+```
+
+Admite `--from`, `--to` y `--json`. Cada fila trae el evento (`Clase.función`), las veces, p50 y p95 de duración y p50 y p95 de bytes enviados al navegador; «(en segundo plano)» marca los que duran mucho a propósito. Solo se guardan nombres y números, nunca valores. Debajo de la tabla salen las principales advertencias y «Cómo leerlo: docs/despliegue-hetzner.md §7.7.»
+
+**Cómo leerlo:**
+
+- Empieza por los eventos con muchas `veces`: con pocas, un solo caso lento decide el p95.
+- Duración alta y pocos bytes: el tiempo se va en el servidor (consultas, servicios externos) o esperando el estado de la pestaña. Busca `Clase.función` en `Qualify/`.
+- Muchos bytes: se envía demasiado estado. Mira qué variables cambia ese evento.
+- p50 bajo y p95 alto: solo va mal a veces. Acota con `--from`/`--to` y compara con el informe de hilos y conexiones (sin `--events`).
+
+Qué mide cada cifra:
+
+- **Duración:** la del servidor, sin la red ni lo que tarda el navegador en dibujar. Cuenta desde que le llega el turno al evento. **Incluye** la espera por el estado de la pestaña (por ejemplo, mientras lo tiene un evento en segundo plano). **No incluye** el tiempo en cola detrás de otro evento normal de la misma pestaña ni el guardado en disco, que va después. Por eso un evento lento puede hacer esperar a los siguientes sin que se note en las cifras de ellos.
+- **Bytes:** el texto que sale por el websocket, en UTF-8 y **antes de comprimir**: lo que viaja por la red suele ser bastante menos. 1 KB = 1024 B.
+- **Subidas de archivos:** lo que responde un evento de subida (y los eventos que encadena) va por esa petición HTTP, no por el websocket: sale como 0 B. Afecta a los que reciben `list[rx.UploadFile]` (catálogo, marca, crear pieza, publicar, chats); las subidas por partes de la galería van en segundo plano y sus cambios sí van por el websocket.
+- Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto (bytes: hasta un 10 % por encima; duración: los mismos tramos de 0,5 ms a 60 s de «Límites», más arriba). Lo que pasa del último tramo sale como «>60 s» o «>20.8 MB».
+- Los eventos en segundo plano pueden durar mucho a propósito.
+- No se cuentan los bytes que envía una tarea que un evento deja corriendo al terminar, ni los del manejador de errores tras un fallo.
+- Se apoya en dos piezas internas de Reflex (`Qualify/event_metrics.py`). Si una actualización las cambia, `reflex` arranca sin medir eventos, avisa en el log («event metrics: not installed») y `Qualify/test_event_metrics.py` falla.
+
+**Memoria en Redis** (`qualify:runtime-events:reflex:<hora>`, 14 días): cada campo (evento y minuto) ocupa unos 190–260 B, medido en local con 1 a 5 muestras. Es `eventos distintos por minuto × minutos con uso × 14 días × 250 B`: con 20 eventos distintos por minuto durante 12 h al día, unos 50 MB; con 60 por minuto las 24 h, unos 300 MB. El uso real no está medido. El `redis` de `deploy/docker-compose.prod.yml` no tiene `maxmemory` ni `mem_limit`: no borra nada antes de tiempo, pero compite por la memoria del servidor. Para verlo: `dc exec redis redis-cli info memory`.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:

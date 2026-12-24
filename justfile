@@ -23,18 +23,31 @@ actualizar *args:
 up:
     docker compose up -d --wait
 
+# m-25398473: the main checkout uses `qualify`; a worktree gets a database of its own.
 # DDL + RLS + roles, run as qualify_owner (see migrations/postgres/env.py).
 migrate:
-    uv run alembic upgrade head
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py migrate
 
+# Refused from a worktree.
 # Reversible teardown of the schema (roles/tables/policies) — must land clean.
 migrate-down:
-    uv run alembic downgrade base
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py migrate-down
 
 # Seeds the two real tenants via admin_session() (qualify_admin, BYPASSRLS):
 # PuntoServis (CO, 1 owner seat) + the inmobiliaria (UY, 1 owner + N agents).
 seed:
-    uv run python -m qualify_api.seed
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py seed
+
+# `--recrear` drops and rebuilds it; `-- <command>` runs a command against it.
+# This worktree's own database: create or upgrade it.
+[positional-arguments]
+worktree-db *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py worktree-db "$@"
+
+# Only lists; `--borrar` deletes those of folders that no longer exist, after asking (m-25398483).
+# Leftover worktree databases.
+limpiar-bases *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/clean-databases.py {{args}}
 
 # Invite someone to register their own business — the ONLY way in for the MVP. Stores a
 # single-use, 7-day invite and emails it via Resend (QUALIFY_RESEND_API_KEY /
@@ -596,6 +609,16 @@ down:
 reset:
     p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/local-reset.py
 
+# m-25398464: the local app in safe mode (dev/safe.env), one per machine; Ctrl+C leaves no
+# process behind. Starts Postgres + Redis; a worktree gets its database. `--otra`: a second one.
+# The local app, in safe mode.
+app *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py {{args}}
+
+# The same, with the render service.
+app-render *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py --render {{args}}
+
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
     cd packages/render && npm install && npm run dev
@@ -1151,6 +1174,8 @@ architecture-guard pr base="main" sha="":
     # From outside the tree, so uv reads no `.venv` nor `uv.toml` of the PR, and with a clean
     # environment, so no token of this shell reaches its code. Nothing of the project: no config,
     # no conftest (they import the application). Plain asserts: the output is the tests' own.
+    # TEMP, TMP and SYSTEMROOT are Windows' own and hold no secret: without them uv writes its
+    # temporary files under C:\WINDOWS and no test runs. Unset elsewhere, so nothing is added.
     path=""
     IFS=: read -r -a dirs <<<"$PATH"
     for d in "${dirs[@]}"; do
@@ -1161,6 +1186,7 @@ architecture-guard pr base="main" sha="":
     for t in $tests; do
       i=$((i + 1))
       env -i PATH="$path" HOME="${HOME:-}" TMPDIR="${TMPDIR:-/tmp}" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+        ${TEMP:+"TEMP=$TEMP"} ${TMP:+"TMP=$TMP"} ${SYSTEMROOT:+"SYSTEMROOT=$SYSTEMROOT"} \
         ${LANG:+"LANG=$LANG"} UV_CACHE_DIR="$cache" UV_PYTHON_INSTALL_DIR="$pythons" \
         uv run --offline --no-config --no-project --python 3.12 --with "pytest==$version" pytest -c /dev/null \
         --rootdir tree --confcutdir tree --noconftest -p no:cacheprovider --import-mode=importlib \
@@ -1237,6 +1263,12 @@ brand-style-load *args:
 # m-24852167: team-only, read-only queue/slots/waits report; no generation or messages.
 creative-queue *args:
     uv run --no-sync python -m qualify_api.creative.worker.queue_cli {{args}}
+
+# m-25398455, m-25398458: thread-pool wait and event-loop lag of `api` and `reflex`, and the
+# Postgres connections of every process; with --events, time and bytes per event. Read only.
+#   just runtime-metrics [--from <ISO>] [--to <ISO>] [--service <service>] [--json] [--events [--sort duration|bytes] [--limit N]]
+runtime-metrics *args:
+    uv run --no-sync python -m qualify_api.runtime_metrics.cli {{args}}
 
 # m-24789547: scoped IG/FB deletion; dry run unless --execute. Always --tenant UUID.
 # Manual support request: --tenant UUID --connection UUID --request --execute.
