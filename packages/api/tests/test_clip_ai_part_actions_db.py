@@ -850,5 +850,10 @@ def test_a_part_made_again_after_a_trim_keeps_the_owners_stretch(
     store = cap.PostgresAiPartsStore()
     read = {"clip_id": made.clip_id, "keys": [old_key]}
     assert store.file_params(tenant_id=tenant, **read)[old_key]["part"]["trim_start_s"] == 3.0
+    # another Clip of the same business never reads this one's files
+    assert store.played(tenant_id=tenant, **read) == {old_key: part}
+    sibling = {"clip_id": _create(world).clip_id, "keys": [old_key]}
+    assert store.played(tenant_id=tenant, **sibling) == {}
+    assert store.file_params(tenant_id=tenant, **sibling) == {}
     other = _world(monkeypatch)["tenant"]
     assert store.file_params(tenant_id=other, **read) == {}

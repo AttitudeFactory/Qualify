@@ -5,6 +5,7 @@ Offline only: the database is a set of dicts, no provider is called."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from uuid import uuid4
 
@@ -116,6 +117,50 @@ def test_the_cut_follows_the_new_file(
     expected: tuple[float, float],
 ) -> None:
     assert _cuts(_refreshed([cut], new, old, seconds=seconds)) == [expected]
+
+
+def test_the_videos_length_bounds_a_file_measured_longer() -> None:
+    old = _params(5, 5)
+    fresh = _refreshed([(3.2, 5.2)], _params(5, 5, made_seconds=5.2), old, seconds=5.0)
+    assert _cuts(fresh) == [(3.0, 5.0)]
+
+
+def test_a_trim_before_the_reels_window_never_shows_the_part_before() -> None:
+    fresh = _refreshed([(0.5, 2.5)], _whole(3.0), _edit(1.5), seconds=7.0)
+    assert _cuts(fresh) == [(3.0, 5.0)]
+
+
+def test_a_videos_length_shorter_than_the_part_before_does_not_bound_a_whole_file() -> None:
+    new = _whole(5.042, made_seconds=10.04)
+    fresh = _refreshed([(0.0, 5.0)], new, _params(5, 5), seconds=5.0)
+    assert _cuts(fresh) == [(5.042, 10.04)]
+
+
+def test_the_gate_reads_the_old_files_params_from_the_store() -> None:
+    """«Igual al original» (offset 1.5) made again as «Nueva», through `refresh_gate`."""
+    world = _world()
+    made = _create(world, _clip((_own(4.0), _block(0, 2)), (_entry(2),)))
+    (part,) = made.part_ids
+    edit = {"mode": "edit", "window": {"offset_s": 1.5}, "generation_seconds": 4}
+    old_key = _made(world, part, 4.0, made_seconds=4.0, **edit)
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    brief = _brief_of(world, made.clip_id)
+    assert [(s.start_s, s.end_s) for s in brief.media.segments if s.key == old_key] == [(1.5, 3.5)]
+    draft = world.repo.drafts[part]
+    world.repo.drafts[part] = replace(draft, revision=draft.revision + 1)  # asked again
+    new_key = _made_again(world, part, 4.0)
+    assert new_key != old_key
+    video = world.store.videos[part]
+    meta = {"mode": "reference", "seconds": 2, "generation_seconds": 4, "made_seconds": 4.0}
+    world.store.videos[part] = replace(video, params={**video.params, "part": meta})
+
+    ready = cap.refresh_gate(
+        tenant_id=TENANT_ID, clip_id=made.clip_id, brief=brief, store=world.store
+    )
+
+    assert isinstance(ready, cap.AiPartsReady)
+    cuts = [(s.start_s, s.end_s) for s in ready.brief.media.segments if s.key == new_key]
+    assert cuts == [(0.0, 2.0)]
 
 
 def test_speed_and_two_stretches_of_one_part_are_kept() -> None:
