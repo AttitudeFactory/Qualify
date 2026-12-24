@@ -1000,3 +1000,6 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 - En curso: revisión corta de código, CI y navegador (empezado en `50086f29e`; el caso 5 cambia). La fusión espera la respuesta de Herwin.
 
 **PR abierto con la versión «solo ofertas»** (`f0a626a3b`; código LISTO, UX aprobada, CI completo verde en `136e5272a`). Falta: CI del PR, navegador (`a9244efe25626b40e`) y la respuesta de Herwin. No fusionar antes.
+
+**24-dic, 04:35 · PR 1117 listo para fusionar, solo espera a Herwin.** CI verde en `f0a626a3b`; navegador: pasan los ocho casos (`ofertas-cortadas/hoja.png`, vista por coordinación). Producción usa la cola (`QUALIFY_CREATIVE_DISPATCHER=queue` en los tres servicios, lectura), así que otra versión detenida no cobra. Menores: el aviso puede pedir revisar una oferta que sí salió, partida entre título y subtítulo.
+- Mientras tanto, ensayo gratis del examen final con modelos simulados (`adc5ce35a3cf824e3`), sin abrir `examen-2`.
