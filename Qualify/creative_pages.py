@@ -1807,7 +1807,8 @@ def _video_draft_notice() -> rx.Component:
         )
 
     return rx.cond(
-        (video.state != "") & ~CreativeState.draft.queue.cancelled,
+        (video.state != "")
+        & (~CreativeState.draft.queue.cancelled | CreativeState.draft.queue.kept_previous),
         rx.vstack(
             rx.hstack(
                 rx.match(

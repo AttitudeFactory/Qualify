@@ -821,3 +821,79 @@ async def test_the_panels_retry_keeps_the_focus_in_the_panel(
     event = await FinalReviewState.retry.fn(state)  # type: ignore[arg-type]
     assert (PANEL_RETRY_ID if still_failed else PANEL_NOTICE_ID) in str(event)
     assert not state.busy
+
+
+# -- with «Cancelar» of a Clip with AI parts (m-25400724) ----------------------------------
+
+
+@pytest.mark.parametrize("night", [False, True], ids=["running", "tomorrow"])
+def test_an_approved_clips_finals_leave_the_notice_and_nothing_of_its_own_to_cancel(
+    monkeypatch: pytest.MonkeyPatch, night: bool
+) -> None:
+    clip = Parts(monkeypatch)
+    if night:
+        clip.world.content.dispatcher = _Night()
+    dispatcher = clip.world.content.dispatcher
+    clip.approve()
+    video = clip.seen()
+    assert video.state != ""  # with `queue_vm()`'s defaults the notice is on the page
+    assert video.badge == ("Video final mañana" if night else "Preparando el video final")
+    # «Cancelar» reads the Clip's own jobs, and every final is a part's
+    assert dispatcher.finals and set(dispatcher.finals) <= set(clip.parts)
+
+
+@pytest.mark.parametrize("change", ["redone", "new_part_taken_out"])
+async def test_after_cancelling_a_part_the_approval_card_is_read_with_its_lines(
+    monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    clip = Parts(monkeypatch)
+    repo = clip.world.repo
+    record = repo.drafts[clip.clip]
+    brief = repo.briefs[record.brief_id]
+    if change == "new_part_taken_out":  # the recipe it had, without the new part
+        media = brief.media.model_copy(update={"segments": brief.media.segments[:-1]})
+        repo.briefs[record.brief_id] = brief.model_copy(update={"media": media})
+    after = SimpleNamespace(
+        draft_id=str(clip.clip),
+        kind="clip",
+        can_approve=True,
+        is_failed=False,
+        queue=vm.queue_vm(cancelled=True, kept_previous=True),
+    )
+
+    class _State:
+        draft, gen_draft_id, queue_cancelling, action_error = after, "", False, ""
+        approve_videos_text, approve_videos_short = "", False
+        approve_ai_parts, approve_trimmed = False, True
+        _final_polling_id = _polling_draft_id = ""
+        _load_approval_videos = CreativeState._load_approval_videos
+
+        async def __aenter__(self) -> Any:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        async def _session_ids(self) -> tuple[UUID, UUID, UUID]:
+            return TENANT_ID, uuid4(), USER_ID
+
+        def _refresh_video(self, detail: Any) -> None:
+            self.draft = detail
+
+        def _moved_on(self, _draft_id: UUID) -> bool:
+            return False
+
+        async def _load_regen_creations(self, *_a: object) -> None:
+            return None
+
+        async def _refresh_creations(self, *_a: object) -> None:
+            return None
+
+    monkeypatch.setattr(creative_state, "cancel_draft_queue", lambda *_a: None)
+    monkeypatch.setattr(creative_state, "draft_detail", lambda *_a: after)
+    monkeypatch.setattr(creative_state, "approval_videos", lambda *_a: (1, 9, 10, "1 ene"))
+    state = _State()
+    await CreativeState.event_handlers["cancel_queue"].fn(state, str(clip.clip))
+    assert state.approve_videos_text == vm.approval_videos_notice(1, 9, 10)
+    assert state.approve_ai_parts and not state.approve_trimmed
+    assert not state.queue_cancelling and not state.action_error

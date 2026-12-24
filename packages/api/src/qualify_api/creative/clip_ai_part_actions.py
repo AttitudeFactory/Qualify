@@ -1346,7 +1346,7 @@ class ClipAiPartActions(ClipAiPartsService):
                 draft_id=clip_id,
                 user_id=user_id,
                 # m-25388633: the version with the new part keeps the text shown
-                brief=with_owner_rebuild(fresh, clip.revision + 1),
+                brief=with_owner_rebuild(fresh, clip.revision + 1, previous_brief_id=clip.brief_id),
             )
             if version == BRAND_APPLIED_PIPELINE_VERSION:
                 repo.bump_revision(tenant_id=tenant_id, draft_id=clip_id, pipeline_version=version)
@@ -1705,7 +1705,10 @@ class ClipAiPartActions(ClipAiPartsService):
                 tenant_id=tenant_id,
                 draft_id=clip_id,
                 user_id=user_id,
-                brief=with_owner_rebuild(derived, seen.clip.revision + 1),
+                # m-25400724: what «Cancelar» gives back to the Clip
+                brief=with_owner_rebuild(
+                    derived, seen.clip.revision + 1, previous_brief_id=seen.clip.brief_id
+                ),
             )
             if version == BRAND_APPLIED_PIPELINE_VERSION:
                 repo.bump_revision(tenant_id=tenant_id, draft_id=clip_id, pipeline_version=version)

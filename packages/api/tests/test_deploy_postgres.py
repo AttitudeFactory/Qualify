@@ -42,3 +42,18 @@ def test_postgres_goes_behind_every_other_container_for_the_oom_killer() -> None
 
 def test_postgres_keeps_a_256_mib_soft_floor() -> None:
     assert SERVICES["postgres"]["mem_reservation"] == "256m"
+
+
+def test_postgres_records_slow_queries_without_their_values() -> None:
+    """m-25398457: statements over 250 ms, never a parameter value, never utility text."""
+    command = SERVICES["postgres"]["command"]
+    assert command[0] == "postgres"
+    assert command[1::2] == ["-c"] * (len(command) // 2)
+    assert command[2::2] == [
+        "shared_preload_libraries=pg_stat_statements",
+        "log_min_duration_statement=250ms",
+        "log_parameter_max_length=0",
+        "log_parameter_max_length_on_error=0",
+        "log_error_verbosity=terse",
+        "pg_stat_statements.track_utility=off",
+    ]

@@ -141,6 +141,13 @@ def apply(conn: psycopg.Connection) -> list[str]:
         else:
             problems.append(_password_problem(env, os.environ.get(env, "")) or env)
 
+    # `ALTER ROLE ... PASSWORD` carries the password in its text, and production logs slow
+    # (m-25398457) and failing statements: nothing from this session goes to the server log.
+    # Superuser-only settings; `qualify_owner` is one.
+    conn.execute("SET log_statement = 'none'")
+    conn.execute("SET log_min_duration_statement = -1")
+    conn.execute("SET log_min_error_statement = 'panic'")
+
     # 2. Apply, role by role.
     for role in REQUIRED_ROLES:
         if not _role_exists(conn, role):
