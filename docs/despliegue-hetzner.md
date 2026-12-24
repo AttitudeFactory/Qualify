@@ -689,9 +689,20 @@ dc exec api python -m qualify_api.runtime_metrics.cli --json
 # en local: just runtime-metrics [...]
 ```
 
-Las horas son UTC (sin zona horaria en `--from`/`--to`, se toman como UTC). Solo lee. Termina con 1 si Redis no responde. Cada proceso escribe además una línea `runtime.metrics` por minuto en su log (`dc logs api`, `dc logs reflex`).
+Las horas son UTC (sin zona horaria en `--from`/`--to`, se toman como UTC). Sin `--from` ni `--to` muestra las últimas 24 horas. `--to` con solo fecha incluye ese día completo; con hora, excluye ese minuto. `--help` describe cada opción.
 
-- **Retención:** 14 días en Redis (`qualify:runtime:<servicio>:<hora>`), solo números. Si Redis falla, ese minuto se pierde y queda un aviso.
+Solo lee. Mensajes y códigos de salida:
+
+- **0:** hay informe. Puede añadir:
+  - «Solo se guardan 14 días: se muestra desde <fecha>.» si el inicio pedido era anterior.
+  - «Sin datos en ese rango. Se guardan 14 días y solo si QUALIFY_RUNTIME_METRICS está encendida en el servicio.»
+  - «Se omitieron N datos dañados.» (campos ilegibles en Redis; el resto del informe sale igual). En `--json` son `damaged` y `retention_clamped`, y `from` es el inicio efectivo.
+- **1:** «No se pudieron leer las medidas (<tipo de error>). Revisa que Redis esté arriba y que QUALIFY_REDIS_URL sea correcta.»
+- **2:** fecha no válida («Fecha no válida: "ayer". Usa 2026-12-24 o 2026-12-24T15:00 (UTC si no indicas zona).»), `--from` que no es anterior a `--to`, o una opción mal escrita.
+
+Cada proceso escribe además una línea `runtime.metrics` por minuto en su log (`dc logs api`, `dc logs reflex`).
+
+- **Retención:** 14 días en Redis (`qualify:runtime:<servicio>:<hora>`), solo números. Si Redis falla, los minutos de esa caída se pierden: queda un aviso cuando empieza y una línea cuando se recupera, no uno por minuto.
 - **Apagarlo:** quitar `QUALIFY_RUNTIME_METRICS` (o ponerla en `"0"`) en los servicios `api` y `reflex` de `deploy/docker-compose.prod.yml`. Necesita un **deploy**: esa línea tiene prioridad sobre `.env.prod`, así que cambiar `.env.prod` y reiniciar no basta.
 
 Límites:
