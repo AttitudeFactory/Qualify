@@ -18,8 +18,8 @@ own thread it stalls nothing.
 
 - `QUALIFY_CALENDAR_WORKER` — `off` (default, also when empty) does not run it;
   `embedded` runs it in this process. `off` also turns off the two jobs that run beside its
-  ticks here: the recovery of finished BytePlus videos and the retries of retention
-  warnings.
+  ticks here: the automatic recovery of finished BytePlus videos (opening the screen
+  still recovers them) and the retries of retention warnings.
 - `QUALIFY_CALENDAR_WORKER_TENANTS` — OPTIONAL restriction. Unset, empty or `all` (the
   product default) = discovery: every tenant with a due event on an ACTIVE connection,
   or with a publication in flight (`discovery.DiscoveredTenants`), re-evaluated on every
@@ -199,8 +199,8 @@ class EmbeddedCalendarWorker:
         """Start the thread if the config allows it. Returns whether it is running."""
         if self._config.mode is WorkerMode.OFF:
             logger.info(
-                "calendar.embedded.off — this process publishes nothing; a dedicated worker "
-                "or %s=embedded does",
+                "calendar.embedded.off — this process does not publish scheduled posts; a "
+                "dedicated worker or %s=embedded does",
                 ENV_MODE,
             )
             return False

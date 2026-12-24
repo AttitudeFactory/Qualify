@@ -39,7 +39,7 @@ Se descartan la tarea dentro de la app web (acopla la publicación al servidor H
 
 **Problema observado:** un evento aprobado programado a las 4:35 p. m. Caracas venció y quedó en `scheduled`. El evento y la lógica estaban bien; **ningún proceso ejecutaba el tick**. La decisión anterior dejaba el worker como un proceso aparte que nadie arrancaba: ni `reflex run`, ni `.claude/launch.json`, ni `just dev` lo inician, y el hosting de producción sigue sin decidir, así que ningún supervisor lo lanzaba. El diseño era correcto en sí, pero nada lo conectaba al funcionamiento de la app.
 
-**Cambio:** el backend de Reflex arranca el mismo bucle (`run_worker` → `TickRunner`) en **un hilo propio con su propio event loop** al iniciar la app (lifespan task en `Qualify/Qualify.py`, módulo `planner/embedded.py`). Si la app está levantada, las publicaciones programadas se procesan; nadie tiene que acordarse de un comando.
+**Cambio:** el backend de Reflex arranca el mismo bucle (`run_worker` → `TickRunner`) en **un hilo propio con su propio event loop** al iniciar la app (lifespan task en `Qualify/Qualify.py`, módulo `planner/embedded.py`). Si la app está levantada, las publicaciones programadas se procesan; nadie tiene que acordarse de un comando (desde el 2026-12-23, solo con `QUALIFY_CALENDAR_WORKER=embedded`: ver la enmienda de abajo).
 
 Por qué esto no reabre las objeciones de la tabla:
 - **"Se multiplica con las réplicas":** es seguro por diseño (§4). N procesos, o la app más un CLI/cron, publican cada evento una sola vez; lo cubren los tests `test_two_embedded_workers_publish_an_event_once` y `test_two_concurrent_ticks_do_not_duplicate_a_publication`.
@@ -51,7 +51,7 @@ Configuración (variables de entorno, leídas al arrancar; `.env` sirve):
 
 | Variable | Valores | Por defecto |
 |---|---|---|
-| `QUALIFY_CALENDAR_WORKER` | `embedded` \| `off` | `off` (vacío también). `embedded` publica de verdad. `off` apaga además en local la recuperación de videos de BytePlus terminados y los reintentos de avisos de retención, que corren junto a los ticks |
+| `QUALIFY_CALENDAR_WORKER` | `embedded` \| `off` | `off` (vacío también). `embedded` publica de verdad. `off` apaga además en local la recuperación automática de videos de BytePlus terminados (abrir la pantalla los recupera igual) y los reintentos de avisos de retención, que corren junto a los ticks |
 | `QUALIFY_CALENDAR_WORKER_TENANTS` | vacío o `all` \| UUIDs separados por coma | **vacío = todas las cuentas conectadas** (comportamiento normal del producto). Una lista de UUIDs es una **restricción explícita** para desarrollo o pruebas, nunca el mecanismo para habilitar una cuenta |
 | `QUALIFY_CALENDAR_WORKER_INTERVAL` | segundos, mínimo 30 | 60 |
 | `QUALIFY_VENDOR_RECOVERY` | `on` \| `off` | `on`: al lado de los ticks, cada 60 s, recupera los videos de BytePlus que terminaron sin que nadie abriera la app (m-24852492, `docs/recuperar-videos-sin-pantalla.md`) |
