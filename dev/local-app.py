@@ -98,17 +98,37 @@ def lock(file: IO[str], wait: bool) -> bool:
 
 
 def live_instances(directory: Path) -> list[dict]:
-    """The records still locked by their supervisor. The others are removed."""
+    """The records still locked, by a supervisor or its guardian. The others are removed."""
     live = []
     for path in directory.glob("instance-*.json"):
-        with path.open("r+", encoding="utf-8") as file:
+        try:
+            file = path.open("r+", encoding="utf-8")
+        except FileNotFoundError:  # its owner just removed it
+            continue
+        with file:
             stale = lock(file, wait=False)
             if not stale:
                 file.seek(0)
-                live.append(json.load(file))
+                try:
+                    live.append(json.loads(file.read()))
+                except ValueError:  # half written
+                    pass
         if stale:
             path.unlink(missing_ok=True)
     return live
+
+
+def closing(instance: dict) -> bool:
+    """Still locked but its supervisor is gone: the guardian is closing the app."""
+    if WINDOWS:  # there `os.kill(pid, 0)` is not a harmless question
+        return False
+    try:
+        os.kill(instance["pid"], 0)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        pass
+    return False
 
 
 def port_in_use(port: int) -> bool:
@@ -121,19 +141,34 @@ def port_in_use(port: int) -> bool:
     return False
 
 
+def recipe(options: argparse.Namespace) -> str:
+    return "just app-render" if options.render else "just app"
+
+
+def busy_port(options: argparse.Namespace, port: int, given: bool) -> Refusal:
+    if given:
+        then = "" if options.otra else f" y usa `{recipe(options)} --otra`"
+        return Refusal(
+            f"El puerto {port} está ocupado. Elige otro, o quita `--frontend-port` y "
+            f"`--backend-port`{then} para que yo busque uno libre."
+        )
+    find = "" if WINDOWS else f"Para ver cuál es: `lsof -i :{port}`.\n"
+    return Refusal(
+        f"El puerto {port} ya está ocupado por un programa que este comando no arrancó "
+        f"(puede ser una app vieja). No lo voy a cerrar.\n{find}"
+        f"Ciérralo tú, o usa `{recipe(options)} --otra` para abrir en otros puertos."
+    )
+
+
 def choose_ports(options: argparse.Namespace, live: list[dict]) -> tuple[int, int]:
     taken = {port for instance in live for port in instance["ports"]}
     given = (options.frontend_port, options.backend_port)
-    wanted = tuple(port or default for port, default in zip(given, DEFAULT_PORTS, strict=True))
+    wanted = (given[0] or DEFAULT_PORTS[0], given[1] or DEFAULT_PORTS[1])
     busy = [port for port in wanted if port in taken or port_in_use(port)]
     if not busy:
-        return wanted[0], wanted[1]
+        return wanted
     if not options.otra or any(given):
-        raise Refusal(
-            f"El puerto {busy[0]} ya está ocupado por un programa que este comando no "
-            "arrancó (puede ser una app vieja). No lo voy a cerrar.\n"
-            "Ciérralo tú, o usa `just app --otra` para abrir en otros puertos."
-        )
+        raise busy_port(options, busy[0], any(given))
     for offset in range(10, 500, 10):
         ports = (DEFAULT_PORTS[0] + offset, DEFAULT_PORTS[1] + offset)
         if not any(port in taken or port_in_use(port) for port in ports):
@@ -142,8 +177,8 @@ def choose_ports(options: argparse.Namespace, live: list[dict]) -> tuple[int, in
 
 
 @contextmanager
-def instance(options: argparse.Namespace) -> Iterator[tuple[int, int]]:
-    """Hold this app's record, locked, while it runs. Yields its ports."""
+def instance(options: argparse.Namespace) -> Iterator[tuple[tuple[int, int], Path, IO[str]]]:
+    """Hold this app's record, locked, while it runs. Yields its ports and the record."""
     directory = state_dir()
     directory.mkdir(parents=True, exist_ok=True)
     folder = os.path.normcase(str(ROOT))
@@ -155,11 +190,17 @@ def instance(options: argparse.Namespace) -> Iterator[tuple[int, int]]:
         for other in live:
             same = other["folder"] == folder
             if same or not options.otra:
+                if closing(other):
+                    where = "de esta misma carpeta" if same else f"de {other['folder']}"
+                    raise Refusal(
+                        f"La app {where} se está cerrando. Espera unos segundos y vuelve a "
+                        "intentarlo."
+                    )
                 where = "esta misma carpeta" if same else other["folder"]
                 hint = (
                     "Úsala, o ciérrala en su terminal con Ctrl+C."
                     if same
-                    else "Úsala, o usa `just app --otra` para abrir una segunda."
+                    else f"Úsala, o usa `{recipe(options)} --otra` para abrir una segunda."
                 )
                 raise Refusal(
                     f"Ya hay una app abierta desde {where}: "
@@ -171,7 +212,7 @@ def instance(options: argparse.Namespace) -> Iterator[tuple[int, int]]:
         json.dump({"pid": os.getpid(), "ports": ports, "folder": folder}, record)
         record.flush()
     try:
-        yield ports
+        yield ports, path, record
     finally:
         record.close()
         path.unlink(missing_ok=True)
@@ -191,6 +232,14 @@ def main_checkout() -> Path:
     if result.returncode != 0:
         return ROOT
     return (ROOT / result.stdout.strip()).resolve().parent
+
+
+def elsewhere() -> str:
+    """Says where `just` must run when this folder's compose project is not the one used."""
+    main = main_checkout()
+    if os.path.normcase(str(main)) == os.path.normcase(str(ROOT)):
+        return ""
+    return f" en la carpeta principal: {main}"
 
 
 def venv_tool(name: str) -> str:
@@ -233,8 +282,8 @@ def start_containers(render: bool) -> None:
         )
 
 
-def check_database(env: dict[str, str]) -> None:
-    """A warning only: this command never migrates a database."""
+def database_ready(env: dict[str, str]) -> bool:
+    """Read only: this command never migrates a database."""
     try:
         result = subprocess.run(
             [venv_tool("python"), "-c", DB_CHECK],
@@ -247,12 +296,7 @@ def check_database(env: dict[str, str]) -> None:
         state = result.stdout.strip() if result.returncode == 0 else "unready"
     except (OSError, subprocess.TimeoutExpired):
         state = "unready"
-    if state != "ok":
-        say(
-            "Aviso: la base de datos no está lista o le faltan cambios. La app abre, pero "
-            "puede fallar.\nPara prepararla corre `just dev` (no lo hago solo: la base es "
-            "compartida)."
-        )
+    return state == "ok"
 
 
 # -- the app's processes -----------------------------------------------------------------
@@ -293,17 +337,19 @@ def stop_group(pgid: int, reap: Callable[[], object] = lambda: None) -> bool:
     return not group_alive(pgid, reap)
 
 
-def guardian() -> int:
+def guardian(record: str) -> int:
     """Closes the app's group if the supervisor dies without doing it (SIGKILL).
 
-    Reads the group id, then waits: "done" is a clean exit, end of file is a death.
+    Reads the group id, then waits: "done" is a clean exit, end of file is a death. It
+    inherits the locked record, so the instance stays taken until the app is closed.
     """
     for name in ("SIGINT", "SIGTERM", "SIGHUP"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), signal.SIG_IGN)
     pgid = sys.stdin.readline().strip()
     if pgid and sys.stdin.readline().strip() != "done":
-        stop_group(int(pgid))
+        if stop_group(int(pgid)):
+            Path(record).unlink(missing_ok=True)
     return 0
 
 
@@ -334,18 +380,28 @@ def hung_up(terminals: list[int]) -> bool:
     return any(event & select.POLLHUP for _, event in poller.poll(0))
 
 
-def supervise(ports: tuple[int, int], env: dict[str, str], stop: list[int]) -> int:
+def supervise(
+    ports: tuple[int, int],
+    env: dict[str, str],
+    asked_to_stop: Callable[[], bool],
+    record: tuple[Path, IO[str]],
+    render: bool,
+) -> int:
     """Run Reflex until a signal, its terminal closing or its own death, then leave none of
     its processes."""
     frontend, backend = ports
     command = [venv_tool("reflex"), "run"]
     command += ["--frontend-port", str(frontend), "--backend-port", str(backend)]
+    command += ["--backend-host", "127.0.0.1"]  # signup is open: this machine only
+    path, locked = record
+    inherit = {} if WINDOWS else {"pass_fds": (locked.fileno(),)}
     watcher = subprocess.Popen(
-        [sys.executable, str(Path(__file__).resolve()), "--guardian"],
+        [sys.executable, str(Path(__file__).resolve()), "--guardian", str(path)],
         stdin=subprocess.PIPE,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         text=True,
+        **inherit,
         **detached(),
     )
     app = None
@@ -357,22 +413,22 @@ def supervise(ports: tuple[int, int], env: dict[str, str], stop: list[int]) -> i
         app = subprocess.Popen(command, cwd=ROOT, env=env, stdin=subprocess.DEVNULL, **detached())
         watcher.stdin.write(f"{app.pid}\n")
         watcher.stdin.flush()
-        while not stop and app.poll() is None:
-            if hung_up(terminals):
-                stop.append(0)
-                break
+        while app.poll() is None and not (asked_to_stop() or hung_up(terminals)):
             if not ready and answers(f"http://localhost:{backend}/ping"):
                 ready = answers(f"http://localhost:{frontend}/login")
                 if ready:
                     say(
                         f"\nQualify está lista en http://localhost:{frontend} "
                         f"({time.monotonic() - started:.0f} s).\n"
-                        f"Para entrar, crea un usuario en http://localhost:{frontend}/registro "
-                        "(modo seguro: nada se publica, se envía ni se cobra).\n"
+                        "Para entrar, usa el usuario que ya creaste en esta carpeta, o crea "
+                        f"uno en http://localhost:{frontend}/registro\n"
+                        "Modo seguro: nada se publica, se envía ni se cobra.\n"
                         "Ciérrala con Ctrl+C."
                     )
             time.sleep(0.2)
     finally:
+        # Read before closing: afterwards the app is dead either way.
+        died = app is not None and app.poll() is not None and not asked_to_stop()
         if app is not None:
             say("\nCerrando la app...")
             clean = stop_group(app.pid, app.poll)
@@ -387,16 +443,16 @@ def supervise(ports: tuple[int, int], env: dict[str, str], stop: list[int]) -> i
     if not clean:
         say(f"No pude cerrar todos los procesos del grupo {app.pid}.")
         return 1
-    say("App cerrada. Postgres y Redis siguen encendidos; para apagarlos: `just down`.")
-    if stop:
-        return 0
-    say("La app se cerró sola; el motivo está arriba.")
-    return app.returncode or 1
+    say("La app se cerró sola; el motivo está arriba." if died else "App cerrada.")
+    services = "Postgres, Redis y render" if render else "Postgres y Redis"
+    say(f"{services} siguen encendidos; para apagarlos, corre `just down`{elsewhere()}.")
+    return (app.returncode or 1) if died else 0
 
 
 def main() -> int:
-    if sys.argv[1:] == ["--guardian"]:
-        return guardian()
+    if sys.argv[1:2] == ["--guardian"]:
+        return guardian(sys.argv[2])
+    parent = os.getppid()
     parser = argparse.ArgumentParser(prog="just app", description="La app local, en modo seguro.")
     parser.add_argument("--otra", action="store_true", help="abrir una segunda app")
     parser.add_argument("--render", action="store_true", help="encender también el servicio render")
@@ -409,15 +465,38 @@ def main() -> int:
     for name in ("SIGINT", "SIGTERM", "SIGHUP", "SIGBREAK"):
         if hasattr(signal, name):
             signal.signal(getattr(signal, name), lambda signum, _: stop.append(signum))
+
+    def asked_to_stop() -> bool:
+        # A new parent means ours died without passing its signal on.
+        if os.getppid() != parent:
+            stop.append(0)
+        return bool(stop)
+
+    def cancelled() -> int:
+        say("Cancelado. La app no se abrió.")
+        return 0
+
     try:
         env = app_env()
         venv_tool("reflex")
-        with instance(options) as ports:
-            start_containers(options.render)
-            if stop:
-                return 0
-            check_database(env)
-            return supervise(ports, env, stop)
+        with instance(options) as (ports, path, record):
+            try:
+                start_containers(options.render)
+            except Refusal:
+                if not asked_to_stop():  # the same Ctrl+C that ended docker
+                    raise
+            if asked_to_stop():
+                return cancelled()
+            ready = database_ready(env)
+            if asked_to_stop():
+                return cancelled()
+            if not ready:
+                say(
+                    "Aviso: la base de datos no está lista o le faltan cambios. La app abre, "
+                    "pero puede fallar.\nPara prepararla corre `just migrate`"
+                    f"{elsewhere()} (no lo hago solo: la base es compartida)."
+                )
+            return supervise(ports, env, asked_to_stop, (path, record), options.render)
     except Refusal as refusal:
         say(str(refusal))
         return 1

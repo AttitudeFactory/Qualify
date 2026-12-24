@@ -488,7 +488,7 @@ if sys.argv[1] == "go":
     while os.getppid() == parent:
         time.sleep(0.02)
     os.execv(sys.argv[3], sys.argv[3:])
-subprocess.Popen([sys.executable, "-c", sys.argv[1], "go", str(os.getpid()), *sys.argv[2:]])
+subprocess.Popen([sys.executable, "-c", sys.argv[1], "go", str(os.getpid()), *sys.argv[1:]])
 """
 
 
@@ -504,8 +504,8 @@ def test_a_dead_parent_closes_the_app(start, tmp_path: Path) -> None:  # noqa: A
 
 
 def test_a_parent_already_gone_at_start_does_not_close_the_app(start, tmp_path: Path) -> None:  # noqa: ANN001
-    script = ORPHAN.replace('sys.argv[1], "go"', 'CODE, "go"')
-    run = start(prefix=[sys.executable, "-c", f"CODE = {ORPHAN!r}\n{script}"])
+    launcher = ORPHAN.replace('sys.argv[1], "go"', 'CODE, "go"')
+    run = start(prefix=[sys.executable, "-c", f"CODE = {ORPHAN!r}\n{launcher}"])
     _until(lambda: "Qualify está lista" in run.output(), "the app")
     seen = json.loads((run.root / "stub.json").read_text(encoding="utf-8"))
     supervisor = json.loads(_records(tmp_path)[0].read_text(encoding="utf-8"))["pid"]

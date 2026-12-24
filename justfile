@@ -600,11 +600,11 @@ reset:
 # process behind. Starts Postgres + Redis, never migrates. `--otra` opens a second one.
 # The local app, in safe mode.
 app *args:
-    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/local-app.py {{args}}
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py {{args}}
 
 # The same, with the render service.
 app-render *args:
-    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/local-app.py --render {{args}}
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py --render {{args}}
 
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
