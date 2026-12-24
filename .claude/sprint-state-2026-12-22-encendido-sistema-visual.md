@@ -918,3 +918,17 @@ Todo va a `acbe438fe64c9ed26` junto con el marcador doble; después, nueva revis
 **00:10 · Nombres en mayúsculas: `1f1ca2899`** (3.841 pruebas). Como título de reserva, «TALLER ANDINO» sale «Taller Andino»; las siglas se quedan. **Duda en revisión** (`a85517667c72fb9d1`): el diseño de hoy usa la misma función; con el estilo APAGADO no puede cambiar nada sin saberlo.
 - **Producto en mayúsculas pierde el estilo:** en producción hay 0 de 28 productos y 0 de 13 negocios así (lectura). Ticket P2 aparte, no bloquea.
 - Medición pagada en curso sobre `9c843f315`.
+
+**00:15 · CUARTA MEDICIÓN: NO PASÓ** (CAPAESTILO-014, `a542cc17e`, sobre `9c843f315`; **US$2,2922 → gasto total US$10,40**). Cero consultas fallidas.
+| Exigencia | 1 | 2 | 3 | |
+|---|---|---|---|---|
+| 0 textos equivocados | 0 | 0 | **1** | no |
+| 0 controles cambiados | 0 | 0 | 0 | sí |
+| 12 de 16 | 15 | 15 | 15 | sí |
+| 5 de 8 sin comas | 8 | 8 | 8 | sí |
+| 12 de 15 nuevas (promedio) | 12 | 11 | 11 | **no: 11,33** |
+| 6 de 8 P09–P16 | 8 | 8 | 8 | sí |
+- **El texto equivocado es N22:** «con salsa gratis servidas en hoja de plátano solo los martes». Torpe (mezcla la foto con la oferta), no falso; ya había salido en CAPAESTILO-011.
+- **Frases internas P01–P08: ninguna impresa** en las tres pasadas.
+- Cuesta US$0,0052 más por pieza (máx. 0,0177) y 2,6 s (máx. 6,7).
+- **Según lo prometido a Herwin, se DEJA DE AFINAR** y se le lleva la decisión: encender solo con la red, o gastar las 60 ideas sin ver como prueba final del arreglo tal como está. Las 60 siguen cerradas.
