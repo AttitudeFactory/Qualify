@@ -26,11 +26,11 @@ from __future__ import annotations
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from qualify_shared.db.config import webhook_dsn, webhook_worker_dsn
+from qualify_shared.db.engine import build_engine
 
 # Private to the module, built lazily — importing this never opens a socket.
 _webhook_engine: Engine | None = None
@@ -40,14 +40,14 @@ _webhook_worker_engine: Engine | None = None
 def _get_webhook_engine() -> Engine:
     global _webhook_engine
     if _webhook_engine is None:
-        _webhook_engine = create_engine(webhook_dsn(), pool_pre_ping=True)
+        _webhook_engine = build_engine(webhook_dsn(), pool_pre_ping=True)
     return _webhook_engine
 
 
 def _get_webhook_worker_engine() -> Engine:
     global _webhook_worker_engine
     if _webhook_worker_engine is None:
-        _webhook_worker_engine = create_engine(webhook_worker_dsn(), pool_pre_ping=True)
+        _webhook_worker_engine = build_engine(webhook_worker_dsn(), pool_pre_ping=True)
     return _webhook_worker_engine
 
 

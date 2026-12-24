@@ -89,6 +89,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
+from qualify_api.runtime_metrics import measure_connections
 from qualify_api.webhooks.processor import DEFAULT_BATCH, ProcessReport, production_processor
 from qualify_api.webhooks.repository import RETENTION, PurgeReport, WebhookQueue
 
@@ -412,7 +413,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         asyncio.run(_alta_prefill_pass(_prefill_runner(worker_id())))
         return 0
     try:
-        asyncio.run(_run_loop(interval=args.interval, limit=args.limit))
+        with measure_connections():
+            asyncio.run(_run_loop(interval=args.interval, limit=args.limit))
     except KeyboardInterrupt:
         logger.info("webhooks.worker stopped")
     return 0

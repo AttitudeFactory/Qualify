@@ -20,6 +20,7 @@ from sqlalchemy import text
 from qualify_api.ads.account_health import refresh_daily_account_health
 from qualify_api.ads.reference_facts import record_reference_facts
 from qualify_api.ads.results_service import poll_promotion_results
+from qualify_api.runtime_metrics import measure_connections
 
 logger = logging.getLogger(__name__)
 HEARTBEAT_MAX_AGE = 180
@@ -148,15 +149,16 @@ def main() -> None:
         raise SystemExit(0 if healthy() else 1)
     if args.tenant is None and not args.all_tenants:
         parser.error("choose --tenant or --all-tenants")
-    asyncio.run(
-        run(
-            tenant_id=args.tenant,
-            all_tenants=args.all_tenants,
-            once=args.once,
-            interval=args.interval,
-            limit=args.limit,
+    with measure_connections():
+        asyncio.run(
+            run(
+                tenant_id=args.tenant,
+                all_tenants=args.all_tenants,
+                once=args.once,
+                interval=args.interval,
+                limit=args.limit,
+            )
         )
-    )
 
 
 if __name__ == "__main__":

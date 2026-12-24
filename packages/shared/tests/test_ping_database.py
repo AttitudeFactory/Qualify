@@ -42,7 +42,7 @@ def test_a_server_that_never_answers_fails_within_the_timeout(
 
 def test_its_limits_stay_on_their_own_unpooled_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     built: list[dict[str, object]] = []
-    monkeypatch.setattr(session, "create_engine", lambda dsn, **kwargs: built.append(kwargs))
+    monkeypatch.setattr(session, "build_engine", lambda dsn, **kwargs: built.append(kwargs))
     monkeypatch.setattr(session, "_engine", None)
     session._get_ping_engine()
     session._get_engine()

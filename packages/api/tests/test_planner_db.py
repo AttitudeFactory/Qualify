@@ -10,15 +10,18 @@ from __future__ import annotations
 import asyncio
 import io
 import threading
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Callable, Coroutine, Iterator
+from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import contextmanager
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
+from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
+from psycopg.errors import IdleInTransactionSessionTimeout
 from qualify_shared.db.admin import admin_session
-from qualify_shared.db.session import tenant_session
+from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from qualify_shared.objects.gate import ObjectGate
 from qualify_shared.objects.keys import media_key
 from sqlalchemy import select, text
@@ -1493,6 +1496,155 @@ def test_diagnostic_without_the_attempt_lock_two_advances_publish_twice(world_f2
     factory = _AdvanceFactory(meta, status=ContainerStatus.FINISHED, barriers=barriers)
     _race(lambda: _executor([], lock=_NoLock(), factory=factory).advance_event(event))
     assert meta.count("media_publish") == 2  # the double publish the attempt lock prevents
+
+
+# --- the lock across a publication Meta has not answered yet (m-25398461) ------------
+#
+# The advisory lock lives in a transaction that does nothing but sit idle while Meta
+# answers, so whatever ends that transaction drops the lock mid-publication.
+
+
+class _HeldCall:
+    """Keeps one fake Meta call unanswered: `entered` once it arrives, open until
+    `release`."""
+
+    def __init__(self) -> None:
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def wait(self) -> None:
+        self.entered.set()
+        self.release.wait(timeout=10)
+
+
+class _HeldStartClient(_CountingClient):
+    def __init__(self, counter: list[str], call: _HeldCall) -> None:
+        super().__init__(counter)
+        self._call = call
+
+    async def create_container(self, *, ig_user_id, media_type, caption=None, **_):
+        self._counter.append(media_type)
+        self._call.wait()
+        return ResumableContainer(container_id=f"c-{uuid4().hex}", upload_uri="https://u/x")
+
+
+class _HeldStartFactory(_ClientFactory):
+    def __init__(self, counter: list[str], call: _HeldCall) -> None:
+        super().__init__(counter)
+        self._call = call
+
+    async def client_for(self, *, tenant_id, connection_id):
+        return _HeldStartClient(self._counter, self._call)
+
+
+class _HeldPublishClient(_AdvanceClient):
+    def __init__(self, meta: _MetaCalls, call: _HeldCall, **kw) -> None:
+        super().__init__(meta, **kw)
+        self._call = call
+
+    async def publish_container(self, *, ig_user_id, creation_id):
+        media_id = await super().publish_container(ig_user_id=ig_user_id, creation_id=creation_id)
+        self._call.wait()
+        return media_id
+
+
+class _HeldPublishFactory(_AdvanceFactory):
+    def __init__(self, meta: _MetaCalls, call: _HeldCall, **kw) -> None:
+        super().__init__(meta, **kw)
+        self._call = call
+
+    async def client_for(self, *, tenant_id, connection_id):
+        return _HeldPublishClient(self._meta, self._call, **self._kw)
+
+
+@contextmanager
+def _while_meta_has_not_answered[T](
+    publication: Callable[[], Coroutine[None, None, T]], call: _HeldCall
+) -> Iterator[Future[T]]:
+    """Run `publication()` in its own thread and event loop; the block runs while its Meta
+    call is held. The call is released on the way out, also when an assertion fails."""
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        running = pool.submit(lambda: asyncio.run(publication()))
+        try:
+            assert call.entered.wait(timeout=10)
+            yield running
+        finally:
+            call.release.set()
+
+
+def test_a_second_start_is_busy_while_meta_has_not_answered_the_first(world_f2) -> None:
+    """The lock is held for as long as the publication is: a second executor gets BUSY and
+    makes no call to Meta."""
+    tenant_id = world_f2[0]
+    event = _due_reel_event(world_f2)
+    claimed = PostgresPlannerRepository().claim(
+        tenant_id=tenant_id, event_id=event.id, expected_revision=1, now=datetime.now(UTC)
+    )
+    call = _HeldCall()
+    first_calls: list[str] = []
+    second_calls: list[str] = []
+    first = _executor(first_calls, factory=_HeldStartFactory(first_calls, call))
+    with _while_meta_has_not_answered(lambda: first.start_claimed(claimed), call) as running:
+        second = asyncio.run(_executor(second_calls).start_claimed(claimed))
+        assert second.outcome is ExecutionOutcome.BUSY
+        assert second_calls == []
+        assert not running.done()
+    started = running.result(timeout=10)
+    assert started.outcome is ExecutionOutcome.STARTED
+    assert _attempt_rows(tenant_id, f"cal:{event.id}:1") == [started.attempt_id]
+    assert first_calls == ["REELS"]
+
+
+def test_a_second_advance_is_busy_while_meta_has_not_answered_the_publish(world_f2) -> None:
+    """Same for the call that publishes: while `publish_container` is unanswered a second
+    advance is BUSY and reaches Meta zero times."""
+    event = _linked_event(world_f2)
+    call = _HeldCall()
+    first_meta, second_meta = _MetaCalls(), _MetaCalls()
+    first = _executor(
+        [], factory=_HeldPublishFactory(first_meta, call, status=ContainerStatus.FINISHED)
+    )
+    second_factory = _AdvanceFactory(second_meta, status=ContainerStatus.FINISHED)
+    with _while_meta_has_not_answered(lambda: first.advance_event(event), call) as running:
+        second = asyncio.run(_executor([], factory=second_factory).advance_event(event))
+        assert second.outcome is AdvanceOutcome.BUSY
+        assert second_meta.calls == []
+        assert not running.done()
+    assert running.result(timeout=10).outcome is AdvanceOutcome.SETTLED
+    assert first_meta.count("media_publish") + second_meta.count("media_publish") == 1
+
+
+def test_an_idle_in_transaction_timeout_drops_the_lock_under_its_holder(world_f2) -> None:
+    """Why a process that publishes must not set `idle_in_transaction_session_timeout`:
+    once Postgres ends the idle session, another holder takes the same key while the first
+    one still believes it holds it. The unit of work makes `hold` use the transaction the
+    timeout is set on."""
+    tenant_id = world_f2[0]
+    key = f"qua111-test:{uuid4()}"
+    lock = PostgresAdvisoryLock()
+
+    def try_take() -> bool:
+        with lock.hold(tenant_id=tenant_id, key=key) as held:
+            return held
+
+    # The other holder runs in a thread: it does not inherit the unit of work.
+    with ThreadPoolExecutor(max_workers=1) as other, pytest.raises(DBAPIError) as ended:
+        with (
+            tenant_unit_of_work(tenant_id) as session,
+            lock.hold(tenant_id=tenant_id, key=key) as held,
+        ):
+            taken_before = other.submit(try_take).result(timeout=10)
+            session.execute(text("SET LOCAL idle_in_transaction_session_timeout = '200ms'"))
+            deadline = monotonic() + 10
+            taken_after = False
+            while not taken_after and monotonic() < deadline:
+                threading.Event().wait(0.05)  # between polls; this session stays idle
+                taken_after = other.submit(try_take).result(timeout=10)
+
+    assert held is True
+    assert taken_before is False
+    assert taken_after is True
+    assert isinstance(ended.value.orig, IdleInTransactionSessionTimeout)
 
 
 # --- settling the event from its attempt (QUA-111 F5) -------------------------------

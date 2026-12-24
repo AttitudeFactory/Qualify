@@ -110,6 +110,72 @@ def test_generate_drafts_only_creates_for_gate_passing_candidates() -> None:
     assert pending[0].generator_version == GENERATOR_VERSION
 
 
+class CountingRepo(MemoryReplyRepository):
+    """Records the live-draft lookups the service makes. `create_draft`'s own internal
+    one (this repo's stand-in for the unique index) is not counted."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lookups: list[UUID] = []
+
+    def get_live_draft(self, *, tenant_id: UUID, message_id: UUID):
+        self.lookups.append(message_id)
+        return super().get_live_draft(tenant_id=tenant_id, message_id=message_id)
+
+    def create_draft(self, **kwargs):
+        before = len(self.lookups)
+        record = super().create_draft(**kwargs)
+        del self.lookups[before:]
+        return record
+
+
+def test_generate_drafts_looks_up_the_live_draft_only_for_gate_passing_candidates() -> None:
+    repo = CountingRepo()
+    passing = _candidate(sentiment="POS", text="me encanta!")
+    rejected = (
+        _candidate(sentiment="NEG", text="no me gustó"),
+        _candidate(sentiment="NEU", text="ok"),
+        _candidate(sentiment="POS", text="   "),
+    )
+    repo.seed_candidates(connection_id=CONNECTION, candidates=(*rejected, passing))
+    service = _service(repo=repo, provider=FakeProvider(), client=FakeReplyClient())
+
+    summary = service.generate_drafts(tenant_id=TENANT, connection_id=CONNECTION)
+
+    assert repo.lookups == [passing.message_id]
+    assert (summary.candidates_seen, summary.drafts_created, summary.gate_rejected) == (4, 1, 3)
+
+
+def test_generate_drafts_skips_the_generator_when_a_draft_appeared_after_the_listing() -> None:
+    class RacingRepo(MemoryReplyRepository):
+        """Another process drafts every listed comment right after the listing."""
+
+        def list_reply_candidates(self, **kwargs):
+            listed = super().list_reply_candidates(**kwargs)
+            for candidate in listed:
+                self.create_draft(
+                    tenant_id=TENANT,
+                    connection_id=CONNECTION,
+                    candidate=candidate,
+                    gate_reason="other process",
+                    generator_version=GENERATOR_VERSION,
+                    generated_text="ya respondido",
+                )
+            return listed
+
+    repo = RacingRepo()
+    repo.seed_candidates(connection_id=CONNECTION, candidates=(_candidate(),))
+    provider = FakeProvider()
+    service = _service(repo=repo, provider=provider, client=FakeReplyClient())
+
+    summary = service.generate_drafts(tenant_id=TENANT, connection_id=CONNECTION)
+
+    assert provider.calls == []
+    assert (summary.candidates_seen, summary.drafts_created, summary.gate_rejected) == (1, 0, 1)
+    pending = repo.list_pending_drafts(tenant_id=TENANT, connection_id=CONNECTION)
+    assert [draft.generated_text for draft in pending] == ["ya respondido"]
+
+
 def test_pending_draft_carries_the_comment_author_and_publication() -> None:
     """m-24842989: the review card shows who commented and on which publication — the
     candidate's author and media id reach the pending draft; a candidate without them
