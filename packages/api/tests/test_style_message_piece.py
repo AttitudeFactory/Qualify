@@ -420,6 +420,46 @@ def test_the_business_s_name_may_share_a_word_with_the_note(
     assert scene.layer.budgets == []
 
 
+@pytest.mark.parametrize("revision", [1, 2])
+@pytest.mark.parametrize(
+    ("case", "saved", "drawn"),
+    [
+        ((PEDRO, "Pedro", "nos debe la harina"), "TALLER ANDINO", "Taller Andino"),
+        ((PEDRO, "Pedro", "nos debe la harina"), "DONDE PEDRO", "Donde Pedro"),
+        ((BREAD, "pan recién horneado", "que no pagamos todavía"), "PAN DE CASA", "Pan de Casa"),
+        ((PEDRO, "Pedro", "nos debe la harina"), "JM", "JM"),
+    ],
+    ids=lambda one: one if isinstance(one, str) else "",
+)
+def test_a_business_saved_in_capitals_gives_the_title_too(
+    monkeypatch, case: Any, saved: str, drawn: str, revision: int
+) -> None:
+    text, name, said = case
+    context = Context(_style(library_version=3), shows=revision > 1)
+    lines = {"idea__title": {"linea_1": name.capitalize(), "linea_2": ""}, "idea__kicker": ""}
+    scene = idea_scene(monkeypatch, text, _all_for_them, context=context, answers=2, **lines)
+    scene.producer._brand_names = lambda **_who: saved
+    scene.claude.client.message = _message(name, said, mensaje="privado")
+    outcome = scene.make(revision=revision)
+    assert outcome.failure is None and _missed(outcome) is None, outcome.media
+    assert scene.still.requests[0].content["idea"]["title"].replace("|", " ") == drawn
+    assert scene.layer.budgets == []
+
+
+@pytest.mark.parametrize("keeps", [False, True])
+def test_a_product_saved_in_capitals_gives_the_title_too(keeps: bool) -> None:
+    text = "Una silla que todavía no pagamos al taller junto a una lámpara"
+    found, _client = _secret((text, "silla", "que todavía no pagamos", "cosa"), "Te esperamos")
+    request, answer = _piece(text, "Una silla|")
+    products = tuple(replace(p, name=p.name.upper()) for p in _request().base.products)
+    assert [p.name for p in products] == ["SILLA NOGAL"]
+    more = {"owner_words": (text,), "product_description": "", "keeps_style": keeps}
+    base = replace(request.base, products=products)
+    request = replace(request, base=base, decided=found.labels[DECIDED], **more)
+    result, _client = _run(request, answer, answer, labels=_all_for_them)
+    assert _titled(result) == "Silla Nogal"
+
+
 @pytest.mark.parametrize("keeps", [False, True])
 @pytest.mark.parametrize(
     ("case", "title"), [(0, "Nos deben"), (0, "Pedrito"), (1, "Embargados"), (2, "Deudores")]

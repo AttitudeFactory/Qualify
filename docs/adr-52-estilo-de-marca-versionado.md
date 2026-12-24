@@ -659,7 +659,8 @@ lo que sigue es *(nuestro)*.
   sin la frase, un título del modelo con una palabra de ella se rechaza, y quien escribe el diseño de siempre tampoco la recibe.
   Ahí dos palabras cuentan como la misma si empiezan por las mismas cuatro letras («debe» y «deben», «Pedro» y «Pedrito»),
   aunque a veces se rechace un título bueno, que solo cuesta una corrección. El nombre exacto del producto o del negocio
-  sí puede ser el título aunque comparta una palabra con la frase («Pan de Casa»).
+  sí puede ser el título aunque comparta una palabra con la frase («Pan de Casa»). Si está guardado todo en mayúsculas, el
+  programa lo escribe con mayúscula inicial («TALLER ANDINO» sale como «Taller Andino»); las siglas («JM», «BBQ») quedan igual.
   **El aviso** dice que nos pareció privado y pide revisar el texto de la publicación; si ese texto ya lo dice con las mismas
   palabras, pide quitarlo. Un encargo se avisa como los demás encargos.
 

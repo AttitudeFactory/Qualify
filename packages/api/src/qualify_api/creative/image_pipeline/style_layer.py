@@ -152,7 +152,11 @@ from qualify_api.creative.image_pipeline.layer import (
     unsupported_claims,
 )
 from qualify_api.creative.image_pipeline.price_parts import price_value
-from qualify_api.creative.image_pipeline.program_title import PROGRAM_TITLE, program_titles
+from qualify_api.creative.image_pipeline.program_title import (
+    PROGRAM_TITLE,
+    as_a_title,
+    program_titles,
+)
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
     CHECK_PROMPT_VERSION,
@@ -1238,6 +1242,10 @@ class _Rules:
         only recipe that takes several (`_filled`)."""
         return " y ".join(self.names)
 
+    def titled_name(self) -> str:
+        """The same as the program writes it in a title (`as_a_title`)."""
+        return " y ".join(map(as_a_title, self.names))
+
     def _dots(self, slot: Slot, value: Any) -> list[str]:
         """« · » is where the owner began another line, and only a copy of theirs has it: a text of
         ours may not move it nor join two things with it."""
@@ -1892,7 +1900,7 @@ def _name_titles(request: StyleLayerRequest, offer: Offer, slot: Slot, rules: _R
         return list(offer.titles)
     if not rules.names or rules.reading is None:
         return []
-    name, document = rules.whole_name(), drawable_document(request.style)
+    name, document = rules.titled_name(), drawable_document(request.style)
     denied = [name] if any(map(name_denies, rules.names)) else []
     if rules.near({slot.path: name}, "", denied).get(slot.path):
         return []
@@ -1913,7 +1921,8 @@ def _names(request: StyleLayerRequest, offer: Offer, rules: _Rules) -> Iterator[
         yield title
     for slot in offer.slots.of(SlotKind.HEADLINE):
         yield from _name_titles(request, offer, slot, rules)
-        yield from (t for t in _two_lines(rules.brand, slot.maximum) if not rules.slot(slot, t))
+        brand = as_a_title(rules.brand)
+        yield from (t for t in _two_lines(brand, slot.maximum) if not rules.slot(slot, t))
 
 
 def _of_the_secret(answer: _Answer, rules: _Rules) -> None:
@@ -2174,7 +2183,7 @@ def _accept_with_our_title(
     if not answer.problems.keys() <= headlines:
         return False
     beside = {**offer.server, **{p: t for p, t in answer.texts.items() if p not in headlines}}
-    ours = program_titles(rules.whole_name(), rules.brand, strings_in(beside))
+    ours = program_titles(rules.titled_name(), rules.brand, strings_in(beside))
     slots = offer.slots.of(SlotKind.HEADLINE)
     for title in (t for one in ours for s in slots for t in _two_lines(one, s.maximum)):
         if any(rules.slot(slot, title) for slot in slots):
