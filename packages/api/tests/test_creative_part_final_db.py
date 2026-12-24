@@ -58,6 +58,7 @@ from qualify_api.creative.parts import (
 )
 from qualify_api.creative.pieces import DbPieceFiles
 from qualify_api.creative.pipeline import PipelineStore
+from qualify_api.creative.queue_visibility import cancel_queued
 from qualify_api.creative.service import DraftExpired
 from qualify_api.creative.worker.pipeline import PipelinePreparation
 from qualify_api.home.summary import read_home_counts
@@ -66,6 +67,7 @@ from qualify_api.planner.draft_post_reader import DraftPostReader
 from qualify_api.tenancy.models import TenantMember
 
 from . import test_creative_parts_db as parts_db
+from .test_approve_after_kept_version_db import _worker_accepts
 from .test_creative_part_join import Joiner, Store
 from .test_creative_part_join_db import THREE_PARTS, JoinMedia
 from .test_creative_parts import parent_brief
@@ -959,11 +961,11 @@ def test_a_parts_final_rendering_inline_refuses_a_part_change_db(world) -> None:
     assert _final_jobs_status(tenant, ids[1]) == ["queued"]
 
 
-def test_a_part_whose_new_version_did_not_come_out_is_charged_on_its_own_row_db(
+def test_a_part_whose_new_version_did_not_come_out_is_charged_where_its_final_is_db(
     world,  # noqa: ANN001
 ) -> None:
     """m-25406928: the part shows revision 1 while its row is at 2 (refunded): approving the
-    video charges revision 1, never nothing."""
+    video charges it at 3, where its final is ordered and the worker looks for the charge."""
     service, parts, _, tenant, brand, user, parent, ids = world
     left = _seconds_left(brand, tenant)
     _redo(parts, tenant, parent, user)
@@ -975,8 +977,31 @@ def test_a_part_whose_new_version_did_not_come_out_is_charged_on_its_own_row_db(
         tenant_id=tenant, draft_id=ids[1], revision=record.revision
     )
     _worker_pass(service, tenant)
+    quote = service.parts_approval_videos(tenant_id=tenant, parent_id=parent)
+    assert quote is not None and quote[0] == sum(SECONDS)
     _approve(world)
-    charged = _charges(tenant, ids)
-    assert sorted(row[0] for row in charged) == sorted(ids)
-    assert {row[1] for row in charged} == {1}
-    assert _seconds_left(brand, tenant) == left - sum(row[3] for row in charged)
+    revisions = (1, 3, 1)
+    assert _charges(tenant, ids) == sorted(
+        (child, r, 1, s) for child, r, s in zip(ids, revisions, SECONDS, strict=True)
+    )
+    assert _seconds_left(brand, tenant) == left - sum(SECONDS)
+    jobs = {(job.draft_id, job.revision) for job in _final_jobs(tenant, ids)}
+    assert jobs == set(zip(ids, revisions, strict=True))
+    for child in ids:
+        _worker_accepts({"tenant": tenant, "content": service}, child)
+    _approve(world)  # twice: nothing more
+    assert _seconds_left(brand, tenant) == left - sum(SECONDS)
+    assert len(_final_jobs(tenant, ids)) == 3
+
+
+def test_a_cancelled_part_is_not_approved_nor_charged_db(world) -> None:  # noqa: ANN001
+    """m-25406928: cancelling one part's new version fails that part (it is not a piece of
+    its own): the video is refused with nothing charged."""
+    service, parts, _, tenant, brand, user, parent, ids = world
+    left = _seconds_left(brand, tenant)
+    _redo(parts, tenant, parent, user)
+    assert cancel_queued(tenant_id=tenant, draft_id=ids[1])
+    with pytest.raises(PartFailed):
+        _approve(world)
+    assert _charges(tenant, ids) == [] and _final_jobs(tenant, ids) == []
+    assert _seconds_left(brand, tenant) == left

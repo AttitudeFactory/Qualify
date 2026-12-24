@@ -296,3 +296,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-24 | programador | qualify-context, qualify-dev-env, qualify-copy-es | «Cancelar» over a new version gives the previous one back instead of failing the piece (m-25406928) | success | reproduced first on clip, avatar video, image and gallery; no migration |
 | 2026-12-24 | general-purpose | review (Opus) | m-25406928 review of «Cancelar» keeping the version | 1 blocker, 4 nit | model=opus |
 | 2026-12-24 | ux-designer | qualify-ux | m-25406928 UX review of the cancel notices | 6 suggestions | model=opus |
+| 2026-12-24 | general-purpose | review (Opus) | m-25406928 second review: the charge of the 1080p final after a kept version | 1 blocker, 2 should-fix | model=opus; design=none; escalated=no; the worker's check found no charge at the order's revision |
+| 2026-12-24 | creative-engineer | qualify-context | m-25406928 charge and 1080p order on one revision when approving after a cancelled or failed version, parts and Clips included | success | model=opus; design=open; escalated=yes; every case goes through the worker's real `_validate_reservation`; no migration |
