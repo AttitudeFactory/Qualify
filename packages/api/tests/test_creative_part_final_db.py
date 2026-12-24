@@ -23,6 +23,7 @@ import hashlib
 import io
 import time
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 from uuid import UUID, uuid4
@@ -956,3 +957,26 @@ def test_a_parts_final_rendering_inline_refuses_a_part_change_db(world) -> None:
     )
     assert _status(tenant, parent) == APPROVED and _seconds_left(brand, tenant) == left
     assert _final_jobs_status(tenant, ids[1]) == ["queued"]
+
+
+def test_a_part_whose_new_version_did_not_come_out_is_charged_on_its_own_row_db(
+    world,  # noqa: ANN001
+) -> None:
+    """m-25406928: the part shows revision 1 while its row is at 2 (refunded): approving the
+    video charges revision 1, never nothing."""
+    service, parts, _, tenant, brand, user, parent, ids = world
+    left = _seconds_left(brand, tenant)
+    _redo(parts, tenant, parent, user)
+    record = service.repository.get_draft(tenant_id=tenant, draft_id=ids[1])
+    service._keep_previous_version(  # noqa: SLF001
+        tenant_id=tenant, draft=record, usage=[], spent=Decimal(0)
+    )
+    service._refund_if_not_delivered(  # noqa: SLF001
+        tenant_id=tenant, draft_id=ids[1], revision=record.revision
+    )
+    _worker_pass(service, tenant)
+    _approve(world)
+    charged = _charges(tenant, ids)
+    assert sorted(row[0] for row in charged) == sorted(ids)
+    assert {row[1] for row in charged} == {1}
+    assert _seconds_left(brand, tenant) == left - sum(row[3] for row in charged)

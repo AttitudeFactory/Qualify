@@ -5780,7 +5780,7 @@ class ContentService:
                 self._creations.uncharge_videos(
                     tenant_id=tenant_id,
                     draft_id=draft_id,
-                    revision=record.revision,
+                    revision=self._generation_revision(tenant_id, record),
                 )
             for block in blocks:
                 if self._creations is not None:
@@ -5960,7 +5960,8 @@ class ContentService:
         for child in children:
             videos, seconds = self._videos_of(tenant_id, child)
             if videos:
-                charges.append(VideoCharge(child.id, child.revision, videos, seconds))
+                paid = self._generation_revision(tenant_id, child)
+                charges.append(VideoCharge(child.id, paid, videos, seconds))
         charged: list[VideoCharge] = []
         if charges and self._creations is not None:
             self._creations.charge_videos_many(
@@ -6094,6 +6095,10 @@ class ContentService:
         return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
 
     def _generation_revision(self, tenant_id: UUID, record: DraftRecord) -> int:
+        """The revision that made the version the piece shows: the one whose charge row pays
+        its video. `record.revision` runs ahead of it after a text edit, or after a new
+        version that was cancelled or did not come out (m-25406928: its row is refunded, so
+        charging there charged nothing)."""
         if isinstance(self._repo, PostgresContentRepository) and record.active_version_id:
             with tenant_session(tenant_id) as session:
                 revision = session.scalar(
@@ -6383,7 +6388,8 @@ class ContentService:
         charges: list[VideoCharge] = []
         own_videos, own_seconds = self._videos_of(tenant_id, record)
         if own_videos:
-            charges.append(VideoCharge(record.id, record.revision, own_videos, own_seconds))
+            paid = self._generation_revision(tenant_id, record)
+            charges.append(VideoCharge(record.id, paid, own_videos, own_seconds))
         for child in children:
             videos, seconds = self._videos_of(tenant_id, child.record)
             if videos:
@@ -6739,7 +6745,9 @@ class ContentService:
         except Exception:
             if clip_charge is not None:
                 self._creations.uncharge_videos(
-                    tenant_id=tenant_id, draft_id=record.id, revision=record.revision
+                    tenant_id=tenant_id,
+                    draft_id=record.id,
+                    revision=self._generation_revision(tenant_id, record),
                 )
             raise
         return tuple(charged)
@@ -6754,7 +6762,7 @@ class ContentService:
             tenant_id=tenant_id,
             brand_id=record.brand_id,
             draft_id=record.id,
-            revision=record.revision,
+            revision=self._generation_revision(tenant_id, record),
             videos=videos,
             seconds=seconds,
         )
@@ -6949,7 +6957,7 @@ class ContentService:
                         if charge_revision is not None
                         else None
                         if ordered_by is None
-                        else ordered_by.revision
+                        else self._generation_revision(tenant_id, ordered_by)
                     ),
                 },
             )
@@ -7391,8 +7399,9 @@ class ContentService:
             # `charge_revision`), never on the piece's current revision
             groups: dict[int, list[UUID]] = {}
             paid_by = self._charge_revisions(tenant_id, asset_ids)
+            unmarked = self._generation_revision(tenant_id, record)
             for asset_id in asset_ids:
-                groups.setdefault(paid_by.get(asset_id, record.revision), []).append(asset_id)
+                groups.setdefault(paid_by.get(asset_id, unmarked), []).append(asset_id)
             for revision, ids in groups.items():
                 self._creations.refund_final(
                     tenant_id=tenant_id,

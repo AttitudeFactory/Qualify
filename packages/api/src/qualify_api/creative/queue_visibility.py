@@ -589,22 +589,30 @@ def _cancel_queued(
                     _fail_cancelled(piece)
         else:
             assets = [UUID(phase.removeprefix("final:").split("@", 1)[0]) for phase in phases]
+            # each final is given back on the row that paid it (`charge_revision`), which
+            # is not the piece's current revision after a cancelled version or a text edit
+            paid_by: dict[int, list[UUID]] = {}
             for asset in session.scalars(
                 select(ImageAsset).where(ImageAsset.id.in_(assets)).with_for_update()
             ):
                 params = dict(asset.params or {})
                 block = dict(params.get("draft") or {})
+                paid = block.get("charge_revision")
+                paid_by.setdefault(paid if isinstance(paid, int) else draft.revision, []).append(
+                    asset.id
+                )
                 block.update(status="failed", error=CANCELLED_TEXT, failure_reason="cancelled")
                 params["draft"] = block
                 asset.params = params
-            refund_final_in_session(
-                session,
-                draft_id=draft_id,
-                revision=draft.revision,
-                reason="queue_cancelled",
-                asset_ids=assets,
-                now=at,
-            )
+            for revision, ids in paid_by.items():
+                refund_final_in_session(
+                    session,
+                    draft_id=draft_id,
+                    revision=revision,
+                    reason="queue_cancelled",
+                    asset_ids=ids,
+                    now=at,
+                )
         return True
 
 
