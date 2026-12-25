@@ -25,6 +25,7 @@ on:
       - 'uv.lock'
       - 'packages/*/pyproject.toml'
       - 'rxconfig.py'
+      - 'Qualify/export_plugin.py'
       - 'reflex.lock/**'
   workflow_dispatch:
 

@@ -46,6 +46,8 @@ Un solo servidor con **dos composes independientes**: el de Qualify y el **proxy
 
 No hay colisiones: las rutas que monta el `api_transformer` de Reflex (`/avatar`, `/r2media`) no comparten prefijo con FastAPI (`/api`, `/public/media`, `/public/catalog-media`), y ninguna página de Reflex usa esos prefijos.
 
+**Nombres estables del export.** `Qualify/export_plugin.py` (registrado en `rxconfig.py`) ajusta el `vite.config.js` generado para que dos exports del mismo código conserven casi todos los nombres de archivo y el navegador no vuelva a descargarlos después de cada despliegue. Siguen cambiando unos pocos: las pantallas que arman un `id` con el índice de `rx.foreach`, porque Reflex le pone un número distinto en cada proceso.
+
 **Por qué dos imágenes y no tres.** `qualify-app` (Python) sirve a la vez `api`, `reflex`, `migrate` y `calendar-worker`, cambiando sólo el comando: el proceso de Reflex ya importa `qualify_api` en proceso (servicios de conexiones y publicación, e `inbox_provider.py` llama a `create_app()` por `httpx.ASGITransport`), así que una imagen "sólo API" tendría exactamente las mismas dependencias. `qualify-web` es Caddy con el frontend ya exportado adentro: en producción el frontend no necesita ni Node ni Python.
 
 **Lo que la imagen NO trae:** el grupo `ml` ni `dev`, ni ningún modelo local (se retiraron el 2026-12-25, m-24854498). `qualify_models` va en `PYTHONPATH` (igual que en CI) porque el CRM importa su tabla pura `permission_capability` al arrancar. El análisis de sentimiento de comentarios y menciones está apagado hasta que pase a Claude Haiku (m-24854496); lo ya guardado se sigue mostrando.
