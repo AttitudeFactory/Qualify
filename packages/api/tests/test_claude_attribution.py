@@ -374,6 +374,7 @@ _NO_BUSINESS_ALLOWED = {
     "packages/api/evals/hashtag_ai/run_eval.py": "eval",
     "packages/api/evals/hashtag_caption/run_eval.py": "eval (m-25032581)",
     "packages/api/evals/mejorar_texto/run_experiment.py": "eval",
+    "packages/api/evals/menu_whatsapp/run_experiment.py": "eval",
     "packages/api/evals/reels_ai/run_eval.py": "eval",
     "packages/api/evals/referentes_ai/run_eval.py": "eval",
     "packages/api/evals/referentes_ai/run_pais_eval.py": "eval",
