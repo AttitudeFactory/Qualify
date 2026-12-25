@@ -172,8 +172,8 @@ def filled_message(labels: list[str]) -> str:
     return f"Completamos desde tu documento: {names}. Las listas las revisas en «¿Todo correcto?»."
 
 
-#: The brief's read, stage by stage, for its progress screen (§ request 2026-10-01: the
-#: same screen as the voice analysis, with the steps). Real milestones, not a timer:
+#: The brief's read, stage by stage, for its progress screen (§ request 2026-10-01),
+#: with the steps. Real milestones, not a timer:
 #: the Claude read is the long one and reports nothing until it is back.
 _BRIEF_STAGE_TITLES = (
     ("preparing", "Preparamos el documento"),
@@ -532,9 +532,9 @@ def proposals_panel(source: str) -> rx.Component:
 
 def brief_upload_card() -> rx.Component:
     """Tu brief de marca: upload a brief and review what it fills in. While Claude reads
-    it the whole block is the progress screen (§ request 2026-10-01), like the voice
-    analysis — and the wizard's Continuar waits for it. Its result is a toast
-    (`notify`), not a message under the card (§ request 2026-10-05)."""
+    it the whole block is the progress screen (§ request 2026-10-01) — and the wizard's
+    Continuar waits for it. Its result is a toast (`notify`), not a message under the card
+    (§ request 2026-10-05)."""
     return rx.cond(
         BrandDocumentState.brief_busy,
         progress_panel(

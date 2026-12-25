@@ -26,8 +26,8 @@ uses it: counting the same thing, as an hour in both, or inside the name of the 
 the category; never next to a currency or a percent, nor as «NxM». A currency symbol is only
 accepted when the owner wrote one. A price the owner did not give is dropped even when the
 brand's texts state it. The caption goes through the brand's `check_hard_rules`
-(banned words and claims, length, emojis). The Brand Kit's palette and typefaces and
-`voice_analysis` are left out on purpose.
+(banned words and claims, length, emojis). The Brand Kit's palette and typefaces are
+left out on purpose.
 
 **The owner's data.** `clip_text_data` reads prices, deals, hours and dates with their
 meaning; `missing_owner_data` (no model) and the figure checks compare those. What the owner

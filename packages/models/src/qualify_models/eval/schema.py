@@ -20,7 +20,7 @@ class GoldenItem(BaseModel):
     """One human-labeled video in the golden set.
 
     Ground-truth fields are what a human annotator asserts is correct; the
-    harness compares the cascade's predictions against them. Label provenance
+    model predictions are compared against them. Label provenance
     (labeler / labeled_at) travels with the item so a report can be traced back
     to who produced its ground truth and when.
     """

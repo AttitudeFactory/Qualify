@@ -1,16 +1,10 @@
-"""Golden-set evaluation harness for the multimodal cascade.
-
-Implements the per-stage evaluation described in docs/arquitectura.md §7:
-loads a labeled golden set, runs the cascade (filter -> vision -> transcription
--> sentiment) per item, and computes per-stage metrics (filter
-precision/recall/F1, transcription WER, sentiment accuracy) with checkpoint +
-revision provenance on every report.
+"""Pure evaluation helpers: metrics, parametric cost models, the golden-set schema and
+checkpoint provenance. See README.md in this directory.
 """
 
 from __future__ import annotations
 
 from qualify_models.eval.cost import CostEstimate, StageCost, estimate_cost
-from qualify_models.eval.harness import EvalReport, evaluate
 from qualify_models.eval.metrics import (
     FilterMetrics,
     SentimentMetrics,
@@ -24,7 +18,6 @@ from qualify_models.eval.schema import GoldenItem, GoldenSet, load_golden_set
 
 __all__ = [
     "CostEstimate",
-    "EvalReport",
     "FilterMetrics",
     "GoldenItem",
     "GoldenSet",
@@ -33,7 +26,6 @@ __all__ = [
     "StageProvenance",
     "TranscriptionMetrics",
     "estimate_cost",
-    "evaluate",
     "filter_metrics",
     "load_golden_set",
     "resolve_revision",

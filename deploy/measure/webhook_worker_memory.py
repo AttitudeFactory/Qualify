@@ -17,8 +17,6 @@ numbers printed after each are the running peaks.
                 picture. Only the far ends are fake: the vendors answer from recorded-shape
                 bodies through `httpx.MockTransport`, the job queue/claims/cache/Brand Kit
                 store are the in-memory fakes, and the Meegle comment goes to a list.
-  d. sentiment (optional, `--sentiment`) — one robertuito classification, what the
-                comment-analysis sweep of the same loop does when comments are pending.
 
 Nothing here can reach a vendor or Meegle: the container has no network route out, and
 every HTTP client of phase c is a MockTransport.
@@ -526,20 +524,6 @@ def phase_prefill(picture_px: int, label: str) -> None:
     )
 
 
-# --------------------------------------------------------------------------------------
-# d. robertuito (the comment-analysis sweep of the same loop)
-# --------------------------------------------------------------------------------------
-
-
-def phase_sentiment() -> None:
-    from qualify_models.sentiment import run_sentiment
-
-    labels = [
-        run_sentiment(_text(random.Random(i), 30), f"c{i}", "measure").label for i in range(25)
-    ]
-    reading("d-sentiment", f"robertuito over {len(labels)} comments: {sorted(set(labels))}")
-
-
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--rounds", type=int, default=2, help="phase b: batches")
@@ -547,7 +531,6 @@ def main() -> int:
     parser.add_argument(
         "--big-picture", type=int, default=0, help="phase c2: a second job with this side"
     )
-    parser.add_argument("--sentiment", action="store_true", help="phase d: robertuito")
     args = parser.parse_args()
 
     import logging
@@ -565,8 +548,6 @@ def main() -> int:
     phase_prefill(args.picture, "c-prefill")
     if args.big_picture:
         phase_prefill(args.big_picture, "c2-prefill-big-picture")
-    if args.sentiment:
-        phase_sentiment()
     print("MEASURE-DONE " + json.dumps(RESULTS, ensure_ascii=False), flush=True)
     return 0
 

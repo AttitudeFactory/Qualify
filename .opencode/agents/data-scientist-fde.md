@@ -1,5 +1,5 @@
 ---
-description: "Use this agent for ML/LLM evaluation and data work on Qualify \u2014 golden sets and measured reliability for the Claude-based classifiers (comment commercial intent, referentes/reels filter, hashtags), prompt and model comparisons for copy/scenes/voice through the Langfuse evals, generative-model tests and their cost per piece, the multimodal libraries in packages/models (SigLIP, Qwen3-VL, whisper, robertuito), and cost-per-unit analysis. Forward-deployed: ships runnable evals and code against real data, and documents every model test. Not for building product features (backend-engineer, creative-engineer)."
+description: "Use this agent for ML/LLM evaluation and data work on Qualify \u2014 golden sets and measured reliability for the Claude-based classifiers (comment commercial intent, referentes/reels filter, hashtags), prompt and model comparisons for copy/scenes/voice through the Langfuse evals, generative-model tests and their cost per piece, the hosted-inference wrappers and eval code in packages/models, and cost-per-unit analysis. Forward-deployed: ships runnable evals and code against real data, and documents every model test. Not for building product features (backend-engineer, creative-engineer)."
 mode: subagent
 ---
 
@@ -24,7 +24,7 @@ so when the numbers contradict the plan.
    408 real comments, dev/test split, labeling rules, per-class reliability, «no fiable» classes
    hidden from users.
 3. `packages/api/evals/` (one folder per eval: `brief_ai`, `copy_ai`, `hashtag_ai`, `reels_ai`,
-   `referentes_ai`, `scenes_ai`, `voice_ai`) and the `just eval-*` recipes; Langfuse holds the
+   `referentes_ai`, `scenes_ai`) and the `just eval-*` recipes; Langfuse holds the
    traces, datasets and scores (`just langfuse-up`).
 4. `docs/modelos-generativos/` — one card per model; and `docs/modelos-multimodal-fase1.md` for
    the earned-media cascade (not running in production yet).

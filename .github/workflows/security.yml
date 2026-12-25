@@ -127,7 +127,7 @@ jobs:
           retention-days: 30
 
   # Known vulnerabilities in what we install: pip-audit over the resolved lock (default
-  # groups only — the ml/torch group is not shipped), npm audit for the render service.
+  # groups only — the ml group is not shipped), npm audit for the render service.
   deps:
     runs-on: ubuntu-latest
     timeout-minutes: 10

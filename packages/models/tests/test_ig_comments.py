@@ -199,8 +199,8 @@ def test_analyze_comment_delegates_to_analyze_text() -> None:
 
 
 def test_sentiment_result_carries_model_revision_field() -> None:
-    """QUA-21: the field exists and defaults to None — LocalRobertuitoSentimentProvider
-    does not pin a `revision=`, so no real value can be recorded without inventing one."""
+    """QUA-21: the field exists and defaults to None — a provider that does not pin a
+    `revision=` records none, so no real value can be recorded without inventing one."""
     provider = StubSentimentProvider()
     result = analyze_text("hola", source_id="c1", provider=provider)
 
@@ -252,20 +252,3 @@ def test_analyze_comments_summary_includes_length_stratified() -> None:
     assert sum(sum(counts.values()) for counts in summary.length_stratified.values()) == (
         summary.analyzed_comments
     )
-
-
-@pytest.mark.integration
-def test_end_to_end_against_real_robertuito() -> None:
-    """Same path with the real checkpoint. Needs weights, so marked integration.
-
-    Asserts only that labels are in-vocabulary and provenance is populated —
-    NOT that the labels are correct. Label accuracy is a golden-set question
-    and the golden set has 1 item.
-    """
-    comments = parse_comments_payload(_load_fixture())
-    summary = analyze_comments(comments, media_id="synthetic_media_1")
-
-    assert summary.analyzed_comments == 5
-    assert set(summary.label_counts).issubset({"POS", "NEG", "NEU"})
-    assert all(r.model_id == "pysentimiento/robertuito-sentiment-analysis" for r in summary.results)
-    assert all(0.0 <= r.score <= 1.0 for r in summary.results)
