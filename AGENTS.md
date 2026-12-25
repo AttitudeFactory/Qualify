@@ -70,8 +70,8 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
   `.codex/agents/`; existing Claude definitions remain in `.claude/agents/`): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
-  research, mockups, and the mandatory local suggestions-only review before opening any PR
-  that is not documentation-only, see `qualify-docs-pr`),
+  research, mockups, and the local suggestions-only review, mandatory only before a PR with
+  UI/UX changes, see `qualify-pr` step 5),
   and two cross-area roles: `programador` (writes any decided code
   change) and `lector` (read-only searches and long reads). Pick by whether a design decision
   is still open, not by path (`qualify-lead` §1). Ownership map: `docs/equipo-agentes.md`.

@@ -5,8 +5,8 @@ description: Independent read-only code review of the final merge diff, mandator
 
 # review-agent — independent, read-only code review
 
-The code-review half of the two mandatory pre-PR reviews (`qualify-pr` §5). The other half is
-the `ux-designer` agent; **both run, neither replaces the other**, and neither replaces CI,
+The code review that is mandatory before every PR except documentation-only ones (`qualify-pr`
+§5). A PR with UI/UX changes also needs the `ux-designer` review; **neither replaces the other**, nor CI,
 the author's self-review, or the user's authorization to publish or merge.
 
 ## The contract
@@ -107,7 +107,7 @@ findings and limitations) per `qualify-pr` §5.
 
 ## What this is not
 
-- Not the `ux-designer` review — that one covers the client-facing experience and runs too.
+- Not the `ux-designer` review — that one covers the client-facing experience and runs only on PRs with UI/UX changes.
 - Not CI, not a self-review, not merge authorization.
 - `No findings` means "none found in the reviewed surface with the checks run" — never call
   a review «exhaustive» or «complete» beyond what was actually verified.

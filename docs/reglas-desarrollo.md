@@ -70,7 +70,7 @@ Las puertas de base de datos, las reglas entre módulos y los ejemplos que debes
 2. **Rama** `<tipo>/m-<id>-<slug>` desde `origin/main` al día. Nadie sube directo a `main`.
 3. **Cambio**, con sus pruebas y los documentos que quedan desactualizados.
 4. **Comprobación local:** `just ci-lint` y las pruebas de lo que tocaste. Si cambió SQL, también `just test-db`. La suite completa corre en el CI del PR.
-5. **Dos revisiones antes de abrir el PR:** código (`review-agent`) y experiencia (`ux-designer`). Las hace alguien distinto del autor. Son obligatorias aunque `just merge` no las compruebe; anota el resultado en el PR. Si no usas agentes, pídelas a otra persona del equipo con las guías `review-agent` y `qualify-ux`.
+5. **Revisiones antes de abrir el PR:** la de código (`review-agent`), siempre; la de experiencia (`ux-designer`), solo si el PR cambia lo que un cliente ve, lee o hace (pantallas, estilos, flujos, textos y mensajes). Las hace alguien distinto del autor. Son obligatorias aunque `just merge` no las compruebe; anota el resultado en el PR. Si no usas agentes, pídelas a otra persona del equipo con las guías `review-agent` y `qualify-ux`.
 6. **PR** con el id del ticket en la rama, en el título y como `Resolves m-<id>`. Dice qué cambia, por qué, cómo comprobarlo y qué hay que preparar antes del merge.
 7. **Merge** con `just merge <pr>`, CI en verde y ticket actualizado. La receta corre además las pruebas de arquitectura sobre el PR combinado con `main`; antes de abrir el PR puedes hacerlo con `git fetch origin && just architecture-guard origin/main..HEAD`. Trata todo merge como un despliegue: si queda algo por preparar, espera.
 8. **Despliegue** por los caminos documentados y comprobación con `just deploy-status qualify-prod`.
