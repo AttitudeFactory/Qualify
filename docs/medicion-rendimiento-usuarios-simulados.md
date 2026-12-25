@@ -1,6 +1,6 @@
 # Rendimiento de la app con usuarios simulados
 
-`[MEDIDO 2026-12-24 y 2026-12-25 · m-25398469 (RL-15)]` · Épica:
+`[MEDIDO 2026-12-24 y 2026-12-25 · m-25398469 (RL-15) y m-25408094 (RL-26)]` · Épica:
 [Rendimiento y entorno local](epica-rendimiento-entorno-local.md)
 
 ## Resumen
@@ -8,7 +8,8 @@
 - **Los hilos no son el límite.** La espera p95 fue de 5 a 10 ms con 60 piezas por negocio; el
   objetivo era menos de 50 ms.
 - **El servidor se pausa.** Con 5 usuarios a la vez o más, el p99 de la pausa del event loop fue
-  de 200 a 500 ms; el objetivo es menos de 100 ms. La causa no se conoce.
+  de 200 a 500 ms; el objetivo es menos de 100 ms. La causa principal es el recolector de memoria
+  de Python: suma el 89,7 % del tiempo en pausas de 100 ms o más. Ver «Qué pausa el servidor».
 - **Más piezas, pantallas más lentas.** La lista de piezas hace tres consultas por pieza. Con 200
   piezas, los datos de Inicio tardan hasta 5 s.
 - **Cuatro toques en un chat no abrieron los mensajes en 30 s.** No se sabe si falla la app o la
@@ -96,13 +97,93 @@ Trabajo nuevo, en este orden:
 1. **RL-25** ([m-25408088](https://project.larksuite.com/5h2wsx/issue/detail/25408088)): leer las
    piezas en pocas consultas y no tres por pieza.
 2. **RL-26** ([m-25408094](https://project.larksuite.com/5h2wsx/issue/detail/25408094)): encontrar
-   qué pausa el servidor. Con solo 20 piezas el p99 ya es de 300 ms, así que RL-25 no lo explica
-   todo.
+   qué pausa el servidor. Hecha: el resultado está en «Qué pausa el servidor», y sus dos arreglos
+   son RL-28 y RL-29.
 3. **RL-27** ([m-25408095](https://project.larksuite.com/5h2wsx/issue/detail/25408095)): chats que
    no abrieron en las pruebas.
 
 La pausa de merges de rendimiento queda levantada: protegía la semana de uso real que ya no se
 mide.
+
+## Qué pausa el servidor
+
+`[MEDIDO 2026-12-25 · m-25408094 (RL-26)]`
+
+Python libera memoria con un recolector. De vez en cuando hace una revisión completa, y mientras
+la hace la app entera se detiene para todos los usuarios. En las pruebas cada revisión completa
+duró entre 300 y 430 ms de media, según la corrida, y la más larga 651 ms.
+
+**Cómo se midió.** Código de Qualify en el commit `5c4833b`, 60 piezas por negocio y corridas de 2
+minutos con 5 y 8 usuarios simulados. Un registro de pausas, que solo se enciende en el entorno de
+pruebas (`qa up --trace-pauses` y `qa pauses`), guarda qué código corría cuando la app dejaba de
+responder. No está en la imagen de Qualify ni en producción.
+
+### Causas
+
+Once corridas sin cambios: 158 pausas de 100 ms o más, que suman 55,9 s. Una pausa puede repartirse
+entre varias causas.
+
+| Causa | Función | Pausas | Suma | Parte |
+|---|---|---|---|---|
+| Revisión completa del recolector de memoria | `gc`, generación 2 | 136 | 50,1 s | 89,7 % |
+| Sin explicar | — | 27 | 2,1 s | 3,8 % |
+| Computador ocupado con otros trabajos | — | 1 | 1,0 s | 1,9 % |
+| Servidor web, sin una función de la app | `run_granian_backend_prod` | 11 | 0,7 s | 1,3 % |
+| Crear pieza | `CreativeState` (5 funciones) | 6 | 0,5 s | 0,9 % |
+| Limpieza de sesiones, sin contar el recolector | `_purge_expired_states` | 25 | 0,4 s | 0,7 % |
+| Consultas a la base en otro hilo | `tenant_session`, `MeasuredPool.connect` | 4 | 0,3 s | 0,6 % |
+| Preparar el envío al navegador | `json_dumps`, `build_delta` | 3 | 0,3 s | 0,5 % |
+| Galería | `GalleryState.load` | 1 | 0,2 s | 0,4 % |
+
+Con 5 usuarios el recolector suma el 93,9 % (6 corridas) y con 8 usuarios el 86,9 % (5 corridas).
+
+### Qué dispara las revisiones completas
+
+Cada 2 segundos, Reflex limpia las sesiones vencidas. Para eso lista todos los archivos de sesión y
+crea un objeto de Python por archivo; `Qualify/state_keepalive.py` guarda hasta 7 días los de una
+sesión iniciada. Esos objetos hacen que Python llegue antes a la siguiente revisión completa.
+
+Para comprobarlo se agregaron 5.000 archivos de sesión y se repitió la prueba:
+
+| Usuarios | Archivos de sesión | Revisiones completas | Disparadas por la limpieza | Pausas de 100 ms o más |
+|---|---|---|---|---|
+| 8 | 1.424 | 8 | 6 | 5,6 s |
+| 8 | 6.424 | 41 | 38 | 13,1 s |
+| 5 | 1.879 | 8 | 8 | 3,0 s |
+| 5 | 6.879 | 31 | 31 | 7,3 s |
+
+En la primera fila, 2 de los 5,6 s son una sola pausa que el recolector no explica.
+
+### Acortar cada revisión
+
+Al arrancar, la app carga unos 630.000 objetos que casi nunca se liberan y que cada revisión vuelve
+a recorrer. `gc.freeze` los saca de la revisión. Se probó con una corrida por caso:
+
+| Usuarios | Archivos de sesión | Media por revisión, hoy | Con `gc.freeze` | Pausas de 100 ms o más, hoy | Con `gc.freeze` |
+|---|---|---|---|---|---|
+| 8 | 1.424 | 375 ms | 52 ms | 5,6 s | 1,3 s |
+| 5 | 1.879 | 358 ms | 74 ms | 3,0 s | 4,3 s |
+| 8 | 6.424 | 310 ms | 61 ms | 13,1 s | 4,5 s |
+| 5 | 6.879 | 241 ms | 46 ms | 7,3 s | 0,2 s |
+
+Cada revisión se acorta siempre. **El tiempo total no bajó en todos los casos**: en la segunda fila
+subió, casi todo por pausas que no son del recolector. Falta repetirlo para saber cuánto mejora.
+Cambiar además los umbrales del recolector no mostró una mejora clara.
+
+### Qué se arregla
+
+| Historia | Arreglo | Dato que lo justifica |
+|---|---|---|
+| RL-28 ([m-25414576](https://project.larksuite.com/5h2wsx/issue/detail/25414576)) | Que la limpieza de sesiones no provoque revisiones | Disparó 83 de 88 revisiones; con 5.000 archivos más, hay de 4 a 5 veces más revisiones |
+| RL-29 ([m-25414577](https://project.larksuite.com/5h2wsx/issue/detail/25414577)) | Acortar cada revisión con `gc.freeze` al arrancar | La media por revisión baja de 241-375 ms a 46-74 ms |
+
+Las demás causas conocidas no tienen ticket: ninguna llega al 2 % del tiempo.
+
+**El p99 esconde estas pausas.** Un servidor encendido hacía pocos minutos mostró un p99 de 50 ms con 3 s de
+pausas largas en 2 minutos, porque eran menos del 1 % de las muestras. Para comparar un arreglo hay
+que mirar cuántas pausas de 100 ms o más hubo y cuánto suman, no solo el p99.
+
+No se miró cuántos archivos de sesión hay hoy en producción.
 
 ## Límites
 
