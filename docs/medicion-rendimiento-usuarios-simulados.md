@@ -9,7 +9,8 @@
   objetivo era menos de 50 ms.
 - **El servidor se pausa.** Con 5 usuarios a la vez o más, el p99 de la pausa del event loop fue
   de 200 a 500 ms; el objetivo es menos de 100 ms. La causa principal es el recolector de memoria
-  de Python: suma el 89,7 % del tiempo en pausas de 100 ms o más. Ver «Qué pausa el servidor».
+  de Python: suma el 89,7 % del tiempo en pausas de 100 ms o más. Con el equipo ocupado en otras
+  cosas su parte baja mucho. Ver «Qué pausa el servidor».
 - **Más piezas, pantallas más lentas.** La lista de piezas hace tres consultas por pieza. Con 200
   piezas, los datos de Inicio tardan hasta 5 s.
 - **Cuatro toques en un chat no abrieron los mensajes en 30 s.** No se sabe si falla la app o la
@@ -126,20 +127,37 @@ entre varias causas.
 | Causa | Función | Pausas | Suma | Parte |
 |---|---|---|---|---|
 | Revisión completa del recolector de memoria | `gc`, generación 2 | 136 | 50,1 s | 89,7 % |
-| Sin explicar | — | 43 | 2,2 s | 3,9 % |
-| Computador ocupado con otros trabajos | — | 1 | 1,0 s | 1,9 % |
-| Servidor web, sin una función de la app | `run_granian_backend_prod` | 17 | 0,8 s | 1,4 % |
-| Crear pieza | `CreativeState` (5 funciones) | 6 | 0,5 s | 0,9 % |
-| Limpieza de sesiones, sin contar el recolector | `_purge_expired_states` | 5 | 0,3 s | 0,6 % |
+| Sin explicar | — | 46 | 3,8 s | 6,7 % |
+| Crear pieza | `CreativeState` y `generator_steps` | 6 | 0,5 s | 0,9 % |
+| Servidor web, sin una función de la app | `run_granian_backend_prod` | 16 | 0,4 s | 0,7 % |
 | Consultas a la base en otro hilo | `tenant_session`, `MeasuredPool.connect` | 3 | 0,3 s | 0,6 % |
-| Preparar el envío al navegador | `json_dumps`, `build_delta` | 3 | 0,3 s | 0,5 % |
+| Preparar el envío al navegador | `json_dumps`, `build_delta` | 1 | 0,3 s | 0,5 % |
 | Galería | `GalleryState.load` | 1 | 0,2 s | 0,4 % |
+| Limpieza de sesiones, sin contar el recolector | `_purge_expired_states` | 3 | 0,2 s | 0,3 % |
+| Otras | — | 8 | 0,1 s | 0,2 % |
 
 El tiempo del recolector sale de la hora de inicio y fin de cada revisión. El reparto entre las demás
 filas es aproximado: se corrigió el 2026-12-25 por un error de la herramienta, que contaba parte de
-esas revisiones también como tiempo de otra función.
+esas revisiones también como tiempo de otra función. Una pausa de 1,0 s que figuraba como «computador
+ocupado» pasó a «sin explicar», porque no hay una medida que lo pruebe.
 
 Con 5 usuarios el recolector suma el 93,9 % (6 corridas) y con 8 usuarios el 86,9 % (5 corridas).
+
+**Corridas de comprobación.** El mismo día se hicieron seis más, con la herramienta corregida. En
+conjunto el recolector suma el 45,9 %, porque depende de lo ocupado que esté el equipo:
+
+| Usuarios | Recolector | Parte | Equipo |
+|---|---|---|---|
+| 5 | 3,0 s | 99,8 % | sin otra prueba a la vez |
+| 8 | 2,9 s | 85,1 % | sin otra prueba a la vez |
+| 8 | 3,9 s | 90,7 % | sin otra prueba a la vez |
+| 5 | 1,7 s | 45,2 % | una revisión de código con pruebas a la vez |
+| 8 | 3,0 s | 25,7 % | carga de 20 al terminar, sin saber de qué programa |
+| 8 | 3,0 s | 25,0 % | otras pruebas de carga a la vez |
+
+En las tres últimas aparecen muchas pausas repartidas entre funciones sin relación. Lo más probable es
+que falte CPU, pero no está demostrado. Para comparar un arreglo, conviene mirar los segundos del
+recolector y descartar las corridas con el equipo ocupado.
 
 ### Qué dispara las revisiones completas
 
