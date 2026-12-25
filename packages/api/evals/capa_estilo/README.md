@@ -758,6 +758,7 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
     - **La regla para pasar es la de la 69, sin moverla.** Las marcas de los dos agentes nuevos solo eligen filas: ni suman ni restan. Una grave del lector modelo sigue bastando para no pasar. Una fila que el fundador no lee cuenta como «no» y «no».
     - **Qué cambia:** la condición 1 da lo mismo que leyendo todo, porque pide la marca de los dos y toda fila que marcó el lector modelo la lee el fundador. La condición 2 pierde fuerza: una grave que no vio ninguno de los tres y que no cayó entre las 10 queda sin ver. Si la hermana de una fila grave no se leyó, cuenta como sin falla, y eso va en contra del estilo cuando la grave es suya.
     - **Se informa siempre:** cuántas filas leyó el fundador, y que esta regla se escribió después de correr el examen.
+    - **Resultado de la prueba previa (2026-12-24): NO PASA.** Ninguno de los dos contestó «sí» a la pregunta 1 en la fila 1. De las cinco filas que marcó el fundador en el primer examen, los dos vieron solo una (la 39). El filtro no se usa y el fundador lee las 50, como en la 69. Las marcas de los dos agentes sobre las 50 quedan sin abrir y no cuentan.
 
 ### Las ideas con etiquetas
 
