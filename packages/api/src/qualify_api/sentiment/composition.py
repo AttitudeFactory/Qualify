@@ -86,7 +86,7 @@ def production_sentiment_service() -> SentimentService:
     """Cached like `production_publish_service()` — rebuilding per call would be
     pointless since nothing here holds a per-request credential (this module never
     talks to Meta). No `provider` yet, so analysis is disabled; a model is plugged in
-    here (m-24854496)."""
+    through `configured_sentiment_provider()` (m-24854496)."""
     return SentimentService(
         repository=PostgresSentimentRepository(),
         version=current_analysis_version(),
