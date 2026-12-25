@@ -306,7 +306,7 @@ async def test_whatsapp_a_stale_lock_is_failed_with_its_attempts_unchanged() -> 
     row = _row("whatsapp_outbox", account.tenant, item)
     assert (row.status, row.error_code, row.attempts, row.locked_at) == (
         "failed",
-        "account_disconnected",
+        "send_ambiguous",
         2,
         None,
     )
@@ -439,9 +439,22 @@ async def test_instagram_a_stale_lock_and_an_active_account() -> None:
     await _ig_sender(off, MemoryConversationSender()).run_once(off.tenant)
 
     row = _row("conversation_outbox", off.tenant, stale)
-    assert (row.status, row.error_code, row.attempts) == ("failed", "account_disconnected", 2)
+    assert (row.status, row.error_code, row.attempts) == ("failed", "send_ambiguous", 2)
     assert _row("conversation_outbox", on.tenant, closed).error_code == "window_closed"
     assert _row("conversation_outbox", on.tenant, spent).status == "dead"
+
+
+async def test_instagram_a_stale_private_reply_may_have_gone_out() -> None:
+    account = _account("instagram")
+    past = datetime.now(UTC) - timedelta(minutes=1)
+    item = _ig_enqueue(account, account.thread(inbound_ago=None), deadline=past)
+    _stale_sending("conversation_outbox", account.tenant, item, attempts=1)
+    account.set_status("revoked")
+
+    await _ig_sender(account, MemoryConversationSender()).run_once(account.tenant)
+
+    row = _row("conversation_outbox", account.tenant, item)
+    assert (row.status, row.error_code, row.attempts) == ("failed", "send_ambiguous", 1)
 
 
 async def test_instagram_a_connection_being_erased_does_not_break_the_claim() -> None:

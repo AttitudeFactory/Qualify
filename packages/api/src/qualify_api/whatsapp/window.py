@@ -39,6 +39,8 @@ TEMPLATE_ONLY_KINDS: Final = frozenset({"campaign_send", "template_reply"})
 #: A queued reply whose account was not `active` when its deadline passed (m-25407368): the
 #: error code of both outboxes (this one and `conversations.outbox`).
 ERROR_ACCOUNT_DISCONNECTED: Final = "account_disconnected"
+#: The send may have reached the customer and nobody confirmed it: never sent again.
+ERROR_SEND_AMBIGUOUS: Final = "send_ambiguous"
 
 # Meta error codes that mean "outside the window / re-engagement needed".
 WINDOW_CLOSED_ERROR_CODES: Final = frozenset({131047, 131026})

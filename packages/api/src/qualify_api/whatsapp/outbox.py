@@ -117,6 +117,7 @@ from qualify_api.whatsapp.models import (
 )
 from qualify_api.whatsapp.window import (
     ERROR_ACCOUNT_DISCONNECTED,
+    ERROR_SEND_AMBIGUOUS,
     FREE_FORM_KINDS,
     WINDOW,
     WINDOW_CLOSED_ERROR_CODES,
@@ -409,11 +410,13 @@ _CLAIM_DEAD_STALE = text(
 # m-25407368: `CLAIM_SQL` skips the rows of an account that is not `active`, so nothing would
 # ever look at their 24 h window. Once it closes (no inbound later than `:closed_at`, or no
 # thread) the free-form row is failed; before that it waits for the account. Approved
-# templates (`campaign_send`, `template_reply`) have no window and are never touched.
+# templates (`campaign_send`, `template_reply`) have no window and are never touched. A
+# stale `sending` row may already have reached the customer: it is failed as ambiguous.
 _CLAIM_FAIL_DISCONNECTED = text(
     """
     UPDATE whatsapp_outbox AS o
-       SET status = 'failed', error_code = :error, locked_at = NULL, locked_by = NULL
+       SET status = 'failed', locked_at = NULL, locked_by = NULL,
+           error_code = CASE WHEN o.status = 'sending' THEN :ambiguous ELSE :error END
      WHERE (o.status = 'pending' OR (o.status = 'sending' AND o.locked_at < :stale))
        AND o.kind IN :kinds
        AND EXISTS (
@@ -594,6 +597,7 @@ class PostgresOutboxRepository:
                 _CLAIM_FAIL_DISCONNECTED,
                 {
                     "error": ERROR_ACCOUNT_DISCONNECTED,
+                    "ambiguous": ERROR_SEND_AMBIGUOUS,
                     "stale": stale,
                     "kinds": sorted(FREE_FORM_KINDS),
                     "closed_at": now - WINDOW,

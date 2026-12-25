@@ -12,11 +12,17 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from qualify_api.whatsapp.chats import AccountDisconnected
+from qualify_api.assisted.approval import ApprovalRequired
+from qualify_api.whatsapp.chats import AccountDisconnected, WindowClosed
 
 from . import whatsapp_chats_state as state_module
 from . import whatsapp_tab_chats
-from .connection_copy import RECONNECT_ACTION, WHATSAPP_SUPPORT_ACTION
+from .connection_copy import RECONNECT_ACTION
+from .conversations_state import ConversationsState
+from .conversations_vm import EMPTY_ACCOUNT
+from .conversations_vm import EMPTY_THREAD as IG_THREAD
+from .conversations_vm import UnsentItem as IgUnsentItem
+from .conversations_vm import build_conversation as build_instagram_conversation
 from .test_conversations_templates_state import _drain
 from .test_whatsapp_chats_provider import NOW, NUMBER, TENANT, USER, World
 from .whatsapp_chats_state import WhatsAppChatsState, pick_send_error
@@ -24,10 +30,14 @@ from .whatsapp_chats_vm import (
     ACCOUNT_BLOCKED_NOTICE,
     ACCOUNT_DISCONNECTED_LABEL,
     EMPTY_THREAD,
+    PAYMENT_DISCONNECTED_NOTICE,
     PAYMENT_PAID_DISCONNECTED_TOAST,
+    PAYMENT_WINDOW_CLOSED,
     UNSENT_DISCONNECTED,
     UnsentItem,
     build_thread_row,
+    failure_label,
+    switched_chat_toast,
 )
 
 
@@ -86,21 +96,54 @@ async def test_a_chat_switched_mid_send_still_sends_to_the_chat_it_was_written_i
     assert state.banner == "" and not state.sending
 
 
+_LOST = " no se envió y el texto no se guardó. "
+
+
 @pytest.mark.parametrize(
-    ("title", "expected"),
+    ("title", "error", "expected"),
     [
-        ("Ana", "Tu mensaje a Ana no se envió. Vuelve a ese chat y mándalo otra vez."),
-        ("", "Tu mensaje no se envió. Vuelve al chat y mándalo otra vez."),
+        (
+            "Ana",
+            AccountDisconnected(),
+            "Tu mensaje a Ana no se envió: ese WhatsApp está desconectado.",
+        ),
+        ("", AccountDisconnected(), "Tu mensaje no se envió: ese WhatsApp está desconectado."),
+        (
+            "Ana",
+            WindowClosed(None),
+            "Tu mensaje a Ana no se envió: pasaron más de 24 horas desde su último mensaje.",
+        ),
+        (
+            "Ana",
+            PermissionError("x"),
+            "No pudimos confirmar tu mensaje a Ana. Revisa ese chat antes de escribirlo de nuevo.",
+        ),
+        (
+            "",
+            RuntimeError("x"),
+            "No pudimos confirmar tu mensaje. Revisa el chat antes de escribirlo de nuevo.",
+        ),
+        (
+            "Ana",
+            ApprovalRequired("x"),
+            f"Tu mensaje a Ana{_LOST}Vuelve a ese chat y escríbelo de nuevo.",
+        ),
     ],
 )
-async def test_a_send_refused_after_a_chat_switch_says_so_in_a_toast(
+async def test_a_send_that_fails_after_a_chat_switch_says_so_in_a_toast(
     monkeypatch: pytest.MonkeyPatch,
     chats: tuple[World, WhatsAppChatsState, UUID, UUID],
     title: str,
+    error: Exception,
     expected: str,
 ) -> None:
     world, state, _first, second = chats
     original = WhatsAppChatsState._send_once
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise error
+
+    monkeypatch.setattr(world.gateway, "send_text", refuse)
 
     async def switching(self: WhatsAppChatsState, *args: Any, **kwargs: Any) -> Any:
         _open(self, second)
@@ -108,7 +151,6 @@ async def test_a_send_refused_after_a_chat_switch_says_so_in_a_toast(
             yield event
 
     monkeypatch.setattr(WhatsAppChatsState, "_send_once", switching)
-    world.repo.inactive_connections.add(NUMBER)
     state.thread_row = dataclasses.replace(state.thread_row, title=title)
     state.draft_text = "Ya va"
 
@@ -128,7 +170,7 @@ def test_the_notice_says_the_team_fixes_it_and_links_to_the_card() -> None:
         "Este arreglo lo hace el equipo de Qualify."
     )
     rendered = str(whatsapp_tab_chats._account_blocked())
-    assert WHATSAPP_SUPPORT_ACTION in rendered and "/connections" in rendered
+    assert "Ir a Tus redes para avisar al equipo" in rendered and "/connections" in rendered
     assert RECONNECT_ACTION not in rendered
 
 
@@ -161,7 +203,10 @@ async def test_the_refresh_closes_the_composer_of_a_disconnected_number(
     await _refresh(state, world, first)
 
     assert not state.can_compose and state.account_blocked_notice == ACCOUNT_BLOCKED_NOTICE
-    assert state.thread_row.window_line == ""
+    assert (state.thread_row.window_line, state.thread_row.window_line_tone) == (
+        "WhatsApp desconectado: por ahora no puedes escribirle",
+        "warn",
+    )
     errors = {m.message_id: m.error_label for m in state.messages if m.is_outbound}
     assert errors == {
         "outbox-o1": UNSENT_DISCONNECTED,
@@ -176,10 +221,11 @@ async def test_a_send_refused_as_disconnected_keeps_the_text(
     world.repo.inactive_connections.add(NUMBER)  # the screen has not refreshed yet
     state.draft_text = "Ya va"
 
-    await _drain(WhatsAppChatsState.send_message.fn(state))
+    events = await _drain(WhatsAppChatsState.send_message.fn(state))
 
+    assert WhatsAppChatsState.refresh in events
     assert world.outbox.rows == {}
-    assert (state.banner, state.banner_tone) == (ACCOUNT_BLOCKED_NOTICE, "warn")
+    assert state.banner == ""  # the notice above the box says it, once
     assert state.draft_text == "Ya va" and not state.sending
 
 
@@ -209,9 +255,96 @@ async def test_payment_offers_only_marking_without_a_message(
     row = state.thread_row
 
     state.open_payment_confirm()
-    assert state.pay_window_closed and state.pay_error == ACCOUNT_BLOCKED_NOTICE
+    assert state.pay_window_closed and state.pay_error == PAYMENT_DISCONNECTED_NOTICE
     events = await _drain(WhatsAppChatsState.mark_paid_silent.fn(state))
 
     assert marked == [thread]
     assert PAYMENT_PAID_DISCONNECTED_TOAST in str(events)
     assert state.thread_row == row  # the window was not marked closed
+
+
+@pytest.mark.parametrize(
+    ("error", "notice"),
+    [
+        (
+            AccountDisconnected(),
+            "Este WhatsApp está desconectado: tu cliente no recibirá el aviso. "
+            "Puedes marcar el pago igual.",
+        ),
+        (WindowClosed(None), PAYMENT_WINDOW_CLOSED),
+    ],
+)
+async def test_a_refused_payment_message_refreshes_the_screen(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    error: Exception,
+    notice: str,
+) -> None:
+    world, state, _first, _ = chats
+    state.payment = dataclasses.replace(state.payment, can_confirm=True)
+    state.open_payment_confirm()
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise error  # it dropped (or closed) with the dialog open
+
+    monkeypatch.setattr(world.gateway, "confirm_payment", refuse)
+
+    events = await _drain(WhatsAppChatsState.confirm_payment.fn(state))
+
+    assert WhatsAppChatsState.refresh in events
+    assert state.pay_window_closed and state.pay_error == notice
+    assert state.pay_confirm_open and not state.pay_busy
+    assert not any("pagado" in str(event) for event in events)
+
+
+def test_order_ready_lost_on_a_chat_switch_never_says_a_text_was_lost() -> None:
+    assert switched_chat_toast("Ana", typed=False) == (
+        "El aviso de pedido listo a Ana no se envió. Vuelve a ese chat y envíalo de nuevo."
+    )
+    assert "escribir" not in switched_chat_toast("", typed=False, unconfirmed=True)
+
+
+def test_an_ambiguous_whatsapp_send_asks_to_check_before_resending() -> None:
+    assert failure_label("send_ambiguous") == (
+        "WhatsApp no confirmó este envío a tiempo. Puede haber salido: revisa la "
+        "conversación antes de reenviarlo."
+    )
+
+
+@pytest.mark.parametrize(("account_ok", "label"), [(True, ""), (False, UNSENT_DISCONNECTED)])
+def test_instagram_queued_bubble_says_when_the_account_is_down(
+    account_ok: bool, label: str
+) -> None:
+    queued = IgUnsentItem(id="o1", status="pending", text="Ya va", created_at=NOW)
+    [bubble] = build_instagram_conversation([], [queued], now=NOW, zone=UTC, account_ok=account_ok)
+    assert bubble.error_label == label
+    assert (bubble.tick_label == UNSENT_DISCONNECTED) is not account_ok
+
+
+@pytest.mark.parametrize(
+    ("status", "can_manage", "line"),
+    [
+        ("active", True, "Puedes escribirle hasta las 5:47 p. m."),
+        ("active", False, "Puedes escribirle hasta las 5:47 p. m."),  # missing permission
+        ("degraded", True, ""),
+        ("revoked", False, ""),
+    ],
+)
+def test_instagram_header_never_invites_to_write_on_a_disconnected_account(
+    status: str, can_manage: bool, line: str
+) -> None:
+    state = ConversationsState()
+    state.accounts = [
+        dataclasses.replace(
+            EMPTY_ACCOUNT, connection_id="c1", status=status, can_manage_dms=can_manage
+        )
+    ]
+    state.selected_connection_id = "c1"
+    state.rows = [
+        dataclasses.replace(
+            IG_THREAD, thread_id="t1", window_line="Puedes escribirle hasta las 5:47 p. m."
+        )
+    ]
+    state.open_thread_id = "t1"
+
+    assert state.open_thread.window_line == line

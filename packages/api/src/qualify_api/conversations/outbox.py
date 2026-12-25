@@ -66,7 +66,11 @@ from qualify_api.conversations.contracts import MEDIA_TYPE_STICKER, REPLY_MEDIA_
 from qualify_api.conversations.interactive import template_payload
 from qualify_api.conversations.models import OUTBOX_CHANNELS, OUTBOX_KINDS
 from qualify_api.tenancy.acting import require_acting_member
-from qualify_api.whatsapp.window import ERROR_ACCOUNT_DISCONNECTED, WINDOW
+from qualify_api.whatsapp.window import (
+    ERROR_ACCOUNT_DISCONNECTED,
+    ERROR_SEND_AMBIGUOUS,
+    WINDOW,
+)
 
 logger = logging.getLogger("qualify_api.conversations.outbox")
 
@@ -325,12 +329,17 @@ _CLAIM_DEAD_STALE = text(
 # ever look at their deadline. Once it passes the row is failed; before that it waits for the
 # account. A private reply goes by its own `reply_deadline`, anything else by the 24 h window
 # (no inbound later than `:closed_at`). A connection being erased is left alone: its rows are
-# about to be deleted and the purge fence (0106) rejects any write to them.
+# about to be deleted and the purge fence (0106) rejects any write to them. A stale
+# `sending` row may already have reached the customer: it is failed as ambiguous.
 _CLAIM_FAIL_DISCONNECTED = text(
     """
     UPDATE conversation_outbox AS o
        SET status = 'failed', locked_at = NULL, locked_by = NULL,
-           error_code = CASE WHEN o.kind = :private_reply THEN :expired ELSE :disconnected END
+           error_code = CASE
+               WHEN o.status = 'sending' THEN :ambiguous
+               WHEN o.kind = :private_reply THEN :expired
+               ELSE :disconnected
+           END
      WHERE (o.status = 'pending' OR (o.status = 'sending' AND o.locked_at < :stale))
        AND EXISTS (
            SELECT 1 FROM social_connections AS connection
@@ -516,6 +525,7 @@ class PostgresConversationOutboxRepository:
                     "private_reply": KIND_PRIVATE_REPLY,
                     "expired": ERROR_PRIVATE_REPLY_EXPIRED,
                     "disconnected": ERROR_ACCOUNT_DISCONNECTED,
+                    "ambiguous": ERROR_SEND_AMBIGUOUS,
                     "stale": stale,
                     "now": now,
                     "closed_at": now - WINDOW,

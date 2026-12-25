@@ -63,6 +63,7 @@ from qualify_api.conversations.outbox import (
 )
 from qualify_api.conversations.repository import ConversationRepository
 from qualify_api.conversations.window import window_state
+from qualify_api.whatsapp.window import ERROR_SEND_AMBIGUOUS
 
 logger = logging.getLogger("qualify_api.conversations.sender")
 
@@ -81,7 +82,6 @@ ERROR_MAX_ATTEMPTS: Final = "max_attempts"
 #: reached the person. Retrying blindly duplicated a photo on 2026-10-16, so the row is
 #: settled as failed with this code and the person decides (the sync shows the echo if
 #: it did go out).
-ERROR_SEND_AMBIGUOUS: Final = "send_ambiguous"
 
 ConnectionReader = Callable[[UUID, UUID], SourceConnection | None]
 ConnectionDegrader = Callable[..., object]

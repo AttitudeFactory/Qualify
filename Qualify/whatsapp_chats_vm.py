@@ -55,7 +55,7 @@ from .chat_sent_preview_vm import (
     split_options,
 )
 from .chat_thread_vm import clock_12h, mark_days, window_line
-from .connection_copy import WHATSAPP_RECONNECT_HINT
+from .connection_copy import UNSENT_DISCONNECTED, WHATSAPP_RECONNECT_HINT
 from .reply_box_vm import PLUS_LABEL, WHATSAPP_BOX, plus_rows
 from .seasonal_vm import CREATE_HREF as SEASONAL_LIBRARY_CREATE_HREF
 from .seasonal_vm import PRODUCT_RECIPES, PRODUCT_SEASON_KEY, product_message
@@ -477,8 +477,8 @@ def build_thread_row(
     line, line_tone = window_line(
         thread.window.open, thread.window.closes_at, now, zone, closed_text=WINDOW_CLOSED_LINE
     )
-    if thread.window.open and not thread.connection_active:
-        line, line_tone = "", "neutral"  # never «Puedes escribirle» on a disconnected number
+    if not thread.connection_active:
+        line, line_tone = DISCONNECTED_LINE, "warn"
     mode_label, mode_tone = mode_pill(thread.automation_paused)
     agent_id = str(thread.assigned_agent_id) if thread.assigned_agent_id else ""
     agent = (agents or {}).get(agent_id) if agent_id else None
@@ -662,6 +662,10 @@ def _unsent_lines() -> dict[str, str]:
 
 
 #: m-25407368: the chat's number is disconnected.
+DISCONNECTED_LINE = "WhatsApp desconectado: por ahora no puedes escribirle"
+PAYMENT_DISCONNECTED_NOTICE = (
+    "Este WhatsApp está desconectado: tu cliente no recibirá el aviso. Puedes marcar el pago igual."
+)
 ACCOUNT_BLOCKED_NOTICE = (
     f"Este WhatsApp está desconectado y no puedes responder. {WHATSAPP_RECONNECT_HINT}."
 )
@@ -669,7 +673,27 @@ ACCOUNT_DISCONNECTED_LABEL = (
     "No se envió: la cuenta estaba desconectada y ya pasaron más de 24 horas desde su "
     "último mensaje."
 )
-UNSENT_DISCONNECTED = "Sin enviar: la cuenta está desconectada"
+
+
+def switched_chat_toast(
+    chat: str, *, typed: bool, reason: str = "", unconfirmed: bool = False
+) -> str:
+    """A send that failed with another chat already on screen (m-25407368): the draft was
+    discarded with the switch. `typed` is False for «Pedido listo», which has no text of
+    the owner's; `reason` is why writing it again would not help."""
+    subject = "tu mensaje" if typed else "el aviso de pedido listo"
+    to = f" a {chat}" if chat else ""
+    there = "ese chat" if chat else "el chat"
+    if unconfirmed:
+        again = "escribirlo" if typed else "enviarlo"
+        return f"No pudimos confirmar {subject}{to}. Revisa {there} antes de {again} de nuevo."
+    start = f"{subject[0].upper()}{subject[1:]}{to} no se envió"
+    if reason:
+        return f"{start}: {reason}"
+    back = "Vuelve a ese chat" if chat else "Vuelve al chat"
+    if typed:
+        return f"{start} y el texto no se guardó. {back} y escríbelo de nuevo."
+    return f"{start}. {back} y envíalo de nuevo."
 
 
 def failure_label(code: str | None) -> str:
@@ -679,6 +703,11 @@ def failure_label(code: str | None) -> str:
         return "No se entregó: pasaron más de 24 horas desde su último mensaje."
     if code == "account_disconnected":
         return ACCOUNT_DISCONNECTED_LABEL
+    if code == "send_ambiguous":
+        return (
+            "WhatsApp no confirmó este envío a tiempo. Puede haber salido: revisa la "
+            "conversación antes de reenviarlo."
+        )
     if code == "opted_out":
         return "No se entregó: esta persona pidió no recibir más promociones."
     lines = _unsent_lines()

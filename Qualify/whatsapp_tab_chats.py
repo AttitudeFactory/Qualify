@@ -79,7 +79,7 @@ from .chat_thread_vm import (
     UNASSIGNED_LABEL,
     WHATSAPP_SETTINGS_HREF,
 )
-from .connection_copy import WHATSAPP_SUPPORT_ACTION
+from .connection_copy import WHATSAPP_SUPPORT_LINK
 from .r2_media import BACKEND_BASE
 from .reply_box import (
     plus_menu,
@@ -1339,7 +1339,7 @@ def _account_blocked() -> rx.Component:
         S.account_blocked_notice != "",
         rx.vstack(
             callout(S.account_blocked_notice, "warn"),
-            rx.link(WHATSAPP_SUPPORT_ACTION, href="/connections", size="2", min_height=T.TAP),
+            rx.link(WHATSAPP_SUPPORT_LINK, href="/connections", size="2", min_height=T.TAP),
             spacing="1",
             width="100%",
         ),

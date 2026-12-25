@@ -63,7 +63,13 @@ from .chat_row_vm import (
     unknown_contact,
 )
 from .chat_thread_vm import INSTAGRAM_WINDOW_CLOSED_LINE, clock_12h, day_label, window_line
-from .connection_copy import DISCONNECTED, DISCONNECTED_NOTICE, NO_ACCESS, PERMISSION_MISSING_NOTICE
+from .connection_copy import (
+    DISCONNECTED,
+    DISCONNECTED_NOTICE,
+    NO_ACCESS,
+    PERMISSION_MISSING_NOTICE,
+    UNSENT_DISCONNECTED,
+)
 from .reply_box_vm import REPLY_LATER_LINE
 from .whatsapp_chats_vm import bubble_clock, message_time, relative_time
 
@@ -1037,20 +1043,24 @@ def _kind_note(media_type: str | None, text: str) -> str:
     return _MEDIA_KINDS[MEDIA_INTERACTIVE][0]
 
 
-def build_unsent_vm(item: UnsentItem, *, now: datetime, zone: tzinfo) -> MessageVM:
+def build_unsent_vm(
+    item: UnsentItem, *, now: datetime, zone: tzinfo, account_ok: bool = True
+) -> MessageVM:
     """An outbox row shown as an outbound bubble: «Enviando» (animated) while pending or
-    sending, the `error` tone with the sender's code once failed or dead."""
+    sending («Sin enviar…» while the account is disconnected), the `error` tone with the
+    sender's code once failed or dead."""
     failed = item.status in {"failed", "dead"}
     tick = "failed" if failed else "queued"
     label, _icon, control = media_label(item.media_type)
+    waiting = UNSENT_DISCONNECTED if not failed and not account_ok else ""
     return MessageVM(
         message_id=f"outbox-{item.id}",
         is_outbound=True,
         text=item.text or ("" if control else "Mensaje"),
         time_label=bubble_clock(item.created_at, zone),
         tick=tick,
-        tick_label=_TICK_LABELS[tick],
-        error_label=failure_label(item.error_code) if failed else "",
+        tick_label=waiting or _TICK_LABELS[tick],
+        error_label=failure_label(item.error_code) if failed else waiting,
         media_control=control,
         media_label=label,
         media_src=item.media_src if control else "",
@@ -1097,6 +1107,7 @@ def build_conversation(
     now: datetime,
     zone: tzinfo,
     media_sources: Mapping[str, str] | None = None,
+    account_ok: bool = True,
 ) -> list[MessageVM]:
     """Messages and not-yet-sent outbox rows, chronological (oldest first), with the day
     separators and the single «Visto» footer placed."""
@@ -1106,7 +1117,9 @@ def build_conversation(
         vm = build_message_vm(m, now=now, zone=zone, media_src=sources.get(str(m.id), ""))
         keyed.append((m.posted_at or m.ingested_at, 0, vm))
     for item in unsent:
-        keyed.append((item.created_at, 1, build_unsent_vm(item, now=now, zone=zone)))
+        keyed.append(
+            (item.created_at, 1, build_unsent_vm(item, now=now, zone=zone, account_ok=account_ok))
+        )
     keyed.sort(key=lambda entry: (entry[0], entry[1]))
 
     out: list[MessageVM] = []
