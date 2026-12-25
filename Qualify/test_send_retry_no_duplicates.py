@@ -174,3 +174,110 @@ async def test_an_attachment_and_text_failing_on_the_text_queue_once_each(
     assert _ig_rows(world) == ["image", "Mira la foto"]
     await _ig_send(state)
     assert _ig_rows(world) == ["image", "Mira la foto"]
+
+
+# --- when the key is kept and when it changes -------------------------------------------
+
+
+async def test_the_same_text_sent_again_after_a_success_is_a_second_message(
+    wa: tuple[WaWorld, WhatsAppChatsState], ig: tuple[World, ConversationsState, UUID]
+) -> None:
+    wa_world, wa_state = wa
+    ig_world, ig_state, _thread = ig
+    for _ in range(2):
+        wa_state.draft_text = "Gracias"
+        await _wa_send(wa_state)
+        ig_state.draft_text = "Gracias"
+        await _ig_send(ig_state)
+    assert _wa_rows(wa_world) == ["text", "text"]
+    assert _ig_rows(ig_world) == ["Gracias", "Gracias"]
+
+
+async def test_an_error_keeps_the_key_and_a_changed_text_gets_a_new_one(
+    monkeypatch: pytest.MonkeyPatch,
+    wa: tuple[WaWorld, WhatsAppChatsState],
+    ig: tuple[World, ConversationsState, UUID],
+) -> None:
+    wa_world, wa_state = wa
+    ig_world, ig_state, _thread = ig
+    for state, send, outbox in (
+        (wa_state, _wa_send, wa_world.outbox),
+        (ig_state, _ig_send, ig_world.outbox),
+    ):
+        _fail_after_storing(monkeypatch, outbox)
+        state.draft_text = "Son 20"
+        await send(state)
+        key = state._send_key
+        assert key
+        state.draft_text = "Son 25"
+        await send(state)
+        assert len(outbox.rows) == 2
+        assert len({r.request_key for r in outbox.rows.values()}) == 2
+        assert state._send_key == ""  # the success clears it
+
+
+async def test_changed_button_titles_get_a_new_key(
+    monkeypatch: pytest.MonkeyPatch, wa: tuple[WaWorld, WhatsAppChatsState]
+) -> None:
+    world, state = wa
+    _fail_after_storing(monkeypatch, world.outbox)
+    state.compose_mode = COMPOSE_BUTTONS
+    state.draft_text = "¿Cómo lo quieres?"
+    state.button_1 = "Domicilio"
+    await _wa_send(state)
+    state.button_1 = "Recoger"
+    await _wa_send(state)
+    assert _wa_rows(world) == ["interactive", "interactive"]
+
+
+async def test_another_chat_gets_a_new_key(
+    monkeypatch: pytest.MonkeyPatch,
+    wa: tuple[WaWorld, WhatsAppChatsState],
+    ig: tuple[World, ConversationsState, UUID],
+) -> None:
+    wa_world, wa_state = wa
+    _fail_after_storing(monkeypatch, wa_world.outbox)
+    wa_state.draft_text = "Hola"
+    await _wa_send(wa_state)
+    other = wa_world.thread(inbound_ago=timedelta(hours=2))
+    wa_state.open_thread_id = str(other)
+    wa_state.thread_row = dataclasses.replace(wa_state.thread_row, thread_id=str(other))
+    await _wa_send(wa_state)
+    assert len(wa_world.outbox.rows) == 2
+
+    ig_world, ig_state, _thread = ig
+    _fail_after_storing(monkeypatch, ig_world.outbox)
+    ig_state.draft_text = "Hola"
+    await _ig_send(ig_state)
+    second = ig_world.inbound(counterpart="igsid-bob")
+    ig_state.rows = [
+        *ig_state.rows,
+        dataclasses.replace(ig_state.rows[0], thread_id=str(second)),
+    ]
+    ig_state.open_thread_id = str(second)
+    await _ig_send(ig_state)
+    assert len(ig_world.outbox.rows) == 2
+
+
+async def test_editing_the_text_after_a_refusal_does_not_queue_the_attachment_again(
+    monkeypatch: pytest.MonkeyPatch, ig: tuple[World, ConversationsState, UUID]
+) -> None:
+    world, state, _thread = ig
+    real = world.outbox.enqueue
+    refused = {"done": False}
+
+    def refuse_the_text_once(**kwargs: Any) -> UUID:
+        if kwargs.get("media") is None and not refused["done"]:
+            refused["done"] = True
+            raise ValueError("text refused")
+        return real(**kwargs)
+
+    monkeypatch.setattr(world.outbox, "enqueue", refuse_the_text_once)
+    _attach(world, state)
+    state.draft_text = "Mira la foto"
+    await _ig_send(state)
+    assert _ig_rows(world) == ["image"]
+    state.draft_text = "Mira esta foto"
+    await _ig_send(state)
+    assert _ig_rows(world) == ["image", "Mira esta foto"]
+    assert state.attachment.object_key == ""

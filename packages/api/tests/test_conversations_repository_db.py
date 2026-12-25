@@ -558,6 +558,106 @@ def test_other_tenant_reads_nothing(seeded) -> None:
     assert not repo.mark_read(tenant_id=OTHER, thread_id=tid, now=T0)
 
 
+# --- 0216: the request key (m-25407367) ----------------------------------------------
+
+
+def _enqueue_keyed(
+    outbox: PostgresConversationOutboxRepository,
+    seeded: dict[str, UUID],
+    tid: UUID,
+    request_key: str | None,
+    *,
+    tenant_id: UUID = TENANT,
+    connection_id: UUID | None = None,
+    ran: list[UUID] | None = None,
+) -> UUID:
+    return outbox.enqueue(
+        tenant_id=tenant_id,
+        connection_id=connection_id or seeded["connection"],
+        thread_id=tid,
+        channel=CHANNEL_DM,
+        payload=_payload("Gracias"),
+        approval=HumanApproval(user_id=seeded["user"], approved_at=T0),
+        request_key=request_key,
+        on_enqueued=None if ran is None else (lambda _session, item_id: ran.append(item_id)),
+    )
+
+
+def test_a_replayed_request_key_returns_the_same_row_and_runs_no_callback(seeded) -> None:
+    repo = PostgresConversationRepository()
+    outbox = PostgresConversationOutboxRepository()
+    tid = _thread_with_inbound(repo, seeded)
+    key, ran = str(uuid4()), []
+
+    first = _enqueue_keyed(outbox, seeded, tid, key, ran=ran)
+    again = _enqueue_keyed(outbox, seeded, tid, key, ran=ran)
+
+    assert again == first and ran == [first]
+    assert [r.id for r in outbox.list_for_thread(tenant_id=TENANT, thread_id=tid)] == [first]
+
+
+def test_rows_without_a_request_key_are_not_constrained(seeded) -> None:
+    repo = PostgresConversationRepository()
+    outbox = PostgresConversationOutboxRepository()
+    tid = _thread_with_inbound(repo, seeded)
+
+    ids = {_enqueue_keyed(outbox, seeded, tid, None) for _ in range(2)}
+
+    assert len(ids) == 2
+    assert len(outbox.list_for_thread(tenant_id=TENANT, thread_id=tid)) == 2
+    with pytest.raises(ValueError):
+        _enqueue_keyed(outbox, seeded, tid, "   ")
+
+
+def test_the_same_request_key_in_two_tenants_is_two_rows_apart(seeded) -> None:
+    repo = PostgresConversationRepository()
+    outbox = PostgresConversationOutboxRepository()
+    tid = _thread_with_inbound(repo, seeded)
+    with admin_session() as session:
+        app_id = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
+        session.add(app_id)
+        session.flush()
+        app_id = app_id.id
+    with tenant_session(OTHER) as session:
+        connection = SocialConnection(
+            tenant_id=OTHER,
+            platform_app_id=app_id,
+            platform="instagram",
+            account_type="business",
+            external_account_id=f"ig-{uuid4().hex[:12]}",
+            linked_page_id="page-2",
+            granted_scopes=["instagram_manage_messages"],
+            status="active",
+            access_posture="development",
+            current_credential_version=0,
+            connected_by_user_id=seeded["user"],
+        )
+        session.add(connection)
+        session.flush()
+        other_connection = connection.id
+    other_tid = repo.upsert_thread(
+        tenant_id=OTHER,
+        connection_id=other_connection,
+        channel=CHANNEL_DM,
+        counterpart_external_id=_counterpart(),
+    ).thread_id
+    key = str(uuid4())
+
+    mine = _enqueue_keyed(outbox, seeded, tid, key)
+    theirs = _enqueue_keyed(
+        outbox, seeded, other_tid, key, tenant_id=OTHER, connection_id=other_connection
+    )
+
+    assert mine != theirs
+    assert outbox.status_of(tenant_id=TENANT, item_id=theirs) is None
+    assert outbox.list_for_thread(tenant_id=TENANT, thread_id=other_tid) == []
+    with tenant_session(TENANT) as session:
+        seen = session.execute(
+            text("SELECT id FROM conversation_outbox WHERE request_key = :k"), {"k": key}
+        ).scalars()
+        assert list(seen) == [mine]
+
+
 # --- second pass: the counterpart's profile and the drafts table ------------------------------
 
 

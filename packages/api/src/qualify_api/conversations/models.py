@@ -20,6 +20,7 @@ from sqlalchemy import (
     Integer,
     PrimaryKeyConstraint,
     Text,
+    UniqueConstraint,
 )
 from sqlalchemy import (
     text as sql_now,
@@ -116,6 +117,11 @@ class ConversationOutboxItem(Base):
             "(kind = 'private_reply') = (comment_id IS NOT NULL AND reply_deadline IS NOT NULL)",
             name="ck_conversation_outbox_private_reply",
         ),
+        CheckConstraint(
+            "request_key IS NULL OR length(btrim(request_key)) > 0",
+            name="ck_conversation_outbox_request_key_not_blank",
+        ),
+        UniqueConstraint("tenant_id", "request_key", name="uq_conv_outbox_request_key"),
         Index("ix_conv_outbox_tenant", "tenant_id"),
         Index("ix_conv_outbox_claim", "status", "next_attempt_at"),
         Index("ix_conv_outbox_thread", "thread_id", "created_at"),
@@ -153,6 +159,8 @@ class ConversationOutboxItem(Base):
     reply_deadline: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # Whom the channel says it delivered to (Meta's `recipient_id`), for every send.
     recipient_external_id: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # 0216: the sender's idempotency key; NULLs are distinct (not constrained).
+    request_key: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), server_default=sql_now("now()"), nullable=False
     )
