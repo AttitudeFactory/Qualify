@@ -1,6 +1,7 @@
 """A failed creation and its refund are ONE transaction: neither an error in the refund nor a
 process that dies right after the failure can leave it failed and still charged, and it is
-never given back twice.
+never given back twice. An error in the refund loses nothing else either: the spend, the
+version and why it failed are recorded once, and settling it later repeats no paid call.
 
 `_dies_after_the_failure` is the process dying between the two old transactions: whatever ran
 after the failure's commit never runs."""
@@ -8,18 +9,25 @@ after the failure's commit never runs."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from decimal import Decimal
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.pricing import JsonPricingTable
+from qualify_creative.router import CreativeRouter
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 
 from qualify_api.creative import clip_avatar as ca
-from qualify_api.creative import creations
+from qualify_api.creative import creations, dispatch
+from qualify_api.creative import models as orm
+from qualify_api.creative.composition import DbBrandKitReader, DbVoiceProfileReader
 from qualify_api.creative.dispatch import reap_stale_drafts
 from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT
+from qualify_api.creative.media import MediaUsage
+from qualify_api.creative.pipeline import CheckpointRouter, PipelineStore
 from qualify_api.creative.product_stickers import (
     MemoryProductReads,
     PostgresCharacterRepository,
@@ -28,9 +36,19 @@ from qualify_api.creative.product_stickers import (
     StartFailed,
     product_sticker_price,
 )
-from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, FinalOutcome
+from qualify_api.creative.queue_dispatch import SWITCH, QueueDispatcher
+from qualify_api.creative.service import (
+    KEPT_PREVIOUS_PREFIX,
+    ContentService,
+    DraftExpired,
+    FinalOutcome,
+    UsageWrite,
+)
+from qualify_api.creative.worker.pipeline import PipelinePreparation
 
+from . import test_content_service as base
 from . import test_creative_part_final_db as finals
+from . import test_gallery_finish_db as gallery
 from .test_clip_mixed_db import (
     _approval_charged,
     _assembled,
@@ -111,24 +129,25 @@ def test_a_failure_whose_process_dies_is_already_given_back(
     assert _rows_of(tenant, other).status == "charged"  # the other part is still being made
 
 
-def test_a_refund_that_fails_takes_the_failure_with_it_and_the_next_pass_settles_both_once(
+def test_an_unexpected_failure_keeps_its_reason_until_its_refund_can_be_saved(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     made_world = _made(monkeypatch)
     tenant, content = made_world["tenant"], made_world["content"]
     part = made_world["made"].part_ids[0]
     monkeypatch.setattr(content, "_generate", _provider_breaks)
-    broken, calls = _broken(1, creations.refund_in_session)
+    broken, calls = _broken(4, creations.refund_in_session)  # every try of the first run
     monkeypatch.setattr(creations, "refund_in_session", broken)
 
-    with pytest.raises(RuntimeError, match="ledger"):
-        content.run_generation(tenant_id=tenant, draft_id=part)
+    content.run_generation(tenant_id=tenant, draft_id=part)
     assert _status(tenant, part) == "drafting"  # never failed AND charged
     assert _rows_of(tenant, part).status == "charged"
 
+    monkeypatch.setattr(content, "_generate", lambda **_: pytest.fail("it ran again"))
     content.run_generation(tenant_id=tenant, draft_id=part)  # the worker's next pass
+    assert _reason_of(tenant, part) == "provider_error"
     assert (_status(tenant, part), _rows_of(tenant, part).status) == ("failed", "refunded")
-    assert len(calls) >= 2
+    assert len(calls) >= 5
     once = _given_back(tenant, part)
     assert all(units == back for units, back in once)
 
@@ -149,13 +168,34 @@ def test_a_refund_that_keeps_failing_is_left_to_the_reaper(
     with monkeypatch.context() as patch:
         patch.setattr(creations, "refund_in_session", _broken(99, _provider_breaks)[0])
         for _ in range(3):
-            with pytest.raises(RuntimeError, match="ledger"):
-                content.run_generation(tenant_id=tenant, draft_id=part)
+            content.run_generation(tenant_id=tenant, draft_id=part)
     assert (_status(tenant, part), _rows_of(tenant, part).status) == ("drafting", "charged")
 
     _make_stale(tenant, part)
     assert reap_stale_drafts(tenant_id=tenant) == 1
     assert (_status(tenant, part), _rows_of(tenant, part).status) == ("failed", "refunded")
+    assert _reason_of(tenant, part) == "provider_error"  # its own, not the reaper's `timeout`
+
+
+_PAID = UsageWrite(
+    "byteplus", "paid-model", "second", 0, 0, 0, 0, Decimal("0.77"), "platform", "v1"
+)
+
+
+def _recorded(tenant: UUID, draft: UUID, model: str | None = None) -> dict[str, Any]:
+    """What a run leaves whatever happens to its refund."""
+    with tenant_session(tenant) as session:
+
+        def rows(sql: str) -> list[tuple[Any, ...]]:
+            return [tuple(row) for row in session.execute(text(sql), {"d": draft, "m": model})]
+
+        return {
+            "usage": rows("""SELECT model_id, cost_usd FROM creative_usage_events
+                WHERE draft_id = :d AND (CAST(:m AS text) IS NULL OR model_id = :m)"""),
+            "versions": rows("""SELECT revision, status, failure_reason, spent_usd
+                FROM piece_versions WHERE draft_id = :d ORDER BY revision"""),
+            "variants": rows("SELECT ordinal FROM copy_variants WHERE draft_id = :d"),
+        }
 
 
 def _outcome(made_world: dict[str, Any], draft: UUID, status: str, detail: str | None) -> None:
@@ -167,30 +207,196 @@ def _outcome(made_world: dict[str, Any], draft: UUID, status: str, detail: str |
         new_status=status,
         failure_reason="provider_error" if status == "failed" else None,
         variants=(),
-        usage=(),
-        spent_usd=Decimal(0),
+        usage=(_PAID,),
+        spent_usd=_PAID.cost_usd,
         failure_detail=detail,
     )
 
 
-def test_a_failure_with_its_spend_gives_back_in_the_same_write(
+class _Unfaithful(base.FakeCopyAdapter):
+    """A paid copy that breaks the business's facts, so the run fails `fidelity_rejected`."""
+
+    def generate(self, request: Any, *, api_key: str) -> Any:
+        made = super().generate(request, api_key=api_key)
+        return replace(made, payload=base.copy_dict(caption="Arepa gourmet de chocolo"))
+
+
+def _paid_failure(
+    monkeypatch: pytest.MonkeyPatch, *, queue: bool
+) -> tuple[ContentService, _Unfaithful, UUID, UUID, UUID]:
+    """A real service over a paid copy that will be refused, its draft just created."""
+    monkeypatch.setattr(base, "DB_TENANT", uuid4())
+    if queue:
+        monkeypatch.setenv(SWITCH, "queue")
+    tenant, brand, user = base.seed_db_tenant()
+    with tenant_session(tenant) as session:
+        session.add(
+            orm.CreativeEngineConfig(tenant_id=tenant, brand_id=brand, monthly_budget_cap_usd=50)
+        )
+    adapter, pricing = _Unfaithful(), JsonPricingTable("v1")
+    router = CreativeRouter({"anthropic": adapter}, pricing, base.StaticKeyResolver())
+    content = ContentService(
+        router=CheckpointRouter(router, PipelineStore(), None),
+        pricing=pricing,
+        credentials=base.StaticKeyResolver(),
+        brand_service=DbBrandKitReader(),
+        voice_service=DbVoiceProfileReader(),
+        creations=creations.PostgresCreationsLedger(),
+        dispatcher=None,
+    )
+    if queue:
+        content.dispatcher = QueueDispatcher(content.repository, pricing_version=pricing.version)
+    brief = base.make_brief(1, brand_id=brand)
+    draft = content.create_draft(tenant_id=tenant, brand_id=brand, brief=brief, user_id=user)
+    return content, adapter, tenant, brand, draft
+
+
+def _budget_spent(tenant: UUID, brand: UUID) -> Decimal:
+    with tenant_session(tenant) as session:
+        return session.scalar(
+            text("SELECT budget_spent_usd FROM creative_engine_config WHERE brand_id = :b"),
+            {"b": brand},
+        )
+
+
+def _dirty(tenant: UUID, draft: UUID) -> bool:
+    with tenant_session(tenant) as session:
+        return bool(
+            session.scalar(
+                text("""SELECT bool_or(dirty_version > prepared_version)
+                    FROM creative_pipeline_runs WHERE draft_id = :d"""),
+                {"d": draft},
+            )
+        )
+
+
+@pytest.mark.parametrize("queue", [False, True])
+@pytest.mark.parametrize("breaks", [0, 1, 2, 3, 4, 9])
+def test_refund_errors_lose_no_spend_version_text_nor_reason(
+    monkeypatch: pytest.MonkeyPatch, breaks: int, queue: bool
+) -> None:
+    content, adapter, tenant, brand, draft = _paid_failure(monkeypatch, queue=queue)
+    broken, _ = _broken(breaks, creations.refund_in_session)
+    monkeypatch.setattr(creations, "refund_in_session", broken)
+
+    def one_pass() -> None:
+        if queue:
+            PipelinePreparation(content, PipelineStore(), (tenant,))()
+        else:
+            content.run_generation(tenant_id=tenant, draft_id=draft)
+
+    one_pass()
+    first = _recorded(tenant, draft)
+    ((_, cost),) = first["usage"]
+    assert cost > 0
+    assert first["versions"] == [(1, "failed", "fidelity_rejected", cost)]
+    assert first["variants"] == [(0,)]
+    assert _budget_spent(tenant, brand) == round(cost, 2)  # the column keeps cents
+    state = (_status(tenant, draft), _rows_of(tenant, draft).status)
+    assert state in (("failed", "refunded"), ("drafting", "charged"))
+    if queue and state[0] == "drafting":
+        assert _dirty(tenant, draft)  # its run is never left as finished
+
+    for _ in range(9):
+        one_pass()
+    assert (_status(tenant, draft), _rows_of(tenant, draft).status) == ("failed", "refunded")
+    assert _reason_of(tenant, draft) == "fidelity_rejected"
+    assert _recorded(tenant, draft) == first
+    assert _budget_spent(tenant, brand) == round(cost, 2)  # the column keeps cents
+    assert adapter.calls == 1
+    assert all(units == back for units, back in _given_back(tenant, draft))
+    assert not queue or not _dirty(tenant, draft)
+
+
+def test_a_connection_lost_in_the_refund_writes_the_whole_outcome_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    content, adapter, tenant, brand, draft = _paid_failure(monkeypatch, queue=True)
+    real, lost = creations.refund_in_session, []
+
+    def lose(session: Any, *args: Any, **kwargs: Any) -> int:
+        if len(lost) < 5:  # more than one run tries
+            lost.append(1)
+            session.connection().connection.driver_connection.close()
+        return real(session, *args, **kwargs)
+
+    monkeypatch.setattr(creations, "refund_in_session", lose)
+    for _ in range(3):
+        PipelinePreparation(content, PipelineStore(), (tenant,))()
+
+    recorded = _recorded(tenant, draft)
+    ((_, cost),) = recorded["usage"]
+    assert recorded["versions"] == [(1, "failed", "fidelity_rejected", cost)]
+    assert _budget_spent(tenant, brand) == round(cost, 2)  # the column keeps cents
+    assert (_status(tenant, draft), _rows_of(tenant, draft).status) == ("failed", "refunded")
+    assert (len(lost), adapter.calls) == (5, 1)
+
+
+def test_the_slides_of_a_failed_carousel_survive_a_refund_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seeded = base.seed_db_tenant()
+    broken, _ = _broken(4, creations.refund_in_session)
+    monkeypatch.setattr(creations, "refund_in_session", broken)
+    service, media, _, draft = gallery._failed_gallery(seeded)  # noqa: SLF001
+    assert _status(seeded[0], draft) == "drafting"
+    service.run_generation(tenant_id=seeded[0], draft_id=draft)
+
+    detail = service.get_draft(tenant_id=seeded[0], draft_id=draft)
+    assert detail.status == "failed" and detail.failure_detail.startswith("Diapositiva 3")
+    assert detail.kept_slides == 2  # what «Crear las que faltan» reuses
+    assert len(media.calls) == 1
+
+
+def test_one_draft_whose_refund_always_fails_does_not_stop_the_reaper(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made_world = _made(monkeypatch)
+    tenant = made_world["tenant"]
+    bad, good = sorted(made_world["made"].part_ids)
+    real = dispatch.refund_in_session
+
+    def refund(session: Any, generations: Any, *args: Any, **kwargs: Any) -> int:
+        pairs = list(generations)
+        if any(draft == bad for draft, _ in pairs):
+            session.execute(text("SELECT 1 / 0"))  # the transaction itself is broken
+        return real(session, pairs, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(dispatch, "refund_in_session", refund)
+        _make_stale(tenant, bad)
+        _make_stale(tenant, good)
+        assert reap_stale_drafts(tenant_id=tenant) == 1
+    assert (_status(tenant, good), _rows_of(tenant, good).status) == ("failed", "refunded")
+    assert (_status(tenant, bad), _rows_of(tenant, bad).status) == ("drafting", "charged")
+
+    assert reap_stale_drafts(tenant_id=tenant) == 1
+    assert (_status(tenant, bad), _rows_of(tenant, bad).status) == ("failed", "refunded")
+
+
+def test_a_failure_with_its_spend_is_recorded_once_and_settled_by_the_next_write(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     made_world = _made(monkeypatch)
     tenant, part = made_world["tenant"], made_world["made"].part_ids[0]
     broken, _ = _broken(1, creations.refund_in_session)
     monkeypatch.setattr(creations, "refund_in_session", broken)
-    with pytest.raises(RuntimeError, match="ledger"):
-        _outcome(made_world, part, "failed", None)
-    assert (_status(tenant, part), _rows_of(tenant, part).status) == ("drafting", "charged")
-
     _outcome(made_world, part, "failed", None)
+    assert (_status(tenant, part), _rows_of(tenant, part).status) == ("drafting", "charged")
+    recorded = _recorded(tenant, part)
+    assert recorded["usage"] == [("paid-model", Decimal("0.77"))]
+    assert recorded["versions"] == [(1, "failed", "provider_error", Decimal("0.77"))]
+
+    made_world["content"].run_generation(tenant_id=tenant, draft_id=part)
     assert (_status(tenant, part), _rows_of(tenant, part).status) == ("failed", "refunded")
+    assert _recorded(tenant, part) == recorded
 
 
+@pytest.mark.parametrize("by_the_reaper", [None, False, True])
 def test_a_kept_previous_version_gives_back_the_new_attempt_and_keeps_the_delivered_one(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, by_the_reaper: bool | None
 ) -> None:
+    """`by_the_reaper`: who settles it when its refund broke (None: it did not)."""
     made_world = _made(monkeypatch)
     tenant, part = made_world["tenant"], made_world["made"].part_ids[0]
     _part_made(made_world, part)  # delivered: revision 1 stays charged
@@ -209,8 +415,22 @@ def test_a_kept_previous_version_gives_back_the_new_attempt_and_keeps_the_delive
             {"d": part},
         )
 
+    if by_the_reaper is not None:
+        broken, _ = _broken(1, creations.refund_in_session)
+        monkeypatch.setattr(creations, "refund_in_session", broken)
     _outcome(made_world, part, "generated", f"{KEPT_PREVIOUS_PREFIX} algo falló.")
+    if by_the_reaper is not None:
+        assert _status(tenant, part) == "drafting"
+        assert _charges_of(tenant, part) == [(1, "charged"), (2, "charged")]
+    if by_the_reaper:
+        _make_stale(tenant, part)
+        assert reap_stale_drafts(tenant_id=tenant) == 1
+    elif by_the_reaper is False:
+        made_world["content"].run_generation(tenant_id=tenant, draft_id=part)
 
+    kept = made_world["repo"].get_draft(tenant_id=tenant, draft_id=part)
+    assert kept.failure_reason is None
+    assert kept.failure_detail == f"{KEPT_PREVIOUS_PREFIX} algo falló."
     assert _status(tenant, part) == "generated"
     assert _charges_of(tenant, part) == [(1, "charged"), (2, "refunded")]
 
@@ -370,14 +590,110 @@ def test_a_final_is_never_failed_without_its_refund(
     def fail() -> None:
         service.repository.fail_final(tenant_id=tenant, asset_id=asset, claim="c1", error="x")
 
-    with pytest.raises(RuntimeError, match="ledger"):
-        fail()
+    fail()
     assert finals._part_blocks(tenant, ids)[1]["status"] == "rendering"  # noqa: SLF001
     fail()
     assert finals._part_blocks(tenant, ids)[1]["status"] == "failed"  # noqa: SLF001
     assert finals._seconds_left(brand, tenant) == charged + 4  # noqa: SLF001
     fail()  # its claim no longer holds the final: nothing written, nothing given
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize("breaks", [0, 1, 2, 3, 7])
+def test_refund_errors_of_a_queued_final_lose_no_spend_and_leave_its_run_undone(
+    world: Any, monkeypatch: pytest.MonkeyPatch, breaks: int
+) -> None:
+    service, _, media, tenant, brand, _, _, ids = world
+    paid = MediaUsage("byteplus", "paid-final", "second", 4, Decimal("0.77"))
+    real = media.finalize
+
+    def finalize(**kwargs: Any) -> FinalOutcome:
+        made = real(**kwargs)
+        return replace(made, usage=(paid,)) if made.failure else made
+
+    monkeypatch.setattr(media, "finalize", finalize)
+    media.fail.add(ids[1])
+    finals._approve(world)  # noqa: SLF001
+    charged = finals._seconds_left(brand, tenant)  # noqa: SLF001
+    broken, _ = _broken(breaks, creations.refund_final_in_session)
+    monkeypatch.setattr(creations, "refund_final_in_session", broken)
+
+    for _ in range(4):
+        finals._worker_pass(service, tenant)  # noqa: SLF001
+        assert _recorded(tenant, ids[1], "paid-final")["usage"] == [("paid-final", Decimal("0.77"))]
+        status = finals._part_blocks(tenant, ids)[1]["status"]  # noqa: SLF001
+        back = finals._seconds_left(brand, tenant) - charged  # noqa: SLF001
+        assert (status, back) in (("failed", 4), ("rendering", 0))
+        assert _dirty(tenant, ids[1]) is (status == "rendering")  # its run is not finished
+
+    block = finals._part_blocks(tenant, ids)[1]  # noqa: SLF001
+    assert (block["status"], block["error"]) == ("failed", "Seedance falló")
+    assert "final_failure_due" not in block
+    assert media.finals.count(ids[1]) == 1  # the vendor is asked once
+
+
+@pytest.mark.parametrize("breaks", [1, 3, 4, 5])
+def test_an_inline_final_is_never_given_back_without_its_failure(
+    world: Any, monkeypatch: pytest.MonkeyPatch, breaks: int
+) -> None:
+    service, _, _, tenant, brand, _, _, ids = world
+    finals._approve(world)  # noqa: SLF001
+    charged = finals._seconds_left(brand, tenant)  # noqa: SLF001
+    broken, _ = _broken(breaks, creations.refund_final_in_session)
+    monkeypatch.setattr(creations, "refund_final_in_session", broken)
+    asset = _final_asset(tenant, ids[1])
+    paid = MediaUsage("byteplus", "paid-final", "second", 4, Decimal("0.77"))
+    failed = FinalOutcome(failure="provider_error", detail="falló", usage=(paid,))
+
+    service._settle_final(tenant, ids[1], brand, asset, None, failed)  # noqa: SLF001
+    status = finals._part_blocks(tenant, ids)[1]["status"]  # noqa: SLF001
+    back = finals._seconds_left(brand, tenant) - charged  # noqa: SLF001
+    assert (status == "failed", back) == ((True, 4) if breaks < 4 else (False, 0))
+    assert _recorded(tenant, ids[1], "paid-final")["usage"] == [("paid-final", Decimal("0.77"))]
+
+
+def test_a_final_ordered_again_owes_nothing_of_the_order_that_failed(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    service, _, _, tenant, brand, _, _, ids = world
+    finals._approve(world)  # noqa: SLF001
+    charged = finals._seconds_left(brand, tenant)  # noqa: SLF001
+    asset = _final_asset(tenant, ids[1])
+    monkeypatch.setattr(creations, "refund_final_in_session", _broken(9, _provider_breaks)[0])
+    failed = FinalOutcome(failure="provider_error", detail="falló")
+    service._settle_final(tenant, ids[1], brand, asset, None, failed)  # noqa: SLF001
+    assert finals._part_blocks(tenant, ids)[1]["final_failure_due"]["error"] == "falló"  # noqa: SLF001
+
+    monkeypatch.undo()
+    (row,) = service.repository.draft_videos_for(tenant_id=tenant, draft_id=ids[1])
+    service._order_finals(tenant, ids[1], (row,))  # noqa: SLF001
+    assert service.repository.settle_due_final(tenant_id=tenant, asset_id=asset) is True
+    assert "final_failure_due" not in finals._part_blocks(tenant, ids)[1]  # noqa: SLF001
+    assert finals._seconds_left(brand, tenant) == charged  # noqa: SLF001
+
+
+@pytest.mark.parametrize("whole_video", [False, True])
+def test_retrying_an_expired_final_keeps_it_expired_and_given_back(
+    world: Any, whole_video: bool
+) -> None:
+    service, _, media, tenant, brand, _, parent, ids = world
+    finals._approve(world)  # noqa: SLF001
+    charged = finals._seconds_left(brand, tenant)  # noqa: SLF001
+    service.repository.set_video_draft(
+        tenant_id=tenant,
+        asset_id=_final_asset(tenant, ids[1]),
+        changes={"status": "rendering", "rendering_at": 1.0, "created_at": 1.0},
+    )
+    before = finals._part_blocks(tenant, ids)  # noqa: SLF001
+
+    for _ in range(2):
+        with pytest.raises(DraftExpired):
+            service.retry_final(tenant_id=tenant, draft_id=parent if whole_video else ids[1])
+        blocks = finals._part_blocks(tenant, ids)  # noqa: SLF001
+        assert (blocks[1]["status"], blocks[1]["error"]) == ("failed", DRAFT_EXPIRED_TEXT)
+        assert finals._seconds_left(brand, tenant) == charged + 4  # noqa: SLF001
+        assert (blocks[0], blocks[2]) == (before[0], before[2])  # the others are not ordered
+    assert media.finals == []
 
 
 def test_the_write_of_a_failed_final_is_tried_again_when_its_refund_breaks(

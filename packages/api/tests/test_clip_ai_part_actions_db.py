@@ -19,8 +19,8 @@ from sqlalchemy import text
 from qualify_api.creative import clip_ai_part_actions as act
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative import creations, parts
 from qualify_api.creative import models as orm
-from qualify_api.creative import parts
 from qualify_api.creative.media import MediaWrite
 from qualify_api.creative.part_extend import EXTEND_SWITCH
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, RECENT_OPENINGS, _openings
@@ -303,7 +303,9 @@ def test_set_part_trim_writes_only_the_trim_in_the_asset_and_never_across_busine
     assert _asset_of(tenant, part)[1] == after
 
 
+@pytest.mark.parametrize("refund_breaks", [False, True])
 def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
+    refund_breaks: bool,
     monkeypatch: pytest.MonkeyPatch,
     assemble_at_the_sources_size: None,
     assembly_files: None,
@@ -361,6 +363,10 @@ def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
     producer.fails = True
     world["actions"].trim_part(**trim)
     assert _asset_of(tenant, part)[1]["part"]["trim_end_s"] == 2.0
+    if refund_breaks:  # the version is settled, and the trim undone, by the next pass
+        with monkeypatch.context() as patch:
+            patch.setattr(creations, "refund_in_session", lambda *_a, **_k: 1 / 0)
+            assert run().status == "drafting"
     failed = run()
     assert (failed.status, failed.brief_id) == ("generated", shown)
     assert failed.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)

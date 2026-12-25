@@ -71,6 +71,18 @@ def draft_pending(params: Mapping[str, object] | None) -> bool:
 #: path (`on_raw_kept` + the settle + the next pass's rebuild), not worth it for a case
 #: that needs two lost leases and an unreadable store object together.
 FINAL_USAGE_DUE = "final_usage_due"
+#: A final that failed and whose refund could not be saved: `{"attempt", "error"}` of the
+#: order that failed. It stays `rendering` and charged until both are written together.
+FINAL_FAILURE_DUE = "final_failure_due"
+
+
+def final_failure_due(block: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
+    """The failure still owed by the order this final is at; a new order owes nothing."""
+    due = (block or {}).get(FINAL_FAILURE_DUE)
+    waiting = (DRAFT_RENDERING, DRAFT_FINAL_SCHEDULED)
+    if block is None or block.get("status") not in waiting or not isinstance(due, Mapping):
+        return None
+    return due if due.get("attempt") == block.get("attempt") else None
 
 
 def raw_final_task_id(raw: Mapping[str, Any] | None) -> str | None:
