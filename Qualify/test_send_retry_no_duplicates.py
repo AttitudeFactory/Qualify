@@ -283,7 +283,7 @@ async def test_editing_the_text_after_a_refusal_does_not_queue_the_attachment_ag
     assert state.attachment.object_key == ""
 
 
-# --- a stored row that will never go out -------------------------------------------------
+# --- a stored row the worker no longer retries -------------------------------------------------
 
 
 def _statuses(outbox: Any) -> list[str]:

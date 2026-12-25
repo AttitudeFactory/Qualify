@@ -34,7 +34,7 @@ only writer of the queue; the callback writes only its own table.
 
 `enqueue(..., request_key=)` (m-25407367, 0216) makes it idempotent: a second call with
 the same `(tenant_id, request_key)` writes nothing, runs no `on_enqueued` and returns the
-id of the row already queued. A `failed`/`dead` row will never go out, so it first gives
+id of the row already queued. A `failed`/`dead` row is not retried by the worker, so it first gives
 up its key (it stays as history) and the call queues a new row.
 
 No user text in logs: ids, statuses and codes only.
@@ -295,7 +295,7 @@ _ENQUEUE = text(
     """
 )
 
-# m-25407367: a row that will never go out frees its key, so the retry queues anew.
+# m-25407367: a row the worker no longer retries frees its key; a retry queues anew.
 _RELEASE_UNSENT_KEY = text(
     """
     UPDATE conversation_outbox

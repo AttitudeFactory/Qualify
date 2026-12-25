@@ -124,7 +124,7 @@ BACKOFF_BASE_SECONDS: Final = 4
 PACING: Final = timedelta(seconds=6)
 # A `sending` row whose lock is older than this belongs to a dead worker.
 STALE_AFTER: Final = timedelta(minutes=10)
-# m-25407367: what `release_unsent_request_key` may free: a person's reply that will not go out.
+# m-25407367: what `release_unsent_request_key` may free: a person's reply no longer retried.
 _RELEASABLE_KIND: Final = "reply"
 _UNSENT_STATUSES: Final = ("failed", "dead")
 DEFAULT_BATCH: Final = 50
@@ -283,7 +283,7 @@ class OutboxRepository(Protocol):
         `template_category`. With a `request_key` the enqueue is idempotent: a second
         call with the same `(tenant_id, request_key)` writes nothing and returns the id
         of the row already queued, whatever its status; only
-        `release_unsent_request_key` frees the key of a row that will never go out.
+        `release_unsent_request_key` frees the key of a row no longer retried.
 
         0123: `attachment` records what a chat send carries (provenance, the R2 copy of
         its bytes); the sender fills its `media_id`."""
