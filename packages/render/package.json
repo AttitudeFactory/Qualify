@@ -58,20 +58,20 @@
     "@fontsource/unbounded": "5.3.1",
     "@fontsource/work-sans": "5.3.1",
     "@fontsource/young-serif": "5.3.1",
-    "@remotion/bundler": "4.0.549",
-    "@remotion/cli": "4.0.549",
-    "@remotion/google-fonts": "4.0.549",
-    "@remotion/renderer": "4.0.549",
+    "@remotion/bundler": "4.0.550",
+    "@remotion/cli": "4.0.550",
+    "@remotion/google-fonts": "4.0.550",
+    "@remotion/renderer": "4.0.550",
     "react": "19.3.1",
     "react-dom": "19.3.1",
-    "remotion": "4.0.549",
+    "remotion": "4.0.550",
     "zod": "4.6.7"
   },
   "devDependencies": {
     "@types/node": "26.6.12",
-    "@types/react": "19.3.3",
+    "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
-    "typescript": "7.0.2"
+    "typescript": "7.1.2"
   },
   "engines": {
     "node": ">=22"
