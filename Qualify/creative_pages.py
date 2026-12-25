@@ -15,10 +15,12 @@ from __future__ import annotations
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
 
-from . import contact_sheet_vm
+from . import clip_avatar_vm, contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
 from .clip_wait_ui import (
+    avatar_needs_owner,
+    avatar_waiting,
     clip_wait_box,
     clip_wait_one_watcher,
     clip_wait_or,
@@ -3949,7 +3951,31 @@ def _detail_status() -> rx.Component:
     )
     # m-25026640: a Clip that lists its AI parts says whether they wait for the owner
     making = status_badge(draft.status, draft.status_label, draft.status_tone)
-    return rx.cond(draft.kind == "clip", clip_parts_badge(status, making), status)
+    # m-25112921: waiting for avatars it is not «En fila»; a failed one needs the owner
+    attention = tone_badge(clip_avatar_vm.ATTENTION, "warn", icon="triangle-alert", size="2")
+    clip = rx.cond(
+        draft.is_drafting & avatar_needs_owner(draft.draft_id),
+        attention,
+        clip_parts_badge(
+            rx.cond(draft.is_drafting & avatar_waiting(draft.draft_id), making, status), making
+        ),
+    )
+    return rx.cond(draft.kind == "clip", clip, status)
+
+
+def _clip_being_made() -> rx.Component:
+    """A Clip being made: its AI parts' list (m-25026640); without parts listed, its
+    avatars' box if it has them (m-25112921), else the usual wait."""
+    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
+
+    return clip_parts_wait_section(
+        clip_wait_or(
+            CreativeState.draft.draft_id,
+            CreativeState.draft.clip_mixed,
+            _drafting_panel(),
+            _card,
+        )
+    )
 
 
 def _single_piece_detail() -> rx.Component:
@@ -3959,7 +3985,7 @@ def _single_piece_detail() -> rx.Component:
         made_trim_section,
         redo_open,
     )
-    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
+    from .clip_parts_wait_view import shown_here  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -3969,7 +3995,14 @@ def _single_piece_detail() -> rx.Component:
         approved_notice(),
         _campaign_field(),
         _retention_notice(),
-        queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
+        rx.cond(
+            # m-25112921: «en fila» would be false beside the avatars' box
+            CreativeState.draft.is_drafting
+            & avatar_waiting(CreativeState.draft.draft_id)
+            & ~shown_here(),
+            rx.fragment(),
+            queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
+        ),
         _video_draft_notice(),
         rx.cond(
             CreativeState.draft.other_version_pending != "",
@@ -4002,15 +4035,7 @@ def _single_piece_detail() -> rx.Component:
             # m-25026640: a Clip waiting for its AI parts lists them instead
             rx.cond(
                 CreativeState.draft.kind == "clip",
-                # m-25112921: without parts listed, its avatars' box if it has them
-                clip_parts_wait_section(
-                    clip_wait_or(
-                        CreativeState.draft.draft_id,
-                        CreativeState.draft.clip_mixed,
-                        _drafting_panel(),
-                        _card,
-                    )
-                ),
+                _clip_being_made(),
                 _drafting_panel(),
             ),
             rx.cond(

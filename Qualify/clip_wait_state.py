@@ -21,15 +21,15 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
   it), `ready` and `failed` stop it. Also stopped past `POLL_MAX_SECONDS`, after
   `POLL_MAX_FAILURES` failed reads in a row, or when the business changed.
 - When a Clip leaves the wait (ready or failed) the screen says so as a piece that lands
-  in the generator does (`creative_state._generation_done_events`: the toast, the
-  browser's notification when the tab is behind) and the grid is read again.
+  in the generator does (`creative_state.landing_events`) and the grid is read again.
 - The grid's ids are its own drafting videos (`GalleryState.posts`); a screen of one Clip
   («Crear publicación»'s result, `/drafts/{id}`) names it (`watch_clip`): a UUID, read only
   while that screen still shows it; the server answers None for a Clip of another business
   (RLS). Same loop, same rules.
-- **One notice per landing** (`_claim_landing`): on a screen of one Clip the piece's own
-  poll says «ready» / «failed» (this one only wakes it, `wake_clip_poll`); on the list,
-  whoever comes first says it.
+- **One notice per landing**, keyed by (Clip, revision) (`_claim_landing`): how it ended
+  and its words are worked out in one place, `CreativeState` — the piece's live poll says
+  it, else `announce_landing` (asked for by this list, by `wake_clip_poll` or by
+  `load_draft`, whoever sees the end). This state only says «an avatar failed».
 """
 
 from __future__ import annotations
@@ -69,6 +69,8 @@ _WAITING_CARD = "drafting"
 #: The ids of each avatar's «Intentar de nuevo» and of the line that says why it is off
 #: or what it costs (`aria-describedby`).
 RETRY_ID_PREFIX = "q-retry-"
+#: The box's state badge: the focus lands on it after «Intentar de nuevo» / «Quitar».
+STATE_ID_PREFIX = "q-clip-wait-state-"
 RETRY_NOTE_ID_PREFIX = "q-retry-note-"
 REMOVE_NOTE_ID_PREFIX = "q-remove-note-"
 #: The states a Clip arrives at that the screen says (a notice + the browser's).
@@ -133,7 +135,8 @@ class ClipWaitState(rx.State):
     _misses: dict[str, int] = {}
     #: The Clip the running watch follows ("" = the grid's, «Por aprobar»).
     _target: str = ""
-    #: Clips whose landing was already said (by this state or the piece's own poll).
+    #: «clip:revision» seen being made and not said yet, and those already said.
+    _awaited: list[str] = []
     _said: list[str] = []
 
     async def _ids(self) -> tuple[UUID | None, list[str]]:
@@ -166,16 +169,30 @@ class ClipWaitState(rx.State):
         """The Clip's wait as last read ("" = not read, or no avatars)."""
         return self.cards.get(clip_id, {}).get("state", "")
 
-    def _claim_landing(self, clip_id: str) -> bool:
-        """True for the first one to say that this Clip landed."""
-        if clip_id in self._said:
+    def _await_landing(self, clip_id: str, revision: int) -> None:
+        """This version of the Clip is being made: its end is news (a stale read of one
+        already said changes nothing)."""
+        key = f"{clip_id}:{revision}"
+        if key not in self._said and key not in self._awaited:
+            self._awaited = [*self._awaited, key]
+
+    def _is_awaited(self, clip_id: str, revision: int) -> bool:
+        return f"{clip_id}:{revision}" in self._awaited
+
+    def _claim_landing(self, clip_id: str, revision: int) -> bool:
+        """True for the first one to say how this version of the Clip landed."""
+        key = f"{clip_id}:{revision}"
+        if key in self._said:
             return False
-        self._said = [*self._said, clip_id]
+        self._said = [*self._said, key]
+        self._awaited = [k for k in self._awaited if k != key]
         return True
 
-    def _reopen(self, clip_id: str) -> None:
-        """The Clip waits again: its next landing is news."""
-        self._said = [clip for clip in self._said if clip != clip_id]
+    def _knows(self, clip_id: str) -> bool:
+        """Whether this Clip's avatar wait was seen in this session."""
+        return clip_id in self.cards or any(
+            key.startswith(f"{clip_id}:") for key in (*self._awaited, *self._said)
+        )
 
     def _show(self, read: dict[str, dict[str, Any]]) -> list[str]:
         """Write the cards read — one that could not be read now (`{}`) keeps the card
@@ -188,9 +205,6 @@ class ClipWaitState(rx.State):
         kept = set(misses)
         states = {clip: str(item["card"]["state"]) for clip, item in fresh.items()}
         done = landed(self._states, states)
-        for clip, state in states.items():
-            if state in clip_avatar_vm.POLLING_STATES:
-                self._reopen(clip)
         self._states = {**self._states, **states}
         self.cards = {
             **{clip: card for clip, card in self.cards.items() if clip in kept},
@@ -250,9 +264,11 @@ class ClipWaitState(rx.State):
         if not any(clip_avatar_kinds().values()):
             return  # both switches off: no avatar exists, nothing is read or polled
         async with self:
+            tenant_id, ids = await self._watched(target)
+            if target and not ids:
+                return  # not on screen: the watch that is running goes on
             self._token = token = str(uuid4())
             self._target = target
-            tenant_id, ids = await self._watched(target)
         if tenant_id is None:
             return
         if ids:
@@ -278,7 +294,8 @@ class ClipWaitState(rx.State):
                 read = None
                 failures += 1
             done: list[str] = []
-            said: list[str] = []
+            arrived: list[str] = []
+            failed_avatar = False
             wake = False
             async with self:
                 if self._token != token:
@@ -289,20 +306,24 @@ class ClipWaitState(rx.State):
                     for clip in self._show(read):
                         state = self._states.get(clip, "")
                         done.append(state)
-                        # one Clip's screen: its own poll says ready / failed
-                        if state == "block_failed" or (not target and self._claim_landing(clip)):
-                            said.append(state)
+                        if state == "block_failed":
+                            failed_avatar = True
+                        elif not target:  # one Clip's screen: the wake below says it
+                            arrived.append(clip)
                     wake = bool(target) and self._state_of(target) in ("ready", "failed")
                 polling = self._polling()
-            for state in said:
-                if state == "block_failed":
-                    await _say(self, clip_avatar_vm.LANDED_BLOCK_FAILED)
-                for event in _landed_events(state):
+            if failed_avatar:
+                text = _block_failed_text(target)
+                await _say(self, text)
+                for event in _block_failed_events(text):
                     yield event
-            if wake:
+            if wake or arrived:
                 from .creative_state import CreativeState  # noqa: PLC0415
 
-                yield CreativeState.wake_clip_poll(target)
+                if wake:
+                    yield CreativeState.wake_clip_poll(target)
+                for clip in arrived:
+                    yield CreativeState.announce_landing(clip)
             if not target and any(state != "block_failed" for state in done):
                 from .gallery_state import GalleryState  # noqa: PLC0415
 
@@ -334,7 +355,7 @@ class ClipWaitState(rx.State):
             self.busy_block = block_id  # the in-flight guard: a second tap finds it set
             self.refusals = {k: v for k, v in self.refusals.items() if k != block_id}
             cap = self.day_cap
-            target = self._target
+            acted_alone = bool(self._target)
             auth = await self.get_state(AuthState)
             tenant_id = tenant_uuid(auth.session_tenant_id)
         try:
@@ -360,6 +381,9 @@ class ClipWaitState(rx.State):
                     self.refusals = {**self.refusals, block_id: words}
             await _say(self, words)
             yield rx.toast.warning(words)
+            yield _focus_state(clip_id)
+            async with self:
+                target = self._target  # the screen may have changed meanwhile
             yield _again(target)
             return
         await _say(self, clip_avatar_vm.RETRIED_LINE if retry else clip_avatar_vm.WAIT_REMOVED_LINE)
@@ -373,12 +397,15 @@ class ClipWaitState(rx.State):
             ]
             if retry:
                 self.day_left = max(self.day_left - 1, 0) if self.day_left > 0 else self.day_left
+        yield _focus_state(clip_id)
+        async with self:
+            target = self._target  # the screen may have changed meanwhile
         yield _again(target)
-        if target:
+        if acted_alone:
             from .creative_state import CreativeState  # noqa: PLC0415
 
             # the Clip is being made again: the piece's poll notices it from elsewhere too
-            yield CreativeState.wake_clip_poll(target)
+            yield CreativeState.wake_clip_poll(clip_id)
 
     @rx.event(background=True)
     async def retry(self, clip_id: str, block_id: str):
@@ -399,16 +426,21 @@ def _again(target: str) -> Any:
     return ClipWaitState.watch_clip(target) if target else ClipWaitState.watch
 
 
-def _landed_events(state: str) -> list[Any]:
-    """What the app says when a Clip with avatars lands — as a piece of the generator
-    does (`creative_state._generation_done_events`): a toast, and the browser's own
-    notification when the tab is behind (only if the owner allowed it)."""
+def _focus_state(clip_id: str) -> Any:
+    """The tapped button leaves (or is off): the keyboard goes to the box's state."""
+    from .clip_made_edit_state import focus_script  # noqa: PLC0415 — it imports the screens
+
+    return rx.call_script(focus_script(STATE_ID_PREFIX + clip_id))
+
+
+def _block_failed_text(target: str) -> str:
+    """The notice of a failed avatar, by screen (`target` "" = the list). The one place
+    for a screen's own words."""
+    return clip_avatar_vm.LANDED_BLOCK_FAILED
+
+
+def _block_failed_events(text: str) -> list[Any]:
+    """A warning toast and the browser's own notification when the tab is behind."""
     from .creative_state import _notify_js  # noqa: PLC0415
 
-    if state == "block_failed":
-        text, toast = clip_avatar_vm.LANDED_BLOCK_FAILED, rx.toast.warning
-    elif state == "ready":
-        text, toast = clip_avatar_vm.LANDED_READY, rx.toast.success
-    else:
-        text, toast = clip_avatar_vm.LANDED_FAILED, rx.toast.error
-    return [toast(text, duration=8000), rx.call_script(_notify_js("Qualify", text))]
+    return [rx.toast.warning(text, duration=8000), rx.call_script(_notify_js("Qualify", text))]

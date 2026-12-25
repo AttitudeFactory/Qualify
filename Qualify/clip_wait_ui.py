@@ -16,6 +16,7 @@ from .clip_wait_state import (
     REMOVE_NOTE_ID_PREFIX,
     RETRY_ID_PREFIX,
     RETRY_NOTE_ID_PREFIX,
+    STATE_ID_PREFIX,
     ClipWaitState,
 )
 from .gallery_state import GalleryState
@@ -136,7 +137,8 @@ def _avatar_row(row: Any) -> rx.Component:
             # the last refusal stays here (besides the toast) until the owner acts again
             rx.cond(
                 S.refusals.contains(row["block_id"]),  # type: ignore[attr-defined]
-                rx.text(S.refusals[row["block_id"]], size="2", role="alert"),
+                # no `role`: the live region already says it once
+                rx.text(S.refusals[row["block_id"]], size="2"),
             ),
             spacing="1",
             width="100%",
@@ -153,7 +155,7 @@ def clip_wait_box(post_id: Any) -> rx.Component:
     return rx.cond(
         S.cards.contains(post_id),  # type: ignore[attr-defined]
         rx.vstack(
-            _state_badge(card),
+            rx.box(_state_badge(card), id=STATE_ID_PREFIX + post_id, tab_index=-1),
             rx.text(card["text"], size="2"),
             rx.cond(
                 card["until"] != "",
@@ -172,6 +174,17 @@ def clip_wait_box(post_id: Any) -> rx.Component:
     )
 
 
+def avatar_needs_owner(clip_id: Any) -> Any:
+    """An avatar failed: the Clip waits for its owner."""
+    return S.cards.contains(clip_id) & (S.cards[clip_id]["state"] == "block_failed")  # type: ignore[attr-defined]
+
+
+def avatar_waiting(clip_id: Any) -> Any:
+    """The Clip waits for its avatars (being made, or one failed): it is not «en fila»."""
+    state = S.cards[clip_id]["state"]
+    return S.cards.contains(clip_id) & ((state == "waiting_blocks") | (state == "block_failed"))  # type: ignore[attr-defined]
+
+
 def clip_wait_or(
     clip_id: Any,
     mixed: Any,
@@ -181,10 +194,8 @@ def clip_wait_or(
     """On the screen of one Clip: its avatars' box (in `frame`) instead of the general
     wait (`otherwise`), never both. `mixed` (AI parts too): only while an avatar is what
     it waits for — «armando» would be false while its parts are still to be made."""
-    state = S.cards[clip_id]["state"]
-    an_avatar = (state == "waiting_blocks") | (state == "block_failed")
     return rx.cond(
-        S.cards.contains(clip_id) & (~mixed | an_avatar),  # type: ignore[attr-defined]
+        S.cards.contains(clip_id) & (~mixed | avatar_waiting(clip_id)),  # type: ignore[attr-defined]
         frame(clip_wait_box(clip_id)),
         otherwise,
     )
@@ -224,4 +235,11 @@ def clip_wait_watcher() -> rx.Component:
     )
 
 
-__all__ = ["clip_wait_box", "clip_wait_one_watcher", "clip_wait_or", "clip_wait_watcher"]
+__all__ = [
+    "avatar_needs_owner",
+    "avatar_waiting",
+    "clip_wait_box",
+    "clip_wait_one_watcher",
+    "clip_wait_or",
+    "clip_wait_watcher",
+]
