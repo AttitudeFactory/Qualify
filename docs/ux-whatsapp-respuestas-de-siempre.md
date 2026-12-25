@@ -265,6 +265,15 @@ que ya sabemos.» → «Seguir sin la foto».
 - Desde la página: lo mismo, con la frase citada como prueba. Si el enlace es el Instagram ya
   conectado, se lee la descripción del perfil (como hoy en `brand_prefill.py`).
 
+### «Cuéntanos cómo vendes»: el menú completo con sus palabras
+
+En el mismo diálogo, desde «Nuevo menú» o desde «⋯» («Armar otra versión con mis palabras»):
+1) cuenta cómo vende; 2) agrega su lista de precios, si quiere; 3) revisa cada respuesta y toca
+«Guardar sin publicar». Siempre queda una versión nueva sin publicar. Después se ofrecen, de a uno
+y solo si aplican, los productos (ninguno viene marcado) y las preguntas del pedido, que llegan al
+editor del formulario como cambios sin guardar. Los textos están en
+`Qualify/whatsapp_menu_propose_vm.py`.
+
 ## 5. «Sugerir con IA» (saludo y cada respuesta)
 
 Un botón de texto con ícono bajo el campo, siempre con su nombre escrito (nunca solo el ícono).

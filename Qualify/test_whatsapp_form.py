@@ -37,6 +37,7 @@ from . import whatsapp_form_vm as vm
 from .test_whatsapp_menu_publish import _Proxy
 from .whatsapp_form_provider import PublishOutcome
 from .whatsapp_form_state import WhatsAppFormState
+from .whatsapp_menu_propose_vm import PROPOSAL_UNSAVED, PROPOSAL_WAITS
 from .whatsapp_menu_provider import UnknownWhatsAppNumber
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_state import WhatsAppState
@@ -256,8 +257,13 @@ class Editor:
             session_tenant_id=str(TENANT), user_email="a@b.c", _auth_user_id=str(LOGIN)
         )
         self.shell = SimpleNamespace(selected_connection_id=str(CONNECTION))
+        self.proposed: dict[str, Any] | None = None  # «Cuéntanos cómo vendes»
         self.menu = SimpleNamespace(
-            flow_ready=True, _form_from={}, _flow_params=lambda: {"flujo": "menu", "paso": "4"}
+            flow_ready=True,
+            _form_from={},
+            _flow_params=lambda: {"flujo": "menu", "paso": "4"},
+            _has_form_proposal=lambda owner: self.proposed is not None,
+            _take_form_proposal=lambda owner: self.proposed,
         )
         found = {"AuthState": self.auth, "WhatsAppState": self.shell}
 
@@ -314,6 +320,20 @@ async def test_it_opens_with_the_standard_form(editor: Editor) -> None:
         "Notas",
     ]
     assert state.is_open and not state.dirty and not state.loading
+
+
+async def test_proposed_questions_arrive_unsaved_and_after_the_owners_own_changes(
+    editor: Editor,
+) -> None:
+    editor.proposed = vm.set_title(DEFAULT, 0, "Tu pedido de ropa")
+    await editor.run(WhatsAppFormState.open_editor)
+    state = editor.state
+    assert state.dirty and state.steps[0].title == "Tu pedido de ropa"
+    assert state.notice == PROPOSAL_UNSAVED
+    assert [call for call in editor.backend.calls if "save" in str(call)] == []
+    state._edit(vm.set_title(DEFAULT, 0, "Lo mío"))
+    await editor.run(WhatsAppFormState.open_editor)  # still unsaved here: it stays
+    assert state.steps[0].title == "Lo mío" and state.notice == PROPOSAL_WAITS
 
 
 async def test_a_failed_load_offers_a_way_out(editor: Editor) -> None:

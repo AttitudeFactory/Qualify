@@ -47,6 +47,7 @@ from .auth_state import AuthState
 from .nav_url import close_flow_script, flow_param
 from .tenant import tenant_uuid
 from .whatsapp_form_provider import load_form, publish_form, save_form, tried_state, try_form
+from .whatsapp_menu_propose_vm import FORM_EXISTS, PROPOSAL_UNSAVED, PROPOSAL_WAITS
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_state import WhatsAppState
 
@@ -425,10 +426,13 @@ class WhatsAppFormState(rx.State):
                 menu._form_from = dict(params)
             self.is_open = True
             lost = same and self._lost and not self.busy
+            waiting = menu._has_form_proposal(context[:2])
             if lost:
                 self._claim("reload")
-            elif same and (self.dirty or self.busy or self._unseen):
+            elif same and (self.dirty or self.busy or (self._unseen and not waiting)):
                 self.leaving = self._unseen = False
+                if waiting:  # what the owner typed here goes first
+                    self.notice = PROPOSAL_WAITS
                 return
             else:
                 self._clear()
@@ -453,6 +457,11 @@ class WhatsAppFormState(rx.State):
                 return
             self._adopt(form.draft, form.revision, same=form.same_as_published)
             self.has_previous = form.published_status in SENDABLE_FLOW_STATUSES
+            menu = await self.get_state(WhatsAppMenuState)
+            proposed = menu._take_form_proposal(context[:2])
+            if proposed and self._edit(vm.readable(proposed)):  # unsaved, as any edit
+                exists = form.revision > 0 or self.has_previous
+                self.notice = FORM_EXISTS if exists else PROPOSAL_UNSAVED
         yield _settle()
 
     @rx.event

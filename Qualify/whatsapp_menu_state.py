@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import json
 import logging
 import os
@@ -102,6 +103,9 @@ from .tenant import tenant_uuid
 from .ui.steps import step_settle_script
 from .ui.steps_vm import DIR_NEXT, guard_step, step_direction
 from .upload_names import safe_upload_name
+from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
+from .whatsapp_menu_propose_state import MenuProposing
+from .whatsapp_menu_propose_vm import CHECKED, LIST, PRODUCTS
 from .whatsapp_menu_provider import (
     AddedProducts,
     FoundProduct,
@@ -129,7 +133,7 @@ from .whatsapp_menu_provider import (
     suggest_text,
     user_id_for,
 )
-from .whatsapp_menu_upgrade_state import OrderFormUpgrade
+from .whatsapp_menu_upgrade_state import OrderFormUpgrade, _focus
 from .whatsapp_menu_vm import (
     ANSWER_NAME_NEEDS_FIX,
     CATALOG_FIX_FIRST,
@@ -192,6 +196,7 @@ from .whatsapp_menu_vm import (
     SWITCH_YES_VERSION,
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
+    TEMPLATE_TELL,
     AnswersVM,
     AnswerVM,
     CatalogRowVM,
@@ -286,6 +291,7 @@ from .whatsapp_menu_vm import (
     suggest_writing_line,
     validate_form,
     validate_menu_name,
+    with_review_notes,
 )
 from .whatsapp_provider import UnknownWhatsAppNumber
 from .whatsapp_state import WhatsAppState
@@ -365,6 +371,8 @@ def _focus_first_gap(literal: str) -> rx.event.EventSpec:
 #: The one-at-a-time slot (`suggest_busy`) while a menu import reads: no suggestion and no
 #: second import while one paid call is in flight (m-24936840).
 SUGGEST_IMPORT = "import"
+#: Where new products are ticked and added.
+_PRODUCT_PHASES = (IMPORT_REVIEW, PRODUCTS)
 #: Seconds before the waiting screen says «Está tardando más de lo normal…» (spec §4 b).
 IMPORT_SLOW_AFTER = 60.0
 
@@ -508,7 +516,7 @@ def _catalog_items(rows: list[dict[str, Any]]) -> tuple[CatalogItem, ...]:
     )
 
 
-class WhatsAppMenuState(OrderFormUpgrade, rx.State):
+class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     """State for the Menú tab of `/whatsapp`."""
 
     # -- menus of the number -------------------------------------------------------------
@@ -1066,7 +1074,9 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         offered = bool(self._payment_options)
         live = payment_answer(definition, self._payment_options) if definition else None
         composed = {live.node_id: live.text} if live is not None and live.auto_composed else {}
-        self.answers = answers_view(annotated, len(self.catalog), composed=composed)
+        self.answers = with_review_notes(
+            answers_view(annotated, len(self.catalog), composed=composed), self.review_answers
+        )
         if self.answer_open >= self.answers.count:
             self.answer_open = -1
             self.answer_confirm_remove = False
@@ -1083,6 +1093,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
 
     def _load_definition(self, definition: MenuDefinition | None, version_id: str = "") -> None:
         self._editor_mark = fresh_mark()
+        self.review_answers = {}
         form = definition_to_form(definition) if definition is not None else empty_form()
         self.selected_node = 0
         self._apply(form, edited=False)
@@ -1180,6 +1191,9 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
 
     def _reset_number_scoped(self) -> None:
         self._editor_mark = fresh_mark()
+        self.review_answers = {}
+        self.propose_text = ""
+        self._form_proposal = {}
         self.flow_ready = False
         self.resume_pending = False
         self.publish_confirm_open = False
@@ -1403,7 +1417,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
 
     @rx.event
     def set_new_template(self, value: str | list[str]) -> None:
-        if value in (TEMPLATE_EMPTY, TEMPLATE_FAST_FOOD):
+        if value in (TEMPLATE_EMPTY, TEMPLATE_FAST_FOOD, TEMPLATE_TELL):
             self.new_template = str(value)
 
     @rx.event(background=True)
@@ -1420,6 +1434,9 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
                 return
             self.creating = True
             name, template = self.new_name, self.new_template
+            tell = template == TEMPLATE_TELL
+            if tell:  # cancelling the proposal leaves the usual starter menu
+                template = TEMPLATE_FAST_FOOD
             _tenant, tenant_id, email = await self._session()
             address = await self._profile_address()
         if tenant_id is None:
@@ -1455,7 +1472,9 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
             self.creating = False
             self.new_open = False
             self._show_detail(detail, load_form=True)
-            if template == TEMPLATE_FAST_FOOD:
+            if tell:
+                self._start_proposal(new=True)
+            elif template == TEMPLATE_FAST_FOOD:
                 # The optional step at creation: «¿Tienes tu menú en una foto o en tu
                 # página?», with «Ahora no» as the way past it — never a blocker.
                 self.import_phase = IMPORT_CHOOSE
@@ -1837,6 +1856,15 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         self.answer_open = -1
         self.answer_from_gaps = False
         self.answer_confirm_remove = False
+
+    @rx.event
+    def finish_answer(self) -> None:
+        """«Listo»: also the owner's check of a proposed answer (m-25414545)."""
+        done = self.open_answer.option_id
+        if done in self.review_answers:
+            self.review_answers = {k: v for k, v in self.review_answers.items() if k != done}
+            self.answers = with_review_notes(self.answers, self.review_answers)
+        self.close_answer_panel()
 
     @rx.event
     def set_answer_panel_open(self, value: bool) -> None:
@@ -2276,12 +2304,13 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         self._import_added = []
         self._import_currency = ""
         self._import_epoch = fresh_mark()
+        self._drop_proposal()
         if not self.import_adding:
             self._discard_staged()
 
     def _refresh_import(self) -> None:
         """The review re-read off the form: each preview is the answer's text after «Usar»."""
-        if self.import_phase != IMPORT_REVIEW:
+        if self.import_phase not in _PRODUCT_PHASES:
             return
         self.import_review = import_view(
             self._form(),
@@ -2296,6 +2325,10 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
             own_currency=self._import_currency,
             category_editing=self.import_category_editing,
         )
+        if self.import_phase == PRODUCTS and self.import_review.checked_line:
+            r = self.import_review  # nothing came ticked here
+            line = CHECKED.format(n=r.checked_count, total=len(r.new_products))
+            self.import_review = replace(r, checked_line=line)
 
     @rx.event
     def open_import(self) -> None:
@@ -2331,12 +2364,15 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
     def set_import_open(self, value: bool) -> None:
         """A tap outside or Escape. While reading or reviewing it is ignored — that work
         is lost only through the explicit «Cancelar» / «Volver a tus respuestas»."""
+        if self.proposing:
+            return
         if not value and self.import_phase not in (IMPORT_READING, IMPORT_REVIEW):
             self._drop_import()
 
     @rx.event
     def choose_import_source(self, source: str) -> None:
-        if self.import_phase == IMPORT_CHOOSE and source in (IMPORT_PHOTO, IMPORT_PAGE):
+        chooser = LIST if self.proposing else IMPORT_CHOOSE
+        if self.import_phase == chooser and source in (IMPORT_PHOTO, IMPORT_PAGE):
             self.import_phase = source
             self.import_url_error = ""
 
@@ -2345,10 +2381,10 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         """«Atrás» from a source → the chooser; «Probar otra foto» from a failure → the
         same source again."""
         if self.import_phase in (IMPORT_PHOTO, IMPORT_PAGE):
-            self.import_phase = IMPORT_CHOOSE
+            self.import_phase = LIST if self.proposing else IMPORT_CHOOSE
         elif self.import_phase in (IMPORT_FAILED_PHASE, IMPORT_EMPTY_PHASE):
             self.import_phase = IMPORT_PAGE if self.import_kind == "url" else IMPORT_PHOTO
-            self.import_error = ""
+            self.import_error = self.propose_failure = ""
 
     @rx.event
     def set_import_url(self, value: str) -> None:
@@ -2388,6 +2424,9 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         self._import_staged = path
         self._import_label = name
         self.import_kind = "pdf" if name.lower().endswith(".pdf") else "image"
+        if self.proposing:
+            self._propose_source = {"id": hashlib.sha256(data).hexdigest(), "name": name}
+            return WhatsAppMenuState.build_proposal()
         return WhatsAppMenuState.read_import_file()
 
     @rx.event(background=True)
@@ -2424,6 +2463,15 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
             if self.import_phase == IMPORT_PAGE and not url:
                 self.import_url_error = IMPORT_PAGE_NEEDS_LINK
                 return
+            proposing = self.proposing and self.import_phase == IMPORT_PAGE
+            if proposing and not self.suggest_busy:
+                self._discard_staged()
+                self.import_kind, self._import_label = "url", url
+                self._propose_source = {"id": url, "url": url}
+        if proposing:
+            if await self._run_proposal():
+                yield _focus(PROPOSE_HEADING_ID)
+            return
         if await self._run_import(lambda: ImportSource(url=url), IMPORT_PAGE):
             yield _focus_review()
 
@@ -2574,7 +2622,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
 
     @rx.event
     def toggle_import_product(self, index: int, checked: bool) -> None:
-        if self.import_phase != IMPORT_REVIEW or not isinstance(index, int):
+        if self.import_phase not in _PRODUCT_PHASES or not isinstance(index, int):
             return
         if 0 <= index < len(self._import_products):
             rows = [dict(p) for p in self._import_products]
@@ -2586,7 +2634,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
 
     @rx.event
     def edit_import_category(self, index: int) -> None:
-        if self.import_phase != IMPORT_REVIEW or not isinstance(index, int):
+        if self.import_phase not in _PRODUCT_PHASES or not isinstance(index, int):
             return
         if 0 <= index < len(self._import_products):
             self.import_category_editing = index
@@ -2639,7 +2687,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         """Nothing is written here: the category travels with the product and is
         created only by «Agregar los marcados a Tus productos». Empty = «Otros»."""
         index = self.import_category_editing
-        if self.import_phase != IMPORT_REVIEW or not 0 <= index < len(self._import_products):
+        if self.import_phase not in _PRODUCT_PHASES or not 0 <= index < len(self._import_products):
             return
         text = " ".join(self.import_category_text.split())
         if len(text) > NAME_MAX:
@@ -2656,7 +2704,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
     @rx.event
     def set_all_import_products(self, checked: bool) -> None:
         """«Marcar todos» / «Desmarcar todos» over the new products."""
-        if self.import_phase != IMPORT_REVIEW:
+        if self.import_phase not in _PRODUCT_PHASES:
             return
         new = {p.index for p in self.import_review.new_products}
         self._import_products = [
@@ -2671,7 +2719,7 @@ class WhatsAppMenuState(OrderFormUpgrade, rx.State):
         Through the catalog service (`tenant_session`); a name already in the catalog is
         not created and no price there is changed."""
         async with self:
-            if self.import_adding or self.import_phase != IMPORT_REVIEW:
+            if self.import_adding or self.import_phase not in _PRODUCT_PHASES:
                 return
             scope = self._scope_value()
             if scope is None:
