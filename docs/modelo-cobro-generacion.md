@@ -46,7 +46,7 @@ duplican y cuadruplican cada cupo (D15):
 |---|---:|---|---|
 | **Creaciones** | 30 | Imágenes, carruseles, plantillas, guiones y el presentador (5/9/13/25 creaciones para 5/10/15/30 s) | Al crear; se devuelve si la generación falla |
 | **Videos** | 4 | Cada video generado con Seedance (clip, avatar de Seedance, cada diapositiva animada de un carrusel), de 5 o 10 s | **Al aprobar**, que es cuando se encarga el video final en alta calidad |
-| **Vistas previas** | 20 | Cada versión en calidad baja de un video, para decidir antes de aprobar | Al crear; no se devuelve salvo que el proveedor no haya entregado nada |
+| **Vistas previas** | 20 | Cada versión en calidad baja de un video, para decidir antes de aprobar | Al crear; no se devuelve salvo que el proveedor no haya entregado nada, o que un Clip termine fallido (con los límites de D7) |
 
 **Por qué así, en tres frases.**
 
@@ -330,6 +330,12 @@ qué evidencia.
 
 - **Qué:** cada vista previa de Seedance cuenta 1 de 20 al crearse. No se devuelve, salvo que el
   proveedor no haya entregado nada.
+- **Excepción (2026-12-22, decidió Herwin, m-25389799):** si un Clip termina fallido, por cualquier
+  motivo, vuelven las vistas previas de sus escenas con personaje y de sus partes con IA, también
+  las que sí salieron: el dueño no recibió video. Nunca se devuelve un cobro de aprobación.
+- **Límites de la excepción (m-25389799):** un Clip que ya había entregado una versión conserva el
+  cobro de lo que entregó (solo vuelve la vista previa de un intento que falló sin entregar video),
+  y cancelar un video que está en la cola deja cobradas las vistas previas de las escenas.
 - **Quién:** fundador, 2026-10-24.
 - **Por qué hace falta:** D6 hace gratis probar desde el punto de vista del dueño; alguien tiene
   que poner el límite. Una vista previa sí le cuesta al equipo: USD 0,60 (5 s) a 1,12 (10 s)

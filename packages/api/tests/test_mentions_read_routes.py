@@ -16,6 +16,7 @@ from qualify_api.http import deps, mentions_routes
 from qualify_api.http.app import create_app
 from qualify_api.mentions.repository import MentionRecord
 from qualify_api.mentions.sentiment import MentionAnalysisSummary
+from qualify_api.sentiment.service import SentimentDisabled
 
 TENANT = UUID("11111111-1111-4111-8111-111111111111")
 USER = UUID("22222222-2222-4222-8222-222222222222")
@@ -149,3 +150,19 @@ def test_analyze_sentiment_runs_for_the_callers_tenant(monkeypatch: pytest.Monke
     assert response.status_code == 200
     assert response.json() == {"mentions_checked": 3, "new_results": 2, "skipped_empty": 1}
     assert harness.analyze_calls == [TENANT]
+
+
+def test_analyze_sentiment_without_a_provider_is_503(monkeypatch: pytest.MonkeyPatch) -> None:
+    harness = Harness(monkeypatch)
+
+    def disabled(*, tenant_id: UUID) -> MentionAnalysisSummary:
+        raise SentimentDisabled("no sentiment provider is configured")
+
+    harness.http.app.dependency_overrides[mentions_routes.get_analyze_mention_sentiment] = lambda: (
+        disabled
+    )
+
+    response = harness.http.post("/api/mentions/analyze-sentiment", headers=AUTH)
+
+    assert response.status_code == 503
+    assert response.json() == {"detail": "sentiment model unavailable"}

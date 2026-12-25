@@ -412,8 +412,9 @@ canal, con dos outboxes y dos workers `[arq §1.2, §1.3]`. Cortes de origen C1�
 >
 > **Límites anotados:** solo texto (fotos, stickers y botones siguen por cada canal); comprobar que
 > la cuenta conectada es la de la pantalla y que está sana sigue siendo trabajo de quien llama; los
-> envíos de texto no llevan clave de idempotencia (igual que antes); cerrar en WhatsApp no tiene la
-> comprobación de «te acaba de escribir» que sí tiene Instagram.
+> envíos de texto no llevan clave de idempotencia (igual que antes; la añadió después
+> m-25407367); cerrar en WhatsApp no tiene la comprobación de «te acaba de escribir» que sí tiene
+> Instagram.
 
 - **Tipo:** Issue · `Improvement` · **P2** · **M** · dueño `backend`
 - **Depende de:** m-25017843 · **Bloqueada por:** —
@@ -1152,7 +1153,8 @@ carga el script después de la hidratación; comprobado en producción en escrit
   promociones, ninguna de chat); cerrar, reabrir y asignar no la
   tienen en ninguno de los dos servicios.
 - Un envío en cola de una cuenta desconectada se reintenta cada 60 s sin límite.
-- Los envíos de texto no llevan clave de idempotencia, en ninguno de los dos canales.
+- ~~Los envíos de texto no llevan clave de idempotencia, en ninguno de los dos canales.~~ Resuelto
+  en m-25407367.
 - Cinco pruebas de navegador fallan en `origin/main` (Galería ×2, editor de partes ×2, la barra
   inferior del celular).
 - `TEXT_MUTED` (`gray-10`) no llega a 4,5:1, y `docs/design-system.md` §3 se contradice sobre ese gris.

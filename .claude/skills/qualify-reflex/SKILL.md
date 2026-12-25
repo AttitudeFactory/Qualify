@@ -81,6 +81,8 @@ off by default; `QUALIFY_CALENDAR_WORKER=embedded` makes the local app publish f
 - **Background events are not a queue.** A restart or deploy loses them, with no retry. Work that
   is paid, slow or must finish is a row in a Postgres queue with a worker.
 - **Backend-only vars** (leading underscore) for what the browser must not receive.
+- **A periodic refresh assigns only what changed.** Reflex resends every assigned field, equal or
+  not: compare first, as `_set_if_changed` does in `Qualify/planner_state.py`.
 
 ## Layers
 

@@ -70,8 +70,9 @@ from qualify_api.mentions.sentiment import (
     MentionAnalysisSummary,
     MentionSentimentService,
 )
+from qualify_api.sentiment import service as sentiment_service
 from qualify_api.sentiment.repository import AnalysisVersion
-from qualify_api.sentiment.service import ENABLED_ENV, SentimentDisabled, sentiment_enabled
+from qualify_api.sentiment.service import SentimentDisabled
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1034,7 +1035,7 @@ def summarize_mentions_for_tenant(
 def current_mention_analysis_version() -> AnalysisVersion:
     """The version this deployment analyzes mentions under today. Lazy import, cached,
     same posture `sentiment.composition.current_analysis_version` documents for the
-    identical reason (`qualify_models` lives in the `ml` group)."""
+    identical reason."""
     from qualify_models.sentiment import DETECTOR_VERSION, MODEL_ID  # noqa: PLC0415
 
     return AnalysisVersion(
@@ -1048,31 +1049,31 @@ def current_mention_analysis_version() -> AnalysisVersion:
 @cache
 def _production_mention_sentiment_service() -> MentionSentimentService:
     return MentionSentimentService(
-        repository=production_mentions_repository(), version=current_mention_analysis_version()
+        repository=production_mentions_repository(),
+        version=current_mention_analysis_version(),
+        provider=sentiment_service.configured_sentiment_provider(),
     )
 
 
 def analyze_pending_mentions(*, tenant_id: UUID) -> MentionAnalysisSummary:
     """The published seam for the manual sentiment trigger — mirrors
     `sentiment.composition.analyze_pending_comments`'s role for its own module."""
-    if not sentiment_enabled():  # m-24854340: before the version import loads the model lib
-        raise SentimentDisabled(f"{ENABLED_ENV} is off")
+    if sentiment_service.configured_sentiment_provider() is None:
+        raise SentimentDisabled("no sentiment provider is configured")
     return _production_mention_sentiment_service().analyze_pending_mentions(tenant_id=tenant_id)
 
 
 def analyze_mention_after_ingest(*, tenant_id: UUID, mention_id: UUID) -> None:
     """Analyze the mention the intake processor just stored (QUA-152). NEVER raises: the
     mention is already committed and its intake event must settle exactly as it would
-    without this call, so any failure — including the model being unavailable — is
-    logged (class name only) and left to the worker's sweep. Switched off
-    (`QUALIFY_SENTIMENT_ENABLED`, m-24854340) it does nothing: the mention stays pending."""
-    if not sentiment_enabled():
+    without this call, so any failure is logged (class name only) and left to the worker's
+    sweep. Without a sentiment provider it does nothing: the mention stays pending."""
+    if sentiment_service.configured_sentiment_provider() is None:
         _LOGGER.debug("mention sentiment after ingest skipped: mention=%s (disabled)", mention_id)
         return
     try:
-        _production_mention_sentiment_service().analyze_pending_mentions(
-            tenant_id=tenant_id, mention_id=mention_id
-        )
+        service = _production_mention_sentiment_service()
+        service.analyze_pending_mentions(tenant_id=tenant_id, mention_id=mention_id)
     except Exception as exc:  # noqa: BLE001 — sentiment must never fail an ingestion
         _LOGGER.warning(
             "mention sentiment after ingest skipped: mention=%s (%s)",
@@ -1093,7 +1094,7 @@ class SentimentSweepReport:
     new_results: int
     failed: int
     tenants_errored: int  # the pass raised for that tenant (model unavailable, DB error)
-    skipped: str = ""  # SWEEP_SKIPPED_DISABLED when sentiment is switched off (m-24854340)
+    skipped: str = ""  # SWEEP_SKIPPED_DISABLED without a sentiment provider
 
 
 SWEEP_SKIPPED_DISABLED = "disabled"
@@ -1102,19 +1103,19 @@ SWEEP_SKIPPED_DISABLED = "disabled"
 def sweep_pending_mention_sentiment() -> SentimentSweepReport:
     """One pass over every tenant with an Instagram connection (QUA-152): analyzes what is
     still pending (never-analyzed, or failed below the attempt limit). One tenant's error
-    never stops the others; nothing here raises. Switched off (`QUALIFY_SENTIMENT_ENABLED`,
-    m-24854340) it reads nothing and reports `skipped="disabled"`."""
-    if not sentiment_enabled():
+    never stops the others; nothing here raises. Without a sentiment provider it reads
+    nothing and reports `skipped="disabled"`."""
+    if sentiment_service.configured_sentiment_provider() is None:
         return SentimentSweepReport(
             tenants=0, new_results=0, failed=0, tenants_errored=0, skipped=SWEEP_SKIPPED_DISABLED
         )
     try:
+        service = _production_mention_sentiment_service()
         tenant_ids = instagram_tenant_ids()
     except Exception as exc:  # noqa: BLE001 — a sweep must never crash its worker
         _LOGGER.warning("mention sentiment sweep: tenant listing failed (%s)", type(exc).__name__)
         return SentimentSweepReport(tenants=0, new_results=0, failed=0, tenants_errored=1)
 
-    service = _production_mention_sentiment_service()
     new_results = failed = errored = 0
     for tenant_id in tenant_ids:
         try:

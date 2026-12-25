@@ -1,7 +1,7 @@
 # Épica — Rendimiento y entorno local
 
 **Meegle:** épica [m-25398447](https://project.larksuite.com/5h2wsx/story/detail/25398447) ·
-**Pedida por el fundador:** 2026-12-23 · **Historias:** 24
+**Pedida por el fundador:** 2026-12-23 · **Historias:** 27
 
 El estado de cada historia y sus criterios de aceptación viven en Meegle. Este documento fija
 el orden, los tickets y las dependencias.
@@ -11,8 +11,10 @@ el orden, los tickets y las dependencias.
 - **Entorno local.** Levantar la app en un computador gasta de más y, si nadie lo apaga,
   arranca el worker que publica de verdad.
 - **Producción.** La app corre en un solo proceso de Reflex sobre 2 vCPU y sus esperas
-  comparten un grupo de 6 hilos. Que falten hilos es una deducción: la latencia de producción
-  está sin medir. Por eso primero se mide y después se cambia.
+  comparten un grupo de 6 hilos. Se sospechaba que faltaban hilos. La
+  [medición con usuarios simulados](medicion-rendimiento-usuarios-simulados.md) lo descartó y
+  encontró otros dos problemas: las consultas por pieza y las pausas del servidor. La latencia
+  con uso real sigue sin medir.
 
 ## Orden, tickets y dependencias
 
@@ -39,20 +41,28 @@ el orden, los tickets y las dependencias.
 | RL-12 | [m-25398458](https://project.larksuite.com/5h2wsx/issue/detail/25398458) | Conexiones a la base por proceso | P2 | — |
 | RL-13 | [m-25398459](https://project.larksuite.com/5h2wsx/issue/detail/25398459) | Cuánto envía cada pantalla al navegador | P2 | — |
 | RL-14 | [m-25398457](https://project.larksuite.com/5h2wsx/issue/detail/25398457) | Ver las consultas lentas de producción | P1 | — |
-| RL-15 | [m-25398469](https://project.larksuite.com/5h2wsx/issue/detail/25398469) | Leer la semana de línea base y fijar objetivos | P1 | RL-11, RL-12, RL-13, RL-14 |
+| RL-15 | [m-25398469](https://project.larksuite.com/5h2wsx/issue/detail/25398469) | [Medir con usuarios simulados y fijar objetivos](medicion-rendimiento-usuarios-simulados.md) | P1 | RL-11, RL-12, RL-13, RL-14 |
 
 ### Etapa 3 — Con la línea base en la mano
 
 | Historia | Ticket | Qué entrega | Prioridad | Bloqueada por |
 |---|---|---|---|---|
-| RL-16 | [m-25398474](https://project.larksuite.com/5h2wsx/issue/detail/25398474) | Tamaño del grupo de hilos según la medición | P2 | RL-15 |
-| RL-17 | [m-25398485](https://project.larksuite.com/5h2wsx/issue/detail/25398485) | Hilos aparte para las llamadas a proveedores | P2 | RL-16 |
-| RL-18 | [m-25398475](https://project.larksuite.com/5h2wsx/issue/detail/25398475) | Tiempo máximo por consulta en la app web | P2 | RL-15 |
+| RL-16 | [m-25398474](https://project.larksuite.com/5h2wsx/issue/detail/25398474) | Tamaño del grupo de hilos según la medición. **Cerrada sin hacer:** los hilos no son el límite | P2 | — |
+| RL-17 | [m-25398485](https://project.larksuite.com/5h2wsx/issue/detail/25398485) | Hilos aparte para las llamadas a proveedores | P2 | — |
+| RL-18 | [m-25398475](https://project.larksuite.com/5h2wsx/issue/detail/25398475) | Tiempo máximo por consulta en la app web | P2 | — |
 | RL-19 | [m-25398461](https://project.larksuite.com/5h2wsx/issue/detail/25398461) | [Inventario de transacciones abiertas durante llamadas externas](inventario-transacciones-abiertas.md) | P2 | — |
-| RL-20 | [m-25398476](https://project.larksuite.com/5h2wsx/issue/detail/25398476) | Índice de mensajes recibidos, solo si EXPLAIN lo confirma | P2 | RL-15 |
-| RL-21 | [m-25398477](https://project.larksuite.com/5h2wsx/issue/detail/25398477) | Servir `/r2media` desde `api` y no desde Reflex | P2 | RL-08, RL-15 |
-| RL-22 | [m-25398481](https://project.larksuite.com/5h2wsx/issue/detail/25398481) | Crear pieza: revisar las 30 variables que se recalculan siempre | P2 | RL-15 |
-| RL-23 | [m-25398486](https://project.larksuite.com/5h2wsx/issue/detail/25398486) | Crear pieza: propuesta para partir `CreativeState` | P2 | RL-15, RL-22 |
+| RL-20 | [m-25398476](https://project.larksuite.com/5h2wsx/issue/detail/25398476) | Índice de mensajes recibidos, solo si EXPLAIN lo confirma | P2 | — |
+| RL-21 | [m-25398477](https://project.larksuite.com/5h2wsx/issue/detail/25398477) | Servir `/r2media` desde `api` y no desde Reflex | P2 | RL-08 |
+| RL-22 | [m-25398481](https://project.larksuite.com/5h2wsx/issue/detail/25398481) | Crear pieza: revisar las 30 variables que se recalculan siempre | P2 | — |
+| RL-23 | [m-25398486](https://project.larksuite.com/5h2wsx/issue/detail/25398486) | Crear pieza: propuesta para partir `CreativeState` | P2 | RL-22 |
+
+Salidas de la medición. Van antes que el resto de la etapa y en este orden:
+
+| Historia | Ticket | Qué entrega | Prioridad | Bloqueada por |
+|---|---|---|---|---|
+| RL-25 | [m-25408088](https://project.larksuite.com/5h2wsx/issue/detail/25408088) | Galería, Inicio y pendientes: leer las piezas en pocas consultas y no tres por pieza | P2 | — |
+| RL-26 | [m-25408094](https://project.larksuite.com/5h2wsx/issue/detail/25408094) | Encontrar qué pausa el servidor con cinco o más usuarios a la vez | P2 | — |
+| RL-27 | [m-25408095](https://project.larksuite.com/5h2wsx/issue/detail/25408095) | Por responder: chats que no abrieron en las pruebas simuladas | P2 | — |
 
 ### Etapa 4 — Al final
 
@@ -63,21 +73,19 @@ el orden, los tickets y las dependencias.
 ## Reglas para todas las historias
 
 - Una historia, un PR: primero la prueba que falla, después el cambio.
-- Durante la semana de línea base (RL-15) no se mergea ningún cambio de rendimiento de
-  producción: RL-08, RL-09, RL-10 y RL-16 a RL-22.
 - Se mide antes y después con los mismos datos y al menos 30 repeticiones. Se revierte si el
   p95 empeora más de 10 %.
 - Los hilos se prueban en un contenedor con `--cpus 2`, no directo en el computador.
 - En local, los workers corren siempre con `--tenant <uuid>`: publican de verdad.
 - Las pruebas locales no escriben ni borran archivos en R2.
-- RL-16, 17, 18, 20, 21 y 22 se hacen solo si los datos de RL-15 los justifican.
+- RL-17, 18, 20, 21 y 22 se hacen solo con un dato que los justifique. La medición de RL-15 no
+  cubrió proveedores, imágenes ni «Crear pieza»: ni los aprueba ni los descarta.
 
 ## Qué necesita al fundador
 
 | Historia | Qué |
 |---|---|
-| RL-14 | Una ventana: recrea Postgres en producción |
-| RL-15 y RL-20 | Permiso para leer datos de producción |
+| RL-20 | Permiso para ejecutar el EXPLAIN en producción |
 | RL-21 | Aprobación, si exige un paso manual en el servidor |
 | RL-23 | Firma del ADR antes de escribir código |
 

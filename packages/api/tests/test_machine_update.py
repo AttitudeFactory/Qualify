@@ -316,8 +316,8 @@ def test_now_from_a_worktree_updates_the_main_checkout_and_env(env) -> None:
     assert saved.read_text() == "anthropic==1.15.0\n" and str(saved) in result.stdout
 
 
-def test_ml_group_is_kept_when_torch_is_installed(env) -> None:
-    (env["site"] / "torch-2.14.1.dist-info").mkdir()
+def test_ml_group_is_kept_when_the_models_package_is_installed(env) -> None:
+    (env["site"] / "qualify_models-0.1.0.dist-info").mkdir()
     (env["stub"] / "outdated").touch()
     assert _run(env, "--now").returncode == 0
     assert all(c.endswith("--group ml") for c in _uv_calls(env))

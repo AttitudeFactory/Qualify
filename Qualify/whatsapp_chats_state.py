@@ -646,6 +646,10 @@ class WhatsAppChatsState(rx.State):
     _pick_session: int = mark_field()
     _pick_thread: str = ""
     _pick_request_key: str = ""
+    #: m-25407367: the request key of the «Enviar» in the box, and what it was minted for.
+    #: A retry after a failure reuses it, so it queues once.
+    _send_key: str = ""
+    _send_content: str = ""
     _pick_scope_for: str = ""
     _pick_brand: str = ""
     _pick_food: bool = False
@@ -873,6 +877,7 @@ class WhatsAppChatsState(rx.State):
     def _reset_composer(self) -> None:
         self.draft_text = ""
         self.button_1 = self.button_2 = self.button_3 = ""
+        self._send_key = self._send_content = ""
 
     def _render_conversation(self) -> None:
         zone = _zone(self._zone_name)
@@ -1396,17 +1401,25 @@ class WhatsAppChatsState(rx.State):
                 self._set_banner(self.compose_error, "warn")
                 return
             # m-25027374 (C2): taken in the same lock that checked it — two fast taps
-            # cannot both pass (a text send carries no idempotency key).
+            # cannot both pass.
             self.sending = True
             mode = self.compose_mode
             text = self.draft_text
             titles = [self.button_1, self.button_2, self.button_3]
+            # m-25407367: the same content in the same chat is the same intent.
+            sent_titles = [t.strip() for t in titles] if mode == COMPOSE_BUTTONS else []
+            content = repr((self.open_thread_id, mode, text.strip(), sent_titles))
+            if not self._send_key or content != self._send_content:
+                self._send_key, self._send_content = str(uuid4()), content
+            key = self._send_key
         gw = gateway()
 
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
             if mode == COMPOSE_BUTTONS:
-                return gw.send_buttons(tenant, connection, thread, user, text, titles)
-            return gw.send_text(tenant, connection, thread, user, text)
+                return gw.send_buttons(
+                    tenant, connection, thread, user, text, titles, request_key=key
+                )
+            return gw.send_text(tenant, connection, thread, user, text, request_key=key)
 
         async for event in self._send(call, clear_composer=True):
             yield event

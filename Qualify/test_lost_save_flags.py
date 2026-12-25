@@ -144,7 +144,6 @@ def test_save_progress_ignores_a_lost_flag_and_respects_a_live_one(monkeypatch, 
 
 
 def _busy_everywhere(page: _Page) -> None:
-    page.voice.analyzing, page.voice.analysis_stage = True, "transcribing"
     page.docs.brief_busy, page.docs.brief_stage, page.docs.brandboard_busy = True, "reading", True
     page.connect.analyzing = page.connect.suggesting_hashtags = True
     page.voice.cloning, page.wizard.detecting_fonts, page.avatar.working = True, True, True
@@ -154,8 +153,6 @@ def _busy_everywhere(page: _Page) -> None:
 
 def _all_busy(page: _Page) -> list[bool]:
     return [
-        page.voice.analyzing,
-        bool(page.voice.analysis_stage),
         page.docs.brief_busy,
         bool(page.docs.brief_stage),
         page.docs.brandboard_busy,

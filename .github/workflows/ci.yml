@@ -154,7 +154,7 @@ jobs:
         env:
           REFLEX_TELEMETRY_ENABLED: "false"
           # As the production image (deploy/Dockerfile): qualify_models is not a synced
-          # workspace member (it would pull the `ml` group), only its pure source is on the path.
+          # workspace member (the image installs no `ml` group), only its pure source is on the path.
           PYTHONPATH: packages/models/src
         run: uv run python .github/scripts/reflex_compile_check.py
 
@@ -173,7 +173,7 @@ jobs:
           echo "db_tests=$(cat db-tests.txt)" >> "$GITHUB_OUTPUT"
 
   # Offline unit tests: no Postgres/Redis, no vendors, no model weights. Default groups only
-  # (backend + crm + dev) — the `ml`/torch group is NEVER installed in CI.
+  # (backend + crm + dev) — the `ml` group is NEVER installed in CI.
   offline:
     name: offline-${{ matrix.shard }}
     needs: scope

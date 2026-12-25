@@ -58,6 +58,6 @@ business's Brand Kit and catalog into publishable pieces, with a human approving
 
 - `durable-findings`, `meegle-ticket`.
 - `qualify-measure` (preloaded) — when changing a prompt or a model that already has an eval
-  (`just eval-copy`, `eval-escenas`, `eval-voz`, `eval-documentos`).
+  (`just eval-copy`, `eval-escenas`, `eval-documentos`).
 - `canva:*` — Canva Connect work.
 - `frontend-design:frontend-design` — for template look and feel inside `packages/render`.

@@ -1,8 +1,4 @@
-"""Static guards on the production Dockerfiles: sentiment model, ffmpeg, layer layout.
-
-Text checks on purpose: importing `qualify_models.sentiment` would drag the `ml` tree into
-the default test run (R11(b)).
-"""
+"""Static guards on the production Dockerfiles: no local models, ffmpeg, layer layout."""
 
 from __future__ import annotations
 
@@ -16,24 +12,16 @@ DOCKERFILE = (REPO_ROOT / "deploy" / "Dockerfile").read_text()
 RENDER_DOCKERFILE = (REPO_ROOT / "packages" / "render" / "Dockerfile").read_text()
 
 
-def test_baked_sentiment_model_is_the_one_the_code_loads() -> None:
-    # The image pre-downloads SENTIMENT_MODEL_ID; the service loads MODEL_ID. If they drift,
-    # production silently downloads the other model on the first analysis (or cannot).
-    sentiment_py = (
-        REPO_ROOT / "packages" / "models" / "src" / "qualify_models" / "sentiment.py"
-    ).read_text()
-    model_id = re.search(r'^MODEL_ID = "([^"]+)"', sentiment_py, re.M)
-    baked = re.search(r"^ARG SENTIMENT_MODEL_ID=(\S+)$", DOCKERFILE, re.M)
-    assert model_id and baked
-    assert baked.group(1) == model_id.group(1)
+def test_image_installs_no_model_groups() -> None:
+    # m-24854498: Qualify runs no local model.
+    assert not re.search(r"--(only-)?group[ =](sentiment|ml)\b|--all-groups", DOCKERFILE)
 
 
-def test_image_installs_the_sentiment_runtime_on_every_sync() -> None:
-    # `SentimentService` refuses with SentimentModelUnavailable unless torch + transformers
-    # are importable; every `uv sync` must carry the group or a later one prunes it.
-    syncs = re.findall(r"uv sync --frozen[^\n]*", DOCKERFILE)
-    assert len(syncs) == 3
-    assert all("--group sentiment" in sync for sync in syncs)
+def test_lock_has_no_local_model_runtime() -> None:
+    lock = (REPO_ROOT / "uv.lock").read_text()
+    locked = set(re.findall(r'^name = "([^"]+)"$', lock, re.M))
+    assert "fastapi" in locked  # the pattern still matches the lock's format
+    assert not locked & {"torch", "torchvision", "transformers", "accelerate", "faster-whisper"}
 
 
 def _stage(name: str) -> str:
@@ -55,18 +43,17 @@ def _steps(dockerfile: str) -> list[str]:
     return [line for line in joined.splitlines() if re.match(r"(ADD|COPY|RUN)\b", line)]
 
 
-def test_app_image_ships_the_venv_and_weights_apart_from_our_code() -> None:
+def test_app_image_ships_the_venv_apart_from_our_code() -> None:
     # m-25381468: a single `COPY /app /app` stored 2.7 GB per release on the server, even for
     # a one-line change. The heavy layers come from the source-free stage, before any source.
     steps = _steps(_stage("app"))
     assert not any(re.search(r"^COPY --from=\S+ .*\s/app/?\s+/app/?$", step) for step in steps)
     assert not any(re.search(r"chown (-R|--recursive)\b.*\s/app\b", step) for step in steps)
-    heavy = [
-        next(i for i, step in enumerate(steps) if "--from=venv" in step and f"/app/{path} " in step)
-        for path in (".venv", ".cache")
-    ]
+    venv = next(
+        i for i, step in enumerate(steps) if "--from=venv" in step and "/app/.venv " in step
+    )
     code = [i for i, step in enumerate(steps) if step.startswith("COPY") and "--from" not in step]
-    assert max(heavy) < min(code)
+    assert venv < min(code)
     # The stage they come from must not see our sources, only the manifests. An allow-list:
     # `COPY . .` or `COPY packages/ …` would slip past a list of forbidden names.
     manifest = r"(pyproject\.toml|uv\.lock|packages/[\w-]+/(pyproject\.toml|README\.md))"

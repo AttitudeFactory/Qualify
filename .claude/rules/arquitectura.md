@@ -76,4 +76,12 @@ substantially changed code. Existing exceptions are debt: do not retrofit them, 
 - A model's text is sent or published only after a person approves it (ADR 21c). Enforce it in code
   with `HumanApproval` (`api/assisted/approval.py`), never in the prompt.
 - Keep slow or paid work out of the request path: enqueue a row and let a worker do it.
+- Give every client of another service an explicit timeout, Redis and R2 included: the defaults wait
+  up to minutes, or forever (`api/creative/queue_visibility.py` sets both Redis ones).
+- In an async route, run blocking I/O (Redis, R2, database) through `asyncio.to_thread`: one
+  synchronous call stops every other request of the process (`api/http/public_media_routes.py`).
+- Do not wait for another service with a transaction open. The exception is a lock or row held on
+  purpose, so that nothing is published twice (`api/planner/locks.py`) or for another reason listed in
+  `docs/inventario-transacciones-abiertas.md`: do not move those calls out. A new case writes its
+  reason beside the code, sets a timeout and is added there.
 - Protect an invariant («only X writes Y») with a static test beside the existing `test_*_sanctity.py`.

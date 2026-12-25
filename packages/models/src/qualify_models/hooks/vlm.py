@@ -1,9 +1,7 @@
 """The VLM half of hook extraction: one call per window, structured JSON out.
 
 This is the "different prompt, different output schema, same Provider seam" that
-`NOTES_fase0_agentive_layer.md:166` specifies. It does **not** reuse
-`qualify_models.vision.DEFAULT_PROMPT`: that prompt asks for a brand-listening prose
-description, which is the exact output this feature has no use for.
+`NOTES_fase0_agentive_layer.md:166` specifies.
 
 Failure policy: a model that returns something unparseable yields `parse_ok=False` and
 the raw text is kept verbatim. It never yields a guessed category. `HookType.UNKNOWN`

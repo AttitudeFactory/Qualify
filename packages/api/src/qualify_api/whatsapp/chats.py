@@ -1135,9 +1135,11 @@ class ChatService:
         body: TextSend | ImageSend | ButtonsSend,
         *,
         request_key: str | None = None,
+        requeue_failed: bool = False,
     ) -> UUID:
         """Queue a person's reply (see `send_prepared`); returns the outbox id. A
-        `request_key` already queued returns that row instead (one message per key)."""
+        `request_key` already queued returns that row instead (one message per key),
+        unless `requeue_failed` and the worker no longer retries that row."""
         require_acting_member(tenant_id)  # also in send_prepared; kept for the static guard
         return self.send_prepared(
             tenant_id,
@@ -1145,6 +1147,7 @@ class ChatService:
             user_id,
             lambda thread: PreparedSend(payload=build_send_payload(body, to=thread.wa_id)),
             request_key=request_key,
+            requeue_failed=requeue_failed,
         )
 
     def was_queued(self, tenant_id: UUID, request_key: str) -> bool:
@@ -1163,6 +1166,7 @@ class ChatService:
         prepare: Callable[[ThreadRef], PreparedSend],
         *,
         request_key: str | None = None,
+        requeue_failed: bool = False,
     ) -> UUID:
         """Queue a person's reply; returns the `whatsapp_outbox` id. Order matters: the
         window is checked and the body built (both may refuse) before anything is
@@ -1176,6 +1180,11 @@ class ChatService:
             # A double tap: the row already queued, before `prepare` runs again — no
             # second R2 copy, no second pause/resume. The enqueue's ON CONFLICT still
             # covers two taps racing past this read.
+            if requeue_failed:
+                # m-25407367: a `failed`/`dead` row is not retried by the worker; queue anew.
+                self._outbox.release_unsent_request_key(
+                    tenant_id=tenant_id, request_key=request_key
+                )
             existing = self._outbox.find_by_request_key(
                 tenant_id=tenant_id, request_key=request_key
             )

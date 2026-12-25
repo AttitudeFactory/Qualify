@@ -223,7 +223,7 @@ def test_an_assembly_that_fails_on_our_side_gives_every_scenes_vista_previa_back
     assert world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 0
 
 
-def test_the_owners_72_hours_out_keep_the_vista_previa_of_a_scene_that_was_made() -> None:
+def test_the_owners_72_hours_out_give_back_the_vista_previa_of_a_made_scene_too() -> None:
     world, clock, _ = _scene_world()
     made = _create(world, _clip(_item(start=0.0), _item(start=10.0)))
     first, second = made.scene_ids
@@ -236,8 +236,8 @@ def test_the_owners_72_hours_out_keep_the_vista_previa_of_a_scene_that_was_made(
     clock.now = AFTER + timedelta(hours=72)
     _run(world, made.clip_id)
     assert world.repo.drafts[made.clip_id].failure_reason == cs.SCENE_FAILED
-    # P2: only what the vendor never delivered comes back
-    assert world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 1
+    # m-25389799: the owner got no video — the made scene's comes back too
+    assert world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 0
 
 
 def test_scenes_and_ai_parts_together_stay_refused() -> None:
