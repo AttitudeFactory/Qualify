@@ -74,6 +74,13 @@ class AnalysisSummary:
     failed: int = 0
 
 
+def configured_sentiment_provider() -> SentimentProvider | None:
+    """Where a model is plugged in (m-24854496); `None` means sentiment is disabled.
+    The production seams ask this before building anything, so the disabled path never
+    imports `qualify_models`."""
+    return None
+
+
 class SentimentService:
     def __init__(
         self,

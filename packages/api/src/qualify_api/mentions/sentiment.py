@@ -109,10 +109,6 @@ class MentionSentimentService:
         self._version = version
         self._provider = provider
 
-    @property
-    def has_provider(self) -> bool:
-        return self._provider is not None
-
     def analyze_pending_mentions(
         self, *, tenant_id: UUID, mention_id: UUID | None = None, limit: int | None = None
     ) -> MentionAnalysisSummary:

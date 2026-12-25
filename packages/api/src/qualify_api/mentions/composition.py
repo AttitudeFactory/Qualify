@@ -70,7 +70,9 @@ from qualify_api.mentions.sentiment import (
     MentionAnalysisSummary,
     MentionSentimentService,
 )
+from qualify_api.sentiment import service as sentiment_service
 from qualify_api.sentiment.repository import AnalysisVersion
+from qualify_api.sentiment.service import SentimentDisabled
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -1046,15 +1048,18 @@ def current_mention_analysis_version() -> AnalysisVersion:
 
 @cache
 def _production_mention_sentiment_service() -> MentionSentimentService:
-    # No `provider` yet, so analysis is disabled; a model is plugged in here (m-24854496).
     return MentionSentimentService(
-        repository=production_mentions_repository(), version=current_mention_analysis_version()
+        repository=production_mentions_repository(),
+        version=current_mention_analysis_version(),
+        provider=sentiment_service.configured_sentiment_provider(),
     )
 
 
 def analyze_pending_mentions(*, tenant_id: UUID) -> MentionAnalysisSummary:
     """The published seam for the manual sentiment trigger — mirrors
     `sentiment.composition.analyze_pending_comments`'s role for its own module."""
+    if sentiment_service.configured_sentiment_provider() is None:
+        raise SentimentDisabled("no sentiment provider is configured")
     return _production_mention_sentiment_service().analyze_pending_mentions(tenant_id=tenant_id)
 
 
@@ -1063,13 +1068,11 @@ def analyze_mention_after_ingest(*, tenant_id: UUID, mention_id: UUID) -> None:
     mention is already committed and its intake event must settle exactly as it would
     without this call, so any failure is logged (class name only) and left to the worker's
     sweep. Without a sentiment provider it does nothing: the mention stays pending."""
+    if sentiment_service.configured_sentiment_provider() is None:
+        _LOGGER.debug("mention sentiment after ingest skipped: mention=%s (disabled)", mention_id)
+        return
     try:
         service = _production_mention_sentiment_service()
-        if not service.has_provider:
-            _LOGGER.debug(
-                "mention sentiment after ingest skipped: mention=%s (disabled)", mention_id
-            )
-            return
         service.analyze_pending_mentions(tenant_id=tenant_id, mention_id=mention_id)
     except Exception as exc:  # noqa: BLE001 — sentiment must never fail an ingestion
         _LOGGER.warning(
@@ -1102,12 +1105,12 @@ def sweep_pending_mention_sentiment() -> SentimentSweepReport:
     still pending (never-analyzed, or failed below the attempt limit). One tenant's error
     never stops the others; nothing here raises. Without a sentiment provider it reads
     nothing and reports `skipped="disabled"`."""
-    service = _production_mention_sentiment_service()
-    if not service.has_provider:
+    if sentiment_service.configured_sentiment_provider() is None:
         return SentimentSweepReport(
             tenants=0, new_results=0, failed=0, tenants_errored=0, skipped=SWEEP_SKIPPED_DISABLED
         )
     try:
+        service = _production_mention_sentiment_service()
         tenant_ids = instagram_tenant_ids()
     except Exception as exc:  # noqa: BLE001 — a sweep must never crash its worker
         _LOGGER.warning("mention sentiment sweep: tenant listing failed (%s)", type(exc).__name__)

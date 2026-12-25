@@ -4,7 +4,11 @@ analyzes or reads anything; commercial intent and the queries it opens run uncha
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import subprocess
+import sys
+import textwrap
 from uuid import UUID
 
 import pytest
@@ -131,3 +135,87 @@ def test_without_a_provider_the_worker_mention_sweep_logs_no_sweep_line(
     with caplog.at_level(logging.INFO, logger=webhook_worker.logger.name):
         asyncio.run(webhook_worker._sentiment_sweep())
     assert not [r for r in caplog.records if r.levelno >= logging.INFO]
+
+
+# A fresh interpreter, because this process has `qualify_models` on its path: the default
+# `uv sync` does not, so here any import of it is refused and recorded.
+_PROBE = textwrap.dedent(
+    """
+    import asyncio, json, logging, sys
+    from uuid import UUID
+
+    attempted = []
+
+    class Block:
+        def find_spec(self, name, path=None, target=None):
+            if name.split(".")[0] in ("qualify_models", "torch", "transformers"):
+                attempted.append(name)
+                raise ModuleNotFoundError(name)
+
+    sys.meta_path.insert(0, Block())
+
+    noisy = []
+
+    class Capture(logging.Handler):
+        def emit(self, record):
+            noisy.append(record.getMessage())
+
+    logging.getLogger().addHandler(Capture(logging.WARNING))
+
+    from qualify_api.comment_analysis import composition
+    from qualify_api.mentions import composition as mentions
+    from qualify_api.planner.locks import MemoryExecutionLock
+    from qualify_api.sentiment import composition as comments
+    from qualify_api.sentiment.service import SentimentDisabled
+    from qualify_api.webhooks import worker
+
+    composition._intent_pass = lambda _t, _c, _l: 0
+    composition._followups_pass = lambda _t, _c: 0
+    runner = composition.build_runner(lock=MemoryExecutionLock())
+    composition.production_runner = lambda: runner
+    t = UUID("e0000000-0000-4000-8000-0000000000d7")
+
+    def refused(call):
+        try:
+            call()
+        except SentimentDisabled:
+            return True
+        return False
+
+    after_sync = composition.analyze_after_sync(tenant_id=t, connection_id=t)
+    sweep = runner.sweep([(t, t)])
+    mentions.analyze_mention_after_ingest(tenant_id=t, mention_id=t)
+    mention_sweep = mentions.sweep_pending_mention_sentiment()
+    asyncio.run(worker._sentiment_sweep())
+    print(json.dumps({
+        "after_sync": after_sync.sentiment_skipped,
+        "sweep_errored": sweep.errored,
+        "mention_sweep": mention_sweep.skipped,
+        "comments_refused": refused(
+            lambda: comments.analyze_pending_comments(tenant_id=t, connection_id=t)
+        ),
+        "mentions_refused": refused(lambda: mentions.analyze_pending_mentions(tenant_id=t)),
+        "attempted": attempted,
+        "noisy": noisy,
+    }))
+    """
+)
+
+
+def test_without_a_provider_no_entry_point_needs_the_model_library() -> None:
+    result = subprocess.run(
+        [sys.executable, "-c", _PROBE], capture_output=True, text=True, timeout=120
+    )
+    assert result.returncode == 0, result.stderr
+    report = json.loads(result.stdout.splitlines()[-1])
+    # The runner's one warning per process saying sentiment is skipped; nothing else.
+    (warning,) = report.pop("noisy")
+    assert warning.startswith("comment_analysis.sentiment_unavailable error=SentimentDisabled")
+    assert report == {
+        "after_sync": SKIP_UNAVAILABLE,
+        "sweep_errored": 0,
+        "mention_sweep": mentions_composition.SWEEP_SKIPPED_DISABLED,
+        "comments_refused": True,
+        "mentions_refused": True,
+        "attempted": [],
+    }

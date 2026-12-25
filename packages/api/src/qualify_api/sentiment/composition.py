@@ -17,6 +17,7 @@ from uuid import UUID
 from qualify_shared.db.session import tenant_session
 
 from qualify_api.connections.models import SocialConnection
+from qualify_api.sentiment import service as sentiment_service
 from qualify_api.sentiment.repository import (
     DEFAULT_COMMENT_PAGE_SIZE,
     DEFAULT_REEL_PAGE_SIZE,
@@ -28,7 +29,7 @@ from qualify_api.sentiment.repository import (
     ReelListCursor,
     ReelSummary,
 )
-from qualify_api.sentiment.service import AnalysisSummary, SentimentService
+from qualify_api.sentiment.service import AnalysisSummary, SentimentDisabled, SentimentService
 
 
 @cache
@@ -87,7 +88,9 @@ def production_sentiment_service() -> SentimentService:
     talks to Meta). No `provider` yet, so analysis is disabled; a model is plugged in
     here (m-24854496)."""
     return SentimentService(
-        repository=PostgresSentimentRepository(), version=current_analysis_version()
+        repository=PostgresSentimentRepository(),
+        version=current_analysis_version(),
+        provider=sentiment_service.configured_sentiment_provider(),
     )
 
 
@@ -99,10 +102,10 @@ def analyze_pending_comments(
     `UnknownSentimentConnection` if the connection id is not visible to this tenant, and
     `SentimentDisabled` when no provider is configured, checked first so nothing reads
     the database."""
-    service = production_sentiment_service()
-    service.require_provider()
+    if sentiment_service.configured_sentiment_provider() is None:
+        raise SentimentDisabled("no sentiment provider is configured")
     _require_connection_visible(tenant_id=tenant_id, connection_id=connection_id)
-    return service.analyze_pending_comments(
+    return production_sentiment_service().analyze_pending_comments(
         tenant_id=tenant_id, connection_id=connection_id, limit=limit
     )
 

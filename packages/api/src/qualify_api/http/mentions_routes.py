@@ -43,6 +43,7 @@ from qualify_api.mentions.config import MentionsWebhookSettings
 from qualify_api.mentions.repository import MentionRecord
 from qualify_api.mentions.sentiment import MentionAnalysisSummary
 from qualify_api.mentions.signature import verify_signature
+from qualify_api.sentiment.service import SentimentDisabled
 from qualify_api.webhooks.envelope import MAX_BODY_BYTES
 from qualify_api.webhooks.receiver import RecordedDelivery
 
@@ -232,7 +233,10 @@ def analyze_mention_sentiment(
     mentions. Manual trigger, same product decision QUA-21 already made for comments —
     see `mentions/sentiment.py`'s module docstring. Idempotent by construction: a
     mention already analyzed under the current model version is never re-analyzed."""
-    summary = analyze(tenant_id=principal.tenant_id)
+    try:
+        summary = analyze(tenant_id=principal.tenant_id)
+    except SentimentDisabled:
+        raise HTTPException(status_code=503, detail="sentiment model unavailable") from None
     return AnalyzeMentionSentimentResponse(
         mentions_checked=summary.mentions_checked,
         new_results=summary.new_results,

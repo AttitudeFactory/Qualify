@@ -17,6 +17,7 @@ from qualify_shared.db.session import tenant_session
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.inbox.models import Message, Thread
 from qualify_api.sentiment import composition
+from qualify_api.sentiment import service as sentiment_service
 from qualify_api.sentiment.composition import UnknownSentimentConnection
 from qualify_api.sentiment.repository import AnalysisVersion, PostgresSentimentRepository
 from qualify_api.sentiment.service import SentimentService
@@ -43,6 +44,7 @@ class StubProvider:
 def _stub_production_service(monkeypatch: pytest.MonkeyPatch) -> None:
     """Real repository (real Postgres), stub provider: proves the wiring when a model is
     injected."""
+    monkeypatch.setattr(sentiment_service, "configured_sentiment_provider", StubProvider)
     monkeypatch.setattr(
         composition,
         "production_sentiment_service",

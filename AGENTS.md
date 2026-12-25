@@ -13,7 +13,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 ## Commands
 
 - `just dev` — docker compose up (Postgres 16, Redis 7) + `alembic upgrade head` + seed. The render service starts only with `just render-up`. `just down` stops the stack and keeps its data; `just reset` asks for confirmation and **drops the local volumes**.
-- `uv sync` — default groups are backend + crm + dev; **torch/`ml` is deliberately excluded**. Use `uv sync --group ml` only for `packages/models` work, and run its tests with `uv run --no-sync pytest packages/models/tests`.
+- `uv sync` — default groups are backend + crm + dev; there are no local models (m-24854498). Run the `packages/models` tests with `uv run --no-sync --with jiwer --with huggingface-hub pytest packages/models/tests`.
 - `uv run reflex run` — launch the CRM. Reflex loads `.env` only because `rxconfig.py` sets `env_file=".env"`; production overrides config via `REFLEX_<FIELD>` env vars.
 - Before pushing: `just ci-lint` and the tests of what you changed. `just ci-test` mirrors the CI offline suite, which the PR's CI runs; run it locally only to reproduce a CI failure, or before an `--admin` merge with missing checks. `just lint` / `just fmt` modify files.
 - `just test` — unit + db, offline; the db tests need the compose stack (`just up`). `just test-db` — only `db`-marked tests. `just test-fresh` — reset `qualify_test` first. Single test: `uv run pytest path/to/test_file.py::test_name`.
