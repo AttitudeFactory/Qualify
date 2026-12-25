@@ -260,6 +260,24 @@ def test_the_helper_alone_prepares_the_fixture_upright_and_vertical(tmp_path: Pa
     assert frame.params["turn"] == 90 and frame.params["at_s"] == 0.0
 
 
+def test_a_transparent_photo_stretch_still_drops_its_alpha(tmp_path: Path) -> None:
+    """Same bytes as before m-25414872, so `opening-frame-v1` stands."""
+    from PIL import Image
+    from qualify_creative.video.opening_frame import prepared_opening_frame
+
+    image = Image.new("RGBA", (90, 160), (0, 0, 0, 0))
+    image.paste((200, 40, 40, 255), (0, 80, 90, 160))
+    frames = []
+    for name, picture in (("alpha.png", image), ("plain.png", image.convert("RGB"))):
+        picture.save(tmp_path / name)
+        frames.append(
+            prepared_opening_frame(
+                tmp_path / name, key=OWN_PHOTO, start_s=0.0, end_s=3.0, kind="photo"
+            ).jpeg
+        )
+    assert frames[0] == frames[1]
+
+
 # ---------------------------------------------------------------------------
 # Criterion 3 — an own video never produces an `edit` request (D4)
 
