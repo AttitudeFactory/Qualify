@@ -217,6 +217,7 @@ class ThreadLike(Protocol):
     window: _Window
     awaiting_reply: bool
     payment_proof: bool
+    connection_active: bool
 
 
 class MessageLike(Protocol):
@@ -431,6 +432,8 @@ class ThreadRowVM:
     window_line_tone: str = "neutral"
     #: «Mandó un comprobante» while it waits for a person (m-25389784), as in the list.
     proof_label: str = ""
+    #: m-25407368: False while the chat's number is disconnected — nothing free-form goes out.
+    account_ok: bool = True
 
 
 EMPTY_THREAD = ThreadRowVM(
@@ -473,6 +476,8 @@ def build_thread_row(
     line, line_tone = window_line(
         thread.window.open, thread.window.closes_at, now, zone, closed_text=WINDOW_CLOSED_LINE
     )
+    if thread.window.open and not thread.connection_active:
+        line, line_tone = "", "neutral"  # never «Puedes escribirle» on a disconnected number
     mode_label, mode_tone = mode_pill(thread.automation_paused)
     agent_id = str(thread.assigned_agent_id) if thread.assigned_agent_id else ""
     agent = (agents or {}).get(agent_id) if agent_id else None
@@ -503,6 +508,7 @@ def build_thread_row(
             if thread.payment_proof and thread.awaiting_reply and thread.status != "closed"
             else ""
         ),
+        account_ok=thread.connection_active,
     )
 
 
@@ -654,11 +660,22 @@ def _unsent_lines() -> dict[str, str]:
     }
 
 
+#: m-25407368: the chat's number is disconnected.
+ACCOUNT_BLOCKED_NOTICE = "Este WhatsApp está desconectado. Vuelve a conectarlo para responder."
+ACCOUNT_DISCONNECTED_LABEL = (
+    "No se envió: la cuenta estaba desconectada y ya pasaron más de 24 horas desde su "
+    "último mensaje."
+)
+UNSENT_DISCONNECTED = "Sin enviar: la cuenta está desconectada"
+
+
 def failure_label(code: str | None) -> str:
     """The `error`-tone line under a failed bubble. Neither Meta's text nor its code reach
     the owner (the code stays in the outbox row and the logs)."""
     if code == "window_closed" or code in {"131047", "131026"}:
         return "No se entregó: pasaron más de 24 horas desde su último mensaje."
+    if code == "account_disconnected":
+        return ACCOUNT_DISCONNECTED_LABEL
     if code == "opted_out":
         return "No se entregó: esta persona pidió no recibir más promociones."
     lines = _unsent_lines()
@@ -834,9 +851,11 @@ def build_unsent_vm(
     now: datetime,
     zone: tzinfo,
     sent_media: Mapping[str, SentMedia] | None = None,
+    account_ok: bool = True,
 ) -> MessageVM:
-    """An outbox row shown as an outbound bubble: «Por enviar» while pending/sending, the
-    `error` tone with Meta's code once failed/dead. Its body previews like a sent one."""
+    """An outbox row shown as an outbound bubble: «Por enviar» while pending/sending
+    («Sin enviar…» while the number is disconnected), the `error` tone with Meta's code once
+    failed/dead. Its body previews like a sent one."""
     failed = item.status in {"failed", "dead"}
     tick = "failed" if failed else "queued"
     vm_id = unsent_vm_id(item.id)
@@ -845,6 +864,7 @@ def build_unsent_vm(
     preview_fields: dict[str, Any] = {}
     if preview is not None:
         text, preview_fields = preview
+    waiting = UNSENT_DISCONNECTED if not failed and not account_ok else ""
     return MessageVM(
         message_id=vm_id,
         is_outbound=True,
@@ -852,8 +872,8 @@ def build_unsent_vm(
         is_media_placeholder=False,
         time_label=bubble_clock(item.created_at, zone),
         tick=tick,
-        tick_label=_TICK_LABELS[tick],
-        error_label=failure_label(item.error_code) if failed else "",
+        tick_label=UNSENT_DISCONNECTED if waiting else _TICK_LABELS[tick],
+        error_label=failure_label(item.error_code) if failed else waiting,
         **preview_fields,
     )
 
@@ -911,6 +931,7 @@ def build_conversation(
     loading: Collection[str] = (),
     carts: Mapping[str, str] | None = None,
     sent_media: Mapping[str, SentMedia] | None = None,
+    account_ok: bool = True,
 ) -> list[MessageVM]:
     """Messages and not-yet-sent outbox rows, chronological (oldest first). `media` /
     `loading` decorate the inbound media messages (see `MediaResolution`); `sent_media`
@@ -929,7 +950,9 @@ def build_conversation(
         )
         keyed.append((instant, 0, vm))
     for item in unsent:
-        unsent_vm = build_unsent_vm(item, now=now, zone=zone, sent_media=sent_media)
+        unsent_vm = build_unsent_vm(
+            item, now=now, zone=zone, sent_media=sent_media, account_ok=account_ok
+        )
         keyed.append((item.created_at, 1, unsent_vm))
     keyed.sort(key=lambda entry: (entry[0], entry[1]))
     # m-25027371: the day separators of the shared thread («Hoy», «Ayer», «12 oct»).
@@ -1438,10 +1461,10 @@ def validate_compose(mode: str, text: str, titles: Sequence[str]) -> str:
     return validate_text(text)
 
 
-def composer_enabled(window_open: bool, has_thread: bool) -> bool:
-    """Free-form sends need the 24 h window open; outside it the composer gives way to
-    «Enviar un mensaje aprobado» (m-24848535)."""
-    return has_thread and window_open
+def composer_enabled(window_open: bool, has_thread: bool, account_ok: bool = True) -> bool:
+    """Free-form sends need the 24 h window open (outside it the composer gives way to
+    «Enviar un mensaje aprobado», m-24848535) and the number connected (m-25407368)."""
+    return has_thread and window_open and account_ok
 
 
 # ======================================================================================
@@ -2420,6 +2443,7 @@ PAYMENT_WINDOW_CLOSED = (
 PAYMENT_MARK_SILENT = "Marcar pagado sin avisar"
 PAYMENT_PAID_TOAST = "Listo: lo marcamos pagado y le avisamos a tu cliente."
 PAYMENT_PAID_SILENT_TOAST = "Listo: lo marcamos pagado. Avísale con un mensaje aprobado."
+PAYMENT_PAID_DISCONNECTED_TOAST = "Listo: lo marcamos pagado, sin avisarle a tu cliente."
 PAYMENT_CONFIRM_FAILED = "No pudimos marcar el pago. Inténtalo otra vez en un minuto."
 PAYMENT_ALREADY = "Este pago ya estaba marcado como recibido."
 PAYMENT_MESSAGE_EMPTY = "Escribe el mensaje para tu cliente."

@@ -194,6 +194,10 @@ _FAILURE_LABELS: dict[str, str] = {
     "auth_error": "No se envió: la conexión de la cuenta caducó. Pulsa «Volver a conectar».",
     "thread_missing": "No se envió: la conversación ya no existe.",
     "connection_missing": "No se envió: la cuenta ya no está conectada.",
+    "account_disconnected": (
+        "No se envió: la cuenta estaba desconectada y ya pasaron más de 24 horas desde su "
+        "último mensaje."
+    ),
     "send_ambiguous": (
         "Instagram no confirmó este envío a tiempo. Puede haber salido: revisa la "
         "conversación antes de reenviarlo."

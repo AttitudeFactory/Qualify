@@ -150,6 +150,15 @@ class WindowClosed(Exception):
         self.closes_at = closes_at
 
 
+class AccountDisconnected(Exception):
+    """A free-form reply was refused because the thread's connection is not `active`
+    (m-25407368): queueing it would leave it unsent until somebody reconnects. Checked
+    after the window, so a closed one still answers `WindowClosed`."""
+
+    def __init__(self) -> None:
+        super().__init__("whatsapp account is disconnected")
+
+
 # ======================================================================================
 # Send bodies (also the HTTP request body — one definition, discriminated by `type`)
 # ======================================================================================
@@ -247,6 +256,8 @@ class ThreadRef:
     wa_id: str
     status: str
     last_inbound_at: datetime | None
+    #: m-25407368: whether the thread's connection is `active`.
+    connection_active: bool = True
 
 
 @dataclass(frozen=True)
@@ -269,6 +280,7 @@ class ThreadRecord:
     awaiting_reply: bool = False
     # m-25389784: `inbox.awaiting.payment_proof_sql` — «Mandó un comprobante».
     payment_proof: bool = False
+    connection_active: bool = True
 
 
 @dataclass(frozen=True)
@@ -321,6 +333,7 @@ class ThreadSummary:
     # m-25017859: `ThreadRecord.awaiting_reply` — the rule the menu counter counts.
     awaiting_reply: bool = False
     payment_proof: bool = False
+    connection_active: bool = True
 
 
 def message_preview(text_value: str | None, media_kind: str | None) -> str:
@@ -355,6 +368,7 @@ def _summarize(record: ThreadRecord, now: datetime) -> ThreadSummary:
         window=WindowView(open=window.is_open, closes_at=window.closes_at),
         awaiting_reply=record.awaiting_reply,
         payment_proof=record.payment_proof,
+        connection_active=record.connection_active,
     )
 
 
@@ -425,11 +439,17 @@ class ChatRepository(Protocol):
 # NULL for an unparseable timestamp).
 _INSTANT = "COALESCE({m}.posted_at, {m}.ingested_at)"
 
+# Whether the thread's number can send now (`social_connections.status`, RLS-scoped).
+_CONNECTION_ACTIVE = """EXISTS (
+           SELECT 1 FROM social_connections c
+            WHERE c.id = {t}.connection_id AND c.status = 'active')"""
+
 _LIST_THREADS = """
 SELECT t.id, t.connection_id, t.external_thread_id AS wa_id, t.status, t.assigned_agent_id,
        t.last_message_at, t.last_inbound_at,
        s.automation_paused_at,
        {payment_proof} AS payment_proof,
+       {connection_active} AS connection_active,
        (SELECT n.author_username
           FROM messages n
          WHERE n.thread_id = t.id AND n.direction = 'inbound'
@@ -472,16 +492,18 @@ SELECT t.id, t.connection_id, t.external_thread_id AS wa_id, t.status, t.assigne
     # m-25017859: the ONE «Por responder» rule, as a column (judged at the database's
     # `now()`); like the other per-row subqueries, Postgres evaluates it after the LIMIT.
     awaiting=awaiting_reply_sql("t"),
+    connection_active=_CONNECTION_ACTIVE.format(t="t"),
     payment_proof=payment_proof_sql("s"),
     filters="{filters}",
 )
 
 _GET_THREAD = text(
     """
-    SELECT id, connection_id, external_thread_id AS wa_id, status, last_inbound_at
+    SELECT id, connection_id, external_thread_id AS wa_id, status, last_inbound_at,
+           {connection_active} AS connection_active
       FROM threads
      WHERE id = :thread_id AND channel = 'whatsapp'
-    """
+    """.format(connection_active=_CONNECTION_ACTIVE.format(t="threads"))
 )
 
 _LIST_MESSAGES = """
@@ -612,6 +634,7 @@ class PostgresChatRepository:
                 automation_paused_at=r.automation_paused_at,
                 awaiting_reply=bool(r.awaiting_reply),
                 payment_proof=bool(r.payment_proof),
+                connection_active=bool(r.connection_active),
             )
             for r in rows
         ]
@@ -627,6 +650,7 @@ class PostgresChatRepository:
             wa_id=row.wa_id,
             status=row.status,
             last_inbound_at=row.last_inbound_at,
+            connection_active=row.connection_active,
         )
 
     def list_messages(
@@ -768,6 +792,7 @@ class MemoryChatRepository:
         self.messages: list[MemoryMessage] = []
         self.states: dict[UUID, MemoryThreadState] = {}
         self.users: set[tuple[UUID, UUID]] = set()  # (tenant_id, user_id)
+        self.inactive_connections: set[UUID] = set()  # degraded / revoked numbers
 
     # --- seeding ---------------------------------------------------------------------
 
@@ -883,6 +908,7 @@ class MemoryChatRepository:
                 and state.paused_by_user_id is None
                 and (state.context.get("_handoff") or {}).get("reason") == PAYMENT_PROOF_REASON
             ),
+            connection_active=thread.connection_id not in self.inactive_connections,
         )
 
     def _snapshot(self, thread: MemoryThread, state: MemoryThreadState | None) -> ThreadSnapshot:
@@ -940,6 +966,7 @@ class MemoryChatRepository:
             wa_id=thread.wa_id,
             status=thread.status,
             last_inbound_at=thread.last_inbound_at,
+            connection_active=thread.connection_id not in self.inactive_connections,
         )
 
     def list_messages(
@@ -1169,9 +1196,9 @@ class ChatService:
         requeue_failed: bool = False,
     ) -> UUID:
         """Queue a person's reply; returns the `whatsapp_outbox` id. Order matters: the
-        window is checked and the body built (both may refuse) before anything is
-        written; then automation is paused, THEN the reply is queued — so the menu
-        engine cannot answer over a person whose message is already in the queue.
+        window and then the connection are checked and the body built (all may refuse)
+        before anything is written; then automation is paused, THEN the reply is queued — so
+        the menu engine cannot answer over a person whose message is already in the queue.
         S5 (m-24849192): first of all, the acting login's membership, fresh — so a
         removed seat neither pauses automation nor queues anything."""
         require_acting_member(tenant_id)
@@ -1195,6 +1222,8 @@ class ChatService:
         if not is_free_form_allowed(OUTBOX_KIND_REPLY, window):
             closed_at = thread.last_inbound_at + WINDOW if thread.last_inbound_at else None
             raise WindowClosed(closed_at)
+        if not thread.connection_active:
+            raise AccountDisconnected
         # m-24945888: `prepare` builds the body (and, for an attachment, copies its
         # bytes to R2) only once the window is known to be open — a refused send writes
         # nothing anywhere.
@@ -1318,6 +1347,7 @@ def production_chat_service() -> ChatService:
 
 
 __all__ = [
+    "AccountDisconnected",
     "ButtonsSend",
     "ChatRepository",
     "ChatService",

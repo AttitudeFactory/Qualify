@@ -54,6 +54,7 @@ from qualify_api.conversations.contracts import (
 from qualify_api.conversations.interactive import has_quick_replies, is_structured_template
 from qualify_api.conversations.outbox import (
     DEFAULT_BATCH,
+    ERROR_PRIVATE_REPLY_EXPIRED,
     KIND_PRIVATE_REPLY,
     MAX_ATTEMPTS,
     ClaimedOutboxItem,
@@ -66,7 +67,6 @@ from qualify_api.conversations.window import window_state
 logger = logging.getLogger("qualify_api.conversations.sender")
 
 ERROR_WINDOW_CLOSED: Final = "window_closed"
-ERROR_PRIVATE_REPLY_EXPIRED: Final = "private_reply_expired"
 ERROR_PRIVATE_REPLY_DISABLED: Final = "private_reply_disabled"
 #: m-24789472: a queued body with quick replies / a button template while its capability
 #: (`quick_replies` / `structured_templates`) is off in this deployment.

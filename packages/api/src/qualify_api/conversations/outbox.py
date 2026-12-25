@@ -37,6 +37,10 @@ the same `(tenant_id, request_key)` writes nothing, runs no `on_enqueued` and re
 id of the row already queued. A `failed`/`dead` row is not retried by the worker, so it first gives
 up its key (it stays as history) and the call queues a new row.
 
+**Disconnected accounts (m-25407368).** `claim` sends only for an `active` connection; a
+queued row of any other one waits until its deadline (24 h window, or a private reply's 7
+days) and is then `failed` (`account_disconnected` / `private_reply_expired`).
+
 No user text in logs: ids, statuses and codes only.
 """
 
@@ -62,6 +66,7 @@ from qualify_api.conversations.contracts import MEDIA_TYPE_STICKER, REPLY_MEDIA_
 from qualify_api.conversations.interactive import template_payload
 from qualify_api.conversations.models import OUTBOX_CHANNELS, OUTBOX_KINDS
 from qualify_api.tenancy.acting import require_acting_member
+from qualify_api.whatsapp.window import ERROR_ACCOUNT_DISCONNECTED, WINDOW
 
 logger = logging.getLogger("qualify_api.conversations.outbox")
 
@@ -72,6 +77,7 @@ BACKOFF_BASE_SECONDS: Final = 4
 STALE_AFTER: Final = timedelta(minutes=10)
 DEFAULT_BATCH: Final = 50
 ERROR_STALE_EXHAUSTED: Final = "stale_lock_attempts_exhausted"
+ERROR_PRIVATE_REPLY_EXPIRED: Final = "private_reply_expired"
 # `shape_version` of the outbound `messages` row `mark_sent` writes.
 OUTBOX_SHAPE_VERSION: Final = "conversation-outbox-1.0.0"
 
@@ -315,6 +321,35 @@ _CLAIM_DEAD_STALE = text(
     """
 )
 
+# m-25407368: `CLAIM_SQL` skips the rows of an account that is not `active`, so nothing would
+# ever look at their deadline. Once it passes the row is failed; before that it waits for the
+# account. A private reply goes by its own `reply_deadline`, anything else by the 24 h window
+# (no inbound later than `:closed_at`). A connection being erased is left alone: its rows are
+# about to be deleted and the purge fence (0106) rejects any write to them.
+_CLAIM_FAIL_DISCONNECTED = text(
+    """
+    UPDATE conversation_outbox AS o
+       SET status = 'failed', locked_at = NULL, locked_by = NULL,
+           error_code = CASE WHEN o.kind = :private_reply THEN :expired ELSE :disconnected END
+     WHERE (o.status = 'pending' OR (o.status = 'sending' AND o.locked_at < :stale))
+       AND EXISTS (
+           SELECT 1 FROM social_connections AS connection
+            WHERE connection.id = o.connection_id
+              AND connection.tenant_id = o.tenant_id
+              AND connection.status <> 'active'
+              AND connection.purge_started_at IS NULL)
+       AND CASE
+           WHEN o.kind = :private_reply
+               THEN o.reply_deadline IS NULL OR o.reply_deadline <= :now
+           ELSE NOT EXISTS (
+               SELECT 1 FROM threads AS thread
+                WHERE thread.id = o.thread_id
+                  AND thread.tenant_id = o.tenant_id
+                  AND thread.last_inbound_at > :closed_at)
+           END
+    """
+)
+
 # MATERIALIZED, for the reason measured in `whatsapp/outbox.py` (a `LIMIT 2` claim in the
 # `IN (subquery)` form returned 3 rows on Postgres 16).
 CLAIM_SQL = text(
@@ -474,6 +509,17 @@ class PostgresConversationOutboxRepository:
             session.execute(
                 _CLAIM_DEAD_STALE,
                 {"error": ERROR_STALE_EXHAUSTED, "stale": stale, "max": MAX_ATTEMPTS},
+            )
+            session.execute(
+                _CLAIM_FAIL_DISCONNECTED,
+                {
+                    "private_reply": KIND_PRIVATE_REPLY,
+                    "expired": ERROR_PRIVATE_REPLY_EXPIRED,
+                    "disconnected": ERROR_ACCOUNT_DISCONNECTED,
+                    "stale": stale,
+                    "now": now,
+                    "closed_at": now - WINDOW,
+                },
             )
             rows = session.execute(
                 CLAIM_SQL, {"now": now, "stale": stale, "limit": limit, "worker": worker_id}
@@ -892,6 +938,7 @@ __all__ = [
     "BACKOFF_BASE_SECONDS",
     "CLAIM_SQL",
     "DEFAULT_BATCH",
+    "ERROR_PRIVATE_REPLY_EXPIRED",
     "ERROR_STALE_EXHAUSTED",
     "KIND_PRIVATE_REPLY",
     "KIND_REPLY",
