@@ -13,6 +13,7 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from dataclasses import asdict
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
@@ -86,7 +87,8 @@ def main() -> int:
             row = {
                 "id": case["id"],
                 **score(case, proposal),
-                "warnings": list(proposal.warnings),
+                "warnings": [asdict(w) for w in proposal.warnings],
+                "source_steps": sorted(proposal.source_steps),
                 "definition": proposal.definition.model_dump(mode="json"),
                 "form": proposal.form_draft,
             }

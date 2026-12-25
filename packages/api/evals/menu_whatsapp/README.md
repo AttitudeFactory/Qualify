@@ -18,5 +18,6 @@ just eval-menu-whatsapp --env-file /ruta/al/.env --label base --cap-usd 1.00
 
 Gasta dinero real: se estiman USD 0,25–0,40 por corrida (11 llamadas). Antes de
 cada caso para si lo gastado más el presupuesto de una propuesta (USD 0,45) pasa el tope, y
-termina con error. **Todavía no se ha corrido.** Resultados en `results/`; el análisis va en `docs/modelos-generativos/pruebas.md`.
+termina con error. **La calidad sigue sin medirse:** la corrida del 2026-12-25 dio
+`AuthenticationError` en todos los casos (USD 0). Resultados en `results/`; el análisis va en `docs/modelos-generativos/pruebas.md`.
 No cubre fotos ni PDF: ahí el código no puede comprobar las citas.

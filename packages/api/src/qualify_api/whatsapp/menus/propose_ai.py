@@ -22,7 +22,7 @@ from __future__ import annotations
 import logging
 import re
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from itertools import pairwise
@@ -96,12 +96,15 @@ MAX_SENTENCE_CHARS: Final = 300
 MAX_FORM_QUESTIONS: Final = 12
 FIELDS_PER_SCREEN: Final = 5
 
-REASON_EMPTY: Final = "Cuéntanos cómo vendes, o sube una foto de tu lista de precios."
+REASON_EMPTY: Final = (
+    "Cuéntanos cómo vendes, sube una foto de tu lista de precios o pega el enlace de tu página."
+)
 REASON_LONG_DESCRIPTION: Final = (
     f"Tu descripción es muy larga. Resúmela en menos de {MAX_DESCRIPTION_CHARS} letras."
 )
 WARN_NOT_FOUND: Final = (
-    "No encontramos en lo que nos diste una parte de «{label}», así que no la pusimos. Revísala."
+    "No pudimos ubicar en lo que nos diste una frase para «{label}», así que no la pusimos. "
+    "Escríbela tú si hace falta."
 )
 WARN_LONG: Final = (
     "Lo que nos diste para «{label}» es muy largo o junta varios temas. Escribe tú esa respuesta."
@@ -110,7 +113,8 @@ WARN_NEXT: Final = (
     "Junto a lo que pusimos en «{label}» también dice: «{text}». Si es una condición, agrégala."
 )
 WARN_PAYMENTS: Final = (
-    "Quitamos de «{label}» una frase sobre pagos: las formas de pago salen de las que cargaste."
+    "Quitamos de «{label}» una frase sobre pagos. Tus formas de pago se cargan en "
+    "Ajustes de chats › Formas de pago."
 )
 WARN_PRIVATE: Final = (
     "Quitamos de «{label}» una frase que parecía solo para ti, como tus costos o tu proveedor. "
@@ -127,10 +131,17 @@ WARN_FORM: Final = (
     "Revisa «{label}» en tu formulario: quitamos o cambiamos lo que pedía datos delicados o de "
     "pago, no cabía o no estaba en lo que nos diste."
 )
+WARN_FORM_UNNAMED: Final = "Quitamos una pregunta de tu formulario. Revisa si te falta alguna."
+WARN_FORM_DEFAULT: Final = (
+    "No pudimos armar las preguntas de tu pedido, así que pusimos las de siempre. "
+    "Cámbialas si te falta algo."
+)
+#: One per screen: `MAX_FORM_QUESTIONS` / `FIELDS_PER_SCREEN`, rounded up.
+SCREEN_TITLES: Final = ("Hacer pedido", "Tus datos", "Para terminar")
 
 #: role → (step id, option id, label). `person` closes every menu.
 _SPECIAL: Final[dict[str, tuple[str, str, str]]] = {
-    "order": ("productos", "ver_menu", "Ver y pedir"),
+    "order": ("productos", "ver_menu", "Productos y pedidos"),
     "hours": ("horario", "horario", "Horario"),
     "delivery": ("domicilio", "domicilio", "Entregas"),
     "location": ("ubicacion", "ubicacion", "Dónde estamos"),
@@ -138,6 +149,7 @@ _SPECIAL: Final[dict[str, tuple[str, str, str]]] = {
     "reservations": ("reservas", "reservas", "Reservas"),
     "person": ("persona", "persona", "Hablar con alguien"),
 }
+_FOOD_ORDER_LABEL: Final = "Ver menú y pedir"
 ROLES: Final = (*_SPECIAL, "info", "handoff")
 _FREE_LABEL: Final = "Más información"
 #: The buttons of `info` and `handoff`: neutral, so none can promise anything.
@@ -154,7 +166,7 @@ _TOPICS: Final = (
     "Destinos",
     "Cuidados",
     "Pedidos especiales",
-    "Ventas por mayor",
+    "Ventas al por mayor",
 )
 
 #: role → what the owner may not have said → the sentence that asks them for it.
@@ -171,6 +183,7 @@ _GAPS: Final[dict[str, dict[str, str]]] = {
     "location": {"address": "Estamos en [dirección y barrio]."},
     "reservations": {"reply_time": "Te confirmamos en [cuánto tardas en responder]."},
 }
+_HOURS_GAP: Final = "Abrimos de [qué días], de [hora de abrir] a [hora de cerrar]."
 RESERVATIONS_NEUTRAL_TEXT: Final = (
     "Para reservar, escríbenos el día y la hora que prefieres. Te confirmamos en "
     "[cuánto tardas en responder]."
@@ -246,6 +259,14 @@ SYSTEM_PROMPT: Final = (
 
 
 @dataclass(frozen=True)
+class ProposalWarning:
+    """What the owner must check, on the step it is about."""
+
+    node_id: str | None  # None: the form, or the proposal in general
+    text: str
+
+
+@dataclass(frozen=True)
 class MenuProposal:
     """What the owner reviews. The form is NOT connected to the menu: when the owner
     chooses it, `order_form_upgrade.upgrade` does that."""
@@ -255,7 +276,8 @@ class MenuProposal:
     products: tuple[FoundProduct, ...]
     quotes: dict[str, tuple[str, ...]]  # step id → the source sentences it publishes
     gaps: tuple[Gap, ...]
-    warnings: tuple[str, ...]
+    warnings: tuple[ProposalWarning, ...]
+    source_steps: frozenset[str]  # steps with text from the page, photo or PDF
     model_id: str
     input_tokens: int
     output_tokens: int
@@ -473,7 +495,8 @@ class _Build:
     facts: StarterFacts
     description: str
     document: SourceDocument | None
-    warnings: list[str] = field(default_factory=list)
+    warnings: list[ProposalWarning] = field(default_factory=list)
+    source_steps: set[str] = field(default_factory=set)
     quotes: dict[str, tuple[str, ...]] = field(default_factory=dict)
     said: list[str] = field(init=False)  # the owner's sentences
     read: list[str] = field(init=False)  # the page's
@@ -484,11 +507,15 @@ class _Build:
         if self.document and WARN_TRUNCATED in self.document.warnings:
             self.read = self.read[:-1]  # it may be cut before its «no»
 
-    def warn(self, text: str) -> None:
-        if text not in self.warnings:
-            self.warnings.append(text)
+    def warn(self, text: str, node_id: str | None = None) -> None:
+        warning = ProposalWarning(node_id, text)
+        if warning not in self.warnings:
+            self.warnings.append(warning)
 
-    def find(self, quotes: object, label: str) -> list[str]:
+    def warn_question(self, label: str) -> None:
+        self.warn(WARN_FORM.format(label=label) if label else WARN_FORM_UNNAMED)
+
+    def find(self, quotes: object, node_id: str, label: str) -> list[str]:
         """The source sentences behind an answer's quotes, each once, in the source's order."""
         out: list[str] = []
         picture = self.document is not None and self.document.text is None
@@ -500,12 +527,12 @@ class _Build:
                 if picture and 3 <= len(_fold(quote)) and len(quote) <= EVIDENCE_MAX:
                     found = [quote]
             if not found:
-                self.warn(WARN_NOT_FOUND.format(label=label))
+                self.warn(WARN_NOT_FOUND.format(label=label), node_id)
             out += [s for s in found or () if s not in out]
         source = [*self.said, *self.read, *out]
         return sorted(out, key=source.index)
 
-    def keep(self, found: list[str], label: str, uses: Counter[str]) -> list[str]:
+    def keep(self, found: list[str], node_id: str, label: str, uses: Counter[str]) -> list[str]:
         """The ones that may go out; the owner reads why each other one did not."""
         out: list[str] = []
         for sentence in found:
@@ -524,12 +551,10 @@ class _Build:
             else:
                 out.append(sentence)
                 continue
-            self.warn(why.format(label=label))
+            self.warn(why.format(label=label), node_id)
         for sentence, after in (*pairwise(self.said), *pairwise(self.read)):
             if sentence in out and after not in out and _LIMIT_RE.search(_fold(after)):
-                self.warn(WARN_NEXT.format(label=label, text=_line(after, 160)))
-        if any(sentence not in self.said for sentence in out):
-            self.warn(WARN_FROM_SOURCE.format(label=label))
+                self.warn(WARN_NEXT.format(label=label, text=_line(after, 160)), node_id)
         return out
 
 
@@ -560,7 +585,7 @@ def _pick_answers(build: _Build, raw: object) -> list[dict[str, Any]]:
     return [*picked, {"role": "person"}]
 
 
-def _places(picked: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
+def _places(picked: list[dict[str, Any]], food: bool) -> list[tuple[str, str, str]]:
     """Each answer's step id, option id and label; a repeated free label becomes the neutral
     one, numbered."""
     out: list[tuple[str, str, str]] = []
@@ -568,7 +593,10 @@ def _places(picked: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
     free = plain = 0
     for answer in picked:
         if answer["role"] in _SPECIAL:
-            out.append(_SPECIAL[answer["role"]])
+            step, option, label = _SPECIAL[answer["role"]]
+            if food and answer["role"] == "order":
+                label = _FOOD_ORDER_LABEL
+            out.append((step, option, label))
             continue
         free += 1
         label = answer.get("label")
@@ -578,6 +606,13 @@ def _places(picked: list[dict[str, Any]]) -> list[tuple[str, str, str]]:
         taken.add(label)
         out.append((f"respuesta_{free}", f"respuesta_{free}", label))
     return out
+
+
+def _gap_text(role: str, keys: Iterable[Any]) -> str:
+    """The sentences that ask the owner for what is missing."""
+    wanted = [*keys]
+    texts = [text for key, text in _GAPS.get(role, {}).items() if key in wanted]
+    return _HOURS_GAP if role == "hours" and len(texts) == 2 else " ".join(texts)
 
 
 def _menu(build: _Build, plan: dict[str, Any]) -> tuple[MenuDefinition, bool]:
@@ -597,13 +632,13 @@ def _menu(build: _Build, plan: dict[str, Any]) -> tuple[MenuDefinition, bool]:
     }
     if _clean(facts.address):
         fixed["location"] = _location(facts)
-    alone = {role: " ".join(gaps.values()) for role, gaps in _GAPS.items()} | {
+    alone = {role: _gap_text(role, gaps) for role, gaps in _GAPS.items()} | {
         "location": _location(facts),
         "reservations": RESERVATIONS_TEXT if food else RESERVATIONS_NEUTRAL_TEXT,
     }
-    places = _places(picked)
+    places = _places(picked, food)
     found = {
-        node_id: build.find(raw.get("quotes"), label)
+        node_id: build.find(raw.get("quotes"), node_id, label)
         for raw, (node_id, _option, label) in zip(picked, places, strict=True)
         if raw["role"] != "order" and raw["role"] not in fixed
     }
@@ -613,19 +648,21 @@ def _menu(build: _Build, plan: dict[str, Any]) -> tuple[MenuDefinition, bool]:
         role = raw["role"]
         text = fixed.get(role, "")
         if node_id in found:
-            sentences = build.keep(found[node_id], label, uses)
-            asked = _list(raw.get("missing"))
+            sentences = build.keep(found[node_id], node_id, label, uses)
             parts = [_publish(s) for s in sentences]
-            if parts:
-                parts += [t for key, t in _GAPS.get(role, {}).items() if key in asked]
+            if parts and (gap := _gap_text(role, _list(raw.get("missing")))):
+                parts.append(gap)
             text = " ".join(parts)
             if len(text) > BODY_MAX_LEN:  # never cut: the end may be the condition
-                build.warn(WARN_LONG.format(label=label))
+                build.warn(WARN_LONG.format(label=label), node_id)
                 text = ""
             if text:
                 build.quotes[node_id] = tuple(sentences)
+                if any(sentence not in build.said for sentence in sentences):
+                    build.source_steps.add(node_id)
+                    build.warn(WARN_FROM_SOURCE.format(label=label), node_id)
             elif role not in _GAPS and not raw.get("quotes"):
-                build.warn(WARN_NOT_FOUND.format(label=label))
+                build.warn(WARN_NOT_FOUND.format(label=label), node_id)
         answers.append({"id": option_id, "label": label, "next": node_id})
         text = text or alone.get(role, FREE_GAP_TEXT)
         if role in ("reservations", "handoff", "person"):
@@ -664,7 +701,7 @@ def _question(build: _Build, item: dict[str, Any], kind: str) -> dict[str, Any] 
         or sum(bool(_ONLY_METHODS_RE.search(t)) for t in texts[1:]) > 1
         or (claims and not _phrase(label, words))
     ):
-        build.warn(WARN_FORM.format(label=asked or "una pregunta"))
+        build.warn_question(asked)
         return None
     entry = {
         "kind": kind,
@@ -676,7 +713,7 @@ def _question(build: _Build, item: dict[str, Any], kind: str) -> dict[str, Any] 
         real = {_fold(o): o for o in found if o and len(o) <= MAX_OPTION_TITLE_CHARS}
         kept = list(real.values())[:MAX_OPTIONS]
         if len(kept) < max(len(options), 2):
-            build.warn(WARN_FORM.format(label=label))
+            build.warn_question(label)
         if len(kept) >= 2:
             entry["options"] = kept
         else:  # nothing to choose from: the customer writes it
@@ -694,8 +731,7 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
         known = isinstance(kind, str) and kind in _KINDS
         repeated = kind in list(_FIXED_KEYS) and any(f["kind"] == kind for f in fields)
         if not known or repeated:
-            label = _line(item.get("label"), 80) or "una pregunta"
-            build.warn(WARN_FORM.format(label=label))
+            build.warn_question(_line(item.get("label"), 80))
         elif entry := _question(build, item, str(kind)):
             fields.append(entry)
     standard = {"product": "Producto", "quantity": "Cantidad"}
@@ -708,12 +744,12 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
     ]
     usable = [*first, *(f for f in fields if f["kind"] not in standard)]
     for entry in usable[MAX_FORM_QUESTIONS:]:
-        build.warn(WARN_FORM.format(label=entry["label"]))
+        build.warn_question(entry["label"])
     usable = usable[:MAX_FORM_QUESTIONS]
     draft = {
         "screens": [
             {
-                "title": "Tus datos" if start else "Hacer pedido",
+                "title": SCREEN_TITLES[start // FIELDS_PER_SCREEN],
                 "fields": usable[start : start + FIELDS_PER_SCREEN],
             }
             for start in range(0, len(usable), FIELDS_PER_SCREEN)
@@ -724,7 +760,7 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
             raise FlowSpecError("no_fields")
         build_spec(draft)
     except FlowSpecError:
-        build.warn(WARN_FORM.format(label="las preguntas de siempre"))
+        build.warn(WARN_FORM_DEFAULT)
         return draft_from_spec(load_default_spec().to_dict())
     return draft
 
@@ -772,7 +808,8 @@ def propose_menu(
     if document is not None:
         verified = verify_answer({"products": _list(plan.get("products"))}, document)
         products = verified.products
-        build.warnings.extend(_warnings(document, verified))
+        for text in _warnings(document, verified):
+            build.warn(text)
     definition, orders = _menu(build, plan)
     form = _form(build, plan.get("form")) if orders else None
     gaps = definition_gaps(definition, payments_offered=bool(facts.payment_methods))
@@ -797,6 +834,7 @@ def propose_menu(
         quotes=build.quotes,
         gaps=tuple(gaps),
         warnings=tuple(build.warnings),
+        source_steps=frozenset(build.source_steps),
         model_id=stats.model_id,
         input_tokens=stats.input_tokens,
         output_tokens=stats.output_tokens,

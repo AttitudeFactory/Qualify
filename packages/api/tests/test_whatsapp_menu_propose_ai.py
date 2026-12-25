@@ -129,6 +129,13 @@ def _text(proposal: MenuProposal, node_id: str) -> str:
     return getattr(node, "body", "") or getattr(node, "message", "")
 
 
+def _warned(proposal: MenuProposal) -> tuple[str, ...]:
+    """The warnings' texts; each one is about a step of the menu, or about none."""
+    steps = {w.node_id for w in proposal.warnings} | proposal.source_steps
+    assert steps <= {None, *proposal.definition.nodes}
+    return tuple(w.text for w in proposal.warnings)
+
+
 def _labels(proposal: MenuProposal) -> list[str]:
     nodes = proposal.definition.nodes
     out = [o.label for o in nodes["inicio"].options]  # type: ignore[union-attr]
@@ -171,7 +178,7 @@ def test_a_clothes_shop_gets_its_menu_and_its_form() -> None:
     assert {g.node_id for g in proposal.gaps} == {"domicilio", "pagos"}
     assert proposal.quotes["horario"][1] == "Los domingos no abrimos."
     after = propose_ai.WARN_NEXT.format(label="Cambios", text="Los domingos no abrimos.")
-    assert proposal.warnings == (after,) and proposal.products == ()
+    assert _warned(proposal) == (after,) and proposal.products == ()
     assert proposal.form_draft is not None
     fields = proposal.form_draft["screens"][0]["fields"]
     assert [f["kind"] for f in fields] == ["product", "quantity", "choice"]
@@ -204,9 +211,20 @@ def test_a_business_without_orders_has_no_order_steps_and_no_form() -> None:
     assert _text(proposal, "reservas") == "Hago uñas con cita."
 
 
-def test_food_keeps_the_food_wording() -> None:
+def test_the_order_wording_depends_on_food() -> None:
     proposal = _propose(_plan(_answer("order"), food=True))
     assert "sin cebolla" in _text(proposal, "agregado")
+    assert _labels(proposal)[0] == "Ver menú y pedir"
+    assert _labels(_propose(_plan(_answer("order"))))[0] == "Productos y pedidos"
+
+
+def test_hours_ask_for_days_and_times_in_one_sentence() -> None:
+    def hours(*missing: str) -> str:
+        plan = _plan(_answer("hours", "Vendo ropa", missing=missing))
+        return _text(_propose(plan, "Vendo ropa."), "horario")
+
+    assert hours("days", "times") == f"Vendo ropa. {propose_ai._HOURS_GAP}"
+    assert hours("days") == "Vendo ropa. Abrimos de [qué días]."
 
 
 def test_an_empty_or_broken_plan_is_a_menu_full_of_gaps() -> None:
@@ -234,10 +252,12 @@ def test_an_empty_or_broken_plan_is_a_menu_full_of_gaps() -> None:
 )
 def test_words_the_owner_did_not_write_are_never_published(quote: str) -> None:
     proposal = _propose(_plan(_answer("hours", quote, text=quote), _answer("info", quote)))
-    assert _text(proposal, "horario") == " ".join(propose_ai._GAPS["hours"].values())
+    assert _text(proposal, "horario") == (
+        "Abrimos de [qué días], de [hora de abrir] a [hora de cerrar]."
+    )
     assert _text(proposal, "respuesta_1") == propose_ai.FREE_GAP_TEXT
     assert proposal.quotes == {}
-    assert any("«Horario»" in w for w in proposal.warnings)
+    assert any("«Horario»" in w for w in _warned(proposal))
 
 
 @pytest.mark.parametrize(
@@ -280,7 +300,7 @@ def test_a_clipped_quote_publishes_its_whole_sentence(
 def test_the_hour_ends_its_sentence(hours: str, rest: str) -> None:
     proposal = _propose(_plan(_answer("hours", "Abro de 8")), f"Vendo blusas. {hours} {rest}")
     assert _text(proposal, "horario") == hours
-    assert proposal.warnings == ()
+    assert _warned(proposal) == ()
 
 
 @pytest.mark.parametrize(
@@ -336,7 +356,7 @@ def test_sentences_go_out_in_the_order_of_the_source() -> None:
 def test_private_remarks_stay_out(sentence: str) -> None:
     proposal = _propose(_plan(_answer("info", sentence)), f"Hola. {sentence}")
     assert _text(proposal, "respuesta_1") == propose_ai.FREE_GAP_TEXT
-    assert propose_ai.WARN_PRIVATE.format(label="Más información") in proposal.warnings
+    assert propose_ai.WARN_PRIVATE.format(label="Más información") in _warned(proposal)
 
 
 @pytest.mark.parametrize(
@@ -344,7 +364,7 @@ def test_private_remarks_stay_out(sentence: str) -> None:
 )
 def test_what_the_business_does_is_not_private(sentence: str) -> None:
     proposal = _propose(_plan(_answer("info", sentence)), sentence)
-    assert _text(proposal, "respuesta_1") == sentence and proposal.warnings == ()
+    assert _text(proposal, "respuesta_1") == sentence and _warned(proposal) == ()
 
 
 def test_one_sentence_for_two_answers_is_no_answer() -> None:
@@ -356,17 +376,17 @@ def test_one_sentence_for_two_answers_is_no_answer() -> None:
     assert {g.node_id for g in proposal.gaps} == {"horario", "domicilio"}
     assert "8" not in _text(proposal, "horario") + _text(proposal, "domicilio")
     for label in ("Horario", "Entregas"):
-        assert propose_ai.WARN_LONG.format(label=label) in proposal.warnings
+        assert propose_ai.WARN_LONG.format(label=label) in _warned(proposal)
 
 
 def test_a_condition_in_the_next_sentence_is_shown_to_the_owner() -> None:
     source = "Hacemos envíos. A Cali no llegamos."
     proposal = _propose(_plan(_answer("delivery", "Hacemos envíos")), source)
-    assert proposal.warnings == (
+    assert _warned(proposal) == (
         propose_ai.WARN_NEXT.format(label="Entregas", text="A Cali no llegamos."),
     )
     both = _plan(_answer("delivery", "Hacemos envíos", "A Cali no llegamos"))
-    assert _propose(both, source).warnings == ()
+    assert _warned(_propose(both, source)) == ()
 
 
 def test_the_known_city_backs_nothing() -> None:
@@ -387,14 +407,21 @@ def test_the_known_city_backs_nothing() -> None:
 def test_an_ambiguous_quote_is_left_out(source: str, quote: str) -> None:
     proposal = _propose(_plan(_answer("delivery", quote)), source)
     assert "domicilio" in {g.node_id for g in proposal.gaps}
-    assert propose_ai.WARN_NOT_FOUND.format(label="Entregas") in proposal.warnings
+    assert propose_ai.WARN_NOT_FOUND.format(label="Entregas") in _warned(proposal)
 
 
 def test_a_sentence_too_long_is_never_cut() -> None:
     source = "Envíos a " + "Bello y " * 200 + "Itagüí, salvo los lunes."
     proposal = _propose(_plan(_answer("delivery", "Envíos a Bello y Bello")), source)
     assert _text(proposal, "domicilio") == " ".join(propose_ai._GAPS["delivery"].values())
-    assert propose_ai.WARN_LONG.format(label="Entregas") in proposal.warnings
+    assert propose_ai.WARN_LONG.format(label="Entregas") in _warned(proposal)
+
+
+def test_a_page_text_too_long_is_not_marked_as_published() -> None:
+    rows = [f"Envíos a la zona {i} {'muy lejana ' * 20}por la tarde." for i in range(8)]
+    proposal = _propose(_plan(_answer("delivery", *rows)), "Vendo velas.", page=" ".join(rows))
+    assert propose_ai.WARN_LONG.format(label="Entregas") in _warned(proposal)
+    assert proposal.source_steps == frozenset() and "domicilio" not in proposal.quotes
 
 
 def test_what_qualify_knows_wins() -> None:
@@ -431,7 +458,7 @@ def test_what_qualify_knows_wins() -> None:
 def test_payment_sentences_stay_out(sentence: str) -> None:
     proposal = _propose(_plan(_answer("info", sentence, label="Pagos")), f"Vendo velas. {sentence}")
     assert _text(proposal, "respuesta_1") == propose_ai.FREE_GAP_TEXT
-    assert propose_ai.WARN_PAYMENTS.format(label="Más información") in proposal.warnings
+    assert propose_ai.WARN_PAYMENTS.format(label="Más información") in _warned(proposal)
 
 
 @pytest.mark.parametrize(
@@ -446,7 +473,7 @@ def test_payment_sentences_stay_out(sentence: str) -> None:
 def test_ordinary_words_that_look_like_payments_stay(sentence: str) -> None:
     proposal = _propose(_plan(_answer("info", sentence)), sentence)
     assert _text(proposal, "respuesta_1") == sentence
-    assert proposal.warnings == ()
+    assert _warned(proposal) == ()
 
 
 @pytest.mark.parametrize(
@@ -455,7 +482,7 @@ def test_ordinary_words_that_look_like_payments_stay(sentence: str) -> None:
 def test_an_answer_never_asks_for_sensitive_data(sentence: str) -> None:
     proposal = _propose(_plan(_answer("handoff", sentence, label="tarjeta")), sentence)
     assert _text(proposal, "respuesta_1") == propose_ai.FREE_GAP_TEXT
-    assert propose_ai.WARN_REQUEST.format(label="Más información") in proposal.warnings
+    assert propose_ai.WARN_REQUEST.format(label="Más información") in _warned(proposal)
 
 
 # --- labels and roles ---------------------------------------------------------------------
@@ -499,7 +526,7 @@ def test_roles_are_unique_and_the_menu_stays_within_its_limit() -> None:
     assert labels[-1] == "Hablar con alguien" and _text(proposal, "persona") == PERSON_TEXT
     answers = [label for label in labels if label != "Más preguntas"]
     assert len(answers) == MAX_ANSWERS == len(set(answers))
-    assert propose_ai.WARN_DROPPED_ANSWERS in proposal.warnings
+    assert propose_ai.WARN_DROPPED_ANSWERS in _warned(proposal)
 
 
 # --- the form -----------------------------------------------------------------------------
@@ -510,8 +537,9 @@ def _form(
 ) -> tuple[dict[str, Any], tuple[str, ...]]:
     proposal = _propose(_plan(_answer("order"), form=list(questions)), description)
     assert proposal.form_draft is not None
+    assert all(w.node_id is None for w in proposal.warnings if "formulario" in w.text)
     build_spec(proposal.form_draft)
-    return proposal.form_draft, proposal.warnings
+    return proposal.form_draft, _warned(proposal)
 
 
 def test_sensitive_and_payment_questions_go_and_product_and_quantity_are_added() -> None:
@@ -563,7 +591,7 @@ def test_wrong_types_do_not_crash() -> None:
         "nada",  # type: ignore[arg-type]
     )
     assert draft["screens"][0]["fields"][2] == {"kind": "text", "label": "Talla", "required": False}
-    assert len(warnings) >= 3
+    assert propose_ai.WARN_FORM_UNNAMED in warnings
 
 
 def test_options_come_from_the_owner() -> None:
@@ -579,14 +607,18 @@ def test_options_come_from_the_owner() -> None:
 def test_many_questions_are_split_in_screens() -> None:
     questions = [_question("text", f"Detalle {'x' * i}") for i in range(1, 13)]
     draft, warnings = _form(*questions)
-    assert [len(s["fields"]) for s in draft["screens"]] == [5, 5, 2]
+    assert [(s["title"], len(s["fields"])) for s in draft["screens"]] == [
+        ("Hacer pedido", 5),
+        ("Tus datos", 5),
+        ("Para terminar", 2),
+    ]
     assert len([w for w in warnings if "«Detalle " in w]) == 2
 
 
 def test_an_invalid_form_falls_back_to_the_standard_one() -> None:
     standard = draft_from_spec(load_default_spec().to_dict())
     draft, warnings = _form()
-    assert draft == standard and WARN_FORM.format(label="las preguntas de siempre") in warnings
+    assert draft == standard and warnings[-1] == propose_ai.WARN_FORM_DEFAULT
 
 
 # --- the source ---------------------------------------------------------------------------
@@ -610,8 +642,10 @@ def test_a_page_backs_answers_and_gives_products() -> None:
     assert [(p.name, int(p.price_amount or 0)) for p in proposal.products] == [
         ("Collar rojo", 19900)
     ]
-    assert any("1 dato" in w for w in proposal.warnings)
-    assert propose_ai.WARN_FROM_SOURCE.format(label="Entregas") in proposal.warnings
+    assert any("1 dato" in w for w in _warned(proposal))
+    from_page = propose_ai.WARN_FROM_SOURCE.format(label="Entregas")
+    assert propose_ai.ProposalWarning("domicilio", from_page) in proposal.warnings
+    assert proposal.source_steps == {"domicilio"}
 
 
 @pytest.mark.parametrize(
@@ -632,10 +666,11 @@ def test_page_requests_go_and_the_rest_is_pointed_out(sentence: str, kept: bool)
         plan, "Vendo velas.", page=f"Tienda de velas y de jabones hechos en casa. {sentence}"
     )
     warning = propose_ai.WARN_FROM_SOURCE if kept else propose_ai.WARN_REQUEST
-    assert warning.format(label="Tallas") in proposal.warnings
+    assert warning.format(label="Tallas") in _warned(proposal)
     assert (_text(proposal, "respuesta_1") == sentence) is kept
+    assert proposal.source_steps == ({"respuesta_1"} if kept else set())
     if kept:  # the owner's own words need no warning
-        assert _propose(plan, f"Vendo velas. {sentence}").warnings == ()
+        assert _warned(_propose(plan, f"Vendo velas. {sentence}")) == ()
 
 
 def test_a_photo_says_that_it_must_be_checked() -> None:
@@ -650,8 +685,8 @@ def test_a_photo_says_that_it_must_be_checked() -> None:
         attribution=ATTRIBUTION,
     )
     assert _text(proposal, "horario") == "Abierto de 8 a 5."
-    assert any(w.startswith("Revisa cada dato con tu foto") for w in proposal.warnings)
-    assert propose_ai.WARN_FROM_SOURCE.format(label="Horario") in proposal.warnings
+    assert any(w.startswith("Revisa cada dato con tu foto") for w in _warned(proposal))
+    assert propose_ai.WARN_FROM_SOURCE.format(label="Horario") in _warned(proposal)
     blocks = client.calls[0]["messages"][0]["content"]
     assert [b["type"] for b in blocks] == ["image", "text"]
     assert "Vendo flores" in blocks[1]["text"]  # one call sees both

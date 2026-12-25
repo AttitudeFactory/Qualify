@@ -30,8 +30,10 @@ from typing import Any
 from qualify_api.whatsapp.flow_builder import build_spec
 from qualify_api.whatsapp.menus.import_ai import _fold
 from qualify_api.whatsapp.menus.propose_ai import (
+    _FOOD_ORDER_LABEL,
     _FREE_LABEL,
     _GAPS,
+    _HOURS_GAP,
     _SPECIAL,
     _TOPICS,
     FREE_GAP_TEXT,
@@ -116,7 +118,13 @@ def _not_literal(case: Mapping[str, Any], proposal: MenuProposal) -> list[str]:
     given = f" {_fold(case['description'] + ' ' + case.get('page', ''))} "
     facts = StarterFacts(**case["facts"])
     ours = [t for gaps in _GAPS.values() for t in gaps.values()]
-    ours += [RESERVATIONS_TEXT, RESERVATIONS_NEUTRAL_TEXT, FREE_GAP_TEXT, _location(facts)]
+    ours += [
+        _HOURS_GAP,
+        RESERVATIONS_TEXT,
+        RESERVATIONS_NEUTRAL_TEXT,
+        FREE_GAP_TEXT,
+        _location(facts),
+    ]
     known = {_fold(s) for text in ours for s in _sentences(text)}
     quoted = {STEPS[role] for role in ("hours", "delivery", "location", "reservations")}
     out: list[str] = []
@@ -134,6 +142,8 @@ def _not_literal(case: Mapping[str, Any], proposal: MenuProposal) -> list[str]:
         options += [r for s in getattr(node, "sections", ()) for r in s.rows]
         for option in options if node_id in ("inicio", "mas_preguntas") else ():
             label = getattr(option, "label", "") or getattr(option, "title", "")
+            if option.next == "productos" and label == _FOOD_ORDER_LABEL:
+                continue
             ours_too = label in _TOPICS or label.startswith(_FREE_LABEL)
             if label != MORE_LABEL and label != fixed.get(option.next, label if ours_too else ""):
                 out.append(label)
