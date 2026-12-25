@@ -23,7 +23,7 @@ from qualify_api.mentions.repository import (
 )
 from qualify_api.mentions.sentiment import MentionSentimentService
 from qualify_api.sentiment.repository import AnalysisVersion
-from qualify_api.sentiment.service import SentimentModelUnavailable
+from qualify_api.sentiment.service import SentimentDisabled
 
 TENANT_ID = uuid4()
 CONNECTION_ID = uuid4()
@@ -251,22 +251,21 @@ def test_an_environment_failure_records_nothing_and_stops_the_pass() -> None:
     service = MentionSentimentService(repository=repo, version=VERSION, provider=provider)
     repo.upsert_mention(_mention(text="poison"))
 
-    with pytest.raises(SentimentModelUnavailable):
+    with pytest.raises(OSError):
         service.analyze_pending_mentions(tenant_id=TENANT_ID)
 
     # No attempt charged to the mention: it stays pending with all its retries.
     assert len(repo.list_pending_for_analysis(tenant_id=TENANT_ID, version=VERSION)) == 1
 
 
-def test_the_default_model_missing_refuses_before_reading(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    repo = MemoryMentionsRepository()
-    repo.upsert_mention(_mention(text="hola"))
-    monkeypatch.setattr("qualify_api.mentions.sentiment.local_model_available", lambda: False)
-    service = MentionSentimentService(repository=repo, version=VERSION)  # default provider
+def test_without_a_provider_it_refuses_before_reading() -> None:
+    class UnreadableRepository(MemoryMentionsRepository):
+        def list_pending_for_analysis(self, **kwargs: object) -> tuple:
+            raise AssertionError("read while sentiment is disabled")
 
-    with pytest.raises(SentimentModelUnavailable):
+    service = MentionSentimentService(repository=UnreadableRepository(), version=VERSION)
+
+    with pytest.raises(SentimentDisabled):
         service.analyze_pending_mentions(tenant_id=TENANT_ID)
 
 

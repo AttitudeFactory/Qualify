@@ -51,7 +51,7 @@ class Recorder:
             raise self.error
         return [UUID(int=1)]
 
-    def send_text(self, *args: Any) -> Any:
+    def send_text(self, *args: Any, **kwargs: Any) -> Any:
         return self._hit("send_text")
 
     def assign(self, *args: Any) -> Any:

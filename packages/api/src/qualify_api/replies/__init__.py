@@ -9,7 +9,7 @@ gate routes it to a grounded generator (`public_drafts`: catalog only, never a p
 its draft records grounding, review verdict, cost and the intent result.
 
 Pipeline: `gate.evaluate_gate` (cheap, pure, pre-generator) → `ReplyDraftProvider`
-(`qualify_models.providers`, lazy-imported — the `ml` group) → `comment_reply_drafts`
+(`qualify_models.providers`, lazy-imported) → `comment_reply_drafts`
 (migration 0014, write-ahead) → human decision (`accepted`/`edited`/`discarded`) →
 `send` (write-ahead again, then the real Meta call via `replies/client.py`).
 

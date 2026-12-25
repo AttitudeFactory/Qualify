@@ -421,7 +421,7 @@ def test_kit_build_and_merge_end_to_end(tmp_path: Path) -> None:
     assert code == 2 and report["labelled"] == 408
 
 
-def test_runner_sentiment_mode_scores_both_runs_offline(
+def test_runner_sentiment_mode_scores_the_run_offline(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     runner = _module("run_experiment")
@@ -450,7 +450,6 @@ def test_runner_sentiment_mode_scores_both_runs_offline(
         return run
 
     monkeypatch.setattr(runner, "_haiku_sentiment", fake(labels))
-    monkeypatch.setattr(runner, "_robertuito_sentiment", fake(["neu"] * 30))
     monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "sk-test")
     out = tmp_path / "results"
     code = runner.main(
@@ -462,7 +461,6 @@ def test_runner_sentiment_mode_scores_both_runs_offline(
             "test",
             "--golden-sentiment",
             str(golden),
-            "--robertuito",
             "--out-dir",
             str(out),
         ]
@@ -470,6 +468,6 @@ def test_runner_sentiment_mode_scores_both_runs_offline(
     assert code == 0
     report = json.loads(next(out.glob("*-sentiment-test.json")).read_text())
     assert report["items"] == 30 and report["unlabelled_skipped"] == 1
-    assert report["decision"]["switch"] is True
-    assert report["runs"]["robertuito"]["scores"]["macro_f1"] < 0.5
+    assert report["decision"]["all_classes_reliable"] is True
+    assert report["runs"]["haiku"]["scores"]["macro_f1"] == 1.0
     assert report["runs"]["haiku"]["slices"]["country:CO"]["n"] == 30

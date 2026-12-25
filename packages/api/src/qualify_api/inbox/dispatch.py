@@ -34,9 +34,10 @@ for that id **under RLS** (`tenant_session`) and calls the channel's EXISTING se
   (`suggest_reply=False`). Nothing is sent inline: both services only queue, and each
   channel's own worker sends.
 - **No second idempotency layer.** Each call is the channel call the screens make today,
-  with the same arguments, so each outbox's own guarantees hold unchanged. Neither text
-  send takes a request key today (WhatsApp's `send` and Instagram's `reply_text`), so
-  this one does not either.
+  with the same arguments, so each outbox's own guarantees hold unchanged. `send_text`
+  hands the caller's optional `request_key` to the channel (WhatsApp's `send`,
+  Instagram's `reply_text`), whose outbox queues it once (m-25407367); a `failed`/`dead`
+  row under that key is queued anew.
 - **Errors.** The two channels' `ThreadNotFound` and `WindowClosed`, and Instagram's
   «no sender for this channel» (`conversations.contracts.UnknownChannel`), are translated
   to the ones below (the cause chained), so a caller catches one type whatever the
@@ -232,12 +233,20 @@ class ChatDispatcher:
         return caps
 
     def send_text(
-        self, *, tenant_id: UUID, thread_id: UUID, text: str, approval: HumanApproval
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        text: str,
+        approval: HumanApproval,
+        request_key: str | None = None,
     ) -> list[UUID]:
         """Queue the owner's approved text on the thread's own channel; returns the outbox
         row ids (Instagram splits a text over 1000 characters into several messages;
         WhatsApp queues one). The approval is checked before the channel is read;
-        WhatsApp receives only `approval.user_id` (module docstring)."""
+        WhatsApp receives only `approval.user_id` (module docstring). A `request_key`
+        already queued returns those rows instead of queueing again, except a `failed`/`dead`
+        one, which is queued anew."""
         if not isinstance(approval, HumanApproval):
             raise ApprovalRequired("a reply needs a human approval")
         body = text.strip()
@@ -249,11 +258,20 @@ class ChatDispatcher:
         with _channel_errors(caps.channel):
             if caps.channel == CHANNEL_INSTAGRAM_DM:
                 return self._instagram.reply_text(
-                    tenant_id=tenant_id, thread_id=thread_id, text=body, approval=approval
+                    tenant_id=tenant_id,
+                    thread_id=thread_id,
+                    text=body,
+                    approval=approval,
+                    request_key=request_key,
                 )
             return [
                 self._whatsapp.send(
-                    tenant_id, thread_id, approval.user_id, whatsapp.TextSend(text=body)
+                    tenant_id,
+                    thread_id,
+                    approval.user_id,
+                    whatsapp.TextSend(text=body),
+                    request_key=request_key,
+                    requeue_failed=True,
                 )
             ]
 

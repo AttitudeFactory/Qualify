@@ -13,7 +13,7 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
 ## Commands
 
 - `just dev` — docker compose up (Postgres 16, Redis 7) + `alembic upgrade head` + seed. The render service starts only with `just render-up`. `just down` stops the stack and keeps its data; `just reset` asks for confirmation and **drops the local volumes**.
-- `uv sync` — default groups are backend + crm + dev; **torch/`ml` is deliberately excluded**. Use `uv sync --group ml` only for `packages/models` work, and run its tests with `uv run --no-sync pytest packages/models/tests`.
+- `uv sync` — default groups are backend + crm + dev; there are no local models (m-24854498). Run the `packages/models` tests with `uv run --no-sync --with jiwer --with huggingface-hub pytest packages/models/tests`.
 - `uv run reflex run` — launch the CRM. Reflex loads `.env` only because `rxconfig.py` sets `env_file=".env"`; production overrides config via `REFLEX_<FIELD>` env vars.
 - Before pushing: `just ci-lint` and the tests of what you changed. `just ci-test` mirrors the CI offline suite, which the PR's CI runs; run it locally only to reproduce a CI failure, or before an `--admin` merge with missing checks. `just lint` / `just fmt` modify files.
 - `just test` — unit + db, offline; the db tests need the compose stack (`just up`). `just test-db` — only `db`-marked tests. `just test-fresh` — reset `qualify_test` first. Single test: `uv run pytest path/to/test_file.py::test_name`.
@@ -70,8 +70,8 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
   `.codex/agents/`; existing Claude definitions remain in `.claude/agents/`): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
-  research, mockups, and the mandatory local suggestions-only review before opening any PR
-  that is not documentation-only, see `qualify-docs-pr`),
+  research, mockups, and the local suggestions-only review, mandatory only before a PR with
+  UI/UX changes, see `qualify-pr` step 5),
   and two cross-area roles: `programador` (writes any decided code
   change) and `lector` (read-only searches and long reads). Pick by whether a design decision
   is still open, not by path (`qualify-lead` §1). Ownership map: `docs/equipo-agentes.md`.

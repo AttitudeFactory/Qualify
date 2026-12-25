@@ -547,7 +547,14 @@ class ChatsGateway:
     # --- sends (each pauses the automation server-side, WA-10) ------------------------
 
     def send_text(
-        self, tenant_id: UUID, connection_id: UUID, thread_id: UUID, user_id: UUID, text: str
+        self,
+        tenant_id: UUID,
+        connection_id: UUID,
+        thread_id: UUID,
+        user_id: UUID,
+        text: str,
+        *,
+        request_key: str | None = None,
     ) -> UUID:
         self._owned(tenant_id, connection_id, thread_id)
         # The dispatcher calls the same `ChatService.send(TextSend)` (which pauses the
@@ -557,6 +564,7 @@ class ChatsGateway:
             thread_id=thread_id,
             text=text,
             approval=HumanApproval(user_id=user_id, approved_at=self._clock()),
+            request_key=request_key,
         )
         return item_id
 
@@ -568,6 +576,8 @@ class ChatsGateway:
         user_id: UUID,
         text: str,
         titles: Sequence[str],
+        *,
+        request_key: str | None = None,
     ) -> UUID:
         self._owned(tenant_id, connection_id, thread_id)
         buttons = [
@@ -575,7 +585,9 @@ class ChatsGateway:
             for i, title in enumerate(clean_titles(titles), start=1)
         ]
         body = ButtonsSend(text=text.strip(), buttons=buttons)
-        return self.service.send(tenant_id, thread_id, user_id, body)
+        return self.service.send(
+            tenant_id, thread_id, user_id, body, request_key=request_key, requeue_failed=True
+        )
 
     def send_order_ready(
         self,

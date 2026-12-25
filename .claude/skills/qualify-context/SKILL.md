@@ -82,8 +82,9 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
   so client data only through unauthorized custom endpoints), ScrapeCreators (reels), Langfuse
   (tracing + evals: `just eval-*`, `packages/api/evals/`). HeyGen is **obsolete** (2026-10-16).
 - **Still unbuilt from the original plan:** the Zyte → queue → multimodal-cascade ingestion
-  pipeline and the `ingestion`/`search`/`signals` schemas. `packages/models` (SigLIP, Qwen3-VL,
-  whisper, robertuito) and `packages/scraper` exist as libraries/spikes, not as a running pipeline.
+  pipeline and the `ingestion`/`search`/`signals` schemas. `packages/models` (hosted-inference
+  wrappers and eval code; local models retired, m-24854498) and `packages/scraper` exist as
+  libraries/spikes, not as a running pipeline.
 - **Next on the roadmap (as of the snapshot):** Meta ads from Qualify (ADR 38, epic
   `m-24828970`), piece retention (ADR 39), stock integration. Check Meegle for the live queue.
 

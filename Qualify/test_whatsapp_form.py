@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_api.auth import NotAMember
 from qualify_api.tenancy.acting import current_acting_login
-from qualify_api.whatsapp.flow_builder import build_spec, load_default_spec
+from qualify_api.whatsapp.flow_builder import build_spec, draft_from_spec, load_default_spec
 from qualify_api.whatsapp.flow_errors import (
     DISCONNECTED_MESSAGE,
     UNKNOWN_MESSAGE,
@@ -28,7 +28,6 @@ from qualify_api.whatsapp.order_form import (
     FormTestStatus,
     OrderForm,
     PublishResult,
-    _draft_from_spec,
     validate_draft,
 )
 
@@ -43,7 +42,7 @@ from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_state import WhatsAppState
 
 TENANT, CONNECTION, LOGIN = uuid4(), uuid4(), uuid4()
-DEFAULT = _draft_from_spec(load_default_spec().to_dict())
+DEFAULT = draft_from_spec(load_default_spec().to_dict())
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
 
 # --- the words and the rules ------------------------------------------------------------

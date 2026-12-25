@@ -1,9 +1,9 @@
 """Comment triage by Claude Haiku 5.5 — sentiment, kind and «needs a reply» in ONE call
 (ATENDER-4a, m-24848532). The candidate that replaces robertuito on the comments path.
 
-Why it exists: the public-reply gate (`gate.py`) still routes on robertuito's POS label,
-but the production image ships without torch (`sentiment.service.local_model_available`),
-so in production no comment ever gets a sentiment and only commercial ones get a draft.
+Why it exists: the public-reply gate (`gate.py`) still routes on the stored POS label of
+robertuito, which is retired (m-24854498), so no new comment gets a sentiment and only
+commercial ones get a draft.
 robertuito also has no declared license. ATENDER-4b (m-24848533) wants a draft for any
 comment — positive, question or complaint — and needs a classifier that runs where the
 app runs and that was measured first. This module is that classifier. ATENDER-4b wired

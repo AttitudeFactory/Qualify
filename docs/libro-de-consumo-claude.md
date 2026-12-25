@@ -40,13 +40,14 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 |---|---|
 | `wa-suggest` | Sugerir texto del menú de WhatsApp |
 | `wa-import` | Leer el menú desde foto, PDF o página |
+| `wa-propose` | Proponer el menú de WhatsApp completo y su formulario |
 | `potenciar-contexto` | «Potenciar con IA» en Crear pieza |
 | `angulos` | Proponer ángulos visuales |
 | `alta-prefill` | Prellenado del Kit de marca en un Alta (rubro + etiquetas) |
 | `brand-kit-rubro` | Rubro y etiquetas en el asistente del Kit de marca |
 | `brand-kit-documento` | Leer un brief o documento de marca |
 | `brand-kit-tipografia` | Detectar la tipografía del logo |
-| `brand-kit-tono` | Sugerir el tono a partir de una grabación |
+| `brand-kit-tono` | Sugerir el tono a partir de una grabación (retirado) |
 | `hashtags-catalogo` | Elegir etiquetas del catálogo |
 | `hashtags-clasificar` | Clasificar etiquetas pendientes del catálogo |
 | `hashtags-pie` | Etiquetas para el texto de una publicación |

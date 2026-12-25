@@ -285,7 +285,7 @@ def put_bytes_once(
 @contextmanager
 def materialize(tenant_id: UUID, key: str, *, gate: Any = None) -> Iterator[Path]:
     """An R2 object as a temporary file, copied in `_CHUNK` ranged reads (never the whole
-    object in memory) — for readers that need a path (FFmpeg, Whisper, a voice sample).
+    object in memory) — for readers that need a path (FFmpeg, a voice sample).
     The file is removed on exit. `gate` may be a factory (built only here)."""
     gate = _gate_of(gate)
     size = int(gate.object_size(tenant_id, key))

@@ -62,7 +62,7 @@ class CommentSentimentResult(Base):
     detector_version: Mapped[str] = mapped_column(Text, nullable=False)
     pipeline_version: Mapped[str] = mapped_column(Text, nullable=False)
     model_id: Mapped[str] = mapped_column(Text, nullable=False)
-    # NULL is a real, expected value — LocalRobertuitoSentimentProvider does not pin a
+    # NULL is a real, expected value — the retired robertuito provider did not pin a
     # revision. See qualify_models.schemas.SentimentResult's docstring.
     model_revision: Mapped[str | None] = mapped_column(Text, nullable=True)
     label: Mapped[str] = mapped_column(Text, nullable=False)

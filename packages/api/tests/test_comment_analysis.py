@@ -32,7 +32,7 @@ from qualify_api.intent import (
 from qualify_api.intent.classifier import Prediction
 from qualify_api.planner.locks import MemoryExecutionLock
 from qualify_api.sentiment.repository import AnalysisVersion, MemorySentimentRepository
-from qualify_api.sentiment.service import SentimentModelUnavailable, SentimentService
+from qualify_api.sentiment.service import SentimentDisabled, SentimentService
 from qualify_api.webhooks import worker as webhook_worker
 
 TENANT = UUID("e0000000-0000-4000-8000-0000000000c1")
@@ -62,7 +62,7 @@ def _runner(rec: _Recorder, lock: MemoryExecutionLock | None = None, **overrides
         "intent": rec.intent,
         "open_followups": rec.followups,
         "lock": lock or MemoryExecutionLock(),
-        "sentiment_unavailable": (SentimentModelUnavailable, ImportError, OSError),
+        "sentiment_unavailable": (SentimentDisabled, ImportError, OSError),
         "intent_unavailable": (IntentModelUnavailable,),
         "batch": 40,
     }
@@ -113,9 +113,7 @@ def test_the_lock_is_per_connection() -> None:
     assert report.changed
 
 
-@pytest.mark.parametrize(
-    "exc", [SentimentModelUnavailable("no ml"), ImportError("torch"), OSError()]
-)
+@pytest.mark.parametrize("exc", [SentimentDisabled("no provider"), ImportError("torch"), OSError()])
 def test_without_the_local_model_intent_still_runs_and_nothing_raises(exc: Exception) -> None:
     rec = _Recorder()
     report = _runner(rec, sentiment=_raise(exc)).analyze_connection(
@@ -140,7 +138,7 @@ def test_an_unavailable_model_warns_once_per_process_then_stays_quiet(caplog) ->
     rec = _Recorder()
     analysis = _runner(
         rec,
-        sentiment=_raise(SentimentModelUnavailable("no ml")),
+        sentiment=_raise(SentimentDisabled("no provider")),
         intent=_raise(IntentModelUnavailable("no key")),
     )
     with caplog.at_level(logging.DEBUG, logger="qualify_api.comment_analysis"):
@@ -149,7 +147,7 @@ def test_an_unavailable_model_warns_once_per_process_then_stays_quiet(caplog) ->
     warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
     assert len(warnings) == 2  # one for sentiment, one for intent — not one per pass
     assert all(
-        "SentimentModelUnavailable" in r.getMessage() or "IntentModelUnavailable" in r.getMessage()
+        "SentimentDisabled" in r.getMessage() or "IntentModelUnavailable" in r.getMessage()
         for r in warnings
     )
 
@@ -300,7 +298,7 @@ def test_the_real_runner_degrades_silently_without_model_and_key(monkeypatch) ->
     from qualify_api.sentiment import composition as sentiment_composition
 
     def no_model(**_kwargs: object) -> object:
-        raise SentimentModelUnavailable("no ml")
+        raise SentimentDisabled("no provider")
 
     def no_key(**_kwargs: object) -> object:
         raise IntentModelUnavailable("no key")

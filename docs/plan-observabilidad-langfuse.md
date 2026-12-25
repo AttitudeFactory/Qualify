@@ -15,6 +15,8 @@
 
 ---
 
+> **Retirado el 2026-12-25 (m-24854498).** Qualify ya no usa modelos locales: la transcripción y el análisis de la voz, Whisper y la cascada multimodal se quitaron, con `voice_ai` y las recetas `eval-voz` y `eval-voz-audio`. Lo que este documento dice de ellos es historia.
+
 ## 1. Qué queremos conseguir
 
 1. **Ver cada llamada a un modelo**: qué entró, qué salió, cuánto tardó y cuánto costó, agrupado por pieza o por lectura del Brand Kit.
@@ -32,11 +34,9 @@
 | Generador: copy | `claude-opus-5-5`, `effort: medium`, con respaldo automático ante rechazos | Gancho, CTA, guion, texto del post |
 | Generador: imagen | Seedream `seedream-5-0-lite-260128` | Escena de la imagen publicitaria, diapositivas, primer fotograma de video |
 | Generador: video | Seedance `seedance-1-0-pro-250528` | Avatar y diapositivas animadas |
-| Brand Kit | `claude-sonnet-5` | Lectura de brief y brandboard, tipografía, tono de voz, rubro desde la cuenta, referentes, selección de hashtags |
+| Brand Kit | `claude-sonnet-5` | Lectura de brief y brandboard, tipografía, rubro desde la cuenta, referentes, selección de hashtags |
 | Brand Kit | `claude-haiku-4-5` | Clasificación de hashtags, hashtags del caption |
-| Brand Kit | Whisper `large-v3-turbo` local | Transcripción de la grabación de voz |
 | Inbox | `claude-haiku-5-5` | Borrador de respuesta |
-| Cascada multimodal | SigLIP2, Qwen3-VL, Whisper, robertuito | Filtro, visión, transcripción, sentimiento |
 
 **Fuera del alcance:** HeyGen (decisión del fundador) y Remotion (es un render determinista, no un modelo).
 
@@ -66,7 +66,7 @@
 
 - `CreativeRouter.run`: toda llamada del generador a un proveedor. Se instrumenta con una lista de proveedores permitidos: `anthropic`, `seedream`, `seedance`. HeyGen y Remotion pasan sin registrarse.
 - `claude_tools.create_turn`: todas las funciones de Claude del Brand Kit.
-- Sueltas: `replies/claude_drafts.py` y Whisper en `Qualify/voice_lab.py`.
+- Sueltas: `replies/claude_drafts.py`.
 
 ---
 
@@ -149,8 +149,6 @@ Un módulo nuevo, `qualify_shared/observability.py`, envuelve el SDK v4 de Pytho
 | `CreativeRouter.run` | Una observación por llamada, solo para `anthropic`, `seedream` y `seedance` |
 | `claude_tools.create_turn` | Un turno de Claude con el nombre de la función (`brief_ai`, `font_ai`…) |
 | `replies/claude_drafts.py` | El borrador de respuesta |
-| Whisper en `voice_lab.py` | Duración del audio y tiempo de transcripción |
-| `qualify_models/eval/harness.py` | Una observación por etapa de la cascada |
 
 **Instrumentación manual, no `opentelemetry-instrumentation-anthropic`.** El automático solo ve Claude y no conoce nuestra tabla de precios ni la caché.
 
@@ -165,7 +163,7 @@ Un módulo nuevo, `qualify_shared/observability.py`, envuelve el SDK v4 de Pytho
 
 **Cómo quedó (fase 3, 2026-10-13):**
 
-- **Una traza por función con IA**, con un decorador `observability.traced` en las nueve: leer documento, identificar tipografía, sugerir tono, analizar voz, clasificar hashtags, elegir hashtags, hashtags del caption, rubro desde la cuenta y revisar referentes. Si una corre dentro de otra («analizar voz» llama a «sugerir tono»), queda como tramo hijo y la traza conserva el nombre de la de fuera.
+- **Una traza por función con IA**, con un decorador `observability.traced` en las siete: leer documento, identificar tipografía, clasificar hashtags, elegir hashtags, hashtags del caption, rubro desde la cuenta y revisar referentes. Si una corre dentro de otra, queda como tramo hijo y la traza conserva el nombre de la de fuera.
 - **Cada turno de Claude es una generación**, desde una sola función, `claude_tools.messages_create`, que comparten el Brand Kit y el inbox. Los PDF e imágenes de los mensajes se sustituyen por un marcador: viajan en base64 sin prefijo `data:`, y el enmascarado genérico no los reconocería.
 - **Whisper** queda como generación de costo cero con el modelo, el idioma y los segundos de audio. Nunca se envía el audio ni el nombre del archivo, que puede llevar el nombre de una persona.
 - **`observability.capture_spans()`** permite probar todo en memoria, sin que ningún test importe el SDK.

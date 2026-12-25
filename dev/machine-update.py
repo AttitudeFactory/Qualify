@@ -137,9 +137,9 @@ class Checkout:
         return sorted(set(found))
 
     def groups(self) -> list[str]:
-        """Keep `ml` when torch is installed: alternating the two breaks the venv."""
-        has_torch = any(d.startswith("torch==") for d in self.distributions())
-        return ["--group", "ml"] if has_torch else []
+        """Keep `ml` when its package is installed, so the check covers its pins too."""
+        has_models = any(d.startswith("qualify_models==") for d in self.distributions())
+        return ["--group", "ml"] if has_models else []
 
 
 def resolve(start: str) -> Checkout | None:

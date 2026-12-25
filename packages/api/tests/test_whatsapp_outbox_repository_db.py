@@ -538,3 +538,57 @@ def test_disconnected_account_pending_reply_is_not_claimed_until_reconnect(seede
     assert item_id not in {
         item.id for item in repo.claim(tenant_id=TENANT, worker_id="again", now=now, limit=LIMIT)
     }
+
+
+# --- m-25407367: releasing the key of a row that will never go out ----------------------
+
+
+def _keyed_reply(repo: PostgresOutboxRepository, seeded: dict[str, UUID], key: str) -> UUID:
+    return repo.enqueue(
+        tenant_id=TENANT,
+        connection_id=seeded["connection"],
+        thread_id=seeded["thread"],
+        kind="reply",
+        payload=build_text_body(TO, "hola", False),
+        created_by_user_id=seeded["user"],
+        request_key=key,
+    )
+
+
+def _set_status(item_id: UUID, status: str) -> None:
+    with tenant_session(TENANT) as session:
+        session.get(WhatsAppOutboxItem, item_id).status = status
+
+
+@pytest.mark.parametrize("status", ["failed", "dead"])
+def test_releasing_the_key_of_an_unsent_row_lets_it_queue_again(seeded, status: str) -> None:
+    repo = PostgresOutboxRepository()
+    key = f"tap-{uuid4()}"
+    first = _keyed_reply(repo, seeded, key)
+    _set_status(first, status)
+    assert _keyed_reply(repo, seeded, key) == first  # no release: the old row
+    repo.release_unsent_request_key(tenant_id=TENANT, request_key=key)
+    assert _keyed_reply(repo, seeded, key) != first
+    assert _row(first).status == status and _row(first).request_key is None
+
+
+@pytest.mark.parametrize("status", ["pending", "sending", "sent"])
+def test_releasing_keeps_the_key_of_a_live_row(seeded, status: str) -> None:
+    repo = PostgresOutboxRepository()
+    key = f"tap-{uuid4()}"
+    first = _keyed_reply(repo, seeded, key)
+    _set_status(first, status)
+    repo.release_unsent_request_key(tenant_id=TENANT, request_key=key)
+    assert _keyed_reply(repo, seeded, key) == first
+
+
+def test_releasing_is_tenant_scoped_and_only_for_replies(seeded) -> None:
+    repo = PostgresOutboxRepository()
+    key, template_key = f"tap-{uuid4()}", f"tap-{uuid4()}"
+    first = _keyed_reply(repo, seeded, key)
+    template = _enqueue_template_reply(repo, seeded, template_key, "utility")
+    _set_status(first, "failed")
+    _set_status(template, "failed")
+    repo.release_unsent_request_key(tenant_id=uuid4(), request_key=key)
+    repo.release_unsent_request_key(tenant_id=TENANT, request_key=template_key)
+    assert _row(first).request_key == key and _row(template).request_key == template_key

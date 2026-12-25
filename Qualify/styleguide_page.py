@@ -1285,14 +1285,14 @@ def _states() -> rx.Component:
                     "Espera que bloquea, con progreso real o estimado", size="1", color=T.TEXT_MUTED
                 ),
                 progress_panel(
-                    "Analizando tu voz",
+                    "Leyendo tu documento",
                     "Progreso real, por etapas",
                     value=60,
                     steps=rx.Var.create(
                         [
-                            {"title": "Preparamos tu grabación", "status": "done"},
-                            {"title": "Transcribimos lo que dices", "status": "running"},
-                            {"title": "Leemos tu tono", "status": "pending"},
+                            {"title": "Preparamos tu documento", "status": "done"},
+                            {"title": "Leemos lo que dice", "status": "running"},
+                            {"title": "Completamos tu marca", "status": "pending"},
                         ]
                     ),
                 ),
