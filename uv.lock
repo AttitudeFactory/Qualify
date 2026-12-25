@@ -2042,6 +2042,7 @@ dev = [
 name = "qualify-models"
 version = "0.1.0"
 source = { editable = "packages/models" }
+default-groups = ["dev", "eval"]
 dependencies = [
     { name = "huggingface-hub" },
     { name = "pillow" },
@@ -2131,6 +2132,7 @@ requires-dist = [
 name = "qualify-workspace"
 version = "0.0.0"
 source = { virtual = "." }
+default-groups = ["backend", "crm", "dev"]
 
 [package.dev-dependencies]
 backend = [
