@@ -29,8 +29,8 @@ automatizadas, en un repositorio aparte de Qualify.
   responder, Planificador y Galería.
 - Cada corrida dura 2 minutos. Los números de la app salen de `runtime.metrics`, los mismos
   registros que tiene producción.
-- El repositorio de pruebas, `qualify-automation`, está por ahora solo en el computador del
-  fundador. Comandos, desde esa carpeta:
+- El repositorio de pruebas es el repositorio privado `AttitudeFactory/qualify-automation`.
+  Comandos, desde su carpeta:
 
 ```bash
 uv run qa build --repo <carpeta de Qualify> --ref 7dcbb80
