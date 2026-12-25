@@ -957,11 +957,24 @@ class WhatsAppChatsState(rx.State):
         """m-25029798: a WhatsApp row of the single list of «Por responder» — its chat
         opens in the pane beside the list, at its own address (`replace`: another chat
         was open there, its address is replaced). The number is checked to be this
-        business's before anything is read (`_open_pending`)."""
+        business's before anything is read (`_open_pending`). The chat already open and
+        loaded stays as it is, reply included (m-25407369); only its address is put back
+        (a filter change leaves it out)."""
         connection = uuid_param({"cuenta": connection_id}, "cuenta")
         thread = uuid_param({"chat": thread_id}, "chat")
         if not connection or not thread:
             return None
+        if (
+            thread == self.open_thread_id == self.conv_loaded_for
+            and connection == self._connection_id
+            and not self.conv_error
+        ):
+            # The last tap wins: another chat's number check opens nothing.
+            self._pending_connection = self._pending_thread = ""
+            self._pending_writes = self._replace_url = False
+            href = inbox_chat_href(connection, thread, view=self._view())
+            self.chat_return_href, self.chat_account = href, connection
+            return rx.call_script(replace_url_script(href))
         self._pending_connection, self._pending_thread = connection, thread
         self._pending_writes = True
         self._replace_url = replace is True

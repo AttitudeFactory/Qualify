@@ -155,6 +155,48 @@ def test_the_tapped_chat_shows_it_is_coming_before_the_server_answers(chats_page
     expect(_current(page)).to_contain_text("Camila Ríos")
 
 
+def test_the_open_whatsapp_chat_tapped_again_keeps_the_reply(chats_page) -> None:  # noqa: ANN001
+    """m-25407369: the reply half written stays, and the chat is not loaded again."""
+    page = chats_page
+    page.set_viewport_size(WIDE)
+    _list(page, "&filtro=todos")
+    _row(page, "Laura Gómez").click()
+    _thread_ready(page)
+    reply = page.locator(".q-reply-box").get_by_role("textbox", name="Tu respuesta")
+    reply.fill("Ya casi está tu pedido")
+    page.wait_for_timeout(1_500)  # the state has it
+    url = page.url
+    page.evaluate(
+        """() => {
+            window.__gone = 0;
+            new MutationObserver(() => {
+                if (!document.querySelector('.q-chat-thread .q-chat-msg')) window.__gone += 1;
+            }).observe(document.body, {childList: true, subtree: true});
+        }"""
+    )
+    for tap in (_row(page, "Laura Gómez").click, _row(page, "Laura Gómez").dblclick):
+        tap()
+        page.wait_for_timeout(1_500)
+        expect(reply).to_have_value("Ya casi está tu pedido")
+        assert page.url == url
+        assert page.evaluate("() => window.__gone") == 0
+    # A filter leaves the chat open but out of the address: the tap puts it back.
+    chips = page.get_by_role("group", name="Qué chats ver")
+    chips.get_by_role("button", name=re.compile("^Pago por revisar")).click()
+    expect(page).to_have_url(re.compile(r"filtro=pago-por-revisar(?!.*chat=)"))
+    page.wait_for_timeout(1_500)
+    chat = page._qualify_e2e_chats["whatsapp_open"]
+    _row(page, "Laura Gómez").click()
+    expect(page).to_have_url(re.compile(rf"filtro=pago-por-revisar.*chat={chat}"))
+    page.wait_for_timeout(1_500)
+    expect(reply).to_have_value("Ya casi está tu pedido")
+    chips.get_by_role("button", name=re.compile("^Abiertos")).click()
+    _row(page, "Camila Ríos").click()
+    _thread_ready(page)
+    expect(_current(page)).to_contain_text("Camila Ríos")
+    expect(page).to_have_url(re.compile(rf"chat={page._qualify_e2e_chats['instagram_open']}"))
+
+
 def test_the_last_of_two_quick_taps_wins(chats_page) -> None:  # noqa: ANN001
     page = chats_page
     ids = page._qualify_e2e_chats
