@@ -123,8 +123,10 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     ),
     # «Esta no se te cobró» is true because a failed draft gives back everything the owner never
     # got, a Clip's scene vistas previas included since m-25389799 (`_refund_if_not_delivered`
-    # in creative/service.py). It does not repeat the failed panel's heading («No pudimos crear tu
-    # publicación») nor say how to retry, because a gallery shows «Crear las que faltan» instead.
+    # in creative/service.py). Limits: that refund is best effort (an error is only logged), and
+    # what an earlier version delivered stays charged. It does not repeat the failed panel's
+    # heading («No pudimos crear tu publicación») nor say how to retry, because a gallery shows
+    # «Crear las que faltan» instead.
     "provider_error": (
         "Algo falló mientras creábamos tu publicación. Esta no se te cobró. "
         "Puedes intentarlo otra vez.",
