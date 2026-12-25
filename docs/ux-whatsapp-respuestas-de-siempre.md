@@ -271,7 +271,9 @@ En el mismo diálogo, desde «Nuevo menú» o desde «⋯» («Armar otra versi�
 1) cuenta cómo vende; 2) agrega su lista de precios, si quiere; 3) revisa cada respuesta y toca
 «Guardar sin publicar». Siempre queda una versión nueva sin publicar. Después se ofrecen, de a uno
 y solo si aplican, los productos (ninguno viene marcado) y las preguntas del pedido, que llegan al
-editor del formulario como cambios sin guardar. Los textos están en
+editor del formulario como cambios sin guardar. Si ya había un formulario, probarlo pregunta
+antes: «Para probarlo hay que guardarlo, y reemplaza el formulario que ya tienes.» → «Guardar y
+probar» · «Cancelar». Los textos están en
 `Qualify/whatsapp_menu_propose_vm.py`.
 
 ## 5. «Sugerir con IA» (saludo y cada respuesta)

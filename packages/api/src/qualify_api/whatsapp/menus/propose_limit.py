@@ -1,19 +1,24 @@
 """The daily limit of `propose_ai.propose_menu`, the one way a screen may call it.
 
-What counts is each proposal that is about to be sent to Claude, on the consumption ledger
-itself: `consumption.reserve` writes its row (US$0) under a per-business lock BEFORE the paid
-call, and the answer completes that same row. So an unreadable photo or a missing key costs
-nothing, one proposal of two turns counts once, two taps at once cannot both take the last
-place, and a call that failed or was cancelled still counts: it may have been billed. The
-day is the business's own (`tenants.timezone`, empty → UTC), as `creative.local_cap`. If the
-ledger cannot be read or written, nothing is paid.
+What counts is each proposal sent to Claude, on the consumption ledger itself:
+`consumption.reserve` writes its row (US$0) under a per-business lock right BEFORE the first
+paid call, and the answer completes that same row. So a missing key, a photo that is unreadable
+or too long, or a failed count costs nothing; one proposal of two turns counts once; two taps
+at once cannot both take the last place. A call Claude surely did not bill gives its place
+back (`_not_billed`); one that timed out or was cancelled still counts: it may have been
+billed. The day is the business's own (`tenants.timezone`, empty → UTC), as
+`creative.local_cap`. If the ledger cannot be read or written, nothing is paid.
 """
 
 from __future__ import annotations
 
+import logging
+from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any, Final
 from uuid import UUID, uuid4
 
+import httpx
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -34,12 +39,16 @@ from qualify_api.whatsapp.menus.propose_ai import (
 )
 from qualify_api.whatsapp.menus.starter import StarterFacts
 
+logger = logging.getLogger(__name__)
+
 #: Proposals per business and day. Awaiting the founder's approval of the number.
 MAX_PROPOSALS_PER_DAY: Final = 5
 LIMIT_TEXT: Final = (
-    f"Hoy ya armamos {MAX_PROPOSALS_PER_DAY} propuestas de menú, el máximo por día. Mañana "
-    "puedes pedir otra. Mientras tanto, completa tus respuestas a mano."
+    f"Hoy ya usaste tus {MAX_PROPOSALS_PER_DAY} intentos de armar el menú; los cancelados también "
+    "cuentan. Mañana puedes pedir otro. Mientras tanto, completa tus respuestas a mano."
 )
+#: In the metadata of a row whose call was not billed: it holds no place.
+_NOT_BILLED: Final = "not_billed"
 
 
 class ProposalLimitReached(Exception):
@@ -65,11 +74,17 @@ def _reserve(attribution: Attribution, tenant_id: UUID, key: str) -> None:
             SELECT count(*) FROM consumption_ledger c, z
             WHERE c.tenant_id = :tenant AND c.operation = :feature
               AND c.idempotency_key LIKE :keys
+              AND c.metadata ->> :not_billed IS NULL
               AND c.created_at
                   >= (date_trunc('day', now() AT TIME ZONE z.zone) AT TIME ZONE z.zone)
             """),
             # A proposal's second turn has its own row, with Claude's key: not another one.
-            {"tenant": tenant_id, "feature": FEATURE, "keys": f"{FEATURE}:%"},
+            {
+                "tenant": tenant_id,
+                "feature": FEATURE,
+                "keys": f"{FEATURE}:%",
+                "not_billed": _NOT_BILLED,
+            },
         )
         if int(used or 0) >= MAX_PROPOSALS_PER_DAY:
             raise ProposalLimitReached
@@ -83,6 +98,52 @@ def _reserve(attribution: Attribution, tenant_id: UUID, key: str) -> None:
             idempotency_key=key,
             metadata={"prompt_version": PROMPT_VERSION},
         )
+
+
+def _give_back(tenant_id: UUID, key: str) -> None:
+    """This call's own place, while it still waits for its answer; never another's."""
+    try:
+        consumption.complete_reserved(
+            tenant_id=tenant_id, idempotency_key=key, metadata={_NOT_BILLED: True}
+        )
+    except Exception as exc:  # noqa: BLE001 — the place stays taken; Claude's error is the news
+        logger.warning("menu proposal place not given back: %s", type(exc).__name__)
+
+
+def _not_billed(exc: Exception) -> bool:
+    """Claude never got the request, or refused it with an HTTP error that is no timeout."""
+    import anthropic  # noqa: PLC0415 — lazy, like `claude_tools.default_client`
+
+    if isinstance(exc, anthropic.APIStatusError):
+        return exc.status_code >= 400 and exc.status_code not in (408, 504)
+    return isinstance(exc, anthropic.APIConnectionError) and isinstance(
+        exc.__cause__, httpx.ConnectError
+    )
+
+
+class _Messages:
+    """`client.messages`, with the day's place taken right before the first paid call."""
+
+    def __init__(
+        self, messages: Any, take: Callable[[], None], give_back: Callable[[], None]
+    ) -> None:
+        self._messages, self._take, self._give_back = messages, take, give_back
+        self._taken = False
+
+    def count_tokens(self, **kwargs: Any) -> Any:
+        return self._messages.count_tokens(**kwargs)
+
+    def create(self, **kwargs: Any) -> Any:
+        if self._taken:  # the second turn: the first one was answered
+            return self._messages.create(**kwargs)
+        self._take()
+        self._taken = True
+        try:
+            return self._messages.create(**kwargs)
+        except Exception as exc:
+            if _not_billed(exc):
+                self._give_back()
+            raise
 
 
 def propose_menu_today(
@@ -103,10 +164,13 @@ def propose_menu_today(
     )
 
     def client(api_key: str) -> Any:
-        # `run_tool` asks for the client once, with the source read and right before it pays.
         made = client_factory(api_key)
-        _reserve(attribution, tenant_id, key)
-        return made
+        messages = _Messages(
+            made.messages,
+            lambda: _reserve(attribution, tenant_id, key),
+            lambda: _give_back(tenant_id, key),
+        )
+        return SimpleNamespace(messages=messages, beta=getattr(made, "beta", None))
 
     return propose_menu(
         description,

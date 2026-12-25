@@ -76,6 +76,7 @@ from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import editor_button, form_editor
 from .whatsapp_marketing_ui import order_form_help
+from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_ui import propose_step, propose_steps
 from .whatsapp_menu_propose_vm import MENU_ITEM as PROPOSE_ITEM
 from .whatsapp_menu_propose_vm import TEMPLATE_HELP as TELL_HELP
@@ -804,13 +805,16 @@ def _more_menu() -> rx.Component:
                 rx.icon("message-square-text", size=T.ICON_SM),
                 PROPOSE_ITEM,
                 on_click=S.open_proposal,
+                min_height=TARGET_MIN,
             ),
+            rx.menu.separator(),
             rx.cond(
                 p.can_delete,
                 rx.menu.item(
                     rx.icon("trash-2", size=T.ICON_SM),
                     DELETE_MENU_ITEM,
                     on_click=S.set_delete_confirm_open(True),
+                    min_height=TARGET_MIN,
                     **T.tone_scheme("error"),
                 ),
                 # m-24986800: never on the menu that answers — a readable line says why
@@ -3396,7 +3400,8 @@ IMPORT_ACCEPT = {
 
 
 def _import_heading(text: str | rx.Var, *below: rx.Component, heading_id: str = "") -> rx.Component:
-    focus = {"id": heading_id, "tab_index": -1} if heading_id else {}
+    # `dialog.title` drops a `tab_index` prop (it is no plain element).
+    focus = {"id": heading_id, "custom_attrs": {"tabIndex": -1}} if heading_id else {}
     return rx.vstack(
         rx.dialog.title(text, size="4", margin="0", **focus),
         *below,
@@ -3419,12 +3424,13 @@ def _import_back() -> rx.Component:
 
 
 def _import_source_card(source: str, icon: str, title: str, help_text: str) -> rx.Component:
+    muted = T.tone_color("neutral", 11)  # the card's own grey needs more than TEXT_MUTED
     return choice_card(
         rx.hstack(
-            rx.icon(icon, size=20, color=T.TEXT_MUTED, aria_hidden="true", flex_shrink="0"),
+            rx.icon(icon, size=20, color=muted, aria_hidden="true", flex_shrink="0"),
             rx.vstack(
                 rx.text(title, size="3", weight="medium"),
-                rx.text(help_text, size="2", color=T.TEXT_MUTED),
+                rx.text(help_text, size="2", color=muted),
                 spacing="1",
                 align_items="start",
             ),
@@ -3444,7 +3450,9 @@ def _import_choose() -> rx.Component:
     """One decision: where the facts come from. «Ahora no» is always the way past it."""
     return rx.vstack(
         _import_heading(
-            IMPORT_OFFER_TITLE, rx.text(IMPORT_OFFER_HELP, size="2", color=T.TEXT_MUTED)
+            IMPORT_OFFER_TITLE,
+            rx.text(IMPORT_OFFER_HELP, size="2", color=T.TEXT_MUTED),
+            heading_id=PROPOSE_HEADING_ID,
         ),
         _import_source_card(IMPORT_PHOTO, "camera", IMPORT_PHOTO_CARD, IMPORT_PHOTO_CARD_HELP),
         _import_source_card(IMPORT_PAGE, "globe", IMPORT_PAGE_CARD, IMPORT_PAGE_CARD_HELP),
@@ -3467,7 +3475,9 @@ def _import_photo() -> rx.Component:
     return rx.vstack(
         _import_back(),
         _import_heading(
-            IMPORT_PHOTO_TITLE, rx.text(IMPORT_PHOTO_HELP, size="2", color=T.TEXT_MUTED)
+            IMPORT_PHOTO_TITLE,
+            rx.text(IMPORT_PHOTO_HELP, size="2", color=T.TEXT_MUTED),
+            heading_id=PROPOSE_HEADING_ID,
         ),
         dropzone(
             rx.button(
@@ -3497,7 +3507,11 @@ def _import_photo() -> rx.Component:
 def _import_page() -> rx.Component:
     return rx.vstack(
         _import_back(),
-        _import_heading(IMPORT_PAGE_TITLE, rx.text(IMPORT_PAGE_HELP, size="2", color=T.TEXT_MUTED)),
+        _import_heading(
+            IMPORT_PAGE_TITLE,
+            rx.text(IMPORT_PAGE_HELP, size="2", color=T.TEXT_MUTED),
+            heading_id=PROPOSE_HEADING_ID,
+        ),
         _field(
             IMPORT_PAGE_LABEL,
             rx.input(

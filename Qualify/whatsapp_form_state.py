@@ -106,6 +106,10 @@ class WhatsAppFormState(rx.State):
     leaving: bool = False
     #: Asking whether to drop another number's form to open this one.
     switching: bool = False
+    #: What is unsaved came from «Cuéntanos cómo vendes», and there is a form to lose.
+    replaces: bool = False
+    #: Asking whether to save it over that form.
+    replacing: bool = False
     #: Grows with every step, question or option added, removed or moved.
     shape: int = 0
 
@@ -283,6 +287,8 @@ class WhatsAppFormState(rx.State):
                 if form.revision != self.revision and not ours:
                     self._on_conflict(form)
                 else:
+                    if form.revision != self.revision:  # ours was saved: nothing left to lose
+                        self.replaces = False
                     self.revision = form.revision
                     self.dirty = self._plain() != form.draft
                     self.same_as_published = form.same_as_published and not self.dirty
@@ -339,6 +345,7 @@ class WhatsAppFormState(rx.State):
         """Show a stored draft. One we had to complete to show it counts as a change."""
         self._draft = vm.readable(draft)
         self.revision = revision
+        self.replaces = self.replacing = False
         self.dirty = self._draft != draft
         self.same_as_published = same and not self.dirty
         self.conflict, self.conflict_lines, self._theirs = False, [], {}
@@ -398,6 +405,7 @@ class WhatsAppFormState(rx.State):
                 self.error = error
                 return False
             self.revision = form.revision
+            self.replaces = False
             self.dirty = self._plain() != sent  # typed while it was being saved
             self.same_as_published = form.same_as_published and not self.dirty
             self._reached = self.untested = False
@@ -460,8 +468,8 @@ class WhatsAppFormState(rx.State):
             menu = await self.get_state(WhatsAppMenuState)
             proposed = menu._take_form_proposal(context[:2])
             if proposed and self._edit(vm.readable(proposed)):  # unsaved, as any edit
-                exists = form.revision > 0 or self.has_previous
-                self.notice = FORM_EXISTS if exists else PROPOSAL_UNSAVED
+                self.replaces = form.revision > 0 or self.has_previous
+                self.notice = FORM_EXISTS if self.replaces else PROPOSAL_UNSAVED
         yield _settle()
 
     @rx.event
@@ -525,7 +533,7 @@ class WhatsAppFormState(rx.State):
     def follow_address(self, params: Mapping[str, object], number: str) -> None:
         """«atrás» of the phone or browser: one view back, then out (asking first when
         there are unsaved changes, as `set_open`). `number`: the one of that address."""
-        self.switching = False
+        self.switching = self.replacing = False
         if not self.is_open:
             return
         wanted = flow_param(params, vm.FLOW_NAME, max(vm.DEPTH.values()))
@@ -679,6 +687,10 @@ class WhatsAppFormState(rx.State):
             if problems:
                 self._end()
                 self._show_problems(problems)
+            elif context is not None and must_save and self.replaces:
+                self._end()
+                self.replacing = True  # nothing is saved until «Guardar y probar»
+                return
         if context is None or problems or (must_save and not await self._store(context)):
             yield _settle()  # what is wrong is said at the top
             return
@@ -690,6 +702,18 @@ class WhatsAppFormState(rx.State):
             self._polls, self.test_stalled = 0, False
         yield settle
         await self._read_test(context)
+
+    @rx.event
+    def set_replacing(self, value: bool) -> None:
+        self.replacing = bool(value) and self.replacing
+
+    @rx.event
+    def replace_and_test(self) -> rx.event.EventSpec | None:
+        """«Guardar y probar»."""
+        if not self.replacing:
+            return None
+        self.replacing = self.replaces = False
+        return WhatsAppFormState.go_test
 
     async def _read_test(self, context: Context) -> None:
         async with self:

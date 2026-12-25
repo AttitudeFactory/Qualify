@@ -13,7 +13,6 @@ from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.menus.starter import Gap
 
 from .whatsapp_menu_vm import (
-    IMPORT_FAILED_PHASE,
     IMPORT_PAGE,
     IMPORT_PHOTO,
     answers_view,
@@ -30,8 +29,6 @@ REVIEW: Final = "propose_review"
 PRODUCTS: Final = "propose_products"
 FORM: Final = "propose_form"
 DONE: Final = "propose_done"
-#: From where a proposal can be asked for.
-ASKS_FROM: Final = frozenset({LIST, IMPORT_PHOTO, IMPORT_PAGE, IMPORT_FAILED_PHASE})
 #: «Paso N de 3».
 STEP_OF: Final[dict[str, int]] = {TELL: 1, LIST: 2, IMPORT_PHOTO: 2, IMPORT_PAGE: 2, REVIEW: 3}
 
@@ -53,9 +50,14 @@ TELL_HELP: Final = (
     "cómo te piden."
 )
 TELL_EXAMPLE: Final = "Ej.: Abrimos de martes a domingo, de 11 a 9. Llevamos a Barrio Obrero."
+TELL_EMPTY: Final = (
+    "Escribe al menos qué vendes y tu horario. Si prefieres usar tu lista de precios, toca "
+    "Siguiente."
+)
 TELL_FROM_ZERO: Final = "Esta versión empieza de cero: no trae las respuestas de tu menú actual."
 
 LIST_TITLE: Final = "¿Tienes tu lista de precios?"
+LIST_HELP: Final = "Es opcional. Sacamos de ahí tus productos y precios."
 WITHOUT_LIST: Final = "Seguir sin la lista"
 STILL_BUSY: Final = "Todavía estamos cerrando el intento anterior. Espera un momento."
 
@@ -66,13 +68,17 @@ BUILDING_SLOW: Final = (
 )
 FAILED_TITLE: Final = "No pudimos armar tu menú"
 SOURCE_TITLE: Final = "No pudimos leer tu lista"
+OTHER_PHOTO: Final = "Subir una foto"
 LIMIT_TITLE: Final = "Llegaste al máximo de hoy"
 BUILD_FAILED: Final = "No pudimos armar tu menú ahora mismo. Lo que escribiste sigue aquí."
 TRY_AGAIN: Final = "Intentar otra vez"
 CLOSE: Final = "Volver a tus respuestas"
 
 REVIEW_TITLE: Final = "Así quedaría tu menú"
-REVIEW_HELP: Final = "Son tus frases, tal cual. Nadie lo ve hasta que publiques."
+REVIEW_HELP: Final = (
+    "Usamos tus frases y marcamos lo que falta: lo completas después de guardar. Nadie lo ve "
+    "hasta que publiques."
+)
 MISSING: Final = "Falta completar"
 GREETING_MISSING: Final = "En tu saludo falta completar: {names}."
 SAVE_FAILED: Final = "No pudimos guardar tu menú. Vuelve a intentarlo en un momento."
@@ -132,6 +138,7 @@ class ProposalCardVM:
 class ReviewVM:
     cards: list[ProposalCardVM]
     notes: list[str]  # what is about no answer in particular
+    form_notes: list[str]  # what is about the form's questions
     checks: dict[str, str]  # answer (its option id) → what the owner must check in it
 
 
@@ -150,11 +157,12 @@ def review(
     names: Mapping[str | None, tuple[str, ...]] = {g.node_id: g.names for g in gaps}
     said: dict[str, list[str]] = {}
     notes: list[str] = []
+    form_notes: list[str] = []
     for warning in warnings:
         if warning.node_id in steps:
             said.setdefault(str(warning.node_id), []).append(warning.text)
         else:
-            notes.append(warning.text)
+            (form_notes if warning.form else notes).append(warning.text)
     greeting = [n for step, found in names.items() if step not in steps for n in found]
     if greeting:
         notes.append(GREETING_MISSING.format(names=" · ".join(dict.fromkeys(greeting))))
@@ -170,4 +178,4 @@ def review(
         for answer, vm in zip(answers, [*view.buttons, *view.rows], strict=True)
     ]
     checks = {a.option_id: " ".join(said[a.next]) for a in answers if a.next in said}
-    return ReviewVM(cards, notes, checks)
+    return ReviewVM(cards, notes, form_notes, checks)

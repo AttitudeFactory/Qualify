@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import threading
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
@@ -21,9 +22,9 @@ from qualify_api.whatsapp.menus.import_ai import (
 )
 from qualify_api.whatsapp.menus.propose_ai import (
     MAX_DESCRIPTION_CHARS,
-    REASON_EMPTY,
     TOOL_NAME,
     MenuProposal,
+    ProposalWarning,
     propose_menu,
 )
 from qualify_api.whatsapp.menus.propose_limit import LIMIT_TEXT, ProposalLimitReached
@@ -224,8 +225,10 @@ def test_nothing_to_go_on_returns_to_the_first_step(
     state.set_propose_text("   ")
     state.propose_next()
     state.propose_without_list()
-    assert (state.import_phase, state.propose_error) == (vm.TELL, REASON_EMPTY)
+    assert (state.import_phase, state.propose_error) == (vm.TELL, vm.TELL_EMPTY)
     assert claude.calls == []
+    state.propose_next()  # «toca Siguiente»: the list alone is enough
+    assert state.import_phase == vm.LIST and state.propose_error == ""
 
 
 def test_a_tap_outside_closes_nothing_and_cancel_keeps_the_words(state: S) -> None:
@@ -288,6 +291,70 @@ async def test_a_double_tap_pays_once_and_a_cancelled_answer_is_dropped(
     claude.go.set()
     await first
     assert state.import_phase == vm.LIST and not state.suggest_busy and not state.propose_cards
+
+
+async def test_going_back_before_it_starts_pays_nothing(
+    monkeypatch: pytest.MonkeyPatch, state: S
+) -> None:
+    claude = _claude(monkeypatch)
+    state.open_proposal()
+    state.set_propose_text(WORDS)
+    state.propose_next()
+    state.choose_import_source(IMPORT_PHOTO)
+    assert await state.handle_import_upload([_Upload(b"\xff\xd8\xff-photo")]) is not None
+    staged = Path(state._import_staged)
+    assert staged.exists()
+    state.import_back()  # «Atrás», with `build_proposal` on its way
+    assert not staged.exists() and not state._propose_source
+    await _run(S.build_proposal, state)
+    state.propose_without_list()
+    state.propose_back()
+    await _run(S.build_proposal, state)
+    assert claude.calls == [] and state.import_phase == vm.TELL and not state.suggest_busy
+
+
+@pytest.mark.parametrize("way", ["cancel", "back", "close", "abandoned"])
+async def test_the_photo_is_deleted_when_no_retry_needs_it(
+    monkeypatch: pytest.MonkeyPatch, state: S, way: str
+) -> None:
+    claude = _claude(monkeypatch, ImportUnavailable("x"))
+    if way == "abandoned":
+        monkeypatch.setattr(module, "STAGED_TTL_S", 0.2)
+    state.open_proposal()
+    state.propose_next()
+    state.choose_import_source(IMPORT_PHOTO)
+    await state.handle_import_upload([_Upload(b"\xff\xd8\xff-photo")])
+    staged = Path(state._import_staged)
+    if way == "cancel":
+        claude.go.clear()
+    task = asyncio.create_task(_run(S.build_proposal, state))
+    if way == "cancel":
+        await _started(claude)
+        state.cancel_proposal_build()
+        assert not staged.exists()
+        claude.go.set()
+    await task
+    if way == "cancel":
+        assert state.import_phase == vm.LIST
+        return
+    assert state.propose_failure == vm.FAILED_AI
+    if way == "abandoned":
+        await asyncio.sleep(0.4)
+    else:
+        assert staged.exists()  # «Intentar otra vez»
+        state.propose_back() if way == "back" else state.close_import()
+    assert not staged.exists()
+
+
+async def test_a_page_that_cannot_be_read_can_be_a_photo(
+    monkeypatch: pytest.MonkeyPatch, state: S
+) -> None:
+    _claude(monkeypatch, SourceUnsupported("No se lee."))
+    await _page_review(state)
+    assert state.import_phase == IMPORT_FAILED_PHASE
+    assert state.choose_import_source(IMPORT_PHOTO) is not None  # the focus
+    assert (state.import_phase, state.import_error) == (IMPORT_PHOTO, "")
+    assert state.import_back() is not None and state.import_phase == vm.LIST
 
 
 @pytest.mark.parametrize("move", ["menu", "number", "tenant"])
@@ -361,6 +428,7 @@ async def test_each_failure_says_what_to_do_next(monkeypatch: pytest.MonkeyPatch
     state.propose_back()
     state.propose_without_list()
     await _run(S.build_proposal, state)
+    await _run(S.build_proposal, state)  # nothing to retry: not asked again
     assert (state.propose_failure, state.import_error) == (vm.FAILED_LIMIT, LIMIT_TEXT)
 
 
@@ -474,6 +542,19 @@ async def test_the_questions_wait_for_the_forms_editor_of_this_number(
     assert not state._has_form_proposal((tenant, "otro"))
     assert state._take_form_proposal(owner) == form
     assert state._take_form_proposal(owner) is None  # once
+
+
+def test_what_is_about_the_form_is_said_with_the_form(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "test-key")
+    made = _made()
+    view = vm.review(
+        made.definition,
+        gaps=(),
+        warnings=[ProposalWarning(None, "del menú"), ProposalWarning(None, "Talla", form=True)],
+        source_steps=(),
+        kind="",
+    )
+    assert (view.notes, view.form_notes) == (["del menú"], ["Talla"])
 
 
 # --- around it ------------------------------------------------------------------------------

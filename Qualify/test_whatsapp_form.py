@@ -37,7 +37,7 @@ from . import whatsapp_form_vm as vm
 from .test_whatsapp_menu_publish import _Proxy
 from .whatsapp_form_provider import PublishOutcome
 from .whatsapp_form_state import WhatsAppFormState
-from .whatsapp_menu_propose_vm import PROPOSAL_UNSAVED, PROPOSAL_WAITS
+from .whatsapp_menu_propose_vm import FORM_EXISTS, PROPOSAL_UNSAVED, PROPOSAL_WAITS
 from .whatsapp_menu_provider import UnknownWhatsAppNumber
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_state import WhatsAppState
@@ -334,6 +334,42 @@ async def test_proposed_questions_arrive_unsaved_and_after_the_owners_own_change
     state._edit(vm.set_title(DEFAULT, 0, "Lo mío"))
     await editor.run(WhatsAppFormState.open_editor)  # still unsaved here: it stays
     assert state.steps[0].title == "Lo mío" and state.notice == PROPOSAL_WAITS
+
+
+@pytest.mark.parametrize("leave", [False, True])
+async def test_the_proposed_questions_never_replace_a_form_without_asking(
+    editor: Editor, leave: bool
+) -> None:
+    editor.backend.revision = 3
+    editor.proposed = vm.set_title(DEFAULT, 0, "Tu pedido de ropa")
+    await editor.run(WhatsAppFormState.open_editor)
+    state, stored = editor.state, editor.backend.stored
+    assert state.notice == FORM_EXISTS and state.replaces
+    editor.type_title("Tu pedido")  # still the proposal's
+    await editor.run(WhatsAppFormState.go_test)
+    assert state.replacing and state.view == vm.VIEW_STEPS and not state.busy
+    state.set_replacing(False)  # «Cancelar»
+    assert state.replace_and_test() is None
+    await editor.run(WhatsAppFormState.try_it)
+    await editor.run(WhatsAppFormState.publish)
+    assert editor.backend.stored is stored and state.dirty and state.replaces
+    if leave:  # «Guardar y salir» says it too, in its own question
+        await editor.run(WhatsAppFormState.set_open, False)
+        assert state.leaving and state.replaces and editor.backend.stored is stored
+        return
+    await editor.run(WhatsAppFormState.go_test)
+    assert state.replace_and_test() is WhatsAppFormState.go_test
+    await editor.run(WhatsAppFormState.go_test)
+    assert state.view == vm.VIEW_TEST and editor.backend.calls.count("save") == 1
+    editor.type_title("Otro")  # from here on it is the owner's own form
+    await editor.run(WhatsAppFormState.go_test)
+    assert not state.replacing and editor.backend.calls.count("save") == 2
+
+
+async def test_a_first_form_is_tried_without_asking(editor: Editor) -> None:
+    editor.proposed = vm.set_title(DEFAULT, 0, "Tu pedido de ropa")
+    await editor.to_test()
+    assert editor.backend.calls.count("save") == 1 and not editor.state.replacing
 
 
 async def test_a_failed_load_offers_a_way_out(editor: Editor) -> None:

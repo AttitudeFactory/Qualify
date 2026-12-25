@@ -56,6 +56,7 @@ from dataclasses import replace
 from datetime import datetime
 from decimal import Decimal
 from functools import partial
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -337,6 +338,8 @@ def _focus_after_delete() -> rx.event.EventSpec:
 #: The review's heading: focus lands there when «Leyendo» turns into the review (the
 #: focused «Cancelar» is gone), so a screen reader hears where it is.
 IMPORT_REVIEW_HEADING_ID = "whatsapp-menu-import-review"
+#: How long a proposal's photo or PDF can wait for its retry.
+STAGED_TTL_S = 15 * 60
 
 
 def _focus_review() -> rx.event.EventSpec:
@@ -2370,21 +2373,33 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             self._drop_import()
 
     @rx.event
-    def choose_import_source(self, source: str) -> None:
+    def choose_import_source(self, source: str) -> rx.event.EventSpec | None:
         chooser = LIST if self.proposing else IMPORT_CHOOSE
-        if self.import_phase == chooser and source in (IMPORT_PHOTO, IMPORT_PAGE):
-            self.import_phase = source
-            self.import_url_error = ""
+        # «Subir una foto», when the page could not be read.
+        page_failed = self.proposing and not self.propose_failure
+        page_failed = page_failed and self.import_phase == IMPORT_FAILED_PHASE
+        if source not in (IMPORT_PHOTO, IMPORT_PAGE):
+            return None
+        if self.import_phase != chooser and not page_failed:
+            return None
+        self.import_phase = source
+        self.import_url_error = self.import_error = ""
+        return _focus(PROPOSE_HEADING_ID)
 
     @rx.event
-    def import_back(self) -> None:
+    def import_back(self) -> rx.event.EventSpec | None:
         """«Atrás» from a source → the chooser; «Probar otra foto» from a failure → the
         same source again."""
         if self.import_phase in (IMPORT_PHOTO, IMPORT_PAGE):
             self.import_phase = LIST if self.proposing else IMPORT_CHOOSE
+            if self.proposing:
+                self._forget_source()
         elif self.import_phase in (IMPORT_FAILED_PHASE, IMPORT_EMPTY_PHASE):
             self.import_phase = IMPORT_PAGE if self.import_kind == "url" else IMPORT_PHOTO
             self.import_error = self.propose_failure = ""
+        else:
+            return None
+        return _focus(PROPOSE_HEADING_ID)
 
     @rx.event
     def set_import_url(self, value: str) -> None:
@@ -2426,6 +2441,11 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.import_kind = "pdf" if name.lower().endswith(".pdf") else "image"
         if self.proposing:
             self._propose_source = {"id": hashlib.sha256(data).hexdigest(), "name": name}
+            self._propose_asked = True
+            # The file waits for «Intentar otra vez»; a closed tab never says it will not come.
+            # shortcut: a server restarted before this leaves it in its temp folder.
+            forget = partial(Path(path).unlink, missing_ok=True)
+            asyncio.get_running_loop().call_later(STAGED_TTL_S, forget)
             return WhatsAppMenuState.build_proposal()
         return WhatsAppMenuState.read_import_file()
 
@@ -2468,6 +2488,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self._discard_staged()
                 self.import_kind, self._import_label = "url", url
                 self._propose_source = {"id": url, "url": url}
+                self._propose_asked = True
         if proposing:
             if await self._run_proposal():
                 yield _focus(PROPOSE_HEADING_ID)

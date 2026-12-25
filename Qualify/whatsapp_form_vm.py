@@ -199,6 +199,15 @@ LEAVE_STAY: Final = "Seguir editando"
 LEAVE_DISCARD: Final = "Salir sin guardar"
 LEAVE_SAVE: Final = "Guardar y salir"
 
+#: The questions we proposed, over a form the owner already has (one draft, no history).
+REPLACE_TITLE: Final = "¿Reemplazar tu formulario?"
+REPLACE_BODY: Final = "Para probarlo hay que guardarlo, y reemplaza el formulario que ya tienes."
+REPLACE_SAVE: Final = "Guardar y probar"
+REPLACE_CANCEL: Final = "Cancelar"
+LEAVE_REPLACES: Final = (
+    "Todavía no guardaste estas preguntas. Si las guardas, reemplazan el formulario que ya tienes."
+)
+
 #: Opening the form of a number with another one's still being changed.
 SWITCH_TITLE: Final = "¿Abrir este formulario?"
 SWITCH_LOSES: Final = (

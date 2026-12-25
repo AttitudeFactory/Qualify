@@ -17,7 +17,7 @@ from .whatsapp_menu_propose_state import HEADING_ID
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_ui import _COLUMN, _button
 from .whatsapp_menu_upgrade_vm import BACK_BUTTON, NEXT_BUTTON, OFFER_SAVE
-from .whatsapp_menu_vm import CANCEL_BUTTON, IMPORT_PRIVACY, SAVE_ONLY_BUTTON
+from .whatsapp_menu_vm import CANCEL_BUTTON, IMPORT_PHOTO, IMPORT_PRIVACY, SAVE_ONLY_BUTTON
 
 _COUNT_ID = "whatsapp-menu-propose-count"
 _HELP_ID = "whatsapp-menu-propose-help"
@@ -113,7 +113,7 @@ def _tell() -> rx.Component:
 
 def _list(sources: Sequence[rx.Component]) -> rx.Component:
     return rx.vstack(
-        _title(vm.LIST_TITLE),
+        _title(vm.LIST_TITLE, vm.LIST_HELP),
         *sources,
         rx.text(IMPORT_PRIVACY, size="1", color=T.TEXT_MUTED),
         rx.box(
@@ -190,7 +190,15 @@ def _failed() -> rx.Component:
                 ),
             ),
             (vm.FAILED_LIMIT, _foot(_button(vm.CLOSE, S.close_import))),
-            _foot(without, _button(other, S.import_back)),
+            _foot(
+                without,
+                rx.cond(
+                    S.import_kind == "url",
+                    _button(vm.OTHER_PHOTO, S.choose_import_source(IMPORT_PHOTO), **_SOFT),
+                    rx.fragment(),
+                ),
+                _button(other, S.import_back),
+            ),
         ),
         **_COLUMN,
     )
@@ -263,6 +271,7 @@ def _form() -> rx.Component:
     return rx.vstack(
         _title(vm.FORM_TITLE, S.propose_saved),
         rx.foreach(S.propose_form_lines, lambda line: rx.text(line, size="2")),
+        rx.foreach(S.propose_form_notes, lambda line: callout(line, "warn", live=False)),
         rx.cond(S.order_form_ready, callout(vm.FORM_EXISTS, "info", live=False), rx.fragment()),
         _foot(
             _button(vm.NOT_NOW, S.skip_proposal_form, **_QUIET),

@@ -40,7 +40,7 @@ Un único interceptor, en el único punto por donde pasa toda llamada pagada a C
 |---|---|
 | `wa-suggest` | Sugerir texto del menú de WhatsApp |
 | `wa-import` | Leer el menú desde foto, PDF o página |
-| `wa-propose` | Proponer el menú de WhatsApp completo y su formulario. Máximo 5 por negocio y día (`propose_limit.MAX_PROPOSALS_PER_DAY`, por aprobar): cada propuesta reserva su fila antes de pagar, así que una que falla o se cancela también cuenta |
+| `wa-propose` | Proponer el menú de WhatsApp completo y su formulario. Máximo 5 por negocio y día (`propose_limit.MAX_PROPOSALS_PER_DAY`, por aprobar): cada propuesta reserva su fila antes de pagar, así que una cancelada o sin respuesta a tiempo también cuenta. No cuenta la que nunca se envió ni la que Claude rechazó sin cobrar (sin conexión, clave, 429 o 5xx): su fila queda en US$0 con `not_billed` |
 | `potenciar-contexto` | «Potenciar con IA» en Crear pieza |
 | `angulos` | Proponer ángulos visuales |
 | `alta-prefill` | Prellenado del Kit de marca en un Alta (rubro + etiquetas) |

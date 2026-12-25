@@ -621,6 +621,16 @@ def test_an_invalid_form_falls_back_to_the_standard_one() -> None:
     assert draft == standard and warnings[-1] == propose_ai.WARN_FORM_DEFAULT
 
 
+def test_only_what_is_about_the_form_is_marked_so() -> None:
+    build = propose_ai._Build.__new__(propose_ai._Build)
+    build.warnings = []
+    build.warn("del menú")
+    build.warn_question("Talla")
+    build.warn_question("")
+    assert [w.form for w in build.warnings] == [False, True, True]
+    assert build.warnings[1].text == "Cambiamos o quitamos «Talla». Revísala en tu formulario."
+
+
 # --- the source ---------------------------------------------------------------------------
 
 

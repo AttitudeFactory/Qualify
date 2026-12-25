@@ -18,7 +18,7 @@ import reflex as rx
 from pydantic import ValidationError
 from qualify_api.whatsapp.menus import MenuNotFound
 from qualify_api.whatsapp.menus.import_ai import ImportSource, SourceUnsupported
-from qualify_api.whatsapp.menus.propose_ai import MAX_DESCRIPTION_CHARS, REASON_EMPTY, MenuProposal
+from qualify_api.whatsapp.menus.propose_ai import MAX_DESCRIPTION_CHARS, MenuProposal
 from qualify_api.whatsapp.menus.propose_limit import ProposalLimitReached
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -46,6 +46,7 @@ _KEPT = (
     "propose_cards",
     "propose_notes",
     "propose_form_lines",
+    "propose_form_notes",
     "_proposal",
     "_import_products",
     "_import_currency",
@@ -62,11 +63,14 @@ class MenuProposing(rx.State, mixin=True):
     propose_cards: list[vm.ProposalCardVM] = []
     propose_notes: list[str] = []
     propose_form_lines: list[str] = []
+    propose_form_notes: list[str] = []
     propose_saved: str = ""
     #: Answer (option id) → what to check in it, until its «Listo». Of this session only.
     review_answers: dict[str, str] = {}
     _proposal: dict[str, Any] = {}
     _propose_source: dict[str, str] = {}  # {} | {id, url} | {id, name} (the staged file)
+    #: The owner asked for a proposal and has not left that step: only then is one paid.
+    _propose_asked: bool = False
     #: The questions waiting for the form's editor, of one [tenant, connection].
     _form_proposal: dict[str, Any] = {}
 
@@ -81,9 +85,17 @@ class MenuProposing(rx.State, mixin=True):
     def _drop_proposal(self) -> None:
         self.proposing = self.propose_new = False
         self.propose_error = self.propose_failure = self.propose_saved = ""
-        self.propose_cards, self.propose_notes, self.propose_form_lines = [], [], []
+        self.propose_cards, self.propose_notes = [], []
+        self.propose_form_lines, self.propose_form_notes = [], []
         self._proposal = {}
         self._propose_source = {}
+        self._propose_asked = False
+
+    def _forget_source(self) -> None:
+        """Leaving the step: the list the owner gave, its file, and what was asked with it."""
+        self._discard_staged()
+        self._propose_source = {}
+        self._propose_asked = False
 
     def _keeping_proposal(self) -> dict[str, Any]:
         return {name: getattr(self, name) for name in _KEPT}
@@ -148,6 +160,7 @@ class MenuProposing(rx.State, mixin=True):
         before = {vm.LIST: vm.TELL, vm.REVIEW: vm.LIST, IMPORT_FAILED_PHASE: vm.LIST}
         if not self.proposing or self.saving or self.import_phase not in before:
             return None
+        self._forget_source()
         return self._show_propose(before[self.import_phase])
 
     @rx.event
@@ -156,13 +169,13 @@ class MenuProposing(rx.State, mixin=True):
 
         if not self.proposing or self.import_phase not in (vm.LIST, IMPORT_FAILED_PHASE):
             return None
-        self._discard_staged()
-        self._propose_source = {}
+        self._forget_source()
         self.import_kind = ""
         if not self.propose_text.strip():
             focus = self._show_propose(vm.TELL)
-            self.propose_error = REASON_EMPTY
+            self.propose_error = vm.TELL_EMPTY
             return focus
+        self._propose_asked = True
         return WhatsAppMenuState.build_proposal
 
     @rx.event
@@ -174,6 +187,7 @@ class MenuProposing(rx.State, mixin=True):
             return None
         self._import_epoch = fresh_mark()
         self.import_slow = False
+        self._forget_source()
         return self._show_propose(vm.LIST)
 
     @rx.event(background=True)
@@ -192,11 +206,17 @@ class MenuProposing(rx.State, mixin=True):
         )
 
         async with self:
-            if not self.proposing or self.suggest_busy or self.import_phase not in vm.ASKS_FROM:
+            # «Atrás» between the upload and this event leaves nothing asked.
+            asked, self._propose_asked = self._propose_asked, False
+            again = (
+                self.import_phase == IMPORT_FAILED_PHASE and self.propose_failure == vm.FAILED_AI
+            )
+            if not self.proposing or self.suggest_busy or not (asked or again):
                 return False
             words, source = self.propose_text.strip(), dict(self._propose_source)
             key = [words, source.get("id", "")]
             if self._proposal and list(self._proposal["key"]) == key:
+                self._discard_staged()
                 self._show_propose(vm.REVIEW)  # nothing changed: not paid twice
                 return True
             session = await self._session()
@@ -278,6 +298,7 @@ class MenuProposing(rx.State, mixin=True):
             kind=self.import_kind,
         )
         self.propose_cards, self.propose_notes = view.cards, view.notes
+        self.propose_form_notes = view.form_notes
         form = form_vm.readable(made.form_draft) if made.form_draft else None
         self.propose_form_lines = form_vm.summary(form) if form else []
         self._proposal = {
