@@ -431,6 +431,12 @@ async def schedule_plan_rows(
     return created, planned, failure
 
 
+def _set_if_changed(state: rx.State, name: str, value: object) -> None:
+    """Assign only a change: Reflex resends every assigned field, equal or not."""
+    if getattr(state, name) != value:
+        setattr(state, name, value)
+
+
 class PlannerState(rx.State):
     history_ack: str = ""
     # -- week -----------------------------------------------------------------
@@ -616,7 +622,13 @@ class PlannerState(rx.State):
 
     @rx.var
     def waiting_body(self) -> str:
-        return waiting_copy(self.waiting_count).body
+        return waiting_copy(
+            self.waiting_count,
+            # read only when nothing can be scheduled: all the panel holds is blocked
+            blocked=self.unscheduled_count,
+            has_approved=any(p.schedulable for p in self.schedulable),
+            can_repeat=any(p.repeat_note and can_schedule_again(p) for p in self.schedulable),
+        ).body
 
     @rx.var
     def waiting_action(self) -> str:
@@ -950,9 +962,10 @@ class PlannerState(rx.State):
             return tenant_uuid(auth.session_tenant_id)
 
     @rx.event(background=True)
-    async def load(self):
-        """Load (or reload) the week currently in `monday_iso` ("" → this week)."""
-        async for update in self._load_week(quiet=False):
+    async def load(self, restore: bool = True):
+        """Load (or reload) the week currently in `monday_iso` ("" → this week). `restore`
+        off: the address still names a flow that just ended, so nothing is reopened."""
+        async for update in self._load_week(quiet=False, restore=restore):
             yield update
 
     @rx.event(background=True)
@@ -982,18 +995,19 @@ class PlannerState(rx.State):
         except Exception as exc:  # noqa: BLE001 — at worst it shows again next week
             logger.warning("planner season dismiss failed: %s", type(exc).__name__)
 
-    async def _load_week(self, *, quiet: bool):
+    async def _load_week(self, *, quiet: bool, restore: bool = True):
         async with self:
             if not quiet:
-                self.loading = True
-            self.load_error = ""
+                _set_if_changed(self, "loading", True)
+                # A quiet refresh keeps the error until a read succeeds: no blink.
+                _set_if_changed(self, "load_error", "")
             monday_iso, connection_filter = self.monday_iso, self.connection_filter
             view_tz, tag_filter = self.view_tz, tuple(self.tag_filter)
         tenant_id = await self._tenant()
         if tenant_id is None:
             async with self:
-                self.loading = False
-                self.load_error = _NO_TENANT
+                _set_if_changed(self, "loading", False)
+                _set_if_changed(self, "load_error", _NO_TENANT)
             return
         try:
             data = await asyncio.to_thread(
@@ -1001,42 +1015,44 @@ class PlannerState(rx.State):
             )
         except PlannerError as exc:
             async with self:
-                self.loading = False
-                self.load_error = planner_error_message(exc)
+                _set_if_changed(self, "loading", False)
+                _set_if_changed(self, "load_error", planner_error_message(exc))
             return
         except Exception as exc:
             logger.error("planner load_week failed: %s", type(exc).__name__)
             async with self:
-                self.loading = False
-                self.load_error = _LOAD_FAILED
+                _set_if_changed(self, "loading", False)
+                _set_if_changed(self, "load_error", _LOAD_FAILED)
             return
         async with self:
-            self.monday_iso = data.monday_iso
-            self.today_iso = data.today_iso
-            self.week_label = data.week_label
-            self.month_label = data.month_label
-            self.tz_name = data.tz_name
-            self.days = data.days
-            self.rows = data.rows
+            _set_if_changed(self, "load_error", "")
+            _set_if_changed(self, "monday_iso", data.monday_iso)
+            _set_if_changed(self, "today_iso", data.today_iso)
+            _set_if_changed(self, "week_label", data.week_label)
+            _set_if_changed(self, "month_label", data.month_label)
+            _set_if_changed(self, "tz_name", data.tz_name)
+            _set_if_changed(self, "days", data.days)
+            _set_if_changed(self, "rows", data.rows)
             # m-25026241: forget the open groups of this week that no longer exist
-            self.open_groups = prune_open_groups(
+            open_groups = prune_open_groups(
                 self.open_groups,
                 (g.key for day in data.days for g in day.groups if g.is_group),
                 date.fromisoformat(data.monday_iso),
             )
-            self.total_events = data.total_events
-            self.unscheduled = data.unscheduled
-            self.schedulable = data.schedulable
-            self.connections = data.connections
-            self.tenant_tz = data.tenant_tz
-            self.now_hhmm = data.now_hhmm
-            self.auto_publish = data.auto_publish
-            self.season_notice = data.season_notice
-            self.tags = data.tags
-            self.campaigns = data.campaigns
+            _set_if_changed(self, "open_groups", open_groups)
+            _set_if_changed(self, "total_events", data.total_events)
+            _set_if_changed(self, "unscheduled", data.unscheduled)
+            _set_if_changed(self, "schedulable", data.schedulable)
+            _set_if_changed(self, "connections", data.connections)
+            _set_if_changed(self, "tenant_tz", data.tenant_tz)
+            _set_if_changed(self, "now_hhmm", data.now_hhmm)
+            _set_if_changed(self, "auto_publish", data.auto_publish)
+            _set_if_changed(self, "season_notice", data.season_notice)
+            _set_if_changed(self, "tags", data.tags)
+            _set_if_changed(self, "campaigns", data.campaigns)
             known = {t.id for t in data.tags}
-            self.tag_filter = [t for t in self.tag_filter if t in known]
-            self.loading = False
+            _set_if_changed(self, "tag_filter", [t for t in self.tag_filter if t in known])
+            _set_if_changed(self, "loading", False)
             # `/planner?post=<id>` (the gallery's «Asignar»): the same drawer, opened on
             # that POST once the week — and the POST list — is here. Once per id.
             wanted = self._url_post()
@@ -1048,7 +1064,7 @@ class PlannerState(rx.State):
             async with self:
                 address = self._sync_address()
             yield address
-            if self._url_param("ficha") or self._url_param("flujo"):
+            if restore and (self._url_param("ficha") or self._url_param("flujo")):
                 yield PlannerState.restore_address
 
     def _url_param(self, name: str) -> str:
@@ -2631,6 +2647,12 @@ class PlannerState(rx.State):
             self.flow_ready = False
             self.detail_open = False
             goals = [g.label for g in PLAN_GOALS if g.key in self.form_goals]
+            # Spent: kept, it is resent every tick and «Adelante» (or «Atrás», if the pop never
+            # ran) shows it again; with no event id, a move's address reads the event afresh.
+            self.plan_items = []
+            self.form_event_id = ""
+            self.form_goals = []
+            self.form_reached = STEP_POST
             # Jump to the week the first piece lands in, so the operator sees it appear.
             self.monday_iso = rows[0].date
         message = scheduled_message(
@@ -2650,7 +2672,7 @@ class PlannerState(rx.State):
         if self._url_param("flujo") in ("programar", "reprogramar"):
             yield rx.call_script(close_flow_script(self.form_flow_name))
         yield rx.toast.success(message)
-        yield PlannerState.load
+        yield PlannerState.load(False)  # this event's URL still names the closed flow
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now
 
     # -- detail (a side panel, never a modal) -------------------------------------

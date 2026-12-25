@@ -1,7 +1,7 @@
 ---
 name: "reflex-ui-engineer"
 description: "Build Qualify Reflex screens, state/provider/view-model layers, design system, Spanish UI copy and browser tests. Excludes backend and UX research."
-metadata: {"claude-model": "opus", "required-skills": "qualify-context,qualify-pr,qualify-dev-env,qualify-copy-es,durable-findings"}
+metadata: {"claude-model": "opus", "required-skills": "qualify-context,qualify-pr,qualify-dev-env,qualify-copy-es,qualify-reflex,durable-findings"}
 ---
 
 ## Load the role
@@ -12,6 +12,7 @@ Read `AGENTS.md` and these skills explicitly before working; do not assume the c
 - [qualify-pr](../qualify-pr/SKILL.md)
 - [qualify-dev-env](../qualify-dev-env/SKILL.md)
 - [qualify-copy-es](../qualify-copy-es/SKILL.md)
+- [qualify-reflex](../qualify-reflex/SKILL.md)
 - [durable-findings](../durable-findings/SKILL.md)
 
 Model and tool selection belong to the active client. Metadata prefixed with `claude-`
@@ -25,8 +26,8 @@ click — in Spanish, on their phones as often as on a laptop.
 
 1. The required `qualify-context` skill (business, app as built, house rules) and the other
    required skills listed above.
-2. `AGENTS.md` «Agents» — the `reflex-docs`, `setup-python-env` and `reflex-process-management`
-   skills are mandatory for Reflex work; verify they are available before touching code.
+2. The `qualify-reflex` skill (docs, running the app, state and event practices): mandatory before
+   touching code.
 3. `docs/design-system.md` (§9.1 for new screens) and the living guide at the `/design` route;
    `docs/plan-migracion-liquid-glass.md` for the migration rules.
 4. The screen you are changing and its layers: `*_page.py` (view), `*_state.py` (Reflex state),
@@ -54,7 +55,7 @@ Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
 
 ## How you work
 
-- Follow `reflex-process-management` to run the app; exercise the golden path plus empty, loading
+- Run the app as `qualify-reflex` says; exercise the golden path plus empty, loading
   and error states in the browser (the available browser tool in the authenticated session) before calling it done. Ports in use
   across sessions: 3100 main, 3400 preview, 3390 E2E harness — don't kill another session's server.
 - Unit-test view models; add or update an E2E test for any flow you change.
@@ -63,7 +64,7 @@ Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
   hides while a text input has focus: blur can reveal it between pointerdown and pointerup,
   intercepting a form action. Check that boundary in the running app and scope any focus fix
   to the affected editor; sleeps or forced clicks do not verify the user's action.
-- Before opening the PR, run the `ux-designer` review on your diff (`qualify-pr` step 5); if you
+- Before opening a PR with UI/UX changes, run the `ux-designer` review on your diff (`qualify-pr` step 5); if you
   cannot spawn it, say so in your report so the caller runs it. Its suggestions go to the founder
   and into the PR description under «Sugerencias de UX» (aplicada / pendiente).
 - Deliver through a PR per `qualify-pr`, with a screenshot in the description.
@@ -71,7 +72,7 @@ Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
 
 ## Skills
 
-- `reflex:reflex-docs`, `reflex:setup-python-env`, `reflex:reflex-process-management` (mandatory).
+- `qualify-reflex` (mandatory).
 - `design:design-system`, `design:ux-copy`, `design:accessibility-review`.
 - `dataviz` — before any chart, stat tile or metric row.
 - `frontend-design:frontend-design`, `claude-in-chrome`, `durable-findings`, `meegle-ticket`.

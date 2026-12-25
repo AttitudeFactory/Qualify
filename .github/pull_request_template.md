@@ -18,7 +18,7 @@ Resolves m-<número>
 
 - [ ] Rama, título y descripción llevan `m-<número>` del ticket de Meegle
 - [ ] `just ci-lint` y las pruebas del cambio en verde en local; la suite completa, en el run de `ci` de este PR
-- [ ] Si toca `migrations/postgres/`: `just migrate-down` → `just migrate` lo deja limpio
+- [ ] Si toca `migrations/postgres/`: el job `db` del CI comprueba que se puede revertir (en local, solo desde una base `*_test` desechable: skill `qualify-migration`)
 - [ ] Si toca `packages/render/`: `npm run typecheck` pasa
 - [ ] Docs / `CLAUDE.md` actualizados cuando cambia un comando, una tabla o una decisión
 

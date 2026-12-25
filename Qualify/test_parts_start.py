@@ -776,7 +776,7 @@ def test_another_product_takes_away_a_plan_without_a_reel(change: Any) -> None:
     piece = creative.parts_piece
     change(creative)
     _gone(creative)
-    assert creative.parts_piece > piece  # the card of the earlier product shows as new
+    assert creative.parts_piece != piece  # the card of the earlier product shows as new
 
 
 def test_another_product_keeps_a_reels_plan() -> None:

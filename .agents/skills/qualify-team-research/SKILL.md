@@ -8,7 +8,8 @@ argument-hint: "<research question and the decision it informs>"
 # Research squad
 
 Load `qualify-lead` and `qualify-context`, and read `docs/proceso-investigacion-oportunidades.md`.
-The invocation's arguments (`$ARGUMENTS` in Claude Code) are the question. If empty, ask. Name the decision it informs (a client, an epic, an
+$ARGUMENTS is the question (in a client that leaves that placeholder literal, the text of the
+invocation). If empty, ask. Name the decision it informs (a client, an epic, an
 ADR, a vendor choice) — research without one gets parked.
 
 ## 1. Who
@@ -17,7 +18,7 @@ ADR, a vendor choice) — research without one gets parked.
   `vector` where it is heading, `demanda` what buyers require). Most questions need one or two.
 - `principal-architect` — buy-vs-build, vendor, schema or Meta-platform questions.
 - `data-scientist-fde` — model, prompt or vendor-quality questions (measures on real data).
-- `lector` — what the repo already has or does (code, docs, past decisions); never the
+- `lector` (Haiku) — what the repo already has or does (code, docs, past decisions); never the
   main thread reading widely itself.
 
 ## 2. Investigate (parallel)
@@ -28,7 +29,7 @@ Spawn them in one message. Each brief: the question, the decision it informs, it
 
 ## 3. Challenge
 
-Give each subagent the others' files once (the client's follow-up tool) and ask what is wrong, unsourced or
+Give each subagent the others' files once (`SendMessage`, or the client's follow-up tool) and ask what is wrong, unsourced or
 contradicted. Route conflicts on architecture to the architect.
 
 ## 4. Rules you enforce

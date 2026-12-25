@@ -16,9 +16,13 @@ How it runs
   notice that read the same switch) never reach Meta.
   It must also use this run's database: the root conftest points pytest at
   `qualify_test` (`testing/testdb.py`), so start that app with the same `QUALIFY_*_DSN`.
-* Or the harness boots one (it inherits the test DSNs, the fake bucket and fake copy) on
-  the agreed E2E ports (3390 frontend / 8390 backend), never 3100 (main) or 3400
-  (preview), which belong to other sessions.
+* Simplest way to start that app: `QUALIFY_LOCAL_ENV_FILE=dev/safe.env`
+  (m-25398451). It sets the switches above, keeps `.env` out and puts the fake bucket in
+  `.local/objects`, so point `QUALIFY_E2E_OBJECTS_DIR` at `<repo>/.local/objects`.
+* Or the harness boots one (it inherits the test DSNs; its environment is `dev/safe.env`
+  plus the overrides below, and `.env` is not read) on the agreed E2E ports
+  (3390 frontend / 8390 backend), never 3100 (main) or 3400 (preview), which belong to
+  other sessions.
 
 Everything else is real: the compose Postgres (`qualify_test`: RLS, tenants), the
 compiled frontend and the websocket state. Every signup creates a real local tenant,
@@ -44,6 +48,7 @@ from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from dotenv import dotenv_values
 
 playwright_sync = pytest.importorskip("playwright.sync_api")
 expect = playwright_sync.expect
@@ -67,19 +72,26 @@ _PYTHONPATH = os.pathsep.join(
 #: m-24955929: the harness's app (and anything a test starts, e.g. media-worker) never
 #: touches the real bucket — the local `.env` points at production. Every
 #: `R2ObjectStore` becomes this directory (`qualify_shared.objects.local_dir`, test-only),
-#: and copy is written by `qualify_creative.adapters.fake_copy` (no paid call). Neither
-#: variable exists in `.env`, which Reflex loads with override=True.
+#: and copy is written by `qualify_creative.adapters.fake_copy` (no paid call).
 OBJECTS_DIR = Path(
     os.environ.get("QUALIFY_E2E_OBJECTS_DIR") or tempfile.mkdtemp(prefix="qualify-e2e-objects-")
 )
+#: The local safe mode's list (m-25398451): no credential, no background work.
+SAFE_ENV_FILE = REPO_ROOT / "dev" / "safe.env"
+if not SAFE_ENV_FILE.is_file():  # `dotenv_values` would answer {} for a missing file
+    raise RuntimeError(f"missing {SAFE_ENV_FILE}")
+#: A paid call that some test needs to look available ends at a closed local port.
+_NO_VENDOR_KEY = "e2e-placeholder-never-valid"
+_CLOSED_URL = "http://127.0.0.1:9"
 FAKE_ENV = {
+    **{name: value or "" for name, value in dotenv_values(SAFE_ENV_FILE).items()},
     "QUALIFY_OBJECT_STORE_DIR": str(OBJECTS_DIR),
-    "QUALIFY_COPY_FAKE": "1",
-    # nothing in the background acts for real on the dev database's tenants
-    "QUALIFY_CALENDAR_WORKER": "off",
-    # m-25027371: Instagram DMs read through the in-memory channel, never Meta
-    "QUALIFY_CONVERSATIONS_DM_CHANNEL": "memory",
-    "QUALIFY_VENDOR_RECOVERY": "off",
+    # Screens offer the AI buttons only with a key; the stubs cannot set one, because
+    # Reflex loads this environment over theirs.
+    "QUALIFY_ANTHROPIC_API_KEY": _NO_VENDOR_KEY,
+    "ANTHROPIC_BASE_URL": _CLOSED_URL,
+    "QUALIFY_BYTEPLUS_ARK_API_KEY": _NO_VENDOR_KEY,
+    "QUALIFY_BYTEPLUS_ARK_BASE_URL": _CLOSED_URL,
     # m-25032581: «Sugerir con IA» answers from `stubs/sitecustomize.py`, never Claude
     "QUALIFY_E2E_FAKE_CAPTION_HASHTAGS": "1",
     # m-25042557: «¿Cómo se vería tu marca?»; its rounds are run by `style_fixtures`
@@ -97,6 +109,33 @@ def fake_env() -> dict[str, str]:
     env["PYTHONPATH"] = _PYTHONPATH + (
         os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else ""
     )
+    return env
+
+
+def _env_file_line(name: str, value: str) -> str:
+    """Single-quoted, so backslashes and quotes of a path survive python-dotenv."""
+    quoted = value.replace("\\", "\\\\").replace("'", "\\'")
+    return f"{name}='{quoted}'\n"
+
+
+def booted_app_env() -> dict[str, str]:
+    """The environment of the app the harness boots. `FAKE_ENV` also goes to a file
+    named by `QUALIFY_LOCAL_ENV_FILE`, which Reflex loads instead of `.env`."""
+    env_file = Path(tempfile.mkdtemp(prefix="qualify-e2e-env-")) / "e2e.env"
+    env_file.write_text(
+        "".join(_env_file_line(name, value) for name, value in FAKE_ENV.items()),
+        encoding="utf-8",
+    )
+    env = fake_env()
+    env.pop("REFLEX_ENV_FILE", None)  # Reflex would load it too
+    env.update(
+        QUALIFY_LOCAL_ENV_FILE=str(env_file),
+        REFLEX_TELEMETRY_ENABLED="false",
+        REFLEX_CHECK_LATEST_VERSION="false",
+        # Dev mode reloads on any .py change; an edit mid-run would wipe every session.
+        REFLEX_HOT_RELOAD_OVERRIDE_PATHS=tempfile.mkdtemp(prefix="qualify-e2e-noreload-"),
+    )
+    env["PYTHONPATH"] = str(STUBS_DIR) + os.pathsep + env["PYTHONPATH"]
     return env
 
 
@@ -138,22 +177,7 @@ def app_server() -> Iterator[str]:
             f"ports {FRONTEND_PORT}/{BACKEND_PORT} are busy; stop that process or point "
             "QUALIFY_E2E_BASE_URL at it"
         )
-    env = dict(os.environ)
-    env.update(
-        QUALIFY_AUTH_FAKE="1",
-        QUALIFY_SIGNUP_OPEN="1",
-        REFLEX_TELEMETRY_ENABLED="false",
-        REFLEX_CHECK_LATEST_VERSION="false",
-        # Dev mode reloads on any .py change; an edit mid-run would wipe every session.
-        REFLEX_HOT_RELOAD_OVERRIDE_PATHS=tempfile.mkdtemp(prefix="qualify-e2e-noreload-"),
-        **FAKE_ENV,
-    )
-    env["PYTHONPATH"] = (
-        str(STUBS_DIR)
-        + os.pathsep
-        + _PYTHONPATH
-        + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    )
+    env = booted_app_env()
     log_path = Path(tempfile.mkdtemp(prefix="qualify-e2e-logs-")) / "reflex.log"
     log = log_path.open("w", encoding="utf-8")
     proc = subprocess.Popen(  # noqa: S603 — fixed argv, our own repo

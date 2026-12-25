@@ -1,5 +1,5 @@
 # Production-image check (was ci.yml `docker-deploy`): build deploy/Dockerfile's `web` and
-# `app` targets and boot-test them. ~4-5 billed minutes per run, so it starts ONLY when a PR
+# `app` targets and boot-test them. One job of a few minutes per run, so it starts ONLY when a PR
 # touches what the BUILD itself depends on (`paths:` below): the Dockerfile and deploy/, the
 # dependency locks, the Reflex/bun lock and config. Plain code PRs (Qualify/**, packages/*/
 # src/**, migrations/**) do not run it: their code is already exercised by ci.yml `test`,
@@ -38,24 +38,18 @@ permissions:
 jobs:
   # Build the production images of deploy/Dockerfile (`web` = Caddy + `reflex export`,
   # `app` = the Python runtime) and boot-test them, so a broken Dockerfile or a page that
-  # breaks the static export is caught before merge. Never pushed; layers cached in GHA.
+  # breaks the static export is caught before merge. Never pushed, never cached.
   docker-deploy:
     if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build web (Caddy + static frontend)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile
-          target: web
-          push: false
-          load: true
-          tags: qualify-web:ci
-          cache-from: type=gha,scope=deploy
+      # No setup-buildx and no cache, on purpose (measured 2026-12-23). The runner's own Docker
+      # builds straight into its image store; a separate builder spent ~65 s handing `app` over
+      # and up to 44 s being removed. Writing the GHA cache took ~180 s, for ~1 GB only that PR
+      # could read. Reading one from main would skip ~55 s of steps but download ~1 GB first.
+      # `app` first: its apt layers build while the frontend export runs, and `web` reuses it.
       - name: Build app (Python runtime)
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -63,14 +57,21 @@ jobs:
           file: deploy/Dockerfile
           target: app
           push: false
-          load: true
+          provenance: false
+          outputs: type=docker,compression=uncompressed
           tags: qualify-app:ci
-          cache-from: type=gha,scope=deploy
-          # One cache write per run, from the build that walks every stage `web` also uses
-          # (deps, frontend-build); the Caddy stage itself is two COPYs.
-          cache-to: type=gha,scope=deploy,mode=max
+      - name: Build web (Caddy + static frontend)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          target: web
+          push: false
+          provenance: false
+          outputs: type=docker,compression=uncompressed
+          tags: qualify-web:ci
       - name: Layers — a code change adds little to the server's disk (m-25381468)
-        run: .github/scripts/check-release-layers.sh qualify-app:ci '/app/.cache /app/.cache' 100
+        run: .github/scripts/check-release-layers.sh qualify-app:ci '/app/.venv /app/.venv' 100
       - name: Smoke — the Reflex backend boots, answers /ping and keeps saved states
         run: |
           # m-25142806: the prod command (the launcher) must not wipe .states on start; a

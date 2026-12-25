@@ -7,11 +7,11 @@
 // hands it to the block's own dropzone (`#brand_voice_sample`, `voice_lab.
 // VOICE_UPLOAD_ID`) as if it had been picked — so a recording takes exactly the path
 // an uploaded file does (`VoiceLabState.handle_sample_upload`): stored under the
-// tenant's namespace, then Analizar / Clonar.
+// tenant's namespace, then Clonar.
 (function () {
   if (window.qualifyVoice) return;
 
-  var MAX_SECONDS = 120; // what the analysis reads at most (`LocalWhisperTranscriptionProvider`)
+  var MAX_SECONDS = 120; // a recording stops by itself here
   var recorder = null;
   var stream = null;
   var chunks = [];

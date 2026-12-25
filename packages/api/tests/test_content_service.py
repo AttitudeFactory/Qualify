@@ -80,8 +80,9 @@ from qualify_api.creative.service import (
     with_composition_warnings,
 )
 
-TENANT_ID = uuid4()
-BRAND_ID = uuid4()
+# Fixed: they end up inside parametrize ids, which every pytest-xdist worker must agree on.
+TENANT_ID = UUID("a0000000-0000-4000-8000-0000000c0e01")
+BRAND_ID = UUID("a0000000-0000-4000-8000-0000000c0e02")
 USER_ID = uuid4()
 
 _TONE = ToneAxes(formal_casual=70, sober_enthusiastic=60, technical_plain=80, brief_elaborate=40)

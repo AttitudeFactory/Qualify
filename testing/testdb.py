@@ -25,6 +25,19 @@ may be inspecting).
 The database name is never an argument: it comes from the validated migration DSN, and
 `reset()` re-checks it right before DROP.
 
+Under pytest-xdist every worker has its OWN database and Redis db: some tests search across
+every business, so two workers on one database would see each other's rows.
+
+- `point_at_worker()`, when the worker imports the conftest: `qualify_test` becomes
+  `qualify_gw0_test` in every DSN, and Redis db 15 becomes another non-zero one.
+- `prepare_worker()`, once the worker knows it has `db` tests: `ensure()` on the base (the
+  first worker of the run), then DROP + CREATE ... TEMPLATE of the worker's own copy. The
+  copy is new in every run, so it is never of an older schema; what a run leaves in it can
+  be inspected until the next parallel run. The base only serves as template: it is not
+  written by the tests, and still never emptied without `--reset-test-db`.
+- The worker holds an advisory lock on its copy until it ends: a second parallel run on the
+  same server is refused instead of losing its databases halfway.
+
 CLI: `python testing/testdb.py reset`.
 """
 
@@ -39,6 +52,7 @@ import sys
 from collections.abc import Mapping, MutableMapping
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MIGRATIONS_DIR = REPO_ROOT / "migrations" / "postgres"
@@ -91,6 +105,12 @@ TEST_DEFAULTS: dict[str, str] = {
 
 _SAFE_NAME = re.compile(r"^[a-z0-9_]+$")
 _COMMENT_PREFIX = "qualify-test-migrations:"
+_WORKER_ID = re.compile(r"^gw([0-9]+)$")
+_WORKER_DB = re.compile(r"^([a-z0-9_]*)_gw[0-9]+_test$")
+_RUN_PREFIX = "qualify-test-run:"  # COMMENT of a worker's copy: the xdist run that made it
+_SETUP_LOCK = "qualify-test-setup"
+_MAX_IDENTIFIER = 63  # Postgres truncates a longer name: two workers could share one
+_REDIS_DBS = 16  # Redis' default; 0 is the app's
 
 
 class DbGuardError(RuntimeError):
@@ -351,6 +371,141 @@ def reset() -> str:
     _flush_test_redis()
     redis_db = _redis_db(os.environ[REDIS_VAR])
     return f"{name}: dropped, recreated and migrated; Redis db {redis_db} flushed"
+
+
+# -- pytest-xdist: a database and a Redis db per worker ---------------------------------
+
+
+def worker_database(base: str, worker: str) -> str:
+    """`qualify_test` + `gw0` -> `qualify_gw0_test`: still a `*_test` name for the guard."""
+    if not _WORKER_ID.match(worker) or not is_test_database(base):
+        raise DbGuardError(f"no worker database for {worker!r} on {base!r}")
+    name = f"{base.removesuffix(TEST_DB_SUFFIX)}_{worker}{TEST_DB_SUFFIX}"
+    if len(name) > _MAX_IDENTIFIER:
+        raise DbGuardError(f"{name!r} is longer than Postgres allows ({_MAX_IDENTIFIER})")
+    return name
+
+
+def is_worker_database(name: str | None) -> bool:
+    return is_test_database(name) and bool(_WORKER_DB.match(name or ""))
+
+
+def _base_database(name: str) -> str:
+    match = _WORKER_DB.match(name)
+    if match is None:
+        raise DbGuardError(f"{name!r} is not a worker's database")
+    return f"{match[1]}{TEST_DB_SUFFIX}"
+
+
+def _worker_redis_dbs(base_db: int) -> list[int]:
+    return [db for db in range(_REDIS_DBS - 1, 0, -1) if db != base_db]
+
+
+def _set_database(env: MutableMapping[str, str], name: str) -> None:
+    from sqlalchemy.engine import make_url  # noqa: PLC0415
+
+    for var in DSN_VARS:
+        env[var] = make_url(env[var]).set(database=name).render_as_string(hide_password=False)
+
+
+def point_at_worker(worker: str, env: MutableMapping[str, str] | None = None) -> None:
+    """Move every DSN and Redis from the validated base to this worker's own. Call it before
+    any engine exists. No-op if already there (a pytest that a worker's test starts)."""
+    env = os.environ if env is None else env
+    base = require_safe(env)
+    if base.endswith(f"_{worker}{TEST_DB_SUFFIX}"):
+        return
+    _set_database(env, worker_database(base, worker))
+    base_db = _redis_db(env[REDIS_VAR])
+    assert base_db  # require_safe proved it
+    # Wraps around on a many-core offline run; `prepare_worker` refuses that for `db` tests.
+    dbs = _worker_redis_dbs(base_db)
+    db = dbs[int(worker.removeprefix("gw")) % len(dbs)]
+    env[REDIS_VAR] = urlsplit(env[REDIS_VAR])._replace(path=f"/{db}").geturl()
+    require_safe(env)
+
+
+_worker_lock = None  # the connection that holds this worker's lock, open until it exits
+
+
+def prepare_worker(worker: str, run: str) -> str:
+    """Give this worker a fresh copy of the migrated base, and an empty Redis db."""
+    global _worker_lock
+    from sqlalchemy import text  # noqa: PLC0415
+    from sqlalchemy.exc import OperationalError  # noqa: PLC0415
+
+    name = require_safe()
+    base = _base_database(name)
+    if name != worker_database(base, worker):
+        raise DbGuardError(f"{worker} is pointed at {name!r}, not at its own database")
+    # At most this many whatever the base's Redis db is (one less if it is among them).
+    if int(worker.removeprefix("gw")) >= _REDIS_DBS - 2:
+        raise DbGuardError(
+            f"no Redis db left for {worker}: run the `db` tests with -n {_REDIS_DBS - 2} or less"
+        )
+    conn = _owner_engine("postgres").connect()
+    try:
+        if not conn.execute(
+            text("SELECT pg_try_advisory_lock(hashtextextended(:n, 0))"), {"n": name}
+        ).scalar():
+            raise DbGuardError(
+                f"{name} is in use by another parallel pytest run on this server; wait for it"
+            )
+        # One worker at a time: the first of the run migrates the base, and nobody may be
+        # connected to a template while it is copied.
+        conn.execute(text("SELECT pg_advisory_lock(hashtextextended(:n, 0))"), {"n": _SETUP_LOCK})
+        stamp = _RUN_PREFIX + run
+        if not conn.execute(
+            text(
+                "SELECT count(*) FROM pg_database WHERE shobj_description(oid, 'pg_database') = :s"
+            ),
+            {"s": stamp},
+        ).scalar():
+            _ensure_base(base)
+        _drop_worker_database(conn, name)
+        role = conn.execute(text("SELECT current_user")).scalar()
+        try:
+            conn.execute(text(f'CREATE DATABASE "{name}" OWNER "{role}" TEMPLATE "{base}"'))
+        except OperationalError as exc:
+            if getattr(exc.orig, "sqlstate", None) != "55006":  # object_in_use
+                raise
+            raise DbGuardError(
+                f"{base} cannot be copied while something is connected to it: close the other "
+                "pytest run or the SQL client that has it open"
+            ) from exc
+        comment = stamp.replace("'", "''")
+        conn.exec_driver_sql(f"COMMENT ON DATABASE \"{name}\" IS '{comment}'")
+        conn.execute(text("SELECT pg_advisory_unlock(hashtextextended(:n, 0))"), {"n": _SETUP_LOCK})
+    except BaseException:
+        conn.invalidate()  # closes it for real: both locks go with it
+        raise
+    _worker_lock = conn
+    _flush_test_redis()  # its ids start over with the new copy: no key of the last run may match
+    return f"{name}: new copy of {base}"
+
+
+def _ensure_base(base: str) -> None:
+    """`ensure()` on the base, in a process whose DSNs name it: this one's name the copy."""
+    env = dict(os.environ)
+    _set_database(env, base)
+    done = subprocess.run(
+        [sys.executable, str(Path(__file__).resolve()), "ensure"],
+        cwd=REPO_ROOT,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    if done.returncode != 0:
+        raise DbGuardError(done.stderr.strip())
+
+
+def _drop_worker_database(conn, name: str) -> None:  # noqa: ANN001 — sqlalchemy Connection
+    # Same re-check as `reset()`, right before the DROP: only ever a worker's own copy.
+    if not is_worker_database(name) or name == DEV_DB_NAME:
+        raise DbGuardError(f"refusing to drop {name!r}: not a worker's copy")
+    from sqlalchemy import text  # noqa: PLC0415
+
+    conn.execute(text(f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)'))
 
 
 def verify_live_connections() -> None:

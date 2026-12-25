@@ -13,14 +13,14 @@ relevant part before acting; this skill holds the rules around it.
 1. **Deploys are delegated (founder, 2026-10-23).** Agents may deploy without asking, only
    through the documented paths (`deploy.yml` / `gh workflow run deploy`, `just deploy`), and
    must verify with `just deploy-status qualify-prod` right after; a failed deploy is reported to
-   the founder. **Still ask the founder first:** `just down` (drops the volume), restoring a
+   the founder. **Still ask the founder first:** `just reset` (drops the volume), restoring a
    backup, a rollback, `env-push` or `env-stage` of a new key, `edge-install` (cuts Pedidos 1-2 s), and any
    restart outside a deploy. Read-only is always fine: `just deploy-status qualify-prod`,
    `just deploy-logs qualify-prod [service]`, `gh run list --workflow deploy`.
 2. **Only the documented paths:** `deploy.yml` (auto per the repo variable `QUALIFY_AUTO_DEPLOY`:
    `merge`, `daily` or manual only), `gh workflow run deploy -f ref=<40-char sha>`, `just deploy`,
    `just env-push`, `just env-stage` followed by a deploy, `just edge-install`, and the remote session's rollback. Never `docker compose`
-   or edit `.env.prod` by hand on the server.
+   (except read-only `qdc`, see "Read-only diagnosis over ssh") or edit `.env.prod` by hand on the server.
 3. **A change that needs the server first** (new env var, edge proxy, volume): announce it to
    the founder and say so in the PR; auto-deploy goes off, the server is prepared, the deploy is
    run by hand, auto-deploy goes back on. Once announced, the agent may execute those steps
@@ -41,22 +41,35 @@ relevant part before acting; this skill holds the rules around it.
    `just edge-install` from an up-to-date `main`.
 7. **Actions minutes are a budget** (GitHub Free from 2026-11: 2,000 min/month, each job rounded
    up to a minute). A new job or trigger states its minute cost.
-8. **Workers in production** run `--all-tenants`; locally they never do. Local-model sentiment
-   (robertuito, torch) is **off** unless `QUALIFY_SENTIMENT_ENABLED` is set (m-24854340): it
-   peaks at ~904 MiB and OOM-killed `webhook-worker` (cap 320m). Do not turn it on in
-   `.env.prod`; sentiment is moving to Claude Haiku. `webhook-worker` logs `sentiment=off` at start.
+8. **Workers in production** run `--all-tenants`; locally they never do. Sentiment is **off**: the local
+   model was retired (m-24854498) and Claude Haiku replaces it in m-24854496.
 9. **Memory caps** (`mem_limit` = `memswap_limit` per service in
    `deploy/docker-compose.prod.yml`, m-24852229): a change that adds work to a worker loop is
    measured under its cap before it is turned on. `just mem-webhook-worker` (m-24852538,
    `deploy/measure/`) runs webhook-worker's real loop in the prod image against a throwaway
    Postgres on a network with no route out (fake vendors, never Meegle): idle, a webhook
-   batch, one Alta prefill; `-- --sentiment` adds robertuito (~900 MiB: it does not fit any
-   worker cap). Copy its shape for other workers.
+   batch, one Alta prefill. Copy its shape for other workers.
    `just mem-creative-worker` measures current-source preparation and two real finalization
    paths with 200 MiB downloads under 512 MiB, isolated Postgres and fake R2 outside the
    measured cgroup. No-egress networking and synthetic vendors prevent paid calls.
 10. **Health review every 4 h:** read-only (`deploy-status`, `deploy-logs`, the last deploy runs);
    anything wrong is alerted to the founder. No remediation without asking.
+
+## Read-only diagnosis over ssh
+
+This grants no permission: rules 1 and 2 still hold, and any write needs the founder's yes. To
+read, use `qdc`, compose bound to the live release (`deploy/claude-server.md`), for example
+`qdc exec -T postgres psql -U qualify_owner qualify -c '<SELECT …>'`. Traps of
+`ssh qualify-prod 'bash -s' <<'EOF'`:
+
+- An `exec` that does not read its own stdin needs **`</dev/null`**, or it swallows the rest of the
+  heredoc and the later commands silently never run. Not for `psql` or `pg_restore` fed by a
+  heredoc or a dump: they would get nothing.
+- Do not pipe a long command through `tail`: if it hangs you see no output at all. Run Python with
+  `-u`.
+- A `timeout`, local or remote, ends the client and does not prove the process in the container
+  stopped: check before running it again.
+- In a local zsh loop do not name a variable `status` (read-only).
 
 ## Infrastructure watchdog (m-25377742)
 

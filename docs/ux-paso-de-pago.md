@@ -110,6 +110,94 @@ tiene formas de pago activas, además se pregunta cómo quiere pagar:
 - **Chat devuelto al menú.** Toda respuesta a un toque promete una persona: si el dueño había
   reactivado el menú, el chat vuelve a pausarse y aparece en «Por responder».
 
+### 3.2 Desde «Formas de pago», sin pedido (m-25389784)
+
+En la respuesta «Formas de pago» del menú (y cuando el cliente escribe «datos de pago»), el cliente
+elige una forma y le llegan sus datos y su QR sin hacer un pedido. **Se activa por versión del menú**
+(`offers_payment_data` en ese paso). **Los menús nuevos ya nacen con ella** (`build_starter_menu`,
+m-25396782), y pasar un menú al formulario de pedido (`menus/order_form_upgrade.py`) también la
+activa. Los ya publicados siguen igual hasta que se publique una versión que la tenga. El editor la
+conserva y no la muestra como opción;
+**si el dueño borra «Formas de pago» y la vuelve a agregar, la pierde.** En Respuesta automática, esa
+respuesta dice: «Tu cliente elige cómo pagar y recibe tus datos y tu QR».
+
+- **Respuesta.** «Aceptamos Pago móvil (en bolívares) y Zelle (en dólares). Elige una opción y te
+  pasamos los datos.» con los botones o la lista de §3. «Otra forma» pasa el chat a una persona. Sin
+  formas activas: como en §6.
+- **Al elegir:** la tarjeta de §3 **sin total**, una por toque, en cualquier paso del menú. No cambia el
+  pedido ni el paso, y no deja nada «Esperando el pago». Cierre: «Si aún no sabes cuánto pagar, no
+  pagues todavía: escribe *hablar con alguien*. Cuando pagues, envíanos el comprobante o el número de
+  referencia por aquí. Una persona del equipo lo revisa.» Al recibir: «Pagas al recibir tu pedido.» Los
+  dos terminan en «Para pedir, escribe *menú*.» solo si en esa versión escribir «menú» abre el menú.
+  Las instrucciones del dueño llegan siempre completas (hasta 900 caracteres): si no cabe todo, primero
+  se quita esa última frase y, si aún no cabe, el cierre es «Si no sabes cuánto pagar, escribe *hablar
+  con alguien*. Luego envíanos el comprobante por aquí.»
+- **Forma que ya no se ofrece:** «Esa forma de pago ya no está disponible.» y las que sí; si no queda
+  ninguna, una persona. En la pregunta de pago de un pedido (§3) la tarjeta no la contesta: el pedido
+  sigue esperando su forma de pago.
+- **El comprobante:** después de una tarjeta (salvo al recibir), en cualquier paso, pasa el chat a una
+  persona: «Gracias, lo recibimos. Una persona del equipo lo revisa y te responde por aquí.» Cuenta una
+  foto, un PDF, un video o una nota de voz; «ya pagué», «ya hice el pago», «transferí»; una referencia
+  («ref 00987654»); o un mensaje que es solo un número de cuatro cifras o más. No cuentan una dirección
+  o una nota con números («Calle 5 #1234», «llamar al 3001234567»), una cantidad, ni un número solo
+  cuando el menú hace otra pregunta (una cédula, un teléfono): si no le sirve, muestra su propio error.
+- **Lo que queda.** Nada queda como pagado. Antes de «Confirmar», el carrito se conserva. Después de
+  «Confirmar» (cuando el menú pide la dirección o la forma de pago), el pedido queda registrado con lo
+  contestado hasta ahí: **si faltaba la dirección, la persona tiene que pedirla.** El paso no se retoma:
+  si el chat vuelve al menú, el cliente empieza desde el saludo.
+- **Cambiar el carrito después de «Confirmar»** (m-25397971): agregar un producto, cambiar una
+  cantidad o dejar una nota quita la confirmación y el paso de pago. Nada se registra hasta que el
+  cliente vuelve a confirmar; si pide una persona antes, queda el carrito abierto, sin pedido.
+  Si el carrito cambió, el cliente lo lee una sola vez, encima de la respuesta. Si el paso tiene un
+  botón que abre el resumen, el aviso lo nombra: «Cambiaste tu pedido. Para enviarlo, toca «Ver mi
+  pedido» y confírmalo otra vez.» Si no, dice: «Cambiaste tu pedido. Confírmalo otra vez para enviarlo.»
+- **Publicar otra versión del menú con un pedido abierto** (m-25396782). El cliente que está escribiendo
+  la dirección, viendo el resumen o eligiendo cómo pagar sigue en ese paso si la versión nueva pregunta
+  lo mismo ahí, con las mismas palabras. Si no, el carrito se conserva pero hay que confirmarlo otra
+  vez: el mensaje que mandó no se toma como respuesta y, una sola vez, ve «Actualizamos el menú y tu
+  pedido sigue guardado. Revísalo antes de confirmar.» sobre el resumen del pedido. Si el menú nuevo no
+  tiene resumen, el chat pasa a una persona y ese mensaje lista los productos, sin marcarlos como
+  confirmados. Pedir una persona, darse de baja y tocar una forma de pago siguen igual. Un pedido vencido
+  o que se quedó sin productos no recibe este aviso. Sin pedido abierto, siempre empieza desde el saludo. Límite aceptado: si el
+  negocio publica una pregunta cambiada mientras un cliente que ya confirmó está en ella, y su siguiente
+  mensaje es la foto de un comprobante, el chat pasa a una persona sin la tarjeta del pedido.
+- **Formulario con un pedido abierto** (m-25396782). Si el menú tiene resumen, el cliente ve primero su
+  pedido, con «Ya tienes un pedido empezado. Confírmalo o cancélalo para hacer otro.» Si lo cancela, el
+  formulario sale la próxima vez que pida; si lo confirma, el pedido sigue su curso normal. Si igual envía
+  un formulario que ya tenía en el chat, el pedido del formulario se registra como siempre y la tarjeta del
+  pedido en Chats muestra «Pregúntale si también quiere esto, que dejó pendiente» con los productos y la
+  nota. No suman al total ni a la tarjeta de pago.
+- **Cuánto dura:** 24 horas desde la última tarjeta. Cuando un chat que tuvo una persona vuelve al menú,
+  ya no aplica.
+- **En Chats:** «Mandó un comprobante» en la fila y en la cabecera, mientras el chat está «Por responder»
+  y nadie lo ha tomado. Se va cuando alguien responde, toma el control o lo devuelve al menú. No es
+  «Pago por revisar» (§4), que es el comprobante de un pedido y se confirma con «Pago recibido»; si
+  están los dos, se ve ese.
+
+### 3.3 Pasar un menú que ya existe al formulario de pedido (m-25362551)
+
+En «Tu menú de bienvenida», el botón **«Usar mi formulario de pedido»** aparece cuando el menú abierto
+no tiene nada por corregir, todavía no abre el formulario y el negocio tiene uno publicado. Sirve para
+cualquier negocio y solo mueve los caminos que calcula `menus/order_form_upgrade.py`. Con cambios sin
+guardar, en su lugar se ofrece «Guardar mis cambios»: Qualify no los guarda ni los pierde por su cuenta.
+
+1. **«¿Dónde piden tus clientes?»** Solo si no está claro. Nada viene marcado y se puede marcar más de
+   uno; lo que cambia junto con lo marcado (por ejemplo, escribir «pedir») se muestra marcado y en gris, no
+   se puede cambiar y una sola línea bajo el grupo lo explica.
+   Si el menú no tiene lista, avisa que, si ninguno es para pedir, hay que agregar una respuesta. Sin
+   botones ni opciones, lo dice y lleva a «Agregar una respuesta».
+2. **«¿Cómo quieres que pidan?»** Solo si el menú tiene lista. «Formulario y lista» es lo recomendado
+   con el formulario sin precios; «Solo el formulario», con el que muestra productos y precios al día
+   (y avisa que recibe un producto por pedido).
+3. **«Así va a cambiar tu menú».** Una fila por cambio, con «Hoy» y «Después», incluidos «Agregar más» y
+   «Formas de pago». Si queda la lista y un solo botón que cambia nombra el menú («Ver menú y pedir»),
+   propone «Hacer un pedido» como cambio opcional, sin marcar.
+
+**«Guardar sin publicar»** crea otra versión, la abre y reinicia la prueba. **Nunca publica:** los
+clientes siguen con la versión publicada, y la anterior queda guardada. «Cancelar» no cambia nada. Si el
+menú cambió en otra pestaña mientras tanto, no guarda, abre la versión más nueva y lo explica. Un cambio
+que llega a la pantalla mientras se guarda nunca se pierde: se queda sin guardar y se avisa.
+
 ## 4. Lo que ve el dueño en Chats
 
 - **Estados** (`signal_pill`, texto + tono, en la fila de la lista y en la cabecera junto a «Respondes
@@ -144,7 +232,7 @@ El recorrido queda como hoy. Avisos: (a) Respuesta automática, paso del pedido:
 clientes pueden elegir cómo pagarte al terminar su pedido.» [Agregar formas de pago]; (b) la respuesta
 «Formas de pago» del menú de inicio se arma sola con las activas: «Aceptamos Pago móvil (en bolívares),
 Bre-B Bancolombia (en pesos) y efectivo al recibir. Te pasamos los datos al terminar tu pedido.»; sin
-ninguna, se queda el texto del dueño; (c) el vacío del selector (§5).
+ninguna, se queda el texto del dueño; en un menú con §3.2, la última frase cambia por la de ahí; (c) el vacío del selector (§5).
 
 ## 7. Maquetas (375 px)
 

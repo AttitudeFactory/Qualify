@@ -288,7 +288,7 @@ def test_clip_expiry_gives_back_adopted_try(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_ai_part_failed_gives_back_adopted_try(monkeypatch: pytest.MonkeyPatch) -> None:
-    """A Clip failing for any reason (`_give_back_ai_parts_of_failed_clip`, no lock) sees the
+    """A Clip failing for any reason (`_give_back_previews_of_failed_clip`) sees the
     adopted try too — and gives it back exactly once."""
     world = _world(monkeypatch)
     tenant, brand = world["tenant"], world["brand"]
@@ -307,7 +307,7 @@ def test_ai_part_failed_gives_back_adopted_try(monkeypatch: pytest.MonkeyPatch) 
         )
     clip = content.repository.get_draft(tenant_id=tenant, draft_id=made.clip_id)
     for _ in range(2):  # twice: the second one gives nothing
-        content._give_back_ai_parts_of_failed_clip(tenant, clip)  # noqa: SLF001
+        content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     for part in made.part_ids:
         assert _count(tenant, REFUNDED, d=part) == 1
 
@@ -339,7 +339,7 @@ def test_unadopted_try_untouched_by_clip_failure(monkeypatch: pytest.MonkeyPatch
     _fail_clip_waiting(world, made.clip_id)
     content = world["service"]._content  # noqa: SLF001
     clip = content.repository.get_draft(tenant_id=tenant, draft_id=made.clip_id)
-    content._give_back_ai_parts_of_failed_clip(tenant, clip)  # noqa: SLF001
+    content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert _count(tenant, REFUNDED, d=kept.draft_id) == 0
     row = _draft(tenant, kept.draft_id)
     assert (row.parent_draft_id, row.part_index, row.status) == (None, None, "drafting")

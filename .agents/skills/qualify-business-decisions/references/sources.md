@@ -15,7 +15,7 @@ primary work (book, paper) that was not read in full — cite it as a framework,
   https://www.anthropic.com/engineering/equipping-agents-for-the-real-world-with-agent-skills —
   the three levels of progressive disclosure (metadata → SKILL.md → bundled files) and why
   scripts are token-efficient and repeatable.
-- House protocol: `.agents/skills/compass-skill-synthesis/SKILL.md`.
+- House protocol: `.claude/skills/compass-skill-synthesis/SKILL.md`.
 
 ## Unit economics
 
@@ -42,7 +42,7 @@ primary work (book, paper) that was not read in full — cite it as a framework,
   monetization every quarter.
 - `[S]` ProfitWell Report, value-metric benchmarks —
   https://paddle.com/studios/shows/profitwell-report/value-metric-benchmarks (2018).
-- Generic methodology already installed: `.agents/skills/pricing/` (Van Westendorp, tiers).
+- Generic methodology already installed: `.claude/skills/pricing/` (Van Westendorp, tiers).
 
 ## Decisions under uncertainty
 

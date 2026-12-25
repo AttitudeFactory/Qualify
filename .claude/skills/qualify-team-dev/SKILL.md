@@ -7,8 +7,8 @@ argument-hint: "<m-id(s) or epic, and the goal>"
 
 # Build squad
 
-Load `qualify-lead` and `qualify-context`. $ARGUMENTS is the goal — ideally Meegle ticket id(s)
-or an epic. If empty, ask. No ticket → create it with `meegle-ticket` first.
+Load `qualify-lead` and `qualify-context`. $ARGUMENTS is the goal (in a client that leaves that
+placeholder literal, the text of the invocation) — ideally Meegle ticket id(s) or an epic. If empty, ask. No ticket → create it with `meegle-ticket` first.
 
 **A goal that touches one area is not a squad:** hand it to `programador` directly (or to that
 area's engineer if it still needs design decisions).
@@ -38,11 +38,12 @@ the architect's decisions, its paths only, "plan first, then implement; run `jus
 the tests for your package; leave changes in the working tree; return files changed, tests run
 and anything unresolved". `programador` preloads `qualify-context`, `qualify-dev-env`, `qualify-migration` and
 `qualify-copy-es`; name any other skill the task needs in its brief. Area engineers preload
-theirs through their agent definition.
+theirs through their agent definition. A client that does not preload: each one reads them, and
+its role in `.agents/skills/<role>/SKILL.md`.
 
 ## 4. Review and deliver
 
-- Read each diff; send problems back to the same subagent with `SendMessage`.
+- Read each diff; send problems back to the same subagent with `SendMessage` (or the client's follow-up tool).
 - Cross-area seams (a service and the screen that calls it): give `lector` both diffs and ask it
   to find mismatches.
 - Run `just ci-lint` and the tests of the changed paths (and `just test-db` if SQL changed)

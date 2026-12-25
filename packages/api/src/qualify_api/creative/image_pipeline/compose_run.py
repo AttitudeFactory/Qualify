@@ -46,13 +46,15 @@ import hashlib
 import logging
 import uuid
 from collections import OrderedDict
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NoReturn
 from uuid import UUID
 
 from qualify_creative.enums import FailureReason
+from qualify_creative.layer_spec import InfoKind
+from qualify_creative.layer_spec.schema import catalog
 from qualify_creative.photo.normalize import to_meta_jpeg
 from qualify_creative.render.client import RenderServiceError, RenderTimeout
 from qualify_creative.render.layer_compose import (
@@ -80,6 +82,12 @@ from qualify_api.creative.image_pipeline.layer_run import (
     LayerOutcome,
     rewrite_layers,
 )
+from qualify_api.creative.image_pipeline.program_title import (
+    PROGRAM_TITLE_PARAM,
+    PROGRAM_TITLE_SUFFIX,
+)
+from qualify_api.creative.image_pipeline.style_notices import LEFT_OUT_PARAM, SAYS_PARAM
+from qualify_api.creative.image_pipeline.style_units import is_told
 from qualify_api.creative.media import JPEG, LayerWrite, _MediaFailed, _Saver
 from qualify_api.creative.queue_dispatch import CheckpointError
 
@@ -292,10 +300,12 @@ def _compose_slides(
         if position in misplaced:
             refused[position] = misplaced[position]  # never drawn without (or twice with) it
             continue
-        result = _compose(piece, position, 0, layers[position], outcome.scenes[position])
+        layers[position], result = _drawn(piece, outcome, position, 0, layers[position])
         (drawn if result["status"] == "composed" else refused)[position] = result
     if refused:
         notes = {p: r.get("note") or _note(r, layers[p], required) for p, r in refused.items()}
+        for position in refused:  # it is of the layer that is written again
+            outcome.spare.pop(position, None)
         try:
             rewritten = rewrite_layers(producer, outcome, notes)
         except QUEUE_SIGNALS:
@@ -319,14 +329,15 @@ def _compose_slides(
         if still_refused:  # nothing more is drawn for a piece that already failed
             raise _refusal_failure(still_refused, layers)
         for position in sorted(refused):
-            layer = rewritten[position]
-            result = _compose(piece, position, 1, layer, outcome.scenes[position])
+            layers[position], result = _drawn(piece, outcome, position, 1, rewritten[position])
             if result["status"] == "composed":
                 drawn[position] = result
             else:
                 still_refused[position] = result
         if still_refused:
             raise _refusal_failure(still_refused, layers)
+    # the notice of a day that is not on an image looks for it in what the others say
+    tells = any(outcome.days.values())
     out: dict[int, ComposedSlide] = {}
     for position, result in sorted(drawn.items()):
         image = result.pop("_image", None)  # the JPEG just stored, when this pass made it
@@ -339,10 +350,56 @@ def _compose_slides(
             key=str(result["key"]),
             image=image,
             layer=layers[position],
-            params=compose_params(result, layers[position], piece.price),
+            params=_with_its_days(
+                compose_params(result, layers[position], piece.price),
+                layers[position],
+                outcome.days.get(position, ()),
+                tells=tells,
+            ),
         )
     _last_wait_log.pop((tenant_id, draft_id, revision), None)  # it stopped waiting
     return out
+
+
+def _drawn(
+    piece: _Piece, outcome: LayerOutcome, position: int, round_: int, layer: LayerWrite
+) -> tuple[LayerWrite, dict[str, Any]]:
+    """The slide's compose result and the layer that it is of. One that was corrected only for its
+    days and is refused is drawn as its first answer without them (`LayerOutcome.spare`)."""
+    scene = outcome.scenes[position]
+    result = _compose(piece, position, round_, layer, scene)
+    spare, days = outcome.spare.pop(position, (None, []))
+    if result["status"] == "composed" or spare is None:
+        return layer, result
+    if outcome.settle is not None:
+        spare = outcome.settle(spare)
+    if spare is None or spare.spec.get("price_ref") != layer.spec.get("price_ref"):
+        return layer, result
+    again = _compose(piece, position, round_, spare, scene, first_step=MAX_ATTEMPTS)
+    if again["status"] != "composed":
+        return layer, result
+    outcome.days[position] = list(dict.fromkeys([*outcome.days.get(position, ()), *days]))
+    return spare, again
+
+
+def _with_its_days(
+    params: dict[str, Any], layer: LayerWrite, sentences: Sequence[str], *, tells: bool = True
+) -> dict[str, Any]:
+    """The params of a slide and, for the notice of what is missing, the owner's `sentences` whose
+    days it does not have because it cannot say their limit (m-25397970). `tells`: some slide of
+    the piece has one, so each of them keeps what it says."""
+    said = printed_texts(layer.spec, params)
+    told = [{"text": one, "fits": False, "todays": True, "days": True} for one in sentences]
+    left = [entry for entry in told if not is_told(entry, said)]
+    more = {SAYS_PARAM: what_it_says(layer.spec, params)} if tells else {}
+    return params | more | ({LEFT_OUT_PARAM: left} if left else {})
+
+
+def what_it_says(spec: Mapping[str, Any], params: Mapping[str, Any]) -> dict[str, Any]:
+    """What a customer reads on a composed slide: its texts and the business's saved hours."""
+    blocks = spec.get("info_blocks") or ()
+    hours = next((str(b["value"]) for b in blocks if b.get("kind") == InfoKind.HOURS.value), "")
+    return {"texts": printed_texts(spec, params), "hours": hours}
 
 
 def _price_problems(
@@ -400,9 +457,26 @@ def compose_params(
         "layer_prompt_version": layer.prompt_version,
         "base_sha256": result["base_sha256"],
         "compose_cost_usd": "0",
+        **(
+            {PROGRAM_TITLE_PARAM: True}
+            if layer.prompt_version.endswith(PROGRAM_TITLE_SUFFIX)
+            else {}
+        ),
         # where the printed price came from: the catalog today, against the brief (ADR 49)
         **(price or {}),
     }
+
+
+def printed_texts(spec: Mapping[str, Any], params: Mapping[str, Any]) -> list[str]:
+    """The texts that a composed slide has: not one that its layout has no room for."""
+    dropped = set(params.get("compose_dropped_slots") or ())
+    layout = str(params.get("compose_layout_rendered") or spec.get("layout_id"))
+    slots = catalog()["layouts"].get(layout, {}).get("slots", {})
+    return [
+        str(spec[name])
+        for name in ("title", "subtitle", "call_phrase")
+        if spec.get(name) and name not in dropped and (slots.get(name) or {}).get(spec["format"])
+    ]
 
 
 # -- one slide ----------------------------------------------------------------------------
@@ -445,14 +519,21 @@ def _request(
 
 
 def _compose(
-    piece: _Piece, position: int, round_: int, layer: LayerWrite, scene: BaseScene
+    piece: _Piece,
+    position: int,
+    round_: int,
+    layer: LayerWrite,
+    scene: BaseScene,
+    *,
+    first_step: int = 0,
 ) -> dict[str, Any]:
     """The slide's compose result — `composed` (stored), or `refused` — read back when an
-    earlier pass has it. Raises `_MediaFailed` / `CheckpointError` (see the module)."""
+    earlier pass has it. `first_step`: where the steps of its attempts start. Raises
+    `_MediaFailed` / `CheckpointError` (see the module)."""
     run = pipeline.current_preparation()
     store = pipeline.PipelineStore() if run is not None else None
     for attempt in range(MAX_ATTEMPTS):
-        step = attempt_step(position, round_, attempt)
+        step = attempt_step(position, round_, first_step + attempt)
         request, read_media = _request(piece, position, layer, scene, attempt)
         if run is not None and store is not None:
             row = store.load_step(run, step)
@@ -512,17 +593,9 @@ def _compose(
                 )
             if kind == "fatal":
                 raise _render_failure(exc, position, why="rejected") from exc
-            first = _waited(piece, run, store, position, exc)
             if kind == "outage":
-                if run is None or store is None:
-                    raise _render_failure(exc, position) from exc
-                now = piece.clock()
-                bucket = int((now - first) / OUTAGE_BACKOFF)
-                store.save_step(run, outage_step(bucket), {"at": now.isoformat()}, None)
-                _log_wait(run, now, f"render service unavailable ({_code(exc)})")
-                raise RenderWait(
-                    f"render service unavailable for slide {position + 1}; the piece waits"
-                ) from exc
+                wait_for_service(piece, run, store, position, exc)
+            _waited(piece, run, store, position, exc)
             logger.warning(
                 "draft %s slide %s: compose attempt %s failed: %s",
                 piece.draft_id,
@@ -582,6 +655,28 @@ def _compose(
     raise _render_failure(
         RuntimeError(f"{MAX_ATTEMPTS} attempts failed"), position, why=f"{MAX_ATTEMPTS} attempts"
     )
+
+
+def wait_for_service(
+    piece: Any,
+    run: pipeline.Preparation | None,
+    store: Any,
+    position: int,
+    exc: BaseException,
+) -> NoReturn:
+    """The render service did not answer: the pass stops (`RenderWait`) until its next try, or
+    the piece fails, past `OUTAGE_WINDOW` or with no queue to wait in. `piece` is whatever has
+    the `clock` and `first_failure` of the drawing (`_Piece`, `style_run._Drawing`)."""
+    first = _waited(piece, run, store, position, exc)
+    if run is None or store is None:
+        raise _render_failure(exc, position) from exc
+    now = piece.clock()
+    bucket = int((now - first) / OUTAGE_BACKOFF)
+    store.save_step(run, outage_step(bucket), {"at": now.isoformat()}, None)
+    _log_wait(run, now, f"render service unavailable ({_code(exc)})")
+    raise RenderWait(
+        f"render service unavailable for slide {position + 1}; the piece waits"
+    ) from exc
 
 
 def _done(

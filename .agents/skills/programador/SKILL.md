@@ -26,6 +26,7 @@ You are Qualify's programmer. You receive a decided change and you finish all of
   every table, provenance, idempotency, assisted-never-autonomous.
 - Reuse what the repo already has (helpers, components, patterns) before writing anything new.
   No new dependency, datastore or vendor.
+- Before editing `Qualify/**`, `assets/**` or `rxconfig.py`, read `.claude/skills/qualify-reflex/SKILL.md`.
 - If the brief is ambiguous or needs a design decision it does not make, stop and say so instead
   of guessing.
 
@@ -44,7 +45,17 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 ## When done
 
 - Run `just ci-lint` and the tests of what you changed (targeted pytest path; the full
-  suite runs in the PR's CI) through Git Bash, and fix what fails. Use `uv`, never `pip`.
+  suite runs in the PR's CI), and fix what fails. On Windows, run them through Git Bash. Use `uv`,
+  never `pip`.
+- Go over the «Hard-rules checklist» of `.claude/skills/review-agent/SKILL.md` against your own diff
+  and fix what it finds. It does not replace the independent review.
+- Close what you opened: stop your test servers with Ctrl+C or SIGTERM (`kill -9` on the parent
+  leaves its `multiprocessing` workers alive, holding memory and the port), check that your ports
+  are free (`lsof -i :<port>`), and delete the containers you created with `docker run`
+  (`docker rm -f -v <name>`). Never the compose ones (Postgres, Redis, render: every worktree
+  shares them), never another session's, and never the worktree you were given.
+- Keep secrets and anything needed later out of `/private/tmp` and `/tmp`: macOS empties it on
+  restart.
 - Do not commit, push, open PRs or migrate a real database unless the brief says so — leave the
   changes in the working tree.
 - Answer in under ~300 words: files changed and why, what you verified and the result (verdict

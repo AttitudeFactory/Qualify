@@ -137,10 +137,14 @@ class PartsStore:
         self.repo = repo
         self.videos: dict[UUID, cap.AiPartVideo] = {}
         self.reads = 0
+        #: m-25389771: parts the provider was already asked for
+        self.asked: set[UUID] = set()
         #: m-25129407: when each part's row was last written (its failure, for the wait)
         self.changed: dict[UUID, datetime] = {}
         #: files of OLDER versions of a part (the active one is in `videos`)
         self.old_keys: dict[str, UUID] = {}
+        #: m-25390354: the asset params of those older files
+        self.old_params: dict[str, Any] = {}
         #: m-25205615: every trim written, `(asset, start, end)`
         self.trims: list[tuple[UUID, float, float]] = []
 
@@ -163,6 +167,8 @@ class PartsStore:
                     changed_at=self.changed.get(draft_id),
                     mode=brief.media.part.mode,
                     failure_detail=draft.failure_detail,
+                    own_video=brief.media.part.extend_own is not None,
+                    asked=draft_id in self.asked,
                 )
             )
         return tuple(sorted(rows, key=lambda row: row.slot))
@@ -186,6 +192,11 @@ class PartsStore:
         files = {video.object_key: part for part, video in self.videos.items()}
         files.update(self.old_keys)
         return {key: files[key] for key in keys if files.get(key) in mine}
+
+    def file_params(self, *, tenant_id: UUID, clip_id: UUID, keys: Any) -> dict[str, Any]:
+        known = {video.object_key: video.params for video in self.videos.values()}
+        known.update(self.old_params)
+        return {key: known[key] for key in keys if key in known}
 
 
 @dataclass

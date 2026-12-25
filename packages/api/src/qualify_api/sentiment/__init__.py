@@ -46,7 +46,7 @@ from qualify_api.sentiment.repository import (
 )
 from qualify_api.sentiment.service import (
     AnalysisSummary,
-    SentimentModelUnavailable,
+    SentimentDisabled,
     SentimentService,
 )
 
@@ -66,7 +66,7 @@ __all__ = [
     "ReelListCursor",
     "ReelSummary",
     "SentimentRepository",
-    "SentimentModelUnavailable",
+    "SentimentDisabled",
     "SentimentService",
     "UnknownSentimentConnection",
     "analyze_pending_comments",

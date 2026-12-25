@@ -144,7 +144,8 @@ principal (no son de esta épica).
 ## Recorte de historias (2026-11-30)
 
 Rehecho por product-owner con lo aprendido después del plan del 2026-11-17: el resultado del spike
-(SISVIS-001/002, RECORTE-001/002/003, rama `spike/m-25042530-sistema-visual-marca`), el ADR 52
+(SISVIS-001/002, RECORTE-001/002/003, rama `spike/m-25042530-sistema-visual-marca`,
+retirada de GitHub el 2026-12-24; el fundador guarda una copia privada), el ADR 52
 (`docs/adr-52-estilo-de-marca-versionado.md`, entonces `[PROPUESTO]`, firmado el 2026-12-01), la decisión del recorte
 (`docs/decision-recorte-de-producto.md`, `[FIRMADO]`, misma rama) y las decisiones del fundador del
 2026-11-26, 2026-11-30 y 2026-12-01 (abajo).
@@ -380,8 +381,11 @@ estilo por sorpresa.
   fijados, nunca los activos (test). Cola, reintento, costo y B5 iguales en los dos
   caminos. Nada se recompone en masa.
 - **Avance (2026-12-22), paso 1 de 3:** la pieza ya puede guardar su versión, su receta y su
-  biblioteca (migración 0208) y la aprobación reconoce `brand_still`; nada dibuja todavía con un
-  estilo (ADR 52 §2.7, adenda).
+  biblioteca (migración 0208) y la aprobación reconoce `brand_still` (ADR 52 §2.7, adenda).
+- **Avance (2026-12-22), paso 2 de 3:** con el interruptor encendido, una «Imagen» o «Usar mi foto»
+  nueva se dibuja con el estilo activo; si algo falla sale la de hoy y queda guardado el motivo
+  (ADR 52 §2.7, paso 2). Apagado hasta que pase la evaluación pagada de m-25042550. Falta el paso 3:
+  editar los textos con la versión fijada.
 
 **m-25042541 — Precio en la imagen.** Como dueño del local de comida, quiero que la imagen de mi
 producto muestre su precio, para que el cliente no tenga que preguntar. Con producto del catálogo
@@ -495,7 +499,8 @@ la anterior cuando quieras.»**
 El fundador lo juzga mirando lado a lado; el spike entrega los renders y los números.
 
 **Resultado del spike (m-25042530, `docs/spike-sistema-visual-marca.md` en la rama
-`spike/m-25042530-sistema-visual-marca`)** `[V]`:
+`spike/m-25042530-sistema-visual-marca`,
+retirada de GitHub el 2026-12-24; el fundador guarda una copia privada)** `[V]`:
 - **Bianki:** su sistema transcrito a datos y dibujado en Remotion sale casi idéntico a los
   originales: horario y formas de pago idénticos píxel a píxel; los 4 shawarmas y el combo con
   menos del 0,5 % de píxeles distintos; la historia con 0,7 % (bordes, el original es JPG).

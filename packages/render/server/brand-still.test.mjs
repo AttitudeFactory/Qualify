@@ -201,7 +201,7 @@ test('a text that cannot fit reports the scale it would need, below the gate min
 });
 
 // regression of the look against published pieces (m-25042547): engine_revision 2
-const {firstFamily, missingGlyph} = await import('../src/templates/brand_still/media.ts');
+const {firstFamily, missingGlyph, withKeptDots, wordsOf} = await import('../src/templates/brand_still/media.ts');
 const {ORNAMENTS, splitOrnaments} = await import('../src/templates/brand_still/ornaments.ts');
 
 test('ornaments are cut out of a line of text and drawn as shapes, never as a fallback glyph', () => {
@@ -215,6 +215,17 @@ test('ornaments are cut out of a line of text and drawn as shapes, never as a fa
   }
 });
 
+test('a line never begins with the dot that parts two things: it goes with the word before it', () => {
+  const text = 'Cero gluten · Leche entera · huevo';
+  const kept = withKeptDots({product: {name: text, box: [1, 2]}, ticker: [text], none: null});
+  assert.deepEqual(kept, {product: {name: 'Cero gluten\u00a0· Leche entera\u00a0· huevo', box: [1, 2]}, ticker: ['Cero gluten\u00a0· Leche entera\u00a0· huevo'], none: null});
+  assert.deepEqual(wordsOf(` ${kept.ticker[0]} `), ['Cero', 'gluten\u00a0·', 'Leche', 'entera\u00a0·', 'huevo']);
+  assert.deepEqual(wordsOf('Un  rato\tpara ti'), ['Un', 'rato', 'para', 'ti']);
+  // the two lines of a title
+  assert.equal(withKeptDots('Cero gluten ·|Leche entera'), 'Cero gluten\u00a0·|Leche entera');
+  assert.equal(withKeptDots('2·3 y ·4'), '2·3 y ·4');
+});
+
 test('a computed font family matches the one asked for, quoted or not', () => {
   assert.equal(firstFamily('"bs-archivo", sans-serif'), 'bs-archivo');
   assert.equal(firstFamily('bs-archivo, sans-serif'), 'bs-archivo');
@@ -225,7 +236,7 @@ test('the warning of a character the face lacks names it, its code and the famil
 });
 
 // what a drawn piece looks like (m-25382003): the measured layout and its colour arithmetic
-const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, canvasTones, leastContrast, overWhiteAndBlack} = await import('../src/templates/brand_still/tone.ts');
+const {parseHex, luminance, contrastOf, veilAt, worstContrast, backingFor, canvasTones, leastContrast, overWhiteAndBlack, smudges} = await import('../src/templates/brand_still/tone.ts');
 const {inPolygon} = await import('../src/templates/brand_still/window.ts');
 
 test('report: the measured layout is handed over as is; a style without the rules has none', () => {
@@ -247,6 +258,8 @@ test('422: the drawing rules are optional, bounded and closed', () => {
   assert.deepEqual(withRules({min_text_px: 30, logo_backing: true, contain_cutout: true, balance_title: true}), []);
   assert.deepEqual(withRules({contain_logo: true, flat_dark_text: true, outline_min_px: 120, outline_min_contrast: 7}), []);
   assert.notDeepEqual(withRules({outline_min_contrast: 30}), []);
+  assert.deepEqual(withRules({min_body_px: 38, min_code_px: 34, digit_air: 0.03, clean_ground: true, quiet_dots: true}), []);
+  assert.notDeepEqual(withRules({min_code_px: 90}), []);
   assert.deepEqual(withRules(null), []);
   assert.notDeepEqual(withRules({min_text_px: 200}), []);
   assert.notDeepEqual(withRules({tiny: true}), []);
@@ -281,6 +294,16 @@ test('a text on the canvas is judged on its least favourable tone, pattern and p
   assert.ok(leastContrast(white, canvasTones([navy], [{rgb: white, alpha: 0.5}])) < 4.5);
   assert.deepEqual(overWhiteAndBlack({rgb: navy, alpha: 1}), [navy, navy]);
   assert.deepEqual(overWhiteAndBlack({rgb: navy, alpha: 0}), [[0, 0, 0], white]);
+});
+
+test('a light that reads as a smudge behind the texts is told from one that lights the ground', () => {
+  const seen = (ground, alt) => smudges(parseHex(ground), parseHex(alt));
+  assert.equal(seen('#FFD0F0', '#D6BEDA'), true); // a darker, greyer pink
+  assert.equal(seen('#FFD0F0', '#D0FAF6'), true); // pink and mint meet in a grey
+  assert.equal(seen('#FFC800', '#F2BE00'), false); // a darker yellow, as vivid
+  assert.equal(seen('#D0FAF6', '#FFFFFF'), false); // a light
+  assert.equal(seen('#FFFFFF', '#D0FAF6'), false); // a tint on white
+  assert.equal(seen('#2B1040', '#3E1656'), false);
 });
 
 test('a payment logo gets the first colour it can be read on', () => {

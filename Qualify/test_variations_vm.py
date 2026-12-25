@@ -4,6 +4,7 @@ conflict text, the outcome of a generation and the Spanish message of every erro
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
@@ -403,3 +404,21 @@ def test_every_error_has_a_spanish_message(error: BaseException, words: str) -> 
     message = variation_error_message(error)
     assert words in message
     assert "connection reset" not in message and "hexadecimal" not in message
+
+
+def test_a_tile_says_when_its_new_version_did_not_come_out() -> None:
+    """m-25192166: the picture on it is the previous one, still there to approve."""
+    kept = "La nueva versión no se pudo generar: esta vez no pudimos usar el estilo de tu marca."
+    view = AngleView(
+        angle=_angle(ANGLE_QUEUED), draft_status="generated", draft_failure_detail=kept
+    )
+    assert build_angle_vm(view, _no_url).failure_text == kept
+    priced = replace(view, price_problem="El precio no coincide.")
+    assert build_angle_vm(priced, _no_url).failure_text == "El precio no coincide."
+    other = replace(view, draft_failure_detail="un detalle de antes")
+    assert build_angle_vm(other, _no_url).failure_text == ""
+    # m-25389576: a note with a technical word is not shown as stored
+    technical = replace(
+        view, draft_failure_detail="La nueva versión no se pudo generar: ArkAPIError."
+    )
+    assert "ArkAPIError" not in build_angle_vm(technical, _no_url).failure_text

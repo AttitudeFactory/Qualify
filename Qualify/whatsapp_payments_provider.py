@@ -25,6 +25,7 @@ from qualify_api.whatsapp.payments import (
     PaymentMethodNotFound,
     PaymentMethodService,
     PaymentNameTaken,
+    PaymentNameUnprintable,
     PaymentTooManyActive,
     QrChange,
     production_payment_method_service,
@@ -44,6 +45,7 @@ __all__ = [
     "PaymentMethodError",
     "PaymentMethodNotFound",
     "PaymentNameTaken",
+    "PaymentNameUnprintable",
     "PaymentTooManyActive",
     "acting_user_id",
     "brand_for_number",
@@ -163,6 +165,13 @@ def update_method(
         currency=currency,
         instructions=instructions,
         pay_on_delivery=pay_on_delivery,
+    )
+
+
+def check_name(tenant_id: UUID, brand_id: UUID, method_id: str, name: str) -> None:
+    """Raises `PaymentMethodError` for a name the save would refuse; writes nothing."""
+    _service().check_name(
+        tenant_id=tenant_id, brand_id=brand_id, method_id=UUID(method_id), name=name
     )
 
 

@@ -169,7 +169,11 @@ def test_a_product_goes_as_its_photo_then_the_owners_text(world) -> None:  # noq
     assert world.sender.sent == []
 
 
-@pytest.mark.parametrize("photo", [None, f"{PREFIX}uploads/catalog/x.webp", "uploads/a.jpg"])
+@pytest.mark.parametrize(
+    "photo",
+    [None, f"{PREFIX}uploads/catalog/x.webp", "uploads/a.jpg"],
+    ids=["none", "webp", "local"],
+)
 def test_a_product_without_a_usable_photo_is_whatsapps_text_alone(world, photo) -> None:  # noqa: ANN001
     product = world.catalog.add(_product(photo=photo))
     thread = world.inbound()

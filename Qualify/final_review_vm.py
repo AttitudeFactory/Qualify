@@ -29,6 +29,11 @@ class FinalVideoVM:
     label: str
 
 
+#: The panel's notice and its «Intentar de nuevo»: where the focus goes after a retry.
+PANEL_NOTICE_ID = "q-final-panel-notice"
+PANEL_RETRY_ID = "q-final-panel-retry"
+
+
 @dataclass(frozen=True)
 class FinalPanelVM:
     piece_id: str = ""
@@ -50,6 +55,12 @@ class FinalPanelVM:
     next_count: int = 0
     next_label: str = ""
     other_version_pending: str = ""
+    #: «No salió: parte con IA 2.», under a Clip's final failure ("" = nothing to name).
+    failed_parts: str = ""
+    #: A Clip's own words under «No salió a las…» / «Vencido» ("" = `note` says them).
+    clip_note: str = ""
+    #: An expired Clip, given back: «Crear otra publicación» goes under its words.
+    create_another: bool = False
 
 
 def final_state(

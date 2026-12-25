@@ -20,6 +20,7 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.ads.unpublished_repository import story_ads
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
+from qualify_api.creative.image_pipeline.style_notices import before_the_review
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, UploadedPiece, record_planner_upload
 from qualify_api.creative.service import ApprovalBlocked
@@ -70,11 +71,17 @@ from sqlalchemy import select
 from .campaign_provider import CampaignOptionVM, brand_campaign_options
 from .connections_provider import acting_user_id, connections_for
 from .creative_provider import default_brand_id, final_video_state, recreate_note
-from .creative_vm import OWN_MEDIA_KIND, VideoDraftVM
+from .creative_vm import (
+    ANOTHER_VERSION_TITLE,
+    OWN_MEDIA_KIND,
+    REGENERATE_LABEL,
+    VideoDraftVM,
+)
 from .planner_vm import (
     AUTO_PUBLISH_UNAVAILABLE,
     CALENDAR_DEFAULT_TZ,
     DESTINATION_LABELS,
+    SEE_PIECE,
     SERIES_MESSAGES,
     SERIES_UNKNOWN_MESSAGE,
     CardInput,
@@ -103,6 +110,7 @@ from .planner_vm import (
     occasion_label_text,
     output_label,
     post_kind,
+    repeat_note,
     status_label,
     time_label_12h,
     week_label,
@@ -161,6 +169,11 @@ class WeekData:
     auto_publish: str = AUTO_PUBLISH_UNAVAILABLE
     # m-24976896: «{Temporada} está cerca…» (one read per load; empty = none).
     season_notice: SeasonNoticeVM = field(default_factory=SeasonNoticeVM)
+
+
+def _about(post: PostSummary) -> str | None:
+    """What the publication is about: its data template, or its brief's content type."""
+    return f"data_template.{post.data_template}" if post.data_template else post.content_type
 
 
 def planner_error_message(exc: Exception) -> str:
@@ -582,6 +595,9 @@ def _card_input(
         scheduled_at=event.scheduled_at,
         status=event.status,
         final_state=final_status,
+        final_badge=video.badge if video is not None and video.clip_final else "",
+        final_tone=video.tone if video is not None and video.clip_final else "",
+        final_note=video.note if video is not None and video.clip_final else "",
         overdue=planned.overdue_unapproved
         or (
             bool(final_status)
@@ -599,7 +615,7 @@ def _card_input(
         ),
         category=post.category if post is not None else None,
         item_count=post.asset_count if post is not None else 0,
-        content_type=post.content_type if post is not None else None,
+        content_type=_about(post) if post is not None else None,
         approval=post.approval.value if post is not None else None,
         detail_href=post.detail_href if post is not None else "",
         tags=tuple(_tag_vm(t) for t in planned.tags),
@@ -690,6 +706,7 @@ def load_week(
     ]
     schedulable = service.list_schedulable(tenant_id=tenant_id, brand_id=brand_id)
     unscheduled = service.list_unscheduled(tenant_id=tenant_id, brand_id=brand_id)
+    waiting = {str(p.post_id) for p in unscheduled}
     occupied = service.occupied_outputs(tenant_id=tenant_id, brand_id=brand_id)
     video_urls = _week_video_urls(tenant_id, planned)
     # one viewable thumbnail per POST on the page (R2 keys → `/r2media`, § 2026-10-06)
@@ -744,16 +761,19 @@ def load_week(
             ],
         ),
         schedulable=[
-            _post_option(
-                p,
-                occupied.get(p.post_id),
-                zone=zone,
-                connections=index,
-                thumbnails=thumbnails,
-                video_url=option_videos.get(str(p.post_id), ""),
-                video=video_states.get(str(p.post_id)),
+            replace(option, repeat_note=repeat_note(option, waiting=option.post_id in waiting))
+            for option in (
+                _post_option(
+                    p,
+                    occupied.get(p.post_id),
+                    zone=zone,
+                    connections=index,
+                    thumbnails=thumbnails,
+                    video_url=option_videos.get(str(p.post_id), ""),
+                    video=video_states.get(str(p.post_id)),
+                )
+                for p in schedulable
             )
-            for p in schedulable
         ],
         connections=active,
         total_events=len(planned),
@@ -1071,6 +1091,12 @@ def _video_url(tenant_id: UUID, key: str | None) -> str:
         return ""
 
 
+def _on_the_panel(notice: str) -> str:
+    """A notice of the piece as the panel says it: the buttons it names are on the publication's
+    own page (m-25042550)."""
+    return before_the_review(notice, SEE_PIECE, ANOTHER_VERSION_TITLE, REGENERATE_LABEL, SEE_PIECE)
+
+
 def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> EventDetailVM:
     planned = production_planner_service().get(
         tenant_id=tenant_id, event_id=_uuid(event_id, UnknownEvent)
@@ -1100,6 +1126,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
     )
     return EventDetailVM(
         images_seen=post.images_seen if post is not None else "",
+        style_notes=tuple(map(_on_the_panel, post.style_notes)) if post is not None else (),
         final_review=post is not None and _draft_pending(post),
         event_id=str(event.id),
         post_id=str(event.post_id),
@@ -1114,7 +1141,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         ),
         # m-25019224: an own upload has no content type that means anything to the owner
         content_type_label=(
-            content_type_label(post.content_type)
+            content_type_label(_about(post))
             if post is not None and post.content_kind != OWN_MEDIA_KIND
             else ""
         ),

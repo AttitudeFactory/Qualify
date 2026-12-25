@@ -490,6 +490,7 @@ def select_hashtags(
             max_tokens=turn_tokens,
             budget=budget,
             attribution=attribution,
+            cache_history=True,
         )
         uses = tool_uses(response)
         meter.tool_calls += len(uses)

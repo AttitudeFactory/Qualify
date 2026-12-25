@@ -104,7 +104,7 @@ def test_mail_outage_does_not_stop_worker_recovery(monkeypatch):
         raise RuntimeError("mail not configured")
 
     monkeypatch.setattr(cli, "_load_dotenv", lambda: None)
-    monkeypatch.setattr(cli, "production_executors", lambda: {})
+    monkeypatch.setattr(cli, "production_executors", lambda _stop: {})
     monkeypatch.setattr(
         "qualify_api.creative.composition.production_content_service", lambda: object()
     )
@@ -143,7 +143,7 @@ def test_nightly_failure_does_not_stop_pipeline_preparation(monkeypatch):
         raise RuntimeError("night policy temporarily unavailable")
 
     monkeypatch.setattr(cli, "_load_dotenv", lambda: None)
-    monkeypatch.setattr(cli, "production_executors", lambda: {})
+    monkeypatch.setattr(cli, "production_executors", lambda _stop: {})
     monkeypatch.setattr(
         "qualify_api.creative.composition.production_content_service", lambda: object()
     )

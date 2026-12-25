@@ -12,21 +12,34 @@ words, the thing being improved. With the switch off (`QUALIFY_CLIP_TEXT_AI`) th
 refused with `switched_off` before anything is read.
 
 **The prompts** (`PROMPT_VERSIONS`): plain neutral Spanish, «tú», no English words, no
-price, promotion, date or figure that is not in what the owner gave (the catalog price is
-never sent), and the brand's voice — positioning, audience, the four tone axes, banned
-words and claims, and for the caption its length and emoji policy. One strict tool per
-target with one property per approach plus `added_facts`; a refusal or a listed fact is a
-failed suggestion. A figure in an answer that is not in the owner's material drops that
-approach (the amounts check of `context_ai`); the caption goes through the brand's
-`check_hard_rules` (banned words and claims, length, emojis). The Brand Kit's palette and
-typefaces and `voice_analysis` are left out on purpose.
+price, promotion or date that is not in what the owner gave (and those the owner wrote are
+kept), every version names what the business offers and who offers it, no figure beyond the
+owner's and the brand's own (the catalog price is never sent), and the brand's voice — positioning,
+audience, the four tone axes, banned words and claims, and for the caption its length and
+emoji policy. One strict tool per target with one property per approach plus `added_facts`;
+a refusal or a listed fact is a failed suggestion. They speak to one person, invent no
+smells, scenes or first-person tastes and turn the owner's English words into Spanish. A
+figure in an answer that is neither in the owner's material nor in the brand's texts (name,
+positioning, audience and product category) drops that approach (the amounts check of
+`context_ai`). A figure only the brand states is accepted only when it is used as the brand
+uses it: counting the same thing, as an hour in both, or inside the name of the business or
+the category; never next to a currency or a percent, nor as «NxM». A currency symbol is only
+accepted when the owner wrote one. A price the owner did not give is dropped even when the
+brand's texts state it. The caption goes through the brand's `check_hard_rules`
+(banned words and claims, length, emojis). The Brand Kit's palette and typefaces are
+left out on purpose.
+
+**The owner's data.** `clip_text_data` reads prices, deals, hours and dates with their
+meaning; `missing_owner_data` (no model) and the figure checks compare those. What the owner
+wrote is their text or, with none, `about`; a version that does not say one of their data is
+NOT dropped: `ClipTextSuggestion.missing` lists them and the complete versions go first.
 
 **Length.** The avatar's script must fit the seconds the block lasts:
 `script_seconds = ceil(chars / 15)`, at most 30 s (the prompt aims 10 % below and says it in
 characters AND words, with an example). The on-screen text takes about 12 characters per
-visible second, between 25 and 120. Only the approaches that fit are returned — never cut
-in silence — and when none does it is `text_suggestion_failed`, which COUNTS for the day
-(it was paid).
+visible second, between 25 and 120 (the prompt never asks for more than 60). Only the
+approaches that fit are returned — never cut in silence — and when none does it is
+`text_suggestion_failed`, which COUNTS for the day (it was paid).
 
 **Free for the owner, capped for us.** Each tap is ONE `creative_usage_events` row
 (`unit = 'clip_text_suggestion'`, `suggestion_ledger`), RESERVED at US$0.02 before the call
@@ -48,11 +61,12 @@ import logging
 import os
 import re
 import unicodedata
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import Decimal
 from enum import StrEnum
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final, Protocol
 from uuid import UUID, uuid5
 
@@ -95,6 +109,35 @@ from qualify_api.creative.clip_avatar import (
     script_seconds,
     switch_on,
 )
+from qualify_api.creative.clip_text_data import (
+    _AMPM,
+    _BS,
+    _CURRENCIES,
+    _DAYPART_PHRASES,
+    _DISCOUNT_WORD,
+    _HOUR_LEADS,
+    _HOUR_MARKS,
+    _NOT_COUNTED,
+    _PERCENT,
+    _TIME,
+    _UNITS,
+    _VES,
+    _WEEKDAYS,
+    OwnerDatum,
+    OwnerDatumKind,
+    _at,
+    _clock,
+    _content,
+    _is_number,
+    _Number,
+    _numbers,
+    _read_words,
+    _tokenize,
+    missing_owner_data,
+    owner_words,
+    read_data,
+    says,
+)
 from qualify_api.creative.context_ai import _amounts, _plain
 from qualify_api.creative.suggestion_ledger import (
     CapReached,
@@ -134,6 +177,8 @@ AVATAR_TARGET_RATIO: Final = 0.9
 ON_SCREEN_CHARS_PER_SECOND: Final = 12
 ON_SCREEN_MIN_CHARS: Final = 25
 ON_SCREEN_MAX_CHARS: Final = VIDEO_TEXT_MAX
+#: The most the prompt asks of an on-screen text, however long it stays visible.
+ON_SCREEN_AIM_CHARS: Final = 60
 #: What the owner's `about` and `text` may carry into the prompt (bounds the input).
 OWNER_TEXT_SENT_MAX: Final = 2000
 #: The caption aims at this share of the brand's maximum.
@@ -147,9 +192,9 @@ class ClipTextTarget(StrEnum):
 
 
 PROMPT_VERSIONS: Final[Mapping[ClipTextTarget, str]] = {
-    ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v1",
-    ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v1",
-    ClipTextTarget.CAPTION: "clip-caption-v1",
+    ClipTextTarget.AVATAR_SCRIPT: "clip-guion-v3",
+    ClipTextTarget.ON_SCREEN: "clip-texto-pantalla-v3",
+    ClipTextTarget.CAPTION: "clip-caption-v3",
 }
 
 #: The three approaches of one tap per target: the tool's property names (in the order the
@@ -160,25 +205,29 @@ APPROACHES: Final[Mapping[ClipTextTarget, tuple[tuple[str, str], ...]]] = {
         ("cercano", "CERCANO: como le hablaría el dueño a un cliente de confianza; cálido."),
         (
             "con_gancho",
-            "CON GANCHO: abre con una pregunta o una idea que haga querer seguir viendo.",
+            "CON GANCHO: abre con una afirmación, una pregunta o un dato de los que se te dan "
+            "que haga querer seguir viendo; no empieces con «¿Sabes…?».",
         ),
     ),
     ClipTextTarget.ON_SCREEN: (
         ("corto", "MÁS CORTO: pocas palabras, lo esencial."),
         ("llamado", "CON LLAMADO: termina invitando a hacer algo (pedir, visitar, escribir)."),
-        ("curioso", "CURIOSO: despierta curiosidad sin prometer nada que los datos no digan."),
+        (
+            "curioso",
+            "CURIOSO: despierta curiosidad sin prometer nada que los datos no digan y sin "
+            "dejar preguntas sin respuesta.",
+        ),
     ),
     ClipTextTarget.CAPTION: (
         ("directa", "MÁS DIRECTA: corta y al grano; lo esencial primero y la acción clara."),
         (
             "descriptiva",
-            "MÁS DESCRIPTIVA: lo que se ve, se huele y se saborea; detalles del producto o del "
-            "lugar (sin datos nuevos).",
+            "MÁS DESCRIPTIVA: más detalles del producto o del lugar, solo los que dan los datos.",
         ),
         (
             "cercana",
-            "MÁS CERCANA: como le hablaría el dueño a un cliente de confianza; cálida, con "
-            "emoción y un momento cotidiano.",
+            "MÁS CERCANA: como le hablaría el dueño a un cliente de confianza; cálida y con "
+            "emoción, sin escenas que no contó.",
         ),
     ),
 }
@@ -289,8 +338,9 @@ class ClipTextAsk:
 
 @dataclass(frozen=True)
 class ClipTextSuggestion:
-    """The approaches that passed (1 to 3, in the order the cards show them), what the
-    screen shows next to them and the provenance of the tap."""
+    """The approaches that passed (1 to 3, those that keep all the owner's data first and
+    otherwise in the order the cards show them), what the screen shows next to them and the
+    provenance of the tap."""
 
     texts: tuple[str, ...]
     target: ClipTextTarget
@@ -302,6 +352,10 @@ class ClipTextSuggestion:
     subject_cap_binds: bool = False
     #: Avatar only: how long the FIRST text takes aloud (`ceil(chars / 15)`).
     seconds_estimate: int | None = None
+    #: The approach of each of `texts` (the complete ones go first, so not the cards' order).
+    approaches: tuple[str, ...] = ()
+    #: For each of `texts`, the owner's data it does not say (`missing_owner_data`).
+    missing: tuple[tuple[OwnerDatum, ...], ...] = ()
 
     @property
     def left_today_text(self) -> str:
@@ -396,13 +450,13 @@ def aim_chars(max_chars: int, ratio: float = AVATAR_TARGET_RATIO) -> int:
 #: target is shown as the size to aim for.
 _LENGTH_EXAMPLES: Final = (
     "Pruébalo hoy y cuéntame qué tal.",
-    "Hoy lo preparamos fresquito y con mucho cariño, pasa y pruébalo.",
-    "Hoy te invitamos a probar lo que preparamos con mucho cariño en la mañana: pasa por el "
-    "local, siéntate sin afán y cuéntanos qué te pareció, que nos encanta escucharte.",
-    "Hola, gracias por acompañarnos. Hoy queremos contarte cómo preparamos cada día lo que "
-    "más te gusta, con ingredientes frescos y la misma receta de siempre. Pasa por el "
-    "local, pruébalo con calma y cuéntanos qué te pareció, que nos ayuda mucho a mejorar "
-    "para ti y para tu familia.",
+    "Si todavía no lo conoces, pasa a verlo y pregunta lo que quieras.",
+    "Si todavía no conoces lo que hacemos, esta es tu invitación: pasa a verlo, pregunta lo "
+    "que quieras y, cuando lo conozcas, cuéntanos qué te pareció, porque queremos saberlo.",
+    "Hola, gracias por estar aquí. Si todavía no conoces lo que hacemos, esta es tu "
+    "invitación: pasa a verlo con calma, pregunta todo lo que quieras saber y escoge lo que "
+    "mejor te sirva. Y si ya nos conoces, cuéntanos cómo te fue, porque lo que nos dices nos "
+    "ayuda a hacerlo mejor para ti.",
 )
 
 
@@ -415,15 +469,45 @@ def length_example(target_chars: int) -> str:
 # -- the prompts ------------------------------------------------------------------------------
 
 _COMMON_RULES: Final = (
-    "- Español claro y neutro, de tú, cálido y natural. Sin jerga ni palabras de una sola "
-    "región y sin palabras en inglés.\n"
+    "- Español claro y neutro, cálido y natural. Háblale a una sola persona, de tú, en todo "
+    "el texto, y concuerda género y número con lo que nombras. Si el dueño escribió «vengan» "
+    "o «ustedes», pásalo a tú.\n"
+    "- Sin jerga: evita palabras de un solo país (ponchar, parcero, chévere, chamo, bacán) y "
+    "saludos que supongan si quien mira es hombre o mujer.\n"
+    "- Escribe sin palabras en inglés. Si el dueño usó una palabra en inglés, cámbiala por su "
+    "equivalente en español («delivery» → «a domicilio»). Los nombres del negocio y de los "
+    "productos se dejan como están.\n"
     "- Propón TRES versiones distintas, una por enfoque, y respeta el largo máximo que se "
     "indica. Más corta está bien; más larga no sirve y se descarta.\n"
     "- Parte de lo que escribió el dueño y de los datos que se te dan. NO inventes hechos: "
     "ningún precio, promoción, descuento, fecha, horario, dirección, cifra, ingrediente, "
-    "premio ni afirmación que no esté en esos datos. Nunca digas un precio.\n"
+    "premio ni afirmación que no esté en esos datos. Las cifras que estén en los datos de la "
+    "marca sí se pueden usar, siempre con el mismo sentido.\n"
+    "- Si el dueño no escribió un precio, no digas ninguno.\n"
+    "- No describas olores, sonidos, sabores, escenas del video ni pasos de preparación que "
+    "el dueño no contó, y no pongas gustos ni opiniones en primera persona («mi favorita», "
+    "«me encanta»). Si hay pocos datos, escribe menos.\n"
     "- Respeta la voz de la marca y sus palabras y afirmaciones prohibidas.\n"
     "- Si no hay texto del dueño, escríbelo a partir de lo que cuenta de su video.\n"
+)
+
+#: What «lo que escribió el dueño» is (`owner_words`).
+_OWNERS_WORDS: Final = (
+    "- Lo que escribió el dueño es su texto y, si no escribió ninguno, lo que cuenta de su video. "
+)
+#: The script and the caption keep it all and say who.
+_KEEP_ALL: Final = (
+    _OWNERS_WORDS
+    + "Si ahí hay un precio, una promoción, una fecha o un horario, consérvalo igual en las "
+    "tres versiones.\n"
+    "- Cada versión nombra el producto, el servicio o lo que hace el negocio, y deja claro "
+    "quién lo hace.\n"
+)
+#: An on-screen text is short: one order of what goes in.
+_KEEP_ON_SCREEN: Final = (
+    _OWNERS_WORDS + "Lo que entre de ahí va igual en las tres versiones, sin cambiar cifras, "
+    "horas ni fechas, en este orden: primero el precio o la promoción, luego la fecha o el "
+    "horario, luego el producto, y el negocio solo si cabe.\n"
 )
 
 SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
@@ -433,10 +517,12 @@ SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
         "habla a la cámara.\n\n"
         "Reglas sin excepción:\n"
         "- Es un texto para decir en voz alta: frases naturales, sin emojis, sin hashtags, "
-        "sin arrobas y sin comillas. Escribe los números con letras.\n"
+        "sin arrobas y sin comillas. Escribe los números con letras: un precio, una "
+        "promoción, una fecha o un horario del dueño conserva el mismo dato aunque lo "
+        "escribas en letras.\n"
         "- Respeta el largo máximo en caracteres (contando espacios y signos) Y en "
         "palabras: el avatar tiene solo esos segundos para hablar. Antes de responder, "
-        "cuenta las palabras de cada versión.\n" + _COMMON_RULES + "\n"
+        "cuenta las palabras de cada versión.\n" + _KEEP_ALL + _COMMON_RULES + "\n"
         "Responde ÚNICAMENTE llamando a la herramienta propose_script."
     ),
     ClipTextTarget.ON_SCREEN: (
@@ -444,10 +530,13 @@ SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
         "un negocio pequeño. Te llega lo que el dueño quiere decir y la voz de la marca. "
         "Escribe el texto que se lee en pantalla.\n\n"
         "Reglas sin excepción:\n"
-        "- Es un texto para leer de un vistazo: una frase corta, sin emojis, sin hashtags y "
-        "sin comillas.\n"
+        "- Es un texto para leer de un vistazo: una sola frase, de 60 caracteres o menos "
+        "siempre que se pueda, que se entienda sin sonido y diga qué se ofrece o qué hacer; "
+        "no hagas una pregunta que quede sin respuesta. Sin emojis, sin hashtags y sin "
+        "comillas.\n"
         "- Respeta el largo máximo en caracteres (contando espacios y signos): el texto "
-        "está pocos segundos en pantalla.\n" + _COMMON_RULES + "\n"
+        "está pocos segundos en pantalla.\n"
+        "" + _KEEP_ON_SCREEN + _COMMON_RULES + "\n"
         "Responde ÚNICAMENTE llamando a la herramienta propose_screen_text."
     ),
     ClipTextTarget.CAPTION: (
@@ -458,7 +547,10 @@ SYSTEM_PROMPTS: Final[Mapping[ClipTextTarget, str]] = {
         "- Sin hashtags ni arrobas: el dueño los elige aparte. Sigue la política de emojis "
         "de la marca.\n"
         "- Respeta el rango de largo que se indica, en caracteres (contando espacios y "
-        "signos).\n" + _COMMON_RULES + "\n"
+        "signos). Con pocos datos, quédate cerca del mínimo, sin bajar de él.\n"
+        + _KEEP_ALL
+        + _COMMON_RULES
+        + "\n"
         "Responde ÚNICAMENTE llamando a la herramienta propose_caption."
     ),
 }
@@ -536,7 +628,7 @@ def render_request(
         ]
     elif ask.target is ClipTextTarget.ON_SCREEN:
         limit = on_screen_max_chars(ask.seconds)
-        target = aim_chars(limit, 0.9)
+        target = min(ON_SCREEN_AIM_CHARS, aim_chars(limit, 0.9))
         lines.append(
             f"Largo máximo de cada versión: {target} caracteres y {max_words(target)} palabras."
         )
@@ -559,7 +651,8 @@ def text_tool(target: ClipTextTarget) -> dict[str, Any]:
         "items": {"type": "string"},
         "description": (
             "Cada hecho (precio, promoción, fecha, dato, cifra) de las versiones que NO esté "
-            "en los datos dados. Vacío si no añadiste ninguno."
+            "en los datos dados. Un dato que ya viene en los datos de la marca no es un hecho "
+            "agregado. Vacío si no añadiste ninguno."
         ),
     }
     return strict_tool(
@@ -600,19 +693,6 @@ def normalize_text(raw: str, target: ClipTextTarget) -> str:
     return text
 
 
-_UNITS: Final[Mapping[str, int]] = {
-    "cero": 0, "un": 1, "uno": 1, "una": 1, "dos": 2, "tres": 3, "cuatro": 4, "cinco": 5,
-    "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10, "once": 11, "doce": 12,
-    "trece": 13, "catorce": 14, "quince": 15, "dieciseis": 16, "diecisiete": 17,
-    "dieciocho": 18, "diecinueve": 19, "veinte": 20, "veintiun": 21, "veintiuno": 21,
-    "veintiuna": 21, "veintidos": 22, "veintitres": 23, "veinticuatro": 24,
-    "veinticinco": 25, "veintiseis": 26, "veintisiete": 27, "veintiocho": 28,
-    "veintinueve": 29, "treinta": 30, "cuarenta": 40, "cincuenta": 50, "sesenta": 60,
-    "setenta": 70, "ochenta": 80, "noventa": 90, "cien": 100, "ciento": 100,
-    "doscientos": 200, "trescientos": 300, "cuatrocientos": 400, "quinientos": 500,
-    "seiscientos": 600, "setecientos": 700, "ochocientos": 800, "novecientos": 900,
-}  # fmt: skip
-_PERCENT = re.compile(r"\bpor\s+cien(?:to)?\b|%")
 _TOKENS = re.compile(r"[a-z]+|\d+|[%$]")
 _SIGN_AFTER: Final = frozenset(
     {"%", "pesos", "peso", "dolares", "dolar", "usd", "cop", "uyu", "ves", "bolivares",
@@ -622,18 +702,6 @@ _SIGN_AFTER: Final = frozenset(
 #: Right before the number: «los primeros diez», «te regalamos dos», «llévate dos» (and
 #: any «regal…»).
 _SIGN_BEFORE: Final = frozenset({"primeros", "primeras", "gratis", "llevate", "$"})
-_DAYPARTS: Final = frozenset({"manana", "tarde", "noche"})
-_WEEKDAYS: Final = frozenset(
-    {"lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "sabados", "domingo",
-     "domingos"}
-)  # fmt: skip
-
-
-_DAYPART_PHRASES: Final = [["de", "la", part] for part in sorted(_DAYPARTS)]
-
-
-def _is_number(token: str) -> bool:
-    return token in _UNITS or token == "mil" or token.isdigit()
 
 
 def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
@@ -651,27 +719,7 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
         ):
             i += 1
             continue
-        j, total, current, numbered_mil = i, 0, 0, False
-        while j < len(tokens):
-            word = tokens[j]
-            if word == "mil":
-                # a «mil» alone («mil gracias») is not a figure; «dos mil» is
-                numbered_mil = numbered_mil or current > 0
-                total, current = total + max(current, 1) * 1000, 0
-            elif word in _UNITS:
-                current += _UNITS[word]
-            elif (
-                word == "y"
-                and j > i
-                and j + 1 < len(tokens)
-                and 30 <= _UNITS.get(tokens[j - 1], 0) <= 90
-                and _UNITS.get(tokens[j - 1], 0) % 10 == 0
-                and 1 <= _UNITS.get(tokens[j + 1], 0) <= 9
-            ):
-                pass  # «cuarenta y cinco»
-            else:
-                break
-            j += 1
+        j, value, numbered_mil = _read_words(tokens, i)
         before, after = tokens[max(0, i - 2) : i], tokens[j : j + 2]
         nxt = tokens[j + 1] if j + 1 < len(tokens) else ""
         prev2 = tokens[i - 2] if i >= 2 else ""
@@ -679,7 +727,7 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
             numbered_mil
             or (after[:1] and after[0] in _SIGN_AFTER)
             or (
-                total + current != 1  # «llévate una caja»: «una» is the article here
+                value != 1  # «llévate una caja»: «una» is the article here
                 and before[-1:]
                 and (before[-1] in _SIGN_BEFORE or before[-1].startswith("regal"))
             )
@@ -691,36 +739,366 @@ def _word_figures(plain_text: str) -> list[tuple[int, bool]]:
             or (before[-1:] == ["las"] and tokens[j : j + 3] in _DAYPART_PHRASES)
             or bool({*before[-1:], *after[:1]} & _WEEKDAYS)
         )
-        found.append((total + current, bool(counts)))
+        found.append((value, bool(counts)))
         i = j
     return found
 
 
-def invented_figure(text: str, owner_material: str) -> str:
-    """A figure (in digits or in words) or a currency of `text` that is not in what the
-    owner gave, or "". Values are compared, not spellings: «2x1» and «dos por uno», «20%»
-    and «veinte por ciento» are the same figures."""
+def _known_figures(material: str) -> set[int]:
+    plain = _clock(_plain(material))
+    return _amounts(plain) | {value for value, _ in _word_figures(plain)}
+
+
+#: With `_DISCOUNT_WORD`, the words that announce a price or a deal (`_is_price_word`).
+_PRICE_WORD = re.compile(
+    r"ahorr\w*|combos?|cuestan?|lleva[ns]?|llevate|menus?|paga[ns]?|precios?|solo|vale[ns]?|"
+    r"valor(?:es)?"
+)
+#: These two say nothing about a price next to what a product is made of («menú 100% vegetal»).
+_NOT_A_DEAL_ON_COMPOSITION: Final = frozenset({"menu", "menus", "solo"})
+#: Words between a discount word and the number it is about.
+_JOINERS: Final = frozenset({"de", "del", "en", "y", "a", "la", "las"})
+#: A number followed by one of these is a promise: the brand has to make it too.
+_PROMISES: Final = frozenset({"gratis", "garantia"})
+_SLASHED = re.compile(r"(?<![\w.,/$€])(\d+)\s*/\s*(\d+)(?![\w/%]|[.,]\d)")
+_SHARE = re.compile(r"(?<![\w.,$€])(\d+)\s*%\s*(?:de\s+)?([a-z]+)")
+#: What may not follow a name or an expression taken out of the text: it would be a price.
+_NOT_PRICED = r"(?![a-z0-9]|[.,]\d|\s*(?:mil\b|%|\$|€|pesos?\b|dolar(?:es)?\b))"
+
+
+def _read(text: str) -> str:
+    """A text as the figure checks read it."""
+    return _clock(_plain(_VES.sub(" bolivares ", text)))
+
+
+def _scan(plain_text: str) -> tuple[list[str], list[_Number]]:
+    """The tokens of a text and its numbers."""
+    spelled = _PERCENT.sub(" % ", _AMPM.sub(r"\1m", _BS.sub("bs", plain_text)))
+    tokens, _, years = _tokenize(spelled)
+    return tokens, _numbers(tokens, years)
+
+
+def _is_price_or_deal(tokens: list[str], number: _Number) -> bool:
+    """Next to a currency or a percent, or part of «NxM» or «N por uno»."""
+    before = _at(tokens, number.start - 1)
+    after = _at(tokens, number.end)
+    if after == "de":
+        after = _at(tokens, number.end + 1)
+    if before in _CURRENCIES or after in _CURRENCIES or after == "%":
+        return True
+    joins = ("x", "×", "por")
+    return (after in joins and _is_number(_at(tokens, number.end + 1))) or (
+        before in joins and _is_number(_at(tokens, number.start - 2))
+    )
+
+
+def _is_hour(tokens: list[str], number: _Number) -> bool:
+    """A time («6:30»), «a/desde/hasta las N», «N a M», «N am», «N de la mañana»."""
+    if number.time:
+        return True
+    if not 1 <= number.value <= 24:
+        return False
+    after = tokens[number.end : number.end + 3]
+    if tokens[max(0, number.start - 2) : number.start] in _HOUR_LEADS:
+        return True
+    if after[:1] and after[0] in _HOUR_MARKS:
+        return True
+    if after in _DAYPART_PHRASES:
+        return True
+
+    def hour(index: int) -> bool:
+        token = _at(tokens, index)
+        digits = token.split(":")[0]
+        value = int(digits) if digits.isdigit() else _UNITS.get(token, 0)
+        return 1 <= value <= 24
+
+    end = number.end + 1
+    if _at(tokens, number.end) in ("a", "hasta"):
+        if _at(tokens, end) in ("la", "las"):
+            end += 1
+        if hour(end):
+            return True
+    start = number.start - 1
+    if _at(tokens, start) in ("la", "las"):
+        start -= 1
+    return _at(tokens, start) in ("a", "hasta") and hour(start - 1)
+
+
+def _counted(tokens: list[str], number: _Number) -> tuple[str, str]:
+    """What the number counts: the word after it («de» aside) and the one right after that,
+    in case the first is an adjective. In «5 y 6 años» both count the years."""
+    index = number.end
+    following = _at(tokens, index + 1)
+    larger = int(following) if following.isdigit() else _UNITS.get(following, 0)
+    if _at(tokens, index) in ("y", "a") and larger > number.value:
+        noun = index + 2 + (_at(tokens, index + 2) == "de")
+        if _content(_at(tokens, noun)).endswith("s"):
+            index += 2
+    index += _at(tokens, index) == "de"
+    first = _content(_at(tokens, index))
+    return first, _content(_at(tokens, index + 1)) if first else ""
+
+
+def _same_word(one: str, other: str) -> bool:
+    """The same word, singular or plural."""
+
+    def forms(word: str) -> set[str]:
+        plural = {word + "s", word + "es"}
+        if word.endswith("z"):
+            plural.add(word[:-1] + "ces")
+        return {word, *plural}
+
+    return bool(one and other) and (one in forms(other) or other in forms(one))
+
+
+def _daypart(tokens: list[str], number: _Number) -> str:
+    """«am», «pm», «manana», «tarde» or «noche» of an hour, or "". In «de 6 a 8 pm» it is
+    both numbers'."""
+    end = number.end
+    if _at(tokens, end) in ("a", "hasta"):
+        other = end + 1 + (_at(tokens, end + 1) in ("la", "las"))
+        if _is_number(_at(tokens, other)) or _at(tokens, other)[:1].isdigit():
+            end = other + 1
+    if _at(tokens, end) in ("am", "pm"):
+        return tokens[end]
+    return tokens[end + 2] if tokens[end : end + 3] in _DAYPART_PHRASES else ""
+
+
+def _same_daypart(one: str, other: str) -> bool:
+    """Whether two hours may be the same one: one that says no part of the day fits any."""
+    if not one or not other or one == other:
+        return True
+    return {one, other} in ({"am", "manana"}, {"pm", "tarde"}, {"pm", "noche"})
+
+
+def _promised(tokens: list[str], number: _Number) -> set[str]:
+    """The `_PROMISES` that follow the number in its sentence, within three words."""
+    after = tokens[number.end : number.end + 3]
+    if "|" in after:
+        after = after[: after.index("|")]
+    return _PROMISES.intersection(after)
+
+
+def _without_names(plain_text: str, names: Sequence[str]) -> str:
+    """`plain_text` without the business's and the category's names, written the same: the
+    figure inside one is part of the name. A one-word name counts only when it mixes letters
+    and digits («Studio54»)."""
+    for name in names:
+        words = _plain(name).split()
+        mixed = any(c.isalpha() for c in "".join(words)) and any(c.isdigit() for c in name)
+        if len(words) > 1 or mixed:
+            pattern = r"(?<![a-z0-9$€])" + r"\s+".join(map(re.escape, words))
+            plain_text = re.sub(pattern + _NOT_PRICED, " n ", plain_text)
+    return plain_text
+
+
+def _is_price_word(word: str) -> bool:
+    return bool(_DISCOUNT_WORD.match(word) or _PRICE_WORD.fullmatch(word))
+
+
+def _unless_spoiled(found: re.Match[str], allowed: frozenset[str] = frozenset()) -> str:
+    """Takes the expression out, unless a price or discount word is next to it."""
+    before = re.search(r"([a-z]+)(?:\s+(?:de|en|y))?[\s,:]*$", found.string[: found.start()])
+    after = re.match(r"[\s,:]*(?:(?:de|en|y)\s+)?([a-z]+)", found.string[found.end() :])
+    near = {word[1] for word in (before, after) if word} - allowed
+    return found[0] if any(map(_is_price_word, near)) else " n "
+
+
+def _without_shared_phrases(plain_text: str, brand_texts: Sequence[str]) -> str:
+    """`plain_text` without the expressions a text of the brand writes the same: «24/7» and
+    a percentage of the same thing («100% algodon»), never of a discount."""
+    plain_text = _PERCENT.sub("%", plain_text)
+    for source in brand_texts:
+        stated = _PERCENT.sub("%", _plain(source))
+        patterns: list[tuple[str, frozenset[str]]] = [
+            (rf"{one}\s*/\s*{other}", frozenset()) for one, other in _SLASHED.findall(stated)
+        ]
+        patterns += [
+            (rf"{number}\s*%\s*(?:de\s+)?{word}", _NOT_A_DEAL_ON_COMPOSITION)
+            for number, word in _SHARE.findall(stated)
+            if word not in _NOT_COUNTED and not _DISCOUNT_WORD.match(word)
+        ]
+        for pattern, allowed in patterns:
+            bounded = r"(?<![\w.,/$€])" + pattern + _NOT_PRICED
+            plain_text = re.sub(bounded, partial(_unless_spoiled, allowed=allowed), plain_text)
+    return plain_text
+
+
+def _root(word: str) -> str:
+    """`word` without its gender and number: «fundada» and «fundados» are one."""
+    return re.sub(r"(?:os|as|es|o|a|s)$", "", word)
+
+
+def _brand_uses(brand_texts: Sequence[str], value: int) -> list[tuple[list[str], _Number]]:
+    """Where a text of the brand writes `value`, other than as a price or a deal."""
+    uses: list[tuple[list[str], _Number]] = []
+    for source in brand_texts:
+        tokens, numbers = _scan(_read(source))
+        uses += [
+            (tokens, n) for n in numbers if n.value == value and not _is_price_or_deal(tokens, n)
+        ]
+    return uses
+
+
+def _discounted(tokens: list[str], number: _Number) -> bool:
+    """Whether a discount word is about the number: «oferta 15», «6 gratis»."""
+    for step, index in ((-1, number.start - 1), (1, number.end)):
+        while _at(tokens, index) in _JOINERS:
+            index += step
+        if _DISCOUNT_WORD.match(_at(tokens, index)):
+            return True
+    return False
+
+
+def _like(tokens: list[str], number: _Number, uses: list[tuple[list[str], _Number]]) -> bool:
+    """Whether this `number` of a text is used as one of the brand's `uses`."""
+    if _is_price_or_deal(tokens, number) or _discounted(tokens, number):
+        return False
+    first, second = _counted(tokens, number)
+    before = _at(tokens, number.start - 1)
+    hour, part = _is_hour(tokens, number), _daypart(tokens, number)
+    for source, other in uses:
+        if not _promised(tokens, number) <= _promised(source, other):
+            continue
+        if not _same_daypart(part, _daypart(source, other)):
+            continue
+        if hour and number.minute == other.minute and _is_hour(source, other):
+            return True
+        if number.time or other.time:
+            continue  # a time is only ever the same time
+        if before == "desde" and number.year:
+            if _at(source, other.start - 1) != "desde":
+                continue
+            if number.value % 50:  # «desde 1990» is a year; «desde 2000» may be a price
+                return True
+            word, theirs = _at(tokens, number.start - 2), _at(source, other.start - 2)
+            if word.isalpha() and theirs.isalpha():
+                if _same_word(word, theirs):
+                    return True
+            elif _at(tokens, number.end) in ("", "|"):
+                return True
+            continue
+        one, two = _counted(source, other)
+        if _same_word(first, one) or _same_word(first, two) or _same_word(second, one):
+            return True
+        if first.endswith("s") or second.endswith("s"):
+            continue  # it counts something the brand does not
+        previous = _at(source, other.start - 1)
+        if before == "en" and number.year:
+            word, theirs = _at(tokens, number.start - 2), _at(source, other.start - 2)
+            if previous == "en" and _content(word) and not _is_price_word(word):
+                if _root(word) == _root(theirs):
+                    return True
+        elif before != "desde" and _content(before) and not _is_price_word(before):
+            if _same_word(before, previous):
+                return True
+    return False
+
+
+def _used_like_brand(value: int, plain_text: str, brand_texts: Sequence[str]) -> bool:
+    """Whether every time `plain_text` writes `value` as a figure it uses it as a text of the
+    brand does: counting the same thing, both as an hour of the same part of the day, or
+    after the same word («calle 10»; «desde» and «en» only before a year) with nothing
+    counted against it. Never next to a currency or a percent, nor as «NxM», nor promising
+    what the brand does not."""
+    tokens, numbers = _scan(plain_text)
+    words = [number for number in numbers if not number.in_digits]
+    counts = [counted for _, counted in _word_figures(plain_text)]
+    if len(counts) != len(words):  # the two readings disagree: judge every word
+        counts = [True] * len(words)
+    flagged = {number for number, counted in zip(words, counts, strict=True) if counted}
+    mine = [n for n in numbers if n.value == value and (n.in_digits or n in flagged)]
+    uses = _brand_uses(brand_texts, value)
+    return bool(mine) and all(_like(tokens, number, uses) for number in mine)
+
+
+def brand_texts(kit: BrandKit | None, brand_name: str, category: str = "") -> tuple[str, ...]:
+    """The brand's own words the prompt carries: its name, positioning and audience, and
+    the product's category."""
+    stated = (kit.positioning, kit.audience) if kit is not None else ()
+    return tuple(text for text in (brand_name, *stated, category) if text.strip())
+
+
+def brand_numbers(texts: Sequence[str]) -> set[int]:
+    """Every number written in `texts`, whatever it is used for; the minutes of a time too."""
+    numbers = [number for text in texts for number in _scan(_read(text))[1]]
+    return {n.value for n in numbers} | {n.minute for n in numbers if n.time}
+
+
+def invented_figure(
+    text: str,
+    owner_material: str,
+    *,
+    brand_texts: Sequence[str] = (),
+    names: Sequence[str] = (),
+) -> str:
+    """A figure (in digits or in words) or a currency of `text` that is not known, or "".
+    A figure the owner gave is known, and a currency symbol only when the owner gave one.
+    One that only `brand_texts` state is accepted only when `text` uses it as they do (see
+    `_used_like_brand`) or inside one of `names`. Values are compared, not spellings: «2x1»
+    and «dos por uno», «20%» and «veinte por ciento» are the same figures."""
+    owned = read_data(owner_material)
+    # a price or an hour the owner gave is theirs however it is written («7 mil» is «$7.000»,
+    # «18:00» is «6 pm»): it is taken out before the figures are judged
+    for datum in reversed(read_data(text)):
+        if datum.kind in (OwnerDatumKind.PRICE, OwnerDatumKind.SCHEDULE) and says(datum, owned):
+            text = f"{text[: datum.start]} n {text[datum.end :]}"
     if _CURRENCY_SYMBOLS.intersection(text) and not _CURRENCY_SYMBOLS.intersection(owner_material):
         return "currency"
-    plain_material = _plain(owner_material)
-    known = _amounts(plain_material) | {value for value, _ in _word_figures(plain_material)}
-    plain_text = _plain(text)
-    for amount in sorted(_amounts(plain_text)):
-        if amount not in known:
-            return str(amount)
-    for value, counts in _word_figures(plain_text):
-        if counts and value not in known:
+    known = _known_figures(owner_material)
+    plain_text = _without_names(_read(text), names)
+    plain_text = _without_shared_phrases(plain_text, brand_texts)
+    stated = brand_numbers(brand_texts)
+    tokens, numbers = _scan(plain_text)
+    # «6:00» is the «6» the owner gave
+    times = (
+        n
+        for n in numbers
+        if n.time and not (n.value in known and (not n.minute or n.minute in known))
+    )
+    for time in times:
+        if not _like(tokens, time, _brand_uses(brand_texts, time.value)):
+            return (
+                f"{time.value} used unlike the brand" if time.value in stated else str(time.value)
+            )
+    whole = _TIME.sub(" n ", plain_text)  # a time is judged whole, not as two figures
+    figures = [
+        *sorted(_amounts(whole)),
+        *(value for value, counts in _word_figures(whole) if counts),
+    ]
+    for value in figures:
+        if value in known:
+            continue
+        if value not in stated:
             return str(value)
+        if not _used_like_brand(value, plain_text, brand_texts):
+            return f"{value} used unlike the brand"
+    # a price left is not the owner's: the brand's, another currency or other decimals.
+    # One they wrote without saying it was a price keeps its number
+    priced = {int(f.key[0]) for f in owned if f.kind is OwnerDatumKind.PRICE}
+    for datum in read_data(plain_text):
+        if datum.kind is OwnerDatumKind.PRICE:
+            value = datum.key[0]
+            if value % 1 or int(value) not in known or int(value) in priced:
+                return f"{int(value)} used unlike the brand"
     return ""
 
 
 def check_text(
-    text: str, ask: ClipTextAsk, *, kit: BrandKit | None, owner_material: str
+    text: str,
+    ask: ClipTextAsk,
+    *,
+    kit: BrandKit | None,
+    owner_material: str,
+    brand_name: str = "",
+    category: str = "",
 ) -> str | None:
     """Why `text` cannot be offered (an English reason, logged), or None."""
     if not text:
         return "empty"
-    if why := invented_figure(text, owner_material):
+    stated = brand_texts(kit, brand_name, category)
+    names = (brand_name, category)
+    if why := invented_figure(text, owner_material, brand_texts=stated, names=names):
         return f"invented figure {why}"
     if ask.target is ClipTextTarget.AVATAR_SCRIPT:
         if _SPOKEN_FORBIDDEN.intersection(text) or _has_emoji(text):
@@ -892,7 +1270,9 @@ class ClipTextService:
         self._settle(tenant_id, brand_id, event_id, meter)
         stats = meter.stats()
         calls = [use for use in tool_uses(response) if use.name == tool_name]
-        answer = (calls[0].input or {}) if calls else {}
+        answer = calls[0].input if calls else None
+        if not isinstance(answer, Mapping):  # not an object: no approach to read
+            answer = {}
         added = [str(fact).strip() for fact in answer.get("added_facts") or () if str(fact).strip()]
         material = "\n".join(
             part
@@ -906,6 +1286,7 @@ class ClipTextService:
             if part
         )
         kept: list[str] = []
+        approaches: list[str] = []
         problems: list[str] = []
         if not calls:
             problems.append(f"no {tool_name} call")
@@ -915,11 +1296,19 @@ class ClipTextService:
             original = normalize_text(ask.text, target)
             for key_name, _words in APPROACHES[target]:
                 candidate = normalize_text(answer.get(key_name) or "", target)
-                why = check_text(candidate, ask, kit=kit, owner_material=material)
+                why = check_text(
+                    candidate,
+                    ask,
+                    kit=kit,
+                    owner_material=material,
+                    brand_name=brand_name,
+                    category=product.category if product else "",
+                )
                 if why is None and (candidate in kept or candidate == original):
                     why = "repeated"
                 if why is None:
                     kept.append(candidate)
+                    approaches.append(key_name)
                 else:
                     problems.append(f"{key_name}: {why}")
         logger.info(
@@ -940,8 +1329,18 @@ class ClipTextService:
         )
         if not kept:
             raise ClipTextRefused(TEXT_SUGGESTION_FAILED, "; ".join(problems) or "no text")
+        cards = sorted(
+            (
+                (text, name, missing_owner_data(owner_words(ask.text, ask.about), text))
+                for text, name in zip(kept, approaches, strict=True)
+            ),
+            key=lambda card: bool(card[2]),  # the complete ones first, otherwise as they came
+        )
+        kept = [text for text, _, _ in cards]
         return ClipTextSuggestion(
             texts=tuple(kept),
+            approaches=tuple(name for _, name, _ in cards),
+            missing=tuple(missing for _, _, missing in cards),
             target=target,
             prompt_version=prompt_version,
             model_id=stats.model_id,
@@ -1053,7 +1452,10 @@ __all__ = [
     "ClipTextService",
     "ClipTextSuggestion",
     "ClipTextTarget",
+    "OwnerDatum",
+    "OwnerDatumKind",
     "left_today_text",
+    "missing_owner_data",
     "production_clip_text_service",
     "switch_enabled",
 ]

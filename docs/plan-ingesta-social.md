@@ -202,7 +202,7 @@ WHERE EXCLUDED.updated_at > ingestion.posts.updated_at;   -- reintento tardío N
 
 Dos propiedades que la versión ClickHouse no podía dar: el duplicado se **rechaza en el `INSERT`** en vez de colapsarse en un merge futuro (se acabó el *«dedup eventual»* y el `FINAL`/`argMax` defensivo en las queries), y la guarda `WHERE EXCLUDED.updated_at > …` hace que un reintento fuera de orden no revierta un estado más nuevo — un modo de fallo que en `ReplacingMergeTree` había que resolver eligiendo bien la columna de versión y confiando.
 
-**(g) Extensiones requeridas.** `pgcrypto` (ya en 0001), **`pg_trgm`** (búsqueda por substring), y **`vector`** sólo cuando llegue la Fase 4. `vector` **no viene en la imagen `postgres:16` del compose**: exige cambiar a `pgvector/pgvector:pg16`. Hacerlo ahora es gratis (la base se recrea con `just down` → `just dev`) y evita descubrirlo el día que se necesite.
+**(g) Extensiones requeridas.** `pgcrypto` (ya en 0001), **`pg_trgm`** (búsqueda por substring), y **`vector`** sólo cuando llegue la Fase 4. `vector` **no viene en la imagen `postgres:16` del compose**: exige cambiar a `pgvector/pgvector:pg16`. Hacerlo ahora es gratis (la base se recrea con `just reset` → `just dev`) y evita descubrirlo el día que se necesite.
 
 ### 3.2 `ingestion.brands` — **ELIMINADA, no crear**
 

@@ -124,7 +124,16 @@ def test_not_quantities(text: str) -> None:
 def test_notes() -> None:
     assert note_text("Sin cebolla") == "Sin cebolla"
     assert note_text("  bien   tostado ") == "bien tostado"
-    for small_talk in ("hola", "Gracias", "ok", "¿y el domicilio?", "12", "🙂"):
+    for small_talk in (
+        "hola",
+        "Gracias",
+        "Gracias, quedo atenta",
+        "quedo atento",
+        "ok",
+        "¿y el domicilio?",
+        "12",
+        "🙂",
+    ):
         assert note_text(small_talk) is None
 
 
@@ -407,7 +416,12 @@ def test_more_small_talk_is_not_a_note(text: str) -> None:
 
 
 def test_real_notes_still_are() -> None:
-    for text in ("sin cebolla", "con extra salsa de ajo", "la ensalada sin tomate por favor"):
+    for text in (
+        "sin cebolla",
+        "sin cebolla, gracias",
+        "con extra salsa de ajo",
+        "la ensalada sin tomate por favor",
+    ):
         assert note_text(text) == text
 
 

@@ -93,6 +93,8 @@ class PostSummary:
     media_product_type: str | None = None
     # What the POST is about (creative's `ContentType`, e.g. "promotion").
     content_type: str | None = None
+    # The data template it was drawn from («payments»…), "" for any other piece.
+    data_template: str = ""
     # Creative route, independent of format and available even on failed drafts.
     content_kind: str = ""
     # How the POST is reused over time (RECURRENTE/PROMOCIONAL…) — QUA-109.
@@ -145,6 +147,9 @@ class PostSummary:
     # m-25384385: `text_edit.cover_seen` of the media, read with the thumbnail — what
     # «Aprobar» from a card or the event panel carries ("" = no composed stills).
     images_seen: str = ""
+    # m-25192166: said beside its «Aprobar» — made without the brand's style, or the new version
+    # that did not come out, or without the product's warning or what they typed; each in its box.
+    style_notes: tuple[str, ...] = ()
 
     @property
     def output_ports(self) -> tuple[str, ...]:

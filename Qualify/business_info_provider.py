@@ -15,6 +15,9 @@ from qualify_api.business_info import (
     PostgresBusinessInfoRepository,
     Shift,
 )
+from qualify_api.business_info.stale import StalePieces, has_published_menu, stale_pieces
+from qualify_api.creative.brand_style_switch import brand_style_enabled
+from qualify_api.creative.data_template_piece import sells_food
 from qualify_api.tenancy.locale import read_business_locale
 from qualify_api.whatsapp.models import BrandPaymentMethod, WhatsAppPhoneNumber
 from qualify_shared.db.session import tenant_session
@@ -36,6 +39,8 @@ class BusinessData:
     lines: tuple[Line, ...]
     #: (name, offered) of each payment method, in the owner's order.
     payments: tuple[tuple[str, bool], ...]
+    #: The brand's visual system is on: «Página web» is offered (m-25396352).
+    website_on: bool = False
 
 
 def _service() -> BusinessInfoService:
@@ -69,7 +74,20 @@ def load(tenant_id: UUID) -> BusinessData:
         twenty_four_hour=locale is not None and locale.country == "UY",
         lines=tuple(Line(phone or "", address or "") for phone, address in lines),
         payments=tuple((name, bool(active)) for name, active in methods),
+        website_on=brand_style_enabled(tenant_id),
     )
+
+
+def load_outdated(tenant_id: UUID) -> tuple[StalePieces, bool]:
+    """The unpublished pieces with the old hours or address, and whether a WhatsApp menu is
+    published."""
+    brand_id = _brand(tenant_id)
+    return stale_pieces(tenant_id, brand_id), has_published_menu(tenant_id, brand_id)
+
+
+def sells_food_of(tenant_id: UUID) -> bool:
+    """The rule that titles the menu: «Menú» or «Nuestros productos»."""
+    return sells_food(tenant_id, _brand(tenant_id))
 
 
 def save_hours(tenant_id: UUID, shifts: Sequence[Shift]) -> None:
@@ -88,4 +106,21 @@ def save_address(tenant_id: UUID, address: str, reference: str) -> None:
         user_id=acting_user_id(tenant_id),
         address=address,
         reference=reference,
+    )
+
+
+def save_website(tenant_id: UUID, website: str) -> None:
+    _service().save_website(
+        tenant_id=tenant_id,
+        brand_id=_brand(tenant_id),
+        user_id=acting_user_id(tenant_id),
+        website=website,
+    )
+
+
+def remove_website(tenant_id: UUID) -> None:
+    _service().remove_website(
+        tenant_id=tenant_id,
+        brand_id=_brand(tenant_id),
+        user_id=acting_user_id(tenant_id),
     )

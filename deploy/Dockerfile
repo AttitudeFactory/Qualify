@@ -17,12 +17,9 @@
 # the TLS terminator) serves them directly. The export toolchain (bun, node_modules) stays
 # in a throwaway build stage and never reaches a runtime image.
 #
-# Never installed: the full `ml` group (whisper, torchvision, accelerate, av) and `dev`.
-# `qualify_models` is put on PYTHONPATH instead (same mechanism the root pytest config uses
-# in CI) because the CRM imports its PURE `permission_capability` table at module load.
-# What IS installed from that world is the `sentiment` group — CPU-only torch +
-# transformers + huggingface_hub — because robertuito runs on this VPS (founder decision,
-# zero API cost), with its weights baked into the image at build time (see `venv`).
+# Never installed: the `ml` group and `dev`. `qualify_models` is put on PYTHONPATH instead
+# (same mechanism the root pytest config uses in CI) because the CRM imports its PURE
+# `permission_capability` table at module load. No model runs on this server (m-24854498).
 
 ARG PYTHON_IMAGE=python:3.12-slim-bookworm
 ARG UV_IMAGE=ghcr.io/astral-sh/uv:0.11.29
@@ -38,7 +35,7 @@ FROM ${BUN_IMAGE} AS bun
 FROM ${NODE_IMAGE} AS node
 
 # --------------------------------------------------------------------------------------
-# venv: the locked third-party virtualenv + the sentiment weights. Nothing here depends on
+# venv: the locked third-party virtualenv. Nothing here depends on
 # our sources, so the `app` image ships it as layers that code releases share (m-25381468)
 # --------------------------------------------------------------------------------------
 FROM ${PYTHON_IMAGE} AS venv
@@ -60,18 +57,7 @@ COPY packages/models/pyproject.toml packages/models/README.md packages/models/
 COPY packages/scraper/pyproject.toml packages/scraper/README.md packages/scraper/
 COPY packages/shared/pyproject.toml packages/shared/README.md packages/shared/
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-workspace --group sentiment
-
-# robertuito's weights (~435 MB), fetched once at build so a container never downloads them
-# on its first analysis — plus one real classification, so a model or runtime that cannot
-# run in this image fails the BUILD, not a user's "Analizar sentimiento" click. Placed
-# BEFORE the sources so code changes never re-download it. Must equal
-# `qualify_models.sentiment.MODEL_ID` (asserted by packages/api/tests/test_deploy_image.py).
-ARG SENTIMENT_MODEL_ID=pysentimiento/robertuito-sentiment-analysis
-ENV HF_HOME=/app/.cache/huggingface
-RUN /app/.venv/bin/python -c "import sys; from transformers import pipeline; \
-print(pipeline(task='text-classification', model=sys.argv[1])('me encanta')[0])" \
-    "${SENTIMENT_MODEL_ID}"
+    uv sync --frozen --no-dev --no-install-workspace
 
 # --------------------------------------------------------------------------------------
 # deps: venv + the workspace sources, members installed editable (frontend-build, measure/)
@@ -79,7 +65,7 @@ print(pipeline(task='text-classification', model=sys.argv[1])('me encanta')[0])"
 FROM venv AS deps
 COPY packages ./packages
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --group sentiment
+    uv sync --frozen --no-dev
 
 # The Reflex app itself (repo-root layout: rxconfig.py + Qualify/ + assets/ + reflex.lock/).
 COPY rxconfig.py alembic.ini ./
@@ -92,15 +78,14 @@ COPY deploy/bootstrap_db_roles.py ./deploy/bootstrap_db_roles.py
 ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONPATH="/app/packages/models/src" \
     PYTHONUNBUFFERED=1 \
-    REFLEX_TELEMETRY_ENABLED=false \
-    HF_HOME=/app/.cache/huggingface
+    REFLEX_TELEMETRY_ENABLED=false
 
 # --------------------------------------------------------------------------------------
 # frontend-build: `reflex export --frontend-only` → static files
 # --------------------------------------------------------------------------------------
 FROM deps AS frontend-build
 # bun comes from its official image (no curl/unzip, no download from Reflex's install
-# script on every build); the cache mount keeps bun's package cache across builds.
+# script on every build). The packages themselves are installed with npm (reflex.lock/).
 COPY --from=bun /usr/local/bin/bun /usr/local/bin/bun
 # Reflex's frontend export needs a Node toolchain on PATH (>= 22.22.0); the base image
 # only ships Python, so bring Node in from its official image.
@@ -118,11 +103,16 @@ ARG QUALIFY_PUBLIC_URL=https://qualify.attitudefactory.co
 ARG QUALIFY_FRONTEND_API_URL=http://0.0.0.0
 ENV REFLEX_API_URL=${QUALIFY_FRONTEND_API_URL} \
     REFLEX_DEPLOY_URL=${QUALIFY_PUBLIC_URL}
+# npm's downloads and node_modules stay out of this layer: no image copies them, and the
+# deploy cache (mode=max) stored both again, ~200 MB compressed, on every code change
+# (m-25406837).
 RUN --mount=type=cache,target=/root/.bun/install/cache \
+    --mount=type=cache,target=/root/.npm \
     reflex export --frontend-only --no-zip --loglevel info \
  && test -f .web/backend/stateful_pages.json \
  && mkdir -p /srv \
- && cp -a .web/build/client/. /srv/
+ && cp -a .web/build/client/. /srv/ \
+ && rm -rf .web/node_modules
 
 # Only public CSS gets a Brotli sidecar. Node's built-in encoder is build-only;
 # original CSS and Reflex's existing gzip sidecars keep their exact bytes/names.
@@ -178,10 +168,9 @@ RUN chown qualify:qualify /app \
  && install -d -o qualify -g qualify /app/.web /app/.states
 # m-25381468: heavy and stable first, our code last, each in its own layer. One
 # `COPY /app /app` made every code change ship the whole 1.9 GB again (2.7 GB on the server,
-# which keeps the compressed blob too). These two change only with uv.lock, a member's
+# which keeps the compressed blob too). The venv changes only with uv.lock, a member's
 # pyproject.toml/README.md or the base image. Never copy /app whole, nor `chown -R` it.
 COPY --from=venv --chown=qualify:qualify /app/.venv /app/.venv
-COPY --from=venv --chown=qualify:qualify /app/.cache /app/.cache
 COPY --chown=qualify:qualify pyproject.toml uv.lock ./
 COPY --chown=qualify:qualify packages ./packages
 # Installs the members (editable) into the venv above: the layer holds only the files that
@@ -190,7 +179,7 @@ USER qualify
 RUN --mount=type=bind,from=uv,source=/uv,target=/tmp/uv \
     UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
     UV_PYTHON=/usr/local/bin/python3.12 UV_PROJECT_ENVIRONMENT=/app/.venv \
-    /tmp/uv sync --frozen --no-dev --group sentiment --no-cache
+    /tmp/uv sync --frozen --no-dev --no-cache
 USER root
 COPY --chown=qualify:qualify rxconfig.py alembic.ini ./
 COPY --chown=qualify:qualify reflex.lock ./reflex.lock
@@ -207,7 +196,6 @@ ENV PATH="/app/.venv/bin:${PATH}" \
     PYTHONPATH="/app/packages/models/src" \
     PYTHONUNBUFFERED=1 \
     REFLEX_TELEMETRY_ENABLED=false \
-    HF_HOME=/app/.cache/huggingface \
     REFLEX_UPLOADED_FILES_DIR=/data/uploaded_files \
     QUALIFY_AVATAR_DIR=/data/avatars \
     QUALIFY_RENDER_TEMPLATES_DIR=/app/packages/render/templates

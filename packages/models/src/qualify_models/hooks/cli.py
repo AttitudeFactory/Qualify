@@ -1,6 +1,6 @@
 """`python -m qualify_models.hooks` — run the hook extractor over one or more videos.
 
-Three shapes of run, chosen with `--vision`, and the difference is 80x of wall clock:
+Two shapes of run, chosen with `--vision`:
 
     # hosted VLM (default) + hosted whisper: ~15 s per video, measured
     PYTHONPATH=packages/models/src uv run --no-sync python -m qualify_models.hooks \\
@@ -11,12 +11,6 @@ Three shapes of run, chosen with `--vision`, and the difference is 80x of wall c
     PYTHONPATH=packages/models/src uv run --no-sync python -m qualify_models.hooks \\
         --video packages/models/tests/fixtures/sample_source.mp4 \\
         --vision none --no-asr --out-dir /tmp/hooks
-
-    # local weights: no vendor, but >20 min per video on this machine. One video, never
-    # a corpus. See NOTES_hook_pattern_spike.md §B.5.
-    PYTHONPATH=packages/models/src uv run --no-sync python -m qualify_models.hooks \\
-        --video packages/models/tests/fixtures/sample_source.mp4 \\
-        --vision local --out-dir /tmp/hooks
 
 The explicit PYTHONPATH works around the shared venv's broken editable install, which
 `CLAUDE.md` documents; it is not part of the design.
@@ -51,7 +45,7 @@ def resolve_backend(vision: str, no_vlm: bool) -> VisionBackend:
     """
     if no_vlm:
         return "none"
-    if vision not in ("hosted", "local", "none"):
+    if vision not in ("hosted", "none"):
         raise ValueError(f"unknown vision backend: {vision!r}")
     return vision  # type: ignore[return-value]
 
@@ -90,11 +84,11 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument(
         "--vision",
-        choices=("hosted", "local", "none"),
+        choices=("hosted", "none"),
         default="hosted",
         help=(
             "which vision backend runs. hosted = HF Inference Providers, ~15 s/video "
-            "(default); local = local Qwen3-VL weights, >20 min/video on CPU, offline; "
+            "(default); "
             "none = deterministic and lexical tiers only"
         ),
     )

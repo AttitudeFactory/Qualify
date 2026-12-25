@@ -29,6 +29,9 @@ from .creative_state import (
 )
 from .creative_vm import (
     AI_LABEL_HINT,
+    ANOTHER_VERSION_TITLE,
+    APPROVE_AI_PARTS_NOTE,
+    APPROVE_TRIMMED_NOTE,
     BEST_IDEA_HINT,
     BEST_IDEA_MARK,
     FINISH_GALLERY_MANY,
@@ -37,9 +40,12 @@ from .creative_vm import (
     HASHTAG_KIND_LABELS,
     PURGED_TEXT,
     RECREATE_LABEL,
+    REGENERATE_LABEL,
     SOURCE_REEL_HINT,
     VIDEO_DRAFT,
     VIDEO_EXPIRED,
+    VIDEO_NOTICE_ID,
+    VIDEO_RETRY_ID,
     CopyVariantVM,
     GapVM,
     MediaVM,
@@ -75,6 +81,7 @@ from .promotion_entry import card_promotion_link, promotion_link
 from .promotion_state import PromotionState
 from .r2_media import BACKEND_BASE
 from .seasonal_ui import fold_summary
+from .stale_notice import approved_notice, review_notice
 from .stories_page import story_share_block, story_share_button_id
 from .story_mark_ui import (
     story_ad_offered,
@@ -92,6 +99,7 @@ from .ui import (
     choice_card,
     dropzone,
     empty_state,
+    form_field,
     loading_spinner,
     page_body,
     page_header,
@@ -102,6 +110,7 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+from .whatsapp_form_vm import TOO_LONG
 
 # ---------------------------------------------------------------------------
 # Shared scaffolding
@@ -1694,8 +1703,8 @@ def _media_item(item: rx.Var[MediaVM]) -> rx.Component:
     # Fluid up to 16rem: a fixed 240×427 box overflowed narrow screens and left a black
     # letterbox; the 9:16 ratio keeps a vertical video's shape at any width.
     return rx.vstack(
-        # One size per medium, filling the column: a video vertical 9:16, an image 4:5
-        # (Instagram's feed format), cropped to fill — never a small floating thumbnail.
+        # Filling the column, never a small floating thumbnail: a video vertical 9:16, an image
+        # whole, in its own shape — the owner approves what they see (m-25388171).
         rx.cond(
             item.media_type == "video",
             rx.video(
@@ -1723,10 +1732,13 @@ def _media_item(item: rx.Var[MediaVM]) -> rx.Component:
             ),
             rx.vstack(
                 rx.text(item.label, size="2", weight="bold"),
-                rx.text(
-                    rx.cond(item.media_type == "video", "Vertical 9:16", "Publicación 4:5"),
-                    size="1",
-                    color=T.TEXT_MUTED,
+                rx.cond(
+                    (item.media_type == "video") | (item.format_label != ""),
+                    rx.text(
+                        rx.cond(item.media_type == "video", "Vertical 9:16", item.format_label),
+                        size="1",
+                        color=T.TEXT_MUTED,
+                    ),
                 ),
                 spacing="0",
                 min_width="0",
@@ -1780,16 +1792,31 @@ def _video_draft_notice() -> rx.Component:
 
     def toned(tone: str) -> rx.Component:
         # the pill and the callout take their tone as a plain string
-        return rx.hstack(
+        return rx.flex(
             signal_pill(video.badge, tone),
-            rx.box(callout(video.note, tone), flex="1"),
-            align="center",
+            # one announced region: the notice and which part did not come out
+            rx.box(
+                callout(video.note, tone, live=False),
+                rx.cond(
+                    video.failed_parts != "",
+                    rx.text(video.failed_parts, size="2", color=T.TEXT_MUTED),
+                ),
+                id=VIDEO_NOTICE_ID,
+                tab_index=-1,
+                role="alert" if tone == "error" else "status",
+                flex="1",
+                width="100%",
+            ),
+            direction=rx.breakpoints(initial="column", sm="row"),
+            align=rx.breakpoints(initial="start", sm="center"),
             spacing="3",
-            flex="1",
+            # a phone: the whole row, so the button goes below instead of squeezing it
+            flex=rx.breakpoints(initial="1 1 100%", sm="1"),
         )
 
     return rx.cond(
-        (video.state != "") & ~CreativeState.draft.queue.cancelled,
+        (video.state != "")
+        & (~CreativeState.draft.queue.cancelled | CreativeState.draft.queue.kept_previous),
         rx.vstack(
             rx.hstack(
                 rx.match(
@@ -1800,9 +1827,11 @@ def _video_draft_notice() -> rx.Component:
                     rx.button(
                         rx.icon("refresh-cw", size=15),
                         "Intentar de nuevo",
+                        id=VIDEO_RETRY_ID,
                         variant="soft",
                         size="2",
                         min_height=T.TAP,
+                        loading=CreativeState.retrying_final,
                         on_click=CreativeState.retry_final_render,
                     ),
                 ),
@@ -1829,6 +1858,12 @@ def _video_draft_notice() -> rx.Component:
                 spacing="3",
                 width="100%",
                 wrap="wrap",
+            ),
+            # founder 2026-12-24: an expired Clip was given back and cannot be made
+            # again, so the way on is a new one; the approved card already offers it
+            rx.cond(
+                video.final_expired & ~video.can_retry & ~CreativeState.show_approved_next,
+                create_another_button(),
             ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
             # founder 2026-10-24: what «Crearla otra vez» uses, before it is pressed
@@ -1932,7 +1967,8 @@ def _edit_actions() -> rx.Component:
     """One action bar, always at the foot of the copy, in both modes: «Editar texto»
     while reading; «Cancelar» and «Guardar cambios» while editing (saving re-runs the
     brand rules). Same size, same shape, every button with its glyph."""
-    from .clip_made_edit_view import editing_open, saving_here  # noqa: PLC0415
+    from .clip_made_edit_view import editing_open, redo_open, saving_here  # noqa: PLC0415
+    from .clip_parts_wait_vm import TEXT_WAITS_FOR_PARTS  # noqa: PLC0415
 
     draft = CreativeState.draft
     return rx.cond(
@@ -2021,9 +2057,11 @@ def _edit_actions() -> rx.Component:
                         on_click=CreativeState.start_edit,
                         # m-25367033: saving a trim reads the piece again and would lose
                         # what he typed
-                        disabled=editing_open() | saving_here(),
+                        # m-25026640: nor with «Rehacer esta parte» open
+                        disabled=editing_open() | saving_here() | redo_open(),
                         size="2",
                     ),
+                    rx.cond(redo_open(), rx.text(TEXT_WAITS_FOR_PARTS, size="2")),
                     align="center",
                     justify="between",
                     gap="0.75rem",
@@ -2036,34 +2074,41 @@ def _edit_actions() -> rx.Component:
     )
 
 
-def _image_text_field(
-    label: str,
-    value: rx.Var,
-    on_change: rx.EventHandler,
-    max_length: rx.Var,
-    placeholder: str = "",
-) -> rx.Component:
-    return rx.vstack(
-        rx.hstack(
-            rx.text(label, size="1", weight="medium"),
-            rx.spacer(),
-            rx.text(
-                value.length().to_string() + "/" + max_length.to_string(),
-                size="1",
-                color=T.TEXT_FAINT,
-            ),
-            width="100%",
-        ),
+WARNING_CHANGED = (
+    "Cambiaste una advertencia para tus clientes. Revisa que la imagen diga lo que deben saber."
+)
+
+
+def _image_text_field(field: rx.Var) -> rx.Component:
+    value = CreativeState.image_text_values[field.name]
+    # what is already printed is not the owner's to fix until they touch it: saving keeps it
+    too_long = (value != field.value) & (value.length() > field.max_chars)
+    control = form_field(
+        field.label,
+        # no `max_length`: the browser would cut what is typed or pasted without a word
         rx.input(
             value=value,
-            on_change=on_change,
-            max_length=max_length,
-            placeholder=placeholder,
-            aria_label=label,
+            on_change=CreativeState.set_image_text(field.name),
+            placeholder=field.placeholder,
+            aria_label=field.label,
+            aria_invalid=rx.cond(too_long, "true", "false"),
+            size="3",
             width="100%",
             min_height=T.TAP,
         ),
-        spacing="1",
+        counter=value.length().to_string() + "/" + field.max_chars.to_string(),
+        error=rx.cond(too_long, TOO_LONG, ""),
+    )
+    return rx.box(
+        control,
+        # always there, so a screen reader hears the notice when it appears, and only then
+        rx.box(
+            rx.cond(
+                CreativeState.image_text_warning_field == field.name,
+                rx.box(callout(WARNING_CHANGED, "warn", size="1", live=False), margin_top="0.5rem"),
+            ),
+            aria_live="polite",
+        ),
         width="100%",
     )
 
@@ -2076,6 +2121,10 @@ def _image_text_form() -> rx.Component:
             rx.text(form.price_note, size="1", color=T.TEXT_MUTED),
         ),
         rx.cond(
+            form.facts_note != "",
+            rx.text(form.facts_note, size="1", color=T.TEXT_MUTED),
+        ),
+        rx.cond(
             form.one_of,
             rx.text(
                 "En este diseño cabe el subtítulo o la invitación a comprar, no los dos.",
@@ -2083,34 +2132,7 @@ def _image_text_form() -> rx.Component:
                 weight="medium",
             ),
         ),
-        rx.cond(
-            form.has_title,
-            _image_text_field(
-                "Título",
-                CreativeState.image_text_title,
-                CreativeState.set_image_text_title,
-                form.title_max,
-            ),
-        ),
-        rx.cond(
-            form.has_subtitle,
-            _image_text_field(
-                "Subtítulo",
-                CreativeState.image_text_subtitle,
-                CreativeState.set_image_text_subtitle,
-                form.subtitle_max,
-            ),
-        ),
-        rx.cond(
-            form.has_call_phrase,
-            _image_text_field(
-                "Invitación a comprar",
-                CreativeState.image_text_call,
-                CreativeState.set_image_text_call,
-                form.call_phrase_max,
-                placeholder="Ej.: Pídelo hoy por WhatsApp",
-            ),
-        ),
+        rx.foreach(form.fields, _image_text_field),
         rx.text(
             rx.cond(
                 CreativeState.draft.status == "approved",
@@ -2142,6 +2164,8 @@ def _image_text_form() -> rx.Component:
             gap="0.75rem",
             justify="end",
             width="100%",
+            # m-25394059: or a phone loses the first tap, with a field focused, to the bar
+            class_name="q-rv-editbar",
         ),
         spacing="3",
         width="100%",
@@ -3141,6 +3165,18 @@ APPROVED_TIKTOK_GO = "Ir a enviar a TikTok"
 APPROVED_TIKTOK_WAIT_TITLE = "Aprobada. Podrás enviarla a TikTok cuando tu video final esté listo."
 
 
+def create_another_button() -> rx.Component:
+    """«Crear otra publicación»: back to the start of the generator; nothing is copied."""
+    return rx.button(
+        rx.icon("sparkles", size=16),
+        APPROVED_CREATE_ANOTHER,
+        variant="soft",
+        size="3",
+        min_height=T.TAP,
+        on_click=CreativeState.go_create_another,
+    )
+
+
 def _approved_next() -> rx.Component:
     """After approving (m-24842978, N3): say plainly that it is not out yet and take the
     owner straight to choosing when it goes out — Tu semana opens on this publication.
@@ -3186,14 +3222,7 @@ def _approved_tiktok_next() -> rx.Component:
                     href="#tiktok-borrador",
                 ),
             ),
-            rx.button(
-                rx.icon("sparkles", size=16),
-                APPROVED_CREATE_ANOTHER,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                on_click=CreativeState.go_create_another,
-            ),
+            create_another_button(),
             gap="0.75rem",
             wrap="wrap",
             width="100%",
@@ -3243,14 +3272,7 @@ def _approved_schedule_next() -> rx.Component:
                     on_click=CreativeState.go_publish_now,
                 ),
             ),
-            rx.button(
-                rx.icon("sparkles", size=16),
-                APPROVED_CREATE_ANOTHER,
-                variant="soft",
-                size="3",
-                min_height=T.TAP,
-                on_click=CreativeState.go_create_another,
-            ),
+            create_another_button(),
             gap="0.75rem",
             wrap="wrap",
             width="100%",
@@ -3328,12 +3350,12 @@ def _decision_bar_or_nothing() -> rx.Component:
                 _decision_card(
                     tone="amber",
                     icon="refresh-cw",
-                    title="Pedir otra versión",
+                    title=ANOTHER_VERSION_TITLE,
                     text="Crea otra versi\u00f3n con lo mismo que pediste. La actual queda "
                     "guardada para que puedas volver a ella.",
                     button=rx.button(
                         rx.icon("refresh-cw", size=15),
-                        "Regenerar",
+                        REGENERATE_LABEL,
                         variant="soft",
                         size="2",
                         width="100%",
@@ -3348,11 +3370,16 @@ def _decision_bar_or_nothing() -> rx.Component:
                     icon="circle-check",
                     title=CreativeState.approve_label,
                     text=rx.cond(
-                        draft.video_draft.state == VIDEO_DRAFT,
-                        "Te quedas con esta versión y preparamos el video en alta "
-                        "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
-                        "hora en que sale.",
-                        "Te quedas con esta versión. Después eliges el día y la hora en que sale.",
+                        CreativeState.approve_ai_parts,
+                        APPROVE_AI_PARTS_NOTE,
+                        rx.cond(
+                            draft.video_draft.state == VIDEO_DRAFT,
+                            "Te quedas con esta versión y preparamos el video en alta "
+                            "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
+                            "hora en que sale.",
+                            "Te quedas con esta versión. Después eliges el día y la hora en que "
+                            "sale.",
+                        ),
                     ),
                     button=rx.vstack(
                         # founder 2026-10-24: what approving uses of the month's videos —
@@ -3364,6 +3391,11 @@ def _decision_bar_or_nothing() -> rx.Component:
                                 callout(CreativeState.approve_videos_text, "warn"),
                                 callout(CreativeState.approve_videos_text, "info"),
                             ),
+                        ),
+                        rx.cond(
+                            (CreativeState.approve_videos_text != "")
+                            & CreativeState.approve_trimmed,
+                            rx.text(APPROVE_TRIMMED_NOTE, size="1", color=T.TEXT_MUTED),
                         ),
                         rx.cond(
                             CreativeState.selected_approval_label != "",
@@ -3446,7 +3478,14 @@ def _campaign_field() -> rx.Component:
     available in every state, an approved and scheduled POST included."""
     s = CampaignState
     picker = rx.select.root(
-        rx.select.trigger(placeholder="Sin campaña", aria_label="Campaña de la publicación"),
+        rx.select.trigger(
+            placeholder="Sin campaña",
+            aria_label="Campaña de la publicación",
+            # a long name ends in «…» inside the card (Radix never shrinks its trigger)
+            max_width="100%",
+            min_width="0",
+            min_height=T.TAP,
+        ),
         rx.select.content(
             rx.select.item("Sin campaña (publicación independiente)", value=NO_CAMPAIGN),
             rx.cond(
@@ -3454,6 +3493,7 @@ def _campaign_field() -> rx.Component:
                 rx.select.separator(),
             ),
             rx.foreach(s.options, _campaign_option),
+            class_name="q-campaign-options",
         ),
         value=s.current_id,
         on_change=s.choose,
@@ -3495,6 +3535,7 @@ def _campaign_field() -> rx.Component:
                         _campaign_recolor(),
                         align="center",
                         spacing="2",
+                        max_width="100%",
                     ),
                     rx.text(
                         "Publicación independiente: no pertenece a ninguna campaña.",
@@ -3522,6 +3563,8 @@ def _campaign_field() -> rx.Component:
                     align="center",
                     spacing="2",
                     wrap="wrap",
+                    max_width="100%",
+                    min_width="0",
                 ),
             ),
             align="center",
@@ -3865,15 +3908,7 @@ def draft_detail_index() -> rx.Component:
                     rx.fragment(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
-                        status_badge(
-                            CreativeState.draft.status,
-                            rx.cond(
-                                CreativeState.draft.queue.label != "",
-                                CreativeState.draft.queue.label,
-                                CreativeState.draft.status_label,
-                            ),
-                            CreativeState.draft.status_tone,
-                        ),
+                        _detail_status(),
                     ),
                 ),
                 width="100%",
@@ -3904,14 +3939,36 @@ def draft_detail_index() -> rx.Component:
     )
 
 
+def _detail_status() -> rx.Component:
+    """The state pill at the top of a piece's detail."""
+    from .clip_parts_wait_view import clip_parts_badge  # noqa: PLC0415
+
+    draft = CreativeState.draft
+    status = status_badge(
+        draft.status,
+        rx.cond(draft.queue.label != "", draft.queue.label, draft.status_label),
+        draft.status_tone,
+    )
+    # m-25026640: a Clip that lists its AI parts says whether they wait for the owner
+    making = status_badge(draft.status, draft.status_label, draft.status_tone)
+    return rx.cond(draft.kind == "clip", clip_parts_badge(status, making), status)
+
+
 def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
-    from .clip_made_edit_view import editing_open, made_trim_section  # noqa: PLC0415
+    from .clip_made_edit_view import (  # noqa: PLC0415
+        editing_open,
+        made_trim_section,
+        redo_open,
+    )
+    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
 
     return rx.vstack(
+        # m-25398007: once approved, the old-data warning is the first thing seen
+        approved_notice(),
         _campaign_field(),
         _retention_notice(),
         queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
@@ -3937,9 +3994,15 @@ def _single_piece_detail() -> rx.Component:
             CreativeState.draft.warnings,
             lambda warning: callout(warning, "warn"),
         ),
+        rx.foreach(CreativeState.draft.notes, lambda text: callout(text, "info")),
         rx.cond(
             CreativeState.draft.is_drafting,
-            _drafting_panel(),
+            # m-25026640: a Clip waiting for its AI parts lists them instead
+            rx.cond(
+                CreativeState.draft.kind == "clip",
+                clip_parts_wait_section(_drafting_panel()),
+                _drafting_panel(),
+            ),
             rx.cond(
                 CreativeState.draft.is_failed,
                 rx.vstack(
@@ -3959,10 +4022,13 @@ def _single_piece_detail() -> rx.Component:
                     # EF-18 (m-25026598): the video's frames with its texts and
                     # effects, right before «Aprobar»; informative, never blocking
                     _contact_sheet(),
+                    # m-25042561: it shows old data; it only warns
+                    review_notice(),
                     # m-25367033: «Recortar partes» of a made Clip; while it is open the
                     # decision waits (approving would lose what he chose)
                     made_trim_section(),
-                    rx.cond(editing_open(), rx.fragment(), _decision_bar()),
+                    # m-25026640: the same while a part's «Rehacer esta parte» is open
+                    rx.cond(editing_open() | redo_open(), rx.fragment(), _decision_bar()),
                     # m-24945889: the business's offer for its
                     # WhatsApp chats («Tu oferta»)
                     offer_mark_control(

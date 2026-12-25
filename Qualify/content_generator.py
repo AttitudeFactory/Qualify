@@ -27,6 +27,7 @@ from . import (
     clip_editor_vm,
     clip_gallery_vm,
     clip_refs_vm,
+    data_post_vm,
     editor_idea_vm,
     left_out_vm,
     part_editor_vm,
@@ -42,6 +43,7 @@ from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
 from .clip_editor_view import arma_tu_video
+from .create_data_notice import CreateDataNoticeState, data_notice
 from .create_style_gate_ui import style_gate_block, style_gate_hooks
 from .creative_state import (
     _INSPIRATION_TARGETS,
@@ -375,6 +377,17 @@ def _kind_picker() -> rx.Component:
             role="radiogroup",
             aria_label="Tipo de contenido",
             class_name="q-cr-options-list",
+        ),
+        # m-25042561: a screen of its own, so it is a way there, not one of the kinds
+        rx.cond(
+            CreativeState.one_notice,
+            _option(
+                data_post_vm.TITLE,
+                data_post_vm.OPTION_BLURB,
+                data_post_vm.OPTION_ICON,
+                selected=False,
+                on_click=rx.redirect(data_post_vm.ROUTE),
+            ),
         ),
         rx.divider(class_name="q-cr-options-rule"),
         # m-24803289: ten visual angles of one catalog product. Not a kind of piece —
@@ -4625,6 +4638,7 @@ def _section_topic() -> rx.Component:
             rx.text_area(
                 value=CreativeState.ad_scene_prompt,
                 on_change=CreativeState.set_ad_scene_prompt,
+                on_blur=CreateDataNoticeState.check,
                 id=CONTEXT_FIELD_ID,
                 placeholder=rx.cond(
                     own,
@@ -4639,6 +4653,7 @@ def _section_topic() -> rx.Component:
             rx.text_area(
                 value=CreativeState.brief_topic,
                 on_change=CreativeState.set_brief_topic,
+                on_blur=CreateDataNoticeState.check,
                 id=CONTEXT_FIELD_ID,
                 placeholder=(
                     "Ej.: quiero mostrar nuestra hamburguesa doble con papas, en promo solo "
@@ -4649,6 +4664,7 @@ def _section_topic() -> rx.Component:
                 rows="7",
             ),
         ),
+        data_notice(),
         _context_ai_tools(),
         # m-25026509: only a clip asks who the video talks to — in plain view, under the
         # sentence and «Mejorar mi texto», so both stay on the first screen
@@ -5498,7 +5514,12 @@ def _campaign_view() -> rx.Component:
     offers. It is applied once Generar created the piece, and the Planificador groups it
     with its campaign."""
     picker = rx.select.root(
-        rx.select.trigger(placeholder="Sin campaña", aria_label="Campaña de la publicación"),
+        rx.select.trigger(
+            placeholder="Sin campaña",
+            aria_label="Campaña de la publicación",
+            max_width="100%",  # a long campaign name ends in «…»
+            min_height=T.TAP,
+        ),
         rx.select.content(
             rx.select.item("Sin campaña", value=NO_CAMPAIGN),
             rx.cond(CreativeState.gen_campaigns.length() > 0, rx.select.separator()),
@@ -5508,6 +5529,7 @@ def _campaign_view() -> rx.Component:
             ),
             rx.select.separator(),
             rx.select.item("+ Nueva campaña", value=NEW_CAMPAIGN),
+            class_name="q-campaign-options",
         ),
         value=CreativeState.gen_campaign,
         on_change=CreativeState.set_gen_campaign,
@@ -7415,6 +7437,15 @@ def _result_view() -> rx.Component:
             ),
             tag(CreativeState.effective_format_label, size="2"),
             spacing="2",
+        ),
+        # m-25192166: the same notices its review page shows, before the image itself
+        rx.cond(
+            CreativeState.gen_is_ready,
+            rx.foreach(CreativeState.gen_notices, lambda warning: callout(warning, "warn")),
+        ),
+        rx.cond(
+            CreativeState.gen_is_ready,
+            rx.foreach(CreativeState.gen_notes, lambda text: callout(text, "info")),
         ),
         rx.cond(
             CreativeState.gen_is_ready,

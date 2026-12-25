@@ -2,6 +2,8 @@
 
 > Plataforma que combina **social listening con IA** (estilo [Buzzmonitor](https://contenido.getbuzzmonitor.com/ia-para-social-listening)) con un **motor de GTM y activación de revenue** (estilo [Viralnetix](https://viralnetix.com/#services)), construida sobre un pipeline propio de ingesta y enriquecimiento de contenido social (TikTok / Instagram Reels).
 
+> **Estado a 2026-12-23.** Este README describe la visión y el roadmap; varias partes no están construidas. Para saber cómo es el sistema hoy y cómo se trabaja en él, empieza por las [Reglas de desarrollo](docs/reglas-desarrollo.md).
+
 ## Visión
 
 Las marcas hoy usan dos mundos separados: herramientas de social listening para *entender* la conversación (menciones, sentiment, crisis) y herramientas de GTM/CRM para *actuar* sobre ella (outbound, pipeline, campañas). **Qualify une ambos**: escucha todo lo que se dice sobre una marca y su competencia en redes sociales, lo transforma en insights accionables con IA, y convierte esos insights directamente en acciones de marketing y ventas — identificación de creators/leads, respuestas inteligentes, alertas de crisis y campañas — sin trabajo manual.
@@ -19,8 +21,8 @@ Las marcas hoy usan dos mundos separados: herramientas de social listening para 
 
 | Área | Característica | Inspiración |
 |---|---|---|
-| Social Listening | Seguimiento de cualquier término, marca o competidor; sentiment en español (robertuito); clasificación automática de posts con ML | Buzzmonitor |
-| Visual Listening | IA describe imágenes y videos (Moondream2 / Qwen2.5-VL) + transcripción de audio (faster-whisper) → búsqueda por palabras clave dentro de contenido audiovisual | Buzzmonitor |
+| Social Listening | Seguimiento de cualquier término, marca o competidor; sentiment en español; clasificación automática de posts con ML | Buzzmonitor |
+| Visual Listening | IA describe imágenes y videos + transcripción de audio → búsqueda por palabras clave dentro de contenido audiovisual | Buzzmonitor |
 | AI Insights | Resúmenes cualitativos automáticos de informes de monitoreo con un clic | Buzzmonitor |
 | Dashboards | Dashboards ilimitados en tiempo real: KPIs, campañas, comparativas de competencia | Buzzmonitor |
 | Alertas | Alertas automáticas de crisis, menciones en video/audio y picos de conversación | Buzzmonitor |
@@ -30,6 +32,8 @@ Las marcas hoy usan dos mundos separados: herramientas de social listening para 
 | Smart Replies | Respuestas sugeridas con RAG sobre comentarios/transcripts para atención al cliente y community management | Buzzmonitor + Viralnetix |
 
 ## Arquitectura
+
+> **Estado a 2026-12-23: lo que sigue es el objetivo, no lo construido.** Hoy corre un monolito en Python con Reflex y FastAPI, un solo Postgres, colas guardadas en Postgres y un servicio de Remotion. No existen Celery, LangGraph, ClickHouse ni los schemas `ingestion`/`search`/`signals`. El detalle está en las [Reglas de desarrollo](docs/reglas-desarrollo.md#1-arquitectura-actual).
 
 Arquitectura completa en [docs/arquitectura.md](docs/arquitectura.md) (diagramas, esquemas de datos, ADRs). Resumen:
 
@@ -185,7 +189,7 @@ Cosas que fallan si se olvidan:
 
 **Minutos de Actions.** Hasta noviembre la organización está en GitHub Enterprise (50.000 minutos al mes); después vuelve a GitHub Free (2.000). GitHub cobra cada trabajo redondeado al minuto. Para caber en Free, desde el 2026-10-15:
 
-- **`ci`** corre en paralelo (`scope`, `lint`, `offline-1..4`, `db`); el trabajo `test`, el que exige la regla de `main`, solo queda verde si todos pasan. Corre solo en PRs que no sean borradores.
+- **`ci`** corre en paralelo (`scope`, `lint`, `offline-1..8`, `db-1..3`); el trabajo `test`, el que exige la regla de `main`, solo queda verde si todos pasan. Corre solo en PRs que no sean borradores.
 - **La imagen Docker en el PR** solo se construye si cambian `deploy/`, el Dockerfile o las dependencias. Si un PR de código rompe la imagen, falla el `deploy` y producción sigue en la versión anterior.
 - **El escaneo de seguridad** corre en PRs que tocan dependencias, flujos o `deploy/`, y además una vez por semana.
 - **La revisión de Claude** se pide poniendo la etiqueta `claude-review` en el PR, o escribiendo `@claude` en un comentario.
@@ -216,7 +220,7 @@ just deploy qualify-prod 78821b7  # un commit concreto, o revertir a uno anterio
 Sube el código por ssh, compila en el servidor, corre `migrate`, levanta el stack y chequea la salud. Si falla la compilación o la migración, producción sigue en el release anterior. Tarda más que por Actions (2 vCPU que siguen atendiendo tráfico).
 
 - **Desde la sesión remota** no se puede: el servidor no tiene el código ni acceso a GitHub, a propósito. Lo que sí hace sin gastar minutos es revertir a un sha que ya tenga imágenes en GHCR: pedirle, por ejemplo, «revierte a `78821b7d0260ac2c1823ff74a92ee34a2a3623d8`» (corre `/opt/qualify/bin/server-deploy.sh rollback 78821b7d0260ac2c1823ff74a92ee34a2a3623d8`, que salta `migrate` y por eso sirve también a través de una migración, donde `just deploy 78821b7` falla). El sha va completo, de 40 caracteres; en `ls /opt/qualify/releases`, los que desplegó Actions (y por eso tienen imágenes en GHCR) son los de nombre de 40 caracteres; los de `just deploy` tienen 12.
-- **Sin CI** (sin minutos, `just merge` se niega): correr lo mismo en la Mac y forzar a propósito, solo el fundador:
+- **Sin CI** (sin minutos, `just merge` se niega): correr lo mismo en la Mac y forzar a propósito, con el sí de un administrador:
   ```bash
   just ci-lint && just ci-test && just up && just test-db && just merge 113 --admin
   ```
@@ -296,4 +300,4 @@ curl -s -H "x-api-key: $(grep '^SCRAPECREATORS_API_KEY=' .env | tail -n 1 | cut 
 
 ## Stack
 
-Python 3.11+ · FastAPI · Celery + Redis 7 · PostgreSQL (ambos planos) · pgvector · Cloudflare R2 · Zyte API · SigLIP2 · Qwen3-VL · faster-whisper · robertuito · sentence-transformers · LangGraph · RunPod/Modal (GPU serverless) · Hetzner VPS
+Python 3.11+ · FastAPI · Celery + Redis 7 · PostgreSQL (ambos planos) · pgvector · Cloudflare R2 · Zyte API · sentence-transformers · LangGraph · RunPod/Modal (GPU serverless) · Hetzner VPS

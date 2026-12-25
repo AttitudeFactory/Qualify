@@ -354,7 +354,10 @@ def test_the_purge_updates_before_it_deletes_and_a_failing_delete_rolls_it_back(
                 text(
                     "SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation "
                     "WHERE c.relname = 'public_reels' AND l.mode = 'RowExclusiveLock' "
-                    "AND l.granted AND l.pid <> pg_backend_pid()"
+                    "AND l.granted AND l.pid <> pg_backend_pid() "
+                    # pg_locks shows the whole server, and a copied database repeats the oids
+                    "AND l.database = (SELECT oid FROM pg_database "
+                    "WHERE datname = current_database())"
                 )
             )
         raise RuntimeError("R2 refused to delete 1 object(s): InternalError")

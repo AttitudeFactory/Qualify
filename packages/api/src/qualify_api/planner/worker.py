@@ -59,6 +59,7 @@ from qualify_api.planner.heartbeat import (
     record_beat,
 )
 from qualify_api.planner.tick import TickReport
+from qualify_api.runtime_metrics import measure_connections
 
 logger = logging.getLogger("qualify_api.planner.worker")
 
@@ -415,18 +416,19 @@ def main(
 
         retry = warning_retry_chore(scope_ids)
     try:
-        return asyncio.run(
-            run_worker(
-                make_runner,
-                once=args.once,
-                interval=args.interval,
-                on_tick=beat,
-                chore=chore,
-                sidecar=recovery,
-                sidecar_every=RECOVERY_EVERY_SECONDS,
-                retry_chore=retry,
+        with measure_connections():
+            return asyncio.run(
+                run_worker(
+                    make_runner,
+                    once=args.once,
+                    interval=args.interval,
+                    on_tick=beat,
+                    chore=chore,
+                    sidecar=recovery,
+                    sidecar_every=RECOVERY_EVERY_SECONDS,
+                    retry_chore=retry,
+                )
             )
-        )
     except KeyboardInterrupt:
         logger.info("calendar.worker.stopped")
         return 0

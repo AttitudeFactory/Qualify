@@ -12,11 +12,12 @@ from contextlib import contextmanager
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import create_engine, text
+from sqlalchemy import text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
 from qualify_shared.db.config import connection_purge_dsn
+from qualify_shared.db.engine import build_engine
 
 _engine: Engine | None = None
 
@@ -24,7 +25,7 @@ _engine: Engine | None = None
 def _get_engine() -> Engine:
     global _engine
     if _engine is None:
-        _engine = create_engine(
+        _engine = build_engine(
             connection_purge_dsn(),
             pool_pre_ping=True,
             connect_args={

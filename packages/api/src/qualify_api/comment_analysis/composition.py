@@ -12,11 +12,11 @@ Two triggers, one runner:
   model outage, a pass that failed, comments synced while nobody kept the screen open.
 
 Why the webhook worker and not a new process or an embedded thread: it is already always
-on in production, already loads the same image (the `sentiment` group and its weights,
-`deploy/Dockerfile`) and the same environment (the Claude key), already sweeps sentiment
+on in production, already loads the same image and environment (the Claude key), already
+sweeps sentiment
 for mentions, never talks to Meta and never publishes. A new service would be one more
 runtime to operate; an embedded thread in the Reflex process (like `planner.embedded`)
-would put model inference on the one Reflex worker the UI depends on, and production
+would put this work on the one Reflex worker the UI depends on, and production
 forces that pattern off anyway.
 """
 
@@ -43,16 +43,6 @@ _PLATFORM_INSTAGRAM = "instagram"
 
 
 def _sentiment_pass(tenant_id: UUID, connection_id: UUID, limit: int) -> int:
-    # m-24854340: off by default (robertuito OOM-killed the webhook worker). Checked before
-    # the sentiment composition is imported; the runner reports it as "unavailable".
-    from qualify_api.sentiment.service import (  # noqa: PLC0415
-        ENABLED_ENV,
-        SentimentDisabled,
-        sentiment_enabled,
-    )
-
-    if not sentiment_enabled():
-        raise SentimentDisabled(f"{ENABLED_ENV} is off")
     from qualify_api.sentiment.composition import analyze_pending_comments  # noqa: PLC0415
 
     return analyze_pending_comments(
@@ -81,16 +71,16 @@ def _followups_pass(tenant_id: UUID, connection_id: UUID) -> int:
 def build_runner(*, lock: ExecutionLock) -> CommentAnalysisRunner:
     """The runner over the real seams; `lock` is injectable so tests run without Postgres."""
     from qualify_api.intent.composition import IntentModelUnavailable  # noqa: PLC0415
-    from qualify_api.sentiment.service import SentimentModelUnavailable  # noqa: PLC0415
+    from qualify_api.sentiment.service import SentimentDisabled  # noqa: PLC0415
 
     return CommentAnalysisRunner(
         sentiment=_sentiment_pass,
         intent=_intent_pass,
         open_followups=_followups_pass,
         lock=lock,
-        # ImportError/OSError: the model runtime or its weights cannot load here — the
-        # same "environment, not this comment" split `mentions.sentiment` makes.
-        sentiment_unavailable=(SentimentModelUnavailable, ImportError, OSError),
+        # ImportError/OSError: the provider cannot run here — the same "environment, not
+        # this comment" split `mentions.sentiment` makes.
+        sentiment_unavailable=(SentimentDisabled, ImportError, OSError),
         intent_unavailable=(IntentModelUnavailable,),
     )
 

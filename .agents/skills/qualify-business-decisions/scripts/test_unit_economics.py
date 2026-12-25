@@ -1,6 +1,6 @@
 """Tests for unit_economics.py.
 
-Run: uv run --no-sync pytest .agents/skills/qualify-business-decisions/scripts -q
+Run: uv run --no-sync pytest .claude/skills/qualify-business-decisions/scripts -q
 (outside the CI gate on purpose: `.claude/` is not a package; run it when the script changes).
 """
 

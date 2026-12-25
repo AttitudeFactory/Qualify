@@ -6,7 +6,7 @@ description: What Qualify is today — the business (Attitude Factory, the multi
 # Qualify — what it is today, and the house rules
 
 The single place where the business and application reality is kept current. Every Qualify
-agent reads this skill explicitly (Claude also preloads it); the main thread loads it for any product, client or status question.
+agent preloads or reads this skill; the main thread loads it for any product, client or status question.
 When the business changes, update this file.
 
 **Snapshot: 2026-10-22.**
@@ -56,7 +56,7 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
 | Cuentas conectadas | `qualify_api.connections` | Meta OAuth (Facebook Login for Business), FSM, encrypted credentials |
 | Brand Kit | `qualify_api.creative.brand_*`, `Qualify/brand_*` | Logo, palette, typography, tone, avatar |
 | Catálogo | `qualify_api.catalog` | Products + photos/clips normalized at upload |
-| Crear pieza / generador | `qualify_api.creative`, `packages/creative`, `packages/render` | Angles proposed by Claude (ADR 32 «Motor de Ángulos»), images/video/voice via BytePlus (Seedream, Seedance, OmniHuman, Seed Speech), Remotion templates, Pixabay stock, Canva; pricing table versioned in `qualify_creative/pricing_data/`. **«Tu video, con efectos»** (ADR 50 §1.5, `creative/video_pipeline/local.py`): the `local` mode — the owner's own videos/photos with text (Remotion `video_text`) and the effect loops of the versioned library in `qualify_creative/effects_data/` (`effects.EFFECTS_LIBRARY_VERSION`), built in the `creative-worker` (never inline) at US$0, no quota; capped at **10 local builds per business per day** (ADR 50 §1.5, D3; `creative/local_cap.py`, `QUALIFY_LOCAL_DAILY_CAP`). **«Arma tu video»** (ADR 50 §1.7, `Qualify/clip_editor_view.py`, `Qualify/ui/timeline.py`): the Clip's step 1 as a guided editor with a timeline (preview, three tracks «Fotos y videos» / «Textos» / «Efectos», «Agregar»), behind `QUALIFY_CLIP_EDITOR` — **off in production** until the end-to-end test with Deivid (ADR 50 §6.1 #13; `off` in `deploy/.env.prod.example`) |
+| Crear pieza / generador | `qualify_api.creative`, `packages/creative`, `packages/render` | Angles proposed by Claude (ADR 32 «Motor de Ángulos»), images/video/voice via BytePlus (Seedream, Seedance, OmniHuman, Seed Speech), Remotion templates, Pixabay stock, Canva; pricing table versioned in `qualify_creative/pricing_data/`. **«Tu video, con efectos»** (ADR 50 §1.5, `creative/video_pipeline/local.py`): the `local` mode — the owner's own videos/photos with text (Remotion `video_text`) and the effect loops of `qualify_creative/effects_data/` (version: `EFFECTS_LIBRARY_VERSION`), built in the `creative-worker` (never inline) at US$0, no quota; capped at **10 local builds per business per day** (ADR 50 §1.5, D3; `creative/local_cap.py`, `QUALIFY_LOCAL_DAILY_CAP`). **«Arma tu video»** (ADR 50 §1.7, `Qualify/clip_editor_view.py`, `Qualify/ui/timeline.py`): the Clip's step 1 as a guided editor with a timeline (preview, three tracks «Fotos y videos» / «Textos» / «Efectos», «Agregar»), behind `QUALIFY_CLIP_EDITOR` — **off in production** until the end-to-end test with Deivid (ADR 50 §6.1 #13; `off` in `deploy/.env.prod.example`) |
 | Planificador | `qualify_api.planner`, `publishing` | Calendar + worker that publishes approved pieces to IG/FB |
 | Interacciones | `qualify_api.inbox`, `intent`, `replies` | Comments on own media, commercial intent by Claude Haiku (golden set: `docs/intencion-comercial-medicion.md`) |
 | Conversaciones | `qualify_api.conversations`, `followups` | Instagram Direct, assisted replies through an approved outbox |
@@ -69,9 +69,11 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
   `NULLIF(current_setting('app.tenant_id', true), '')::uuid`); DB access only through
   the `qualify_shared.db` doors (`tenant_session` / `admin_session` / `credential_session`, plus
   `webhook_session` / `webhook_worker_session` for the Meta webhook intake).
-  Media in Cloudflare R2; Galería business media goes to R2 (ADR 47) under
-  `gallery/{tenant}/{media_id}/`, deliberately outside the tenant `t/` prefix.
-  **There is no ClickHouse and no Celery**: background work is CLI loop
+  Media in Cloudflare R2, owner uploads included since CM-9 (m-24957283,
+  `docs/mudanza-subidas-r2.md`); Galería business media
+  goes to R2 (ADR 47) under `gallery/{tenant}/{media_id}/`, deliberately OUTSIDE `t/`: the
+  production bucket keeps a lock rule on `t/` that refuses deletes and overwrites
+  (founder, 2026-11-06, m-24971181), and the Galería must really delete (D4). **There is no ClickHouse and no Celery**: background work is CLI loop
   workers (`just calendar-worker`, `whatsapp-worker`, `conversations-worker`, `webhook-worker`,
   and `creative-worker` — the generation queue of ADR 41, signed 2026-10-24; it takes generation
   when `QUALIFY_CREATIVE_DISPATCHER=queue`, otherwise `InlineDispatcher` threads run it).
@@ -80,8 +82,9 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
   so client data only through unauthorized custom endpoints), ScrapeCreators (reels), Langfuse
   (tracing + evals: `just eval-*`, `packages/api/evals/`). HeyGen is **obsolete** (2026-10-16).
 - **Still unbuilt from the original plan:** the Zyte → queue → multimodal-cascade ingestion
-  pipeline and the `ingestion`/`search`/`signals` schemas. `packages/models` (SigLIP, Qwen3-VL,
-  whisper, robertuito) and `packages/scraper` exist as libraries/spikes, not as a running pipeline.
+  pipeline and the `ingestion`/`search`/`signals` schemas. `packages/models` (hosted-inference
+  wrappers and eval code; local models retired, m-24854498) and `packages/scraper` exist as
+  libraries/spikes, not as a running pipeline.
 - **Next on the roadmap (as of the snapshot):** Meta ads from Qualify (ADR 38, epic
   `m-24828970`), piece retention (ADR 39), stock integration. Check Meegle for the live queue.
 
@@ -111,12 +114,12 @@ ADR log: `docs/arquitectura.md` §6, plus `docs/adr-NN-*.md` for the long ones.
 - **Model/prompt changes and vendor tests** — `qualify-measure` (measure before shipping,
   document the same turn in `docs/modelos-generativos/`).
 - **Anything touching production** — `qualify-prod-ops` (deploys delegated; rollbacks, restores,
-  `env-push`, `edge-install`, `just down` still ask first; documented paths only).
+  `env-push`, `edge-install`, `just reset` still ask first; documented paths only).
 - **Long tasks** — `durable-findings`: flush to disk as you go.
 - **Why things are the way they are** (original vision, earned-media pipeline, phase map) —
   `qualify-history`.
-- Code, identifiers and `AGENTS.md` in English; `docs/` and `README.md` in Spanish. `ruff` clean,
+- Code, identifiers, `CLAUDE.md` and `AGENTS.md` in English; `docs/` and `README.md` in Spanish. `ruff` clean,
   type hints on every signature, tests offline.
 - Tools: the tracker is **Meegle** (Linear is retired); team chat is **Lark**; browser tasks go
-  through the available browser tool in the founder's authenticated session (Claude in Chrome
-  when using Claude Code). If no browser is available, report the limitation.
+  through Claude in Chrome (the founder's logged-in sessions); in another client, its browser
+  tool in the founder's authenticated session, and if there is none, say so.

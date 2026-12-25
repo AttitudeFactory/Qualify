@@ -40,7 +40,7 @@ from qualify_api.creative.upload_previews import preview_key, strip_key
 TENANT = UUID("a0000000-0000-4000-8000-000025026643")
 OTHER = UUID("b0000000-0000-4000-8000-000025026644")
 NOW = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
-SOURCE_KEY = f"t/{TENANT}/uploads/{uuid4().hex}_iphone.mov"
+SOURCE_KEY = f"t/{TENANT}/uploads/{UUID(int=100).hex}_iphone.mov"
 TARGET_KEY = preview_key(TENANT, SOURCE_KEY)
 BIG = SourceHeader(width=5120, height=2880, pix_fmt="yuv420p10le", duration_s=112.0)
 SMALL = SourceHeader(width=854, height=480, pix_fmt="yuv420p", duration_s=112.0)
@@ -383,7 +383,7 @@ def test_a_copy_too_big_for_one_put_fails_for_good(
     ("source_key", "target_key"),
     [
         # another business's upload is never read
-        (f"t/{OTHER}/uploads/{uuid4().hex}_x.mov", TARGET_KEY),
+        (f"t/{OTHER}/uploads/{UUID(int=10).hex}_x.mov", TARGET_KEY),
         # nor written outside this tenant's copies
         (SOURCE_KEY, f"t/{OTHER}/uploads/previews/x/video.mp4"),
         (SOURCE_KEY, f"t/{TENANT}/normalized/x/video.mp4"),
@@ -591,9 +591,9 @@ def test_a_strip_ffmpeg_did_not_write_leaves_the_copy_done(
 @pytest.mark.parametrize(
     "strip",
     [
-        f"t/{OTHER}/uploads/previews/{uuid4()}/strip.jpg",
+        f"t/{OTHER}/uploads/previews/{UUID(int=11)}/strip.jpg",
         f"t/{TENANT}/uploads/previews/../../{OTHER}/strip.jpg",
-        f"t/{TENANT}/normalized/{uuid4()}/strip.jpg",
+        f"t/{TENANT}/normalized/{UUID(int=12)}/strip.jpg",
     ],
 )
 def test_a_strip_key_outside_the_tenants_copies_is_refused(

@@ -50,6 +50,7 @@ from .creative_vm import (
     OWN_MEDIA_KIND,
     REVIEW_PORT_LABELS,
     VIEW_ONLY_NOTE,
+    data_template_label,
     is_view_only_upload,
 )
 
@@ -68,6 +69,7 @@ PLANNER_PATH = "/planner"
 BACK_TO_WEEK = "Tu semana"  # shown after a «‹» glyph — «‹ Tu semana» (N7)
 # m-24854881: a ficha not opened from Tu semana goes back to the list it belongs to.
 BACK_TO_DRAFTS = "Por aprobar"  # «‹ Por aprobar»
+SEE_PIECE = "Ver publicación"  # the panel's way to the publication's own page
 # m-24986801 (N7): a ficha or Tu semana opened from «Aprobados» goes back there.
 FROM_APPROVED = "aprobados"
 BACK_TO_APPROVED = "Aprobados"  # «‹ Aprobados»
@@ -391,7 +393,10 @@ def category_label(category: str | None, item_count: int = 0) -> str:
 def content_type_label(content_type: str | None) -> str:
     """The content type in the owner's words (`creative_vm.CONTENT_TYPE_LABELS`); "" for
     none or one without a Spanish word — never the raw value («product»)."""
-    return CONTENT_TYPE_LABELS.get(content_type or "", "")
+    value = content_type or ""
+    if value.startswith("data_template."):  # `planner_provider._about`
+        return data_template_label(value.removeprefix("data_template."))
+    return CONTENT_TYPE_LABELS.get(value, "")
 
 
 def week_label(monday: date) -> str:
@@ -445,7 +450,18 @@ def day_title(day: date, today: date) -> str:
 
 EMPTY_WEEK_TITLE = "Tu semana está libre"
 NO_APPROVED_BODY = "Todavía no tienes publicaciones aprobadas."
+# m-25398265: some are approved, and none waits for its first date; the second when one of
+# them can be repeated.
+ALL_DATED_BODY = "No tienes publicaciones por programar."
+ALL_DATED_REPEAT_BODY = ALL_DATED_BODY + " Para repetir una, toca «Nueva publicación» y elígela."
 CREATE_ACTION = "Crear una publicación"
+BLOCKED_ONE_BODY = (
+    "Tienes una publicación aprobada que no se puede programar. Mira el motivo en «Por programar»."
+)
+BLOCKED_MANY_BODY = (
+    "Tienes publicaciones aprobadas que no se pueden programar. Mira el motivo en «Por programar»."
+)
+CANCEL_QUESTION = "¿Cancelar esta publicación? Sale del calendario en esta fecha, pero no se borra."
 
 
 @dataclass(frozen=True)
@@ -456,11 +472,23 @@ class WaitingCopy:
     action: str
 
 
-def waiting_copy(count: int) -> WaitingCopy:
+def waiting_copy(
+    count: int, *, blocked: int = 0, has_approved: bool = False, can_repeat: bool = False
+) -> WaitingCopy:
     """«Tienes 3 publicaciones aprobadas esperando día y hora.» + «Programar mis 3
-    publicaciones»; one reads in the singular; none sends to «Crear una publicación»."""
+    publicaciones»; one reads in the singular; none sends to «Crear una publicación»,
+    without denying the approved ones that already have their date (`has_approved`), and
+    says how to repeat one when there is one to repeat (`can_repeat`). With none to
+    schedule but `blocked` approved ones in the panel, it sends there for the reason."""
     if count <= 0:
-        return WaitingCopy(body=NO_APPROVED_BODY, action=CREATE_ACTION)
+        body = NO_APPROVED_BODY
+        if can_repeat:
+            body = ALL_DATED_REPEAT_BODY
+        elif has_approved:
+            body = ALL_DATED_BODY
+        if blocked > 0:
+            body = BLOCKED_ONE_BODY if blocked == 1 else BLOCKED_MANY_BODY
+        return WaitingCopy(body=body, action=CREATE_ACTION)
     if count == 1:
         return WaitingCopy(
             body="Tienes 1 publicación aprobada esperando día y hora.",
@@ -881,6 +909,32 @@ def can_schedule_again(post: PostOptionVM) -> bool:
     return post.gallery_state == "schedulable" and not post.view_only
 
 
+HAS_DATE_NOTE = "Ya tiene fecha: le sumas otra"
+WENT_OUT_NOTE = "Ya salió: la repites"
+OTHER_DATE_NOTE = "Ya está programada, y eso no cambia."
+
+
+def repeat_note(post: PostOptionVM, *, waiting: bool) -> str:
+    """What the drawer's tile says of a piece that has a live date or already went out
+    (m-25398265), reusable or one-shot, so choosing it is knowingly adding a date. "" for
+    one still `waiting` for its first date (`PlannerService.list_unscheduled`, a package
+    with an output left included), for one whose date expired (`in_calendar` is False then)
+    and for one that cannot be chosen."""
+    if waiting or not post.schedulable:
+        return ""
+    if post.in_calendar:
+        return HAS_DATE_NOTE
+    return WENT_OUT_NOTE if post.used_count > 0 else ""
+
+
+def other_date_note(post: PostOptionVM, *, series: bool) -> str:
+    """«¿Cuándo sale?» of a piece that already has a live date: this one is added to it.
+    A weekly series adds several, so it only says what is scheduled stays."""
+    if post.repeat_note != HAS_DATE_NOTE:
+        return ""
+    return OTHER_DATE_NOTE if series else OTHER_DATE_NOTE + " Con esta saldrá una vez más."
+
+
 def matches_kind(post: PostOptionVM, content_kind: str) -> bool:
     """«Tipo»: no filter, the historias, the generated group, or one kind exactly."""
     if content_kind in ("", GALLERY_FILTER_ALL):
@@ -1190,6 +1244,9 @@ class PostOptionVM:
     gallery_tone: str = "neutral"
     used_count: int = 0
     in_calendar: bool = False
+    #: m-25398265: what the drawer's tile says when choosing it adds a date (`repeat_note`);
+    #: only Tu semana's reader fills it.
+    repeat_note: str = ""
     media_label: str = ""  # "Video · Reel 9:16"
     content_kind: str = ""
     content_kind_label: str = ""
@@ -1361,6 +1418,8 @@ class EventDetailVM:
     review_line: str = field(init=False, default=REVIEW_NOTHING_WITHOUT_YOU)
     #: what the panel's picture was painted from; «Aprobar» carries it (m-25384385)
     images_seen: str = ""
+    #: the image was made without the brand's style, or its new version failed (m-25192166)
+    style_notes: tuple[str, ...] = ()
 
     def __post_init__(self) -> None:
         title, hint = event_panel_texts(went_out=self.went_out, has_link=self.permalink != "")
@@ -1410,6 +1469,11 @@ class CardInput:
     unpublishable_reason: str = ""  # `PostSummary.unpublishable_reason`
     video_url: str = ""  # backend path of the POST's R2-only video (`r2_media`), or ""
     final_state: str = ""
+    #: A Clip's final in the server's words (`VideoDraftVM.clip_final`), over
+    #: `final_state`'s own; `final_note` "" = none.
+    final_badge: str = ""
+    final_tone: str = ""
+    final_note: str = ""
     expired: bool = False  # QUA-115: `PlannedEvent.expired` — past the execution window
     output_port: str | None = None  # MP-11: `EventRecord.output_port`
     destination: str | None = None  # QUA-118 v2: `EventRecord.destination`
@@ -1489,6 +1553,9 @@ def build_card(
         badge, tone, note = final_state(
             item.final_state, overdue=item.overdue, expired=item.expired, hour=time_label_12h(local)
         )
+        # «No salió a las…» and «Vencido» are said first
+        if item.final_note and not (item.overdue or item.expired):
+            badge, tone, note = item.final_badge, item.final_tone, item.final_note
         ready = Readiness(badge, badge, tone, note)
         pending = False
     s_label, s_tone = status_label(item.status, pending=pending, expired=item.expired)
@@ -2627,6 +2694,7 @@ class PlanRowVM:
     # p. m. en Instagram @cuenta») and whether what is missing sits behind «Más opciones»
     # (then that fold opens on its own).
     now: bool = False
+    other_date_note: str = ""  # m-25398265: it already has a live date (`other_date_note`)
     accounts_line: str = ""
     sale_line: str = ""
     needs_more: bool = False
@@ -2785,6 +2853,16 @@ def sale_line(
     return f"Sale el {weekday} {day.day}{month} {article} {time_label(at)}{tail}"
 
 
+def notice_when(at: datetime, today: date) -> str:
+    """«jueves 24, 7 p. m.»; the month only when it is not this month's. `at` already in the
+    zone it is said in."""
+    hour, suffix = _meridiem(at.hour)
+    clock = f"{hour}:{at.minute:02d}" if at.minute else f"{hour}"
+    same_month = (at.year, at.month) == (today.year, today.month)
+    month = "" if same_month else f" de {_MONTHS_LONG[at.month - 1]}"
+    return f"{_WEEKDAYS_LONG[at.weekday()].lower()} {at.day}{month}, {clock} {suffix}"
+
+
 def build_plan_row(
     item: PlanItem,
     *,
@@ -2916,6 +2994,7 @@ def build_plan_row(
         mock=mock,
         repeat_days=list(item.repeat_days),
         now=item.now,
+        other_date_note="" if reschedule else other_date_note(post, series=series.enabled),
         accounts_line=accounts_line(accounts),
         sale_line=sale_line(
             item.date,

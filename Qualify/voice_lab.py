@@ -1,20 +1,12 @@
 """Tu voz — the voice block (§ request 2026-09-30). Since 2026-10-05 it lives only in the
-Brand Kit editor (/brand/kit, views Tu voz and ¿Cómo suena?): the wizards no longer ask for
-it, so it is configured after the kit is made ("que se pueda configurar después").
+Brand Kit editor (/brand/kit, view Voz y tono): the wizards no longer ask for it, so it is
+configured after the kit is made ("que se pueda configurar después").
 
-Two independent actions on one recording of the brand's voice:
-
-- **Analizar**: transcribe it LOCALLY (Whisper through `faster-whisper`, no key, nothing
-  sent out — `qualify_models.providers.FasterWhisperTranscriptionProvider`; the model
-  loads in the background from the moment a recording starts, `prefetch_whisper`) and let
-  Claude place the brand on the four tone axes (`qualify_api.creative.voice_analysis`);
-  the result pre-fills the sliders, which the operator can still move — nothing is
-  saved until the kit is.
-- **Clonar** (manual, with consent): clone it in BytePlus Seed Speech (§ request
-  2026-10-16, HeyGen retired — `qualify_creative.adapters.byteplus_speech`), recorded per
-  brand in `brand_voice_clones` with the sample kept in R2. The finished clone is offered
-  first among the voices of the avatar videos on /create, and OmniHuman lip-syncs the
-  presenter to it.
+One recording of the brand's voice (microphone or file) and, manual and with consent,
+**Clonar**: clone it in BytePlus Seed Speech (§ request 2026-10-16, HeyGen retired —
+`qualify_creative.adapters.byteplus_speech`), recorded per brand in `brand_voice_clones`
+with the sample kept in R2. The finished clone is offered first among the voices of the
+avatar videos on /create, and OmniHuman lip-syncs the presenter to it.
 
 The vendor calls are synchronous (`httpx`), so every one runs in a thread."""
 
@@ -23,27 +15,11 @@ from __future__ import annotations
 import asyncio
 import logging
 import os
-import threading
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import reflex as rx
-from qualify_api.claude_tools import (
-    Attribution,
-    ClaudeToolError,
-    MissingAPIKey,
-    api_key_from_env,
-)
-from qualify_api.creative.voice_analysis import (
-    AXES,
-    TRANSCRIBE_MODEL,
-    NotEnoughSpeech,
-    ToneSuggestion,
-    analyze_recording,
-    suggest_tone,
-)
-from qualify_api.creative.voice_analysis import FEATURE as TONE_FEATURE
 from qualify_api.creative.voice_clone import (
     COMPLETE,
     FAILED,
@@ -62,7 +38,6 @@ from qualify_creative.adapters.byteplus_speech import (
     language_code,
     new_speaker_id,
 )
-from qualify_shared import observability
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState, brand_tenant_id
@@ -76,7 +51,6 @@ from .ui import (
     card,
     dropzone,
     loading_spinner,
-    progress_panel,
     removable_pill,
     signal_pill,
     status_dot,
@@ -97,11 +71,6 @@ _CLONE_POLL_TIMEOUT_SECONDS = 300.0
 _NO_SESSION = "No hay ninguna sesión de negocio activa. Vuelve a iniciar sesión."
 _NO_SAMPLE = "Sube primero una grabación de tu voz."
 _NO_CONSENT = "Confirma que es tu voz, o que tienes permiso de su dueño, antes de clonarla."
-_NO_CLAUDE = "No podemos escuchar tu tono ahora mismo. Inténtalo más tarde."
-_TOO_SHORT = (
-    "Se entendieron muy pocas palabras. Sube una grabación de al menos 30 segundos hablando."
-)
-_ANALYSIS_FAILED = "No pudimos analizar la grabación. Inténtalo de nuevo en un momento."
 # § request 2026-10-08: no vendor names in what the operator reads
 _CLONE_OFF = "La clonación de voz no está disponible ahora mismo."
 _CLONE_FAILED = "No pudimos clonar la voz. Prueba con una grabación más limpia."
@@ -142,112 +111,11 @@ def _seed_speech() -> tuple[SeedSpeechClient, str]:
     return SeedSpeechClient(), key
 
 
-#: Override the local Whisper checkpoint: a `faster-whisper` model (its own names —
-#: `small`, `medium` — or a CTranslate2 repo on the Hub) when `faster-whisper` is
-#: installed, a `transformers` one (`openai/whisper-small`) otherwise.
-WHISPER_MODEL_ENV = "QUALIFY_WHISPER_MODEL"
-_local_whisper: Any = None
-_whisper_lock = threading.Lock()
-
-
-def _build_whisper(model_id: str) -> Any:
-    """`faster-whisper` (CTranslate2, int8) when it is installed — large-v3-turbo through
-    it transcribes a 35 s recording in ~16 s on a 4-core laptop CPU where the
-    `transformers` pipeline took 462 s for the same words (measured 2026-10-01) — and
-    the `transformers` pipeline otherwise, so an environment without it still works."""
-    try:
-        import faster_whisper  # noqa: F401 — only to know it is installed
-        from qualify_models.providers import FasterWhisperTranscriptionProvider
-    except ImportError:
-        from qualify_models.providers import LocalWhisperTranscriptionProvider
-
-        return LocalWhisperTranscriptionProvider(model_id or TRANSCRIBE_MODEL)
-    if model_id:
-        return FasterWhisperTranscriptionProvider(model_id)
-    return FasterWhisperTranscriptionProvider()
-
-
-def _whisper() -> Any:
-    """The process's one Whisper provider (built on first use, the model inside it on
-    its first call or `prefetch_whisper`)."""
-    global _local_whisper
-    with _whisper_lock:
-        if _local_whisper is None:
-            _local_whisper = _build_whisper(os.environ.get(WHISPER_MODEL_ENV, "").strip())
-        return _local_whisper
-
-
-def _audio_seconds(path: Path) -> float | None:
-    """The recording's length, for the trace's usage — PyAV reads only the header. None
-    when it cannot tell (the transcription itself is unaffected)."""
-    try:
-        import av  # noqa: PLC0415 — the `media` extra / `ml` group, present where Whisper is
-
-        with av.open(str(path)) as container:
-            return container.duration / 1_000_000 if container.duration else None
-    except Exception:  # noqa: BLE001
-        return None
-
-
 def _on_sample(tenant_id: UUID, key: str, use: Any) -> Any:
     """Blocking: `use(path)` on the voice sample — the file on the volume, or a temporary
     copy of its R2 object (CM-9, m-24957283), removed afterwards."""
     with upload_path(tenant_id, key) as path:
         return use(path)
-
-
-def _transcribe_locally(path: Path) -> str:
-    """Whisper on this machine; the model loads once per process. Traced in Langfuse as
-    a zero-cost generation with the audio's length — never the audio, nor its file name
-    (it can carry a person's name)."""
-    provider = _whisper()
-    model = str(getattr(provider, "model_id", None) or "whisper")
-    with observability.generation(
-        "whisper", model=model, input={"format": path.suffix.lower().lstrip(".")}
-    ) as observation:
-        text, language = provider.transcribe(path)
-        seconds = _audio_seconds(path)
-        observation.finish(
-            output=text,
-            model=model,
-            usage={"audio_seconds": round(seconds)} if seconds else None,
-            cost={"audio": 0.0},
-            metadata={"language": language, "local": True},
-        )
-    return text
-
-
-def prefetch_whisper() -> None:
-    """Load the Whisper model on a thread of its own, now — called the moment a
-    recording starts or a file lands (2026-10-01): loading the weights took a
-    measurable share of the wait on Analizar, and it overlaps entirely with the seconds
-    the operator spends recording. Idempotent; a load already under way is left alone
-    (the provider's own lock), and a failure here is just the failure the analysis
-    would report later."""
-    provider = _whisper()
-    warm_up = getattr(provider, "warm_up", None)
-    if warm_up is None:
-        return
-
-    def run() -> None:
-        try:
-            warm_up()
-        except Exception:  # noqa: BLE001 — reported by the analysis itself, with context
-            logger.warning("voice: could not warm Whisper up", exc_info=True)
-
-    threading.Thread(target=run, name="whisper-warm-up", daemon=True).start()
-
-
-def analyze_voice_sample(path: Path, *, tenant_id: UUID) -> ToneSuggestion:
-    """Transcribe the recording locally and suggest its tone (the Claude call booked to
-    `tenant_id`, m-24955649). Raises `MissingAPIKey`,
-    `NotEnoughSpeech` or `ClaudeToolError` (and the decoder's own errors for a file
-    that is not audio)."""
-    api_key = api_key_from_env()  # before the slow part: no key, no transcription
-    attribution = Attribution(tenant_id=tenant_id, feature=TONE_FEATURE)
-    return analyze_recording(
-        path, transcriber=_transcribe_locally, api_key=api_key, attribution=attribution
-    )
 
 
 #: The sample Seed Speech is sent (§ 2026-10-16): WAV, mono, 24 kHz, 16-bit — what its
@@ -419,33 +287,12 @@ def preview_view(tenant_id: UUID, clone: VoiceClone | None) -> str:
 # State
 
 
-#: The analysis, stage by stage, for its progress screen (real milestones, not a timer).
-_STAGE_TITLES = (
-    ("preparing", "Preparamos tu grabación"),
-    ("transcribing", "Transcribimos lo que dices"),
-    ("reading_tone", "Leemos tu tono"),
-)
-_STAGES = [stage for stage, _title in _STAGE_TITLES]
-_STAGE_PERCENT = {"preparing": 8, "transcribing": 30, "reading_tone": 80}
-_TRANSCRIPT_EXCERPT_CHARS = 280
-
-
 class VoiceLabState(rx.State):
     sample_key: str = ""
     sample_name: str = ""
     sample_error: str = ""
     #: The microphone is recording (`assets/voice-recorder.js`).
     recording: bool = False
-
-    analyzing: bool = False
-    analysis_error: str = ""
-    #: One row per axis after Analizar: {"poles", "value", "reason"}.
-    analysis_rows: list[dict[str, str]] = []
-    #: Where the analysis is (§ request 2026-10-01: a progress screen while it runs):
-    #: "" | "preparing" | "transcribing" | "reading_tone".
-    analysis_stage: str = ""
-    #: The start of what was heard, shown with the result on ¿Cómo suena?.
-    analysis_transcript: str = ""
 
     consent: bool = False
     cloning: bool = False
@@ -507,9 +354,6 @@ class VoiceLabState(rx.State):
         self.sample_key, self.sample_name = key, name
         self.recording = False
         self.sample_error = ""
-        self.analysis_error = ""
-        self.analysis_rows = []
-        prefetch_whisper()  # the model loads while the operator reads the screen
 
     # -- recording from the microphone (§ request 2026-09-30) ----------------------------
 
@@ -527,7 +371,6 @@ class VoiceLabState(rx.State):
     def recorder_started(self, result: str) -> None:
         if result == "recording":
             self.recording = True
-            prefetch_whisper()  # the model loads while the operator speaks
             return
         self.recording = False
         self.sample_error = _RECORDER_PROBLEMS.get(str(result), _RECORDER_PROBLEMS["nomic"])
@@ -553,95 +396,6 @@ class VoiceLabState(rx.State):
     def clear_sample(self) -> None:
         self.sample_key = ""
         self.sample_name = ""
-        self.analysis_rows = []
-        self.analysis_error = ""
-        self.analysis_transcript = ""
-
-    @rx.var
-    def analysis_percent(self) -> int:
-        return _STAGE_PERCENT.get(self.analysis_stage, 0)
-
-    @rx.var
-    def analysis_steps(self) -> list[dict[str, str]]:
-        """The three stages for the progress screen, each done / running / pending."""
-        current = _STAGES.index(self.analysis_stage) if self.analysis_stage in _STAGES else -1
-        return [
-            {
-                "title": title,
-                "status": "done" if i < current else "running" if i == current else "pending",
-            }
-            for i, (_stage, title) in enumerate(_STAGE_TITLES)
-        ]
-
-    # -- Analizar ---------------------------------------------------------------------
-
-    @rx.event(background=True)
-    async def analyze_sample(self) -> None:
-        async with self:
-            if self.analyzing:
-                return
-            if not self.sample_key:
-                self.analysis_error = _NO_SAMPLE
-                return
-            self.analyzing = True
-            self.analysis_error = ""
-            self.analysis_stage = "preparing"
-            sample_key = self.sample_key
-            tenant_id = tenant_uuid(brand_tenant_id(await self.get_state(AuthState)))
-        error = ""
-        suggestion: ToneSuggestion | None = None
-        try:
-            api_key = api_key_from_env()  # before the slow part: no key, no transcription
-            async with self:
-                self.analysis_stage = "transcribing"
-            if tenant_id is None:
-                raise PermissionError("no business session")
-            transcript = await asyncio.to_thread(
-                _on_sample, tenant_id, sample_key, _transcribe_locally
-            )
-            async with self:
-                self.analysis_stage = "reading_tone"
-            attribution = Attribution(tenant_id=tenant_id, feature=TONE_FEATURE)
-            suggestion = await asyncio.to_thread(
-                suggest_tone, transcript, api_key=api_key, attribution=attribution
-            )
-        except MissingAPIKey:
-            error = _NO_CLAUDE
-        except NotEnoughSpeech:
-            error = _TOO_SHORT
-        except (ClaudeToolError, OSError, ValueError) as exc:
-            logger.warning("voice analysis failed: %s", exc)
-            error = _ANALYSIS_FAILED
-        except Exception as exc:  # the ASR provider's own errors
-            logger.warning("voice analysis failed: %s", type(exc).__name__)
-            error = _ANALYSIS_FAILED
-        async with self:
-            self.analyzing = False
-            self.analysis_stage = ""
-            if suggestion is None:
-                self.analysis_error = error
-                return
-            axes = suggestion.axes
-            # the sliders ARE the kit's tone axes: pre-fill them, the operator decides
-            creative = await self.get_state(CreativeState)
-            creative.tone_formal_casual = axes.formal_casual
-            creative.tone_sober_enthusiastic = axes.sober_enthusiastic
-            creative.tone_technical_plain = axes.technical_plain
-            creative.tone_brief_elaborate = axes.brief_elaborate
-            self.analysis_rows = [
-                {
-                    "poles": f"{low} ↔ {high}",
-                    "value": str(getattr(axes, field)),
-                    "reason": suggestion.reasons.get(field, ""),
-                }
-                for field, low, high in AXES
-            ]
-            heard = " ".join(suggestion.transcript.split())
-            self.analysis_transcript = (
-                heard[:_TRANSCRIPT_EXCERPT_CHARS] + "…"
-                if len(heard) > _TRANSCRIPT_EXCERPT_CHARS
-                else heard
-            )
 
     # -- Clonar (manual, with consent) -------------------------------------------------
 
@@ -747,28 +501,13 @@ class VoiceLabState(rx.State):
 # UI
 
 
-def _analysis_row(row: rx.Var[dict[str, str]]) -> rx.Component:
-    return rx.vstack(
-        rx.hstack(
-            rx.text(row["poles"], size="1", weight="medium"),
-            rx.text(row["value"], size="1", color=T.TEXT_MUTED, class_name="q-nums"),
-            spacing="2",
-            align="center",
-        ),
-        rx.cond(row["reason"] != "", rx.text(row["reason"], size="1", color=T.TEXT_MUTED)),
-        spacing="0",
-        align_items="start",
-        width="100%",
-    )
-
-
 def _clone_block() -> rx.Component:
     status = VoiceLabState.clone_status
     can_clone = (VoiceLabState.sample_key != "") & VoiceLabState.consent
     return rx.vstack(
         rx.text("Clonar tu voz", size="2", weight="medium"),
         rx.text(
-            "Para que los videos con avatar hablen con tu voz. Solo se clona cuando tú lo pides.",
+            "Solo la clonamos cuando tú lo pides.",
             size="1",
             color=T.TEXT_MUTED,
         ),
@@ -875,94 +614,24 @@ def _recorder() -> rx.Component:
     )
 
 
-def voice_analysis_result() -> rx.Component:
-    """On ¿Cómo suena?, after an analysis: what the recording said about each axis — the
-    sliders below already carry these values — and the start of what was heard."""
-    return rx.cond(
-        VoiceLabState.analysis_rows.length() > 0,
-        card(
-            rx.vstack(
-                rx.hstack(
-                    rx.icon("circle-check", size=T.ICON_SM, color=T.tone_color("ok", 10)),
-                    rx.text("Ajustamos el tono con tu grabación", size="2", weight="medium"),
-                    spacing="2",
-                    align="center",
-                ),
-                rx.foreach(VoiceLabState.analysis_rows, _analysis_row),
-                rx.cond(
-                    VoiceLabState.analysis_transcript != "",
-                    rx.text(
-                        "Lo que escuchamos: «",
-                        VoiceLabState.analysis_transcript,
-                        "»",
-                        size="1",
-                        color=T.TEXT_FAINT,
-                    ),
-                ),
-                rx.text(
-                    "Mueve los ejes de abajo si algo no te representa.",
-                    size="1",
-                    color=T.TEXT_MUTED,
-                ),
-                spacing="2",
-                width="100%",
-                align_items="start",
-            ),
-            padding="1rem 1.25rem",
-            width="100%",
-        ),
-    )
-
-
 def voice_lab_panel() -> rx.Component:
-    """Tu voz: one recording, then Analizar (a blocking progress screen, then straight
-    to ¿Cómo suena? with the result) and, separately, Clonar (manual, with consent)."""
-    return rx.cond(
-        VoiceLabState.analyzing,
-        progress_panel(
-            "Analizando tu voz",
-            "Suele tardar menos que la grabación. La primera vez más: se descarga "
-            "el modelo que transcribe.",
-            value=VoiceLabState.analysis_percent,
-            steps=VoiceLabState.analysis_steps,
-        ),
-        _voice_lab_card(),
-    )
-
-
-def _voice_lab_card() -> rx.Component:
+    """Tu voz: one recording and, separately, Clonar (manual, with consent)."""
     return card(
         rx.vstack(
             rx.text("Tu voz", size="3", weight="bold"),
             rx.text(
-                "Graba o sube unos 30 segundos hablando de tu marca. La analizamos "
-                "para ajustar el tono de abajo y, si quieres, la clonamos para tus videos. "
-                "La primera vez el análisis tarda más: se descarga el modelo que transcribe.",
+                "¿Quieres que tus videos con presentador hablen con tu voz? Graba o sube "
+                "unos 30 segundos hablando de tu marca y toca «Clonar mi voz». Es opcional.",
                 size="1",
                 color=T.TEXT_MUTED,
             ),
             rx.cond(
                 VoiceLabState.sample_key != "",
-                rx.hstack(
-                    removable_pill(
-                        VoiceLabState.sample_name,
-                        VoiceLabState.clear_sample,
-                        icon="audio-lines",
-                        remove_label="Quitar grabación",
-                    ),
-                    rx.spacer(),
-                    rx.button(
-                        rx.icon("sparkles", size=T.ICON_SM),
-                        "Analizar mi voz",
-                        variant="soft",
-                        size="2",
-                        on_click=VoiceLabState.analyze_sample,
-                        loading=VoiceLabState.analyzing,
-                    ),
-                    width="100%",
-                    align="center",
-                    wrap="wrap",
-                    spacing="2",
+                removable_pill(
+                    VoiceLabState.sample_name,
+                    VoiceLabState.clear_sample,
+                    icon="audio-lines",
+                    remove_label="Quitar grabación",
                 ),
                 rx.vstack(
                     _recorder(),
@@ -996,9 +665,6 @@ def _voice_lab_card() -> rx.Component:
                 ),
             ),
             rx.cond(VoiceLabState.sample_error != "", callout(VoiceLabState.sample_error, "error")),
-            rx.cond(
-                VoiceLabState.analysis_error != "", callout(VoiceLabState.analysis_error, "warn")
-            ),
             rx.divider(),
             _clone_block(),
             spacing="3",

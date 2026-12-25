@@ -6,7 +6,7 @@ description: What Qualify is today — the business (Attitude Factory, the multi
 # Qualify — what it is today, and the house rules
 
 The single place where the business and application reality is kept current. Every Qualify
-agent preloads this skill; the main thread loads it for any product, client or status question.
+agent preloads or reads this skill; the main thread loads it for any product, client or status question.
 When the business changes, update this file.
 
 **Snapshot: 2026-10-22.**
@@ -82,8 +82,9 @@ GitHub Actions (`deploy.yml`), runbook in `README.md` and `docs/despliegue-hetzn
   so client data only through unauthorized custom endpoints), ScrapeCreators (reels), Langfuse
   (tracing + evals: `just eval-*`, `packages/api/evals/`). HeyGen is **obsolete** (2026-10-16).
 - **Still unbuilt from the original plan:** the Zyte → queue → multimodal-cascade ingestion
-  pipeline and the `ingestion`/`search`/`signals` schemas. `packages/models` (SigLIP, Qwen3-VL,
-  whisper, robertuito) and `packages/scraper` exist as libraries/spikes, not as a running pipeline.
+  pipeline and the `ingestion`/`search`/`signals` schemas. `packages/models` (hosted-inference
+  wrappers and eval code; local models retired, m-24854498) and `packages/scraper` exist as
+  libraries/spikes, not as a running pipeline.
 - **Next on the roadmap (as of the snapshot):** Meta ads from Qualify (ADR 38, epic
   `m-24828970`), piece retention (ADR 39), stock integration. Check Meegle for the live queue.
 
@@ -113,11 +114,12 @@ ADR log: `docs/arquitectura.md` §6, plus `docs/adr-NN-*.md` for the long ones.
 - **Model/prompt changes and vendor tests** — `qualify-measure` (measure before shipping,
   document the same turn in `docs/modelos-generativos/`).
 - **Anything touching production** — `qualify-prod-ops` (deploys delegated; rollbacks, restores,
-  `env-push`, `edge-install`, `just down` still ask first; documented paths only).
+  `env-push`, `edge-install`, `just reset` still ask first; documented paths only).
 - **Long tasks** — `durable-findings`: flush to disk as you go.
 - **Why things are the way they are** (original vision, earned-media pipeline, phase map) —
   `qualify-history`.
-- Code, identifiers and `CLAUDE.md` in English; `docs/` and `README.md` in Spanish. `ruff` clean,
+- Code, identifiers, `CLAUDE.md` and `AGENTS.md` in English; `docs/` and `README.md` in Spanish. `ruff` clean,
   type hints on every signature, tests offline.
 - Tools: the tracker is **Meegle** (Linear is retired); team chat is **Lark**; browser tasks go
-  through Claude in Chrome (the founder's logged-in sessions).
+  through Claude in Chrome (the founder's logged-in sessions); in another client, its browser
+  tool in the founder's authenticated session, and if there is none, say so.

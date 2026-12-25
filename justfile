@@ -9,26 +9,45 @@ default:
 # races a cold DB.
 dev: up migrate seed
 
-# Sync the default workspace env (backend + crm + dev; NO torch). Use
+# Sync the default workspace env (backend + crm + dev). Use
 # `uv sync --group ml` when you need the models package.
 sync:
     uv sync
 
+# m-25398258. Works from any worktree; runs no migrations. `--esperar` waits for processes using
+# the .venv, `--forzar` updates anyway, `--check` only reports.
+# Update this machine: fast-forward the MAIN checkout and sync its .venv.
+actualizar *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/machine-update.py --now {{args}}
+
 up:
     docker compose up -d --wait
 
+# m-25398473: the main checkout uses `qualify`; a worktree gets a database of its own.
 # DDL + RLS + roles, run as qualify_owner (see migrations/postgres/env.py).
 migrate:
-    uv run alembic upgrade head
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py migrate
 
+# Refused from a worktree.
 # Reversible teardown of the schema (roles/tables/policies) — must land clean.
 migrate-down:
-    uv run alembic downgrade base
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py migrate-down
 
 # Seeds the two real tenants via admin_session() (qualify_admin, BYPASSRLS):
 # PuntoServis (CO, 1 owner seat) + the inmobiliaria (UY, 1 owner + N agents).
 seed:
-    uv run python -m qualify_api.seed
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py seed
+
+# `--recrear` drops and rebuilds it; `-- <command>` runs a command against it.
+# This worktree's own database: create or upgrade it.
+[positional-arguments]
+worktree-db *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/worktree_db.py worktree-db "$@"
+
+# Only lists; `--borrar` deletes those of folders that no longer exist, after asking (m-25398483).
+# Leftover worktree databases.
+limpiar-bases *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/clean-databases.py {{args}}
 
 # Invite someone to register their own business — the ONLY way in for the MVP. Stores a
 # single-use, 7-day invite and emails it via Resend (QUALIFY_RESEND_API_KEY /
@@ -453,6 +472,11 @@ deploy target ref="origin/main":
 deploy-status target:
     deploy/deploy.sh status {{target}}
 
+# m-25398457: the 20 queries that took most time in production, without their values.
+# READ-ONLY. How to read it: docs/despliegue-hetzner.md §7.8.
+deploy-slow-queries target:
+    deploy/deploy.sh slow-queries {{target}}
+
 # Read-only ads observations. Local scope is mandatory; no all-tenant wrapper.
 ads-reads-tick tenant limit="100":
     uv run --no-sync python -m qualify_api.ads.reads_cli --tenant {{tenant}} --once --limit {{limit}}
@@ -469,7 +493,7 @@ deploy-logs target service="":
     deploy/deploy.sh logs {{target}} {{service}}
 
 # m-24852538: webhook-worker's peak memory under its prod mem_limit, LOCALLY (idle, a webhook
-# batch, one Alta prefill with fake vendors; `-- --sentiment` adds robertuito). Throwaway
+# batch, one Alta prefill with fake vendors). Throwaway
 # Postgres on a docker network with no route out; never touches production. Image: build
 # `docker build -f deploy/Dockerfile --target deps -t qualify-memtest:deps .` first, or pass
 # a CI image. `MEM_LIMIT=320m just mem-webhook-worker` tries another cap.
@@ -541,6 +565,11 @@ lint:
 fmt:
     uv run ruff format .
 
+# Regenerate .agents/skills (from .claude/skills, the single source) and .codex/agents;
+# `just agents-sync --check` only reports drift, as the `scope` job of CI does (m-25397975).
+agents-sync *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" infra/agents/sync.py {{args}}
+
 # --- CI mirrors (.github/workflows/ci.yml) ------------------------------------------
 # Same commands the workflow runs, so a red job can be reproduced here before pushing.
 
@@ -559,7 +588,7 @@ ci-compile:
 # coverage.xml, table in coverage-summary.md (what the PR comment shows). `db` tests run in
 # their own job (`just test-db` here); `integration` never runs in CI.
 ci-test:
-    uv run --no-sync pytest -m "not integration and not db and not slow" \
+    COVERAGE_CORE=sysmon uv run --no-sync pytest -m "not integration and not db and not slow" \
         --cov=packages/api/src --cov=packages/shared/src --cov=packages/scraper/src \
         --cov=packages/creative/src --cov=Qualify \
         --cov-report=xml:coverage.xml --cov-report=term-missing:skip-covered
@@ -567,22 +596,43 @@ ci-test:
     uv run --no-sync python .github/scripts/coverage_summary.py coverage.json | tee coverage-summary.md
 
 # `deps` job of security.yml: known vulnerabilities in the locked default groups (never
-# `ml`/torch) via pip-audit, plus `npm audit` for packages/render when it exists. Needs
+# `ml`) via pip-audit, plus `npm audit` for packages/render when it exists. Needs
 # network (advisory DBs); informational, exit code is not a gate.
 audit:
     uv export --frozen --no-hashes --no-emit-workspace --no-annotate --no-header -o requirements.txt
     -uvx "pip-audit==2.10.1" -r requirements.txt --no-deps --desc on
     if [ -f packages/render/package-lock.json ]; then (cd packages/render && npm audit --audit-level=high); fi
 
-# -v drops the pgdata volume: a clean slate for the next `just dev`.
+# `stop`, not `down`: redis has no named volume, so `down` would lose its data and leave an
+# orphan anonymous volume each time. `stop` frees the ports and the containers stay stopped.
+# Stop the local stack and KEEP its data.
 down:
-    docker compose down -v
+    docker compose --profile render stop
+
+# m-25398463: a clean slate for the next `just dev`. Asks first; refuses a remote DSN.
+# Delete this checkout's local volumes (every local database).
+reset:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; "$p" dev/local-reset.py
+
+# m-25398464: the local app in safe mode (dev/safe.env), one per machine; Ctrl+C leaves no
+# process behind. Starts Postgres + Redis; a worktree gets its database. `--otra`: a second one.
+# The local app, in safe mode.
+app *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py {{args}}
+
+# The same, with the render service.
+app-render *args:
+    p=python3; "$p" -c '' 2>/dev/null || p=python; exec "$p" dev/local-app.py --render {{args}}
 
 # Remotion Studio on the host (hot reload) for authoring packages/render templates.
 render-dev:
     cd packages/render && npm install && npm run dev
 
-# Rebuild the render service image (packages/render/Dockerfile). `just up` starts it.
+# Start the render service (:3200) on demand; `just up` does not. Recreates it after a rebuild.
+render-up:
+    docker compose --profile render up -d --wait render
+
+# Rebuild the render service image (packages/render/Dockerfile). `just render-up` starts it.
 render-build:
     docker compose build render
 
@@ -590,11 +640,13 @@ render-logs:
     docker compose logs -f render
 
 # End-to-end smoke test against the running render service (uploads, renders, downloads).
+# Needs `just render-up` first.
 render-smoke base="http://127.0.0.1:3200":
     packages/render/scripts/smoke.sh {{base}}
 
 # m-24987158: seasonal stickers, recipe C (Remotion) next to recipe E (Pillow), on a
 # placeholder brand. Writes only to <out> (never R2: the local .env is the PROD bucket).
+# Needs `just render-up` first.
 bench-stickers out base="http://127.0.0.1:3200":
     uv run --no-sync python packages/creative/scripts/bench_stickers.py {{out}} --url {{base}}
 
@@ -614,7 +666,7 @@ sc-balance-refresh:
     uv run --no-sync $([ -f .env ] && echo --env-file .env) python -c "from qualify_api.vendors.scrapecreators import refresh_balance; print(refresh_balance())"
 
 # --- Langfuse autoalojado (docs/plan-observabilidad-langfuse.md §3, etapa A) ----------
-# Its own compose project: `just down` never touches the traces. UI on http://localhost:3100.
+# Its own compose project: `just down` and `just reset` never touch the traces. UI on http://localhost:3100.
 langfuse := "docker compose -f infra/langfuse/docker-compose.yml"
 
 # Writes infra/langfuse/.env with random secrets, the first user and the project keys.
@@ -662,20 +714,21 @@ eval-hashtags *args:
 eval-hashtags-caption *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/hashtag_caption/run_eval.py --env-file .env {{args}}
 
-# m-25367364 «Mejorar con IA» los textos del video: 24 casos ficticios. `--check-cases` es
+# m-25367364 «Mejorar con IA» los textos del video: 39 casos ficticios. `--check-cases` es
 # gratis y sin red; `--count-tokens` usa el contador gratuito de Anthropic; `--live-once` gasta
 # dinero real (una llamada, <= US$0,02) y solo corre con el OK escrito del dueño.
 eval-textos-clip *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env {{args}}
 
-# m-25367364 TEXTOS-CLIP-001: todos los casos (+ los reales de private/) con Haiku y, si se pide,
-# la base de captions con Opus. GASTA dinero real: `--max-usd` es obligatorio (p. ej.
-# `just eval-textos-clip-all --max-usd 0.30 --baseline-captions 10`); solo con el OK escrito.
+# m-25367364 TEXTOS-CLIP-003: todos los casos (+ los de --private-cases) con Haiku y, si se pide,
+# la base de captions con Opus. GASTA dinero real: `--max-usd` es obligatorio; solo con el OK
+# escrito. P. ej. `just eval-textos-clip-all --max-usd 0.20 --tag v3 --private-cases
+# packages/api/evals/textos_clip/private/real_cases_v2.json`.
 eval-textos-clip-all *args:
-    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all --private-cases packages/api/evals/textos_clip/private/real_cases.json {{args}}
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all {{args}}
 
 # Fase 6 (plan §7): referentes (real labelled accounts), Brand Kit documents (fictional),
-# ad-image scenes (Seedream, images go to the review queue) and local Whisper (needs `ml`).
+# ad-image scenes (Seedream, images go to the review queue).
 eval-referentes *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/referentes_ai/run_experiment.py {{args}}
 
@@ -750,9 +803,6 @@ eval-capa-estilo *args:
 eval-estilo-propuestas *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/estilo_propuestas/run.py {{args}}
 
-eval-voz *args:
-    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/voice_ai/run_experiment.py {{args}}
-
 # VE-14 (m-24921071): «Proponerme las partes» over REAL briefs (cases.json, git-ignored).
 # `--dry-run` quotes and sends nothing; a paid run stops at `--cap-usd` (default 1.50).
 eval-partes *args:
@@ -763,10 +813,6 @@ eval-partes *args:
 # builds and quotes the requests; a paid run refuses to start over `--max-usd` (at most 2).
 eval-lugar *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/lugar_por_vision/run_experiment.py {{args}}
-
-# Once per machine: the six Colombian Spanish recordings (OpenSLR 72, ~31 MB, git-ignored).
-eval-voz-audio:
-    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/voice_ai/fetch_audio.py
 
 # VE-05 (m-24921050): cut F1 at ±0.25 s and people/face accuracy of the reel analysis against
 # the human sheet docs/modelos-generativos/ve05-anotacion-cortes-rostros.csv. Offline, free.
@@ -783,9 +829,11 @@ byteplus-llaves *args:
 # La regla de GitHub exige `test` en verde; esta puerta cubre además lo que ella no mira:
 # `just merge 81` se niega si falta o falló alguno de los checks requeridos; un admin puede
 # forzar a propósito con `just merge 81 --admin` (queda un comentario en el PR).
-# `--check-only` corre toda la puerta (CI + migraciones) y para antes del merge.
+# `--check-only` corre toda la puerta (CI + migraciones + arquitectura) y para antes del merge.
 # La guarda de migraciones (`just migration-guard`, m-24971869) corre siempre, también con
 # `--admin`: dos migraciones con el mismo número o una rama de Alembic rompen cada deploy.
+# Después corre la de arquitectura (`just architecture-guard`, m-25397998): con `--admin` avisa,
+# sigue adelante y lo anota en el comentario del PR.
 #
 # REST only (`gh api`), never `gh pr view/merge/comment`: those go through GraphQL, which
 # Claude Code cloud sessions cannot reach — this way the same gate works from the Mac and
@@ -793,6 +841,10 @@ byteplus-llaves *args:
 merge pr *flags:
     #!/usr/bin/env bash
     set -euo pipefail
+    # Ctrl-C stops here whatever the command that was running answers: with `--admin`, an
+    # interrupted guard must never end in a merge.
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
     repo=repos/AttitudeFactory/Qualify
     admin=false; check_only=false
     for flag in {{flags}}; do
@@ -808,7 +860,7 @@ merge pr *flags:
     # `test` appears only once the other jobs of `ci` end (it `needs` them), so they are named
     # too: an older green `test` on the same commit does not count while a new run is going.
     required="test"
-    required_if_present="scope lint offline-1 offline-2 offline-3 offline-4 db docker-deploy node-render docker-render"
+    required_if_present="scope lint offline-1 offline-2 offline-3 offline-4 offline-5 offline-6 offline-7 offline-8 db-1 db-2 db-3 docker-deploy node-render docker-render"
     pr_state=$(gh api "$repo/pulls/{{pr}}" --jq '"\(.state) \(.merged) \(.head.sha)"')
     read -r state merged sha <<<"$pr_state"
     [ "$state" = open ] || { echo "just merge: #{{pr}} no está abierto (state=$state merged=$merged)." >&2; exit 1; }
@@ -827,13 +879,13 @@ merge pr *flags:
         *) failed="$failed $job=$state" ;;
       esac
     done
-    # The matrix of `render` reports one check per part, «brand-still-layout (1 2 3 4 5)»: every
+    # The matrix of `render` reports one check per part, «brand-still-layout (1 2)»: every
     # one that reported counts, whatever its parts are called.
     parts=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SUCCESS" && $2 != "SKIPPED" {printf " «%s»=%s", $1, $2}')
     failed="$failed$parts"
     # They need `docker-render`, so nothing of them exists for some seconds after it ends: once it
-    # ran, the four must have reported (render.yml's `matrix.parts`; the tests compare the number).
-    layout_parts=4
+    # ran, the ten must have reported (render.yml's `matrix.parts`; the tests compare the number).
+    layout_parts=10
     image=$(printf '%s\n' "$rollup" | awk -F= '$1=="docker-render" {print $2; exit}')
     reported=$(printf '%s\n' "$rollup" | awk -F= '$1 ~ /^brand-still-layout( |$)/ && $2 != "SKIPPED" && !seen[$1]++ {n++} END {print n+0}')
     if [ -n "$image" ] && [ "$image" != SKIPPED ] && [ "$reported" -lt "$layout_parts" ]; then
@@ -851,12 +903,37 @@ merge pr *flags:
     # Blind spot: a merge landing on main between this check and the PUT (~1 s) goes unseen —
     # the merge API can pin the PR head (`sha`) but not the base.
     "{{just_executable()}}" --justfile "{{justfile()}}" migration-guard {{pr}} main "$sha"
+    # CI never runs on main: two PRs can each pass and break the architecture tests together.
+    arch=""; rc=0
+    "{{just_executable()}}" --justfile "{{justfile()}}" architecture-guard {{pr}} main "$sha" || rc=$?
+    if [ "$rc" != 0 ]; then
+      # Only these two are results of the guard; anything else (interrupted, killed, broken)
+      # stops the merge, `--admin` or not.
+      case "$rc" in
+        1) arch="la guarda de arquitectura en rojo" ;;
+        3) arch="la arquitectura sin comprobar (la guarda no pudo correr)" ;;
+        *) exit "$rc" ;;
+      esac
+      if [ "$admin" != true ]; then
+        echo "just merge: NO se mergea #{{pr}} ($arch)." >&2
+        echo "  Un administrador puede forzar a propósito: just merge {{pr}} --admin" >&2
+        exit "$rc"
+      fi
+      echo "just merge: AVISO — --admin sigue adelante con $arch." >&2
+    fi
     if [ "$check_only" = true ]; then
+      if [ -n "$arch" ]; then
+        echo "just merge --check-only: #{{pr}} NO pasa la puerta ($arch); con --admin se mergearía igual." >&2
+        exit "$rc"
+      fi
       echo "just merge --check-only: #{{pr}} pasa la puerta en $sha (no se mergea)."
       exit 0
     fi
-    if [ "$admin" = true ] && [ -n "$missing$failed" ]; then
-      gh api "$repo/issues/{{pr}}/comments" -f body="Merge forzado por un administrador con \`just merge --admin\` con checks pendientes o fallidos:$failed$missing" >/dev/null
+    if [ "$admin" = true ] && [ -n "$missing$failed$arch" ]; then
+      why=""
+      [ -z "$missing$failed" ] || why="checks pendientes o fallidos:$failed$missing"
+      [ -z "$arch" ] || why="${why:+$why; y con }$arch"
+      gh api "$repo/issues/{{pr}}/comments" -f body="Merge forzado por un administrador con \`just merge --admin\` con $why" >/dev/null
     fi
     # `sha` pins the merge to the head that was checked: a push after the check is refused.
     gh api -X PUT "$repo/pulls/{{pr}}/merge" -f merge_method=merge -f sha="$sha" --jq '"#{{pr}}: \(.message) (\(.sha))"'
@@ -989,6 +1066,156 @@ migration-guard pr base="main" sha="":
       echo "just merge: migraciones de $label OK sobre $base (no agrega; lo que quita conserva cada revision)."
     fi
 
+# Guarda de arquitectura de `just merge` (m-25397998): corre las dos pruebas estáticas de
+# arquitectura sobre el PR combinado con la base de hoy, porque el CI no corre sobre main.
+# Sola: `just architecture-guard <pr> [base] [sha]`, o `just architecture-guard <base>..<head>`
+# contra el repo git local (antes de abrir el PR). No toca ramas, índice ni árbol de trabajo,
+# ni el venv del proyecto. Silenciosa y exit 0 si el PR no cambia ningún `.py`.
+# Exit 1: las pruebas fallan (o el PR las deja sin archivo). Exit 3: no pudo correr.
+# Corre código del PR en este equipo: nunca el de un fork, y sin las variables del entorno.
+[no-exit-message]
+architecture-guard pr base="main" sha="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # Signals are ignored from the first one, so a second one cannot cut the removal halfway.
+    trap 'trap "" INT TERM; exit 130' INT
+    trap 'trap "" INT TERM; exit 143' TERM
+    pr="{{pr}}"; base="{{base}}"; sha="{{sha}}"
+    ours=AttitudeFactory/Qualify
+    tests="packages/api/tests/test_module_cycles.py packages/shared/tests/test_ui_database_sanctity.py"
+    label="#$pr"
+    [[ "$pr" != *..* ]] || label="$pr"
+    update="Mergea main en la rama, corrige y espera a que el CI quede en verde."
+    retry="No es un fallo de tu código. Resuelve la causa de arriba y vuelve a correr el comando."
+    cannot() { # reason [next step]
+      echo "just architecture-guard: la guarda NO PUDO CORRER sobre $label: $1" >&2
+      echo "  ${2:-$retry}" >&2
+      exit 3
+    }
+    if [[ "$pr" == *..* ]]; then
+      base=${pr%%..*}; head=${pr##*..}
+      base_sha=$(git rev-parse --verify -q "$base^{commit}") || cannot "no existe la ref $base."
+      head_sha=$(git rev-parse --verify -q "${head:-HEAD}^{commit}") || cannot "no existe la ref $head."
+      # Like migration-guard: a base behind origin would combine with an old main and pass.
+      bname=${base#origin/}
+      if git show-ref --verify -q "refs/remotes/origin/$bname"; then
+        tip=$(git ls-remote origin "refs/heads/$bname" 2>/dev/null | cut -f1) || tip=""
+        if [ -z "$tip" ]; then
+          echo "just architecture-guard: aviso — no se pudo leer origin/$bname; se compara contra el $base local." >&2
+        elif ! git merge-base --is-ancestor "$tip" "$base_sha" 2>/dev/null; then
+          cannot "$base está detrás de origin: corre \`git fetch origin\` y usa origin/$bname..HEAD."
+        fi
+      fi
+    else
+      refs=$(git ls-remote origin "refs/heads/$base" "refs/pull/$pr/head") || cannot "no se pudo leer origin (¿sin red?)."
+      base_sha=$(printf '%s\n' "$refs" | awk -v r="refs/heads/$base" '$2 == r {print $1}')
+      head_sha=$(printf '%s\n' "$refs" | awk -v r="refs/pull/$pr/head" '$2 == r {print $1}')
+      [ -n "$base_sha" ] && [ -n "$head_sha" ] || cannot "origin no tiene $base o el PR $pr."
+      [ -z "$sha" ] || [ "$sha" = "$head_sha" ] || cannot "el PR cambió: origin tiene $head_sha y se revisó $sha. Vuelve a correr \`just merge\`."
+      # By object and with no refmap: no shared ref nor FETCH_HEAD, which other sessions use.
+      git fetch --quiet --no-tags --no-write-fetch-head --no-recurse-submodules --refmap= \
+        origin "$base_sha" "$head_sha" || cannot "falló git fetch (¿sin red?)."
+    fi
+    merge_base=$(git merge-base "$base_sha" "$head_sha") || cannot "no hay un ancestro común con $base. Si el clon es superficial, corre \`git fetch --unshallow\`."
+    changed=$(git diff --name-only --no-renames "$merge_base" "$head_sha" -- '*.py') || cannot "falló git diff."
+    [ -n "$changed" ] || exit 0
+    if [[ "$pr" != *..* ]]; then
+      from=$(gh api "repos/$ours/pulls/$pr" --jq .head.repo.full_name) || cannot "no se pudo leer de qué repositorio viene el PR."
+      [ "$from" = "$ours" ] || cannot "el PR viene de otro repositorio (${from:-desconocido}) y su código no se corre en este equipo." \
+        "Que alguien del equipo revise el código y lo suba a una rama de $ours."
+    fi
+    rc=0
+    merged=$(git merge-tree --write-tree "$base_sha" "$head_sha" 2>&1) || rc=$?
+    if [ "$rc" = 1 ]; then
+      cannot "el PR tiene conflictos con $base:"$'\n'"$(printf '%s\n' "$merged" | grep '^CONFLICT' | head -n 10)" "$update"
+    fi
+    [ "$rc" = 0 ] || cannot "falló git merge-tree (necesita git 2.38 o más): $(printf '%s\n' "$merged" | head -n 3)"
+    # Read from the base, not from the PR: it ends up in the command that installs pytest. awk
+    # reads it all: leaving early would break the pipe of a file this long, and fail.
+    version=$(git show "$base_sha:uv.lock" | awk '$0 == "name = \"pytest\"" && !seen {getline; gsub(/version = |"/, ""); print; seen = 1}') || version=""
+    [[ "$version" =~ ^[0-9]+(\.[0-9]+)*$ ]] || cannot "uv.lock de $base no dice qué versión de pytest usar."
+    tmp=""; pids=""
+    # The tests run in the background, which ignores Ctrl-C: end them before removing the tree.
+    # `jobs -p` also covers a job not yet noted in `pids`. `wait` gets the pids: without
+    # arguments, bash 5.3 can spin forever here after a signal.
+    cleanup() {
+      trap '' INT TERM
+      pids=$(jobs -p)
+      [ -z "$pids" ] || { kill $pids 2>/dev/null || true; wait $pids 2>/dev/null || true; }
+      [ -z "$tmp" ] || rm -rf "$tmp"
+    }
+    trap cleanup EXIT
+    tmp=$(mktemp -d "${TMPDIR:-/tmp}/qualify-guard.XXXXXX") || cannot "no se pudo crear el directorio temporal."
+    # Download with this shell's environment (proxy, certificates) while nothing of the PR is
+    # there; the tests run later with a clean one and `--offline`, from the same cache.
+    cache=$(uv --no-config cache dir) && pythons=$(uv --no-config python dir) ||
+      cannot "uv no responde (¿está instalado?)."
+    out=$(cd "$tmp" && UV_CACHE_DIR="$cache" UV_PYTHON_INSTALL_DIR="$pythons" \
+      uv run --no-config --no-project --python 3.12 --with "pytest==$version" python -c pass 2>&1) ||
+      cannot "uv no pudo preparar pytest $version (¿sin red?):"$'\n'"$(printf '%s\n' "$out" | tail -n 8)"
+    # Not `git archive`: it obeys `export-ignore`, which would hide a file from the tests. No
+    # attributes of the PR (no filters nor line-ending conversions) and no symlinks.
+    empty=$(git hash-object -t tree /dev/null)
+    export_tree() {
+      GIT_INDEX_FILE="$tmp/index" GIT_ATTR_SOURCE="$empty" git -c core.symlinks=false \
+        -c core.autocrlf=false -c core.hooksPath=/dev/null -c core.sparseCheckout=false "$@"
+    }
+    export_tree read-tree "${merged%%$'\n'*}" && export_tree checkout-index -a --prefix="$tmp/tree/" ||
+      cannot "no se pudo extraer el árbol combinado."
+    for t in $tests; do
+      if [ ! -f "$tmp/tree/$t" ]; then
+        echo "just architecture-guard: NO pasa $label: combinado con $base ya no existe $t." >&2
+        echo "  Borrar o mover la prueba no apaga la guarda: restáurala (o cambia la receta en el mismo PR)." >&2
+        exit 1
+      fi
+    done
+    # From outside the tree, so uv reads no `.venv` nor `uv.toml` of the PR, and with a clean
+    # environment, so no token of this shell reaches its code. Nothing of the project: no config,
+    # no conftest (they import the application). Plain asserts: the output is the tests' own.
+    # TEMP, TMP and SYSTEMROOT are Windows' own and hold no secret: without them uv writes its
+    # temporary files under C:\WINDOWS and no test runs. Unset elsewhere, so nothing is added.
+    path=""
+    IFS=: read -r -a dirs <<<"$PATH"
+    for d in "${dirs[@]}"; do
+      [[ "$d" != /* ]] || path="${path:+$path:}$d"
+    done
+    cd "$tmp"
+    i=0
+    for t in $tests; do
+      i=$((i + 1))
+      env -i PATH="$path" HOME="${HOME:-}" TMPDIR="${TMPDIR:-/tmp}" PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 \
+        ${TEMP:+"TEMP=$TEMP"} ${TMP:+"TMP=$TMP"} ${SYSTEMROOT:+"SYSTEMROOT=$SYSTEMROOT"} \
+        ${LANG:+"LANG=$LANG"} UV_CACHE_DIR="$cache" UV_PYTHON_INSTALL_DIR="$pythons" \
+        uv run --offline --no-config --no-project --python 3.12 --with "pytest==$version" pytest -c /dev/null \
+        --rootdir tree --confcutdir tree --noconftest -p no:cacheprovider --import-mode=importlib \
+        --assert=plain --tb=short --color=no -q "tree/$t" >"out.$i" 2>&1 &
+      pids="$pids $!"
+    done
+    passed=0; failed=""; broken=""; i=0
+    set -- $pids
+    for t in $tests; do
+      i=$((i + 1)); rc=0
+      wait "$1" || rc=$?
+      shift
+      out=$(cat "out.$i")
+      summary=$(printf '%s\n' "$out" | tail -n 1)
+      n=$(printf '%s\n' "$summary" | sed -nE 's/(^|.*[^0-9])([0-9]+) passed.*/\2/p')
+      if [ "$rc" = 0 ] && [ "${n:-0}" -gt 0 ]; then
+        passed=$((passed + n))
+      elif [ "$rc" = 1 ] && printf '%s\n' "$summary" | grep -q '[0-9] failed'; then
+        failed="$failed"$'\n'"--- $t ($summary)"$'\n'"$(printf '%s\n' "$out" | sed -n 's/^E //p' | sed -n '1,60p')"
+      else
+        broken="$broken"$'\n'"pytest no corrió ninguna prueba de $t como se esperaba (exit $rc):"$'\n'"$(printf '%s\n' "$out" | tail -n 15)"
+      fi
+    done
+    if [ -n "$failed" ]; then
+      echo "just architecture-guard: NO pasa $label: las pruebas de arquitectura FALLAN combinado con $base.$failed$broken" >&2
+      echo "  $update" >&2
+      exit 1
+    fi
+    [ -z "$broken" ] || cannot "${broken#?}"
+    echo "just architecture-guard: arquitectura de $label OK combinado con $base ($passed pruebas)."
+
 # Aplica la regla de `main` (requiere GitHub Team o repo público; ver infra/github/README.md).
 protect-main:
     gh api -X POST repos/AttitudeFactory/Qualify/rulesets --input infra/github/ruleset-main.json
@@ -1012,6 +1239,7 @@ graph-build force="false":
 # Playwright browser tests (tests/e2e) — never part of CI. Boots the app on 3390/8390 with
 # fake auth and open signup, or uses QUALIFY_E2E_BASE_URL. Needs the compose Postgres
 # (`just up`) and a Chromium (`uv run --with playwright playwright install chromium`).
+# The specs that render also need `just render-up`; they are skipped without it.
 e2e *ARGS:
     uv run --no-sync --with pytest-playwright pytest tests/e2e -p no:cacheprovider -o addopts="--import-mode=importlib" {{ARGS}}
 
@@ -1033,6 +1261,12 @@ brand-style-load *args:
 # m-24852167: team-only, read-only queue/slots/waits report; no generation or messages.
 creative-queue *args:
     uv run --no-sync python -m qualify_api.creative.worker.queue_cli {{args}}
+
+# m-25398455, m-25398458: thread-pool wait and event-loop lag of `api` and `reflex`, and the
+# Postgres connections of every process; with --events, time and bytes per event. Read only.
+#   just runtime-metrics [--from <ISO>] [--to <ISO>] [--service <service>] [--json] [--events [--sort duration|bytes] [--limit N]]
+runtime-metrics *args:
+    uv run --no-sync python -m qualify_api.runtime_metrics.cli {{args}}
 
 # m-24789547: scoped IG/FB deletion; dry run unless --execute. Always --tenant UUID.
 # Manual support request: --tenant UUID --connection UUID --request --execute.

@@ -107,3 +107,9 @@ def test_the_audit_would_actually_catch_an_orphan() -> None:
     discovered = {"packages/api/tests", "packages/ghost/tests"}
     accounted = {"packages/api/tests"}
     assert sorted(discovered - accounted) == ["packages/ghost/tests"]
+
+
+def test_the_repo_root_is_importable_whatever_the_shard_holds() -> None:
+    """`packages/` tests import `Qualify`. pytest adds it by itself only when it collects a
+    `Qualify/` file, so without this entry a CI shard with none of them fails."""
+    assert "." in _config()["tool"]["pytest"]["ini_options"]["pythonpath"]

@@ -231,7 +231,7 @@ def test_refresh_now_only_starts_the_run_and_hands_it_to_the_background() -> Non
     result = DashboardState.refresh_now.fn(state)
 
     assert state.is_refreshing is True
-    assert state.refresh_run == 4
+    assert state.refresh_run != 3
     assert state.refresh_started_at > 0
     assert state.refresh_notice == ""  # nothing on the page: the button shows it loading
     assert "Actualizando menciones" in str(result)  # the flow starts with a toast
@@ -457,7 +457,7 @@ def test_opening_the_screen_decides_through_the_liveness_rule() -> None:
     source = inspect.getsource(DashboardState.load_mentions.fn)
     assert "refresh_still_running(" in source
     assert "self.is_refreshing = False" in source
-    assert "self.refresh_run += 1" in source  # a dead run is superseded if it resumes
+    assert "self.refresh_run = fresh_mark()" in source  # a dead run is superseded if it resumes
 
 
 async def test_a_run_superseded_during_the_scope_pass_never_writes_its_outcome(

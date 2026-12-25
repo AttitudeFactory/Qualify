@@ -26,8 +26,17 @@ CANCEL_LABEL = "Cancelar"
 CONFIRM_LABEL = "Volver a este estilo"
 FAILED = "No pudimos volver a ese estilo. Sigues con el de ahora. Inténtalo de nuevo en un momento."
 UNCONFIRMED = "No pudimos confirmar el cambio. Toca «Reintentar» para ver qué estilo está en uso."
+IMAGES_NOTE = "Son los fondos que usamos en tus imágenes nuevas."
 #: Previous styles in view before «Ver más estilos».
 SHOWN = 3
+
+
+def images_title(total: int) -> str:
+    return (
+        "Ver la imagen de este estilo"
+        if total == 1
+        else (f"Ver las imágenes de este estilo ({total})")
+    )
 
 
 def done(name: str) -> str:

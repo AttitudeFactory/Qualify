@@ -292,6 +292,12 @@ class Block(_Strict):
         default=None,
         description="The box with a price and no description; one too long for it keeps its own.",
     )
+    wide_photo_box: tuple[float, float, float, float] | None = Field(
+        default=None,
+        description="The box when the product comes in a photo much wider than tall, seen whole, "
+        "with a price or a description: these leave the side of the photo and go over it. Here the "
+        "photo fills, the text rises and a second price sits beside the first.",
+    )
     align: Literal["left", "center", "right"] = "left"
     valign: Literal["top", "center", "bottom"] = "top"
     rotate_deg: float = Field(default=0.0, ge=-30, le=30)
@@ -316,6 +322,14 @@ class Block(_Strict):
         default=False,
         description="photo: texts sit on it on purpose. The render measures their contrast and how "
         "much of the photo stays clear, instead of refusing the crossing.",
+    )
+    rise: bool = Field(
+        default=False, description="text_stack: it goes up to the text over it, as drawn."
+    )
+    fill: bool = Field(
+        default=False,
+        description="product: the photo grows into the height its texts left free; not with a "
+        "stamp, which sits beside it.",
     )
     max_chars: tuple[int, int] | None = Field(
         default=None,
@@ -348,6 +362,8 @@ RecipeId = Literal[
     "idea_square",
     "idea_photo",
     "idea_photo_square",
+    # a data template's recipe (`data_recipes.v1.json`, m-25042561): never in a saved style
+    "location",
 ]
 
 
@@ -419,6 +435,46 @@ class Legibility(_Strict):
         ge=0,
         le=21,
         description="The same below this contrast with any tone of the background. 0 = off.",
+    )
+    min_body_px: int = Field(
+        default=0,
+        ge=0,
+        le=60,
+        description="body: no description reads smaller than a plain face at this size, at 1080 px "
+        "wide: a condensed one is drawn larger, by the same share as every size of the recipe. "
+        "0 = off.",
+    )
+    min_code_px: int = Field(
+        default=0, ge=0, le=60, description="price: the same for the currency code. 0 = off."
+    )
+    digit_air: float = Field(
+        default=0,
+        ge=0,
+        le=0.2,
+        description="price/flag: least air between the ink of two figures side by side, em: the "
+        "letter spacing opens as much as the face needs. 0 = off.",
+    )
+    clean_ground: bool = Field(
+        default=False,
+        description="background: the light of `background_alt` in the middle is not drawn when it "
+        "reads as a smudge: darker and greyer than the background, or a grey where the two meet.",
+    )
+    quiet_dots: bool = Field(
+        default=False, description="background: no dot is drawn behind a text."
+    )
+    logo_ink: bool = Field(
+        default=False,
+        description="logo: it is measured by what it draws, without the empty margin of its file, "
+        "and fills its box, or the circle of its badge, up to a margin of ours. The badge takes "
+        "the flat ground an opaque file has around it.",
+    )
+    clean_price: bool = Field(
+        default=False,
+        description="price: a tilted ticket shows no dashes under its corners, and an amount keeps "
+        "air to the edge of its circle.",
+    )
+    clean_frame: bool = Field(
+        default=False, description="sparkle: none is drawn on the frame of the product's photo."
     )
 
 

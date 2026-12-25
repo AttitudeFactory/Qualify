@@ -48,7 +48,7 @@ No hay colisiones: las rutas que monta el `api_transformer` de Reflex (`/avatar`
 
 **Por qué dos imágenes y no tres.** `qualify-app` (Python) sirve a la vez `api`, `reflex`, `migrate` y `calendar-worker`, cambiando sólo el comando: el proceso de Reflex ya importa `qualify_api` en proceso (servicios de conexiones y publicación, e `inbox_provider.py` llama a `create_app()` por `httpx.ASGITransport`), así que una imagen "sólo API" tendría exactamente las mismas dependencias. `qualify-web` es Caddy con el frontend ya exportado adentro: en producción el frontend no necesita ni Node ni Python.
 
-**Lo que la imagen NO trae:** el grupo `ml` (torch/transformers) ni `dev`. `qualify_models` va en `PYTHONPATH` (igual que en CI) porque el CRM importa su tabla pura `permission_capability` al arrancar. Consecuencia: lo que necesita torch localmente — análisis de sentimiento de comentarios, borradores de respuesta y transcripción local con whisper del Brand Kit — **falla al usarse** en este servidor (no al arrancar). Ver §11.
+**Lo que la imagen NO trae:** el grupo `ml` ni `dev`, ni ningún modelo local (se retiraron el 2026-12-25, m-24854498). `qualify_models` va en `PYTHONPATH` (igual que en CI) porque el CRM importa su tabla pura `permission_capability` al arrancar. El análisis de sentimiento de comentarios y menciones está apagado hasta que pase a Claude Haiku (m-24854496); lo ya guardado se sigue mostrando.
 
 ### 1.1 Proxy de entrada (`deploy/edge/`, vive en `/opt/edge`)
 
@@ -675,6 +675,195 @@ Un bloque por número:
 
 No imprime textos de los mensajes, datos de pago ni teléfonos. Termina con 0 si leyó todo, 1 si algún negocio o menú no se pudo leer (los demás salen igual), 2 si `--tenant` no es un UUID y 4 si un negocio pedido no tiene número de WhatsApp (o, sin `--tenant`, ninguno lo tiene).
 
+### 7.7 Hilos, event loop, conexiones a Postgres y eventos de la pantalla (m-25398455, m-25398458, m-25398459)
+
+Para saber si faltan hilos, y si Postgres aguanta más conexiones, antes de cambiar nada. Solo mide: no cambia el tamaño de ningún pool ni el comportamiento.
+
+- **Espera de un hilo** (`api` y `reflex`): cuánto tarda en empezar un trabajo enviado al pool por defecto del event loop (`asyncio.to_thread`; con 2 CPU son 6 hilos).
+- **Retraso del loop** (`api` y `reflex`): cuánto más tarde de lo previsto despierta una tarea que se ejecuta cada 100 ms.
+- **Conexiones a Postgres** (`api`, `reflex` y cada worker):
+  - **Máximo abiertas:** las que el proceso tuvo a la vez, en uso o libres en su pool. Son las que cuentan para el límite de Postgres (100 por defecto).
+  - **Máximo en uso:** cuántas de ellas trabajaban a la vez.
+  - **Espera:** cuánto esperó cada pedido de conexión porque el pool estaba lleno (5 fijas y hasta 10 más por rol de base de datos). Cuenta 0 si había sitio, y también la espera que acaba en error. No incluye el tiempo de abrir la conexión.
+
+```bash
+dc exec api python -m qualify_api.runtime_metrics.cli                       # últimas 24 h
+dc exec api python -m qualify_api.runtime_metrics.cli --from 2026-12-24 --to 2026-12-26 --service calendar-worker
+dc exec api python -m qualify_api.runtime_metrics.cli --json
+# en local: just runtime-metrics [...]
+```
+
+Las horas son UTC (sin zona horaria en `--from`/`--to`, se toman como UTC). Sin `--from` ni `--to` muestra las últimas 24 horas. `--to` con solo fecha incluye ese día completo; con hora, excluye ese minuto. `--help` describe cada opción.
+
+Debajo de la tabla de conexiones sale el minuto que más sumó: «Máximo entre todos los procesos: N abiertas (<minuto>).» «En ese minuto: <proceso> N, <proceso> N.» (de mayor a menor) «Es aproximado: suma el máximo de cada proceso en ese minuto (juntos pudieron ser menos) y no cuenta migrate, respaldos ni psql.» **Señal de alarma: 70 o más.** Entonces añade «Atención: llegó a 70 o más y Postgres admite 100 por defecto. No des más hilos a ningún proceso. Si a esa hora hubo un deploy, puede ser pasajero: cuentan el contenedor viejo y el nuevo. Si no, mira quién las tiene: docs/despliegue-hetzner.md §7.7.» Muchas abiertas y pocas en uso: conexiones libres en el pool. Casi todas en uso y con espera: a ese proceso le faltan conexiones. En `--json` es `connections.peak_total` (el reparto va en `by_service`). Con `--service` no sale, porque es de un solo proceso.
+
+Para ver quién tiene cada conexión ahora mismo (`application_name` es el nombre del servicio):
+
+```bash
+dc exec postgres psql -U qualify_owner qualify -c \
+  "SELECT application_name, state, count(*) FROM pg_stat_activity WHERE datname = 'qualify' GROUP BY 1, 2 ORDER BY 3 DESC;"
+```
+
+El nombre sale de `QUALIFY_PROCESS_NAME`, que cada servicio fija en `deploy/docker-compose.prod.yml`; en local es `qualify-local`, que el informe no lee: para ver un worker, lánzalo con `QUALIFY_PROCESS_NAME=<servicio>` y `QUALIFY_RUNTIME_METRICS=1`. Un comando lanzado con `dc exec api …` también se ve como `api`.
+
+Solo lee. Mensajes y códigos de salida:
+
+- **0:** hay informe. Puede añadir:
+  - «Solo se guardan 14 días: se muestra desde <fecha>.» si el inicio pedido era anterior.
+  - «Sin datos de conexiones: <procesos>. No abrieron ninguna, están detenidos o no miden.» si otros procesos sí tienen datos.
+  - «Sin datos en ese rango. Se guardan 14 días y solo si QUALIFY_RUNTIME_METRICS está encendida en el servicio.»
+  - Con `--events`, sin datos: «Sin datos de eventos en ese rango. Puede que nadie usara la app, que QUALIFY_RUNTIME_METRICS esté apagada en reflex o que una actualización de Reflex impida medir: busca «event metrics» en `dc logs reflex`. Se guardan 14 días.»
+  - Con `--events`, sobre la tabla: «Los N eventos con mayor p95 de duración, de M. Para ver más: --limit M.» si no caben todos (o «bytes enviados» con `--sort bytes`), o «M eventos, de mayor a menor p95 de duración.» si salen todos.
+  - «Se omitieron N datos dañados.» (campos ilegibles en Redis; el resto del informe sale igual). En `--json` son `damaged` y `retention_clamped`, y `from` es el inicio efectivo.
+- **1:** «No se pudieron leer las medidas (<tipo de error>). Revisa que Redis esté arriba y que QUALIFY_REDIS_URL sea correcta.»
+- **2:** fecha no válida («Fecha no válida: "ayer". Usa 2026-12-24 o 2026-12-24T15:00 (UTC si no indicas zona).»), `--from` que no es anterior a `--to`, o una opción mal escrita. Sobre los eventos: «--sort y --limit solo valen con --events. Añade --events o quítalos.», «Los eventos solo se miden en reflex. Quita --service o usa --service reflex.», «--sort debe ser duration (duración) o bytes.» y «--limit debe ser un número entero, 1 o más.»
+
+Cada proceso escribe además una línea `runtime.metrics` por minuto en su log (`dc logs api`, `dc logs calendar-worker`…).
+
+- **Retención:** 14 días en Redis (`qualify:runtime:<servicio>:<hora>`), solo números. Si Redis falla, los minutos de esa caída se pierden: queda un aviso cuando empieza y una línea cuando se recupera, no uno por minuto.
+- **Apagarlo:** quitar `QUALIFY_RUNTIME_METRICS` (o ponerla en `"0"`) en `x-app-env`, en `deploy/docker-compose.prod.yml`: vale para todos los servicios. El nombre en `pg_stat_activity` se mantiene. Necesita un **deploy**: esa línea tiene prioridad sobre `.env.prod`, así que cambiar `.env.prod` y reiniciar no basta.
+
+Límites:
+
+- Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto (tramos de 0,5 ms a 60 s).
+- Una pausa del loop más corta que el intervalo (100 ms) puede verse solo en parte o no verse.
+- Un trabajo cancelado antes de empezar no cuenta en la espera de un hilo.
+- No cubre los endpoints síncronos de FastAPI: usan el pool propio de anyio (40 hilos). De los workers solo se miden las conexiones.
+- El total de conexiones no incluye lo que no pasa por estos procesos: `migrate`, respaldos, `psql` y comandos puntuales.
+- En un deploy, el contenedor viejo y el nuevo suman en el mismo minuto.
+- `webhook-worker`, `whatsapp-worker`, `conversations-worker`, `calendar-worker` y `ads-reads-worker` pierden el minuto en curso al detenerse: no atienden SIGTERM.
+- Un minuto sin ninguna conexión abierta no se guarda.
+- Si Postgres se reinicia o corta conexiones, las libres que ya murieron siguen contando como abiertas hasta que el proceso las reutiliza: «máximo abiertas» puede salir alto, nunca bajo.
+
+#### Duración y bytes por evento de la pantalla (m-25398459)
+
+Con el mismo interruptor, `reflex` mide cada evento (un toque, una carga de página) y se lee así:
+
+```bash
+dc exec api python -m qualify_api.runtime_metrics.cli --events                          # 20 con mayor p95 de duración
+dc exec api python -m qualify_api.runtime_metrics.cli --events --sort bytes --limit 50  # los que más envían
+# en local: just runtime-metrics --events [...]
+```
+
+Admite `--from`, `--to` y `--json`. Cada fila trae el evento (`Clase.función`), las veces, p50 y p95 de duración y p50 y p95 de bytes enviados al navegador; «(en segundo plano)» marca los que duran mucho a propósito. Solo se guardan nombres y números, nunca valores. Debajo de la tabla salen las principales advertencias y «Cómo leerlo: docs/despliegue-hetzner.md §7.7.»
+
+**Cómo leerlo:**
+
+- Empieza por los eventos con muchas `veces`: con pocas, un solo caso lento decide el p95.
+- Duración alta y pocos bytes: el tiempo se va en el servidor (consultas, servicios externos) o esperando el estado de la pestaña. Busca `Clase.función` en `Qualify/`.
+- Muchos bytes: se envía demasiado estado. Mira qué variables cambia ese evento.
+- p50 bajo y p95 alto: solo va mal a veces. Acota con `--from`/`--to` y compara con el informe de hilos y conexiones (sin `--events`).
+
+Qué mide cada cifra:
+
+- **Duración:** la del servidor, sin la red ni lo que tarda el navegador en dibujar. Cuenta desde que le llega el turno al evento. **Incluye** la espera por el estado de la pestaña (por ejemplo, mientras lo tiene un evento en segundo plano). **No incluye** el tiempo en cola detrás de otro evento normal de la misma pestaña ni el guardado en disco, que va después. Por eso un evento lento puede hacer esperar a los siguientes sin que se note en las cifras de ellos.
+- **Bytes:** el texto que sale por el websocket, en UTF-8 y **antes de comprimir**: lo que viaja por la red suele ser bastante menos. 1 KB = 1024 B.
+- **Subidas de archivos:** lo que responde un evento de subida (y los eventos que encadena) va por esa petición HTTP, no por el websocket: sale como 0 B. Afecta a los que reciben `list[rx.UploadFile]` (catálogo, marca, crear pieza, publicar, chats); las subidas por partes de la galería van en segundo plano y sus cambios sí van por el websocket.
+- Los percentiles son el límite superior del tramo donde cae la muestra, no el valor exacto (bytes: hasta un 10 % por encima; duración: los mismos tramos de 0,5 ms a 60 s de «Límites», más arriba). Lo que pasa del último tramo sale como «>60 s» o «>20.8 MB».
+- Los eventos en segundo plano pueden durar mucho a propósito.
+- No se cuentan los bytes que envía una tarea que un evento deja corriendo al terminar, ni los del manejador de errores tras un fallo.
+- Se apoya en dos piezas internas de Reflex (`Qualify/event_metrics.py`). Si una actualización las cambia, `reflex` arranca sin medir eventos, avisa en el log («event metrics: not installed») y `Qualify/test_event_metrics.py` falla.
+
+**Memoria en Redis** (`qualify:runtime-events:reflex:<hora>`, 14 días): cada campo (evento y minuto) ocupa unos 190–260 B, medido en local con 1 a 5 muestras. Es `eventos distintos por minuto × minutos con uso × 14 días × 250 B`: con 20 eventos distintos por minuto durante 12 h al día, unos 50 MB; con 60 por minuto las 24 h, unos 300 MB. El uso real no está medido. El `redis` de `deploy/docker-compose.prod.yml` no tiene `maxmemory` ni `mem_limit`: no borra nada antes de tiempo, pero compite por la memoria del servidor. Para verlo: `dc exec redis redis-cli info memory`.
+
+### 7.8 Consultas lentas de Postgres (m-25398457)
+
+Para saber qué consultas se llevan el tiempo antes de tocar índices o código. Solo mide. Funciona desde que se hace la «Ventana para activar», más abajo.
+
+**Qué mide.** Dos cosas, ambas en el propio Postgres (`command` del servicio `postgres` en `deploy/docker-compose.prod.yml`):
+
+- **Estadísticas por tipo de consulta** (`pg_stat_statements`): cuántas veces corrió y cuánto tardó, sumando todas las que solo cambian en sus valores.
+- **Registro de consultas lentas:** cada sentencia de más de 250 ms sale en `dc logs postgres` con su duración (`duration: 812.3 ms … SELECT … WHERE id = $1`).
+
+```bash
+just deploy-slow-queries qualify-prod     # las 20 que más tiempo sumaron; solo lee
+just deploy-logs qualify-prod postgres    # las lentas, una por una, en vivo
+```
+
+**Cómo leerlo.** `desde_utc` dice desde cuándo se acumula. Cada fila trae `llamadas`, `total_ms`, `media_ms`, `max_ms`, `filas`, `pct_del_total` (parte del tiempo de todas las consultas de la base `qualify`) y `consulta` (con `$1`, `$2`… donde iban los valores, cortada a 200 caracteres).
+
+- `pct_del_total` alto con `media_ms` baja y muchas `llamadas`: se llama demasiado. Busca quién la repite.
+- `media_ms` alta con pocas `llamadas`: la consulta es lenta. Míralas con `EXPLAIN`.
+- `max_ms` muy por encima de `media_ms`: solo va mal a veces (bloqueos o caché fría).
+
+**Qué no se guarda.**
+
+- Los valores que la aplicación manda aparte del texto SQL (textos de clientes, teléfonos, identificadores): `log_parameter_max_length=0` y `log_parameter_max_length_on_error=0` los dejan fuera del registro, y las estadísticas los cambian por `$n`. Lo prueba `packages/api/tests/test_slow_query_log_db.py` con la misma lista de `command`.
+- Las contraseñas de `ALTER ROLE`: `pg_stat_statements.track_utility=off` las deja fuera de las estadísticas, y `deploy/bootstrap_db_roles.py` apaga el registro de su propia sesión antes de mandarlas.
+- Solo el dueño (`qualify_owner`) puede leer las estadísticas (migración 0215): los roles de la aplicación reciben «permission denied».
+
+**Límites.**
+
+- **Algunos errores aún pueden repetir un valor.** Postgres registra cada sentencia que falla. `log_error_verbosity=terse` quita la línea `DETAIL` (`Key (campo)=(valor) already exists`), que antes sí salía, y también `HINT` y `CONTEXT`. El mensaje principal queda, y unos pocos incluyen el valor (por ejemplo `invalid input syntax for type uuid: "…"`). La aplicación sigue recibiendo el `DETAIL` completo en su excepción.
+- Un valor escrito **dentro** del texto SQL (no mandado aparte) sí saldría en el registro. El código de la aplicación manda los valores aparte; quien escriba SQL a mano en `psql` no, así que ahí no uses datos de clientes.
+- Por lo mismo, cambia a mano la contraseña de un rol con `\password <rol>` dentro de `psql`, que solo manda el hash. Un `ALTER ROLE ... PASSWORD '...'` escrito a mano que falle, o que tarde más de 250 ms, la deja en el registro.
+- `pg_stat_statements` normaliza las constantes de las consultas, pero no garantiza ocultar todo texto: los comandos de utilidad (`SET`, `ALTER`, `COPY`…) no se cuentan, los comentarios del SQL se conservan, y hay casos raros en que una constante queda sin cambiar.
+- El informe filtra la base `qualify`; el registro de lentas incluye todo el servidor (migraciones, respaldos).
+- Guarda hasta 5000 tipos de consulta (el valor por defecto) y descarta los menos usados. Las cifras sobreviven a un reinicio ordenado.
+
+**Disco y memoria.** El registro de `postgres` tiene el mismo tope que los demás servicios: 5 archivos de 20 MB (100 MB); lo viejo se borra solo, así que con muchas consultas lentas abarca menos tiempo. Las estadísticas ocupan unos pocos MB de memoria compartida (estimación, sin medir en el servidor).
+
+**Respaldos.** `pg_dump` y `pg_restore` funcionan con la extensión instalada, con o sin la biblioteca cargada, y conservan los permisos (probado en local el 2026-12-24).
+
+#### Ventana para activar
+
+**En corto:** la base se corta unos segundos (de 5 a 20 s, **estimado, sin medir en el servidor**; en local, recrearla tomó 6 s) y después la app se reinicia, como en cualquier deploy (cerca de 1 minuto, §7.5). El corte no llega al lanzar el deploy, sino en su paso `migrate`. El deploy completo tarda entre 6 y 8 minutos (los últimos cinco, 2026-12-24).
+
+Se hace una vez, en una ventana que dé el fundador: el PR no se mergea antes. Elige una hora sin publicaciones programadas cerca y sin nadie generando piezas.
+
+**Qué se corta.** Cambiar el `command` **recrea Postgres**: `dc run migrate` recrea una dependencia cuya configuración cambió, con los servicios anteriores todavía arriba. **Todos pierden la conexión.** Las peticiones de ese rato fallan y las conexiones se reabren solas (`pool_pre_ping`). Una generación pagada que justo quiera guardar su resultado puede quedar como envío incierto (§7.4): por eso la hora sin generaciones.
+
+**(a) Respaldo.**
+
+```bash
+ssh qualify-prod 'ls -lh /opt/qualify/backups | tail -n 5; tail -n 3 /opt/qualify/backups/backup.log'
+just deploy-backup qualify-prod     # termina con «backup-db: <tamaño> -> <archivo>»
+```
+
+El último nocturno debe ser de las últimas 24 h y de un tamaño parecido a los anteriores. No sigas si el respaldo manual falla.
+
+**(b) Merge y deploy**, un paso a la vez:
+
+1. Anota la versión que corre: `ssh qualify-prod 'cat /opt/qualify/current/deploy/release.env'`. Son los 40 caracteres de `QUALIFY_IMAGE_TAG`, los que usa el rollback. Sin ese dato no sigas.
+2. Anota el modo de deploy: `gh variable get QUALIFY_AUTO_DEPLOY`.
+3. Apágalo: `gh variable set QUALIFY_AUTO_DEPLOY --body off`, y repite el paso 2: debe decir `off`.
+4. `just merge <pr>`. Producción todavía no cambia.
+5. `gh workflow run deploy -f ref=main`. **Aquí empieza la ventana.** Lleva además todo lo que haya en `main` sin desplegar.
+6. Espera unos 10 segundos y busca la corrida: `gh run list --workflow deploy --event workflow_dispatch --limit 1`. La hora debe ser la de ahora (el merge crea otra, omitida, que no es esta).
+7. Síguela: `gh run watch <id> --exit-status`. Debe terminar en verde.
+8. Haz (c). Solo si todo sale bien, devuelve el modo: `gh variable set QUALIFY_AUTO_DEPLOY --body <valor del paso 2>`.
+
+**(c) Verificar.**
+
+```bash
+just deploy-status qualify-prod         # postgres «healthy», los demás arriba y los tres chequeos ok
+just deploy-slow-queries qualify-prod   # responde una tabla, no «todavía no están activas»
+```
+
+Y los tres ajustes, que deben decir `pg_stat_statements`, `250ms` y `0`:
+
+```bash
+ssh qualify-prod 'cd /opt/qualify/current && docker compose --env-file /opt/qualify/.env.prod --env-file deploy/release.env -f deploy/docker-compose.prod.yml exec -T postgres psql -U qualify_owner -d qualify -c "SHOW shared_preload_libraries" -c "SHOW log_min_duration_statement" -c "SHOW log_parameter_max_length"' </dev/null
+```
+
+**Si algo sale mal**, mira primero cómo terminó la corrida y corre `just deploy-status qualify-prod`. Usa el primer caso que coincida:
+
+1. **Falló por SSH (código 255):** no se sabe si terminó y puede seguir corriendo. No relances ni hagas rollback; sigue «Recuperación tras un corte SSH».
+2. **Falló antes de `migrate`** (imágenes, disco): producción sigue igual. No hagas rollback; revisa el error.
+3. **La corrida terminó y Postgres no está `healthy`, o falla un chequeo:** la app puede estar sin base. Haz el rollback (d) enseguida.
+4. **Falló en `migrate`, pero todo está sano:** la app anterior sigue atendiendo. No hagas rollback; deja `QUALIFY_AUTO_DEPLOY` en `off`, lee el error, corrígelo y repite desde el paso 5.
+5. **Todo sano, pero el informe dice «todavía no están activas»:** no es urgente. No hagas rollback; avisa al equipo.
+
+**(d) Rollback.** Lo decide el fundador: pídele el sí por adelantado, junto con la ventana. Tarda varios minutos (es un deploy completo), y si Postgres no arrancó la app sigue sin base ese rato.
+
+```bash
+gh workflow run deploy -f ref=<sha del paso 1> -f skip_migrate=true
+```
+
+El `up` usa el compose anterior, así que recrea Postgres **sin** el `command` (otro corte como el de arriba). La migración 0215 solo agrega, por eso no se revierte: la extensión queda instalada sin su biblioteca y solo falla si alguien la consulta. **`skip_migrate=true` es obligatorio**, y no uses `just deploy <sha anterior>`: ese corre `migrate`, que con el código anterior falla con «Can't locate revision» después de haber recreado ya Postgres.
+
+Al terminar, `just deploy-status qualify-prod` debe dar postgres `healthy` y los tres chequeos ok. **Deja `QUALIFY_AUTO_DEPLOY` en `off` y avisa al equipo:** `main` todavía trae el cambio y cualquier merge lo volvería a desplegar. Devuélvelo a su valor cuando esté mergeado el PR que lo corrige o que quita el `command`; ese PR conserva la migración 0215, que producción ya tiene.
+
 ## 8. Respaldos de Postgres
 
 `bootstrap-server.sh` deja un cron diario (03:15 UTC) que corre `deploy/backup-db.sh` como `deploy`:
@@ -830,7 +1019,7 @@ Manda un mensaje cuando empieza el problema, lo repite cada 4 h mientras dure y 
 ## 11. Pendientes conocidos (no bloquean el despliegue)
 
 1. ~~**El callback OAuth termina en JSON.**~~ **Resuelto (QUA-123, 2026-10-06).** `/api/connections/callback` responde siempre `303` a `/connections?connect=<código>` (`active`, `degraded`, `link_required`, `page_access_required`, `invalid_state`, `denied`) y la pantalla muestra el aviso correspondiente. En la URL sólo viaja ese código: ni ids, ni usuario, ni conteos (los conteos de páginas siguen en el log del servicio `api`). El destino sale de `QUALIFY_APP_URL` o, si no está, de `REFLEX_DEPLOY_URL`, que el compose ya fija a `QUALIFY_PUBLIC_URL`.
-2. **Funciones que necesitan torch no corren en este servidor** (sentimiento de comentarios, borradores de respuesta, whisper local del Brand Kit). Para activarlas: o el grupo `ml` en la imagen (varios GB más; no cabe holgado en un CX23), o moverlas a proveedores hospedados.
+2. **El sentimiento de comentarios y menciones está apagado.** El modelo local se retiró (m-24854498); vuelve con Claude Haiku (m-24854496).
 3. **La API HTTP no tiene login real.** Las rutas `/api/*` que exigen `Principal` usan `QUALIFY_DEV_PRINCIPALS`; vacío = 401 (seguro). La UI no las necesita (llama a los servicios en proceso). El callback OAuth y `/public/media/*` no la usan.
 4. **Nombres `DEV` en la llave maestra** (`QUALIFY_DEV_FERNET_KEY`, `QUALIFY_DEV_KEY_ID`) y default commiteado en `crypto.py`: el compose lo vuelve obligatorio, pero el código sigue cayendo a la llave de desarrollo si se ejecuta fuera de este compose. Renombrar + fail-closed en código es trabajo aparte (también lo pide `plan-cicd-staging.md` §5.4).
 5. **Divergencias con [`plan-cicd-staging.md`](plan-cicd-staging.md)** (plan del mismo día, aún sin firmar): ese plan propone construir las imágenes en GitHub Actions, publicarlas en GHCR y desplegar por SSH con llave forzada desde Actions; este PR construye **en el servidor** a partir de un `git archive` lanzado desde el Mac (lo que se pidió: el fundador despliega desde su Mac, sin depender de CI ni de secretos en GitHub). El compose ya está parametrizado por `QUALIFY_IMAGE_TAG`, así que migrar a imágenes de GHCR después es cambiar `build:` por `image: ghcr.io/...` y `build` por `pull` en `deploy.sh`. Tampoco hay aún `GET /api/health` (el healthcheck usa `/openapi.json`) ni respaldo a R2.

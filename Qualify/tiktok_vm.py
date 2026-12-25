@@ -301,10 +301,18 @@ class FinalWaitVM:
 FINAL_OK = FinalWaitVM()
 
 
-def final_wait_vm(reason: str, video_state: str = "", video_note: str = "") -> FinalWaitVM:
+def final_wait_vm(
+    reason: str,
+    video_state: str = "",
+    video_note: str = "",
+    *,
+    clip_final: bool = False,
+    expired: bool = False,
+) -> FinalWaitVM:
     """The card's wait from the backend gate's `reason` ("" = it would send). The piece's
     video (`creative_vm.VideoDraftVM` state and note, the notice shown above the card)
-    only picks the words, so both say the same time."""
+    only picks the words, so both say the same time. A Clip's final (`clip_final`) takes
+    no time that can be promised, and once `expired` only the server's words are true."""
     if reason not in FINAL_WAIT_REASONS:
         return FINAL_OK
     if reason == REASON_FINAL_UNCONFIRMED or video_state == VIDEO_FINAL_READY:
@@ -313,6 +321,8 @@ def final_wait_vm(reason: str, video_state: str = "", video_note: str = "") -> F
         return FinalWaitVM(True, FINAL_WAIT_TONIGHT)
     if video_state == VIDEO_FINAL_SCHEDULED or video_note == FINAL_SCHEDULED_NOTE:
         return FinalWaitVM(True, FINAL_WAIT_TOMORROW)
+    if clip_final:
+        return FinalWaitVM(True, video_note if expired else FINAL_WAIT_NOTE)
     if video_state == VIDEO_RENDERING:
         return FinalWaitVM(True, FINAL_WAIT_RENDERING)
     return FinalWaitVM(True, FINAL_WAIT_NOTE)

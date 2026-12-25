@@ -12,10 +12,10 @@ public` y la regla dejaría de aplicarse.
 
 `ruleset-main.json` es la regla aplicada: exige PR y exige en verde el job `test` de
 `.github/workflows/ci.yml`, el último del workflow: solo queda verde si pasaron los demás (lint,
-tests offline en 4 partes, migraciones + tests con base). Corre solo en PRs, y solo los PRs que no son borrador publican el nombre `test` (`test (draft)` y `test (manual)` no cuentan). Los checks de
+tests offline en 8 partes; migraciones y tests con base de datos en 3 partes). Corre solo en PRs, y solo los PRs que no son borrador publican el nombre `test` (`test (draft)` y `test (manual)` no cuentan). Los checks de
 `images.yml` (`docker-deploy`) y `render.yml` (`node-render`, `docker-render`, `brand-still-layout`) **no** van en la
 regla: esos workflows tienen filtro por rutas, y un check requerido que nunca se reporta deja el PR
-bloqueado para siempre. `just merge` los exige solo cuando se reportaron. También prohíbe borrar o
+bloqueado para siempre. `just merge` los exige solo cuando se reportaron. `cache-prune.yml` (borra de la caché de Actions las bases de datos antiguas de CodeQL) corre en `main`, no en PRs, y tampoco va en la regla. También prohíbe borrar o
 reescribir `main`, y da bypass **solo** al rol *Admin* del repositorio (`actor_id: 5`,
 `RepositoryRole`). Aplicarla es un comando:
 
@@ -42,4 +42,11 @@ Antes del merge, `just merge` corre además `just migration-guard <pr>` (m-24971
 primera `down_revision` no es la cabeza de `main` (main avanzó desde que corrió el CI), o si
 edita o borra una migración que ya está en `main`, se niega — hay que mergear main en la rama
 y renumerar, o escribir una migración nueva. Un PR sin migraciones no cambia.
+Después corre `just architecture-guard <pr>` (m-25397998): como el CI no corre sobre `main`, ejecuta
+las pruebas de ciclos de importación y de pantallas sin base sobre el PR combinado con el `main`
+de ese momento, solo si el PR cambia algún `.py`. Si fallan, o si no puede correr (sin red,
+conflicto, git anterior a 2.38), se niega; con `--admin` avisa, sigue adelante y lo anota en el comentario del PR.
+No corre el código de un PR que venga de un fork: alguien del equipo lo revisa y lo sube a una
+rama del repositorio.
+
 `just merge <pr> --check-only` corre toda la puerta sin mergear.

@@ -63,6 +63,7 @@ from .creative_vm import not_enough_creations_text, previews_short_text, videos_
 from .final_video_vm import APPROVED as JOIN_APPROVED
 from .final_video_vm import JOINING, READY, REJOINING, FinalVideoCardVM
 from .final_video_vm import PURGED as JOIN_PURGED
+from .fresh_mark import fresh_mark, mark_field
 from .pending_state import PendingState
 from .tenant import tenant_uuid
 
@@ -352,7 +353,7 @@ class FinalVideoState(rx.State):
     inspiration_account: str = ""
     #: the month has no vista previa left: «Crear otra versión» waits, saying why
     review_out: bool = False
-    _review_token: int = 0
+    _review_token: int = mark_field()
     _review_description: str = ""
     _review_photos: list[str] = []
     #: every photo of the part's active brief, in order (product, place, style…)
@@ -361,7 +362,7 @@ class FinalVideoState(rx.State):
     _review_draft: str = ""
     _renews: str = ""
     _preview_quota: int = 0
-    _token: int = 0
+    _token: int = mark_field()
 
     @rx.var
     def review_version(self) -> PartVersionView:
@@ -460,7 +461,7 @@ class FinalVideoState(rx.State):
 
     async def _read(self, parent: UUID, tenant_id: UUID) -> None:
         async with self:
-            self._token += 1
+            self._token = fresh_mark()
             token = self._token
             self.loading = True
         try:
@@ -553,7 +554,7 @@ class FinalVideoState(rx.State):
 
     def _reset(self, parent_id: str) -> None:
         self.parent_id = parent_id
-        self._token += 1  # a read of the previous video still in flight lands nowhere
+        self._token = fresh_mark()  # a read of the previous video still in flight lands nowhere
         self.loaded = self.missing = self.loading = False
         self.busy = self.error = self.announce = self.join_state = ""
         self.video_key = self.video_url = self.poster_key = self.poster_url = ""
@@ -725,7 +726,7 @@ class FinalVideoState(rx.State):
         self.change_open = True
         self.error = "" if self.error == CHOOSE_PART_TEXT else self.error
         self.review_loading = True
-        self._review_token += 1
+        self._review_token = fresh_mark()
         self._review_draft = draft_id if isinstance(draft_id, str) else ""
         return [
             FinalVideoState.load_review(value, self._review_draft),
@@ -740,7 +741,7 @@ class FinalVideoState(rx.State):
             return []
         self.review_error = ""
         self.review_loading = True
-        self._review_token += 1
+        self._review_token = fresh_mark()
         return [FinalVideoState.load_review(self.change_index, self._review_draft)]
 
     @rx.event
@@ -752,7 +753,7 @@ class FinalVideoState(rx.State):
         return _focus_script(CHOOSE_ID_PREFIX + index) if index else None
 
     def _clear_review(self) -> None:
-        self._review_token += 1  # a read still on its way lands nowhere
+        self._review_token = fresh_mark()  # a read still on its way lands nowhere
         self.review_loading = self.review_ready = self.review_out = False
         self.review_error = self.review_mode_label = self.review_mode_help = ""
         self.review_versions = []
@@ -814,8 +815,14 @@ class FinalVideoState(rx.State):
                     self.review_loading = False
                     self.review_error = review_vm.REVIEW_FAILED_TEXT
             return
+        same_business = await self._identity() == ids
         async with self:
-            if token != self._review_token or self.change_index != str(part):
+            if (
+                not same_business
+                or token != self._review_token
+                or self.change_index != str(part)
+                or tenant_uuid(self.parent_id) != parent
+            ):
                 return
             self.review_loading = False
             self.review_ready = True

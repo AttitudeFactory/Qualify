@@ -5,7 +5,8 @@ Same door as `r2_media.py` (ADR 28e): `issue_download_path` mints a token — 25
 bits, only its hash stored in Redis, never derived from the tenant or the draft — for ONE
 draft, while the draft is read through RLS, so a token can only ever name a piece that
 tenant could already see. `GET /piece-download/{token}` answers the archive, or a single
-404 for every failure. Tokens live `DOWNLOAD_TTL_SECONDS` (1 h), like the media they
+404 for every failure except a Redis failure: 503, before anything is known about the token.
+Tokens live `DOWNLOAD_TTL_SECONDS` (1 h), like the media they
 bundle; reloading the draft mints a fresh one.
 """
 
@@ -16,11 +17,12 @@ import hashlib
 import json
 import logging
 import secrets
-from functools import cache
 from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Response
+
+from .r2_media import locked_cache
 
 logger = logging.getLogger(__name__)
 
@@ -58,12 +60,11 @@ class PieceTokenStore:
             return None
 
 
-@cache
+@locked_cache
 def _store() -> PieceTokenStore:
-    import redis  # noqa: PLC0415
-    from qualify_api.config import redis_url  # noqa: PLC0415
+    from qualify_api.publishing.composition import public_media_redis  # noqa: PLC0415
 
-    return PieceTokenStore(redis.Redis.from_url(redis_url(), decode_responses=True))
+    return PieceTokenStore(public_media_redis())
 
 
 def issue_download_path(
@@ -82,19 +83,33 @@ def _not_found() -> Response:
     return Response(status_code=404)
 
 
-@router.get(DOWNLOAD_ROUTE + "/{token}")
-async def piece_download(token: str) -> Response:
+def _resolve_and_archive(token: str) -> tuple[str, bytes] | None:
+    """Everything that blocks, for one worker-thread hop; None for every 404."""
+    from qualify_api.http.public_media_routes import resolve_token  # noqa: PLC0415
+
     from .creative_provider import piece_archive  # noqa: PLC0415 — the provider imports this
 
-    target = _store().resolve(token)
+    target = resolve_token(_store(), token)
     if target is None:
-        return _not_found()
-    tenant_id, draft_id = target
+        return None
     try:
-        archive = await asyncio.to_thread(piece_archive, tenant_id, draft_id)
+        return piece_archive(*target)
     except Exception as exc:  # noqa: BLE001 — one 404 for every failure, the cause logged
         logger.warning("piece download failed: %s", type(exc).__name__)
-        return _not_found()
+        return None
+
+
+@router.get(DOWNLOAD_ROUTE + "/{token}")
+async def piece_download(token: str) -> Response:
+    from qualify_api.http.public_media_routes import (  # noqa: PLC0415
+        TokenStoreUnavailable,
+        unavailable,
+    )
+
+    try:
+        archive = await asyncio.to_thread(_resolve_and_archive, token)
+    except TokenStoreUnavailable:
+        return unavailable()
     if archive is None:
         return _not_found()
     name, data = archive

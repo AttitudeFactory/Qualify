@@ -23,7 +23,7 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal
-from typing import NamedTuple
+from typing import NamedTuple, Protocol
 
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
 from qualify_creative.enums import AwarenessLevel, ContentType, DraftStatus, ImageRoute
@@ -228,6 +228,12 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
 #: UX review 2026-11-03 #4: a refusal whose fix is in «Tu marca» (a brand image saved
 #: under two categories — `qualify_api.creative.brand_references`) carries the way there.
 BRAND_FIX_LABEL = "Ir a Tu marca"
+
+#: Names of the review that the notices of «Crear» point to: the card that asks for another
+#: version, its button, and the list where a publication waits.
+ANOTHER_VERSION_TITLE = "Pedir otra versión"
+REGENERATE_LABEL = "Regenerar"
+TO_APPROVE_TITLE = "Por aprobar"
 BRAND_FIX_ROUTE = "/brand/kit"
 #: The words such a refusal tells the owner — the backend gives no typed reason for it
 #: yet (it arrives as `invalid_parameters` with this detail, or as the form's error).
@@ -970,6 +976,8 @@ class MediaVM:
     url: str = ""
     #: The same for the video's poster frame (`poster_key`).
     poster_url: str = ""
+    #: The shape an image really has, "" when it is unknown or the label already says it.
+    format_label: str = ""
 
 
 #: Output ports of a template run (CONTRACT §1) → what the planner calls them. The
@@ -987,8 +995,26 @@ REVIEW_PORT_LABELS: dict[str, str] = {
 }
 
 
+#: Width / height of each shape an image is made in, and its name.
+_IMAGE_SHAPES = (
+    (4 / 5, "Publicación 4:5"),
+    (1.0, "Publicación cuadrada 1:1"),
+    (9 / 16, "Historia 9:16"),
+)
+
+
+def image_format_label(width: int | None, height: int | None) -> str:
+    """The name of an image's shape, by its own size; "" for any other shape."""
+    if not width or not height:
+        return ""
+    shape = width / height
+    return next((name for ratio, name in _IMAGE_SHAPES if abs(shape / ratio - 1) < 0.02), "")
+
+
 def build_media_vms(
     items: Sequence[tuple[str, str, int, Mapping[str, object] | None]],
+    *,
+    formats: Mapping[int, str] | None = None,
 ) -> tuple[MediaVM, ...]:
     """(key, media_type, position, params) rows → display items, in order. A carousel
     kind's slides (`params.slide`, § 2026-10-09) are numbered whatever their type; an ad
@@ -1015,7 +1041,14 @@ def build_media_vms(
             out.append(MediaVM(key, media_type, position, label, is_slide=True))
         else:
             out.append(MediaVM(key, media_type, position, "Imagen"))
-    return tuple(out)
+    if not formats:
+        return tuple(out)
+    return tuple(
+        item
+        if item.media_type == "video" or formats.get(item.position, "") == item.label
+        else replace(item, format_label=formats.get(item.position, ""))
+        for item in out
+    )
 
 
 #: The generator's content kinds as /create offers them (`ContentKind`), in order.
@@ -1187,6 +1220,33 @@ class QueueVM:
     cancelled: bool = False
     note: str = ""
     label: str = ""
+    #: A cancelled change left the version the piece had (m-25400724).
+    kept_previous: bool = False
+    #: What «Cancelar» says, and the line under it, before it is pressed.
+    button: str = "Cancelar"
+    button_line: str = ""
+
+
+def _cancelled_note(kept_previous: bool, refunded_previews: int | None) -> str:
+    """What a cancel did, by what it really gave back (m-25400724)."""
+    if kept_previous:
+        if refunded_previews and refunded_previews > 1:
+            return (
+                "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos "
+                f"{refunded_previews} vistas previas."
+            )
+        if refunded_previews:
+            return (
+                "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa."
+            )
+        return "Cancelamos el cambio. Tu video sigue como estaba."
+    if refunded_previews == 1:
+        return "Cancelamos tu video. Te devolvimos la vista previa."
+    if refunded_previews:
+        return f"Cancelamos tu video. Te devolvimos {refunded_previews} vistas previas."
+    if refunded_previews == 0:
+        return "Cancelamos tu video."
+    return "Cancelamos tu video. Te devolvimos la creación."
 
 
 def queue_vm(
@@ -1195,14 +1255,24 @@ def queue_vm(
     can_cancel: bool = False,
     cancelled: bool = False,
     estimated_minutes: int | None = None,
+    kept_previous: bool = False,
+    refunded_previews: int | None = None,
+    cancels_change: bool = False,
+    first_video: bool = False,
 ) -> QueueVM:
     note = ""
     if cancelled:
-        note = "Cancelamos tu video. Te devolvimos la creación."
+        note = _cancelled_note(kept_previous, refunded_previews)
     elif queued and estimated_minutes is not None and estimated_minutes >= 1:
         end = "1 minuto" if estimated_minutes == 1 else f"unos {estimated_minutes} minutos"
         note = f"Tu video está en fila. Estará listo en {end}."
-    return QueueVM(queued, can_cancel, cancelled, note, "En fila" if queued and note else "")
+    button, button_line = "Cancelar", ""
+    if cancels_change:
+        button, button_line = "Cancelar el cambio", "Tu video vuelve a como estaba."
+    elif first_video:
+        button = "Cancelar este video"
+    label = "En fila" if queued and note else ""
+    return QueueVM(queued, can_cancel, cancelled, note, label, kept_previous, button, button_line)
 
 
 @dataclass(frozen=True)
@@ -1215,26 +1285,33 @@ class PieceVersionVM:
 
 
 @dataclass(frozen=True)
+class ImageTextFieldVM:
+    """One text of an image, by the name its design gives it."""
+
+    name: str
+    label: str
+    value: str
+    max_chars: int
+    placeholder: str = ""
+
+
+@dataclass(frozen=True)
 class ImageTextSlideVM:
     """m-25017288: one image whose words the owner can change. `layer_id` is what the change
-    is made over; a text the design does not carry has `has_*` False."""
+    is made over; `fields` are only the texts its design carries."""
 
     position: int
     button_label: str
     layer_id: str
-    title: str = ""
-    has_title: bool = False
-    title_max: int = 0
-    subtitle: str = ""
-    has_subtitle: bool = False
-    subtitle_max: int = 0
-    call_phrase: str = ""
-    has_call_phrase: bool = False
-    call_phrase_max: int = 0
+    fields: tuple[ImageTextFieldVM, ...] = ()
     #: the fixed line about the printed price, "" = none printed
     price_note: str = ""
+    #: the same about the business's address, payment methods and phone
+    facts_note: str = ""
     #: the design takes the subtitle or the call phrase, not both
     one_of: bool = False
+    #: the warnings it was drawn with, each with the field it was in
+    warnings: tuple[tuple[str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1277,6 +1354,9 @@ class DraftVM:
     #: What the composition had to leave out (ticket 24803289: a catalog price that
     #: could not be printed whole), in the operator's words.
     warnings: tuple[str, ...] = ()
+    #: m-25192166: the product's warning and then what the owner typed that nothing of the
+    #: publication says, each in its own box after the warnings
+    notes: tuple[str, ...] = ()
     #: The copy may be edited (the FSM's `edit` edge exists from this status) — never on
     #: an own-media piece (m-25019217).
     can_edit: bool = False
@@ -1363,6 +1443,13 @@ class VideoDraftVM:
     #: When that vista previa expires (Unix seconds; 0 = none) — «Por aprobar» sorted
     #: by expiry when opened from Inicio's «videos vencen pronto».
     expires_at: float = 0.0
+    #: An approved Clip with AI children waiting for (or failed at) its final
+    #: (`clip_final_video_vm`): `note` is the server's own words, said everywhere.
+    clip_final: bool = False
+    #: «No salió: parte con IA 2.» under that failure ("" = nothing to name).
+    failed_parts: str = ""
+    #: That Clip's final expired: nothing to wait for any more.
+    final_expired: bool = False
 
     @property
     def expired(self) -> bool:
@@ -1379,6 +1466,57 @@ FINAL_POLL_CONTINUE = "continue"
 FINAL_POLL_DONE = "done"
 FINAL_POLL_FAILED = "failed"
 FINAL_POLL_STOP = "stop"
+
+
+class ClipFinal(Protocol):
+    """What this module reads of `clip_final.ClipFinalView` (never imported: pure)."""
+
+    state: str
+    owner_text: str
+    can_retry: bool
+
+
+def clip_final_video_vm(view: ClipFinal) -> VideoDraftVM | None:
+    """An approved Clip's final (`ContentService.clip_final_view`) as the piece's video
+    state, in the server's words. None once it is `ready`: the same path as any other
+    video («Revisar video»). A final that expired is never `VIDEO_EXPIRED`: «Crearla otra
+    vez» belongs to an expired vista previa, not to this."""
+    if view.state == "ready":
+        return None
+    if view.state == "waiting":
+        return VideoDraftVM(
+            VIDEO_RENDERING,
+            FINAL_PREPARING_LABEL,
+            "info",
+            view.owner_text,
+            rendering=True,
+            clip_final=True,
+        )
+    return VideoDraftVM(
+        VIDEO_FAILED,
+        "Falta el video final",
+        "error" if view.can_retry else "warn",
+        view.owner_text,
+        can_retry=view.can_retry,
+        clip_final=True,
+        final_expired=view.state == "expired",
+    )
+
+
+#: The video notice above a piece, and its «Intentar de nuevo»: where the focus goes.
+VIDEO_NOTICE_ID = "q-final-video-notice"
+VIDEO_RETRY_ID = "q-final-video-retry"
+
+
+def failed_parts_line(numbers: Sequence[int]) -> str:
+    """Which AI parts did not come out, by the number the owner knows them by
+    («Parte con IA n»); "" without any."""
+    found = [str(n) for n in sorted(set(numbers))]
+    if not found:
+        return ""
+    if len(found) == 1:
+        return f"No salió: parte con IA {found[0]}."
+    return f"No salieron: partes con IA {', '.join(found[:-1])} y {found[-1]}."
 
 
 def final_poll_step(video: VideoDraftVM) -> str:
@@ -1450,6 +1588,13 @@ def approval_notice(
         from .final_review_vm import FINAL_READY_NOTE
 
         return ApprovalNotice("info", FINAL_READY_NOTE, ready, bool(elsewhere))
+    if video.clip_final:
+        # in the piece's own tone; elsewhere its label, since the server's words point at
+        # what only the piece's page has («aquí», «Intentar de nuevo»)
+        kind = {"error": "error", "warn": "warning"}.get(video.tone, "info")
+        if elsewhere:
+            return ApprovalNotice(kind, video.badge, False, True)
+        return ApprovalNotice(kind, video.note, ready)
     if video.rendering:
         return ApprovalNotice(
             "info",
@@ -1490,6 +1635,8 @@ def final_pending_note(video: VideoDraftVM) -> str:
     """Why an approved publication cannot be given a day and time because of its own
     video (m-24820142): its 1080p final is being made, or could not be ordered. Empty
     when its video does not hold it back."""
+    if video.clip_final:
+        return video.note
     if video.state == VIDEO_FINAL_SCHEDULED:
         return "Tu video final estará listo mañana temprano."
     if video.state == VIDEO_FINAL_READY:
@@ -1639,9 +1786,28 @@ def purged_label(purged_iso: str | None) -> str:
     return f"{PURGED_TITLE} el {when}" if when else PURGED_TITLE
 
 
-def draft_kind_label(kind: str, *, has_video: bool) -> str:
+#: m-25042561: a publication drawn from saved data is named by its template.
+_DATA_TEMPLATE_LABELS: dict[str, str] = {
+    "location": "Ubicación",
+    "hours": "Horarios",
+    "payments": "Formas de pago",
+    "contact": "Contacto",
+    "menu": "Menú",
+    "products": "Productos",
+}
+
+
+def data_template_label(template: str) -> str:
+    """The one name of a data publication, on every screen; "" for any other piece."""
+    return _DATA_TEMPLATE_LABELS.get(template, "")
+
+
+def draft_kind_label(kind: str, *, has_video: bool, data_template: str = "") -> str:
     """What the piece is called: a template that rendered its Reel is the Video
-    publicitario (§ 2026-10-06), every other kind its own name."""
+    publicitario (§ 2026-10-06), a data publication by its template, every other kind its
+    own name."""
+    if label := data_template_label(data_template):
+        return label
     if kind == "template" and has_video:
         return VIDEO_TYPE_LABELS["ad_video"]
     return KIND_LABELS.get(kind, "")
@@ -1691,9 +1857,12 @@ def build_draft_vm(
     media: Sequence[MediaVM] = (),
     failure_detail: str | None = None,
     warnings: Sequence[str] = (),
+    notes: tuple[str, ...] = (),
     waiting_vendor: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
+    data_template: bool = False,
+    data_template_name: str = "",
 ) -> DraftVM:
     """Assemble the detail view-model. `can_approve` is the FSM fact (only a GENERATED
     draft has the approve edge); which VARIANT may be approved is per-variant `passed` —
@@ -1732,7 +1901,9 @@ def build_draft_vm(
         can_reject=status == DraftStatus.GENERATED.value and not own_media,
         # m-25019224 (code review): never offered on an own upload, whatever its status
         can_regenerate=status in (DraftStatus.GENERATED.value, DraftStatus.REJECTED.value)
-        and not own_media,
+        and not own_media
+        # m-25042561: it prints what the business saved; no model writes it again
+        and not data_template,
         blocking_reason=blocking_reason,
         failure=failure_vm(failure_reason, failure_detail or ""),
         requires_ai_disclosure=requires_ai_disclosure,
@@ -1741,13 +1912,16 @@ def build_draft_vm(
         is_failed=status == DraftStatus.FAILED.value,
         kind=kind,
         kind_label=draft_kind_label(
-            kind, has_video=any(item.media_type == "video" for item in media)
+            kind,
+            has_video=any(item.media_type == "video" for item in media),
+            data_template=data_template_name,
         ),
         media=tuple(media),
         has_video=any(item.media_type == "video" for item in media),
         has_script=kind in ("creator_script", "avatar_video", "animated_avatar_video"),
         failure_detail=failure_detail or "",
         warnings=tuple(warnings),
+        notes=notes,
         # m-25019217: the owner's own upload is what went out, word for word — editing
         # it would send it back to «Por aprobar», where it never belongs.
         can_edit=status in EDITABLE_DRAFT_STATUSES and not own_media,
@@ -1942,6 +2116,8 @@ __all__ = [
     "ToneRowVM",
     "VoiceProposalVM",
     "build_draft_summary_vm",
+    "clip_final_video_vm",
+    "failed_parts_line",
     "build_draft_vm",
     "build_readiness_vm",
     "AUDIENCE_LABELS",
@@ -1967,6 +2143,8 @@ __all__ = [
     "videos_short_text",
     "previews_short_text",
     "previews_left_label",
+    "APPROVE_AI_PARTS_NOTE",
+    "APPROVE_TRIMMED_NOTE",
     "approval_videos_notice",
     "draft_expiry_text",
     "RECREATE_LABEL",
@@ -2656,6 +2834,18 @@ def video_seconds_use_notice(seconds: int, seconds_left: int, seconds_quota: int
         f"Este video usa {seconds} de tus {seconds_label(seconds_quota)} de video del mes "
         f"cuando lo apruebes. {remain} {seconds_label(after)}."
     )
+
+
+#: Next to that line, when an AI part of the Clip plays less than its whole file.
+APPROVE_TRIMMED_NOTE = "Cuentan los segundos completos de cada parte, aunque la hayas recortado."
+
+
+#: The approval card of a Clip with AI parts (founder, 2026-12-24): their finals take
+#: minutes or wait for the night.
+APPROVE_AI_PARTS_NOTE = (
+    "Te quedas con esta versión y preparamos el video en alta calidad. Puede estar en unos "
+    "minutos o mañana temprano. Antes de que salga, lo miras y lo confirmas."
+)
 
 
 def approval_videos_notice(videos: int, videos_left: int, video_quota: int) -> str:
