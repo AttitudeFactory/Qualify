@@ -40,10 +40,11 @@ from uuid import UUID
 from qualify_creative.adapters.byteplus_omnihuman import (
     DEFAULT_POLL_TIMEOUT_SECONDS as OMNIHUMAN_POLL_TIMEOUT_SECONDS,
 )
+from qualify_creative.enums import ContentKind
 from qualify_shared.db.session import after_tenant_commit, tenant_session
 from sqlalchemy import and_, exists, select, text, update
 
-from qualify_api.creative.creations import refund_in_session
+from qualify_api.creative.creations import refund_clip_previews_in_session, refund_in_session
 from qualify_api.creative.fsm import (
     DRAFTING,
     REAP_FAILURE_REASON,
@@ -175,6 +176,11 @@ def reap_stale_drafts(
     its video may still come, and BytePlus bills it if it does; `claim_waiting_drafts`
     resumes it instead. Past that the task is given up: reaped, refunded, and its tasks
     marked failed.
+
+    m-25389799: a reaped Clip also gives back the vistas previas still charged on its
+    character scenes and AI parts, only for what the owner never got and never an approval
+    charge (`refund_clip_previews_in_session`); the children themselves are left as they
+    are. A Clip that moved while the reaper waited for its row is not reaped.
     """
     now = datetime.now(UTC)
     cutoff = now - timedelta(minutes=older_than_minutes)
@@ -183,7 +189,7 @@ def reap_stale_drafts(
     )
     with tenant_session(tenant_id) as session:
         rows = session.execute(
-            select(ContentDraft, ContentBrief.media)
+            select(ContentDraft, ContentBrief.media, ContentBrief.kind)
             .join(ContentBrief, ContentBrief.id == ContentDraft.brief_id)
             .where(
                 ContentDraft.status == DRAFTING,
@@ -198,13 +204,38 @@ def reap_stale_drafts(
         ).all()
         stale = [
             draft
-            for draft, media in rows
+            for draft, media, _ in rows
             if not (
                 isinstance(media, dict)
                 and media.get("video_engine") == "omnihuman"
                 and draft.updated_at >= presenter_cutoff
             )
         ]
+        kinds = {draft.id: kind for draft, _, kind in rows}
+        # only a Clip: the parts of a video by parts (`shot_video`) live on their own
+        clips = [
+            draft.id
+            for draft in stale
+            if kinds[draft.id] == ContentKind.CLIP.value and draft.parent_draft_id is None
+        ]
+        if clips:
+            # the lock order of `_fail_waiting_clip`: the Clip's row first, then its
+            # children's (a stale child is written by the flush below). Read again under
+            # the lock: a Clip that finished (or stirred) meanwhile is left alone.
+            # `FOR NO KEY UPDATE`: a settling child can still reference its Clip
+            held = set(
+                session.scalars(
+                    select(ContentDraft.id)
+                    .where(
+                        ContentDraft.id.in_(clips),
+                        ContentDraft.status == DRAFTING,
+                        ContentDraft.updated_at < cutoff,
+                    )
+                    .with_for_update(key_share=True)
+                )
+            )
+            stale = [draft for draft in stale if draft.id not in clips or draft.id in held]
+            clips = [clip_id for clip_id in clips if clip_id in held]
         for draft in stale:
             draft.status = apply_transition(draft.status, DraftTrigger.REAP)
             draft.failure_reason = REAP_FAILURE_REASON
@@ -213,6 +244,10 @@ def reap_stale_drafts(
             refund_in_session(
                 session, ((draft.id, draft.revision) for draft in stale), REAP_FAILURE_REASON, now
             )
+            for clip_id in clips:
+                refund_clip_previews_in_session(
+                    session, clip_id, REAP_FAILURE_REASON, ai_parts=True, now=now
+                )
             # m-25205601 (D15): a «Sigue a la anterior» try waiting for a reaped try is woken
             # (it fails and gives its vista previa back); only tries have followers
             tries = [draft.id for draft in stale if draft.try_key is not None]

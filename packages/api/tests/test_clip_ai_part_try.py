@@ -205,7 +205,7 @@ def test_failed_try_gives_back(monkeypatch: pytest.MonkeyPatch) -> None:
     made = _try(world)
     calls: list[str] = []
     monkeypatch.setattr(
-        world.content, "_give_back_broken_scenes", lambda *a, **k: calls.append("scenes")
+        world.content, "_give_back_scenes_of_failed_clip", lambda *a, **k: calls.append("scenes")
     )
     monkeypatch.setattr(
         world.content, "_give_back_ai_parts_of_failed_clip", lambda *a, **k: calls.append("parts")
