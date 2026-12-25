@@ -55,6 +55,7 @@ from .chat_sent_preview_vm import (
     split_options,
 )
 from .chat_thread_vm import clock_12h, mark_days, window_line
+from .connection_copy import WHATSAPP_RECONNECT_HINT
 from .reply_box_vm import PLUS_LABEL, WHATSAPP_BOX, plus_rows
 from .seasonal_vm import CREATE_HREF as SEASONAL_LIBRARY_CREATE_HREF
 from .seasonal_vm import PRODUCT_RECIPES, PRODUCT_SEASON_KEY, product_message
@@ -661,7 +662,9 @@ def _unsent_lines() -> dict[str, str]:
 
 
 #: m-25407368: the chat's number is disconnected.
-ACCOUNT_BLOCKED_NOTICE = "Este WhatsApp está desconectado. Vuelve a conectarlo para responder."
+ACCOUNT_BLOCKED_NOTICE = (
+    f"Este WhatsApp está desconectado y no puedes responder. {WHATSAPP_RECONNECT_HINT}."
+)
 ACCOUNT_DISCONNECTED_LABEL = (
     "No se envió: la cuenta estaba desconectada y ya pasaron más de 24 horas desde su "
     "último mensaje."

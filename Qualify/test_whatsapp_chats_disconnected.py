@@ -15,6 +15,8 @@ import pytest
 from qualify_api.whatsapp.chats import AccountDisconnected
 
 from . import whatsapp_chats_state as state_module
+from . import whatsapp_tab_chats
+from .connection_copy import RECONNECT_ACTION, WHATSAPP_SUPPORT_ACTION
 from .test_conversations_templates_state import _drain
 from .test_whatsapp_chats_provider import NOW, NUMBER, TENANT, USER, World
 from .whatsapp_chats_state import WhatsAppChatsState, pick_send_error
@@ -84,7 +86,50 @@ async def test_a_chat_switched_mid_send_still_sends_to_the_chat_it_was_written_i
     assert state.banner == "" and not state.sending
 
 
+@pytest.mark.parametrize(
+    ("title", "expected"),
+    [
+        ("Ana", "Tu mensaje a Ana no se envió. Vuelve a ese chat y mándalo otra vez."),
+        ("", "Tu mensaje no se envió. Vuelve al chat y mándalo otra vez."),
+    ],
+)
+async def test_a_send_refused_after_a_chat_switch_says_so_in_a_toast(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    title: str,
+    expected: str,
+) -> None:
+    world, state, _first, second = chats
+    original = WhatsAppChatsState._send_once
+
+    async def switching(self: WhatsAppChatsState, *args: Any, **kwargs: Any) -> Any:
+        _open(self, second)
+        async for event in original(self, *args, **kwargs):
+            yield event
+
+    monkeypatch.setattr(WhatsAppChatsState, "_send_once", switching)
+    world.repo.inactive_connections.add(NUMBER)
+    state.thread_row = dataclasses.replace(state.thread_row, title=title)
+    state.draft_text = "Ya va"
+
+    events = await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    assert any(expected in str(event) for event in events)
+    assert state.banner == "" and not state.sending
+    assert not world.outbox.rows
+
+
 # --- a disconnected number ------------------------------------------------------------
+
+
+def test_the_notice_says_the_team_fixes_it_and_links_to_the_card() -> None:
+    assert ACCOUNT_BLOCKED_NOTICE == (
+        "Este WhatsApp está desconectado y no puedes responder. "
+        "Este arreglo lo hace el equipo de Qualify."
+    )
+    rendered = str(whatsapp_tab_chats._account_blocked())
+    assert WHATSAPP_SUPPORT_ACTION in rendered and "/connections" in rendered
+    assert RECONNECT_ACTION not in rendered
 
 
 async def _refresh(state: WhatsAppChatsState, world: World, thread: UUID) -> None:

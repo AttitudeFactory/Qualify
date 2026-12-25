@@ -23,7 +23,8 @@ it lands. Nothing blocks the UI: every Postgres call runs in a background event 
 **Sends** pause the menu automation server-side (WA-10); the header pill flips to
 «Persona» immediately (`_mark_paused`), before the refresh confirms it. A send goes to the
 chat it was written in, even if another one is opened while it is on its way; its banner,
-composer reset and toast show only if that chat is still the open one (m-25407368).
+composer reset and toast show only if that chat is still the open one. A refused send
+with another chat on screen says so in an error toast naming the chat (m-25407368).
 
 **Disconnected number (m-25407368).** `thread_row.account_ok` closes the composer and shows
 `account_blocked_notice`; the service refuses the send too (`AccountDisconnected`).
@@ -1421,6 +1422,7 @@ class WhatsAppChatsState(rx.State):
             key = self._send_key
             # m-25407368: the chat the text was written in, read in the same lock.
             thread_id, connection_id = self.open_thread_id, self._connection_id
+            chat_title = self.thread_row.title
         gw = gateway()
 
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
@@ -1430,7 +1432,9 @@ class WhatsAppChatsState(rx.State):
                 )
             return gw.send_text(tenant, connection, thread, user, text, request_key=key)
 
-        async for event in self._send(call, thread_id, connection_id, clear_composer=True):
+        async for event in self._send(
+            call, thread_id, connection_id, chat_title=chat_title, clear_composer=True
+        ):
             yield event
 
     @rx.event(background=True)
@@ -1440,6 +1444,7 @@ class WhatsAppChatsState(rx.State):
                 return
             self.sending = True  # C2: in the lock that checked it
             thread_id, connection_id = self.open_thread_id, self._connection_id
+            chat_title = self.thread_row.title
         gw = gateway()
 
         resend = self.order_ready_sent  # «Reenviar»: a deliberate second send
@@ -1447,7 +1452,9 @@ class WhatsAppChatsState(rx.State):
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
             return gw.send_order_ready(tenant, connection, thread, user, resend=resend)
 
-        async for event in self._send(call, thread_id, connection_id, clear_composer=False):
+        async for event in self._send(
+            call, thread_id, connection_id, chat_title=chat_title, clear_composer=False
+        ):
             yield event  # on success the refresh re-reads `order_ready_sent`
 
     async def _send(
@@ -1456,23 +1463,38 @@ class WhatsAppChatsState(rx.State):
         thread_id: str,
         connection_id: str,
         *,
+        chat_title: str,
         clear_composer: bool,
     ) -> AsyncIterator[rx.event.EventSpec]:
         """The caller set `sending` under the lock that checked it (C2); this clears it
         on every way out, an unexpected error included (C1, m-25027374)."""
         try:
             async for event in self._send_once(
-                call, thread_id, connection_id, clear_composer=clear_composer
+                call,
+                thread_id,
+                connection_id,
+                chat_title=chat_title,
+                clear_composer=clear_composer,
             ):
                 yield event
         finally:
             async with self:
                 self.sending = False
 
-    def _send_refused(self, thread_id: str, message: str, tone: str) -> None:
+    def _send_refused(
+        self, thread_id: str, chat_title: str, message: str, tone: str
+    ) -> rx.event.EventSpec | None:
+        """A banner on the chat it was written in; with another chat on screen, the toast
+        to yield, so the failure is not lost. Changing chats discards the draft."""
         self.sending = False
         if self.open_thread_id == thread_id:
             self._set_banner(message, tone)
+            return None
+        if chat_title:
+            text = f"Tu mensaje a {chat_title} no se envió. Vuelve a ese chat y mándalo otra vez."
+        else:
+            text = "Tu mensaje no se envió. Vuelve al chat y mándalo otra vez."
+        return rx.toast.error(text, duration=_TOAST_MS)
 
     async def _send_once(
         self,
@@ -1481,6 +1503,7 @@ class WhatsAppChatsState(rx.State):
         connection_id: str,
         *,
         clear_composer: bool,
+        chat_title: str,
     ) -> AsyncIterator[rx.event.EventSpec]:
         """Sends to the chat the caller captured; the screen changes only while that chat
         is still the open one."""
@@ -1496,41 +1519,54 @@ class WhatsAppChatsState(rx.State):
             user = await self._acting_user(tenant_id)
             if user is None:
                 async with self:
-                    self._send_refused(thread_id, _NO_USER, "error")
+                    toast = self._send_refused(thread_id, chat_title, _NO_USER, "error")
+                if toast:
+                    yield toast
                 return
             with acting_login(login):
                 await asyncio.to_thread(call, tenant_id, connection, thread, user)
         except _NoSession:
             async with self:
-                self._send_refused(thread_id, _NO_SESSION, "error")
+                toast = self._send_refused(thread_id, chat_title, _NO_SESSION, "error")
+            if toast:
+                yield toast
             return
         except NotAMember as gone:
             async with self:
-                self._send_refused(thread_id, gone.message, "error")
+                toast = self._send_refused(thread_id, chat_title, gone.message, "error")
+            if toast:
+                yield toast
             return
         except ApprovalRequired:
             # Unreachable from here (the provider always builds the approval); worded so
             # a regression shows, and never as «no session» (it is a PermissionError).
             async with self:
-                self._send_refused(thread_id, _NEEDS_APPROVAL, "error")
+                toast = self._send_refused(thread_id, chat_title, _NEEDS_APPROVAL, "error")
+            if toast:
+                yield toast
             return
         except (AccountDisconnected, DispatchAccountDisconnected):
             async with self:
-                self._send_refused(thread_id, ACCOUNT_BLOCKED_NOTICE, "warn")
+                toast = self._send_refused(thread_id, chat_title, ACCOUNT_BLOCKED_NOTICE, "warn")
+            if toast:
+                yield toast
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
         except (WindowClosed, DispatchWindowClosed):
             async with self:
-                self._send_refused(thread_id, WINDOW_CLOSED_NOTICE, "warn")
+                toast = self._send_refused(thread_id, chat_title, WINDOW_CLOSED_NOTICE, "warn")
+            if toast:
+                yield toast
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
         except (ThreadNotFound, DispatchThreadNotFound, NoOrder) as exc:
+            gone_text = _NO_ORDER if isinstance(exc, NoOrder) else _THREAD_GONE
             async with self:
-                self._send_refused(
-                    thread_id, _NO_ORDER if isinstance(exc, NoOrder) else _THREAD_GONE, "warn"
-                )
+                toast = self._send_refused(thread_id, chat_title, gone_text, "warn")
+            if toast:
+                yield toast
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
@@ -1538,17 +1574,23 @@ class WhatsAppChatsState(rx.State):
             # Before `ValueError`: an unknown channel is one, and it is not a bad text.
             logger.error("whatsapp chats send refused: %s", type(exc).__name__)
             async with self:
-                self._send_refused(thread_id, _ACTION_FAILED, "error")
+                toast = self._send_refused(thread_id, chat_title, _ACTION_FAILED, "error")
+            if toast:
+                yield toast
             return
         except ValueError:
             # Meta's limits (client builders) or Pydantic's shape — never echo their text.
             async with self:
-                self._send_refused(thread_id, _REJECTED, "error")
+                toast = self._send_refused(thread_id, chat_title, _REJECTED, "error")
+            if toast:
+                yield toast
             return
         except Exception as exc:  # noqa: BLE001 — C1: worded, never a spinning «Enviar»
             logger.error("whatsapp chats send failed: %s", type(exc).__name__)
             async with self:
-                self._send_refused(thread_id, _ACTION_FAILED, "error")
+                toast = self._send_refused(thread_id, chat_title, _ACTION_FAILED, "error")
+            if toast:
+                yield toast
             return
         async with self:
             self.sending = False
