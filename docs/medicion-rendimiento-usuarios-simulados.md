@@ -126,14 +126,18 @@ entre varias causas.
 | Causa | Función | Pausas | Suma | Parte |
 |---|---|---|---|---|
 | Revisión completa del recolector de memoria | `gc`, generación 2 | 136 | 50,1 s | 89,7 % |
-| Sin explicar | — | 27 | 2,1 s | 3,8 % |
+| Sin explicar | — | 43 | 2,2 s | 3,9 % |
 | Computador ocupado con otros trabajos | — | 1 | 1,0 s | 1,9 % |
-| Servidor web, sin una función de la app | `run_granian_backend_prod` | 11 | 0,7 s | 1,3 % |
+| Servidor web, sin una función de la app | `run_granian_backend_prod` | 17 | 0,8 s | 1,4 % |
 | Crear pieza | `CreativeState` (5 funciones) | 6 | 0,5 s | 0,9 % |
-| Limpieza de sesiones, sin contar el recolector | `_purge_expired_states` | 25 | 0,4 s | 0,7 % |
-| Consultas a la base en otro hilo | `tenant_session`, `MeasuredPool.connect` | 4 | 0,3 s | 0,6 % |
+| Limpieza de sesiones, sin contar el recolector | `_purge_expired_states` | 5 | 0,3 s | 0,6 % |
+| Consultas a la base en otro hilo | `tenant_session`, `MeasuredPool.connect` | 3 | 0,3 s | 0,6 % |
 | Preparar el envío al navegador | `json_dumps`, `build_delta` | 3 | 0,3 s | 0,5 % |
 | Galería | `GalleryState.load` | 1 | 0,2 s | 0,4 % |
+
+El tiempo del recolector sale de la hora de inicio y fin de cada revisión. El reparto entre las demás
+filas es aproximado: se corrigió el 2026-12-25 por un error de la herramienta, que contaba parte de
+esas revisiones también como tiempo de otra función.
 
 Con 5 usuarios el recolector suma el 93,9 % (6 corridas) y con 8 usuarios el 86,9 % (5 corridas).
 
