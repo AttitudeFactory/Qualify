@@ -13,8 +13,8 @@
 1. **Hoy Qualify lee la página del negocio una sola vez y a mano.** Crea productos nuevos y nunca cambia uno existente. No hay revisión periódica, ni lista de sugerencias, ni historial, ni deshacer.
 2. **Se propone un motor propio** dentro de Qualify: lee una fuente (página web, Excel subido, hoja de Google por enlace o archivo en una dirección web), la compara con el catálogo y deja los cambios para revisar.
 3. **Solo los precios se aplican solos**, con aviso, frenos y deshacer. Todo lo demás lo aprueba el dueño. Una lectura fallida o incompleta nunca se interpreta como «quitaron los productos».
-4. **La primera versión son cuatro entregas**: Excel subido, enlaces, página web e inmuebles. No necesita ninguna herramienta de conectores. Esa elección espera una prueba de dos días (historia SUG-00) que **no se ha ejecutado**.
-5. **Ningún cliente ha pedido esto todavía.** Hay un caso real que lo justifica (§2.1) y tres preguntas por hacer antes de la entrega 2.
+4. **La primera versión son cuatro entregas**: Excel subido, enlaces, página web e inmuebles. No necesita ninguna herramienta de conectores. Esa elección espera la historia SUG-00, que **va por la mitad**: Corsair ya se probó con un Google simulado (§12.6); falta probar con cuentas reales y con un rival.
+5. **Ningún cliente ha pedido esto todavía.** Hay un caso real que lo justifica (§2.1).
 
 ---
 
@@ -72,8 +72,6 @@ El dueño cambia un precio, deja de vender algo o vende un inmueble, y Qualify n
 | Un cliente que haya **pedido** sincronizar | **No hay ninguno** | — |
 | Un cliente que lleve su lista en Excel, en hojas de Google o en un punto de venta comercial | **No se sabe.** El perfil del cliente no lo dice | `docs/perfil-cliente-pyme.md` |
 
-Por eso SUG-00 incluye tres preguntas a cada cliente: dónde está hoy su lista (que muestre el archivo o la pantalla); cuántas veces cambió un precio o un estado el último mes; y si alguna vez publicó algo agotado o ya vendido, y qué pasó.
-
 ### 2.2 Usuarios
 
 | Usuario | Qué necesita |
@@ -112,7 +110,7 @@ Hoy no hay línea base: nada de esto se registra. Se miden con consultas a las t
 | 4 | ¿Cuándo entra la inmobiliaria? | «Primera version» | Ficha de inmueble con estado desde el inicio |
 | 5 | ¿Qué enlaces? | «Google y directo» | Hoja de Google compartida por enlace y archivo `.xlsx` o `.csv` en una dirección web. Con OneDrive o SharePoint se avisa y se ofrece subir el archivo; conectar la cuenta de Microsoft queda para la fase 2 |
 
-La prueba de conectores no se podía ejecutar en esa sesión: faltan un proyecto de Google, dos cuentas de prueba y permiso para instalar. Es la historia SUG-00.
+La prueba de conectores es la historia SUG-00. Ese mismo día el fundador pidió empezarla con Corsair, y se hizo con servicios simulados (§12.6). Faltan un proyecto de Google y dos cuentas de prueba para la parte real.
 
 ---
 
@@ -590,7 +588,7 @@ Vendty, Treinta, Saint y Profit: no confirmamos que tengan API pública, lo que 
 
 ## 12. Comparación de conectores
 
-> **Todo esto es en papel.** Ninguna herramienta se instaló ni se ejecutó. Este documento **no elige ninguna**: lo decide SUG-00 con sus resultados.
+> **La comparación de §12.1 a §12.5 es en papel.** Solo Corsair se ejecutó, y contra servicios simulados (§12.6). Este documento **no elige ninguna**: el fundador decide con los resultados completos de SUG-00.
 
 ### 12.1 Los tres a fondo
 
@@ -603,7 +601,7 @@ Vendty, Treinta, Saint y Profit: no confirmamos que tengan API pública, lo que 
 | Varios clientes | Separa por identificador de cliente dentro de la biblioteca ([docs](https://docs.corsair.dev/concepts/multi-tenancy)); no usa las reglas por negocio de Postgres | Separación lógica, a cargo de nuestro backend | 3 espacios no dan uno por cliente; se separa por rutas `[NV]` |
 | Lenguaje para crear conectores | TypeScript | TypeScript | Python, TypeScript, Go, Bash, SQL y otros |
 | Cómo se llama desde nuestro backend | Hay que escribir un servicio en Node. El [cliente Python](https://docs.corsair.dev/clients/python) solo sirve con su nube | Por HTTP, sin claves de API en la versión gratuita | API HTTP completa ([definición](https://github.com/windmill-labs/windmill/blob/main/backend/windmill-api/openapi.yaml)) |
-| Servicio e infraestructura | Node 22 y Postgres o SQLite. Memoria sin medir | Postgres y Redis, mínimo 2 vCPU y 4 GB ([docs](https://github.com/activepieces/activepieces/blob/main/docs/install/options/docker-compose.mdx)): todo nuestro servidor | Postgres; 2 núcleos y 4 GB `[NV]` |
+| Servicio e infraestructura | Node 22 y Postgres o SQLite. Memoria medida: 94 MB en reposo y hasta 401 MB en ráfagas (§12.6) | Postgres y Redis, mínimo 2 vCPU y 4 GB ([docs](https://github.com/activepieces/activepieces/blob/main/docs/install/options/docker-compose.mdx)): todo nuestro servidor | Postgres; 2 núcleos y 4 GB `[NV]` |
 | Quién mantiene los conectores | Equipo y comunidad, en buena parte generados `[NV]` | La mayoría, la comunidad ([docs](https://github.com/activepieces/activepieces/blob/main/docs/build-pieces/building-pieces/overview.mdx)) | Comunidad, con aprobación `[NV]` |
 | Crear uno nuevo | Referencia: Sheets ~3.300 líneas, Shopify ~5.000 | De 34 a 314 archivos en los revisados | Una función en Python o TypeScript |
 | Seguridad | Permisos cifrados por cuenta; sin auditoría ni avisos publicados vistos ([página](https://corsair.dev/security)) | 9 avisos en 18 meses: 1 crítico, 3 altos ([lista](https://github.com/activepieces/activepieces/security/advisories)) | 5 avisos en 18 meses: 2 altos ([lista](https://github.com/windmill-labs/windmill/security/advisories)) |
@@ -670,14 +668,35 @@ Hoy se justifican **dos** conectores con cuenta del cliente: hoja privada de Goo
 | Qué ahorra | Nada | El permiso y su renovación | Muchos conectores |
 | Qué sigue siendo nuestro | Todo | Pantalla, regreso del permiso, comparación, sugerencias | Lo mismo |
 | Qué agrega | Nada | Un servicio Node | Otro servidor y Redis |
-| Permiso de Google | Por archivo elegido, el más simple | Su conector pide acceso a todo Drive, que Google clasifica como restringido ([Google](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)) | Nuestra app; alcance por comprobar |
-| Salida | — | Media: exportar permisos | Alta: conexiones y flujos quedan dentro |
+| Permiso de Google | Por archivo elegido, el más simple | Su conector pide por defecto acceso a todo Drive, que Google clasifica como restringido ([Google](https://developers.google.com/workspace/drive/api/guides/api-specific-auth)). Se pudo bajar a «por archivo» con un ajuste no documentado (§12.6) | Nuestra app; alcance por comprobar |
+| Salida | — | Media: exportar permisos, comprobado (§12.6) | Alta: conexiones y flujos quedan dentro |
 
 **Lectura en papel, no decisión:** con dos o tres fuentes, hacerlo en Python parte con ventaja, porque lo difícil (comparar y no equivocarse) lo hacemos igual. Corsair ganaría si los clientes piden varios proveedores con permiso. Activepieces es el rival más completo en conectores, pero no cabe en el servidor actual. Windmill queda detrás por licencia ambigua y menor cobertura, no por costo.
 
-**Solo lo decide la prueba:** si el permiso por archivo de Google dura en el tiempo; si Corsair acepta nuestra app con ese permiso y separa bien a dos clientes; cuánta memoria usa; y cómo avisa cuando el cliente quita el acceso.
+**Solo lo decide la prueba con cuentas reales:** si el permiso por archivo de Google deja leer la hoja y dura en el tiempo, y qué responde Google cuando el cliente quita el acceso.
 
-### 12.6 Hallazgos previos del pedido: qué se confirmó
+### 12.6 Prueba de Corsair (2026-12-25)
+
+> **Qué vale esta prueba.** Se ejecutó el código real de Corsair, sin Hub ni nube, con dos negocios inventados y con **Google y Microsoft simulados** en la propia máquina. No hubo cuentas, claves ni datos reales. Muestra cómo se comporta Corsair; no muestra cómo responden Google y Microsoft. Las versiones y el detalle están en las notas técnicas de m-25414885.
+
+| Pregunta | Hojas de Google | Excel, leyendo celdas | Excel, bajando el archivo (conector de OneDrive) |
+|---|---|---|---|
+| ¿Separa dos negocios? (50 lecturas intercaladas) | ✅ 50 de 50 | ✅ 50 de 50 | ✅ 50 de 50, archivo idéntico |
+| ¿Se detectan un precio cambiado y una fila borrada? | ✅ comparando lecturas completas. Su copia guardada deja filas viejas: no se usa | ✅ comparando lecturas completas | ✅ comparando archivos completos |
+| ¿Error claro si quitan el permiso? | ✅ «revoked», distinto de una falla temporal | ✅ igual | ✅ igual |
+| ¿Alguna falla parece éxito? | ⚠️ Sí: `getRows` acepta una página HTML | ✅ Ninguna de las probadas | ⚠️ Sí: acepta una página HTML, un archivo vacío o uno cortado |
+| Permiso que pide por defecto | Todo Drive | Leer y escribir archivos | Leer y escribir todos los archivos |
+| ¿Se puede bajar a solo lectura? | A «por archivo», con un ajuste no documentado | A `Files.Read`, con el mismo ajuste | A `Files.Read`, con el mismo ajuste |
+
+- **Memoria.** 94 MB en reposo; de 217 a 293 MB tras 200 lecturas, según la función y el tamaño de la hoja; de 368 a 401 MB en ráfagas de 2.000 a 6.000 lecturas de hojas de Google. **Supera el umbral de 250 MB en ráfagas.** Con OneDrive, 188 MB al bajar un archivo de 15 MB.
+- **Permisos y salida.** Los permisos se guardan cifrados. Exportarlos se comprobó con hojas de Google. Los tres conectores aceptan nuestra propia app.
+- **Excel con cuentas personales.** Microsoft dice que la lectura de celdas no admite cuentas personales ([Microsoft](https://learn.microsoft.com/en-us/graph/api/worksheet-usedrange)). En cambio, bajar el archivo sí, con permiso de solo lectura ([Microsoft](https://learn.microsoft.com/en-us/graph/api/driveitem-get-content)).
+- **Lo que cambia para la fase 2.** Con Excel conviene **bajar el archivo completo y leerlo con el lector de la E1** (SUG-04), en vez de leer celdas. Así hay un solo lector y sirve para cuentas personales. Vale con Corsair o con Python propio.
+- **Lo que tendríamos que poner nosotros.** Comprobar que lo recibido es un Excel completo antes de comparar, escribir las tablas de Corsair y registrar un destino para los archivos de más de 700.000 bytes: por encima de ese tamaño no devuelve el contenido.
+
+**Sin responder, necesita cuentas reales:** si el permiso por archivo de Google deja leer la hoja; si `Files.Read` basta en una cuenta personal de Microsoft; cómo limitar Microsoft a un solo archivo (con `Files.Read` se pueden leer todos los del dueño); cuánto duran los permisos; los errores reales, y la verificación de cada app. Tampoco se probaron un rival, un servidor Postgres ni tres proveedores confirmados por clientes.
+
+### 12.7 Hallazgos previos del pedido: qué se confirmó
 
 | Hallazgo | Resultado |
 |---|---|
@@ -750,7 +769,7 @@ Mientras la app de Google esté en modo de prueba admite 100 usuarios y el permi
 
 | Orden | Historia | Ticket | Entrega | P | Tamaño | Depende de | Área dueña |
 |---|---|---|---|---|---|---|---|
-| 1 | SUG-00 · Pruebas previas: clave de Google, conectores y tres preguntas | m-25414885 | E1 | P1 | S (tope: 2 días + medio día; se comprueba el día 8) | Proyecto de Google, dos cuentas, permiso para instalar | arquitectura, producto |
+| 1 | SUG-00 · Pruebas previas: clave de Google y conectores | m-25414885 | E1 | P1 | S (tope: 2 días + medio día; se comprueba el día 8) | Proyecto de Google y dos cuentas de prueba | arquitectura |
 | 2 | SUG-01 · Guardar un precio solo sobre el que se vio | m-25414886 | E1 | P1 | S | — | backend, UI |
 | 3 | SUG-02 · Historial de cambios y deshacer | m-25414887 | E1 | P1 | M | 01 | backend |
 | 4 | SUG-03 · Fuentes, lecturas, comparación, sugerencias y frenos | m-25414888 | E1 | P1 | L | 02 | backend |
@@ -776,9 +795,10 @@ SUG-00 va primera porque el pedido exige que una prueba sin ejecutar sea la prim
 - **Repetición segura.** Dado el mismo trabajo ejecutado dos veces, cuando termina, entonces el resultado es el mismo que una sola vez.
 - **Textos** en español según §6, y 360 px en lo que ve el dueño.
 
-### SUG-00 · Pruebas previas: clave de Google, conectores y tres preguntas
+### SUG-00 · Pruebas previas: clave de Google y conectores
 
-**E1 · P1 · S (tope: 2 días + medio día; se comprueba el día 8) · Arquitectura y producto · Depende de:** un proyecto de Google Cloud, dos cuentas de prueba y permiso para instalar.
+**E1 · P1 · S (tope: 2 días + medio día; se comprueba el día 8) · Arquitectura · Depende de:** un proyecto de Google Cloud y dos cuentas de prueba.
+**Avance (2026-12-25):** Corsair probado con servicios simulados (§12.6). Ningún criterio está cumplido todavía: falta la parte con cuentas reales, la clave de Google y el rival.
 **Historia:** Como fundador, quiero ver resultados reales antes de elegir una herramienta, para no construir sobre un supuesto.
 - **Clave de Google (medio día).** Dada una hoja nuestra compartida por enlace, cuando se lee con una clave, entonces queda anotado si funciona y qué responde con la hoja compartida, privada y borrada. Si falla, se evalúa «Publicar en la web» antes de SUG-07.
 - **Prueba 1.** Dados dos clientes de prueba que conectan cada uno su hoja, cuando cada uno lee, entonces ninguno ve datos del otro.
@@ -787,7 +807,6 @@ SUG-00 va primera porque el pedido exige que una prueba sin ejecutar sea la prim
 - **Quién se prueba.** Dadas las tres pruebas, cuando se ejecutan, entonces se hacen con Corsair sin Hub y con el mejor rival (en papel, Python propio; Activepieces si el fundador lo prefiere), y se anotan resultados, no opiniones.
 - **Tope.** Dado que pasan 2 días en conectores, cuando no hay resultado, entonces se para y se informa lo que falta.
 - **Comprobación del día 8, fuera del tope.** Dado el permiso que cada cuenta de prueba dio el día 1, cuando llega el día 8, entonces se lee otra vez sin que nadie vuelva a conectar y se anota si el permiso sigue vivo. Son minutos, no otro día de prueba. La app de Google debe estar en estado **«En producción»** desde el día 1: en «Prueba» el permiso vence a los 7 días (§13.2) y el resultado no diría nada. Si publicarla exige antes la verificación de marca `[NV]`, se anota y esta comprobación espera; hasta entonces ese umbral queda **sin responder**.
-- **Preguntas.** Dados al menos tres clientes, cuando se les hacen las tres preguntas de §2.1, entonces sus respuestas quedan escritas, sin nombres en el repositorio, antes de empezar la E2.
 
 **Umbrales que inclinan la decisión** `[SUPUESTO]`:
 
@@ -986,7 +1005,8 @@ SUG-00 va primera porque el pedido exige que una prueba sin ejecutar sea la prim
 **Fase 2 · P3 · L · Backend · Depende de:** SUG-00, SUG-06 y un cliente que lo pida.
 **Historia:** Como dueño, quiero conectar mi cuenta, para no tener que compartir mi lista por enlace.
 - Dada la herramienta elegida por el fundador tras SUG-00, cuando se construye, entonces cumple el contrato de §13.4.
-- Dado que elijo un archivo, cuando doy permiso, entonces Qualify solo accede a ese archivo.
+- Dado que elijo un archivo, cuando doy permiso, entonces Qualify solo accede a ese archivo. Con Microsoft está sin resolver cómo limitar el permiso a un archivo (§12.6).
+- Dado un Excel en una cuenta de Microsoft, cuando toca revisar, entonces Qualify baja el archivo completo, comprueba que no está vacío ni cortado y lo lee con el lector de la E1.
 - Dado que quito el permiso, cuando toca revisar, entonces veo el aviso y no se cierra ninguna sugerencia.
 - Dado que desconecto, cuando confirmo, entonces el permiso guardado se borra.
 
@@ -1012,7 +1032,7 @@ SUG-00 va primera porque el pedido exige que una prueba sin ejecutar sea la prim
 
 | # | Riesgo | Qué lo reduce |
 |---|---|---|
-| R1 | Se construye algo que nadie usa: no hay demanda pedida | Tres preguntas antes de la E2 (SUG-00). La E1 ya sirve sola |
+| R1 | Se construye algo que nadie usa: no hay demanda pedida | La E1 ya sirve sola, y las métricas de §2.4 muestran si se usa antes de seguir |
 | R2 | Una lectura mala vacía el catálogo | Solo una lectura completa propone retiros, nunca automáticos, y el freno general (§5.5) |
 | R3 | Un precio equivocado llega al menú y a las respuestas en el acto | Frenos, muestra confirmada, aviso, deshacer y medición del lector |
 | R4 | La clave de Google no funciona con hojas compartidas | Se prueba antes de la E2. Alternativa: «Publicar en la web», más difícil para el dueño |
@@ -1083,7 +1103,7 @@ Los tickets ya existen, ligados a la épica: usa los de la lista y no crees otro
 Antes de escribir código confirma que el fundador respondió D2 y D4 (§15.4). D1 no frena esta entrega.
 
 Orden y área dueña (la 1 y la 2 empiezan a la vez; la 1 no frena a las demás):
-1. SUG-00 · m-25414885 · Pruebas previas                             → principal-architect + product-owner (máximo 2 días y medio, y una comprobación el día 8)
+1. SUG-00 · m-25414885 · Pruebas previas                             → principal-architect (máximo 2 días y medio, y una comprobación el día 8)
 2. SUG-01 · m-25414886 · Guardar un precio solo sobre el que se vio  → backend-engineer + reflex-ui-engineer (S)
 3. SUG-02 · m-25414887 · Historial de cambios y deshacer             → backend-engineer (M, migración)
 4. SUG-03 · m-25414888 · Fuentes, comparación, sugerencias y frenos  → backend-engineer (L, migración); principal-architect revisa las tablas
