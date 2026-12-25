@@ -64,7 +64,7 @@ Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
   hides while a text input has focus: blur can reveal it between pointerdown and pointerup,
   intercepting a form action. Check that boundary in the running app and scope any focus fix
   to the affected editor; sleeps or forced clicks do not verify the user's action.
-- Before opening the PR, run the `ux-designer` review on your diff (`qualify-pr` step 5); if you
+- Before opening a PR with UI/UX changes, run the `ux-designer` review on your diff (`qualify-pr` step 5); if you
   cannot spawn it, say so in your report so the caller runs it. Its suggestions go to the founder
   and into the PR description under «Sugerencias de UX» (aplicada / pendiente).
 - Deliver through a PR per `qualify-pr`, with a screenshot in the description.
