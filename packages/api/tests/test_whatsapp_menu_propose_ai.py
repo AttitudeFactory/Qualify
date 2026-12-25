@@ -774,3 +774,14 @@ def test_no_db_door_and_no_content_in_the_log(caplog: pytest.LogCaptureFixture) 
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "prompt=wa-propose-1" in logged
     assert "ropa" not in logged.lower() and "Trapos" not in logged
+
+
+def test_a_refused_connection_of_the_real_client_is_not_billed() -> None:
+    import anthropic
+
+    from qualify_api.whatsapp.menus.propose_limit import _not_billed
+
+    client = anthropic.Anthropic(api_key="x", base_url="http://127.0.0.1:9", max_retries=0)
+    with pytest.raises(anthropic.APIConnectionError) as refused:
+        client.messages.create(model="m", max_tokens=1, messages=[{"role": "user", "content": "x"}])
+    assert _not_billed(refused.value)

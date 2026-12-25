@@ -18,7 +18,6 @@ from types import SimpleNamespace
 from typing import Any, Final
 from uuid import UUID, uuid4
 
-import httpx
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
@@ -113,11 +112,12 @@ def _give_back(tenant_id: UUID, key: str) -> None:
 def _not_billed(exc: Exception) -> bool:
     """Claude never got the request, or refused it with an HTTP error that is no timeout."""
     import anthropic  # noqa: PLC0415 — lazy, like `claude_tools.default_client`
+    import httpx2  # noqa: PLC0415 — the SDK's own HTTP stack: its errors are not `httpx`'s
 
     if isinstance(exc, anthropic.APIStatusError):
         return exc.status_code >= 400 and exc.status_code not in (408, 504)
     return isinstance(exc, anthropic.APIConnectionError) and isinstance(
-        exc.__cause__, httpx.ConnectError
+        exc.__cause__, httpx2.ConnectError
     )
 
 

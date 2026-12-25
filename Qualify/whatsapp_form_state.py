@@ -337,7 +337,8 @@ class WhatsAppFormState(rx.State):
         self._draft = draft
         self.dirty = True
         self.same_as_published = False
-        self.notice = self.error = self.announced = self.published = ""
+        self.error = self.announced = self.published = ""
+        self.notice = FORM_EXISTS if self.replaces else ""  # saving still replaces theirs
         self._show_problems(validate_draft(draft) if self._checked else [])
         return True
 

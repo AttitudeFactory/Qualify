@@ -346,6 +346,7 @@ async def test_the_proposed_questions_never_replace_a_form_without_asking(
     state, stored = editor.state, editor.backend.stored
     assert state.notice == FORM_EXISTS and state.replaces
     editor.type_title("Tu pedido")  # still the proposal's
+    assert state.notice == FORM_EXISTS
     await editor.run(WhatsAppFormState.go_test)
     assert state.replacing and state.view == vm.VIEW_STEPS and not state.busy
     state.set_replacing(False)  # «Cancelar»

@@ -11,7 +11,7 @@ from typing import Any
 from uuid import UUID
 
 import anthropic
-import httpx
+import httpx2
 import pytest
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
@@ -69,11 +69,13 @@ class _Claude:
         )
 
 
-_REQUEST = httpx.Request("POST", "https://api.anthropic.com/v1/messages")
+_REQUEST = httpx2.Request("POST", "https://api.anthropic.com/v1/messages")
 
 
 def _status(code: int) -> anthropic.APIStatusError:
-    return anthropic.APIStatusError("x", response=httpx.Response(code, request=_REQUEST), body=None)
+    return anthropic.APIStatusError(
+        "x", response=httpx2.Response(code, request=_REQUEST), body=None
+    )
 
 
 def _unreachable(cause: Exception) -> anthropic.APIConnectionError:
@@ -165,7 +167,13 @@ def test_a_photo_that_never_reached_the_paid_call_takes_no_place(
 
 @pytest.mark.parametrize(
     "error",
-    [_status(401), _status(429), _status(500), _status(529), _unreachable(httpx.ConnectError("x"))],
+    [
+        _status(401),
+        _status(429),
+        _status(500),
+        _status(529),
+        _unreachable(httpx2.ConnectError("x")),
+    ],
 )
 def test_a_call_that_was_not_billed_gives_back_only_its_own_place(
     tenants: tuple[UUID, UUID], error: Exception
@@ -186,7 +194,7 @@ def test_a_call_that_was_not_billed_gives_back_only_its_own_place(
     [
         anthropic.APITimeoutError(request=_REQUEST),
         _status(504),
-        _unreachable(httpx.ReadError("cut")),  # it was sent: it may have been billed
+        _unreachable(httpx2.ReadError("cut")),  # it was sent: it may have been billed
     ],
 )
 def test_a_call_that_may_have_been_billed_keeps_its_place(
