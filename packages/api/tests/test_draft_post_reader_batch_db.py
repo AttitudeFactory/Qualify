@@ -272,9 +272,7 @@ def _expected_batch() -> tuple[UUID, dict[str, UUID]]:
         _select(session, selected, chosen.id)
 
         fallback = piece("fallback", 1, status="generated", topic="")
-        session.add_all(
-            _variant(TENANT_A, fallback.id, f"Orden {o}", ordinal=o) for o in (3, 1, 2)
-        )
+        session.add_all(_variant(TENANT_A, fallback.id, f"Orden {o}", ordinal=o) for o in (3, 1, 2))
 
         ports = piece("ports", 2, topic="Salidas")
         variant = _variant(TENANT_A, ports.id, "Con salidas")
@@ -333,9 +331,7 @@ def test_a_mixed_batch_says_of_each_piece_what_get_says() -> None:
         s.post_id: s for s in listed
     }
     schedulable = _READER.list_schedulable(tenant_id=TENANT_A, brand_id=brand_id)
-    assert schedulable == [
-        by_name[name] for name in ("selected", "ports", "missing", "borrowed")
-    ]
+    assert schedulable == [by_name[name] for name in ("selected", "ports", "missing", "borrowed")]
 
     def facts(s: PostSummary) -> tuple[str, str, int, bool, str]:
         return s.title, s.caption_excerpt, s.asset_count, s.is_publishable, s.unpublishable_reason
