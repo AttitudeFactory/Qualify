@@ -456,7 +456,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         CampaignState,
         # the Canva card: links of a draft and the pending OAuth verifier
         CanvaState,
-        # Tu voz (2026-09-30): the staged recording, the analysis and the clone
+        # Tu voz (2026-09-30): the staged recording and the clone
         VoiceLabState,
         # the product catalog (2026-10-05): the tenant's products, the open editor and
         # any files still parked for ingest

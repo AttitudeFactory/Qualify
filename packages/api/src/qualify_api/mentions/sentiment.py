@@ -20,7 +20,7 @@ is "reuse" in any sense that keeps the schema honest.
 
 `AnalysisVersion` (`qualify_api.sentiment.repository`) and the model identity itself
 (`qualify_models.sentiment.DETECTOR_VERSION`/`MODEL_ID`) are genuinely generic — the same
-`pysentimiento/robertuito-sentiment-analysis` checkpoint classifies any Spanish text, and
+model identity classifies any Spanish text, and
 "which detector/model produced this label" is a fact about the MODEL, not about comments.
 This module borrows both, mints its own `MENTIONS_PIPELINE_VERSION` (mentions are a
 distinct content pipeline from owned comments — same reason `OWNED_COMMENTS_PIPELINE_VERSION`
@@ -49,10 +49,12 @@ analyze_mention_after_ingest` / `sweep_pending_mention_sentiment`). The manual r
   stores an edited text, the old result stops counting, the mention is pending again and
   its attempts start from zero; an analysis still running on the old text is discarded
   at write time instead of passing for the new one.
-- **An environment failure is not a mention failure.** When the model cannot run at all
-  (`transformers`/`torch` missing, weights not loadable) the pass stops with
-  `SentimentModelUnavailable` and records nothing — otherwise one bad deployment would
-  burn every mention's attempts and mark them all `ERROR`.
+- **An environment failure is not a mention failure.** When the provider cannot run at all
+  (`ImportError`/`OSError`) the pass stops and records nothing — otherwise one bad
+  deployment would burn every mention's attempts and mark them all `ERROR`.
+
+There is no default model (see `sentiment.service`): without a `provider` the pass raises
+`SentimentDisabled` before reading anything.
 """
 
 from __future__ import annotations
@@ -64,19 +66,12 @@ from uuid import UUID
 
 from qualify_api.mentions.repository import MentionsRepository, PendingMentionSentiment
 from qualify_api.sentiment.repository import AnalysisVersion
-from qualify_api.sentiment.service import (
-    ENABLED_ENV,
-    SentimentDisabled,
-    SentimentModelUnavailable,
-    local_model_available,
-    sentiment_enabled,
-)
+from qualify_api.sentiment.service import SentimentDisabled
 
 if TYPE_CHECKING:
     # Same TYPE_CHECKING-only import `sentiment/service.py` uses for the identical
-    # reason: `qualify_models` lives in the `ml` dependency group, excluded from the
-    # default install — this annotation is never evaluated at runtime
-    # (`from __future__ import annotations` is active), so no real import happens here.
+    # reason: `qualify_models` is not installed by the default sync — this annotation is never
+    # evaluated at runtime (`from __future__ import annotations` is active).
     from qualify_models.providers import SentimentProvider
 
 # Mentions are their own content pipeline, distinct from
@@ -86,8 +81,8 @@ MENTIONS_PIPELINE_VERSION = "mentions-text-1.0.0"
 
 logger = logging.getLogger(__name__)
 
-# Raised by the model call when the model itself cannot run here (missing runtime or
-# weights): an environment failure, never charged to the mention being analyzed.
+# Raised by the model call when the provider itself cannot run here (missing library): an
+# environment failure, never charged to the mention being analyzed.
 _ENVIRONMENT_ERRORS = (ImportError, OSError)
 # ...except these OSError subclasses: a timeout or a dropped connection is about THIS call,
 # so it is recorded against the mention (bounded retries) instead of stopping the pass.
@@ -114,23 +109,21 @@ class MentionSentimentService:
         self._version = version
         self._provider = provider
 
+    @property
+    def has_provider(self) -> bool:
+        return self._provider is not None
+
     def analyze_pending_mentions(
         self, *, tenant_id: UUID, mention_id: UUID | None = None, limit: int | None = None
     ) -> MentionAnalysisSummary:
         """One pass over the tenant's pending mentions (or just `mention_id`). Raises
-        `SentimentModelUnavailable` — having recorded nothing — when the model cannot run
-        here; a failure on one mention is recorded and the pass continues."""
-        # m-24854340: switched off before `qualify_models` is imported (default provider).
-        if self._provider is None and not sentiment_enabled():
-            raise SentimentDisabled(f"{ENABLED_ENV} is off")
+        `SentimentDisabled` without a provider, before reading anything; a failure on one
+        mention is recorded and the pass continues."""
+        if self._provider is None:
+            raise SentimentDisabled("no sentiment provider is configured")
         # Lazy, same reason `SentimentService.analyze_pending_comments` defers this same
-        # import: the one real runtime dependency this module has on `qualify_models`
-        # (the `ml` group), deferred to the moment analysis actually runs.
+        # import.
         from qualify_models.social.ig_comments import analyze_text  # noqa: PLC0415
-
-        # Only the DEFAULT provider needs the local model; an injected one does not.
-        if self._provider is None and not local_model_available():
-            raise SentimentModelUnavailable("the sentiment model runtime is not installed")
 
         pending = self._repository.list_pending_for_analysis(
             tenant_id=tenant_id, version=self._version, mention_id=mention_id, limit=limit
@@ -156,8 +149,8 @@ class MentionSentimentService:
                 failed += 1
                 self._record_failure(tenant_id, item, exc)
                 continue
-            except _ENVIRONMENT_ERRORS as exc:
-                raise SentimentModelUnavailable(type(exc).__name__) from exc
+            except _ENVIRONMENT_ERRORS:
+                raise
             except Exception as exc:  # noqa: BLE001 — one mention's failure, recorded
                 failed += 1
                 self._record_failure(tenant_id, item, exc)

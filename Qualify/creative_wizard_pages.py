@@ -134,7 +134,7 @@ from .upload_store import (
     refusal_text,
     save_upload_bytes,
 )
-from .voice_lab import voice_analysis_result, voice_lab_panel
+from .voice_lab import voice_lab_panel
 
 logger = logging.getLogger(__name__)
 
@@ -2654,14 +2654,12 @@ def _palette_editor() -> tuple[rx.Component, ...]:
 
 def _step_voice() -> rx.Component:
     """Tu voz (§ request 2026-10-01): its own view before ¿Cómo suena? — record or
-    upload, Analizar pre-fills the next screen's sliders, Clonar is manual. Optional:
-    nothing here gates Continuar."""
+    upload, Clonar is manual. Optional: nothing here gates Continuar."""
     return _step_body(voice_lab_panel(), icon="mic")
 
 
 def _step_voice_tone() -> rx.Component:
-    # § 2026-10-01: an analysis of Tu voz lands here, with its result above the sliders
-    return _step_body(voice_analysis_result(), *_tone_sliders(), icon="sliders-horizontal")
+    return _step_body(*_tone_sliders(), icon="sliders-horizontal")
 
 
 def _tone_sliders() -> tuple[rx.Component, ...]:
@@ -8769,7 +8767,7 @@ def _referentes_loading() -> rx.Component:
     and no Atrás/Continuar under it, so the step cannot be skipped half-loaded. Lists
     the three categories with a check for each one already found, so a long wait
     visibly moves. It clears on its own when the last category lands."""
-    # § 2026-10-01: the same progress screen as the voice analysis and the hashtags,
+    # § 2026-10-01: the same progress screen as the hashtags,
     # its bar moving one category at a time
     return progress_panel(
         "Buscando negocios parecidos al tuyo",

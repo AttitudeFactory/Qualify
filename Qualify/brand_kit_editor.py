@@ -97,7 +97,7 @@ from .ui import (
     unsaved_dialog,
 )
 from .ui import tokens as T
-from .voice_lab import VoiceLabState, voice_analysis_result, voice_lab_panel
+from .voice_lab import VoiceLabState, voice_lab_panel
 from .whatsapp_menu_vm import MOVE_DOWN, MOVE_TO_TOP, MOVE_UP
 
 logger = logging.getLogger(__name__)
@@ -1301,6 +1301,22 @@ def _rubro_editor() -> tuple[rx.Component, ...]:
     )
 
 
+def _tone_heading() -> rx.Component:
+    """What the four tone sliders are for, in this editor only."""
+    return rx.vstack(
+        rx.text("Cómo suena tu marca", size="2", weight="medium"),
+        rx.text(
+            "Mueve cada control hacia lo que más se parezca a ti. "
+            "Lo usamos para escribir tus textos.",
+            size="2",
+            color=T.TEXT_MUTED,
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
 def _editor(key: str) -> tuple[rx.Component, ...]:
     lists = {spec[0]: spec for spec in _KIT_LISTS}
     if key == rubro_vm.RUBRO_SECTION:
@@ -1328,7 +1344,7 @@ def _editor(key: str) -> tuple[rx.Component, ...]:
     if key == "paleta":
         return _palette_editor()
     if key == VOICE_SECTION:
-        return (voice_lab_panel(), voice_analysis_result(), *_tone_sliders())
+        return (voice_lab_panel(), _tone_heading(), *_tone_sliders())
     if key == "habla":
         return tuple(_kit_list_editor(*lists[k]) for k in ("do", "dont", "cta"))
     if key == PERKS_SECTION:
@@ -1382,8 +1398,8 @@ def _save_props(key: str) -> dict[str, Any]:
 
 
 def _busy() -> rx.Var[bool]:
-    """Nothing saves while the voice is analysed or the brief is read."""
-    return VoiceLabState.analyzing | brand_documents.BrandDocumentState.brief_busy
+    """Nothing saves while the brief is read."""
+    return brand_documents.BrandDocumentState.brief_busy
 
 
 def _section_icon(icon: str) -> rx.Component:

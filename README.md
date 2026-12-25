@@ -21,8 +21,8 @@ Las marcas hoy usan dos mundos separados: herramientas de social listening para 
 
 | Área | Característica | Inspiración |
 |---|---|---|
-| Social Listening | Seguimiento de cualquier término, marca o competidor; sentiment en español (robertuito); clasificación automática de posts con ML | Buzzmonitor |
-| Visual Listening | IA describe imágenes y videos (Moondream2 / Qwen2.5-VL) + transcripción de audio (faster-whisper) → búsqueda por palabras clave dentro de contenido audiovisual | Buzzmonitor |
+| Social Listening | Seguimiento de cualquier término, marca o competidor; sentiment en español; clasificación automática de posts con ML | Buzzmonitor |
+| Visual Listening | IA describe imágenes y videos + transcripción de audio → búsqueda por palabras clave dentro de contenido audiovisual | Buzzmonitor |
 | AI Insights | Resúmenes cualitativos automáticos de informes de monitoreo con un clic | Buzzmonitor |
 | Dashboards | Dashboards ilimitados en tiempo real: KPIs, campañas, comparativas de competencia | Buzzmonitor |
 | Alertas | Alertas automáticas de crisis, menciones en video/audio y picos de conversación | Buzzmonitor |
@@ -300,4 +300,4 @@ curl -s -H "x-api-key: $(grep '^SCRAPECREATORS_API_KEY=' .env | tail -n 1 | cut 
 
 ## Stack
 
-Python 3.11+ · FastAPI · Celery + Redis 7 · PostgreSQL (ambos planos) · pgvector · Cloudflare R2 · Zyte API · SigLIP2 · Qwen3-VL · faster-whisper · robertuito · sentence-transformers · LangGraph · RunPod/Modal (GPU serverless) · Hetzner VPS
+Python 3.11+ · FastAPI · Celery + Redis 7 · PostgreSQL (ambos planos) · pgvector · Cloudflare R2 · Zyte API · sentence-transformers · LangGraph · RunPod/Modal (GPU serverless) · Hetzner VPS

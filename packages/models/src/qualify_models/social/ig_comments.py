@@ -4,7 +4,7 @@ This is the near-term win identified in `docs/fase0-zernio-mercado.md` §4.3 and
 confirmed stage-by-stage in `oauth_scope.py`: comments on owned media are the
 one surface where a Fase 1 cascade stage transfers **unchanged**. It needs no
 scraping, no ClickHouse, no VLM and no GPU — a connected account, the comments
-edge, and the existing robertuito sentiment stage.
+edge, and the sentiment stage with an injected provider.
 
 PROVISIONAL FIELD SHAPES. `InstagramComment` is deliberately minimal and is NOT
 grounded in the harvested Meta reference — that is task D1's job. Only fields
@@ -26,9 +26,8 @@ from qualify_models.providers import SentimentProvider
 from qualify_models.schemas import SentimentResult
 from qualify_models.sentiment import run_sentiment
 
-# Bumped independently of the cascade's PIPELINE_VERSION: this path runs the
-# sentiment stage alone, not the full cascade, so conflating the two would
-# misattribute provenance.
+# Bumped independently of the hook extractor's PIPELINE_VERSION: this path runs the
+# sentiment stage alone, so conflating the two would misattribute provenance.
 OWNED_COMMENTS_PIPELINE_VERSION = "owned-comments-0.1.0"
 
 POSITIVE_LABEL = "POS"
@@ -102,7 +101,8 @@ def analyze_text(
     text: str,
     source_id: str,
     pipeline_version: str = OWNED_COMMENTS_PIPELINE_VERSION,
-    provider: SentimentProvider | None = None,
+    *,
+    provider: SentimentProvider,
 ) -> SentimentResult:
     """Classify polarity of one text fragment, attributed to `source_id`.
 
@@ -130,7 +130,8 @@ def analyze_text(
 def analyze_comment(
     comment: InstagramComment,
     pipeline_version: str = OWNED_COMMENTS_PIPELINE_VERSION,
-    provider: SentimentProvider | None = None,
+    *,
+    provider: SentimentProvider,
 ) -> SentimentResult:
     """Polarity of one comment, attributed to that comment's own id.
 
@@ -174,7 +175,8 @@ def analyze_comments(
     comments: list[InstagramComment],
     media_id: str | None = None,
     pipeline_version: str = OWNED_COMMENTS_PIPELINE_VERSION,
-    provider: SentimentProvider | None = None,
+    *,
+    provider: SentimentProvider,
 ) -> CommentSentimentSummary:
     """Polarity roll-up over the comments on one piece of owned media.
 

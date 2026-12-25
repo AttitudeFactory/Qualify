@@ -6,7 +6,7 @@
 #
 # IMAGE defaults to `qualify-memtest:deps`, built from this tree with
 #   docker build -f deploy/Dockerfile --target deps -t qualify-memtest:deps .
-# (`deps` holds exactly the venv, sources and robertuito weights `app` copies; the `app`
+# (`deps` holds exactly the venv and sources `app` copies; the `app`
 # stage adds only the Reflex frontend export). A CI image works too:
 # ghcr.io/attitudefactory/qualify-app:<sha>.
 #

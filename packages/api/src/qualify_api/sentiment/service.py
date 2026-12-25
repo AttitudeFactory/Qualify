@@ -4,9 +4,13 @@ who asks lives outside it. Since m-24852204 (founder, 2026-10-24) that is automa
 `qualify_api.comment_analysis` runs a bounded pass after every comment sync and on the
 webhook worker's periodic sweep — the manual button is gone.
 
+There is no default model (m-24854498: the local one, robertuito, is retired). A service
+built without a `provider` raises `SentimentDisabled` before reading anything; injecting one
+is the only way to analyze. The read seams need no provider: stored rows stay readable.
+
 Synchronous throughout, same posture `connections.composition.check_connection_health`/
-`revoke_connection` already establish: nothing here awaits network I/O (the model runs
-locally via `SentimentProvider`, Postgres access is the ordinary blocking `tenant_session`
+`revoke_connection` already establish: nothing here awaits (the model is called through the
+synchronous `SentimentProvider`, Postgres access is the ordinary blocking `tenant_session`
 pattern every repository in this codebase uses). A caller off the event loop (a Reflex
 background event, if this is ever wired to one) is responsible for `asyncio.to_thread`;
 an HTTP route handler is not, since FastAPI already thread-pools a sync `def` endpoint —
@@ -15,9 +19,7 @@ see `connections_routes.start_connect` for the precedent this mirrors.
 
 from __future__ import annotations
 
-import importlib.util
 import logging
-import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from uuid import UUID
@@ -35,60 +37,28 @@ from qualify_api.sentiment.repository import (
 )
 
 if TYPE_CHECKING:
-    # `qualify_models` lives in the `ml` dependency group, deliberately excluded from
-    # the default `backend` install (CI included) — see `composition.py`'s
-    # `current_analysis_version` docstring. This import is type-checking-only: with
+    # `qualify_models` is not installed by the default `backend` sync — see
+    # `composition.py`'s `current_analysis_version` docstring. This import is
+    # type-checking-only: with
     # `from __future__ import annotations` active, the `provider: SentimentProvider |
     # None` annotation below is never evaluated at runtime, so no real import is
     # needed to run this module — only for mypy/pyright.
     from qualify_models.providers import SentimentProvider
 
 
-# The packages `LocalRobertuitoSentimentProvider` (the default provider) imports when it
-# first runs — the `ml` dependency group.
-_LOCAL_MODEL_RUNTIME_MODULES = ("transformers", "torch")
-
-
 logger = logging.getLogger(__name__)
 
-# Raised by the model call when the model itself cannot run here (missing runtime or
-# weights): an environment failure, never charged to one comment — it propagates, as
-# before. Same split `mentions.sentiment` uses.
+# Raised by the model call when the provider itself cannot run here (missing library): an
+# environment failure, never charged to one comment — it propagates, as before. Same split
+# `mentions.sentiment` uses.
 _ENVIRONMENT_ERRORS = (ImportError, OSError)
 # ...except these OSError subclasses, which are about THIS call: isolated per comment.
 _CALL_ERRORS = (ConnectionError, TimeoutError)
 
 
-class SentimentModelUnavailable(Exception):
-    """The local sentiment model cannot run here: its runtime (`transformers`/`torch`,
-    the `ml` dependency group) is not installed. The production image deliberately ships
-    without it (`deploy/Dockerfile`); without this check analysis would fail mid-pass, on
-    the first non-empty comment, with a bare `ModuleNotFoundError`."""
-
-
-#: m-24854340 (founder, 2026-10-25): the local model (robertuito: torch + ~435 MB of
-#: weights) peaks at ~904 MiB RSS (m-24852538), far above the webhook worker's memory cap,
-#: so the worker was OOM-killed whenever comments were pending. Sentiment is OFF unless
-#: this is `1`/`true`/`yes`/`on`; temporary, until sentiment moves to Claude Haiku.
-ENABLED_ENV = "QUALIFY_SENTIMENT_ENABLED"
-_TRUTHY = frozenset({"1", "true", "yes", "on"})
-
-
-def sentiment_enabled() -> bool:
-    """Whether the local sentiment model may run in this process (off by default)."""
-    return os.environ.get(ENABLED_ENV, "").strip().lower() in _TRUTHY
-
-
-class SentimentDisabled(SentimentModelUnavailable):
-    """Sentiment is switched off here (`QUALIFY_SENTIMENT_ENABLED`). A subclass of
-    `SentimentModelUnavailable` on purpose: every caller already degrades on that one
-    (skipped, never an error), and it is raised before anything imports the model."""
-
-
-def local_model_available() -> bool:
-    """Whether the default provider's runtime is installed — a `find_spec` probe, so
-    nothing heavy is imported to answer it."""
-    return all(importlib.util.find_spec(name) is not None for name in _LOCAL_MODEL_RUNTIME_MODULES)
+class SentimentDisabled(Exception):
+    """No sentiment provider is configured, so nothing can be analyzed. Raised before
+    anything is read; every caller treats it as "skipped"."""
 
 
 @dataclass(frozen=True)
@@ -116,26 +86,20 @@ class SentimentService:
         self._version = version
         self._provider = provider
 
+    def require_provider(self) -> SentimentProvider:
+        """The injected provider, or `SentimentDisabled`."""
+        if self._provider is None:
+            raise SentimentDisabled("no sentiment provider is configured")
+        return self._provider
+
     def analyze_pending_comments(
         self, *, tenant_id: UUID, connection_id: UUID, limit: int | None = None
     ) -> AnalysisSummary:
         """One pass over the connection's pending comments — the newest `limit` of them
         when bounded (m-24852204's automatic analysis), every one when `None`."""
-        # m-24854340: the switch comes first, before `qualify_models` is even imported.
-        # Only the DEFAULT (local) provider is switched off; an injected one is not.
-        if self._provider is None and not sentiment_enabled():
-            raise SentimentDisabled(f"{ENABLED_ENV} is off")
-        # Lazy on purpose, same reason `SentimentProvider` above is TYPE_CHECKING-only:
-        # this is the one real runtime dependency this module has on `qualify_models`
-        # (the `ml` group), deferred to the moment analysis actually runs rather than
-        # to module import time.
+        provider = self.require_provider()
+        # Lazy on purpose, same reason `SentimentProvider` above is TYPE_CHECKING-only.
         from qualify_models.social.ig_comments import analyze_text  # noqa: PLC0415
-
-        # Only the DEFAULT provider needs the local model; an injected one (a hosted
-        # model, a test stub) does not. Checked before any read, so a deployment without
-        # the `ml` group refuses cleanly instead of failing on the first comment.
-        if self._provider is None and not local_model_available():
-            raise SentimentModelUnavailable("the `ml` dependency group is not installed")
 
         pending = self._repository.list_pending_for_analysis(
             tenant_id=tenant_id, connection_id=connection_id, version=self._version, limit=limit
@@ -160,7 +124,7 @@ class SentimentService:
                     comment.text,
                     source_id=comment.source_id,
                     pipeline_version=self._version.pipeline_version,
-                    provider=self._provider,
+                    provider=provider,
                 )
             except _CALL_ERRORS as exc:
                 failed += 1

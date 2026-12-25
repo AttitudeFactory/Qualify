@@ -255,17 +255,15 @@ def test_an_inbox_reply_is_its_own_trace(spans: Any) -> None:
 
 
 def test_every_brand_kit_model_call_is_a_traced_unit() -> None:
-    """The nine functions that call Claude for the Brand Kit, the caption and the voice
+    """The seven functions that call Claude for the Brand Kit and the caption
     carry `observability.traced` (their `__wrapped__` is the original)."""
-    from qualify_api.creative import brief_ai, font_ai, voice_analysis
+    from qualify_api.creative import brief_ai, font_ai
     from qualify_api.hashtags import ai, caption, from_profile
     from qualify_api.referentes import ai as referentes_ai
 
     functions = [
         brief_ai._propose,
         font_ai.identify_fonts,
-        voice_analysis.suggest_tone,
-        voice_analysis.analyze_recording,
         ai.classify_hashtags,
         ai.select_hashtags,
         caption.suggest_for_caption,

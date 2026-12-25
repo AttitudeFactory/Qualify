@@ -481,40 +481,26 @@ def test_flat_row_matches_the_declared_csv_header() -> None:
 
 # --- which VLM actually ran -------------------------------------------------------------
 #
-# The spike's original CLI could only ever run the local VLM: `extract_hook_features`
-# hardcoded it as the default and no flag reached past that. The measured consequence was
-# >20 min/video instead of ~15 s, and it was misread as "the hosted provider rejects this
-# account". These tests exist so the backend is a choice that is made, recorded and
-# testable, rather than a default nobody can see.
+# The backend is a choice that is made, recorded and testable, rather than a default
+# nobody can see.
 
 
 def test_backend_names_resolve_to_the_right_provider() -> None:
     from qualify_models.providers import (
         HFInferenceVisionProvider,
-        LocalQwenVisionProvider,
         build_vision_provider,
     )
 
     assert isinstance(build_vision_provider("hosted"), HFInferenceVisionProvider)
-    assert isinstance(build_vision_provider("local"), LocalQwenVisionProvider)
     assert build_vision_provider("none") is None
     with pytest.raises(ValueError):
         build_vision_provider("gpu")  # type: ignore[arg-type]
 
 
-def test_backend_label_distinguishes_paths_a_model_id_cannot() -> None:
-    from qualify_models.providers import (
-        HFInferenceVisionProvider,
-        LocalQwenVisionProvider,
-        label_vision_backend,
-    )
+def test_backend_label_names_the_path_that_ran() -> None:
+    from qualify_models.providers import HFInferenceVisionProvider, label_vision_backend
 
-    hosted = HFInferenceVisionProvider()
-    local = LocalQwenVisionProvider()
-    # Same checkpoint id on both paths: without the label, a row cannot say which ran.
-    assert hosted.model_id == local.model_id
-    assert label_vision_backend(hosted) == "hosted"
-    assert label_vision_backend(local) == "local"
+    assert label_vision_backend(HFInferenceVisionProvider()) == "hosted"
     assert label_vision_backend(_FakeVision()) == "injected"
     assert label_vision_backend(None) is None
 
@@ -535,7 +521,6 @@ def test_extractor_asks_for_the_hosted_backend_by_default(monkeypatch) -> None:
     video = SAMPLE_VIDEO
     for kwargs, expected in (
         ({}, "hosted"),
-        ({"vision_backend": "local"}, "local"),
         ({"vision_backend": "none"}, "none"),
     ):
         asked.clear()
@@ -568,12 +553,12 @@ def test_cli_exposes_the_backend_and_defaults_to_hosted() -> None:
     parser = build_parser()
     base = ["--video", "a.mp4", "--out-dir", "out"]
     assert parser.parse_args(base).vision == "hosted"
-    assert parser.parse_args([*base, "--vision", "local"]).vision == "local"
+    assert parser.parse_args([*base, "--vision", "none"]).vision == "none"
 
     # --no-vlm is deprecated but must still win, including against an explicit --vision.
     assert resolve_backend("hosted", no_vlm=False) == "hosted"
     assert resolve_backend("hosted", no_vlm=True) == "none"
-    assert resolve_backend("local", no_vlm=True) == "none"
+    assert resolve_backend("none", no_vlm=False) == "none"
     with pytest.raises(SystemExit):
         parser.parse_args([*base, "--vision", "gpu"])
 

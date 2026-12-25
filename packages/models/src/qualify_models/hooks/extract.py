@@ -1,9 +1,8 @@
 """End-to-end hook extraction for one video: mp4 in, one `HookFeatures` row out.
 
 Composition, not a new pipeline. It reuses the existing `Provider` seam
-(`VisionProvider` / `TranscriptionProvider`) exactly as the cascade does, so swapping
-Qwen3-VL for a hosted VLM, or hosted whisper for a self-hosted one, is a constructor
-argument and not a rewrite.
+(`VisionProvider` / `TranscriptionProvider`), so swapping the VLM or the transcription
+model is a constructor argument and not a rewrite.
 
 Three deliberate choices worth knowing before reading a result:
 
@@ -27,7 +26,6 @@ from collections.abc import Callable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
-from qualify_models.cascade import PIPELINE_VERSION
 from qualify_models.hooks import media
 from qualify_models.hooks.lexical import analyze_speech, classify_lexical
 from qualify_models.hooks.schema import (
@@ -40,6 +38,7 @@ from qualify_models.hooks.schema import (
 from qualify_models.hooks.spec import (
     FRAME_SAMPLE_FPS,
     HOOK_SPEC_VERSION,
+    PIPELINE_VERSION,
     PRIMARY_WINDOW_SECONDS,
     WINDOW_SECONDS,
     HookType,
@@ -86,14 +85,7 @@ def extract_hook_features(
     `vision_backend` picks which VLM runs when no `vision_provider` is injected:
 
     * `"hosted"` (default) — HF Inference Providers, ~15 s per video, measured.
-    * `"local"` — local Qwen3-VL weights: no vendor, but >20 min per video on this
-      machine (NOTES_hook_pattern_spike.md §B.5), i.e. viable for one video and not
-      for a corpus.
     * `"none"` — deterministic + lexical tiers only.
-
-    Hosted is the default because this function's other model call (ASR) is already
-    hosted, so local-by-default made one half of the extractor quietly 80x slower than
-    the other for no stated reason. `"local"` stays one argument away for offline runs.
 
     `vision_backend="none", use_asr=False` runs the deterministic tier only: no network,
     no weights, a couple of seconds per video. That mode is what makes the extractor

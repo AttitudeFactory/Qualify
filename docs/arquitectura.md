@@ -113,6 +113,8 @@ Implementado como el pipeline de ingesta descrito en [plan-ingesta-social.md](pl
 - **Detección de tendencias:** vistas materializadas de Postgres sobre ventanas móviles (crecimiento de menciones, velocity de sonidos/hashtags), refrescadas por Celery Beat. Un spike sobre umbral emite `trend.spike`. *Diferencia operativa respecto del plan anterior: en Postgres una `MATERIALIZED VIEW` no se actualiza sola — el refresco es un job programado, no una propiedad del motor.*
 
 ### 3.4 Pipeline Multimodal en cascada (workers)
+> **Retirado 2026-12-25 (m-24854498):** el código de la cascada y los modelos locales (filtro SigLIP, visión local, faster-whisper, robertuito) se quitaron del repo. Lo que sigue es el diseño histórico.
+
 Resuelve el punto ciego del ~70% de menciones sin texto. Cada filtro descarta candidatos antes de pagar el siguiente:
 
 | Etapa | Herramienta | Costo relativo | Descarta |

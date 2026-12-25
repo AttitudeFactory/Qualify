@@ -23,18 +23,17 @@ Default set: `synthetic_smoke.jsonl` (synthetic, one labeler: a harness check, N
 measurement). The real golden set is passed with `--golden`. Traces go to Langfuse when
 LANGFUSE_* keys are set (environment `eval`); results always land under `results/`.
 
-SENTIMENT mode (m-24854495) — Haiku vs robertuito on the sentiment golden set
+SENTIMENT mode (m-24854495) — Haiku on the sentiment golden set
 (`qualify_api.evals.comment_sentiment`, kit in `sentiment_kit.py`):
 
-    just eval-replies --sentiment --split dev  --robertuito        # tune on dev only
-    just eval-replies --sentiment --split test --robertuito        # once per prompt version
-    just eval-replies --sentiment --robertuito --no-haiku          # baseline only, free
+    just eval-replies --sentiment --split dev                      # tune on dev only
+    just eval-replies --sentiment --split test                     # once per prompt version
     just eval-replies --sentiment --smoke 10 --golden-sentiment <unlabelled>.jsonl
 
-`--robertuito` runs the local baseline (needs the `ml` group: transformers + torch).
 Haiku's prompt is `--prompt-version` (default `atender4a.1-conf`, with confidence). The report
 (per-class P/R/F1, macro-F1, confusion, slices, calibration, cost, p50/p95 per batch of
 25, cache reads) goes to `--out-dir`, OUTSIDE the repo by default: it lists texts.
+The robertuito arm was removed with the local models (m-24854498).
 """
 
 from __future__ import annotations
@@ -350,46 +349,6 @@ def _haiku_sentiment(
     }
 
 
-def _robertuito_sentiment(texts: list[str], batch_size: int = 25) -> dict[str, Any]:
-    """The baseline as production ran it: `LocalRobertuitoSentimentProvider`, one text at
-    a time, timed per batch of `batch_size` so the latency compares with Haiku's."""
-    import time  # noqa: PLC0415
-
-    from qualify_models.providers import LocalRobertuitoSentimentProvider  # noqa: PLC0415
-    from qualify_models.sentiment import DETECTOR_VERSION, MODEL_ID  # noqa: PLC0415
-
-    from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
-        latency_report,
-        normalize_label,
-    )
-
-    provider = LocalRobertuitoSentimentProvider(model_id=MODEL_ID)
-    provider._get_pipeline()  # load the weights before the clock starts
-    labels: list[str | None] = []
-    scores: list[float | None] = []
-    latencies: list[float] = []
-    for start in range(0, len(texts), batch_size):
-        began = time.perf_counter()
-        for text in texts[start : start + batch_size]:
-            label, value = provider.classify(text)
-            labels.append(normalize_label(label))
-            scores.append(value)
-        latencies.append(time.perf_counter() - began)
-    config = getattr(getattr(provider._get_pipeline(), "model", None), "config", None)
-    return {
-        "provenance": {
-            "model_id": MODEL_ID,
-            "model_revision": getattr(config, "_commit_hash", None),
-            "detector_version": DETECTOR_VERSION,
-            "runs": "local CPU, transformers pipeline",
-        },
-        "labels": labels,
-        "confidence": scores,
-        "cost": {"usd": 0.0, "note": "local; no per-call price (VPS CPU)"},
-        "latency": latency_report(latencies, batch_size),
-    }
-
-
 def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     from qualify_api.evals.comment_sentiment import (  # noqa: PLC0415
         calibration,
@@ -420,16 +379,10 @@ def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         "unlabelled_skipped": 0 if args.smoke else len(items) - len(labelled),
         "smoke": bool(args.smoke),
     }
-    runs: dict[str, dict[str, Any]] = {}
-    if args.robertuito:
-        runs["robertuito"] = _robertuito_sentiment(texts, args.batch_size)
-    if not args.no_haiku:
-        api_key = os.environ.get("QUALIFY_ANTHROPIC_API_KEY", "").strip()
-        if not api_key:
-            parser.error("QUALIFY_ANTHROPIC_API_KEY is not set (looked in --env-file too)")
-        runs["haiku"] = _haiku_sentiment(texts, api_key, args.prompt_version, args.batch_size)
-    if not runs:
-        parser.error("nothing to run: --no-haiku without --robertuito")
+    api_key = os.environ.get("QUALIFY_ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        parser.error("QUALIFY_ANTHROPIC_API_KEY is not set (looked in --env-file too)")
+    runs = {"haiku": _haiku_sentiment(texts, api_key, args.prompt_version, args.batch_size)}
 
     scored = [i for i, it in enumerate(chosen) if it.sentiment]
     gold = [chosen[i].sentiment or "" for i in scored]
@@ -445,14 +398,9 @@ def _sentiment_main(args: argparse.Namespace, parser: argparse.ArgumentParser) -
             entry["calibration"] = calibration(gold, predicted, conf)
         results[name] = entry
     payload["runs"] = results
-    if scored and "haiku" in runs:
+    if scored:
         haiku = score(gold, [runs["haiku"]["labels"][i] for i in scored])
-        base = (
-            score(gold, [runs["robertuito"]["labels"][i] for i in scored])
-            if "robertuito" in runs
-            else None
-        )
-        payload["decision"] = decision(haiku, base)
+        payload["decision"] = decision(haiku, None)
     payload["rows"] = [
         {
             "id": it.id,
@@ -488,12 +436,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--score-review", type=Path, help="a filled review sheet (CSV)")
     parser.add_argument("--results", type=Path, help="the run JSON the sheet belongs to")
     sentiment = parser.add_argument_group("sentiment (m-24854495)")
-    sentiment.add_argument("--sentiment", action="store_true", help="Haiku vs robertuito")
+    sentiment.add_argument("--sentiment", action="store_true", help="Haiku on the golden set")
     sentiment.add_argument(
         "--golden-sentiment", type=Path, default=SENTIMENT_DIR / "kit" / "golden.jsonl"
     )
-    sentiment.add_argument("--robertuito", action="store_true", help="local baseline (ml)")
-    sentiment.add_argument("--no-haiku", action="store_true", help="skip the paid candidate")
     sentiment.add_argument("--prompt-version", default="atender4a.1-conf")
     sentiment.add_argument("--smoke", type=int, default=0, help="first N items, any labels")
     sentiment.add_argument("--batch-size", type=int, default=25)

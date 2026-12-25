@@ -4,7 +4,7 @@ the «Quieren comprar» queries — one bounded pass per connection, never raisi
 Founder decision (2026-10-24): the owner opens Interacciones and finds the comments
 already prioritized; the manual «Ordenar por prioridad» button is gone. This module owns
 WHEN analysis runs; HOW stays where it was — `sentiment.analyze_pending_comments`
-(robertuito, local), `intent.analyze_pending_intents` (Claude Haiku) and
+(needs an injected provider), `intent.analyze_pending_intents` (Claude Haiku) and
 `followups.FollowupWorkspace.open_from_intents`, each unchanged in what it writes:
 versioned, append-only rows with provenance, unique per (comment, version).
 
@@ -22,7 +22,7 @@ versioned, append-only rows with provenance, unique per (comment, version).
 - **Idempotent.** Re-running a pass with nothing pending writes nothing and calls no
   model: both pending reads exclude what is recorded under the current version, and the
   classifier is never called with an empty batch.
-- **Silent degradation.** No local model (`SentimentModelUnavailable`) or no Claude key
+- **Silent degradation.** No sentiment provider (`SentimentDisabled`) or no Claude key
   (`IntentModelUnavailable`) skips that half with ONE warning per process and per
   reason, then debug lines; the other half still runs. Any other error is logged by class
   name only (a message could echo a comment's text) and the next pass retries. Nothing

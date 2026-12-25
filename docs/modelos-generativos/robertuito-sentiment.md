@@ -1,5 +1,7 @@
 # robertuito — sentimiento de comentarios y menciones
 
+> **Retirado 2026-12-25, m-24854498.** Qualify ya no usa modelos locales: el código, las dependencias y los pesos se quitaron. Las filas de sentimiento ya guardadas se siguen leyendo, mostrando y filtrando. Lo que sigue es historia.
+
 | Campo | Valor |
 |---|---|
 | Proveedor | Local (Hugging Face `transformers`, CPU), sin llamadas a terceros: el texto no sale del servidor |
