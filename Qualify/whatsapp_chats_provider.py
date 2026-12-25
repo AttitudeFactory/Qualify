@@ -585,7 +585,9 @@ class ChatsGateway:
             for i, title in enumerate(clean_titles(titles), start=1)
         ]
         body = ButtonsSend(text=text.strip(), buttons=buttons)
-        return self.service.send(tenant_id, thread_id, user_id, body, request_key=request_key)
+        return self.service.send(
+            tenant_id, thread_id, user_id, body, request_key=request_key, requeue_failed=True
+        )
 
     def send_order_ready(
         self,

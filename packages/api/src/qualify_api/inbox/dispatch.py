@@ -36,7 +36,8 @@ for that id **under RLS** (`tenant_session`) and calls the channel's EXISTING se
 - **No second idempotency layer.** Each call is the channel call the screens make today,
   with the same arguments, so each outbox's own guarantees hold unchanged. `send_text`
   hands the caller's optional `request_key` to the channel (WhatsApp's `send`,
-  Instagram's `reply_text`), whose outbox queues it once (m-25407367).
+  Instagram's `reply_text`), whose outbox queues it once (m-25407367); a `failed`/`dead`
+  row under that key is queued anew.
 - **Errors.** The two channels' `ThreadNotFound` and `WindowClosed`, and Instagram's
   «no sender for this channel» (`conversations.contracts.UnknownChannel`), are translated
   to the ones below (the cause chained), so a caller catches one type whatever the
@@ -244,7 +245,8 @@ class ChatDispatcher:
         row ids (Instagram splits a text over 1000 characters into several messages;
         WhatsApp queues one). The approval is checked before the channel is read;
         WhatsApp receives only `approval.user_id` (module docstring). A `request_key`
-        already queued returns those rows instead of queueing again."""
+        already queued returns those rows instead of queueing again, except a `failed`/`dead`
+        one, which is queued anew."""
         if not isinstance(approval, HumanApproval):
             raise ApprovalRequired("a reply needs a human approval")
         body = text.strip()
@@ -269,6 +271,7 @@ class ChatDispatcher:
                     approval.user_id,
                     whatsapp.TextSend(text=body),
                     request_key=request_key,
+                    requeue_failed=True,
                 )
             ]
 

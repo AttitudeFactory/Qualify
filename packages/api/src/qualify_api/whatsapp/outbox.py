@@ -124,6 +124,9 @@ BACKOFF_BASE_SECONDS: Final = 4
 PACING: Final = timedelta(seconds=6)
 # A `sending` row whose lock is older than this belongs to a dead worker.
 STALE_AFTER: Final = timedelta(minutes=10)
+# m-25407367: what `release_unsent_request_key` may free: a person's reply that will not go out.
+_RELEASABLE_KIND: Final = "reply"
+_UNSENT_STATUSES: Final = ("failed", "dead")
 DEFAULT_BATCH: Final = 50
 
 ERROR_WINDOW_CLOSED: Final = "window_closed"
@@ -279,7 +282,8 @@ class OutboxRepository(Protocol):
         0087: a `template_reply` also needs `request_key`, `template_id` and
         `template_category`. With a `request_key` the enqueue is idempotent: a second
         call with the same `(tenant_id, request_key)` writes nothing and returns the id
-        of the row already queued.
+        of the row already queued, whatever its status; only
+        `release_unsent_request_key` frees the key of a row that will never go out.
 
         0123: `attachment` records what a chat send carries (provenance, the R2 copy of
         its bytes); the sender fills its `media_id`."""
@@ -288,6 +292,12 @@ class OutboxRepository(Protocol):
     def find_by_request_key(self, *, tenant_id: UUID, request_key: str) -> UUID | None:
         """The row already queued with this idempotency key, if any (m-24945888: a
         double tap returns it before anything is prepared again)."""
+        ...
+
+    def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
+        """m-25407367: take the key off a `failed`/`dead` `reply` row, so a retry of the
+        same send queues a new one. The old row stays as history; other kinds keep
+        theirs."""
         ...
 
     def record_media_id(self, *, tenant_id: UUID, item_id: UUID, media_id: str) -> None:
@@ -576,6 +586,19 @@ class PostgresOutboxRepository:
                 select(WhatsAppOutboxItem.id).where(WhatsAppOutboxItem.request_key == request_key)
             )
 
+    def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
+        require_acting_member(tenant_id)
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                update(WhatsAppOutboxItem)
+                .where(
+                    WhatsAppOutboxItem.request_key == request_key,
+                    WhatsAppOutboxItem.kind == _RELEASABLE_KIND,
+                    WhatsAppOutboxItem.status.in_(_UNSENT_STATUSES),
+                )
+                .values(request_key=None)
+            )
+
     def record_media_id(self, *, tenant_id: UUID, item_id: UUID, media_id: str) -> None:
         with tenant_session(tenant_id) as session:
             session.execute(_RECORD_MEDIA_ID, {"item_id": item_id, "media_id": media_id})
@@ -862,6 +885,17 @@ class MemoryOutboxRepository:
             if row.tenant_id == tenant_id and row.request_key == request_key:
                 return row.id
         return None
+
+    def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
+        require_acting_member(tenant_id)
+        for row in self.rows.values():
+            if (
+                row.tenant_id == tenant_id
+                and row.request_key == request_key
+                and row.kind == _RELEASABLE_KIND
+                and row.status in _UNSENT_STATUSES
+            ):
+                row.request_key = None
 
     def record_media_id(self, *, tenant_id: UUID, item_id: UUID, media_id: str) -> None:
         row = self._sending(tenant_id, item_id)

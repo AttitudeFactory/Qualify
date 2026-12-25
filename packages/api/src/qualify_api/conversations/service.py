@@ -336,7 +336,8 @@ class ConversationService:
         before anything is written.
 
         A `request_key` already queued returns that row instead (m-25407367); the same
-        goes for `reply_media`, `reply_buttons` and `reply_text`."""
+        goes for `reply_media`, `reply_buttons` and `reply_text`. A `failed`/`dead` row does not
+        count: a new one is queued."""
         if not isinstance(approval, HumanApproval):
             # Reached only by a caller that bypassed the type: `enqueue` repeats the check.
             from qualify_api.conversations.outbox import ApprovalRequired  # noqa: PLC0415

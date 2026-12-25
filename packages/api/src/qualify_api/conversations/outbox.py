@@ -34,7 +34,8 @@ only writer of the queue; the callback writes only its own table.
 
 `enqueue(..., request_key=)` (m-25407367, 0216) makes it idempotent: a second call with
 the same `(tenant_id, request_key)` writes nothing, runs no `on_enqueued` and returns the
-id of the row already queued.
+id of the row already queued. A `failed`/`dead` row will never go out, so it first gives
+up its key (it stays as history) and the call queues a new row.
 
 No user text in logs: ids, statuses and codes only.
 """
@@ -294,6 +295,15 @@ _ENQUEUE = text(
     """
 )
 
+# m-25407367: a row that will never go out frees its key, so the retry queues anew.
+_RELEASE_UNSENT_KEY = text(
+    """
+    UPDATE conversation_outbox
+       SET request_key = NULL
+     WHERE request_key = :request_key AND status IN ('failed', 'dead')
+    """
+)
+
 # RLS bounds the read to the business's own rows.
 _BY_REQUEST_KEY = text("SELECT id FROM conversation_outbox WHERE request_key = :request_key")
 
@@ -419,6 +429,8 @@ class PostgresConversationOutboxRepository:
         item_id = uuid4()
         try:
             with tenant_session(tenant_id) as session:
+                if request_key is not None:
+                    session.execute(_RELEASE_UNSENT_KEY, {"request_key": request_key})
                 inserted = session.execute(
                     _ENQUEUE,
                     {
@@ -690,6 +702,9 @@ class MemoryConversationOutboxRepository:
         if request_key is not None:
             for existing in self.rows.values():
                 if existing.tenant_id == tenant_id and existing.request_key == request_key:
+                    if existing.status in ("failed", "dead"):
+                        existing.request_key = None
+                        break
                     return existing.id
         if private_reply is not None and any(
             r.kind == KIND_PRIVATE_REPLY

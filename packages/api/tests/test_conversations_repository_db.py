@@ -609,10 +609,10 @@ def test_rows_without_a_request_key_are_not_constrained(seeded) -> None:
         _enqueue_keyed(outbox, seeded, tid, "   ")
 
 
-def test_the_same_request_key_in_two_tenants_is_two_rows_apart(seeded) -> None:
-    repo = PostgresConversationRepository()
-    outbox = PostgresConversationOutboxRepository()
-    tid = _thread_with_inbound(repo, seeded)
+def _other_tenant_thread(
+    repo: PostgresConversationRepository, seeded: dict[str, UUID]
+) -> tuple[UUID, UUID]:
+    """An Instagram chat of the other tenant: (thread id, connection id)."""
     with admin_session() as session:
         app_id = PlatformApp(app_id=f"app-{uuid4()}", secret_ref="ref", api_version="v21.0")
         session.add(app_id)
@@ -641,6 +641,14 @@ def test_the_same_request_key_in_two_tenants_is_two_rows_apart(seeded) -> None:
         channel=CHANNEL_DM,
         counterpart_external_id=_counterpart(),
     ).thread_id
+    return other_tid, other_connection
+
+
+def test_the_same_request_key_in_two_tenants_is_two_rows_apart(seeded) -> None:
+    repo = PostgresConversationRepository()
+    outbox = PostgresConversationOutboxRepository()
+    tid = _thread_with_inbound(repo, seeded)
+    other_tid, other_connection = _other_tenant_thread(repo, seeded)
     key = str(uuid4())
 
     mine = _enqueue_keyed(outbox, seeded, tid, key)
@@ -656,6 +664,61 @@ def test_the_same_request_key_in_two_tenants_is_two_rows_apart(seeded) -> None:
             text("SELECT id FROM conversation_outbox WHERE request_key = :k"), {"k": key}
         ).scalars()
         assert list(seen) == [mine]
+
+
+def _set_status(item_id: UUID, status: str) -> None:
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE conversation_outbox SET status = :s WHERE id = :id"),
+            {"s": status, "id": item_id},
+        )
+
+
+@pytest.mark.parametrize("status", ["failed", "dead"])
+def test_a_replayed_key_of_an_unsent_row_queues_a_new_one(seeded, status: str) -> None:
+    repo = PostgresConversationRepository()
+    outbox = PostgresConversationOutboxRepository()
+    tid = _thread_with_inbound(repo, seeded)
+    key, ran = str(uuid4()), []
+    first = _enqueue_keyed(outbox, seeded, tid, key, ran=ran)
+    _set_status(first, status)
+
+    again = _enqueue_keyed(outbox, seeded, tid, key, ran=ran)
+
+    assert again != first and ran == [first, again]
+    rows = {r.id: r.status for r in outbox.list_for_thread(tenant_id=TENANT, thread_id=tid)}
+    assert rows == {first: status, again: "pending"}
+    assert _enqueue_keyed(outbox, seeded, tid, key) == again
+
+
+@pytest.mark.parametrize("status", ["pending", "sending", "sent"])
+def test_a_replayed_key_of_a_live_row_returns_it(seeded, status: str) -> None:
+    repo = PostgresConversationRepository()
+    outbox = PostgresConversationOutboxRepository()
+    tid = _thread_with_inbound(repo, seeded)
+    key = str(uuid4())
+    first = _enqueue_keyed(outbox, seeded, tid, key)
+    _set_status(first, status)
+
+    assert _enqueue_keyed(outbox, seeded, tid, key) == first
+
+
+def test_another_tenant_cannot_release_a_request_key(seeded) -> None:
+    repo = PostgresConversationRepository()
+    outbox = PostgresConversationOutboxRepository()
+    tid = _thread_with_inbound(repo, seeded)
+    key = str(uuid4())
+    first = _enqueue_keyed(outbox, seeded, tid, key)
+    _set_status(first, "failed")
+
+    other_tid, other_connection = _other_tenant_thread(repo, seeded)
+    _enqueue_keyed(outbox, seeded, other_tid, key, tenant_id=OTHER, connection_id=other_connection)
+
+    with tenant_session(TENANT) as session:
+        kept = session.execute(
+            text("SELECT request_key FROM conversation_outbox WHERE id = :id"), {"id": first}
+        ).scalar_one()
+    assert kept == key
 
 
 # --- second pass: the counterpart's profile and the drafts table ------------------------------

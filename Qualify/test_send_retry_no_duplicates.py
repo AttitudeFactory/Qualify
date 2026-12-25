@@ -281,3 +281,143 @@ async def test_editing_the_text_after_a_refusal_does_not_queue_the_attachment_ag
     await _ig_send(state)
     assert _ig_rows(world) == ["image", "Mira esta foto"]
     assert state.attachment.object_key == ""
+
+
+# --- a stored row that will never go out -------------------------------------------------
+
+
+def _statuses(outbox: Any) -> list[str]:
+    return [r.status for r in sorted(outbox.rows.values(), key=lambda r: r.seq)]
+
+
+@pytest.mark.parametrize("status", ["failed", "dead"])
+@pytest.mark.parametrize("buttons", [False, True])
+async def test_a_whatsapp_retry_after_its_row_failed_queues_a_new_one(
+    monkeypatch: pytest.MonkeyPatch,
+    wa: tuple[WaWorld, WhatsAppChatsState],
+    status: str,
+    buttons: bool,
+) -> None:
+    world, state = wa
+    _fail_after_storing(monkeypatch, world.outbox)
+    if buttons:
+        state.compose_mode, state.button_1 = COMPOSE_BUTTONS, "Domicilio"
+    state.draft_text = "¿Cómo lo quieres?"
+    await _wa_send(state)
+    next(iter(world.outbox.rows.values())).status = status
+    await _wa_send(state)
+    assert _statuses(world.outbox) == [status, "pending"]
+    assert state.draft_text == ""
+
+
+@pytest.mark.parametrize("status", ["failed", "dead"])
+async def test_an_instagram_retry_after_its_row_failed_queues_a_new_one(
+    monkeypatch: pytest.MonkeyPatch, ig: tuple[World, ConversationsState, UUID], status: str
+) -> None:
+    world, state, _thread = ig
+    _fail_after_storing(monkeypatch, world.outbox)
+    state.draft_text = "Ya va en camino"
+    await _ig_send(state)
+    next(iter(world.outbox.rows.values())).status = status
+    await _ig_send(state)
+    assert _statuses(world.outbox) == [status, "pending"]
+    assert state.draft_text == ""
+
+
+async def test_a_long_instagram_text_requeues_only_the_failed_part(
+    monkeypatch: pytest.MonkeyPatch, ig: tuple[World, ConversationsState, UUID]
+) -> None:
+    world, state, _thread = ig
+    _fail_after_storing(monkeypatch, world.outbox, call=3)
+    state.draft_text = LONG_TEXT
+    await _ig_send(state)
+    min(world.outbox.rows.values(), key=lambda r: r.seq).status = "failed"
+    await _ig_send(state)
+    assert _ig_rows(world) == ["a" * 900, "b" * 900, "c" * 900, "a" * 900]
+    assert _statuses(world.outbox) == ["failed", "pending", "pending", "pending"]
+
+
+# --- whitespace is not a new intent ------------------------------------------------------
+
+
+@pytest.mark.parametrize("buttons", [False, True])
+async def test_trailing_whitespace_after_an_error_keeps_the_whatsapp_key(
+    monkeypatch: pytest.MonkeyPatch, wa: tuple[WaWorld, WhatsAppChatsState], buttons: bool
+) -> None:
+    world, state = wa
+    _fail_after_storing(monkeypatch, world.outbox)
+    if buttons:
+        state.compose_mode, state.button_1 = COMPOSE_BUTTONS, "Domicilio"
+    state.draft_text = "Son 20"
+    await _wa_send(state)
+    state.draft_text = "Son 20 \n"
+    if buttons:
+        state.button_1 = "Domicilio "
+    await _wa_send(state)
+    assert len(world.outbox.rows) == 1
+
+
+# --- a chat switched while its send is in flight -----------------------------------------
+
+
+def _during_enqueue(
+    monkeypatch: pytest.MonkeyPatch, outbox: Any, action: Callable[[], None]
+) -> None:
+    """Run `action` once, while the first `enqueue` is still in flight."""
+    real: Callable[..., UUID] = outbox.enqueue
+    seen = {"done": False}
+
+    def enqueue(**kwargs: Any) -> UUID:
+        if not seen["done"]:
+            seen["done"] = True
+            action()
+        return real(**kwargs)
+
+    monkeypatch.setattr(outbox, "enqueue", enqueue)
+
+
+async def test_a_whatsapp_chat_switched_mid_send_keeps_its_own_draft_and_key(
+    monkeypatch: pytest.MonkeyPatch, wa: tuple[WaWorld, WhatsAppChatsState]
+) -> None:
+    world, state = wa
+    other = str(world.thread(inbound_ago=timedelta(hours=2)))
+
+    def switch() -> None:
+        state._reset_conversation()
+        state.open_thread_id = other
+        state.thread_row = dataclasses.replace(WA_EMPTY_THREAD, thread_id=other, window_open=True)
+        state.draft_text = "Hola"
+        state._send_key = "new-chat-key"
+
+    _during_enqueue(monkeypatch, world.outbox, switch)
+    state.draft_text = "Hola"
+    await _wa_send(state)
+    assert state.draft_text == "Hola" and state._send_key == "new-chat-key"
+    await _wa_send(state)
+    rows = list(world.outbox.rows.values())
+    assert len({r.thread_id for r in rows}) == 2
+    assert len({r.request_key for r in rows}) == 2
+
+
+async def test_an_instagram_chat_switched_mid_send_keeps_its_own_draft_and_key(
+    monkeypatch: pytest.MonkeyPatch, ig: tuple[World, ConversationsState, UUID]
+) -> None:
+    world, state, _thread = ig
+    second = str(world.inbound(counterpart="igsid-bob"))
+    other = dataclasses.replace(state.rows[0], thread_id=second)
+
+    def switch() -> None:
+        state._reset_conversation()
+        state.rows = [*state.rows, other]
+        state.open_thread_id = second
+        state.draft_text = "Hola"
+        state._send_key = "new-chat-key"
+
+    _during_enqueue(monkeypatch, world.outbox, switch)
+    state.draft_text = "Hola"
+    await _ig_send(state)
+    assert state.draft_text == "Hola" and state._send_key == "new-chat-key"
+    await _ig_send(state)
+    rows = list(world.outbox.rows.values())
+    assert len({r.thread_id for r in rows}) == 2
+    assert len({r.request_key for r in rows}) == 2

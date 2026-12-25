@@ -1388,8 +1388,8 @@ class WhatsAppChatsState(rx.State):
             text = self.draft_text
             titles = [self.button_1, self.button_2, self.button_3]
             # m-25407367: the same content in the same chat is the same intent.
-            sent_titles = titles if mode == COMPOSE_BUTTONS else []
-            content = repr((self.open_thread_id, mode, text, sent_titles))
+            sent_titles = [t.strip() for t in titles] if mode == COMPOSE_BUTTONS else []
+            content = repr((self.open_thread_id, mode, text.strip(), sent_titles))
             if not self._send_key or content != self._send_content:
                 self._send_key, self._send_content = str(uuid4()), content
             key = self._send_key
