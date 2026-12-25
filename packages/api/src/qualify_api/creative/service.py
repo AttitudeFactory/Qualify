@@ -1653,7 +1653,13 @@ class PostgresContentRepository:
         with tenant_session(tenant_id) as session:
             from qualify_api.creative.versions import snapshot_current
 
-            draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+            draft = session.get(
+                orm.ContentDraft,
+                draft_id,
+                # NO KEY when it fails: a Clip that fails locks its children next
+                # (`_give_back_undelivered`), and a settling child references its Clip
+                with_for_update={"key_share": True} if new_status == FAILED else True,
+            )
             if draft is None:
                 raise UnknownDraft(str(draft_id))
             if _purged_meanwhile(session, draft):
@@ -1850,6 +1856,8 @@ class PostgresContentRepository:
                 draft.status = new_status
                 draft.failure_reason = failure_reason
                 draft.failure_detail = failure_detail
+                if new_status == FAILED or kept:
+                    _give_back_undelivered(session, draft)
             if draft.try_key is not None:
                 from qualify_api.creative.part_extend import release_next_try_extend
 
@@ -1884,11 +1892,18 @@ class PostgresContentRepository:
         failure_reason: str | None,
     ) -> None:
         with tenant_session(tenant_id) as session:
-            draft = session.get(orm.ContentDraft, draft_id)
+            draft = session.get(
+                orm.ContentDraft,
+                draft_id,
+                # locked when it fails: the revision given back is the one that failed
+                with_for_update={"key_share": True} if new_status == FAILED else None,
+            )
             if draft is None:
                 raise UnknownDraft(str(draft_id))
             draft.status = new_status
             draft.failure_reason = failure_reason
+            if new_status == FAILED:
+                _give_back_undelivered(session, draft)
             if new_status == FAILED and draft.try_key is not None:
                 from qualify_api.creative.part_extend import release_next_try_extend
 
@@ -2199,6 +2214,8 @@ class PostgresContentRepository:
             # a new dict, so the JSONB column is seen as changed
             params["draft"] = {**dict(params.get("draft") or {}), **changes}
             row.params = params
+            if changes.get("status") == DRAFT_FAILED:
+                _give_back_final(session, row)
 
     def final_schedule_context(
         self, *, tenant_id: UUID, draft_id: UUID
@@ -2244,6 +2261,7 @@ class PostgresContentRepository:
             params = dict(row.params or {})
             params["draft"] = {**block, "status": DRAFT_FAILED, "error": error}
             row.params = params
+            _give_back_final(session, row)
 
     @pipeline_assembly
     def settle_final(
@@ -2358,6 +2376,7 @@ class PostgresContentRepository:
                     "error": error,
                 }
                 row.params = _with_usage_due(params, due_after)
+                _give_back_final(session, row)
                 return
             row.media_url = media.media_url
             row.object_key = media.object_key
@@ -2410,6 +2429,52 @@ class PostgresContentRepository:
                     )
                 )
                 draft.preview_key = preview_of(rows)  # type: ignore[arg-type]
+
+
+def _give_back_undelivered(session: Any, draft: orm.ContentDraft) -> None:
+    """CREAR-5: a generation that ends without a new version — the draft `failed`, or the
+    previous version kept — gives its creations back in the SAME transaction that writes
+    that outcome, so neither an error nor a process that dies can leave it failed and
+    charged. If this raises, the outcome rolls back too: the draft stays `drafting` and the
+    next pass (or the reaper) settles both. Only this revision's row, and only while it is
+    `charged`: a second call turns nothing, a delivered revision is never touched.
+
+    m-25142725, m-25389799: a failed Clip also gives back the vistas previas of its
+    children, only for what the owner never got. m-25205601 (D7): never for a failed try."""
+    from qualify_api.creative.creations import (  # noqa: PLC0415
+        refund_clip_previews_in_session,
+        refund_in_session,
+    )
+
+    session.flush()
+    reason = draft.failure_reason
+    refund_in_session(session, ((draft.id, draft.revision),), reason or "kept_previous_version")
+    if draft.status == FAILED and draft.parent_draft_id is None and draft.try_key is None:
+        refund_clip_previews_in_session(session, draft.id, reason or "clip_failed", ai_parts=True)
+
+
+def _give_back_final(session: Any, asset: orm.ImageAsset) -> None:
+    """CREAR-5 v2 (D9): a 1080p final marked failed gives its video back in the SAME
+    transaction that marks it (as `_give_back_undelivered`). VE-10b: on the charge that
+    paid it (`charge_revision`), else the draft's revision. Idempotent per video."""
+    from qualify_api.creative.creations import refund_final_in_session  # noqa: PLC0415
+
+    session.flush()
+    block = draft_state(asset.params) or {}
+    revision = block.get("charge_revision")
+    if not isinstance(revision, int):
+        revision = session.scalar(
+            select(orm.ContentDraft.revision).where(orm.ContentDraft.id == asset.draft_id)
+        )
+    error = str(block.get("error") or "")
+    refund_final_in_session(
+        session,
+        draft_id=asset.draft_id,
+        revision=int(revision),
+        reason=_FINAL_REFUND_REASONS.get(error, error or "final_failed"),
+        asset_ids=(asset.id,),
+        now=datetime.now(UTC),
+    )
 
 
 def _purged_meanwhile(session: Any, draft: orm.ContentDraft) -> bool:
@@ -2572,6 +2637,13 @@ TITLE_MAX = 120
 #: What a final that failed in our own code (not the vendor's) says on the screen.
 _FINAL_FAILED_TEXT = "Algo falló al generar el video final. Inténtalo de nuevo."
 _FINAL_SAVE_FAILED_TEXT = "No pudimos guardar el video final. Inténtalo de nuevo."
+#: What the ledger keeps for the texts this module writes on a failed final.
+_FINAL_REFUND_REASONS = {
+    DRAFT_EXPIRED_TEXT: "draft_expired",
+    FINAL_NOT_ORDERED_TEXT: "final_not_ordered",
+    _FINAL_FAILED_TEXT: "final_failed",
+    _FINAL_SAVE_FAILED_TEXT: "final_not_saved",
+}
 
 
 def _final_claimable(block: Mapping[str, Any], attempt: str | None) -> bool:
@@ -3463,8 +3535,12 @@ class ContentService:
 
     def _refund_if_not_delivered(self, *, tenant_id: UUID, draft_id: UUID, revision: int) -> None:
         """CREAR-5: a generation that failed — the vendor, moderation, a refusal — or a
-        regeneration that kept the previous version gives its creations back. Never a
-        reason to break the run: a refund that cannot be written is logged."""
+        regeneration that kept the previous version gives its creations back.
+
+        With the database the refund is already written with the failure
+        (`_give_back_undelivered`) and this call turns nothing: it is what the in-memory
+        repository, or a ledger that is not the database's, relies on. So an error here is
+        logged, never a reason to break the run."""
         if self._creations is None:
             return
         try:
@@ -3943,9 +4019,9 @@ class ContentService:
         stop_children: bool = False,
     ) -> None:
         """A waiting Clip fails (`generate_fail`) with the owner's words, in a transaction
-        fenced as `_replace_clip_brief` is (still `drafting`, same revision). Its
-        creations come back with the run's own refund (`_refund_if_not_delivered`); its
-        blocks were never charged, and a failed Clip's blocks owe nothing (P6).
+        fenced as `_replace_clip_brief` is (still `drafting`, same revision). Its own
+        creations come back in that same transaction; its blocks were never charged, and a
+        failed Clip's blocks owe nothing (P6).
         m-25389799: the vistas previas of its character scenes come back in the SAME
         transaction. m-25129406: `stop_children` — its children still being made fail with
         it and their jobs not sent yet are cancelled, and its AI parts' vistas previas come
@@ -4027,8 +4103,10 @@ class ContentService:
                     # parts' only when their Clip stops them
                     from qualify_api.creative.creations import (  # noqa: PLC0415
                         refund_clip_previews_in_session,
+                        refund_in_session,
                     )
 
+                    refund_in_session(session, ((draft.id, draft.revision),), reason)
                     refund_clip_previews_in_session(
                         session, draft.id, reason, ai_parts=stop_children
                     )
@@ -7383,8 +7461,10 @@ class ContentService:
         """CREAR-5 v2 (founder, 2026-10-24): a 1080p final that fails gives its video
         back — one per failed video (`asset_ids`); the creations stay charged.
         Idempotent per video in the ledger (the same final failing again gives nothing
-        more), and a retried final that then comes out is not charged again. Never a
-        reason to break the run: a refund that cannot be written is logged."""
+        more), and a retried final that then comes out is not charged again. With the
+        database the write that marks the final failed already gave it back
+        (`_give_back_final`); this is for a repository or ledger that is not the
+        database's, so an error here is logged, never a reason to break the run."""
         if self._creations is None:
             return
         try:
