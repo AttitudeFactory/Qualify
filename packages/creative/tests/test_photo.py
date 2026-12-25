@@ -18,6 +18,7 @@ from qualify_creative.photo import (
     ground_shadow,
     load_normalized,
 )
+from qualify_creative.photo.normalize import to_reference_jpeg
 
 
 def _jpeg(image: Image.Image, exif: Image.Exif | None = None) -> bytes:
@@ -156,6 +157,15 @@ class TestNormalize:
         jpeg = export_for_instagram(load_normalized(_encoded(image)))
         with Image.open(io.BytesIO(jpeg)) as out:
             assert min(out.getpixel((0, 0))) > 245
+
+    @pytest.mark.parametrize("with_icc", [False, True])
+    def test_reference_of_a_white_logo_keeps_its_contrast(self, with_icc: bool) -> None:
+        profile = ImageCms.ImageCmsProfile(ImageCms.createProfile("sRGB")).tobytes()
+        logo = _half_clear("RGBA", (0, 0, 0, 0), (255, 255, 255, 255))
+        data = _encoded(logo, icc_profile=profile if with_icc else None)
+        with Image.open(io.BytesIO(to_reference_jpeg(data))) as out:
+            low, high = out.convert("L").getextrema()
+        assert low < 10 and high > 245
 
     def test_export_resizes_and_is_deterministic(self) -> None:
         big = Image.new("RGB", (2160, 2700), "#66499A")

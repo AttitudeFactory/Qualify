@@ -58,6 +58,7 @@ def load_normalized(
     max_non_jpeg_pixels: int | None = None,
     max_aspect_ratio: float | None = None,
     decode_width: int | None = None,
+    flatten_transparency: bool = True,
 ) -> Image.Image:
     """Open any operator photo and return an upright, sRGB, RGB image.
 
@@ -69,6 +70,7 @@ def load_normalized(
       visibly duller than what the operator saw on their phone.
     - Transparency is composited onto white. Dropping the alpha channel instead exposes
       the colour hidden under it, usually black, with jagged edges.
+      `flatten_transparency=False` drops the alpha channel instead.
     """
     _ensure_heif()
     image = Image.open(io.BytesIO(data))
@@ -86,7 +88,7 @@ def load_normalized(
     image = ImageOps.exif_transpose(image)
 
     icc = image.info.get("icc_profile")  # read first: flattening drops `info`
-    if image.has_transparency_data:
+    if flatten_transparency and image.has_transparency_data:
         image = _flatten(image)
     if icc:
         try:
@@ -146,7 +148,8 @@ def to_reference_jpeg(
     upright and sRGB (`load_normalized`), at most `max_side` px on its long side, q90.
     With `aspect` it is first cover-cropped to those proportions (`crop_to_aspect`) —
     still one decode and one JPEG encode."""
-    image = load_normalized(data)
+    # Logos and brand images pass through here too: a white logo would vanish on white.
+    image = load_normalized(data, flatten_transparency=False)
     if aspect is not None:
         image = crop_to_aspect(image, aspect)
     image.thumbnail((max_side, max_side), Image.LANCZOS)
