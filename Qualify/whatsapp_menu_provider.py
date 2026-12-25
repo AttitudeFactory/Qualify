@@ -54,6 +54,7 @@ from qualify_api.connections.composition import degrade_connection_on_auth_error
 from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.connections.token_health import TokenHealthError
 from qualify_api.creative.brand_kit_store import BrandKitStore
+from qualify_api.menu_proposals import propose_menu_today
 from qualify_api.tenancy.models import Brand, User
 from qualify_api.whatsapp.catalog import to_catalog_items
 from qualify_api.whatsapp.client import (
@@ -85,7 +86,6 @@ from qualify_api.whatsapp.menus.import_ai import (
     propose_menu_facts,
 )
 from qualify_api.whatsapp.menus.propose_ai import MenuProposal
-from qualify_api.whatsapp.menus.propose_limit import propose_menu_today
 from qualify_api.whatsapp.menus.schema import MenuDefinition, normalize_keyword
 from qualify_api.whatsapp.menus.starter import (
     PAYMENT_ANSWER_NODE_ID,

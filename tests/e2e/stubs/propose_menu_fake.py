@@ -59,5 +59,5 @@ class _Claude:
 def install() -> None:
     from qualify_api.whatsapp.menus import propose_ai
 
-    # Before `propose_limit` is imported: it takes this name as its default.
-    propose_ai._client = lambda _key: _Claude()
+    # Before `menu_proposals` is imported: it takes this name as its default.
+    propose_ai.claude_client = lambda _key: _Claude()

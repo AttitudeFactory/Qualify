@@ -19,13 +19,13 @@ from sqlalchemy import delete, select, text
 
 from qualify_api import claude_tools
 from qualify_api.consumption.models import ConsumptionLedger
-from qualify_api.whatsapp.menus.import_ai import ImportSource, ImportUnavailable, SourceUnsupported
-from qualify_api.whatsapp.menus.propose_ai import FEATURE, TOOL_NAME
-from qualify_api.whatsapp.menus.propose_limit import (
+from qualify_api.menu_proposals import (
     MAX_PROPOSALS_PER_DAY,
     ProposalLimitReached,
     propose_menu_today,
 )
+from qualify_api.whatsapp.menus.import_ai import ImportSource, ImportUnavailable, SourceUnsupported
+from qualify_api.whatsapp.menus.propose_ai import FEATURE, TOOL_NAME
 from qualify_api.whatsapp.menus.starter import StarterFacts
 
 pytestmark = pytest.mark.db

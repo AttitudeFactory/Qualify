@@ -14,6 +14,7 @@ from uuid import uuid4
 
 import pytest
 from qualify_api.claude_tools import Attribution
+from qualify_api.menu_proposals import LIMIT_TEXT, ProposalLimitReached
 from qualify_api.whatsapp.menus.import_ai import (
     FetchedPage,
     ImportSource,
@@ -27,7 +28,6 @@ from qualify_api.whatsapp.menus.propose_ai import (
     ProposalWarning,
     propose_menu,
 )
-from qualify_api.whatsapp.menus.propose_limit import LIMIT_TEXT, ProposalLimitReached
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.menus.starter import StarterFacts, build_starter_menu
 from sqlalchemy.exc import OperationalError

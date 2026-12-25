@@ -747,7 +747,7 @@ def test_one_retry_then_unavailable_without_model_text() -> None:
 
 
 def test_the_sdk_does_not_retry_behind_the_budget() -> None:
-    assert propose_ai._client("k").max_retries == 0
+    assert propose_ai.claude_client("k").max_retries == 0
 
 
 def test_the_budget_pays_two_worst_turns_of_the_largest_input() -> None:
@@ -779,7 +779,7 @@ def test_no_db_door_and_no_content_in_the_log(caplog: pytest.LogCaptureFixture) 
 def test_a_refused_connection_of_the_real_client_is_not_billed() -> None:
     import anthropic
 
-    from qualify_api.whatsapp.menus.propose_limit import _not_billed
+    from qualify_api.menu_proposals import _not_billed
 
     client = anthropic.Anthropic(api_key="x", base_url="http://127.0.0.1:9", max_retries=0)
     with pytest.raises(anthropic.APIConnectionError) as refused:

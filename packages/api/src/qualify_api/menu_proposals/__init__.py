@@ -1,4 +1,6 @@
-"""The daily limit of `propose_ai.propose_menu`, the one way a screen may call it.
+"""The daily limit of `whatsapp.menus.propose_ai.propose_menu`, the one way a screen may
+call it. Its own module: it joins `consumption` and `whatsapp`, and `consumption` already
+leads to `whatsapp` (`test_module_cycles`).
 
 What counts is each proposal sent to Claude, on the consumption ledger itself:
 `consumption.reserve` writes its row (US$0) under a per-business lock right BEFORE the first
@@ -33,14 +35,14 @@ from qualify_api.whatsapp.menus.propose_ai import (
     FEATURE,
     PROMPT_VERSION,
     MenuProposal,
-    _client,
+    claude_client,
     propose_menu,
 )
 from qualify_api.whatsapp.menus.starter import StarterFacts
 
 logger = logging.getLogger(__name__)
 
-#: Proposals per business and day. Awaiting the founder's approval of the number.
+#: Proposals per business and day. Decided by Raul on 2026-12-25.
 MAX_PROPOSALS_PER_DAY: Final = 5
 LIMIT_TEXT: Final = (
     f"Hoy ya usaste tus {MAX_PROPOSALS_PER_DAY} intentos de armar el menú; los cancelados también "
@@ -153,7 +155,7 @@ def propose_menu_today(
     tenant_id: UUID,
     brand_id: UUID | None,
     source: ImportSource | None = None,
-    client_factory: ClientFactory = _client,
+    client_factory: ClientFactory = claude_client,
     fetch: Fetch = default_fetch,
 ) -> MenuProposal:
     """`propose_menu` within the business's daily limit; its errors, plus

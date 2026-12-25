@@ -766,7 +766,7 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
 # --- The entry point ----------------------------------------------------------------------
 
 
-def _client(api_key: str) -> Any:
+def claude_client(api_key: str) -> Any:
     """No SDK retries: `PROPOSE_BUDGET_USD` counts the calls it knows about."""
     return default_client(api_key).with_options(max_retries=0)
 
@@ -778,7 +778,7 @@ def propose_menu(
     facts: StarterFacts,
     attribution: Attribution,
     source: ImportSource | None = None,
-    client_factory: ClientFactory = _client,
+    client_factory: ClientFactory = claude_client,
     fetch: Fetch = default_fetch,
 ) -> MenuProposal:
     """A whole menu and its order form proposed from the owner's words and/or one source.

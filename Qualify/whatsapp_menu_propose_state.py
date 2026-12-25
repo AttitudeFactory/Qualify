@@ -16,10 +16,10 @@ from uuid import UUID
 
 import reflex as rx
 from pydantic import ValidationError
+from qualify_api.menu_proposals import ProposalLimitReached
 from qualify_api.whatsapp.menus import MenuNotFound
 from qualify_api.whatsapp.menus.import_ai import ImportSource, SourceUnsupported
 from qualify_api.whatsapp.menus.propose_ai import MAX_DESCRIPTION_CHARS, MenuProposal
-from qualify_api.whatsapp.menus.propose_limit import ProposalLimitReached
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_form_vm as form_vm

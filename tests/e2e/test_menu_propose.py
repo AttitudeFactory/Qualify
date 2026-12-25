@@ -188,8 +188,8 @@ def _seed_form(tenant_id, phone_id):  # noqa: ANN001, ANN202
 
 def _use_up_today(tenant_id) -> None:  # noqa: ANN001
     from qualify_api import consumption
+    from qualify_api.menu_proposals import MAX_PROPOSALS_PER_DAY
     from qualify_api.whatsapp.menus.propose_ai import FEATURE
-    from qualify_api.whatsapp.menus.propose_limit import MAX_PROPOSALS_PER_DAY
     from qualify_shared.db.session import tenant_session
 
     with tenant_session(tenant_id) as session:
