@@ -325,6 +325,33 @@ def test_the_rendered_row_anatomy() -> None:
     assert 'color:"white"' not in rendered
 
 
+def test_a_tapped_row_is_marked_but_is_not_the_current_one_yet() -> None:
+    """`aria-current` stays with the chat on screen; the one on its way is only busy. The
+    mark is a still tint: nothing to stop under `prefers-reduced-motion`."""
+
+    def row(is_open: rx.Var[bool], is_opening: rx.Var[bool]) -> str:
+        return str(
+            chat_row(
+                rx.Var.create(_row()),  # type: ignore[arg-type]
+                is_open=is_open,
+                is_opening=is_opening,
+                on_open=rx.console_log("open"),
+            )
+        )
+
+    is_open = rx.Var(_js_expr="onScreen", _var_type=bool)
+    is_opening = rx.Var(_js_expr="onItsWay", _var_type=bool)
+    rendered = row(is_open, is_opening)
+    assert '"aria-current":(isTrue(onScreen) ? "true" : "false")' in rendered
+    assert '"aria-busy":(isTrue(onItsWay) ? "true" : "false")' in rendered
+    assert '(pyOr(onScreen, () => (onItsWay)) ? " q-wa-row--active" : "")' in rendered
+    assert '(isTrue(onItsWay) ? " q-wa-row--opening" : "")' in rendered
+    css = _CSS.read_text()
+    rule = css[css.index(".q-wa-row--opening {") :]
+    rule = rule[: rule.index("}")]
+    assert "animation" not in rule and "transition" not in rule
+
+
 def test_enter_and_space_click_the_row_itself() -> None:
     js = ROW_KEY_HANDLER._js_expr
     assert "e.key === 'Enter'" in js and "e.key === ' '" in js

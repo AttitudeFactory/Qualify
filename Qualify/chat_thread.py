@@ -90,6 +90,22 @@ def thread_body(
     )
 
 
+def chat_opening() -> rx.Component:
+    """The right pane from the tap on a row until its chat is on screen (desktop): the
+    shape that is coming — the header, then `thread_body`'s own loading rows. Of no
+    channel yet, so without `thread_frame`'s colour."""
+    return card(
+        rx.vstack(
+            skeleton_rows(1, height="2.5rem", width="60%"),
+            skeleton_rows(4, height="3rem"),
+            spacing="4",
+            width="100%",
+        ),
+        padding="1rem",
+        width="100%",
+    )
+
+
 def no_chat_open(text: str) -> rx.Component:
     """The right pane while no chat is open (desktop): a quiet hint, not an empty state."""
     return rx.center(

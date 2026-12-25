@@ -417,6 +417,8 @@ class ConversationsState(rx.State):
     #: other channel was open beside the list), as one Instagram chat replaces another.
     _replace_url: bool = False
     _pending_open: str = ""
+    #: The address it was asked from: arriving at another one («atrás») cancels it.
+    _pending_address: str = ""
     #: The chat opened by id (not in this account's newest), kept while it is open.
     _pinned_thread: str = ""
 
@@ -458,6 +460,11 @@ class ConversationsState(rx.State):
     @rx.var
     def list_empty(self) -> bool:
         return self.list_loaded_for != "" and len(self.rows) == 0
+
+    @rx.var
+    def opening_thread_id(self) -> str:
+        """The chat of the single list still being fetched (`inbox_tap`)."""
+        return self._pending_open
 
     @rx.var
     def has_open_thread(self) -> bool:
@@ -815,7 +822,14 @@ class ConversationsState(rx.State):
     def enter_page(self) -> rx.event.EventSpec | None:
         """The «Mensajes» tab's entry, after `AuthState.require_login`: the accounts, this
         account's read and the chat in the address (`?filtro=` is the single list's,
-        m-25017859)."""
+        m-25017859). A chat still being fetched that was asked for at another address is
+        dropped: the owner went back. Decided here, by address, and not in
+        `restore_address`: that one runs after the entry's reads and would also drop a
+        chat asked for while they ran. A chat that opens at once in that window (its row
+        already loaded) is not covered: `restore_address` still closes it."""
+        if self._pending_open and self._pending_address != str(self.router.url):
+            self._pending_open = ""
+            self._replace_url = False
         if self.accounts_loading:
             return None
         return ConversationsState.load_accounts
@@ -1053,13 +1067,17 @@ class ConversationsState(rx.State):
             self.selected_connection_id = connection_id
             self._reset_list()
             self._sync_failure_key = ""
-            self._pending_open = thread_id
+            self._ask_for(thread_id)
             return [ConversationsState.load_list]
         if thread_id in {r.thread_id for r in self.rows}:
             return self._open(thread_id)
         # Not among this account's newest chats: read that one chat by id.
-        self._pending_open = thread_id
+        self._ask_for(thread_id)
         return [ConversationsState.open_by_id]
+
+    def _ask_for(self, thread_id: str) -> None:
+        self._pending_open = thread_id
+        self._pending_address = str(self.router.url)
 
     @rx.event
     def open_pending(
@@ -1133,10 +1151,15 @@ class ConversationsState(rx.State):
             yield event
 
     def _open(self, thread_id: str) -> list[rx.event.EventSpec | rx.event.EventHandler] | None:
-        if not isinstance(thread_id, str) or thread_id == self.open_thread_id:
+        if not isinstance(thread_id, str):
+            return None
+        if thread_id == self.open_thread_id:
+            self._pending_open = ""  # the last tap wins: another one's read opens nothing
+            self._replace_url = False
             return None
         if thread_id not in {r.thread_id for r in self.rows}:
             return None  # arrived over the wire; refuse an id the list does not hold
+        self._pending_open = ""  # idem
         replace = bool(self.open_thread_id) or self._replace_url
         writer = replace_url_script if replace else push_url_script
         self._replace_url = False

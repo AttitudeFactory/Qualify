@@ -589,25 +589,24 @@ def _two_panes(fake: _Fake, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any]:
     return conv, wa
 
 
-async def test_a_whatsapp_row_records_the_scroll_then_opens_beside_the_list(
+async def test_a_whatsapp_row_keeps_the_scroll_and_opens_beside_the_list(
     fake: _Fake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """m-25029798: no navigation to `/whatsapp` — the WhatsApp chat opens in this page's
     pane, the Instagram one gives way; the scroll is the PANEL's (the page's scroll
-    container), put back once when the chat closes."""
+    container), put back once when the chat closes. One event does it all."""
     state = InboxListState()
     state._tenant_key = "tenant-a"
     await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
     row = state.rows[0]
-    spec = InboxListState.open_row.fn(state, row.thread_id)  # type: ignore[attr-defined]
-    assert "main.q-panel" in str(spec) and "scrollY" not in str(spec)
-    assert InboxListState.open_row.fn(state, str(uuid4())) is None  # type: ignore[attr-defined]
     conv, wa = _two_panes(fake, monkeypatch)
-    events = await InboxListState.open_at.fn(state, [640, 120])  # type: ignore[attr-defined]
-    assert state._scroll == [640, 120]
-    text = str(events)
-    assert "leave_for_other_chat" in text and "open_from_inbox" in text
-    assert "/whatsapp" not in text and "redirect" not in text
+    conv.open_thread_id = conv._pending_open = str(uuid4())
+    events = await InboxListState.open_row.fn(state, row.thread_id, 7, [640, 120])  # type: ignore[attr-defined]
+    assert state._scroll == [640, 120] and state.tap_ack == 7
+    # In the same update: the other chat gave way and this one is being fetched.
+    assert conv.open_thread_id == "" and conv.opening_thread_id == ""
+    assert wa.opening_thread_id == row.thread_id and wa._replace_url is True
+    assert [e.fn.__qualname__ for e in events] == ["WhatsAppChatsState.open_pending"]
     # A refresh of the list does not spend the scroll; the chat's closing does, once.
     await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
     assert state._scroll == [640, 120]
@@ -617,34 +616,82 @@ async def test_a_whatsapp_row_records_the_scroll_then_opens_beside_the_list(
     assert InboxListState.restore_scroll.fn(state) is None  # type: ignore[attr-defined]
 
 
-async def test_a_second_chat_replaces_the_first_ones_address(
+async def test_a_tap_on_a_chat_the_list_does_not_hold_is_answered_and_opens_nothing(
     fake: _Fake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The answer is what takes the browser's mark off, so an ignored tap needs it too."""
     state = InboxListState()
     state._tenant_key = "tenant-a"
     await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
     conv, wa = _two_panes(fake, monkeypatch)
-    conv.open_thread_id = str(uuid4())  # an Instagram chat is open
-    InboxListState.open_row.fn(state, state.rows[0].thread_id)  # type: ignore[attr-defined]
-    events = await InboxListState.open_at.fn(state, [0, 0])  # type: ignore[attr-defined]
-    assert "True" in str(events[-1])  # open_from_inbox(..., replace=True)
+    conv.open_thread_id = still = str(uuid4())
+    for unknown in (str(uuid4()), "", None, ["x"]):
+        state.tap_ack = 0
+        assert await InboxListState.open_row.fn(state, unknown, 9, [5, 5]) is None  # type: ignore[attr-defined]
+        assert state.tap_ack == 9 and state._scroll == []
+    assert conv.open_thread_id == still  # nothing gave way
+    assert wa.opening_thread_id == ""
+
+
+@pytest.mark.parametrize(
+    ("scroll", "kept"),
+    [
+        ([640.6, 0], [640, 0]),
+        ([-5, 12], [0, 12]),
+        ([1, 2, "x"], [1, 2]),
+        ([float("inf"), 10**30], [10_000_000, 10_000_000]),
+        ([float("nan"), 1], []),
+        (["640", "1); alert(1)"], []),
+        ([True, 1], []),
+        ([None, 1], []),
+        ([640], []),
+        ({"0": 1, "1": 2}, []),
+        ("640", []),
+        (None, []),
+    ],
+)
+async def test_a_bad_scroll_still_opens_the_chat_and_restores_nothing(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, scroll: object, kept: list[int]
+) -> None:
+    state = InboxListState()
+    state._tenant_key = "tenant-a"
+    await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
+    _conv, wa = _two_panes(fake, monkeypatch)
+    state._scroll = [9, 9]  # an earlier chat's
+    row = state.rows[0]
+    await InboxListState.open_row.fn(state, row.thread_id, 1, scroll)  # type: ignore[attr-defined]
+    assert state._scroll == kept and wa.opening_thread_id == row.thread_id
+
+
+@pytest.mark.parametrize("tap", [None, "7", True, -1, 1.5, 10**30, [7]])
+async def test_a_tap_number_that_is_not_one_is_never_stored(tap: object) -> None:
+    state = InboxListState()
+    await InboxListState.open_row.fn(state, "nobody", tap, [0, 0])  # type: ignore[attr-defined]
+    assert state.tap_ack == 0
 
 
 async def test_an_instagram_row_opens_the_thread_pane_of_this_page(
     fake: _Fake, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from .conversations_vm import EMPTY_THREAD
+    from .test_conversations_provider import _account
+
     state = InboxListState()
     state._tenant_key = "tenant-a"
     fake.rows[0] = ig_row(last_message_at=NOW)
     await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
     row = state.rows[0]
-    InboxListState.open_row.fn(state, row.thread_id)  # type: ignore[attr-defined]
-    _two_panes(fake, monkeypatch)
-    events = await InboxListState.open_at.fn(state, [0, 0])  # type: ignore[attr-defined]
-    assert events is not None
-    leave, opened = events
-    assert leave.fn.__qualname__ == "WhatsAppChatsState.leave_for_other_chat"  # gives way
-    assert opened.handler.fn.__qualname__ == "ConversationsState.open_from_inbox"
+    conv, wa = _two_panes(fake, monkeypatch)
+    conv.accounts = [_account(UUID(row.connection_id))]
+    conv.selected_connection_id = row.connection_id
+    conv.rows = [dataclasses.replace(EMPTY_THREAD, thread_id=row.thread_id)]
+    wa.open_thread_id = wa._pending_thread = str(uuid4())
+    events = await InboxListState.open_row.fn(state, row.thread_id, 3, [0, 0])  # type: ignore[attr-defined]
+    assert wa.open_thread_id == "" and wa.opening_thread_id == ""  # gives way
+    assert conv.open_thread_id == row.thread_id and conv.opening_thread_id == ""
+    address, load = events
+    assert "replaceState" in str(address)  # the WhatsApp chat's address is replaced
+    assert load.fn.__qualname__ == "ConversationsState.load_conversation"
 
 
 def test_open_from_inbox_switches_account_then_opens() -> None:
@@ -813,7 +860,9 @@ async def test_the_cards_take_the_chips_figures_with_no_read_of_their_own(fake: 
     assert {r.key: r.count for r in fake.responder.rows}["whatsapp"] == 3
 
 
-async def test_a_tick_reads_at_most_two_pages_after_five_ver_mas(fake: _Fake) -> None:
+async def test_a_tick_reads_at_most_two_pages_after_five_ver_mas(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
     fake.rows = [
         inbox_row(last_message_at=NOW - timedelta(minutes=i), counterpart_name=f"C{i}")
         for i in range(14)
@@ -834,7 +883,8 @@ async def test_a_tick_reads_at_most_two_pages_after_five_ver_mas(fake: _Fake) ->
     assert titles == [f"C{i}" for i in range(1, 12)]
     assert len(set(titles)) == len(titles) and state.next_cursor == cursor
     # A row beyond the window that went stale still opens (its chat exists).
-    assert InboxListState.open_row.fn(state, state.rows[-1].thread_id) is not None  # type: ignore[attr-defined]
+    _two_panes(fake, monkeypatch)
+    assert await InboxListState.open_row.fn(state, state.rows[-1].thread_id) is not None  # type: ignore[attr-defined]
 
 
 def test_the_sort_key_is_the_lists_order() -> None:
@@ -971,6 +1021,94 @@ async def test_an_instagram_chat_not_in_the_loaded_list_opens_by_id(
     assert conv.open_thread_id == str(old) and conv._pending_open == ""
     assert [r.thread_id for r in conv.rows] == [str(old)]
     assert ConversationsState.load_conversation in out
+
+
+def _tap_before_the_read_lands(
+    monkeypatch: pytest.MonkeyPatch, then: Any, *, on_screen: bool = False
+) -> tuple[Any, str, str]:
+    """One Instagram account with chat A (not in its loaded rows: read by id) and chat B
+    (in them, open already when `on_screen`). `then(conv, b)` is what the owner does
+    while A is being read. Returns the pane, A and B; tap A with `_tap`."""
+    from .conversations_vm import EMPTY_THREAD
+    from .test_conversations_provider import CONNECTION, World, _account
+    from .test_conversations_templates_state import _install
+
+    world = _install(monkeypatch, World())
+    a, b = str(world.inbound()), str(uuid4())
+    conv = ConversationsState()
+    conv.accounts = [_account(CONNECTION)]
+    conv.selected_connection_id = str(CONNECTION)
+    conv.rows = [dataclasses.replace(EMPTY_THREAD, thread_id=b)]
+    _inbox_at(conv, "tab=mensajes&filtro=todos")
+    if on_screen:
+        _tap(conv, b)
+        _inbox_at(conv, f"tab=mensajes&filtro=todos&cuenta={CONNECTION}&chat={b}")
+    read = world.gateway.thread_listing
+
+    def listing(*args: Any) -> Any:
+        then(conv, b)
+        return read(*args)
+
+    monkeypatch.setattr(world.gateway, "thread_listing", listing, raising=False)
+    return conv, a, b
+
+
+def _tap(conv: Any, thread: str) -> Any:
+    return ConversationsState.open_from_inbox.fn(conv, conv.selected_connection_id, thread)  # type: ignore[attr-defined]
+
+
+@pytest.mark.parametrize("on_screen", [False, True])
+@pytest.mark.parametrize("by", ["open_from_inbox", "open_conversation"])
+async def test_the_last_of_two_instagram_taps_wins_over_a_late_read(
+    monkeypatch: pytest.MonkeyPatch, by: str, on_screen: bool
+) -> None:
+    """A is read by id; B, tapped meanwhile, opens at once (or is on screen already):
+    A's read lands later and opens nothing."""
+
+    def tap_b(conv: Any, b: str) -> None:
+        if by == "open_from_inbox":
+            _tap(conv, b)
+        else:
+            ConversationsState.open_conversation.fn(conv, b)  # type: ignore[attr-defined]
+        assert conv.open_thread_id == b
+
+    conv, a, b = _tap_before_the_read_lands(monkeypatch, tap_b, on_screen=on_screen)
+    assert _tap(conv, a) == [ConversationsState.open_by_id]
+    assert await _drain(ConversationsState.open_by_id.fn(conv)) == []  # type: ignore[attr-defined]
+    assert conv.open_thread_id == b and conv.opening_thread_id == ""
+
+
+@pytest.mark.parametrize("on_screen", [False, True])
+async def test_back_cancels_an_instagram_chat_still_being_fetched(
+    monkeypatch: pytest.MonkeyPatch, on_screen: bool
+) -> None:
+    def back(conv: Any, b: str) -> None:
+        query = "tab=mensajes&filtro=todos" if on_screen else "tab=mensajes&filtro=cerrados"
+        _inbox_at(conv, query)
+        ConversationsState.enter_page.fn(conv)  # type: ignore[attr-defined]
+        assert conv.opening_thread_id == ""
+        ConversationsState.restore_address.fn(conv)  # type: ignore[attr-defined]
+
+    conv, a, _b = _tap_before_the_read_lands(monkeypatch, back, on_screen=on_screen)
+    _tap(conv, a)
+    assert await _drain(ConversationsState.open_by_id.fn(conv)) == []  # type: ignore[attr-defined]
+    assert conv.open_thread_id == "" and conv.opening_thread_id == ""
+
+
+@pytest.mark.parametrize("handler", ["enter_page", "restore_address"])
+async def test_the_pages_own_entry_never_cancels_a_tap_made_at_its_address(
+    monkeypatch: pytest.MonkeyPatch, handler: str
+) -> None:
+    """The entry's events and its reads (`load_accounts` ends in `restore_address`) can
+    land after a tap on the list they belong to: that tap still opens its chat."""
+
+    def entry_lands(conv: Any, b: str) -> None:
+        getattr(ConversationsState, handler).fn(conv)
+
+    conv, a, _b = _tap_before_the_read_lands(monkeypatch, entry_lands)
+    _tap(conv, a)
+    out = await _drain(ConversationsState.open_by_id.fn(conv))  # type: ignore[attr-defined]
+    assert conv.open_thread_id == a and ConversationsState.load_conversation in out
 
 
 async def test_a_chat_opened_by_id_survives_the_accounts_next_read(

@@ -44,6 +44,7 @@ from .responder_vm import (
     ALL_CLEAR_TITLE,
     TAB_BUYERS,
     TAB_COMMENTS,
+    TAB_HREF_PREFIX,
     TAB_LEADS,
     TAB_MESSAGES,
     TAB_SELECT_LABEL,
@@ -189,6 +190,20 @@ def _option(tab: TabVM) -> rx.Component:
     return rx.select.item(tab.label, value=tab.key)
 
 
+def _go_to_tab(tab: rx.Var) -> rx.event.EventSpec:
+    """`on_change` of the tab strip (segmented control or, on a phone, the select): the
+    browser goes to the tab's address by itself, with no round trip first. Each tab keeps
+    its own step in the history; `ResponderState.enter_page` (on_load) decides which tab
+    the address opens. A second tap before that lands adds no second step."""
+    href = rx.Var.create(TAB_HREF_PREFIX) + tab.to(str)
+    here = rx.Var(
+        _js_expr=f"((window.location.pathname + window.location.search) === {href!s})",
+        _var_type=bool,
+        _var_data=href._get_all_var_data(),
+    )
+    return rx.redirect(href, replace=here)
+
+
 def _tab_strip() -> rx.Component:
     """Each label carries its figure («Quieren comprar · 1») so what waits in another
     list shows without opening it."""
@@ -198,7 +213,7 @@ def _tab_strip() -> rx.Component:
             rx.segmented_control.root(
                 rx.foreach(R.tabs, _segment),
                 value=R.active_tab,
-                on_change=R.select_tab,
+                on_change=_go_to_tab,
                 size="3",
                 aria_label="Qué ver",
             ),
@@ -217,7 +232,7 @@ def _tab_strip() -> rx.Component:
                 rx.select.trigger(width="100%", min_height=_TARGET, aria_label="Qué ver"),
                 rx.select.content(rx.foreach(R.tabs, _option)),
                 value=R.active_tab,
-                on_change=R.select_tab,
+                on_change=_go_to_tab,
                 size="3",
             ),
             spacing="1",

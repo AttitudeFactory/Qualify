@@ -135,6 +135,33 @@ async def test_a_number_of_another_business_opens_nothing(numbers: list[UUID]) -
     assert state.open_thread_id == "" and state.thread_row.thread_id == ""
 
 
+async def test_whatever_happens_the_chat_stops_being_on_its_way(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`opening_thread_id` keeps the tapped row marked (`inbox_tap`): every way out of
+    the check takes it off — opened, not this business's, no session, session changed."""
+    tenants: list[UUID | None] = []
+
+    async def tenant(self: WhatsAppChatsState) -> UUID | None:
+        return tenants.pop(0)
+
+    monkeypatch.setattr(WhatsAppChatsState, "_tenant", tenant)
+    for connection, answers, opens in (
+        (MINE, [TENANT, TENANT], True),
+        (THEIRS, [TENANT, TENANT], False),
+        (MINE, [None], False),
+        (MINE, [TENANT, UUID(int=9)], False),
+    ):
+        state = WhatsAppChatsState()
+        _at(state, "tab=mensajes")
+        tenants[:] = answers
+        WhatsAppChatsState.open_from_inbox.fn(state, connection, THREAD)  # type: ignore[attr-defined]
+        assert state.opening_thread_id == THREAD
+        await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+        assert state.opening_thread_id == "", answers
+        assert (state.open_thread_id == THREAD) is opens, answers
+
+
 @dataclass
 class _GoneGateway:
     """The provider's `_owned`: a chat that is not this number's (another number, another

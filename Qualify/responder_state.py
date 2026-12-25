@@ -3,9 +3,10 @@
 It owns two things: which tab is open (from `?tab=`, so the URL is the truth — N5) and
 the four pending counts. Each tab's list keeps its own state (`ConversationsState`,
 `FollowupsState`, `InboxState`, `LeadsState`); entering a tab hands over to that state's
-own load. Changing tab is a navigation (`rx.redirect`, pushed to the history): Reflex
-runs `on_load` again on every location change, so «atrás» returns to the previous tab
-and a reload keeps the current one.
+own load. Changing tab is a navigation the browser makes by itself
+(`responder_page._go_to_tab`, pushed to the history): Reflex runs `on_load` again on
+every location change, so «atrás» returns to the previous tab and a reload keeps the
+current one.
 
 The old addresses (`/inbox`, `/conversations`, `/leads`) redirect here with
 `replace=True` through `redirect_legacy`, keeping their query.
@@ -34,7 +35,6 @@ from .responder_vm import (
     DEFAULT_TAB,
     TAB_BUYERS,
     TAB_COMMENTS,
-    TAB_KEYS,
     TAB_LEADS,
     TAB_MESSAGES,
     CountRowVM,
@@ -44,7 +44,6 @@ from .responder_vm import (
     legacy_tab_target,
     legacy_target,
     resolve_tab,
-    tab_href,
     tab_vms,
 )
 from .tenant import tenant_uuid
@@ -137,14 +136,6 @@ class ResponderState(rx.State):
         # …and the list's scroll saved when a chat opened is not put back on a later
         # visit (it belonged to that open chat).
         (await self.get_state(InboxListState))._scroll = []
-
-    @rx.event
-    def select_tab(self, tab: str | list[str]) -> rx.event.EventSpec | None:
-        """`on_change` of the tab strip (segmented control or, on a phone, the select).
-        A navigation, not a state flip, so the tab has its own address in the history."""
-        if not isinstance(tab, str) or tab not in TAB_KEYS or tab == self.active_tab:
-            return None
-        return rx.redirect(tab_href(tab))
 
     @rx.event
     def redirect_legacy(self) -> rx.event.EventSpec:
