@@ -78,10 +78,6 @@ ERROR_THREAD_MISSING: Final = "thread_missing"
 ERROR_CONNECTION_MISSING: Final = "connection_missing"
 ERROR_AUTH: Final = "auth_error"
 ERROR_MAX_ATTEMPTS: Final = "max_attempts"
-#: The channel did not answer in time AFTER the request went out: the message may have
-#: reached the person. Retrying blindly duplicated a photo on 2026-10-16, so the row is
-#: settled as failed with this code and the person decides (the sync shows the echo if
-#: it did go out).
 
 ConnectionReader = Callable[[UUID, UUID], SourceConnection | None]
 ConnectionDegrader = Callable[..., object]

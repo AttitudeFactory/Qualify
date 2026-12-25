@@ -39,7 +39,10 @@ TEMPLATE_ONLY_KINDS: Final = frozenset({"campaign_send", "template_reply"})
 #: A queued reply whose account was not `active` when its deadline passed (m-25407368): the
 #: error code of both outboxes (this one and `conversations.outbox`).
 ERROR_ACCOUNT_DISCONNECTED: Final = "account_disconnected"
-#: The send may have reached the customer and nobody confirmed it: never sent again.
+#: The channel did not answer in time AFTER the request went out: the message may have
+#: reached the person. Retrying blindly duplicated a photo on 2026-10-16, so the row is
+#: settled as failed with this code and the person decides (the sync shows the echo if
+#: it did go out).
 ERROR_SEND_AMBIGUOUS: Final = "send_ambiguous"
 
 # Meta error codes that mean "outside the window / re-engagement needed".

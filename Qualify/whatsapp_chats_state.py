@@ -132,6 +132,7 @@ from .whatsapp_chats_vm import (
     CONFIRM_ORDER_TOAST,
     CONFIRM_ORDER_TOAST_STOCK,
     DIRECTIONS_FAILED,
+    DISCONNECTED_LINE,
     EMPTY_DIRECTIONS,
     EMPTY_MENU,
     EMPTY_OFFER,
@@ -949,6 +950,16 @@ class WhatsAppChatsState(rx.State):
             proof_label="",  # taken or given back: no longer waiting for a person
         )
 
+    def _mark_disconnected(self, thread_id: str) -> None:
+        """A refused send says so at once: the refresh may be skipped (one in flight) or
+        fail in silence (m-25407368)."""
+        self._change_row(
+            thread_id,
+            account_ok=False,
+            window_line=DISCONNECTED_LINE,
+            window_line_tone="warn",
+        )
+
     def _set_banner(self, message: str, tone: str) -> None:
         self.banner, self.banner_tone = message, tone
 
@@ -1564,6 +1575,7 @@ class WhatsAppChatsState(rx.State):
         except (AccountDisconnected, DispatchAccountDisconnected):
             # No banner: after the refresh the notice above the box says it, once.
             async with self:
+                self._mark_disconnected(thread_id)
                 toast = self._send_refused(
                     thread_id, "", "warn", lost(reason="ese WhatsApp está desconectado.")
                 )
@@ -2917,6 +2929,7 @@ class WhatsAppChatsState(rx.State):
                     self._mark_window_closed(thread_id)
                 if disconnected:
                     self.pay_window_closed = self._pay_disconnected = True
+                    self._mark_disconnected(thread_id)
             else:
                 was_disconnected = self._pay_disconnected
                 self._reset_payment_confirm()

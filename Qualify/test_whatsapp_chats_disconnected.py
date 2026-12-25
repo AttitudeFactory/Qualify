@@ -29,6 +29,7 @@ from .whatsapp_chats_state import WhatsAppChatsState, pick_send_error
 from .whatsapp_chats_vm import (
     ACCOUNT_BLOCKED_NOTICE,
     ACCOUNT_DISCONNECTED_LABEL,
+    DISCONNECTED_LINE,
     EMPTY_THREAD,
     PAYMENT_DISCONNECTED_NOTICE,
     PAYMENT_PAID_DISCONNECTED_TOAST,
@@ -348,3 +349,30 @@ def test_instagram_header_never_invites_to_write_on_a_disconnected_account(
     state.open_thread_id = "t1"
 
     assert state.open_thread.window_line == line
+
+
+@pytest.mark.parametrize("path", ["send_message", "confirm_payment"])
+async def test_a_refusal_shows_the_notice_even_if_the_refresh_is_skipped(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    path: str,
+) -> None:
+    world, state, _first, _ = chats
+    state.payment = dataclasses.replace(state.payment, can_confirm=True)
+    state.open_payment_confirm()
+    state.draft_text = "Ya va"
+    state._refreshing = True  # a heartbeat in flight: the refresh that follows does nothing
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise AccountDisconnected()
+
+    monkeypatch.setattr(world.gateway, "send_text", refuse)
+    monkeypatch.setattr(world.gateway, "confirm_payment", refuse)
+
+    await _drain(getattr(WhatsAppChatsState, path).fn(state))
+
+    assert state.account_blocked_notice == ACCOUNT_BLOCKED_NOTICE and not state.can_compose
+    assert (state.thread_row.window_line, state.thread_row.window_line_tone) == (
+        DISCONNECTED_LINE,
+        "warn",
+    )
