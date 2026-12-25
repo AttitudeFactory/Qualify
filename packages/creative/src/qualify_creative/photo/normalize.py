@@ -40,6 +40,17 @@ class PhotoDimensionsExceeded(ValueError):
     """The photo would require more memory than the caller permits."""
 
 
+def _flatten(image: Image.Image, background: tuple[int, int, int] = (255, 255, 255)) -> Image.Image:
+    """`image`, which carries transparency, composited onto `background`: RGB, or L for a
+    grey image (white only), so that a grey ICC profile still applies to it."""
+    grey = image.mode in ("1", "L", "LA", "La")
+    mode = "LA" if grey else "RGBA"
+    source = image if image.mode == mode else image.convert(mode)
+    flat = Image.new("L" if grey else "RGB", source.size, 255 if grey else background)
+    flat.paste(source, mask=source)
+    return flat
+
+
 def load_normalized(
     data: bytes,
     *,
@@ -56,6 +67,8 @@ def load_normalized(
     - Display P3 (iPhone default color space) is converted to sRGB through the embedded
       ICC profile. Without it, reds and oranges — the colors food lives on — render
       visibly duller than what the operator saw on their phone.
+    - Transparency is composited onto white. Dropping the alpha channel instead exposes
+      the colour hidden under it, usually black, with jagged edges.
     """
     _ensure_heif()
     image = Image.open(io.BytesIO(data))
@@ -72,7 +85,9 @@ def load_normalized(
         image.draft("RGB", (round(image.width * scale), round(image.height * scale)))
     image = ImageOps.exif_transpose(image)
 
-    icc = image.info.get("icc_profile")
+    icc = image.info.get("icc_profile")  # read first: flattening drops `info`
+    if image.has_transparency_data:
+        image = _flatten(image)
     if icc:
         try:
             src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
@@ -174,9 +189,8 @@ def to_meta_jpeg(
             source.mode == "P" and "transparency" in source.info
         )
         if has_alpha:
-            rgba = source.convert("RGBA")
-            image = Image.new("RGB", rgba.size, background)
-            image.paste(rgba, mask=rgba.getchannel("A"))
+            # Through RGBA so that LA comes out in RGB over `background`, not in L.
+            image = _flatten(source.convert("RGBA"), background)
         else:
             image = source.convert("RGB")
     for quality in _META_JPEG_QUALITIES:
