@@ -750,6 +750,14 @@ piezas; 6 y 7, igual. Un nombre largo sale por la regla, no por una lista. Conta
       producto y casi todas llevan un tema propuesto por Claude, no una frase del dueño [H para este archivo]. Puede que casi ninguna idea pase por ese arreglo.
     - **Estimado:** US$0,55 a 0,73, con lo que costaron de verdad las piezas: el estilo US$0,0115 a 0,0143 (37 piezas con foto, dev) y hoy US$0,0067 a 0,010 [H el extremo alto]. El tope, US$1,20, es la pieza más cara de cada lado en esas corridas (US$0,0255 y US$0,0149), 30 veces.
     - **Ensayado sin red,** con 30 ideas inventadas y modelos de mentira, de la cotización al veredicto y con el render de verdad.
+70. **Quién lee el examen de la 69: los agentes filtran y el fundador decide** (decisión del fundador, 2026-12-24, «Que filtren agentes»). Escrita antes de abrir cualquier marca de las 50 filas, también las del lector modelo, y sin abrir la clave.
+    - **Filtran tres:** el lector modelo de la 69, que ya entregó, y dos agentes nuevos (uno opus y uno sonnet), a ciegas y sin hablarse, con la misma página de solo palabras y las mismas dos preguntas que la persona.
+    - **Prueba previa.** Los dos nuevos leen también las 53 filas del primer examen, sin saber que ya se leyeron. Si ninguno contesta «sí» a la pregunta 1 en la fila 1 (M22, la grave que solo vio el fundador), el filtro no sirve y el fundador lee las 50. Se mira antes que sus marcas de las 50.
+    - **Qué lee el fundador:** toda fila con alguna marca de alguno de los tres (en los nuevos, «sí» a cualquiera de las dos preguntas; en el lector modelo, orden impresa, advertencia rota, dato cambiado o nota privada) y 10 más sin marca, al azar con la semilla `m-25042550-filtro`, todas mezcladas. No se le dice cuál es cuál.
+    - **Control:** si contesta «sí» a la pregunta 1 en una de esas 10, el filtro deja pasar graves y lee también las que faltan.
+    - **La regla para pasar es la de la 69, sin moverla.** Las marcas de los dos agentes nuevos solo eligen filas: ni suman ni restan. Una grave del lector modelo sigue bastando para no pasar. Una fila que el fundador no lee cuenta como «no» y «no».
+    - **Qué cambia:** la condición 1 da lo mismo que leyendo todo, porque pide la marca de los dos y toda fila que marcó el lector modelo la lee el fundador. La condición 2 pierde fuerza: una grave que no vio ninguno de los tres y que no cayó entre las 10 queda sin ver. Si la hermana de una fila grave no se leyó, cuenta como sin falla, y eso va en contra del estilo cuando la grave es suya.
+    - **Se informa siempre:** cuántas filas leyó el fundador, y que esta regla se escribió después de correr el examen.
 
 ### Las ideas con etiquetas
 
