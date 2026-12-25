@@ -80,7 +80,8 @@ substantially changed code. Existing exceptions are debt: do not retrofit them, 
   up to minutes, or forever (`api/creative/queue_visibility.py` sets both Redis ones).
 - In an async route, run blocking I/O (Redis, R2, database) through `asyncio.to_thread`: one
   synchronous call stops every other request of the process (`api/http/public_media_routes.py`).
-- Do not wait for another service with a transaction open. The exception is a lock held on purpose
-  so nothing is published or paid twice (`api/planner/locks.py`): never move that call out. Write the
-  reason beside the code, set a timeout and add the case to `docs/inventario-transacciones-abiertas.md`.
+- Do not wait for another service with a transaction open. The exception is a lock or row held on
+  purpose, so that nothing is published twice (`api/planner/locks.py`) or for another reason listed in
+  `docs/inventario-transacciones-abiertas.md`: do not move those calls out. A new case writes its
+  reason beside the code, sets a timeout and is added there.
 - Protect an invariant («only X writes Y») with a static test beside the existing `test_*_sanctity.py`.

@@ -82,7 +82,7 @@ off by default; `QUALIFY_CALENDAR_WORKER=embedded` makes the local app publish f
   is paid, slow or must finish is a row in a Postgres queue with a worker.
 - **Backend-only vars** (leading underscore) for what the browser must not receive.
 - **A periodic refresh assigns only what changed.** Reflex resends every assigned field, equal or
-  not: use `_set_if_changed` (`Qualify/planner_state.py`).
+  not: compare first, as `_set_if_changed` does in `Qualify/planner_state.py`.
 
 ## Layers
 

@@ -101,7 +101,7 @@ Los nueve agentes de área precargan además `durable-findings`. `product-owner`
 |---|---|---|
 | `qualify-context` | El negocio, los clientes, la app módulo por módulo, decisiones firmadas, reglas de la casa | Todos (precargada) |
 | `qualify-lead` | Enrutar a subagentes y modelos, briefs, coordinar sin implementar, entregar, estado | Hilo principal |
-| `qualify-pr` | Ticket → rama → checks → PR → merge solo con `just merge` y CI en verde; tabla de CI; presupuesto de Actions | Todos |
+| `qualify-pr` | Ticket → rama → checks → PR → merge solo con `just merge` y CI en verde; tabla de CI y presupuesto de Actions en `references/ci.md` | Todos |
 | `qualify-dev-env` | Recetas `just`, tests, trampas del venv, workers que actúan de verdad | Ingenieros |
 | `qualify-migration` | Revisiones Alembic con RLS, numeración, reversibilidad | backend, architect |
 | `qualify-copy-es` | Textos para clientes en español sin anglicismos | creative, UI, ux |

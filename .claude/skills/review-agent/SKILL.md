@@ -89,7 +89,7 @@ the author's self-review, or the user's authorization to publish or merge.
   not a crash or a silent pass); no bare/silent `except`; Windows encoding traps
   (`python -X utf8`) where files/subprocesses are involved.
 - **Queries:** no query per item of a list: filter before querying and read in one batch. A change
-  to a list or a periodic read has a test that counts its queries.
+  to the queries of a list or a periodic read has a test that counts them.
 - **Scripts and recipes** (`dev/`, `justfile`, `deploy/`): delete or stop only what they can prove is
   theirs, and refuse when in doubt; never print a DSN, password or token, errors included; an
   interruption halfway (Ctrl+C) leaves nothing broken, and a test covers it.
