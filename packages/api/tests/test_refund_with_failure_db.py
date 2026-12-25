@@ -23,6 +23,7 @@ from sqlalchemy import text
 from qualify_api.creative import clip_avatar as ca
 from qualify_api.creative import creations, dispatch
 from qualify_api.creative import models as orm
+from qualify_api.creative import service as service_module
 from qualify_api.creative.composition import DbBrandKitReader, DbVoiceProfileReader
 from qualify_api.creative.dispatch import reap_stale_drafts
 from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT
@@ -211,6 +212,24 @@ def _outcome(made_world: dict[str, Any], draft: UUID, status: str, detail: str |
         spent_usd=_PAID.cost_usd,
         failure_detail=detail,
     )
+
+
+def test_missing_base_photos_are_told_once_even_when_the_refund_breaks(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made_world = _made(monkeypatch)
+    tenant, part = made_world["tenant"], made_world["made"].part_ids[0]
+    told: list[Any] = []
+    monkeypatch.setattr(service_module, "record_base_photos", lambda *_a, **_k: ["base.jpg"])
+    monkeypatch.setattr(service_module, "alert_missing_bases", lambda *args: told.append(args))
+    broken, _ = _broken(1, creations.refund_in_session)
+    monkeypatch.setattr(creations, "refund_in_session", broken)
+
+    _outcome(made_world, part, "failed", None)
+    assert _status(tenant, part) == "drafting"
+    made_world["content"].run_generation(tenant_id=tenant, draft_id=part)
+    assert _status(tenant, part) == "failed"
+    assert told == [(tenant, part, ["base.jpg"])]
 
 
 class _Unfaithful(base.FakeCopyAdapter):

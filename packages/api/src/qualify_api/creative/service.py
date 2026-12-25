@@ -175,12 +175,15 @@ from qualify_api.creative.queue_dispatch import (
     transactional_dispatch,
 )
 from qualify_api.creative.undelivered import (
+    KEPT_NOTE_END,
     KEPT_PREVIOUS_PREFIX,
     OutcomeNotSaved,
     record_failure,
+    restore_brief_in_session,
     settle_recorded,
     settle_recorded_failure,
     settle_undelivered,
+    undone_note,
     wake_after,
     with_refund,
 )
@@ -1869,28 +1872,30 @@ class PostgresContentRepository:
                 draft.preview_key = preview_of(media)
             if draft is not None and succeeded and requires_ai_disclosure is not None:
                 draft.requires_ai_disclosure = requires_ai_disclosure
+            owed = False  # recorded, but still `drafting` and charged until it is settled
             if draft is not None and draft.status == DRAFTING:
                 if new_status == FAILED or kept:
-                    if not settle_undelivered(
+                    owed = not settle_undelivered(
                         session,
                         draft,
                         status=new_status,
                         reason=failure_reason,
                         detail=failure_detail,
-                    ):
-                        return  # recorded; still `drafting` and charged until it is settled
+                    )
                 else:
                     draft.status = new_status
                     draft.failure_reason = failure_reason
                     draft.failure_detail = failure_detail
-            if draft.try_key is not None:
+            if draft.try_key is not None and not owed:
                 from qualify_api.creative.part_extend import release_next_try_extend
 
                 # m-25205601 (D15): a try settled — the «Sigue a la anterior» try that
                 # follows it, still waiting, runs its preparation again
                 session.flush()
                 release_next_try_extend(session, draft_id)
-            if draft.parent_draft_id is not None:
+            if owed:
+                pass  # what waits for this draft is woken when it is settled (`wake_after`)
+            elif draft.parent_draft_id is not None:
                 from qualify_api.creative.parts import mark_parent_dirty
 
                 # a part settled (made or failed): its video by parts joins again
@@ -1984,22 +1989,9 @@ class PostgresContentRepository:
     ) -> bool:
         with tenant_session(tenant_id) as session:
             draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
-            if (
-                draft is None
-                or draft.revision != revision
-                or draft.status != GENERATED
-                or draft.active_version_id is None
-            ):
-                return False
-            shown = session.get(orm.PieceVersion, draft.active_version_id)
-            if shown is None or shown.revision == revision:
-                return False
-            previous = session.get(orm.ContentBrief, brief_id)  # RLS: this business's
-            if previous is None or previous.brand_id != draft.brand_id:
-                return False
-            draft.brief_id = brief_id
-            draft.failure_detail = note
-            return True
+            return draft is not None and restore_brief_in_session(
+                session, draft, revision=revision, brief_id=brief_id, note=note
+            )
 
     def update_post(
         self,
@@ -2665,17 +2657,6 @@ TITLE_MAX = 120
 #: What a final that failed in our own code (not the vendor's) says on the screen.
 _FINAL_FAILED_TEXT = "Algo falló al generar el video final. Inténtalo de nuevo."
 _FINAL_SAVE_FAILED_TEXT = "No pudimos guardar el video final. Inténtalo de nuevo."
-_KEPT_NOTE_END = ". Se mantiene la versión anterior"
-
-
-def _undone_note(kept_note: str) -> str:
-    """The note of a kept version whose change was undone too, with its same reason."""
-    reason = kept_note.split(_KEPT_NOTE_END)[0][:340]
-    return (
-        f"{reason}. Tu video y tu texto siguen como antes del cambio. Para intentarlo otra "
-        "vez, vuelve a hacer el cambio."
-    )
-
 
 #: What the ledger keeps for the texts this module writes on a failed final.
 _FINAL_REFUND_REASONS = {
@@ -3394,10 +3375,15 @@ class ContentService:
 
     # -- generation ---------------------------------------------------------
 
-    def _finish_generation(self, draft: DraftRecord, **kwargs: Any) -> None:
+    def _finish_generation(
+        self, draft: DraftRecord, *, tries: int = _SETTLE_TRIES, **kwargs: Any
+    ) -> None:
+        """`finish_generation`, tried again when nothing of it was saved. `tries=1` inside a
+        caller's unit of work: its connection is the one that broke, so only a new run can
+        write it (in the queue, the next pass)."""
         if isinstance(self._repo, PostgresContentRepository):
             kwargs["expected_revision"] = draft.revision
-        for left in range(_SETTLE_TRIES - 1, -1, -1):
+        for left in range(tries - 1, -1, -1):
             try:
                 return self._repo.finish_generation(**kwargs)
             except OutcomeNotSaved as exc:
@@ -3417,8 +3403,6 @@ class ContentService:
                 settled = settle_recorded_failure(
                     session, draft_id=draft.id, revision=draft.revision
                 )
-                if settled:
-                    self._undo_kept_rebuild(tenant_id, draft)
             if settled is None:
                 return False
             if settled:
@@ -5360,7 +5344,7 @@ class ContentService:
         `cause`: a code kept with that version, for the team."""
         reason = detail.rstrip(". ") if detail else "algo falló al generarla"
         free = " y no gastaste creaciones" if self._costs_nothing_kept(tenant_id, draft) else ""
-        note = f"{KEPT_PREVIOUS_PREFIX} {reason}{_KEPT_NOTE_END}{free}."
+        note = f"{KEPT_PREVIOUS_PREFIX} {reason}{KEPT_NOTE_END}{free}."
         if step := kept_step(cause):
             note = f"{note} {step}"
         # m-25388633: a trim, rearrangement or placed block that did not come out is undone
@@ -5372,6 +5356,7 @@ class ContentService:
         with unit:
             self._finish_generation(
                 draft,
+                tries=_SETTLE_TRIES if mark is None else 1,
                 tenant_id=tenant_id,
                 draft_id=draft.id,
                 brand_id=draft.brand_id,
@@ -5386,7 +5371,7 @@ class ContentService:
             )
             if mark is not None:
                 # only a change really undone is told as such
-                self._undo_owner_rebuild(tenant_id, draft, mark, _undone_note(note))
+                self._undo_owner_rebuild(tenant_id, draft, mark, undone_note(note))
         logger.warning("draft %s: regeneration failed, previous version kept", draft.id)
 
     def _costs_nothing_kept(self, tenant_id: UUID, draft: DraftRecord) -> bool:
@@ -5455,17 +5440,6 @@ class ContentService:
                 asset_id=trim.asset_id,
                 start_s=trim.start_s,
                 end_s=trim.end_s,
-            )
-
-    def _undo_kept_rebuild(self, tenant_id: UUID, draft: DraftRecord) -> None:
-        """What `_keep_previous_version` undoes, when its version was settled later."""
-        kept = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft.id)
-        if kept is None or kept.status != GENERATED:
-            return
-        mark = self._rebuild_to_undo(tenant_id, draft)
-        if mark is not None:
-            self._undo_owner_rebuild(
-                tenant_id, draft, mark, _undone_note(kept.failure_detail or "")
             )
 
     @staticmethod

@@ -543,24 +543,29 @@ class PostgresAiPartsStore:
         self, *, tenant_id: UUID, asset_id: UUID, start_s: float | None, end_s: float | None
     ) -> None:
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
-        from sqlalchemy import text  # noqa: PLC0415
 
-        ends = {"trim_start_s": start_s, "trim_end_s": end_s}
         with tenant_session(tenant_id) as session:
-            session.execute(
-                text("""
-                UPDATE image_assets
-                SET params = jsonb_set(
-                    params, '{part}',
-                    ((params->'part') - 'trim_start_s' - 'trim_end_s') || CAST(:ends AS jsonb)
-                )
-                WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
-            """),
-                {
-                    "a": asset_id,
-                    "ends": json.dumps({k: v for k, v in ends.items() if v is not None}),
-                },
-            )
+            restore_part_trim_in_session(session, asset_id=asset_id, start_s=start_s, end_s=end_s)
+
+
+def restore_part_trim_in_session(
+    session: Any, *, asset_id: UUID, start_s: float | None, end_s: float | None
+) -> None:
+    """`AiPartsStore.restore_part_trim` in the caller's transaction (its business's, RLS)."""
+    from sqlalchemy import text  # noqa: PLC0415
+
+    ends = {"trim_start_s": start_s, "trim_end_s": end_s}
+    session.execute(
+        text("""
+        UPDATE image_assets
+        SET params = jsonb_set(
+            params, '{part}',
+            ((params->'part') - 'trim_start_s' - 'trim_end_s') || CAST(:ends AS jsonb)
+        )
+        WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
+    """),
+        {"a": asset_id, "ends": json.dumps({k: v for k, v in ends.items() if v is not None})},
+    )
 
 
 # -- pure ----------------------------------------------------------------------------------
