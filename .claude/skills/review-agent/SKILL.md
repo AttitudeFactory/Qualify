@@ -48,6 +48,8 @@ the author's self-review, or the user's authorization to publish or merge.
 3. **Check callers and tests** for every changed signature or behavior:
    - `grep -rn "<symbol>" packages Qualify` for callers outside the diff;
    - every behavior change has a test in the diff, or a recorded reason why not;
+   - for anything renamed, moved or removed (symbol, command, rule, number), search the old name
+     in `docs/`, `README.md`, `CLAUDE.md`, `AGENTS.md` and the skills and agents: a stale text is a finding;
    - deleted/weakened assertions and skipped tests need an explicit justification;
    - a new `packages/*/tests` directory is registered in `pyproject.toml` `testpaths` or in
      the `[[tool.qualify.test-gate.excluded]]` deny-list (the gate test fails otherwise).
@@ -86,6 +88,13 @@ the author's self-review, or the user's authorization to publish or merge.
 - **Robustness:** timeouts and transport errors handled (429/5xx get the designed fallback,
   not a crash or a silent pass); no bare/silent `except`; Windows encoding traps
   (`python -X utf8`) where files/subprocesses are involved.
+- **Queries:** no query per item of a list: filter before querying and read in one batch. A change
+  to a list or a periodic read has a test that counts its queries.
+- **Scripts and recipes** (`dev/`, `justfile`, `deploy/`): delete or stop only what they can prove is
+  theirs, and refuse when in doubt; never print a DSN, password or token, errors included; an
+  interruption halfway (Ctrl+C) leaves nothing broken, and a test covers it.
+- **Performance claims** (a cache, parallelism, «faster»): before and after, measured under the same
+  conditions and counting the cost of the optimization itself, or the PR says «no medido».
 - **Style:** ruff-clean (line-length 100, `E`/`F`/`I`/`UP`), type hints on every signature.
 
 ## Report format

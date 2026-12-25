@@ -149,3 +149,16 @@ A brief that asks to look at or verify a logged-in screen names the browser harn
 - `sage-skill-evolution` and `compass-skill-synthesis` own the procedures; new procedures
   become `qualify-*` skills. Never "evolve" the protected invariants (CLAUDE.md hard rules, ownership,
   the PR/merge rule).
+
+## 6. Periodic checks
+
+What a diff can show is checked in every PR by `review-agent`. These are the ones it cannot show. Nothing
+schedules them: run one when its period has passed since its last ledger row, or when the founder
+asks, and log the row. Report the numbers; a fix is its own ticket.
+
+| Every | Check | How |
+|---|---|---|
+| Week | CI duration, against the previous row | `gh run list --workflow ci --limit 50 --json conclusion,startedAt,updatedAt`: median of the green runs |
+| Week | The copies of each role say the same | Compare the body of `.claude/agents/<role>.md` with `.agents/skills/<role>/SKILL.md` and `.opencode/agents/<role>.md`; CI does not |
+| Two weeks | Size of what every agent loads | `wc -c .claude/agents/*.md .claude/skills/*/SKILL.md CLAUDE.md`: what grew, and what repeats a preloaded skill |
+| Two weeks | External calls without a timeout or with a transaction open | New clients and calls since the last row, against `docs/inventario-transacciones-abiertas.md` |
