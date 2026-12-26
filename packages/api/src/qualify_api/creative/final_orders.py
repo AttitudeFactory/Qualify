@@ -222,13 +222,20 @@ def lock_piece(session: Session, draft_id: UUID) -> orm.ContentDraft | None:
 
 
 def release_stranded(
-    *, tenant_id: UUID, draft_id: UUID, now: datetime | None = None, expired_only: bool = False
+    *,
+    tenant_id: UUID,
+    draft_id: UUID,
+    now: datetime | None = None,
+    expired_only: bool = False,
+    give_back_only: bool = False,
 ) -> None:
     """Put back on its way each final an earlier revision ordered and nobody is making:
     paid and kept, its run is finished with that file; never sent, it is asked again on the
     charge that paid it; failed at the vendor, or its preview too old to be asked again, its
     seconds go back and the video is `failed`, which approving (or «Reintentar») then treats
-    as any other. `expired_only`: only the last of these."""
+    as any other. `expired_only`: only the last of these. `give_back_only` (m-25406905): the
+    piece's final can no longer be completed, so nothing is asked nor finished — the seconds
+    of what was never sent or failed at the vendor go back."""
     from qualify_api.creative.final_deadline import deadline_for_preview  # noqa: PLC0415
     from qualify_api.creative.final_retries import (  # noqa: PLC0415
         MAX_FINAL_ATTEMPTS,
@@ -256,6 +263,9 @@ def release_stranded(
                 _give_back(session, asset, block, order, DRAFT_EXPIRED_TEXT, moment)
             elif expired_only:
                 continue
+            elif give_back_only:
+                if state in (UNSENT, VENDOR_FAILED):
+                    _give_back(session, asset, block, order, FINAL_FAILED_TEXT, moment)
             elif state == KEPT:
                 asset.params = {
                     **dict(asset.params or {}),

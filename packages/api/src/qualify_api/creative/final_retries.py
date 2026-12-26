@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
@@ -82,6 +83,144 @@ def automatic_retry_window(block: Mapping[str, object], *, now: datetime, timezo
     return batch <= now <= close + timedelta(hours=1)
 
 
+@dataclass(frozen=True)
+class _Retry:
+    """What `retry_final_asset` would do with a failed final, decided before any write."""
+
+    action: Literal["resume", "new", "initial", "inflight", "blocked", "exhausted"]
+    previous: Mapping[str, Any] | None = None
+    phase: str = ""
+    local_retries: int = 0
+    when: datetime | None = None
+
+
+def _clip_gone(session: Session, draft: orm.ContentDraft) -> bool:
+    """A part whose Clip (or video by parts) is not approved any more: thrown out, or back
+    to the gate. Its finals are never ordered (m-25406905)."""
+    if draft.parent_draft_id is None:
+        return False
+    # read after the part's row lock, which a discard of the Clip holds until it commits
+    status = session.scalar(
+        select(orm.ContentDraft.status).where(orm.ContentDraft.id == draft.parent_draft_id)
+    )
+    return status != "approved"
+
+
+def _decide(
+    session: Session,
+    draft: orm.ContentDraft,
+    asset: orm.ImageAsset,
+    *,
+    moment: datetime,
+    automatic: bool,
+    lock: bool,
+) -> _Retry:
+    """The one rule of a retry, for a failed final of an approved piece: the retry itself
+    (`lock`) and the read of whether one can work (`retry_outlook`). Writes nothing."""
+    from qualify_api.creative.final_orders import earlier_order
+    from qualify_api.tenancy.models import Tenant
+
+    if _clip_gone(session, draft):
+        return _Retry("blocked")
+    block = dict(draft_state(asset.params) or {})
+    tenant = session.get(Tenant, draft.tenant_id)
+    timezone = tenant.timezone if tenant else "UTC"
+    if automatic and not automatic_retry_window(block, now=moment, timezone=timezone):
+        return _Retry("blocked")
+    deadline_raw = block.get("final_deadline")
+    if isinstance(deadline_raw, str) and datetime.fromisoformat(deadline_raw) <= moment:
+        return _Retry("blocked")
+    previous = (
+        session.execute(
+            text(f"""
+        SELECT * FROM creative_jobs WHERE draft_id=:draft AND revision=:revision
+          AND kind='final' AND position=:position
+        ORDER BY final_attempt DESC LIMIT 1 {"FOR UPDATE" if lock else ""}
+    """),
+            {"draft": draft.id, "revision": draft.revision, "position": asset.position},
+        )
+        .mappings()
+        .first()
+    )
+    earlier = None
+    if previous is None:
+        # m-25418467: ordered before a new text; its result or its free retry stays on
+        # the revision that ordered it, where its charge is
+        earlier = earlier_order(session, draft, asset)
+        if earlier is None:
+            return _Retry("initial")
+        previous = earlier.job
+    if previous["status"] in {"queued", "claimed", "submitted"}:
+        return _Retry("inflight")
+    checkpoint = (
+        session.execute(
+            text("""
+        SELECT phase, result, error FROM creative_pipeline_steps WHERE job_id=:job
+    """),
+            {"job": previous["id"]},
+        )
+        .mappings()
+        .first()
+    )
+    has_result = checkpoint is not None and checkpoint["result"] is not None
+    if previous["vendor_task_id"] and (has_result or previous["last_error"] == "finish_failed"):
+        # Existing paid task/result: resume local work, without changing its id.
+        local_retries = int(block.get("final_local_retries") or 0)
+        if local_retries >= MAX_FINAL_ATTEMPTS:
+            return _Retry("blocked")
+        phase = (
+            checkpoint["phase"]
+            if checkpoint is not None
+            else final_phase(asset.id, previous["final_attempt"])
+        )
+        return _Retry("resume", previous, phase, local_retries)
+    never_asked = earlier is not None and not previous["vendor_task_id"] and not earlier.doubt
+    if previous["status"] != "failed" or not (
+        never_asked or (previous["vendor_task_id"] and previous["last_error"] == "failed")
+    ):
+        return _Retry("blocked")
+    if automatic and not block.get("final_transient_failure"):
+        return _Retry("blocked")
+    attempt = int(previous["final_attempt"]) + 1
+    if attempt >= MAX_FINAL_ATTEMPTS:
+        return _Retry("exhausted")
+    when = moment + (timedelta(seconds=30 * attempt) if automatic else timedelta(0))
+    if isinstance(deadline_raw, str) and when >= datetime.fromisoformat(deadline_raw):
+        return _Retry("blocked")
+    return _Retry("new", previous, when=when)
+
+
+def retry_outlook(
+    session: Session, draft: orm.ContentDraft, asset: orm.ImageAsset, *, moment: datetime
+) -> Literal["works", "wait", "closed"]:
+    """Whether «Intentar de nuevo» can work for this video of an approved piece
+    (m-25406905): `wait` when something is still on its way for it, `closed` when no tap
+    will ever order or resume its final. The queue's path only. Reads only."""
+    from qualify_api.creative.final_orders import last_order
+
+    if (draft_state(asset.params) or {}).get("status") != "failed":
+        # `retry_final_asset` orders nothing here: only what is already under way counts
+        order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
+        live = order is not None and (
+            order.pending or order.job["status"] in ("queued", "claimed", "submitted")
+        )
+        return "wait" if live and not _clip_gone(session, draft) else "closed"
+    action = _decide(session, draft, asset, moment=moment, automatic=False, lock=False).action
+    if action == "inflight":
+        return "wait"
+    return "closed" if action in ("blocked", "exhausted") else "works"
+
+
+def closed_final_text(*, given_back: bool) -> str:
+    """What the owner of a video reads when no retry can work (the founder's words); the
+    refund is said only when it is on record."""
+    refund = " Te devolvimos sus segundos." if given_back else ""
+    return (
+        "No pudimos preparar tu video final y ya no se puede intentar otra vez."
+        f"{refund} Crea otra publicación para tenerlo."
+    )
+
+
 def retry_final_asset(
     *,
     tenant_id: UUID,
@@ -95,11 +234,10 @@ def retry_final_asset(
     A failed paid vendor task gets a NEW final attempt and a NEW preparation phase.
     A paid success whose local assembly failed reuses its result/id, never another
     POST. Ambiguous submission failures are deliberately not retried automatically.
+    A part of a Clip that is not approved any more is `blocked`.
     """
-    from qualify_api.creative.final_orders import earlier_order
     from qualify_api.creative.final_review import FINAL_FAILED_TEXT
     from qualify_api.creative.parts import lock_finals
-    from qualify_api.tenancy.models import Tenant
 
     moment = now or datetime.now(UTC)
     with tenant_session(tenant_id) as session:
@@ -116,97 +254,38 @@ def retry_final_asset(
         block = dict(draft_state(asset.params) or {})
         if block.get("status") != "failed":
             return "inflight"
-        tenant = session.get(Tenant, tenant_id)
-        timezone = tenant.timezone if tenant else "UTC"
-        if automatic and not automatic_retry_window(block, now=moment, timezone=timezone):
+        plan = _decide(session, draft, asset, moment=moment, automatic=automatic, lock=True)
+        if plan.action == "exhausted":
+            block.update(error=FINAL_FAILED_TEXT, final_retry_exhausted=True)
+            asset.params = {**dict(asset.params or {}), "draft": block}
             return "blocked"
-        deadline_raw = block.get("final_deadline")
-        if isinstance(deadline_raw, str) and datetime.fromisoformat(deadline_raw) <= moment:
-            return "blocked"
-        previous = (
-            session.execute(
-                text("""
-            SELECT * FROM creative_jobs WHERE draft_id=:draft AND revision=:revision
-              AND kind='final' AND position=:position
-            ORDER BY final_attempt DESC LIMIT 1 FOR UPDATE
-        """),
-                {"draft": draft_id, "revision": draft.revision, "position": asset.position},
-            )
-            .mappings()
-            .first()
-        )
-        earlier = None
-        if previous is None:
-            # m-25418467: ordered before a new text; its result or its free retry stays on
-            # the revision that ordered it, where its charge is
-            earlier = earlier_order(session, draft, asset)
-            if earlier is None:
-                return "initial"
-            previous = earlier.job
-        revision = previous["revision"]
-        if previous["status"] in {"queued", "claimed", "submitted"}:
-            return "inflight"
-        checkpoint = (
-            session.execute(
-                text("""
-            SELECT phase, result, error FROM creative_pipeline_steps WHERE job_id=:job
-        """),
-                {"job": previous["id"]},
-            )
-            .mappings()
-            .first()
-        )
-        has_result = checkpoint is not None and checkpoint["result"] is not None
-        if previous["vendor_task_id"] and (has_result or previous["last_error"] == "finish_failed"):
-            # Existing paid task/result: resume local work, without changing its id.
-            local_retries = int(block.get("final_local_retries") or 0)
-            if local_retries >= MAX_FINAL_ATTEMPTS:
-                return "blocked"
-            phase = (
-                checkpoint["phase"]
-                if checkpoint is not None
-                else final_phase(asset_id, previous["final_attempt"])
-            )
+        if plan.action == "resume":
             session.execute(
                 text("""
                 UPDATE creative_jobs SET status='queued', not_before=:now, finished_at=NULL,
                   last_error=NULL WHERE id=:job AND status IN ('failed','succeeded')
             """),
-                {"job": previous["id"], "now": moment},
+                {"job": plan.previous["id"], "now": moment},
             )
             session.execute(
                 text("""
                 UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
                 WHERE draft_id=:draft AND revision=:revision AND phase=:phase
             """),
-                {"draft": draft_id, "revision": revision, "phase": phase},
+                {"draft": draft_id, "revision": plan.previous["revision"], "phase": plan.phase},
             )
-            block.update(status="rendering", error=None, final_local_retries=local_retries + 1)
+            block.update(status="rendering", error=None, final_local_retries=plan.local_retries + 1)
             asset.params = {**dict(asset.params or {}), "draft": block}
             return "resumed"
-        never_asked = earlier is not None and not previous["vendor_task_id"] and not earlier.doubt
-        if previous["status"] != "failed" or not (
-            never_asked or (previous["vendor_task_id"] and previous["last_error"] == "failed")
-        ):
-            return "blocked"
-        if automatic and not block.get("final_transient_failure"):
-            return "blocked"
-        attempt = int(previous["final_attempt"]) + 1
-        if attempt >= MAX_FINAL_ATTEMPTS:
-            block.update(error=FINAL_FAILED_TEXT, final_retry_exhausted=True)
-            asset.params = {**dict(asset.params or {}), "draft": block}
-            return "blocked"
-        wait = timedelta(seconds=30 * attempt) if automatic else timedelta(0)
-        when = moment + wait
-        if isinstance(deadline_raw, str) and when >= datetime.fromisoformat(deadline_raw):
-            return "blocked"
+        if plan.action != "new":
+            return plan.action
         order_new_attempt(
             session,
             draft=draft,
             asset=asset,
-            previous=previous,
-            when=when,
-            deadline=previous["deadline"],
+            previous=plan.previous,
+            when=plan.when,
+            deadline=plan.previous["deadline"],
         )
         return "created"
 

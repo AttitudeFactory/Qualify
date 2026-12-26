@@ -424,9 +424,10 @@ class CreationsLedger(Protocol):
         ...
 
     def final_given_back(
-        self, *, tenant_id: UUID, draft_id: UUID, revision: int
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int | None
     ) -> frozenset[UUID]:
-        """The videos of this charge whose failed final already gave its share back."""
+        """The videos of this charge whose failed final already gave its share back; of
+        any of the piece's charges when `revision` is None."""
         ...
 
 
@@ -905,15 +906,15 @@ class PostgresCreationsLedger:
             )
 
     def final_given_back(
-        self, *, tenant_id: UUID, draft_id: UUID, revision: int
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int | None
     ) -> frozenset[UUID]:
+        query = select(CreationCharge.final_refunded_assets).where(
+            CreationCharge.draft_id == draft_id
+        )
+        if revision is not None:
+            query = query.where(CreationCharge.revision == revision)
         with tenant_session(tenant_id) as session:
-            given = session.scalar(
-                select(CreationCharge.final_refunded_assets).where(
-                    CreationCharge.draft_id == draft_id, CreationCharge.revision == revision
-                )
-            )
-        return frozenset(given or ())
+            return frozenset(a for given in session.scalars(query) for a in given or ())
 
 
 def refund_final_in_session(
@@ -1490,10 +1491,14 @@ class InMemoryCreationsLedger:
         return True
 
     def final_given_back(
-        self, *, tenant_id: UUID, draft_id: UUID, revision: int
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int | None
     ) -> frozenset[UUID]:
-        row = self.rows.get((draft_id, revision))
-        return frozenset(row.final_refunded_assets) if row is not None else frozenset()
+        return frozenset(
+            asset
+            for (draft, at), row in self.rows.items()
+            if draft == draft_id and revision in (None, at)
+            for asset in row.final_refunded_assets
+        )
 
 
 __all__ = [

@@ -1044,3 +1044,29 @@ def test_the_refund_is_named_only_when_every_such_part_has_it() -> None:
     view = cf.final_view(_PENDING, children, given_back=(first,))
     assert view is not None
     assert view.owner_text == _UNCERTAIN.replace(_GIVEN_BACK, "")
+
+
+_CLOSED = (
+    "No pudimos preparar la versión final de una parte de tu video y ya no se puede intentar "
+    "otra vez. Te devolvimos sus segundos. Crea otra publicación para tener tu video final."
+)
+
+
+@pytest.mark.parametrize(
+    ("kinds", "words"),
+    [
+        (("failed", "waiting"), _CLOSED),
+        (("failed", "uncertain"), _UNCERTAIN),
+        (("failed", "cancelled"), _CANCELLED),
+        (("failed", "expired"), cf.CHILD_EXPIRED_TEXT),
+    ],
+)
+def test_a_part_no_retry_can_make_ends_the_clips_final(kinds: tuple[str, ...], words: str) -> None:
+    children = {uuid4(): ({"draft": dict(_PARTS[kind])},) for kind in kinds}
+    closed = tuple(c for c, kind in zip(children, kinds, strict=True) if kind == "failed")
+    view = cf.final_view(_PENDING, children, given_back=tuple(children), closed=closed)
+    assert view is not None and view.state == "expired" and not view.can_retry
+    assert view.owner_text == words
+    if words == _CLOSED:
+        bare = cf.final_view(_PENDING, children, closed=closed)
+        assert bare is not None and bare.owner_text == _CLOSED.replace(_GIVEN_BACK, "")

@@ -1,0 +1,439 @@
+"""m-25406905 against Postgres: a failed 1080p final that no retry can make. The screen and
+`retry_final` give one answer from the job, its step and the block; nothing is ordered,
+charged or given back twice, also with two requests at once; a part of a Clip that was
+thrown out is never ordered. Real service, ledger and queue; no vendor, no file."""
+
+from __future__ import annotations
+
+import os
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import UTC, datetime, timedelta
+from threading import Barrier
+from typing import Any
+from uuid import UUID
+
+import pytest
+from qualify_creative.queue_errors import CANCELLED_TEXT, UNCERTAIN_VIDEO_TEXT
+from qualify_shared.db.session import tenant_session
+from sqlalchemy import create_engine, text
+
+from qualify_api.creative import job_queue as q
+from qualify_api.creative.failed_final_discard import (
+    FailedFinalNotDiscardable,
+    discard_failed_final,
+)
+from qualify_api.creative.final_retries import MAX_FINAL_ATTEMPTS, final_phase, retry_final_asset
+from qualify_api.creative.final_review import nightly_maintenance
+
+from .test_approve_after_kept_version_db import (
+    _approve,
+    _asset,
+    _block,
+    _edit,
+    _final_fails,
+    _jobs,
+    _piece,
+    _set_block,
+    _used,
+    _videos,
+    assemble_at_the_sources_size,
+    assembly_files,
+    no_normalize_jobs,
+)
+from .test_cancel_keeps_version_db import _rows
+from .test_clip_final_db import Dispatcher, _made, _service
+
+pytestmark = pytest.mark.db
+
+__all__ = ["assemble_at_the_sources_size", "assembly_files", "no_normalize_jobs"]
+
+World = dict[str, Any]
+
+_REFUND = "Te devolvimos sus segundos. "
+_VIDEO = (
+    "No pudimos preparar tu video final y ya no se puede intentar otra vez. "
+    "Te devolvimos sus segundos. Crea otra publicación para tenerlo."
+)
+_CLIP = (
+    "No pudimos preparar la versión final de una parte de tu video y ya no se puede "
+    "intentar otra vez. Te devolvimos sus segundos. Crea otra publicación para tener tu "
+    "video final."
+)
+
+
+def _run(tenant: UUID, sql: str, **params: Any) -> None:
+    with tenant_session(tenant) as session:
+        session.execute(text(sql), params)
+
+
+def _job(draft: UUID, **values: Any) -> None:
+    """The final's job as the worker leaves it (only its role writes these columns)."""
+    fields = ", ".join(f"{name}=:{name}" for name in values)
+    owner = create_engine(os.environ["QUALIFY_MIGRATION_DSN"])
+    with owner.begin() as conn:
+        conn.execute(
+            text(f"UPDATE creative_jobs SET {fields} WHERE draft_id=:d AND kind='final'"),
+            {"d": draft, **values},
+        )
+    owner.dispose()
+
+
+def _failed_piece(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID, UUID]:
+    """An approved video whose final the vendor failed: its seconds given back."""
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _final_fails(world, draft)
+    return world, draft, variant
+
+
+def _never_asked_piece(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID]:
+    """An approved video whose final failed before the vendor was asked."""
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _job(draft, status="failed", last_error="ValueError")
+    asset = _asset(world, draft)
+    _set_block(world, asset, status="failed", error="no salio")
+    world["content"]._refund_final_part(  # noqa: SLF001
+        world["tenant"], draft, "final_failed", (asset,)
+    )
+    return world, draft
+
+
+def _exhausted(world: World, draft: UUID) -> None:
+    _job(draft, final_attempt=MAX_FINAL_ATTEMPTS - 1)
+    _set_block(world, _asset(world, draft), final_attempt=MAX_FINAL_ATTEMPTS - 1)
+    _run(
+        world["tenant"],
+        "UPDATE creative_pipeline_runs SET phase=:p WHERE draft_id=:d AND phase=:old",
+        d=draft,
+        p=final_phase(_asset(world, draft), MAX_FINAL_ATTEMPTS - 1),
+        old=final_phase(_asset(world, draft), 0),
+    )
+
+
+def _deadline_passed(world: World, draft: UUID) -> None:
+    passed = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    _set_block(world, _asset(world, draft), final_deadline=passed)
+
+
+def _local_retries_spent(world: World, draft: UUID) -> None:
+    _job(draft, last_error="finish_failed")
+    _set_block(world, _asset(world, draft), final_local_retries=MAX_FINAL_ATTEMPTS)
+
+
+def _paid_result(world: World, draft: UUID) -> None:
+    _job(draft, last_error="finish_failed")
+
+
+def _uncertain(world: World, draft: UUID) -> None:
+    _set_block(
+        world,
+        _asset(world, draft),
+        failure_reason="submission_uncertain",
+        error=UNCERTAIN_VIDEO_TEXT,
+    )
+
+
+def _cancelled(world: World, draft: UUID) -> None:
+    _set_block(world, _asset(world, draft), failure_reason="cancelled", error=CANCELLED_TEXT)
+
+
+def _vendor_failed(world: World, draft: UUID) -> None:
+    pass
+
+
+def _screen(world: World, draft: UUID, monkeypatch: pytest.MonkeyPatch) -> Any:
+    from Qualify import creative_provider as provider
+
+    monkeypatch.setattr(provider, "production_content_service", lambda: world["content"])
+    return provider.final_video_state(world["tenant"], draft)
+
+
+def _retry(world: World, draft: UUID) -> None:
+    world["content"].retry_final(tenant_id=world["tenant"], draft_id=draft)
+
+
+def _tap(world: World, draft: UUID) -> None:
+    """A tap, or one from a screen that still showed the button: a refusal is an answer."""
+    from qualify_api.creative.service import InvalidTransition
+
+    try:
+        _retry(world, draft)
+    except InvalidTransition:
+        pass
+
+
+def _twice_at_once(action: Callable[[], None]) -> None:
+    gate = Barrier(2)
+
+    def go() -> None:
+        gate.wait(timeout=30)
+        action()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for done in [pool.submit(go), pool.submit(go)]:
+            done.result(timeout=60)
+
+
+def _money(world: World, draft: UUID) -> tuple[Any, ...]:
+    return _used(world), _videos(world, draft)
+
+
+@pytest.mark.parametrize(
+    ("state", "works"),
+    [
+        (_vendor_failed, True),
+        (_paid_result, True),
+        (_exhausted, False),
+        (_deadline_passed, False),
+        (_local_retries_spent, False),
+        (_uncertain, False),
+        (_cancelled, False),
+    ],
+)
+def test_the_screen_and_the_retry_give_the_same_answer(
+    monkeypatch: pytest.MonkeyPatch, state: Callable[[World, UUID], None], works: bool
+) -> None:
+    world, draft, _variant = _failed_piece(monkeypatch)
+    state(world, draft)
+    offered = _screen(world, draft, monkeypatch).can_retry
+    money, jobs = _money(world, draft), _jobs(world, draft)
+    _twice_at_once(lambda: _tap(world, draft))
+    asked = _block(world, draft)["status"] in ("rendering", "final_scheduled")
+    assert offered is works and asked is works
+    assert _money(world, draft) == money  # never charged again, never given back again
+    if not works:
+        assert _jobs(world, draft) == jobs
+    else:  # two taps, one order
+        assert len(_jobs(world, draft)) <= len(jobs) + 1
+
+
+@pytest.mark.parametrize("state", [_exhausted, None, _deadline_passed])
+def test_a_video_no_retry_can_make_says_why(
+    monkeypatch: pytest.MonkeyPatch, state: Callable[[World, UUID], None] | None
+) -> None:
+    if state is None:
+        world, draft = _never_asked_piece(monkeypatch)
+    else:
+        world, draft, _variant = _failed_piece(monkeypatch)
+        state(world, draft)
+    seen = _screen(world, draft, monkeypatch)
+    assert seen.note == _VIDEO and seen.tone == "warn"
+    assert seen.final_expired and not seen.can_retry and not seen.rendering
+    # the piece's own page and «Revisa el video final» say the same
+    from Qualify import creative_provider, final_review_provider
+
+    detail = creative_provider.draft_detail(world["tenant"], draft)
+    assert detail is not None and detail.video_draft == seen
+    monkeypatch.setattr(
+        final_review_provider, "production_content_service", lambda: world["content"]
+    )
+    monkeypatch.setattr(final_review_provider, "issue_view_path", lambda *_a: "/v")
+    panel, _manifest = final_review_provider.load_final_panel(world["tenant"], draft, world["user"])
+    assert panel.note == _VIDEO and panel.create_another and not panel.can_retry
+    # not on record (another business's rows are never read either): not said
+    _run(
+        world["tenant"],
+        "UPDATE creation_charges SET final_refunded_assets='{}', final_refunded_at=NULL "
+        "WHERE draft_id=:d",
+        d=draft,
+    )
+    assert _screen(world, draft, monkeypatch).note == _VIDEO.replace(_REFUND, "")
+
+
+def test_a_final_that_never_reached_the_vendor_is_not_asked_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft = _never_asked_piece(monkeypatch)
+    money, jobs = _money(world, draft), _jobs(world, draft)
+    _twice_at_once(lambda: _retry(world, draft))
+    assert _money(world, draft) == money and _jobs(world, draft) == jobs
+    assert _block(world, draft)["status"] == "failed"
+
+
+def test_a_gallery_with_one_final_lost_only_gives_back_the_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """One slide past its deadline, the other never sent before a new text: the tap gives
+    the second one's seconds back and asks the vendor nothing."""
+    world, draft, variant = _piece(monkeypatch, videos=2)
+    _approve(world, draft, variant)
+    first, second = (
+        row[0]
+        for row in _rows(
+            world["tenant"],
+            "SELECT id FROM image_assets WHERE draft_id=:d ORDER BY position",
+            d=draft,
+        )
+    )
+    _job(draft, status="failed", last_error="ValueError")
+    passed = (datetime.now(UTC) - timedelta(hours=1)).isoformat()
+    _set_block(world, first, status="failed", error="no salio", final_deadline=passed)
+    world["content"]._refund_final_part(  # noqa: SLF001
+        world["tenant"], draft, "final_failed", (first,)
+    )
+    _edit(world, variant)
+    # approved again by an app that did not free it yet
+    _run(world["tenant"], "UPDATE content_drafts SET status='approved' WHERE id=:d", d=draft)
+    _run(
+        world["tenant"],
+        "UPDATE creative_pipeline_runs SET prepared_version=dirty_version WHERE draft_id=:d",
+        d=draft,
+    )
+    assert _screen(world, draft, monkeypatch).can_retry
+    used, jobs = _used(world), _jobs(world, draft)
+    _retry(world, draft)
+    assert _used(world) < used and _jobs(world, draft) == jobs
+    after = _money(world, draft)
+    seen = _screen(world, draft, monkeypatch)
+    assert seen.note == _VIDEO and not seen.can_retry
+    _twice_at_once(lambda: _retry(world, draft))
+    assert _money(world, draft) == after and _jobs(world, draft) == jobs
+
+
+def test_a_button_that_stops_working_with_the_screen_open_asks_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, _variant = _failed_piece(monkeypatch)
+    assert _screen(world, draft, monkeypatch).can_retry
+    _deadline_passed(world, draft)
+    money, jobs = _money(world, draft), _jobs(world, draft)
+    _retry(world, draft)
+    assert _money(world, draft) == money and _jobs(world, draft) == jobs
+    assert _screen(world, draft, monkeypatch).note == _VIDEO
+
+
+# -- a Clip with a scene ---------------------------------------------------------------
+
+
+class Queued(Dispatcher):
+    supports_deferred_final = True
+
+
+def _failed_clip(monkeypatch: pytest.MonkeyPatch, *, asked: bool = True) -> World:
+    """An approved Clip whose scene's final failed, on the queue's path: at the vendor, or
+    (`asked=False`) before it was asked."""
+    world = _made(monkeypatch)
+    content = world["content"] = _service(Queued())
+    tenant, clip, scene = world["tenant"], world["clip"], world["scene"]
+    (variant,) = world["repo"].variants_for(tenant_id=tenant, draft_id=clip)
+    content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=world["user"])
+    with tenant_session(tenant) as session:
+        q.enqueue_job(
+            session,
+            tenant_id=tenant,
+            draft_id=scene,
+            revision=1,
+            kind=q.KIND_FINAL,
+            vendor_model=q.SEEDANCE_POOL,
+            lane=q.LANE_IMMEDIATE,
+        )
+        session.execute(
+            text(
+                "INSERT INTO creative_pipeline_runs "
+                "(tenant_id, draft_id, revision, phase, pipeline_version) "
+                "VALUES (:t, :d, 1, :p, 'test')"
+            ),
+            {"t": tenant, "d": scene, "p": final_phase(world["scene_asset"], 0)},
+        )
+    _job(
+        scene,
+        status="failed",
+        vendor_task_id="paid" if asked else None,
+        last_error="failed" if asked else "ValueError",
+    )
+    repo = world["repo"]
+    repo.set_video_draft(
+        tenant_id=tenant,
+        asset_id=world["scene_asset"],
+        changes={"status": "failed", "error": "no salio", "final_origin": "approval"},
+    )
+    content._refund_final_part(tenant, scene, "final_failed", (world["scene_asset"],))  # noqa: SLF001
+    return world
+
+
+def _clip_money(world: World) -> list[Any]:
+    return _rows(
+        world["tenant"],
+        "SELECT draft_id, revision, videos, video_seconds, final_refunded_assets "
+        "FROM creation_charges WHERE draft_id IN (:c, :s) ORDER BY draft_id, revision",
+        c=world["clip"],
+        s=world["scene"],
+    )
+
+
+@pytest.mark.parametrize("works", [True, False])
+def test_the_clips_screen_and_retry_give_the_same_answer(
+    monkeypatch: pytest.MonkeyPatch, works: bool
+) -> None:
+    world = _failed_clip(monkeypatch, asked=works)
+    content, tenant, clip = world["content"], world["tenant"], world["clip"]
+    view = content.clip_final_view(tenant_id=tenant, clip_id=clip)
+    assert view.can_retry is works
+    if not works:
+        assert view.state == "expired" and view.owner_text == _CLIP
+    money, jobs = _clip_money(world), _jobs(world, world["scene"])
+    _twice_at_once(lambda: _retry(world, clip))
+    assert _clip_money(world) == money
+    assert len(_jobs(world, world["scene"])) == len(jobs) + works
+
+
+def _discard(world: World) -> None:
+    discard_failed_final(
+        tenant_id=world["tenant"], draft_id=world["clip"], user_id=world["user"], reason="no"
+    )
+
+
+def _retry_part(world: World) -> str:
+    return retry_final_asset(
+        tenant_id=world["tenant"], draft_id=world["scene"], asset_id=world["scene_asset"]
+    )
+
+
+def test_a_part_of_a_thrown_out_clip_is_never_ordered(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = _failed_clip(monkeypatch)
+    _discard(world)
+    money, jobs = _clip_money(world), _jobs(world, world["scene"])
+    assert _retry_part(world) == "blocked"
+    # nor by the night's own retry of a temporary failure
+    now = datetime.now(UTC)
+    world["repo"].set_video_draft(
+        tenant_id=world["tenant"],
+        asset_id=world["scene_asset"],
+        changes={
+            "final_transient_failure": True,
+            "final_batch_not_before": (now - timedelta(minutes=1)).isoformat(),
+        },
+    )
+    nightly_maintenance((world["tenant"],), now=now)
+    assert _clip_money(world) == money and _jobs(world, world["scene"]) == jobs
+
+
+def test_discarding_while_retrying_leaves_one_of_the_two(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _failed_clip(monkeypatch)
+    jobs = len(_jobs(world, world["scene"]))
+    gate, outcomes = Barrier(2), {}
+
+    def discard() -> None:
+        gate.wait(timeout=30)
+        try:
+            _discard(world)
+            outcomes["discard"] = True
+        except FailedFinalNotDiscardable:
+            outcomes["discard"] = False
+
+    def retry() -> None:
+        gate.wait(timeout=30)
+        outcomes["retry"] = _retry_part(world)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for done in [pool.submit(discard), pool.submit(retry)]:
+            done.result(timeout=60)
+    ordered = len(_jobs(world, world["scene"])) - jobs
+    assert (outcomes["discard"], outcomes["retry"], ordered) in (
+        (True, "blocked", 0),
+        (False, "created", 1),
+    )

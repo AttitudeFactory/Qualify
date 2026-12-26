@@ -82,7 +82,9 @@ CLIP_FINAL_VERSION = "clip-final-v1"
 _PART_FINAL = "part_final"
 
 ChildKind = Literal["ai_part", "scene"]
-ChildFinalState = Literal["kept", "waiting", "failed", "expired", "uncertain", "cancelled"]
+ChildFinalState = Literal[
+    "kept", "waiting", "failed", "expired", "uncertain", "cancelled", "exhausted"
+]
 
 # -- what the owner reads (Spanish, `qualify-copy-es`) -------------------------------------
 
@@ -131,12 +133,17 @@ READY_TEXT = "La versión final de tu video está lista. Revísala antes de prog
 _DEAD_FINAL_WORDS: dict[ChildFinalState, str] = {
     "uncertain": ("No pudimos confirmar si la versión final de una parte de tu video se hizo."),
     "cancelled": "Se canceló la versión final de una parte de tu video.",
+    # failed, and no retry can work (`final_retries.retry_outlook`)
+    "exhausted": (
+        "No pudimos preparar la versión final de una parte de tu video "
+        "y ya no se puede intentar otra vez."
+    ),
 }
 
 
 def dead_final_text(state: ChildFinalState, *, given_back: bool) -> str:
-    """What the owner reads of a final in doubt or cancelled; the refund is said only when
-    it is on record. Terminal: no «Intentar de nuevo». Pure."""
+    """What the owner reads of a final in doubt, cancelled or that no retry can make; the
+    refund is said only when it is on record. Terminal: no «Intentar de nuevo». Pure."""
     refund = " Te devolvimos sus segundos." if given_back else ""
     return f"{_DEAD_FINAL_WORDS[state]}{refund} Crea otra publicación para tener tu video final."
 
@@ -314,9 +321,9 @@ def expired_children(videos: Mapping[UUID, Sequence[Any]]) -> tuple[UUID, ...]:
 class ClipFinalView:
     """The approved Clip's final as the screen shows it (PR 8, m-25112921): `waiting`,
     `failed` (a child's final or the assembly — «Intentar de nuevo»), `expired` (a child's
-    final can no longer be made — its draft expired, or it is in doubt or cancelled: no
-    retry), or `ready` (the owner reviews it before scheduling). `failed_children`: the
-    drafts whose final failed, or is one of those."""
+    final can no longer be made — its draft expired, it is in doubt or cancelled, or no
+    retry can work: no retry), or `ready` (the owner reviews it before scheduling).
+    `failed_children`: the drafts whose final failed, or is one of those."""
 
     state: Literal["waiting", "failed", "expired", "ready"]
     owner_text: str
@@ -330,14 +337,17 @@ def final_view(
     now: float | None = None,
     *,
     given_back: Collection[UUID] = (),
+    closed: Collection[UUID] = (),
 ) -> ClipFinalView | None:
     """`ClipFinalView` from the Clip's video block and each child's draft video params —
-    None when the Clip has no final of this path. `given_back`: the children whose finals
-    in doubt or cancelled have their seconds recorded as given back.
+    None when the Clip has no final of this path. `closed`: the children whose failed final
+    no retry can make; `given_back`: the children whose finals in doubt, cancelled or
+    closed have their seconds recorded as given back.
 
     With several cases at once: an expired part comes first (unmarked, its tap is the only
-    way its seconds go back), then a final in doubt, then a cancelled one — each of those
-    ends the Clip's final, so no retry is offered for the parts that only failed. Pure."""
+    way its seconds go back), then a final in doubt, then a cancelled one, then a closed
+    one — each of those ends the Clip's final, so no retry is offered for the parts that
+    only failed. It is the one rule of the screen's button and of `retry_final`. Pure."""
     block = dict(clip_block or {})
     if block.get("finish") != FINISH_CLIP_FINAL:
         return None
@@ -347,6 +357,10 @@ def final_view(
         child: [(p, child_final_state(p, now)) for p in params]
         for child, params in children.items()
     }
+    for child in closed:
+        states[child] = [
+            (p, "exhausted" if st == "failed" else st) for p, st in states.get(child, ())
+        ]
     expired = tuple(c for c, found in states.items() if any(st == "expired" for _, st in found))
     unsettled = any(
         st == "expired"

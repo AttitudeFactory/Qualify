@@ -18,6 +18,7 @@ import pytest
 from qualify_api.creative import clip_final as cf
 from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT, draft_state, draft_summary
 from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 
 from packages.api.tests import test_clip_ai_parts as ai
 from packages.api.tests import test_clip_final as back
@@ -971,3 +972,89 @@ async def test_a_dead_final_offers_a_new_one_and_the_watch_stops(
     state, light, _full = screen._polling(monkeypatch, str(UUID(int=44)), [video])
     events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
     assert len(light) == 1 and len(events) == 1 and state._final_polling_id == ""
+
+
+# -- a retry that cannot work, and taps from an older screen (m-25406905) -------------------
+
+
+def _spent(clip: Parts) -> tuple[Any, ...]:
+    ledger = clip.world.ledger
+    assert ledger is not None
+    return (
+        clip.used(),
+        list(clip.world.content.dispatcher.finals),
+        list(clip.world.content._clip_final_store.opened),  # noqa: SLF001
+        {key: list(row.final_refunded_assets) for key, row in ledger.rows.items()},
+    )
+
+
+def _tap_twice(clip: Parts) -> None:
+    for _ in range(2):
+        clip.world.content.retry_final(tenant_id=TENANT_ID, draft_id=clip.clip)
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        ({"status": "failed", "failure_reason": "submission_uncertain"}, {"status": "failed"}),
+        ({"status": "failed", "failure_reason": "cancelled"}, {"status": "failed"}),
+        (
+            {"status": "failed", "failure_reason": "submission_uncertain"},
+            {"status": "part_final", "part_final_key": "t/x/part.mp4"},
+        ),
+    ],
+)
+def test_a_tap_from_an_older_screen_on_a_dead_clip_asks_and_opens_nothing(
+    monkeypatch: pytest.MonkeyPatch, marks: tuple[dict[str, Any], dict[str, Any]]
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    for part, mark in zip(clip.parts, marks, strict=True):
+        clip.mark(part, **mark)
+    before = _spent(clip)
+    _tap_twice(clip)
+    assert _spent(clip) == before
+
+
+@pytest.mark.parametrize("sibling", ["submission_uncertain", "", "cancelled"])
+def test_the_tap_on_an_unmarked_expired_part_only_gives_back(
+    monkeypatch: pytest.MonkeyPatch, sibling: str
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    clip.mark(clip.parts[0], status="draft", created_at=_OLD)
+    clip.mark(clip.parts[1], status="failed", failure_reason=sibling or None)
+    used, finals, opened, _rows = _spent(clip)
+    assert clip.seen().can_retry
+    clip.world.content.retry_final(tenant_id=TENANT_ID, draft_id=clip.clip)
+    after = _spent(clip)
+    assert after[0] < used and after[1:3] == (finals, opened)
+    video = clip.seen()
+    assert video.note == cf.CHILD_EXPIRED_TEXT and not video.can_retry
+    _tap_twice(clip)
+    assert _spent(clip) == after
+
+
+def test_a_video_no_retry_can_make_shows_why_and_the_way_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    words = "No pudimos preparar tu video final y ya no se puede intentar otra vez."
+    service = SimpleNamespace(closed_final=lambda **_kw: words)
+    monkeypatch.setattr(provider, "production_content_service", lambda: service)
+    params = [{"draft": {"status": "failed"}}]
+    video = provider.closed_final_video(TENANT_ID, TENANT_ID, params, approved=True)
+    assert video is not None and video.note == words and video.tone == "warn"
+    assert video.final_expired and not video.can_retry
+    assert vm.approval_notice(video).text == words and vm.final_pending_note(video) == words
+    assert vm.final_poll_step(video) == vm.FINAL_POLL_FAILED
+    # nothing asked while there is nothing to offer: waiting, in doubt, or not approved
+    monkeypatch.setattr(provider, "production_content_service", lambda: None)
+    for block, approved in (
+        ({"status": "rendering", "rendering_at": time.time()}, True),
+        ({"status": "failed", "error": UNCERTAIN_VIDEO_TEXT}, True),
+        ({"status": "failed"}, False),
+    ):
+        seen = provider.closed_final_video(
+            TENANT_ID, TENANT_ID, [{"draft": block}], approved=approved
+        )
+        assert seen is None

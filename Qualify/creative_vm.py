@@ -1464,7 +1464,8 @@ class VideoDraftVM:
     #: by expiry when opened from Inicio's «videos vencen pronto».
     expires_at: float = 0.0
     #: An approved Clip with AI children waiting for (or failed at) its final
-    #: (`clip_final_video_vm`): `note` is the server's own words, said everywhere.
+    #: (`clip_final_video_vm`): `note` is the server's own words, said everywhere. Also any
+    #: video no retry can finish (`creative_provider.closed_final_video`).
     clip_final: bool = False
     #: «No salió: parte con IA 2.» under that failure ("" = nothing to name).
     failed_parts: str = ""
