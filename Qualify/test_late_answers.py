@@ -183,7 +183,7 @@ def _wire_review(
     async def identity(self: Any) -> Any:
         return session["tenant"], session["tenant"]
 
-    def load(tenant: Any, piece: Any, user: Any) -> Any:
+    def load(tenant: Any, piece: Any, user: Any, **_read: Any) -> Any:
         key = "a" if tenant == A else "b"
         gates.hold(key)
         if tenant == A and fail is not None:

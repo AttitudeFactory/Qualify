@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import reflex as rx
 
+from .clip_refs_vm import focus_script
+from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
 from .final_review_state import FinalReviewState as S
-from .final_review_vm import PANEL_NOTICE_ID, PANEL_RETRY_ID
+from .final_review_vm import (
+    PANEL_DISCARD_ID,
+    PANEL_NOTICE_ID,
+    PANEL_RETRY_ID,
+    PANEL_SUCCESS_ID,
+)
 from .r2_media import BACKEND_BASE
 from .ui import callout, drawer, skeleton_card, tone_badge
 from .ui import tokens as T
@@ -25,18 +32,24 @@ def final_review_panel() -> rx.Component:
             id="q-final-review-close",
         ),
         rx.cond(S.error != "", callout(S.error, "error")),
-        rx.cond(S.success != "", callout(S.success, "ok")),
+        rx.cond(
+            S.success != "",
+            rx.box(callout(S.success, "ok"), id=PANEL_SUCCESS_ID, tab_index=-1, width="100%"),
+        ),
         rx.cond(
             S.loading,
             skeleton_card(5),
             rx.vstack(
                 rx.heading(p.title, size="5", as_="h2"),
-                rx.match(
-                    p.tone,
-                    ("ok", tone_badge(p.badge, "ok")),
-                    ("error", tone_badge(p.badge, "error")),
-                    ("warn", tone_badge(p.badge, "warn")),
-                    tone_badge(p.badge, "neutral"),
+                rx.cond(
+                    p.badge != "",
+                    rx.match(
+                        p.tone,
+                        ("ok", tone_badge(p.badge, "ok")),
+                        ("error", tone_badge(p.badge, "error")),
+                        ("warn", tone_badge(p.badge, "warn")),
+                        tone_badge(p.badge, "neutral"),
+                    ),
                 ),
                 # one announced region: the notice and which part did not come out
                 rx.box(
@@ -117,6 +130,30 @@ def final_review_panel() -> rx.Component:
             ),
         ),
         rx.cond(
+            p.can_discard,
+            rx.button(
+                rx.icon("circle-x", size=15),
+                "Descartar",
+                id=PANEL_DISCARD_ID,
+                variant="ghost",
+                on_click=S.ask_discard,
+                disabled=S.busy,
+                size="3",
+                width="100%",
+                min_height="44px",
+                margin="0",
+                **T.tone_scheme("error"),
+            ),
+        ),
+        # inside the drawer: Escape and outside clicks then reach the dialog alone
+        discard_dialog(
+            open_=S.discard_id != "",
+            description="«" + S.discard_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            on_confirm=S.confirm_discard(S.discard_id),
+            on_open_change=S.set_discard_open,
+            on_close_auto_focus=rx.call_script(focus_script(PANEL_DISCARD_ID)).prevent_default,
+        ),
+        rx.cond(
             (p.state == "final_ready") | (p.state == "final"),
             rx.vstack(
                 rx.button(
@@ -139,6 +176,7 @@ def final_review_panel() -> rx.Component:
                 p.next_label,
                 variant="soft",
                 on_click=S.next_review,
+                disabled=S.busy,
                 size="3",
                 width="100%",
                 min_height="44px",

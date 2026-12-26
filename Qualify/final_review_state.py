@@ -3,13 +3,20 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import AsyncIterator
 from uuid import UUID
 
 import reflex as rx
+from qualify_api.creative.failed_final_discard import (
+    FailedFinalNotDiscardable,
+    discard_failed_final,
+)
 from qualify_api.creative.final_review import FinalIdentity
 
 from .auth_state import AuthState
 from .clip_refs_vm import focus_script
+from .connections_provider import acting_user_id
+from .discard_dialog import DISCARD_CHANGED, DISCARD_DONE, REVIEW_FAILED
 from .final_review_provider import (
     candidate_ids,
     confirm_review,
@@ -19,8 +26,16 @@ from .final_review_provider import (
     request_another,
     retry_review,
 )
-from .final_review_vm import PANEL_NOTICE_ID, PANEL_RETRY_ID, FinalPanelVM
+from .final_review_vm import (
+    PANEL_DISCARD_ID,
+    PANEL_DISCARDED,
+    PANEL_NOTICE_ID,
+    PANEL_RETRY_ID,
+    PANEL_SUCCESS_ID,
+    FinalPanelVM,
+)
 from .fresh_mark import fresh_mark, mark_field
+from .pending_state import PendingState
 from .tenant import tenant_uuid
 
 
@@ -31,6 +46,11 @@ class FinalReviewState(rx.State):
     error: str = ""
     success: str = ""
     panel: FinalPanelVM = FinalPanelVM()
+    #: The piece the «Descartar» dialog names ("" = closed), and its title.
+    discard_id: str = ""
+    discard_title: str = ""
+    #: Opened from Inicio's failed-final notice: the next one is another failed one.
+    _only_failed: bool = False
     _manifest: tuple[FinalIdentity, ...] = ()
     _load_token: int = mark_field()
 
@@ -66,8 +86,13 @@ class FinalReviewState(rx.State):
             self._manifest = ()
             self._load_token = fresh_mark()
             token = self._load_token
+            if self.discard_id != str(piece_id):
+                self.discard_id = ""
+            only_failed = self._only_failed
         try:
-            panel, manifest = await asyncio.to_thread(load_final_panel, ids[0], piece_id, ids[1])
+            panel, manifest = await asyncio.to_thread(
+                load_final_panel, ids[0], piece_id, ids[1], failed_only=only_failed
+            )
         except (ValueError, PermissionError) as exc:
             async with self:
                 if token == self._load_token:
@@ -91,6 +116,8 @@ class FinalReviewState(rx.State):
     async def open_piece(self, piece_id: str) -> None:
         parsed = tenant_uuid(piece_id)
         if parsed is not None:
+            async with self:
+                self._only_failed = False
             await self._read(parsed)
 
     @rx.event(background=True)
@@ -102,6 +129,9 @@ class FinalReviewState(rx.State):
             query = dict(self.router.url.query_parameters)
         if str(query.get("revisar", "")) != "videos":
             return
+        only_failed = str(query.get("fallos", "")) == "1"
+        async with self:
+            self._only_failed = only_failed
         raw = str(query.get("pieza", ""))
         piece = tenant_uuid(raw)
         if not raw:
@@ -109,9 +139,7 @@ class FinalReviewState(rx.State):
             if event is not None:
                 piece = await asyncio.to_thread(event_piece, ids[0], event)
             else:
-                read_candidates = (
-                    failed_candidate_ids if str(query.get("fallos", "")) == "1" else candidate_ids
-                )
+                read_candidates = failed_candidate_ids if only_failed else candidate_ids
                 values = await asyncio.to_thread(read_candidates, ids[0])
                 piece = tenant_uuid(values[0]) if values else None
         if piece is None:
@@ -156,6 +184,8 @@ class FinalReviewState(rx.State):
     @rx.event
     def close(self):
         self.open = False
+        self.discard_id = ""
+        self._only_failed = False
         self._manifest = ()
         self._load_token = fresh_mark()
         return rx.call_script("""(()=>{
@@ -266,7 +296,9 @@ class FinalReviewState(rx.State):
         ids = await self._identity()
         if ids is None:
             return
-        values = await asyncio.to_thread(candidate_ids, ids[0])
+        async with self:
+            read_candidates = failed_candidate_ids if self._only_failed else candidate_ids
+        values = await asyncio.to_thread(read_candidates, ids[0])
         async with self:
             others = [value for value in values if value != self.panel.piece_id]
         if others:
@@ -274,6 +306,83 @@ class FinalReviewState(rx.State):
         else:
             async with self:
                 self.close()
+
+    @rx.event
+    def ask_discard(self):
+        if not self.busy and self.panel.can_discard:
+            self.discard_id, self.discard_title = self.panel.piece_id, self.panel.title
+
+    @rx.event
+    def set_discard_open(self, value: bool):
+        if not value:
+            self.discard_id = ""
+
+    @rx.event(background=True)
+    async def confirm_discard(self, piece_id: str) -> AsyncIterator[rx.event.EventSpec]:
+        """Discard the piece the dialog named. Who may do it is what «Aprobados» asks:
+        the session's business, attributed to `acting_user_id`."""
+        ids = await self._identity()
+        piece = tenant_uuid(piece_id)
+        async with self:
+            self.discard_id = ""
+            if ids is None or piece is None or self.busy or self.panel.piece_id != piece_id:
+                return
+            self.busy = True
+            # a read already in flight (the 30 s refresh) must not overwrite the outcome
+            self._load_token = token = fresh_mark()
+            self.loading = False
+            self.error = self.success = ""
+        discarded = False
+        focus = ""
+        try:
+            user_id = await asyncio.to_thread(acting_user_id, ids[0])
+            if user_id is None:
+                raise LookupError("no user")
+            await asyncio.to_thread(
+                lambda: discard_failed_final(
+                    tenant_id=ids[0],
+                    draft_id=piece,
+                    user_id=user_id,
+                    reason="rejected from the final review panel",
+                )
+            )
+        except FailedFinalNotDiscardable:
+            if await self._write_if_current(ids, token):
+                await self._read(piece)
+                async with self:
+                    if self.open and self.panel.piece_id == piece_id:
+                        self.error = DISCARD_CHANGED
+                    focus = PANEL_DISCARD_ID if self.panel.can_discard else PANEL_NOTICE_ID
+        except Exception:
+            if await self._write_if_current(ids, token, error=REVIEW_FAILED):
+                focus = PANEL_DISCARD_ID
+        else:
+            discarded = True
+            same = await self._identity() == ids
+            async with self:
+                if same and token == self._load_token:
+                    # the other videos were already counted without this one
+                    self.panel = FinalPanelVM(
+                        title=self.panel.title,
+                        state=PANEL_DISCARDED,
+                        date_note="",
+                        next_count=self.panel.next_count,
+                        next_label=self.panel.next_label,
+                    )
+                    self._manifest = ()
+                    self.success = DISCARD_DONE
+                    focus = PANEL_SUCCESS_ID
+        finally:
+            if await self._identity() == ids:
+                async with self:
+                    self.busy = False
+        if focus:
+            yield rx.call_script(focus_script(focus))
+        if discarded and await self._identity() == ids:
+            from .planner_state import PlannerState
+
+            yield PendingState.refresh_now
+            yield PlannerState.refresh_week
 
     @rx.event
     def choose_time(self):

@@ -32,6 +32,11 @@ class FinalVideoVM:
 #: The panel's notice and its «Intentar de nuevo»: where the focus goes after a retry.
 PANEL_NOTICE_ID = "q-final-panel-notice"
 PANEL_RETRY_ID = "q-final-panel-retry"
+#: Its «Descartar», and the success message that takes the focus once it is gone.
+PANEL_DISCARD_ID = "q-final-panel-discard"
+PANEL_SUCCESS_ID = "q-final-panel-success"
+#: The panel after «Descartar»: only the way to the next video is left.
+PANEL_DISCARDED = "discarded"
 
 
 @dataclass(frozen=True)
@@ -47,6 +52,8 @@ class FinalPanelVM:
     can_confirm: bool = False
     can_retry: bool = False
     can_another: bool = False
+    #: m-25406906: the server says this piece can be thrown out for its failed final.
+    can_discard: bool = False
     another_note: str = ""
     confirm_label: str = "Confirmar video"
     confirmed_note: str = ""

@@ -138,3 +138,8 @@ async def test_any_other_error_keeps_the_usual_message(
     _calls, events = await _confirm(monkeypatch, failed_final=failed_final, error="down")
     assert len(events) == 1
     assert "No se pudo completar. Abre la publicación y vuelve a intentarlo." in events[0]
+
+
+def test_the_gallery_dialog_buttons_are_a_thumb_high() -> None:
+    dialog = str(creative_pages._gallery_reject_dialog())
+    assert dialog.count('["minHeight"] : "var(--q-tap)"') == 2

@@ -51,6 +51,8 @@ from .creative_vm import (  # noqa: F401
     previews_short_text,
     videos_short_text,
 )
+from .discard_dialog import DISCARD_CHANGED, DISCARD_DONE
+from .discard_dialog import REVIEW_FAILED as _REVIEW_FAILED
 from .nav_url import replace_url_script, with_query
 from .pending_state import PendingState
 from .planner_provider import load_gallery
@@ -98,9 +100,6 @@ RELOAD_FAILED = "No pudimos actualizar la lista. Lo que ves puede no estar al d�
 _LOAD_FAILED = "No pudimos cargar tus publicaciones. Inténtalo de nuevo."
 #: m-24986801 (spec §3): «Aprobados» says what it could not bring, and offers «Reintentar».
 APPROVED_LOAD_FAILED = "No pudimos traer lo que aprobaste. Vuelve a intentarlo en un momento."
-_REVIEW_FAILED = "No se pudo completar. Abre la publicación y vuelve a intentarlo."
-#: m-25406906: the server refused the discard because the piece changed since its card was drawn.
-_DISCARD_CHANGED = "Esta publicación cambió y no se descartó. Mira cómo está ahora."
 _NO_PASSING_VARIANT = (
     "Ninguna versión cumple las reglas de tu marca: abre la publicación para editarla o crear otra."
 )
@@ -805,13 +804,13 @@ class GalleryState(rx.State):
             async with self:
                 self.busy_post_id = ""
             if isinstance(exc, FailedFinalNotDiscardable):
-                yield rx.toast.error(_DISCARD_CHANGED)
+                yield rx.toast.error(DISCARD_CHANGED)
                 yield GalleryState.reload
             else:
                 yield rx.toast.error(_REVIEW_FAILED)
             return
         async with self:
             self.busy_post_id = ""
-        yield rx.toast.success("Publicación descartada.")
+        yield rx.toast.success(DISCARD_DONE)
         yield GalleryState.reload
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now

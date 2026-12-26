@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -9,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
+from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
 from qualify_api.creative.pieces import final_failed_piece
@@ -19,7 +21,12 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
 from .creative_provider import clip_final_video
-from .creative_vm import previews_short_text, renewal_day_label
+from .creative_vm import (
+    VIDEO_FAILED,
+    VideoDraftVM,
+    previews_short_text,
+    renewal_day_label,
+)
 from .final_review_vm import (
     FinalPanelVM,
     FinalVideoVM,
@@ -32,6 +39,8 @@ from .planner_vm import time_label_12h
 from .r2_media import issue_view_path
 from .review_links import review_href
 
+logger = logging.getLogger(__name__)
+
 
 def candidate_ids(tenant_id: UUID) -> tuple[str, ...]:
     return tuple(str(value) for value in review_candidates(tenant_id=tenant_id))
@@ -43,8 +52,15 @@ def event_piece(tenant_id: UUID, event_id: UUID) -> UUID | None:
 
 
 def load_final_panel(
-    tenant_id: UUID, piece_id: UUID, user_id: UUID, *, now: datetime | None = None
+    tenant_id: UUID,
+    piece_id: UUID,
+    user_id: UUID,
+    *,
+    now: datetime | None = None,
+    failed_only: bool = False,
 ) -> tuple[FinalPanelVM, tuple[FinalIdentity, ...]]:
+    """The panel of one piece. `failed_only`: «Revisar el siguiente» walks, and counts,
+    only the pieces whose final failed (the owner came from Inicio's notice)."""
     at = now or datetime.now(UTC)
     service = production_content_service()
     with tenant_session(tenant_id) as session:
@@ -135,8 +151,7 @@ def load_final_panel(
         and (left is None or left >= max(need, 1))
         and (previews is None or previews > 0)
     )
-    candidates = candidate_ids(tenant_id)
-    remaining = [value for value in candidates if value != str(piece_id)]
+    remaining = _others(tenant_id, piece_id, failed_only=failed_only)
     pending = other_version_pending(
         day=day,
         hour=hour,
@@ -168,6 +183,7 @@ def load_final_panel(
         ),
         failed_parts=clip.failed_parts if clip is not None else "",
         can_another=can_another,
+        can_discard=_can_discard(tenant_id, piece_id, status, params, clip),
         another_note=(
             another_version_use(
                 left,
@@ -193,6 +209,34 @@ def load_final_panel(
         next_label=f"Revisar el siguiente ({len(remaining)} más)" if remaining else "Ver Tu semana",
         other_version_pending=pending if state == "other_version" else "",
     ), manifest
+
+
+def _others(tenant_id: UUID, piece_id: UUID, *, failed_only: bool) -> list[str]:
+    """The videos «Revisar el siguiente» walks after this one."""
+    candidates = (failed_candidate_ids if failed_only else candidate_ids)(tenant_id)
+    return [value for value in candidates if value != str(piece_id)]
+
+
+def _can_discard(
+    tenant_id: UUID,
+    piece_id: UUID,
+    status: str,
+    params: list[dict | None],
+    clip: VideoDraftVM | None,
+) -> bool:
+    """m-25406906: the card's own rule (`failed_final_discardable`), asked only when a
+    final failed. A failed read offers nothing."""
+    failed = (clip is not None and clip.state == VIDEO_FAILED) or any(
+        (draft_state(param) or {}).get("status") in ("failed", "clip_final_failed")
+        for param in params
+    )
+    if status != "approved" or not failed:
+        return False
+    try:
+        return piece_id in failed_final_discardable(tenant_id=tenant_id, draft_ids=[piece_id])
+    except Exception as exc:  # noqa: BLE001 — the panel still opens, without «Descartar»
+        logger.warning("final panel discard not read (%s)", type(exc).__name__)
+        return False
 
 
 def _another_seconds(service: Any, tenant_id: UUID, piece_id: UUID) -> int:
