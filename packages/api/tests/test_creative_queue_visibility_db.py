@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -9,12 +10,12 @@ import pytest
 from qualify_creative.creations import CreationPrice
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select, text
+from sqlalchemy import create_engine, select, text
 
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import versions
 from qualify_api.creative.creations import PostgresCreationsLedger
-from qualify_api.creative.models import ContentDraft, CreationCharge, ImageAsset
+from qualify_api.creative.models import ContentDraft, CopyVariant, CreationCharge, ImageAsset
 from qualify_api.creative.queue_visibility import (
     QueueCancellationUnavailable,
     cancel_queued,
@@ -398,11 +399,28 @@ def test_what_cancelar_says_beyond_a_clip_with_ai_parts(
             )
             session.flush()
             record = session.get(ContentDraft, draft)
+            session.add(
+                CopyVariant(
+                    tenant_id=tenant,
+                    draft_id=draft,
+                    ordinal=1,
+                    copy={},
+                    fidelity={},
+                    model_id="fake",
+                )
+            )
+            session.flush()
             versions.snapshot_current(session, record)
             assert record.active_version_id is not None
+            record.revision = 2  # «otra versión» of it is what waits in the queue
+    if made:  # the queue's rows follow: only the owner may move them
+        owner = create_engine(os.environ["QUALIFY_MIGRATION_DSN"])
+        with owner.begin() as conn:
+            for table in ("creative_jobs", "creative_pipeline_runs"):
+                conn.execute(text(f"UPDATE {table} SET revision=2 WHERE draft_id=:d"), {"d": draft})
+        owner.dispose()
     status = queue_status(tenant_id=tenant, draft_id=draft, load={})
-    # a Clip without AI parts fails when cancelled, version or not: never «el cambio»
-    assert status.can_cancel and not status.cancels_change
+    assert status.can_cancel and status.cancels_change is made
     assert status.first_video is first_video
 
 

@@ -162,6 +162,19 @@ def _rows_of(tenant: UUID, draft: UUID) -> Any:
         ).one()
 
 
+def _current_row(tenant: UUID, draft: UUID) -> Any:
+    """The charge row of the revision the piece is at now."""
+    with tenant_session(tenant) as session:
+        return session.execute(
+            text("""
+            SELECT c.revision, c.status, c.videos, c.video_seconds
+            FROM creation_charges c JOIN content_drafts d
+              ON d.id = c.draft_id AND d.revision = c.revision WHERE d.id = :d
+        """),
+            {"d": draft},
+        ).one()
+
+
 def _previews_per_part() -> int:
     from qualify_creative.creations import load_weights
 
@@ -913,9 +926,17 @@ def test_a_part_stopped_while_made_again_gives_back_the_new_attempt_only(
     (variant,) = world["repo"].variants_for(tenant_id=tenant, draft_id=made.clip_id)
     content.approve(tenant_id=tenant, draft_id=made.clip_id, variant_id=variant.id, user_id=user)
 
-    for child in made.part_ids:
-        row = _rows_of(tenant, child)
-        assert (row.videos, row.video_seconds) == (1, 5)
+    # the stopped part is at a revision of its own (1 made, 2 given back, 3 restored)
+    for child, revision in zip(made.part_ids, (3, 1), strict=True):
+        row = _current_row(tenant, child)
+        assert (row.revision, row.status, row.videos, row.video_seconds) == (
+            revision,
+            "charged",
+            1,
+            5,
+        )
+    # only the new attempt was given back, and approving did not touch that
+    assert _charges_of(tenant, part)[:2] == [(1, "charged"), (2, "refunded")]
 
 
 def test_a_part_whose_new_attempt_did_not_come_out_gets_it_back_with_the_clip(

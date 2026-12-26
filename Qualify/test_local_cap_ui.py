@@ -50,3 +50,23 @@ async def test_another_version_at_the_cap_says_the_cap(monkeypatch: pytest.Monke
     # nothing refreshed: the piece stays as it was, only the reason is brought into sight
     assert _scripts(events) == _scripts(module._show_action_error())
     assert state.action_error == _cap().text
+
+
+async def test_another_version_while_its_final_is_made_says_why(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25406928: refused with the final's words, and the piece stays as it was."""
+    from qualify_api.creative.parts import VIDEO_FINAL_IN_FLIGHT_TEXT, PartChangeRefused
+
+    _session(monkeypatch)
+    draft = uuid4()
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: draft)
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise PartChangeRefused(VIDEO_FINAL_IN_FLIGHT_TEXT)
+
+    monkeypatch.setattr(module, "reject_draft", refuse)
+    state = CreativeState()
+    async for _ in CreativeState.reject_current.fn(_Proxy(state), True):
+        pass
+    assert state.action_error == VIDEO_FINAL_IN_FLIGHT_TEXT
