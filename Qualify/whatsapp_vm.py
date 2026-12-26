@@ -560,6 +560,7 @@ _TIERS: dict[str, str] = {
     "TIER_50": "50 conversaciones al día",
     "TIER_250": "250 conversaciones al día",
     "TIER_1K": "1.000 conversaciones al día",
+    "TIER_2K": "2.000 conversaciones al día",
     "TIER_10K": "10.000 conversaciones al día",
     "TIER_100K": "100.000 conversaciones al día",
     "TIER_UNLIMITED": "Sin límite",

@@ -488,7 +488,7 @@ Tamaño en líneas de código / pruebas, aproximado. «90 d» = cambios registra
 
 | Integración | Estado | Tamaño | 90 d y mantenimiento | Archivo |
 |---|---|---|---|---|
-| Instagram | ✅ En producción | ~24.000 / ~43.600 | 182 · versión v21.0 de Meta | `A/publishing/platforms.py:19`, `A/config.py:30` |
+| Instagram | ✅ En producción | ~24.000 / ~43.600 | 182 · versión v26.0 de Meta | `A/publishing/platforms.py:19`, `A/config.py:30` |
 | Facebook (publicar) | ❌ La página solo se usa para avisos y anuncios | Incluido arriba | — | `A/publishing/platforms.py:19` |
 | Meta Ads | ✅ Construido | ~29.900 / ~24.900 | 165 · v26.0 | `A/connections/ad_accounts.py:494` |
 | WhatsApp | ✅ En producción. Mixta: cuenta del cliente con acceso nuestro | ~82.500 / ~59.900 | 633 | `A/whatsapp/connect.py:6-12` |
