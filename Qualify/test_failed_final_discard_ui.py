@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from uuid import UUID
 
@@ -46,8 +47,27 @@ def test_only_approved_posts_are_asked_about_and_a_failed_read_offers_none(
     assert planner_provider._failed_discardable(TENANT_ID, posts) == frozenset()
 
 
+def test_only_the_failed_final_discard_has_its_own_dialog() -> None:
+    dialog = re.sub(  # the render writes accents and «» as \uXXXX
+        r"\\u([0-9a-f]{4})",
+        lambda m: chr(int(m[1], 16)),
+        str(creative_pages._gallery_reject_dialog()),
+    )
+    failed = (
+        "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
+        "usarlo gratis en vez de descartarla. Descartarla no te devuelve segundos."
+    )
+    assert creative_pages.DISCARD_FAILED_FINAL_TEXT == failed
+    # the condition picks the new text first; the other two dialogs are its «else», unchanged
+    condition = dialog.index("reject_post_failed_final")
+    own = dialog.index("reject_post_own")
+    assert condition < dialog.index(failed) < own
+    assert own < dialog.index(creative_pages.DISCARD_OWN_TEXT)
+    assert own < dialog.index("se descarta y no se genera nada nuevo. No se podrá aprobar")
+
+
 async def _confirm(
-    monkeypatch: pytest.MonkeyPatch, *, failed_final: bool, refuse: bool = False
+    monkeypatch: pytest.MonkeyPatch, *, failed_final: bool, error: str = ""
 ) -> tuple[list[str], list[str]]:
     calls: list[str] = []
 
@@ -56,13 +76,20 @@ async def _confirm(
 
     def new_path(**_kw: object) -> None:
         calls.append("failed_final")
-        if refuse:
+        if error == "changed":
             raise gallery_state.FailedFinalNotDiscardable(POST_ID)
+        if error:
+            raise RuntimeError(error)
+
+    def reject(*_a: object, **_kw: object) -> None:
+        calls.append("reject")
+        if error:
+            raise RuntimeError(error)
 
     monkeypatch.setattr(GalleryState, "_tenant", tenant)
     monkeypatch.setattr(gallery_state, "acting_user_id", lambda tenant_id: tenant_id)
     monkeypatch.setattr(gallery_state, "discard_failed_final", new_path)
-    monkeypatch.setattr(gallery_state, "reject_draft", lambda *_a, **_kw: calls.append("reject"))
+    monkeypatch.setattr(gallery_state, "reject_draft", reject)
 
     class _State(SimpleNamespace):
         async def __aenter__(self) -> _State:
@@ -94,10 +121,20 @@ async def test_confirming_takes_the_path_of_the_card(
     assert any("Publicación descartada." in e for e in events)
 
 
-async def test_a_refusal_says_the_usual_error_and_reads_the_gallery_again(
+async def test_a_refusal_says_it_changed_and_reads_the_gallery_again(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    calls, events = await _confirm(monkeypatch, failed_final=True, refuse=True)
+    calls, events = await _confirm(monkeypatch, failed_final=True, error="changed")
     assert calls == ["failed_final"]
     assert len(events) == 2 and "reload" in events[1]
+    assert "Esta publicación cambió y no se descartó. Mira cómo está ahora." in events[0]
     assert not any("descartada" in e for e in events)
+
+
+@pytest.mark.parametrize("failed_final", [True, False])
+async def test_any_other_error_keeps_the_usual_message(
+    monkeypatch: pytest.MonkeyPatch, failed_final: bool
+) -> None:
+    _calls, events = await _confirm(monkeypatch, failed_final=failed_final, error="down")
+    assert len(events) == 1
+    assert "No se pudo completar. Abre la publicación y vuelve a intentarlo." in events[0]

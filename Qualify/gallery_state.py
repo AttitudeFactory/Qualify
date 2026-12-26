@@ -99,6 +99,8 @@ _LOAD_FAILED = "No pudimos cargar tus publicaciones. Inténtalo de nuevo."
 #: m-24986801 (spec §3): «Aprobados» says what it could not bring, and offers «Reintentar».
 APPROVED_LOAD_FAILED = "No pudimos traer lo que aprobaste. Vuelve a intentarlo en un momento."
 _REVIEW_FAILED = "No se pudo completar. Abre la publicación y vuelve a intentarlo."
+#: m-25406906: the server refused the discard because the piece changed since its card was drawn.
+_DISCARD_CHANGED = "Esta publicación cambió y no se descartó. Mira cómo está ahora."
 _NO_PASSING_VARIANT = (
     "Ninguna versión cumple las reglas de tu marca: abre la publicación para editarla o crear otra."
 )
@@ -802,9 +804,11 @@ class GalleryState(rx.State):
             logger.warning("gallery quick reject failed: %s", type(exc).__name__)
             async with self:
                 self.busy_post_id = ""
-            yield rx.toast.error(_REVIEW_FAILED)
             if isinstance(exc, FailedFinalNotDiscardable):
-                yield GalleryState.reload  # it changed since the card was drawn
+                yield rx.toast.error(_DISCARD_CHANGED)
+                yield GalleryState.reload
+            else:
+                yield rx.toast.error(_REVIEW_FAILED)
             return
         async with self:
             self.busy_post_id = ""
