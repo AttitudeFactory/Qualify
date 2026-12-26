@@ -1347,8 +1347,9 @@ def whatsapp_messages_handler(
                 order is not None,
                 claims is not None,
             )
-            if claims is not None and is_business_user_id(message.from_):
-                # m-25418365: most likely the form went to this person's phone chat.
+            if claims is not None and message.from_user_id:
+                # m-25418365: most likely the form went to this person's other chat (one by
+                # phone, one by BSUID).
                 _hand_to_person(tx, ctx, thread_id=thread_id, message=message)
             return
         stored = tx.get_thread_state(thread_id)

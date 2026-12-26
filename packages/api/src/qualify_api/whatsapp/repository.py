@@ -295,14 +295,14 @@ _UPSERT_THREAD = text(
 # m-25418365: identity of a customer Meta may send with or without a number.
 _LOCK_USER = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
 
-# shortcut: a customer who already has both a phone chat and a BSUID chat keeps the two
-# (no merge); merge them if owners report the duplicate.
 _LINK_USER = text(
     "UPDATE threads SET counterpart_user_id = :user_id "
     "WHERE connection_id = :connection_id AND channel = :channel "
     "AND external_thread_id = :phone AND counterpart_user_id IS DISTINCT FROM :user_id"
 )
 
+# shortcut: a customer who already has both a phone chat and a BSUID chat keeps the two
+# (no merge); merge them if owners report the duplicate.
 _RENAME_TO_PHONE = text(
     """
     UPDATE threads SET external_thread_id = :phone

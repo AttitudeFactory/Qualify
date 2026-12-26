@@ -673,3 +673,16 @@ async def test_a_form_of_another_chat_without_a_number_goes_to_a_person() -> Non
     state = world.repo.get_thread_state(thread["id"])
     assert state is not None and state.paused_at is not None
     assert CTX_HANDOFF in state.context
+
+
+async def test_a_form_sent_to_the_id_chat_and_answered_in_the_phone_chat_goes_to_a_person() -> None:
+    """m-25418365: the customer has two chats; the answer resolves to the phone one."""
+    world, thread_id = await _world_with_thread()
+    value = _value(token=_token(uuid4()))
+    value["messages"][0]["from_user_id"] = "CO.13491208655302741918"
+
+    await world.deliver(value)
+
+    state = world.repo.get_thread_state(thread_id)
+    assert state is not None and state.paused_at is not None
+    assert CTX_HANDOFF in state.context
