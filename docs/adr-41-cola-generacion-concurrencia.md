@@ -128,6 +128,12 @@ El `creative-worker` acepta un final pedido en una revisión anterior solo si el
 
 Los finales que quedaron sin nadie que los haga se liberan con «Aprobar» o «Reintentar» (`final_orders.release_stranded`): el pagado y guardado se termina con su archivo; el que nunca llegó al proveedor se pide otra vez con el mismo cobro; el que falló, o cuya vista previa venció, devuelve sus segundos; el dudoso queda en revisión. Un trabajo cancelado, uno terminado sin resultado o un final sin trabajo no tienen regla todavía y se dejan como están. Las partes de «Video por partes» siguen su propio camino.
 
+**Final 1080p en duda, en videos normales** (decisión de Deivid, 2026-12-26). «En duda» es que no se sabe si el proveedor recibió el pedido. Mientras sigue en duda no se pide otra vez y «Reintentar» no se ofrece. Cuando se da por fallido, los segundos vuelven al dueño; si luego cambia la pieza y la aprueba de nuevo, el final se pide otra vez. Al dueño se le cobra una sola vez.
+
+- **Riesgo aceptado:** Qualify podría pagar dos veces ese final al proveedor. Es raro y evita dejar la pieza sin video final.
+- **No vale para Clips con partes de IA:** ahí un final en duda nunca se reintenta (m-25406905).
+- **Prueba que lo fija:** `test_a_final_in_doubt_that_failed_is_ordered_again_when_charged_again`.
+
 ### 3.6 Aviso por correo a la mañana
 
 Cada mañana, a cada negocio con finales en `final_ready`, **un correo con plantilla y enlaces a los videos listos** para confirmarlos. **Sin WhatsApp.** Decisiones del fundador (2026-10-24):

@@ -56,6 +56,9 @@ such a Clip exist and be assembled:
   The assembly always plays a part's ACTIVE version (`refresh`): a stretch of an older
   version of one of its parts («Rehacer esta parte», another mode) is swapped for the
   new file — the same cut where it fits — and the Clip waits while that part is made
+  m-25400156: a cut a short file forced shorter or earlier is remembered with what was
+  wanted (`params.part.cut_wish`) and tried again on the next file, unless the owner
+  changed it since; the stretches of one part are fitted together (`_fit_together`).
   again. Nothing else changes, so a Clip assembled again after the owner changed texts,
   joins or order reuses every part as it is (`played` finds them).
 - **«Sigue a la anterior» after the owner's OWN video** (Deivid, 2026-11-26): the child's
@@ -82,6 +85,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
@@ -93,6 +97,7 @@ from qualify_creative.effects import RecipeProblem
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.scene_plan import unroled_image_role
 from qualify_creative.schemas import (
+    LOCAL_TOTAL_MAX_S,
     SEGMENTS_MAX,
     ClipAvatarSlot,
     ClipReference,
@@ -390,6 +395,11 @@ class AiPartsStore(Protocol):
         that end was not set)."""
         ...
 
+    def set_cut_wish(self, *, tenant_id: UUID, asset_id: UUID, wish: Mapping[str, Any]) -> None:
+        """m-25400156: the cuts wanted of a part's file beside the ones it could give,
+        written in its asset's `params.part.cut_wish` (`_cut_wish`)."""
+        ...
+
     def played(self, *, tenant_id: UUID, clip_id: UUID, keys: Sequence[str]) -> dict[str, UUID]:
         """m-25129407: of `keys`, the ones that are a video (of any version) of one of the
         Clip's AI parts → that part's id."""
@@ -537,6 +547,20 @@ class PostgresAiPartsStore:
                 WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
             """),
                 {"a": asset_id, "s": round(start_s, 3), "e": round(end_s, 3)},
+            )
+
+    def set_cut_wish(self, *, tenant_id: UUID, asset_id: UUID, wish: Mapping[str, Any]) -> None:
+        from qualify_shared.db.session import tenant_session  # noqa: PLC0415
+        from sqlalchemy import text  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                text("""
+                UPDATE image_assets
+                SET params = jsonb_set(params, '{part,cut_wish}', CAST(:w AS jsonb))
+                WHERE id = :a AND jsonb_typeof(params->'part') = 'object'
+            """),
+                {"a": asset_id, "w": json.dumps(dict(wish))},
             )
 
     def restore_part_trim(
@@ -953,6 +977,19 @@ class Resolved:
     brief: ContentBrief
     moved: int = 0
     dropped: int = 0
+    #: m-25400156: (the part's asset, its `cut_wish`) of each file that could not give
+    #: the cut wanted — to be written with the brief.
+    wishes: tuple[tuple[UUID, Mapping[str, Any]], ...] = ()
+
+
+def _file_seconds(video: AiPartVideo) -> float:
+    """m-25400156: how long the part's file is, as measured (never past what the
+    provider answered, `_made_bounds`); the provider's answer when it was not measured."""
+    part = video.params.get("part")
+    measured = part.get("made_seconds") if isinstance(part, Mapping) else None
+    if not isinstance(measured, int | float) or measured <= 0:
+        return video.seconds
+    return _made_bounds(video)[1]
 
 
 def part_stretch(
@@ -966,7 +1003,8 @@ def part_stretch(
     from qualify_api.creative.part_join import part_span  # noqa: PLC0415
 
     start, end = part_span(video.params)
-    end_s = video.seconds if end is None else min(end, video.seconds)
+    length = _file_seconds(video)
+    end_s = length if end is None else min(end, length)
     start_s = min(max(0.0, start), max(0.0, end_s - 0.1))
     if seconds is not None:
         end_s = min(end_s, start_s + seconds)
@@ -989,6 +1027,7 @@ def resolve(brief: ContentBrief, videos: Mapping[int, AiPartVideo]) -> Resolved:
     media = brief.media
     points: list[tuple[float, float]] = [(0.0, 0.0)]
     segments: list[SourceSegment] = []
+    wishes: list[tuple[UUID, Mapping[str, Any]]] = []
     for segment in media.segments:
         e, r = points[-1]
         entry_at = segment.ai_part_at
@@ -1000,10 +1039,21 @@ def resolve(brief: ContentBrief, videos: Mapping[int, AiPartVideo]) -> Resolved:
         if entry_at not in videos:
             points.append((e + planned, r))
             continue
-        stretch = part_stretch(segment, videos[entry_at], planned)
+        video = videos[entry_at]
+        stretch = part_stretch(segment, video, planned)
         segments.append(stretch)
         points.append((e + planned, r + stretch.output_seconds))
-    return _retimed(brief, segments, points)
+        meta = video.params.get("part")
+        meta = meta if isinstance(meta, Mapping) else {}
+        wanted = planned
+        trim_start, trim_end = meta.get("trim_start_s"), meta.get("trim_end_s")
+        if trim_start is not None and trim_end is not None:
+            wanted = min(wanted, trim_end - trim_start)
+        offset = stretch.start_s - _natural_start(video.params)
+        wish = _cut_wish(video, [(stretch, offset, wanted)])
+        if wish is not None:
+            wishes.append((video.asset_id, wish))
+    return replace(_retimed(brief, segments, points), wishes=tuple(wishes))
 
 
 def _natural_start(params: Mapping[str, Any]) -> float:
@@ -1041,6 +1091,131 @@ def _made_bounds(video: AiPartVideo) -> tuple[float, float]:
     return min(low, max(0.0, high - 0.1)), high
 
 
+def _trim_of(params: Mapping[str, Any]) -> list[Any]:
+    part = params.get("part")
+    meta = part if isinstance(part, Mapping) else {}
+    return [meta.get("trim_start_s"), meta.get("trim_end_s")]
+
+
+def _same(a: float, b: float) -> bool:
+    return abs(a - b) < 2e-3
+
+
+def _cut_wish(
+    video: AiPartVideo, cuts: Sequence[tuple[SourceSegment, float, float]]
+) -> dict[str, Any] | None:
+    """m-25400156: what `params.part.cut_wish` keeps of `cuts` (the stretch played, the
+    offset and length wanted) when one of them is not the cut wanted, else None. The
+    file's trim is kept beside them: a trim by its owner since forgets the wish. Pure."""
+    natural = _natural_start(video.params)
+    if all(
+        _same(s.start_s, natural + offset) and _same(s.end_s - s.start_s, length)
+        for s, offset, length in cuts
+    ):
+        return None
+    return {
+        "trim": _trim_of(video.params),
+        "cuts": [
+            [s.start_s, s.end_s, round(offset, 3), round(length, 3)] for s, offset, length in cuts
+        ],
+    }
+
+
+def remembered_cuts(
+    params: Mapping[str, Any] | None, played: Sequence[SourceSegment]
+) -> list[tuple[float, float]] | None:
+    """m-25400156: (offset, length) wanted of each stretch of one file as its `cut_wish`
+    remembers them, while every stretch is still one it fitted and the owner trimmed
+    nothing since; else None. Pure."""
+    part = (params or {}).get("part")
+    wish = part.get("cut_wish") if isinstance(part, Mapping) else None
+    if params is None or not isinstance(wish, Mapping) or wish.get("trim") != _trim_of(params):
+        return None
+    left = list(wish.get("cuts") or ())
+    found: list[tuple[float, float]] = []
+    for s in played:
+        hit = next((c for c in left if _same(c[0], s.start_s) and _same(c[1], s.end_s)), None)
+        if hit is None:
+            return None
+        left.remove(hit)
+        found.append((float(hit[2]), float(hit[3])))
+    return found
+
+
+def _wanted_cuts(
+    params: Mapping[str, Any] | None, played: Sequence[SourceSegment], natural: float
+) -> list[tuple[float, float]]:
+    """m-25400156: (offset from where the file's own interval starts, length) wanted of
+    each stretch of one file: the remembered ones (`remembered_cuts`), else the stretches
+    as they are (their offset from `natural`). In milliseconds, so a pass run again works
+    from the same numbers. Pure."""
+    found = remembered_cuts(params, played)
+    if found is not None:
+        return found
+    return [(round(s.start_s - natural, 3), round(s.end_s - s.start_s, 3)) for s in played]
+
+
+def _fit_together(
+    wanted: Sequence[tuple[float, float]], low: float, high: float
+) -> list[tuple[float, float]]:
+    """m-25400156: the stretches of ONE part (`wanted`: start, length) placed inside its
+    file's `[low, high]`, as (start, length) in the same order given. They keep their
+    order in the file and never overlap more than wanted: each slides back before it is
+    cut, and when all cannot fit they shrink in the same proportion. Pure."""
+    order = sorted(range(len(wanted)), key=lambda i: wanted[i][0])
+    at = [wanted[i][0] for i in order]
+    lengths = [wanted[i][1] for i in order]
+    n = len(order)
+
+    def gap(j: int, i: int) -> float:
+        """The least distance from the start of `j` to the start of `i` (after it)."""
+        return min(at[i] - at[j], lengths[j])
+
+    least: list[float] = []
+    for i in range(n):
+        least.append(max((least[j] + gap(j, i) for j in range(i)), default=0.0))
+    need = max((p + length for p, length in zip(least, lengths, strict=True)), default=0.0)
+    scale = min(1.0, (high - low) / need) if need > 0 else 1.0
+    starts: list[float] = []
+    for i in range(n):
+        after = (starts[j] + gap(j, i) * scale for j in range(i))
+        starts.append(max(at[i], low, *after))
+    for i in reversed(range(n)):
+        before = (starts[k] - gap(i, k) * scale for k in range(i + 1, n))
+        starts[i] = min(starts[i], high - lengths[i] * scale, *before)
+    placed = [(0.0, 0.0)] * n
+    for i, original in enumerate(order):
+        placed[original] = (starts[i], lengths[i] * scale)
+    return placed
+
+
+def _cap_what_is_won(before: Sequence[SourceSegment], out: list[SourceSegment]) -> None:
+    """m-25400156: gives each stretch of `out` that grew over `before` only what fits in
+    the video's 60 s, in order, cutting its end — nothing is placed again, so no overlap
+    appears. A video already past the 60 s does not grow. In place."""
+
+    def length(s: SourceSegment) -> float:
+        return round(s.end_s - s.start_s, 3)
+
+    def until(s: SourceSegment, size: float) -> SourceSegment:
+        return s.model_copy(update={"end_s": round(s.start_s + size, 3)})
+
+    grown = {
+        i: length(s) for i, s in enumerate(out) if length(s) > length(before[i])
+    }  # block -> the length it could have
+    for i in grown:
+        out[i] = until(out[i], length(before[i]))
+    for i, wanted in grown.items():
+        held = length(before[i])
+        room = LOCAL_TOTAL_MAX_S - sum(s.output_seconds for s in out)
+        more = min(wanted - held, math.floor(max(0.0, room) * out[i].speed * 1000 + 1e-6) / 1000)
+        out[i] = until(out[i], held + more)
+        # the recipe's own sum is strict: not a hair of float noise past it
+        while more > 0 and sum(s.output_seconds for s in out) > LOCAL_TOTAL_MAX_S:
+            more = round(more - 0.001, 3)
+            out[i] = until(out[i], held + more)
+
+
 def refresh(
     brief: ContentBrief,
     swaps: Mapping[str, AiPartVideo],
@@ -1053,33 +1228,55 @@ def refresh(
     (`_natural_start`; `before`: the old file → its asset params), with the same length,
     anywhere inside what was made (`_made_bounds`, not only the planned seconds): slid
     back when it does not fit at the end, the whole of it when the new file is shorter.
-    Without the old file's params the cut starts where it did. Pure."""
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    segments: list[SourceSegment] = []
-    for segment in brief.media.segments:
-        e, r = points[-1]
-        video = swaps.get(segment.key) if segment.kind == "video" else None
-        if video is None:
-            segments.append(segment)
-            points.append((e + segment.output_seconds, r + segment.output_seconds))
+    Without the old file's params the cut starts where it did. m-25400156: the cut tried
+    is the one wanted (`_wanted_cuts`), the stretches of one part fitted together
+    (`_fit_together`), and what is won back stops at the video's 60 s. Pure."""
+    segments = list(brief.media.segments)
+    #: new file -> (block, offset wanted, length wanted) of each stretch that plays it
+    groups: dict[str, list[tuple[int, float, float]]] = {}
+    videos: dict[str, AiPartVideo] = {}
+    for key, video in swaps.items():
+        at = [i for i, s in enumerate(segments) if s.kind == "video" and s.key == key]
+        if not at:
             continue
-        natural = _natural_start(video.params)
-        old = (before or {}).get(segment.key)
-        offset = segment.start_s - (natural if old is None else _natural_start(old))
-        low, high = _made_bounds(video)
-        length = min(segment.end_s - segment.start_s, high - low)
-        start = min(max(natural + offset, low), high - length)
-        stretch = SourceSegment(
-            key=video.object_key,
-            start_s=round(start, 3),
-            end_s=round(start + length, 3),
-            # the owner's speed on that stretch is kept (review of m-25129407)
-            speed=segment.speed,
-            transition_in=segment.transition_in,
+        old = (before or {}).get(key)
+        natural = _natural_start(video.params if old is None else old)
+        wanted = _wanted_cuts(old, [segments[i] for i in at], natural)
+        videos[video.object_key] = video
+        groups.setdefault(video.object_key, []).extend(
+            (i, offset, length) for i, (offset, length) in zip(at, wanted, strict=True)
         )
-        segments.append(stretch)
+
+    #: block -> the stretch of its new file, in milliseconds
+    placed: dict[int, SourceSegment] = {}
+    for new_key, cuts in groups.items():
+        video = videos[new_key]
+        natural = _natural_start(video.params)
+        fitted = _fit_together(
+            [(natural + offset, length) for _, offset, length in cuts], *_made_bounds(video)
+        )
+        for (i, _, _), (start, length) in zip(cuts, fitted, strict=True):
+            placed[i] = SourceSegment(
+                key=new_key,
+                start_s=round(start, 3),
+                end_s=round(start + length, 3),
+                # the owner's speed on that stretch is kept (review of m-25129407)
+                speed=segments[i].speed,
+                transition_in=segments[i].transition_in,
+            )
+    out = [placed.get(i, segment) for i, segment in enumerate(segments)]
+    _cap_what_is_won(segments, out)
+
+    points: list[tuple[float, float]] = [(0.0, 0.0)]
+    for segment, stretch in zip(segments, out, strict=True):
+        e, r = points[-1]
         points.append((e + segment.output_seconds, r + stretch.output_seconds))
-    return _retimed(brief, segments, points)
+    wishes: list[tuple[UUID, Mapping[str, Any]]] = []
+    for new_key, cuts in groups.items():
+        wish = _cut_wish(videos[new_key], [(out[i], offset, size) for i, offset, size in cuts])
+        if wish is not None:
+            wishes.append((videos[new_key].asset_id, wish))
+    return replace(_retimed(brief, out, points), wishes=tuple(wishes))
 
 
 def _retimed(
@@ -1164,6 +1361,8 @@ class AiPartsReady:
     #: so a Clip with avatar blocks too is assembled once: `fit_plan`, then `resolve` on
     #: ITS brief. Empty when nothing was resolved.
     videos: Mapping[int, AiPartVideo] = field(default_factory=dict)
+    #: m-25400156: `Resolved.wishes`, written before the brief is.
+    wishes: tuple[tuple[UUID, Mapping[str, Any]], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1294,6 +1493,7 @@ def ai_parts_gate(
         moved=resolved.moved,
         dropped=resolved.dropped,
         videos=videos,
+        wishes=resolved.wishes,
     )
 
 
@@ -1340,6 +1540,7 @@ def refresh_gate(
         parts=len(set(played.values())),
         moved=refreshed.moved,
         dropped=refreshed.dropped,
+        wishes=refreshed.wishes,
     )
 
 

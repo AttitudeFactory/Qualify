@@ -33,7 +33,7 @@ from qualify_api.mail import OutgoingMail
 from qualify_api.mail import clip_ai_part as template
 
 from . import test_clip_avatar_first_create as first_create
-from .test_clip_ai_part_actions import _fail
+from .test_clip_ai_part_actions import _fail, _made_again
 from .test_clip_ai_parts import (
     World,
     _brief_of,
@@ -284,6 +284,33 @@ def test_both_kinds_ready_write_one_brief_and_assemble_once() -> None:
     # a replay writes nothing again
     m.finish()
     assert len(m.repo.briefs) == briefs + 1
+
+
+def test_a_mixed_clip_keeps_the_cut_wanted_of_a_short_part_and_recovers_it() -> None:
+    """m-25400156."""
+    m = Mixed()
+    m.make_avatar()
+    short = _made(m.world, m.made.part_ids[0], 5.0, made_seconds=4.7)
+    m.make_part(1)
+    m.finish()
+    (cut,) = [s for s in m.brief().media.segments if s.key == short]
+    assert (cut.start_s, cut.end_s) == (0.0, 4.7)
+    part = m.made.part_ids[0]
+    old = m.world.store.videos[part]
+    assert old.params["part"]["cut_wish"]["cuts"] == [[0.0, 4.7, 0.0, 5.0]]
+    draft = m.repo.drafts[part]
+    m.repo.drafts[part] = replace(draft, revision=draft.revision + 1)  # asked again
+    longer = _made_again(m.world, part, 5.0)
+    assert longer != short
+    made = m.world.store.videos[part]
+    meta = {**made.params["part"], "made_seconds": 5.0}
+    m.world.store.videos[part] = replace(made, params={**made.params, "part": meta})
+    again = cap.refresh_gate(
+        tenant_id=TENANT_ID, clip_id=m.made.clip_id, brief=m.brief(), store=m.world.store
+    )
+    assert isinstance(again, cap.AiPartsReady)
+    (cut,) = [s for s in again.brief.media.segments if s.key == longer]
+    assert (cut.start_s, cut.end_s) == (0.0, 5.0)
 
 
 def test_the_assembly_runs_fit_plan_then_resolve_on_its_result(
