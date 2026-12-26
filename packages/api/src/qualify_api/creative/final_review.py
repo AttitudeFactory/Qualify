@@ -329,6 +329,7 @@ def promote_scheduled_final(
     """Schedule changes and queue promotion share the calendar's transaction."""
     from sqlalchemy import text
 
+    from qualify_api.creative.final_orders import earlier_order
     from qualify_api.planner.models import CalendarEvent
     from qualify_api.tenancy.models import Tenant
 
@@ -355,6 +356,7 @@ def promote_scheduled_final(
         block = dict(draft_state(asset.params) or {})
         if block.get("status") not in {FINAL_SCHEDULED, "rendering"}:
             continue
+        earlier = earlier_order(session, draft, asset)
         created = block.get("created_at")
         policy = schedule_final(
             now=moment,
@@ -389,7 +391,8 @@ def promote_scheduled_final(
               not_before = CASE WHEN not_before > '9998-01-01'::timestamptz THEN not_before
                                 ELSE least(not_before, CAST(:when AS timestamptz)) END
             WHERE draft_id = :draft AND kind = 'final' AND position = :position
-              AND status = 'queued' AND vendor_task_id IS NULL AND revision = :revision
+              AND status = 'queued' AND vendor_task_id IS NULL AND (revision = :revision
+                OR revision = :ordered)
         """),
             {
                 "lane": policy.lane,
@@ -399,6 +402,8 @@ def promote_scheduled_final(
                 "draft": draft_id,
                 "position": asset.position,
                 "revision": draft.revision,
+                # m-25418467: a final ordered before a new text keeps its revision
+                "ordered": earlier.revision if earlier is not None else draft.revision,
             },
         )
 

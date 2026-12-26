@@ -203,7 +203,7 @@ class QueueDispatcher:
 
         attempt = int(block.get("final_attempt") or 0)
         paid_at = block.get("charge_revision")
-        live = ["claimed", "submitted"]
+        live = ["queued", "claimed", "submitted"]
         # a step left in doubt may be of a final already given back and charged again
         in_doubt = f"OR {sent_step_sql('r')}" if paid_at != draft.revision else ""
         if isinstance(paid_at, int) and paid_at != draft.revision:
