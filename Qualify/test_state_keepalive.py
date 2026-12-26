@@ -188,7 +188,8 @@ def test_a_failure_is_logged_once_per_cause_and_waits_the_refresh_interval(
 
 
 def test_our_purge_deletes_exactly_what_reflex_s_deletes(manager: StateManagerDisk) -> None:
-    """The wrapper replaces Reflex's purge: fails on an upgrade that changes its rule."""
+    """The wrapper replaces Reflex's purge, so the two must agree on these cases. An
+    upgrade that adds another condition needs a look at Reflex's own purge."""
     keepalive.install()
     reflex_purge = StateManagerDisk._purge_expired_states.__wrapped__
     ages = {"old.pkl": 2 * HOUR, "new.pkl": 60, "old.session": 2 * HOUR, "old.txt": 2 * HOUR}
