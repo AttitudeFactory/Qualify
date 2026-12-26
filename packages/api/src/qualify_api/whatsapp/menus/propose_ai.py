@@ -458,7 +458,7 @@ _PRIVATE_RE = re.compile(
     r"\b(?:gano|ganamos|ganancias?|margen|margenes|(?<!somos )(?<!soy )proveedor\w*"
     r"|mis? costos?|compr(?:o|amos) a|(?:me|nos) (?:cuestan?|salen? a)"
     r"|(?:me|nos) l[oa]s? (?:dejan?|venden?)|(?:celular|telefono|numero|correo|whatsapp) personal"
-    r"|no l[aeo]s? (?:pongas?|digas?)"
+    r"|no l[aeo]s? (?:pongas?|digas?)|solo para nosotr[oa]s"
     r"|(?:quiero|quisiera|necesito) que (?:el|mi|este) (?:menu|bot|chat|asistente))\b"
 )
 _SENSITIVE_RE = re.compile(
@@ -553,7 +553,13 @@ class _Build:
                 continue
             self.warn(why.format(label=label), node_id)
         for sentence, after in (*pairwise(self.said), *pairwise(self.read)):
-            if sentence in out and after not in out and _LIMIT_RE.search(_fold(after)):
+            folded = _fold(after)
+            if (
+                sentence in out
+                and after not in out
+                and _LIMIT_RE.search(folded)
+                and not _PRIVATE_RE.search(folded)  # «agrégala» would invite to publish it
+            ):
                 self.warn(WARN_NEXT.format(label=label, text=_line(after, 160)), node_id)
         return out
 
