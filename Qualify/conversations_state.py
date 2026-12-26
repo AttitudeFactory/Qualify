@@ -69,7 +69,7 @@ import dataclasses
 import json
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -419,6 +419,12 @@ class ConversationsState(rx.State):
     #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
     #: what was being written) until the address asks for it again or it is tapped.
     _away: bool = False
+    #: m-25408095: the newest entry's address (`follow_address`; None before one), and
+    #: whether the owner has asked for, opened, closed or left a chat since that entry.
+    #: `restore_address` comes after the reads, with the address of the event that started
+    #: them: it applies this one instead, and nothing once the owner has acted.
+    _entry_params: dict[str, str] | None = None
+    _acted: bool = False
     #: m-25017859: the thread a row of the single list asked for, opened once this
     #: account's list holds it.
     #: m-25029798: the next chat's address replaces the current one (a chat of the
@@ -826,13 +832,33 @@ class ConversationsState(rx.State):
         """The «Mensajes» tab's entry, after `AuthState.require_login`: the accounts, this
         account's read and the chat in the address (`?filtro=` is the single list's,
         m-25017859)."""
-        if self._away and self.open_thread_id == thread_param(
-            self.router.url.query_parameters, self.selected_connection_id
-        ):
-            self._away = False  # back to its address: on screen before the reads
         if self.accounts_loading:
             return None
         return ConversationsState.load_accounts
+
+    def follow_address(self, params: Mapping[str, object]) -> None:
+        """An entry of `/responder` (a tab change and the menu included, which unmount
+        nothing): a chat its address does not ask for leaves the screen in that same
+        response, and the one it asks for is back on it."""
+        self._entry_params = {key: str(value) for key, value in params.items()}
+        self._acted = False
+        asked = thread_param(params, self.selected_connection_id)
+        self._away = self.open_thread_id != "" and asked != self.open_thread_id
+
+    def leave_screen(self) -> None:
+        """The page was left: the open chat is hidden and a tap still being read is
+        dropped, so it never opens (or writes its address) over another page."""
+        self._away = self.open_thread_id != ""
+        self._acted = True
+        self._pending_open = ""
+        self._replace_url = False
+
+    def _asked_account(self, params: Mapping[str, object]) -> str:
+        """The account of this business an address names ("" when none)."""
+        ids = {a.connection_id for a in self.accounts}
+        returned = uuid_param(params, "reconnect")
+        asked = returned if returned in ids else uuid_param(params, "cuenta")
+        return asked if asked in ids else ""
 
     @rx.event(background=True)
     async def load_accounts(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -867,13 +893,12 @@ class ConversationsState(rx.State):
             self.accounts_loading = False
             self.accounts_loaded = True
             ids = {a.connection_id for a in accounts}
-            returned_connection = uuid_param(self.router.url.query_parameters, "reconnect")
-            requested = (
-                returned_connection
-                if returned_connection in ids
-                else uuid_param(self.router.url.query_parameters, "cuenta")
-            )
-            if requested in ids and requested != self.selected_connection_id:
+            params = self._entry_params
+            if params is None:
+                params = self.router.url.query_parameters
+            # Once the owner has tapped, the account is theirs, not the address's.
+            requested = "" if self._acted else self._asked_account(params)
+            if requested and requested != self.selected_connection_id:
                 self.selected_connection_id = requested
                 self._reset_list()
             if self.selected_connection_id not in ids:
@@ -896,6 +921,7 @@ class ConversationsState(rx.State):
             return None
         if connection_id not in {a.connection_id for a in self.accounts}:
             return None  # arrived over the wire; refuse an id the list does not hold
+        self._acted = True
         self.selected_connection_id = connection_id
         self._reset_list()
         self._sync_failure_key = ""
@@ -1031,8 +1057,16 @@ class ConversationsState(rx.State):
     ) -> rx.event.EventSpec | rx.event.EventHandler | None:
         """Deep-link reads are scoped by the selected tenant-owned account/provider. An
         address of another account (a WhatsApp chat's, m-25029798) opens nothing here.
-        A chat closed by the address («atrás») gives the list back its scroll."""
-        params = self.router.url.query_parameters
+        A chat closed by the address («atrás») gives the list back its scroll. It runs
+        after the entry's reads: see `_entry_params` (m-25408095)."""
+        if self._acted:
+            return None
+        params = self._entry_params
+        if params is None:
+            params = self.router.url.query_parameters
+        account = self._asked_account(params)
+        if account and account != self.selected_connection_id:
+            return ConversationsState.load_accounts  # «atrás» during the reads
         thread = thread_param(params, self.selected_connection_id)
         if thread == self.open_thread_id:
             self._away = False
@@ -1063,6 +1097,7 @@ class ConversationsState(rx.State):
             return None
         if connection_id not in {a.connection_id for a in self.accounts}:
             return None
+        self._acted = True
         self._replace_url = replace is True
         if connection_id != self.selected_connection_id:
             self.selected_connection_id = connection_id
@@ -1113,7 +1148,7 @@ class ConversationsState(rx.State):
                     self._pending_open = ""
                     # Over another open chat the banner would read as about that one:
                     # then the toast alone says it.
-                    if not self.has_open_thread:
+                    if not self.open_thread_id:
                         self._set_banner(_THREAD_GONE, "warn")
             if not ours:
                 return  # another chat (of either channel) was asked for meanwhile
@@ -1156,6 +1191,7 @@ class ConversationsState(rx.State):
         replace = self.has_open_thread or self._replace_url
         writer = replace_url_script if replace else push_url_script
         self._replace_url = False
+        self._acted = True
         if same:
             self._away = False  # the hidden chat, tapped: its reply stays
         else:
@@ -1178,6 +1214,7 @@ class ConversationsState(rx.State):
         was — its address (the history step when it is the one before) and its scroll
         (m-25029798). A recording in progress is dropped."""
         was_recording = self.recording
+        self._acted = True
         self.open_thread_id = ""
         self._reset_conversation()
         events: list[rx.event.EventSpec | rx.event.EventHandler] = [
@@ -1198,6 +1235,7 @@ class ConversationsState(rx.State):
         way without writing an address (the WhatsApp chat's replaces it). An Instagram
         chat still being fetched (`_pending_open`: its account's list or the chat by id)
         is dropped too, so it never opens behind the WhatsApp one."""
+        self._acted = True
         self._replace_url = False
         self._pending_open = ""
         if not self.open_thread_id:

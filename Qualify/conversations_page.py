@@ -1632,8 +1632,9 @@ def _conversation_pane() -> rx.Component:
                 S.has_open_thread,
                 _conversation(),
                 rx.vstack(
-                    _banner(S.banner, S.banner_tone),
-                    whatsapp_chat_banner(),
+                    # m-25408095: a hidden chat keeps its banner to itself.
+                    rx.cond(S.open_thread_id == "", _banner(S.banner, S.banner_tone)),
+                    rx.cond(WA.open_thread_id == "", whatsapp_chat_banner()),
                     no_chat_open(EMPTY_PANE_TEXT),
                     width="100%",
                 ),

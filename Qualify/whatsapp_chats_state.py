@@ -47,7 +47,7 @@ import io
 import logging
 import os
 import tempfile
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -1009,6 +1009,23 @@ class WhatsAppChatsState(rx.State):
 
         instagram = await self.get_state(ConversationsState)
         return connection_id in {a.connection_id for a in instagram.accounts}
+
+    def follow_address(self, params: Mapping[str, object]) -> None:
+        """An entry of `/responder` (a tab change and the menu included, which unmount
+        nothing): a chat its address does not ask for leaves the screen in that same
+        response, and the one it asks for is back on it (m-25408095)."""
+        asked = (uuid_param(params, "cuenta"), uuid_param(params, "chat"))
+        self._away = self.open_thread_id != "" and asked != (
+            self._connection_id,
+            self.open_thread_id,
+        )
+
+    def leave_screen(self) -> None:
+        """The page was left: the open chat is hidden and a tap still being checked is
+        dropped, so it never opens (or writes its address) over another page."""
+        self._away = self.open_thread_id != ""
+        self._pending_connection = self._pending_thread = ""
+        self._pending_writes = self._replace_url = False
 
     @rx.event(background=True)
     async def open_pending(self) -> AsyncIterator[rx.event.EventSpec | rx.event.EventHandler]:

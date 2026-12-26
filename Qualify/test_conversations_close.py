@@ -377,26 +377,21 @@ def test_the_close_refreshes_the_single_list_too() -> None:
 # --- leaving «Por responder» with the chat open hides it (m-25408095) -----------------------
 
 
-def _at(state: ConversationsState, query: str) -> None:
+def _at(state: Any, query: str) -> None:
     from reflex.istate.data import ReflexURL, RouterData
 
     state.router = RouterData(url=ReflexURL(f"http://localhost/responder?{query}"))
 
 
-async def _left_with_a_chat(
-    world: World, monkeypatch: pytest.MonkeyPatch
-) -> tuple[ConversationsState, str]:
-    """The chat open with a half-written reply, then the page's `on_unmount`."""
+def _page(monkeypatch: pytest.MonkeyPatch, conv: ConversationsState) -> None:
+    """The states `/responder` reaches from `ResponderState`."""
     from .followups_state import FollowupsState
     from .inbox_list_state import InboxListState
     from .responder_state import ResponderState
     from .whatsapp_chats_state import WhatsAppChatsState
 
-    state, thread = await _listed_state(world)
-    state.draft_text = "Hola, a medio escribir"
-    assert state.has_open_thread
     states = {
-        ConversationsState: state,
+        ConversationsState: conv,
         WhatsAppChatsState: WhatsAppChatsState(),
         InboxListState: InboxListState(),
         FollowupsState: FollowupsState(),
@@ -406,7 +401,33 @@ async def _left_with_a_chat(
         return states[cls]
 
     monkeypatch.setattr(ResponderState, "get_state", get_state)
+
+
+async def _leave() -> None:
+    from .responder_state import ResponderState
+
     await ResponderState.leave_page_flows.fn(ResponderState())  # type: ignore[attr-defined]
+
+
+async def _enter(conv: ConversationsState, query: str) -> None:
+    """`/responder` on_load's first response, at this address."""
+    from .responder_state import ResponderState
+
+    page = ResponderState()
+    _at(page, query)
+    _at(conv, query)
+    await ResponderState.enter_page.fn(page)  # type: ignore[attr-defined]
+
+
+async def _left_with_a_chat(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> tuple[ConversationsState, str]:
+    """The chat open with a half-written reply, then the page's `on_unmount`."""
+    state, thread = await _listed_state(world)
+    state.draft_text = "Hola, a medio escribir"
+    assert state.has_open_thread
+    _page(monkeypatch, state)
+    await _leave()
     assert not state.has_open_thread
     return state, str(thread)
 
@@ -418,13 +439,14 @@ async def test_leaving_with_a_chat_open_takes_it_off_the_screen_and_keeps_it(
     assert state.open_thread_id == thread and state.draft_text == "Hola, a medio escribir"
 
 
-@pytest.mark.parametrize("entry", ["enter_page", "restore_address"])
 async def test_coming_back_to_the_same_chat_shows_it_with_its_reply(
-    world: World, monkeypatch: pytest.MonkeyPatch, entry: str
+    world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state, thread = await _left_with_a_chat(world, monkeypatch)
     _at(state, f"tab=mensajes&cuenta={CONNECTION}&chat={thread}")
-    getattr(ConversationsState, entry).fn(state)
+    ConversationsState.restore_address.fn(state)  # type: ignore[attr-defined]
+    assert not state.has_open_thread  # a late restore of the visit left behind
+    await _enter(state, f"tab=mensajes&cuenta={CONNECTION}&chat={thread}")
     assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
 
 
@@ -432,8 +454,7 @@ async def test_coming_back_to_the_list_closes_the_hidden_chat(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     state, _ = await _left_with_a_chat(world, monkeypatch)
-    _at(state, "tab=mensajes")
-    ConversationsState.enter_page.fn(state)  # type: ignore[attr-defined]
+    await _enter(state, "tab=mensajes")
     assert not state.has_open_thread  # still hidden while the entry reads
     ConversationsState.restore_address.fn(state)  # type: ignore[attr-defined]
     assert state.open_thread_id == "" and state.draft_text == ""
@@ -458,4 +479,87 @@ async def test_tapping_the_hidden_chat_shows_it_again(
     _at(state, "tab=mensajes")
     events = str(ConversationsState.open_conversation.fn(state, thread))  # type: ignore[attr-defined]
     assert "pushState" in events
+    assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
+
+
+# --- the entry's late restore, and the pages that never unmount (m-25408095) ----------------
+
+
+@pytest.mark.parametrize("same", [True, False])
+async def test_a_chat_tapped_before_the_entry_finishes_survives_its_restore(
+    world: World, monkeypatch: pytest.MonkeyPatch, same: bool
+) -> None:
+    """`restore_address` comes after the reads, carrying the ENTRY's address (the list)."""
+    other = world.inbound(counterpart="igsid-bob")
+    state, thread = await _left_with_a_chat(world, monkeypatch)
+    await state._read_list(silent=True)
+    await _enter(state, "tab=mensajes")
+    tapped = thread if same else str(other)
+    ConversationsState.open_conversation.fn(state, tapped)  # type: ignore[attr-defined]
+    state.draft_text = state.draft_text or "Ya te respondo"
+    draft = state.draft_text
+    ConversationsState.restore_address.fn(state)  # type: ignore[attr-defined]
+    assert state.open_thread_id == tapped and state.has_open_thread
+    assert state.draft_text == draft
+
+
+async def test_a_tap_still_being_read_survives_the_entrys_restore(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, _ = await _left_with_a_chat(world, monkeypatch)
+    await _enter(state, "tab=mensajes")
+    asked = str(uuid4())
+    ConversationsState.open_from_inbox.fn(state, str(CONNECTION), asked)  # type: ignore[attr-defined]
+    ConversationsState.restore_address.fn(state)  # type: ignore[attr-defined]
+    assert state._pending_open == asked and state.draft_text == "Hola, a medio escribir"
+
+
+async def test_back_during_the_reads_wins_over_the_older_entry(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The second entry finds the accounts loading: the first one's restore must still
+    apply the newest address, not the one it carries."""
+    state, thread = await _listed_state(world)
+    _page(monkeypatch, state)
+    chat = f"tab=mensajes&cuenta={CONNECTION}&chat={thread}"
+    await _enter(state, chat)
+    await _enter(state, "tab=mensajes")
+    _at(state, chat)  # what the late event carries
+    ConversationsState.restore_address.fn(state)  # type: ignore[attr-defined]
+    assert state.open_thread_id == ""
+
+
+async def test_back_to_another_accounts_chat_during_the_reads_reads_that_account(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, _ = await _listed_state(world)
+    _page(monkeypatch, state)
+    await _enter(state, f"tab=mensajes&cuenta={OTHER_CONNECTION}&chat={uuid4()}")
+    spec = ConversationsState.restore_address.fn(state)  # type: ignore[attr-defined]
+    assert spec is ConversationsState.load_accounts
+
+
+async def test_leaving_drops_the_tap_still_being_read(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state, _ = await _listed_state(world)
+    _page(monkeypatch, state)
+    ConversationsState.open_from_inbox.fn(state, str(CONNECTION), str(uuid4()), True)  # type: ignore[attr-defined]
+    await _leave()
+    assert ConversationsState.open_pending.fn(state) is None  # type: ignore[attr-defined]
+    assert await _drain(ConversationsState.open_by_id.fn(state)) == []  # type: ignore[attr-defined]
+    assert not state._replace_url
+
+
+@pytest.mark.parametrize("query", ["tab=mensajes", "tab=comentarios", "tab=compradores"])
+async def test_the_entry_hides_a_chat_its_address_does_not_ask_for(
+    world: World, monkeypatch: pytest.MonkeyPatch, query: str
+) -> None:
+    """The page does not unmount on a tab change or the menu's «Por responder»."""
+    state, thread = await _listed_state(world)
+    state.draft_text = "Hola, a medio escribir"
+    _page(monkeypatch, state)
+    await _enter(state, query)
+    assert not state.has_open_thread and state.open_thread_id == str(thread)
+    await _enter(state, f"tab=mensajes&cuenta={CONNECTION}&chat={thread}")
     assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"

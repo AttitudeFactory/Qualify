@@ -90,6 +90,10 @@ class ResponderState(rx.State):
         if moved is not None:
             # m-25017859: the «WhatsApp» tab left; its address lands on the single list.
             return [rx.redirect(moved, replace=True)]
+        # m-25408095: decided in this first response, before any read, so the list never
+        # paints around a chat this address does not ask for.
+        (await self.get_state(ConversationsState)).follow_address(params)
+        (await self.get_state(WhatsAppChatsState)).follow_address(params)
         self.active_tab = resolve_tab(requested_tab)
         self.has_tab_param = requested_tab.strip() != ""
         events: list[rx.event.EventSpec] = [ResponderState.load_counts]
@@ -137,12 +141,13 @@ class ResponderState(rx.State):
         # m-25408095: an open chat leaves the screen with the page, so coming back through
         # the menu paints the list in its final place. Hidden, not closed: what was being
         # written is still there when the owner returns to its address.
-        for chat in (chats, await self.get_state(ConversationsState)):
-            if chat.open_thread_id:
-                chat._away = True
+        chats.leave_screen()
+        (await self.get_state(ConversationsState)).leave_screen()
         # …and the list's scroll saved when a chat opened is not put back on a later
         # visit (it belonged to that open chat).
-        (await self.get_state(InboxListState))._scroll = []
+        inbox = await self.get_state(InboxListState)
+        inbox._scroll = []
+        inbox._opening = ""  # a tap still waiting for the browser's scroll opens nothing
 
     @rx.event
     def select_tab(self, tab: str | list[str]) -> rx.event.EventSpec | None:
