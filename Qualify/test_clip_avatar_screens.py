@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import time
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -699,3 +700,100 @@ def test_the_queue_is_not_announced_beside_the_box() -> None:
 
     badge = str(pages._detail_status())
     assert vm.ATTENTION in badge or json.dumps(vm.ATTENTION)[1:-1] in badge
+
+
+# -- the words and the box the founder approved --------------------------------------------
+
+
+def _said(events: list[Any]) -> str:
+    """The events as the browser gets them, with the accents readable."""
+    text = " ".join(str(e) for e in events)
+    return re.sub(r"\\+u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), text)
+
+
+def _split(events: list[Any]) -> tuple[str, str]:
+    """(the toast, the browser's notification)."""
+    return _said(events[:1]), _said(events[1:2])
+
+
+@pytest.mark.parametrize("buttons", [True, False])
+async def test_a_failed_avatar_says_what_to_tap_only_beside_its_buttons(
+    monkeypatch: pytest.MonkeyPatch, buttons: bool
+) -> None:
+    _screen(monkeypatch, path="/drafts")
+
+    async def ids(self: ClipWaitState) -> tuple[UUID | None, list[str]]:
+        return _TENANT, [_CLIP]
+
+    monkeypatch.setattr(ClipWaitState, "_ids", ids)
+    row = _failed_row(_CLIP, str(uuid4()))
+    if not buttons:
+        row |= {"retry": "", "remove": ""}
+    state = ClipWaitState()
+
+    def show(self: ClipWaitState, read: object) -> list[str]:
+        self.blocks = [row]
+        self._states = {_CLIP: "block_failed"}
+        return [_CLIP]
+
+    monkeypatch.setattr(ClipWaitState, "_show", show)
+    _reads(monkeypatch, "block_failed")
+    events = [e async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
+    toast, away = _split(events)
+    words = vm.LANDED_BLOCK_FAILED_HERE if buttons else vm.LANDED_BLOCK_FAILED
+    assert words in toast and state.announcement == words
+    assert vm.LANDED_BLOCK_FAILED in away
+
+
+@pytest.mark.parametrize(
+    ("piece", "outcome", "here", "words", "away"),
+    [
+        (_landed_piece(), "ready", False, vm.LANDED_READY_HERE, vm.LANDED_READY),
+        (
+            _Piece(is_drafting=False, is_failed=True, status="failed"),
+            "failed",
+            True,
+            vm.LANDED_FAILED_HERE,
+            vm.LANDED_FAILED,
+        ),
+        (
+            _Piece(is_drafting=False, is_failed=True, status="failed"),
+            "failed",
+            False,
+            vm.LANDED_FAILED,
+            vm.LANDED_FAILED,
+        ),
+    ],
+    ids=["ready", "failed, explained here", "failed, not explained"],
+)
+def test_the_first_video_has_its_own_words_on_its_page(
+    piece: _Piece, outcome: str, here: bool, words: str, away: str
+) -> None:
+    toast, notice = _split(
+        creative_module.landing_events("detail", outcome, "", piece, detail_above=here)  # type: ignore[arg-type]
+    )
+    assert words in toast and away in notice
+
+
+@pytest.mark.parametrize("outcome", ["ready", "failed"])
+def test_a_new_version_of_a_made_video_keeps_its_words(outcome: str) -> None:
+    piece = _landed_piece(is_failed=outcome == "failed")
+    piece.versions = (SimpleNamespace(current=False), SimpleNamespace(current=True))  # type: ignore[attr-defined]
+    toast, _ = _split(creative_module.landing_events("detail", outcome, "", piece))  # type: ignore[arg-type]
+    words = (
+        creative_module._DRAFT_READY_TOAST
+        if outcome == "ready"
+        else creative_module._DRAFT_FAILED_TOAST
+    )
+    assert words in toast
+
+
+def test_a_mixed_clip_with_a_failed_avatar_has_its_box_over_the_parts() -> None:
+    from . import creative_pages as pages
+
+    screen = str(pages._clip_being_made())
+    box, parts = screen.index("q-clip-wait-state-"), screen.index("q-clip-parts-status")
+    assert box < parts and '"block_failed"' in screen
+    # and the link to «Por aprobar» gives way to it, in that state only
+    link = screen.index("Ver el avatar en Por aprobar")
+    assert "block_failed" in screen[max(link - 900, 0) : link]

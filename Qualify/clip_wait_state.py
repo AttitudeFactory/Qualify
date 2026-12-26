@@ -35,6 +35,7 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from typing import Any
@@ -71,6 +72,8 @@ _WAITING_CARD = "drafting"
 RETRY_ID_PREFIX = "q-retry-"
 #: The box's state badge: the focus lands on it after «Intentar de nuevo» / «Quitar».
 STATE_ID_PREFIX = "q-clip-wait-state-"
+#: `clip_parts_wait_state.STATUS_ID` (that module reads this screen's state: no import).
+PARTS_STATUS_ID = "q-clip-parts-status"
 RETRY_NOTE_ID_PREFIX = "q-retry-note-"
 REMOVE_NOTE_ID_PREFIX = "q-remove-note-"
 #: The states a Clip arrives at that the screen says (a notice + the browser's).
@@ -295,7 +298,8 @@ class ClipWaitState(rx.State):
                 failures += 1
             done: list[str] = []
             arrived: list[str] = []
-            failed_avatar = False
+            failed_avatar: list[str] = []
+            box_offers = False
             wake = False
             async with self:
                 if self._token != token:
@@ -307,13 +311,14 @@ class ClipWaitState(rx.State):
                         state = self._states.get(clip, "")
                         done.append(state)
                         if state == "block_failed":
-                            failed_avatar = True
+                            failed_avatar.append(clip)
                         elif not target:  # one Clip's screen: the wake below says it
                             arrived.append(clip)
                     wake = bool(target) and self._state_of(target) in ("ready", "failed")
                 polling = self._polling()
+                box_offers = self._offers_buttons(failed_avatar)
             if failed_avatar:
-                text = _block_failed_text(target)
+                text = _block_failed_text(box_offers)
                 await _say(self, text)
                 for event in _block_failed_events(text):
                     yield event
@@ -333,6 +338,13 @@ class ClipWaitState(rx.State):
             if time.monotonic() - started > POLL_MAX_SECONDS:
                 return
             await asyncio.sleep(POLL_SECONDS)
+
+    def _offers_buttons(self, clips: list[str]) -> bool:
+        """Whether the box of one of these Clips shows a failed avatar with a button."""
+        return any(
+            b["clip_id"] in clips and b["state"] == "failed" and "1" in (b["retry"], b["remove"])
+            for b in self.blocks
+        )
 
     @rx.event
     def leave(self) -> None:
@@ -427,15 +439,25 @@ def _again(target: str) -> Any:
 
 
 def _focus_state(clip_id: str) -> Any:
-    """The tapped button leaves (or is off): the keyboard goes to the box's state."""
-    from .clip_made_edit_state import focus_script  # noqa: PLC0415 — it imports the screens
+    """The tapped button leaves (or is off): the keyboard goes to the box's state. A box
+    that then leaves (a mixed Clip's detail) hands it to the parts' status line."""
+    box, parts = json.dumps(STATE_ID_PREFIX + clip_id), json.dumps(PARTS_STATUS_ID)
+    return rx.call_script(
+        "(function () { var frames = 0, had = false; (function go() {"
+        f" var box = document.getElementById({box});"
+        " if (box) { if (!had) { had = true; box.focus(); } }"
+        f" else {{ var parts = document.getElementById({parts});"
+        " if (parts && (!had || document.activeElement === document.body))"
+        " { parts.focus(); return; } }"
+        " if (frames++ < 600) requestAnimationFrame(go); })(); })()"
+    )
 
-    return rx.call_script(focus_script(STATE_ID_PREFIX + clip_id))
 
-
-def _block_failed_text(target: str) -> str:
-    """The notice of a failed avatar, by screen (`target` "" = the list). The one place
-    for a screen's own words."""
+def _block_failed_text(box_offers: bool) -> str:
+    """The toast's and the screen reader's words for a failed avatar; with its box and
+    buttons on screen they say what to tap."""
+    if box_offers:
+        return clip_avatar_vm.LANDED_BLOCK_FAILED_HERE
     return clip_avatar_vm.LANDED_BLOCK_FAILED
 
 
@@ -443,4 +465,6 @@ def _block_failed_events(text: str) -> list[Any]:
     """A warning toast and the browser's own notification when the tab is behind."""
     from .creative_state import _notify_js  # noqa: PLC0415
 
-    return [rx.toast.warning(text, duration=8000), rx.call_script(_notify_js("Qualify", text))]
+    # the browser's notice is read from another tab: it keeps naming the place
+    away = _notify_js("Qualify", clip_avatar_vm.LANDED_BLOCK_FAILED)
+    return [rx.toast.warning(text, duration=8000), rx.call_script(away)]

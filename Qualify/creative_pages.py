@@ -3965,7 +3965,8 @@ def _detail_status() -> rx.Component:
 
 def _clip_being_made() -> rx.Component:
     """A Clip being made: its AI parts' list (m-25026640); without parts listed, its
-    avatars' box if it has them (m-25112921), else the usual wait."""
+    avatars' box if it has them (m-25112921), else the usual wait. A failed avatar's box
+    also goes over the parts' list."""
     from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
 
     return clip_parts_wait_section(
@@ -3974,7 +3975,11 @@ def _clip_being_made() -> rx.Component:
             CreativeState.draft.clip_mixed,
             _drafting_panel(),
             _card,
-        )
+        ),
+        above=rx.cond(
+            avatar_needs_owner(CreativeState.draft.draft_id),
+            _card(clip_wait_box(CreativeState.draft.draft_id)),
+        ),
     )
 
 
@@ -3998,8 +4003,10 @@ def _single_piece_detail() -> rx.Component:
         rx.cond(
             # m-25112921: «en fila» would be false beside the avatars' box
             CreativeState.draft.is_drafting
-            & avatar_waiting(CreativeState.draft.draft_id)
-            & ~shown_here(),
+            & (
+                (avatar_waiting(CreativeState.draft.draft_id) & ~shown_here())
+                | avatar_needs_owner(CreativeState.draft.draft_id)
+            ),
             rx.fragment(),
             queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
         ),

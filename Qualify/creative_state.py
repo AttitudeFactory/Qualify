@@ -992,6 +992,12 @@ async def _landing_outcome(tenant_id: UUID, draft_id: UUID, vm: DraftVM) -> tupl
     return outcome, says
 
 
+def _first_version(vm: DraftVM) -> bool:
+    """No earlier video of this piece: nothing to call «nueva versión»."""
+    kept = (getattr(vm, "failure_detail", "") or "").startswith(KEPT_PREVIOUS_PREFIX)
+    return not kept and all(v.current for v in getattr(vm, "versions", ()))
+
+
 def landing_events(
     screen: str, outcome: str, says: str, vm: DraftVM, *, detail_above: bool = False
 ) -> list[rx.event.EventSpec]:
@@ -1004,11 +1010,26 @@ def landing_events(
         elif vm.is_failed:  # a kept previous version says what the piece's page says
             says = says or clip_avatar_vm.LANDED_FAILED
     source = "generator" if screen == "generator" else "draft"
-    return _generation_done_events(outcome, source=source, says=says, detail_above=detail_above)
+    notify = ""
+    if screen == "detail" and not says and _first_version(vm):
+        if outcome == "ready":
+            says, notify = clip_avatar_vm.LANDED_READY_HERE, clip_avatar_vm.LANDED_READY
+        else:
+            notify = clip_avatar_vm.LANDED_FAILED
+            says = clip_avatar_vm.LANDED_FAILED_HERE if detail_above else notify
+            detail_above = False  # its own words, not the new version's
+    return _generation_done_events(
+        outcome, source=source, says=says, notify=notify, detail_above=detail_above
+    )
 
 
 def _generation_done_events(
-    outcome: str, source: str = "generator", says: str = "", *, detail_above: bool = False
+    outcome: str,
+    source: str = "generator",
+    says: str = "",
+    *,
+    notify: str = "",
+    detail_above: bool = False,
 ) -> list[rx.event.EventSpec]:
     """What the app says when a piece lands: `outcome` is "ready" or "failed"; `source`
     is "generator" (a piece from /create) or "draft" (a draft regenerated in Borradores,
@@ -1026,7 +1047,7 @@ def _generation_done_events(
     return [
         toast(_DRAFT_FAILED_HERE_TOAST if here else text, duration=8000),
         # the browser's notice is read from another tab: it keeps naming the place
-        rx.call_script(_notify_js("Qualify", text)),
+        rx.call_script(_notify_js("Qualify", notify or text)),
         # m-24973458: the menu's «Crear publicación» ring drops now, not on its next read
         GenerationState.refresh,
     ]
@@ -21024,9 +21045,12 @@ class CreativeState(StyleGate, rx.State):
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
                     async with self:  # after the reads: he may have left the page
                         detail_above = self._shows_why_on_screen(polling_id)
+                        on_page = self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
                     if vm is not None and await self._is_avatar_clip(polling_id, vm):
+                        # away from its page, a first video names where it is
+                        screen = "list" if not on_page and _first_version(vm) else "detail"
                         events = await self._avatar_landing(
-                            polling_id, vm, "detail", outcome, says, detail_above=detail_above
+                            polling_id, vm, screen, outcome, says, detail_above=detail_above
                         )
                     else:
                         events = _generation_done_events(
