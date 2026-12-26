@@ -3120,10 +3120,10 @@ def _trimmed(segments: Sequence[Any], video: Any) -> bool:
         remembered_cuts,
     )
 
-    if len(segments) > 1:
-        return True
     if remembered_cuts(video.params, segments) is not None:
         return False
+    if len(segments) > 1:
+        return True
     meta = video.params.get("part")
     meta = meta if isinstance(meta, Mapping) else {}
     plain = {k: v for k, v in meta.items() if k not in ("trim_start_s", "trim_end_s")}

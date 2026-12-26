@@ -950,6 +950,15 @@ def test_a_cut_a_short_file_forced_is_not_the_owners() -> None:
     assert trimmed([_stretch(0, 4)], _video(seconds=2, made_seconds=5.0))
 
 
+def test_a_split_part_a_short_file_forced_is_not_the_owners_cut() -> None:
+    """m-25400156: split in two by its owner, it now wins its length back."""
+    trimmed = creative_provider._trimmed
+    halves = [_stretch(0, 2.35), _stretch(2.35, 4.7)]
+    wish = {"trim": [None, None], "cuts": [[0.0, 2.35, 0.0, 2.5], [2.35, 4.7, 2.5, 2.5]]}
+    assert not trimmed(halves, _video(made_seconds=4.7, cut_wish=wish))
+    assert trimmed(halves, _video(made_seconds=4.7))
+
+
 def test_the_read_numbers_the_parts_and_tells_a_version_that_did_not_come_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
