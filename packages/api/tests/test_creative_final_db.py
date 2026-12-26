@@ -24,6 +24,7 @@ from qualify_api.creative.media import MediaWrite
 from qualify_api.creative.service import PostgresContentRepository, UsageWrite
 from qualify_api.tenancy.models import Brand
 
+from .test_brand_month_spend_db import spent_usd
 from .test_creative_regenerate_db import _brand, _drafting_draft, _variant
 
 pytestmark = pytest.mark.db
@@ -258,22 +259,14 @@ def _budgeted_brand() -> UUID:
                 tenant_id=TENANT_G,
                 brand_id=brand_id,
                 monthly_budget_cap_usd=Decimal("100"),
-                budget_spent_usd=Decimal("0"),
             )
         )
     return brand_id
 
 
 def _budget(brand_id: UUID) -> Decimal:
-    """The brand's spent budget (`_budgeted_brand`)."""
-    with tenant_session(TENANT_G) as session:
-        return Decimal(
-            session.scalars(
-                select(creative.CreativeEngineConfig.budget_spent_usd).where(
-                    creative.CreativeEngineConfig.brand_id == brand_id
-                )
-            ).one()
-        )
+    """The brand's spend of the month (`_budgeted_brand`)."""
+    return spent_usd(TENANT_G, brand_id)
 
 
 def _held_final(draft_id: UUID, raw: dict[str, str], tenant_id: UUID = TENANT_F) -> MediaWrite:

@@ -965,14 +965,15 @@ class TemplateRun(Base):
 
 class CreativeUsageEvent(Base):
     """Cost provenance: one row per billable vendor call (or free local render), so the
-    budget cap in `creative_engine_config` is enforced over facts, not estimates."""
+    budget cap in `creative_engine_config` is enforced over facts, not estimates
+    (`brand_spend` sums these rows)."""
 
     __tablename__ = "creative_usage_events"
     __table_args__ = (
         Index("ix_usage_event_brand_occurred", "brand_id", "occurred_at"),
         Index("ix_usage_events_tenant", "tenant_id"),
         # 0179 (m-25112161): one event per paid vendor task — writers insert with
-        # ON CONFLICT on this partial key and add to the budget only what was written
+        # ON CONFLICT on this partial key, so a repeat adds no spend
         Index(
             "uq_usage_event_tenant_vendor_task",
             "tenant_id",
@@ -1031,7 +1032,11 @@ class CreativeUsageEvent(Base):
 
 class CreativeEngineConfig(Base):
     """Per-brand operating limits. `hitl_required` is always true in the MVP — the column
-    exists so relaxing it someday is a data change with an audit trail, not a deploy."""
+    exists so relaxing it someday is a data change with an audit trail, not a deploy.
+
+    The month's spend against `monthly_budget_cap_usd` is summed from
+    `creative_usage_events` (`brand_spend`), not stored here: the table's
+    `budget_spent_usd` and `cycle_started_at` (0009) are unused and left unmapped."""
 
     __tablename__ = "creative_engine_config"
     __table_args__ = (
@@ -1049,12 +1054,6 @@ class CreativeEngineConfig(Base):
         PGUUID(as_uuid=True), ForeignKey("brands.id"), nullable=False
     )
     monthly_budget_cap_usd: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    budget_spent_usd: Mapped[Decimal] = mapped_column(
-        Numeric(12, 6), nullable=False, server_default=text("0")
-    )
-    cycle_started_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), nullable=True
-    )
     hard_stop_on_cap: Mapped[bool] = mapped_column(
         Boolean, nullable=False, server_default=text("true")
     )

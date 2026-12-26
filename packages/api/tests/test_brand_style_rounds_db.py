@@ -21,7 +21,7 @@ from packages.api.tests.test_piece_media_refs_db import _as_owner
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError, NoResultFound
 
 from qualify_api import claude_tools
@@ -37,14 +37,14 @@ from qualify_api.creative.worker.store import PostgresQueueStore
 from qualify_api.mail import FakeMailer
 from qualify_api.tenancy.models import Brand, Tenant, TenantMember, User
 
+from .test_brand_month_spend_db import spent_usd
+
 pytestmark = pytest.mark.db
 
 TENANT = UUID("a0000000-0000-4000-8000-000025042555")
 OTHER = UUID("b0000000-0000-4000-8000-000025042555")
 #: the call and the four checks
 COST = offline.CALL_USD + 4 * offline.CHECK_USD
-#: a brand's monthly spend is kept in cents
-CENTS = Decimal("0.23")
 REPO = br.PostgresRoundRepository()
 
 
@@ -333,19 +333,10 @@ def _config(brand: UUID) -> None:
         )
 
 
-def _spent(brand: UUID) -> Decimal:
-    with tenant_session(TENANT) as session:
-        return session.scalar(
-            select(orm.CreativeEngineConfig.budget_spent_usd).where(
-                orm.CreativeEngineConfig.brand_id == brand
-            )
-        )
-
-
 def test_the_checks_are_booked_once_at_what_they_cost(brand: UUID) -> None:
     _config(brand)
     done = Stand().work(_ask(brand))
-    assert _spent(brand) == CENTS and done.cost_usd == COST
+    assert spent_usd(TENANT, brand) == COST and done.cost_usd == COST
     events = "SELECT count(*) FROM creative_usage_events WHERE brand_id = :b AND unit = :u"
     assert _count(events, b=brand, u="brand_style_check") == 4
     assert _count(events, b=brand, u="brand_style_round") == 1
@@ -356,7 +347,8 @@ def test_the_checks_are_booked_once_at_what_they_cost(brand: UUID) -> None:
     assert _count(rows, k=lost) == 0  # the interceptor books the answered ones
     for _ in range(2):
         ledger.settle_check(done, 1, ai.LOST_CHECK)
-    assert _spent(brand) == CENTS + ai.CHECK_CAP_USD
+    # the first check's row now says the bound, in place of what it had cost
+    assert spent_usd(TENANT, brand) == COST - offline.CHECK_USD + ai.CHECK_CAP_USD
     assert _count(rows, k=lost) == 1
 
 
@@ -368,12 +360,16 @@ def test_a_database_error_after_paying_is_booked_once_by_the_next_claim(
     with monkeypatch.context() as broken:
         broken.setattr(ai.PostgresRoundLedger, "record", lambda *_a, **_k: 1 / 0)
         left = stand.work(asked)
-    assert left.is_open and left.cost_usd == 0 == _spent(brand) and len(stand.claude.calls) == 1
+    assert (
+        left.is_open
+        and left.cost_usd == 0 == spent_usd(TENANT, brand)
+        and len(stand.claude.calls) == 1
+    )
     ran_out = datetime.now(UTC) + timedelta(hours=1)
     PostgresQueueStore().recover(now=ran_out, tenant_ids=(TENANT,))
     done = stand.work(asked)
     assert done.status == "ready" and len(stand.claude.calls) == 1
-    assert _spent(brand) == CENTS and done.cost_usd == COST
+    assert spent_usd(TENANT, brand) == COST and done.cost_usd == COST
 
 
 def test_a_cancelled_job_releases_its_round(brand: UUID) -> None:
@@ -402,7 +398,7 @@ def test_a_dead_job_of_a_paid_round_books_its_quote_once(brand: UUID) -> None:
     for _ in range(2):
         failed = _service().options(TENANT, brand).failed
     assert failed is not None and failed.fail_reason == br.UNCERTAIN
-    assert failed.cost_usd == Decimal("0.44") == _spent(brand)
+    assert failed.cost_usd == Decimal("0.44") == spent_usd(TENANT, brand)
 
 
 def _job(one: br.StyleRound) -> offline.JobContext:
@@ -435,11 +431,12 @@ def test_a_job_cancelled_after_its_answer_was_stored_books_what_it_cost(
                 {"r": asked.id},
             )
         options = _service(stand).options(TENANT, brand)  # still booking nothing, and no error
-        assert options.preparing is not None and _spent(brand) == 0
+        assert options.preparing is not None and spent_usd(TENANT, brand) == 0
     for _ in range(2):
         failed = _service(stand).options(TENANT, brand).failed
     assert failed is not None and failed.cost_usd == offline.CALL_USD
-    assert failed.raw_response_key in stand.objects.files and _spent(brand) == CENTS
+    assert failed.raw_response_key in stand.objects.files
+    assert spent_usd(TENANT, brand) == offline.CALL_USD
 
 
 class Dies(BaseException):
@@ -507,7 +504,8 @@ def test_a_crash_before_storing_the_answer_is_one_row_of_the_ledger(
     lost = REPO.get(TENANT, asked.id)
     assert lost is not None and lost.fail_reason == br.UNCERTAIN
     assert _booked(brand, ai.FEATURE) == [offline.CALL_USD]  # not its quote on top
-    assert _spent(brand) == round(lost.quoted_usd, 2)  # the budget keeps the worst case
+    # the budget keeps the worst case
+    assert spent_usd(TENANT, brand) == lost.quoted_usd.quantize(Decimal("0.000001"))
 
     # an earlier round's answer says nothing about the next one
     stand, again = Stand(), _ask(brand)
@@ -647,7 +645,7 @@ def test_the_owners_tap_takes_a_queued_automatic_round_past_twenty_businesses(
 
     stand, kept = Stand(), REPO.get(TENANT, mine)
     assert kept is not None and stand.work(kept).status == br.READY
-    assert len(stand.claude.calls) == 1 and _spent(brand) == CENTS
+    assert len(stand.claude.calls) == 1 and spent_usd(TENANT, brand) == COST
     assert _count("SELECT count(*) FROM brand_style_rounds WHERE brand_id = :b", b=brand) == 1
     assert _service().options(TENANT, brand).rounds_left == 2  # the owner's two, untouched
 
@@ -845,14 +843,9 @@ def test_the_money_is_booked_once(brand: UUID) -> None:
     assert ledger.record(one, **lost) is True
     assert ledger.record(one, **lost) is False
     with tenant_session(TENANT) as session:
-        spent = session.scalar(
-            select(orm.CreativeEngineConfig.budget_spent_usd).where(
-                orm.CreativeEngineConfig.brand_id == brand
-            )
-        )
         event = session.get(orm.CreativeUsageEvent, ai.usage_event_id(one.id))
         assert event is not None and event.draft_id is None and event.paid_by == "platform"
-    assert spent == Decimal("0.44") == event.cost_usd
+    assert spent_usd(TENANT, brand) == Decimal("0.44") == event.cost_usd
     ledgered = "SELECT count(*) FROM consumption_ledger WHERE idempotency_key = :k"
     assert _count(ledgered, k=f"brand-style-round:{one.id}") == 1
 

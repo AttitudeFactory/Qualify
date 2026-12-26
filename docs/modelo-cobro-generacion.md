@@ -819,7 +819,9 @@ hallazgo 2); lo que falta es que el **peso** también la use.
 
 **La red de seguridad en dólares (D18).** Hoy cada marca tiene
 `creative_engine_config.monthly_budget_cap_usd` con `hard_stop_on_cap` encendido por defecto
-(`migrations/postgres/versions/0009_creative.py`; `service.py`, `budget_state`). Si ese tope
+(`migrations/postgres/versions/0009_creative.py`; `service.py`, `budget_state`), que se compara con
+la suma del gasto del mes de la marca en `creative_usage_events` (`brand_spend.py`, m-25379485; mes en
+la zona del negocio). Si ese tope
 quedara por debajo del peor caso, **bloquearía videos que el cupo promete**: la propuesta
 original del ticket (1,5 × 4,50 = USD 6,75) no alcanzaba ni para dos videos de 5 s (medición
 §6.4). D18 lo resuelve con un tope por plan que solo avisa (USD 120 / 240 / 480), por encima del

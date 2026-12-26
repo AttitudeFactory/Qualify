@@ -45,15 +45,13 @@ the call in one `tenant_session` under the business's and the scene's transactio
   (the coordinator's decision, 2026-11-27, for Deivid to review) stops made-up scene
   keys from getting past the scene's;
 - the brand's monthly dollar cap (`creative_engine_config`, hard stop) must hold the
-  reservation (`LINE_MAX_USD`), which is added to its spend at once.
+  reservation (`LINE_MAX_USD`) on top of the month's events (`brand_spend`).
 
-After the call the row is SETTLED to what was billed (tokens and USD from the meter) and
-the brand's spend corrected by the difference. Known limit: `budget_spent_usd` is
-`numeric(10,2)` in the database (0009, while the ORM says 12,6), so a sub-cent call rounds
-away from the brand's spend once settled; the exact cost stays on the event row
-(`numeric(12,6)`) and in the consumption ledger. Only when nothing was billed (the meter
-refusing the turn, an API error with no answer) is the reservation given back: the
-row is VOIDED (`unit = 'character_line_released'`, US$0 — the app role has no DELETE on
+After the call the row is SETTLED to what was billed (tokens and USD from the meter), so
+the brand's spend of the month, which is the sum of the rows, follows it exactly. Only
+when nothing was billed (the meter refusing the turn, an API error with no answer) is the
+reservation given back: the row is VOIDED (`unit = 'character_line_released'`, US$0 —
+the app role has no DELETE on
 the cost table, 0009), it no longer counts, its dollars return to the brand and the same
 tap may ask again. A dropped connection or a timeout may have been billed: the row stays
 at the bound — an overcount, never an undercount. The run's `DollarMeter` is

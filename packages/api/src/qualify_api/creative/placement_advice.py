@@ -47,8 +47,8 @@ and retries:
 provider `anthropic`, draft-less, paid by the platform): after the call it is SETTLED to
 what was billed (tokens and USD from the meter) — only when usage was measured: a request
 error, or a call that measured nothing, leaves it at the bound. The platform pays the call
-(`paid_by=platform`), so the brand's own dollar cap
-(`creative_engine_config.budget_spent_usd`) is never touched: the event (`Numeric(12,6)`)
+(`paid_by=platform`), so it never counts against the brand's own dollar cap
+(`brand_spend` leaves `PLACEMENT_USAGE_UNIT` out): the event (`Numeric(12,6)`)
 is the only record of the cost. The call has no vendor task id; its idempotency key is the
 event id itself (uuid5 above) — a second settle of the same event changes nothing. A
 process that dies between the call and the settle leaves the reservation at the bound: an
@@ -491,8 +491,8 @@ class PostgresPlacementLedger:
             row = session.get(orm.CreativeUsageEvent, event_id, with_for_update=True)
             if row is None:
                 return
-            # the platform pays this call: `creative_engine_config.budget_spent_usd` (the
-            # brand's own dollar cap) is never touched — the event is the only record
+            # the platform pays this call: it never counts against the brand's own dollar
+            # cap (`brand_spend` leaves its unit out) — the event is the only record
             row.cost_usd = cost_usd
             row.input_tokens = int(input_tokens)
             row.output_tokens = int(output_tokens)

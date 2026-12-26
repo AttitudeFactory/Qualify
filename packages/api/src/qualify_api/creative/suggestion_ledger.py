@@ -6,7 +6,8 @@ One suggestion is ONE `creative_usage_events` row (provider `anthropic`, draft-l
 `tenant_session` under the business's and the subject's transaction locks, SETTLED to what
 was billed, or VOIDED when nothing was (the app role has no DELETE on the cost table, 0009).
 The brand's monthly dollar cap (`creative_engine_config`, hard stop) must hold the
-reservation, which is added to its spend at once and corrected on settle or release.
+reservation on top of the month's events (`brand_spend`); the reservation is one of them at
+once, at its bound until settled or voided.
 
 What differs per service is a constructor parameter — the usage `unit`, the unit of a
 voided row, the lock spaces, the two daily caps and the model id — and so is how a refused
@@ -123,6 +124,7 @@ class PostgresSuggestionLedger:
         from sqlalchemy import func, select, text  # noqa: PLC0415
 
         from qualify_api.creative import models as orm  # noqa: PLC0415
+        from qualify_api.creative.brand_spend import month_spend_usd  # noqa: PLC0415
 
         with self._session(tenant_id) as session:
             # the business first, then the subject: the same order everywhere, and the
@@ -162,8 +164,8 @@ class PostgresSuggestionLedger:
                 .with_for_update()
             )
             if config is not None:
-                remaining = Decimal(config.monthly_budget_cap_usd) - Decimal(
-                    config.budget_spent_usd
+                remaining = Decimal(config.monthly_budget_cap_usd) - month_spend_usd(
+                    session, tenant_id=tenant_id, brand_id=brand_id, now=now
                 )
                 if config.hard_stop_on_cap and bound_usd > remaining:
                     raise CapReached("budget_cap", f"brand cap: {remaining} left")
@@ -180,8 +182,6 @@ class PostgresSuggestionLedger:
                 )
             if booked is None:  # another business's row with this id, or a race
                 raise CapReached("repeated", f"event {event_id} taken")
-            if config is not None:
-                config.budget_spent_usd = Decimal(config.budget_spent_usd) + bound_usd
         return left_after(
             subject_used,
             business_used,
@@ -246,52 +246,31 @@ class PostgresSuggestionLedger:
         model_id: str,
     ) -> None:
         """Set the reservation to what was billed (idempotent)."""
-        from sqlalchemy import select  # noqa: PLC0415
-
         from qualify_api.creative import models as orm  # noqa: PLC0415
 
         with self._session(tenant_id) as session:
             row = session.get(orm.CreativeUsageEvent, event_id, with_for_update=True)
             if row is None or row.unit != self._unit:
                 return
-            delta = Decimal(cost_usd) - Decimal(row.cost_usd)
             row.cost_usd = cost_usd
             row.model_id = model_id
             row.input_tokens = int(input_tokens)
             row.output_tokens = int(output_tokens)
             row.cache_read_tokens = int(cache_read_tokens)
             row.cache_creation_tokens = int(cache_creation_tokens)
-            if delta:
-                config = session.scalar(
-                    select(orm.CreativeEngineConfig)
-                    .where(orm.CreativeEngineConfig.brand_id == brand_id)
-                    .with_for_update()
-                )
-                if config is not None:
-                    config.budget_spent_usd = Decimal(config.budget_spent_usd) + delta
 
     def release(self, *, tenant_id: UUID, brand_id: UUID, event_id: UUID) -> None:
         """Void the reservation and give its dollars back: nothing was billed."""
-        from sqlalchemy import select  # noqa: PLC0415
-
         from qualify_api.creative import models as orm  # noqa: PLC0415
 
         with self._session(tenant_id) as session:
             row = session.get(orm.CreativeUsageEvent, event_id, with_for_update=True)
             if row is None or row.unit != self._unit:
                 return
-            cost = Decimal(row.cost_usd)
             # voided, not deleted: the app role has no DELETE on the cost table (0009),
             # and the voided row still says a tap was asked and billed nothing
             row.unit = self._released_unit
             row.cost_usd = Decimal(0)
-            config = session.scalar(
-                select(orm.CreativeEngineConfig)
-                .where(orm.CreativeEngineConfig.brand_id == brand_id)
-                .with_for_update()
-            )
-            if config is not None:
-                config.budget_spent_usd = Decimal(config.budget_spent_usd) - cost
 
 
 @dataclass

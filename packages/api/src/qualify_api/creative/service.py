@@ -97,6 +97,7 @@ from qualify_api.claude_tools import cost_breakdown
 from qualify_api.creative import models as orm
 from qualify_api.creative import review, trace
 from qualify_api.creative.base_photos import alert_missing_bases, record_base_photos
+from qualify_api.creative.brand_spend import month_spend_usd
 from qualify_api.creative.brand_style_gate import require_style_choice, takes_brand_design
 from qualify_api.creative.creations import (
     CHARGED,
@@ -961,7 +962,7 @@ class ContentRepository(Protocol):
         raw_usage: tuple[UsageWrite, ...] = (),
     ) -> None:
         """m-25111780: `raw_usage` is what THIS pass paid for the raw 1080p
-        `final_task_id` (apart from `usage`, always recorded; `spent_usd` covers both),
+        `final_task_id` (apart from `usage`, always recorded),
         `held_usage` what an earlier pass paid for it. `held_usage` is recorded only
         while the stored draft block still marks the task due (`FINAL_USAGE_DUE` ==
         `final_task_id`); `raw_usage` is dropped when the block names that task in its
@@ -1617,8 +1618,11 @@ class PostgresContentRepository:
             )
             if row is None:
                 return None
+            spent = month_spend_usd(
+                session, tenant_id=tenant_id, brand_id=brand_id, now=datetime.now(UTC)
+            )
             return BudgetState(
-                remaining_usd=Decimal(row.monthly_budget_cap_usd) - Decimal(row.budget_spent_usd),
+                remaining_usd=Decimal(row.monthly_budget_cap_usd) - spent,
                 hard_stop=row.hard_stop_on_cap,
             )
 
@@ -1664,7 +1668,7 @@ class PostgresContentRepository:
         expected_revision: int | None = None,
         version_cause: str | None = None,
     ) -> None:
-        """One transaction for the whole outcome. Usage rows and spend are written even
+        """One transaction for the whole outcome. Usage rows are written even
         if the draft lost a race with the reaper — the money was spent either way, and
         cost provenance over facts is the point of ``creative_usage_events``.
 
@@ -1696,8 +1700,7 @@ class PostgresContentRepository:
             ) or (new_status == DRAFTING):
                 # Record paid work, but neither a pending checkpoint nor a stale worker
                 # is a completed version of the current publication.
-                skipped = _add_usage(session, tenant_id, brand_id, draft_id, usage)
-                _add_spend(session, brand_id, spent_usd - skipped)
+                _add_usage(session, tenant_id, brand_id, draft_id, usage)
                 return
             initial_partial = (
                 draft.status == DRAFTING and draft.revision == 1 and draft.active_version_id is None
@@ -1734,8 +1737,8 @@ class PostgresContentRepository:
                         else draft.requires_ai_disclosure
                     ),
                     # gross on purpose: what THIS version cost, all of it — a vendor task
-                    # recorded already (m-25112161) is not added to the budget again, but
-                    # it is still part of what made this version
+                    # recorded already (m-25112161) adds no usage row, but it is still
+                    # part of what made this version
                     spent_usd=spent_usd,
                     failure_reason=failure_reason or version_cause,
                     failure_detail=failure_detail,
@@ -1747,8 +1750,7 @@ class PostgresContentRepository:
                 session.flush()
             else:
                 # A completed generation is immutable: retries cannot overwrite its history.
-                skipped = _add_usage(session, tenant_id, brand_id, draft_id, usage)
-                _add_spend(session, brand_id, spent_usd - skipped)
+                _add_usage(session, tenant_id, brand_id, draft_id, usage)
                 return
             for write in variants:
                 session.add(
@@ -1763,7 +1765,7 @@ class PostgresContentRepository:
                         model_revision=write.model_revision,
                     )
                 )
-            skipped = _add_usage(session, tenant_id, brand_id, draft_id, usage)
+            _add_usage(session, tenant_id, brand_id, draft_id, usage)
             if template_run is not None:
                 # The render job as Python saw it (0038) — written before the assets that
                 # reference it, and also when the run failed: the attempt is the evidence.
@@ -1865,7 +1867,6 @@ class PostgresContentRepository:
                                 partial.version_id = version.id
             if template_run is not None:
                 version.template_run_id = template_run.id
-            _add_spend(session, brand_id, spent_usd - skipped)
             if draft is not None and succeeded and (media or variants):
                 draft.preview_key = preview_of(media)
             if draft is not None and succeeded and requires_ai_disclosure is not None:
@@ -2303,7 +2304,8 @@ class PostgresContentRepository:
         `raw_usage` (paid by this pass) unless the row names that task in its
         `raw_final` with no mark — another pass recorded it (this run lost its claim and
         settles last). The mark goes in the same write that records the spend.
-        `spent_usd` includes `raw_usage`; `usage` is everything else this pass paid.
+        `usage` is everything this pass paid besides `raw_usage`; the brand's spend is the
+        sum of these rows (`brand_spend`), so `spent_usd` is written nowhere here.
 
         m-25112161: every row naming a vendor task is written once per `(tenant, task)`
         (0179); a repeat adds neither a row nor spend. A `held_usage` row of a task other
@@ -2345,20 +2347,9 @@ class PostgresContentRepository:
                 if ours and due
                 else ()
             )
-            dropped = sum((u.cost_usd for u in raw_usage), Decimal(0)) if recorded_before else 0
             if recorded_before and raw_usage:
                 logger.info("final of asset %s: task %s recorded already", asset_id, final_task_id)
-            skipped = _add_usage(
-                session, tenant_id, brand_id, draft_id, (*usage, *paid, *held, *lost)
-            )
-            _add_spend(
-                session,
-                brand_id,
-                spent_usd
-                - dropped
-                - skipped
-                + sum((h.cost_usd for h in (*held, *lost)), Decimal(0)),
-            )
+            _add_usage(session, tenant_id, brand_id, draft_id, (*usage, *paid, *held, *lost))
             # the mark as it stands once this commits: gone when this write recorded the
             # spend it named — its own task's (`paid`/`held`) or, m-25112161, a lost
             # task's (written now or found on the key: recorded either way) — else as
@@ -2520,18 +2511,15 @@ def _drop_purged_generation(
                 brief_id=draft.brief_id,
             )
         )
-    skipped = _add_usage(session, draft.tenant_id, brand_id, draft.id, usage)
-    _add_spend(session, brand_id, spent_usd - skipped)
+    _add_usage(session, draft.tenant_id, brand_id, draft.id, usage)
     logger.info("generation of purged piece %s dropped", draft.id)
 
 
 def _add_usage(
     session: Any, tenant_id: UUID, brand_id: UUID, draft_id: UUID, usage: Sequence[UsageWrite]
-) -> Decimal:
-    """The usage rows, and what of their cost was NOT written: a row naming a vendor task
-    already recorded for this tenant (m-25112161, the partial key of 0179) adds nothing,
-    so the caller takes the returned amount off the spend it adds to the budget."""
-    skipped = Decimal(0)
+) -> None:
+    """The usage rows. A row naming a vendor task already recorded for this tenant
+    (m-25112161, the partial key of 0179) adds nothing."""
     for event in usage:
         values = {
             "tenant_id": tenant_id,
@@ -2561,8 +2549,6 @@ def _add_usage(
                 event.vendor_task_id,
                 event.cost_usd,
             )
-            skipped += event.cost_usd
-    return skipped
 
 
 def _usage_once(values: Mapping[str, Any], vendor_task_id: str) -> Any:
@@ -2577,16 +2563,6 @@ def _usage_once(values: Mapping[str, Any], vendor_task_id: str) -> Any:
         )
         .returning(orm.CreativeUsageEvent.id)
     )
-
-
-def _add_spend(session: Any, brand_id: UUID, spent_usd: Decimal) -> None:
-    if not spent_usd:
-        return
-    config = session.scalar(
-        select(orm.CreativeEngineConfig).where(orm.CreativeEngineConfig.brand_id == brand_id)
-    )
-    if config is not None:
-        config.budget_spent_usd = Decimal(config.budget_spent_usd) + spent_usd
 
 
 # ---------------------------------------------------------------------------

@@ -28,6 +28,8 @@ from qualify_api.creative.fsm import DRAFTING
 from qualify_api.creative.suggestion_ledger import CapReached, Reserved
 from qualify_api.tenancy.models import Brand, Tenant, User
 
+from .test_brand_month_spend_db import seed_spend, spent_usd
+
 pytestmark = pytest.mark.db
 
 BOUND = ct.TEXT_MAX_USD
@@ -57,10 +59,10 @@ def _business(*, cap: str | None = None, hard_stop: bool = True) -> tuple[UUID, 
                     tenant_id=tenant,
                     brand_id=brand_id,
                     monthly_budget_cap_usd=Decimal(cap),
-                    budget_spent_usd=Decimal("1.000000"),
                     hard_stop_on_cap=hard_stop,
                 )
             )
+        seed_spend(tenant, brand_id, "1.000000")
     return tenant, brand_id
 
 
@@ -73,17 +75,6 @@ def _reserve(tenant: UUID, brand: UUID, subject: UUID, tap: str | None = None) -
         bound_usd=BOUND,
         now=datetime.now(UTC),
     )
-
-
-def _spent(tenant: UUID, brand: UUID) -> Decimal:
-    with tenant_session(tenant) as session:
-        return Decimal(
-            session.scalar(
-                select(orm.CreativeEngineConfig.budget_spent_usd).where(
-                    orm.CreativeEngineConfig.brand_id == brand
-                )
-            )
-        )
 
 
 def _row(tenant: UUID, event_id: UUID) -> orm.CreativeUsageEvent | None:
@@ -119,7 +110,7 @@ def test_reserve_settle_and_void_keep_the_row_and_the_brand_spend_in_step() -> N
     )
     assert Decimal(row.cost_usd) == BOUND and row.model_id == "claude-haiku-5-5"
     assert row.pricing_table_version
-    assert _spent(tenant, brand) == Decimal("1.02")
+    assert spent_usd(tenant, brand) == Decimal("1.02")
     for _ in range(2):  # idempotent
         ledger.settle(
             tenant_id=tenant,
@@ -135,8 +126,8 @@ def test_reserve_settle_and_void_keep_the_row_and_the_brand_spend_in_step() -> N
     row = _row(tenant, got.event_id)
     assert row is not None and Decimal(row.cost_usd) == Decimal("0.0021")
     assert (row.input_tokens, row.output_tokens) == (1500, 600)
-    # `budget_spent_usd` is numeric(10,2) (0009): the brand's spend keeps cents
-    assert _spent(tenant, brand) == Decimal("1.00")
+    # the brand's spend is the sum of the rows: a sub-cent call is kept whole
+    assert spent_usd(tenant, brand) == Decimal("1.002100")
     # a second tap that billed nothing: voided, its dollars back, not counted
     other = _reserve(tenant, brand, subject, "tap-2")
     assert other.left_today == 8
@@ -145,7 +136,7 @@ def test_reserve_settle_and_void_keep_the_row_and_the_brand_spend_in_step() -> N
     voided = _row(tenant, other.event_id)
     assert voided is not None
     assert (voided.unit, Decimal(voided.cost_usd)) == ("clip_text_suggestion_released", Decimal(0))
-    assert _spent(tenant, brand) == Decimal("1.00")
+    assert spent_usd(tenant, brand) == Decimal("1.002100")
     # the same tap may ask again once it was given back; a third tap sees 2 used
     assert _reserve(tenant, brand, subject, "tap-2").left_today == 8
     assert _reserve(tenant, brand, subject).left_today == 7
@@ -232,7 +223,7 @@ def test_two_simultaneous_double_taps_book_one_row() -> None:
 def test_the_brand_hard_cap_refuses_and_a_soft_one_does_not() -> None:
     tenant, brand = _business(cap="1.00")  # 1.00 spent: nothing left for a reservation
     assert _refused(tenant, brand, uuid4()) == "budget_cap"
-    assert _spent(tenant, brand) == Decimal("1.0")
+    assert spent_usd(tenant, brand) == Decimal("1.0")
     tenant, brand = _business(cap="1.00", hard_stop=False)
     assert _reserve(tenant, brand, uuid4()).left_today == 9
     # a cap with room for one reservation but not two
