@@ -4,6 +4,7 @@ logo", the brandboard's column centred — and the font files saved with the bra
 
 from __future__ import annotations
 
+import inspect
 from pathlib import Path
 from typing import Any
 from uuid import UUID
@@ -11,7 +12,7 @@ from uuid import UUID
 import pytest
 from qualify_api.creative.brand_kit_store import FONT, LOGO_VERSION
 
-from . import brand_finish
+from . import brand_documents, brand_finish
 from . import creative_wizard_pages as wiz
 from .brand_finish import KitSnapshot, StagedFile, content_type_of
 from .creative_state import CreativeState, font_family_css, google_fonts_url
@@ -101,7 +102,7 @@ def test_the_brandboard_column_is_capped_and_centred_not_full_width() -> None:
     )
     assert "58.25rem" in width and "26rem" in width and '"100%"' not in width
     # the one typography tile fills its own narrow, centred column
-    assert wiz._FONT_GRID["grid_template_columns"] == "1fr"
+    assert wiz._FONT_GRID["grid_template_columns"] == "minmax(0, 1fr)"
 
 
 # -- the previews' helpers (pure) ------------------------------------------------------------
@@ -374,3 +375,30 @@ async def test_an_upload_is_read_only_up_to_the_cap_and_refused_by_its_size(
 def test_a_staged_name_never_leaves_the_tenant_folder(raw: str | None, safe: str) -> None:
     """PR #86 review: the file name is the client's — only its last component, cleaned."""
     assert wiz._safe_upload_name(raw) == safe
+
+
+def test_the_font_tile_and_brief_card_keep_their_phone_rules() -> None:
+    """At 360 px the field and dropzone were under 44 px, the file hint was cut and
+    «Subir documento» was squeezed beside its text."""
+    css = (Path(__file__).resolve().parent.parent / "assets" / "qualify-brand.css").read_text(
+        encoding="utf-8"
+    )
+    phone = "".join(
+        block.split("\n}", 1)[0] for block in css.split("@media (max-width: 640px) {")[1:]
+    )
+    for rule in (
+        ".q-font-tile .rt-TextFieldRoot { height: 44px; }",
+        ".q-font-tile .q-dropzone--compact { min-height: 44px; }",
+        ".q-font-hint.q-font-hint--wrap { white-space: normal; overflow-wrap: anywhere; }",
+        ".q-brief-row { flex-wrap: wrap; }",
+        ".q-brief-row > .q-brief-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }",
+        ".q-brief-row > .q-brief-spacer { display: none; }",
+        ".q-brief-row > .q-dropzone--bare { flex-basis: 100%; }",
+        ".q-brief-row .rt-Button { width: 100%; min-height: 44px; }",
+    ):
+        assert rule in phone
+    tile = inspect.getsource(wiz._font_card)
+    assert "q-font-tile" in tile and "q-font-hint q-font-hint--wrap" in tile
+    brief = inspect.getsource(brand_documents._brief_card)
+    for name in ("q-brief-row", "q-brief-text", "q-brief-spacer"):
+        assert f'class_name="{name}"' in brief

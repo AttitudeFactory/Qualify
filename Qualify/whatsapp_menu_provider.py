@@ -54,6 +54,7 @@ from qualify_api.connections.composition import degrade_connection_on_auth_error
 from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.connections.token_health import TokenHealthError
 from qualify_api.creative.brand_kit_store import BrandKitStore
+from qualify_api.menu_proposals import propose_menu_today
 from qualify_api.tenancy.models import Brand, User
 from qualify_api.whatsapp.catalog import to_catalog_items
 from qualify_api.whatsapp.client import (
@@ -84,6 +85,7 @@ from qualify_api.whatsapp.menus.import_ai import (
     default_fetch,
     propose_menu_facts,
 )
+from qualify_api.whatsapp.menus.propose_ai import MenuProposal
 from qualify_api.whatsapp.menus.schema import MenuDefinition, normalize_keyword
 from qualify_api.whatsapp.menus.starter import (
     PAYMENT_ANSWER_NODE_ID,
@@ -707,6 +709,27 @@ def import_menu_facts(
     )
 
 
+def propose_whole_menu(
+    description: str,
+    source: ImportSource | None,
+    *,
+    tenant_id: UUID,
+    scope: NumberScope,
+    address: str = "",
+) -> MenuProposal:
+    """«Cuéntanos cómo vendes» (m-25414545): a whole menu with the owner's own words, within
+    the business's daily limit. Stores nothing. Blocking and paid. Raises what
+    `propose_menu_today` raises."""
+    try:
+        facts = starter_facts(tenant_id, scope, address=address)
+    except SQLAlchemyError as exc:  # «Tu marca» unreadable: start with less
+        logger.warning("whatsapp menu proposal facts failed: %s", type(exc).__name__)
+        facts = StarterFacts(business_name=scope.business_name, address=address)
+    return propose_menu_today(
+        description, facts=facts, tenant_id=tenant_id, brand_id=scope.brand_id, source=source
+    )
+
+
 class CatalogWriter(Protocol):
     """The two `CatalogService` calls this flow needs (a fake in the tests)."""
 
@@ -840,6 +863,7 @@ __all__ = [
     "menus_for",
     "number_scope",
     "preview_catalog",
+    "propose_whole_menu",
     "publish_version",
     "save_version",
     "set_paused",

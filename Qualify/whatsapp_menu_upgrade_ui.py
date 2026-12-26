@@ -11,6 +11,8 @@ from . import whatsapp_menu_upgrade_vm as vm
 from .ui import callout, choice_card, choice_card_check, tone_badge
 from .ui import tokens as T
 from .ui.steps import step_progress
+from .whatsapp_form_state import WhatsAppFormState
+from .whatsapp_form_vm import OPEN_EDITOR
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import HEADING_ID
 from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
@@ -28,8 +30,9 @@ def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
 
 
 def order_form_offer() -> rx.Component:
-    """Nothing unless this menu can start using the form. With unsaved changes, the way to
-    save them: they are never saved for the owner nor lost."""
+    """Nothing unless this menu can start using the form, or the way to make
+    one. With unsaved changes, the way to save them: they are never saved for the owner nor
+    lost."""
     return rx.cond(
         S.offers_order_form,
         rx.vstack(
@@ -62,7 +65,11 @@ def order_form_offer() -> rx.Component:
             width="100%",
             align_items="start",
         ),
-        rx.fragment(),
+        rx.cond(
+            S.has_menu & S.takes_order_form & ~S.order_form_ready,
+            _button(OPEN_EDITOR, WhatsAppFormState.open_editor, variant="soft"),
+            rx.fragment(),
+        ),
     )
 
 
