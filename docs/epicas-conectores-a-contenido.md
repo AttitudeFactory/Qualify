@@ -17,7 +17,7 @@ En pantalla, el dueño ve el nombre de cada tipo: «Productos», «Fotos y video
 
 ## Resumen
 
-- Son **52 historias en 6 bloques** de una sola épica. 24 reutilizan un ticket que ya existe y 28 necesitan uno nuevo.
+- Son **52 historias en 6 bloques** de una sola épica. 24 reutilizan un ticket que ya existía y 28 tienen uno nuevo.
 - **El MVP son 32 historias**, en las entregas 0 a 5. Otras 5, del bloque Galería, salen en esas mismas entregas sin frenarlo. Quedan 13 para después y 2 sin fecha.
 - **Códigos.** Las historias nuevas de Sugerencias empiezan en **SUG-20**, para no confundirlas con los tickets viejos SUG-00 a SUG-16. A los viejos se los llama siempre «ticket SUG-xx».
 - **Ningún precio se aplica solo** hasta que el fundador firme el ADR 53.
@@ -44,7 +44,7 @@ En pantalla, el dueño ve el nombre de cada tipo: «Productos», «Fotos y video
 | 0 | Mis precios, con historial y origen | Corregir una descripción ya no cambia el precio. Ve qué cambió, lo devuelve, y cada producto nuevo dice de dónde vino | CAT-01, 02, 09, 03, 04 | Se edita un producto en dos ventanas: gana el precio nuevo. Se carga un menú desde una página: cada producto dice su dirección | Con la 1 |
 | 1 | Encuentro y descargo lo mío | Ve de dónde vino y dónde se usó cada cosa, y se la descarga | CON-01 · GAL-01, 02, 03, 04 | Se abre una foto usada en un Clip: aparece la publicación y se descarga en el teléfono | Con la 0 |
 | 2 | Subo mi Excel | Pone al día sus productos en una sola revisión | CON-04, 05, 06 · SIN-01, 02, 03 · SUG-20, 21 | Recorrido 1, pasos 1 a 6, con un archivo inventado. Ningún precio cambia sin aprobar. Lo que no aparece solo se informa | Dentro: CON con SIN-01 |
-| 3 | Lo vuelvo a subir y casi no hago nada | Los precios que ya siguen la lista cambian solos, con aviso y deshacer. | SIN-04, 05 · SUG-23, 24 | Recorrido 1, pasos 7 y 8. Una prueba por cada freno | Con la 4 |
+| 3 | Lo vuelvo a subir y casi no hago nada | Los precios que ya siguen la lista cambian solos, con aviso y deshacer | SIN-04, 05 · SUG-23, 24 | Recorrido 1, pasos 7 y 8. Una prueba por cada freno | Con la 4 |
 | 4 | Nada sale con algo que ya no vendo | Su lista le propone qué retirar; lo programado se detiene y le pregunta. Encuentra cualquier producto, foto o video buscando | CNT-01 a 06 · SUG-22 · GAL-05 | Se retira un producto con una publicación programada: no sale y aparece la pregunta | Con la 3 |
 | 5 | Mi página se revisa sola | Se entera de los cambios sin acordarse | CON-07 a 12 · SIN-06 | 7 revisiones con solo la tasa distinta: 7 «sin cambios», US$ 0 de IA, 0 sugerencias | CON-12 con CON-09 |
 | 6 | Mi enlace y mis datos al día | Actualiza desde su enlace de Google o de Excel sin subirlo, y le avisan si su horario o dirección no coinciden con su página | CON-13, 14, 15 · SUG-25 | Se cambia un precio en la hoja y llega en la revisión siguiente. Se cambia el horario en una página de prueba: aparece una sugerencia y nada cambia solo | CON con SUG-25 |
@@ -104,7 +104,7 @@ No se repiten abajo, pero se comprueban siempre:
 **Códigos:** CON-02 y CON-03 no se usan. Eran de un tema que quedó fuera; el resto conserva su número.
 
 #### CON-01 · Conexiones: «Tus conexiones», con una parte para redes y otra para listas y página
-**P1 · M · Entrega 1 · UX, UI · Depende de: — · Ticket: nuevo**
+**P1 · M · Entrega 1 · UX, UI · Depende de: — · Ticket: m-25415559**
 Como dueño, quiero ver en un solo lugar todo lo que conecté, para no buscar en dos pantallas.
 - Dado el menú, cuando lo abro, entonces la entrada dice «Tus conexiones» y lleva a la misma dirección de hoy; los enlaces viejos siguen funcionando.
 - Dada la pantalla, cuando entro, entonces veo «Tus redes», con «Donde publicas y te escriben».
@@ -117,7 +117,7 @@ Como dueño, quiero ver en un solo lugar todo lo que conecté, para no buscar en
 *Evidencia:* respuesta 4 `[F]`, diseño D1. *Coordinar con* m-24854870, que cambia esa misma entrada del menú.
 
 #### CON-04 · Conectores: guardar fuentes y lecturas, y decir siempre si se leyó todo
-**P1 · M · Entrega 2 · Backend · Depende de: — · Ticket: nuevo (parte del ticket SUG-03)**
+**P1 · M · Entrega 2 · Backend · Depende de: — · Ticket: m-25415561 (parte del ticket SUG-03)**
 Como dueño, quiero que Qualify distinga «no está» de «no pude leer», para no perder productos por una falla.
 - Dadas dos revisiones programadas a la misma hora, cuando corre el trabajo periódico, entonces cada fuente se lee una vez, y un video en proceso no la hace esperar.
 - Dada cualquier lectura, cuando termina, entonces trae uno de los seis resultados del contrato y dice si fue completa. Si falta ese dato, la prueba del contrato falla.
@@ -141,7 +141,7 @@ Como dueño, quiero subir la lista que ya tengo, para no escribir mis productos 
 *Evidencia:* pedido, MVP; diseño §7.1. Usa `openpyxl` y `defusedxml`, dos librerías de Python que hoy no están en `uv.lock`.
 
 #### CON-06 · Conexiones: subir mi lista, elegir el recordatorio y desconectarla sin perder productos
-**P1 · M · Entrega 2 · UI, backend · Depende de: CON-01, CON-04, CON-05 · Ticket: nuevo (parte del ticket SUG-05)**
+**P1 · M · Entrega 2 · UI, backend · Depende de: CON-01, CON-04, CON-05 · Ticket: m-25415564 (parte del ticket SUG-05)**
 Como dueño, quiero que me recuerden actualizar mi lista, para no quedarme con precios viejos.
 - Dado que subo una lista, cuando termino, entonces elijo «Recuérdame subirlo»: «Cada semana», «Cada mes» (ya marcado) o «No me recuerdes».
 - Dado que llega la fecha, cuando entro a Qualify, entonces leo «Tu lista es del 3 de diciembre. ¿Cambió algo?», con la fecha real. No sale ningún mensaje por fuera de la app.
@@ -164,7 +164,7 @@ Como dueño con página, quiero que Qualify la lea con cuidado, para que no me p
 *Evidencia:* diseño §3.1, §3.6 y D5. Límites de hoy: `packages/api/src/qualify_api/whatsapp/menus/import_ai.py`.
 
 #### CON-08 · Conectores: que la tasa del día no cuente como un cambio en la página
-**P1 · M · Entrega 5 · Backend · Depende de: CON-07 · Ticket: nuevo (parte del ticket SUG-10)**
+**P1 · M · Entrega 5 · Backend · Depende de: CON-07 · Ticket: m-25415566 (parte del ticket SUG-10)**
 Como dueño, quiero que me avisen solo si cambió algo mío, para no revisar falsas alarmas.
 - Dada la misma página con solo la tasa distinta, cuando se revisa 7 veces, entonces hay 7 «sin cambios», US$ 0 de IA y ninguna sugerencia.
 - Dado que cambia un precio en pesos, cuando toca la revisión siguiente, entonces se detecta.
@@ -189,7 +189,7 @@ Como dueño, quiero elegir cada cuánto se revisa mi página, para no acordarme 
 *Evidencia:* respuesta 5 `[F]`; diseño §3.6 y §3.7. El cargador de hoy lee una página, foto o PDF una sola vez y no guarda la dirección (`packages/api/src/qualify_api/whatsapp/menus/import_ai.py`, `Qualify/whatsapp_menu_provider.py:754-813`). La pausa por 30 días sin entrar queda fuera (G8).
 
 #### CON-10 · Tu página web: preguntar antes de leer productos, y cuando cambie la dirección
-**P2 · S · Entrega 5 · UI, backend · Depende de: CON-09 · Ticket: nuevo**
+**P2 · S · Entrega 5 · UI, backend · Depende de: CON-09 · Ticket: m-25415568**
 Como dueño, quiero decidir si leen mi página, para que nadie traiga productos sin mi permiso.
 - Dado que solo escribí mi página, cuando abro la tarjeta, entonces leo «¿Traemos tus productos de ahí?», con «Conectar» y «No, gracias». Sin ese toque no se lee.
 - Dado que toco «No, gracias», cuando vuelvo a entrar, entonces no me lo pregunta de nuevo.
@@ -199,7 +199,7 @@ Como dueño, quiero decidir si leen mi página, para que nadie traiga productos 
 *Evidencia:* diseño §3.7.
 
 #### CON-11 · Conexiones: conectar la página con la que el negocio piloto ya cargó sus productos
-**P1 · M · Entrega 5 · Backend, producto · Depende de: CON-09, SIN-06, CNT-02, CAT-09 · Ticket: nuevo (sin detalles del cliente)**
+**P1 · M · Entrega 5 · Backend, producto · Depende de: CON-09, SIN-06, CNT-02, CAT-09 · Ticket: m-25415571 (sin detalles del cliente)**
 Como negocio piloto, quiero que la página de donde cargué mis productos quede conectada, para que se mantengan al día sin volver a cargarlos.
 - Dada la página que ya está en los datos del negocio, cuando se conecta, entonces aparece en «Tus listas y tu página», en la moneda del negocio, asignada en «Todos los días» de madrugada y **en pausa**.
 - Dada la primera lectura, cuando termina, entonces **ninguna fila de productos cambió**: los de nombre igual se proponen juntos para enlazar y los parecidos se preguntan uno por uno.
@@ -256,7 +256,7 @@ Como fundador, quiero ver resultados con cuentas reales antes de elegir herramie
 *Evidencia:* pedido, «Spike». **Lo hecho hasta hoy fue con un Google simulado; no se ha elegido herramienta.** Una que necesite un proceso nuevo en el servidor también requiere el sí del fundador. No frena el MVP.
 
 #### CON-16 · Conectores: leer precios de inmuebles y la palabra «vendido» en una página
-**P2 · S · Entrega 7 · Backend · Depende de: CON-07 · Ticket: nuevo**
+**P2 · S · Entrega 7 · Backend · Depende de: CON-07 · Ticket: m-25415572**
 Como asesor, quiero que lean bien mis inmuebles, para no corregir cada precio.
 - Dado un precio de $ 1.250.000.000, cuando se lee, entonces llega completo.
 - Dado un inmueble que dice «Vendido», cuando se pide su estado, entonces llega esa palabra y la frase de la página.
@@ -293,7 +293,7 @@ Como dueño, quiero conectar mi cuenta, para no compartir mi lista por enlace.
 | El dueño dice «es mi lista completa» sin serlo | Pregunta clara y freno; se puede cambiar después |
 
 #### SIN-01 · Galería: elegir qué datos usar de una lista ya conectada
-**P1 · L · Entrega 2 · UX, UI, backend · Depende de: CON-05, CON-06 · Ticket: nuevo (parte de los tickets SUG-03 y SUG-05)**
+**P1 · L · Entrega 2 · UX, UI, backend · Depende de: CON-05, CON-06 · Ticket: m-25415573 (parte de los tickets SUG-03 y SUG-05)**
 Como dueño, quiero decir qué columna es el precio y cuál el nombre, para que Qualify entienda mi lista.
 - Dado que no tengo listas, cuando toco «Traer de una lista o de tu página» en Galería, entonces voy a «Tus listas y tu página» y, al conectar, vuelvo al mismo paso.
 - Dada una dirección de regreso que no está en la lista permitida, cuando termino de conectar, entonces vuelvo a Galería y a ningún otro lugar.
@@ -318,7 +318,7 @@ Como dueño, quiero que reconozca mis productos, para no terminar con repetidos.
 *Evidencia:* pedido, decisión 3 y regla de procedencia; respuesta 2 `[F]`; diseño D3. Hoy «a medio crear» y «retirado» usan la misma marca (`packages/api/src/qualify_api/catalog/service.py:410`): el historial de CAT-02 los distingue (G13).
 
 #### SIN-03 · Sincronización: frenar cuando la lista viene rara
-**P1 · M · Entrega 2 · Backend · Depende de: SIN-02 · Ticket: nuevo (parte del ticket SUG-03)**
+**P1 · M · Entrega 2 · Backend · Depende de: SIN-02 · Ticket: m-25415574 (parte del ticket SUG-03)**
 Como dueño, quiero que Qualify se detenga si algo no cuadra, para que un mal archivo no dañe mis productos.
 - Dado que falta más del 30 % de los productos vinculados, con un mínimo de 5 `[S]`, cuando termina la lectura, entonces no se aplica nada, tampoco precios, y leo «En tu página encontramos 3 de 40 productos. ¿Los quitaste?», con mis números y el nombre de mi fuente.
 - Dado que mi lista ya no tiene la columna de precio, cuando la subo, entonces no se compara nada y leo «Tu lista ya no tiene la columna Precio. ¿Cuál la reemplaza?».
@@ -328,7 +328,7 @@ Como dueño, quiero que Qualify se detenga si algo no cuadra, para que un mal ar
 *Evidencia:* pedido, «Una lectura fallida o incompleta nunca se interpreta como bajas» y recorrido 3; diseño §3.5 y §6.3.
 
 #### SIN-04 · Sincronización: aplicar solos los precios que ya siguen mi lista
-**P1 · M · Entrega 3 · Backend · Depende de: SIN-02, SIN-03, CAT-01, CAT-02, SUG-20, y la firma del ADR 53 · Ticket: nuevo (parte del ticket SUG-03)**
+**P1 · M · Entrega 3 · Backend · Depende de: SIN-02, SIN-03, CAT-01, CAT-02, SUG-20, y la firma del ADR 53 · Ticket: m-25415575 (parte del ticket SUG-03)**
 Como dueño, quiero que los precios de mi lista cambien solos, para no aprobar lo mismo cada semana.
 - Dado un precio que escribí a mano, cuando la lista trae otro, entonces se me pregunta una vez y no se aplica.
 - Dado que lo aprobé, cuando la lista trae otro precio exacto sin frenos, entonces se aplica solo.
@@ -340,7 +340,7 @@ Como dueño, quiero que los precios de mi lista cambien solos, para no aprobar l
 *Evidencia:* respuestas 2 y 3 `[F]`; diseño D4 y D5.
 
 #### SIN-05 · Sincronización: una sola lista manda en el precio de cada producto
-**P2 · S · Entrega 3 · Backend, UI · Depende de: SIN-04 · Ticket: nuevo**
+**P2 · S · Entrega 3 · Backend, UI · Depende de: SIN-04 · Ticket: m-25415583**
 Como dueño con lista y página, quiero que mande una sola, para que el precio no vaya y venga.
 - Dado un producto en dos fuentes, cuando traen precios distintos, entonces solo la que manda puede cambiarlo.
 - Dado ese caso, cuando elijo la otra, entonces manda desde la siguiente lectura.
@@ -350,7 +350,7 @@ Como dueño con lista y página, quiero que mande una sola, para que el precio n
 *Evidencia:* pedido, «un catálogo puede recibir datos de varias fuentes»; diseño §3.5. El último criterio es interpretación nuestra `[S]`. Quién manda en el precio no es lo mismo que el origen: el origen dice de dónde vino el producto y no cambia (CAT-09).
 
 #### SIN-06 · Galería: elegir qué traer de mi página web
-**P1 · M · Entrega 5 · UI, backend · Depende de: SIN-01, SIN-02, CON-07 · Ticket: nuevo (parte del ticket SUG-10)**
+**P1 · M · Entrega 5 · UI, backend · Depende de: SIN-01, SIN-02, CON-07 · Ticket: m-25415584 (parte del ticket SUG-10)**
 Como dueño con página, quiero elegir qué datos traer, para usarla igual que una lista.
 - Dada mi página conectada, cuando la elijo en Galería, entonces escojo qué datos traer, sin ver columnas.
 - Dada una página con dos monedas, cuando confirmo la mía, entonces veo 3 productos de ejemplo; un «$» que no se puede distinguir se pregunta.
@@ -372,7 +372,7 @@ Como asesor, quiero subir mi lista de inmuebles, para no crearlos uno por uno.
 *Evidencia:* pedido, tipos; diseño §3.2.
 
 #### SIN-08 · Sincronización: traer inmuebles desde la página y preguntar si uno se vendió
-**P2 · M · Entrega 7 · Backend, UI · Depende de: SIN-06, SIN-07, CON-16, CNT-07 · Ticket: nuevo**
+**P2 · M · Entrega 7 · Backend, UI · Depende de: SIN-06, SIN-07, CON-16, CNT-07 · Ticket: m-25415585**
 Como asesor, quiero que me pregunten cuando un inmueble desaparezca de mi página, para dejar de ofrecerlo a tiempo.
 - Dada mi página, cuando elijo «Inmueble», entonces los que encuentre llegan por aprobar, sin cambiar el lector.
 - Dado un inmueble ausente en 3 lecturas completas seguidas `[S]`, cuando ocurre la tercera, entonces leo «¿Se vendió o lo quitaste?». Nunca se marca vendido solo.
@@ -399,7 +399,7 @@ Como asesor, quiero que me pregunten cuando un inmueble desaparezca de mi págin
 | Aprobar dos veces | Se aplica una y la otra lo dice (SUG-20) |
 
 #### SUG-20 · Sugerencias: una por dato, que se cierra sola cuando deja de aplicar
-**P1 · M · Entrega 2 · Backend · Depende de: SIN-02, CAT-02 · Ticket: nuevo (parte del ticket SUG-03)**
+**P1 · M · Entrega 2 · Backend · Depende de: SIN-02, CAT-02 · Ticket: m-25415586 (parte del ticket SUG-03)**
 Como dueño, quiero que lo que ya no aplica desaparezca, para revisar solo lo que importa.
 - Dado un producto y un dato, cuando llegan dos valores seguidos, entonces queda una sola sugerencia abierta y la anterior dice «reemplazada».
 - Dada una sugerencia abierta, cuando ocurre cada motivo de cierre del contrato (ya coincide, reapareció, producto retirado, ya no está en la fuente, fuente desconectada), entonces se cierra con ese motivo. Hay una prueba por motivo.
@@ -425,7 +425,7 @@ Como dueño, quiero revisar los cambios entre clientes, para terminar en pocos m
 *Evidencia:* pedido, recorrido 1; diseño §3.3 y §6.1. Primero, el diseño de `ux-designer`. El nombre del lugar es provisional: «Cambios por revisar».
 
 #### SUG-22 · Sugerencias: retirar un producto solo cuando es seguro y yo lo apruebo
-**P1 · M · Entrega 4 · Backend, UI · Depende de: SUG-21, SIN-03, CNT-01, CNT-02 · Ticket: nuevo (parte del ticket SUG-03)**
+**P1 · M · Entrega 4 · Backend, UI · Depende de: SUG-21, SIN-03, CNT-01, CNT-02 · Ticket: m-25415560 (parte del ticket SUG-03)**
 Como dueño, quiero decidir qué dejo de vender, para que nadie quite un producto por error.
 - Dado un producto ausente, cuando se cuentan lecturas completas separadas por 20 horas o más, entonces se propone retirarlo tras 1 en un archivo, 2 en un enlace y 3 en una página `[S]`. Si reaparece, vuelve a cero.
 - Dado que no dije que la lista está completa, o que otra fuente lo trae, cuando falta, entonces no se propone.
@@ -438,7 +438,7 @@ Como dueño, quiero decidir qué dejo de vender, para que nadie quite un product
 *Evidencia:* pedido, reglas; diseño D5 y §3.5; G4 y G12.
 
 #### SUG-23 · Galería: un solo aviso de los precios que cambiaron solos, con deshacer
-**P1 · M · Entrega 3 · UI, backend · Depende de: SIN-04, CAT-02 · Ticket: nuevo (parte del ticket SUG-05)**
+**P1 · M · Entrega 3 · UI, backend · Depende de: SIN-04, CAT-02 · Ticket: m-25415562 (parte del ticket SUG-05)**
 Como dueño, quiero enterarme de lo que cambió solo, para devolverlo si no me gusta.
 - Dada una lectura que cambió precios, cuando entro, entonces veo **un** aviso: «Actualizamos 1 precio desde tu lista. Ver · Deshacer», con el número real.
 - Dado que toco «Ver», cuando abre, entonces veo cada precio, antes y después.
@@ -449,7 +449,7 @@ Como dueño, quiero enterarme de lo que cambió solo, para devolverlo si no me g
 *Evidencia:* diseño D5, «con aviso, deshacer y frenos». Sale en el mismo cambio que enciende SIN-04.
 
 #### SUG-24 · Sugerencias: que venzan las que nadie volvió a confirmar
-**P2 · S · Entrega 3 · Backend · Depende de: SUG-20 · Ticket: nuevo**
+**P2 · S · Entrega 3 · Backend · Depende de: SUG-20 · Ticket: m-25415563**
 Como dueño, quiero no ver preguntas de hace meses, para confiar en las que veo.
 - Dada una sugerencia con 60 días sin confirmarse `[S]`, cuando pasa el plazo, entonces se cierra como «vencida» y no cambia ningún producto.
 - Dada una fuente con problemas, cuando pasan los días, entonces el plazo se detiene y sigue cuando vuelve a leerse.
@@ -510,7 +510,7 @@ Como dueño, quiero ver qué cambió y devolverlo, para trabajar sin miedo a equ
 *Evidencia:* pedido, procedencia; diseño §3.5 y P1.
 
 #### CAT-03 · Catálogo: una sola forma de leer productos, sin decir de dónde vinieron
-**P1 · M · Entrega 0 · Backend · Depende de: — · Ticket: nuevo**
+**P1 · M · Entrega 0 · Backend · Depende de: — · Ticket: m-25415565**
 Como equipo, quiero un contrato estable de producto, para que una lista nueva no obligue a tocar Crear.
 - Dados los mismos productos, cuando se leen por el contrato y por el camino de hoy, entonces nombre, precio, categoría y fotos coinciden.
 - Dado un producto retirado, cuando se listan los vigentes, entonces no está; cuando se pide por identificador, llega como no vigente y con motivo.
@@ -521,7 +521,7 @@ Como equipo, quiero un contrato estable de producto, para que una lista nueva no
 *Evidencia:* pedido, concepto 5; diseño §3.4, §2.2 y P0. Recontados sobre `main`: siguen siendo 21.
 
 #### CAT-04 · Catálogo: descontar existencias por el mismo camino que todo lo demás
-**P2 · S · Entrega 0 · Backend · Depende de: CAT-03 · Ticket: nuevo**
+**P2 · S · Entrega 0 · Backend · Depende de: CAT-03 · Ticket: m-25415567**
 Como dueño, quiero que mis pedidos descuenten bien, para no vender lo que no tengo.
 - Dado un pedido confirmado, cuando se guarda, entonces las existencias bajan igual que hoy, en la misma operación.
 - Dados dos pedidos a la vez por la última unidad, cuando se confirman, entonces solo uno la descuenta.
@@ -531,7 +531,7 @@ Como dueño, quiero que mis pedidos descuenten bien, para no vender lo que no te
 *Evidencia:* diseño §5.1, «Se quedan (5)», y P1.
 
 #### CAT-05 · Catálogo: pasar los selectores de productos a la lectura común
-**P2 · S · Entrega 7 · UI, backend · Depende de: CAT-03 · Ticket: nuevo**
+**P2 · S · Entrega 7 · UI, backend · Depende de: CAT-03 · Ticket: m-25415569**
 Como dueño, quiero elegir productos como siempre, aunque por dentro cambie la forma de leerlos.
 - Dados los tres selectores del grupo L3 del diseño, cuando pasan al contrato, entonces muestran los mismos productos en el mismo orden.
 - Dado un producto a medio crear, cuando abro un selector, entonces sigue oculto, como hoy.
@@ -541,7 +541,7 @@ Como dueño, quiero elegir productos como siempre, aunque por dentro cambie la f
 *Evidencia:* diseño §5.2, P4.
 
 #### CAT-06 · Catálogo: pasar el menú y los pedidos de WhatsApp a la lectura común
-**P2 · M · Entrega 7 · Backend · Depende de: CAT-03, CAT-04 · Ticket: nuevo**
+**P2 · M · Entrega 7 · Backend · Depende de: CAT-03, CAT-04 · Ticket: m-25415570**
 Como dueño, quiero que mi menú de WhatsApp siga igual, para no perder pedidos durante el cambio.
 - Dados los mismos productos y existencias, cuando un cliente abre el menú, entonces ve lo mismo antes y después.
 - Dado un producto agotado o retirado, cuando un cliente abre el menú, entonces se comporta como hoy.
@@ -573,7 +573,7 @@ Como asesor, quiero cambiar el estado en un toque, para hacerlo apenas cierro el
 *Evidencia:* regla del fundador `[F]`; el tipo de negocio ya se guarda (`packages/api/src/qualify_api/creative/product_cutouts.py:82`).
 
 #### CAT-09 · Galería: que cada producto, foto y video diga de dónde vino
-**P1 · L · Entrega 0 · Backend, UI · Depende de: CAT-02 · Ticket: nuevo**
+**P1 · L · Entrega 0 · Backend, UI · Depende de: CAT-02 · Ticket: m-25415576**
 Como dueño, quiero saber de dónde vino cada producto, foto o video, para saber qué revisar cuando algo no cuadra.
 - Dado cualquier camino que crea un producto, una foto o un video, cuando lo crea, entonces guarda su origen: a mano (y quién), página (y su dirección), foto o PDF, archivo (y su nombre), hoja, estilo de la marca o generador; y la fuente conectada, si existe. **Sin origen no se crea.** Hay una prueba por camino.
 - Dado el cargador del menú de WhatsApp, cuando toco «Agregar los marcados a la Galería», entonces cada producto guarda la dirección de la página, o que vino de una foto o de un PDF. La dirección se guarda sin lo que va después de «?».
@@ -604,7 +604,7 @@ Como dueño, quiero saber de dónde vino cada producto, foto o video, para saber
 | Un aviso promete exactitud que no tenemos | En anuncios que no guardan el producto, aviso general |
 
 #### CNT-01 · Generador: que cada publicación guarde qué producto usó y con qué precio
-**P1 · M · Entrega 4 · Creativo, backend · Depende de: CAT-03 · Ticket: nuevo**
+**P1 · M · Entrega 4 · Creativo, backend · Depende de: CAT-03 · Ticket: m-25415577**
 Como dueño, quiero que Qualify sepa de qué producto habla cada publicación, para avisarme si cambia.
 - Dados todos los caminos que crean una publicación, cuando empieza la historia, entonces queda una lista de cuáles conocen el producto y cuáles no. Los que no, se informan antes de seguir.
 - Dada una publicación con uno o varios productos, cuando se crea, entonces guarda de cada uno su referencia, nombre, precio escrito y fecha.
@@ -628,7 +628,7 @@ Como dueño, quiero que no salga nada de un producto que ya no vendo, para no qu
 *Evidencia:* respuesta 1 `[F]`; diseño D6. Aplica igual si lo retiro a mano o si apruebo una sugerencia (SUG-22). Ver G10.
 
 #### CNT-03 · Tus publicaciones: avisar en lo que aún no está programado
-**P2 · S · Entrega 4 · Backend, UI · Depende de: CNT-01 · Ticket: nuevo (parte del ticket SUG-08)**
+**P2 · S · Entrega 4 · Backend, UI · Depende de: CNT-01 · Ticket: m-25415578 (parte del ticket SUG-08)**
 Como dueño, quiero ver qué publicaciones quedaron viejas, para no programarlas por error.
 - Dada una publicación sin programar **sin** precio impreso, cuando retiro su producto, entonces aparece el aviso.
 - Dada una publicación con precio impreso, cuando cambia el precio o se retira el producto, entonces sigue el aviso de hoy, una sola vez.
@@ -638,7 +638,7 @@ Como dueño, quiero ver qué publicaciones quedaron viejas, para no programarlas
 *Evidencia:* diseño D6. **Precisión:** hoy sí se marca un producto retirado si la publicación tiene el precio impreso (`packages/api/src/qualify_api/business_info/stale.py:208-283`). Lo nuevo es el resto.
 
 #### CNT-04 · Promociones y WhatsApp: avisar qué quedó con el dato anterior
-**P2 · M · Entrega 4 · Backend, UI · Depende de: CAT-02, CNT-01 · Ticket: nuevo (parte del ticket SUG-08)**
+**P2 · M · Entrega 4 · Backend, UI · Depende de: CAT-02, CNT-01 · Ticket: m-25415579 (parte del ticket SUG-08)**
 Como dueño, quiero saber qué anuncio o artículo quedó viejo, para corregirlo.
 - Dado un anuncio de carrusel activo con ese producto, cuando cambia o se retira, entonces se nombra y **no se pausa solo**.
 - Dado otro tipo de anuncio, cuando ocurre, entonces el aviso es general y no afirma que lo contiene.
@@ -649,7 +649,7 @@ Como dueño, quiero saber qué anuncio o artículo quedó viejo, para corregirlo
 *Evidencia:* pedido, decisión 6; diseño D6; ADR 48.
 
 #### CNT-05 · Generador y respuestas: leer los productos solo del catálogo común al escribir textos
-**P2 · M · Entrega 4 · Creativo, backend · Depende de: CAT-03 · Ticket: nuevo**
+**P2 · M · Entrega 4 · Creativo, backend · Depende de: CAT-03 · Ticket: m-25415580**
 Como dueño, quiero que los textos usen mis datos vigentes, sin importar de dónde vinieron.
 - Dados los mismos productos, cuando pasa cada archivo del grupo L1 del diseño, entonces el texto de contexto es igual antes y después.
 - Dado un lugar que hoy incluye productos retirados, cuando pasa, entonces los sigue pidiendo; corregirlo es otro cambio.
@@ -659,7 +659,7 @@ Como dueño, quiero que los textos usen mis datos vigentes, sin importar de dón
 *Evidencia:* pedido, concepto 5; diseño §5.2, P2.
 
 #### CNT-06 · Generador: leer los productos solo del catálogo común al armar publicaciones
-**P2 · M · Entrega 4 · Creativo, backend · Depende de: CAT-03, CNT-01 · Ticket: nuevo**
+**P2 · M · Entrega 4 · Creativo, backend · Depende de: CAT-03, CNT-01 · Ticket: m-25415581**
 Como dueño, quiero que mis publicaciones salgan igual que hoy, con el precio vigente.
 - Dados los mismos productos, cuando pasa cada archivo del grupo L2 del diseño, entonces la publicación recibe los mismos datos.
 - Dado un precio que cambió hace un minuto, cuando creo una publicación, entonces usa el nuevo.
@@ -669,7 +669,7 @@ Como dueño, quiero que mis publicaciones salgan igual que hoy, con el precio vi
 *Evidencia:* diseño §5.2, P3; recorrido 1, paso 9.
 
 #### CNT-07 · Planificador: detener la publicación de un inmueble vendido o arrendado
-**P2 · S · Entrega 7 · Backend, UI · Depende de: CNT-02, CAT-07 · Ticket: nuevo**
+**P2 · S · Entrega 7 · Backend, UI · Depende de: CNT-02, CAT-07 · Ticket: m-25415582**
 Como asesor, quiero que no salga un inmueble vendido, para no recibir llamadas por algo que ya no tengo.
 - Dada una publicación programada, cuando marco el inmueble como vendido, entonces se detiene y leo «Este inmueble ya no está disponible. No la publicaremos hasta que decidas».
 - Dado que lo marco arrendado, cuando se guarda, entonces pasa lo mismo.
