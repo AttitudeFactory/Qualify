@@ -143,10 +143,12 @@ def earlier_order(
     return order if _named(session, draft_state(asset.params) or {}, order) else None
 
 
-def order_stands(session: Session, *, draft_id: UUID, revision: int, asset_id: UUID) -> bool:
-    """Whether the final ordered at `revision` is still good on a piece now at a later one,
-    and still waits for its file. Only this: a caller at the same revision keeps its own
-    checks, and the approval is `_validate_reservation`'s."""
+def order_stands(
+    session: Session, *, draft_id: UUID, revision: int, asset_id: UUID, phase: str
+) -> bool:
+    """Whether the final ordered at `revision` by the run `phase` (its attempt) is still good
+    on a piece now at a later one, and still waits for its file. Only this: a caller at the
+    same revision keeps its own checks, and the approval is `_validate_reservation`'s."""
     draft = session.get(orm.ContentDraft, draft_id, populate_existing=True)
     asset = session.get(orm.ImageAsset, asset_id, populate_existing=True)
     if draft is None or asset is None:
@@ -157,7 +159,7 @@ def order_stands(session: Session, *, draft_id: UUID, revision: int, asset_id: U
     ):
         return False
     order = earlier_order(session, draft, asset)
-    return order is not None and order.revision == revision
+    return order is not None and (order.revision, order.phase) == (revision, phase)
 
 
 def _state(block: Mapping[str, Any], order: FinalOrder) -> str:

@@ -773,7 +773,9 @@ def paid_result_kept() -> bool:
 def _final_order_stands(session: Any, run: Preparation, asset_id: UUID) -> bool:
     from qualify_api.creative.final_orders import order_stands  # noqa: PLC0415
 
-    return order_stands(session, draft_id=run.draft_id, revision=run.revision, asset_id=asset_id)
+    return order_stands(
+        session, draft_id=run.draft_id, revision=run.revision, asset_id=asset_id, phase=run.phase
+    )
 
 
 def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:

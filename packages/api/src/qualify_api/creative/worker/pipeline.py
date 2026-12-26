@@ -271,6 +271,8 @@ class PipelineExecutor:
             logger.error("creative.pipeline.reconciliation_pending job_id=%s", job.job_id)
 
     def _validate_reservation(self, job: JobContext) -> None:
+        from qualify_api.creative.final_retries import final_phase
+
         with tenant_session(job.tenant_id) as session:
             row = (
                 session.execute(
@@ -310,6 +312,7 @@ class PipelineExecutor:
                     draft_id=job.draft_id,
                     revision=job.revision,
                     asset_id=row["asset_id"],
+                    phase=final_phase(row["asset_id"], row["final_attempt"]),
                 )
             )
             if (
@@ -555,8 +558,19 @@ def _order_holds(session: Any, job: JobContext, asset_id: UUID) -> bool:
     revision = session.execute(
         text("SELECT revision FROM content_drafts WHERE id=:d"), {"d": job.draft_id}
     ).scalar()
-    return revision == job.revision or order_stands(
-        session, draft_id=job.draft_id, revision=job.revision, asset_id=asset_id
+    if revision == job.revision:
+        return True
+    from qualify_api.creative.final_retries import final_phase
+
+    attempt = session.execute(
+        text("SELECT final_attempt FROM creative_jobs WHERE id=:j"), {"j": job.job_id}
+    ).scalar_one()
+    return order_stands(
+        session,
+        draft_id=job.draft_id,
+        revision=job.revision,
+        asset_id=asset_id,
+        phase=final_phase(asset_id, attempt),
     )
 
 
@@ -848,7 +862,11 @@ class PipelinePreparation:
         """m-25418467: a final ordered before the piece's text changed is still its final."""
         with tenant_session(run.tenant_id) as session:
             return order_stands(
-                session, draft_id=run.draft_id, revision=run.revision, asset_id=asset_id
+                session,
+                draft_id=run.draft_id,
+                revision=run.revision,
+                asset_id=asset_id,
+                phase=run.phase,
             )
 
     def _after_generation_safely(self, run: Any) -> None:

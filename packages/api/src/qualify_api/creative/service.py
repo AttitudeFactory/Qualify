@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -116,6 +116,7 @@ from qualify_api.creative.dispatch import (
 from qualify_api.creative.draft_mode import (
     DRAFT_EXPIRED_TEXT,
     DRAFT_FAILED,
+    DRAFT_FINAL_SCHEDULED,
     DRAFT_READY,
     DRAFT_RENDERING,
     FINAL_NOT_ORDERED_TEXT,
@@ -5512,7 +5513,7 @@ class ContentService:
             )
         )
         detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
-        if shown := self._shown_blocks(tenant_id, record):
+        if shown := self._shown_blocks(tenant_id, record, detail.media):
             detail = replace(
                 detail,
                 media=tuple(
@@ -5646,13 +5647,19 @@ class ContentService:
         if record is None:
             return None
         videos = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
-        shown = self._shown_blocks(tenant_id, record)
+        shown = self._shown_blocks(tenant_id, record, videos)
         return record.status, tuple(
             with_shown_block(video.params, shown.get(video.id)) for video in videos
         )
 
-    def _shown_blocks(self, tenant_id: UUID, record: DraftRecord) -> dict[UUID, dict[str, Any]]:
-        """`final_orders.shown_blocks`: the finals an earlier revision ordered."""
+    def _shown_blocks(
+        self, tenant_id: UUID, record: DraftRecord, videos: Iterable[Any]
+    ) -> dict[UUID, dict[str, Any]]:
+        """`final_orders.shown_blocks`: the finals an earlier revision ordered. Read only
+        when one of `videos`, already at hand, waits for its final."""
+        waiting = (DRAFT_FINAL_SCHEDULED, DRAFT_RENDERING)
+        if not any((draft_state(v.params) or {}).get("status") in waiting for v in videos):
+            return {}
         if (
             record.status not in (APPROVED, GENERATED)
             or record.parent_draft_id

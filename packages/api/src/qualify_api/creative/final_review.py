@@ -253,6 +253,7 @@ def nightly_maintenance(tenant_ids: Sequence[UUID], *, now: datetime | None = No
     """Promote missed windows and retry a known terminal failure at most three times."""
     from sqlalchemy import text
 
+    from qualify_api.creative.final_orders import lock_piece
     from qualify_api.creative.final_retries import retry_final_asset
     from qualify_api.tenancy.models import Tenant
 
@@ -277,7 +278,7 @@ def nightly_maintenance(tenant_ids: Sequence[UUID], *, now: datetime | None = No
                 ).all()
             )
             for job_id, draft_id, position in rows:
-                draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+                draft = lock_piece(session, draft_id)  # dates, finals, piece
                 asset = session.scalar(
                     select(orm.ImageAsset)
                     .where(
@@ -329,12 +330,12 @@ def promote_scheduled_final(
     """Schedule changes and queue promotion share the calendar's transaction."""
     from sqlalchemy import text
 
-    from qualify_api.creative.final_orders import earlier_order
+    from qualify_api.creative.final_orders import earlier_order, lock_piece
     from qualify_api.planner.models import CalendarEvent
     from qualify_api.tenancy.models import Tenant
 
     moment = now or datetime.now(UTC)
-    draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
+    draft = lock_piece(session, draft_id)  # in the order of every change of the piece
     if draft is None:
         return
     tenant = session.get(Tenant, tenant_id)

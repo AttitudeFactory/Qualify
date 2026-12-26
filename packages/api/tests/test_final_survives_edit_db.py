@@ -20,15 +20,16 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_creative.adapters.byteplus_ark import DRAFT_TTL_SECONDS
 from qualify_creative.queue_errors import FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY_MARK
-from qualify_shared.db.session import tenant_session
-from sqlalchemy import create_engine, text
+from qualify_shared.db.session import tenant_session, tenant_unit_of_work
+from sqlalchemy import Engine, create_engine, event, text
 
 from qualify_api.creative import media as media_module
 from qualify_api.creative import service as service_module
 from qualify_api.creative.draft_mode import draft_summary, final_retryable
 from qualify_api.creative.final_orders import order_stands
-from qualify_api.creative.final_review import promote_scheduled_final
+from qualify_api.creative.final_review import nightly_maintenance, promote_scheduled_final
 from qualify_api.creative.media import FinalOutcome, MediaProducer
+from qualify_api.creative.parts import lock_finals
 from qualify_api.creative.pipeline import PipelineStore
 from qualify_api.creative.service import DraftExpired
 from qualify_api.creative.worker.executor import JobContext
@@ -347,7 +348,9 @@ def test_another_version_shown_drops_the_old_result(monkeypatch: pytest.MonkeyPa
     assert _pass(world, monkeypatch).made == []
     with tenant_session(world["tenant"]) as session:
         assert not any(
-            order_stands(session, draft_id=draft, revision=1, asset_id=asset)
+            order_stands(
+                session, draft_id=draft, revision=1, asset_id=asset, phase=f"final:{asset}"
+            )
             for asset in _assets(world, draft)
         )
 
@@ -776,3 +779,108 @@ def test_a_final_in_doubt_is_shown_as_before_while_waiting_for_approval(
 ) -> None:
     world, draft, _ = _stuck(monkeypatch, _doubt, approved=False)
     assert _shown(world, draft) == ("rendering", "")
+
+
+# -- one lock order with «Aprobar» and a new text --------------------------------------------
+
+
+def _promote(world: World, draft: UUID) -> None:
+    """A date of the calendar moved."""
+    with tenant_session(world["tenant"]) as session:
+        promote_scheduled_final(session, tenant_id=world["tenant"], draft_id=draft)
+
+
+def _overnight(world: World, draft: UUID) -> None:
+    """The morning after its night window."""
+    noon = datetime.now(UTC).replace(hour=17)  # in Colombia
+    nightly_maintenance((world["tenant"],), now=noon)
+
+
+@pytest.mark.parametrize("other", [_promote, _overnight])
+@pytest.mark.parametrize("change", ["approve", "edit"])
+def test_the_calendar_and_the_night_pass_do_not_block_a_change(
+    monkeypatch: pytest.MonkeyPatch, change: str, other: Callable[[World, UUID], None]
+) -> None:
+    world, draft, variant = _stuck(monkeypatch, _queued, approved=change == "edit")
+    _run(
+        world,
+        "UPDATE creative_jobs SET lane='nightly', not_before='2020-01-01' WHERE id=:j",
+        j=_job_ids(world, draft)[0],
+    )
+    with ThreadPoolExecutor(1) as pool:
+        with tenant_unit_of_work(world["tenant"]) as session:
+            lock_finals(session, draft)  # «Aprobar» or a new text, as they start
+            running = pool.submit(other, world, draft)
+            time.sleep(1.5)
+            assert not running.done()
+            session.execute(
+                text("SELECT 1 FROM content_drafts WHERE id=:d FOR UPDATE NOWAIT"), {"d": draft}
+            )
+            if change == "approve":
+                _approve(world, draft, variant)
+            else:
+                _edit(world, variant)
+        running.result(timeout=20)
+
+
+def test_the_run_of_an_earlier_attempt_leaves_the_new_one_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _job(world, draft, "failed", vendor_task_id="task", last_error="failed")
+    _step(world, draft, error="failed")
+    asset = _assets(world, draft)[0]
+    _set_block(world, asset, status="rendering", rendering_at=time.time())
+    _pass(world, monkeypatch, failure="no salio")
+    world["content"].retry_final(tenant_id=world["tenant"], draft_id=draft)
+    executor, job, _ = _claim(world, draft)  # attempt 1
+    _set_block(world, asset, status="rendering", rendering_at=time.time())
+    _edit(world, variant)
+    _run(  # only attempt 0's run is looked at again
+        world,
+        "UPDATE creative_pipeline_runs SET prepared_version=dirty_version WHERE draft_id=:d",
+        d=draft,
+    )
+    _dirty(world, draft)
+    before = (_block(world, draft), _used(world))
+    assert _pass(world, monkeypatch).made == []
+    assert (_block(world, draft), _used(world)) == before
+    executor._validate_reservation(job)  # noqa: SLF001
+
+
+# -- reading a piece that waits for no final -------------------------------------------------
+
+
+def _queries(read: Callable[[], object]) -> int:
+    seen: list[str] = []
+
+    def count(conn: Any, cursor: Any, statement: str, *_: Any) -> None:
+        seen.append(statement)
+
+    event.listen(Engine, "before_cursor_execute", count)
+    try:
+        read()
+    finally:
+        event.remove(Engine, "before_cursor_execute", count)
+    return len(seen)
+
+
+@pytest.mark.parametrize("approved", [False, True], ids=["waiting_approval", "final_made"])
+def test_a_piece_with_no_final_waiting_is_read_as_before(
+    monkeypatch: pytest.MonkeyPatch, approved: bool
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    content, tenant = world["content"], world["tenant"]
+    if approved:
+        _approve(world, draft, variant)
+        _set_block(world, _assets(world, draft)[0], status="final_ready")
+
+    def read() -> None:
+        content.get_draft(tenant_id=tenant, draft_id=draft)
+        content.video_drafts_state(tenant_id=tenant, draft_id=draft)
+
+    read()  # whatever is cached once
+    now = _queries(read)
+    monkeypatch.setattr(content, "_shown_blocks", lambda *_: {})  # as before m-25418467
+    assert now == _queries(read) > 0

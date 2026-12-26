@@ -196,16 +196,20 @@ class QueueDispatcher:
     def _asked_before(tenant_id: UUID, draft: Any, asset: Any, block: Any) -> bool:
         """This video's final is on its way since an earlier revision (the piece's text
         changed while the vendor made it): ordering a sibling's, in a gallery, never pays it
-        twice. One that ended, or whose submission nobody knew the end of, is this order's
-        own when the block names its revision."""
+        twice. One still queued, ended, or whose submission nobody knew the end of, is this
+        order's own when the block names its revision."""
         from qualify_api.creative.final_retries import final_phase
         from qualify_api.creative.queue_visibility import sent_step_sql
 
         attempt = int(block.get("final_attempt") or 0)
         paid_at = block.get("charge_revision")
-        live = ["queued", "claimed", "submitted"]
-        # a step left in doubt may be of a final already given back and charged again
-        in_doubt = f"OR {sent_step_sql('r')}" if paid_at != draft.revision else ""
+        live = ["claimed", "submitted"]
+        # a job still queued, or a step left in doubt, may be of a final already given back
+        # and charged again
+        in_doubt = ""
+        if paid_at != draft.revision:
+            live.append("queued")
+            in_doubt = f"OR {sent_step_sql('r')}"
         if isinstance(paid_at, int) and paid_at != draft.revision:
             if block.get("final_origin") == "approval":
                 live.append("succeeded")
