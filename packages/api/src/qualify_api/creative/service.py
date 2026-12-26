@@ -5652,8 +5652,12 @@ class ContentService:
         )
 
     def _shown_blocks(self, tenant_id: UUID, record: DraftRecord) -> dict[UUID, dict[str, Any]]:
-        """`final_orders.shown_blocks`: an approved piece's finals nobody is making."""
-        if record.status != APPROVED or record.parent_draft_id or not has_queue(self):
+        """`final_orders.shown_blocks`: the finals an earlier revision ordered."""
+        if (
+            record.status not in (APPROVED, GENERATED)
+            or record.parent_draft_id
+            or not has_queue(self)
+        ):
             return {}
         with tenant_session(tenant_id) as session:
             return shown_blocks(session, record.id)

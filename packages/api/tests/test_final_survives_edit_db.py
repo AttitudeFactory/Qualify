@@ -19,6 +19,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.adapters.byteplus_ark import DRAFT_TTL_SECONDS
+from qualify_creative.queue_errors import FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY_MARK
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import create_engine, text
 
@@ -723,3 +724,55 @@ def test_the_final_is_asked_with_nothing_of_the_text(monkeypatch: pytest.MonkeyP
     }  # fmt: skip
     source = inspect.getsource(MediaProducer._final_video)  # noqa: SLF001
     assert "edited_copy" not in source and "variants_for" not in source
+
+
+# -- what the piece waiting for approval again is shown --------------------------------------
+
+
+def _shown(world: World, draft: UUID) -> tuple[str, str]:
+    """(state, mark) of what the piece's screen is told, the same on both reads."""
+    content, tenant = world["content"], world["tenant"]
+    params = content.video_drafts_state(tenant_id=tenant, draft_id=draft)[1]
+    detail = content.get_draft(tenant_id=tenant, draft_id=draft)
+    said = {
+        (summary[0], summary[2])
+        for summary in (
+            draft_summary(list(blocks)) for blocks in (params, [m.params for m in detail.media])
+        )
+    }
+    assert len(said) == 1
+    return said.pop()
+
+
+def test_a_taken_final_is_shown_as_under_way_only_until_approved_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _claim(world, draft)
+    _set_block(
+        world, _assets(world, draft)[0], status="rendering", rendering_at=time.time()
+    )  # as the worker stamps it
+    _edit(world, variant)
+    stored = _block(world, draft)
+    assert _shown(world, draft) == ("rendering", FINAL_UNDERWAY_MARK)
+    assert _block(world, draft) == stored  # only shown
+    _approve(world, draft, variant)
+    assert _shown(world, draft) == ("rendering", "")
+
+
+@pytest.mark.parametrize("left", [_kept, _unsent, _vendor_failed, _queued])
+def test_a_final_left_behind_is_shown_as_missing(
+    monkeypatch: pytest.MonkeyPatch, left: Callable[..., None]
+) -> None:
+    world, draft, _ = _stuck(monkeypatch, left, approved=False)
+    before = (_block(world, draft), _jobs(world, draft), _videos(world, draft))
+    assert _shown(world, draft) == ("failed", FINAL_LEFT_BEHIND_MARK)
+    assert (_block(world, draft), _jobs(world, draft), _videos(world, draft)) == before
+
+
+def test_a_final_in_doubt_is_shown_as_before_while_waiting_for_approval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, _ = _stuck(monkeypatch, _doubt, approved=False)
+    assert _shown(world, draft) == ("rendering", "")

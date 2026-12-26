@@ -24,7 +24,11 @@ from functools import wraps
 from typing import Any
 from uuid import UUID
 
-from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
+from qualify_creative.queue_errors import (
+    FINAL_LEFT_BEHIND_MARK,
+    FINAL_UNDERWAY_MARK,
+    UNCERTAIN_VIDEO_TEXT,
+)
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
@@ -41,7 +45,7 @@ from qualify_api.creative.draft_mode import (
     draft_state,
     kept_raw_final,
 )
-from qualify_api.creative.fsm import APPROVED
+from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.queue_visibility import sent_step_sql
 from qualify_api.creative.versions import visible_version
 
@@ -57,6 +61,8 @@ PARKED = "parked"  # waiting for a preparation nobody will run
 UNSENT = "unsent"  # ended, the vendor was never asked
 VENDOR_FAILED = "vendor_failed"
 UNDECIDED = "undecided"
+#: Nobody is making it, and approving (or «Reintentar») deals with it.
+_STRANDED = (KEPT, UNSENT, PARKED, VENDOR_FAILED)
 
 
 @dataclass(frozen=True)
@@ -336,15 +342,21 @@ def keeps_expired_refund(method: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
-    """What the screen says of an APPROVED piece's stranded finals, instead of «Preparando»
-    for ever: `failed`, so «Reintentar» lights, or in review when nobody knows whether the
-    vendor took it. Reads only."""
+    """What the screen says of the finals an earlier revision ordered. Of an APPROVED piece,
+    the stranded ones, instead of «Preparando» for ever: `failed`, so «Reintentar» lights, or
+    in review when nobody knows whether the vendor took it. Of one waiting for approval
+    again, whether they are under way or were left behind (`_shown_unapproved`). Reads only."""
     draft = session.get(orm.ContentDraft, draft_id)
-    if draft is None or draft.status != APPROVED:
+    if draft is None or draft.status not in (APPROVED, GENERATED):
         return {}
+    waiting = [
+        (asset, block, order, _state(block, order))
+        for asset, block, order in _waiting(session, draft)
+    ]
+    if draft.status == GENERATED:
+        return _shown_unapproved(waiting)
     shown = {}
-    for asset, block, order in _waiting(session, draft):
-        state = _state(block, order)
+    for asset, block, order, state in waiting:
         if state == DOUBT and order.job["status"] == "failed":
             shown[asset.id] = {
                 **block,
@@ -352,7 +364,7 @@ def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]
                 "error": UNCERTAIN_VIDEO_TEXT,
                 "failure_reason": "submission_uncertain",
             }
-        elif state in (KEPT, UNSENT, PARKED, VENDOR_FAILED):
+        elif state in _STRANDED:
             # no date: an old preview would hide the button that gives its seconds back
             shown[asset.id] = {
                 **block,
@@ -360,6 +372,26 @@ def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]
                 "error": FINAL_STALE_TEXT,
                 "created_at": None,
             }
+    return shown
+
+
+def _shown_unapproved(
+    waiting: list[tuple[orm.ImageAsset, dict[str, Any], FinalOrder, str]],
+) -> dict[UUID, dict[str, Any]]:
+    """Marks for the screen's words; a final in doubt is left as it is, and then no other
+    is said to be under way (the piece has one note)."""
+    underway = all(state in (LIVE, QUEUED) for *_, state in waiting)
+    shown = {}
+    for asset, block, _, state in waiting:
+        if state in _STRANDED:
+            shown[asset.id] = {
+                **block,
+                "status": DRAFT_FAILED,
+                "error": FINAL_LEFT_BEHIND_MARK,
+                "created_at": None,
+            }
+        elif underway:
+            shown[asset.id] = {**block, "error": FINAL_UNDERWAY_MARK}
     return shown
 
 
