@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 import pytest
 import reflex as rx
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import clip_avatar_vm as vm
 from . import clip_parts_wait_vm as parts_vm
@@ -33,6 +34,8 @@ from .clip_wait_ui import (
     clip_wait_or,
 )
 from .creative_state import CreativeState
+from .gallery_state import GalleryState
+from .planner_vm import VIEW_POSTS
 from .test_clip_avatar_editor import _BRAND, _TENANT, _USER, _failed_row, _wait
 from .test_generator_campaign import _Proxy
 
@@ -49,9 +52,13 @@ def _presenter(monkeypatch: pytest.MonkeyPatch) -> None:
 def _screen(
     monkeypatch: pytest.MonkeyPatch, *, path: str, gen_draft_id: str = _CLIP
 ) -> SimpleNamespace:
-    creative = SimpleNamespace(gen_draft_id=gen_draft_id)
+    creative = SimpleNamespace(gen_draft_id=gen_draft_id, generator_view="result", draft=_Piece())
+    gallery = SimpleNamespace(view=VIEW_POSTS, visible=[SimpleNamespace(post_id=_CLIP)])
+    creative.gallery = gallery
 
     async def get_state(_self: Any, cls: type) -> object:
+        if cls is GalleryState:
+            return gallery
         return creative if cls is CreativeState else SimpleNamespace(session_tenant_id=str(_TENANT))
 
     monkeypatch.setattr(ClipWaitState, "get_state", get_state)
@@ -824,7 +831,10 @@ def test_the_first_video_has_its_own_words_on_its_page(
 @pytest.mark.parametrize("outcome", ["ready", "failed"])
 def test_a_new_version_of_a_made_video_keeps_its_words(outcome: str) -> None:
     piece = _landed_piece(is_failed=outcome == "failed")
-    piece.versions = (SimpleNamespace(current=False), SimpleNamespace(current=True))  # type: ignore[attr-defined]
+    piece.versions = (
+        SimpleNamespace(available=True, current=False),
+        SimpleNamespace(available=True, current=True),
+    )  # type: ignore[attr-defined]
     toast, _ = _split(creative_module.landing_events("detail", outcome, "", piece))  # type: ignore[arg-type]
     words = (
         creative_module._DRAFT_READY_TOAST
@@ -870,3 +880,176 @@ def test_with_parts_still_to_make_and_the_avatar_made_the_box_leaves() -> None:
     assert card["state"] not in AVATAR_WAITING
     rows = [SimpleNamespace(state=parts_vm.CREATING)]
     assert parts_vm.status_line(rows) == parts_vm.STATUS_CREATING.format(done=0, total=1)  # type: ignore[arg-type]
+
+
+# -- the second review ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_the_create_poll_words_the_screen_the_owner_is_on(
+    monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    piece = _Piece(is_drafting=False, is_failed=failed, status="failed" if failed else "generated")
+    state, _ = _announcer(monkeypatch, piece, path=f"/drafts/{_CLIP}")
+    state.gen_draft_id = _CLIP
+
+    async def no_price(self: object, tenant_id: UUID, draft_id: str) -> list[Any]:
+        return []
+
+    monkeypatch.setattr(CreativeState, "_sync_catalog_price", no_price)
+    events = [e async for e in CreativeState.poll_generator.fn(_Proxy(state))]  # type: ignore[arg-type]
+    said = _said([e for e in events if "toast" in str(e).lower()])
+    assert (vm.LANDED_FAILED if failed else vm.LANDED_READY_HERE) in said
+    assert creative_module._GEN_READY_TOAST not in said
+
+
+def _version(*, available: bool, current: bool) -> SimpleNamespace:
+    return SimpleNamespace(available=available, current=current)
+
+
+@pytest.mark.parametrize(
+    ("outcome", "versions"),
+    [
+        ("failed", (_version(available=False, current=False),)),
+        (
+            "ready",
+            (_version(available=False, current=False), _version(available=True, current=True)),
+        ),
+    ],
+    ids=["the first one fails", "the first fails, the second comes out"],
+)
+def test_a_failed_attempt_is_not_an_earlier_video(
+    outcome: str, versions: tuple[SimpleNamespace, ...]
+) -> None:
+    piece = _landed_piece(is_failed=outcome == "failed")
+    piece.versions = versions  # type: ignore[attr-defined]
+    toast, _ = _split(
+        creative_module.landing_events("detail", outcome, "", piece, detail_above=True)  # type: ignore[arg-type]
+    )
+    assert (vm.LANDED_FAILED_HERE if outcome == "failed" else vm.LANDED_READY_HERE) in _said(
+        [toast]
+    )
+
+
+@pytest.mark.parametrize("failures", [2, 3])
+async def test_a_database_blip_does_not_lose_the_notice(
+    monkeypatch: pytest.MonkeyPatch, failures: int
+) -> None:
+    state, _ = _announcer(monkeypatch, _landed_piece(), path="/drafts")
+    monkeypatch.setattr(creative_module, "_LANDING_READ_PAUSE_SECONDS", 0.0)
+    reads: list[int] = []
+
+    def detail(*a: object) -> _Piece:
+        reads.append(1)
+        if len(reads) <= failures:
+            raise SQLAlchemyError("blip")
+        return _landed_piece()
+
+    monkeypatch.setattr(creative_module, "draft_detail", detail)
+    said = _toasts(await _announce(state))
+    assert len(said) == (1 if failures == 2 else 0) and len(reads) == 3
+
+
+@pytest.mark.parametrize("slot", ["_polling_draft_id", "_gen_polling_id"])
+async def test_a_poll_saved_by_another_process_does_not_keep_it_quiet(
+    monkeypatch: pytest.MonkeyPatch, slot: str
+) -> None:
+    state, _ = _announcer(monkeypatch, _landed_piece(), path="/drafts")
+    setattr(state, slot, _CLIP)
+    stamp = "_gen_poll_process" if slot == "_gen_polling_id" else "_draft_poll_process"
+    setattr(state, stamp, "a process that is gone")
+    assert len(_toasts(await _announce(state))) == 1
+
+
+async def test_a_rebuilt_clip_is_still_an_avatar_clip(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its brief no longer says so: what was seen in the session does."""
+    waits = ClipWaitState()
+    state = _poller(monkeypatch, waits)
+    monkeypatch.setattr(creative_module, "clip_avatar_kinds", lambda: {"presenter": True})
+    rebuilt = _landed_piece(clip_avatars=False)
+    assert not await state._is_avatar_clip(_CLIP, rebuilt)  # type: ignore[arg-type]
+    waits._await_landing(_CLIP, 1)
+    assert await state._is_avatar_clip(_CLIP, rebuilt)  # type: ignore[arg-type]
+
+
+async def test_a_poll_that_lets_go_of_a_rebuilt_clip_hands_its_end_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    waits = ClipWaitState()
+    waits._await_landing(_CLIP, 1)
+    state = _poller(monkeypatch, waits)
+    monkeypatch.setattr(creative_module, "clip_avatar_kinds", lambda: {"presenter": True})
+    state.draft = _Piece(clip_avatars=False)  # type: ignore[assignment]
+    state._polling_draft_id = _CLIP
+    monkeypatch.setattr(creative_module, "_POLL_BUDGET_SECONDS", 0.0)
+    events = [str(e) async for e in CreativeState.poll_draft.fn(state)]
+    assert any("announce_landing" in e for e in events)
+
+
+def test_a_wake_on_create_with_the_piece_already_done_says_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(
+        CreativeState,
+        "router",
+        SimpleNamespace(url=SimpleNamespace(path="/create")),
+        raising=False,
+    )
+    state = CreativeState()
+    state.gen_draft_id = _CLIP
+    state.gen_draft = _landed_piece()  # type: ignore[assignment]
+    state.generator_view = "result"
+    assert "announce_landing" in str(CreativeState.wake_clip_poll.fn(state, _CLIP))
+
+
+def test_the_queue_notice_hides_beside_the_box_on_both_screens() -> None:
+    from . import content_generator, creative_pages
+    from .queue_notice import queue_notice
+
+    for piece, making, screen in (
+        (
+            CreativeState.draft,
+            CreativeState.draft.is_drafting,
+            creative_pages._single_piece_detail(),
+        ),
+        (
+            CreativeState.gen_draft,
+            CreativeState.gen_is_drafting,
+            content_generator._result_view(),
+        ),
+    ):
+        clip = piece.draft_id if piece is CreativeState.draft else CreativeState.gen_draft_id
+        hidden = rx.cond(
+            making & avatar_waiting(clip),
+            rx.fragment(),
+            queue_notice(piece.queue, piece.draft_id),
+        )
+        assert str(hidden) in str(screen)
+
+
+@pytest.mark.parametrize(
+    ("path", "tab", "cards", "seen"),
+    [
+        ("/drafts", VIEW_POSTS, [_CLIP], True),
+        ("/drafts", VIEW_POSTS, [], False),  # a filter hides the card
+        ("/drafts", "stickers", [_CLIP], False),
+        ("/create", VIEW_POSTS, [_CLIP], False),  # the list's watch outliving its screen
+    ],
+    ids=["on screen", "filtered out", "other tab", "other screen"],
+)
+async def test_the_box_counts_only_when_the_state_knows_it_is_on_screen(
+    monkeypatch: pytest.MonkeyPatch, path: str, tab: str, cards: list[str], seen: bool
+) -> None:
+    gallery = _screen(monkeypatch, path=path).gallery
+    gallery.view, gallery.visible = tab, [SimpleNamespace(post_id=c) for c in cards]
+    assert await ClipWaitState()._in_view("", [_CLIP]) == ([_CLIP] if seen else [])
+
+
+@pytest.mark.parametrize(
+    ("view", "seen"), [("result", True), ("topic", False)], ids=["result", "the form"]
+)
+async def test_the_create_box_is_on_screen_only_on_the_result(
+    monkeypatch: pytest.MonkeyPatch, view: str, seen: bool
+) -> None:
+    _screen(monkeypatch, path="/create").generator_view = view
+    assert await ClipWaitState()._in_view(_CLIP, [_CLIP]) == ([_CLIP] if seen else [])

@@ -54,6 +54,7 @@ from .creative_provider import (
     remove_clip_avatar,
     retry_clip_avatar,
 )
+from .planner_vm import VIEW_POSTS
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -322,7 +323,8 @@ class ClipWaitState(rx.State):
                             arrived.append(clip)
                     wake = bool(target) and self._state_of(target) in ("ready", "failed")
                 polling = self._polling()
-                box_offers = self._offers_buttons(failed_avatar)
+                if failed_avatar:
+                    box_offers = self._offers_buttons(await self._in_view(target, failed_avatar))
                 if self._focus_after and token != self._focus_old:
                     focus, self._focus_after = self._focus_after, ""
             if failed_avatar:
@@ -347,6 +349,33 @@ class ClipWaitState(rx.State):
             if time.monotonic() - started > POLL_MAX_SECONDS:
                 return
             await asyncio.sleep(POLL_SECONDS)
+
+    async def _in_view(self, target: str, clips: list[str]) -> list[str]:
+        """Those of `clips` whose box the state knows is on screen (the caller holds the
+        lock): the grid's cards under its filters and tab, or the one Clip's screen."""
+        from .creative_state import CreativeState  # noqa: PLC0415 — it imports this state
+
+        path = self._path()
+        if not target:
+            from .gallery_state import GalleryState  # noqa: PLC0415 — it renders this state
+
+            gallery = await self.get_state(GalleryState)
+            if path != "/drafts" or gallery.view != VIEW_POSTS:
+                return []
+            cards = {p.post_id for p in gallery.visible}
+            return [clip for clip in clips if clip in cards]
+        creative = await self.get_state(CreativeState)
+        if path == "/create":
+            shown = creative.gen_draft_id == target and creative.generator_view == "result"
+        else:
+            draft = creative.draft
+            shown = (
+                path == f"/drafts/{target}"
+                and draft is not None
+                and draft.draft_id == target
+                and draft.is_drafting
+            )
+        return [target] if shown and target in clips else []
 
     def _offers_buttons(self, clips: list[str]) -> bool:
         """Whether the box of one of these Clips shows a failed avatar with a button."""

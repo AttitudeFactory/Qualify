@@ -995,7 +995,8 @@ async def _landing_outcome(tenant_id: UUID, draft_id: UUID, vm: DraftVM) -> tupl
 def _first_version(vm: DraftVM) -> bool:
     """No earlier video of this piece: nothing to call «nueva versión»."""
     kept = (getattr(vm, "failure_detail", "") or "").startswith(KEPT_PREVIOUS_PREFIX)
-    return not kept and all(v.current for v in getattr(vm, "versions", ()))
+    # a failed attempt is saved as a version too: only those that were made count
+    return not kept and not any(v.available and not v.current for v in getattr(vm, "versions", ()))
 
 
 def landing_events(
@@ -1547,6 +1548,9 @@ _POLL_CAP_SECONDS = 5.0
 _POLL_BUDGET_SECONDS = 300.0
 #: m-25112921: a Clip in these states of its avatar wait is not late.
 _AVATAR_WAITS = ("waiting_blocks", "block_failed")
+#: `announce_landing`'s reads of the piece: a database blip must not lose the notice.
+_LANDING_READS = 3
+_LANDING_READ_PAUSE_SECONDS = 1.0
 #: m-24820142: a 1080p final is polled every few seconds, until it is settled or turns
 #: retryable (`creative_provider.FINAL_POLL_WINDOW_SECONDS`: past the stale threshold).
 #: A Clip's finals take longer (`CLIP_FINAL_POLL_WINDOW_SECONDS`), watched less often
@@ -2577,6 +2581,10 @@ class CreativeState(StyleGate, rx.State):
     _gen_poll_token: str = ""
     #: The piece a `poll_generator` is reading ("" = none): that poll says how it ends.
     _gen_polling_id: str = ""
+    #: The process each poll started in: one saved by another process died with it and
+    #: must not keep the landing quiet.
+    _gen_poll_process: str = ""
+    _draft_poll_process: str = ""
     #: «Campaña» (m-24820838): the brand's campaigns, and the one the piece joins —
     #: `NO_CAMPAIGN` (an independent piece), a campaign id, or `NEW_CAMPAIGN` with the
     #: name and colour typed here. Applied to the draft once Generar created it.
@@ -18275,6 +18283,7 @@ class CreativeState(StyleGate, rx.State):
         async with self:
             if self._gen_poll_token == token:
                 self._gen_polling_id = draft_id
+                self._gen_poll_process = PROCESS
         try:
             while True:
                 try:
@@ -18345,8 +18354,11 @@ class CreativeState(StyleGate, rx.State):
                         yield GenerationState.refresh
                     elif vm is not None and await self._is_avatar_clip(draft_id, vm):
                         ended, says = await _landing_outcome(tenant_id, UUID(draft_id), vm)
+                        async with self:  # he may be on the piece's page, or elsewhere
+                            screen = self._landing_screen(draft_id)
+                            above = screen == "detail" and self._shows_why_on_screen(draft_id)
                         for event in await self._avatar_landing(
-                            draft_id, vm, "generator", ended, says
+                            draft_id, vm, screen, ended, says, detail_above=above
                         ):
                             yield event
                     else:
@@ -18415,7 +18427,21 @@ class CreativeState(StyleGate, rx.State):
         return landing_events(screen, outcome, says, vm, detail_above=detail_above)
 
     def _live_poll(self, clip_id: str) -> bool:
-        return clip_id in (self._polling_draft_id, self._gen_polling_id)
+        polls = (
+            (self._polling_draft_id, self._draft_poll_process),
+            (self._gen_polling_id, self._gen_poll_process),
+        )
+        return any(clip_id == piece and process in ("", PROCESS) for piece, process in polls)
+
+    def _landing_screen(self, clip_id: str) -> str:
+        """Where the owner is, for the words of a landing: the piece's page, its result
+        on «Crear publicación», or anywhere else (the caller holds the lock)."""
+        path = self.router.url.path.rstrip("/")
+        if path == f"/drafts/{clip_id}":
+            return "detail"
+        if path == self._CREATE_ROUTE and self.gen_draft_id == clip_id:
+            return "generator"
+        return "list"
 
     @rx.event(background=True)
     async def announce_landing(self, clip_id: str) -> AsyncIterator[rx.event.EventSpec]:
@@ -18431,23 +18457,22 @@ class CreativeState(StyleGate, rx.State):
         async with self:
             if self._live_poll(clip):
                 return
-        try:
-            vm = await asyncio.to_thread(draft_detail, ids[0], draft_id)
-        except SQLAlchemyError as exc:
-            logger.warning("landed clip not read: %s", type(exc).__name__)
-            return
+        for attempt in range(_LANDING_READS):
+            try:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_id)
+                break
+            except SQLAlchemyError as exc:
+                logger.warning("landed clip not read: %s", type(exc).__name__)
+                if attempt == _LANDING_READS - 1:
+                    return
+                await asyncio.sleep(_LANDING_READ_PAUSE_SECONDS)
         if vm is None or vm.is_drafting or vm.queue.cancelled:
             return
         outcome, says = await _landing_outcome(ids[0], draft_id, vm)
         async with self:
             if self._live_poll(clip):
                 return
-            path = self.router.url.path.rstrip("/")
-            screen = "list"
-            if path == f"/drafts/{clip}":
-                screen = "detail"
-            elif path == self._CREATE_ROUTE and self.gen_draft_id == clip:
-                screen = "generator"
+            screen = self._landing_screen(clip)
             detail_above = screen == "detail" and self._shows_why_on_screen(clip)
         for event in await self._avatar_landing(
             clip, vm, screen, outcome, says, detail_above=detail_above
@@ -20972,6 +20997,7 @@ class CreativeState(StyleGate, rx.State):
         previous = ""
         released = False  # the slot was given back early: it may be another poll's now
         async with self:
+            self._draft_poll_process = PROCESS
             seen = self.draft if self.draft and self.draft.draft_id == polling_id else None
         try:
             while True:
@@ -20998,7 +21024,7 @@ class CreativeState(StyleGate, rx.State):
                         if self._polling_draft_id == polling_id:
                             self._polling_draft_id = ""
                         released = True
-                    if getattr(seen, "clip_avatars", False):
+                    if seen is not None and await self._is_avatar_clip(polling_id, seen):
                         # it may have landed since the last read
                         yield CreativeState.announce_landing(polling_id)
                     return
@@ -21045,10 +21071,11 @@ class CreativeState(StyleGate, rx.State):
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
                     async with self:  # after the reads: he may have left the page
                         detail_above = self._shows_why_on_screen(polling_id)
-                        on_page = self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
+                        screen = self._landing_screen(polling_id)
                     if vm is not None and await self._is_avatar_clip(polling_id, vm):
                         # away from its page, a first video names where it is
-                        screen = "list" if not on_page and _first_version(vm) else "detail"
+                        if screen == "list" and not _first_version(vm):
+                            screen = "detail"
                         events = await self._avatar_landing(
                             polling_id, vm, screen, outcome, says, detail_above=detail_above
                         )
