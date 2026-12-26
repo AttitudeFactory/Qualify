@@ -258,6 +258,12 @@ def test_the_planner_says_it_beside_its_approve_button() -> None:
     assert (
         _style_notes(SimpleNamespace(failure_detail="otra cosa", status="generated"), [plain]) == ()
     )
+    # m-25389576: a note with a technical word is not shown as stored
+    technical = SimpleNamespace(
+        failure_detail=f"{KEPT_PREVIOUS_PREFIX} ArkAPIError.", status="generated"
+    )
+    (said,) = _style_notes(technical, [plain])
+    assert said.startswith(KEPT_PREVIOUS_PREFIX) and "ArkAPIError" not in said
 
 
 def test_the_kits_letter_and_colours_are_not_missed_on_a_styled_piece() -> None:

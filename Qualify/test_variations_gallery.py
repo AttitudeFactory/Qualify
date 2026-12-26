@@ -553,7 +553,9 @@ async def test_a_refused_regeneration_shows_the_reason_and_pays_nothing_else(
 
     monkeypatch.setattr(module, "regenerate_variation_angle", _raise)
     yielded = await _drain(VariationsState.regenerate_angle.fn(state, _ANGLE_ID))
-    assert state.error == refusal and state.busy_angle_id == "" and yielded == []
+    assert state.error == refusal and state.busy_angle_id == ""
+    # no toast: only the move to the reason
+    assert _scripts(yielded) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
 
 
 # ---------------------------------------------------------------------------

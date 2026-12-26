@@ -493,7 +493,7 @@ def brand_character(tenant_id: UUID, brand_id: UUID) -> dict[str, str]:
     return {
         "source": "ai",
         "prompt": describe_character(inputs),
-        "name": "La mascota de tu marca, creada con tu Brand Kit",
+        "name": "La mascota de tu marca, creada a partir de «Tu marca»",
     }
 
 

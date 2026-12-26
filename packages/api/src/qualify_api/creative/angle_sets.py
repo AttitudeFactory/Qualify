@@ -135,6 +135,13 @@ _NOT_EDITABLE: Mapping[str, str] = {
     ANGLE_APPROVED: "Una pieza aprobada ya no se edita.",
 }
 _BAD_SCENE = "La escena no puede estar vacía ni superar los límites de la propuesta."
+#: What the owner reads when the angles call gives nothing to show: never a vendor or a
+#: technical word (the diagnosis goes to the log).
+_GENERIC_FAILURE = "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo."
+_OUR_SIDE_FAILURE = (
+    "No pudimos preparar tus ideas por un problema de nuestro lado. "
+    "Escríbenos y lo revisamos contigo."
+)
 
 
 class UnknownAngleSet(Exception):
@@ -147,7 +154,8 @@ class UnknownAngle(Exception):
 
 class AngleGenerationFailed(Exception):
     """Claude could not propose the angles (no key, refusal, truncation, no tool call,
-    Anthropic not answering). `detail` is for the operator, in Spanish."""
+    Anthropic not answering). `detail` is what the owner reads on screen: Spanish, with no
+    vendor or technical words."""
 
     def __init__(self, detail: str, *, reason: str) -> None:
         super().__init__(detail)
@@ -855,32 +863,23 @@ def brand_fingerprint(brand: AngleBrand) -> str:
 
 
 def _spanish_failure(exc: Exception) -> tuple[str, str]:
-    """(reason, operator detail) for an angles call that did not come back."""
+    """(reason, detail the owner reads) for an angles call that did not come back."""
     if isinstance(exc, MissingAPIKey):
-        return (
-            FailureReason.CREDENTIAL_INVALID.value,
-            "La clave de Anthropic no está configurada en este entorno.",
-        )
+        return (FailureReason.CREDENTIAL_INVALID.value, _OUR_SIDE_FAILURE)
     if isinstance(exc, AnglesProviderError):
         if exc.retryable:
             return (
                 FailureReason.PROVIDER_ERROR.value,
-                "Anthropic no respondió (saturado o sin conexión). Inténtalo en unos minutos.",
+                "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo en unos minutos.",
             )
+        return (FailureReason.PROVIDER_ERROR.value, _OUR_SIDE_FAILURE)
+    if isinstance(exc, ClaudeToolError) and "refused" in str(exc):
         return (
-            FailureReason.PROVIDER_ERROR.value,
-            "Anthropic rechazó la solicitud de ángulos. Revisa la configuración.",
+            FailureReason.REFUSAL.value,
+            "No pudimos preparar ideas para este producto. "
+            "Revisa su nombre y descripción en tu catálogo e inténtalo de nuevo.",
         )
-    if isinstance(exc, ClaudeToolError):
-        text = str(exc)
-        if "refused" in text:
-            return (FailureReason.REFUSAL.value, "El modelo rechazó la solicitud de ángulos.")
-        if "max_tokens" in text:
-            return (
-                FailureReason.PROVIDER_ERROR.value,
-                "La respuesta del modelo se cortó. Inténtalo de nuevo.",
-            )
-    return (FailureReason.PROVIDER_ERROR.value, "No se pudieron proponer los ángulos.")
+    return (FailureReason.PROVIDER_ERROR.value, _GENERIC_FAILURE)
 
 
 # ---------------------------------------------------------------------------
@@ -999,7 +998,6 @@ class AngleSetService:
             reason, detail = _spanish_failure(exc)
             self._fail_set(tenant_id, set_id, exc, reason=reason, detail=detail)
             raise AngleGenerationFailed(detail, reason=reason) from exc
-        short_note: str | None = None
         if len(angles) < count:
             # a top-up call for the ones dropped as duplicates — once. If it fails, the
             # first batch (already paid) stays and the set says it is short.
@@ -1021,19 +1019,27 @@ class AngleSetService:
                 stats = _sum_stats(stats, more_stats)
             except Exception as exc:  # noqa: BLE001 — keep what was paid for, say it is short
                 logger.warning("angle set %s: top-up call failed: %s", set_id, exc)
-                short_note = "No se pudieron completar los ángulos que faltaban."
         provenance = _provenance(stats, fingerprint)
         if not angles:
-            detail = "Claude no propuso ángulos utilizables. Inténtalo de nuevo."
+            logger.warning("angle set %s got no usable angles", set_id)
+            detail = _GENERIC_FAILURE
             reason = FailureReason.PROVIDER_ERROR.value
             self._fail_set(tenant_id, set_id, None, reason=reason, detail=detail, **provenance)
             raise AngleGenerationFailed(detail, reason=reason)
+        short_note: str | None = None
+        # fewer than `count` is always one of the problems, so a short set always says so
         if distinct_problems(angles, minimum=count):
-            short_note = " ".join(
-                part
-                for part in (f"Solo {len(angles)} ángulos distintos de {count}.", short_note)
-                if part
-            )
+            if len(angles) >= count:
+                short_note = "Algunas ideas se parecen. Elimina las que sobren."
+            elif len(angles) == 1:
+                short_note = (
+                    f"Solo salió 1 idea distinta de {count}. Puedes usarla o crear otro grupo."
+                )
+            else:
+                short_note = (
+                    f"Solo salieron {len(angles)} ideas distintas de {count}. "
+                    "Puedes usar estas o crear otro grupo."
+                )
         try:
             self._repo.insert_angles(tenant_id=tenant_id, set_id=set_id, angles=angles)
             self._repo.update_set(
@@ -1045,7 +1051,7 @@ class AngleSetService:
                 **provenance,
             )
         except Exception as exc:
-            detail = "No se pudieron guardar los ángulos. Inténtalo de nuevo."
+            detail = "No pudimos guardar tus ideas. Inténtalo de nuevo."
             reason = FailureReason.PROVIDER_ERROR.value
             self._fail_set(tenant_id, set_id, exc, reason=reason, detail=detail, **provenance)
             raise AngleGenerationFailed(detail, reason=reason) from exc
@@ -1557,15 +1563,14 @@ class AngleSetService:
                 tenant_id, angle, request_key, FailureReason.INVALID_PARAMETERS.value, str(exc)
             )
             raise AngleNotActionable(
-                "La propuesta no se puede generar con las fotos y datos del producto."
+                "No pudimos crear la publicación de esta idea con las fotos y los datos del "
+                "producto. Revísalos en la Galería."
             ) from exc
         except BrandNotReady as exc:
             self._fail_reserved(
                 tenant_id, angle, request_key, FailureReason.INVALID_PARAMETERS.value, str(exc)
             )
-            raise AngleNotActionable(
-                "La marca necesita su Brand Kit y su voz activa antes de generar."
-            ) from exc
+            raise AngleNotActionable("Antes de crear, completa «Tu marca».") from exc
         except NotEnoughCreations as exc:
             self._fail_reserved(
                 tenant_id, angle, request_key, FailureReason.BUDGET_EXCEEDED.value, str(exc)
@@ -1580,7 +1585,8 @@ class AngleSetService:
                 str(exc),
             )
             raise AngleNotActionable(
-                "La política de imagen de la marca no permite esta generación."
+                "No pudimos crear la publicación de esta idea con las opciones de imagen de tu "
+                "negocio. Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
             ) from exc
         except Exception as exc:
             # the draft may or may not exist: look it up by the key, never assume

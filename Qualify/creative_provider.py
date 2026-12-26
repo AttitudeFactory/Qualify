@@ -68,7 +68,11 @@ from qualify_api.creative.draft_mode import (
 from qualify_api.creative.final_video import PreviewUse
 from qualify_api.creative.image_pipeline.compose_run import COMPOSERS
 from qualify_api.creative.image_pipeline.text_edit import images_seen
-from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
+from qualify_api.creative.media import (
+    LocalMediaStore,
+    R2ReadingMediaStore,
+    owner_failure_detail,
+)
 from qualify_api.creative.part_extend import extend_available
 from qualify_api.creative.part_request import parts_preview_use
 from qualify_api.creative.parts import (
@@ -1413,7 +1417,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         kind=detail.kind,
         reuse_type=getattr(detail, "reuse_type", None),
         media=media,
-        failure_detail=detail.failure_detail,
+        failure_detail=owner_failure_detail(detail.failure_detail),
         warnings=tuple(warning.detail for warning in detail.warnings),
         notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
@@ -1471,7 +1475,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
             tenant_id,
             video_draft_vm(
                 # approved with a video still at its draft: its final was never ordered
-                *draft_summary(video_params, approved=approved),
+                *_video_draft_facts(video_params, approved=approved),
                 still_rendering=draft_rendering(video_params),
                 approved=approved,
             ),
@@ -2006,6 +2010,15 @@ FINAL_POLL_WINDOW_SECONDS = FINAL_STALE_SECONDS + 2 * 60
 CLIP_FINAL_POLL_WINDOW_SECONDS = FINAL_POLL_WINDOW_SECONDS * (AI_CHILDREN_MAX + 1)
 
 
+def _video_draft_facts(
+    params: list[Mapping[str, object] | None], *, approved: bool
+) -> tuple[str, str | None, str]:
+    """`draft_mode.draft_summary` as the screen may show it: a stored error can carry a text
+    of an earlier release (the ones the screen matches on pass unchanged)."""
+    state, cost, error = draft_summary(params, approved=approved)
+    return state, cost, owner_failure_detail(error, keep_budget=True)
+
+
 def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
     """The piece's draft videos as the screen shows them — what the final poll reads
     every few seconds: the draft row and its draft videos only, never the whole piece
@@ -2018,7 +2031,7 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
     return clip_final_video(tenant_id, draft_id, list(params), approved=approved) or _with_expiry(
         tenant_id,
         video_draft_vm(
-            *draft_summary(list(params), approved=approved),
+            *_video_draft_facts(list(params), approved=approved),
             still_rendering=draft_rendering(list(params)),
             approved=approved,
         ),
@@ -3126,7 +3139,7 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     for part in offered:
         found = places.get(part.part_id) or []
         row = rows.get(part.part_id)
-        detail = (row.failure_detail or "") if row is not None else ""
+        detail = owner_failure_detail(row.failure_detail) if row is not None else ""
         note = detail if detail.startswith(KEPT_PREVIOUS_PREFIX) else (part.owner_text or "")
         parts.append(
             ClipMadePart(
@@ -3347,7 +3360,7 @@ def clip_part_new_failure(tenant_id: UUID, clip_id: UUID) -> str:
         return ""  # a first video: nothing was made again
     since = before[-1].created_at
     for row in _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id):
-        detail = row.failure_detail or ""
+        detail = owner_failure_detail(row.failure_detail)
         if row.removed or not detail.startswith(KEPT_PREVIOUS_PREFIX):
             continue
         versions = repo.versions_for(tenant_id=tenant_id, draft_id=row.id)

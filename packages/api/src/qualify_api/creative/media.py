@@ -248,7 +248,12 @@ from .gallery_media import (
 )
 from .pieces import PieceFile, PieceFiles
 from .vendor_tasks import VendorTaskBinding
-from .voice_access import ResolvedVoice, VoiceRefused, default_public_voice
+from .voice_access import (
+    NO_BRAND_VOICE,
+    ResolvedVoice,
+    VoiceRefused,
+    default_public_voice,
+)
 
 if TYPE_CHECKING:
     from .part_join import PartJoinStore
@@ -796,8 +801,8 @@ def _same_segments(found: tuple[str, ...], wanted: tuple[str, ...]) -> bool:
 #: and the local store (`uploads/` — what the operator uploads, the catalog; `generated/`
 #: — pieces made before 2026-10-06). Each is followed by the tenant id.
 _TENANT_ROOTS = ("t", "gallery", "reel-windows", "uploads", "generated")
-_FOREIGN_FILE = "Uno de los archivos de la pieza no es de tu marca."
-_BAD_KEY = "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo."
+_FOREIGN_FILE = "No pudimos usar uno de tus archivos. Vuelve a elegirlo y créala otra vez."
+_BAD_KEY = "No pudimos usar uno de tus archivos. Vuelve a elegirlo y créala otra vez."
 #: EF-02: a `local` Clip the server did not stamp for EF-06 (stored before it): not made.
 LOCAL_CLIP_UNAVAILABLE = (
     "Todavía no podemos armar un video solo con tu grabación y sus efectos. "
@@ -1306,8 +1311,7 @@ class R2ReadingMediaStore:
 
 #: A brief stored with the retired HeyGen engine (2026-10-16).
 RETIRED_ENGINE_TEXT = (
-    "Este video se pidió con un motor de avatar que ya no usamos. Vuelve a crearlo desde "
-    "Crear pieza."
+    "Este video se pidió de una forma que ya no usamos. Créalo otra vez desde «Crear publicación»."
 )
 #: The voice track is longer than OmniHuman takes (1.5: under 60 s).
 AVATAR_SCRIPT_TOO_LONG = (
@@ -1315,14 +1319,21 @@ AVATAR_SCRIPT_TOO_LONG = (
 )
 #: A key missing or refused, a model not activated, an account with no balance, a lane
 #: not wired: nothing the operator can fix — the team has to.
-UNAVAILABLE_TEXT = "La generación no está disponible ahora mismo. Avisa al equipo."
+UNAVAILABLE_TEXT = (
+    "Por ahora no podemos crear esto por un problema de nuestro lado. "
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
+)
 #: ModelArk's `ModelNotOpen` (2026-10-20: every Seedance 2.x — the only models that take
 #: reference videos and audios — was off in the account): fixed in the ModelArk console.
 MODEL_NOT_OPEN_TEXT = (
-    "El modelo de video que hace falta no está activado todavía: avisa al equipo. Mientras "
-    "tanto, un clip sin videos ni audios de referencia sí se puede generar."
+    "Por ahora no podemos crear esto por un problema de nuestro lado. "
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo. "
+    "Si tu video usa videos o audios de ejemplo, prueba sin ellos."
 )
-FILTERED_TEXT = "La pieza no pasó el filtro de contenido. Cambia la descripción o las fotos."
+FILTERED_TEXT = (
+    "Tu publicación no pasó el filtro de contenido. "
+    "Cambia la descripción o las fotos y créala otra vez."
+)
 REAL_PERSON_TEXT = "No podemos usar fotos de personas reales como referencia. Usa otra foto."
 #: VE-09: a «Nueva» part ModelArk refused because a person seems to be in its photos.
 REFUSED_PHOTO_PART_TEXT = (
@@ -1366,7 +1377,9 @@ PRESENTER_SLOW_TEXT = (
     "El video con presentador tardó demasiado y no se pudo terminar. Inténtalo de nuevo "
     "en unos minutos."
 )
-RATE_LIMITED_TEXT = "Hay muchas generaciones en curso. Inténtalo en unos minutos."
+RATE_LIMITED_TEXT = (
+    "Estamos creando muchas publicaciones a la vez. Inténtalo de nuevo en unos minutos."
+)
 #: m-24820842 (2026-11-03): the image service dropped the connection while generating
 #: (`SeedreamDisconnected`) — slow on its side, not a fault of the request.
 #: A failed piece gives its creations back (CREAR-5, `_refund_if_not_delivered`).
@@ -1374,15 +1387,14 @@ IMAGE_SERVICE_SLOW_TEXT = (
     "Tu imagen tardó más de lo normal y no alcanzó a salir. Lo que elegiste sigue aquí: "
     "inténtalo de nuevo en unos minutos. No se descontó de tus creaciones."
 )
-GENERIC_FAILURE_TEXT = "No se pudo generar la pieza. Inténtalo de nuevo."
+GENERIC_FAILURE_TEXT = "No pudimos crear tu publicación. Inténtalo de nuevo."
 #: A frozen generation whose recorded instructions no longer match (UX review 2026-11-03).
 CHANGED_DURING_GENERATION_TEXT = (
     "Algo cambió mientras creábamos tu publicación. Vuelve a crearla y usaremos lo último "
     "que elegiste."
 )
 REFERENCE_DOWNLOAD_TEXT = (
-    "El generador no pudo descargar una referencia. "
-    "Comprueba que el servidor público de medios esté disponible y vuelve a intentarlo."
+    "No pudimos abrir una de tus fotos, videos o audios. Inténtalo de nuevo en unos minutos."
 )
 #: m-24820842 (2026-11-03): a clip's reference video that cannot be made light for
 #: ModelArk (`MediaProducer.prepare_reference_videos`) — refused before the copy is paid.
@@ -1393,9 +1405,18 @@ REFERENCE_VIDEO_UNREADABLE_TEXT = (
 #: still shows the model 5 s of motion).
 REFERENCE_MIN_TRIM_SECONDS = 5.0
 #: m-24852154: a video recovered after a long wait that the vendor failed or expired.
-RESUMED_VIDEO_FAILED_TEXT = "No se pudo terminar el video. Inténtalo de nuevo."
-BUDGET_TEXT = "Se alcanzó el límite de gasto del negocio."
-NO_TEMPLATE_TEXT = "No hay una plantilla para esta pieza."
+RESUMED_VIDEO_FAILED_TEXT = "No pudimos terminar tu video. Inténtalo de nuevo."
+BUDGET_TEXT = (
+    "Tu negocio llegó a su límite de este mes. "
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
+)
+NO_TEMPLATE_TEXT = "No tenemos una plantilla para esta publicación. Elige otra forma de crearla."
+FAITHFUL_COPY_UNAVAILABLE_TEXT = (
+    "Por ahora no podemos hacer una copia fiel de este video. Elige otra opción y créalo otra vez."
+)
+#: How the note of a regeneration that kept the previous version starts
+#: (`ContentService._keep_previous_version`).
+KEPT_PREVIOUS_PREFIX = "La nueva versión no se pudo generar:"
 
 #: The talking presenter's vendors (Seed Speech, OmniHuman — § 2026-10-16), by meaning:
 #: error codes from their docs, read 2026-10-16. Matched on the text the adapters carry.
@@ -2455,16 +2476,92 @@ _REFERENCE_TYPES = {
 }
 
 CLIP_NO_PUBLIC_URL = (
-    "El generador no puede descargar los videos o audios de referencia. "
-    "La dirección pública de medios no está disponible o no está configurada. "
-    "Restablece el servidor de medios y vuelve a intentarlo."
+    "Por ahora no podemos crear este video por un problema de nuestro lado. "
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
 )
 #: The talking presenter needs the same public URL: OmniHuman fetches the photo and the
 #: voice from it, and takes no Base64.
 AVATAR_NO_PUBLIC_URL = (
-    "El video con avatar necesita una dirección pública desde la que el generador pueda "
-    "descargar la foto y la voz, y no está configurada. Avisa al equipo."
+    "Por ahora no podemos crear este video por un problema de nuestro lado. "
+    "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
 )
+
+#: m-25389576: what earlier releases stored in `failure_detail`, with today's words.
+_OLD_FAILURE_TEXTS: tuple[tuple[str, str], ...] = (
+    ("La generación no está disponible ahora mismo. Avisa al equipo.", UNAVAILABLE_TEXT),
+    (
+        "El generador no puede descargar los videos o audios de referencia. "
+        "La dirección pública de medios no está disponible o no está configurada. "
+        "Restablece el servidor de medios y vuelve a intentarlo.",
+        CLIP_NO_PUBLIC_URL,
+    ),
+    (
+        "El video con avatar necesita una dirección pública desde la que el generador pueda "
+        "descargar la foto y la voz, y no está configurada. Avisa al equipo.",
+        AVATAR_NO_PUBLIC_URL,
+    ),
+    (
+        "El modelo de video que hace falta no está activado todavía: avisa al equipo. Mientras "
+        "tanto, un clip sin videos ni audios de referencia sí se puede generar.",
+        MODEL_NOT_OPEN_TEXT,
+    ),
+    (
+        "La pieza no pasó el filtro de contenido. Cambia la descripción o las fotos.",
+        FILTERED_TEXT,
+    ),
+    ("Hay muchas generaciones en curso. Inténtalo en unos minutos.", RATE_LIMITED_TEXT),
+    (
+        "El generador no pudo descargar una referencia. "
+        "Comprueba que el servidor público de medios esté disponible y vuelve a intentarlo.",
+        REFERENCE_DOWNLOAD_TEXT,
+    ),
+    ("No se pudo generar la pieza. Inténtalo de nuevo.", GENERIC_FAILURE_TEXT),
+    (
+        "Este video se pidió con un motor de avatar que ya no usamos. Vuelve a crearlo desde "
+        "Crear pieza.",
+        RETIRED_ENGINE_TEXT,
+    ),
+    ("No se pudo terminar el video. Inténtalo de nuevo.", RESUMED_VIDEO_FAILED_TEXT),
+    ("Se alcanzó el límite de gasto del negocio.", BUDGET_TEXT),
+    ("No hay una plantilla para esta pieza.", NO_TEMPLATE_TEXT),
+    ("Uno de los archivos de la pieza no es de tu marca.", _FOREIGN_FILE),
+    (
+        "Uno de los archivos de la pieza tiene una ruta que no es válida. Vuelve a elegirlo.",
+        _BAD_KEY,
+    ),
+    ("La réplica fiel necesita Seedance 2.5 con edición de video.", FAITHFUL_COPY_UNAVAILABLE_TEXT),
+    (
+        "Tu voz clonada no está lista. Clónala en el Brand Kit (Tu voz) o elige otra voz.",
+        NO_BRAND_VOICE,
+    ),
+)
+#: Words no owner should read: a stored text that carries one is not shown at all.
+_VENDOR_WORDS = re.compile(
+    r"\b(?:anthropic|claude|byteplus|modelark|seedream|seedance|omnihuman|seed speech|heygen|"
+    r"openai|api|traceback|validation errors?|http\s*\d{3}|QUALIFY_\w+)\b",
+    re.IGNORECASE,
+)
+_ERROR_CLASS = re.compile(r"\b(?:\w+Error|\w*Exception)\b")
+
+
+def owner_failure_detail(stored: str | None, *, keep_budget: bool = False) -> str:
+    """A stored `failure_detail` as the owner may read it: old wording becomes today's, and
+    "" when the reason's own label says it better or the text carries a technical word.
+    `keep_budget`: the screen has no reason label, so the budget's words are all it has."""
+    text = stored or ""
+    for old, new in _OLD_FAILURE_TEXTS:
+        # without the last period: also inside a kept-version or a kept-slides note
+        text = text.replace(old.rstrip("."), new.rstrip("."))
+    if text == GENERIC_FAILURE_TEXT or (text == BUDGET_TEXT and not keep_budget):
+        return ""
+    if _VENDOR_WORDS.search(text) or _ERROR_CLASS.search(text):
+        if text.startswith(KEPT_PREVIOUS_PREFIX):
+            return (
+                f"{KEPT_PREVIOUS_PREFIX} algo falló de nuestro lado. "
+                "Se mantiene la versión anterior."
+            )
+        return ""
+    return text
 
 
 class MediaProducer:
@@ -6249,9 +6346,7 @@ class MediaProducer:
                     FailureReason.PART_FAILED.value
                     if part is not None
                     else FailureReason.INVALID_PARAMETERS.value,
-                    PART_FAILED_TEXT
-                    if part is not None
-                    else "La réplica fiel necesita Seedance 2.5 con edición de video.",
+                    PART_FAILED_TEXT if part is not None else FAITHFUL_COPY_UNAVAILABLE_TEXT,
                 )
             reference_seconds = self._reference_seconds(media.clip_video_keys)
             if reference_seconds is None or abs(reference_seconds - media.duration_seconds) > 0.5:

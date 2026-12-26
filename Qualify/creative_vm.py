@@ -16,6 +16,7 @@ User-facing strings are Spanish (the operator is Spanish-speaking); code stays E
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
@@ -43,6 +44,8 @@ from qualify_creative.schemas import (
 )
 
 from .ask_more_vm import balance_with_extras
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Draft status display
@@ -108,8 +111,9 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "",
     ),
     "credential_invalid": (
-        "La clave del proveedor de IA no es válida o expiró.",
-        "Renueva la clave de la plataforma",
+        "No pudimos crear tu publicación por un problema de nuestro lado. "
+        "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo.",
+        "",
         "",
     ),
     UNCERTAIN_REASON: (
@@ -117,9 +121,16 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "Escríbenos para revisarlo",
         "",
     ),
+    # «Esta no se te cobró» is true because a failed draft gives back everything the owner never
+    # got, a Clip's scene vistas previas included since m-25389799 (`_refund_if_not_delivered`
+    # in creative/service.py). Limits: that refund is best effort (an error is only logged), and
+    # what an earlier version delivered stays charged. It does not repeat the failed panel's
+    # heading («No pudimos crear tu publicación») nor say how to retry, because a gallery shows
+    # «Crear las que faltan» instead.
     "provider_error": (
-        "El proveedor de IA falló al generar.",
-        "Crea un nuevo encargo para reintentar",
+        "Algo falló mientras creábamos tu publicación. Esta no se te cobró. "
+        "Puedes intentarlo otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     "fidelity_rejected": (
@@ -130,34 +141,35 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "/brand/kit",
     ),
     "route_blocked_by_policy": (
-        "La ruta de imagen elegida está bloqueada para esta marca.",
-        "Elige otra ruta de imagen en un nuevo encargo",
+        "Con esa opción de imagen no pudimos crear tu publicación. Elige otra y créala otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     "refusal": (
-        "La IA rechazó el encargo por política de contenido.",
-        "Reformula el tema y crea un nuevo encargo",
+        "No pudimos crear esta publicación con ese tema. Cámbialo un poco y créala otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     "media_expired": (
-        "La imagen caducó antes de publicarse.",
-        "Crea un nuevo encargo para regenerar la imagen",
+        "La imagen venció antes de publicarse. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     "timeout": (
-        "La generación tardó demasiado y se marcó como fallida.",
-        "Crea un nuevo encargo para reintentarlo",
+        "Tu publicación tardó demasiado y no alcanzó a salir. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     # Template render (plan-mvp-plantillas-remotion.md; packages/render/CONTRACT.md §4.2)
     "render_error": (
-        "No pudimos armar la publicación con la plantilla.",
-        "Crea un nuevo encargo para intentarlo otra vez",
+        "No pudimos armar tu publicación con la plantilla. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     "invalid_parameters": (
-        "El texto o las fotos no caben en la plantilla (gancho muy largo, fotos de menos).",
-        "Ajusta el encargo: acorta el texto o agrega fotos del producto",
+        "El texto o las fotos no sirvieron para esta publicación. "
+        "Acorta el texto o cambia las fotos y créala otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     # The text layer's compositor (m-25040499): one honest reason, the piece is refunded
@@ -180,8 +192,8 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "/brand/kit",
     ),
     "cancelled": (
-        "La publicación se canceló antes de terminar.",
-        "Crea un nuevo encargo para intentarlo otra vez",
+        "La publicación se canceló antes de terminar. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     # Video por partes (VE-09): a part that could not be made as planned; its vista
@@ -235,18 +247,26 @@ def needs_brand_fix(text: str) -> bool:
     return _BRAND_FIX_MARKER in (text or "")
 
 
+#: The words of a failure the owner cannot fix (`media.UNAVAILABLE_TEXT`,
+#: `CLIP_NO_PUBLIC_URL`, `AVATAR_NO_PUBLIC_URL`; pinned to them by a test).
+_OUR_SIDE_MARKER = "por un problema de nuestro lado. Escríbenos"
+
+
 def failure_vm(reason: str | None, detail: str = "") -> FailureVM | None:
     """Translate a typed failure reason; None in, None out. An unknown reason (a newer
-    backend) degrades to showing the raw code with the generic retry action rather than
-    hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets that way
-    as its action (`needs_brand_fix`)."""
+    backend) reads as `provider_error` (the code goes to the log, never to the screen)
+    rather than hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets
+    that way as its action (`needs_brand_fix`), and one the owner cannot fix offers no
+    action: the detail already asks her to write to us."""
     if not reason:
         return None
-    label, action, route = FAILURE_INFO.get(
-        reason, (f"Falló la generación ({reason}).", "Crea un nuevo encargo", "/create")
-    )
+    if reason not in FAILURE_INFO:
+        logger.warning("unknown failure reason: %s", reason)
+    label, action, route = FAILURE_INFO.get(reason, FAILURE_INFO["provider_error"])
     if needs_brand_fix(detail):
         action, route = BRAND_FIX_LABEL, BRAND_FIX_ROUTE
+    elif _OUR_SIDE_MARKER in detail:
+        action, route = "", ""
     return FailureVM(reason=reason, label=label, action_label=action, action_route=route)
 
 
@@ -582,7 +602,7 @@ _ROUTE_COPY: dict[ImageRoute, tuple[str, str, str]] = {
     ),
     ImageRoute.GENERATE: (
         "Generar desde cero",
-        "La imagen se inventa por completo a partir del encargo.",
+        "La imagen se inventa por completo a partir de lo que pidas.",
         _ONE_CREATION,
     ),
 }

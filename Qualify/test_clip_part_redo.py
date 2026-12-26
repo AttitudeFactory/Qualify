@@ -383,6 +383,9 @@ def test_a_late_cost_of_one_piece_is_not_written_over_another(
 
 _NOTE = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
 _OLD_NOTE = f"{KEPT_PREVIOUS_PREFIX} de antes. Se mantiene la versión anterior."
+#: m-25389576: what a screen shows of a note with a technical word
+_TECHNICAL_NOTE = f"{KEPT_PREVIOUS_PREFIX} ArkAPIError: HTTP 500."
+_CLEAN_NOTE = f"{KEPT_PREVIOUS_PREFIX} algo falló de nuestro lado. Se mantiene la versión anterior."
 _BEFORE = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)  # the previous version of the Clip
 
 
@@ -433,6 +436,7 @@ def _moved(
         ((_moved("otra cosa", 0.5), _moved(None, 0.5)), (1, 2, 3), ""),
         ((_moved(_NOTE, 0.5, removed=True),), (1, 2, 3), ""),
         ((_moved(_NOTE, 0.5),), (3,), ""),  # a first video
+        ((_moved(_TECHNICAL_NOTE, 0.5),), (1, 2, 3), _CLEAN_NOTE),  # m-25389576
     ],
 )
 def test_a_parts_note_is_from_this_time_when_it_moved_after_the_previous_version(
@@ -976,6 +980,10 @@ def test_the_read_numbers_the_parts_and_tells_a_version_that_did_not_come_out(
         (_B, 1, "", False),
         (_A, 2, note, True),
     ]
+    # m-25389576: the stored note is read as the owner may read it
+    store.parts_of = lambda **_k: (SimpleNamespace(id=a, failure_detail=_TECHNICAL_NOTE),)
+    again = creative_provider.clip_made_parts_read(_TENANT, _CLIP)
+    assert again is not None and [p.note for p in again.parts if p.part_id == _A] == [_CLEAN_NOTE]
     # another state of the Clip offers nothing
     other = dataclasses.replace(seen, clip_status="approved")
     monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: other)

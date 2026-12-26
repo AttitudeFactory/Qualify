@@ -16,6 +16,8 @@ from decimal import ROUND_HALF_UP, Decimal
 
 from qualify_api.catalog.service import UnknownProduct
 from qualify_api.creative.angle_sets import (
+    _GENERIC_FAILURE,
+    _OUR_SIDE_FAILURE,
     ANGLE_APPROVED,
     ANGLE_DISCARDED,
     ANGLE_FAILED,
@@ -39,6 +41,7 @@ from qualify_api.creative.angle_sets import (
     UnknownAngleSet,
 )
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
+from qualify_api.creative.media import owner_failure_detail
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, BrandNotReady, DraftExpired
 from qualify_creative.angles import AnglePreset, AngleProduct, AngleSetPlan, UnknownPreset
 from qualify_creative.creations import weight_for_request
@@ -226,15 +229,15 @@ def _failure_text(view: AngleView) -> str:
         if angle.failure_reason == INTERRUPTED:
             return INTERRUPTED_TEXT
         info = failure_vm(angle.failure_reason)
-        return info.label if info is not None else (angle.failure_detail or "")
+        return info.label if info is not None else owner_failure_detail(angle.failure_detail)
     if view.draft_status == DraftStatus.FAILED.value:
         info = failure_vm(view.draft_failure_reason)
-        return info.label if info is not None else (view.draft_failure_detail or "")
+        return info.label if info is not None else owner_failure_detail(view.draft_failure_detail)
     # the one sentence every approval path refuses with (`angles.price_problem`)
     if view.price_problem:
         return view.price_problem
     # m-25192166: the new version did not come out and the one before is what the tile shows
-    kept = view.draft_failure_detail or ""
+    kept = owner_failure_detail(view.draft_failure_detail)
     return kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else ""
 
 
@@ -366,6 +369,11 @@ class SetVM:
     pending_count: int  # angles still to send to generation
     kept_count: int
     angles: tuple[AngleVM, ...]
+    #: the whole set failed: «Intentar de nuevo» makes another with the same product
+    failed: bool = False
+    #: failed in a way another try can change
+    can_retry: bool = False
+    product_id: str = ""
 
 
 #: A draft an operator can review, or already did: the piece is there.
@@ -395,6 +403,8 @@ def detail_outcome(detail: AngleSetDetail) -> tuple[str, str]:
 def build_set_vm(detail: AngleSetDetail, preview_url: Callable[[str], str]) -> SetVM:
     record = detail.set
     label, tone = detail_outcome(detail)
+    failed = record.status == SET_FAILED
+    failure_text = owner_failure_detail(record.failure_detail)
     return SetVM(
         id=str(record.id),
         product_name=record.product_name,
@@ -405,11 +415,14 @@ def build_set_vm(detail: AngleSetDetail, preview_url: Callable[[str], str]) -> S
         price_label=record.price_label,
         price_missing=record.price_missing,
         price_note=NO_PRICE_TEXT if record.price_missing else "",
-        failure_text=record.failure_detail or "",
+        failure_text=failure_text or (_GENERIC_FAILURE if failed else ""),
         campaign_id=str(record.campaign_id) if record.campaign_id else "",
         pending_count=detail.pending_images,
         kept_count=len(detail.kept),
         angles=tuple(build_angle_vm(view, preview_url) for view in detail.angles),
+        failed=failed,
+        product_id=str(record.product_id),
+        can_retry=failed and record.failure_detail != _OUR_SIDE_FAILURE,
     )
 
 
@@ -466,18 +479,18 @@ def variation_error_message(exc: BaseException) -> str:
         # DraftExpired (m-24820142): a 480p draft too old to make its final — regenerate
         return exc.detail
     if isinstance(exc, UnknownProduct):
-        return "Ese producto no está en el catálogo de la marca o está inactivo."
+        return "Ese producto ya no está disponible en tu Galería. Elige otro."
     if isinstance(exc, UnknownPreset):
-        return "Ese estilo de variaciones no existe."
+        return "Ese estilo ya no está disponible. Elige otro."
     if isinstance(exc, UnknownAngleSet):
-        return "No se encontró ese grupo de variaciones."
+        return "No encontramos ese grupo. Vuelve a la lista y elige otro."
     if isinstance(exc, UnknownAngle):
-        return "No se encontró esa propuesta."
+        return "No encontramos esa propuesta. Actualiza la página e inténtalo de nuevo."
     if isinstance(exc, BrandNotReady):
-        return "La marca necesita su Brand Kit y su voz activa antes de generar."
+        return "Antes de crear, completa «Tu marca»."
     if isinstance(exc, ValueError):
-        return "Los datos enviados no son válidos."
-    return "No se pudo completar la acción. Inténtalo de nuevo."
+        return "Algo de lo que elegiste no es válido. Revísalo e inténtalo de nuevo."
+    return "No pudimos hacerlo esta vez. Inténtalo de nuevo."
 
 
 __all__ = [

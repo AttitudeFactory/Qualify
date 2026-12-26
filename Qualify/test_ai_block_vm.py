@@ -158,7 +158,9 @@ def test_key_texts_are_todays() -> None:
 
     assert vm.refusal_text("malformed_key") == media._BAD_KEY
     assert vm.refusal_text("foreign_key") == media._FOREIGN_FILE
-    assert vm.refusal_text("foreign_key") == "Uno de los archivos de la pieza no es de tu marca."
+    assert vm.refusal_text("foreign_key") == (
+        "No pudimos usar uno de tus archivos. Vuelve a elegirlo y créala otra vez."
+    )
 
 
 def _doc_table(text: str) -> dict[str, str]:

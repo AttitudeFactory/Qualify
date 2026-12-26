@@ -19,6 +19,7 @@ Pins:
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -27,6 +28,8 @@ from qualify_api.catalog.service import UnknownProduct
 from qualify_creative.angles import UnknownPreset
 
 from . import variations_state as module
+from .creative_state import _show_action_error
+from .test_action_error_visible import _scripts
 from .variations_state import VariationsState
 from .variations_vm import AngleVM, PlanVM, PresetVM, ProductCheckVM, SetVM
 
@@ -227,7 +230,7 @@ async def test_a_product_outside_the_catalog_is_refused_in_words(
     monkeypatch.setattr(module, "variation_presets", _raise)
     await VariationsState.choose_product.fn(state, "stock:123")
     assert state.product_id == "" and not state.checking
-    assert "catálogo" in state.error
+    assert "Galería" in state.error
 
 
 # ---------------------------------------------------------------------------
@@ -276,7 +279,7 @@ async def test_the_claude_call_is_made_once_and_fills_the_angles(
 
     monkeypatch.setattr(module, "create_variation_set", _create)
     monkeypatch.setattr(module, "variation_set_detail", lambda *_: _set_vm())
-    await VariationsState.create_set.fn(state)
+    assert await _drain(VariationsState.create_set.fn(state)) == []  # nothing to move to
     assert calls == [(_TENANT_ID, _BRAND_ID, _USER_ID, _PRODUCT_ID, "scene_feed")]
     assert state.set_id == _SET_ID and state.has_set
     assert len(state.angles) == 1 and state.angles[0].title == "En la mesa del almuerzo"
@@ -293,7 +296,7 @@ async def test_a_second_click_while_generating_is_not_paid(
     state.creating = True
     calls: list[Any] = []
     monkeypatch.setattr(module, "create_variation_set", lambda *a: calls.append(a) or _SET_ID)
-    await VariationsState.create_set.fn(state)
+    assert await _drain(VariationsState.create_set.fn(state)) == []
     assert calls == []
 
 
@@ -306,9 +309,11 @@ async def test_a_failed_call_leaves_the_screen_usable(monkeypatch: pytest.Monkey
         raise UnknownPreset("scene_feed")
 
     monkeypatch.setattr(module, "create_variation_set", _raise)
-    await VariationsState.create_set.fn(state)
+    shown = await _drain(VariationsState.create_set.fn(state))
     assert not state.creating and not state.has_set
-    assert state.error == "Ese estilo de variaciones no existe."
+    assert state.error == "Ese estilo ya no está disponible. Elige otro."
+    # m-25389576: on a phone the reason sits far above the button
+    assert _scripts(shown) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
 
 
 # ---------------------------------------------------------------------------
@@ -404,6 +409,143 @@ async def test_approving_sends_that_tiles_picture_and_a_change_shows_the_new_one
     assert state.error == SEEN_CHANGED_TEXT
 
 
+# ---------------------------------------------------------------------------
+# 7. «Intentar de nuevo» on a failed group
+
+
+def _failed_state(monkeypatch: pytest.MonkeyPatch) -> VariationsState:
+    state = _state(monkeypatch)
+    state.set_id = _SET_ID
+    state.set_failed, state.set_can_retry = True, True
+    state.set_product_id = _PRODUCT_ID
+    state.set_preset_key = "scene_feed"
+    state.set_failure_text = "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo."
+    images = "10 publicaciones · usan hasta 10 de tus creaciones"
+    monkeypatch.setattr(module, "variation_plan", lambda: PlanVM(10, images, "nota"))
+    return state
+
+
+async def test_reading_a_failed_set_keeps_what_the_retry_needs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(monkeypatch)
+    failed = replace(_set_vm(), failed=True, can_retry=True, product_id=_PRODUCT_ID)
+    monkeypatch.setattr(module, "variation_set_detail", lambda *_: failed)
+    await _drain(VariationsState.open_set.fn(state, _SET_ID))
+    assert state.set_failed and state.set_can_retry
+    assert (state.set_product_id, state.set_preset_key) == (_PRODUCT_ID, "scene_feed")
+    VariationsState.start_over.fn(state)
+    assert not state.set_failed and not state.set_can_retry
+    assert state.set_product_id == "" and state.set_preset_key == ""
+
+
+async def test_retry_reads_the_product_again_and_pays_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _failed_state(monkeypatch)
+    monkeypatch.setattr(
+        module, "variation_presets", lambda *_: (_check(), (_preset("other"), _preset()))
+    )
+    calls: list[tuple[Any, ...]] = []
+    second_taps: list[list[Any]] = []
+
+    def _create(*args: Any) -> str:
+        calls.append(args)
+        return _SET_ID
+
+    monkeypatch.setattr(module, "create_variation_set", _create)
+    monkeypatch.setattr(module, "variation_set_detail", lambda *_: _set_vm())
+    original = VariationsState._choose
+
+    async def tapped_again(self: VariationsState, product_id: str) -> bool:
+        # both buttons are dead while the first tap is being served
+        second_taps.append(await _drain(VariationsState.retry_set.fn(self)))
+        second_taps.append(await _drain(VariationsState.create_set.fn(self)))
+        return await original(self, product_id)
+
+    monkeypatch.setattr(VariationsState, "_choose", tapped_again)
+    shown = await _drain(VariationsState.retry_set.fn(state))
+    assert calls == [(_TENANT_ID, _BRAND_ID, _USER_ID, _PRODUCT_ID, "scene_feed")]
+    assert second_taps == [[], []] and shown == []
+    assert state.set_id == _SET_ID and not state.creating and state.error == ""
+    assert not state.set_failed
+
+
+@pytest.mark.parametrize(
+    "presets",
+    [(), (_preset("other"),), (_preset(available=False, reason="Sin fotos"),)],
+)
+async def test_retry_with_a_style_no_longer_available_says_so_and_pays_nothing(
+    monkeypatch: pytest.MonkeyPatch, presets: tuple[PresetVM, ...]
+) -> None:
+    state = _failed_state(monkeypatch)
+    monkeypatch.setattr(module, "variation_presets", lambda *_: (_check(), presets))
+    calls: list[Any] = []
+    monkeypatch.setattr(module, "create_variation_set", lambda *a: calls.append(a))
+    shown = await _drain(VariationsState.retry_set.fn(state))
+    assert calls == [] and not state.creating
+    assert state.error == "Ese estilo ya no está disponible para este producto. Elige otro."
+    assert _scripts(shown) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
+
+
+async def test_retry_with_a_product_gone_stops_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _failed_state(monkeypatch)
+
+    def _gone(*_: Any) -> None:
+        raise UnknownProduct("x")
+
+    monkeypatch.setattr(module, "variation_presets", _gone)
+    calls: list[Any] = []
+    monkeypatch.setattr(module, "create_variation_set", lambda *a: calls.append(a))
+    shown = await _drain(VariationsState.retry_set.fn(state))
+    assert calls == [] and not state.creating
+    assert state.error == "Ese producto ya no está disponible en tu Galería. Elige otro."
+    assert _scripts(shown) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
+
+
+@pytest.mark.parametrize("failed", [False, True])
+async def test_retry_is_ignored_on_a_set_where_trying_cannot_help(
+    monkeypatch: pytest.MonkeyPatch, failed: bool
+) -> None:
+    # did not fail, or failed on our side
+    state = _failed_state(monkeypatch)
+    state.set_failed, state.set_can_retry = failed, False
+    calls: list[Any] = []
+    monkeypatch.setattr(module, "variation_presets", lambda *a: calls.append(a))
+    assert await _drain(VariationsState.retry_set.fn(state)) == []
+    assert calls == [] and state.set_id == _SET_ID and not state.creating
+
+
+@pytest.mark.parametrize(
+    ("handler", "provider"),
+    [
+        ("generate_pieces", "generate_variation_pieces"),
+        ("retry_angle", "retry_variation_angle"),
+        ("regenerate_angle", "regenerate_variation_angle"),
+    ],
+)
+async def test_a_failed_piece_action_brings_its_reason_into_sight(
+    monkeypatch: pytest.MonkeyPatch, handler: str, provider: str
+) -> None:
+    state = _state(monkeypatch)
+    state.set_id, state.pending_count = _SET_ID, 1
+
+    def _raise(*_: Any) -> None:
+        raise RuntimeError("offline")
+
+    monkeypatch.setattr(module, provider, _raise)
+    args = () if handler == "generate_pieces" else (_ANGLE_ID,)
+    shown = await _drain(VariationsState.event_handlers[handler].fn(state, *args))
+    assert state.error == "No pudimos hacerlo esta vez. Inténtalo de nuevo."
+    assert _scripts(shown) == _scripts(_show_action_error(module.VARIATIONS_ERROR_ID))
+
+
+# ---------------------------------------------------------------------------
+# 8. A brand style to choose first (m-25195547)
+
+
 async def test_a_style_to_choose_shows_the_block_never_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -425,8 +567,10 @@ async def test_a_style_to_choose_shows_the_block_never_an_error(
     monkeypatch.setattr(VariationsState, "get_state", creative)
     monkeypatch.setattr(module, "create_variation_set", refuse)
     state.product_id, state.preset_key = _PRODUCT_ID, "scene_feed"
-    event = await VariationsState.create_set.fn(state)
-    assert refused == [3] and "q-style-gate" in str(event)
+    events = await _drain(VariationsState.create_set.fn(state))
+    assert refused == [3]
+    # the move to the block and nothing else: no error to bring into sight
+    assert len(events) == 1 and "q-style-gate" in str(events)
     assert not state.error and not state.creating and not state.has_set
 
 
@@ -457,5 +601,38 @@ async def test_generating_and_retrying_behind_the_gate_show_the_block(
     state.set_id, state.angles, state.pending_count = _SET_ID, [_angle()], 1
     args = (_ANGLE_ID,) if handler == "retry_angle" else ()
     events = [e async for e in getattr(VariationsState, handler).fn(state, *args)]
-    assert refused == [3] and "q-style-gate" in str(events)
+    assert refused == [3] and len(events) == 1 and "q-style-gate" in str(events)
     assert not state.error and not state.generating and not state.busy_angle_id
+
+
+async def test_intentar_de_nuevo_behind_the_gate_shows_the_block(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.brand_style_gate import StyleChoiceRequired
+
+    refused: list[int] = []
+
+    class _Creative:
+        def refuse_style(self, options: int) -> None:
+            refused.append(options)
+
+    async def creative(self: VariationsState, _cls: type) -> _Creative:
+        return _Creative()
+
+    calls: list[Any] = []
+
+    def refuse(*args: Any) -> None:
+        calls.append(args)
+        raise StyleChoiceRequired(3)
+
+    state = _failed_state(monkeypatch)
+    monkeypatch.setattr(module, "variation_presets", lambda *_: (_check(), (_preset(),)))
+    monkeypatch.setattr(VariationsState, "get_state", creative)
+    monkeypatch.setattr(module, "create_variation_set", refuse)
+    events = await _drain(VariationsState.retry_set.fn(state))
+    assert refused == [3] and len(calls) == 1
+    assert len(events) == 1 and "q-style-gate" in str(events)
+    assert not state.error and not state.creating
+    # the failed group was left: the screen without one is where the block takes the form's
+    # place (`CreativeState.style_gate_view`), so it needs no flag of the open set
+    assert not state.has_set and not state.style_refused

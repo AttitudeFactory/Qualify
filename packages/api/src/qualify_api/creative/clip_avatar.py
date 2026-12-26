@@ -2268,7 +2268,10 @@ class ClipAvatarService:
         wait_until = None
         state: Literal["waiting_blocks", "block_failed", "assembling", "ready", "failed"]
         if clip.status == "failed":
-            state, words = "failed", clip.failure_detail or BLOCK_FAILED_TEXT
+            from qualify_api.creative.media import owner_failure_detail  # noqa: PLC0415
+
+            state = "failed"
+            words = owner_failure_detail(clip.failure_detail) or BLOCK_FAILED_TEXT
         elif clip.status in _READY_STATUSES:
             # «Revísalo y apruébalo» only while it waits for the owner's approval
             state, words = "ready", READY_TEXT if clip.status == "generated" else READY_DONE_TEXT
@@ -2294,6 +2297,8 @@ class ClipAvatarService:
         )
 
     def _block_wait(self, tenant_id: UUID, planned: PlannedBlock, *, offer: bool) -> BlockWait:
+        from qualify_api.creative.media import owner_failure_detail  # noqa: PLC0415
+
         row = planned.row
         seconds = None
         if row is not None and planned.state == "ready":
@@ -2313,7 +2318,9 @@ class ClipAvatarService:
                 block_failure_text(
                     planned.code,
                     # a refusal of ours speaks for itself, never the block's own detail
-                    row.failure_detail if row is not None and not planned.entry.refused else None,
+                    owner_failure_detail(row.failure_detail)
+                    if row is not None and not planned.entry.refused
+                    else None,
                 )
                 if failed
                 else None
