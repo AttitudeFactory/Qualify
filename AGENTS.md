@@ -58,6 +58,9 @@ Qualify is a multi-tenant marketing CRM (Reflex UI + FastAPI-backed modular mono
   available equivalents and disclose capabilities that prevent completing a task.
 - Before changing Reflex code, load `qualify-reflex` (`.agents/skills/qualify-reflex/SKILL.md`;
   committed, nothing to install). Never run `reflex init`.
+- `impeccable` (third-party design skill): use it only on the running app's URL, never on a `.py` (its detector
+  barely checks them and reports clean). `docs/design-system.md`, `qualify-ux` and `qualify-copy-es` win over it.
+  Do not run `init`, `live`, `generate` or `hooks on`, nor create PRODUCT.md or DESIGN.md.
 
 ## How to work here
 
