@@ -1048,7 +1048,11 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
     ONE main button for what the owner has to do with it (m-24842981). «Descartar» stays
     as a quiet text button while it can still be thrown out; the picture opens it."""
     busy = GalleryState.busy_post_id == post.post_id
-    can_discard = post.can_review | ((post.gallery_state == "schedulable") & ~post.in_calendar)
+    can_discard = (
+        post.can_review
+        | ((post.gallery_state == "schedulable") & ~post.in_calendar)
+        | post.can_discard_failed  # m-25406906: approved, its video final failed
+    )
     actions = rx.box(
         # founder 2026-10-24: the vista previa expired — a new piece from the same request
         rx.cond(
