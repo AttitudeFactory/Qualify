@@ -1378,3 +1378,15 @@ def test_an_edited_piece_with_its_final_asked_says_to_approve_it_again() -> None
     for approved in (False, True):
         assert video_draft_vm("rendering", None, approved=approved).note == FINAL_RENDERING_NOTE
     assert video_draft_vm("failed", None, "x").note == FINAL_NEEDS_APPROVAL_TEXT
+
+
+def test_an_edited_piece_with_its_final_scheduled_says_to_approve_it_again() -> None:
+    """m-25418467."""
+    from qualify_creative.queue_errors import FINAL_UNDERWAY_MARK
+
+    from .creative_vm import FINAL_UNDERWAY_NOTE, video_draft_vm
+
+    assert video_draft_vm("final_scheduled", None, FINAL_UNDERWAY_MARK).note == FINAL_UNDERWAY_NOTE
+    for approved in (False, True):
+        plain = video_draft_vm("final_scheduled", None, approved=approved)
+        assert plain.note == "Tu video final estará listo mañana temprano."

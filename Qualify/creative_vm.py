@@ -1711,9 +1711,10 @@ def video_draft_vm(
             "preparamos el mismo video en alta calidad.",
         )
     if state == VIDEO_FINAL_SCHEDULED:
-        return VideoDraftVM(
-            state, "Video final mañana", "neutral", "Tu video final estará listo mañana temprano."
-        )
+        note = "Tu video final estará listo mañana temprano."
+        if error == FINAL_UNDERWAY_MARK and not approved:
+            note = FINAL_UNDERWAY_NOTE
+        return VideoDraftVM(state, "Video final mañana", "neutral", note)
     if state == VIDEO_FINAL_READY:
         return VideoDraftVM(
             state,

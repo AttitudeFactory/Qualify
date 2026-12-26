@@ -1549,7 +1549,13 @@ def build_card(
         reason=item.unpublishable_reason,
     )
     pending = is_pending(item.status, approval)
-    if item.final_state and item.status == "scheduled":
+    # m-25418467: a piece waiting for approval says that, not what its final video does —
+    # unless its time already passed
+    if (
+        item.final_state
+        and item.status == "scheduled"
+        and (not pending or item.overdue or item.expired)
+    ):
         from .final_review_vm import final_state
 
         badge, tone, note = final_state(
@@ -1559,7 +1565,6 @@ def build_card(
         if item.final_note and not (item.overdue or item.expired):
             badge, tone, note = item.final_badge, item.final_tone, item.final_note
         ready = Readiness(badge, badge, tone, note)
-        pending = False
     s_label, s_tone = status_label(item.status, pending=pending, expired=item.expired)
     return EventCardVM(
         event_id=item.event_id,
