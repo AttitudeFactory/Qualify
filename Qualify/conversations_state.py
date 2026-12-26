@@ -876,6 +876,7 @@ class ConversationsState(rx.State):
                 self.accounts_loaded = True
                 self.load_error = _NO_SESSION
                 self._pending_connection = self._pending_open = ""
+                self._replace_url = False
             return
         gw = gateway()
         try:
@@ -890,6 +891,7 @@ class ConversationsState(rx.State):
                 self.accounts_loaded = True
                 self.load_error = _ACCOUNTS_FAILED
                 self._pending_connection = self._pending_open = ""
+                self._replace_url = False
             return
         async with self:
             self._zone_name = zone_name
@@ -936,6 +938,7 @@ class ConversationsState(rx.State):
         if connection_id not in {a.connection_id for a in self.accounts}:
             return None  # arrived over the wire; refuse an id the list does not hold
         self._acted = True
+        self._pending_connection = self._pending_open = ""
         self.selected_connection_id = connection_id
         self._reset_list()
         self._sync_failure_key = ""
@@ -1201,8 +1204,12 @@ class ConversationsState(rx.State):
             yield event
 
     def _open(self, thread_id: str) -> list[rx.event.EventSpec | rx.event.EventHandler] | None:
+        if not isinstance(thread_id, str):
+            return None
+        # The last tap wins: an older one still being read by id opens nothing.
+        self._pending_connection = self._pending_open = ""
         same = thread_id == self.open_thread_id
-        if not isinstance(thread_id, str) or (same and not self._away):
+        if same and not self._away:
             return None
         if thread_id not in {r.thread_id for r in self.rows}:
             return None  # arrived over the wire; refuse an id the list does not hold
@@ -1233,6 +1240,7 @@ class ConversationsState(rx.State):
         (m-25029798). A recording in progress is dropped."""
         was_recording = self.recording
         self._acted = True
+        self._pending_connection = self._pending_open = ""
         self.open_thread_id = ""
         self._reset_conversation()
         events: list[rx.event.EventSpec | rx.event.EventHandler] = [

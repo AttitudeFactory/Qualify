@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -658,3 +659,97 @@ async def test_the_entrys_account_never_replaces_the_one_just_tapped(
     ConversationsState.open_from_inbox.fn(state, str(OTHER_CONNECTION), thread)  # type: ignore[attr-defined]
     await _finish_entry(state)
     assert state.selected_connection_id == str(OTHER_CONNECTION)
+
+
+# --- an older tap still being read never opens over what came after (m-25408095) ------------
+
+
+async def _read_lands_after(
+    world: World,
+    monkeypatch: pytest.MonkeyPatch,
+    act: Callable[[ConversationsState, str], Any],
+) -> tuple[ConversationsState, str]:
+    """X is asked for by id (not in the rows); `act(state, other)` happens while it is
+    being read; then the read lands. `other` is a chat of the rows, not the open one."""
+    state, shown = await _listed_state(world)
+    other = str(world.inbound(counterpart="igsid-carol"))
+    await state._read_list(silent=True)
+    asked = str(world.inbound(counterpart="igsid-bob"))
+    ConversationsState.open_from_inbox.fn(state, str(CONNECTION), asked)  # type: ignore[attr-defined]
+    real = world.gateway.thread_listing
+
+    def slow(*args: Any) -> Any:
+        act(state, other)
+        return real(*args)
+
+    monkeypatch.setattr(world.gateway, "thread_listing", slow)
+    assert await _drain(ConversationsState.open_by_id.fn(state)) == []  # type: ignore[attr-defined]
+    return state, other if state.open_thread_id != str(shown) else str(shown)
+
+
+async def test_a_late_read_by_id_never_opens_over_a_later_tap(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    tapped: list[str] = []
+
+    def tap(state: ConversationsState, other: str) -> None:
+        tapped.append(other)
+        ConversationsState.open_conversation.fn(state, other)  # type: ignore[attr-defined]
+        state.draft_text = "Ya te respondo"
+
+    state, _ = await _read_lands_after(world, monkeypatch, tap)
+    assert [state.open_thread_id] == tapped and state.draft_text == "Ya te respondo"
+
+
+async def test_tapping_the_open_chat_also_drops_the_older_tap(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def tap(state: ConversationsState, other: str) -> None:
+        state.draft_text = "Ya te respondo"
+        ConversationsState.open_conversation.fn(state, state.open_thread_id)  # type: ignore[attr-defined]
+
+    state, shown = await _read_lands_after(world, monkeypatch, tap)
+    assert state.open_thread_id == shown and state.draft_text == "Ya te respondo"
+
+
+async def test_a_late_read_by_id_opens_nothing_after_going_back(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def close(state: ConversationsState, other: str) -> None:
+        ConversationsState.close_conversation.fn(state)  # type: ignore[attr-defined]
+
+    state, _ = await _read_lands_after(world, monkeypatch, close)
+    assert state.open_thread_id == ""
+
+
+@pytest.mark.parametrize("action", ["close_conversation", "select_account"])
+def test_going_back_or_switching_account_drops_both_pending_marks(action: str) -> None:
+    state = ConversationsState()
+    state.accounts = [_account(CONNECTION), _account(OTHER_CONNECTION, label="@otra")]
+    state.selected_connection_id = str(CONNECTION)
+    state._pending_open, state._pending_connection = str(uuid4()), str(OTHER_CONNECTION)
+    args = (str(OTHER_CONNECTION),) if action == "select_account" else ()
+    getattr(ConversationsState, action).fn(state, *args)
+    assert state._pending_open == "" and state._pending_connection == ""
+
+
+@pytest.mark.parametrize("failure", ["no_session", "accounts"])
+async def test_a_failed_accounts_read_forgets_the_taps_replace(
+    world: World, monkeypatch: pytest.MonkeyPatch, failure: str
+) -> None:
+    if failure == "no_session":
+
+        async def nobody(self: ConversationsState) -> None:
+            return None
+
+        monkeypatch.setattr(ConversationsState, "_tenant", nobody)
+    else:
+
+        def broken(tenant_id: UUID) -> str:
+            raise OperationalError("select", {}, Exception("down"))
+
+        monkeypatch.setattr(world.gateway, "timezone", broken)
+    state = ConversationsState()
+    ConversationsState.open_from_inbox.fn(state, str(CONNECTION), str(uuid4()), True)  # type: ignore[attr-defined]
+    await _finish_entry(state)
+    assert state._pending_open == "" and not state._replace_url
