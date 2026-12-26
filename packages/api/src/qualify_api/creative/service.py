@@ -7155,8 +7155,10 @@ class ContentService:
         legitimately rendering is never ordered twice."""
         from qualify_api.creative.parts import lock_finals  # noqa: PLC0415
 
-        with tenant_session(tenant_id) as session:
-            lock_finals(session, draft_id)  # before anything of the piece, as every change
+        # no queue: no jobs to lock, and no unit of work that would hold the lock
+        if getattr(self.dispatcher, "supports_deferred_final", False):
+            with tenant_session(tenant_id) as session:
+                lock_finals(session, draft_id)  # before anything of the piece
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
         kind_of = getattr(self._repo, "brief_kind", None)
         if (
