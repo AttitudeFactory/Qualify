@@ -3112,11 +3112,18 @@ class ClipMadeParts:
 
 def _trimmed(segments: Sequence[Any], video: Any) -> bool:
     """Whether the Clip plays another stretch of this part's file than it would untrimmed:
-    shorter, or longer than the planned seconds."""
-    from qualify_api.creative.clip_ai_parts import part_stretch  # noqa: PLC0415
+    shorter, or longer than the planned seconds. Not a cut of the owner's: a stretch past
+    the end of a shorter file, or one a short file forced (m-25400156, `cut_wish`)."""
+    from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+        _file_seconds,
+        part_stretch,
+        remembered_cuts,
+    )
 
     if len(segments) > 1:
         return True
+    if remembered_cuts(video.params, segments) is not None:
+        return False
     meta = video.params.get("part")
     meta = meta if isinstance(meta, Mapping) else {}
     plain = {k: v for k, v in meta.items() if k not in ("trim_start_s", "trim_end_s")}
@@ -3127,7 +3134,8 @@ def _trimmed(segments: Sequence[Any], video: Any) -> bool:
         dataclasses.replace(video, params={**video.params, "part": plain}),
         float(seconds) if isinstance(seconds, int | float) else None,
     )
-    length = (whole.end_s - whole.start_s) - (played.end_s - played.start_s)
+    end_s = min(played.end_s, _file_seconds(video))
+    length = (whole.end_s - whole.start_s) - (end_s - played.start_s)
     return abs(played.start_s - whole.start_s) > 0.05 or abs(length) > 0.05
 
 

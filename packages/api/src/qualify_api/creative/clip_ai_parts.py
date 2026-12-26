@@ -1121,27 +1121,38 @@ def _cut_wish(
     }
 
 
+def remembered_cuts(
+    params: Mapping[str, Any] | None, played: Sequence[SourceSegment]
+) -> list[tuple[float, float]] | None:
+    """m-25400156: (offset, length) wanted of each stretch of one file as its `cut_wish`
+    remembers them, while every stretch is still one it fitted and the owner trimmed
+    nothing since; else None. Pure."""
+    part = (params or {}).get("part")
+    wish = part.get("cut_wish") if isinstance(part, Mapping) else None
+    if params is None or not isinstance(wish, Mapping) or wish.get("trim") != _trim_of(params):
+        return None
+    left = list(wish.get("cuts") or ())
+    found: list[tuple[float, float]] = []
+    for s in played:
+        hit = next((c for c in left if _same(c[0], s.start_s) and _same(c[1], s.end_s)), None)
+        if hit is None:
+            return None
+        left.remove(hit)
+        found.append((float(hit[2]), float(hit[3])))
+    return found
+
+
 def _wanted_cuts(
     params: Mapping[str, Any] | None, played: Sequence[SourceSegment], natural: float
 ) -> list[tuple[float, float]]:
     """m-25400156: (offset from where the file's own interval starts, length) wanted of
-    each stretch of one file: what its `cut_wish` remembers while every stretch is still
-    one it fitted and the owner trimmed nothing since; else the stretches as they are
-    (their offset from `natural`). Pure."""
-    part = (params or {}).get("part")
-    wish = part.get("cut_wish") if isinstance(part, Mapping) else None
-    if params is not None and isinstance(wish, Mapping) and wish.get("trim") == _trim_of(params):
-        left = list(wish.get("cuts") or ())
-        found: list[tuple[float, float]] = []
-        for s in played:
-            hit = next((c for c in left if _same(c[0], s.start_s) and _same(c[1], s.end_s)), None)
-            if hit is None:
-                break
-            left.remove(hit)
-            found.append((float(hit[2]), float(hit[3])))
-        else:
-            return found
-    return [(s.start_s - natural, s.end_s - s.start_s) for s in played]
+    each stretch of one file: the remembered ones (`remembered_cuts`), else the stretches
+    as they are (their offset from `natural`). In milliseconds, so a pass run again works
+    from the same numbers. Pure."""
+    found = remembered_cuts(params, played)
+    if found is not None:
+        return found
+    return [(round(s.start_s - natural, 3), round(s.end_s - s.start_s, 3)) for s in played]
 
 
 def _fit_together(
@@ -1178,6 +1189,33 @@ def _fit_together(
     return placed
 
 
+def _cap_what_is_won(before: Sequence[SourceSegment], out: list[SourceSegment]) -> None:
+    """m-25400156: gives each stretch of `out` that grew over `before` only what fits in
+    the video's 60 s, in order, cutting its end — nothing is placed again, so no overlap
+    appears. A video already past the 60 s does not grow. In place."""
+
+    def length(s: SourceSegment) -> float:
+        return round(s.end_s - s.start_s, 3)
+
+    def until(s: SourceSegment, size: float) -> SourceSegment:
+        return s.model_copy(update={"end_s": round(s.start_s + size, 3)})
+
+    grown = {
+        i: length(s) for i, s in enumerate(out) if length(s) > length(before[i])
+    }  # block -> the length it could have
+    for i in grown:
+        out[i] = until(out[i], length(before[i]))
+    for i, wanted in grown.items():
+        held = length(before[i])
+        room = LOCAL_TOTAL_MAX_S - sum(s.output_seconds for s in out)
+        more = min(wanted - held, math.floor(max(0.0, room) * out[i].speed * 1000 + 1e-6) / 1000)
+        out[i] = until(out[i], held + more)
+        # the recipe's own sum is strict: not a hair of float noise past it
+        while more > 0 and sum(s.output_seconds for s in out) > LOCAL_TOTAL_MAX_S:
+            more = round(more - 0.001, 3)
+            out[i] = until(out[i], held + more)
+
+
 def refresh(
     brief: ContentBrief,
     swaps: Mapping[str, AiPartVideo],
@@ -1209,52 +1247,29 @@ def refresh(
             (i, offset, length) for i, (offset, length) in zip(at, wanted, strict=True)
         )
 
-    def fit(lengths: Mapping[int, float]) -> dict[int, tuple[float, float]]:
-        fitted: dict[int, tuple[float, float]] = {}
-        for new_key, cuts in groups.items():
-            video = videos[new_key]
-            natural = _natural_start(video.params)
-            placed = _fit_together(
-                [(natural + offset, lengths.get(i, length)) for i, offset, length in cuts],
-                *_made_bounds(video),
-            )
-            fitted.update({i: cut for (i, _, _), cut in zip(cuts, placed, strict=True)})
-        return fitted
-
-    fitted = fit({})
-    current = {i: segments[i].end_s - segments[i].start_s for i in fitted}
-    grown = {i: size - current[i] for i, (_, size) in fitted.items() if size > current[i] + 1e-6}
-    total = sum(
-        fitted[i][1] / s.speed if i in fitted else s.output_seconds for i, s in enumerate(segments)
-    )
-    excess = total - LOCAL_TOTAL_MAX_S
-    if grown and excess > 1e-6:
-        won = sum(more / segments[i].speed for i, more in grown.items())
-        share = max(0.0, 1.0 - excess / won)
-        fitted = fit(
-            {
-                i: math.floor((current[i] + more * share) * 1000 + 1e-6) / 1000
-                for i, more in grown.items()
-            }
+    #: block -> the stretch of its new file, in milliseconds
+    placed: dict[int, SourceSegment] = {}
+    for new_key, cuts in groups.items():
+        video = videos[new_key]
+        natural = _natural_start(video.params)
+        fitted = _fit_together(
+            [(natural + offset, length) for _, offset, length in cuts], *_made_bounds(video)
         )
-
-    points: list[tuple[float, float]] = [(0.0, 0.0)]
-    out: list[SourceSegment] = []
-    for i, segment in enumerate(segments):
-        e, r = points[-1]
-        if i in fitted:
-            start, length = fitted[i]
-            stretch = SourceSegment(
-                key=swaps[segment.key].object_key,
+        for (i, _, _), (start, length) in zip(cuts, fitted, strict=True):
+            placed[i] = SourceSegment(
+                key=new_key,
                 start_s=round(start, 3),
                 end_s=round(start + length, 3),
                 # the owner's speed on that stretch is kept (review of m-25129407)
-                speed=segment.speed,
-                transition_in=segment.transition_in,
+                speed=segments[i].speed,
+                transition_in=segments[i].transition_in,
             )
-        else:
-            stretch = segment
-        out.append(stretch)
+    out = [placed.get(i, segment) for i, segment in enumerate(segments)]
+    _cap_what_is_won(segments, out)
+
+    points: list[tuple[float, float]] = [(0.0, 0.0)]
+    for segment, stretch in zip(segments, out, strict=True):
+        e, r = points[-1]
         points.append((e + segment.output_seconds, r + stretch.output_seconds))
     wishes: list[tuple[UUID, Mapping[str, Any]]] = []
     for new_key, cuts in groups.items():

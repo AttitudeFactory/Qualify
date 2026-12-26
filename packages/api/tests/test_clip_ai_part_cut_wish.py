@@ -5,6 +5,8 @@ Offline only: the database is a set of dicts, no provider is called."""
 
 from __future__ import annotations
 
+import math
+import random
 from dataclasses import replace
 from typing import Any
 from uuid import uuid4
@@ -193,3 +195,72 @@ def test_a_pass_run_again_gives_the_same_cut_and_wish() -> None:
     once = cap.refresh(brief, {OLD: new}, {OLD: old.params})
     assert cap.refresh(brief, {OLD: new}, {OLD: old.params}) == once
     assert [asset for asset, _ in once.wishes] == [new.asset_id]
+
+
+def test_won_back_at_the_cap_never_passes_60_seconds_and_stays_put() -> None:
+    old = _video(3.0, key=OLD)
+    new = _video(3.0)
+    brief = _brief((0.0, 3.0), (2.5, 4.5), own=(3.0, 53.667))
+    once = cap.refresh(brief, {OLD: new}, {OLD: old.params})
+    again, longer = _again(once, new, 3.0)
+    for resolved, key in ((once, NEW), (again, longer.object_key)):
+        assert sum(s.output_seconds for s in resolved.brief.media.segments) <= 60.0
+        assert _cuts(resolved, key) == [(0.0, 2.0), (1.667, 3.0)]
+
+
+def _overlap(a: SourceSegment, b: SourceSegment) -> float:
+    return max(0.0, min(a.end_s, b.end_s) - max(a.start_s, b.start_s))
+
+
+def test_many_clips_near_60_seconds_keep_every_rule() -> None:
+    rng = random.Random(25400156)
+    for case in range(1500):
+        brief = _clip((_own(4.0),), ())
+        chosen: list[SourceSegment] = []
+        for part in range(rng.randint(1, 3)):
+            key = f"t/{TENANT_ID}/generated/p{part}/r1/video.mp4"
+            at = rng.randint(0, 1000) / 1000
+            for _ in range(min(rng.randint(1, 3), 7 - len(chosen))):
+                length = rng.randint(500, 2000) / 1000
+                speed = rng.choice((1.0, 1.0, 1.25, 1.5, 2.0))
+                end = round(at + length, 3)
+                chosen.append(SourceSegment(key=key, start_s=at, end_s=end, speed=speed))
+                # a gap or an overlap with the next one
+                at = round(max(0.0, end + rng.randint(-600, 600) / 1000), 3)
+        rng.shuffle(chosen)
+        slack = rng.choice((0, 0, rng.randint(0, 2000))) / 1000  # often right at the cap
+        filler = 60.0 - sum(s.output_seconds for s in chosen) - slack
+        segments = (*chosen, _own(math.floor(filler * 1000) / 1000))
+        brief = brief.model_copy(
+            update={"media": brief.media.model_copy(update={"segments": segments})}
+        )
+        #: the file each part plays in the brief
+        files = {s.key: _video(10.0, key=s.key) for s in chosen}
+        # every part comes back short, the same length again, long enough, then whatever
+        short = rng.randint(1500, 4000) / 1000
+        lengths = (short, short, 10.0, rng.randint(1500, 9000) / 1000)
+        for made in lengths:
+            news = {k: replace(_video(made, key=f"{k}+"), seconds=10.0) for k in files}
+            resolved = cap.refresh(brief, news, {k: v.params for k, v in files.items()})
+            out = resolved.brief.media.segments
+            assert sum(s.output_seconds for s in out) <= 60.0, (case, made)
+            for i, own in enumerate(chosen):
+                assert out[i].end_s <= made + 1e-6 and out[i].speed == own.speed, (case, made)
+                for j in range(i + 1, len(chosen)):
+                    if chosen[j].key == own.key:
+                        allowed = _overlap(own, chosen[j])
+                        assert _overlap(out[i], out[j]) <= allowed + 2e-3, (case, made)
+            wishes = dict(resolved.wishes)
+            files = {}
+            for video in news.values():
+                if video.asset_id in wishes:
+                    part = {**video.params["part"], "cut_wish": wishes[video.asset_id]}
+                    video = replace(video, params={"part": part})
+                files[video.object_key] = video
+            brief = resolved.brief
+            # the same pass on what it left, over the same file: nothing moves
+            same = {k: replace(v, object_key=f"{k}=") for k, v in files.items()}
+            repeat = cap.refresh(brief, same, {k: v.params for k, v in files.items()})
+            assert [(s.start_s, s.end_s) for s in repeat.brief.media.segments] == [
+                (pytest.approx(s.start_s, abs=2e-3), pytest.approx(s.end_s, abs=2e-3)) for s in out
+            ], (case, made)
