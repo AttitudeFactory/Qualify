@@ -11,12 +11,12 @@ from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
-from qualify_api.creative.pieces import orm_top_level_piece
+from qualify_api.creative.pieces import final_failed_piece
 from qualify_api.planner.composition import tenant_timezone
 from qualify_api.planner.models import CalendarEvent
 from qualify_api.tenancy.models import TenantMember
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from .creative_provider import clip_final_video
 from .creative_vm import previews_short_text, renewal_day_label
@@ -257,14 +257,8 @@ def failed_candidate_ids(tenant_id: UUID) -> tuple[str, ...]:
     with tenant_session(tenant_id) as session:
         values = session.scalars(
             select(ContentDraft.id)
-            .join(ImageAsset, ImageAsset.draft_id == ContentDraft.id)
-            .where(
-                ContentDraft.status == "approved",
-                # a Clip's AI part or scene is never a publication of its own
-                orm_top_level_piece(),
-                ImageAsset.params["draft"]["status"].astext == "failed",
-            )
-            .distinct()
+            # the same rule Inicio counts with, so the notice and this list cannot differ
+            .where(text(final_failed_piece(ContentDraft.__tablename__)))
             .order_by(ContentDraft.id)
         )
         return tuple(str(value) for value in values)

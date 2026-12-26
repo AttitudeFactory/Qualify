@@ -47,6 +47,35 @@ def orm_top_level_piece(model: Any = ContentDraft) -> ColumnElement[bool]:
     return and_(model.parent_draft_id.is_(None), model.try_key.is_(None))
 
 
+def final_failed_piece(alias: str) -> str:
+    """m-25406906: the SQL condition of an approved piece whose video final failed — the ONE
+    rule behind Inicio's count and the list its notice opens. `alias` is the outer
+    `content_drafts` alias (or the table's name). Only the version on screen counts, of the
+    piece and of its parts. Three cases: one of the piece's videos has a `failed` final; a
+    Clip with AI children failed to be put together with them; or it still waits and one of
+    those children (an approved, not removed, «parte con IA» or character scene) has a
+    `failed` final. A final half-made or never ordered does not count."""
+    d = alias
+    # Nothing inside the subqueries names the outer row, so each runs once per query and
+    # not once per piece: `image_assets` has no index on `draft_id`.
+    return f"""{d}.status = 'approved' AND {top_level_piece(d)} AND
+        {d}.id IN (SELECT fv.draft_id FROM image_assets fv
+            JOIN content_drafts v ON v.id = fv.draft_id
+            WHERE (fv.version_id IS NULL OR fv.version_id = v.active_version_id)
+              AND (fv.params->'draft'->>'status' = 'failed'
+                OR fv.params->'draft'->>'finish' = 'clip_final'
+                AND (fv.params->'draft'->>'status' = 'clip_final_failed'
+                  OR fv.params->'draft'->>'status' = 'clip_final_pending'
+                  AND v.id IN (SELECT fc.parent_draft_id FROM content_drafts fc
+                      JOIN content_briefs fb ON fb.id = fc.brief_id
+                      JOIN image_assets fp ON fp.draft_id = fc.id
+                      WHERE fc.status = 'approved' AND fc.part_removed_at IS NULL
+                        AND (fb.kind = 'character_scene'
+                          OR fb.kind = 'clip' AND fb.media->>'part' IS NOT NULL)
+                        AND (fp.version_id IS NULL OR fp.version_id = fc.active_version_id)
+                        AND fp.params->'draft'->>'status' = 'failed'))))"""
+
+
 #: m-24820142: a Seedance 2.5 video still at its 480p draft (`draft_mode.draft_pending`)
 #: is not offered: a carousel reusing it would carry a 480p video with no draft block
 #: of its own, and so be publishable. Its final (same row, `status` "final") is.
