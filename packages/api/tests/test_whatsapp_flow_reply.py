@@ -630,3 +630,59 @@ async def test_a_fixed_form_order_reads_no_product_and_is_not_confirmable() -> N
     order = read_order(world.state().context)
     assert order is not None and not order.confirmable
     assert world.product_reads == []
+
+
+async def test_a_form_answer_without_a_number_goes_through() -> None:
+    """m-25418365."""
+    user_id = "CO.13491208655302741918"
+    value = _value()
+    del value["messages"][0]["from"]
+    value["messages"][0]["from_user_id"] = user_id
+    value["contacts"] = []
+    repo = MemoryWhatsAppInboxRepository()
+
+    outcome = await whatsapp_messages_handler(
+        resolve=lambda _: RESOLVED, repo=repo, clock=lambda: NOW
+    )(
+        ClaimedEvent(
+            id=uuid4(),
+            delivery_id=uuid4(),
+            object="whatsapp_business_account",
+            entry_id="1",
+            field="messages",
+            value=value,
+            attempts=1,
+        )
+    )
+
+    assert outcome.status == "processed"
+    assert [k[2] for k in repo.threads] == [user_id]
+    assert len(repo.messages) == 1
+
+
+async def test_a_form_of_another_chat_without_a_number_goes_to_a_person() -> None:
+    """m-25418365."""
+    world, _ = await _world_with_thread()
+    value = _value(token=_token(uuid4()))
+    del value["messages"][0]["from"]
+    value["messages"][0]["from_user_id"] = "CO.13491208655302741918"
+
+    await world.deliver(value)
+
+    thread = world.repo.threads[(CONN, "whatsapp", "CO.13491208655302741918")]
+    state = world.repo.get_thread_state(thread["id"])
+    assert state is not None and state.paused_at is not None
+    assert CTX_HANDOFF in state.context
+
+
+async def test_a_form_sent_to_the_id_chat_and_answered_in_the_phone_chat_goes_to_a_person() -> None:
+    """m-25418365: the customer has two chats; the answer resolves to the phone one."""
+    world, thread_id = await _world_with_thread()
+    value = _value(token=_token(uuid4()))
+    value["messages"][0]["from_user_id"] = "CO.13491208655302741918"
+
+    await world.deliver(value)
+
+    state = world.repo.get_thread_state(thread_id)
+    assert state is not None and state.paused_at is not None
+    assert CTX_HANDOFF in state.context

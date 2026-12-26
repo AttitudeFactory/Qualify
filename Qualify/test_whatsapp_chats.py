@@ -15,7 +15,12 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
-from qualify_api.whatsapp.chats import MessageRecord, ThreadSummary, WindowView
+from qualify_api.whatsapp.chats import (
+    MemoryChatRepository,
+    MessageRecord,
+    ThreadSummary,
+    WindowView,
+)
 from qualify_api.whatsapp.menus.engine import format_money as engine_format_money
 from qualify_api.whatsapp.orders import add_unfinished_cart, read_order
 
@@ -792,3 +797,27 @@ def _chat_views() -> object:
     from .whatsapp_tab_chats import whatsapp_chat_layers, whatsapp_chat_pane
 
     return rx.fragment(whatsapp_chat_pane(), whatsapp_chat_layers())
+
+
+def test_a_username_never_replaces_a_known_name() -> None:
+    """m-25418365."""
+    repo = MemoryChatRepository()
+    tenant = uuid4()
+    thread_id = repo.add_thread(tenant_id=tenant, connection_id=uuid4(), wa_id="573001234567")
+    for index, name in enumerate(("Ana", "@ana.p")):
+        repo.add_message(
+            thread_id=thread_id,
+            direction="inbound",
+            text_value="hola",
+            posted_at=NOW + timedelta(minutes=index),
+            author_username=name,
+        )
+    record = repo._record(repo.threads[thread_id])
+    assert record.contact_name == "Ana"
+
+
+def test_a_chat_with_no_name_and_no_number_is_a_whatsapp_customer() -> None:
+    """m-25418365."""
+    hidden = _thread(wa_id="CO.13491208655302741918", contact_name=None)
+    row = build_thread_row(hidden, now=NOW, zone=ZONE)
+    assert (row.title, row.subtitle) == ("Cliente de WhatsApp", "Número no visible")

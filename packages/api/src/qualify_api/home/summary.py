@@ -22,6 +22,8 @@ number the owner finds on arrival:
 - `videos_expiring_soon` — publications waiting for approval whose vista previa can
   give its video final for 2 more days at most (a Seedance draft lasts 7 days from its
   `created_at`; founder, 2026-10-24): «{n} videos vencen pronto».
+- `finals_failed` — approved publications whose video final failed, a Clip's included,
+  each once (`creative.pieces.final_failed_piece`, the rule of the list the notice opens).
 - `comments_unanswered` — comments on the business's own publications from the last
   7 days that no reply from Qualify has answered (`comment_reply_drafts.status =
   'sent'`) and that were not deleted. The window is the week: older comments are
@@ -51,7 +53,7 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from qualify_api.creative.pieces import top_level_piece
+from qualify_api.creative.pieces import final_failed_piece, top_level_piece
 from qualify_api.inbox.awaiting import count_awaiting_sql
 from qualify_api.inbox.channels import CHANNEL_INSTAGRAM_DM
 
@@ -165,11 +167,8 @@ HOME_COUNTS_SQL = text(
               AND late.status='scheduled' AND late.scheduled_at <= CAST(:now AS timestamptz)
               AND late.scheduled_at > CAST(:now AS timestamptz)-interval '24 hours')
       ) AS videos_late,
-      (SELECT count(DISTINCT d.id) FROM content_drafts d
-         JOIN image_assets a ON a.draft_id = d.id
-        WHERE {top_level_d}
-          AND d.status = 'approved' AND a.params->'draft'->>'status' = 'failed'
-      ) AS finals_failed,
+      (SELECT count(*) FROM content_drafts d WHERE {final_failed_d})
+        AS finals_failed,
       (SELECT count(*) FROM messages m JOIN threads t ON t.id = m.thread_id
         WHERE t.channel = 'comment'  AND m.direction = 'inbound' AND m.deleted_at IS NULL
           AND COALESCE(m.posted_at, m.ingested_at) >= :since
@@ -197,9 +196,9 @@ HOME_COUNTS_SQL = text(
       ) AS instagram_connected,
       EXISTS (SELECT 1 FROM content_drafts d WHERE d.status <> 'failed' AND d.try_key IS NULL)
         AS has_publication
-    """.replace(
-        "{people_waiting}", count_awaiting_sql(CHANNEL_INSTAGRAM_DM, now_param="now")
-    ).replace("{top_level_d}", top_level_piece("d"))
+    """.replace("{people_waiting}", count_awaiting_sql(CHANNEL_INSTAGRAM_DM, now_param="now"))
+    .replace("{top_level_d}", top_level_piece("d"))
+    .replace("{final_failed_d}", final_failed_piece("d"))
 )
 
 SessionFactory = Callable[[UUID], AbstractContextManager[Session]]

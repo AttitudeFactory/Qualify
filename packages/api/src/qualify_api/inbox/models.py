@@ -112,6 +112,12 @@ class Thread(Base):
         CheckConstraint("status IN ('open','closed')", name="ck_thread_status"),
         Index("ix_thread_tenant", "tenant_id"),
         Index("ix_thread_inbox_order", "tenant_id", "last_message_at"),
+        Index(
+            "ix_thread_counterpart_user",
+            "connection_id",
+            "counterpart_user_id",
+            postgresql_where=sql_now("counterpart_user_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[UUID] = mapped_column(
@@ -142,6 +148,8 @@ class Thread(Base):
     counterpart_profile_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # 0217: the WhatsApp customer's business-scoped user id, when Meta sent one.
+    counterpart_user_id: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Message(Base):

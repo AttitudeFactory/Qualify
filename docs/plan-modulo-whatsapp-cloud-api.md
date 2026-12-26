@@ -172,6 +172,7 @@ Recomendación: **crear la WABA bajo el portafolio ya verificado (Qualify.co / A
 ### 5.2 Bandeja (reutiliza `threads`/`messages`)
 
 - `threads.channel` admite `'whatsapp'` (hoy `CHECK IN ('comment','dm')`); `external_thread_id = <wa_id del usuario>`; `messages.external_message_id = wamid` (único por conexión: la idempotencia del webhook descansa en esa UNIQUE).
+- **Cliente sin teléfono (m-25418365).** Meta puede omitir el número y mandar solo un identificador de usuario por negocio (BSUID, `CC.` + hasta 128 alfanuméricos) en `from_user_id` / `user_id`; el mismo cliente llega unas veces con número y otras sin él. El hilo lo recuerda en `threads.counterpart_user_id` (0217) y `external_thread_id` es el teléfono cuando se conoce (un hilo creado con el BSUID pasa al teléfono cuando llega; si ya había dos, gana el del teléfono y no se fusionan) o el BSUID si no. Para enviar a un BSUID el cuerpo de `/messages` lleva `recipient` en vez de `to`. Un BSUID nunca se trata como teléfono (bajas, consentimientos, campañas) y en pantalla se muestra «Número no visible».
 - **Ventana de 24 h como política por canal**, no como reloj global (nota C1 de `arquitectura.md`): `last_inbound_at` ya existe en `threads`; el servicio de envío decide *texto libre vs plantilla* leyendo ese campo, y la UI pinta "ventana abierta hasta HH:MM" / "cerrada — solo plantillas".
 - Estados de entrega (`sent/delivered/read/failed` + código de error) por webhook `statuses`, guardados por mensaje.
 - Payload crudo a R2 (`raw_payload_r2_key` ya existe) y un ledger append-only `whatsapp_webhook_events` (mismo patrón que `inbox_meta_call_log`).
@@ -428,7 +429,7 @@ Dos observaciones fuera de la lista que importan al plan:
 
 **WA-03 construido (2026-10-14), pendiente de desplegar.** Lo que hay en el repo:
 
-- `packages/shared/src/qualify_shared/social/wa_shapes.py` — contrato de formas del webhook (`SHAPE_VERSION = wa-webhook-shapes-0.1.0`): la mitad `statuses` está verificada contra la captura viva; la mitad `messages` (entrante) sigue **provisional** hasta que llegue el primer mensaje real de un usuario (fixture sintética `whatsapp_inbound_synthetic.json`, construida de la referencia oficial).
+- `packages/shared/src/qualify_shared/social/wa_shapes.py` — contrato de formas del webhook (`SHAPE_VERSION = wa-webhook-shapes-0.3.0`): la mitad `statuses` está verificada contra la captura viva; la mitad `messages` (entrante) sigue **provisional** hasta que llegue el primer mensaje real de un usuario (fixture sintética `whatsapp_inbound_synthetic.json`, construida de la referencia oficial).
 - `packages/api/src/qualify_api/whatsapp/` — `config.py` (`QUALIFY_META_APP_SECRET` + `QUALIFY_WA_WEBHOOK_VERIFY_TOKEN`, token distinto del de menciones a propósito).
 - `packages/api/src/qualify_api/http/whatsapp_routes.py` — `GET /api/whatsapp/webhook` (handshake `hub.verify_token`) y `POST` (413 sobre 1 MiB; firma `X-Hub-Signature-256` sobre el cuerpo crudo → 403; **graba la entrega en el intake de QUA-147** con el mismo `record_delivery` que menciones y solo entonces 200; 500 si no pudo grabar, para que Meta reintente). Cableado en `http/app.py`; Caddy ya enruta `/api/*`. Segunda iteración 2026-10-14: la primera versión (PR #123) solo escribía un log; esta persiste.
 - Variables documentadas en `.env.example` y `deploy/.env.prod.example`.
