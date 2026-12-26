@@ -35,6 +35,8 @@ from qualify_api.creative.service import DraftExpired
 from qualify_api.creative.worker.executor import JobContext
 from qualify_api.creative.worker.pipeline import PipelineExecutor, PipelinePreparation
 from qualify_api.mail.final_summary import _new_videos
+from qualify_api.planner.models import CalendarEvent
+from qualify_api.planner.repository import PostgresPlannerRepository
 
 from .test_approve_after_kept_version_db import (
     SECONDS,
@@ -55,6 +57,7 @@ from .test_approve_after_kept_version_db import (
     no_normalize_jobs,
 )
 from .test_cancel_keeps_version_db import _another, _rows, _state
+from .test_planner_db import _provision
 from .test_withdraw_queued_final_db import _deliver, _job_ids
 
 pytestmark = pytest.mark.db
@@ -821,6 +824,65 @@ def test_the_calendar_and_the_night_pass_do_not_block_a_change(
             else:
                 _edit(world, variant)
         running.result(timeout=20)
+
+
+def _two_dates(world: World, draft: UUID) -> list[UUID]:
+    """The piece scheduled twice; the dates' ids in the order «Aprobar» locks them."""
+    tenant = world["tenant"]
+    brand, user, connection = _provision(tenant, "t-survives")
+    ids = sorted((uuid4(), uuid4()))
+    with tenant_session(tenant) as session:
+        session.add_all(
+            [
+                CalendarEvent(
+                    id=event_id,
+                    tenant_id=tenant,
+                    brand_id=brand,
+                    post_id=draft,
+                    connection_id=connection,
+                    scheduled_at=datetime.now(UTC) + timedelta(days=days),
+                    scheduled_tz="America/Caracas",
+                    status="scheduled",
+                    created_by_user_id=user,
+                )
+                for days, event_id in enumerate(ids, start=2)
+            ]
+        )
+    return ids
+
+
+@pytest.mark.parametrize("change", ["approve", "edit"])
+def test_moving_one_of_two_dates_does_not_block_a_change(
+    monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    world, draft, variant = _stuck(monkeypatch, _queued, approved=change == "edit")
+    first, second = _two_dates(world, draft)
+    with ThreadPoolExecutor(1) as pool:
+        with tenant_unit_of_work(world["tenant"]) as session:
+            session.execute(
+                text("SELECT 1 FROM calendar_events WHERE id=:e FOR UPDATE"), {"e": first}
+            )  # «Aprobar» or a new text, on its way through the dates
+            moving = pool.submit(
+                PostgresPlannerRepository().reschedule,
+                tenant_id=world["tenant"],
+                event_id=second,
+                expected_revision=1,
+                scheduled_at=datetime.now(UTC) + timedelta(days=5),
+                scheduled_tz="America/Caracas",
+                connection_id=_connection(world, second),
+            )
+            time.sleep(1.5)
+            if change == "approve":
+                _approve(world, draft, variant)
+            else:
+                _edit(world, variant)
+        assert moving.result(timeout=20) is not None
+
+
+def _connection(world: World, event_id: UUID) -> UUID:
+    return _rows(
+        world["tenant"], "SELECT connection_id FROM calendar_events WHERE id=:d", d=event_id
+    )[0][0]
 
 
 def test_the_run_of_an_earlier_attempt_leaves_the_new_one_alone(

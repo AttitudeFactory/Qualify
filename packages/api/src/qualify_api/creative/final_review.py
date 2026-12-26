@@ -330,12 +330,16 @@ def promote_scheduled_final(
     """Schedule changes and queue promotion share the calendar's transaction."""
     from sqlalchemy import text
 
-    from qualify_api.creative.final_orders import earlier_order, lock_piece
+    from qualify_api.creative.final_orders import earlier_order
+    from qualify_api.creative.parts import lock_finals
     from qualify_api.planner.models import CalendarEvent
     from qualify_api.tenancy.models import Tenant
 
     moment = now or datetime.now(UTC)
-    draft = lock_piece(session, draft_id)  # in the order of every change of the piece
+    # `lock_piece`'s order: the caller already holds the date it writes, then the finals,
+    # then the piece. Never the other dates: «Aprobar» locks them all, in another order.
+    lock_finals(session, draft_id)
+    draft = session.get(orm.ContentDraft, draft_id, with_for_update=True, populate_existing=True)
     if draft is None:
         return
     tenant = session.get(Tenant, tenant_id)
