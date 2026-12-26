@@ -5,6 +5,7 @@ still expires as before."""
 from __future__ import annotations
 
 import asyncio
+import gc
 import logging
 import os
 import threading
@@ -51,7 +52,7 @@ def test_the_patch_is_installed_on_the_pinned_reflex() -> None:
     assert keepalive.install() is True  # idempotent: never wrapped twice
     wrapped = StateManagerDisk._purge_expired_states.__wrapped__
     assert not getattr(wrapped, keepalive._INSTALLED_FLAG, False)
-    for name in ("_token_last_touched", "token_expiration", "token_path"):
+    for name in ("_token_last_touched", "token_expiration", "token_path", "states_directory"):
         assert name in StateManagerDisk.__dataclass_fields__ or hasattr(StateManagerDisk, name)
 
 
@@ -184,6 +185,93 @@ def test_a_failure_is_logged_once_per_cause_and_waits_the_refresh_interval(
         "state keepalive: refresh failed: LookupError: same",
         "state keepalive: refresh failed: KeyError: 'other'",
     ]
+
+
+def test_our_purge_deletes_exactly_what_reflex_s_deletes(manager: StateManagerDisk) -> None:
+    """The wrapper replaces Reflex's purge: fails on an upgrade that changes its rule."""
+    keepalive.install()
+    reflex_purge = StateManagerDisk._purge_expired_states.__wrapped__
+    ages = {"old.pkl": 2 * HOUR, "new.pkl": 60, "old.session": 2 * HOUR, "old.txt": 2 * HOUR}
+
+    def survivors(purge: Callable[[StateManagerDisk], None]) -> set[str]:
+        now = time.time()
+        for name, age in ages.items():
+            path = manager.states_directory / name
+            path.write_bytes(b"x")
+            os.utime(path, (now - age, now - age))
+        purge(manager)
+        return {path.name for path in manager.states_directory.iterdir()}
+
+    expected = {"new.pkl", "old.session", "old.txt"}
+    assert survivors(reflex_purge) == expected
+    assert survivors(keepalive.purge_expired_files) == expected
+
+
+def test_a_purge_does_not_trigger_collections_proportional_to_the_files(
+    manager: StateManagerDisk,
+) -> None:
+    """m-25414576: a list with one path per session file triggered full collections,
+    which stop the whole app."""
+    keepalive.install()
+    for index in range(3000):
+        (manager.states_directory / f"{index:032x}.pkl").write_bytes(b"x")
+    manager._purge_expired_states()  # the once-a-minute pass is not what is counted
+    started: list[int] = []
+
+    def count(phase: str, info: dict[str, int]) -> None:
+        if phase == "start":
+            started.append(info["generation"])
+
+    thresholds = gc.get_threshold()
+    gc.collect()
+    gc.set_threshold(700, 10, 10)
+    gc.callbacks.append(count)
+    try:
+        manager._purge_expired_states()
+    finally:
+        gc.callbacks.remove(count)
+        gc.set_threshold(*thresholds)
+    assert len(started) <= 1, f"{len(started)} collections during one purge"
+
+
+def _expired_files(manager: StateManagerDisk, count: int) -> list[Path]:
+    old = time.time() - 2 * HOUR
+    paths = [manager.states_directory / f"{index}.pkl" for index in range(count)]
+    for path in paths:
+        path.write_bytes(b"x")
+        os.utime(path, (old, old))
+    return paths
+
+
+def test_a_file_that_vanishes_before_its_stat_does_not_abort_the_purge(
+    manager: StateManagerDisk,
+) -> None:
+    keepalive.install()
+    for index in range(3):  # listed, but `stat` finds nothing
+        (manager.states_directory / f"gone{index}.pkl").symlink_to("nowhere")
+    expired = _expired_files(manager, 5)
+
+    manager._purge_expired_states()
+
+    assert not any(path.exists() for path in expired)
+
+
+def test_a_file_that_vanishes_before_its_unlink_does_not_abort_the_purge(
+    manager: StateManagerDisk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keepalive.install()
+    expired = _expired_files(manager, 5)
+    unlink = os.unlink
+
+    def someone_else_first(path: str | Path) -> None:
+        unlink(path)  # a logout (`forget_tab`) got there first
+        unlink(path)
+
+    monkeypatch.setattr(os, "unlink", someone_else_first)
+
+    manager._purge_expired_states()
+
+    assert not any(path.exists() for path in expired)
 
 
 def threading_result(fn: Callable[[], int]) -> int:
