@@ -25,6 +25,13 @@ and the screens read:
   it) and `release_next_extend` lets it go when the previous part settles;
 - «Hay que rehacerla» (`extend_is_stale`): the part continued a file the previous part
   no longer shows. It is never made again by itself.
+
+m-25399878 (`QUALIFY_PARTS_EXTEND_VISIBLE_CUT`, `off`): a previous part trimmed at its end
+is sent only up to its last visible instant (`visible_cut`), so the continuation does not
+start past what the video shows. OFF until a paid test with and without a person, which needs
+Deivid's written permission: BytePlus admits faces only in its own UNEDITED outputs
+(`docs/byteplus-datos-de-clientes.md` §1.4), so a cut may be refused when a person shows, and
+`cut_window` drops the sound.
 """
 
 from __future__ import annotations
@@ -52,6 +59,12 @@ EXTEND_SWITCH = "QUALIFY_PARTS_EXTEND"
 #: `segment` (default, measured in EXT-001), `auto` or `whole`: what an `extend` task
 #: returns.
 EXTEND_OUTPUT_SWITCH = "QUALIFY_SEEDANCE_EXTEND_OUTPUT"
+#: m-25399878: `off` (default) or `on`: whether a previous part trimmed at its end is sent cut
+#: to what is visible instead of whole.
+EXTEND_CUT_SWITCH = "QUALIFY_PARTS_EXTEND_VISIBLE_CUT"
+#: How much of the previous file may run past the last visible instant and still be read as
+#: not trimmed (a 5 s output measures about 5.04 s): that file goes as it came.
+EXTEND_CUT_SLACK_S = 0.1
 
 SEGMENT = "segment"
 WHOLE = "whole"
@@ -194,6 +207,44 @@ def extend_available() -> bool:
     return False
 
 
+def extend_visible_cut_on() -> bool:
+    """Whether a trimmed previous part is sent cut (`QUALIFY_PARTS_EXTEND_VISIBLE_CUT`).
+    An unknown value is logged and read as off."""
+    value = os.environ.get(EXTEND_CUT_SWITCH, "off").strip().lower()
+    if value in ("", "off"):
+        return False
+    if value == "on":
+        return True
+    logger.error("%s must be off or on, not %r: read as off", EXTEND_CUT_SWITCH, value)
+    return False
+
+
+def visible_cut(params: Mapping[str, Any] | None, file_s: float) -> tuple[float, float] | None:
+    """m-25399878: the `(start_s, end_s)` of the previous part's file (`file_s` long) an
+    «extend» part sends when that part is trimmed at its end, or None to send it whole. What
+    is visible is what the join keeps (`part_join.part_span`). The window is whole seconds
+    (`cut_window`), at least `EXTEND_SOURCE_MIN_S`, ending at the last visible instant — or
+    as early as the minimum allows. Pure."""
+    import math  # noqa: PLC0415
+
+    # part_join imports this module
+    from qualify_api.creative.part_join import part_span  # noqa: PLC0415
+
+    start, visible_end = part_span(params)
+    if visible_end is None:
+        return None
+    end = max(visible_end, EXTEND_SOURCE_MIN_S)
+    if end >= file_s - EXTEND_CUT_SLACK_S:
+        return None
+    seconds = min(
+        math.ceil(visible_end - start - EXTEND_SOURCE_MIN_SLACK_S),
+        math.floor(end + EXTEND_SOURCE_MIN_SLACK_S),
+        int(EXTEND_SOURCE_MAX_S),
+    )
+    seconds = max(int(EXTEND_SOURCE_MIN_S), seconds)
+    return round(max(0.0, end - seconds), 4), round(end, 4)
+
+
 def extend_output(*, output_s: float | None, input_s: float | None, asked_s: float) -> ExtendOutput:
     """What an `extend` task returned: `segment` (only the new stretch) or `whole` (the
     input then the new stretch). `QUALIFY_SEEDANCE_EXTEND_OUTPUT` decides:
@@ -310,6 +361,8 @@ class PreviousPart:
     asset_id: UUID | None
     key: str
     made_at: float | None
+    #: m-25399878: its asset's params — what of the file the video shows (`visible_cut`)
+    params: Mapping[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -368,6 +421,7 @@ def pick_previous(
             asset_id=previous.asset_id,
             key=key,
             made_at=made,
+            params=previous.params,
         ),
     )
 
@@ -606,6 +660,8 @@ def release_followers_of_clip_parts(session: Session, clip_id: UUID) -> None:
 
 
 __all__ = [
+    "EXTEND_CUT_SLACK_S",
+    "EXTEND_CUT_SWITCH",
     "EXTEND_MANIFEST",
     "release_followers_of_clip_parts",
     "release_try_followers",
@@ -629,6 +685,7 @@ __all__ = [
     "SiblingPart",
     "continued_key",
     "extend_available",
+    "extend_visible_cut_on",
     "extend_is_stale",
     "extend_offset",
     "extend_output",
@@ -641,4 +698,5 @@ __all__ = [
     "release_next_extend",
     "release_next_try_extend",
     "source_key",
+    "visible_cut",
 ]

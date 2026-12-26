@@ -240,6 +240,16 @@ despliegue y corra una semana; se anotan aquí como SD25-003 (borrador y final d
   llegue al dueño.
 - `QUALIFY_PARTS_EXTEND` sigue en `off`; encenderlo (`draft`) es una decisión aparte.
 
+### Parte anterior recortada (m-25399878) — apagado, sin medir
+
+`QUALIFY_PARTS_EXTEND_VISIBLE_CUT` (`off` por omisión, `on`): si la parte anterior se ve
+recortada al final, se manda solo hasta lo último que se ve (`cut_window`, segundos
+enteros, mínimo 2 s) para que la continuación no salte. Sin recorte al final, el archivo va
+intacto; si no se puede cortar, también. Queda apagado hasta una prueba pagada **con y sin
+persona**, que necesita el permiso escrito de Deivid: BytePlus solo admite caras en sus
+propias salidas **sin editar** (`docs/byteplus-datos-de-clientes.md` §1.4), así que un corte
+puede ser rechazado cuando sale una persona, y `cut_window` quita el sonido.
+
 ## Prueba EF11-001 — cuadro preparado como «Image 1» en una parte «Nueva» con fotos (prompt de parte v6) — 2026-11-20/21 (m-25078702)
 
 - **Qué se mide:** EF-11 (m-25026585, PR #768) dejó detrás de
