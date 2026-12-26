@@ -18356,6 +18356,12 @@ class CreativeState(StyleGate, rx.State):
                         ended, says = await _landing_outcome(tenant_id, UUID(draft_id), vm)
                         async with self:  # he may be on the piece's page, or elsewhere
                             screen = self._landing_screen(draft_id)
+                            shown = self.draft
+                            # its page reads `draft`, which this poll does not write
+                            if screen == "detail" and not (
+                                shown and shown.viewing_previous_version
+                            ):
+                                self._apply_detail(vm)
                             above = screen == "detail" and self._shows_why_on_screen(draft_id)
                         for event in await self._avatar_landing(
                             draft_id, vm, screen, ended, says, detail_above=above
@@ -18431,7 +18437,16 @@ class CreativeState(StyleGate, rx.State):
             (self._polling_draft_id, self._draft_poll_process),
             (self._gen_polling_id, self._gen_poll_process),
         )
-        return any(clip_id == piece and process in ("", PROCESS) for piece, process in polls)
+        return any(clip_id == piece and process == PROCESS for piece, process in polls)
+
+    def _draft_poll_busy(self, clip_id: str) -> bool:
+        """`poll_draft`'s slot holds this piece, taken by this process: a slot saved
+        before a restart has no poll behind it."""
+        return self._polling_draft_id == clip_id and self._draft_poll_process == PROCESS
+
+    def _take_draft_poll(self, clip_id: str) -> None:
+        self._polling_draft_id = clip_id
+        self._draft_poll_process = PROCESS
 
     def _landing_screen(self, clip_id: str) -> str:
         """Where the owner is, for the words of a landing: the piece's page, its result
@@ -18498,9 +18513,9 @@ class CreativeState(StyleGate, rx.State):
         if self.poll_timed_out:
             self.poll_timed_out = False
             self.detail_error = ""
-        if self._polling_draft_id == clip_id:
+        if self._draft_poll_busy(clip_id):
             return None  # still polling
-        self._polling_draft_id = clip_id
+        self._take_draft_poll(clip_id)
         return CreativeState.poll_draft
 
     def _price_edit_snapshot(self) -> dict[str, str]:
@@ -20927,9 +20942,9 @@ class CreativeState(StyleGate, rx.State):
                 self.detail_error = _DRAFT_GONE
                 return
             self._apply_detail(vm)
-            should_poll = vm.is_drafting and self._polling_draft_id != str(draft_id)
+            should_poll = vm.is_drafting and not self._draft_poll_busy(str(draft_id))
             if should_poll:
-                self._polling_draft_id = str(draft_id)
+                self._take_draft_poll(str(draft_id))
             # m-24820142: a final still being made when the piece is opened
             final_poll = self._starts_final_poll(vm)
             # m-25112921: a Clip seen being made that this read finds done (the parts'
@@ -21721,9 +21736,9 @@ class CreativeState(StyleGate, rx.State):
             return
         async with self:
             self._apply_detail(vm)
-            should_poll = vm.is_drafting and self._polling_draft_id != vm.draft_id
+            should_poll = vm.is_drafting and not self._draft_poll_busy(vm.draft_id)
             if should_poll:
-                self._polling_draft_id = vm.draft_id
+                self._take_draft_poll(vm.draft_id)
         yield PendingState.refresh_now
         if should_poll:
             yield CreativeState.poll_draft
@@ -21974,9 +21989,9 @@ class CreativeState(StyleGate, rx.State):
             return
         async with self:
             self._apply_detail(vm)
-            should_poll = vm.is_drafting and self._polling_draft_id != vm.draft_id
+            should_poll = vm.is_drafting and not self._draft_poll_busy(vm.draft_id)
             if should_poll:
-                self._polling_draft_id = vm.draft_id
+                self._take_draft_poll(vm.draft_id)
         if regenerate:
             await self._load_regen_creations(tenant_id, brand_id, draft_uuid)
         yield PendingState.refresh_now  # m-24842963: discarded or regenerated, recount

@@ -214,6 +214,8 @@ class _Piece:
     revision: int = 1
     failure_detail: str = ""
     can_finish_gallery: bool = False
+    viewing_previous_version: bool = False
+    failure: str = "se explica en la ficha"
     queue: Any = None
 
     def __post_init__(self) -> None:
@@ -435,6 +437,7 @@ async def test_a_live_poll_of_the_piece_speaks_instead(
 ) -> None:
     state, waits = _announcer(monkeypatch, _landed_piece(), path="/drafts")
     setattr(state, slot, _CLIP)
+    state._draft_poll_process = state._gen_poll_process = creative_module.PROCESS
     assert await _announce(state) == [] and waits._said == []
 
 
@@ -897,9 +900,16 @@ async def test_the_create_poll_words_the_screen_the_owner_is_on(
         return []
 
     monkeypatch.setattr(CreativeState, "_sync_catalog_price", no_price)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: setattr(self, "draft", v))
+    # the page's own words: it is shown the piece this poll read
+    monkeypatch.setattr(
+        CreativeState,
+        "_shows_why_on_screen",
+        lambda self, clip: self.draft is not None and self.draft.is_failed,
+    )
     events = [e async for e in CreativeState.poll_generator.fn(_Proxy(state))]  # type: ignore[arg-type]
     said = _said([e for e in events if "toast" in str(e).lower()])
-    assert (vm.LANDED_FAILED if failed else vm.LANDED_READY_HERE) in said
+    assert (vm.LANDED_FAILED_HERE if failed else vm.LANDED_READY_HERE) in said
     assert creative_module._GEN_READY_TOAST not in said
 
 
@@ -1053,3 +1063,97 @@ async def test_the_create_box_is_on_screen_only_on_the_result(
 ) -> None:
     _screen(monkeypatch, path="/create").generator_view = view
     assert await ClipWaitState()._in_view(_CLIP, [_CLIP]) == ([_CLIP] if seen else [])
+
+
+# -- the short review ----------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(("process", "starts"), [("gone", True), (None, False)])
+def test_a_wake_restarts_the_poll_only_over_a_dead_one(
+    monkeypatch: pytest.MonkeyPatch, process: str | None, starts: bool
+) -> None:
+    monkeypatch.setattr(
+        CreativeState,
+        "router",
+        SimpleNamespace(url=SimpleNamespace(path=f"/drafts/{_CLIP}")),
+        raising=False,
+    )
+    state = CreativeState()
+    state.draft = _Piece()  # type: ignore[assignment]
+    state._polling_draft_id = _CLIP
+    state._draft_poll_process = process or creative_module.PROCESS
+    assert (CreativeState.wake_clip_poll.fn(state, _CLIP) is not None) is starts
+    assert state._draft_poll_process == creative_module.PROCESS
+
+
+@pytest.mark.parametrize(("process", "starts"), [("gone", True), (None, False)])
+async def test_opening_the_piece_restarts_the_poll_only_over_a_dead_one(
+    monkeypatch: pytest.MonkeyPatch, process: str | None, starts: bool
+) -> None:
+    state, _ = _announcer(monkeypatch, _Piece(), path=f"/drafts/{_CLIP}")
+
+    async def context(self: object) -> tuple[str, str, str]:
+        return "", "", ""
+
+    async def nothing(self: object, *a: object) -> None:
+        return None
+
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: UUID(_CLIP))
+    monkeypatch.setattr(CreativeState, "_edit_login_context", context)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: None)
+    monkeypatch.setattr(CreativeState, "_starts_final_poll", lambda self, v: False)
+    for name in ("_load_regen_creations", "_load_approval_videos", "_load_recreate_note"):
+        monkeypatch.setattr(CreativeState, name, nothing)
+    piece = _Piece()
+    piece.video_draft = SimpleNamespace(expired=False)  # type: ignore[attr-defined]
+    monkeypatch.setattr(creative_module, "draft_detail", lambda *a: piece)
+    state._polling_draft_id = _CLIP
+    state._draft_poll_process = process or creative_module.PROCESS
+    events = [str(e) async for e in CreativeState.load_draft.fn(_Proxy(state))]  # type: ignore[arg-type]
+    assert any("poll_draft" in e for e in events) is starts
+
+
+@pytest.mark.parametrize(
+    ("path", "before", "after", "asks"),
+    [
+        (f"/drafts/{_CLIP}", "waiting_blocks", "assembling", True),
+        (f"/drafts/{_CLIP}", "block_failed", "assembling", True),
+        (f"/drafts/{_CLIP}", "waiting_blocks", "block_failed", False),
+        (f"/drafts/{_CLIP}", "assembling", "assembling", False),
+        ("/create", "waiting_blocks", "assembling", False),
+    ],
+)
+async def test_the_parts_list_is_read_again_as_the_avatar_is_made(
+    monkeypatch: pytest.MonkeyPatch, path: str, before: str, after: str, asks: bool
+) -> None:
+    _screen(monkeypatch, path=path)
+    _reads(monkeypatch, after)
+    monkeypatch.setattr(wait_module, "POLL_MAX_SECONDS", -1)
+    state = ClipWaitState()
+    state._states = {_CLIP: before}
+    proxy = _Proxy(state)
+    events = [str(e) async for e in ClipWaitState.watch_clip.fn(proxy, _CLIP)]  # type: ignore[arg-type]
+    assert any("ClipPartsWaitState.resume" in e for e in events) is asks
+
+
+async def test_no_focus_is_kept_for_a_clip_no_longer_on_screen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _screen(monkeypatch, path="/create")
+    monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
+    block = str(uuid4())
+    state = ClipWaitState()
+    state._target = _CLIP
+    state.blocks = [_failed_row(_CLIP, block)]
+
+    def act(*a: object) -> None:
+        monkeypatch.setattr(ClipWaitState, "_path", lambda self: "/brand")
+
+    monkeypatch.setattr(wait_module, "retry_clip_avatar", act)
+    [e async for e in ClipWaitState.retry.fn(_Proxy(state), _CLIP, block)]  # type: ignore[arg-type]
+    assert state._focus_after == ""
+
+
+def test_the_focus_never_takes_what_the_owner_holds() -> None:
+    script = str(wait_module._focus_state(_CLIP))
+    assert "!held || held === document.body" in script and "had" not in script

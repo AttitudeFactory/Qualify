@@ -13,6 +13,7 @@ import reflex as rx
 
 from . import clip_avatar_vm as vm
 from .clip_wait_state import (
+    AVATAR_WAITING,
     REMOVE_ID_PREFIX,
     REMOVE_NOTE_ID_PREFIX,
     RETRY_ID_PREFIX,
@@ -179,10 +180,6 @@ def clip_wait_box(post_id: Any) -> rx.Component:
 def avatar_needs_owner(clip_id: Any) -> Any:
     """An avatar failed: the Clip waits for its owner."""
     return S.cards.contains(clip_id) & (S.cards[clip_id]["state"] == "block_failed")  # type: ignore[attr-defined]
-
-
-#: The states of a Clip that waits for its avatars.
-AVATAR_WAITING = ("waiting_blocks", "block_failed")
 
 
 def avatar_waiting(clip_id: Any) -> Any:

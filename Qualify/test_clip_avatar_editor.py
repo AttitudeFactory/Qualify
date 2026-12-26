@@ -569,9 +569,10 @@ async def test_a_failure_that_arrives_writes_the_notice_and_toasts_it(
     state._states = {clip: "waiting_blocks"}
     state.cards = {clip: vm.wait_card(_wait("waiting_blocks"))}
     events = [e async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
-    # the toast is the one that says it (a polite live region): never twice
-    assert vm.LANDED_BLOCK_FAILED_HERE not in state.announcement and state.announcement == ""
-    assert "toast" in str(events[0]).lower()
+    # the toast is the one that says it (a polite live region): never twice. No block
+    # came with the read, so there is no button to name
+    words = json.dumps(vm.LANDED_BLOCK_FAILED)[1:-1].replace("\\", "\\\\")
+    assert words in str(events[0]) and state.announcement == ""
     assert len(events) == 2  # the warning toast and the browser's notification, no reload
 
 

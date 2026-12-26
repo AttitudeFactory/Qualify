@@ -75,6 +75,8 @@ RETRY_ID_PREFIX = "q-retry-"
 STATE_ID_PREFIX = "q-clip-wait-state-"
 #: `clip_parts_wait_state.STATUS_ID` (that module reads this screen's state: no import).
 PARTS_STATUS_ID = "q-clip-parts-status"
+#: The states of a Clip that waits for its avatars.
+AVATAR_WAITING = ("waiting_blocks", "block_failed")
 RETRY_NOTE_ID_PREFIX = "q-retry-note-"
 REMOVE_NOTE_ID_PREFIX = "q-remove-note-"
 REMOVE_ID_PREFIX = "q-remove-"
@@ -308,12 +310,14 @@ class ClipWaitState(rx.State):
             box_offers = False
             wake = False
             focus = ""
+            avatar_done = False
             async with self:
                 if self._token != token:
                     return
                 if target and not (await self._watched(target))[1]:
                     return  # the screen moved on while it was read
                 if read is not None:
+                    before = self._states.get(target, "")
                     for clip in self._show(read):
                         state = self._states.get(clip, "")
                         done.append(state)
@@ -322,6 +326,11 @@ class ClipWaitState(rx.State):
                         elif not target:  # one Clip's screen: the wake below says it
                             arrived.append(clip)
                     wake = bool(target) and self._state_of(target) in ("ready", "failed")
+                    avatar_done = (
+                        before in AVATAR_WAITING
+                        and self._state_of(target) not in AVATAR_WAITING
+                        and self._path() == f"/drafts/{target}"
+                    )
                 polling = self._polling()
                 if failed_avatar:
                     box_offers = self._offers_buttons(await self._in_view(target, failed_avatar))
@@ -331,6 +340,11 @@ class ClipWaitState(rx.State):
                 # the toast is itself a polite live region: said once, not twice
                 for event in _block_failed_events(_block_failed_text(box_offers)):
                     yield event
+            if avatar_done:
+                from .clip_parts_wait_state import ClipPartsWaitState  # noqa: PLC0415
+
+                # a mixed Clip's parts list must not go on saying an avatar is missing
+                yield ClipPartsWaitState.resume
             if wake or arrived:
                 from .creative_state import CreativeState  # noqa: PLC0415
 
@@ -450,7 +464,8 @@ class ClipWaitState(rx.State):
                 self.day_left = max(self.day_left - 1, 0) if self.day_left > 0 else self.day_left
         async with self:
             target = self._target  # the screen may have changed meanwhile
-            self._focus_after, self._focus_old = clip_id, self._token
+            if await self._in_view(target, [clip_id]):  # still on screen
+                self._focus_after, self._focus_old = clip_id, self._token
             on_detail = bool(target) and self._path() == f"/drafts/{target}"
         yield _again(target)
         if on_detail:
@@ -490,14 +505,16 @@ def _focus_state(clip_id: str) -> Any:
 
 
 def _focus(*ids: str) -> Any:
-    """Focus the first of `ids` on screen; if what holds the focus leaves, the next one."""
+    """Focus the first of `ids` on screen once nothing holds the focus (the tapped button
+    left); what the owner focused meanwhile keeps it."""
     return rx.call_script(
-        "(function () { var frames = 0, had = false; (function go() {"
-        " if (!had || document.activeElement === document.body) {"
+        "(function () { var frames = 0; (function go() {"
+        " var held = document.activeElement;"
+        " if (!held || held === document.body) {"
         f" var ids = {json.dumps(ids)};"
         " for (var i = 0; i < ids.length; i++) {"
         " var el = document.getElementById(ids[i]);"
-        " if (el) { el.focus(); had = true; break; } } }"
+        " if (el) { el.focus(); break; } } }"
         " if (frames++ < 300) requestAnimationFrame(go); })(); })()"
     )
 
