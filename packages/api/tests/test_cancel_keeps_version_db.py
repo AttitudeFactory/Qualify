@@ -284,21 +284,28 @@ def test_the_worker_claiming_first_refuses_the_cancel(monkeypatch: pytest.Monkey
             text("UPDATE creative_jobs SET not_before = now() - interval '1 minute' WHERE id=:j"),
             {"j": job},
         )
+    at = datetime.now(UTC) + timedelta(minutes=1)
     with creative_worker_session() as session:
-        assert q.claim_job(
+        claim = q.claim_job(
             session,
             job_id=job,
             vendor_model=pool,
             size=1000,
             worker_id="first",
             lease=timedelta(minutes=5),
-            now=datetime.now(UTC) + timedelta(minutes=1),
+            now=at,
         )
+        assert claim is not None
     before = _state(tenant, draft)
     assert not _status(tenant, draft).can_cancel
     with pytest.raises(QueueCancellationUnavailable):
         cancel_queued(tenant_id=tenant, draft_id=draft)
     assert _state(tenant, draft) == before
+    # ended: an expired lease here would be recovered by the queue's own tests
+    with tenant_session(tenant) as session:
+        q.settle_job(session, job_id=job, claim_token=claim.claim_token, status=q.FAILED, now=at)
+    with creative_worker_session() as session:
+        q.release_slot(session, job_id=job, now=at)
 
 
 def test_two_tabs_give_it_back_once(monkeypatch: pytest.MonkeyPatch) -> None:
