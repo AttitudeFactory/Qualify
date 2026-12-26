@@ -13,8 +13,9 @@ What one change does, in order (plan §6.2):
 2. Resolve `metadata.phone_number_id` → `(tenant_id, connection_id, phone_row_id)` through
    `whatsapp/resolve.py`. `ORPHAN` → settled `orphan`, **nothing written**: a number nobody
    connected can never become a row of any tenant.
-3. For each inbound message: upsert the thread (`channel = 'whatsapp'`,
-   `external_thread_id = wa_id`), insert the message by `wamid`. A duplicate insert (a
+3. For each inbound message: settle the sender's one identity (below), upsert the thread
+   (`channel = 'whatsapp'`, `external_thread_id = wa_id`), insert the message by `wamid`. A
+   duplicate insert (a
    replayed delivery, a reclaimed change) **skips the menu step** — the reply committed
    with the message the first time (m-25017846, below). Otherwise, if the thread is
    not paused and `menu_loader` returns a published menu, run `menus.engine.step` and
@@ -25,6 +26,13 @@ What one change does, in order (plan §6.2):
    WA-08). A `wamid` with no row, or a status older than the stored one, is logged at
    debug and ignored — it is not an error of this change.
 5. `processed`.
+
+**A customer without a number (m-25418365).** Meta may send a business-scoped user id
+(BSUID) instead of the phone, and the same customer may arrive either way.
+`repo.resolve_identity` runs first in EVERY transaction of a message and the message goes
+on with `from_` set to that one identity, so everything below (author, replies, opt-out,
+tokens) sees the chat's `external_thread_id`. A message with no sender at all (the
+`system` notice of a changed user id) is logged and skipped.
 
 **Marketing hooks (WA-19/20), both optional and wired in production.** Between 3's insert
 and the menu step, a text that is exactly `STOP`/`BAJA`/`CANCELAR`
@@ -1463,18 +1471,30 @@ def whatsapp_messages_handler(
         )
 
     def _inbound(ctx: _ChangeContext, value: WAMessagesValue, event: ClaimedEvent) -> None:
-        names = {
-            c.wa_id: c.profile.name
-            for c in value.contacts
-            if c.profile is not None and c.profile.name
-        }
+        names: dict[str, str] = {}
+        for c in value.contacts:
+            profile = c.profile
+            if profile is None:
+                continue
+            username = (profile.username or "").lstrip("@")
+            label = profile.name or (f"@{username}" if username else "")
+            if label:
+                names.update({key: label for key in (c.wa_id, c.user_id) if key})
         last_attempt = event.attempts >= MAX_ATTEMPTS
         for message in value.messages:
+            if not message.from_:
+                logger.warning(
+                    "whatsapp webhook: tenant=%s wamid=%s message_type=%s has no sender — skipped",
+                    ctx.tenant_id,
+                    message.id,
+                    message.type,
+                )
+                continue
             # m-25017846: one transaction per message — the message, the conversation's
             # lock, the menu state and its reply rows commit together or not at all.
             try:
                 with repo.transaction() as tx:
-                    thread_id = _one_message(tx, ctx, message, names)
+                    thread_id = _one_message(tx, ctx, _identified(tx, ctx, message), names)
             except Exception as exc:
                 if not last_attempt:
                     raise  # rolled back; the change is retried with backoff
@@ -1491,7 +1511,7 @@ def whatsapp_messages_handler(
                     type(exc).__name__,
                 )
                 with repo.transaction() as tx:
-                    thread_id = _store_for_a_person(tx, ctx, message, names)
+                    thread_id = _store_for_a_person(tx, ctx, _identified(tx, ctx, message), names)
             if attribute_ad is not None:
                 # After the commit: the attribution reads the message through another
                 # door (it must be visible) and is idempotent on a replay.
@@ -1504,8 +1524,19 @@ def whatsapp_messages_handler(
                     thread_id=thread_id,
                     external_message_id=message.id,
                     channel="whatsapp",
-                    referral=raw_whatsapp_referral(event, message.id, message.from_),
+                    referral=raw_whatsapp_referral(event, message.id),
                 )
+
+    def _identified(
+        tx: WhatsAppInboxRepository, ctx: _ChangeContext, message: WAMessage
+    ) -> WAMessage:
+        """m-25418365: the message with `from_` set to its chat's identity."""
+        identity = tx.resolve_identity(
+            connection_id=ctx.connection_id,
+            sender=message.from_,
+            user_id=message.from_user_id,
+        )
+        return message.model_copy(update={"from_": identity})
 
     def _one_message(
         tx: WhatsAppInboxRepository,
@@ -1628,6 +1659,7 @@ def whatsapp_messages_handler(
             connection_id=ctx.connection_id,
             wa_id=message.from_,
             inbound_at=posted_at or clock(),
+            user_id=message.from_user_id,
         )
         # Held until the commit: a second message of this conversation, handled by
         # another worker, waits here and then steps on the state this one saved.
@@ -1638,7 +1670,7 @@ def whatsapp_messages_handler(
             connection_id=ctx.connection_id,
             external_message_id=message.id,
             author_external_id=message.from_,
-            author_username=names.get(message.from_),
+            author_username=names.get(message.from_) or names.get(message.from_user_id or ""),
             text=text,
             posted_at=posted_at,
             shape_version=SHAPE_VERSION,

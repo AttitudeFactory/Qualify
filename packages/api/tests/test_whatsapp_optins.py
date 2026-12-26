@@ -21,6 +21,7 @@ from qualify_api.whatsapp.optins import (
     is_stop_keyword,
     phone_from_wa_id,
 )
+from qualify_api.whatsapp.outbox import recipient_e164
 from qualify_api.whatsapp.repository import MemoryWhatsAppInboxRepository
 from qualify_api.whatsapp.resolve import PhoneResolution, PhoneResolutionOutcome
 
@@ -253,3 +254,32 @@ async def test_without_the_sink_stop_is_just_a_message(repo) -> None:
     )
     await handle(_text_event("STOP"))
     assert inbox.outbox != []
+
+
+async def test_stop_without_a_number_revokes_the_phone_the_chat_knows(service, repo) -> None:
+    """m-25418365."""
+    user_id = "CO.13491208655302741918"
+    _record(service, captured_at=NOW - timedelta(days=1))
+    inbox = MemoryWhatsAppInboxRepository()
+    handle = whatsapp_messages_handler(
+        resolve=_resolver, repo=inbox, clock=lambda: NOW, opt_outs=repo
+    )
+    first = _text_event("hola", wamid="wamid.HOLA")
+    first.value["messages"][0]["from_user_id"] = user_id
+    await handle(first)
+    stop = _text_event("BAJA")
+    del stop.value["messages"][0]["from"]
+    stop.value["messages"][0]["from_user_id"] = user_id
+
+    await handle(stop)
+
+    row = repo.get(tenant_id=TENANT, phone_e164=PHONE)
+    assert row is not None and row.revoked_at == NOW
+
+
+def test_a_business_user_id_is_never_a_phone() -> None:
+    """m-25418365: its digits alone would look like one."""
+    user_id = "CO.573001234567"
+    with pytest.raises(ValueError):
+        phone_from_wa_id(user_id)
+    assert recipient_e164(user_id) == user_id

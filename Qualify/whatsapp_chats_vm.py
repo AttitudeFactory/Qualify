@@ -41,6 +41,7 @@ from qualify_api.creative.food import (  # noqa: F401 - the screens read them he
     is_food_business,
 )
 from qualify_api.creative.food import fold_text as _fold
+from qualify_shared.social.wa_shapes import is_business_user_id
 
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
@@ -364,9 +365,15 @@ def initials(name: str) -> str:
     return (words[0][0] + words[-1][0]).upper()
 
 
+NUMBER_HIDDEN = "Número no visible"
+
+
 def phone_label(wa_id: str) -> str:
-    """`573001234567` → `+573001234567` (the wa_id is E.164 without the `+`)."""
+    """`573001234567` → `+573001234567` (the wa_id is E.164 without the `+`). A customer
+    Meta sends without a number has a BSUID, which the business never sees."""
     digits = wa_id.strip()
+    if is_business_user_id(digits):
+        return NUMBER_HIDDEN
     return digits if digits.startswith("+") or not digits.isdigit() else f"+{digits}"
 
 

@@ -335,3 +335,37 @@ def test_enqueue_outbox_inserts_a_pending_automation_row(seeded) -> None:
             kind="broadcast",
             payload=payload,
         )
+
+
+# --- a customer without a number (m-25418365, 0217) ----------------------------------------
+
+
+@pytest.mark.parametrize("phone_first", [True, False])
+def test_with_and_without_a_number_is_one_thread(seeded, phone_first: bool) -> None:
+    repo = PostgresWhatsAppInboxRepository()
+    connection_id = seeded["connection"]
+    wa_id = f"58424{uuid4().int % 10_000_000:07d}"
+    user_id = f"VE.{uuid4().int}"
+
+    def _receive(sender: str) -> UUID:
+        with repo.transaction() as tx:
+            identity = tx.resolve_identity(
+                connection_id=connection_id, sender=sender, user_id=user_id
+            )
+            return tx.upsert_thread(
+                tenant_id=TENANT,
+                connection_id=connection_id,
+                wa_id=identity,
+                inbound_at=T0,
+                user_id=user_id,
+            ).thread_id
+
+    order = (wa_id, user_id) if phone_first else (user_id, wa_id)
+    first, second = [_receive(sender) for sender in order]
+
+    assert first == second
+    assert _receive(user_id) == first
+    with tenant_session(TENANT) as session:
+        thread = session.get(Thread, first)
+        assert thread is not None
+        assert (thread.external_thread_id, thread.counterpart_user_id) == (wa_id, user_id)

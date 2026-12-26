@@ -6,7 +6,7 @@ the role, and this module uses exactly that set and nothing more:
 
 | table | used as |
 |---|---|
-| `threads` | SELECT/INSERT/UPDATE — `upsert_thread` |
+| `threads` | SELECT/INSERT/UPDATE — `resolve_identity`, `upsert_thread` |
 | `messages` | SELECT/INSERT/UPDATE — `insert_inbound_message` (+ 0061 media), `apply_status` |
 | `whatsapp_thread_state` | SELECT/INSERT/UPDATE — `get_thread_state`, `save_thread_state` |
 | `whatsapp_outbox` | INSERT only — `enqueue_outbox` (id minted in Python, no `RETURNING`) |
@@ -20,7 +20,8 @@ role gets.
 
 - `uq_thread_natural_key (connection_id, channel, external_thread_id)` — one thread per
   `(number, wa_id)`; a replay only moves `last_inbound_at`/`last_message_at` forward
-  (`GREATEST`) and reopens a closed thread.
+  (`GREATEST`) and reopens a closed thread. A customer Meta sends without a number
+  (BSUID) is mapped to one identity by `resolve_identity` before the upsert.
 - `uq_message_external_id (connection_id, external_message_id)` — one row per `wamid`;
   `insert_inbound_message` returns `False` on the duplicate so the handler can skip the
   menu step for a message it already answered.
@@ -115,8 +116,26 @@ class WhatsAppInboxRepository(Protocol):
         meaningful inside `transaction()`."""
         ...
 
+    def resolve_identity(self, *, connection_id: UUID, sender: str, user_id: str | None) -> str:
+        """m-25418365: the `external_thread_id` of the chat this sender writes to.
+        `sender` is a phone or, when Meta omitted it, the BSUID `user_id`. With a
+        `user_id`, concurrent messages of that customer are serialized until the
+        transaction ends; call it inside `transaction()`, before `upsert_thread`.
+
+        - a phone: a chat known only by the BSUID takes the phone, unless the phone
+          already has its own chat (that one wins);
+        - only a BSUID: the chat that remembers it (one with a phone first), else the
+          BSUID itself."""
+        ...
+
     def upsert_thread(
-        self, *, tenant_id: UUID, connection_id: UUID, wa_id: str, inbound_at: datetime
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        wa_id: str,
+        inbound_at: datetime,
+        user_id: str | None = None,
     ) -> ThreadUpsert: ...
 
     def is_first_inbound(self, *, thread_id: UUID, external_message_id: str) -> bool:
@@ -256,13 +275,42 @@ def _check_kind(kind: str) -> None:
 _UPSERT_THREAD = text(
     """
     INSERT INTO threads (id, tenant_id, connection_id, channel, external_thread_id, status,
-                         last_message_at, last_inbound_at)
-    VALUES (:id, :tenant_id, :connection_id, :channel, :wa_id, :open, :at, :at)
+                         last_message_at, last_inbound_at, counterpart_user_id)
+    VALUES (:id, :tenant_id, :connection_id, :channel, :wa_id, :open, :at, :at, :user_id)
     ON CONFLICT (connection_id, channel, external_thread_id) DO UPDATE
        SET status = :open,
+           counterpart_user_id = COALESCE(EXCLUDED.counterpart_user_id,
+                                          threads.counterpart_user_id),
            last_inbound_at = GREATEST(threads.last_inbound_at, EXCLUDED.last_inbound_at),
            last_message_at = GREATEST(threads.last_message_at, EXCLUDED.last_message_at)
     RETURNING id, (xmax = 0) AS created
+    """
+)
+
+# m-25418365: identity of a customer Meta may send with or without a number.
+_LOCK_USER = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
+
+# shortcut: a customer who already has both a phone chat and a BSUID chat keeps the two
+# (no merge); merge them if owners report the duplicate.
+_RENAME_TO_PHONE = text(
+    """
+    UPDATE threads SET external_thread_id = :phone
+     WHERE connection_id = :connection_id AND channel = :channel
+       AND external_thread_id = :user_id
+       AND NOT EXISTS (
+           SELECT 1 FROM threads
+            WHERE connection_id = :connection_id AND channel = :channel
+              AND external_thread_id = :phone)
+    """
+)
+
+_THREAD_OF_USER = text(
+    r"""
+    SELECT external_thread_id FROM threads
+     WHERE connection_id = :connection_id AND channel = :channel
+       AND counterpart_user_id = :user_id
+     ORDER BY (external_thread_id ~ '^\d+$') DESC, last_inbound_at DESC NULLS LAST
+     LIMIT 1
     """
 )
 
@@ -472,8 +520,25 @@ class PostgresWhatsAppInboxRepository:
         with self._session() as session:
             session.execute(_LOCK_THREAD, {"thread_id": thread_id}).one()
 
+    def resolve_identity(self, *, connection_id: UUID, sender: str, user_id: str | None) -> str:
+        if not user_id:
+            return sender
+        params = {"connection_id": connection_id, "channel": CHANNEL_WHATSAPP, "user_id": user_id}
+        with self._session() as session:
+            session.execute(_LOCK_USER, {"key": f"wa-user:{connection_id}:{user_id}"})
+            if sender != user_id:
+                session.execute(_RENAME_TO_PHONE, {**params, "phone": sender})
+                return sender
+            return session.execute(_THREAD_OF_USER, params).scalar() or sender
+
     def upsert_thread(
-        self, *, tenant_id: UUID, connection_id: UUID, wa_id: str, inbound_at: datetime
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        wa_id: str,
+        inbound_at: datetime,
+        user_id: str | None = None,
     ) -> ThreadUpsert:
         with self._session() as session:
             row = session.execute(
@@ -486,6 +551,7 @@ class PostgresWhatsAppInboxRepository:
                     "wa_id": wa_id,
                     "open": THREAD_OPEN,
                     "at": inbound_at,
+                    "user_id": user_id,
                 },
             ).one()
         return ThreadUpsert(thread_id=row.id, created=bool(row.created))
@@ -740,8 +806,34 @@ class MemoryWhatsAppInboxRepository:
     def lock_thread(self, thread_id: UUID) -> None:
         self.locked_threads.append(thread_id)
 
+    def resolve_identity(self, *, connection_id: UUID, sender: str, user_id: str | None) -> str:
+        if not user_id:
+            return sender
+        if sender != user_id:
+            old = (connection_id, CHANNEL_WHATSAPP, user_id)
+            new = (connection_id, CHANNEL_WHATSAPP, sender)
+            if old in self.threads and new not in self.threads:
+                self.threads[new] = self.threads.pop(old)
+                self.threads[new]["external_thread_id"] = sender
+            return sender
+        rows = [
+            r
+            for r in self.threads.values()
+            if r["connection_id"] == connection_id and r.get("counterpart_user_id") == user_id
+        ]
+        if not rows:
+            return sender
+        best = max(rows, key=lambda r: (r["external_thread_id"].isdigit(), r["last_inbound_at"]))
+        return best["external_thread_id"]
+
     def upsert_thread(
-        self, *, tenant_id: UUID, connection_id: UUID, wa_id: str, inbound_at: datetime
+        self,
+        *,
+        tenant_id: UUID,
+        connection_id: UUID,
+        wa_id: str,
+        inbound_at: datetime,
+        user_id: str | None = None,
     ) -> ThreadUpsert:
         key = (connection_id, CHANNEL_WHATSAPP, wa_id)
         row = self.threads.get(key)
@@ -755,10 +847,12 @@ class MemoryWhatsAppInboxRepository:
                 "status": THREAD_OPEN,
                 "last_message_at": inbound_at,
                 "last_inbound_at": inbound_at,
+                "counterpart_user_id": user_id,
             }
             self.threads[key] = row
             return ThreadUpsert(thread_id=row["id"], created=True)
         row["status"] = THREAD_OPEN
+        row["counterpart_user_id"] = user_id or row.get("counterpart_user_id")
         row["last_inbound_at"] = _later(row["last_inbound_at"], inbound_at)
         row["last_message_at"] = _later(row["last_message_at"], inbound_at)
         return ThreadUpsert(thread_id=row["id"], created=False)
