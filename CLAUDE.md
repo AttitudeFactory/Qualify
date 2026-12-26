@@ -65,7 +65,7 @@ module by module, the signed decisions and the house rules.
 | `qualify-copy-es` | Any text a client reads |
 | `qualify-reflex` | Editing `Qualify/`, `assets/` or `rxconfig.py`; any Reflex question |
 | `qualify-ux` | Designing or reviewing a screen or flow: benefits not features, atomic steps, mobile |
-| `impeccable` (third-party) | Visual critique, audit or polish of a screen (`/impeccable critique …`), always on the running app's URL: its detector reads no `.py`, so a clean result there means nothing. `docs/design-system.md`, `qualify-ux` and `qualify-copy-es` win over it. No `init`, `live`, `generate` or `hooks on`; no PRODUCT.md/DESIGN.md |
+| `impeccable` (third-party) | Visual critique, audit or polish of a screen (`/impeccable critique …`), always on the running app's URL: its detector barely checks `.py`, so a clean result there means nothing. `docs/design-system.md`, `qualify-ux` and `qualify-copy-es` win over it. No `init`, `live`, `generate` or `hooks on`; no PRODUCT.md/DESIGN.md |
 | `qualify-measure` | Changing a prompt/model/vendor, building an eval, documenting a model test |
 | `qualify-prod-ops` | Production, deploys, secrets, outages |
 | `qualify-lark-admin` | Meegle work items and space config, Lark admin — via MCP, `meegle`/`lark-cli` or Chrome |
