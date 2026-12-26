@@ -340,6 +340,27 @@ def test_attribution_is_message_scoped_idempotent_tenant_scoped_and_counts_threa
     )
 
 
+def test_a_renamed_chat_still_attributes_the_message_sent_without_a_number(messaging_world):
+    """m-25418365."""
+    w = messaging_world
+    _promotion(w, "whatsapp")
+    user_id, phone = "CO.13491208655302741918", "573001234567"
+    event = _record(w, "whatsapp", sender=user_id)
+    kwargs = _message(w, "whatsapp", sender=user_id)
+    with tenant_session(w["tenant"]) as s:
+        s.execute(
+            text(
+                "UPDATE threads SET external_thread_id=:phone, counterpart_user_id=:user "
+                "WHERE id=:id"
+            ),
+            {"phone": phone, "user": user_id, "id": kwargs["thread_id"]},
+        )
+    assert attribute_inbound_message(event=event, **kwargs)
+    assert not attribute_inbound_message(event=event, **kwargs)
+    with tenant_session(w["tenant"]) as s:
+        assert s.execute(text("SELECT count(*) FROM ad_message_attributions")).scalar_one() == 1
+
+
 @pytest.mark.parametrize("channel", ["whatsapp", "dm"])
 def test_legacy_promotion_never_gains_a_destination_from_current_brand(messaging_world, channel):
     w = messaging_world

@@ -116,6 +116,11 @@ class WhatsAppInboxRepository(Protocol):
         meaningful inside `transaction()`."""
         ...
 
+    def link_user_id(self, *, connection_id: UUID, phone: str, user_id: str) -> None:
+        """m-25418365: a delivery receipt carried both ids: note the BSUID on the chat of
+        `phone`, if there is one. Never creates a chat."""
+        ...
+
     def resolve_identity(self, *, connection_id: UUID, sender: str, user_id: str | None) -> str:
         """m-25418365: the `external_thread_id` of the chat this sender writes to.
         `sender` is a phone or, when Meta omitted it, the BSUID `user_id`. With a
@@ -292,6 +297,12 @@ _LOCK_USER = text("SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))")
 
 # shortcut: a customer who already has both a phone chat and a BSUID chat keeps the two
 # (no merge); merge them if owners report the duplicate.
+_LINK_USER = text(
+    "UPDATE threads SET counterpart_user_id = :user_id "
+    "WHERE connection_id = :connection_id AND channel = :channel "
+    "AND external_thread_id = :phone AND counterpart_user_id IS DISTINCT FROM :user_id"
+)
+
 _RENAME_TO_PHONE = text(
     """
     UPDATE threads SET external_thread_id = :phone
@@ -519,6 +530,18 @@ class PostgresWhatsAppInboxRepository:
     def lock_thread(self, thread_id: UUID) -> None:
         with self._session() as session:
             session.execute(_LOCK_THREAD, {"thread_id": thread_id}).one()
+
+    def link_user_id(self, *, connection_id: UUID, phone: str, user_id: str) -> None:
+        with self._session() as session:
+            session.execute(
+                _LINK_USER,
+                {
+                    "connection_id": connection_id,
+                    "channel": CHANNEL_WHATSAPP,
+                    "phone": phone,
+                    "user_id": user_id,
+                },
+            )
 
     def resolve_identity(self, *, connection_id: UUID, sender: str, user_id: str | None) -> str:
         if not user_id:
@@ -805,6 +828,11 @@ class MemoryWhatsAppInboxRepository:
 
     def lock_thread(self, thread_id: UUID) -> None:
         self.locked_threads.append(thread_id)
+
+    def link_user_id(self, *, connection_id: UUID, phone: str, user_id: str) -> None:
+        row = self.threads.get((connection_id, CHANNEL_WHATSAPP, phone))
+        if row is not None:
+            row["counterpart_user_id"] = user_id
 
     def resolve_identity(self, *, connection_id: UUID, sender: str, user_id: str | None) -> str:
         if not user_id:

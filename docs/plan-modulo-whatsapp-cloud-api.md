@@ -429,7 +429,7 @@ Dos observaciones fuera de la lista que importan al plan:
 
 **WA-03 construido (2026-10-14), pendiente de desplegar.** Lo que hay en el repo:
 
-- `packages/shared/src/qualify_shared/social/wa_shapes.py` — contrato de formas del webhook (`SHAPE_VERSION = wa-webhook-shapes-0.1.0`): la mitad `statuses` está verificada contra la captura viva; la mitad `messages` (entrante) sigue **provisional** hasta que llegue el primer mensaje real de un usuario (fixture sintética `whatsapp_inbound_synthetic.json`, construida de la referencia oficial).
+- `packages/shared/src/qualify_shared/social/wa_shapes.py` — contrato de formas del webhook (`SHAPE_VERSION = wa-webhook-shapes-0.3.0`): la mitad `statuses` está verificada contra la captura viva; la mitad `messages` (entrante) sigue **provisional** hasta que llegue el primer mensaje real de un usuario (fixture sintética `whatsapp_inbound_synthetic.json`, construida de la referencia oficial).
 - `packages/api/src/qualify_api/whatsapp/` — `config.py` (`QUALIFY_META_APP_SECRET` + `QUALIFY_WA_WEBHOOK_VERIFY_TOKEN`, token distinto del de menciones a propósito).
 - `packages/api/src/qualify_api/http/whatsapp_routes.py` — `GET /api/whatsapp/webhook` (handshake `hub.verify_token`) y `POST` (413 sobre 1 MiB; firma `X-Hub-Signature-256` sobre el cuerpo crudo → 403; **graba la entrega en el intake de QUA-147** con el mismo `record_delivery` que menciones y solo entonces 200; 500 si no pudo grabar, para que Meta reintente). Cableado en `http/app.py`; Caddy ya enruta `/api/*`. Segunda iteración 2026-10-14: la primera versión (PR #123) solo escribía un log; esta persiste.
 - Variables documentadas en `.env.example` y `deploy/.env.prod.example`.

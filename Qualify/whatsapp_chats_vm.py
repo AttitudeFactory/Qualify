@@ -45,7 +45,7 @@ from qualify_shared.social.wa_shapes import is_business_user_id
 
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
-from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials
+from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials, unknown_contact
 from .chat_sent_preview_vm import (
     PREVIEW_UNAVAILABLE,
     OptionVM,
@@ -469,6 +469,8 @@ def build_thread_row(
 ) -> ThreadRowVM:
     number = phone_label(thread.wa_id)
     name = (thread.contact_name or "").strip()
+    hidden = is_business_user_id(thread.wa_id)
+    title = name or (unknown_contact("whatsapp") if hidden else number)
     preview = thread.last_message_preview or ""
     if not preview:
         preview = NO_MESSAGES_YET
@@ -487,8 +489,8 @@ def build_thread_row(
         agent = AgentVM(user_id=agent_id, name="Otra persona", initials="?")
     return ThreadRowVM(
         thread_id=str(thread.id),
-        title=name or number,
-        subtitle=number if name else "",
+        title=title,
+        subtitle=number if title != number else "",
         preview=preview,
         time_label=relative_time(thread.last_message_at, now, zone),
         window_label=window_label,

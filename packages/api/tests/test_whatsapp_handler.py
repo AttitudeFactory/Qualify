@@ -297,6 +297,22 @@ def _text_message(body: str, wamid: str, *, timestamp: str = "1791953700") -> di
     }
 
 
+async def test_a_receipt_with_both_ids_links_the_phone_chat() -> None:
+    """m-25418365."""
+    repo = MemoryWhatsAppInboxRepository()
+    handle = _menu_handler(repo)
+    await handle(_event(_value(_text_message("Hola", "wamid.1"))))
+    value = _messages_value(LIVE_STATUS)
+    value["statuses"][0].update(recipient_id=WA_ID, recipient_user_id=BSUID)
+    await handle(_event(value))
+    await handle(_event(value))
+
+    await handle(_event(_user_value(_text_message("Sigo", "wamid.2"), phone=False)))
+
+    assert list(repo.threads) == [(CONNECTION, "whatsapp", WA_ID)]
+    assert repo.messages[(CONNECTION, "wamid.2")]["author_external_id"] == WA_ID
+
+
 def _reply_message(reply_id: str, title: str, wamid: str, *, kind: str = "button_reply") -> dict:
     return {
         "from": WA_ID,

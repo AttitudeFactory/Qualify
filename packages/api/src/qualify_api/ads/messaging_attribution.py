@@ -131,7 +131,7 @@ def attribute_inbound_message(
                   FROM messages m JOIN threads t ON t.id=m.thread_id AND t.tenant_id=m.tenant_id
                  WHERE m.connection_id=:connection AND m.external_message_id=:mid
                    AND m.thread_id=:thread AND t.connection_id=m.connection_id
-                   AND m.author_external_id=t.external_thread_id
+                   AND m.author_external_id IN (t.external_thread_id, t.counterpart_user_id)
                    AND (t.external_thread_id=:sender OR t.counterpart_user_id=:sender)
                    AND t.channel=:channel AND m.direction='inbound' AND m.deleted_at IS NULL
                 ON CONFLICT DO NOTHING

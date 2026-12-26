@@ -32,7 +32,10 @@ What one change does, in order (plan §6.2):
 `repo.resolve_identity` runs first in EVERY transaction of a message and the message goes
 on with `from_` set to that one identity, so everything below (author, replies, opt-out,
 tokens) sees the chat's `external_thread_id`. A message with no sender at all (the
-`system` notice of a changed user id) is logged and skipped.
+`system` notice of a changed user id) is logged and skipped. A delivery receipt that names
+both the phone and the BSUID links them on that chat (`repo.link_user_id`). While the phone
+is unknown, a STOP or a form answered in another chat hands the chat to a person
+(`_hand_to_person`).
 
 **Marketing hooks (WA-19/20), both optional and wired in production.** Between 3's insert
 and the menu step, a text that is exactly `STOP`/`BAJA`/`CANCELAR`
@@ -235,6 +238,7 @@ from qualify_shared.social.wa_shapes import (
     WAMessage,
     WAMessagesValue,
     WAStatus,
+    is_business_user_id,
 )
 
 from qualify_api.webhooks.processor import Handler, Outcome, handler_key
@@ -1343,6 +1347,9 @@ def whatsapp_messages_handler(
                 order is not None,
                 claims is not None,
             )
+            if claims is not None and is_business_user_id(message.from_):
+                # m-25418365: most likely the form went to this person's phone chat.
+                _hand_to_person(tx, ctx, thread_id=thread_id, message=message)
             return
         stored = tx.get_thread_state(thread_id)
         context = dict(stored.context) if stored is not None else {}
@@ -1446,7 +1453,8 @@ def whatsapp_messages_handler(
     def _is_opt_out(message: WAMessage) -> bool:
         return message.type == "text" and is_stop_keyword(message_text(message))
 
-    def _revoke(ctx: _ChangeContext, message: WAMessage) -> None:
+    def _revoke(ctx: _ChangeContext, message: WAMessage) -> bool:
+        """False when the sender has no phone to revoke."""
         assert opt_outs is not None
         try:
             phone = phone_from_wa_id(message.from_)
@@ -1456,7 +1464,7 @@ def whatsapp_messages_handler(
                 ctx.tenant_id,
                 message.id,
             )
-            return
+            return False
         revoked = opt_outs.revoke(
             tenant_id=ctx.tenant_id,
             phone_e164=phone,
@@ -1469,6 +1477,7 @@ def whatsapp_messages_handler(
             message.id,
             revoked,
         )
+        return True
 
     def _inbound(ctx: _ChangeContext, value: WAMessagesValue, event: ClaimedEvent) -> None:
         names: dict[str, str] = {}
@@ -1575,7 +1584,10 @@ def whatsapp_messages_handler(
         if _flow_test(tx, ctx, thread_id=upsert.thread_id, message=message):
             return upsert.thread_id
         if opt_outs is not None and _is_opt_out(message):
-            _revoke(ctx, message)
+            if not _revoke(ctx, message) and is_business_user_id(message.from_):
+                # shortcut: the opt-in of the unknown phone stays active until the owner
+                # acts; upgrade: store the opt-out per BSUID.
+                _hand_to_person(tx, ctx, thread_id=upsert.thread_id, message=message)
             return upsert.thread_id
         # Under the chat's lock (taken in `_store_message`), after this message's insert.
         first = tx.is_first_inbound(thread_id=upsert.thread_id, external_message_id=message.id)
@@ -1618,9 +1630,23 @@ def whatsapp_messages_handler(
                     message_id=message.id,
                     at=now,
                 )
+        _hand_to_person(tx, ctx, thread_id=upsert.thread_id, message=message)
+        return upsert.thread_id
+
+    def _hand_to_person(
+        tx: WhatsAppInboxRepository,
+        ctx: _ChangeContext,
+        *,
+        thread_id: UUID,
+        message: WAMessage,
+    ) -> None:
+        """Pause the automation and set `_handoff` (reason `AUTOMATION_ERROR_REASON`); an
+        already paused conversation keeps its own."""
+        stored = tx.get_thread_state(thread_id)
+        now = clock()
         if stored is not None and stored.paused_at is not None:
-            tx.touch_order_activity(tenant_id=ctx.tenant_id, thread_id=upsert.thread_id, at=now)
-            return upsert.thread_id
+            tx.touch_order_activity(tenant_id=ctx.tenant_id, thread_id=thread_id, at=now)
+            return
         context = dict(stored.context) if stored is not None else {}
         context[CTX_HANDOFF] = {
             "reason": AUTOMATION_ERROR_REASON,
@@ -1628,7 +1654,7 @@ def whatsapp_messages_handler(
             "at": now.isoformat(),
         }
         tx.save_thread_state(
-            thread_id=upsert.thread_id,
+            thread_id=thread_id,
             tenant_id=ctx.tenant_id,
             state=StoredThreadState(
                 menu_version_id=stored.menu_version_id if stored is not None else None,
@@ -1640,7 +1666,6 @@ def whatsapp_messages_handler(
             # Never rewrites a payment record a guarded update wrote meanwhile.
             preserve_payment=True,
         )
-        return upsert.thread_id
 
     def _store_message(
         tx: WhatsAppInboxRepository,
@@ -1690,6 +1715,10 @@ def whatsapp_messages_handler(
                     status.status,
                 )
                 continue
+            # m-25418365: a receipt of a message sent to a phone names both ids.
+            phone, user_id = status.recipient_id, status.recipient_user_id
+            if phone and user_id and not is_business_user_id(phone):
+                repo.link_user_id(connection_id=ctx.connection_id, phone=phone, user_id=user_id)
             error_code = next((str(e.code) for e in status.errors if e.code is not None), None)
             if campaign_receipts is not None:
                 campaign_receipts.apply_receipt(

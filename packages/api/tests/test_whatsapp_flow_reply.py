@@ -658,3 +658,18 @@ async def test_a_form_answer_without_a_number_goes_through() -> None:
     assert outcome.status == "processed"
     assert [k[2] for k in repo.threads] == [user_id]
     assert len(repo.messages) == 1
+
+
+async def test_a_form_of_another_chat_without_a_number_goes_to_a_person() -> None:
+    """m-25418365."""
+    world, _ = await _world_with_thread()
+    value = _value(token=_token(uuid4()))
+    del value["messages"][0]["from"]
+    value["messages"][0]["from_user_id"] = "CO.13491208655302741918"
+
+    await world.deliver(value)
+
+    thread = world.repo.threads[(CONN, "whatsapp", "CO.13491208655302741918")]
+    state = world.repo.get_thread_state(thread["id"])
+    assert state is not None and state.paused_at is not None
+    assert CTX_HANDOFF in state.context
