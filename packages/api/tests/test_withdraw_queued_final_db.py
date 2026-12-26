@@ -622,14 +622,18 @@ def _fail_asset(world: dict[str, Any], draft: UUID, asset: UUID) -> None:
 @in_doubt
 @pytest.mark.parametrize("videos", [1, 2], ids=["video", "gallery"])
 @pytest.mark.parametrize("change", ["text", "version_cancelled"])
+@pytest.mark.parametrize("left", ["failed", "queued"], ids=["job_failed", "job_still_queued"])
 def test_a_final_in_doubt_that_failed_is_ordered_again_when_charged_again(
-    monkeypatch: pytest.MonkeyPatch, error: str, videos: int, change: str
+    monkeypatch: pytest.MonkeyPatch, error: str, videos: int, change: str, left: str
 ) -> None:
+    """`left`: the job of the submission resolved as failed, closed or still queued."""
     world, draft, variant = _piece(monkeypatch, videos=videos)
     _approve(world, draft, variant)
     job = _back_in_the_queue(world, draft, error)
     with tenant_session(world["tenant"]) as session:
-        session.execute(text("UPDATE creative_jobs SET status='failed' WHERE id=:j"), {"j": job})
+        session.execute(
+            text("UPDATE creative_jobs SET status=:s WHERE id=:j"), {"s": left, "j": job}
+        )
     _fail_asset(world, draft, _asset(world, draft))
     assert _used(world) == (videos - 1) * SECONDS
     CHANGES[change][0](world, draft, variant)

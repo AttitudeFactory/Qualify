@@ -70,6 +70,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from qualify_shared.social.wa_shapes import is_business_user_id
 from starlette.concurrency import run_in_threadpool
 
 from qualify_api.http.body import read_body
@@ -328,7 +329,8 @@ class WindowOut(BaseModel):
 class ThreadOut(BaseModel):
     id: UUID
     connection_id: UUID
-    wa_id: str
+    #: None when the customer has no visible number (a BSUID chat).
+    wa_id: str | None
     contact_name: str | None
     last_message_preview: str | None
     last_message_direction: Literal["inbound", "outbound"] | None
@@ -346,7 +348,7 @@ class ThreadOut(BaseModel):
             {
                 "id": summary.id,
                 "connection_id": summary.connection_id,
-                "wa_id": summary.wa_id,
+                "wa_id": None if is_business_user_id(summary.wa_id) else summary.wa_id,
                 "contact_name": summary.contact_name,
                 "last_message_preview": summary.last_message_preview,
                 "last_message_direction": summary.last_message_direction,

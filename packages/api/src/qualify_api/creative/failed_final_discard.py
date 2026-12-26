@@ -1,0 +1,136 @@
+"""m-25406906: the owner throws out an approved piece whose video final failed.
+
+Its own path beside `ContentService.reject`, which asks nothing of the calendar or of a
+final on its way: here both are checked again with the piece locked. One rule
+(`_discardable`) for the card that offers «Descartar» and for the discard itself.
+
+A piece can go this way when Inicio warns of it (`pieces.final_failed_piece`) and:
+- it has no date and never went out: no `calendar_events` `scheduled`, `publishing` (a
+  send not confirmed stays there) or `published`. A piece that went out stays `approved`;
+- none of its videos, or of its parts', is still unsettled: a final ordered (`rendering`,
+  `final_scheduled`, a job queued or taken) or never made or given back (`draft`);
+- it is not a video of its own whose final is in doubt («En revisión»): that file may
+  still appear. A Clip with AI children in doubt is terminal (m-25406905) and can go.
+
+Discarding charges and gives back nothing, and creates no job.
+
+The locks are the ones the other writers take: the final runs and jobs before the rows
+(`parts.lock_finals`, as «Intentar de nuevo» does), the parts before their Clip, then the
+piece's row, which scheduling locks too (`promote_scheduled_final`).
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from uuid import UUID
+
+from qualify_creative.queue_errors import uncertain_error
+from qualify_shared.db.session import tenant_session, tenant_unit_of_work
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from qualify_api.creative import review
+from qualify_api.creative.fsm import DraftTrigger, apply_transition
+from qualify_api.creative.parts import lock_finals
+from qualify_api.creative.pieces import final_failed_piece
+from qualify_api.creative.service import PostgresContentRepository
+
+logger = logging.getLogger(__name__)
+
+# Nothing names the outer row, so each part runs once however many pieces are asked about
+# (`image_assets` has no index on `draft_id`).
+_CANDIDATES_SQL = f"""
+SELECT d.id, own.failed
+FROM content_drafts d
+LEFT JOIN (SELECT f.draft_id, jsonb_agg(f.params->'draft') AS failed FROM image_assets f
+    JOIN content_drafts o ON o.id = f.draft_id
+    WHERE f.draft_id = ANY(CAST(:ids AS uuid[])) AND f.params->'draft'->>'status' = 'failed'
+      AND (f.version_id IS NULL OR f.version_id = o.active_version_id)
+    GROUP BY f.draft_id) own ON own.draft_id = d.id
+WHERE d.id = ANY(CAST(:ids AS uuid[])) AND {final_failed_piece("d")}
+  AND d.id NOT IN (SELECT e.post_id FROM calendar_events e
+        WHERE e.post_id = ANY(CAST(:ids AS uuid[]))
+          AND e.status IN ('scheduled', 'publishing', 'published'))
+  AND d.id NOT IN (SELECT COALESCE(p.parent_draft_id, p.id) FROM image_assets v
+        JOIN content_drafts p ON p.id = v.draft_id
+        WHERE (p.id = ANY(CAST(:ids AS uuid[]))
+            OR p.parent_draft_id = ANY(CAST(:ids AS uuid[])) AND p.part_removed_at IS NULL)
+          AND v.params ? 'draft'
+          AND (v.version_id IS NULL OR v.version_id = p.active_version_id)
+          AND COALESCE(v.params->'draft'->>'status', 'draft')
+              IN ('draft', 'final_scheduled', 'rendering'))
+  AND d.id NOT IN (SELECT COALESCE(p.parent_draft_id, p.id) FROM creative_jobs j
+        JOIN content_drafts p ON p.id = j.draft_id
+        WHERE (p.id = ANY(CAST(:ids AS uuid[]))
+            OR p.parent_draft_id = ANY(CAST(:ids AS uuid[])) AND p.part_removed_at IS NULL)
+          AND j.kind = 'final' AND j.status IN ('queued', 'claimed', 'submitted'))
+"""
+
+
+class FailedFinalNotDiscardable(Exception):
+    """The piece stopped being one that can be thrown out this way; nothing was written."""
+
+
+def _discardable(session: Session, draft_ids: Sequence[UUID]) -> frozenset[UUID]:
+    rows = session.execute(text(_CANDIDATES_SQL), {"ids": [str(i) for i in draft_ids]}).all()
+    return frozenset(
+        row.id
+        for row in rows
+        # the piece's own videos only: a Clip's doubt is on its part, and terminal
+        if not any(
+            uncertain_error(block.get("failure_reason")) or uncertain_error(block.get("error"))
+            for block in row.failed or ()
+        )
+    )
+
+
+def failed_final_discardable(*, tenant_id: UUID, draft_ids: Sequence[UUID]) -> frozenset[UUID]:
+    """Which of `draft_ids` can be thrown out for their failed final. One query."""
+    if not draft_ids:
+        return frozenset()
+    with tenant_session(tenant_id) as session:
+        return _discardable(session, draft_ids)
+
+
+def discard_failed_final(*, tenant_id: UUID, draft_id: UUID, user_id: UUID, reason: str) -> None:
+    """Reject the piece, checking again with it locked that it can still go
+    (`FailedFinalNotDiscardable` otherwise, a second tap included)."""
+    repo = PostgresContentRepository()
+    with tenant_unit_of_work(tenant_id) as session:
+        lock_finals(session, draft_id)
+        parts = session.scalars(
+            text("""
+            SELECT id FROM content_drafts
+            WHERE parent_draft_id = :d AND part_removed_at IS NULL ORDER BY part_index
+        """),
+            {"d": draft_id},
+        ).all()
+        for piece in (*parts, draft_id):
+            if piece != draft_id:
+                lock_finals(session, piece)
+            # NO KEY UPDATE: a run opened for the piece (its foreign key) is not held up
+            session.execute(
+                text("SELECT id FROM content_drafts WHERE id = :d FOR NO KEY UPDATE"),
+                {"d": piece},
+            )
+            session.execute(
+                text("SELECT id FROM image_assets WHERE draft_id = :d ORDER BY id FOR UPDATE"),
+                {"d": piece},
+            )
+        # a new statement: it sees what the writers it waited for committed
+        if draft_id not in _discardable(session, (draft_id,)):
+            raise FailedFinalNotDiscardable(str(draft_id))
+        record = repo.get_draft(tenant_id=tenant_id, draft_id=draft_id)
+        assert record is not None  # the rule just read it
+        repo.update_status(
+            tenant_id=tenant_id,
+            draft_id=draft_id,
+            new_status=apply_transition(record.status, DraftTrigger.REJECT),
+            failure_reason=None,
+        )
+    logger.info("draft %s rejected by user %s: %s", draft_id, user_id, reason)
+    review.score_rejection(draft_id=draft_id, revision=record.revision, reason=reason)
+
+
+__all__ = ["FailedFinalNotDiscardable", "discard_failed_final", "failed_final_discardable"]

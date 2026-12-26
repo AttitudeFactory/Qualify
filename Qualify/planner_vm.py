@@ -1288,6 +1288,8 @@ class PostOptionVM:
     # expired, the card offers «Crearla otra vez».
     expiry_note: str = ""
     preview_expired: bool = False
+    #: m-25406906: approved, its final failed and nothing holds it: «Descartar».
+    can_discard_failed: bool = False
     # …and what «Crearla otra vez» uses, before it is pressed («Usa 1 de tus vistas
     # previas. Te quedan {p}.»); when the vista previa expires (Unix seconds, 0 = none),
     # for the «vencen pronto» order.
@@ -1547,7 +1549,13 @@ def build_card(
         reason=item.unpublishable_reason,
     )
     pending = is_pending(item.status, approval)
-    if item.final_state and item.status == "scheduled":
+    # m-25418467: a piece waiting for approval says that, not what its final video does —
+    # unless its time already passed
+    if (
+        item.final_state
+        and item.status == "scheduled"
+        and (not pending or item.overdue or item.expired)
+    ):
         from .final_review_vm import final_state
 
         badge, tone, note = final_state(
@@ -1557,7 +1565,6 @@ def build_card(
         if item.final_note and not (item.overdue or item.expired):
             badge, tone, note = item.final_badge, item.final_tone, item.final_note
         ready = Readiness(badge, badge, tone, note)
-        pending = False
     s_label, s_tone = status_label(item.status, pending=pending, expired=item.expired)
     return EventCardVM(
         event_id=item.event_id,
@@ -1916,6 +1923,7 @@ def build_post_option(
     reuse_type: str | None = None,
     occasion_label: str = "",
     images_seen: str = "",
+    can_discard_failed: bool = False,
 ) -> PostOptionVM:
     ready = readiness(approval, is_publishable=is_publishable, reason=unpublishable_reason)
     r_label, r_tone = retention_badge(retention_state, purge_days_left)
@@ -1969,6 +1977,7 @@ def build_post_option(
             choices, preferred_destination or _CATEGORY_DESTINATION.get(category or "")
         ),
         can_review=lifecycle_status == "generated",
+        can_discard_failed=can_discard_failed,
         campaign_name=campaign_name,
         campaign_color=campaign_color,
         campaign_id=campaign_id,

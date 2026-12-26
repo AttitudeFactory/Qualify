@@ -9,14 +9,15 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
+from qualify_api.creative.final_orders import shown_blocks, with_shown_block
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
-from qualify_api.creative.pieces import orm_top_level_piece
+from qualify_api.creative.pieces import final_failed_piece
 from qualify_api.planner.composition import tenant_timezone
 from qualify_api.planner.models import CalendarEvent
 from qualify_api.tenancy.models import TenantMember
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from .creative_provider import clip_final_video
 from .creative_vm import previews_short_text, renewal_day_label
@@ -59,7 +60,13 @@ def load_final_panel(
                 .order_by(ImageAsset.position)
             )
         )
-        params = [asset.params for asset in assets]
+        # m-25418467: an approved piece's finals nobody is making, as its own page shows them
+        waiting = status == "approved" and any(
+            (draft_state(asset.params) or {}).get("status") in ("final_scheduled", "rendering")
+            for asset in assets
+        )
+        shown = shown_blocks(session, piece_id) if waiting else {}
+        params = [with_shown_block(asset.params, shown.get(asset.id)) for asset in assets]
         keys = [asset.object_key for asset in assets if draft_state(asset.params)]
         events = list(
             session.scalars(
@@ -257,14 +264,8 @@ def failed_candidate_ids(tenant_id: UUID) -> tuple[str, ...]:
     with tenant_session(tenant_id) as session:
         values = session.scalars(
             select(ContentDraft.id)
-            .join(ImageAsset, ImageAsset.draft_id == ContentDraft.id)
-            .where(
-                ContentDraft.status == "approved",
-                # a Clip's AI part or scene is never a publication of its own
-                orm_top_level_piece(),
-                ImageAsset.params["draft"]["status"].astext == "failed",
-            )
-            .distinct()
+            # the same rule Inicio counts with, so the notice and this list cannot differ
+            .where(text(final_failed_piece(ContentDraft.__tablename__)))
             .order_by(ContentDraft.id)
         )
         return tuple(str(value) for value in values)

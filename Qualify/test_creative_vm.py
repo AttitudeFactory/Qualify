@@ -1381,3 +1381,48 @@ def test_a_clips_final_in_doubt_is_not_shown_as_being_prepared() -> None:
     assert video is not None and video.badge != FINAL_PREPARING_LABEL
     assert not video.rendering and not video.can_retry and video.final_expired
     assert final_poll_step(video) == FINAL_POLL_FAILED
+
+
+def test_an_edited_piece_with_its_final_asked_says_to_approve_it_again() -> None:
+    """m-25418467: the founder's two texts; an approved piece says what it did."""
+    from qualify_creative.queue_errors import FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY_MARK
+
+    from .creative_vm import FINAL_NEEDS_APPROVAL_TEXT, FINAL_RENDERING_NOTE, video_draft_vm
+
+    underway = video_draft_vm("rendering", None, FINAL_UNDERWAY_MARK)
+    assert underway.note == (
+        "Tu video final sigue en marcha. Aprueba la publicación de nuevo para que pueda salir."
+    )
+    assert underway.rendering
+    behind = video_draft_vm("failed", None, FINAL_LEFT_BEHIND_MARK)
+    assert behind.note == "Falta el video final. Lo preparamos cuando vuelvas a aprobar."
+    assert not behind.can_retry
+    for approved in (False, True):
+        assert video_draft_vm("rendering", None, approved=approved).note == FINAL_RENDERING_NOTE
+    assert video_draft_vm("failed", None, "x").note == FINAL_NEEDS_APPROVAL_TEXT
+
+
+def test_an_edited_piece_with_its_final_scheduled_says_to_approve_it_again() -> None:
+    """m-25418467."""
+    from qualify_creative.queue_errors import FINAL_UNDERWAY_MARK
+
+    from .creative_vm import FINAL_UNDERWAY_NOTE, video_draft_vm
+
+    assert video_draft_vm("final_scheduled", None, FINAL_UNDERWAY_MARK).note == FINAL_UNDERWAY_NOTE
+    for approved in (False, True):
+        plain = video_draft_vm("final_scheduled", None, approved=approved)
+        assert plain.note == "Tu video final estará listo mañana temprano."
+
+
+@pytest.mark.parametrize("approved", [False, True], ids=["to_approve", "approved"])
+@pytest.mark.parametrize(
+    "state",
+    ["", "draft", "final_scheduled", "rendering", "final_ready", "final", "failed", "expired"],
+)
+@pytest.mark.parametrize("mark", ["final_underway", "final_left_behind"])
+def test_a_mark_is_never_shown_as_text(mark: str, state: str, approved: bool) -> None:
+    """m-25418467: approved between the two reads, a mark can reach an approved piece."""
+    from .creative_vm import video_draft_vm
+
+    video = video_draft_vm(state, None, mark, approved=approved)
+    assert mark not in repr(video)
