@@ -30,6 +30,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
+from qualify_creative.schemas import CopyPayload
 from qualify_creative.video.join import JoinedVideo, JoinError, JoinSegment
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
@@ -1005,3 +1006,21 @@ def test_a_cancelled_part_is_not_approved_nor_charged_db(world) -> None:  # noqa
         _approve(world)
     assert _charges(tenant, ids) == [] and _final_jobs(tenant, ids) == []
     assert _seconds_left(brand, tenant) == left
+
+
+def test_a_new_text_of_the_video_leaves_its_parts_finals_in_the_queue_db(world) -> None:  # noqa: ANN001
+    """m-25406928: the text is the video's, not its parts': their finals stay ordered and
+    paid once, and the worker takes them."""
+    service, _, _, tenant, brand, user, parent, ids = world
+    _approve(world)
+    left, jobs = _seconds_left(brand, tenant), _final_jobs(tenant, ids)
+    (variant,) = service.repository.variants_for(tenant_id=tenant, draft_id=parent)
+    copy = CopyPayload.model_validate({**variant.copy, "caption": "Otro texto"})
+    assert not service.edit_variant(
+        tenant_id=tenant, variant_id=variant.id, copy=copy, user_id=user
+    )
+    assert _status(tenant, parent) == "generated"
+    assert _seconds_left(brand, tenant) == left
+    assert _final_jobs(tenant, ids) == jobs
+    for child in ids:
+        _worker_accepts({"tenant": tenant, "content": service}, child)

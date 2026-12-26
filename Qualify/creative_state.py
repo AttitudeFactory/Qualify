@@ -21646,6 +21646,7 @@ class CreativeState(StyleGate, rx.State):
             return
         tenant_id, brand_id, user_id = ids
         from qualify_api.creative.local_cap import LocalDailyCapReached
+        from qualify_api.creative.parts import PartChangeRefused
         from qualify_api.creative.service import TemplatePieceLocked
 
         try:
@@ -21672,6 +21673,11 @@ class CreativeState(StyleGate, rx.State):
             # m-25042561: the button is not offered; a screen left open can still ask
             async with self:
                 self.action_error = _TEMPLATE_LOCKED
+            return
+        except PartChangeRefused as exc:
+            # m-25406928: its 1080p is being made right now — the piece stays as it was
+            async with self:
+                self.action_error = str(exc)
             return
         except InvalidTransition:
             # The draft moved on (another tab, or an already-rejected/approved draft):

@@ -2672,6 +2672,7 @@ def fenced_copy_edit(method: Callable[..., Any]) -> Callable[..., Any]:
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
         if not isinstance(self._repo, PostgresContentRepository):
             return method(self, *args, **kwargs)
+        from qualify_api.creative.parts import lock_finals
         from qualify_api.planner.models import CalendarEvent
 
         with (
@@ -2691,6 +2692,7 @@ def fenced_copy_edit(method: Callable[..., Any]) -> Callable[..., Any]:
                 .order_by(CalendarEvent.id)
                 .with_for_update()
             ).all()
+            lock_finals(session, draft_id)
             session.get(orm.ContentDraft, draft_id, with_for_update=True, populate_existing=True)
             if any(event.status == "publishing" for event in events):
                 raise ValueError(
@@ -2708,6 +2710,7 @@ def fenced_regeneration(method: Callable[..., Any]) -> Callable[..., Any]:
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
         if not kwargs.get("regenerate") or not isinstance(self._repo, PostgresContentRepository):
             return method(self, *args, **kwargs)
+        from qualify_api.creative.parts import lock_finals
         from qualify_api.planner.models import CalendarEvent
 
         with (
@@ -2720,6 +2723,7 @@ def fenced_regeneration(method: Callable[..., Any]) -> Callable[..., Any]:
                 .order_by(CalendarEvent.id)
                 .with_for_update()
             ).all()
+            lock_finals(session, kwargs["draft_id"])
             session.get(orm.ContentDraft, kwargs["draft_id"], with_for_update=True)
             if any(event.status == "publishing" for event in events):
                 raise ValueError(
@@ -5558,6 +5562,29 @@ class ContentService:
                 with part_changing(session, tenant_id, parent_id, draft_id, "part_restored"):
                     restore(session, draft_id, version_id)
             else:
+                from qualify_api.creative.parts import (
+                    PartChangeRefused,
+                    lock_finals,
+                    withdraw_queued_finals,
+                )
+                from qualify_api.creative.versions import VersionRefused
+                from qualify_api.planner.models import CalendarEvent
+
+                # m-25406928: as «Pedir otra versión» — the calendar, the finals, the piece
+                session.scalars(
+                    select(CalendarEvent.id)
+                    .where(CalendarEvent.post_id == draft_id)
+                    .order_by(CalendarEvent.id)
+                    .with_for_update()
+                ).all()
+                lock_finals(session, draft_id)
+                session.get(orm.ContentDraft, draft_id, with_for_update=True)
+                try:
+                    withdraw_queued_finals(
+                        session, draft_id, "version_restored", refuse_in_flight=True
+                    )
+                except PartChangeRefused as exc:
+                    raise VersionRefused(str(exc)) from exc
                 restore(session, draft_id, version_id)
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
 
@@ -5707,6 +5734,9 @@ class ContentService:
         self._repo.set_edited_copy(
             tenant_id=tenant_id, variant_id=variant_id, edited_copy=copy.model_dump(mode="json")
         )
+        # m-25406928: a final still in the queue was ordered for the text approved before
+        # (one already asked for is left as it is)
+        self._withdraw_queued_finals(tenant_id, draft, "text_edited", refuse_in_flight=False)
         # An edit is a new revision of the POST: `approved_revision` keeps pointing at the
         # revision that was approved, and an approved draft goes back to review (the
         # `edit` edge), where approving it again pins the new revision.
@@ -7600,6 +7630,20 @@ class ContentService:
         ):
             raise OwnMediaLocked(draft_id)
 
+    def _withdraw_queued_finals(
+        self, tenant_id: UUID, record: DraftRecord, reason: str, *, refuse_in_flight: bool
+    ) -> None:
+        """`parts.withdraw_queued_finals` for a piece of its own; its fence
+        (`fenced_copy_edit`, `fenced_regeneration`) holds the locks already."""
+        if record.parent_draft_id is not None:
+            return  # a part: `part_changing` retired its final
+        if not isinstance(self._repo, PostgresContentRepository):
+            return
+        from qualify_api.creative.parts import withdraw_queued_finals
+
+        with tenant_session(tenant_id) as session:
+            withdraw_queued_finals(session, record.id, reason, refuse_in_flight=refuse_in_flight)
+
     @fenced_regeneration
     @transactional_dispatch
     def reject(
@@ -7657,6 +7701,11 @@ class ContentService:
             # through here too, with its new brief) is one more local build today —
             # refused before the revision, the charge or the job
             self._check_local_cap(tenant_id=tenant_id, brief_id=record.brief_id)
+            # m-25406928: a final still in the queue belongs to the version left behind; one
+            # being made now refuses the change, as for a part (`PartChangeRefused`)
+            self._withdraw_queued_finals(
+                tenant_id, record, "another_version", refuse_in_flight=True
+            )
         version = getattr(self._media, "new_generation_pipeline_version", PIPELINE_VERSION)
         stamped_revision = bool(regenerate and version == BRAND_APPLIED_PIPELINE_VERSION)
         if stamped_revision:
