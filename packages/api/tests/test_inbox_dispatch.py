@@ -42,6 +42,7 @@ from qualify_api.conversations.sync import ConversationSyncService
 from qualify_api.inbox import dispatch
 from qualify_api.inbox.channels import INSTAGRAM_DM, WHATSAPP, UnknownChannel
 from qualify_api.inbox.dispatch import (
+    AccountDisconnected,
     ActionNotSupported,
     ChatDispatcher,
     DraftNotSupported,
@@ -193,6 +194,17 @@ def test_a_send_without_a_human_approval_or_text_reads_and_writes_nothing(world:
             world.dispatcher.send_text(
                 tenant_id=TENANT, thread_id=thread, text="   ", approval=world.approval()
             )
+    assert world.state() == before
+
+
+def test_a_disconnected_whatsapp_number_is_refused_and_writes_nothing(world: _World) -> None:
+    world.wa_repo.inactive_connections.add(world.wa_repo.threads[world.wa_thread].connection_id)
+    before = world.state()
+    with pytest.raises(AccountDisconnected) as refused:
+        world.dispatcher.send_text(
+            tenant_id=TENANT, thread_id=world.wa_thread, text="hola", approval=world.approval()
+        )
+    assert refused.value.channel == "whatsapp"
     assert world.state() == before
 
 

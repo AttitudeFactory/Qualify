@@ -31,7 +31,8 @@ loudly instead of accepting an unverified webhook with a dev default.
 
 **WA-10 (QUA-209) adds the chats API** below the webhook pair, over
 `qualify_api.whatsapp.chats.ChatService`: list threads, read a thread, answer it
-(`kind='reply'` into `whatsapp_outbox`, 409 `window_closed` outside the 24 h window),
+(`kind='reply'` into `whatsapp_outbox`, 409 `window_closed` outside the 24 h window, 409
+`account_disconnected` when the number is not connected),
 assign / close / reopen / takeover / resume, and the media endpoint (0061: 307 to a
 public-media token URL, else 404/501/410/502 — see `get_media` and `whatsapp/media.py`). Unlike the
 webhook these are Qualify's own routes: identity is the `Principal` (C1) and the tenant
@@ -86,6 +87,7 @@ from qualify_api.whatsapp.analytics import (
 from qualify_api.whatsapp.chats import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
+    AccountDisconnected,
     ChatService,
     MediaExpired,
     MediaLocator,
@@ -504,6 +506,8 @@ def send_message(
                 "closes_at": exc.closes_at.isoformat() if exc.closes_at else None,
             },
         ) from None
+    except AccountDisconnected:
+        raise HTTPException(status_code=409, detail={"code": "account_disconnected"}) from None
     except ValueError as exc:
         # A Cloud API limit (button title length, body size…) from the client builders.
         # Their messages name the limit, never echo the user's text.

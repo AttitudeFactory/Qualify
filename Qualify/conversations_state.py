@@ -472,7 +472,10 @@ class ConversationsState(rx.State):
     def open_thread(self) -> ThreadRowVM:
         for row in self.rows:
             if row.thread_id == self.open_thread_id:
-                return row
+                if self.selected_account.status == "active":
+                    return row
+                # m-25407368: never «Puedes escribirle» on a disconnected account.
+                return dataclasses.replace(row, window_line="", window_line_tone="neutral")
         return EMPTY_THREAD
 
     @rx.var
@@ -776,6 +779,7 @@ class ConversationsState(rx.State):
             now=self._now(),
             zone=_zone(self._zone_name),
             media_sources=self._media_sources,
+            account_ok=self.selected_account.status == "active",
         )
 
     def _set_banner(self, message: str, tone: str) -> None:

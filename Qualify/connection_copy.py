@@ -11,6 +11,10 @@ RECONNECT_ACTION = "Volver a conectar"
 ACCESS_HELP = "¿No tienes acceso a ese Facebook? Pide ayuda"
 WHATSAPP_SUPPORT_ACTION = "Avisar al equipo de Qualify"
 WHATSAPP_RECONNECT_HINT = "Este arreglo lo hace el equipo de Qualify"
+#: m-25407368: the link under the chat's notice. It navigates, it does not notify.
+WHATSAPP_SUPPORT_LINK = "Ir a Tus redes para avisar al equipo"
+#: m-25407368: a queued bubble of a disconnected account, on both channels.
+UNSENT_DISCONNECTED = "Sin enviar: la cuenta está desconectada"
 
 STATUS_LABELS: dict[str, tuple[str, str, str]] = {
     "active": (CONNECTED, "ok", "circle-check"),

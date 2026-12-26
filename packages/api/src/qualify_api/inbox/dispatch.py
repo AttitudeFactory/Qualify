@@ -38,11 +38,13 @@ for that id **under RLS** (`tenant_session`) and calls the channel's EXISTING se
   hands the caller's optional `request_key` to the channel (WhatsApp's `send`,
   Instagram's `reply_text`), whose outbox queues it once (m-25407367); a `failed`/`dead`
   row under that key is queued anew.
-- **Errors.** The two channels' `ThreadNotFound` and `WindowClosed`, and Instagram's
+- **Errors.** The two channels' `ThreadNotFound` and `WindowClosed`, WhatsApp's
+  `AccountDisconnected`, and Instagram's
   «no sender for this channel» (`conversations.contracts.UnknownChannel`), are translated
   to the ones below (the cause chained), so a caller catches one type whatever the
-  channel. `WindowClosed`, `ActionNotSupported` and `DraftNotSupported` derive from plain
-  `Exception` on purpose — not `PermissionError` (the chat screens read a
+  channel. `WindowClosed`, `AccountDisconnected`, `ActionNotSupported` and
+  `DraftNotSupported` derive from plain `Exception` on purpose — not `PermissionError` (the
+  chat screens read a
   `PermissionError` as «no session»), not `ValueError`, not `LookupError`. Everything else
   a channel service raises passes through unchanged: `ValueError` (empty or too long
   text), `ApprovalRequired`, `NotAMember` (only when the caller wraps the call in
@@ -60,19 +62,15 @@ for that id **under RLS** (`tenant_session`) and calls the channel's EXISTING se
 - **Which account the screen is on.** The screens check that the thread belongs to the
   connection they show (`_owned` in `Qualify/conversations_provider.py` and
   `Qualify/whatsapp_chats_provider.py`); the dispatcher only knows the business.
-- **Whether the account may answer now.** The Instagram composer opens only for an
-  account whose C-05 matrix grants `manage_dms` and that is not degraded
-  (`Qualify/conversations_state.py` `account_can_reply`), and revoked accounts are not
-  listed; the WhatsApp screen has no such rule today. The dispatcher does not repeat
-  either rule: it is per channel, lives in the connections projection, and a status-only
-  check here would be a third, new rule. What happens today to a row queued on a
-  connection that is not `active`: in both workers the connection check runs BEFORE the
-  24 h window check, so the row is put back (`connection_unavailable`, retried every 60 s,
-  attempts kept). If the connection never becomes `active` again it is re-polled every
-  60 s indefinitely and never reaches `window_closed`. Once the connection is `active`
-  again, the window is checked: within 24 h of the customer's last message the approved
-  text goes out late; after that it fails as `window_closed`. Capping those retries is
-  worker work, outside this module.
+- **Whether the account may answer now**, beyond what a channel service refuses itself.
+  The Instagram composer opens only for an account whose C-05 matrix grants `manage_dms` and
+  that is not degraded (`Qualify/conversations_state.py` `account_can_reply`), and revoked
+  accounts are not listed; `ConversationService` does not check it. WhatsApp's `ChatService`
+  refuses a connection that is not `active` (`AccountDisconnected`, m-25407368). A row already
+  queued when the account stops being `active` waits in its outbox: it goes out if the account
+  comes back inside the 24 h window (a private reply: inside its 7 days) and is otherwise
+  settled `failed` (`account_disconnected` / `private_reply_expired`) by the next claim.
+  WhatsApp's approved templates have no deadline and keep waiting.
 - **Membership on close/reopen/assign.** Neither channel service gates those on
   `require_acting_member` today; only the sends do.
 
@@ -121,6 +119,15 @@ class WindowClosed(Exception):
         super().__init__(f"the 24 h window of this {channel} chat is closed")
         self.channel = channel
         self.closes_at = closes_at
+
+
+class AccountDisconnected(Exception):
+    """The chat's account is not connected, so the channel refused the text before queueing
+    it (today only WhatsApp refuses). Nothing was written; `channel` is the thread's."""
+
+    def __init__(self, channel: str) -> None:
+        super().__init__(f"the account of this {channel} chat is disconnected")
+        self.channel = channel
 
 
 class ActionNotSupported(Exception):
@@ -190,7 +197,8 @@ class MemoryThreadChannels:
 
 @contextmanager
 def _channel_errors(channel: str) -> Iterator[None]:
-    """One `ThreadNotFound` / `WindowClosed` whatever the channel (module docstring)."""
+    """One `ThreadNotFound` / `WindowClosed` / `AccountDisconnected` for every channel
+    (module docstring)."""
     try:
         yield
     except (instagram.ThreadNotFound, whatsapp.ThreadNotFound) as error:
@@ -199,6 +207,8 @@ def _channel_errors(channel: str) -> Iterator[None]:
         raise WindowClosed(channel, error.window.closes_at) from error
     except whatsapp.WindowClosed as error:
         raise WindowClosed(channel, error.closes_at) from error
+    except whatsapp.AccountDisconnected as error:
+        raise AccountDisconnected(channel) from error
     except NoSenderForChannel as error:
         raise UnknownChannel(f"channel {channel!r} has no sender") from error
 
@@ -335,6 +345,7 @@ def production_chat_dispatcher() -> ChatDispatcher:
 
 
 __all__ = [
+    "AccountDisconnected",
     "Action",
     "ActionNotSupported",
     "ChatDispatcher",

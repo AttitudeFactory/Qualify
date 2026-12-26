@@ -1152,7 +1152,9 @@ carga el script después de la hidratación; comprobado en producción en escrit
   negocio (`acting_login` lo usan, entre otras, las pantallas de anuncios, conexiones y
   promociones, ninguna de chat); cerrar, reabrir y asignar no la
   tienen en ninguno de los dos servicios.
-- Un envío en cola de una cuenta desconectada se reintenta cada 60 s sin límite.
+- ~~Un envío en cola de una cuenta desconectada se reintenta cada 60 s sin límite.~~ Resuelto en
+  m-25407368: espera mientras pueda salir (24 h; 7 días en una respuesta privada) y después queda
+  como fallido. WhatsApp además no deja escribir ni encolar con el número desconectado.
 - ~~Los envíos de texto no llevan clave de idempotencia, en ninguno de los dos canales.~~ Resuelto
   en m-25407367.
 - Cinco pruebas de navegador fallan en `origin/main` (Galería ×2, editor de partes ×2, la barra
