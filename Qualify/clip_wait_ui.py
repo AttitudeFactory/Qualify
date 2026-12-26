@@ -13,6 +13,7 @@ import reflex as rx
 
 from . import clip_avatar_vm as vm
 from .clip_wait_state import (
+    REMOVE_ID_PREFIX,
     REMOVE_NOTE_ID_PREFIX,
     RETRY_ID_PREFIX,
     RETRY_NOTE_ID_PREFIX,
@@ -108,6 +109,7 @@ def _avatar_row(row: Any) -> rx.Component:
                         rx.button(
                             rx.icon("trash-2", size=15),
                             rx.cond(busy, vm.BUSY, vm.REMOVE),
+                            id=REMOVE_ID_PREFIX + row["block_id"],
                             size="2",
                             min_height="44px",
                             variant="soft",
@@ -179,10 +181,15 @@ def avatar_needs_owner(clip_id: Any) -> Any:
     return S.cards.contains(clip_id) & (S.cards[clip_id]["state"] == "block_failed")  # type: ignore[attr-defined]
 
 
+#: The states of a Clip that waits for its avatars.
+AVATAR_WAITING = ("waiting_blocks", "block_failed")
+
+
 def avatar_waiting(clip_id: Any) -> Any:
     """The Clip waits for its avatars (being made, or one failed): it is not «en fila»."""
     state = S.cards[clip_id]["state"]
-    return S.cards.contains(clip_id) & ((state == "waiting_blocks") | (state == "block_failed"))  # type: ignore[attr-defined]
+    making, failed = AVATAR_WAITING
+    return S.cards.contains(clip_id) & ((state == making) | (state == failed))  # type: ignore[attr-defined]
 
 
 def clip_wait_or(

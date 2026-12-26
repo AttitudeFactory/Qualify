@@ -22,7 +22,7 @@ from .clip_parts_wait_state import (
     STATUS_ID,
     ClipPartsWaitState,
 )
-from .clip_wait_ui import avatar_needs_owner
+from .clip_wait_ui import avatar_waiting
 from .creative_state import CreativeState
 from .part_progress_state import BUSY_LABEL
 from .part_progress_vm import REMOVE_CONFIRM_NO, REMOVE_CONFIRM_YES
@@ -467,8 +467,8 @@ def _list() -> rx.Component:
         rx.heading(S.status_line, id=STATUS_ID, tab_index=-1, as_="h2", size="3"),
         rx.cond(S.redoing, rx.text(vm.REDOING_KEEPS, size="2")),
         rx.cond(
-            # m-25112921: with a failed avatar its box is right above, not in «Por aprobar»
-            S.avatar_pending & ~avatar_needs_owner(S.draft_id),
+            # m-25112921: while the avatar's box is right above, no link to «Por aprobar»
+            S.avatar_pending & ~avatar_waiting(S.draft_id),
             rx.link(
                 vm.AVATAR_LINK,
                 href="/drafts",

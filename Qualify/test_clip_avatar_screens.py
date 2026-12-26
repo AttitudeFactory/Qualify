@@ -19,11 +19,19 @@ import reflex as rx
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 
 from . import clip_avatar_vm as vm
+from . import clip_parts_wait_vm as parts_vm
 from . import clip_wait_state as wait_module
 from . import creative_provider as provider
 from . import creative_state as creative_module
+from .clip_parts_wait_state import ClipPartsWaitState
 from .clip_wait_state import ClipWaitState
-from .clip_wait_ui import clip_wait_box, clip_wait_one_watcher, clip_wait_or
+from .clip_wait_ui import (
+    AVATAR_WAITING,
+    avatar_waiting,
+    clip_wait_box,
+    clip_wait_one_watcher,
+    clip_wait_or,
+)
 from .creative_state import CreativeState
 from .test_clip_avatar_editor import _BRAND, _TENANT, _USER, _failed_row, _wait
 from .test_generator_campaign import _Proxy
@@ -537,11 +545,10 @@ async def test_two_taps_at_once_charge_once(monkeypatch: pytest.MonkeyPatch) -> 
     assert len(done) == 1 and state.busy_block == ""
 
 
-@pytest.mark.parametrize("refused", [False, True])
-async def test_after_an_action_the_focus_goes_to_the_boxs_state(
-    monkeypatch: pytest.MonkeyPatch, refused: bool
-) -> None:
-    _screen(monkeypatch, path="/create")
+async def _act_on(
+    monkeypatch: pytest.MonkeyPatch, *, retry: bool, refused: bool, path: str = "/create"
+) -> tuple[ClipWaitState, str, list[str]]:
+    _screen(monkeypatch, path=path)
     monkeypatch.setattr(wait_module, "acting_user_id", lambda tenant_id: _USER)
 
     def act(*a: object) -> None:
@@ -549,13 +556,50 @@ async def test_after_an_action_the_focus_goes_to_the_boxs_state(
             raise RuntimeError("no")
 
     monkeypatch.setattr(wait_module, "retry_clip_avatar", act)
+    monkeypatch.setattr(wait_module, "remove_clip_avatar", act)
     block = str(uuid4())
     state = ClipWaitState()
-    state._target = _CLIP
+    state._target, state._token = _CLIP, "the old watch"
     state.blocks = [_failed_row(_CLIP, block)]
-    proxy = _Proxy(state)
-    events = [str(e) async for e in ClipWaitState.retry.fn(proxy, _CLIP, block)]  # type: ignore[arg-type]
-    assert any(f"q-clip-wait-state-{_CLIP}" in e and "focus" in e for e in events)
+    handler = ClipWaitState.retry if retry else ClipWaitState.remove
+    events = [str(e) async for e in handler.fn(_Proxy(state), _CLIP, block)]  # type: ignore[arg-type]
+    return state, block, events
+
+
+@pytest.mark.parametrize("retry", [True, False])
+async def test_a_refusal_gives_the_focus_back_to_the_tapped_button_and_is_said_once(
+    monkeypatch: pytest.MonkeyPatch, retry: bool
+) -> None:
+    state, block, events = await _act_on(monkeypatch, retry=retry, refused=True)
+    tapped = f"q-{'retry' if retry else 'remove'}-{block}"
+    focus = [e for e in events if "getElementById" in e]
+    assert len(focus) == 1 and tapped in focus[0]
+    assert focus[0].index(tapped) < focus[0].index("q-clip-wait-state-")
+    assert len(_toasts(events)) == 1 and state.announcement == ""
+
+
+@pytest.mark.parametrize("retry", [True, False])
+async def test_after_an_action_the_focus_waits_for_the_next_read(
+    monkeypatch: pytest.MonkeyPatch, retry: bool
+) -> None:
+    state, _, events = await _act_on(monkeypatch, retry=retry, refused=False)
+    assert not any("getElementById" in e for e in events) and _toasts(events) == []
+    assert state.announcement == (vm.RETRIED_LINE if retry else vm.WAIT_REMOVED_LINE)
+    assert (state._focus_after, state._focus_old) == (_CLIP, "the old watch")
+    _reads(monkeypatch, "waiting_blocks" if retry else "assembling")
+    monkeypatch.setattr(wait_module, "POLL_MAX_SECONDS", -1)
+    watched = [str(e) for e in await _watch(state)]
+    focus = [e for e in watched if "getElementById" in e]
+    assert len(focus) == 1 and f"q-clip-wait-state-{_CLIP}" in focus[0]
+    assert state._focus_after == "" and state.cards[_CLIP]["state"] != "block_failed"
+
+
+@pytest.mark.parametrize(("path", "asks"), [(f"/drafts/{_CLIP}", True), ("/create", False)])
+async def test_an_action_on_the_detail_reads_the_parts_list_again(
+    monkeypatch: pytest.MonkeyPatch, path: str, asks: bool
+) -> None:
+    _, _, events = await _act_on(monkeypatch, retry=False, refused=False, path=path)
+    assert any("ClipPartsWaitState.resume" in e for e in events) is asks
 
 
 async def test_an_action_finishing_on_another_screen_restarts_that_screens_watch(
@@ -741,7 +785,9 @@ async def test_a_failed_avatar_says_what_to_tap_only_beside_its_buttons(
     events = [e async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
     toast, away = _split(events)
     words = vm.LANDED_BLOCK_FAILED_HERE if buttons else vm.LANDED_BLOCK_FAILED
-    assert words in toast and state.announcement == words
+    # said once: the toast is a polite live region, the watch's own one stays quiet
+    assert words in toast and state.announcement == ""
+    assert len(_toasts([str(e) for e in events])) == 1
     assert vm.LANDED_BLOCK_FAILED in away
 
 
@@ -788,12 +834,39 @@ def test_a_new_version_of_a_made_video_keeps_its_words(outcome: str) -> None:
     assert words in toast
 
 
-def test_a_mixed_clip_with_a_failed_avatar_has_its_box_over_the_parts() -> None:
+def test_a_mixed_clip_waiting_for_an_avatar_has_its_box_over_the_parts() -> None:
     from . import creative_pages as pages
 
     screen = str(pages._clip_being_made())
     box, parts = screen.index("q-clip-wait-state-"), screen.index("q-clip-parts-status")
-    assert box < parts and '"block_failed"' in screen
-    # and the link to «Por aprobar» gives way to it, in that state only
-    link = screen.index("Ver el avatar en Por aprobar")
-    assert "block_failed" in screen[max(link - 900, 0) : link]
+    assert box < parts
+    # one condition shows the box, takes the link away and hushes «en fila»
+    for clip in (CreativeState.draft.draft_id, ClipPartsWaitState.draft_id):
+        assert str(avatar_waiting(clip)) in screen
+    assert str(avatar_waiting(CreativeState.draft.draft_id)) in str(pages._single_piece_detail())
+
+
+@pytest.mark.parametrize(
+    ("server", "box", "line"),
+    [
+        ("waiting_blocks", True, parts_vm.STATUS_AVATAR_ONE),  # from the start / retried
+        ("block_failed", True, parts_vm.STATUS_AVATAR_ONE),
+        ("assembling", False, parts_vm.STATUS_READY_ONE),  # removed, or made
+    ],
+)
+def test_the_box_of_a_mixed_clip_follows_the_avatars_wait(
+    server: str, box: bool, line: str
+) -> None:
+    card = vm.wait_card(_wait(server))
+    assert (card["state"] in AVATAR_WAITING) is box
+    if server == "waiting_blocks":
+        assert card["text"] == vm.LEARNING_LINE
+    made = [SimpleNamespace(state=parts_vm.READY)]
+    assert parts_vm.status_line(made, avatar_pending=box) == line  # type: ignore[arg-type]
+
+
+def test_with_parts_still_to_make_and_the_avatar_made_the_box_leaves() -> None:
+    card = vm.wait_card(_wait("assembling"))  # the server's state once the avatar is made
+    assert card["state"] not in AVATAR_WAITING
+    rows = [SimpleNamespace(state=parts_vm.CREATING)]
+    assert parts_vm.status_line(rows) == parts_vm.STATUS_CREATING.format(done=0, total=1)  # type: ignore[arg-type]

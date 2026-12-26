@@ -76,6 +76,7 @@ STATE_ID_PREFIX = "q-clip-wait-state-"
 PARTS_STATUS_ID = "q-clip-parts-status"
 RETRY_NOTE_ID_PREFIX = "q-retry-note-"
 REMOVE_NOTE_ID_PREFIX = "q-remove-note-"
+REMOVE_ID_PREFIX = "q-remove-"
 #: The states a Clip arrives at that the screen says (a notice + the browser's).
 LANDED_STATES = ("ready", "failed", "block_failed")
 
@@ -131,6 +132,10 @@ class ClipWaitState(rx.State):
     #: One loop per client: a new `watch` (or `leave`) writes a new token — a uuid, never
     #: a counter that a fresh state would start again at the same number.
     _token: str = ""
+    #: The Clip whose action just went through: the focus moves once a watch other than
+    #: the one then running (`_focus_old`) has read it again.
+    _focus_after: str = ""
+    _focus_old: str = ""
     _states: dict[str, str] = {}
     #: Clips whose last read failed: the poll keeps going for them — until one fails
     #: `POLL_MAX_UNREAD` times in a row (`_misses`).
@@ -301,6 +306,7 @@ class ClipWaitState(rx.State):
             failed_avatar: list[str] = []
             box_offers = False
             wake = False
+            focus = ""
             async with self:
                 if self._token != token:
                     return
@@ -317,10 +323,11 @@ class ClipWaitState(rx.State):
                     wake = bool(target) and self._state_of(target) in ("ready", "failed")
                 polling = self._polling()
                 box_offers = self._offers_buttons(failed_avatar)
+                if self._focus_after and token != self._focus_old:
+                    focus, self._focus_after = self._focus_after, ""
             if failed_avatar:
-                text = _block_failed_text(box_offers)
-                await _say(self, text)
-                for event in _block_failed_events(text):
+                # the toast is itself a polite live region: said once, not twice
+                for event in _block_failed_events(_block_failed_text(box_offers)):
                     yield event
             if wake or arrived:
                 from .creative_state import CreativeState  # noqa: PLC0415
@@ -333,6 +340,8 @@ class ClipWaitState(rx.State):
                 from .gallery_state import GalleryState  # noqa: PLC0415
 
                 yield GalleryState.reload
+            if focus:
+                yield _focus_state(focus)
             if not polling or failures >= POLL_MAX_FAILURES:
                 return
             if time.monotonic() - started > POLL_MAX_SECONDS:
@@ -350,6 +359,7 @@ class ClipWaitState(rx.State):
     def leave(self) -> None:
         """The list left the screen: the poll stops at its next tick."""
         self._token = str(uuid4())
+        self._focus_after = ""
 
     async def _act(self, clip_id: str, block_id: str, retry: bool):
         async with self:
@@ -391,9 +401,9 @@ class ClipWaitState(rx.State):
                     self.day_left = 0
                 else:
                     self.refusals = {**self.refusals, block_id: words}
-            await _say(self, words)
-            yield rx.toast.warning(words)
-            yield _focus_state(clip_id)
+            yield rx.toast.warning(words)  # its own live region reads it
+            tapped = (RETRY_ID_PREFIX if retry else REMOVE_ID_PREFIX) + block_id
+            yield _focus(tapped, STATE_ID_PREFIX + clip_id, PARTS_STATUS_ID)
             async with self:
                 target = self._target  # the screen may have changed meanwhile
             yield _again(target)
@@ -409,10 +419,16 @@ class ClipWaitState(rx.State):
             ]
             if retry:
                 self.day_left = max(self.day_left - 1, 0) if self.day_left > 0 else self.day_left
-        yield _focus_state(clip_id)
         async with self:
             target = self._target  # the screen may have changed meanwhile
+            self._focus_after, self._focus_old = clip_id, self._token
+            on_detail = bool(target) and self._path() == f"/drafts/{target}"
         yield _again(target)
+        if on_detail:
+            from .clip_parts_wait_state import ClipPartsWaitState  # noqa: PLC0415
+
+            # a mixed Clip's parts list says whether an avatar is still missing
+            yield ClipPartsWaitState.resume
         if acted_alone:
             from .creative_state import CreativeState  # noqa: PLC0415
 
@@ -439,17 +455,21 @@ def _again(target: str) -> Any:
 
 
 def _focus_state(clip_id: str) -> Any:
-    """The tapped button leaves (or is off): the keyboard goes to the box's state. A box
-    that then leaves (a mixed Clip's detail) hands it to the parts' status line."""
-    box, parts = json.dumps(STATE_ID_PREFIX + clip_id), json.dumps(PARTS_STATUS_ID)
+    """The keyboard goes to the box's state; a box that then leaves (a mixed Clip's
+    detail, its avatar made) hands it to the parts' status line."""
+    return _focus(STATE_ID_PREFIX + clip_id, PARTS_STATUS_ID)
+
+
+def _focus(*ids: str) -> Any:
+    """Focus the first of `ids` on screen; if what holds the focus leaves, the next one."""
     return rx.call_script(
         "(function () { var frames = 0, had = false; (function go() {"
-        f" var box = document.getElementById({box});"
-        " if (box) { if (!had) { had = true; box.focus(); } }"
-        f" else {{ var parts = document.getElementById({parts});"
-        " if (parts && (!had || document.activeElement === document.body))"
-        " { parts.focus(); return; } }"
-        " if (frames++ < 600) requestAnimationFrame(go); })(); })()"
+        " if (!had || document.activeElement === document.body) {"
+        f" var ids = {json.dumps(ids)};"
+        " for (var i = 0; i < ids.length; i++) {"
+        " var el = document.getElementById(ids[i]);"
+        " if (el) { el.focus(); had = true; break; } } }"
+        " if (frames++ < 300) requestAnimationFrame(go); })(); })()"
     )
 
 
