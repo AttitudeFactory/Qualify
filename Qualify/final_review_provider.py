@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
+from qualify_api.creative.final_orders import shown_blocks, with_shown_block
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
 from qualify_api.creative.pieces import final_failed_piece
@@ -59,7 +60,13 @@ def load_final_panel(
                 .order_by(ImageAsset.position)
             )
         )
-        params = [asset.params for asset in assets]
+        # m-25418467: an approved piece's finals nobody is making, as its own page shows them
+        waiting = status == "approved" and any(
+            (draft_state(asset.params) or {}).get("status") in ("final_scheduled", "rendering")
+            for asset in assets
+        )
+        shown = shown_blocks(session, piece_id) if waiting else {}
+        params = [with_shown_block(asset.params, shown.get(asset.id)) for asset in assets]
         keys = [asset.object_key for asset in assets if draft_state(asset.params)]
         events = list(
             session.scalars(

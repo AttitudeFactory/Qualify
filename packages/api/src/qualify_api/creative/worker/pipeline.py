@@ -24,6 +24,7 @@ from qualify_api.creative.final_deadline import (
     FinalDeadlineExpired,
     final_deadline_passed,
 )
+from qualify_api.creative.final_orders import order_stands
 from qualify_api.creative.heavy_video import LocalVideoWait, held, hold, joining
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.part_final import JOIN_FINAL_PHASE, run_join_final
@@ -270,11 +271,14 @@ class PipelineExecutor:
             logger.error("creative.pipeline.reconciliation_pending job_id=%s", job.job_id)
 
     def _validate_reservation(self, job: JobContext) -> None:
+        from qualify_api.creative.final_retries import final_phase
+
         with tenant_session(job.tenant_id) as session:
             row = (
                 session.execute(
                     text("""
                 SELECT j.status, j.claim_token, j.charge_id, d.revision, d.status AS draft_status,
+                       a.id AS asset_id,
                        j.final_attempt,
                        coalesce((a.params->'draft'->>'final_attempt')::int,0) AS asset_attempt,
                        a.params->'draft'->>'status' AS asset_status,
@@ -287,6 +291,7 @@ class PipelineExecutor:
                 FROM creative_jobs j JOIN content_drafts d ON d.id=j.draft_id
                 LEFT JOIN image_assets a ON a.draft_id=j.draft_id AND a.position=j.position
                     AND a.params ? 'draft'
+                    AND (a.version_id IS NULL OR a.version_id = d.active_version_id)
                 LEFT JOIN creation_charges c ON c.id=j.charge_id
                     AND c.tenant_id=j.tenant_id AND c.draft_id=j.draft_id
                     AND c.revision=j.revision
@@ -297,10 +302,23 @@ class PipelineExecutor:
                 .mappings()
                 .one()
             )
+            # m-25418467: a new text leaves the final ordered before it as it was
+            carried = (
+                row["revision"] != job.revision
+                and job.kind == q.KIND_FINAL
+                and row["asset_id"] is not None
+                and order_stands(
+                    session,
+                    draft_id=job.draft_id,
+                    revision=job.revision,
+                    asset_id=row["asset_id"],
+                    phase=final_phase(row["asset_id"], row["final_attempt"]),
+                )
+            )
             if (
                 row["status"] != "claimed"
                 or row["claim_token"] != job.claim_token
-                or row["revision"] != job.revision
+                or (row["revision"] != job.revision and not carried)
             ):
                 raise ValueError("job no longer belongs to the current piece revision")
             if row["purged"]:
@@ -310,7 +328,9 @@ class PipelineExecutor:
                 raise ValueError("piece files were purged; refusing a paid call")
             if job.kind == q.KIND_FINAL:
                 if (
-                    row["draft_status"] != "approved"
+                    # its seconds were approved; the new text alone waits for approval
+                    row["draft_status"]
+                    not in ({"approved", "generated"} if carried else {"approved"})
                     or row["asset_attempt"] != row["final_attempt"]
                     or row["asset_status"] not in {"final_scheduled", "rendering"}
                 ):
@@ -332,21 +352,21 @@ class PipelineExecutor:
                 {"d": job.draft_id, "r": job.revision, "now": datetime.now(UTC)},
             )
             if job.kind == q.KIND_FINAL:
+                asset_id = _final_asset(self._step(job)["phase"])
+                if asset_id is None or not _order_holds(session, job, asset_id):
+                    return
                 session.execute(
                     text("""
                     UPDATE image_assets SET params=jsonb_set(
                         jsonb_set(params, '{draft,rendering_at}',
                             to_jsonb(CAST(:stamp AS double precision))),
                         '{draft,status}', '"rendering"'::jsonb)
-                    WHERE draft_id=:d AND position=:pos
-                      AND EXISTS (SELECT 1 FROM content_drafts d WHERE d.id=:d AND d.revision=:r)
+                    WHERE id=:a
                       AND coalesce((params->'draft'->>'final_attempt')::int,0)=
                           (SELECT final_attempt FROM creative_jobs WHERE id=:job)
                 """),
                     {
-                        "d": job.draft_id,
-                        "pos": job.position,
-                        "r": job.revision,
+                        "a": asset_id,
                         "job": job.job_id,
                         "stamp": datetime.now(UTC).timestamp(),
                     },
@@ -492,7 +512,7 @@ class PipelineExecutor:
                 JOIN content_drafts d ON d.id=a.draft_id AND d.tenant_id=a.tenant_id
                 JOIN creative_jobs j ON j.draft_id=d.id AND j.tenant_id=d.tenant_id
                 WHERE j.id=:j AND j.claim_token=:token AND j.status='claimed'
-                  AND j.vendor_task_id IS NULL AND d.revision=:r
+                  AND j.vendor_task_id IS NULL
                   AND a.id=:a AND a.position=:pos
                   AND coalesce((a.params->'draft'->>'final_attempt')::int,0)=j.final_attempt
                 FOR UPDATE OF a,d,j
@@ -500,12 +520,11 @@ class PipelineExecutor:
                 {
                     "j": job.job_id,
                     "token": job.claim_token,
-                    "r": job.revision,
                     "a": asset_id,
                     "pos": job.position,
                 },
             ).scalar_one_or_none()
-            if current is None:
+            if current is None or not _order_holds(session, job, asset_id):
                 raise ValueError("expired final no longer belongs to this claim")
             session.execute(
                 text("""
@@ -532,6 +551,27 @@ class PipelineExecutor:
                     reason="draft_expired",
                     asset_ids=(asset_id,),
                 )
+
+
+def _order_holds(session: Any, job: JobContext, asset_id: UUID) -> bool:
+    """The piece is at the revision that ordered this final, or the order stands since."""
+    revision = session.execute(
+        text("SELECT revision FROM content_drafts WHERE id=:d"), {"d": job.draft_id}
+    ).scalar()
+    if revision == job.revision:
+        return True
+    from qualify_api.creative.final_retries import final_phase
+
+    attempt = session.execute(
+        text("SELECT final_attempt FROM creative_jobs WHERE id=:j"), {"j": job.job_id}
+    ).scalar_one()
+    return order_stands(
+        session,
+        draft_id=job.draft_id,
+        revision=job.revision,
+        asset_id=asset_id,
+        phase=final_phase(asset_id, attempt),
+    )
 
 
 def _final_asset(phase: str) -> UUID | None:
@@ -720,10 +760,13 @@ class PipelinePreparation:
                 completed = handed = False
                 try:
                     draft = self.service._repo.get_draft(tenant_id=tenant_id, draft_id=run.draft_id)
-                    if draft is None or draft.revision != run.revision:
+                    asset_id = _final_asset(run.phase)
+                    if draft is None or (
+                        draft.revision != run.revision
+                        and (asset_id is None or not self._stands(run, asset_id))
+                    ):
                         completed = True
                         continue
-                    asset_id = _final_asset(run.phase)
                     if (
                         run.phase != "generation"
                         and run.phase != CLIP_FINAL_PHASE
@@ -814,6 +857,17 @@ class PipelinePreparation:
                 finally:
                     if not handed:
                         self.store.release(run, completed=completed)
+
+    def _stands(self, run: Any, asset_id: UUID) -> bool:
+        """m-25418467: a final ordered before the piece's text changed is still its final."""
+        with tenant_session(run.tenant_id) as session:
+            return order_stands(
+                session,
+                draft_id=run.draft_id,
+                revision=run.revision,
+                asset_id=asset_id,
+                phase=run.phase,
+            )
 
     def _after_generation_safely(self, run: Any) -> None:
         """`_after_generation`, never failing the `generation` run it follows. When it

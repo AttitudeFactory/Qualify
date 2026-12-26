@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import pytest
 from qualify_api.creative.service import DraftDetail, VersionSummary
 
 from . import creative_provider as provider
@@ -226,3 +227,41 @@ async def test_using_a_saved_version_while_the_final_is_made_says_why(monkeypatc
     _ = [event async for event in CreativeState.approve_selected.fn(state)]
     assert state.action_error == POST_FINAL_IN_FLIGHT_TEXT
     assert state.draft.viewing_previous_version
+
+
+@pytest.mark.parametrize(
+    ("quote", "said"),
+    [
+        (None, ""),  # its final is paid: approving charges nothing
+        ((5, 35, 40, None), "5"),  # its queued final was taken back: it charges again
+    ],
+    ids=["paid", "withdrawn"],
+)
+async def test_saving_a_text_reads_again_what_approving_uses(monkeypatch, quote, said) -> None:
+    """m-25418467."""
+    tenant, brand, user, draft, variant = (uuid4() for _ in range(5))
+    vm = DraftVM(draft_id=str(draft), status="generated", status_label="Lista", status_tone="ok")
+
+    async def ids(self):
+        return tenant, brand, user
+
+    async def get_state(self, _cls):
+        auth = AuthState()
+        auth.session_tenant_id = str(tenant)
+        auth._auth_user_id = str(user)
+        auth._session_user_id = str(user)
+        return auth
+
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    monkeypatch.setattr(CreativeState, "get_state", get_state)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: draft)
+    monkeypatch.setattr(state_module, "edit_variant", lambda *_, **__: [])
+    monkeypatch.setattr(state_module, "draft_detail", lambda *_: vm)
+    monkeypatch.setattr(state_module, "approval_videos", lambda *_: quote)
+    state = CreativeState()
+    state.draft = vm
+    state.selected_variant_id = str(variant)
+    state.approve_videos_text = "" if quote else "Al aprobar usas 5"
+    await CreativeState.save_edit.fn(state)
+    assert bool(state.approve_videos_text) == bool(said)
+    assert said in state.approve_videos_text

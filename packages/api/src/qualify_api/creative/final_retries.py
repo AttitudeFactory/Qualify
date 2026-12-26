@@ -4,11 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
+from typing import Any
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
+from sqlalchemy.orm import Session
 
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
@@ -94,6 +96,7 @@ def retry_final_asset(
     A paid success whose local assembly failed reuses its result/id, never another
     POST. Ambiguous submission failures are deliberately not retried automatically.
     """
+    from qualify_api.creative.final_orders import earlier_order
     from qualify_api.creative.final_review import FINAL_FAILED_TEXT
     from qualify_api.creative.parts import lock_finals
     from qualify_api.tenancy.models import Tenant
@@ -132,8 +135,15 @@ def retry_final_asset(
             .mappings()
             .first()
         )
+        earlier = None
         if previous is None:
-            return "initial"
+            # m-25418467: ordered before a new text; its result or its free retry stays on
+            # the revision that ordered it, where its charge is
+            earlier = earlier_order(session, draft, asset)
+            if earlier is None:
+                return "initial"
+            previous = earlier.job
+        revision = previous["revision"]
         if previous["status"] in {"queued", "claimed", "submitted"}:
             return "inflight"
         checkpoint = (
@@ -169,15 +179,14 @@ def retry_final_asset(
                 UPDATE creative_pipeline_runs SET dirty_version=dirty_version+1
                 WHERE draft_id=:draft AND revision=:revision AND phase=:phase
             """),
-                {"draft": draft_id, "revision": draft.revision, "phase": phase},
+                {"draft": draft_id, "revision": revision, "phase": phase},
             )
             block.update(status="rendering", error=None, final_local_retries=local_retries + 1)
             asset.params = {**dict(asset.params or {}), "draft": block}
             return "resumed"
-        if (
-            previous["status"] != "failed"
-            or not previous["vendor_task_id"]
-            or previous["last_error"] != "failed"
+        never_asked = earlier is not None and not previous["vendor_task_id"] and not earlier.doubt
+        if previous["status"] != "failed" or not (
+            never_asked or (previous["vendor_task_id"] and previous["last_error"] == "failed")
         ):
             return "blocked"
         if automatic and not block.get("final_transient_failure"):
@@ -191,46 +200,69 @@ def retry_final_asset(
         when = moment + wait
         if isinstance(deadline_raw, str) and when >= datetime.fromisoformat(deadline_raw):
             return "blocked"
-        phase = final_phase(asset_id, attempt)
-        session.execute(
-            text("""
-            INSERT INTO creative_pipeline_runs(tenant_id,draft_id,revision,phase,pipeline_version)
-            VALUES(:tenant,:draft,:revision,:phase,:version) ON CONFLICT DO NOTHING
-        """),
-            {
-                "tenant": tenant_id,
-                "draft": draft_id,
-                "revision": draft.revision,
-                "phase": phase,
-                "version": draft.pipeline_version,
-            },
-        )
-        q.enqueue_job(
+        order_new_attempt(
             session,
-            tenant_id=tenant_id,
-            draft_id=draft_id,
-            revision=draft.revision,
-            kind=q.KIND_FINAL,
-            position=asset.position,
-            final_attempt=attempt,
-            vendor_model=previous["vendor_model"],
-            lane=previous["lane"],
-            priority=previous["priority"],
-            not_before=UNPREPARED,
+            draft=draft,
+            asset=asset,
+            previous=previous,
+            when=when,
             deadline=previous["deadline"],
-            charge_id=previous["charge_id"],
-            pricing_version=previous["pricing_version"],
-            pipeline_version=previous["pipeline_version"],
         )
-        block.update(
-            status="rendering",
-            final_attempt=attempt,
-            final_not_before=when.isoformat(),
-            rendering_at=None,
-            error=None,
-            attempt=uuid4().hex,
-            claim=None,
-            final_retry_exhausted=False,
-        )
-        asset.params = {**dict(asset.params or {}), "draft": block}
         return "created"
+
+
+def order_new_attempt(
+    session: Session,
+    *,
+    draft: orm.ContentDraft,
+    asset: orm.ImageAsset,
+    previous: Mapping[str, Any],
+    when: datetime,
+    deadline: datetime | None,
+) -> None:
+    """A new job and preparation for the same final, at the revision that ordered it and on
+    the charge that paid it (`previous`: its last `creative_jobs` row). The caller holds the
+    piece's locks."""
+    attempt = int(previous["final_attempt"]) + 1
+    session.execute(
+        text("""
+        INSERT INTO creative_pipeline_runs(tenant_id,draft_id,revision,phase,pipeline_version)
+        VALUES(:tenant,:draft,:revision,:phase,:version) ON CONFLICT DO NOTHING
+    """),
+        {
+            "tenant": draft.tenant_id,
+            "draft": draft.id,
+            "revision": previous["revision"],
+            "phase": final_phase(asset.id, attempt),
+            "version": draft.pipeline_version,
+        },
+    )
+    q.enqueue_job(
+        session,
+        tenant_id=draft.tenant_id,
+        draft_id=draft.id,
+        revision=previous["revision"],
+        kind=q.KIND_FINAL,
+        position=asset.position,
+        final_attempt=attempt,
+        vendor_model=previous["vendor_model"],
+        lane=previous["lane"],
+        priority=previous["priority"],
+        not_before=UNPREPARED,
+        deadline=deadline,
+        charge_id=previous["charge_id"],
+        pricing_version=previous["pricing_version"],
+        pipeline_version=previous["pipeline_version"],
+    )
+    block = dict(draft_state(asset.params) or {})
+    block.update(
+        status="rendering",
+        final_attempt=attempt,
+        final_not_before=when.isoformat(),
+        rendering_at=None,
+        error=None,
+        attempt=uuid4().hex,
+        claim=None,
+        final_retry_exhausted=False,
+    )
+    asset.params = {**dict(asset.params or {}), "draft": block}

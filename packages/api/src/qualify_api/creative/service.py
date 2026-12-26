@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -116,6 +116,7 @@ from qualify_api.creative.dispatch import (
 from qualify_api.creative.draft_mode import (
     DRAFT_EXPIRED_TEXT,
     DRAFT_FAILED,
+    DRAFT_FINAL_SCHEDULED,
     DRAFT_READY,
     DRAFT_RENDERING,
     FINAL_NOT_ORDERED_TEXT,
@@ -124,6 +125,14 @@ from qualify_api.creative.draft_mode import (
     draft_state,
     final_retryable,
     raw_final_task_id,
+)
+from qualify_api.creative.final_orders import (
+    has_queue,
+    keeps_expired_refund,
+    lock_piece,
+    release_stranded,
+    shown_blocks,
+    with_shown_block,
 )
 from qualify_api.creative.fsm import (
     APPROVED,
@@ -2704,11 +2713,22 @@ def fenced_copy_edit(method: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def fenced_regeneration(method: Callable[..., Any]) -> Callable[..., Any]:
-    """Serialize another version with the calendar claim before invalidating its media."""
+    """Serialize another version (or a discard, where finals wait in a queue) with the
+    calendar claim before invalidating its media."""
 
     @wraps(method)
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if not kwargs.get("regenerate") or not isinstance(self._repo, PostgresContentRepository):
+        if not kwargs.get("regenerate"):
+            if not has_queue(self):
+                return method(self, *args, **kwargs)
+            # m-25418467: a plain discard takes its queued finals back
+            with (
+                tenant_unit_of_work(kwargs["tenant_id"]),
+                tenant_session(kwargs["tenant_id"]) as session,
+            ):
+                lock_piece(session, kwargs["draft_id"])
+                return method(self, *args, **kwargs)
+        if not isinstance(self._repo, PostgresContentRepository):
             return method(self, *args, **kwargs)
         from qualify_api.creative.parts import lock_finals
         from qualify_api.planner.models import CalendarEvent
@@ -5493,6 +5513,14 @@ class ContentService:
             )
         )
         detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
+        if shown := self._shown_blocks(tenant_id, record, detail.media):
+            detail = replace(
+                detail,
+                media=tuple(
+                    replace(item, params=with_shown_block(item.params, shown.get(item.id)))
+                    for item in detail.media
+                ),
+            )
         if detail.status == FAILED and detail.kind == ContentKind.CAROUSEL.value:
             kept, total = self._kept_slides(tenant_id, draft_id, record)
             return replace(detail, kept_slides=kept, gallery_slides=total if kept else 0)
@@ -5619,7 +5647,27 @@ class ContentService:
         if record is None:
             return None
         videos = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
-        return record.status, tuple(video.params for video in videos)
+        shown = self._shown_blocks(tenant_id, record, videos)
+        return record.status, tuple(
+            with_shown_block(video.params, shown.get(video.id)) for video in videos
+        )
+
+    def _shown_blocks(
+        self, tenant_id: UUID, record: DraftRecord, videos: Iterable[Any]
+    ) -> dict[UUID, dict[str, Any]]:
+        """`final_orders.shown_blocks`: the finals an earlier revision ordered. Read only
+        when one of `videos`, already at hand, waits for its final."""
+        waiting = (DRAFT_FINAL_SCHEDULED, DRAFT_RENDERING)
+        if not any((draft_state(v.params) or {}).get("status") in waiting for v in videos):
+            return {}
+        if (
+            record.status not in (APPROVED, GENERATED)
+            or record.parent_draft_id
+            or not has_queue(self)
+        ):
+            return {}
+        with tenant_session(tenant_id) as session:
+            return shown_blocks(session, record.id)
 
     def get_drafts(self, *, tenant_id: UUID, draft_ids: Sequence[UUID]) -> dict[UUID, DraftDetail]:
         """Several drafts at once, by id — what a gallery polling N pieces reads, in a
@@ -5764,6 +5812,7 @@ class ContentService:
             raise UnknownVariant(str(variant_id))
         return CopyPayload.model_validate(variant.edited_copy or variant.copy)
 
+    @keeps_expired_refund
     @transactional_dispatch
     def approve(
         self,
@@ -5779,6 +5828,9 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written. `seen`: the images the owner had
         on screen (`text_edit.images_seen`); `ApprovalUnseen` when they are not these."""
+        if has_queue(self):
+            with tenant_session(tenant_id) as session:
+                lock_piece(session, draft_id)  # `_require_draft` locks the piece: finals first
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
         if record.try_key is not None and record.parent_draft_id is None:
             raise TryNotAPiece()
@@ -5799,6 +5851,10 @@ class ContentService:
             return self._approve_clip_children(
                 tenant_id=tenant_id, clip_id=draft_id, variant_id=variant_id, user_id=user_id
             )
+        if has_queue(self):
+            # m-25418467: the finals a new text left with nobody making them, before what
+            # this approval charges and orders is read
+            release_stranded(tenant_id=tenant_id, draft_id=draft_id)
         variant = self._repo.get_variant(tenant_id=tenant_id, variant_id=variant_id)
         if variant is None or variant.draft_id != draft_id:
             raise UnknownVariant(str(variant_id))
@@ -7144,6 +7200,7 @@ class ContentService:
         confirm_final(tenant_id=tenant_id, draft_id=draft_id, user_id=user_id, expected=expected)
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
 
+    @keeps_expired_refund
     @transactional_dispatch
     def retry_final(self, *, tenant_id: UUID, draft_id: UUID) -> DraftDetail:
         """Order again the finals that failed (or were left half-made by a dead process:
@@ -7158,7 +7215,10 @@ class ContentService:
         # no queue: no jobs to lock, and no unit of work that would hold the lock
         if getattr(self.dispatcher, "supports_deferred_final", False):
             with tenant_session(tenant_id) as session:
-                lock_finals(session, draft_id)  # before anything of the piece
+                if has_queue(self):
+                    lock_piece(session, draft_id)  # as `release_stranded`, in one order
+                else:
+                    lock_finals(session, draft_id)  # before anything of the piece
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
         kind_of = getattr(self._repo, "brief_kind", None)
         if (
@@ -7175,6 +7235,8 @@ class ContentService:
             return self._retry_clip_final(tenant_id=tenant_id, record=record, children=children)
         if record.status != APPROVED:
             raise InvalidTransition(f"draft {draft_id} is {record.status}, not approved")
+        if has_queue(self):
+            release_stranded(tenant_id=tenant_id, draft_id=draft_id)  # m-25418467
         now = time.time()
         all_assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
         if any(
@@ -7738,6 +7800,9 @@ class ContentService:
             self._withdraw_queued_finals(
                 tenant_id, record, "another_version", refuse_in_flight=True
             )
+        elif has_queue(self):
+            # m-25418467: one the vendor was already asked for is paid; the discard goes on
+            self._withdraw_queued_finals(tenant_id, record, "discarded", refuse_in_flight=False)
         version = getattr(self._media, "new_generation_pipeline_version", PIPELINE_VERSION)
         stamped_revision = bool(regenerate and version == BRAND_APPLIED_PIPELINE_VERSION)
         if stamped_revision:
