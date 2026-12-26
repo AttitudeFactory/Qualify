@@ -42,6 +42,7 @@ HEADING_ID = "whatsapp-menu-propose-title"
 #: What a reviewed proposal is made of: loading a menu version drops it, saving needs it.
 _KEPT = (
     "proposing",
+    "propose_new",
     "import_kind",
     "propose_cards",
     "propose_notes",

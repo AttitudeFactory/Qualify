@@ -173,6 +173,7 @@ def test_a_photo_that_never_reached_the_paid_call_takes_no_place(
         _status(500),
         _status(529),
         _unreachable(httpx2.ConnectError("x")),
+        _unreachable(httpx2.ConnectTimeout("x")),
     ],
 )
 def test_a_call_that_was_not_billed_gives_back_only_its_own_place(

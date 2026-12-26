@@ -785,3 +785,23 @@ def test_a_refused_connection_of_the_real_client_is_not_billed() -> None:
     with pytest.raises(anthropic.APIConnectionError) as refused:
         client.messages.create(model="m", max_tokens=1, messages=[{"role": "user", "content": "x"}])
     assert _not_billed(refused.value)
+
+
+def test_a_connect_timeout_is_not_billed_and_a_read_timeout_may_be() -> None:
+    import anthropic
+    import httpx2
+
+    from qualify_api.menu_proposals import _not_billed
+
+    def fails(cause: Exception) -> bool:
+        error = anthropic.APITimeoutError(request=httpx2.Request("POST", "http://x"))
+        error.__cause__ = cause
+        return _not_billed(error)
+
+    assert fails(httpx2.ConnectTimeout("x")) and not fails(httpx2.ReadTimeout("x"))
+
+
+def test_the_real_client_does_not_wait_the_sdk_ten_minutes() -> None:
+    client = propose_ai.claude_client("x")
+    assert client.max_retries == 0
+    assert (client.timeout.connect, client.timeout.read) == (5.0, propose_ai.CALL_TIMEOUT_SECONDS)

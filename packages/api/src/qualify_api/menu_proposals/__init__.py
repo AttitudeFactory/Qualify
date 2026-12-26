@@ -119,7 +119,7 @@ def _not_billed(exc: Exception) -> bool:
     if isinstance(exc, anthropic.APIStatusError):
         return exc.status_code >= 400 and exc.status_code not in (408, 504)
     return isinstance(exc, anthropic.APIConnectionError) and isinstance(
-        exc.__cause__, httpx2.ConnectError
+        exc.__cause__, (httpx2.ConnectError, httpx2.ConnectTimeout)
     )
 
 

@@ -88,6 +88,8 @@ PROMPT_VERSION: Final = "wa-propose-1"
 #: The `operation` of the consumption ledger (docs/libro-de-consumo-claude.md).
 FEATURE: Final = "wa-propose"
 MAX_TOKENS: Final = 10_000
+#: Of one call. The SDK waits 600 s, and the owner's dialog waits with it.
+CALL_TIMEOUT_SECONDS: Final = 240.0
 #: Two worst turns of the largest input (pinned by a test).
 PROPOSE_BUDGET_USD: Final = Decimal("0.45")
 MAX_DESCRIPTION_CHARS: Final = 3_000
@@ -768,7 +770,11 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
 
 def claude_client(api_key: str) -> Any:
     """No SDK retries: `PROPOSE_BUDGET_USD` counts the calls it knows about."""
-    return default_client(api_key).with_options(max_retries=0)
+    import anthropic  # noqa: PLC0415 — lazy, like `claude_tools.default_client`
+
+    return default_client(api_key).with_options(
+        max_retries=0, timeout=anthropic.Timeout(CALL_TIMEOUT_SECONDS, connect=5.0)
+    )
 
 
 @observability.traced("proponer menu whatsapp", tags=("whatsapp",))
