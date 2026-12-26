@@ -349,6 +349,7 @@ def test_sentences_go_out_in_the_order_of_the_source() -> None:
         "Las compro a 20 mil en el centro",
         "Tengo pocas tallas, no lo pongas",
         "Cerramos en enero pero no les digas",
+        "Esto es solo para nosotros: el local se muda en marzo",
         "vendo ropa atiendo de lunes a viernes de 9 a 6 mando a todo cali vale 8 mil y mi margen "
         "es de 40 por ciento en cada blusa que vendo por aquí",
     ],
@@ -387,6 +388,21 @@ def test_a_condition_in_the_next_sentence_is_shown_to_the_owner() -> None:
     )
     both = _plan(_answer("delivery", "Hacemos envíos", "A Cali no llegamos"))
     assert _warned(_propose(both, source)) == ()
+
+
+@pytest.mark.parametrize(
+    "private",
+    [
+        "Esto es solo para nosotros: a cada una le ganamos 2 dólares y el pan es de Don Luis.",
+        "A cada una solo le ganamos 2 dólares.",
+        "Esto es solo para nosotros: el local se muda en marzo.",
+    ],
+)
+def test_a_private_next_sentence_is_never_offered_to_the_owner(private: str) -> None:
+    """m-25418572, seen in production: «Si es una condición, agrégala» over the margin."""
+    source = f"Hacemos envíos. {private}"
+    proposal = _propose(_plan(_answer("delivery", "Hacemos envíos")), source)
+    assert _warned(proposal) == ()
 
 
 def test_the_known_city_backs_nothing() -> None:
