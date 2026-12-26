@@ -22,7 +22,7 @@ primeras o la verificación de firma falla contra cualquier payload real de Meta
 | `QUALIFY_META_SCOPES` | Scopes solicitados en el connect flow (CSV) — nunca hardcodeados, ver `config.py` | `""` (ninguno) |
 | `QUALIFY_META_APP_ID` | Connect flow | `dev-app-id` |
 | `QUALIFY_GRAPH_BASE_URL` | Cliente de `mentioned_media`/`mentioned_comment` (`MetaOAuthSettings.graph_url`) | `https://graph.facebook.com` |
-| `QUALIFY_META_API_VERSION` | Versión de Graph API | `v21.0` |
+| `QUALIFY_META_API_VERSION` | Versión de Graph API | `v26.0` |
 | `QUALIFY_META_GRAPH_AUTH_SCHEME` | Header `Authorization` contra `graph.facebook.com` | `Bearer` |
 
 Los scopes efectivamente **concedidos** por Meta (no los solicitados) se leen de

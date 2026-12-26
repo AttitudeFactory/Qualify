@@ -653,6 +653,17 @@ textarea.q-reply-field::placeholder,
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* (m-25408487): iOS Safari enlarges the page when a field under 16px takes focus and
+   leaves it enlarged. `pointer: coarse` covers a phone held sideways and a tablet; a
+   desktop with a mouse keeps 14px. Never fix it by disabling pinch zoom. */
+@media (max-width: 767px), (pointer: coarse) {
+  .q-reply-field textarea,
+  textarea.q-reply-field,
+  .q-reply-field .rt-TextAreaInput {
+    font-size: var(--font-size-3);
+    line-height: var(--line-height-3);
+  }
+}
 .q-reply-hidden-upload {
   display: none !important;
 }

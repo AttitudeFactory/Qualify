@@ -43,8 +43,6 @@ DEFAULT_DIR: Final = Path(".flow-probe")
 #: The test WABA and its test number (`docs/plan-modulo-whatsapp-cloud-api.md` §10).
 TEST_WABA_ID: Final = "2338576026889338"
 TEST_PHONE_NUMBER_ID: Final = "1393787420477981"
-#: For the probe's Meta calls only; the app's own client keeps `QUALIFY_META_API_VERSION`.
-GRAPH_VERSION: Final = "v26.0"
 PRODUCTS: Final = [
     {"id": "arepa_prueba", "title": "Arepa de prueba"},
     {"id": "jugo_prueba", "title": "Jugo de prueba"},
@@ -236,10 +234,10 @@ def keygen(out: Path) -> Path:
 
 
 async def _graph_call(path: str, token: str, data: dict[str, str] | None = None) -> httpx.Response:
-    """GET `path`, or POST `data` to it, on `GRAPH_VERSION`."""
+    """GET `path`, or POST `data` to it, on the version the app uses."""
     graph = _InjectedAuthClient(token, scheme="Bearer")
-    base = MetaOAuthSettings.from_env().graph_base_url.rstrip("/")
-    url = f"{base}/{GRAPH_VERSION}/{path}"
+    base = MetaOAuthSettings.from_env().graph_url
+    url = f"{base}/{path}"
     try:
         if data is None:
             return await graph.get(url)
