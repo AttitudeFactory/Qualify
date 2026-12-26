@@ -95,10 +95,12 @@ def retry_final_asset(
     POST. Ambiguous submission failures are deliberately not retried automatically.
     """
     from qualify_api.creative.final_review import FINAL_FAILED_TEXT
+    from qualify_api.creative.parts import lock_finals
     from qualify_api.tenancy.models import Tenant
 
     moment = now or datetime.now(UTC)
     with tenant_session(tenant_id) as session:
+        lock_finals(session, draft_id)  # before the piece, as every change of it
         draft = session.get(orm.ContentDraft, draft_id, with_for_update=True)
         asset = session.get(orm.ImageAsset, asset_id, with_for_update=True)
         if (

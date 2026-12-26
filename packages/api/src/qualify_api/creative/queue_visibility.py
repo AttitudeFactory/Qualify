@@ -141,12 +141,24 @@ def _jobs(session: Any, draft: ContentDraft, *, lock: bool = False) -> list[Any]
     )
 
 
+def sent_step_sql(run: str) -> str:
+    """Whether the vendor has, or may have, been asked by a step of `run` (the alias of a
+    `creative_pipeline_runs` row): asked now, or a submission nobody knows the end of. Such a
+    job can be back in the queue with no vendor task: it still is not one to take back."""
+    return f"""EXISTS (
+                  SELECT 1 FROM creative_pipeline_steps s
+                  WHERE s.tenant_id={run}.tenant_id AND s.draft_id={run}.draft_id
+                    AND s.revision={run}.revision AND s.phase={run}.phase
+                    AND s.error IN ('in_flight', 'submitting', 'submission_uncertain', 'uncertain')
+              )"""
+
+
 def _preparing(session: Any, draft: ContentDraft, jobs: list[Any], now: datetime) -> bool:
     if not jobs:
         return False
     return bool(
         session.execute(
-            text("""
+            text(f"""
         SELECT EXISTS (
             SELECT 1 FROM creative_pipeline_runs r
             WHERE r.draft_id=:draft AND r.revision=:revision
@@ -155,12 +167,7 @@ def _preparing(session: Any, draft: ContentDraft, jobs: list[Any], now: datetime
                        WHERE a.draft_id=r.draft_id AND r.phase='final:' || a.id::text ||
                        CASE WHEN coalesce((a.params->'draft'->>'final_attempt')::int,0)=0
                        THEN '' ELSE '@' || (a.params->'draft'->>'final_attempt') END)))
-              AND (r.lease_until > :now OR EXISTS (
-                  SELECT 1 FROM creative_pipeline_steps s
-                  WHERE s.tenant_id=r.tenant_id AND s.draft_id=r.draft_id
-                    AND s.revision=r.revision AND s.phase=r.phase
-                    AND s.error IN ('in_flight', 'submitting', 'submission_uncertain', 'uncertain')
-              ))
+              AND (r.lease_until > :now OR {sent_step_sql("r")})
         )
     """),
             {
@@ -242,13 +249,7 @@ def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[boo
                EXISTS (SELECT 1 FROM creative_pipeline_runs r
                    WHERE r.draft_id = c.id AND r.revision = c.revision
                      AND r.phase = 'generation'
-                     AND (r.lease_until > :now OR EXISTS (
-                         SELECT 1 FROM creative_pipeline_steps s
-                         WHERE s.tenant_id = r.tenant_id AND s.draft_id = r.draft_id
-                           AND s.revision = r.revision AND s.phase = r.phase
-                           AND s.error IN
-                               ('in_flight', 'submitting', 'submission_uncertain', 'uncertain')
-                     ))) AS preparing,
+                     AND (r.lease_until > :now OR {sent_step_sql("r")})) AS preparing,
                EXISTS (SELECT 1 FROM creation_charges own
                    JOIN creation_charges clip
                      ON clip.draft_id = :d AND clip.revision = :revision

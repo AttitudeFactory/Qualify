@@ -6910,13 +6910,39 @@ class ContentService:
             seconds += child_seconds
         if not videos:
             return None
-        balance = self._creations.balance(tenant_id=tenant_id, brand_id=record.brand_id)
+        if version_id is not None:
+            balance = self._balance_using_a_version(tenant_id, record)
+        else:
+            balance = self._creations.balance(tenant_id=tenant_id, brand_id=record.brand_id)
         if balance.unlimited:
             return None  # an unlimited plan: approving uses nothing worth announcing
         if balance.video_in_seconds:
             # ADR 44 F1 = (b): what approving uses, in seconds (as `charge_amount`)
             return (seconds or videos * legacy_seconds_per_video()), balance
         return videos, balance
+
+    def _balance_using_a_version(self, tenant_id: UUID, record: DraftRecord) -> CreationsBalance:
+        """The balance `approve_version` charges on: using a saved version first withdraws
+        the finals still in the queue and gives their seconds back (m-25406928)."""
+        assert self._creations is not None
+        giving_back = getattr(self._creations, "balance_giving_back", None)
+        if (
+            record.parent_draft_id is None
+            and isinstance(self._repo, PostgresContentRepository)
+            and callable(giving_back)
+        ):
+            from qualify_api.creative.parts import finals_to_give_back
+
+            with tenant_session(tenant_id) as session:
+                finals = finals_to_give_back(session, record.id)
+            if finals:
+                return giving_back(
+                    tenant_id=tenant_id,
+                    brand_id=record.brand_id,
+                    draft_id=record.id,
+                    finals=finals,
+                )
+        return self._creations.balance(tenant_id=tenant_id, brand_id=record.brand_id)
 
     def parts_approval_videos(
         self, *, tenant_id: UUID, parent_id: UUID

@@ -780,6 +780,37 @@ def test_another_version_is_refused_while_the_parts_final_is_being_made_db(world
     assert _final_jobs_status(tenant, ids[1]) == ["claimed"]
 
 
+def test_another_version_is_refused_while_the_parts_final_may_have_been_sent_db(world) -> None:  # noqa: ANN001
+    """m-25406928: the worker died while asking for it. The job is back in the queue with no
+    vendor task, but its video says it was being made (`_stamp_started`, before the ask)."""
+    _, parts, _, tenant, brand, user, parent, ids = world
+    _approve(world)
+    left = _seconds_left(brand, tenant)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("""
+            UPDATE image_assets SET params = jsonb_set(params, '{draft,status}', '"rendering"')
+            WHERE draft_id = :d AND params ? 'draft'
+        """),
+            {"d": ids[1]},
+        )
+        session.execute(
+            text("""
+            INSERT INTO creative_pipeline_steps
+                (tenant_id, draft_id, revision, phase, step, job_id, request, error)
+            SELECT r.tenant_id, r.draft_id, r.revision, r.phase, 0, j.id, '{}', 'submitting'
+            FROM creative_pipeline_runs r JOIN creative_jobs j
+              ON j.draft_id = r.draft_id AND j.revision = r.revision AND j.kind = 'final'
+            WHERE r.draft_id = :d AND r.phase LIKE 'final:%'
+        """),
+            {"d": ids[1]},
+        )
+    with pytest.raises(PartChangeRefused):
+        _redo(parts, tenant, parent, user)
+    assert _seconds_left(brand, tenant) == left
+    assert _final_jobs_status(tenant, ids[1]) == ["queued"]
+
+
 def test_an_old_finals_failure_never_refunds_the_new_revision_db(world) -> None:  # noqa: ANN001
     service, parts, _, tenant, brand, user, parent, ids = world
     _approve(world)

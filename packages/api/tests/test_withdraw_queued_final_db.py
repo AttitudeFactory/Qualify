@@ -9,6 +9,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -18,11 +19,12 @@ from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 
+from qualify_api.creative import creations, versions
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
-from qualify_api.creative import versions
 from qualify_api.creative.creations import NotEnoughCreations, PostgresCreationsLedger
 from qualify_api.creative.draft_mode import draft_summary
+from qualify_api.creative.final_retries import retry_final_asset
 from qualify_api.creative.parts import (
     POST_FINAL_IN_FLIGHT_TEXT,
     VIDEO_FINAL_IN_FLIGHT_TEXT,
@@ -31,6 +33,7 @@ from qualify_api.creative.parts import (
     withdraw_queued_finals,
 )
 from qualify_api.creative.queue_visibility import cancel_queued
+from qualify_api.plans.read import plan_in_session
 
 from .test_approve_after_kept_version_db import (
     SECONDS,
@@ -127,11 +130,19 @@ def test_a_new_version_that_comes_out_is_charged_and_ordered(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world, draft, variant = _piece(monkeypatch)
-    tenant = world["tenant"]
     _approve(world, draft, variant)
     _another(world, draft)
     assert _used(world) == 0
-    fresh = uuid4()
+    _deliver(world, draft, fresh := uuid4())
+    _approve(world, draft, fresh)
+    assert _used(world) == SECONDS
+    assert _videos(world, draft) == [(1, 1, SECONDS, 1), (2, 1, SECONDS, 0)]
+    assert _jobs(world, draft) == [(1, "cancelled"), (2, "queued")]
+
+
+def _deliver(world: dict[str, Any], draft: UUID, fresh: UUID) -> None:
+    """The new version (revision 2) comes out, with its text `fresh` and its own draft."""
+    tenant = world["tenant"]
     with tenant_session(tenant) as session:
         session.execute(
             text("UPDATE creative_jobs SET status='succeeded' WHERE draft_id=:d AND revision=2"),
@@ -165,10 +176,6 @@ def test_a_new_version_that_comes_out_is_charged_and_ordered(
         record = session.get(orm.ContentDraft, draft)
         record.status, record.active_version_id = "generated", None  # delivered at 2
         versions.snapshot_current(session, record)
-    _approve(world, draft, fresh)
-    assert _used(world) == SECONDS
-    assert _videos(world, draft) == [(1, 1, SECONDS, 1), (2, 1, SECONDS, 0)]
-    assert _jobs(world, draft) == [(1, "cancelled"), (2, "queued")]
 
 
 def test_a_free_retry_in_the_queue_gives_nothing_more_back(
@@ -337,6 +344,164 @@ def test_a_change_waits_for_the_worker_that_is_taking_it(
         assert _videos(world, draft) == [(1, 1, SECONDS, 0)]
     finally:
         _free(job)
+
+
+def _back_in_the_queue(world: dict[str, Any], draft: UUID, error: str) -> UUID:
+    """The worker marked the submission (`submitting`) and died, or never learned its end:
+    recovery puts the job back in the queue with no vendor task."""
+    (job, *_) = _job_ids(world, draft)
+    asset = _asset(world, draft)
+    _set_block(world, asset, status="rendering", rendering_at=time.time())
+    with tenant_session(world["tenant"]) as session:
+        session.execute(
+            text("""
+            INSERT INTO creative_pipeline_steps
+                (tenant_id, draft_id, revision, phase, step, job_id, request, error)
+            VALUES (:t, :d, 1, :p, 0, :j, '{}', :e)
+        """),
+            {"t": world["tenant"], "d": draft, "p": f"final:{asset}", "j": job, "e": error},
+        )
+    return job
+
+
+in_doubt = pytest.mark.parametrize("error", ["submitting", "submission_uncertain"])
+
+
+@in_doubt
+def test_a_final_that_may_have_been_sent_is_not_withdrawn(
+    monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _back_in_the_queue(world, draft, error)
+    before = (_state(world["tenant"], draft), _block(world, draft))
+    with pytest.raises(PartChangeRefused):
+        _another(world, draft)
+    with pytest.raises(versions.VersionRefused):
+        _restore(world, draft)
+    assert (_state(world["tenant"], draft), _block(world, draft)) == before
+    _edit(world, variant)
+    assert (_used(world), _videos(world, draft)) == (SECONDS, [(1, 1, SECONDS, 0)])
+    assert _jobs(world, draft) == [(1, "queued")]
+
+
+@in_doubt
+def test_a_gallery_does_not_order_again_the_final_in_doubt(
+    monkeypatch: pytest.MonkeyPatch, error: str
+) -> None:
+    world, draft, variant = _piece(monkeypatch, videos=2)
+    _approve(world, draft, variant)
+    _back_in_the_queue(world, draft, error)
+    _edit(world, variant)
+    assert (_used(world), _videos(world, draft)) == (SECONDS, [(1, 2, 2 * SECONDS, 1)])
+    _approve(world, draft, variant)
+    assert _videos(world, draft) == [(1, 2, 2 * SECONDS, 1), (2, 1, SECONDS, 0)]
+    assert _jobs(world, draft) == [(1, "queued"), (1, "cancelled"), (2, "queued")]
+
+
+def test_a_retry_and_a_change_at_once_do_not_block_each_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _final_fails(world, draft)
+    asset = _asset(world, draft)
+    with ThreadPoolExecutor(1) as pool:
+        with tenant_session(world["tenant"]) as session:
+            lock_finals(session, draft)  # a change, before it reaches the piece
+            retry = pool.submit(
+                retry_final_asset, tenant_id=world["tenant"], draft_id=draft, asset_id=asset
+            )
+            time.sleep(1.0)
+            assert not retry.done()
+            session.execute(
+                text("SELECT 1 FROM content_drafts WHERE id = :d FOR UPDATE NOWAIT"), {"d": draft}
+            )
+        assert retry.result(timeout=20) == "created"
+
+
+# -- what the screen says before a saved version is approved ------------------------------
+
+
+def _two_versions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> tuple[dict[str, Any], UUID, UUID, UUID]:
+    """Version 2 approved with its final in the queue; (world, piece, version 1, its text)."""
+    world, draft, variant = _piece(monkeypatch)
+    first = _state(world["tenant"], draft)[0][4]
+    _another(world, draft)
+    _deliver(world, draft, fresh := uuid4())
+    _approve(world, draft, fresh)
+    assert (_used(world), _jobs(world, draft)) == (SECONDS, [(2, "queued")])
+    return world, draft, first, variant
+
+
+def _month(monkeypatch: pytest.MonkeyPatch, quota: int) -> None:
+    """The plan of the month brings `quota` seconds of video."""
+    monkeypatch.setattr(
+        creations,
+        "plan_in_session",
+        lambda *a, **kw: replace(plan_in_session(*a, **kw), video_seconds=quota),
+    )
+
+
+def _left(world: dict[str, Any], draft: UUID, version: UUID) -> tuple[int, int]:
+    """(what approving that version uses, what the month has for it), as the screen reads."""
+    quote = world["content"].approval_videos(
+        tenant_id=world["tenant"], draft_id=draft, version_id=version
+    )
+    assert quote is not None
+    return quote[0], quote[1].videos_left
+
+
+def test_a_saved_version_is_quoted_with_the_seconds_it_gives_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, first, variant = _two_versions(monkeypatch)
+    _month(monkeypatch, SECONDS)  # all of it used by version 2
+    before = (_state(world["tenant"], draft), _videos(world, draft), _block(world, draft))
+    assert _left(world, draft, first) == (SECONDS, SECONDS)
+    # asking wrote nothing
+    assert (_state(world["tenant"], draft), _videos(world, draft), _block(world, draft)) == before
+    assert (_used(world), _jobs(world, draft)) == (SECONDS, [(2, "queued")])
+    world["content"].approve_version(
+        tenant_id=world["tenant"],
+        draft_id=draft,
+        version_id=first,
+        variant_id=variant,
+        user_id=world["user"],
+    )
+    assert _used(world) == SECONDS
+    assert _jobs(world, draft) == [(2, "cancelled"), (3, "queued")]
+
+
+def test_a_final_already_taken_adds_nothing_to_the_quote(monkeypatch: pytest.MonkeyPatch) -> None:
+    world, draft, first, _ = _two_versions(monkeypatch)
+    _month(monkeypatch, SECONDS)
+    (job,) = _job_ids(world, draft)
+    with creative_worker_session() as session:
+        assert _take(session, job) is not None
+    try:
+        assert _left(world, draft, first) == (SECONDS, 0)
+    finally:
+        _free(job)
+
+
+def test_the_seconds_of_another_month_are_not_in_the_quote(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, first, _ = _two_versions(monkeypatch)
+    with tenant_session(world["tenant"]) as session:
+        session.execute(
+            text("""
+            UPDATE creation_charges SET videos_period_month =
+                (videos_period_month - interval '1 month')::date
+            WHERE draft_id = :d AND videos > 0
+        """),
+            {"d": draft},
+        )
+    _month(monkeypatch, 2 * SECONDS)
+    assert _left(world, draft, first) == (SECONDS, 2 * SECONDS)  # and not three times
 
 
 # -- galleries, Clips with AI parts -------------------------------------------------------

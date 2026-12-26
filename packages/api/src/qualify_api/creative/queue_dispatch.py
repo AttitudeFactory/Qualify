@@ -198,6 +198,7 @@ class QueueDispatcher:
         changed while the vendor made it): ordering a sibling's, in a gallery, never pays it
         twice. One that ended is this order's own when the block names its revision."""
         from qualify_api.creative.final_retries import final_phase
+        from qualify_api.creative.queue_visibility import sent_step_sql
 
         attempt = int(block.get("final_attempt") or 0)
         paid_at = block.get("charge_revision")
@@ -208,12 +209,13 @@ class QueueDispatcher:
         with tenant_session(tenant_id) as session:
             return bool(
                 session.scalar(
-                    text("""
+                    text(f"""
                     SELECT EXISTS (
                         SELECT 1 FROM creative_jobs j JOIN creative_pipeline_runs r
                           ON r.draft_id=j.draft_id AND r.revision=j.revision AND r.phase=:phase
                         WHERE j.draft_id=:d AND j.kind='final' AND j.position=:p
-                          AND j.final_attempt=:a AND j.revision<>:r AND j.status = ANY(:live))
+                          AND j.final_attempt=:a AND j.revision<>:r
+                          AND (j.status = ANY(:live) OR {sent_step_sql("r")}))
                 """),
                     {
                         "d": draft.id,

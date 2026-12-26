@@ -1328,6 +1328,67 @@ def lock_finals(session: Session, draft_id: UUID) -> None:
     )
 
 
+def _unmade_finals(session: Session, draft_id: UUID, *, lock: bool) -> tuple[list[Any], bool]:
+    """The piece's 1080p finals still in the queue, which the vendor was never asked for,
+    and whether an APPROVED piece has another one it was: taken (`claimed`, `submitted`, or
+    being finished), or back in the queue after a submission nobody knows the end of
+    (`queue_visibility.sent_step_sql`)."""
+    from qualify_api.creative.draft_mode import (  # noqa: PLC0415
+        DRAFT_FINAL_SCHEDULED,
+        DRAFT_RENDERING,
+        final_stale,
+    )
+    from qualify_api.creative.queue_visibility import sent_step_sql  # noqa: PLC0415
+
+    rows = session.execute(
+        text(f"""
+        SELECT a.id, a.params->'draft' AS block, d.status AS piece, j.id AS job,
+               j.status AS job_status, j.revision, j.final_attempt, j.vendor_task_id,
+               EXISTS (SELECT 1 FROM creative_pipeline_runs r
+                   WHERE r.draft_id = a.draft_id AND r.revision = j.revision
+                     AND r.phase = 'final:' || a.id::text ||
+                         CASE WHEN j.final_attempt = 0 THEN '' ELSE '@' || j.final_attempt END
+                     AND {sent_step_sql("r")}) AS sent
+        FROM image_assets a JOIN content_drafts d ON d.id = a.draft_id
+        LEFT JOIN LATERAL (
+            SELECT * FROM creative_jobs c
+            WHERE c.draft_id = a.draft_id AND c.kind = 'final' AND c.position = a.position
+            ORDER BY c.revision DESC, c.final_attempt DESC LIMIT 1
+        ) j ON true
+        WHERE a.draft_id = :d AND a.params->'draft'->>'status' IN (:scheduled, :rendering)
+          AND (a.version_id IS NULL OR a.version_id = d.active_version_id)
+        ORDER BY a.position {"FOR UPDATE OF a" if lock else ""}
+    """),
+        {"d": draft_id, "scheduled": DRAFT_FINAL_SCHEDULED, "rendering": DRAFT_RENDERING},
+    ).all()
+    queued = [r for r in rows if r.job_status == "queued" and not r.vendor_task_id and not r.sent]
+    taken = any(
+        row.job_status in ("queued", "claimed", "submitted")
+        or (
+            row.block.get("status") == DRAFT_RENDERING
+            and not final_stale(row.block)
+            # a job that ended with no vendor task never asked for it, unless in doubt
+            and (row.job is None or row.vendor_task_id or row.sent)
+        )
+        for row in rows
+        if row.piece == APPROVED and row not in queued
+    )
+    return queued, taken
+
+
+def _paid_at(row: Any) -> int:
+    """The revision whose charge paid a queued final."""
+    paid_at = row.block.get("charge_revision")
+    return paid_at if isinstance(paid_at, int) else int(row.revision)
+
+
+def finals_to_give_back(session: Session, draft_id: UUID) -> tuple[tuple[int, UUID], ...]:
+    """(revision that paid it, video) of each final another version would withdraw now
+    (`withdraw_queued_finals`); none when that change would be refused. Reads only."""
+    queued, taken = _unmade_finals(session, draft_id, lock=False)
+    return () if taken else tuple((_paid_at(row), row.id) for row in queued)
+
+
 def withdraw_queued_finals(
     session: Session, draft_id: UUID, reason: str, *, refuse_in_flight: bool
 ) -> tuple[UUID, ...]:
@@ -1338,49 +1399,18 @@ def withdraw_queued_finals(
     caller's transaction, after `lock_finals` and before the change. The parts of a video
     by parts have `retire_unmade_final`.
 
-    Only a final the vendor was never asked for. One already taken (`claimed`,
-    `submitted`, or being finished) is paid: `PartChangeRefused` with
+    Only a final the vendor was never asked for (`_unmade_finals`). One already taken, or
+    that may have been asked for, is paid: `PartChangeRefused` with
     `refuse_in_flight` (an APPROVED piece), else left exactly as it is. The videos
     withdrawn."""
     from qualify_api.creative.creations import refund_final_in_session  # noqa: PLC0415
-    from qualify_api.creative.draft_mode import (  # noqa: PLC0415
-        DRAFT_FINAL_SCHEDULED,
-        DRAFT_READY,
-        DRAFT_RENDERING,
-        final_stale,
-    )
+    from qualify_api.creative.draft_mode import DRAFT_READY  # noqa: PLC0415
     from qualify_api.creative.final_retries import final_phase  # noqa: PLC0415
     from qualify_api.creative.models import ContentDraft  # noqa: PLC0415
     from qualify_api.creative.queue_visibility import is_video_piece  # noqa: PLC0415
 
-    rows = session.execute(
-        text("""
-        SELECT a.id, a.params->'draft' AS block, d.status AS piece, j.id AS job,
-               j.status AS job_status, j.revision, j.final_attempt, j.vendor_task_id
-        FROM image_assets a JOIN content_drafts d ON d.id = a.draft_id
-        LEFT JOIN LATERAL (
-            SELECT * FROM creative_jobs c
-            WHERE c.draft_id = a.draft_id AND c.kind = 'final' AND c.position = a.position
-            ORDER BY c.revision DESC, c.final_attempt DESC LIMIT 1
-        ) j ON true
-        WHERE a.draft_id = :d AND a.params->'draft'->>'status' IN (:scheduled, :rendering)
-          AND (a.version_id IS NULL OR a.version_id = d.active_version_id)
-        ORDER BY a.position FOR UPDATE OF a
-    """),
-        {"d": draft_id, "scheduled": DRAFT_FINAL_SCHEDULED, "rendering": DRAFT_RENDERING},
-    ).all()
-    queued = [r for r in rows if r.job_status == "queued" and not r.vendor_task_id]
-    if refuse_in_flight and any(
-        row.job_status in ("queued", "claimed", "submitted")
-        or (
-            row.block.get("status") == DRAFT_RENDERING
-            and not final_stale(row.block)
-            # a job that ended with no vendor task never asked for it
-            and (row.job is None or row.vendor_task_id)
-        )
-        for row in rows
-        if row.piece == APPROVED and row not in queued
-    ):
+    queued, taken = _unmade_finals(session, draft_id, lock=True)
+    if refuse_in_flight and taken:
         video = is_video_piece(session, session.get(ContentDraft, draft_id))
         raise PartChangeRefused(VIDEO_FINAL_IN_FLIGHT_TEXT if video else POST_FINAL_IN_FLIGHT_TEXT)
     now = datetime.now(UTC)
@@ -1407,11 +1437,10 @@ def withdraw_queued_finals(
                 "changes": json.dumps({"status": DRAFT_READY, "charge_revision": None}),
             },
         )
-        paid_at = row.block.get("charge_revision")
         refund_final_in_session(
             session,
             draft_id=draft_id,
-            revision=paid_at if isinstance(paid_at, int) else row.revision,
+            revision=_paid_at(row),
             reason=reason,
             asset_ids=(row.id,),
             now=now,
@@ -2041,6 +2070,7 @@ __all__ = [
     "refuse_if_parent_purged",
     "removed_part_indexes",
     "part_changing",
+    "finals_to_give_back",
     "lock_finals",
     "retire_unmade_final",
     "withdraw_queued_finals",
