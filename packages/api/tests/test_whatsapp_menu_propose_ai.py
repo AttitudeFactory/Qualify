@@ -395,7 +395,7 @@ def test_a_condition_in_the_next_sentence_is_shown_to_the_owner() -> None:
     [
         "Esto es solo para nosotros: a cada una le ganamos 2 dólares y el pan es de Don Luis.",
         "A cada una solo le ganamos 2 dólares.",
-        "Esto es solo para nosotros: el local se muda en marzo.",
+        "Esto es solo para nosotras: el local se muda en marzo.",
     ],
 )
 def test_a_private_next_sentence_is_never_offered_to_the_owner(private: str) -> None:

@@ -458,7 +458,7 @@ _PRIVATE_RE = re.compile(
     r"\b(?:gano|ganamos|ganancias?|margen|margenes|(?<!somos )(?<!soy )proveedor\w*"
     r"|mis? costos?|compr(?:o|amos) a|(?:me|nos) (?:cuestan?|salen? a)"
     r"|(?:me|nos) l[oa]s? (?:dejan?|venden?)|(?:celular|telefono|numero|correo|whatsapp) personal"
-    r"|no l[aeo]s? (?:pongas?|digas?)|solo para nosotros"
+    r"|no l[aeo]s? (?:pongas?|digas?)|solo para nosotr[oa]s"
     r"|(?:quiero|quisiera|necesito) que (?:el|mi|este) (?:menu|bot|chat|asistente))\b"
 )
 _SENSITIVE_RE = re.compile(
