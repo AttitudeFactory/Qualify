@@ -64,7 +64,7 @@ def test_historical_selection_can_be_approved_without_changing_the_current_versi
     )
     monkeypatch.setattr(provider, "_draft_costs", lambda *_: (None, ()))
     monkeypatch.setattr(provider, "_retention", lambda *_: None)
-    monkeypatch.setattr(provider, "_ad_destination_context", lambda *_: (False, ""))
+    monkeypatch.setattr(provider, "_brief_context", lambda *_, **__: (False, "", False, False))
     monkeypatch.setattr(
         provider,
         "_with_download",
