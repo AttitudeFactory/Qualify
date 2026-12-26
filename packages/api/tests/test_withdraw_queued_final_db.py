@@ -25,6 +25,7 @@ from qualify_api.creative import models as orm
 from qualify_api.creative.creations import NotEnoughCreations, PostgresCreationsLedger
 from qualify_api.creative.draft_mode import draft_summary
 from qualify_api.creative.final_retries import retry_final_asset
+from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.parts import (
     POST_FINAL_IN_FLIGHT_TEXT,
     VIDEO_FINAL_IN_FLIGHT_TEXT,
@@ -605,3 +606,77 @@ def test_a_stranded_piece_is_freed_by_its_next_change(monkeypatch: pytest.Monkey
     _approve(world, draft, variant)
     assert _used(world) == SECONDS
     _worker_accepts(world, draft)
+
+
+# -- a submission in doubt that ended as failed -------------------------------------------
+
+
+def _fail_asset(world: dict[str, Any], draft: UUID, asset: UUID) -> None:
+    """Its final ends as failed and its seconds are given back, as the worker leaves it."""
+    content, tenant = world["content"], world["tenant"]
+    _set_block(world, asset, status="rendering", claim="c")
+    content._fail_final(tenant, asset, "c", "no salio")  # noqa: SLF001
+    content._refund_final_part(tenant, draft, "final_failed", (asset,))  # noqa: SLF001
+
+
+@in_doubt
+@pytest.mark.parametrize("videos", [1, 2], ids=["video", "gallery"])
+@pytest.mark.parametrize("change", ["text", "version_cancelled"])
+def test_a_final_in_doubt_that_failed_is_ordered_again_when_charged_again(
+    monkeypatch: pytest.MonkeyPatch, error: str, videos: int, change: str
+) -> None:
+    world, draft, variant = _piece(monkeypatch, videos=videos)
+    _approve(world, draft, variant)
+    job = _back_in_the_queue(world, draft, error)
+    with tenant_session(world["tenant"]) as session:
+        session.execute(text("UPDATE creative_jobs SET status='failed' WHERE id=:j"), {"j": job})
+    _fail_asset(world, draft, _asset(world, draft))
+    assert _used(world) == (videos - 1) * SECONDS
+    CHANGES[change][0](world, draft, variant)
+    assert _used(world) == 0
+    _approve(world, draft, variant)
+    assert _used(world) == videos * SECONDS
+    revision = _revision(world, draft)
+    ordered = [job for job in _jobs(world, draft) if job[0] == revision]
+    assert ordered == [(revision, "queued")] * videos
+
+
+def test_reintentar_and_a_new_text_at_once_do_not_block_each_other(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A gallery with one final expired and one to try again: «Reintentar» gives back the
+    expired one before it orders the other."""
+    world, draft, variant = _piece(monkeypatch, videos=2)
+    tenant = world["tenant"]
+    _approve(world, draft, variant)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status='failed', vendor_task_id=id::text "
+                "WHERE draft_id=:d AND kind='final'"
+            ),
+            {"d": draft},
+        )
+    assets = [
+        row[0]
+        for row in _rows(
+            tenant, "SELECT id FROM image_assets WHERE draft_id=:d ORDER BY position", d=draft
+        )
+    ]
+    for asset in assets:
+        _fail_asset(world, draft, asset)
+    _set_block(world, assets[0], created_at=time.time() - 8 * 86400)
+    with ThreadPoolExecutor(1) as pool:
+        with tenant_unit_of_work(tenant) as session:
+            lock_finals(session, draft)  # the new text, as `edit_variant` starts
+            retry = pool.submit(world["content"].retry_final, tenant_id=tenant, draft_id=draft)
+            time.sleep(1.5)
+            assert not retry.done()
+            _edit(world, variant)
+            for table in ("image_assets", "creation_charges"):
+                session.execute(
+                    text(f"SELECT 1 FROM {table} WHERE draft_id = :d FOR UPDATE NOWAIT"),
+                    {"d": draft},
+                )
+        with pytest.raises(InvalidTransition):  # read after the change: not approved any more
+            retry.result(timeout=20)
