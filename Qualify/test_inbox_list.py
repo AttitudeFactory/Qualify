@@ -1248,3 +1248,9 @@ def test_the_chips_paint_with_the_first_loaded_counts() -> None:
 
     rendered = str(inbox_list_pane())
     assert rendered.index("counts_loaded") < rendered.index("q-inbox-chips")
+
+
+def test_a_whatsapp_customer_without_a_number_never_shows_the_user_id() -> None:
+    """m-25418365."""
+    row = build(inbox_row(counterpart_name=None, counterpart_phone="CO.13491208655302741918"))
+    assert (row.title, row.initials) == ("Cliente de WhatsApp", "")

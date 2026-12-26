@@ -58,6 +58,7 @@ from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
 from qualify_shared.db.webhook import webhook_worker_session
+from qualify_shared.social.wa_shapes import is_business_user_id
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
@@ -97,6 +98,8 @@ def is_stop_keyword(message: str | None) -> bool:
 def phone_from_wa_id(wa_id: str) -> str:
     """Meta's `wa_id`/`from` is digits without `+`; the opt-in key is E.164 with it.
     Raises `ValueError` for anything that is not a plausible E.164 number."""
+    if is_business_user_id(wa_id):  # its digits are not a phone (m-25418365)
+        raise ValueError("a business-scoped user id is not a phone number")
     digits = re.sub(r"\D", "", wa_id)
     return normalize_phone(f"+{digits}")
 
