@@ -46,3 +46,13 @@ if os.environ.get("QUALIFY_E2E_FAKE_STYLE"):  # m-25192166: see `brand_style_fak
         import traceback
 
         traceback.print_exc()
+
+if os.environ.get("QUALIFY_E2E_FAKE_PROPOSE_MENU"):  # m-25414545: see `propose_menu_fake`
+    try:
+        import propose_menu_fake
+
+        propose_menu_fake.install()
+    except Exception:  # noqa: BLE001 — said, but it must never stop the interpreter
+        import traceback
+
+        traceback.print_exc()
