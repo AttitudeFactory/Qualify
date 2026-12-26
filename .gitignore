@@ -80,3 +80,10 @@ eval-out/
 **/.impeccable/live/deferred-svelte-component-accepts.json
 **/.impeccable/live/*.png
 # impeccable-ignore-end
+# Ours, outside the upstream block: the repo is public and a critique may describe a client's screen.
+**/.impeccable/critique/*
+!**/.impeccable/critique/ignore.md
+**/.impeccable/mocks/
+**/.impeccable/build/
+**/.impeccable/live/roots.json
+**/.impeccable/live/inject-journal.json
