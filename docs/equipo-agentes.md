@@ -107,6 +107,7 @@ Los nueve agentes de área precargan además `durable-findings`. `product-owner`
 | `qualify-copy-es` | Textos para clientes en español sin anglicismos | creative, UI, ux |
 | `qualify-reflex` | Guía de Reflex: documentación oficial, correr y compilar la app, prácticas de estado y eventos, cómo corre en producción | UI; quien edite `Qualify/`, `assets/` o `rxconfig.py` |
 | `qualify-ux` | Lista de chequeo de experiencia: beneficios en vez de funcionalidades, palabras prohibidas, pasos cortos por dominio, accesibilidad y celular, cómo reportar en un PR | ux, UI |
+| `impeccable` | Skill de terceros ([pbakaus/impeccable](https://github.com/pbakaus/impeccable), Apache 2.0, versión 4.13.21): 24 comandos para criticar, auditar y pulir el diseño de una pantalla (`/impeccable critique`, `audit`, `polish`…; en Codex, `$impeccable`). Mandan `docs/design-system.md`, `qualify-ux` y `qualify-copy-es`. La primera vez descarga su motor a `~/.impeccable/bin/` y comprueba su huella sha256. Sin telemetría (`.impeccable/config.json`). No se instalaron el hook (no lee `.py`) ni sus subagentes; el modo `live` no soporta Reflex. No se edita: para actualizar, se reemplaza la carpeta completa con la de una versión nueva | Diseño, UI, ux; cualquiera que revise una pantalla |
 | `qualify-measure` | Golden sets, evals, costo, documentar cada prueba de modelo | datasci, creative |
 | `qualify-prod-ops` | Producción, despliegues, secretos, incidentes | platform |
 | `qualify-backlog` | De evidencia a historias y tickets | Hilo principal |
