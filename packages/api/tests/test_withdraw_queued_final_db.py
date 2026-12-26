@@ -24,7 +24,8 @@ from qualify_api.creative import versions
 from qualify_api.creative.creations import NotEnoughCreations, PostgresCreationsLedger
 from qualify_api.creative.draft_mode import draft_summary
 from qualify_api.creative.parts import (
-    PART_FINAL_IN_FLIGHT_TEXT,
+    POST_FINAL_IN_FLIGHT_TEXT,
+    VIDEO_FINAL_IN_FLIGHT_TEXT,
     PartChangeRefused,
     lock_finals,
     withdraw_queued_finals,
@@ -254,13 +255,18 @@ def _free(job: UUID) -> None:
         )
 
 
+@pytest.mark.parametrize(
+    ("videos", "said"),
+    [(1, VIDEO_FINAL_IN_FLIGHT_TEXT), (2, POST_FINAL_IN_FLIGHT_TEXT)],
+    ids=["video", "gallery"],
+)
 @pytest.mark.parametrize("sent", [False, True], ids=["claimed", "submitted"])
 def test_another_version_waits_for_a_final_being_made(
-    monkeypatch: pytest.MonkeyPatch, sent: bool
+    monkeypatch: pytest.MonkeyPatch, sent: bool, videos: int, said: str
 ) -> None:
-    world, draft, variant = _piece(monkeypatch)
+    world, draft, variant = _piece(monkeypatch, videos=videos)
     _approve(world, draft, variant)
-    (job,) = _job_ids(world, draft)
+    job = _job_ids(world, draft)[0]
     with creative_worker_session() as session:
         claim = _take(session, job)
         assert claim is not None
@@ -277,16 +283,17 @@ def test_another_version_waits_for_a_final_being_made(
         state = _state(world["tenant"], draft)
         with pytest.raises(PartChangeRefused) as refused:
             _another(world, draft)
-        assert str(refused.value) == PART_FINAL_IN_FLIGHT_TEXT
+        assert str(refused.value) == said
         with pytest.raises(versions.VersionRefused) as kept:  # what the screen shows
             _restore(world, draft)
-        assert str(kept.value) == PART_FINAL_IN_FLIGHT_TEXT
+        assert str(kept.value) == said
         assert _state(world["tenant"], draft) == state
         # a new text is still taken: that final and its seconds stay as they are
-        _edit(world, variant)
-        assert (_used(world), _videos(world, draft)) == (SECONDS, [(1, 1, SECONDS, 0)])
-        assert _jobs(world, draft) == [(1, "submitted" if sent else "claimed")]
-        assert _quote(world, draft) is None
+        if videos == 1:  # a gallery's other final is still queued: its own test
+            _edit(world, variant)
+            assert (_used(world), _videos(world, draft)) == (SECONDS, [(1, 1, SECONDS, 0)])
+            assert _jobs(world, draft) == [(1, "submitted" if sent else "claimed")]
+            assert _quote(world, draft) is None
     finally:
         _free(job)
 

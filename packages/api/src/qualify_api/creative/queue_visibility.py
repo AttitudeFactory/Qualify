@@ -339,7 +339,7 @@ def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
     return _Cancelled(kept, int(row.previews), int(row.creations))
 
 
-def _is_video(session: Any, draft: ContentDraft) -> bool:
+def is_video_piece(session: Any, draft: ContentDraft) -> bool:
     return session.get(ContentBrief, draft.brief_id).kind in _VIDEO_KINDS
 
 
@@ -367,7 +367,7 @@ def queue_status(
                 kept_previous=done.kept,
                 refunded_previews=previews,
                 refunded_creations=creations,
-                video=_is_video(session, draft),
+                video=is_video_piece(session, draft),
                 was_approved=done.kept and _asked_over_an_approval(draft),
             )
         jobs = _jobs(session, draft)
@@ -379,14 +379,14 @@ def queue_status(
         allowed, scope = _cancel_scope(session, draft, at) if available else (False, None)
         can_cancel = available and allowed
         cancels_change = can_cancel and scope is not None and scope.made
-        video = not cancels_change or _is_video(session, draft)
+        video = not cancels_change or is_video_piece(session, draft)
         was_approved = cancels_change and _asked_over_an_approval(draft)
         first_video = (
             can_cancel
             and draft.status == DRAFTING  # not a queued 1080p final
             and draft.parent_draft_id is None
             and draft.active_version_id is None
-            and _is_video(session, draft)
+            and is_video_piece(session, draft)
         )
     estimates = []
     values = _load() if load is None else load

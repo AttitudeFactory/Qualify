@@ -1149,6 +1149,13 @@ PART_SCHEDULED_TEXT = "Este video ya está programado. Sácalo del calendario pa
 PART_FINAL_IN_FLIGHT_TEXT = (
     "La versión final de esta parte se está preparando ahora. Cuando termine, podrás cambiarla."
 )
+#: m-25406928 (founder's texts): the same for a piece of its own, a video or any other post.
+VIDEO_FINAL_IN_FLIGHT_TEXT = (
+    "Tu video final se está preparando ahora. Cuando termine, podrás cambiarlo."
+)
+POST_FINAL_IN_FLIGHT_TEXT = (
+    "El video final de tu publicación se está preparando ahora. Cuando termine, podrás cambiarla."
+)
 #: m-24921069 (founder's text, 2026-11-09): the video's files were purged (ADR 39).
 PURGED_PARENT_TEXT = (
     "Los archivos de este video ya se borraron, así que ya no puedes cambiar sus partes. "
@@ -1343,6 +1350,8 @@ def withdraw_queued_finals(
         final_stale,
     )
     from qualify_api.creative.final_retries import final_phase  # noqa: PLC0415
+    from qualify_api.creative.models import ContentDraft  # noqa: PLC0415
+    from qualify_api.creative.queue_visibility import is_video_piece  # noqa: PLC0415
 
     rows = session.execute(
         text("""
@@ -1372,7 +1381,8 @@ def withdraw_queued_finals(
         for row in rows
         if row.piece == APPROVED and row not in queued
     ):
-        raise PartChangeRefused(PART_FINAL_IN_FLIGHT_TEXT)
+        video = is_video_piece(session, session.get(ContentDraft, draft_id))
+        raise PartChangeRefused(VIDEO_FINAL_IN_FLIGHT_TEXT if video else POST_FINAL_IN_FLIGHT_TEXT)
     now = datetime.now(UTC)
     for row in queued:
         session.execute(
@@ -2021,6 +2031,8 @@ __all__ = [
     "mark_parent_dirty",
     "open_parent_join_final",
     "PART_FINAL_IN_FLIGHT_TEXT",
+    "POST_FINAL_IN_FLIGHT_TEXT",
+    "VIDEO_FINAL_IN_FLIGHT_TEXT",
     "PART_PUBLISHING_TEXT",
     "PART_SCHEDULED_TEXT",
     "PURGED_PARENT_TEXT",
