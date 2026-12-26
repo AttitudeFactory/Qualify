@@ -118,7 +118,6 @@ def test_the_waiting_text_and_the_retry_question() -> None:
     assert vm.LEARNING_LINE == (
         "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
     )
-    assert vm.CREATED_TOAST == vm.LEARNING_LINE
     assert vm.RETRY == "Intentar de nuevo" and vm.REMOVE == "Quitar avatar"
     assert vm.retry_cost(5) == "Usa 1 de tus 5 avatares de hoy"
     # the 3 is the server's cap, not a number written by hand
@@ -570,7 +569,10 @@ async def test_a_failure_that_arrives_writes_the_notice_and_toasts_it(
     state._states = {clip: "waiting_blocks"}
     state.cards = {clip: vm.wait_card(_wait("waiting_blocks"))}
     events = [e async for e in ClipWaitState.watch.fn(_Proxy(state))]  # type: ignore[arg-type]
-    assert state.announcement == vm.LANDED_BLOCK_FAILED
+    # the toast is the one that says it (a polite live region): never twice. No block
+    # came with the read, so there is no button to name
+    words = json.dumps(vm.LANDED_BLOCK_FAILED)[1:-1].replace("\\", "\\\\")
+    assert words in str(events[0]) and state.announcement == ""
     assert len(events) == 2  # the warning toast and the browser's notification, no reload
 
 
@@ -603,9 +605,10 @@ async def test_a_refusal_stays_in_the_row_and_the_cap_turns_the_button_off(
     state = ClipWaitState()
     state.blocks = [_failed_row(clip, block)]
     state.day_left = 1
-    [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
-    # said once: the button's note shows it, the row does not keep a second copy
-    assert state.refusals == {} and state.announcement == vm.retry_spent(3)
+    events = [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
+    # said once, by the toast; the button's note shows it, the row keeps no second copy
+    assert state.refusals == {} and state.announcement == ""
+    assert sum("toast" in str(e).lower() for e in events) == 1
     assert state.day_left == 0 and state.retry_off == vm.retry_spent(3)
     assert state.retry_note == vm.retry_spent(3)
 
@@ -676,8 +679,10 @@ async def test_an_action_refused_says_the_servers_words(monkeypatch: pytest.Monk
     monkeypatch.setattr(wait_module, "retry_clip_avatar", refused)
     state = ClipWaitState()
     state.blocks = [_failed_row(clip, block)]
-    [e async for e in ClipWaitState._act(_WaitProxy(state), clip, block, True)]  # type: ignore[arg-type]
-    assert state.announcement == server.CLIP_NOT_WAITING_TEXT
+    events = [e async for e in ClipWaitState._act(_WaitProxy(state), clip, block, True)]  # type: ignore[arg-type]
+    toasts = [str(e) for e in events if "toast" in str(e).lower()]
+    words = json.dumps(server.CLIP_NOT_WAITING_TEXT)[1:-1].replace("\\", "\\\\")
+    assert len(toasts) == 1 and words in toasts[0] and state.announcement == ""
     assert vm.action_refusal_text(RuntimeError("x")) == vm.ACTION_FAILED
 
 

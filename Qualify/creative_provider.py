@@ -120,7 +120,9 @@ from qualify_creative.schemas import (
     VideoPartPlan,
 )
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import func, select
+from sqlalchemy import cast, func, select
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
+from sqlalchemy.orm import aliased
 
 from .connections_provider import acting_user_id
 from .creative_vm import (
@@ -1337,25 +1339,47 @@ def _draft_costs(tenant_id: UUID, draft_id: UUID) -> tuple[Decimal | None, tuple
         return (Decimal(total) if total is not None else None, tuple(models))
 
 
-def _ad_destination_context(tenant_id: UUID, brief_id: UUID, brand_id: UUID) -> tuple[bool, str]:
-    """The brief decides whether an ad editor is relevant; defaults stay suggestions."""
+def _brief_context(
+    tenant_id: UUID, brief_id: UUID, brand_id: UUID, *, avatars: bool
+) -> tuple[bool, str, bool, bool]:
+    """What the detail needs of the brief, in one query: whether an ad editor is relevant
+    and its default link; and, with `avatars` (a Clip while an avatar switch is on),
+    whether it has avatar blocks and whether AI parts come with them (m-25112921). The
+    brief the worker writes once every block is made has no plan: the one it came from
+    (`derived_from_brief_id`) says so."""
+    columns: list[Any] = [orm.ContentBrief.intent, orm.BrandKit.ads_destination_url]
+    source = aliased(orm.ContentBrief)
+    if avatars:
+        columns += [orm.ContentBrief.media.label("media"), source.media.label("source_media")]
+    query = select(*columns).outerjoin(
+        orm.BrandKit,
+        (orm.BrandKit.brand_id == orm.ContentBrief.brand_id)
+        & (orm.BrandKit.tenant_id == orm.ContentBrief.tenant_id),
+    )
+    if avatars:
+        query = query.outerjoin(
+            source,
+            (source.id == cast(orm.ContentBrief.media["derived_from_brief_id"].astext, PG_UUID))
+            & (source.tenant_id == orm.ContentBrief.tenant_id),
+        )
     with tenant_session(tenant_id) as session:
         row = session.execute(
-            select(orm.ContentBrief.intent, orm.BrandKit.ads_destination_url)
-            .outerjoin(
-                orm.BrandKit,
-                (orm.BrandKit.brand_id == orm.ContentBrief.brand_id)
-                & (orm.BrandKit.tenant_id == orm.ContentBrief.tenant_id),
-            )
-            .where(
+            query.where(
                 orm.ContentBrief.id == brief_id,
                 orm.ContentBrief.tenant_id == tenant_id,
                 orm.ContentBrief.brand_id == brand_id,
             )
         ).first()
-    if row is None or row.intent not in {"ads", "both"}:
-        return False, ""
-    return True, row.ads_destination_url or ""
+    if row is None:
+        return False, "", False, False
+    media = (row.media or {}) if avatars else {}
+    has_avatars = avatars and bool(
+        media.get("clip_avatar_plan") or (row.source_media or {}).get("clip_avatar_plan")
+    )
+    mixed = bool(has_avatars and media.get("ai_parts"))
+    if row.intent not in {"ads", "both"}:
+        return False, "", has_avatars, mixed
+    return True, row.ads_destination_url or "", has_avatars, mixed
 
 
 def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
@@ -1424,15 +1448,22 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
     viewed_id = str(getattr(detail, "viewed_version_id", None) or active_id)
     preview = bool(getattr(detail, "is_version_preview", False))
     brief_id, brand_id = getattr(detail, "brief_id", None), getattr(detail, "brand_id", None)
-    has_ad_destination, brand_ad_url = (
-        _ad_destination_context(tenant_id, brief_id, brand_id)
+    has_ad_destination, brand_ad_url, clip_avatars, clip_mixed = (
+        _brief_context(
+            tenant_id,
+            brief_id,
+            brand_id,
+            avatars=detail.kind == "clip" and any(clip_avatar_kinds().values()),
+        )
         if isinstance(brief_id, UUID) and isinstance(brand_id, UUID)
-        else (False, "")
+        else (False, "", False, False)
     )
     vm = dataclasses.replace(
         vm,
         has_ad_destination=has_ad_destination,
         brand_ads_destination_url=brand_ad_url,
+        clip_avatars=clip_avatars,
+        clip_mixed=clip_mixed,
         revision=detail.revision,
         versions=tuple(
             PieceVersionVM(

@@ -1386,6 +1386,11 @@ class DraftVM:
     image_texts: tuple[ImageTextSlideVM, ...] = ()
     #: m-25017288: the composed images on screen; approving sends it back.
     images_seen: str = ""
+    #: m-25112921: a Clip with avatar blocks (its plan, or the one it was just made from),
+    #: and one that also carries AI parts still to be made. False with both avatar
+    #: switches off (not read).
+    clip_avatars: bool = False
+    clip_mixed: bool = False
 
 
 # -- Seedance 2.5 draft mode (m-24820142) --------------------------------------------------
