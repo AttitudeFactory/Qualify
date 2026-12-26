@@ -651,6 +651,9 @@ class WhatsAppChatsState(rx.State):
     #: A retry after a failure reuses it, so it queues once.
     _send_key: str = ""
     _send_content: str = ""
+    #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
+    #: what was being written) until the address asks for it again or it is tapped.
+    _away: bool = False
     _pick_scope_for: str = ""
     _pick_brand: str = ""
     _pick_food: bool = False
@@ -685,7 +688,7 @@ class WhatsAppChatsState(rx.State):
 
     @rx.var
     def has_open_thread(self) -> bool:
-        return self.open_thread_id != ""
+        return self.open_thread_id != "" and not self._away
 
     @rx.var
     def open_thread(self) -> ThreadRowVM:
@@ -787,6 +790,7 @@ class WhatsAppChatsState(rx.State):
         return datetime.now(UTC)
 
     def _reset_conversation(self) -> None:
+        self._away = False
         self.messages = []
         self.order = EMPTY_ORDER
         self.has_more = False
@@ -980,6 +984,7 @@ class WhatsAppChatsState(rx.State):
         params = self.router.url.query_parameters
         connection, thread = uuid_param(params, "cuenta"), uuid_param(params, "chat")
         if thread and thread == self.open_thread_id and connection == self._connection_id:
+            self._away = False
             return [WhatsAppChatsState.restore_flow, WhatsAppChatsState.restore_picker]
         was_open = self.open_thread_id != ""
         if was_open:
@@ -1048,13 +1053,18 @@ class WhatsAppChatsState(rx.State):
     def _open_here(
         self, connection_id: str, thread_id: str
     ) -> list[rx.event.EventSpec | rx.event.EventHandler]:
-        writes, replace = self._pending_writes, self._replace_url or bool(self.open_thread_id)
+        writes, replace = self._pending_writes, self._replace_url or self.has_open_thread
+        same = thread_id == self.open_thread_id and connection_id == self._connection_id
+        again = same and self._away  # the hidden chat, tapped: its reply stays
         self._pending_writes = self._replace_url = False
         if connection_id != self._connection_id:
             self._switch_number(connection_id)
-        self.open_thread_id = thread_id
-        self._reset_conversation()
-        self.compose_mode = COMPOSE_TEXT
+        if again:
+            self._away = False
+        else:
+            self.open_thread_id = thread_id
+            self._reset_conversation()
+            self.compose_mode = COMPOSE_TEXT
         href = inbox_chat_href(connection_id, thread_id, view=self._view())
         self.chat_return_href, self.chat_account = href, connection_id
         events: list[rx.event.EventSpec | rx.event.EventHandler] = []

@@ -134,6 +134,12 @@ class ResponderState(rx.State):
         chats = await self.get_state(WhatsAppChatsState)
         chats.tpl_open = False
         chats.flow_ready = False
+        # m-25408095: an open chat leaves the screen with the page, so coming back through
+        # the menu paints the list in its final place. Hidden, not closed: what was being
+        # written is still there when the owner returns to its address.
+        for chat in (chats, await self.get_state(ConversationsState)):
+            if chat.open_thread_id:
+                chat._away = True
         # …and the list's scroll saved when a chat opened is not put back on a later
         # visit (it belonged to that open chat).
         (await self.get_state(InboxListState))._scroll = []

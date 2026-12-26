@@ -416,6 +416,9 @@ class ConversationsState(rx.State):
     _voice_parts: list[str] = []
     _voice_total: int = 0
     _voice_seconds: int = 0
+    #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
+    #: what was being written) until the address asks for it again or it is tapped.
+    _away: bool = False
     #: m-25017859: the thread a row of the single list asked for, opened once this
     #: account's list holds it.
     #: m-25029798: the next chat's address replaces the current one (a chat of the
@@ -466,7 +469,7 @@ class ConversationsState(rx.State):
 
     @rx.var
     def has_open_thread(self) -> bool:
-        return self.open_thread_id != ""
+        return self.open_thread_id != "" and not self._away
 
     @rx.var
     def open_thread(self) -> ThreadRowVM:
@@ -733,6 +736,7 @@ class ConversationsState(rx.State):
         self._reset_conversation()
 
     def _reset_conversation(self) -> None:
+        self._away = False
         self.messages = []
         self.conv_loaded_for = ""
         self.conv_loading_for = ""
@@ -822,6 +826,10 @@ class ConversationsState(rx.State):
         """The «Mensajes» tab's entry, after `AuthState.require_login`: the accounts, this
         account's read and the chat in the address (`?filtro=` is the single list's,
         m-25017859)."""
+        if self._away and self.open_thread_id == thread_param(
+            self.router.url.query_parameters, self.selected_connection_id
+        ):
+            self._away = False  # back to its address: on screen before the reads
         if self.accounts_loading:
             return None
         return ConversationsState.load_accounts
@@ -1027,6 +1035,7 @@ class ConversationsState(rx.State):
         params = self.router.url.query_parameters
         thread = thread_param(params, self.selected_connection_id)
         if thread == self.open_thread_id:
+            self._away = False
             return None
         was_open = self.open_thread_id != ""
         self.open_thread_id = thread
@@ -1104,7 +1113,7 @@ class ConversationsState(rx.State):
                     self._pending_open = ""
                     # Over another open chat the banner would read as about that one:
                     # then the toast alone says it.
-                    if not self.open_thread_id:
+                    if not self.has_open_thread:
                         self._set_banner(_THREAD_GONE, "warn")
             if not ours:
                 return  # another chat (of either channel) was asked for meanwhile
@@ -1139,15 +1148,19 @@ class ConversationsState(rx.State):
             yield event
 
     def _open(self, thread_id: str) -> list[rx.event.EventSpec | rx.event.EventHandler] | None:
-        if not isinstance(thread_id, str) or thread_id == self.open_thread_id:
+        same = thread_id == self.open_thread_id
+        if not isinstance(thread_id, str) or (same and not self._away):
             return None
         if thread_id not in {r.thread_id for r in self.rows}:
             return None  # arrived over the wire; refuse an id the list does not hold
-        replace = bool(self.open_thread_id) or self._replace_url
+        replace = self.has_open_thread or self._replace_url
         writer = replace_url_script if replace else push_url_script
         self._replace_url = False
-        self.open_thread_id = thread_id
-        self._reset_conversation()
+        if same:
+            self._away = False  # the hidden chat, tapped: its reply stays
+        else:
+            self.open_thread_id = thread_id
+            self._reset_conversation()
         return [
             rx.call_script(
                 writer(

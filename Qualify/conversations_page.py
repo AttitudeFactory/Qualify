@@ -1756,7 +1756,7 @@ def messages_assist_idle() -> rx.Var[bool]:
 
 def messages_assist_count() -> rx.Var[str]:
     """One count for the strip and «Sugerencias»: a suggestion not yet in the box."""
-    return rx.cond(S.has_offer & ~S.offer_in_box, "1", "")
+    return rx.cond(S.has_open_thread & S.has_offer & ~S.offer_in_box, "1", "")
 
 
 def messages_assistant() -> rx.Component:
