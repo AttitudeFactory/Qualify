@@ -12555,6 +12555,11 @@ class CreativeState(StyleGate, rx.State):
         return timeline_vm.num(total)
 
     @rx.var
+    def clip_tl_sum_line(self) -> str:
+        """m-25129402: why the blocks add up to more than the video ("" = they do not)."""
+        return clip_editor_vm.overlap_sum_line(self._clip_tl_media())
+
+    @rx.var
     def clip_tl_ticks(self) -> list[dict[str, str]]:
         return timeline_vm.ticks(clip_editor_vm.media_total(self._clip_tl_media()))
 
@@ -13148,6 +13153,13 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_cut_usage_text(self) -> str:
+        # m-25129402: a chosen piece off ×1 speaks for itself, as its block does
+        key, index = clip_editor_vm.piece_of(self.clip_edit_block)
+        pieces = self._clip_pieces()
+        if key == self._clip_edit_key() and 0 <= index < len(pieces):
+            first, last, speed = pieces[index]
+            if speed != 1:
+                return clip_editor_vm.usage_line(max(last - first, 0.0), speed)
         start, end = self._clip_span()
         return clip_editor_vm.usage_line(max(end - start, 0.0))
 

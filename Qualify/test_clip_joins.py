@@ -19,12 +19,13 @@ from qualify_api.creative.video_pipeline import recipe as server_recipe
 from qualify_creative import schemas
 from qualify_creative.effects import load_effects
 
+from . import clip_editor_view, edit_sequence
 from . import clip_editor_vm as vm
 from . import clip_joins_vm as joins
-from . import edit_sequence
 from . import editor_preview_contract as contract
 from .creative_state import CreativeState
 from .ui import timeline as tl
+from .ui import timeline_vm
 
 _KEY = "uploads/t/clip/video.mp4"
 _PHOTO = "uploads/t/clip/foto.jpg"
@@ -1485,3 +1486,68 @@ def test_a_block_of_no_length_beside_a_join_hides_it_when_chosen() -> None:
         ).render()
     )
     assert "beside" in page and "data-join-off" in page
+
+
+# -- m-25129402: the numbers of the blocks against the video's ---------------------------------
+
+
+def _line(parts: str, total: str) -> str:
+    return (
+        f"Tus partes suman {parts} s. Las transiciones se ven a la vez y tu video dura {total} s."
+    )
+
+
+def test_a_fade_between_two_videos_says_why_the_blocks_add_up_to_more(
+    editor_on: None, joins_on: None
+) -> None:
+    state = _state()
+    state.clip_images = []
+    state.clip_videos = [
+        {"key": _KEY, "name": "video.mp4", "source": "upload"},
+        {"key": _SECOND, "name": "otro.mp4", "source": "upload"},
+    ]
+    state.clip_sequence = [_KEY, _SECOND]
+    state.clip_cut_end = 4.0
+    CreativeState.report_clip_media.fn(state, _SECOND, 4.0, 1080, 1920)
+    assert state.clip_tl_sum_line == ""  # «Corte»: no line
+    _choose(state, _ids(state)[1], joins.FADE)
+    CreativeState.set_clip_join_seconds.fn(state, [0.5])
+    assert [row["secs"] for row in state.clip_tl_media_rows] == ["4 s", "4 s"]  # whole blocks
+    assert state.clip_tl_total == "7.5"
+    assert state.clip_tl_sum_line == _line("8", "7,5")
+
+
+@pytest.mark.parametrize(
+    ("seconds", "tails", "parts", "total"),
+    [
+        ((4.25, 4.25), (0.5,), "8,5", "8"),
+        ((3.33, 4.17, 2.05), (0.3, 0.4), "9,6", "8,9"),
+        ((10 / 3, 10 / 3, 10 / 3, 5.0), (0.3, 0.4, 0.8), "15", "13,5"),
+        ((2.45, 2.0), (0.3,), "4,5", "4,2"),
+        # the total is read as the timeline's clock does: to the hundredth, then the tenth
+        ((4.0, 3.947), (0.5,), "8", "7,5"),
+    ],
+)
+def test_the_two_figures_of_the_line_always_add_up(
+    seconds: tuple[float, ...], tails: tuple[float, ...], parts: str, total: str
+) -> None:
+    media: list[dict[str, object]] = [{"kind": "photo", "dur": value} for value in seconds]
+    for item, tail in zip(media, tails, strict=False):
+        item["tail_s"] = tail
+    assert vm.overlap_sum_line(media) == _line(parts, total)
+    shown = contract.tenths(float(timeline_vm.exact(vm.media_total(media))))
+    assert contract.seconds_text(shown / 10) == total
+    assert contract.tenths(float(parts.replace(",", "."))) == shown + contract.tenths(sum(tails))
+
+
+def test_without_a_transition_there_is_no_line() -> None:
+    assert vm.overlap_sum_line([{"kind": "photo", "dur": 2.0}] * 2) == ""
+    assert vm.overlap_sum_line([]) == ""
+
+
+def test_the_line_is_drawn_under_the_tracks_and_never_announced() -> None:
+    drawn = str(clip_editor_view._sum_line())
+    assert "clip_tl_sum_line" in drawn
+    assert "aria-live" not in drawn and '"status"' not in drawn
+    layout = str(clip_editor_view._timeline_layout())
+    assert layout.index("q-tl-stack__track") < layout.rindex("clip_tl_sum_line")
