@@ -5,7 +5,8 @@ final on its way: here both are checked again with the piece locked. One rule
 (`_discardable`) for the card that offers «Descartar» and for the discard itself.
 
 A piece can go this way when Inicio warns of it (`pieces.final_failed_piece`) and:
-- it has no date (`calendar_events` `scheduled` or `publishing`);
+- it has no date and never went out: no `calendar_events` `scheduled`, `publishing` (a
+  send not confirmed stays there) or `published`. A piece that went out stays `approved`;
 - none of its videos, or of its parts', is still unsettled: a final ordered (`rendering`,
   `final_scheduled`, a job queued or taken) or never made or given back (`draft`);
 - it is not a video of its own whose final is in doubt («En revisión»): that file may
@@ -43,12 +44,14 @@ _CANDIDATES_SQL = f"""
 SELECT d.id, own.failed
 FROM content_drafts d
 LEFT JOIN (SELECT f.draft_id, jsonb_agg(f.params->'draft') AS failed FROM image_assets f
+    JOIN content_drafts o ON o.id = f.draft_id
     WHERE f.draft_id = ANY(CAST(:ids AS uuid[])) AND f.params->'draft'->>'status' = 'failed'
+      AND (f.version_id IS NULL OR f.version_id = o.active_version_id)
     GROUP BY f.draft_id) own ON own.draft_id = d.id
 WHERE d.id = ANY(CAST(:ids AS uuid[])) AND {final_failed_piece("d")}
   AND d.id NOT IN (SELECT e.post_id FROM calendar_events e
         WHERE e.post_id = ANY(CAST(:ids AS uuid[]))
-          AND e.status IN ('scheduled', 'publishing'))
+          AND e.status IN ('scheduled', 'publishing', 'published'))
   AND d.id NOT IN (SELECT COALESCE(p.parent_draft_id, p.id) FROM image_assets v
         JOIN content_drafts p ON p.id = v.draft_id
         WHERE (p.id = ANY(CAST(:ids AS uuid[]))

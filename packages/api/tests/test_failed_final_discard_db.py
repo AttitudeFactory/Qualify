@@ -30,6 +30,7 @@ from .test_home_summary_db import (
     NOW,
     _assembly_failed,
     _clip,
+    _new_version,
     _one_part_failed,
     _part,
     _piece,
@@ -37,6 +38,7 @@ from .test_home_summary_db import (
     _scene_failed,
     _tenant_with_connection,
     _two_parts_failed,
+    _video_row,
 )
 
 pytestmark = pytest.mark.db
@@ -185,8 +187,17 @@ def _dated(status: str) -> Callable[[UUID, UUID], None]:
         _job("queued"),
         _dated("scheduled"),
         _dated("publishing"),
+        _dated("published"),
     ],
-    ids=["rendering", "final_scheduled", "unsettled", "queued_job", "dated", "publishing"],
+    ids=[
+        "rendering",
+        "final_scheduled",
+        "unsettled",
+        "queued_job",
+        "dated",
+        "publishing",
+        "published",
+    ],
 )
 def test_a_date_or_an_unsettled_final_keeps_it(hold: Callable[[UUID, UUID], None]) -> None:
     tenant_id, _conn = _tenant_with_connection("held")
@@ -218,11 +229,60 @@ def test_a_video_of_its_own_in_doubt_preparing_or_ready_stays(block: dict[str, s
         _discard(tenant_id, draft_id)
 
 
-def test_a_published_or_unapproved_piece_stays() -> None:
-    tenant_id, _conn = _tenant_with_connection("published")
-    for status in ("published", "generated", "rejected"):
+def test_an_unapproved_piece_stays() -> None:
+    tenant_id, _conn = _tenant_with_connection("unapproved")
+    for status in ("generated", "rejected"):
         _piece(tenant_id, {"status": "failed"}, approval=status)
     assert _can_go(tenant_id) == frozenset()
+
+
+def test_an_approved_piece_that_went_out_stays() -> None:
+    """What went out stays `approved`: only the calendar says it was published."""
+    tenant_id, _conn = _tenant_with_connection("published")
+    draft_id, _brand = _piece(tenant_id, {"status": "failed"})
+    _dated("published")(tenant_id, draft_id)
+    before = _snapshot(tenant_id)
+    assert _can_go(tenant_id) == frozenset()
+    with pytest.raises(FailedFinalNotDiscardable):
+        _discard(tenant_id, draft_id)
+    assert _snapshot(tenant_id) == before
+
+
+def test_a_date_that_failed_to_publish_does_not_hold_it() -> None:
+    tenant_id, _conn = _tenant_with_connection("publish-failed")
+    draft_id, _brand = _piece(tenant_id, {"status": "failed"})
+    _dated("failed")(tenant_id, draft_id)
+    assert _can_go(tenant_id) == {draft_id}
+
+
+def test_a_failed_final_of_an_older_version_is_not_one() -> None:
+    from Qualify.final_review_provider import failed_candidate_ids
+
+    tenant_id, _conn = _tenant_with_connection("old-version")
+    draft_id, _brand = _piece(tenant_id, {"status": "failed"})
+    _new_version(tenant_id, draft_id, {"status": "final_ready"})
+    assert read_home_counts(tenant_id, now=NOW).finals_failed == 0
+    assert failed_candidate_ids(tenant_id) == ()
+    assert _can_go(tenant_id) == frozenset()  # the card offers no «Descartar»
+    with pytest.raises(FailedFinalNotDiscardable):
+        _discard(tenant_id, draft_id)
+    assert _status(tenant_id, draft_id) == "approved"
+
+
+@pytest.mark.parametrize("legacy", [False, True], ids=["shown_version", "row_without_version"])
+def test_a_failed_final_on_screen_is_one(legacy: bool) -> None:
+    from Qualify.final_review_provider import failed_candidate_ids
+
+    tenant_id, _conn = _tenant_with_connection("shown-version")
+    draft_id, _brand = _piece(tenant_id, {"status": "final_ready"})
+    if legacy:  # rows from before versions belong to whatever is shown
+        _new_version(tenant_id, draft_id, {"status": "final_ready"})
+        _video_row(tenant_id, draft_id, {"status": "failed"})
+    else:
+        _new_version(tenant_id, draft_id, {"status": "failed"})
+    assert read_home_counts(tenant_id, now=NOW).finals_failed == 1
+    assert failed_candidate_ids(tenant_id) == (str(draft_id),)
+    assert _can_go(tenant_id) == {draft_id}
 
 
 def test_another_business_cannot_see_or_discard_it() -> None:
@@ -342,13 +402,48 @@ def test_an_assembly_asked_again_while_the_owner_confirms_wins() -> None:
     assert _status(tenant_id, clip) == "approved"
 
 
-def test_a_date_checked_before_the_discard_and_written_after_is_refused() -> None:
+def test_a_date_written_while_the_discard_commits_is_refused() -> None:
+    """The other order, on two connections: the discard is not committed yet and a date
+    already checked is being written; it waits for the piece's row and is then refused."""
     tenant_id, connection_id = _tenant_with_connection("late-date")
     draft_id, _brand = _piece(tenant_id, {"status": "failed"})
     event = _event(tenant_id, connection_id, draft_id)
-    _discard(tenant_id, draft_id)
+    user_id = _user(tenant_id)
+    discarded, release = threading.Event(), threading.Event()
+    failures: list[BaseException] = []
+    outcome: list[BaseException | None] = []
 
-    with pytest.raises(PostNotSchedulable):
-        PostgresPlannerRepository().add_many([event])
+    def discard() -> None:
+        try:
+            with tenant_unit_of_work(tenant_id):
+                discard_failed_final(
+                    tenant_id=tenant_id, draft_id=draft_id, user_id=user_id, reason="test"
+                )
+                discarded.set()
+                release.wait(20)
+        except BaseException as exc:  # noqa: BLE001 — asserted below
+            failures.append(exc)
+            discarded.set()
 
+    def schedule() -> None:
+        try:
+            PostgresPlannerRepository().add_many([event])
+            outcome.append(None)
+        except BaseException as exc:  # noqa: BLE001 — asserted below
+            outcome.append(exc)
+
+    holder, scheduler = threading.Thread(target=discard), threading.Thread(target=schedule)
+    holder.start()
+    assert discarded.wait(20) and not failures, failures
+    scheduler.start()
+    scheduler.join(1.5)
+    waited = scheduler.is_alive()
+    release.set()
+    holder.join(20)
+    scheduler.join(20)
+
+    assert not failures, failures
+    assert waited, f"the date did not wait: {outcome}"
+    assert [type(o) for o in outcome] == [PostNotSchedulable], outcome
+    assert _status(tenant_id, draft_id) == "rejected"
     assert _snapshot(tenant_id)[2] == []
