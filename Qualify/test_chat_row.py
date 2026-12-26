@@ -273,14 +273,25 @@ def test_whatsapp_window_closed_while_choosing_clears_the_minutes() -> None:
 
 
 def test_whatsapp_window_fields_change_together() -> None:
-    """Every place that rewrites a row's window writes the header's line too (the state
-    has one, `_mark_window_closed`; the VM builds them in one call)."""
+    """Every call that rewrites a row's window writes the header's line too (m-25027371).
+    In the state `_mark_window_closed` rewrites the window; `_mark_disconnected` writes the
+    line alone, which is fine: disconnecting does not change the window."""
+    import ast
     import inspect
 
     from . import whatsapp_chats_state
 
-    source = inspect.getsource(whatsapp_chats_state)
-    assert source.count("window_label=") == source.count("window_line=")
+    tree = ast.parse(inspect.getsource(whatsapp_chats_state))
+    rewrites = [
+        keywords
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Call)
+        and (keywords := {k.arg for k in node.keywords})
+        & {"window_open", "window_label", "window_tone"}
+    ]
+    assert rewrites
+    for keywords in rewrites:
+        assert {"window_line", "window_line_tone"} <= keywords
 
 
 # --- the rendered row -----------------------------------------------------------------------
