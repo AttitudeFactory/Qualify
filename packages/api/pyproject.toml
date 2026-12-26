@@ -17,7 +17,7 @@ dependencies = [
     "psycopg[binary]>=3.3.10",
     "alembic>=1.14.0",
     "pydantic>=2.13.4",
-    "cryptography>=50.0.1",
+    "cryptography>=51.0.1",
     "uvicorn>=0.34.0",
 ]
 
