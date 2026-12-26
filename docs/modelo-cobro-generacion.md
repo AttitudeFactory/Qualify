@@ -58,8 +58,9 @@ nada al proveedor:
 - **Una creación:** la resuelve la siguiente pasada del worker, o la limpieza de creaciones
   detenidas, con su motivo real. En la limpieza cada creación va aparte: una que no se puede
   devolver no detiene a las demás del negocio.
-- **Un video final:** lo resuelve la siguiente pasada del worker. La limpieza no toca los videos
-  finales.
+- **Un video final:** lo resuelve la siguiente pasada del worker, también si el texto cambió
+  después. Si antes el dueño pide otra versión o vuelve a una guardada, la devolución se hace junto
+  con ese cambio. La limpieza no toca los videos finales.
 
 No hay tope de intentos ni espera entre ellos: mientras la devolución falle, el worker lo intenta en
 cada pasada. En el código: `creative/undelivered.py` y `_settle_failed_final`
