@@ -3755,6 +3755,9 @@ class ContentService:
         if isinstance(verdict, AiPartsReady):
             if not verdict.changed:
                 return draft, brief  # m-25129407: every part at its active version
+            # m-25400156: before the brief — a pass cut short computes and writes it again
+            for asset_id, wish in verdict.wishes:
+                store.set_cut_wish(tenant_id=tenant_id, asset_id=asset_id, wish=wish)
             fresh, made_from = self._replace_clip_brief(tenant_id, draft, verdict.brief)
             logger.info(
                 "clip %s: its %d AI part(s) are made; assembled now (%d moved, %d dropped)",
@@ -3877,6 +3880,8 @@ class ContentService:
             return None
         if isinstance(plan, PlanReady) and isinstance(parts, AiPartsReady):
             resolved = resolve(plan.brief, parts.videos)
+            for asset_id, wish in resolved.wishes:  # m-25400156
+                parts_store.set_cut_wish(tenant_id=tenant_id, asset_id=asset_id, wish=wish)
             fresh, made_from = self._replace_clip_brief(tenant_id, draft, resolved.brief)
             logger.info(
                 "clip %s: its avatar blocks and %d AI part(s) are made; assembled now "

@@ -185,6 +185,12 @@ class PartsStore:
                 part = {**video.params["part"], "trim_start_s": start_s, "trim_end_s": end_s}
                 self.videos[part_id] = replace(video, params={**video.params, "part": part})
 
+    def set_cut_wish(self, *, tenant_id: UUID, asset_id: UUID, wish: Any) -> None:
+        for part_id, video in self.videos.items():
+            if video.asset_id == asset_id:
+                part = {**video.params["part"], "cut_wish": dict(wish)}
+                self.videos[part_id] = replace(video, params={**video.params, "part": part})
+
     def played(self, *, tenant_id: UUID, clip_id: UUID, keys: Any) -> dict[str, UUID]:
         mine = {
             draft_id for draft_id, (parent, _) in self.repo.parents.items() if parent == clip_id
