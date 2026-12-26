@@ -7,6 +7,7 @@ fixed ids would let earlier runs leak into the exact counts asserted here.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
 
@@ -185,3 +186,227 @@ def test_videos_about_to_expire_are_counted_from_two_days_before() -> None:
     _draft_with_preview(tenant_id, created=NOW - timedelta(days=8))  # expired: not counted
     _draft_with_preview(tenant_id, created=NOW - timedelta(days=6), status="final")
     assert read_home_counts(tenant_id, now=NOW).videos_expiring_soon == 2
+
+
+def _video_row(
+    tenant_id: UUID, draft_id: UUID, block: dict[str, str], version_id: UUID | None = None
+) -> None:
+    from qualify_api.creative.models import ImageAsset
+
+    key = f"generated/{tenant_id}/{draft_id}/{uuid4().hex}.mp4"
+    with tenant_session(tenant_id) as session:
+        session.add(
+            ImageAsset(
+                tenant_id=tenant_id,
+                draft_id=draft_id,
+                media_url=key,
+                object_key=key,
+                media_type="video",
+                position=0,
+                version_id=version_id,
+                params={"draft": block},
+            )
+        )
+
+
+def _piece(
+    tenant_id: UUID,
+    block: dict[str, str],
+    *,
+    status: str = "approved",
+    parent_id: UUID | None = None,
+    part_index: int | None = None,
+    media: dict[str, object] | None = None,
+) -> tuple[UUID, UUID]:
+    """A Clip (or, with `parent_id`, one of its AI parts) with one video; (draft, brand)."""
+    from qualify_api.creative.models import ContentBrief, ContentDraft
+    from qualify_api.tenancy.models import Brand
+
+    with admin_session() as session:
+        brand = Brand(tenant_id=tenant_id, name=f"home-brand-{uuid4().hex[:6]}")
+        session.add(brand)
+        session.flush()
+        brand_id = brand.id
+    with tenant_session(tenant_id) as session:
+        brief = ContentBrief(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            objective="sale",
+            topic="shawarma mixto",
+            platform="instagram",
+            format="reels_9_16",
+            intent="organic",
+            content_type="product",
+            image_route="template_only",
+            kind="clip",
+            media=media or {},
+        )
+        session.add(brief)
+        session.flush()
+        draft = ContentDraft(
+            tenant_id=tenant_id,
+            brand_id=brand_id,
+            brief_id=brief.id,
+            status=status,
+            pipeline_version="creative-v2",
+            parent_draft_id=parent_id,
+            part_index=part_index,
+        )
+        session.add(draft)
+        session.flush()
+        draft_id = draft.id
+    _video_row(tenant_id, draft_id, block)
+    return draft_id, brand_id
+
+
+def _clip(tenant_id: UUID, status: str = "clip_final_pending", **piece: str) -> UUID:
+    return _piece(tenant_id, {"finish": "clip_final", "status": status}, **piece)[0]
+
+
+def _part(tenant_id: UUID, clip_id: UUID, status: str, index: int = 1) -> UUID:
+    return _piece(
+        tenant_id,
+        {"status": status},
+        parent_id=clip_id,
+        part_index=index,
+        media={"part": {}},
+    )[0]
+
+
+def _new_version(tenant_id: UUID, draft_id: UUID, block: dict[str, str]) -> None:
+    """The draft now shows a second version, with `block`; its first video stays as old."""
+    from qualify_api.creative.models import ContentDraft, PieceVersion
+
+    with tenant_session(tenant_id) as session:
+        draft = session.get(ContentDraft, draft_id)
+        versions = [
+            PieceVersion(
+                id=uuid4(),
+                tenant_id=tenant_id,
+                brand_id=draft.brand_id,
+                draft_id=draft_id,
+                revision=number,
+                status="active",
+                model_id="test",
+                pipeline_version="creative-v2",
+                requires_ai_disclosure=False,
+            )
+            for number in (1, 2)
+        ]
+        session.add_all(versions)
+        session.flush()
+        first, second = (version.id for version in versions)
+        session.execute(
+            text("UPDATE image_assets SET version_id = :v WHERE draft_id = :d"),
+            {"v": first, "d": draft_id},
+        )
+        draft.active_version_id = second
+    _video_row(tenant_id, draft_id, block, second)
+
+
+def _failed_finals(tenant_id: UUID) -> int:
+    """Inicio's count, checked against the list its notice opens: they never differ."""
+    from Qualify.final_review_provider import failed_candidate_ids
+
+    count = read_home_counts(tenant_id, now=NOW).finals_failed
+    listed = failed_candidate_ids(tenant_id)
+    assert len(listed) == len(set(listed)) == count
+    return count
+
+
+def _assembly_failed(tenant_id: UUID) -> None:
+    _clip(tenant_id, "clip_final_failed")
+
+
+def _one_part_failed(tenant_id: UUID) -> None:
+    clip = _clip(tenant_id)
+    _part(tenant_id, clip, "failed")
+    _part(tenant_id, clip, "part_final", 2)
+
+
+def _two_parts_failed(tenant_id: UUID) -> None:
+    clip = _clip(tenant_id)
+    _part(tenant_id, clip, "failed")
+    _part(tenant_id, clip, "failed", 2)
+
+
+def _scene_failed(tenant_id: UUID) -> None:
+    from qualify_api.creative.models import ContentBrief, ContentDraft
+
+    scene = _part(tenant_id, _clip(tenant_id), "failed")
+    with tenant_session(tenant_id) as session:
+        brief = session.get(ContentBrief, session.get(ContentDraft, scene).brief_id)
+        brief.kind, brief.media = "character_scene", {}
+
+
+def _removed_part_failed(tenant_id: UUID) -> None:
+    part = _part(tenant_id, _clip(tenant_id), "failed")
+    with tenant_session(tenant_id) as session:
+        user = session.execute(text("SELECT id FROM users LIMIT 1")).scalar_one()
+        session.execute(
+            text(
+                "UPDATE content_drafts SET part_removed_at = now(), part_removed_by = :u "
+                "WHERE id = :d"
+            ),
+            {"u": user, "d": part},
+        )
+
+
+def _old_part_version_failed(tenant_id: UUID) -> None:
+    part = _part(tenant_id, _clip(tenant_id), "failed")
+    _new_version(tenant_id, part, {"status": "rendering"})
+
+
+def _old_clip_version_failed(tenant_id: UUID) -> None:
+    clip = _clip(tenant_id, "clip_final_failed")
+    _new_version(tenant_id, clip, {"finish": "clip_final", "status": "clip_final_pending"})
+
+
+def _waiting(tenant_id: UUID) -> None:
+    clip = _clip(tenant_id)
+    _part(tenant_id, clip, "rendering")
+    _part(tenant_id, clip, "draft", 2)
+
+
+def _ready(tenant_id: UUID) -> None:
+    _part(tenant_id, _clip(tenant_id, "final_ready"), "failed")
+
+
+def _not_approved(tenant_id: UUID) -> None:
+    _clip(tenant_id, "clip_final_failed", status="generated")
+
+
+def _plain_video_failed(tenant_id: UUID) -> None:
+    _piece(tenant_id, {"status": "failed"})
+
+
+@pytest.mark.parametrize(
+    ("make", "expected"),
+    [
+        (_assembly_failed, 1),
+        (_one_part_failed, 1),
+        (_two_parts_failed, 1),
+        (_scene_failed, 1),
+        (_removed_part_failed, 0),
+        (_old_part_version_failed, 0),
+        (_old_clip_version_failed, 0),
+        (_waiting, 0),
+        (_ready, 0),
+        (_not_approved, 0),
+        (_plain_video_failed, 1),
+    ],
+)
+def test_a_failed_video_final_is_counted_once_and_listed(
+    make: Callable[[UUID], None], expected: int
+) -> None:
+    """m-25406906: a Clip's failed final (its assembly or a part's) warns on Inicio."""
+    tenant_id, _conn = _tenant_with_connection("final")
+    make(tenant_id)
+    assert _failed_finals(tenant_id) == expected
+
+
+def test_another_business_failed_clip_is_not_counted() -> None:
+    mine, _ = _tenant_with_connection("final-mine")
+    other, _ = _tenant_with_connection("final-other")
+    _one_part_failed(other)
+    assert (_failed_finals(mine), _failed_finals(other)) == (0, 1)
