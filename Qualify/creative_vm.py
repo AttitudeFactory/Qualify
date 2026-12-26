@@ -1466,7 +1466,8 @@ class VideoDraftVM:
     clip_final: bool = False
     #: «No salió: parte con IA 2.» under that failure ("" = nothing to name).
     failed_parts: str = ""
-    #: That Clip's final expired: nothing to wait for any more.
+    #: That Clip's final can no longer be made (expired, in doubt or cancelled): nothing to
+    #: wait for any more.
     final_expired: bool = False
 
     @property

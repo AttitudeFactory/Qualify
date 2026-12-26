@@ -1359,3 +1359,25 @@ def test_an_image_says_the_shape_it_really_has(size: tuple, label: str) -> None:
 def test_the_review_shows_an_image_whole() -> None:
     css = (Path(__file__).parents[1] / "assets" / "qualify-creative.css").read_text("utf-8")
     assert ".q-rv-media--image { aspect-ratio: auto; height: auto; }" in css
+
+
+def test_a_clips_final_in_doubt_is_not_shown_as_being_prepared() -> None:
+    from uuid import uuid4
+
+    from qualify_api.creative import clip_final as cf
+
+    from .creative_vm import (
+        FINAL_POLL_FAILED,
+        FINAL_PREPARING_LABEL,
+        clip_final_video_vm,
+        final_poll_step,
+    )
+
+    part = {"draft": {"status": "failed", "failure_reason": "submission_uncertain"}}
+    view = cf.final_view(
+        {"finish": cf.FINISH_CLIP_FINAL, "status": cf.CLIP_FINAL_PENDING}, {uuid4(): (part,)}
+    )
+    video = clip_final_video_vm(view)
+    assert video is not None and video.badge != FINAL_PREPARING_LABEL
+    assert not video.rendering and not video.can_retry and video.final_expired
+    assert final_poll_step(video) == FINAL_POLL_FAILED

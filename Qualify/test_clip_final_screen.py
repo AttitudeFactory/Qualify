@@ -942,3 +942,32 @@ def test_on_a_phone_the_notice_takes_the_row_and_the_button_goes_below() -> None
     desktop = '["@media screen and (min-width: 48em)"] : ({ ["flex"] : "1" })'
     assert wide in rendered and desktop in rendered
     assert 'wrap:"wrap"' in rendered  # without it the whole row would not push the button
+
+
+# -- a final in doubt, or cancelled: a way out (m-25406905) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reason", "words"),
+    [
+        ("submission_uncertain", "No pudimos confirmar si la versión final"),
+        ("cancelled", "Se canceló la versión final"),
+    ],
+)
+async def test_a_dead_final_offers_a_new_one_and_the_watch_stops(
+    monkeypatch: pytest.MonkeyPatch, reason: str, words: str
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    clip.mark(clip.parts[0], status="failed", failure_reason=reason)
+    clip.mark(clip.parts[1], status="part_final", part_final_key="t/x/part.mp4")
+    video = clip.seen()
+    assert video.note.startswith(words) and video.tone == "warn"
+    assert video.final_expired and not video.can_retry and not video.rendering
+    assert vm.final_poll_step(video) == vm.FINAL_POLL_FAILED
+    panel = _panel(monkeypatch, clip, [])
+    assert panel.create_another and not panel.can_retry and panel.note == video.note
+    monkeypatch.delenv("QUALIFY_CREATIVE_DISPATCHER", raising=False)
+    state, light, _full = screen._polling(monkeypatch, str(UUID(int=44)), [video])
+    events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
+    assert len(light) == 1 and len(events) == 1 and state._final_polling_id == ""

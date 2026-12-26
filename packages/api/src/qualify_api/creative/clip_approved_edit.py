@@ -439,7 +439,7 @@ class ClipApprovedEdit(ClipAiPartActions):
             if refused.code == CopyRefusal.FINAL_NOT_READY.value:
                 if states & {"failed", "expired"}:
                     raise _refused(_part_reason(states)) from None
-                if "waiting" in states:
+                if states & {"waiting", "uncertain", "cancelled"}:
                     raise _refused("part_final_pending") from None
                 if block.get("status") in (CLIP_FINAL_FAILED, DRAFT_FAILED):
                     raise _refused("final_failed") from None

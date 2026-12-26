@@ -44,13 +44,13 @@ from __future__ import annotations
 
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 from uuid import UUID
 
 from qualify_creative.enums import ContentKind
-from qualify_creative.queue_errors import FINAL_EXPIRED_TEXT
+from qualify_creative.queue_errors import FINAL_EXPIRED_TEXT, uncertain_error
 from qualify_creative.schemas import ContentBrief
 
 from qualify_api.creative.draft_mode import (
@@ -82,7 +82,7 @@ CLIP_FINAL_VERSION = "clip-final-v1"
 _PART_FINAL = "part_final"
 
 ChildKind = Literal["ai_part", "scene"]
-ChildFinalState = Literal["kept", "waiting", "failed", "expired"]
+ChildFinalState = Literal["kept", "waiting", "failed", "expired", "uncertain", "cancelled"]
 
 # -- what the owner reads (Spanish, `qualify-copy-es`) -------------------------------------
 
@@ -126,6 +126,19 @@ CHILD_EXPIRED_TEXT = (
     "tiempo. Te devolvimos sus segundos. Crea el video de nuevo para tener su versión final."
 )
 READY_TEXT = "La versión final de tu video está lista. Revísala antes de programarla."
+#: m-25406905: a child's final that can never be asked again, by its state: what happened.
+#: `dead_final_text` completes it.
+_DEAD_FINAL_WORDS: dict[ChildFinalState, str] = {
+    "uncertain": ("No pudimos confirmar si la versión final de una parte de tu video se hizo."),
+    "cancelled": "Se canceló la versión final de una parte de tu video.",
+}
+
+
+def dead_final_text(state: ChildFinalState, *, given_back: bool) -> str:
+    """What the owner reads of a final in doubt or cancelled; the refund is said only when
+    it is on record. Terminal: no «Intentar de nuevo». Pure."""
+    refund = " Te devolvimos sus segundos." if given_back else ""
+    return f"{_DEAD_FINAL_WORDS[state]}{refund} Crea otra publicación para tener tu video final."
 
 
 def child_kind(brief: ContentBrief | None) -> ChildKind | None:
@@ -162,8 +175,10 @@ def child_final_state(
     """Where one draft video of an approved child is: its 1080p kept (an AI part's
     `part_final` with its file, a scene's final in place); `expired` — its vendor draft
     expired, or its final's deadline passed, so no final can be made from it any more;
-    `failed` or never ordered — the owner's «Intentar de nuevo» (`final_retryable`); or
-    on its way. Pure."""
+    `uncertain` (the vendor may have accepted it: never asked again, it could be paid
+    twice) or `cancelled` — both marked `failed`, both terminal; `failed` or never
+    ordered — the owner's «Intentar de nuevo» (`final_retryable`); or on its way, which
+    age alone never turns into any of those two. Pure."""
     block = draft_state(params) or {}
     status = block.get("status")
     if status == _PART_FINAL and block.get("part_final_key"):
@@ -172,6 +187,12 @@ def child_final_state(
         return "kept"
     if block.get("error") in (DRAFT_EXPIRED_TEXT, FINAL_EXPIRED_TEXT):
         return "expired"
+    if status == DRAFT_FAILED:
+        reason = block.get("failure_reason")
+        if uncertain_error(reason) or uncertain_error(block.get("error")):
+            return "uncertain"
+        if reason == "cancelled":
+            return "cancelled"
     if final_retryable(block, now, approved=True):
         return "expired" if draft_expired(block, now) else "failed"
     return "waiting"
@@ -293,8 +314,9 @@ def expired_children(videos: Mapping[UUID, Sequence[Any]]) -> tuple[UUID, ...]:
 class ClipFinalView:
     """The approved Clip's final as the screen shows it (PR 8, m-25112921): `waiting`,
     `failed` (a child's final or the assembly — «Intentar de nuevo»), `expired` (a child's
-    final can no longer be made: no retry), or `ready` (the owner reviews it before
-    scheduling). `failed_children`: the drafts whose final failed or expired."""
+    final can no longer be made — its draft expired, or it is in doubt or cancelled: no
+    retry), or `ready` (the owner reviews it before scheduling). `failed_children`: the
+    drafts whose final failed, or is one of those."""
 
     state: Literal["waiting", "failed", "expired", "ready"]
     owner_text: str
@@ -306,9 +328,16 @@ def final_view(
     clip_block: Mapping[str, Any] | None,
     children: Mapping[UUID, Sequence[Mapping[str, Any] | None]],
     now: float | None = None,
+    *,
+    given_back: Collection[UUID] = (),
 ) -> ClipFinalView | None:
     """`ClipFinalView` from the Clip's video block and each child's draft video params —
-    None when the Clip has no final of this path. Pure."""
+    None when the Clip has no final of this path. `given_back`: the children whose finals
+    in doubt or cancelled have their seconds recorded as given back.
+
+    With several cases at once: an expired part comes first (unmarked, its tap is the only
+    way its seconds go back), then a final in doubt, then a cancelled one — each of those
+    ends the Clip's final, so no retry is offered for the parts that only failed. Pure."""
     block = dict(clip_block or {})
     if block.get("finish") != FINISH_CLIP_FINAL:
         return None
@@ -333,6 +362,11 @@ def final_view(
         return ClipFinalView("expired", CHILD_EXPIRED_UNSETTLED_TEXT, expired, can_retry=True)
     if expired:
         return ClipFinalView("expired", CHILD_EXPIRED_TEXT, expired)
+    for dead in _DEAD_FINAL_WORDS:
+        found = tuple(c for c, seen in states.items() if any(st == dead for _, st in seen))
+        if found:
+            words = dead_final_text(dead, given_back=all(c in given_back for c in found))
+            return ClipFinalView("expired", words, found)
     failed = tuple(c for c, found in states.items() if any(st == "failed" for _, st in found))
     if failed:
         # «Te devolvimos sus segundos» only when a final really failed (D9 gave them
@@ -606,6 +640,7 @@ __all__ = [
     "child_final_state",
     "child_kind",
     "clip_parent_of",
+    "dead_final_text",
     "expired_children",
     "failed_block",
     "final_brief",

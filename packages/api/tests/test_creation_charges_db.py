@@ -182,6 +182,10 @@ def test_a_failed_final_gives_back_its_seconds_once() -> None:
     )
     balance = ledger.balance(tenant_id=TENANT_A, brand_id=brand)
     assert (balance.left, balance.videos_left) == (29, 30)  # 20 s charged, 10 s back
+    # m-25406905: what the screen reads before it says the seconds went back
+    assert ledger.final_given_back(tenant_id=TENANT_A, draft_id=draft, revision=1) == {first}
+    assert not ledger.final_given_back(tenant_id=TENANT_A, draft_id=draft, revision=2)
+    assert not ledger.final_given_back(tenant_id=TENANT_B, draft_id=draft, revision=1)
     assert ledger.refund_final(
         tenant_id=TENANT_A, draft_id=draft, revision=1, reason="x", asset_ids=(second, uuid4())
     )

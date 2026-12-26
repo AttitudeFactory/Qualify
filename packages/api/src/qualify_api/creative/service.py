@@ -6756,7 +6756,10 @@ class ContentService:
         """`clip_final.ClipFinalView` of an approved Clip with AI children (what the screen
         shows: waiting, failed with «Intentar de nuevo», or ready to review) — None for any
         other piece. Reads only."""
-        from qualify_api.creative.clip_final import final_view  # noqa: PLC0415
+        from qualify_api.creative.clip_final import (  # noqa: PLC0415
+            child_final_state,
+            final_view,
+        )
 
         record = self._repo.get_draft(tenant_id=tenant_id, draft_id=clip_id)
         if record is None or record.status != APPROVED:
@@ -6764,15 +6767,29 @@ class ContentService:
         video = self._clip_video(tenant_id, record)
         if video is None:
             return None
-        children = {
-            child.id: tuple(
-                a.params
-                for a in self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
-            )
-            for child in self._clip_ai_children(tenant_id, record)
-            if child.record.status == APPROVED
-        }
-        return final_view(draft_state(video.params), children)
+        children: dict[UUID, tuple[Any, ...]] = {}
+        given_back: set[UUID] = set()
+        for child in self._clip_ai_children(tenant_id, record):
+            if child.record.status != APPROVED:
+                continue
+            assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+            children[child.id] = tuple(a.params for a in assets)
+            dead = [a for a in assets if child_final_state(a.params) in ("uncertain", "cancelled")]
+            if dead and all(self._final_given_back(tenant_id, child.record, a) for a in dead):
+                given_back.add(child.id)
+        return final_view(draft_state(video.params), children, given_back=given_back)
+
+    def _final_given_back(self, tenant_id: UUID, record: DraftRecord, asset: ImageRecord) -> bool:
+        """Whether the ledger records this video's final as given back, on the charge that
+        paid it (its `charge_revision`, else the piece's revision — as the refund)."""
+        if self._creations is None:
+            return False
+        paid_at = (draft_state(asset.params) or {}).get("charge_revision")
+        return asset.id in self._creations.final_given_back(
+            tenant_id=tenant_id,
+            draft_id=record.id,
+            revision=paid_at if isinstance(paid_at, int) else record.revision,
+        )
 
     def _clip_avatar_charges(self, tenant_id: UUID, record: DraftRecord) -> tuple[Any, ...]:
         """m-25112920: the `VideoCharge` of each avatar block of this Clip its recipe
