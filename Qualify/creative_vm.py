@@ -1700,6 +1700,9 @@ def video_draft_vm(
     owner never sees money (founder decision 8, m-24851824) — the spend stays recorded
     for the team, not on this screen."""
     del cost_usd
+    # m-25418467: the piece was approved between the screen's two reads; a mark is never text
+    if approved and error in (FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY_MARK):
+        error = ""
     if not state:
         return NO_VIDEO_DRAFT
     if state == VIDEO_DRAFT:

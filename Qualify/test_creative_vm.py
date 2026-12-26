@@ -1390,3 +1390,17 @@ def test_an_edited_piece_with_its_final_scheduled_says_to_approve_it_again() -> 
     for approved in (False, True):
         plain = video_draft_vm("final_scheduled", None, approved=approved)
         assert plain.note == "Tu video final estará listo mañana temprano."
+
+
+@pytest.mark.parametrize("approved", [False, True], ids=["to_approve", "approved"])
+@pytest.mark.parametrize(
+    "state",
+    ["", "draft", "final_scheduled", "rendering", "final_ready", "final", "failed", "expired"],
+)
+@pytest.mark.parametrize("mark", ["final_underway", "final_left_behind"])
+def test_a_mark_is_never_shown_as_text(mark: str, state: str, approved: bool) -> None:
+    """m-25418467: approved between the two reads, a mark can reach an approved piece."""
+    from .creative_vm import video_draft_vm
+
+    video = video_draft_vm(state, None, mark, approved=approved)
+    assert mark not in repr(video)
