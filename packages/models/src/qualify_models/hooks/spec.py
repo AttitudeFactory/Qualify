@@ -24,6 +24,9 @@ HOOK_SPEC_VERSION = "hook-spec-1"
 # are describing the body of the video, not its opening).
 PRIMARY_WINDOW_SECONDS = 3.0
 
+#: Recorded on every row's provenance; the package's pipeline version.
+PIPELINE_VERSION = "0.1.0"
+
 # Emitted in the same pass so "is 3 s the right N?" is an empirical question answerable
 # from the corpus instead of an assumption. Deterministic + lexical features cost nothing
 # extra per window; the VLM runs on the primary window only unless asked otherwise.

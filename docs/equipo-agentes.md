@@ -79,7 +79,7 @@ Siguiendo la guía actual de Anthropic (revisada el 2026-10-22):
 | `principal-architect` | opus | `docs/arquitectura.md`, `docs/adr-*.md`, `AGENTS.md` | context, pr, migration, history, business-decisions |
 | `market-analyst` | sonnet | Oferta: `docs/*research*`, `*alternativas*`, `ingenieria-inversa-*`, `dolores-*`, `apis-*`, `costos-*`, `comparativa-*` · Vector: `docs/oportunidades-mercado-*.md` · Demanda: `docs/demanda-ventas-*.md` | context |
 | `product-owner` | opus | `docs/backlog-*.md`, `docs/epica-*.md`, tickets de Meegle (Features, Issues, Altas) | context, backlog, business-decisions, copy-es, meegle-ticket, meegle, meegle-altas, lark-admin |
-| `ux-designer` | opus | `docs/perfil-cliente-pyme.md`, `docs/ux-*.md`, skill `qualify-ux`; revisión de experiencia local antes de abrir cada PR; sus sugerencias van a la sección «Sugerencias de UX» del PR (solo sugiere, no escribe código de la app) | context, ux, copy-es, design:user-research, design:design-critique, design:ux-copy, design:accessibility-review |
+| `ux-designer` | opus | `docs/perfil-cliente-pyme.md`, `docs/ux-*.md`, skill `qualify-ux`; revisión de experiencia local antes de abrir un PR con cambios de UI/UX (en los demás no hace falta); sus sugerencias van a la sección «Sugerencias de UX» del PR (solo sugiere, no escribe código de la app) | context, ux, copy-es, design:user-research, design:design-critique, design:ux-copy, design:accessibility-review |
 | `programador` | sonnet | Ninguna fija: escribe cualquier cambio de código ya decidido (código, pruebas y la documentación que toca); el hilo principal planea, revisa y abre el PR | context, dev-env, migration, copy-es |
 | `lector` | haiku | Ninguna: solo lee. Búsquedas, «dónde está / cómo funciona / quién llama», varios archivos, docs o logs largos; responde con `ruta:línea` | — |
 | `revisor` | opus | Ninguna: solo lee. Revisión de código independiente del diff final, obligatoria antes de cada PR (skill `review-agent`); reemplaza a `general-purpose` para esa tarea | review-agent |
@@ -101,7 +101,7 @@ Los nueve agentes de área precargan además `durable-findings`. `product-owner`
 |---|---|---|
 | `qualify-context` | El negocio, los clientes, la app módulo por módulo, decisiones firmadas, reglas de la casa | Todos (precargada) |
 | `qualify-lead` | Enrutar a subagentes y modelos, briefs, coordinar sin implementar, entregar, estado | Hilo principal |
-| `qualify-pr` | Ticket → rama → checks → PR → merge solo con `just merge` y CI en verde; tabla de CI; presupuesto de Actions | Todos |
+| `qualify-pr` | Ticket → rama → checks → PR → merge solo con `just merge` y CI en verde; tabla de CI y presupuesto de Actions en `references/ci.md` | Todos |
 | `qualify-dev-env` | Recetas `just`, tests, trampas del venv, workers que actúan de verdad | Ingenieros |
 | `qualify-migration` | Revisiones Alembic con RLS, numeración, reversibilidad | backend, architect |
 | `qualify-copy-es` | Textos para clientes en español sin anglicismos | creative, UI, ux |

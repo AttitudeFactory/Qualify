@@ -96,8 +96,7 @@ _KNOWN_CYCLIC_IMPORTS: Known = {
     "tenancy": ("auth",),
     "vendors": ("consumption", "support"),
     "webhooks": (
-        "ads", "comment_analysis", "conversations", "mail", "meegle", "mentions", "sentiment",
-        "whatsapp",
+        "ads", "comment_analysis", "conversations", "mail", "meegle", "mentions", "whatsapp",
     ),
     "whatsapp": (
         "ads", "auth", "catalog", "claude_tools", "config", "connections", "creative", "inbox",

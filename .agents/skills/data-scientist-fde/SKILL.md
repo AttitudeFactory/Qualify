@@ -32,7 +32,7 @@ so when the numbers contradict the plan.
    408 real comments, dev/test split, labeling rules, per-class reliability, «no fiable» classes
    hidden from users.
 3. `packages/api/evals/` (one folder per eval: `brief_ai`, `copy_ai`, `hashtag_ai`, `reels_ai`,
-   `referentes_ai`, `scenes_ai`, `voice_ai`) and the `just eval-*` recipes; Langfuse holds the
+   `referentes_ai`, `scenes_ai`) and the `just eval-*` recipes; Langfuse holds the
    traces, datasets and scores (`just langfuse-up`).
 4. `docs/modelos-generativos/` — one card per model; and `docs/modelos-multimodal-fase1.md` for
    the earned-media cascade (not running in production yet).

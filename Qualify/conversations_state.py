@@ -71,7 +71,7 @@ import logging
 import time
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import reflex as rx
@@ -246,6 +246,8 @@ class _ReplyPlan:
     quick_replies: list[str]
     thread_id: str
     connection_id: str
+    #: m-25407367: the intent's key; a retry after a failure reuses it.
+    request_key: str
 
 
 class _NoSession(Exception):
@@ -404,6 +406,9 @@ class ConversationsState(rx.State):
     _records: list[MessageRecord] = []
     _unsent: list[UnsentItem] = []
     _media_sources: dict[str, str] = {}
+    #: m-25407367: the request key of the «Enviar» in the box, and what it was minted for.
+    _send_key: str = ""
+    _send_content: str = ""
     _refreshing: bool = False
     _refresh_again: bool = False
     _typing_sent_at: float = 0.0
@@ -736,6 +741,7 @@ class ConversationsState(rx.State):
         self._unsent = []
         self._media_sources = {}
         self.draft_text = ""
+        self._send_key = self._send_content = ""
         self.attachment = EMPTY_ATTACHMENT
         self.attaching = False
         self.suggestion = EMPTY_DRAFT
@@ -1897,6 +1903,11 @@ class ConversationsState(rx.State):
             thread_id, connection_id = self.open_thread_id, self.selected_connection_id
             tenant_id = await self._tenant()
             login = await self._login()
+            # m-25407367: the same content in the same chat is the same intent.
+            content = repr((thread_id, text, buttons, quick_replies, attachment.object_key))
+            if not self._send_key or content != self._send_content:
+                self._send_key, self._send_content = str(uuid4()), content
+            request_key = self._send_key
         plan = _ReplyPlan(
             text=text,
             attachment=attachment,
@@ -1905,6 +1916,7 @@ class ConversationsState(rx.State):
             quick_replies=quick_replies,
             thread_id=thread_id,
             connection_id=connection_id,
+            request_key=request_key,
         )
         try:
             async for event in self._reply_once(plan, tenant_id, login):
@@ -1939,12 +1951,27 @@ class ConversationsState(rx.State):
                     await asyncio.to_thread(require_acting_member, tenant_id)
                     draft_id = await self._decide_sent_draft(tenant_id, user, suggestion, text)
                 if attachment.object_key:
+                    # Keyed by the staged file (one object per upload), not by the send:
+                    # editing the text after a refusal does not queue the file again.
                     await asyncio.to_thread(
-                        gw.reply_media, tenant_id, connection, thread, user, attachment
+                        gw.reply_media,
+                        tenant_id,
+                        connection,
+                        thread,
+                        user,
+                        attachment,
+                        request_key=f"attachment:{thread_id}:{attachment.object_key}",
                     )
                 if text and buttons:
                     await asyncio.to_thread(
-                        gw.reply_buttons, tenant_id, connection, thread, user, text, buttons
+                        gw.reply_buttons,
+                        tenant_id,
+                        connection,
+                        thread,
+                        user,
+                        text,
+                        buttons,
+                        request_key=f"{plan.request_key}:buttons",
                     )
                 elif text:
                     await asyncio.to_thread(
@@ -1956,6 +1983,7 @@ class ConversationsState(rx.State):
                         text,
                         draft_id,
                         quick_replies=quick_replies,
+                        request_key=f"{plan.request_key}:text",
                     )
         except _NoSession:
             async with self:
@@ -2031,6 +2059,7 @@ class ConversationsState(rx.State):
                     unused_offer = _uuid(self.offer.draft_id)
                 self.offer = EMPTY_DRAFT
                 self.draft_text = ""
+                self._send_key = self._send_content = ""
                 self.attachment = EMPTY_ATTACHMENT
                 self.suggestion = EMPTY_DRAFT
                 self.applied_unresolved = []

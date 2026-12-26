@@ -562,15 +562,18 @@ def test_an_edit_between_the_two_reads_never_pairs_the_old_picture_with_the_new_
     service = _service(Composer(), store)
     draft, _ = _piece(w, store)
     [shown] = _shown(service, w, draft)
-    read = draft_post_reader._images
+    read = draft_post_reader._images_by_draft
+    edits: list[bool] = []
 
-    def edited_meanwhile(session, draft_id):  # noqa: ANN001, ANN202 — the draft row is read
-        monkeypatch.setattr(draft_post_reader, "_images", read)
+    def edited_meanwhile(session, draft_ids):  # noqa: ANN001, ANN202 — the draft row is read
+        monkeypatch.setattr(draft_post_reader, "_images_by_draft", read)
         _edit(service, w, draft, shown.layer_id, "Hoy sí hay shawarma")
-        return read(session, draft_id)
+        edits.append(True)
+        return read(session, draft_ids)
 
-    monkeypatch.setattr(draft_post_reader, "_images", edited_meanwhile)
+    monkeypatch.setattr(draft_post_reader, "_images_by_draft", edited_meanwhile)
     card = _card(w, draft)
+    assert edits
     with tenant_session(w.tenant) as session:
         asset = session.scalar(
             select(creative.ImageAsset).where(creative.ImageAsset.draft_id == draft)

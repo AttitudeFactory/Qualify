@@ -424,8 +424,7 @@ services:
     # 135 MiB idle and after a 100-change batch, 188 MiB after one prefill with a
     # 1080 px picture (cgroup peak up to 197 MiB = 77 % of 256m), 249 MiB with a 2048 px
     # picture (97 %: one larger CDN picture from an OOM kill). 320m keeps >= 20 % over
-    # that worst case. NOT covered by any cap this size: robertuito (the comment-analysis
-    # sweep of the same loop) peaks at ~900 MiB — see the m-24852538 PR.
+    # that worst case.
     mem_limit: 320m
     memswap_limit: 320m
     environment:

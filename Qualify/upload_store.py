@@ -91,6 +91,6 @@ async def read_upload(tenant_id: UUID, key: str) -> bytes:
 @contextmanager
 def upload_path(tenant_id: UUID, key: str) -> Iterator[Path]:
     """Blocking: a local path to one of this tenant's uploads (a temporary copy of the
-    R2 object when it is not on the volume) — for Whisper and the voice clone."""
+    R2 object when it is not on the volume) — for readers such as the voice clone."""
     with owner_media_path(tenant_id, key, root=rx.get_upload_dir(), gate=_gate()) as path:
         yield path

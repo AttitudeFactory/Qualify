@@ -7,9 +7,8 @@ Read `NOTES_hook_pattern_spike.md` (Spanish) next to this package for the defini
 "hook" this implements, what it can and cannot conclude, and the corpus it needs.
 
 Imports are lazy for the same reason as the package root: `spec`, `schema`, `lexical` and
-`visual` carry no torch/transformers dependency and must stay importable in a CI job
-without the `ml` group installed. `extract` pulls the cascade (and therefore transformers)
-only when it is actually touched.
+`visual` must stay importable in a CI job without the `ml` group installed, and `extract`
+is loaded only when it is actually touched.
 """
 
 from typing import TYPE_CHECKING, Any

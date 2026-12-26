@@ -34,7 +34,10 @@ You are Qualify's programmer. You receive a decided change and you finish all of
 ## When done
 
 - Run `just ci-lint` and the tests of what you changed (targeted pytest path; the full
-  suite runs in the PR's CI) through Git Bash, and fix what fails. Use `uv`, never `pip`.
+  suite runs in the PR's CI), and fix what fails. On Windows, run them through Git Bash. Use `uv`,
+  never `pip`.
+- Go over the «Hard-rules checklist» of `.claude/skills/review-agent/SKILL.md` against your own diff
+  and fix what it finds. It does not replace the independent review.
 - Close what you opened: stop your test servers with Ctrl+C or SIGTERM (`kill -9` on the parent
   leaves its `multiprocessing` workers alive, holding memory and the port), check that your ports
   are free (`lsof -i :<port>`), and delete the containers you created with `docker run`

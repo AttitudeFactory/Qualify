@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -51,7 +53,7 @@ class Recorder:
             raise self.error
         return [UUID(int=1)]
 
-    def send_text(self, *args: Any) -> Any:
+    def send_text(self, *args: Any, **kwargs: Any) -> Any:
         return self._hit("send_text")
 
     def assign(self, *args: Any) -> Any:
@@ -346,3 +348,33 @@ async def test_no_login_is_left_acting_after_a_handler(recorder: Recorder) -> No
     await _drain(WhatsAppChatsState.send_message.fn(_wa()))
     await _drain(ConversationsState.send_reply.fn(_ig()))
     assert current_acting_login() is None
+
+
+# --- The field's size on touch screens (offline: tests/e2e never runs in CI). ---
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_reply_field_is_16px_on_touch_and_narrow_screens() -> None:
+    css = (ROOT / "assets" / "qualify-inbox.css").read_text(encoding="utf-8")
+    block = re.search(
+        r"@media \(max-width: 767px\), \(pointer: coarse\) \{\s*"
+        r"\.q-reply-field textarea,\s*textarea\.q-reply-field,\s*"
+        r"\.q-reply-field \.rt-TextAreaInput \{([^}]*)\}",
+        css,
+    )
+    assert block and "font-size: var(--font-size-3);" in block.group(1)
+
+
+def test_pinch_zoom_is_never_disabled() -> None:
+    sources = [ROOT / "rxconfig.py", *(ROOT / "Qualify").rglob("*.py")]
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in sources
+        if path != Path(__file__).resolve()
+        and re.search(
+            r"user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0+)?(?![\d.])",
+            path.read_text(encoding="utf-8"),
+        )
+    ]
+    assert not offenders

@@ -4545,7 +4545,7 @@ class CreativeState(StyleGate, rx.State):
             self.kit_loading = False
 
     async def _forget_dead_jobs(self) -> None:
-        """A new process: what this session had «busy» (voice analysis, the brief and
+        """A new process: what this session had «busy» (voice cloning, the brief and
         brandboard reads, the account analysis, the etiquetas' suggestion) died with the
         old one — and would keep «Guardar» and «Siguiente» disabled for good."""
         from .brand_avatar_panel import BrandAvatarState
@@ -4555,7 +4555,7 @@ class CreativeState(StyleGate, rx.State):
 
         # Resetting only returns the screen to idle: nothing here starts or repeats a job.
         voice = await self.get_state(VoiceLabState)
-        voice.analyzing, voice.analysis_stage, voice.cloning = False, "", False
+        voice.cloning = False
         (await self.get_state(BrandWizardState)).detecting_fonts = False
         (await self.get_state(BrandAvatarState)).working = False
         docs = await self.get_state(BrandDocumentState)

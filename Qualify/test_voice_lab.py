@@ -4,6 +4,7 @@ and the database are fakes."""
 
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,18 +17,6 @@ from qualify_creative.adapters.byteplus_speech import PUBLIC_VOICE_IDS, VoiceSta
 
 from . import creative_provider, voice_lab
 from .creative_state import CreativeState
-
-_REAL_PREFETCH = voice_lab.prefetch_whisper
-
-
-@pytest.fixture(autouse=True)
-def no_whisper_load(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """`prefetch_whisper` would load the real model on a thread: here it only records
-    that it was asked to."""
-    calls: list[str] = []
-    monkeypatch.setattr(voice_lab, "prefetch_whisper", lambda: calls.append("warm"))
-    return calls
-
 
 TENANT = UUID("a0000000-0000-4000-8000-0000000000f1")
 BRAND = UUID("b0000000-0000-4000-8000-0000000000f1")
@@ -244,59 +233,13 @@ def test_the_brands_own_voice_is_listed_whatever_gender_and_chosen_first() -> No
     assert state.voice_id == "brand"  # still visible: not switched away
 
 
-def test_the_analysis_transcribes_locally_and_needs_only_claudes_key(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    from qualify_api.claude_tools import MissingAPIKey
-
-    recording = tmp_path / "voz.m4a"
-    recording.write_bytes(b"audio")
-
-    class LocalWhisper:
-        def __init__(self) -> None:
-            self.heard: list[Path] = []
-
-        def transcribe(self, path: Path) -> tuple[str, str]:
-            self.heard.append(path)
-            return "Hola, somos el Café del Parque", "es"
-
-    whisper = LocalWhisper()
-    monkeypatch.setattr(voice_lab, "_local_whisper", whisper)
-    seen: dict[str, Any] = {}
-
-    def fake_analyze(path: Path, *, transcriber: Any, api_key: str, attribution: Any) -> str:
-        seen.update(transcript=transcriber(path), api_key=api_key)
-        seen["tenant"] = attribution.tenant_id
-        return "suggestion"
-
-    monkeypatch.setattr(voice_lab, "analyze_recording", fake_analyze)
-
-    # no Claude key: refused before the slow local transcription runs
-    monkeypatch.delenv("QUALIFY_ANTHROPIC_API_KEY", raising=False)
-    with pytest.raises(MissingAPIKey):
-        voice_lab.analyze_voice_sample(recording, tenant_id=TENANT)
-    assert whisper.heard == []
-
-    monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "sk-test")
-    assert voice_lab.analyze_voice_sample(recording, tenant_id=TENANT) == "suggestion"
-    assert seen == {
-        "transcript": "Hola, somos el Café del Parque",
-        "api_key": "sk-test",
-        "tenant": TENANT,
-    }
-    assert whisper.heard == [recording]
-
-
-def test_recording_from_the_microphone_reports_what_went_wrong(
-    no_whisper_load: list[str],
-) -> None:
+def test_recording_from_the_microphone_reports_what_went_wrong() -> None:
     state = voice_lab.VoiceLabState()
     spec = voice_lab.VoiceLabState.start_recording.fn(state)
     assert spec is not None  # a call_script into assets/voice-recorder.js
 
     voice_lab.VoiceLabState.recorder_started.fn(state, "recording")
     assert state.recording is True and state.sample_error == ""
-    assert no_whisper_load == ["warm"]  # Whisper loads while the operator speaks
     # Detener with a saved file: the dropzone's upload ends the recording state
     voice_lab.VoiceLabState.recorder_stopped.fn(state, "saved")
     assert state.recording is True
@@ -338,113 +281,22 @@ def test_a_recording_goes_to_seed_speech_as_a_24k_mono_wav_of_at_most_30s(
     assert len(data) < 10 * 1024 * 1024  # the clone API's limit
 
 
-# -- the analysis behind a progress screen, then straight to ¿Cómo suena? (2026-10-01) ---
-
-
-def test_the_analysis_reports_its_real_stages() -> None:
-    state = voice_lab.VoiceLabState()
-    assert state.analysis_percent == 0
-    state.analysis_stage = "transcribing"
-    assert state.analysis_percent == 30
-    assert [row["status"] for row in state.analysis_steps] == ["done", "running", "pending"]
-    state.analysis_stage = "reading_tone"
-    assert [row["status"] for row in state.analysis_steps] == ["done", "done", "running"]
-
-
-def test_the_editor_shows_the_analysis_with_the_sliders() -> None:
-    """Since the Brand Kit editor is one view (§ request 2026-10-05) there is no tone
-    screen to move to: Voz y tono holds the recorder, the analysis and the four axes."""
+def test_the_panel_records_uploads_and_clones_and_offers_no_analysis() -> None:
     from . import brand_kit_editor as editor
 
-    assert not hasattr(voice_lab, "_show_tone_screen")
+    panel = str(voice_lab.voice_lab_panel().render())
+    for label in ("Grabar con el micr", "arrastra un archivo de audio", "Clonar mi voz"):
+        assert label in panel
+    assert "Analiza" not in panel
+    # `render()` escapes non-ASCII: match the copy the same way
+    for copy in (
+        "¿Quieres que tus videos con presentador hablen con tu voz?",
+        "y toca «Clonar mi voz». Es opcional.",
+        "Solo la clonamos cuando tú lo pides.",
+    ):
+        assert json.dumps(copy)[1:-1] in panel.replace("\\\\", "\\")
     parts = editor._editor(editor.VOICE_SECTION)
-    assert len(parts) == 2 + 4  # the lab, the analysis result, the four sliders
-
-
-def test_the_whisper_warm_up_runs_once_on_its_own_thread(monkeypatch: pytest.MonkeyPatch) -> None:
-    """`prefetch_whisper` builds the model off the event loop; a provider without a
-    warm-up (an older one, a fake) is simply not warmed."""
-    import threading
-
-    done = threading.Event()
-    threads: list[str] = []
-
-    class Provider:
-        def warm_up(self) -> None:
-            threads.append(threading.current_thread().name)
-            done.set()
-
-    monkeypatch.setattr(voice_lab, "_local_whisper", Provider())
-    _REAL_PREFETCH()
-    assert done.wait(2)
-    assert threads == ["whisper-warm-up"]
-
-    monkeypatch.setattr(voice_lab, "_local_whisper", object())
-    _REAL_PREFETCH()  # nothing to call, nothing raised
-
-
-def test_the_local_whisper_is_faster_whisper_when_installed(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Default: large-v3-turbo through faster-whisper. The env var names any of its
-    models; without faster-whisper the transformers pipeline keeps working."""
-    import importlib.util
-
-    from qualify_models import providers
-
-    monkeypatch.delenv(voice_lab.WHISPER_MODEL_ENV, raising=False)
-    if importlib.util.find_spec("faster_whisper") is not None:  # the `ml` group; not in CI
-        assert isinstance(
-            voice_lab._build_whisper(""), providers.FasterWhisperTranscriptionProvider
-        )
-        small = voice_lab._build_whisper("small")
-        assert isinstance(small, providers.FasterWhisperTranscriptionProvider)
-        assert small.model_id == "small"
-
-    import builtins
-
-    real_import = builtins.__import__
-
-    def no_faster_whisper(name: str, *args: Any, **kwargs: Any) -> Any:
-        if name == "faster_whisper":
-            raise ImportError("not installed")
-        return real_import(name, *args, **kwargs)
-
-    monkeypatch.setattr(builtins, "__import__", no_faster_whisper)
-    fallback = voice_lab._build_whisper("")
-    assert isinstance(fallback, providers.LocalWhisperTranscriptionProvider)
-    assert fallback.model_id == "openai/whisper-large-v3-turbo"
-
-
-def test_the_local_transcription_is_a_zero_cost_generation_without_the_audio(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
-) -> None:
-    """Phase 3 of docs/plan-observabilidad-langfuse.md: Whisper is traced with its model,
-    language and transcript — never the audio, nor the file's name (it can carry a
-    person's name)."""
-    import json
-
-    from qualify_shared import observability
-
-    recording = tmp_path / "voz de Ana Pérez.m4a"
-    recording.write_bytes(b"not really audio")
-
-    class LocalWhisper:
-        model_id = "deepdml/faster-whisper-large-v3-turbo-ct2"
-
-        def transcribe(self, path: Path) -> tuple[str, str]:
-            return "Hola, somos el Café del Parque", "es"
-
-    monkeypatch.setattr(voice_lab, "_local_whisper", LocalWhisper())
-    with observability.capture_spans() as exporter:
-        assert voice_lab._transcribe_locally(recording) == "Hola, somos el Café del Parque"
-        observability.flush()
-        (span,) = exporter.get_finished_spans()
-
-    attrs = dict(span.attributes)
-    assert span.name == "whisper"
-    assert attrs["langfuse.observation.model.name"] == LocalWhisper.model_id
-    assert json.loads(attrs["langfuse.observation.input"]) == {"format": "m4a"}
-    assert json.loads(attrs["langfuse.observation.cost_details"]) == {"audio": 0.0, "total": 0.0}
-    assert attrs["langfuse.observation.metadata.language"] == "es"
-    assert "Ana" not in json.dumps(attrs)  # the file name never leaves
+    assert len(parts) == 2 + 4  # the recording and clone panel, the heading, the four sliders
+    heading = str(parts[1].render()).replace("\\\\", "\\")
+    for copy in ("Cómo suena tu marca", "Lo usamos para escribir tus textos."):
+        assert json.dumps(copy)[1:-1] in heading

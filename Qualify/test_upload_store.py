@@ -100,13 +100,12 @@ async def test_brand_documents_go_to_r2_and_are_read_back(monkeypatch, memory_r2
     assert await upload_store.read_upload(TENANT, key) == b"%PDF-1"
 
 
-async def test_a_voice_sample_goes_to_r2_and_whisper_gets_a_path(
+async def test_a_voice_sample_goes_to_r2_and_the_clone_gets_a_path(
     monkeypatch, memory_r2, volume
 ) -> None:
     import qualify_api.creative.owner_uploads as owner
 
     _signed_in(monkeypatch, VoiceLabState)
-    monkeypatch.setattr("Qualify.voice_lab.prefetch_whisper", lambda: None, raising=False)
     state = VoiceLabState()
     await VoiceLabState.handle_sample_upload.fn(state, [_Upload(b"RIFF-voice", "voz.wav")])
     assert state.sample_key.startswith(f"t/{TENANT}/uploads/") and state.sample_error == ""
@@ -114,7 +113,7 @@ async def test_a_voice_sample_goes_to_r2_and_whisper_gets_a_path(
     _on_sample(TENANT, state.sample_key, lambda p: seen.append((p.read_bytes(), p)))
     assert seen[0][0] == b"RIFF-voice" and not seen[0][1].exists()  # temp copy removed
 
-    # an old sample key whose file the copy moved still reaches Whisper
+    # an old sample key whose file the copy moved is still readable
     old = f"uploads/{TENANT}/x_voz.wav"
     memory_r2.put(ou.moved_key_for(old), io.BytesIO(b"old voice"), "audio/wav")
     monkeypatch.setattr(owner, "resolve_moved_key", lambda t, k: ou.moved_key_for(k))

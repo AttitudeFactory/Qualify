@@ -17,6 +17,7 @@ from uuid import UUID
 from qualify_shared.db.session import tenant_session
 
 from qualify_api.connections.models import SocialConnection
+from qualify_api.sentiment import service as sentiment_service
 from qualify_api.sentiment.repository import (
     DEFAULT_COMMENT_PAGE_SIZE,
     DEFAULT_REEL_PAGE_SIZE,
@@ -28,28 +29,21 @@ from qualify_api.sentiment.repository import (
     ReelListCursor,
     ReelSummary,
 )
-from qualify_api.sentiment.service import (
-    ENABLED_ENV,
-    AnalysisSummary,
-    SentimentDisabled,
-    SentimentService,
-    sentiment_enabled,
-)
+from qualify_api.sentiment.service import AnalysisSummary, SentimentDisabled, SentimentService
 
 
 @cache
 def current_analysis_version() -> AnalysisVersion:
     """The version this deployment analyzes under today. Lazy on purpose, like
     `build_production_publish_service`/`build_production_content_service` in
-    `http/app.py`: `qualify_models` lives in the `ml` dependency group, deliberately
-    excluded from the default `backend` install (CI included — see the root
-    `pyproject.toml`'s `default-groups`), so `qualify_api` must never import it at
-    module load time. `sentiment/__init__.py` re-exports this function, not a
+    `http/app.py`: `qualify_models` is not installed by the default `backend` sync (see
+    the root `pyproject.toml`'s `default-groups`), so `qualify_api` must never import it
+    at module load time. `sentiment/__init__.py` re-exports this function, not a
     constant, for the same reason.
 
-    `model_revision=None` is the honest value — `LocalRobertuitoSentimentProvider`
-    does not pin a revision (see `qualify_models.schemas.SentimentResult`'s
-    docstring). Bumping any of these fields makes every previously-analyzed comment
+    The model constants are frozen: they name the stored rows (robertuito, retired), and
+    `model_revision=None` is what those rows hold. Bumping any of these fields makes every
+    previously-analyzed comment
     "pending" again under the new version, by construction of
     `list_pending_for_analysis` — no backfill flag needed.
     """
@@ -91,9 +85,12 @@ def _require_connection_visible(*, tenant_id: UUID, connection_id: UUID) -> None
 def production_sentiment_service() -> SentimentService:
     """Cached like `production_publish_service()` — rebuilding per call would be
     pointless since nothing here holds a per-request credential (this module never
-    talks to Meta)."""
+    talks to Meta). No `provider` yet, so analysis is disabled; a model is plugged in
+    through `configured_sentiment_provider()` (m-24854496)."""
     return SentimentService(
-        repository=PostgresSentimentRepository(), version=current_analysis_version()
+        repository=PostgresSentimentRepository(),
+        version=current_analysis_version(),
+        provider=sentiment_service.configured_sentiment_provider(),
     )
 
 
@@ -103,12 +100,10 @@ def analyze_pending_comments(
     """The published seam; `limit` bounds the pass to the newest pending comments.
     Synchronous — see `service.py`'s module docstring for why. Raises
     `UnknownSentimentConnection` if the connection id is not visible to this tenant, and
-    `SentimentModelUnavailable` (from the service, before any work) when the local
-    model's runtime is not installed — or `SentimentDisabled` (its subclass) when
-    `QUALIFY_SENTIMENT_ENABLED` is off (m-24854340), checked first so nothing reads the
-    database or imports the model library."""
-    if not sentiment_enabled():
-        raise SentimentDisabled(f"{ENABLED_ENV} is off")
+    `SentimentDisabled` when no provider is configured, checked first so nothing reads
+    the database."""
+    if sentiment_service.configured_sentiment_provider() is None:
+        raise SentimentDisabled("no sentiment provider is configured")
     _require_connection_visible(tenant_id=tenant_id, connection_id=connection_id)
     return production_sentiment_service().analyze_pending_comments(
         tenant_id=tenant_id, connection_id=connection_id, limit=limit

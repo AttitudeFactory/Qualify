@@ -46,7 +46,7 @@ Playwright E2E suite (`tests/e2e/`, run with `just e2e`; not part of CI).
   and error states in the browser (Claude in Chrome) before calling it done. Ports in use
   across sessions: 3100 main, 3400 preview, 3390 E2E harness — don't kill another session's server.
 - Unit-test view models; add or update an E2E test for any flow you change.
-- Before opening the PR, run the `ux-designer` review on your diff (`qualify-pr` step 5); if you
+- Before opening a PR with UI/UX changes, run the `ux-designer` review on your diff (`qualify-pr` step 5); if you
   cannot spawn it, say so in your report so the caller runs it. Its suggestions go to the founder
   and into the PR description under «Sugerencias de UX» (aplicada / pendiente).
 - Deliver through a PR per `qualify-pr`, with a screenshot in the description.

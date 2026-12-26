@@ -1,7 +1,7 @@
 [project]
 name = "qualify-models"
 version = "0.1.0"
-description = "Multimodal analysis cascade (filter, vision, transcription, sentiment) for Qualify's social content pipeline"
+description = "Model provider seams (hosted), hook-pattern extraction and cost/metrics helpers for Qualify"
 readme = "README.md"
 authors = [
     { name = "Herwin Rey", email = "hlrd1993@gmail.com" }
@@ -12,19 +12,13 @@ dependencies = [
     # package by the architect's ruling: a payload contract must not drag the `ml`
     # group's heavy deps into qualify_api. Same direction as qualify-api -> shared.
     "qualify-shared",
-    "accelerate>=1.14.0",
     "huggingface-hub>=1.24.0",
     "pillow>=13.0.0",
     "pydantic>=2.13.4",
-    "torch>=2.14.1",
-    "torchvision>=0.28.0",
-    "transformers>=5.20.1",
-    "av>=14",
-    "faster-whisper>=1.1",
 ]
 
 [build-system]
-requires = ["uv_build>=0.13.15,<0.14.0"]
+requires = ["uv_build>=0.14.0,<0.15.0"]
 build-backend = "uv_build"
 
 [dependency-groups]
@@ -32,7 +26,7 @@ dev = [
     "pytest>=9.1.1",
     "ruff>=0.16.9",
 ]
-# Eval-only: WER computation. The production cascade never computes WER, so this
+# Eval-only: WER computation. No runtime code computes WER, so this
 # stays out of [project].dependencies — kept in default-groups so `uv run` (local
 # + CI test runs) installs it, while a downstream install of qualify_models does not.
 eval = [
@@ -44,7 +38,7 @@ default-groups = ["dev", "eval"]
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: hits the network (hosted HF Inference Provider, model download, or Hub metadata)",
+    "integration: hits the network (hosted HF Inference Provider or Hub metadata)",
 ]
 addopts = "-m 'not integration'"
 # `../shared/src` mirrors the root config's belt-and-suspenders: qualify_shared is

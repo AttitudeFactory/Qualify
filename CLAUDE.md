@@ -36,8 +36,8 @@ module by module, the signed decisions and the house rules.
 - **Subagents** (`.claude/agents/`, each preloads its `qualify-*` skills): `backend-engineer`,
   `creative-engineer`, `reflex-ui-engineer`, `platform-engineer`, `data-scientist-fde`,
   `principal-architect`, `market-analyst`, `product-owner`, `ux-designer` (UX only: client profile,
-  research, mockups, and the mandatory local suggestions-only review before opening any PR
-  that is not documentation-only, see `qualify-docs-pr`). Ownership map: `docs/equipo-agentes.md`.
+  research, mockups, and the local suggestions-only review, mandatory only before a PR with
+  UI/UX changes, see `qualify-pr` step 5). Ownership map: `docs/equipo-agentes.md`.
 - **Close what you open**, every agent, before answering: stop the test servers you started (Ctrl+C
   or SIGTERM, never `kill -9` on the parent: its workers survive it) and delete the containers you
   created with `docker run` (`docker rm -f -v <name>`), never the shared compose ones. Only who

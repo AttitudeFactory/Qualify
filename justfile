@@ -9,7 +9,7 @@ default:
 # races a cold DB.
 dev: up migrate seed
 
-# Sync the default workspace env (backend + crm + dev; NO torch). Use
+# Sync the default workspace env (backend + crm + dev). Use
 # `uv sync --group ml` when you need the models package.
 sync:
     uv sync
@@ -493,7 +493,7 @@ deploy-logs target service="":
     deploy/deploy.sh logs {{target}} {{service}}
 
 # m-24852538: webhook-worker's peak memory under its prod mem_limit, LOCALLY (idle, a webhook
-# batch, one Alta prefill with fake vendors; `-- --sentiment` adds robertuito). Throwaway
+# batch, one Alta prefill with fake vendors). Throwaway
 # Postgres on a docker network with no route out; never touches production. Image: build
 # `docker build -f deploy/Dockerfile --target deps -t qualify-memtest:deps .` first, or pass
 # a CI image. `MEM_LIMIT=320m just mem-webhook-worker` tries another cap.
@@ -596,7 +596,7 @@ ci-test:
     uv run --no-sync python .github/scripts/coverage_summary.py coverage.json | tee coverage-summary.md
 
 # `deps` job of security.yml: known vulnerabilities in the locked default groups (never
-# `ml`/torch) via pip-audit, plus `npm audit` for packages/render when it exists. Needs
+# `ml`) via pip-audit, plus `npm audit` for packages/render when it exists. Needs
 # network (advisory DBs); informational, exit code is not a gate.
 audit:
     uv export --frozen --no-hashes --no-emit-workspace --no-annotate --no-header -o requirements.txt
@@ -728,7 +728,7 @@ eval-textos-clip-all *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/textos_clip/run_once.py --env-file .env --live-all {{args}}
 
 # Fase 6 (plan §7): referentes (real labelled accounts), Brand Kit documents (fictional),
-# ad-image scenes (Seedream, images go to the review queue) and local Whisper (needs `ml`).
+# ad-image scenes (Seedream, images go to the review queue).
 eval-referentes *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/referentes_ai/run_experiment.py {{args}}
 
@@ -786,6 +786,11 @@ eval-precarga *args:
 eval-mejorar-texto *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/mejorar_texto/run_experiment.py {{args}}
 
+# «Arma mi menú»: eleven fictional businesses, most not food — valid menu, the owner's
+# literal words, expected facts and gaps. Spends ≈ USD 0.25-0.40 per run; stops at `--cap-usd`.
+eval-menu-whatsapp *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp/run_experiment.py {{args}}
+
 # m-25026482: awareness levels + business perks — angles, copy and video by parts, baseline
 # vs change, Haiku 5.5 judge. `--suite identity` is free; a paid run stops at `--cap-usd`.
 eval-niveles *args:
@@ -803,9 +808,6 @@ eval-capa-estilo *args:
 eval-estilo-propuestas *args:
     PYTHONUTF8=1 uv run --no-sync --env-file .env python packages/api/evals/estilo_propuestas/run.py {{args}}
 
-eval-voz *args:
-    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/voice_ai/run_experiment.py {{args}}
-
 # VE-14 (m-24921071): «Proponerme las partes» over REAL briefs (cases.json, git-ignored).
 # `--dry-run` quotes and sends nothing; a paid run stops at `--cap-usd` (default 1.50).
 eval-partes *args:
@@ -816,10 +818,6 @@ eval-partes *args:
 # builds and quotes the requests; a paid run refuses to start over `--max-usd` (at most 2).
 eval-lugar *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/lugar_por_vision/run_experiment.py {{args}}
-
-# Once per machine: the six Colombian Spanish recordings (OpenSLR 72, ~31 MB, git-ignored).
-eval-voz-audio:
-    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/voice_ai/fetch_audio.py
 
 # VE-05 (m-24921050): cut F1 at ±0.25 s and people/face accuracy of the reel analysis against
 # the human sheet docs/modelos-generativos/ve05-anotacion-cortes-rostros.csv. Offline, free.

@@ -325,6 +325,7 @@ class ConversationService:
         text: str,
         approval: HumanApproval,
         quick_replies: Sequence[QuickReply] | None = None,
+        request_key: str | None = None,
     ) -> UUID:
         """Queue a human-approved text reply on `thread_id`. Raises `ThreadNotFound`,
         `ValueError` (empty / too long), `WindowClosed`, `UnknownChannel` (the thread's
@@ -332,7 +333,11 @@ class ConversationService:
 
         `quick_replies` (m-24789472) ride on this message: `CapabilityUnavailable` while
         `quick_replies` is off, `InteractiveMessageError` (Spanish) when invalid — both
-        before anything is written."""
+        before anything is written.
+
+        A `request_key` already queued returns that row instead (m-25407367); the same
+        goes for `reply_media`, `reply_buttons` and `reply_text`. A `failed`/`dead` row does not
+        count: a new one is queued."""
         if not isinstance(approval, HumanApproval):
             # Reached only by a caller that bypassed the type: `enqueue` repeats the check.
             from qualify_api.conversations.outbox import ApprovalRequired  # noqa: PLC0415
@@ -368,10 +373,17 @@ class ConversationService:
             channel=thread.channel,
             payload=payload,
             approval=approval,
+            request_key=request_key,
         )
 
     def reply_media(
-        self, *, tenant_id: UUID, thread_id: UUID, media: OutboxMedia, approval: HumanApproval
+        self,
+        *,
+        tenant_id: UUID,
+        thread_id: UUID,
+        media: OutboxMedia,
+        approval: HumanApproval,
+        request_key: str | None = None,
     ) -> UUID:
         """Queue a human-approved media reply (an image, an audio or a video already in
         R2). Same gates as `reply`: window checked before anything is written, the
@@ -396,6 +408,7 @@ class ConversationService:
             payload=payload,
             approval=approval,
             media=media,
+            request_key=request_key,
         )
 
     def reply_sticker(
@@ -434,6 +447,7 @@ class ConversationService:
         text: str,
         approval: HumanApproval,
         quick_replies: Sequence[QuickReply] | None = None,
+        request_key: str | None = None,
     ) -> list[UUID]:
         """`reply` for a text of any length: split into consecutive messages of at most
         `MAX_REPLY_CHARS` (the channel's limit) at paragraph, sentence or word boundaries,
@@ -442,7 +456,10 @@ class ConversationService:
 
         `quick_replies` (m-24789472) attach to the LAST message only — Instagram shows
         them under the newest message and drops them when another arrives. They are
-        validated and their capability checked before the first row is written."""
+        validated and their capability checked before the first row is written.
+
+        Each part has its own key, `{request_key}:{index}`, so a retry after a failure
+        midway queues only the parts that are missing."""
         parts = split_reply(text)
         if not parts:
             raise ValueError("an empty reply cannot be sent")
@@ -465,6 +482,7 @@ class ConversationService:
                 text=part,
                 approval=approval,
                 quick_replies=replies if index == last else None,
+                request_key=None if request_key is None else f"{request_key}:{index}",
             )
             for index, part in enumerate(parts)
         ]
@@ -477,6 +495,7 @@ class ConversationService:
         text: str,
         buttons: Sequence[TemplateButton],
         approval: HumanApproval,
+        request_key: str | None = None,
     ) -> UUID:
         """Queue a human-approved button template (m-24789472): a text of 1–640
         characters with 1–3 buttons, as ONE message — it is never split, so a longer
@@ -505,6 +524,7 @@ class ConversationService:
             channel=thread.channel,
             payload=payload,
             approval=approval,
+            request_key=request_key,
         )
 
     async def signal(
