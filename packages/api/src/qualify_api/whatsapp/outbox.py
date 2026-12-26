@@ -98,7 +98,7 @@ from typing import Any, Final, Protocol
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
-from qualify_shared.social.wa_shapes import SHAPE_VERSION
+from qualify_shared.social.wa_shapes import SHAPE_VERSION, is_business_user_id
 from sqlalchemy import bindparam, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
@@ -1064,8 +1064,11 @@ class OptInChecker(Protocol):
 
 def recipient_e164(to: str) -> str:
     """The opt-in key of an outbox `to`: campaigns store E.164 (`+57…`), but Meta also
-    accepts bare digits, so a digits-only `to` is read as `+<digits>`."""
-    return to if to.startswith("+") else f"+{recipient_digits(to)}"
+    accepts bare digits, so a digits-only `to` is read as `+<digits>`. A BSUID stays as is:
+    no opt-in matches it (m-25418365)."""
+    if to.startswith("+") or is_business_user_id(to):
+        return to
+    return f"+{recipient_digits(to)}"
 
 
 class AttachmentSource(Protocol):

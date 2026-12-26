@@ -5,6 +5,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import UUID, uuid4
 
+import pytest
 from qualify_api.creative.service import DraftDetail, VersionSummary
 
 from . import creative_provider as provider
@@ -64,7 +65,7 @@ def test_historical_selection_can_be_approved_without_changing_the_current_versi
     )
     monkeypatch.setattr(provider, "_draft_costs", lambda *_: (None, ()))
     monkeypatch.setattr(provider, "_retention", lambda *_: None)
-    monkeypatch.setattr(provider, "_ad_destination_context", lambda *_: (False, ""))
+    monkeypatch.setattr(provider, "_brief_context", lambda *_, **__: (False, "", False, False))
     monkeypatch.setattr(
         provider,
         "_with_download",
@@ -179,3 +180,88 @@ async def test_approve_sends_the_selected_variant_and_version_together(monkeypat
     assert sent == [(tenant, draft, UUID(choices[1].variant_id), user, version, "")]
     assert state.draft.status == "approved"
     assert state.selected_variant_id == choices[1].variant_id
+
+
+async def test_using_a_saved_version_while_the_final_is_made_says_why(monkeypatch) -> None:
+    """m-25406928: the service's `VersionRefused` is shown as written."""
+    from qualify_api.creative.parts import POST_FINAL_IN_FLIGHT_TEXT
+    from qualify_api.creative.versions import VersionRefused
+
+    from .creative_vm import build_variant_vm
+
+    tenant, brand, user, draft, version = (uuid4() for _ in range(5))
+    choice = build_variant_vm(
+        variant_id=str(uuid4()),
+        ordinal=0,
+        copy={"hook": "Hola", "caption": "c", "cta": "Pide ya"},
+        edited_copy=None,
+        fidelity={"passed": True},
+    )
+    vm = DraftVM(
+        draft_id=str(draft),
+        status="approved",
+        status_label="Aprobada",
+        status_tone="ok",
+        variants=(choice,),
+        can_approve=True,
+        viewing_previous_version=True,
+        viewed_version_id=str(version),
+    )
+
+    async def ids(self):
+        return tenant, brand, user
+
+    async def ready(self, *_):
+        return True, ""
+
+    def refuse(*_args):
+        raise VersionRefused(POST_FINAL_IN_FLIGHT_TEXT)
+
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: draft)
+    monkeypatch.setattr(CreativeState, "_schedule_readiness", ready)
+    monkeypatch.setattr(state_module, "approve_draft_version", refuse)
+    state = CreativeState()
+    state.draft = vm
+    state.select_variant(choice.variant_id)
+    _ = [event async for event in CreativeState.approve_selected.fn(state)]
+    assert state.action_error == POST_FINAL_IN_FLIGHT_TEXT
+    assert state.draft.viewing_previous_version
+
+
+@pytest.mark.parametrize(
+    ("quote", "said"),
+    [
+        (None, ""),  # its final is paid: approving charges nothing
+        ((5, 35, 40, None), "5"),  # its queued final was taken back: it charges again
+    ],
+    ids=["paid", "withdrawn"],
+)
+async def test_saving_a_text_reads_again_what_approving_uses(monkeypatch, quote, said) -> None:
+    """m-25418467."""
+    tenant, brand, user, draft, variant = (uuid4() for _ in range(5))
+    vm = DraftVM(draft_id=str(draft), status="generated", status_label="Lista", status_tone="ok")
+
+    async def ids(self):
+        return tenant, brand, user
+
+    async def get_state(self, _cls):
+        auth = AuthState()
+        auth.session_tenant_id = str(tenant)
+        auth._auth_user_id = str(user)
+        auth._session_user_id = str(user)
+        return auth
+
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    monkeypatch.setattr(CreativeState, "get_state", get_state)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: draft)
+    monkeypatch.setattr(state_module, "edit_variant", lambda *_, **__: [])
+    monkeypatch.setattr(state_module, "draft_detail", lambda *_: vm)
+    monkeypatch.setattr(state_module, "approval_videos", lambda *_: quote)
+    state = CreativeState()
+    state.draft = vm
+    state.selected_variant_id = str(variant)
+    state.approve_videos_text = "" if quote else "Al aprobar usas 5"
+    await CreativeState.save_edit.fn(state)
+    assert bool(state.approve_videos_text) == bool(said)
+    assert said in state.approve_videos_text

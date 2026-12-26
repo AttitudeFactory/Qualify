@@ -40,6 +40,17 @@ class PhotoDimensionsExceeded(ValueError):
     """The photo would require more memory than the caller permits."""
 
 
+def _flatten(image: Image.Image, background: tuple[int, int, int] = (255, 255, 255)) -> Image.Image:
+    """`image`, which carries transparency, composited onto `background`: RGB, or L for a
+    grey image (white only), so that a grey ICC profile still applies to it."""
+    grey = image.mode in ("1", "L", "LA", "La")
+    mode = "LA" if grey else "RGBA"
+    source = image if image.mode == mode else image.convert(mode)
+    flat = Image.new("L" if grey else "RGB", source.size, 255 if grey else background)
+    flat.paste(source, mask=source)
+    return flat
+
+
 def load_normalized(
     data: bytes,
     *,
@@ -47,6 +58,7 @@ def load_normalized(
     max_non_jpeg_pixels: int | None = None,
     max_aspect_ratio: float | None = None,
     decode_width: int | None = None,
+    flatten_transparency: bool = True,
 ) -> Image.Image:
     """Open any operator photo and return an upright, sRGB, RGB image.
 
@@ -56,6 +68,9 @@ def load_normalized(
     - Display P3 (iPhone default color space) is converted to sRGB through the embedded
       ICC profile. Without it, reds and oranges — the colors food lives on — render
       visibly duller than what the operator saw on their phone.
+    - Transparency is composited onto white. Dropping the alpha channel instead exposes
+      the colour hidden under it, usually black, with jagged edges.
+      `flatten_transparency=False` drops the alpha channel instead.
     """
     _ensure_heif()
     image = Image.open(io.BytesIO(data))
@@ -72,7 +87,9 @@ def load_normalized(
         image.draft("RGB", (round(image.width * scale), round(image.height * scale)))
     image = ImageOps.exif_transpose(image)
 
-    icc = image.info.get("icc_profile")
+    icc = image.info.get("icc_profile")  # read first: flattening drops `info`
+    if flatten_transparency and image.has_transparency_data:
+        image = _flatten(image)
     if icc:
         try:
             src = ImageCms.ImageCmsProfile(io.BytesIO(icc))
@@ -131,7 +148,8 @@ def to_reference_jpeg(
     upright and sRGB (`load_normalized`), at most `max_side` px on its long side, q90.
     With `aspect` it is first cover-cropped to those proportions (`crop_to_aspect`) —
     still one decode and one JPEG encode."""
-    image = load_normalized(data)
+    # Logos and brand images pass through here too: a white logo would vanish on white.
+    image = load_normalized(data, flatten_transparency=False)
     if aspect is not None:
         image = crop_to_aspect(image, aspect)
     image.thumbnail((max_side, max_side), Image.LANCZOS)
@@ -174,9 +192,8 @@ def to_meta_jpeg(
             source.mode == "P" and "transparency" in source.info
         )
         if has_alpha:
-            rgba = source.convert("RGBA")
-            image = Image.new("RGB", rgba.size, background)
-            image.paste(rgba, mask=rgba.getchannel("A"))
+            # Through RGBA so that LA comes out in RGB over `background`, not in L.
+            image = _flatten(source.convert("RGBA"), background)
         else:
             image = source.convert("RGB")
     for quality in _META_JPEG_QUALITIES:

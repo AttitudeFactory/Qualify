@@ -535,8 +535,6 @@ def cost_line(
 # -- «Crear» ----------------------------------------------------------------------------
 
 #: Deivid: after «Crear» the owner goes to «Por aprobar» (no waiting screen in the editor).
-AFTER_CREATE_ROUTE = "/drafts"
-CREATED_TOAST = LEARNING_LINE
 
 
 def refusal(
@@ -578,6 +576,11 @@ WAIT_REMOVED_LINE = "Quitaste el avatar. Armamos tu video con lo demás."
 #: notification, as a piece of the generator).
 LANDED_READY = "Tu video con avatar está listo. Revísalo en Por aprobar."
 LANDED_FAILED = "Tu video con avatar no se pudo armar. El detalle está en Por aprobar."
+#: The same, said on a screen that already shows it (the browser's notification keeps
+#: the lines above): the piece's page for its first video, and the box with its buttons.
+LANDED_READY_HERE = "Tu video con avatar está listo. Ya puedes revisarlo."
+LANDED_FAILED_HERE = "Tu video con avatar no se pudo armar. Aquí te contamos qué pasó."
+LANDED_BLOCK_FAILED_HERE = "Uno de tus avatares no se pudo crear. Inténtalo de nuevo o quítalo."
 STATE_TONES = {
     "waiting_blocks": "info",
     "assembling": "info",

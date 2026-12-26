@@ -182,6 +182,14 @@ def test_list_threads_carries_preview_unread_window_and_assignment(h: Harness) -
     }
 
 
+def test_a_chat_without_a_number_lists_a_null_wa_id(h: Harness) -> None:
+    """m-25418365."""
+    thread = h.repo.threads[h.thread()]
+    thread.wa_id = "CO.13491208655302741918"
+    listed = h.http.get("/api/whatsapp/threads", headers=AUTH_A).json()["threads"]
+    assert [t["wa_id"] for t in listed] == [None]
+
+
 def test_closed_window_lists_as_closed_without_an_instant(h: Harness) -> None:
     h.thread(inbound_ago=timedelta(hours=30))
     [thread] = h.http.get("/api/whatsapp/threads", headers=AUTH_A).json()["threads"]

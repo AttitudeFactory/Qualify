@@ -3,6 +3,8 @@ from pathlib import Path
 
 import reflex as rx
 
+from Qualify.export_plugin import StableExportNamesPlugin
+
 
 def _env_file() -> str:
     """The one dotenv file Reflex loads, with override=True (it beats the shell).
@@ -48,6 +50,8 @@ config = rx.Config(
     env_file=_env_file(),
     plugins=[
         rx.plugins.SitemapPlugin(),
+        # Keeps most JS file names across exports, so browsers keep their cache across deploys.
+        StableExportNamesPlugin(),
         # The visual identity is a theme decision, made once here (docs/design-system.md §3):
         # teal accent (far from the semantic grass/amber/tomato and from the platform
         # colours), slate gray (cool neutral that keeps green unambiguous), medium radius.

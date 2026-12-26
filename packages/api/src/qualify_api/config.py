@@ -27,7 +27,7 @@ from qualify_api.redis_env import redis_url as redis_url  # re-exported
 _DEV_STATE_SECRET = "dev-only-state-secret-not-for-production"
 _DEFAULT_GRAPH_BASE_URL = "https://graph.facebook.com"
 _DEFAULT_AUTHORIZE_URL = "https://www.facebook.com/dialog/oauth"
-_DEFAULT_API_VERSION = "v21.0"
+_DEFAULT_API_VERSION = "v26.0"
 _DEFAULT_STATE_TTL_SECONDS = 600  # C-04.2: 10 minutes
 
 
@@ -86,7 +86,7 @@ class MetaOAuthSettings:
 
     @property
     def graph_url(self) -> str:
-        """Versioned Graph base, e.g. `https://graph.facebook.com/v21.0`."""
+        """Versioned Graph base, e.g. `https://graph.facebook.com/v26.0`."""
         return f"{self.graph_base_url.rstrip('/')}/{self.api_version}"
 
     @classmethod

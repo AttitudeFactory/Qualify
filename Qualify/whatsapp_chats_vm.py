@@ -41,10 +41,11 @@ from qualify_api.creative.food import (  # noqa: F401 - the screens read them he
     is_food_business,
 )
 from qualify_api.creative.food import fold_text as _fold
+from qualify_shared.social.wa_shapes import is_business_user_id
 
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
-from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials
+from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials, unknown_contact
 from .chat_sent_preview_vm import (
     PREVIEW_UNAVAILABLE,
     OptionVM,
@@ -366,9 +367,15 @@ def initials(name: str) -> str:
     return (words[0][0] + words[-1][0]).upper()
 
 
+NUMBER_HIDDEN = "Número no visible"
+
+
 def phone_label(wa_id: str) -> str:
-    """`573001234567` → `+573001234567` (the wa_id is E.164 without the `+`)."""
+    """`573001234567` → `+573001234567` (the wa_id is E.164 without the `+`). A customer
+    Meta sends without a number has a BSUID, which the business never sees."""
     digits = wa_id.strip()
+    if is_business_user_id(digits):
+        return NUMBER_HIDDEN
     return digits if digits.startswith("+") or not digits.isdigit() else f"+{digits}"
 
 
@@ -466,6 +473,8 @@ def build_thread_row(
 ) -> ThreadRowVM:
     number = phone_label(thread.wa_id)
     name = (thread.contact_name or "").strip()
+    hidden = is_business_user_id(thread.wa_id)
+    title = name or (unknown_contact("whatsapp") if hidden else number)
     preview = thread.last_message_preview or ""
     if not preview:
         preview = NO_MESSAGES_YET
@@ -486,8 +495,8 @@ def build_thread_row(
         agent = AgentVM(user_id=agent_id, name="Otra persona", initials="?")
     return ThreadRowVM(
         thread_id=str(thread.id),
-        title=name or number,
-        subtitle=number if name else "",
+        title=title,
+        subtitle=number if title != number else "",
         preview=preview,
         time_label=relative_time(thread.last_message_at, now, zone),
         window_label=window_label,

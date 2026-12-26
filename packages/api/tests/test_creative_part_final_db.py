@@ -23,12 +23,14 @@ import hashlib
 import io
 import time
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
 from fractions import Fraction
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
 from PIL import Image
+from qualify_creative.schemas import CopyPayload
 from qualify_creative.video.join import JoinedVideo, JoinError, JoinSegment
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
@@ -57,6 +59,7 @@ from qualify_api.creative.parts import (
 )
 from qualify_api.creative.pieces import DbPieceFiles
 from qualify_api.creative.pipeline import PipelineStore
+from qualify_api.creative.queue_visibility import cancel_queued
 from qualify_api.creative.service import DraftExpired
 from qualify_api.creative.worker.pipeline import PipelinePreparation
 from qualify_api.home.summary import read_home_counts
@@ -65,6 +68,7 @@ from qualify_api.planner.draft_post_reader import DraftPostReader
 from qualify_api.tenancy.models import TenantMember
 
 from . import test_creative_parts_db as parts_db
+from .test_approve_after_kept_version_db import _worker_accepts
 from .test_creative_part_join import Joiner, Store
 from .test_creative_part_join_db import THREE_PARTS, JoinMedia
 from .test_creative_parts import parent_brief
@@ -776,6 +780,37 @@ def test_another_version_is_refused_while_the_parts_final_is_being_made_db(world
     assert _final_jobs_status(tenant, ids[1]) == ["claimed"]
 
 
+def test_another_version_is_refused_while_the_parts_final_may_have_been_sent_db(world) -> None:  # noqa: ANN001
+    """m-25406928: the worker died while asking for it. The job is back in the queue with no
+    vendor task, but its video says it was being made (`_stamp_started`, before the ask)."""
+    _, parts, _, tenant, brand, user, parent, ids = world
+    _approve(world)
+    left = _seconds_left(brand, tenant)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("""
+            UPDATE image_assets SET params = jsonb_set(params, '{draft,status}', '"rendering"')
+            WHERE draft_id = :d AND params ? 'draft'
+        """),
+            {"d": ids[1]},
+        )
+        session.execute(
+            text("""
+            INSERT INTO creative_pipeline_steps
+                (tenant_id, draft_id, revision, phase, step, job_id, request, error)
+            SELECT r.tenant_id, r.draft_id, r.revision, r.phase, 0, j.id, '{}', 'submitting'
+            FROM creative_pipeline_runs r JOIN creative_jobs j
+              ON j.draft_id = r.draft_id AND j.revision = r.revision AND j.kind = 'final'
+            WHERE r.draft_id = :d AND r.phase LIKE 'final:%'
+        """),
+            {"d": ids[1]},
+        )
+    with pytest.raises(PartChangeRefused):
+        _redo(parts, tenant, parent, user)
+    assert _seconds_left(brand, tenant) == left
+    assert _final_jobs_status(tenant, ids[1]) == ["queued"]
+
+
 def test_an_old_finals_failure_never_refunds_the_new_revision_db(world) -> None:  # noqa: ANN001
     service, parts, _, tenant, brand, user, parent, ids = world
     _approve(world)
@@ -956,3 +991,67 @@ def test_a_parts_final_rendering_inline_refuses_a_part_change_db(world) -> None:
     )
     assert _status(tenant, parent) == APPROVED and _seconds_left(brand, tenant) == left
     assert _final_jobs_status(tenant, ids[1]) == ["queued"]
+
+
+def test_a_part_whose_new_version_did_not_come_out_is_charged_where_its_final_is_db(
+    world,  # noqa: ANN001
+) -> None:
+    """m-25406928: the part shows revision 1 while its row is at 2 (refunded): approving the
+    video charges it at 3, where its final is ordered and the worker looks for the charge."""
+    service, parts, _, tenant, brand, user, parent, ids = world
+    left = _seconds_left(brand, tenant)
+    _redo(parts, tenant, parent, user)
+    record = service.repository.get_draft(tenant_id=tenant, draft_id=ids[1])
+    service._keep_previous_version(  # noqa: SLF001
+        tenant_id=tenant, draft=record, usage=[], spent=Decimal(0)
+    )
+    service._refund_if_not_delivered(  # noqa: SLF001
+        tenant_id=tenant, draft_id=ids[1], revision=record.revision
+    )
+    _worker_pass(service, tenant)
+    quote = service.parts_approval_videos(tenant_id=tenant, parent_id=parent)
+    assert quote is not None and quote[0] == sum(SECONDS)
+    _approve(world)
+    revisions = (1, 3, 1)
+    assert _charges(tenant, ids) == sorted(
+        (child, r, 1, s) for child, r, s in zip(ids, revisions, SECONDS, strict=True)
+    )
+    assert _seconds_left(brand, tenant) == left - sum(SECONDS)
+    jobs = {(job.draft_id, job.revision) for job in _final_jobs(tenant, ids)}
+    assert jobs == set(zip(ids, revisions, strict=True))
+    for child in ids:
+        _worker_accepts({"tenant": tenant, "content": service}, child)
+    _approve(world)  # twice: nothing more
+    assert _seconds_left(brand, tenant) == left - sum(SECONDS)
+    assert len(_final_jobs(tenant, ids)) == 3
+
+
+def test_a_cancelled_part_is_not_approved_nor_charged_db(world) -> None:  # noqa: ANN001
+    """m-25406928: cancelling one part's new version fails that part (it is not a piece of
+    its own): the video is refused with nothing charged."""
+    service, parts, _, tenant, brand, user, parent, ids = world
+    left = _seconds_left(brand, tenant)
+    _redo(parts, tenant, parent, user)
+    assert cancel_queued(tenant_id=tenant, draft_id=ids[1])
+    with pytest.raises(PartFailed):
+        _approve(world)
+    assert _charges(tenant, ids) == [] and _final_jobs(tenant, ids) == []
+    assert _seconds_left(brand, tenant) == left
+
+
+def test_a_new_text_of_the_video_leaves_its_parts_finals_in_the_queue_db(world) -> None:  # noqa: ANN001
+    """m-25406928: the text is the video's, not its parts': their finals stay ordered and
+    paid once, and the worker takes them."""
+    service, _, _, tenant, brand, user, parent, ids = world
+    _approve(world)
+    left, jobs = _seconds_left(brand, tenant), _final_jobs(tenant, ids)
+    (variant,) = service.repository.variants_for(tenant_id=tenant, draft_id=parent)
+    copy = CopyPayload.model_validate({**variant.copy, "caption": "Otro texto"})
+    assert not service.edit_variant(
+        tenant_id=tenant, variant_id=variant.id, copy=copy, user_id=user
+    )
+    assert _status(tenant, parent) == "generated"
+    assert _seconds_left(brand, tenant) == left
+    assert _final_jobs(tenant, ids) == jobs
+    for child in ids:
+        _worker_accepts({"tenant": tenant, "content": service}, child)

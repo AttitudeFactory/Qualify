@@ -105,6 +105,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
 from .catalog_vm import new_product_href
+from .chat_row_vm import unknown_contact
 from .chat_sent_preview_vm import SentMedia
 from .chat_thread_vm import order_strip_label, show_assign
 from .fresh_mark import fresh_mark, mark_field
@@ -1942,7 +1943,9 @@ class WhatsAppChatsState(rx.State):
 
     @rx.var
     def pay_confirm_title(self) -> str:
-        return payment_confirm_title(self.open_thread.title)
+        name = self.open_thread.title
+        # «Cliente de WhatsApp» is not a name: ask without it.
+        return payment_confirm_title("" if name == unknown_contact("whatsapp") else name)
 
     @rx.var
     def pick_selected_payment(self) -> PaymentCardVM:
