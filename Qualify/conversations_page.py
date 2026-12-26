@@ -68,6 +68,7 @@ from .chat_thread import (
     thread_frame,
     thread_header,
     thread_scroll,
+    thread_talk,
     window_text,
 )
 from .chat_thread_vm import (
@@ -1609,13 +1610,15 @@ def _conversation() -> rx.Component:
         CHANNEL_INSTAGRAM,
         _conversation_header(),
         _banner(S.banner, S.banner_tone),
-        thread_body(
-            error=S.conv_error,
-            on_retry=S.load_conversation,
-            ready=S.conv_ready,
-            content=_messages(),
+        thread_talk(
+            thread_body(
+                error=S.conv_error,
+                on_retry=S.load_conversation,
+                ready=S.conv_ready,
+                content=_messages(),
+            ),
+            _composer(),
         ),
-        _composer(),
     )
 
 

@@ -337,6 +337,44 @@ def test_both_chats_use_the_shared_thread() -> None:
     assert "Tomar el control" in wa
 
 
+def _with_class(component: object, name: str) -> list:
+    found = [component] if name in str(getattr(component, "class_name", "")) else []
+    for child in getattr(component, "children", []):
+        found += _with_class(child, name)
+    return found
+
+
+@pytest.mark.parametrize("page", [whatsapp_tab_chats, conversations_page])
+def test_the_messages_and_the_reply_box_are_one_column(page) -> None:  # noqa: ANN001
+    """m-25414414: what lets the messages give up the height the box gains."""
+    (talk,) = _with_class(page._conversation(), "q-chat-talk")
+    rendered = str(talk)
+    assert "q-chat-scroll" in rendered and "q-reply-box" in rendered
+    assert "q-chat-order" not in rendered  # the order sits above the column
+
+
+def test_the_whatsapp_order_card_sits_above_the_column() -> None:
+    """m-25414414: the order is outside the column, drawn only once the chat is."""
+    (frame,) = _with_class(whatsapp_tab_chats._conversation(), "q-chat-thread")
+    (column,) = frame.children
+    pieces = [str(child) for child in column.children]
+    (order,) = [i for i, piece in enumerate(pieces) if "q-chat-order" in piece]
+    (talk,) = [i for i, piece in enumerate(pieces) if "q-chat-talk" in piece]
+    assert order < talk
+    (cond,) = column.children[order].children
+    assert "conv_error" in str(cond.cond) and "conv_ready" in str(cond.cond)
+    assert "q-chat-order" in str(cond.children[0])
+
+
+def test_the_phone_column_has_a_min_height_and_tool_names_do_not_wrap() -> None:
+    css = _CSS.read_text()
+    phone = css[css.index("The open chat on a phone (m-25027374)") :]
+    rule = phone[phone.index(".q-wa-chats--open .q-chat-talk:has(> .q-chat-scroll) {") :]
+    assert "min-height: max(22.25rem, calc(100dvh" in rule[: rule.index("}")]
+    tool = css[css.index(".q-reply-tool {") :]
+    assert "white-space: nowrap;" in tool[: tool.index("}")]
+
+
 def test_the_status_mark_has_its_word_and_no_inline_colour() -> None:
     import reflex as rx
 
