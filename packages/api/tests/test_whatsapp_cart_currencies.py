@@ -12,6 +12,8 @@ from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
+import pytest
+
 from qualify_api.whatsapp.attachments import product_price_label
 from qualify_api.whatsapp.menus.engine import (
     CART_IDLE_TTL,
@@ -27,6 +29,7 @@ from qualify_api.whatsapp.menus.engine import (
     PaymentOption,
     SendButtons,
     SendText,
+    StepResult,
     ThreadMenuState,
     expire_stale_order,
     order_total,
@@ -349,6 +352,57 @@ def test_the_confirmar_tap_itself_freezes_what_the_customer_saw() -> None:
                   live_catalog=True)  # fmt: skip
     assert result.state.context[CTX_ORDER] == PROD_ORDER[1:]
     assert CTX_ORDER_NOTICE not in result.state.context
+
+
+def _summary_after_pick() -> MenuDefinition:
+    data = BIANKI_DEMO_MENU.model_dump(mode="json")
+    data["nodes"]["productos"]["next_after_pick"] = "resumen"
+    data["nodes"]["form"] = {"kind": "flow", "body": "Llena tu pedido.", "cta": "Pedir"}
+    data["entry"]["keywords"]["formulario"] = "form"
+    return MenuDefinition.model_validate(data)
+
+
+def _reopened(
+    node: str, inbound: Inbound, catalog: tuple[CatalogItem, ...], live: bool = True
+) -> StepResult:
+    state = _at(node, PROD_ORDER, last_added="p-shawarma", **{CTX_ORDER_CONFIRMED: True})
+    return step(_summary_after_pick(), state, inbound, catalog=catalog, live_catalog=live)
+
+
+@pytest.mark.parametrize(
+    ("node", "inbound", "shawarmas"),
+    [
+        ("productos", Inbound.list_reply("prod:p-shawarma"), "2 x Shawarma de pollo — USD 14"),
+        ("resumen", Inbound.text("sin cebolla"), "1 x Shawarma de pollo — USD 7"),
+        ("resumen", Inbound.text("3"), "3 x Shawarma de pollo — USD 21"),
+    ],
+)
+def test_changing_a_confirmed_cart_shows_todays_price_in_that_step(
+    node: str, inbound: Inbound, shawarmas: str
+) -> None:
+    result = _reopened(node, inbound, (SHAWARMA, CHEAPER))
+    body = _body(result.actions)
+    assert "El precio de «Combo Pollo» cambió." in body
+    assert shawarmas in body and "2 x Combo Pollo — COP 50.000" in body
+    assert CTX_ORDER_CONFIRMED not in result.state.context
+
+
+def test_a_reopened_cart_drops_what_is_no_longer_offered() -> None:
+    result = _reopened("resumen", Inbound.text("sin cebolla"), (SHAWARMA,))
+    assert "Quitamos de tu pedido «Combo Pollo»" in _body(result.actions)
+    assert result.state.context[CTX_ORDER] == PROD_ORDER[:1]
+
+
+def test_the_form_over_a_repriced_confirmed_cart_is_not_the_customers_change() -> None:
+    result = _reopened("direccion", Inbound.text("formulario"), (SHAWARMA, CHEAPER))
+    body = _body(result.actions)
+    assert "2 x Combo Pollo — COP 50.000" in body
+    assert "Cambiaste tu pedido" not in body
+
+
+def test_a_reopened_cart_keeps_stored_prices_without_a_live_catalog() -> None:
+    result = _reopened("resumen", Inbound.text("sin cebolla"), (SHAWARMA, CHEAPER), live=False)
+    assert result.state.context[CTX_ORDER] == PROD_ORDER
 
 
 def test_plural_notices() -> None:
