@@ -444,7 +444,7 @@ Negocios, productos y precios **inventados**.
 
 ## 9. Alcance
 
-> Reemplazado el 2026-12-25: los enlaces y los inmuebles pasan a después de la primera versión, y la página web entra con revisión periódica. Orden vigente: [la épica única, de Conectores a Contenido](epicas-conectores-a-contenido.md). Lo que sigue se conserva como historia.
+> Reemplazado el 2026-12-25: los enlaces pasan a después de la primera versión, y la página web entra con revisión periódica. Corregido el 2026-12-26: las inmobiliarias sí entran en la primera versión, con la misma ficha que cualquier negocio. Orden vigente: [la épica única, de Conectores a Contenido](epicas-conectores-a-contenido.md). Lo que sigue se conserva como historia.
 
 ### 9.1 Primera versión, en cuatro entregas
 
