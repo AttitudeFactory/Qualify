@@ -56,20 +56,21 @@ def final_failed_piece(alias: str) -> str:
     not removed, «parte con IA» or character scene) has a `failed` final. A final half-made
     or never ordered does not count."""
     d = alias
+    # Nothing inside the subqueries names the outer row, so each runs once per query and
+    # not once per piece: `image_assets` has no index on `draft_id`.
     return f"""{d}.status = 'approved' AND {top_level_piece(d)} AND (
-        EXISTS (SELECT 1 FROM image_assets fa
-            WHERE fa.draft_id = {d}.id AND fa.params->'draft'->>'status' = 'failed')
-        OR EXISTS (SELECT 1 FROM image_assets fv
-            WHERE fv.draft_id = {d}.id
-              AND (fv.version_id IS NULL OR fv.version_id = {d}.active_version_id)
+        {d}.id IN (SELECT fa.draft_id FROM image_assets fa
+            WHERE fa.params->'draft'->>'status' = 'failed')
+        OR {d}.id IN (SELECT fv.draft_id FROM image_assets fv
+            JOIN content_drafts v ON v.id = fv.draft_id
+            WHERE (fv.version_id IS NULL OR fv.version_id = v.active_version_id)
               AND fv.params->'draft'->>'finish' = 'clip_final'
               AND (fv.params->'draft'->>'status' = 'clip_final_failed'
                 OR fv.params->'draft'->>'status' = 'clip_final_pending'
-                AND EXISTS (SELECT 1 FROM content_drafts fc
+                AND v.id IN (SELECT fc.parent_draft_id FROM content_drafts fc
                     JOIN content_briefs fb ON fb.id = fc.brief_id
                     JOIN image_assets fp ON fp.draft_id = fc.id
-                    WHERE fc.parent_draft_id = {d}.id AND fc.status = 'approved'
-                      AND fc.part_removed_at IS NULL
+                    WHERE fc.status = 'approved' AND fc.part_removed_at IS NULL
                       AND (fb.kind = 'character_scene'
                         OR fb.kind = 'clip' AND fb.media->>'part' IS NOT NULL)
                       AND (fp.version_id IS NULL OR fp.version_id = fc.active_version_id)

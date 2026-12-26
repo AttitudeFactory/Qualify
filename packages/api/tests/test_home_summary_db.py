@@ -213,7 +213,7 @@ def _piece(
     tenant_id: UUID,
     block: dict[str, str],
     *,
-    status: str = "approved",
+    approval: str = "approved",
     parent_id: UUID | None = None,
     part_index: int | None = None,
     media: dict[str, object] | None = None,
@@ -247,7 +247,7 @@ def _piece(
             tenant_id=tenant_id,
             brand_id=brand_id,
             brief_id=brief.id,
-            status=status,
+            status=approval,
             pipeline_version="creative-v2",
             parent_draft_id=parent_id,
             part_index=part_index,
@@ -362,6 +362,34 @@ def _old_clip_version_failed(tenant_id: UUID) -> None:
     _new_version(tenant_id, clip, {"finish": "clip_final", "status": "clip_final_pending"})
 
 
+def _unapproved_part_failed(tenant_id: UUID) -> None:
+    _piece(
+        tenant_id,
+        {"status": "failed"},
+        approval="generated",
+        parent_id=_clip(tenant_id),
+        part_index=1,
+        media={"part": {}},
+    )
+
+
+def _avatar_block_failed(tenant_id: UUID) -> None:
+    """An avatar block is a `clip` child without `media.part`: not an AI part of the Clip."""
+    _piece(tenant_id, {"status": "failed"}, parent_id=_clip(tenant_id), part_index=1)
+
+
+def _video_by_parts_failed(tenant_id: UUID) -> None:
+    """A part of a «Video por partes» (`shot_video`) is outside this rule."""
+    from qualify_api.creative.models import ContentBrief, ContentDraft
+
+    parent, _ = _piece(tenant_id, {"status": "final_ready"})
+    part = _part(tenant_id, parent, "failed")
+    with tenant_session(tenant_id) as session:
+        for draft_id in (parent, part):
+            brief = session.get(ContentBrief, session.get(ContentDraft, draft_id).brief_id)
+            brief.kind, brief.media = "shot_video", {}
+
+
 def _waiting(tenant_id: UUID) -> None:
     clip = _clip(tenant_id)
     _part(tenant_id, clip, "rendering")
@@ -373,7 +401,7 @@ def _ready(tenant_id: UUID) -> None:
 
 
 def _not_approved(tenant_id: UUID) -> None:
-    _clip(tenant_id, "clip_final_failed", status="generated")
+    _clip(tenant_id, "clip_final_failed", approval="generated")
 
 
 def _plain_video_failed(tenant_id: UUID) -> None:
@@ -390,6 +418,9 @@ def _plain_video_failed(tenant_id: UUID) -> None:
         (_removed_part_failed, 0),
         (_old_part_version_failed, 0),
         (_old_clip_version_failed, 0),
+        (_unapproved_part_failed, 0),
+        (_avatar_block_failed, 0),
+        (_video_by_parts_failed, 0),
         (_waiting, 0),
         (_ready, 0),
         (_not_approved, 0),
@@ -403,6 +434,15 @@ def test_a_failed_video_final_is_counted_once_and_listed(
     tenant_id, _conn = _tenant_with_connection("final")
     make(tenant_id)
     assert _failed_finals(tenant_id) == expected
+
+
+def test_the_list_names_the_clip_not_its_failed_part() -> None:
+    from Qualify.final_review_provider import failed_candidate_ids
+
+    tenant_id, _conn = _tenant_with_connection("final-id")
+    clip = _clip(tenant_id)
+    _part(tenant_id, clip, "failed")
+    assert failed_candidate_ids(tenant_id) == (str(clip),)
 
 
 def test_another_business_failed_clip_is_not_counted() -> None:
