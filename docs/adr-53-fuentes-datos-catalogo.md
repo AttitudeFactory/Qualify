@@ -27,7 +27,7 @@ El dueño quiere conectar su lista o su página una vez y mantener al día sus p
 - Se conecta en «Tus conexiones», con «Tus redes» y «Tus listas y tu página». Los datos se eligen en Galería.
 - El dueño elige cada cuánto se actualiza **al conectar**.
 - La página con la que ya se cargaron los productos del negocio piloto pasa a este módulo, con una sincronización por defecto. Se refiere a la **carga de productos**, no a la conexión de visitas: lo aclaró el mismo día.
-- Hay que saber de qué conexión o fuente vino cada pieza, y volver al concepto de «pieza» para lo que sirve de referencia.
+- Hay que saber de qué conexión o fuente vino cada producto, foto o video. Sirven de referencia para crear; no se llaman «pieza» (2026-12-26).
 - Todo va en una sola épica, junto con la biblioteca de fotos y videos de la Galería.
 
 ## 2. Decisión
@@ -47,8 +47,8 @@ El dueño quiere conectar su lista o su página una vez y mantener al día sus p
 13. **Una publicación programada de algo que ya no está se detiene** hasta que el dueño decida. Los anuncios no se pausan y el catálogo de WhatsApp lo sube una persona (ADR 48).
 14. **«Tu página web» es una fuente de productos.** La dirección es `brand_business_info.website`, sin otra copia; si cambia, se pausa y se pregunta. Una página que ya se usó para cargar productos se conecta, se enlazan los que existen y queda con revisión diaria **en pausa** hasta la primera revisión del dueño. Esa primera lectura no cambia ningún producto. Las visitas de la página no entran: siguen en su módulo, sin cambios.
 15. **Cuenta como cambio solo lo que importa.** La huella ignora los montos en otra moneda y la tasa del día. La moneda se fija en la sincronización y nunca se convierte.
-16. **«Pieza» y «publicación»** `[A CONFIRMAR AL FIRMAR]`. *Pieza* es cada cosa de la Galería que sirve de referencia para crear: un producto, una foto, un video; un inmueble en la fase 2. *Publicación* es lo que se crea con piezas. Es nuestra lectura de lo que pidió el fundador. En pantalla cada tipo lleva su nombre. Primero los textos que hoy llaman «pieza» a lo creado pasan a «publicación» (GAL-08). Las tablas y el código no se renombran.
-17. **Toda pieza guarda de dónde vino, al crearse y por cualquier camino.** Sin origen no se crea.
+16. **La Galería es la referencia para crear, no un inventario.** Hoy tiene productos, fotos y videos; en la fase 2, inmuebles. Lo que se crea con eso es una *publicación*. En pantalla cada tipo lleva su nombre; no hay una palabra que los junte ni se usa «pieza» (fundador, 2026-12-26). Las tablas y el código no se renombran.
+17. **Cada producto, foto y video guarda de dónde vino, al crearse y por cualquier camino.** Sin origen no se crea.
     - **Productos:** fila «creado» de `catalog_changes`, en la misma transacción, con el nombre y la dirección copiados. `create_product` la exige.
     - **Fotos y videos:** columnas en `business_media`, donde ya están el archivo y el corte.
     - Lo usan solo la ficha y el filtro de Galería; `CatalogItem` no lo lleva. Desconectar una fuente no lo borra.
@@ -87,9 +87,9 @@ El dueño quiere conectar su lista o su página una vez y mantener al día sus p
 
 ## 5. Consecuencias
 
-**A favor.** Una fuente nueva solo toca `sources`; un tipo nuevo solo toca `catalog`. Hay historial y deshacer. Cada dato aplicado sin aprobación individual lleva fuente, lectura y versión. De cada pieza nueva se sabe de dónde vino. Una revisión sin cambios no cuesta nada.
+**A favor.** Una fuente nueva solo toca `sources`; un tipo nuevo solo toca `catalog`. Hay historial y deshacer. Cada dato aplicado sin aprobación individual lleva fuente, lectura y versión. De cada producto, foto y video nuevo se sabe de dónde vino. Una revisión sin cambios no cuesta nada.
 
-**En contra.** Seis tablas, dos módulos y cinco columnas de origen (cuatro en `business_media`, una en `gallery_jobs`). El origen obligatorio de un producto lo cuidan una función y las pruebas, no la base de datos. Hay que cambiar todos los caminos que hoy crean piezas. Dos consultas para mostrar un producto con su procedencia. La primera sincronización siempre pide revisión. Los inmuebles esperan a que terminen de pasar los lectores. Mientras no haya medición, en una página los precios **no** se aplican solos, aunque se revise a diario. La revisión periódica entra en el MVP y lo alarga.
+**En contra.** Seis tablas, dos módulos y cinco columnas de origen (cuatro en `business_media`, una en `gallery_jobs`). El origen obligatorio de un producto lo cuidan una función y las pruebas, no la base de datos. Hay que cambiar todos los caminos que hoy crean productos, fotos y videos. Dos consultas para mostrar un producto con su procedencia. La primera sincronización siempre pide revisión. Los inmuebles esperan a que terminen de pasar los lectores. Mientras no haya medición, en una página los precios **no** se aplican solos, aunque se revise a diario. La revisión periódica entra en el MVP y lo alarga.
 
 **Obligatorio antes del precio automático:** guardar un precio solo sobre el valor visto (CAT-01) e historial (CAT-02).
 
@@ -110,7 +110,6 @@ El dueño quiere conectar su lista o su página una vez y mantener al día sus p
 
 ## 7. Pendiente de confirmar
 
-- El significado de «pieza» (punto 16): se confirma al firmar. Si se firma, hay que ajustar la regla que hoy prohíbe esa palabra en la Galería (`docs/epica-ux-navegacion-experiencia.md:516`).
 - Elección de la herramienta para hojas privadas: falta revocación, permiso limitado a un archivo y renovación con cuentas reales.
 - Umbrales: freno de 30 % con mínimo de 5, vencimiento de 60 días, 3 lecturas para una baja en la web, frecuencia por defecto y frenos de reintento `[SUPUESTO]`.
 - Costo real de leer una página y memoria de abrir un Excel en producción: sin medir.

@@ -14,14 +14,13 @@ Etiquetas: `[V]` comprobado en el código · `[INV]` viene del inventario previo
 
 | Palabra | Qué es | Ejemplos |
 |---|---|---|
-| **Pieza** | Cada cosa de la Galería que sirve de **referencia** para crear | Un producto, una foto, un video; un inmueble en la fase 2 |
-| **Publicación** | Lo que se **crea** con piezas | Un post, un carrusel, una historia, un clip |
+| **Lo que hay en la Galería** | Sirve de **referencia** para crear | Un producto, una foto, un video; un inmueble en la fase 2 |
+| **Publicación** | Lo que se **crea** con eso | Un post, un carrusel, una historia, un clip |
 
-- `[A CONFIRMAR AL FIRMAR EL ADR 53]` Es nuestra lectura de lo que pidió el fundador: volver al concepto de pieza para lo que sirve de referencia.
-- Qualify no es la tienda. Una pieza es la referencia vigente del negocio, no un inventario.
-- Las fotos que están dentro de un producto son parte de esa pieza, no piezas aparte.
-- **En pantalla el dueño ve el nombre de su tipo:** «Productos», «Fotos y videos». «Pieza» solo iría donde se mezclan tipos, y una heladería nunca ve inmuebles.
-- **Hoy la app usa «pieza» para lo creado** («Volver a la pieza», `Qualify/promotion_vm.py:83`) `[V]`, y una regla vigente prohíbe esa palabra en el menú, los títulos y la Galería `[V]` (`docs/epica-ux-navegacion-experiencia.md:262` y `:516`). Orden: primero esos textos pasan a «publicación» (GAL-08); después, si se firma, se ajusta la regla.
+- **No se usa «pieza»** (fundador, 2026-12-26). La regla vigente ya la prohíbe en el menú, los títulos y la Galería (`docs/epica-ux-navegacion-experiencia.md:262` y `:516`) y no cambia.
+- Qualify no es la tienda. La Galería es la referencia vigente del negocio, no un inventario.
+- Las fotos que están dentro de un producto son parte del producto, no se cuentan aparte.
+- **En pantalla el dueño ve el nombre de su tipo:** «Productos», «Fotos y videos». No hay una palabra que los junte, y una heladería nunca ve inmuebles.
 - Las tablas y el código no se renombran: `piece_media_refs` o `piece_layers` siguen hablando de publicaciones.
 
 | Módulo | Responsabilidad | Datos propios | No debe saber | Qué ofrece | Dónde vive |
@@ -29,9 +28,9 @@ Etiquetas: `[V]` comprobado en el código · `[INV]` viene del inventario previo
 | **Conectores** | Conectar y desconectar archivos y páginas, guardar el acceso y **cada cuánto se revisa**, decir el estado, entregar registros | `data_sources`, `data_source_reads` | Qué es un producto o un inmueble; quién usa los registros | `connect`, `set_cadence`, `pause`, `status`, `request_read`, `get_read`, `disconnect` | `A/sources/` (nuevo) |
 | **Sincronización** | Qué datos usar de una fuente, para qué tipo, qué columna va a qué campo y en qué moneda; comparar | `catalog_syncs`, `catalog_sync_items` | Cómo ni cada cuánto se lee una fuente; su dirección ni su clave | `create_sync`, `preview`, `run`, `provenance(product_ids)` | `A/catalog_updates/sync.py` (nuevo) |
 | **Sugerencias** | Proponer altas, cambios y bajas; aprobar, rechazar, cerrar | `catalog_suggestions` | De qué clase de fuente vino el dato | `list_open`, `approve`, `reject` | `A/catalog_updates/suggestions.py` (mismo paquete) |
-| **Catálogo** | Única versión vigente de productos e inmuebles, su historial y **de dónde vino cada uno** | `brand_products`, `product_media`, `brand_product_categories` (existen); `catalog_changes` (nueva); `brand_property_details` (fase 2) | Que existen fuentes y sugerencias. Guarda el origen que le entregan, sin interpretarlo | Escribir: `CatalogService`. Leer: contrato `CatalogItem`. Aparte: `origin_of(piezas)` | `A/catalog/` (existe) |
-| **Contenido** | Crear publicaciones con piezas vigentes y saber cuáles quedaron viejas | Sus publicaciones, y la referencia y la copia de lo que usó | Fuentes, sincronizaciones, sugerencias y el origen de cada pieza | — | `A/creative`, `A/planner` (existen) |
-| **Galería** | La **biblioteca de piezas**: ver, buscar, descargar, saber de dónde vino cada una y dónde se usó | `business_media` y `gallery_jobs` (existen), con columnas nuevas de origen | Cómo se lee una fuente ni cómo se compara | Subir, cortar, quitar, `media_uses` (existen); filtros y origen (nuevos) | `A/catalog/business_media*.py` y la pantalla `/catalog` (existen) |
+| **Catálogo** | Única versión vigente de productos e inmuebles, su historial y **de dónde vino cada uno** | `brand_products`, `product_media`, `brand_product_categories` (existen); `catalog_changes` (nueva); `brand_property_details` (fase 2) | Que existen fuentes y sugerencias. Guarda el origen que le entregan, sin interpretarlo | Escribir: `CatalogService`. Leer: contrato `CatalogItem`. Aparte: `origin_of(ids)` | `A/catalog/` (existe) |
+| **Contenido** | Crear publicaciones con datos vigentes y saber cuáles quedaron viejas | Sus publicaciones, y la referencia y la copia de lo que usó | Fuentes, sincronizaciones, sugerencias y el origen de cada dato | — | `A/creative`, `A/planner` (existen) |
+| **Galería** | La **biblioteca** de productos, fotos y videos: ver, buscar, descargar, saber de dónde vino cada una y dónde se usó | `business_media` y `gallery_jobs` (existen), con columnas nuevas de origen | Cómo se lee una fuente ni cómo se compara | Subir, cortar, quitar, `media_uses` (existen); filtros y origen (nuevos) | `A/catalog/business_media*.py` y la pantalla `/catalog` (existen) |
 
 **Tablas nuevas del MVP: seis**: `data_sources`, `data_source_reads`, `catalog_syncs`, `catalog_sync_items`, `catalog_suggestions` y `catalog_changes`. Además, columnas en tablas que ya existen: `catalog_refs` en `content_drafts` (D7), cuatro de origen en `business_media` y una en `gallery_jobs` (D8). Fase 2: `brand_property_details` y la columna `kind`.
 
@@ -57,7 +56,7 @@ Dos módulos obligarían a compartir transacción (acoplamiento escondido) o a c
 
 **f) La frecuencia es de la fuente, no de la sincronización.** Lo que se repite es la lectura, y una lectura sirve a todas las sincronizaciones de esa fuente. Además, el dueño la elige al conectar `[FUNDADOR]`, antes de decidir qué datos usar. Galería solo la muestra, con «Cambiar».
 
-**g) La Galería es un bloque de la épica, no un módulo de código nuevo.** Las fotos y los videos ya viven en `A/catalog` `[V]`. La pantalla junta lo que cada módulo sabe: la pieza y su origen (`catalog`), si la fuente sigue conectada (`sources`) y qué lista sigue hoy (`catalog_updates`). Así `catalog` no mira hacia arriba.
+**g) La Galería es un bloque de la épica, no un módulo de código nuevo.** Las fotos y los videos ya viven en `A/catalog` `[V]`. La pantalla junta lo que cada módulo sabe: cada elemento y su origen (`catalog`), si la fuente sigue conectada (`sources`) y qué lista sigue hoy (`catalog_updates`). Así `catalog` no mira hacia arriba.
 
 **h) Las visitas de la página quedan fuera.** Siguen en su módulo y en sus pantallas, sin cambios (§7.1).
 
@@ -304,7 +303,7 @@ Reglas:
 
 - `vigencia`: `vigente` o `no_vigente`, con motivo (`archivado`, `vendido`, `arrendado`). Es lo único que Contenido necesita para saber si puede usarlo. «Reservado» queda para la fase 2.
 - **No lleva** origen, fuente, sugerencias ni existencias. El origen lo piden aparte la ficha y el filtro de Galería (D8). Las existencias las usa WhatsApp por su propio camino.
-- **Las otras piezas:** una foto o un video suelto se sigue leyendo por su identificador, como hoy (`A/creative/gallery_media.py`), también sin origen. No entra en `CatalogItem`: no tiene precio ni vigencia.
+- **Fotos y videos:** una foto o un video suelto se sigue leyendo por su identificador, como hoy (`A/creative/gallery_media.py`), también sin origen. No entra en `CatalogItem`: no tiene precio ni vigencia.
 - Dos operaciones: listar lo vigente de una marca (con el tipo **obligatorio**, para que nadie reciba inmuebles sin pedirlos) y traer por identificador, vigente o no, para comparar publicaciones viejas.
 - Son funciones de lectura sobre la sesión del llamador. Hoy `CatalogService` exige un almacén de archivos solo para leer `[V]` (`A/catalog/service.py:257`), y por eso varios módulos prefieren consultar la tabla.
 
@@ -317,7 +316,7 @@ Reglas:
 | Desconectar no borra | `data_sources.disconnected_at`; las sincronizaciones pasan a `sin_fuente`. No hay borrado en cascada hacia `brand_products` |
 | Una fuente, varias sincronizaciones | `catalog_syncs.source_id`, sin restricción de unicidad |
 | Un catálogo, varias fuentes | Único `(sync_id, clave)`: un producto puede tener un vínculo por sincronización. **Una sola** manda en el precio |
-| De dónde vino la pieza | Fila «creado» de `catalog_changes` en productos; columnas de `business_media` en fotos y videos (D8) |
+| De dónde vino cada cosa | Fila «creado» de `catalog_changes` en productos; columnas de `business_media` en fotos y videos (D8) |
 | Qué lista sigue hoy: fuente, ID externo, última vez visto | `catalog_sync_items` → `provenance(product_ids)`. La ficha la pide aparte; `CatalogItem` no la lleva |
 | Procedencia: campos editados a mano | El último cambio de ese campo en `catalog_changes`. Sin historial, el campo es del dueño (todo lo de hoy se cargó sin registrarlo) |
 | Lectura fallida o parcial no es baja | `completa` obligatorio; las ausencias solo suman con `ok` + `completa` + `es_lista_completa`; freno si falta más del 30 % (mínimo 5) `[SUPUESTO]` |
@@ -392,7 +391,7 @@ Se hace con un **comando por negocio**, con ensayo previo y repetible sin duplic
 
 ## 4. Las ocho decisiones
 
-D1, D4, D5 y D6 las respondió el fundador. D2, D3 y D7 son técnicas. En D8, el fundador pidió saber de dónde vino cada pieza; dónde se guarda es una decisión técnica.
+D1, D4, D5 y D6 las respondió el fundador. D2, D3 y D7 son técnicas. En D8, el fundador pidió saber de dónde vino cada producto, foto o video; dónde se guarda es una decisión técnica.
 
 ### D1 · ¿Dónde vive Conectores? — *decidido* `[FUNDADOR]`
 
@@ -475,7 +474,7 @@ Lo respondido cubre la publicación programada; las demás filas son propuesta n
 
 Dos límites: solo sirve si la publicación sabe de qué producto habla (D7), y el aviso debe salir **al aprobar la baja**, no a la hora de publicar, porque un evento detenido también caduca. Si el dueño elige «Publicar igual» cuando ya pasó la hora, se le pide una nueva.
 
-### D7 · ¿Qué guarda cada publicación de las piezas que usó? — *técnica*
+### D7 · ¿Qué guarda cada publicación de lo que usó? — *técnica*
 
 | Opción | Problema |
 |---|---|
@@ -487,11 +486,11 @@ Dos límites: solo sirve si la publicación sabe de qué producto habla (D7), y 
 - Referencia → vigencia y «volver a crear con los datos de hoy».
 - Copia → saber qué se imprimió y compararlo.
 - Las publicaciones viejas sin referencia **no se adivinan** por el nombre: conservan el aviso actual.
-- Las fotos y los videos ya tienen su propia referencia, `piece_media_refs` `[V]` (migración 0200). «¿Dónde se usó esta pieza?» junta las dos: fotos y videos ya se pueden consultar (`A/catalog/business_media_uses.py`); productos, cuando exista `catalog_refs` (GAL-01 y CNT-01).
+- Las fotos y los videos ya tienen su propia referencia, `piece_media_refs` `[V]` (migración 0200). «¿Dónde se usó?» junta las dos: fotos y videos ya se pueden consultar (`A/catalog/business_media_uses.py`); productos, cuando exista `catalog_refs` (GAL-01 y CNT-01).
 
-### D8 · ¿Dónde se guarda de dónde vino cada pieza? — *pedido por el fundador; el lugar es técnico*
+### D8 · ¿Dónde se guarda de dónde vino cada cosa? — *pedido por el fundador; el lugar es técnico*
 
-**Regla:** toda pieza guarda su origen **al crearse**, por cualquier camino. Sin origen no se crea.
+**Regla:** cada producto, foto y video guarda su origen **al crearse**, por cualquier camino. Sin origen no se crea.
 
 **Son dos datos distintos.** *De dónde vino* se escribe al crear y no cambia. *Quién manda hoy en cada precio* (D4) cambia con cada edición. Un producto puede haber venido de una foto y seguir hoy una lista.
 
@@ -533,7 +532,7 @@ Las funciones que guardan fotos y videos también exigen el origen, sin valor po
 
 Hoy, lo único que distingue una imagen del estilo de una foto propia es su título `[V]` (`A/catalog/business_media.py:101-104`). `origin_kind` lo dice con un dato. Una parte cortada copia el origen de su video, porque el original se borra.
 
-**Caminos que crean piezas hoy `[V]`, y lo que debe decir cada uno:**
+**Caminos que crean productos, fotos y videos hoy `[V]`, y lo que debe decir cada uno:**
 
 | Camino | Código | Origen |
 |---|---|---|
@@ -658,7 +657,7 @@ El lector actual no distingue «vendido» y descarta montos de 1.000 millones o 
 | Excel/CSV subido | **MVP, primera fuente** | Exacto y sin IA: prueba el motor sin dudas sobre la lectura |
 | Página web, revisada sola | **MVP** `[FUNDADOR]` | Hay que enseñarle al lector a decir si leyó todo, qué moneda usar y qué ignorar; hoy corta en 12.000 caracteres y 50 productos `[V]` (`import_ai.py:159,190`) |
 | La página que ya se usó para cargar productos | **MVP** `[FUNDADOR]` | Se conecta como fuente, se enlazan los productos y queda a diario, en pausa hasta la primera revisión (§3.7) |
-| De dónde vino cada pieza | **MVP, entrega 0** `[FUNDADOR]` | Cada producto creado antes de guardarlo es un origen que ya no se recupera |
+| De dónde vino cada cosa | **MVP, entrega 0** `[FUNDADOR]` | Cada producto creado antes de guardarlo es un origen que ya no se recupera |
 | Precio automático | **MVP** | Necesita historial y un campo que ya siga la lista |
 | Detener lo programado | **MVP** `[FUNDADOR]` | Desde que se aprueban bajas, puede salir algo que ya no se vende |
 | Enlace de Google o de Excel | **Lo primero después** | Reutiliza el bucle y trae precios exactos, pero la clave de Google contra una hoja compartida por enlace no está probada |
@@ -673,10 +672,10 @@ Lo que **sí** entra desde el inicio para no rehacer: `tipo` en la sincronizaci�
 
 | # | Entrega | Lo que gana el dueño | Contiene |
 |---|---|---|---|
-| 0 | **Mis precios con historial, y de dónde vino cada cosa** | Ve quién cambió un precio, lo deshace y sabe de dónde vino cada pieza nueva | P0, P1. CAT-01, 02, 09, 03, 04 |
+| 0 | **Mis precios con historial, y de dónde vino cada cosa** | Ve quién cambió un precio, lo deshace y sabe de dónde vino cada cosa nueva | P0, P1. CAT-01, 02, 09, 03, 04 |
 | 1 | **Todo lo conectado en un lugar, y una Galería más útil** | Ve dónde se usó cada cosa y se la descarga | «Tus conexiones» con dos partes. CON-01; GAL-01 a 04 |
 | 2 | **Subo mi Excel** | Pone al día su catálogo en una revisión | `sources` con archivo y recordatorio, el bucle de lecturas, sincronización, sugerencias. CON-04 a 06, SIN-01 a 03, SUG-20 y 21 |
-| 3 | **Lo vuelvo a subir y casi no hago nada** | Precios que se aplican solos, con aviso y deshacer | Propiedad por campo, frenos, vencimiento. SIN-04 y 05, SUG-23 y 24; GAL-08 |
+| 3 | **Lo vuelvo a subir y casi no hago nada** | Precios que se aplican solos, con aviso y deshacer | Propiedad por campo, frenos, vencimiento. SIN-04 y 05, SUG-23 y 24 |
 | 4 | **Nada sale con algo que ya no vendo** | Publicaciones detenidas y una pregunta clara | `catalog_refs`, motivo nuevo, P2–P3 y los retiros que propone una lista. CNT-01 a 06, SUG-22; GAL-05 |
 | 5 | **Mi página se revisa sola** | Se entera de los cambios sin acordarse | Lector con «leí todo», moneda y huella; frecuencia; la página del negocio piloto. CON-07 a 12, SIN-06 |
 | 6 | **Mi enlace de Google o de Excel**, y mis datos del negocio al día | Lo mismo, con precios exactos | CON-13 a 15, SUG-25 |
@@ -704,14 +703,14 @@ Sin entrega fija: GAL-06 (etiquetas propuestas por IA) y GAL-07 (colecciones).
 | Riesgo | Mitigación |
 |---|---|
 | Un guardado de la ficha pisa un precio automático | CAT-01 antes que nada |
-| Un camino nuevo crea piezas sin decir de dónde vinieron | Dato obligatorio en `create_product` y una prueba por camino (D8) |
+| Un camino nuevo crea algo sin decir de dónde vino | Dato obligatorio en `create_product` y una prueba por camino (D8) |
 | Una lista mal subida archiva medio catálogo | Lista completa declarada, freno del 30 %, aprobación y archivar en vez de borrar |
 | Excel hostil o enorme | Topes de tamaño, filas y tamaño descomprimido; lectura fuera de la petición |
 | Datos de terceros dentro del archivo | Guardar solo las columnas elegidas |
 | La tasa del día parece un cambio | Huella de lo que importa y su prueba de aceptación (§3.6) |
 | La limpieza de la huella oculta un cambio real | Comprobación literal de lo último leído y lectura completa cada 30 días |
 | Detener de más y que el dueño no publique | Avisar al aprobar la baja y ofrecer «Publicar igual» |
-| Los nombres confunden | «Tus redes» y «Tus listas y tu página»; no usar «Sugerencias» ni «pieza» para dos cosas |
+| Los nombres confunden | «Tus redes» y «Tus listas y tu página»; no usar «Sugerencias» para dos cosas, ni «pieza» |
 | Las 21 consultas siguen creciendo | Prueba que solo deja achicar la lista |
 
 ### 8.2 Supuestos por confirmar

@@ -6,21 +6,19 @@
 >
 > Marcas: `[F]` lo dijo el fundador · `[D]` sale del diseño · `[S]` supuesto nuestro · `(propuesto)` texto en pantalla que falta validar con UX. «Pedido» es el encargo del fundador del 2026-12-25.
 
-## Dos palabras que se usan en todo el documento
+## Cómo se nombran las cosas
 
-- **Pieza:** cada cosa de la Galería que sirve de referencia para crear. Hoy, un producto, una foto o un video; después, un inmueble. Qualify no es la tienda: la pieza es la referencia vigente del negocio, no un inventario.
-- **Publicación:** lo que se crea con esas piezas.
+- **Lo que hay en la Galería** sirve de referencia para crear: hoy, productos, fotos y videos; después, inmuebles. Qualify no es la tienda: es la referencia vigente del negocio, no un inventario.
+- **Publicación:** lo que se crea con eso.
 
-En pantalla, el dueño ve el nombre de cada tipo: «Productos», «Fotos y videos». «Pieza» solo aparece donde se mezclan tipos, y después de GAL-08. Una heladería nunca ve inmuebles. Las tablas y el código no se renombran.
+En pantalla, el dueño ve el nombre de cada tipo: «Productos», «Fotos y videos». No hay una palabra que los junte, y **no se usa «pieza»** (fundador, 2026-12-26). Una heladería nunca ve inmuebles. Las tablas y el código no se renombran.
 
-**Toda pieza guarda de dónde vino al crearse** (CAT-09). Eso no es lo mismo que qué lista manda hoy en su precio (SIN-05).
-
-> Es nuestra lectura de una frase del fundador («creo que también deberíamos volver al concepto de piezas»). **Se confirma al firmar el ADR 53.**
+**Cada producto, foto y video guarda de dónde vino al crearse** (CAT-09). Eso no es lo mismo que qué lista manda hoy en su precio (SIN-05).
 
 ## Resumen
 
-- Son **53 historias en 6 bloques** de una sola épica. 24 reutilizan un ticket que ya existe y 29 necesitan uno nuevo.
-- **El MVP son 32 historias**, en las entregas 0 a 5. Otras 6, del bloque Galería, salen en esas mismas entregas sin frenarlo. Quedan 13 para después y 2 sin fecha.
+- Son **52 historias en 6 bloques** de una sola épica. 24 reutilizan un ticket que ya existe y 28 necesitan uno nuevo.
+- **El MVP son 32 historias**, en las entregas 0 a 5. Otras 5, del bloque Galería, salen en esas mismas entregas sin frenarlo. Quedan 13 para después y 2 sin fecha.
 - **Códigos.** Las historias nuevas de Sugerencias empiezan en **SUG-20**, para no confundirlas con los tickets viejos SUG-00 a SUG-16. A los viejos se los llama siempre «ticket SUG-xx».
 - **Ningún precio se aplica solo** hasta que el fundador firme el ADR 53.
 
@@ -35,7 +33,7 @@ En pantalla, el dueño ve el nombre de cada tipo: «Productos», «Fotos y video
 | Respuesta 5 | El dueño elige la frecuencia al conectar. La página del negocio piloto pasa a este módulo, con una revisión por defecto |
 | Corrección 1 | Esa página es la que ya se usó para cargar los productos |
 | Corrección 2 | La épica de la biblioteca de fotos y videos se une a esta, en una sola |
-| Corrección 3 | Hay que saber de dónde vino cada pieza |
+| Corrección 3 | Hay que saber de dónde vino cada producto, foto y video. Sirven de referencia, pero no se llaman «pieza» |
 
 ---
 
@@ -46,8 +44,8 @@ En pantalla, el dueño ve el nombre de cada tipo: «Productos», «Fotos y video
 | 0 | Mis precios, con historial y origen | Corregir una descripción ya no cambia el precio. Ve qué cambió, lo devuelve, y cada producto nuevo dice de dónde vino | CAT-01, 02, 09, 03, 04 | Se edita un producto en dos ventanas: gana el precio nuevo. Se carga un menú desde una página: cada producto dice su dirección | Con la 1 |
 | 1 | Encuentro y descargo lo mío | Ve de dónde vino y dónde se usó cada cosa, y se la descarga | CON-01 · GAL-01, 02, 03, 04 | Se abre una foto usada en un Clip: aparece la publicación y se descarga en el teléfono | Con la 0 |
 | 2 | Subo mi Excel | Pone al día sus productos en una sola revisión | CON-04, 05, 06 · SIN-01, 02, 03 · SUG-20, 21 | Recorrido 1, pasos 1 a 6, con un archivo inventado. Ningún precio cambia sin aprobar. Lo que no aparece solo se informa | Dentro: CON con SIN-01 |
-| 3 | Lo vuelvo a subir y casi no hago nada | Los precios que ya siguen la lista cambian solos, con aviso y deshacer. Lo creado se llama siempre «publicación» | SIN-04, 05 · SUG-23, 24 · GAL-08 | Recorrido 1, pasos 7 y 8. Una prueba por cada freno | Con la 4 |
-| 4 | Nada sale con algo que ya no vendo | Su lista le propone qué retirar; lo programado se detiene y le pregunta. Encuentra cualquier pieza buscando | CNT-01 a 06 · SUG-22 · GAL-05 | Se retira un producto con una publicación programada: no sale y aparece la pregunta | Con la 3 |
+| 3 | Lo vuelvo a subir y casi no hago nada | Los precios que ya siguen la lista cambian solos, con aviso y deshacer. | SIN-04, 05 · SUG-23, 24 | Recorrido 1, pasos 7 y 8. Una prueba por cada freno | Con la 4 |
+| 4 | Nada sale con algo que ya no vendo | Su lista le propone qué retirar; lo programado se detiene y le pregunta. Encuentra cualquier producto, foto o video buscando | CNT-01 a 06 · SUG-22 · GAL-05 | Se retira un producto con una publicación programada: no sale y aparece la pregunta | Con la 3 |
 | 5 | Mi página se revisa sola | Se entera de los cambios sin acordarse | CON-07 a 12 · SIN-06 | 7 revisiones con solo la tasa distinta: 7 «sin cambios», US$ 0 de IA, 0 sugerencias | CON-12 con CON-09 |
 | 6 | Mi enlace y mis datos al día | Actualiza desde su enlace de Google o de Excel sin subirlo, y le avisan si su horario o dirección no coinciden con su página | CON-13, 14, 15 · SUG-25 | Se cambia un precio en la hoja y llega en la revisión siguiente. Se cambia el horario en una página de prueba: aparece una sugerencia y nada cambia solo | CON con SUG-25 |
 | 7 | Mis inmuebles | Ficha, estado, y deja de ofrecer lo vendido | CAT-05, 06, 07, 08 · CON-16 · SIN-07, 08 · CNT-07 | Recorrido 2 completo. Una heladería no ve nada de inmuebles | CAT-05 con CAT-06 |
@@ -56,8 +54,8 @@ En pantalla, el dueño ve el nombre de cada tipo: «Productos», «Fotos y video
 
 | Entrega | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | Sin fecha | Total |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Historias | 5 | 5 | 8 | 5 | 8 | 7 | 4 | 8 | 1 | 2 | **53** |
-| De ellas, Galería | 0 | 4 | 0 | 1 | 1 | 0 | 0 | 0 | 0 | 2 | 8 |
+| Historias | 5 | 5 | 8 | 4 | 8 | 7 | 4 | 8 | 1 | 2 | **52** |
+| De ellas, Galería | 0 | 4 | 0 | 0 | 1 | 0 | 0 | 0 | 0 | 2 | 7 |
 
 - **MVP = entregas 0 a 5**, sin contar las GAL. La 4 va antes que la 5, porque la página propondrá retiros sin que nadie esté mirando `[D]`.
 - **Las GAL no estaban en el MVP del pedido.** Van en paralelo: si una se atrasa, la entrega sale igual. En la 1, CON-01 no las espera.
@@ -349,7 +347,7 @@ Como dueño con lista y página, quiero que mande una sola, para que el precio n
 - Dado un producto que falta en una fuente, cuando la otra activa lo trae, entonces no se propone retirarlo.
 - Dado que desconecto la que manda, cuando la otra trae un precio distinto, entonces se pregunta; no se aplica solo.
 
-*Evidencia:* pedido, «un catálogo puede recibir datos de varias fuentes»; diseño §3.5. El último criterio es interpretación nuestra `[S]`. Quién manda en el precio no es lo mismo que el origen: el origen dice de dónde vino la pieza y no cambia (CAT-09).
+*Evidencia:* pedido, «un catálogo puede recibir datos de varias fuentes»; diseño §3.5. El último criterio es interpretación nuestra `[S]`. Quién manda en el precio no es lo mismo que el origen: el origen dice de dónde vino el producto y no cambia (CAT-09).
 
 #### SIN-06 · Galería: elegir qué traer de mi página web
 **P1 · M · Entrega 5 · UI, backend · Depende de: SIN-01, SIN-02, CON-07 · Ticket: nuevo (parte del ticket SUG-10)**
@@ -477,7 +475,7 @@ Como dueño, quiero que me avisen si mi horario no coincide con mi página, para
 
 **Objetivo del dueño:** tener una sola versión de sus productos, saber de dónde vino cada uno, qué cambió y poder devolverlo.
 
-**Dentro:** precio con valor visto, historial, origen de cada pieza, contrato de lectura, existencias y, después, inmuebles.
+**Dentro:** precio con valor visto, historial, origen de cada cosa, contrato de lectura, existencias y, después, inmuebles.
 **Fuera:** saber de listas o páginas; aprobar sugerencias; subir artículos a Meta sin una persona (ADR 48).
 **Depende de:** ninguno para empezar. Sincronización, Contenido y Galería dependen de él.
 
@@ -574,15 +572,15 @@ Como asesor, quiero cambiar el estado en un toque, para hacerlo apenas cierro el
 
 *Evidencia:* regla del fundador `[F]`; el tipo de negocio ya se guarda (`packages/api/src/qualify_api/creative/product_cutouts.py:82`).
 
-#### CAT-09 · Galería: que cada pieza diga de dónde vino
+#### CAT-09 · Galería: que cada producto, foto y video diga de dónde vino
 **P1 · L · Entrega 0 · Backend, UI · Depende de: CAT-02 · Ticket: nuevo**
 Como dueño, quiero saber de dónde vino cada producto, foto o video, para saber qué revisar cuando algo no cuadra.
-- Dado cualquier camino que crea una pieza, cuando la crea, entonces guarda su origen: a mano (y quién), página (y su dirección), foto o PDF, archivo (y su nombre), hoja, estilo de la marca o generador; y la fuente conectada, si existe. **Sin origen no se crea.** Hay una prueba por camino.
+- Dado cualquier camino que crea un producto, una foto o un video, cuando lo crea, entonces guarda su origen: a mano (y quién), página (y su dirección), foto o PDF, archivo (y su nombre), hoja, estilo de la marca o generador; y la fuente conectada, si existe. **Sin origen no se crea.** Hay una prueba por camino.
 - Dado el cargador del menú de WhatsApp, cuando toco «Agregar los marcados a la Galería», entonces cada producto guarda la dirección de la página, o que vino de una foto o de un PDF. La dirección se guarda sin lo que va después de «?».
 - Dado un video que corté, cuando se guarda la parte, entonces lleva el origen del video y dice que es un corte.
-- Dada una pieza nueva, cuando abro su ficha, entonces leo «De dónde vino» y, por ejemplo, «Tu página web · 3 de diciembre», con enlace a la fuente si sigue conectada.
-- Dada una pieza anterior a este cambio, cuando abro su ficha, entonces leo «No lo sabemos: se cargó antes de guardar el origen», junto a lo que sí quedó registrado, como la fecha. No se adivina por la fecha ni por el nombre.
-- Dada esa misma pieza, cuando digo de dónde vino, entonces queda guardado como «Lo dijiste tú» (propuesto).
+- Dado un producto, una foto o un video nuevo, cuando abro su ficha, entonces leo «De dónde vino» y, por ejemplo, «Tu página web · 3 de diciembre», con enlace a la fuente si sigue conectada.
+- Dado uno anterior a este cambio, cuando abro su ficha, entonces leo «No lo sabemos: se cargó antes de guardar el origen», junto a lo que sí quedó registrado, como la fecha. No se adivina por la fecha ni por el nombre.
+- Dado ese mismo caso, cuando digo de dónde vino, entonces queda guardado como «Lo dijiste tú» (propuesto).
 - Dado que desconecto la fuente, cuando vuelvo a la ficha, entonces el origen sigue ahí, sin el enlace.
 - Dado un producto que se lee para crear contenido, cuando se consulta el contrato de CAT-03, entonces el origen no aparece.
 
@@ -696,13 +694,12 @@ Las historias de abajo salen de los borradores de la épica de la biblioteca (m-
 
 **Objetivo del dueño:** encontrar cualquier foto, video o producto, saber dónde se usó y llevárselo.
 
-**Dentro:** usos, descarga, aviso al cerrar, búsqueda y filtros, etiquetas propuestas, colecciones, y un solo nombre para lo creado.
+**Dentro:** usos, descarga, aviso al cerrar, búsqueda y filtros, etiquetas propuestas y colecciones.
 **Fuera:** guardar lo creado en la misma biblioteca (sigue en publicaciones); enlaces que vencen, versiones, derechos, roles y portal de marca.
 **Depende de:** Catálogo (origen) y Contenido (qué producto usa cada publicación). **No frena el MVP:** va en paralelo.
 
 | Riesgo | Mitigación |
 |---|---|
-| «Pieza» nombra dos cosas a la vez | Primero se cambian los textos (GAL-08); después se usa para referencias |
 | La lista de usos parece completa y no lo es | GAL-02 sale con GAL-01, y se avisa que lo más viejo puede faltar |
 | Se construyen colecciones que nadie necesita | Solo si sube el tope de 60 archivos o alguien lo pide (GAL-07) |
 | Etiquetas malas o caras | Medir antes, aprobar siempre y costo decidido por el fundador (GAL-06) |
@@ -749,7 +746,7 @@ Como dueño, quiero que me avise antes de perder lo que escribí, para no hacerl
 
 *Evidencia:* lo pidió el fundador el 2026-12-20 `[F]`. El aviso ya existe y se usa en la ficha de producto (`unsaved_dialog`, `Qualify/ui/primitives.py:1874`; `Qualify/catalog_page.py:1087`).
 
-#### GAL-05 · Galería: buscar y filtrar piezas
+#### GAL-05 · Galería: buscar y filtrar
 **P2 · M · Entrega 4 · UX, UI, backend · Depende de: GAL-01, GAL-02, CAT-09 · Ticket: m-25264113**
 Como dueño, quiero encontrar una foto o un producto en segundos, para no recorrer toda la Galería.
 - Dado que escribo un nombre o una etiqueta, cuando busco, entonces veo los productos, fotos y videos que coinciden, sin importar mayúsculas ni tildes.
@@ -759,7 +756,7 @@ Como dueño, quiero encontrar una foto o un producto en segundos, para no recorr
 - Dado que nada coincide, cuando termina la búsqueda, entonces lo dice y puedo quitar los filtros en un toque.
 - Dado un negocio como una heladería, cuando abre los filtros, entonces no ve inmuebles.
 
-*Evidencia:* hoy la Galería no tiene búsqueda (`Qualify/catalog_page.py`). La meta de 3 toques viene del borrador de la biblioteca (m-25264110). «Sin usar» en productos vale desde CNT-01, de la misma entrega. Si la pantalla dice «piezas», GAL-08 va antes.
+*Evidencia:* hoy la Galería no tiene búsqueda (`Qualify/catalog_page.py`). La meta de 3 toques viene del borrador de la biblioteca (m-25264110). «Sin usar» en productos vale desde CNT-01, de la misma entrega.
 
 #### GAL-06 · Galería: proponer etiquetas con IA, que el dueño aprueba
 **P3 · M · Sin entrega fija · Datos, backend, UI · Depende de: SUG-21, GAL-05 · Ticket: m-25264117**
@@ -771,7 +768,7 @@ Como dueño, quiero que me propongan etiquetas, para ordenar mis fotos sin escri
 
 *Evidencia:* borrador de la biblioteca. La demanda es **hipótesis**.
 
-#### GAL-07 · Galería: agrupar piezas en colecciones
+#### GAL-07 · Galería: agrupar en colecciones
 **P3 · M · Sin entrega fija · UX, UI, backend · Depende de: GAL-05 · Ticket: m-25264114**
 Como dueño con muchas fotos, quiero agruparlas, para encontrarlas por tema o campaña.
 - Dado que el tope sigue en 60 archivos y ningún negocio lo pidió, cuando alguien toma el ticket, entonces no se construye: las etiquetas ya agrupan.
@@ -780,17 +777,6 @@ Como dueño con muchas fotos, quiero agruparlas, para encontrarlas por tema o ca
 - Dada una colección, cuando creo una publicación, entonces puedo elegir desde ella.
 
 *Evidencia:* borrador de la biblioteca; tope en `packages/api/src/qualify_api/catalog/business_media.py:101`. La demanda es **hipótesis**.
-
-#### GAL-08 · Textos: lo creado se llama «publicación» en toda la app
-**P2 · M · Entrega 3 · UX, UI, creativo · Depende de: — · Ticket: nuevo**
-Como dueño, quiero que cada cosa tenga un solo nombre, para no confundir lo que uso con lo que publico.
-- Dado un texto que hoy dice «pieza» por algo creado, cuando lo leo, entonces dice «publicación»: «Volver a la publicación», «¿Con qué quieres anunciar esta publicación?», «Tus publicaciones».
-- Dado un mensaje de error o un aviso, cuando nombra algo creado, entonces también dice «publicación».
-- Dado un menú, un título o una pestaña, cuando los reviso, entonces ninguno dice «pieza», como ya exige la prueba de nombres.
-- Dadas las tablas, el código y las instrucciones a la IA, cuando termina el cambio, entonces no se renombraron.
-- Dado un texto nuevo que llama «pieza» a algo creado, cuando corre la prueba de textos, entonces falla.
-
-*Evidencia:* corrección 3 `[F]`; recuento propio: 19 archivos de pantalla con la palabra en sus textos, entre ellos `Qualify/promotion_vm.py:63`, `:83` y `Qualify/canva_state.py:254`, y otros en los servicios. `docs/epica-ux-navegacion-experiencia.md:262` ya la prohíbe en menús y títulos, y `:516` en la Galería. Va antes de usar «pieza» para las referencias en pantalla; esa regla se ajusta solo si se firma el ADR 53.
 
 ---
 
@@ -864,8 +850,8 @@ Como dueño, quiero que cada cosa tenga un solo nombre, para no confundir lo que
 | Sugerencias | 6 | 2 | 4: SUG-20, 22, 23, 24 |
 | Catálogo | 9 | 4 | 5: CAT-03, 04, 05, 06, 09 |
 | Contenido | 7 | 1 | 6: CNT-01, 03, 04, 05, 06, 07 |
-| Galería | 8 | 7 | 1: GAL-08 |
-| **Total** | **53** | **24** | **29** |
+| Galería | 7 | 7 | — |
+| **Total** | **52** | **24** | **28** |
 
 - m-25415520 es el ticket de este documento; no cuenta como nuevo.
 - Al escribir este documento no se creó, cambió ni cerró ningún ticket.
@@ -916,7 +902,6 @@ Las tomó el equipo, no el fundador. Cualquiera se puede cambiar.
 | Qué | Quién | Antes de |
 |---|---|---|
 | Firmar el ADR 53: precios que se aplican solos y guardar solo las columnas elegidas | Fundador | Encender SIN-04 y SUG-23 (entrega 3) |
-| Confirmar que «pieza» es la referencia y «publicación», lo creado | Fundador, al firmar el ADR 53 | GAL-08 (entrega 3) |
 | Nombre del lugar de revisión en Galería; provisional, «Cambios por revisar» | UX | SUG-21 (entrega 2) |
 | No leer si la suscripción está inactiva: falta confirmar si Qualify guarda ese dato | Equipo | CON-09 (entrega 5) |
 | Prueba con cuentas reales de Google | Fundador, con un sí aparte | CON-15 (entrega 6) |
