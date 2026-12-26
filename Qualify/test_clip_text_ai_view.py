@@ -1,0 +1,72 @@
+"""m-25367364: the shared card under a text of a Clip. Offline: the component is built,
+never served; the field watcher's script runs in Node when it is there."""
+
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+
+import pytest
+
+from . import clip_text_ai_view as view
+from . import clip_text_ai_vm as vm
+from .test_clip_text_ai_state import Harness
+
+_NODE = shutil.which("node")
+
+
+def _card() -> str:
+    return str(
+        view.clip_text_ai(
+            Harness,
+            target=vm.CAPTION,
+            editor_key=Harness.field,
+            element="caption",
+            text=Harness.field,
+            on_choose=Harness.set_field,
+            field_id="the-field",
+        )
+    )
+
+
+def test_the_card_has_its_words_and_hands_the_text_to_the_screen() -> None:
+    drawn = _card()
+    for label in (
+        vm.IMPROVE_LABEL,
+        vm.WRITE_LABEL,
+        vm.USE_LABEL,
+        vm.AGAIN_LABEL,
+        vm.DISCARD_LABEL,
+        vm.RESTORE_LABEL,
+        vm.PICK_TITLE,
+    ):
+        assert label in drawn or json.dumps(label)[1:-1] in drawn, label
+    assert "set_field" in drawn and "the-field-ai" in drawn
+    assert "está todo" not in drawn
+
+
+def test_everything_hangs_from_the_switch() -> None:
+    drawn = _card()
+    assert "enabled_rx_state_" in drawn
+    assert drawn.index("enabled_rx_state_") < drawn.index(view.WATCH_TAG)
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+def test_the_watcher_tells_the_state_when_the_field_changes() -> None:
+    code = view.TextWatch.create(slot="s", text="t").add_custom_code()[0]
+    script = (
+        "const seen = []; let last = '';\n"
+        "const useEffect = (run, deps) => {\n"
+        "  if (JSON.stringify(deps) !== last) { last = JSON.stringify(deps); run(); } };\n"
+        f"{code}\n"
+        "const onText = (slot, text) => seen.push(slot + '=' + text);\n"
+        "for (const [slot, text] of [['a','1'], ['a','1'], ['a','2'], ['b','2']]) "
+        f"{view.WATCH_TAG}({{slot, text, onText}});\n"
+        "console.log(seen.join(','));\n"
+    )
+    done = subprocess.run(  # noqa: S603 — node, a fixed script
+        [str(_NODE), "-e", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip() == "a=1,a=2,b=2"

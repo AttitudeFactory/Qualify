@@ -1,0 +1,172 @@
+"""«Mejorar con IA» the words of a Clip (m-25367364), the pure half: the words of the card,
+what one card holds and the free «which of your data is missing» lines. No Reflex, no
+model call. The server contract is `qualify_api.creative.clip_text_ai`."""
+
+from __future__ import annotations
+
+import dataclasses
+from collections.abc import Mapping, Sequence
+from typing import Any, Final
+from uuid import UUID, uuid5
+
+from qualify_api.creative.clip_avatar import script_seconds
+from qualify_api.creative.clip_text_data import (
+    OwnerDatumKind,
+    missing_owner_data,
+    owner_words,
+)
+
+AVATAR_SCRIPT: Final = "avatar_script"
+ON_SCREEN: Final = "on_screen"
+CAPTION: Final = "caption"
+
+IMPROVE_LABEL: Final = "Mejorar con IA"
+WRITE_LABEL: Final = "Escribir con IA"
+USE_LABEL: Final = "Usar esta versión"
+USED_LABEL: Final = "Ya está en tu texto"
+AGAIN_LABEL: Final = "Otras versiones"
+DISCARD_LABEL: Final = "Descartar y quedarme con mi texto"
+RESTORE_LABEL: Final = "Volver a mi texto"
+THINKING: Final = "Pensando otras formas de decirlo…"
+PICK_TITLE: Final = "Elige una versión"
+CHECK_LINE: Final = "Revísala antes de usarla: puede faltar algo que escribiste."
+STALE_TEXT: Final = "Cambiaste el texto mientras tanto. Vuelve a pulsar «{button}»."
+
+#: How long a suggested avatar script may last when the owner fixed no time (decision 1).
+AVATAR_DEFAULT_SECONDS: Final = 15
+
+APPROACH_LABELS: Final[Mapping[str, str]] = {
+    "directo": "Directo",
+    "cercano": "Cercano",
+    "con_gancho": "Con gancho",
+    "corto": "Más corto",
+    "llamado": "Con llamado",
+    "curioso": "Curioso",
+    "directa": "Más directa",
+    "descriptiva": "Más descriptiva",
+    "cercana": "Más cercana",
+}
+VERSION_FALLBACK: Final = "Versión"
+
+_MISSING_LINES: Final[Mapping[OwnerDatumKind, str]] = {
+    OwnerDatumKind.PRICE: "No incluye tu precio: {dato}.",
+    OwnerDatumKind.PROMO: "No incluye tu promoción: «{dato}».",
+    OwnerDatumKind.DATE: "No dice el día o la fecha: «{dato}».",
+    OwnerDatumKind.SCHEDULE: "No dice el horario: «{dato}».",
+}
+
+
+@dataclasses.dataclass(frozen=True)
+class Version:
+    """One version on screen. `missing`: the owner's data it does not say, one line each
+    (empty says nothing: the screen never states that all is there). `seconds`: how long it
+    takes aloud, only for the avatar's script."""
+
+    text: str = ""
+    label: str = ""
+    missing: list[str] = dataclasses.field(default_factory=list)
+    seconds: str = ""
+
+
+@dataclasses.dataclass(frozen=True)
+class Card:
+    """What the screen keeps for one text. `current`: the field as last seen. `original`:
+    the text «Volver a mi texto» brings back. `facts`: the owner's own words the missing
+    data is read from. `used`: the field's text came from a version (chosen, then maybe
+    edited). `missing`: the lines for the field's text, only when `used`."""
+
+    versions: list[Version] = dataclasses.field(default_factory=list)
+    current: str = ""
+    original: str = ""
+    facts: str = ""
+    about: str = ""
+    used: bool = False
+    #: The field holds a version, untouched (`chosen`, or one on screen).
+    holds_version: bool = False
+    #: The last version chosen: still not the owner's text after other versions arrive.
+    chosen: str = ""
+    missing: list[str] = dataclasses.field(default_factory=list)
+    left_text: str = ""
+    capped: bool = False
+    busy: bool = False
+    error: str = ""
+    #: What the card's live region says.
+    announcement: str = ""
+    #: The request in flight; an answer with another token is not written.
+    token: str = ""
+
+
+def slot_of(editor_key: str, target: str, element: str) -> str:
+    """One text of one editing session (element ids `t1`, `a1` repeat between Clips)."""
+    return f"{editor_key}:{target}:{element}"
+
+
+def subject_key(session: str, slot: str) -> UUID:
+    return uuid5(UUID(session), slot)
+
+
+def button_label(text: str) -> str:
+    return IMPROVE_LABEL if text.strip() else WRITE_LABEL
+
+
+def missing_lines(facts: str, about: str, version: str) -> list[str]:
+    """The owner's data `version` does not say (free: no model call)."""
+    return [
+        _MISSING_LINES[datum.kind].format(dato=datum.text)
+        for datum in missing_owner_data(owner_words(facts, about), version)
+    ]
+
+
+def duration_line(text: str) -> str:
+    seconds = script_seconds(text)
+    return "Dura 1 segundo" if seconds == 1 else f"Dura unos {seconds} segundos"
+
+
+def holds(text: str, versions: Sequence[Version]) -> bool:
+    """Whether the field holds one of the versions, untouched."""
+    return any(text.strip() == version.text.strip() for version in versions)
+
+
+def holds_ai(card: Card, text: str) -> bool:
+    """Whether `text` is a version as it came: on screen, or the one chosen earlier."""
+    chosen = card.chosen.strip()
+    return holds(text, card.versions) or bool(chosen and text.strip() == chosen)
+
+
+def versions_of(suggestion: Any, target: str, facts: str, about: str) -> list[Version]:
+    """The cards of a `ClipTextSuggestion`, in the order the server gave them."""
+    approaches = tuple(suggestion.approaches)
+    out: list[Version] = []
+    for index, text in enumerate(suggestion.texts[:3]):
+        approach = approaches[index] if index < len(approaches) else ""
+        out.append(
+            Version(
+                text=text,
+                label=APPROACH_LABELS.get(approach, VERSION_FALLBACK),
+                missing=missing_lines(facts, about, text),
+                seconds=duration_line(text) if target == AVATAR_SCRIPT else "",
+            )
+        )
+    return out
+
+
+def seen(card: Card, text: str) -> Card:
+    """The field now holds `text` (typed, chosen or restored)."""
+    missing = missing_lines(card.facts, card.about, text) if card.used and text.strip() else []
+    return dataclasses.replace(
+        card, current=text, holds_version=holds_ai(card, text), missing=missing
+    )
+
+
+def rebased(card: Card, text: str, about: str) -> Card:
+    """`text` is what the field holds now. When it is not a version, it is the owner's
+    text to go back to; the facts stay the ones written before any version was used."""
+    if holds_ai(card, text):
+        return dataclasses.replace(card, current=text)
+    return dataclasses.replace(
+        card,
+        current=text,
+        original=text,
+        facts=card.facts if card.used else text,
+        about=about,
+    )
