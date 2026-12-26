@@ -88,6 +88,8 @@ PROMPT_VERSION: Final = "wa-propose-1"
 #: The `operation` of the consumption ledger (docs/libro-de-consumo-claude.md).
 FEATURE: Final = "wa-propose"
 MAX_TOKENS: Final = 10_000
+#: Of one call. The SDK waits 600 s, and the owner's dialog waits with it.
+CALL_TIMEOUT_SECONDS: Final = 240.0
 #: Two worst turns of the largest input (pinned by a test).
 PROPOSE_BUDGET_USD: Final = Decimal("0.45")
 MAX_DESCRIPTION_CHARS: Final = 3_000
@@ -127,10 +129,7 @@ WARN_FROM_SOURCE: Final = (
     "«{label}» salió de tu página o archivo, no de lo que nos contaste. Confirma que está bien."
 )
 WARN_DROPPED_ANSWERS: Final = "Dejamos fuera respuestas repetidas o que ya no cabían en el menú."
-WARN_FORM: Final = (
-    "Revisa «{label}» en tu formulario: quitamos o cambiamos lo que pedía datos delicados o de "
-    "pago, no cabía o no estaba en lo que nos diste."
-)
+WARN_FORM: Final = "Cambiamos o quitamos «{label}». Revísala en tu formulario."
 WARN_FORM_UNNAMED: Final = "Quitamos una pregunta de tu formulario. Revisa si te falta alguna."
 WARN_FORM_DEFAULT: Final = (
     "No pudimos armar las preguntas de tu pedido, así que pusimos las de siempre. "
@@ -264,6 +263,7 @@ class ProposalWarning:
 
     node_id: str | None  # None: the form, or the proposal in general
     text: str
+    form: bool = False  # about the form's questions
 
 
 @dataclass(frozen=True)
@@ -507,13 +507,13 @@ class _Build:
         if self.document and WARN_TRUNCATED in self.document.warnings:
             self.read = self.read[:-1]  # it may be cut before its «no»
 
-    def warn(self, text: str, node_id: str | None = None) -> None:
-        warning = ProposalWarning(node_id, text)
+    def warn(self, text: str, node_id: str | None = None, *, form: bool = False) -> None:
+        warning = ProposalWarning(node_id, text, form)
         if warning not in self.warnings:
             self.warnings.append(warning)
 
     def warn_question(self, label: str) -> None:
-        self.warn(WARN_FORM.format(label=label) if label else WARN_FORM_UNNAMED)
+        self.warn(WARN_FORM.format(label=label) if label else WARN_FORM_UNNAMED, form=True)
 
     def find(self, quotes: object, node_id: str, label: str) -> list[str]:
         """The source sentences behind an answer's quotes, each once, in the source's order."""
@@ -760,7 +760,7 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
             raise FlowSpecError("no_fields")
         build_spec(draft)
     except FlowSpecError:
-        build.warn(WARN_FORM_DEFAULT)
+        build.warn(WARN_FORM_DEFAULT, form=True)
         return draft_from_spec(load_default_spec().to_dict())
     return draft
 
@@ -768,9 +768,13 @@ def _form(build: _Build, raw: object) -> dict[str, Any]:
 # --- The entry point ----------------------------------------------------------------------
 
 
-def _client(api_key: str) -> Any:
+def claude_client(api_key: str) -> Any:
     """No SDK retries: `PROPOSE_BUDGET_USD` counts the calls it knows about."""
-    return default_client(api_key).with_options(max_retries=0)
+    import anthropic  # noqa: PLC0415 — lazy, like `claude_tools.default_client`
+
+    return default_client(api_key).with_options(
+        max_retries=0, timeout=anthropic.Timeout(CALL_TIMEOUT_SECONDS, connect=5.0)
+    )
 
 
 @observability.traced("proponer menu whatsapp", tags=("whatsapp",))
@@ -780,7 +784,7 @@ def propose_menu(
     facts: StarterFacts,
     attribution: Attribution,
     source: ImportSource | None = None,
-    client_factory: ClientFactory = _client,
+    client_factory: ClientFactory = claude_client,
     fetch: Fetch = default_fetch,
 ) -> MenuProposal:
     """A whole menu and its order form proposed from the owner's words and/or one source.
