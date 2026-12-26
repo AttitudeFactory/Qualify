@@ -240,6 +240,8 @@ def variable_examples(components: Sequence[Mapping[str, Any]]) -> dict[str, str]
 
 def _first_name(contact_name: str | None) -> str:
     name = (contact_name or "").strip()
+    if name.startswith("@"):  # a WhatsApp username, not a name to greet by
+        return ""
     return name.split()[0] if name else ""
 
 

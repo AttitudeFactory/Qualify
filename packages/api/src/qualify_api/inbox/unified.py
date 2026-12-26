@@ -373,7 +373,7 @@ SELECT t.id, t.channel, t.connection_id, t.status, t.last_message_at, t.last_inb
                     FROM messages n
                    WHERE n.thread_id = t.id AND n.direction = 'inbound'
                      AND n.author_username IS NOT NULL AND n.deleted_at IS NULL
-                   ORDER BY {n_instant} DESC, n.id DESC
+                   ORDER BY left(n.author_username, 1) = '@', {n_instant} DESC, n.id DESC
                    LIMIT 1) END) AS counterpart_name,
        CASE WHEN t.channel = '{whatsapp}' THEN t.external_thread_id END AS counterpart_phone,
        CASE WHEN t.channel = '{dm}' THEN

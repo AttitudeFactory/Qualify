@@ -15,10 +15,17 @@ from __future__ import annotations
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
 
-from . import contact_sheet_vm
+from . import clip_avatar_vm, contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
-from .clip_wait_ui import clip_wait_box, clip_wait_watcher
+from .clip_wait_ui import (
+    avatar_needs_owner,
+    avatar_waiting,
+    clip_wait_box,
+    clip_wait_one_watcher,
+    clip_wait_or,
+    clip_wait_watcher,
+)
 from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
 from .creative_state import (
@@ -1041,7 +1048,11 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
     ONE main button for what the owner has to do with it (m-24842981). «Descartar» stays
     as a quiet text button while it can still be thrown out; the picture opens it."""
     busy = GalleryState.busy_post_id == post.post_id
-    can_discard = post.can_review | ((post.gallery_state == "schedulable") & ~post.in_calendar)
+    can_discard = (
+        post.can_review
+        | ((post.gallery_state == "schedulable") & ~post.in_calendar)
+        | post.can_discard_failed  # m-25406906: approved, its video final failed
+    )
     actions = rx.box(
         # founder 2026-10-24: the vista previa expired — a new piece from the same request
         rx.cond(
@@ -1214,6 +1225,13 @@ def _pending_card(post) -> rx.Component:
 DISCARD_OWN_TEXT = "deja de aparecer en Aprobados. Lo que ya salió sigue en tu Instagram."
 
 
+#: m-25406906: discarding an approved piece whose video final failed.
+DISCARD_FAILED_FINAL_TEXT = (
+    "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
+    "usarlo gratis en vez de descartarla. Descartarla no te devuelve segundos."
+)
+
+
 #: m-25019224: the heading of an own upload's text on its page.
 OWN_MEDIA_TEXT_TITLE = "Texto que salió"
 
@@ -1224,11 +1242,15 @@ def _gallery_reject_dialog() -> rx.Component:
             rx.alert_dialog.title("¿Descartar esta publicación?"),
             rx.alert_dialog.description(
                 rx.cond(
-                    GalleryState.reject_post_own,
-                    # m-25019224: an own upload — nothing is deleted from Instagram
-                    "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
-                    "«" + GalleryState.reject_post_title + "» se descarta y no se genera nada "
-                    "nuevo. No se podrá aprobar ni publicar.",
+                    GalleryState.reject_post_failed_final,
+                    "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+                    rx.cond(
+                        GalleryState.reject_post_own,
+                        # m-25019224: an own upload — nothing is deleted from Instagram
+                        "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
+                        "«" + GalleryState.reject_post_title + "» se descarta y no se genera "
+                        "nada nuevo. No se podrá aprobar ni publicar.",
+                    ),
                 ),
                 size="2",
             ),
@@ -3944,7 +3966,36 @@ def _detail_status() -> rx.Component:
     )
     # m-25026640: a Clip that lists its AI parts says whether they wait for the owner
     making = status_badge(draft.status, draft.status_label, draft.status_tone)
-    return rx.cond(draft.kind == "clip", clip_parts_badge(status, making), status)
+    # m-25112921: waiting for avatars it is not «En fila»; a failed one needs the owner
+    attention = tone_badge(clip_avatar_vm.ATTENTION, "warn", icon="triangle-alert", size="2")
+    clip = rx.cond(
+        draft.is_drafting & avatar_needs_owner(draft.draft_id),
+        attention,
+        clip_parts_badge(
+            rx.cond(draft.is_drafting & avatar_waiting(draft.draft_id), making, status), making
+        ),
+    )
+    return rx.cond(draft.kind == "clip", clip, status)
+
+
+def _clip_being_made() -> rx.Component:
+    """A Clip being made: its AI parts' list (m-25026640); without parts listed, its
+    avatars' box if it has them (m-25112921), else the usual wait. While an avatar is
+    awaited its box also goes over the parts' list."""
+    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
+
+    return clip_parts_wait_section(
+        clip_wait_or(
+            CreativeState.draft.draft_id,
+            CreativeState.draft.clip_mixed,
+            _drafting_panel(),
+            _card,
+        ),
+        above=rx.cond(
+            avatar_waiting(CreativeState.draft.draft_id),
+            _card(clip_wait_box(CreativeState.draft.draft_id)),
+        ),
+    )
 
 
 def _single_piece_detail() -> rx.Component:
@@ -3954,7 +4005,6 @@ def _single_piece_detail() -> rx.Component:
         made_trim_section,
         redo_open,
     )
-    from .clip_parts_wait_view import clip_parts_wait_section  # noqa: PLC0415
     from .offer_mark_ui import offer_mark_control  # noqa: PLC0415
     from .queue_notice import queue_notice  # noqa: PLC0415
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
@@ -3964,13 +4014,22 @@ def _single_piece_detail() -> rx.Component:
         approved_notice(),
         _campaign_field(),
         _retention_notice(),
-        queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
+        rx.cond(
+            # m-25112921: «en fila» would be false beside the avatars' box
+            CreativeState.draft.is_drafting & avatar_waiting(CreativeState.draft.draft_id),
+            rx.fragment(),
+            queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
+        ),
         _video_draft_notice(),
         rx.cond(
             CreativeState.draft.other_version_pending != "",
             callout(CreativeState.draft.other_version_pending, "info"),
         ),
         _history_line(),
+        clip_wait_one_watcher(
+            CreativeState.draft.draft_id,
+            CreativeState.draft.clip_avatars & CreativeState.draft.is_drafting,
+        ),
         rx.cond(
             # m-25188222: one ad button — a historia's own offer takes its place
             PromotionState.entry_available & ~story_ad_offered(CreativeState.draft.draft_id),
@@ -3993,7 +4052,7 @@ def _single_piece_detail() -> rx.Component:
             # m-25026640: a Clip waiting for its AI parts lists them instead
             rx.cond(
                 CreativeState.draft.kind == "clip",
-                clip_parts_wait_section(_drafting_panel()),
+                _clip_being_made(),
                 _drafting_panel(),
             ),
             rx.cond(

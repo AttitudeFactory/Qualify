@@ -61,8 +61,10 @@ Salidas de la medición. Van antes que el resto de la etapa y en este orden:
 | Historia | Ticket | Qué entrega | Prioridad | Bloqueada por |
 |---|---|---|---|---|
 | RL-25 | [m-25408088](https://project.larksuite.com/5h2wsx/issue/detail/25408088) | Galería, Inicio y pendientes: leer las piezas en pocas consultas y no tres por pieza | P2 | — |
-| RL-26 | [m-25408094](https://project.larksuite.com/5h2wsx/issue/detail/25408094) | Encontrar qué pausa el servidor con cinco o más usuarios a la vez | P2 | — |
+| RL-26 | [m-25408094](https://project.larksuite.com/5h2wsx/issue/detail/25408094) | [Encontrar qué pausa el servidor](medicion-rendimiento-usuarios-simulados.md) con cinco o más usuarios a la vez | P2 | — |
 | RL-27 | [m-25408095](https://project.larksuite.com/5h2wsx/issue/detail/25408095) | Por responder: chats que no abrieron en las pruebas simuladas | P2 | — |
+| RL-28 | [m-25414576](https://project.larksuite.com/5h2wsx/issue/detail/25414576) | Que la limpieza de archivos de sesión no provoque pausas del servidor | P2 | — |
+| RL-29 | [m-25414577](https://project.larksuite.com/5h2wsx/issue/detail/25414577) | Acortar cada pausa del recolector de memoria al arrancar | P2 | — |
 
 ### Etapa 4 — Al final
 

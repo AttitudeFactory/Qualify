@@ -67,6 +67,7 @@ from .chat_thread import (
     thread_frame,
     thread_header,
     thread_scroll,
+    thread_talk,
     window_text,
 )
 from .chat_thread_vm import (
@@ -2375,13 +2376,17 @@ def _conversation() -> rx.Component:
         CHANNEL_WHATSAPP,
         _conversation_header(),
         _banner(S.banner, S.banner_tone),
-        thread_body(
-            error=S.conv_error,
-            on_retry=S.load_conversation,
-            ready=S.conv_ready,
-            content=rx.vstack(_order_card(), _messages(), spacing="3", width="100%"),
+        # the order only once the chat is drawn: the error and loading states show none
+        rx.cond((S.conv_error == "") & S.conv_ready, _order_card(), rx.fragment()),
+        thread_talk(
+            thread_body(
+                error=S.conv_error,
+                on_retry=S.load_conversation,
+                ready=S.conv_ready,
+                content=_messages(),
+            ),
+            _composer(),
         ),
-        _composer(),
     )
 
 

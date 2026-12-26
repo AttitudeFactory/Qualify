@@ -434,7 +434,7 @@ SELECT t.id, t.connection_id, t.external_thread_id AS wa_id, t.status, t.assigne
           FROM messages n
          WHERE n.thread_id = t.id AND n.direction = 'inbound'
            AND n.author_username IS NOT NULL AND n.deleted_at IS NULL
-         ORDER BY {n_instant} DESC, n.id DESC
+         ORDER BY left(n.author_username, 1) = '@', {n_instant} DESC, n.id DESC
          LIMIT 1) AS contact_name,
        lm.text AS last_text, lm.direction AS last_direction, lm.media_kind AS last_media_kind,
        (SELECT count(*)
@@ -855,6 +855,8 @@ class MemoryChatRepository:
         rows = self._thread_messages(thread.id)
         last = rows[-1] if rows else None
         names = [m.author_username for m in rows if m.direction == "inbound" and m.author_username]
+        # A «@username» never replaces a real name.
+        names.sort(key=lambda name: not name.startswith("@"))
         last_out = max((m.posted_at for m in rows if m.direction == "outbound"), default=None)
         unread = sum(
             1

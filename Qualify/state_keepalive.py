@@ -19,6 +19,11 @@ Installed once from `Qualify.py`, before the app builds its state manager. The p
 on a private Reflex method: `install()` refuses (and logs) when the pinned Reflex does
 not have the shape it expects, and `test_state_keepalive.py` fails on such an upgrade.
 
+The purge itself is our own walk (`purge_expired_files`, m-25414576): Reflex's lists one
+`Path` per file of the states dir before looking at any, and thousands of them alive at
+once trigger full garbage collections that stop the whole app. Ours reads one `os.scandir`
+entry at a time, with the same rule; a test compares what the two delete.
+
 Reflex runs the purge in an executor thread (`run_in_thread` → `run_in_executor`, which
 does not copy contextvars), where its `RegistrationContext` is unset and
 `BaseState.get_substates()` raises `LookupError` (m-24973694). The state tree is therefore
@@ -435,8 +440,24 @@ def keep_logged_in_sessions(manager: StateManagerDisk, now: float | None = None)
     return True
 
 
+def purge_expired_files(manager: StateManagerDisk) -> None:
+    """Reflex's purge (delete `.pkl` files older than `token_expiration`) without listing
+    the states dir first (m-25414576). A file that vanishes meanwhile is skipped."""
+    with os.scandir(manager.states_directory) as entries:
+        for entry in entries:
+            if not entry.name.endswith(".pkl"):
+                continue
+            try:
+                last_edited = entry.stat().st_mtime
+                if time.time() - last_edited > manager.token_expiration:
+                    os.unlink(entry.path)
+            except FileNotFoundError:
+                continue  # a logout (`forget_tab`) or a write got there first
+
+
 def install() -> bool:
-    """Wrap `StateManagerDisk._purge_expired_states` so live tabs are refreshed first.
+    """Wrap `StateManagerDisk._purge_expired_states` so live tabs are refreshed first,
+    then purge with `purge_expired_files`.
     Idempotent; False (and a warning) when this Reflex lacks what the patch relies on.
     Also captures the app's registration context for the purge's executor thread."""
     global _captured_registry
@@ -457,7 +478,7 @@ def install() -> bool:
             keep_live_states(self)
             if not keep_logged_in_sessions(self):
                 return  # protection failed: purge paused (bounded, MAX_PAUSED_PASSES)
-        original(self)
+        purge_expired_files(self)
 
     setattr(_purge_expired_states, _INSTALLED_FLAG, True)
     StateManagerDisk._purge_expired_states = _purge_expired_states  # type: ignore[method-assign]
