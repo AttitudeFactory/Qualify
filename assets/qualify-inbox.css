@@ -33,6 +33,25 @@
   .q-inbox-more .rt-AccordionTrigger {
     min-height: 44px;
   }
+  /* «Aprobar y responder a @…» carries a handle of up to 30 characters: it takes the
+     whole row and grows with its lines, over Radix's fixed size-3 height. Not scoped to
+     .q-inbox-main: it follows the button wherever a reply card is drawn. */
+  .rt-Button.q-approve-reply {
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding-block: 0.625rem;
+    line-height: 1.3;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .rt-Button.q-approve-reply svg {
+    flex-shrink: 0;
+  }
+  /* Radix's ghost margins pull «Cancelar» up against the button that publishes. */
+  .rt-Button.q-cancel-edit {
+    margin: 0;
+  }
 }
 
 /* ── WhatsApp → Chats (WA-11, `Qualify/whatsapp_tab_chats.py`) ─────────────────────

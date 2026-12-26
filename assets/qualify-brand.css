@@ -464,3 +464,27 @@ body[data-rank-dragging] .q-rank-column { border-color: var(--q-card-edge); }
 @media (prefers-reduced-motion: reduce) {
   .q-slow-hint { animation-duration: 0s; }
 }
+
+/* Tu marca's «Subir documento»: on a phone the button goes under the icon and the text,
+   across the card, instead of squeezing its label beside them. */
+@media (max-width: 640px) {
+  .q-brief-row { flex-wrap: wrap; }
+  .q-brief-row > .q-brief-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
+  .q-brief-row > .q-brief-spacer { display: none; }
+  .q-brief-row > .q-dropzone--bare { flex-basis: 100%; }
+  .q-brief-row .rt-Button { width: 100%; min-height: 44px; }
+}
+
+/* Tu letra's tile: the file hint is one line with «…»; on a phone the field and the
+   dropzone are 44 px targets and the hint wraps so it reads in full. */
+.q-font-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+@media (max-width: 640px) {
+  .q-font-tile .rt-TextFieldRoot { height: 44px; }
+  .q-font-tile .q-dropzone--compact { min-height: 44px; }
+  .q-font-hint.q-font-hint--wrap { white-space: normal; overflow-wrap: anywhere; }
+}
