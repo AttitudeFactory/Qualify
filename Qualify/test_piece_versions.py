@@ -179,3 +179,50 @@ async def test_approve_sends_the_selected_variant_and_version_together(monkeypat
     assert sent == [(tenant, draft, UUID(choices[1].variant_id), user, version, "")]
     assert state.draft.status == "approved"
     assert state.selected_variant_id == choices[1].variant_id
+
+
+async def test_using_a_saved_version_while_the_final_is_made_says_why(monkeypatch) -> None:
+    """m-25406928: the service's `VersionRefused` is shown as written."""
+    from qualify_api.creative.parts import POST_FINAL_IN_FLIGHT_TEXT
+    from qualify_api.creative.versions import VersionRefused
+
+    from .creative_vm import build_variant_vm
+
+    tenant, brand, user, draft, version = (uuid4() for _ in range(5))
+    choice = build_variant_vm(
+        variant_id=str(uuid4()),
+        ordinal=0,
+        copy={"hook": "Hola", "caption": "c", "cta": "Pide ya"},
+        edited_copy=None,
+        fidelity={"passed": True},
+    )
+    vm = DraftVM(
+        draft_id=str(draft),
+        status="approved",
+        status_label="Aprobada",
+        status_tone="ok",
+        variants=(choice,),
+        can_approve=True,
+        viewing_previous_version=True,
+        viewed_version_id=str(version),
+    )
+
+    async def ids(self):
+        return tenant, brand, user
+
+    async def ready(self, *_):
+        return True, ""
+
+    def refuse(*_args):
+        raise VersionRefused(POST_FINAL_IN_FLIGHT_TEXT)
+
+    monkeypatch.setattr(CreativeState, "_session_ids", ids)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: draft)
+    monkeypatch.setattr(CreativeState, "_schedule_readiness", ready)
+    monkeypatch.setattr(state_module, "approve_draft_version", refuse)
+    state = CreativeState()
+    state.draft = vm
+    state.select_variant(choice.variant_id)
+    _ = [event async for event in CreativeState.approve_selected.fn(state)]
+    assert state.action_error == POST_FINAL_IN_FLIGHT_TEXT
+    assert state.draft.viewing_previous_version
