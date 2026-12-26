@@ -30,7 +30,7 @@
 | Conexión Meta | ✅ Facebook Login for Business. Guarda el token de **Página**, `linked_page_id` y el id de IG. Los scopes salen de `QUALIFY_META_SCOPES` (env) | `connections/meta_oauth.py`, `service.py` |
 | Cuenta publicitaria (`act_…`) | ❌ No se pide ni se guarda en ninguna tabla | — |
 | Scopes de anuncios | ❌ Solo hay comentarios («deferred; out of ADR 21's organic-first scope») | `qualify_shared/social/ig_shapes.py:666` |
-| Versión de Graph | `v21.0` por defecto. **La Marketing API va por v26.0** (2026-07-29) y sus versiones caducan antes que las de Graph | `qualify_api/config.py:28` |
+| Versión de Graph | `v26.0` por defecto, la misma que la Marketing API (2026-07-29), pero en variables separadas: las versiones de Marketing caducan antes que las de Graph | `qualify_api/config.py:30` |
 | Webhook `leadgen` | ❌ `qualify_api/leads/` es el formulario propio de Qualify, no los anuncios de clientes potenciales | — |
 | Chats de WhatsApp y de Instagram | ✅ Construidos: son el destino natural de los anuncios «clic a WhatsApp / Direct» | `qualify_api/whatsapp/`, `conversations/` |
 | Botón «Promocionar» | ❌ Lugares naturales: detalle de una pieza publicada, `post_card.py` y el panel del evento en el Planificador | `Qualify/creative_pages.py`, `planner_drawer.py` |
@@ -404,7 +404,7 @@ Firmadas en [ADR 38](adr-38-anuncios-meta.md), fila 38 de `arquitectura.md` §6.
 ## 7. Riesgos
 
 - **App Review de anuncios (ADS-15):** sin él, solo los clientes que administra el fundador. Hay que empezarlo en paralelo a E1.
-- **Versiones:** Graph `v21.0` en el código frente a Marketing API v26.0. Si se mezclan, fallan los campos renombrados (`instagram_actor_id` → `instagram_user_id`).
+- **Versiones:** Graph y Marketing API van hoy en v26.0, cada una con su variable. Si se separan y se mezclan, fallan los campos renombrados (`instagram_actor_id` → `instagram_user_id`).
 - **Dinero real:** cualquier error de presupuesto lo paga el cliente. Por eso todo se crea en `PAUSED`, hay consentimiento explícito y los mínimos y topes se leen de la API.
 - **Revisión de Meta:** «normalmente en 24 h». Las cuentas publicitarias nuevas suelen tardar más y rechazar más.
 - **Límites del nivel Limited:** 60 puntos y 300 s de bloqueo dan para pocos clientes. Hay que llegar a Full.
