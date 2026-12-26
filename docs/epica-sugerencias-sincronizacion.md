@@ -6,6 +6,8 @@
 
 **Marcas.** `[V]` leído en el código o en la página oficial · `[NV]` no verificado · `[SUPUESTO]` número o hecho nuestro sin evidencia, reunidos en §15.2. ✅ existe hoy · ❌ no existe. Lo que dice «se propone» no está construido.
 
+> **Actualizado el 2026-12-25 (m-25415520).** Todo sigue en **una sola épica** (m-25414879), que ahora incluye la Galería. **Mandan ahora:** el [diseño](diseno-fuentes-catalogo.md), el [ADR 53, propuesto](adr-53-fuentes-datos-catalogo.md) y la [épica única, de Conectores a Contenido](epicas-conectores-a-contenido.md), con el alcance y el orden de entregas vigentes. **Aquí quedan reemplazados:** el alcance (§9), las pantallas (§6), las historias (§14) y el arranque (§16). Siguen valiendo la evidencia, las reglas de comparación y los frenos (§5), el inventario y la comparación de conectores (§10–§13) y las fuentes (§17), salvo donde el diseño nuevo diga otra cosa.
+
 ---
 
 ## 0. Resumen en cinco líneas
@@ -391,7 +393,7 @@ Se ve en la app. Un correo solo tras dos fallas seguidas, no por cada una (SUG-0
 
 | Dónde | Cambio de precio (hoy) | Baja (hoy) | Qué se propone |
 |---|---|---|---|
-| Piezas programadas | Aviso de precio viejo (`A/business_info/stale.py:208`) | **Nada avisa** y la pieza se publica | Avisar en los dos casos. No se cancela nada solo |
+| Piezas programadas | Aviso de precio viejo (`A/business_info/stale.py:208`) | Avisa **solo si la pieza tiene el precio impreso** (`A/business_info/stale.py:208-283`). En los dos casos la pieza se publica: quien publica no revisa el catálogo (`A/planner/publishable.py`) | Cambio de precio: avisar y publicar. Baja: **detenerla y preguntar** (fundador, 2026-12-25) |
 | Plan mensual | Usa el precio nuevo | Salta ese mes (`A/planner/monthly_post.py:118-130`) | Igual |
 | Anuncio carrusel activo | El título quedó con el precio viejo en Meta (`A/ads/carousel.py:31`) | Sigue corriendo | Avisar con el nombre del anuncio. Pausarlo lo decide el dueño |
 | Otros anuncios activos | No guardan qué producto muestran (`A/ads/promotions.py:36-55`) | Igual | Aviso general: «Revisa si alguno de tus anuncios muestra este producto» |
@@ -441,6 +443,8 @@ Negocios, productos y precios **inventados**.
 ---
 
 ## 9. Alcance
+
+> Reemplazado el 2026-12-25: los enlaces y los inmuebles pasan a después de la primera versión, y la página web entra con revisión periódica. Orden vigente: [la épica única, de Conectores a Contenido](epicas-conectores-a-contenido.md). Lo que sigue se conserva como historia.
 
 ### 9.1 Primera versión, en cuatro entregas
 
