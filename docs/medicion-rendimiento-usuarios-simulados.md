@@ -1,6 +1,6 @@
 # Rendimiento de la app con usuarios simulados
 
-`[MEDIDO 2026-12-24 y 2026-12-25 · m-25398469 (RL-15) y m-25408094 (RL-26)]` · Épica:
+`[MEDIDO 2026-12-24 a 2026-12-26 · m-25398469 (RL-15), m-25408094 (RL-26) y m-25408095 (RL-27)]` · Épica:
 [Rendimiento y entorno local](epica-rendimiento-entorno-local.md)
 
 ## Resumen
@@ -13,8 +13,9 @@
   cosas su parte baja mucho. RL-28 corrigió lo que más lo disparaba. Ver «Qué pausa el servidor».
 - **Más piezas, pantallas más lentas.** La lista de piezas hace tres consultas por pieza. Con 200
   piezas, los datos de Inicio tardan hasta 5 s.
-- **Cuatro toques en un chat no abrieron los mensajes en 30 s.** No se sabe si falla la app o la
-  prueba.
+- **Algunos toques en un chat no abrían los mensajes.** Fallaba la app: al volver a «Por responder»
+  la lista bajaba de golpe y el toque caía en otra cosa. Corregido en RL-27: 460 de 460 toques
+  abrieron su chat. Ver «Chats que no abrían».
 
 ## Por qué con usuarios simulados
 
@@ -101,10 +102,37 @@ Trabajo nuevo, en este orden:
    qué pausa el servidor. Hecha: el resultado está en «Qué pausa el servidor», y sus dos arreglos
    son RL-28 y RL-29.
 3. **RL-27** ([m-25408095](https://project.larksuite.com/5h2wsx/issue/detail/25408095)): chats que
-   no abrieron en las pruebas.
+   no abrieron en las pruebas. Hecha: el resultado está en «Chats que no abrían».
 
 La pausa de merges de rendimiento queda levantada: protegía la semana de uso real que ya no se
 mide.
+
+## Chats que no abrían
+
+`[MEDIDO 2026-12-26 · m-25408095 (RL-27)]`
+
+**Qué pasaba.** Si el dueño salía de «Por responder» con un chat abierto y volvía por el menú, la
+app mostraba primero el chat viejo y lo cerraba 0,1 a 0,2 s después. Al cerrarlo reaparecían los
+avisos de arriba y la lista bajaba unos 520 px. Un toque hecho en ese momento caía en un aviso, no
+en el chat.
+
+**Evidencia.** En una corrida de 9 minutos con 5 usuarios, 5 de 355 toques no abrieron su chat. En
+los cinco, el toque cayó en un aviso y el navegador no envió al servidor la orden de abrir. Otros
+8 tardaron más de 10 s, pero sí llegaron: eso es carga, no este fallo. El salto se repitió en 8 de
+8 vueltas con un solo usuario.
+
+**El arreglo.** El chat se oculta al salir, así que la lista aparece ya en su sitio. Además, un
+toque hecho antes de que la app lea las cuentas ya no se pierde, y el último toque gana sobre uno
+anterior que siga cargando.
+
+| Prueba con el arreglo (commit `497b7bd`) | Resultado |
+|---|---|
+| 3 corridas seguidas de 10 usuarios, 5 minutos cada una | 460 de 460 toques abrieron su chat |
+| Tocar un chat justo al volver, en computador y en tamaño de teléfono | 24 de 24 abiertos a los 5 s |
+
+**Lo que sigue lento.** Con 10 usuarios a la vez en este equipo, abrir un chat tardó de 0,5 a 0,7 s
+de mediana y de 3,1 a 5,2 s de p95. Al volver con «atrás» a un chat, la lista se ve cerca de 0,1 s
+antes del chat.
 
 ## Qué pausa el servidor
 

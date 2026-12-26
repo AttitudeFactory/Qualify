@@ -210,10 +210,13 @@ def _row(row: ChatRowVM) -> rx.Component:
         row,
         is_open=(
             (row.channel == CHANNEL_INSTAGRAM)
+            & ConversationsState.has_open_thread
             & (row.thread_id == ConversationsState.open_thread_id)
         )
         | (
-            (row.channel == CHANNEL_WHATSAPP) & (row.thread_id == WhatsAppChatsState.open_thread_id)
+            (row.channel == CHANNEL_WHATSAPP)
+            & WhatsAppChatsState.has_open_thread
+            & (row.thread_id == WhatsAppChatsState.open_thread_id)
         ),
         on_open=L.open_row(row.thread_id),
     )

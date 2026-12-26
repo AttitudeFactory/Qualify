@@ -10,12 +10,15 @@ the page draws its layers only while it is open.
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import re
 from dataclasses import dataclass
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+import reflex as rx
 from qualify_api.whatsapp.chats import ThreadNotFound
 
 from . import whatsapp_chats_state as state_module
@@ -343,6 +346,17 @@ async def test_por_responder_entry_asks_the_whatsapp_pane_too(
     state = ResponderState()
     from reflex.istate.data import ReflexURL, RouterData
 
+    from .conversations_state import ConversationsState
+
+    states = {
+        ConversationsState: ConversationsState(),
+        WhatsAppChatsState: WhatsAppChatsState(),
+    }
+
+    async def get_state(self: Any, cls: Any) -> Any:
+        return states[cls]
+
+    monkeypatch.setattr(ResponderState, "get_state", get_state)
     state.router = RouterData(url=ReflexURL("http://localhost/responder?tab=mensajes"))
     events = await ResponderState.enter_page.fn(state)  # type: ignore[attr-defined]
     assert WhatsAppChatsState.restore_inbox_address in events
@@ -544,28 +558,197 @@ async def test_number_settings_links_name_the_chats_number_and_come_back_to_it(
     assert state.chat_account == "" and state.chat_return_href == ""
 
 
-async def test_leaving_por_responder_forgets_the_saved_scroll() -> None:
+async def _leave(
+    monkeypatch: pytest.MonkeyPatch, chats: WhatsAppChatsState, conv: Any = None, inbox: Any = None
+) -> None:
+    """The page's `on_unmount`, over the states given."""
     from typing import cast
 
+    from .conversations_state import ConversationsState
+    from .followups_state import FollowupsState
     from .inbox_list_state import InboxListState
     from .responder_state import ResponderState
 
-    responder, inbox, chats = ResponderState(), InboxListState(), WhatsAppChatsState()
-    from .conversations_state import ConversationsState  # noqa: F401
-    from .followups_state import FollowupsState
-
-    followups = FollowupsState()
-    inbox._scroll = [640, 0]
+    states = {
+        InboxListState: inbox or InboxListState(),
+        WhatsAppChatsState: chats,
+        ConversationsState: conv or ConversationsState(),
+        FollowupsState: FollowupsState(),
+    }
 
     async def get_state(self: Any, cls: Any) -> Any:
-        return {InboxListState: inbox, WhatsAppChatsState: chats, FollowupsState: followups}[cls]
+        return states[cls]
 
-    import pytest as _pytest
+    monkeypatch.setattr(ResponderState, "get_state", get_state)
+    await ResponderState.leave_page_flows.fn(cast(Any, ResponderState()))  # type: ignore[attr-defined]
 
-    with _pytest.MonkeyPatch.context() as mp:
-        mp.setattr(ResponderState, "get_state", get_state)
-        await ResponderState.leave_page_flows.fn(cast(Any, responder))  # type: ignore[attr-defined]
-    assert inbox._scroll == []
+
+async def test_leaving_por_responder_forgets_the_saved_scroll(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from .inbox_list_state import InboxListState
+
+    inbox = InboxListState()
+    inbox._scroll, inbox._opening = [640, 0], THREAD
+    await _leave(monkeypatch, WhatsAppChatsState(), inbox=inbox)
+    assert inbox._scroll == [] and inbox._opening == ""
+
+
+# --- leaving the page with a chat open hides it (m-25408095) ------------------------------
+
+
+async def _left_with_a_chat(monkeypatch: pytest.MonkeyPatch) -> WhatsAppChatsState:
+    state = WhatsAppChatsState()
+    state._connection_id, state.open_thread_id = MINE, THREAD
+    state.draft_text = "Hola, a medio escribir"
+    assert state.has_open_thread
+    state._clean()
+    await _leave(monkeypatch, state)
+    assert not state.has_open_thread
+    return state
+
+
+async def test_leaving_with_a_chat_open_takes_it_off_the_screen_and_keeps_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = await _left_with_a_chat(monkeypatch)
+    assert "has_open_thread" in str(state.get_delta())  # the browser is told
+    assert state.open_thread_id == THREAD and state.draft_text == "Hola, a medio escribir"
+
+
+async def test_coming_back_to_the_same_chat_shows_it_with_its_reply(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = await _left_with_a_chat(monkeypatch)
+    _at(state, f"tab=mensajes&cuenta={MINE}&chat={THREAD}")
+    await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
+    assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
+
+
+async def test_coming_back_to_the_list_closes_the_hidden_chat(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = await _left_with_a_chat(monkeypatch)
+    _at(state, "tab=mensajes")
+    await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
+    assert state.open_thread_id == "" and state.draft_text == ""
+    state.open_thread_id = THREAD  # the next chat is not born hidden
+    assert state.has_open_thread
+
+
+async def test_tapping_another_chat_over_a_hidden_one_pushes_its_address(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .chat_row_vm import CHANNEL_WHATSAPP, ChatRowVM
+    from .conversations_state import ConversationsState
+    from .inbox_list_state import InboxListState
+
+    state = await _left_with_a_chat(monkeypatch)
+    conv, inbox = ConversationsState(), InboxListState()
+    blank: dict[str, Any] = {f.name: "" for f in dataclasses.fields(ChatRowVM)}
+    blank.update(thread_id=OTHER_THREAD, connection_id=MINE, channel=CHANNEL_WHATSAPP)
+    inbox.rows = [ChatRowVM(**blank)]
+    inbox._opening = OTHER_THREAD
+
+    async def get_state(self: Any, cls: Any) -> Any:
+        return {ConversationsState: conv, WhatsAppChatsState: state}[cls]
+
+    monkeypatch.setattr(InboxListState, "get_state", get_state)
+    events = await InboxListState.open_at.fn(inbox, None)  # type: ignore[attr-defined]
+    # not «replace»: the address on screen is the list's
+    assert "false" in str(events[-1]).lower() and "true" not in str(events[-1]).lower()
+
+    _at(state, "tab=mensajes")
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, OTHER_THREAD)  # type: ignore[attr-defined]
+    opened = await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+    assert "pushState" in _text(opened) and "replaceState" not in _text(opened)
+    assert state.has_open_thread and state.open_thread_id == OTHER_THREAD
+
+
+async def test_tapping_the_hidden_chat_shows_it_again(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _left_with_a_chat(monkeypatch)
+    _at(state, "tab=mensajes")
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD)  # type: ignore[attr-defined]
+    opened = await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+    assert "pushState" in _text(opened)
+    assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
+
+
+async def test_leaving_drops_the_tap_still_being_checked(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = WhatsAppChatsState()
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD, True)  # type: ignore[attr-defined]
+    await _leave(monkeypatch, state)
+    assert await _drain(WhatsAppChatsState.open_pending.fn(state)) == []  # type: ignore[attr-defined]
+    assert state.open_thread_id == ""
+    assert not state._replace_url and not state._pending_writes
+
+
+@pytest.mark.parametrize(
+    "query",
+    ["tab=mensajes", "tab=comentarios", f"tab=mensajes&cuenta={THEIRS}&chat={THREAD}"],
+)
+async def test_the_entry_hides_a_chat_its_address_does_not_ask_for(
+    monkeypatch: pytest.MonkeyPatch, query: str
+) -> None:
+    from .conversations_state import ConversationsState
+    from .responder_state import ResponderState
+
+    state, conv = WhatsAppChatsState(), ConversationsState()
+    state._connection_id, state.open_thread_id = MINE, THREAD
+    state.draft_text = "Hola, a medio escribir"
+
+    async def get_state(self: Any, cls: Any) -> Any:
+        return {WhatsAppChatsState: state, ConversationsState: conv}[cls]
+
+    monkeypatch.setattr(ResponderState, "get_state", get_state)
+    page = ResponderState()
+    _at(page, query)
+    await ResponderState.enter_page.fn(page)  # type: ignore[attr-defined]
+    assert not state.has_open_thread and state.open_thread_id == THREAD
+    _at(page, f"tab=mensajes&cuenta={MINE}&chat={THREAD}")
+    await ResponderState.enter_page.fn(page)  # type: ignore[attr-defined]
+    assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
+
+
+async def test_a_new_entry_drops_the_tap_still_being_checked(numbers: list[UUID]) -> None:
+    """It would open (and push its address) over another tab; a deep link's own address
+    still opens, since it is asked for after the entry."""
+    state = WhatsAppChatsState()
+    _at(state, "tab=mensajes")
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD, True)  # type: ignore[attr-defined]
+    state.follow_address({"tab": "comentarios"})
+    assert await _drain(WhatsAppChatsState.open_pending.fn(state)) == []  # type: ignore[attr-defined]
+    assert state.open_thread_id == ""
+    assert not state._replace_url and not state._pending_writes
+    _at(state, f"tab=mensajes&cuenta={MINE}&chat={THREAD}")
+    state.follow_address(state.router.url.query_parameters)
+    await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
+    await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+    assert state.open_thread_id == THREAD
+
+
+def test_a_hidden_chat_marks_no_row_counts_no_suggestion_and_says_nothing() -> None:
+    from .conversations_page import _conversation_pane, messages_assist_count
+    from .inbox_list_page import _row
+    from .inbox_list_state import InboxListState
+
+    row = str(rx.foreach(InboxListState.rows, _row))
+    for state in ("conversations_state", "whats_app_chats_state"):
+        # the row is marked only for a chat on screen
+        marked = (
+            rf"{state}\w*\.has_open_thread_rx_state_\)\), \(\) => \(\(row_rx_state_"
+            rf"[^=]*=== \w*{state}\w*\.open_thread_id"
+        )
+        assert re.search(marked, row)
+    assert "has_open_thread" in str(messages_assist_count())
+    pane = str(_conversation_pane())
+    for state in ("conversations_state", "whats_app_chats_state"):
+        # the empty pane draws a channel's banner only with no chat of it open
+        assert re.search(rf"{state}\.open_thread_id_rx_state_\?\.valueOf\?\.\(\) === \"\"", pane)
 
 
 # --- UX review (U1, U3, U4, U5) ---------------------------------------------------------
