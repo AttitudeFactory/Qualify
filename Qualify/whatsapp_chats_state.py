@@ -683,6 +683,11 @@ class WhatsAppChatsState(rx.State):
         return new_product_href(back)
 
     @rx.var
+    def opening_thread_id(self) -> str:
+        """The chat asked for, while its number is being checked (`inbox_tap`)."""
+        return self._pending_thread
+
+    @rx.var
     def has_open_thread(self) -> bool:
         return self.open_thread_id != ""
 
@@ -957,11 +962,24 @@ class WhatsAppChatsState(rx.State):
         """m-25029798: a WhatsApp row of the single list of «Por responder» — its chat
         opens in the pane beside the list, at its own address (`replace`: another chat
         was open there, its address is replaced). The number is checked to be this
-        business's before anything is read (`_open_pending`)."""
+        business's before anything is read (`_open_pending`). The chat already open and
+        loaded stays as it is, reply included (m-25407369); only its address is put back
+        (a filter change leaves it out)."""
         connection = uuid_param({"cuenta": connection_id}, "cuenta")
         thread = uuid_param({"chat": thread_id}, "chat")
         if not connection or not thread:
             return None
+        if (
+            thread == self.open_thread_id == self.conv_loaded_for
+            and connection == self._connection_id
+            and not self.conv_error
+        ):
+            # The last tap wins: another chat's number check opens nothing.
+            self._pending_connection = self._pending_thread = ""
+            self._pending_writes = self._replace_url = False
+            href = inbox_chat_href(connection, thread, view=self._view())
+            self.chat_return_href, self.chat_account = href, connection
+            return rx.call_script(replace_url_script(href))
         self._pending_connection, self._pending_thread = connection, thread
         self._pending_writes = True
         self._replace_url = replace is True
@@ -1013,8 +1031,9 @@ class WhatsAppChatsState(rx.State):
         async with self:
             connection_id, thread_id = self._pending_connection, self._pending_thread
             tenant_id = await self._tenant()
-        if not connection_id or not thread_id or tenant_id is None:
-            return
+            if not connection_id or not thread_id or tenant_id is None:
+                self._pending_connection = self._pending_thread = ""
+                return
         try:
             numbers = await asyncio.to_thread(numbers_for, tenant_id)
         except _DB_ERRORS as exc:
@@ -1035,9 +1054,9 @@ class WhatsAppChatsState(rx.State):
         async with self:
             if (self._pending_connection, self._pending_thread) != (connection_id, thread_id):
                 return  # another chat was asked for meanwhile
+            self._pending_connection = self._pending_thread = ""
             if await self._tenant() != tenant_id:
                 return  # another session meanwhile
-            self._pending_connection = self._pending_thread = ""
             if connection_id not in {n.connection_id for n in numbers}:
                 return  # not a number of this business: nothing opens
             events = self._open_here(connection_id, thread_id)

@@ -12,7 +12,8 @@ Opening a chat (m-25029798): a row of either channel opens its chat in the pane 
 right of this list — `ConversationsState.open_from_inbox` for Instagram,
 `WhatsAppChatsState.open_from_inbox` for WhatsApp — at one address of the same shape
 (`/responder?tab=mensajes&…&cuenta=…&chat=…`); the other channel's chat, if one was open,
-closes first. On the way in the browser reports where the list was; when the chat
+closes first. The tap itself carries where the list was (`SCROLL_JS`, read at the click), so
+opening takes one round trip; until it lands `inbox_tap` marks the row. When the chat
 closes («‹ Por responder», the browser's «atrás», another address) the channel's state
 asks `restore_scroll`, which puts it back.
 
@@ -105,10 +106,34 @@ _FOCUS_FIRST_CHIP_JS = (
 )
 #: What the browser reports on the way into a chat: the panel's and the list box's
 #: scroll, so the way back lands where the owner was.
-_SCROLL_JS = (
+SCROLL_JS = (
     f"[Math.round((document.querySelector('{PANEL_SELECTOR}') || {{}}).scrollTop || 0),"
     f" Math.round((document.getElementById('{LIST_DOM_ID}') || {{}}).scrollTop || 0)]"
 )
+
+
+#: No list is this tall: a number beyond it did not come from `SCROLL_JS`.
+_MAX_SCROLL = 10_000_000
+#: The largest integer a browser counts exactly.
+_MAX_TAP = 2**53
+
+
+def _scroll_pair(value: Any) -> list[int]:
+    """What the browser reported (`SCROLL_JS`): two numbers, clamped. It came over the
+    wire, so anything else is no scroll at all ([]: the way back restores nothing)."""
+    if not isinstance(value, list) or len(value) < 2:
+        return []
+    pair: list[int] = []
+    for item in value[:2]:
+        if isinstance(item, bool) or not isinstance(item, int | float) or item != item:
+            return []
+        pair.append(int(min(max(item, 0), _MAX_SCROLL)))
+    return pair
+
+
+def _tap_number(value: Any) -> int:
+    ok = isinstance(value, int) and not isinstance(value, bool) and 0 < value <= _MAX_TAP
+    return value if ok else 0
 
 
 def _restore_scroll_js(panel_y: int, list_y: int) -> str:
@@ -172,6 +197,8 @@ class InboxListState(rx.State):
     #: The UI channels with a connected account; None-equivalent until read.
     connected: list[str] = []
     context_loaded: bool = False
+    #: The last tap on a row this state answered, opened or not (`inbox_tap`).
+    tap_ack: int = 0
     #: m-25029799 review (C2): `numbers` were read since the last entry.
     _numbers_fresh: bool = False
     #: The channel the address or a chip asked for (the view may show every channel).
@@ -196,8 +223,6 @@ class InboxListState(rx.State):
     _loading_for: int = -1
     #: tenant id → the expired count the owner dismissed («tell them once»).
     _dismissed: dict[str, int] = {}
-    #: The row tapped, while the browser reports the scroll (`open_row` → `open_at`).
-    _opening: str = ""
     #: [panel, list box] scroll when a chat opened; put back when it closes.
     _scroll: list[int] = []
 
@@ -693,43 +718,36 @@ class InboxListState(rx.State):
     # ==================================================================================
 
     @rx.event
-    def open_row(self, thread_id: str) -> rx.event.EventSpec | None:
-        """A tap on a row: first the browser reports where the list is (`open_at`).
-        Only ids the list holds."""
-        if not any(r.thread_id == thread_id for r in self.rows):
-            return None
-        self._opening = thread_id
-        return rx.call_script(_SCROLL_JS, callback=InboxListState.open_at)
+    async def open_row(
+        self, thread_id: str, tap: int = 0, scroll: Any = None
+    ) -> list[rx.event.EventSpec | rx.event.EventHandler] | None:
+        """A tap on a row (`inbox_tap.open_row_events`), all in this one round trip:
+        answer the tap, keep where the list was and open the row's chat in the pane
+        beside this list (m-25029798: both channels alike). Only ids the list holds. The
+        other channel's open chat closes first, and the address of the new one REPLACES
+        the previous chat's (back goes to the list, never to a chat in between), as
+        Instagram did between its own chats.
 
-    @rx.event
-    async def open_at(self, scroll: Any = None) -> list[rx.event.EventSpec] | None:
-        """Record the scroll, then open the row's chat in the pane beside this list
-        (m-25029798: both channels alike). The other channel's open chat closes first,
-        and the address of the new one REPLACES the previous chat's (back goes to the
-        list, never to a chat in between), as Instagram did between its own chats."""
+        The chat states are called here, not chained as events: what they are fetching
+        (`opening_thread_id`) reaches the browser in the same update as `tap_ack`, so the
+        row's mark never blinks off in between."""
         from .whatsapp_chats_state import WhatsAppChatsState
 
-        thread_id, self._opening = self._opening, ""
+        # First, and for every tap: a tap this list ignores must lose its mark too.
+        self.tap_ack = _tap_number(tap)
         row = next((r for r in self.rows if r.thread_id == thread_id), None)
         if row is None or row.channel not in (CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP):
             return None
-        if isinstance(scroll, list) and len(scroll) >= 2:
-            try:
-                self._scroll = [max(0, int(scroll[0])), max(0, int(scroll[1]))]
-            except (TypeError, ValueError):
-                self._scroll = []
+        self._scroll = _scroll_pair(scroll)
         instagram = await self.get_state(ConversationsState)
         whatsapp = await self.get_state(WhatsAppChatsState)
         replace = bool(instagram.open_thread_id or whatsapp.open_thread_id)
         if row.channel == CHANNEL_INSTAGRAM:
-            return [
-                WhatsAppChatsState.leave_for_other_chat,
-                ConversationsState.open_from_inbox(row.connection_id, row.thread_id, replace),
-            ]
-        return [
-            ConversationsState.leave_for_other_chat,
-            WhatsAppChatsState.open_from_inbox(row.connection_id, row.thread_id, replace),
-        ]
+            whatsapp.leave_for_other_chat()
+            return instagram.open_from_inbox(row.connection_id, row.thread_id, replace)
+        left = instagram.leave_for_other_chat() or []
+        opened = whatsapp.open_from_inbox(row.connection_id, row.thread_id, replace)
+        return [*left, *([opened] if opened is not None else [])]
 
     @rx.event
     def restore_scroll(self) -> rx.event.EventSpec | None:

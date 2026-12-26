@@ -80,6 +80,10 @@ def resolve_tab(requested: str | None) -> str:
     return value if value in TAB_KEYS else DEFAULT_TAB
 
 
+#: `tab_href(<key>)` is this + the key, for the address the browser builds by itself.
+TAB_HREF_PREFIX: Final = f"{ROUTE}?tab="
+
+
 def tab_href(tab: str, **params: str) -> str:
     """`/responder?tab=<tab>` plus any extra query, in a stable order."""
     query = {"tab": resolve_tab(tab), **{k: v for k, v in params.items() if v}}

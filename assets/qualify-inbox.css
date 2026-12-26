@@ -58,6 +58,12 @@
 .q-wa-row--active {
   box-shadow: inset 0 0 0 1px var(--accent-8), var(--q-elev-island);
 }
+/* Tapped, its chat still on the way (`inbox_tap`): a tint at once, no motion. The one
+   sign on a phone, where the list stays until the chat is there. */
+.q-wa-row--opening {
+  background: linear-gradient(var(--accent-a4), var(--accent-a4)), var(--q-card-fill);
+  --gray-10: var(--gray-11); /* the last message and the hour stay readable on the tint */
+}
 .q-wa-ellipsis {
   overflow: hidden;
   text-overflow: ellipsis;

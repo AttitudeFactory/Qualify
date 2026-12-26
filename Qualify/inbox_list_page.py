@@ -38,6 +38,7 @@ from .inbox_list_vm import (
     ChipVM,
     NumberVM,
 )
+from .inbox_tap import open_row_events, opening_id
 from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
 from .ui import callout, card, empty_state, skeleton_rows
 from .ui import tokens as T
@@ -205,17 +206,17 @@ def _chat_open() -> rx.Var[bool]:
 
 def _row(row: ChatRowVM) -> rx.Component:
     """m-25029798: a row of either channel opens its chat beside this list; the open
-    one is marked whatever its channel."""
+    one is marked whatever its channel, and the tapped one from the tap itself
+    (`inbox_tap`), before the server answers."""
+    opening = opening_id()
+    is_open = (
+        (row.channel == CHANNEL_INSTAGRAM) & (row.thread_id == ConversationsState.open_thread_id)
+    ) | ((row.channel == CHANNEL_WHATSAPP) & (row.thread_id == WhatsAppChatsState.open_thread_id))
     return chat_row(
         row,
-        is_open=(
-            (row.channel == CHANNEL_INSTAGRAM)
-            & (row.thread_id == ConversationsState.open_thread_id)
-        )
-        | (
-            (row.channel == CHANNEL_WHATSAPP) & (row.thread_id == WhatsAppChatsState.open_thread_id)
-        ),
-        on_open=L.open_row(row.thread_id),
+        is_open=is_open & (opening == ""),
+        is_opening=row.thread_id == opening,
+        on_open=open_row_events(row.thread_id),
     )
 
 
