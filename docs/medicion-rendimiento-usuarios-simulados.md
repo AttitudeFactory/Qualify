@@ -10,7 +10,7 @@
 - **El servidor se pausa.** Con 5 usuarios a la vez o más, el p99 de la pausa del event loop fue
   de 200 a 500 ms; el objetivo es menos de 100 ms. La causa principal es el recolector de memoria
   de Python: suma el 89,7 % del tiempo en pausas de 100 ms o más. Con el equipo ocupado en otras
-  cosas su parte baja mucho. Ver «Qué pausa el servidor».
+  cosas su parte baja mucho. RL-28 corrigió lo que más lo disparaba. Ver «Qué pausa el servidor».
 - **Más piezas, pantallas más lentas.** La lista de piezas hace tres consultas por pieza. Con 200
   piezas, los datos de Inicio tardan hasta 5 s.
 - **Cuatro toques en un chat no abrieron los mensajes en 30 s.** No se sabe si falla la app o la
@@ -161,9 +161,10 @@ recolector y descartar las corridas con el equipo ocupado.
 
 ### Qué dispara las revisiones completas
 
-Cada 2 segundos, Reflex limpia las sesiones vencidas. Para eso lista todos los archivos de sesión y
-crea un objeto de Python por archivo; `Qualify/state_keepalive.py` guarda hasta 7 días los de una
-sesión iniciada. Esos objetos hacen que Python llegue antes a la siguiente revisión completa.
+Cada 2 segundos, Reflex limpia las sesiones vencidas. Cuando se hizo esta prueba, listaba todos los
+archivos de sesión y creaba un objeto de Python por archivo; `Qualify/state_keepalive.py` guarda hasta
+7 días los de una sesión iniciada. Esos objetos hacían que Python llegara antes a la siguiente revisión
+completa. RL-28 lo corrigió: ver «Después de RL-28».
 
 Para comprobarlo se agregaron 5.000 archivos de sesión y se repitió la prueba:
 
@@ -175,6 +176,27 @@ Para comprobarlo se agregaron 5.000 archivos de sesión y se repitió la prueba:
 | 5 | 6.879 | 31 | 31 | 7,3 s |
 
 En la primera fila, 2 de los 5,6 s son una sola pausa que el recolector no explica.
+
+### Después de RL-28
+
+Desde RL-28 (m-25414576) la limpieza recorre los archivos uno por uno, sin tenerlos todos en memoria.
+Corre igual de seguido y borra los mismos archivos. Medido el 2026-12-26 con corridas de 2 minutos: una
+ronda del código anterior (`8ac83479d`) y dos del nuevo (`1c3c9be62`).
+
+| Usuarios | Archivos de sesión | Revisiones completas, antes | Después | Recolector, antes | Después |
+|---|---|---|---|---|---|
+| 8 | 1.408 | 8 | 1 y 1 | 3,9 s | 0,6 y 0,5 s |
+| 5 | 1.858 | 7 | 1 y 0 | 2,8 s | 0,4 y 0 s |
+| 8 | 6.408 | 40 | 1 y 1 | 16,0 s | 0,5 y 0,5 s |
+| 5 | 6.858 | 31 | 0 y 0 | 7,6 s | 0 y 0 s |
+
+- Las columnas del recolector suman solo su parte en pausas de 100 ms o más.
+- Antes, la limpieza disparó 83 de las 86 revisiones completas. Después hubo 5 en ocho corridas, y una
+  la disparó el repaso de cada minuto que protege las pestañas abiertas.
+- Cada revisión completa sigue durando de 0,4 a 0,6 s. Acortarla es RL-29.
+- La primera corrida del código nuevo, con 8 usuarios, tuvo 33 pausas que suman 8,1 s: 0,6 s son del
+  recolector y el resto se reparte entre funciones sin relación, como cuando el equipo está ocupado. La
+  repetición tuvo una pausa de 0,5 s.
 
 ### Acortar cada revisión
 

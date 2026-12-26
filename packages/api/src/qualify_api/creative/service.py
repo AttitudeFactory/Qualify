@@ -23,7 +23,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -99,9 +99,12 @@ from qualify_api.creative import review, trace
 from qualify_api.creative.base_photos import alert_missing_bases, record_base_photos
 from qualify_api.creative.brand_style_gate import require_style_choice, takes_brand_design
 from qualify_api.creative.creations import (
+    CHARGED,
     CreationsBalance,
     CreationsLedger,
     NotEnoughCreations,
+    VideoCharge,
+    refunded_seconds,
 )
 from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
 from qualify_api.creative.data_templates import menu_notices
@@ -113,6 +116,7 @@ from qualify_api.creative.dispatch import (
 from qualify_api.creative.draft_mode import (
     DRAFT_EXPIRED_TEXT,
     DRAFT_FAILED,
+    DRAFT_FINAL_SCHEDULED,
     DRAFT_READY,
     DRAFT_RENDERING,
     FINAL_NOT_ORDERED_TEXT,
@@ -121,6 +125,14 @@ from qualify_api.creative.draft_mode import (
     draft_state,
     final_retryable,
     raw_final_task_id,
+)
+from qualify_api.creative.final_orders import (
+    has_queue,
+    keeps_expired_refund,
+    lock_piece,
+    release_stranded,
+    shown_blocks,
+    with_shown_block,
 )
 from qualify_api.creative.fsm import (
     APPROVED,
@@ -1180,6 +1192,18 @@ def _detail(bundle: DraftBundle) -> DraftDetail:
     )
 
 
+@dataclass(frozen=True)
+class _VideoRow:
+    """One `creation_charges` row, as an approval reads it."""
+
+    status: str
+    videos: int
+    given_back: frozenset[UUID]
+
+    def pays(self, asset_id: UUID) -> bool:
+        return self.status == CHARGED and self.videos > 0 and asset_id not in self.given_back
+
+
 class PostgresContentRepository:
     """The real repository. Every method is one ``tenant_session`` transaction; RLS is
     the isolation, the explicit ``tenant_id`` argument is the identity discipline."""
@@ -1887,6 +1911,9 @@ class PostgresContentRepository:
             draft = session.get(orm.ContentDraft, draft_id)
             if draft is None:
                 raise UnknownDraft(str(draft_id))
+            if new_status == REJECTED and draft.status == APPROVED:
+                # discarded: a later version is not asked over an approval (m-25406928)
+                draft.approved_revision = None
             draft.status = new_status
             draft.failure_reason = failure_reason
             if new_status == FAILED and draft.try_key is not None:
@@ -2654,6 +2681,7 @@ def fenced_copy_edit(method: Callable[..., Any]) -> Callable[..., Any]:
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
         if not isinstance(self._repo, PostgresContentRepository):
             return method(self, *args, **kwargs)
+        from qualify_api.creative.parts import lock_finals
         from qualify_api.planner.models import CalendarEvent
 
         with (
@@ -2673,6 +2701,7 @@ def fenced_copy_edit(method: Callable[..., Any]) -> Callable[..., Any]:
                 .order_by(CalendarEvent.id)
                 .with_for_update()
             ).all()
+            lock_finals(session, draft_id)
             session.get(orm.ContentDraft, draft_id, with_for_update=True, populate_existing=True)
             if any(event.status == "publishing" for event in events):
                 raise ValueError(
@@ -2684,12 +2713,24 @@ def fenced_copy_edit(method: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def fenced_regeneration(method: Callable[..., Any]) -> Callable[..., Any]:
-    """Serialize another version with the calendar claim before invalidating its media."""
+    """Serialize another version (or a discard, where finals wait in a queue) with the
+    calendar claim before invalidating its media."""
 
     @wraps(method)
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
-        if not kwargs.get("regenerate") or not isinstance(self._repo, PostgresContentRepository):
+        if not kwargs.get("regenerate"):
+            if not has_queue(self):
+                return method(self, *args, **kwargs)
+            # m-25418467: a plain discard takes its queued finals back
+            with (
+                tenant_unit_of_work(kwargs["tenant_id"]),
+                tenant_session(kwargs["tenant_id"]) as session,
+            ):
+                lock_piece(session, kwargs["draft_id"])
+                return method(self, *args, **kwargs)
+        if not isinstance(self._repo, PostgresContentRepository):
             return method(self, *args, **kwargs)
+        from qualify_api.creative.parts import lock_finals
         from qualify_api.planner.models import CalendarEvent
 
         with (
@@ -2702,6 +2743,7 @@ def fenced_regeneration(method: Callable[..., Any]) -> Callable[..., Any]:
                 .order_by(CalendarEvent.id)
                 .with_for_update()
             ).all()
+            lock_finals(session, kwargs["draft_id"])
             session.get(orm.ContentDraft, kwargs["draft_id"], with_for_update=True)
             if any(event.status == "publishing" for event in events):
                 raise ValueError(
@@ -2710,6 +2752,25 @@ def fenced_regeneration(method: Callable[..., Any]) -> Callable[..., Any]:
             return method(self, *args, **kwargs)
 
     return call
+
+
+def keeps_previous_version(
+    repo: ContentRepository, *, tenant_id: UUID, draft: Any, kind: ContentKind
+) -> bool:
+    """A REGENERATION that did not come out, over a draft (`id`, `revision`) that still shows
+    a version (its copy and, for a kind with media, its files): that version stays instead of
+    an empty piece (m-24828909). A first generation, or a draft whose previous run also
+    failed, has nothing to keep. One rule for a failure and for «Cancelar» (m-25406928)."""
+    if draft.revision <= 1:
+        return False
+    if not repo.variants_for(tenant_id=tenant_id, draft_id=draft.id):
+        return False
+    # a script and the parent of a video by parts (ADR 44) are whole without media
+    return (
+        kind is ContentKind.CREATOR_SCRIPT
+        or kind.is_parts_parent
+        or bool(repo.media_for(tenant_id=tenant_id, draft_id=draft.id))
+    )
 
 
 class ContentService:
@@ -5178,20 +5239,7 @@ class ContentService:
     def _keeps_previous_version(
         self, *, tenant_id: UUID, draft: DraftRecord, kind: ContentKind
     ) -> bool:
-        """A failed REGENERATION over a draft that still shows a version (its copy and,
-        for a kind with media, its files): that version stays instead of an empty piece
-        (m-24828909). A first generation, or a draft whose previous run also failed, has
-        nothing to keep and fails as before."""
-        if draft.revision <= 1:
-            return False
-        if not self._repo.variants_for(tenant_id=tenant_id, draft_id=draft.id):
-            return False
-        # a script and the parent of a video by parts (ADR 44) are whole without media
-        return (
-            kind is ContentKind.CREATOR_SCRIPT
-            or kind.is_parts_parent
-            or bool(self._repo.media_for(tenant_id=tenant_id, draft_id=draft.id))
-        )
+        return keeps_previous_version(self._repo, tenant_id=tenant_id, draft=draft, kind=kind)
 
     def _keep_previous_version(
         self,
@@ -5465,6 +5513,14 @@ class ContentService:
             )
         )
         detail = self._with_published(tenant_id, {draft_id: detail})[draft_id]
+        if shown := self._shown_blocks(tenant_id, record, detail.media):
+            detail = replace(
+                detail,
+                media=tuple(
+                    replace(item, params=with_shown_block(item.params, shown.get(item.id)))
+                    for item in detail.media
+                ),
+            )
         if detail.status == FAILED and detail.kind == ContentKind.CAROUSEL.value:
             kept, total = self._kept_slides(tenant_id, draft_id, record)
             return replace(detail, kept_slides=kept, gallery_slides=total if kept else 0)
@@ -5534,6 +5590,29 @@ class ContentService:
                 with part_changing(session, tenant_id, parent_id, draft_id, "part_restored"):
                     restore(session, draft_id, version_id)
             else:
+                from qualify_api.creative.parts import (
+                    PartChangeRefused,
+                    lock_finals,
+                    withdraw_queued_finals,
+                )
+                from qualify_api.creative.versions import VersionRefused
+                from qualify_api.planner.models import CalendarEvent
+
+                # m-25406928: as «Pedir otra versión» — the calendar, the finals, the piece
+                session.scalars(
+                    select(CalendarEvent.id)
+                    .where(CalendarEvent.post_id == draft_id)
+                    .order_by(CalendarEvent.id)
+                    .with_for_update()
+                ).all()
+                lock_finals(session, draft_id)
+                session.get(orm.ContentDraft, draft_id, with_for_update=True)
+                try:
+                    withdraw_queued_finals(
+                        session, draft_id, "version_restored", refuse_in_flight=True
+                    )
+                except PartChangeRefused as exc:
+                    raise VersionRefused(str(exc)) from exc
                 restore(session, draft_id, version_id)
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
 
@@ -5568,7 +5647,27 @@ class ContentService:
         if record is None:
             return None
         videos = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
-        return record.status, tuple(video.params for video in videos)
+        shown = self._shown_blocks(tenant_id, record, videos)
+        return record.status, tuple(
+            with_shown_block(video.params, shown.get(video.id)) for video in videos
+        )
+
+    def _shown_blocks(
+        self, tenant_id: UUID, record: DraftRecord, videos: Iterable[Any]
+    ) -> dict[UUID, dict[str, Any]]:
+        """`final_orders.shown_blocks`: the finals an earlier revision ordered. Read only
+        when one of `videos`, already at hand, waits for its final."""
+        waiting = (DRAFT_FINAL_SCHEDULED, DRAFT_RENDERING)
+        if not any((draft_state(v.params) or {}).get("status") in waiting for v in videos):
+            return {}
+        if (
+            record.status not in (APPROVED, GENERATED)
+            or record.parent_draft_id
+            or not has_queue(self)
+        ):
+            return {}
+        with tenant_session(tenant_id) as session:
+            return shown_blocks(session, record.id)
 
     def get_drafts(self, *, tenant_id: UUID, draft_ids: Sequence[UUID]) -> dict[UUID, DraftDetail]:
         """Several drafts at once, by id — what a gallery polling N pieces reads, in a
@@ -5683,6 +5782,9 @@ class ContentService:
         self._repo.set_edited_copy(
             tenant_id=tenant_id, variant_id=variant_id, edited_copy=copy.model_dump(mode="json")
         )
+        # m-25406928: a final still in the queue was ordered for the text approved before
+        # (one already asked for is left as it is)
+        self._withdraw_queued_finals(tenant_id, draft, "text_edited", refuse_in_flight=False)
         # An edit is a new revision of the POST: `approved_revision` keeps pointing at the
         # revision that was approved, and an approved draft goes back to review (the
         # `edit` edge), where approving it again pins the new revision.
@@ -5710,6 +5812,7 @@ class ContentService:
             raise UnknownVariant(str(variant_id))
         return CopyPayload.model_validate(variant.edited_copy or variant.copy)
 
+    @keeps_expired_refund
     @transactional_dispatch
     def approve(
         self,
@@ -5725,6 +5828,9 @@ class ContentService:
         copy approved (the operator's edit when there is one) must pass the approval
         guard first — `ApprovalBlocked`, nothing written. `seen`: the images the owner had
         on screen (`text_edit.images_seen`); `ApprovalUnseen` when they are not these."""
+        if has_queue(self):
+            with tenant_session(tenant_id) as session:
+                lock_piece(session, draft_id)  # `_require_draft` locks the piece: finals first
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
         if record.try_key is not None and record.parent_draft_id is None:
             raise TryNotAPiece()
@@ -5745,6 +5851,10 @@ class ContentService:
             return self._approve_clip_children(
                 tenant_id=tenant_id, clip_id=draft_id, variant_id=variant_id, user_id=user_id
             )
+        if has_queue(self):
+            # m-25418467: the finals a new text left with nobody making them, before what
+            # this approval charges and orders is read
+            release_stranded(tenant_id=tenant_id, draft_id=draft_id)
         variant = self._repo.get_variant(tenant_id=tenant_id, variant_id=variant_id)
         if variant is None or variant.draft_id != draft_id:
             raise UnknownVariant(str(variant_id))
@@ -5765,9 +5875,10 @@ class ContentService:
         # CREAR-5 (founder, 2026-10-24): approving orders the finals, and that is when
         # the piece's videos are counted — all or nothing; without enough videos left
         # (`NotEnoughCreations`) nothing is written and the piece waits as it was
-        charge_id = self._charge_videos(tenant_id, record)
+        # (`_to_charge`: at a new revision when the current one's row can no longer pay)
+        approving, charge_id = self._charge_videos(tenant_id, record)
         # m-25112920: the seconds of the Clip's avatar blocks, each once, on its own row
-        blocks = self._charge_clip_blocks(tenant_id, record, charge_id)
+        blocks = self._charge_clip_blocks(tenant_id, record, charge_id, approving)
         try:
             with self._approval_gate(tenant_id, draft_id, seen):
                 self._repo.set_approved(
@@ -5782,9 +5893,7 @@ class ContentService:
             # only what THIS approval charged is undone
             if charge_id is not None and self._creations is not None:
                 self._creations.uncharge_videos(
-                    tenant_id=tenant_id,
-                    draft_id=draft_id,
-                    revision=record.revision,
+                    tenant_id=tenant_id, draft_id=draft_id, revision=approving
                 )
             for block in blocks:
                 if self._creations is not None:
@@ -5917,7 +6026,6 @@ class ContentService:
         self, tenant_id: UUID, parent_id: UUID, variant_id: UUID, user_id: UUID
     ) -> None:
         from qualify_api.creative import part_final as pf
-        from qualify_api.creative.creations import VideoCharge
 
         parent = self._require_draft(tenant_id=tenant_id, draft_id=parent_id)
         kind_of = getattr(self._repo, "brief_kind", None)
@@ -5958,13 +6066,13 @@ class ContentService:
             self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id),
             key=lambda c: c.part_index or 0,
         )
-        # D6/D29: every part's REQUESTED seconds, together, all or nothing — before any
-        # write; a part already charged at its generation (approved earlier) is skipped
+        # D6/D29: every part's REQUESTED seconds, together, all or nothing (a refusal rolls
+        # back the revisions `_to_charge` opened); a part already paid is skipped
         charges: list[VideoCharge] = []
         for child in children:
-            videos, seconds = self._videos_of(tenant_id, child)
-            if videos:
-                charges.append(VideoCharge(child.id, child.revision, videos, seconds))
+            item = self._to_charge(tenant_id, child)
+            if item is not None:
+                charges.append(item)
         charged: list[VideoCharge] = []
         if charges and self._creations is not None:
             self._creations.charge_videos_many(
@@ -6098,6 +6206,8 @@ class ContentService:
         return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
 
     def _generation_revision(self, tenant_id: UUID, record: DraftRecord) -> int:
+        """The revision that made the version the piece shows. `record.revision` runs ahead of
+        it after a text edit, or after a new version that was cancelled or did not come out."""
         if isinstance(self._repo, PostgresContentRepository) and record.active_version_id:
             with tenant_session(tenant_id) as session:
                 revision = session.scalar(
@@ -6135,38 +6245,68 @@ class ContentService:
         brief = repo.get_brief(tenant_id=tenant_id, brief_id=brief_id)
         return brief is not None and brief.media.copied_from is not None
 
+    def _drafted(self, tenant_id: UUID, record: DraftRecord) -> tuple[ImageRecord, ...]:
+        """The videos with a vendor draft of the version `record` shows."""
+        with tenant_session(tenant_id) as session:
+            return tuple(
+                _image_record(row)
+                for row in session.scalars(
+                    select(orm.ImageAsset).where(
+                        orm.ImageAsset.draft_id == record.id,
+                        orm.ImageAsset.version_id == record.active_version_id,
+                        orm.ImageAsset.params.has_key("draft"),
+                    )
+                )
+            )
+
+    def _video_charges(self, tenant_id: UUID, draft_id: UUID) -> dict[int, _VideoRow]:
+        """The piece's charge rows, by revision, as an approval reads them."""
+        with tenant_session(tenant_id) as session:
+            return {
+                row.revision: _VideoRow(
+                    row.status, row.videos, frozenset(row.final_refunded_assets or ())
+                )
+                for row in session.execute(
+                    select(
+                        orm.CreationCharge.revision,
+                        orm.CreationCharge.status,
+                        orm.CreationCharge.videos,
+                        orm.CreationCharge.final_refunded_assets,
+                    ).where(orm.CreationCharge.draft_id == draft_id)
+                )
+            }
+
     def _videos_of(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, int]:
         """(videos, requested seconds) approving this generation charges: its Seedance
         videos (a clip 1, a carousel one per animated slide) and their seconds — (0, 0)
-        for anything else, without a quota, or when already charged."""
+        for anything else, without a quota, or when already paid. A final whose seconds
+        were given back is not paid: approving orders it again, so it is charged again, that
+        video's share only (m-25406928). On a piece still APPROVED (a part whose siblings
+        changed) it is ordered again as «Reintentar» does: free (D9)."""
         if self._creations is None:
             return 0, 0
+        owed = drafted = 0
         if isinstance(self._repo, PostgresContentRepository) and record.active_version_id:
-            with tenant_session(tenant_id) as session:
-                charged = session.scalar(
-                    select(orm.CreationCharge.videos).where(
-                        orm.CreationCharge.draft_id == record.id,
-                        orm.CreationCharge.revision == self._generation_revision(tenant_id, record),
-                    )
-                )
-                if charged:
-                    return 0, 0
-            with tenant_session(tenant_id) as session:
-                videos = tuple(
-                    _image_record(row)
-                    for row in session.scalars(
-                        select(orm.ImageAsset).where(
-                            orm.ImageAsset.draft_id == record.id,
-                            orm.ImageAsset.version_id == record.active_version_id,
-                            orm.ImageAsset.params.has_key("draft"),
-                        )
-                    )
-                )
-            if videos and all(
-                (draft_state(asset.params) or {}).get("status") not in (DRAFT_READY, DRAFT_FAILED)
-                for asset in videos
+            rows = self._video_charges(tenant_id, record.id)
+            generation = self._generation_revision(tenant_id, record)
+            videos = self._drafted(tenant_id, record)
+            if not videos and any(
+                r in rows and rows[r].videos > 0 for r in (generation, record.revision)
             ):
-                # Rendering/finalized saved media does not order another paid final.
+                return 0, 0  # no final to order: paid once, whatever came after
+            for asset in videos:
+                block = draft_state(asset.params) or {}
+                if block.get("status") not in (DRAFT_READY, DRAFT_FAILED):
+                    continue  # its final is on its way or made: never another paid one
+                marked = block.get("charge_revision")
+                by = (marked,) if isinstance(marked, int) else (generation, record.revision)
+                paid = [rows[r] for r in by if r in rows and rows[r].videos > 0]
+                if record.status == APPROVED:
+                    owed += not paid
+                else:
+                    owed += not any(row.pays(asset.id) for row in paid)
+            drafted = len(videos)
+            if drafted and not owed:
                 return 0, 0
         if self._plays_its_copy(tenant_id, record):
             # m-25388360: a part copied from an approved Clip, still as copied — its video
@@ -6179,6 +6319,9 @@ class ContentService:
             price = weight_for(brief)
         except CreationNotOffered:
             return 0, 0
+        if 0 < owed < min(drafted, price.videos):
+            # the others are made or paid: the share a refund of these gives back
+            return owed, refunded_seconds(price.video_seconds, price.videos, owed)
         return price.videos, price.video_seconds
 
     # -- a Clip with AI children, approved on ONE path (m-25129408, ADR 50 §13.4) -------
@@ -6324,8 +6467,8 @@ class ContentService:
         the one the Clip plays (`clip_children_changed`), a child's draft expired
         (`DraftExpired`), or the month cannot pay EVERY child's requested seconds
         (`NotEnoughCreations`, all or nothing). Otherwise, in one transaction: the
-        seconds of every child not charged yet on its own row at its generation's revision
-        (`charged_videos_many`, with the Clip's own videos and avatar blocks), the Clip and
+        seconds of every child not charged yet on its own row (`_to_charge`,
+        `charged_videos_many`, with the Clip's own videos and avatar blocks), the Clip and
         its children approved through the state machine, the Clip's video marked
         `clip_final_pending`, each child's final ordered (the queue's outbox commits with
         it) and the Clip's `clip_final` run opened. Idempotent: the same approval again
@@ -6341,7 +6484,6 @@ class ContentService:
             FINISH_CLIP_FINAL,
             expired_children,
         )
-        from qualify_api.creative.creations import VideoCharge  # noqa: PLC0415
 
         # read again under the lock: a double tap finds what the first one wrote
         record = self._require_draft(tenant_id=tenant_id, draft_id=clip_id)
@@ -6379,19 +6521,19 @@ class ContentService:
         if expired_children(waiting):
             raise DraftExpired()
         # §13.4.2 (D6/D29): every child's REQUESTED seconds not charged yet, on its own
-        # row at the revision of the generation the Clip plays, with the Clip's own videos
-        # and avatar blocks — ONE call, all or nothing, before any write
-        revisions = {
-            child.id: self._generation_revision(tenant_id, child.record) for child in children
-        }
+        # row at the revision its final is ordered at (`_to_charge`), with the Clip's own
+        # videos and avatar blocks — ONE call, all or nothing (a refusal rolls back the
+        # revisions opened for it)
         charges: list[VideoCharge] = []
-        own_videos, own_seconds = self._videos_of(tenant_id, record)
-        if own_videos:
-            charges.append(VideoCharge(record.id, record.revision, own_videos, own_seconds))
+        own = self._to_charge(tenant_id, record)
+        if own is not None:
+            charges.append(own)
         for child in children:
-            videos, seconds = self._videos_of(tenant_id, child.record)
-            if videos:
-                charges.append(VideoCharge(child.id, revisions[child.id], videos, seconds))
+            item = self._to_charge(tenant_id, child.record)
+            if item is not None:
+                charges.append(item)
+        # its own charge may have moved the Clip to a new revision
+        record = self._require_draft(tenant_id=tenant_id, draft_id=clip_id)
         charges.extend(self._clip_avatar_charges(tenant_id, record))
         charged: list[VideoCharge] = []
         if charges and self._creations is not None:
@@ -6468,18 +6610,13 @@ class ContentService:
                             assets,
                             manual=False,
                             schedule_for=clip_id,
-                            charge_revision=revisions[child.id],
                         )
                     elif any(
                         final_retryable(draft_state(a.params), now, approved=True) for a in assets
                     ):
                         # approved earlier and its final failed (its seconds given back,
                         # D9): ordered again the way «Intentar de nuevo» does, never charged
-                        self.retry_final(
-                            tenant_id=tenant_id,
-                            draft_id=child.id,
-                            charge_revision=revisions[child.id],
-                        )
+                        self.retry_final(tenant_id=tenant_id, draft_id=child.id)
             except Exception:
                 if isinstance(self.dispatcher, QueueDispatcher):
                     raise
@@ -6549,11 +6686,7 @@ class ContentService:
                     tenant_id, child.id, "draft_expired", tuple(a.id for a in expired)
                 )
             if any(state == "failed" for _, state in states):
-                self.retry_final(
-                    tenant_id=tenant_id,
-                    draft_id=child.id,
-                    charge_revision=self._generation_revision(tenant_id, child.record),
-                )
+                self.retry_final(tenant_id=tenant_id, draft_id=child.id)
         video = self._clip_video(tenant_id, record)
         if video is not None and failed_block(draft_state(video.params)):
             self._repo.set_video_draft(
@@ -6726,7 +6859,7 @@ class ContentService:
         )
 
     def _charge_clip_blocks(
-        self, tenant_id: UUID, record: DraftRecord, clip_charge: UUID | None
+        self, tenant_id: UUID, record: DraftRecord, clip_charge: UUID | None, clip_revision: int
     ) -> tuple[Any, ...]:
         """Charge the Clip's uncharged avatar blocks with its approval, all or nothing;
         when the month cannot pay them, what the Clip's own approval charged is undone
@@ -6743,25 +6876,58 @@ class ContentService:
         except Exception:
             if clip_charge is not None:
                 self._creations.uncharge_videos(
-                    tenant_id=tenant_id, draft_id=record.id, revision=record.revision
+                    tenant_id=tenant_id, draft_id=record.id, revision=clip_revision
                 )
             raise
         return tuple(charged)
 
-    def _charge_videos(self, tenant_id: UUID, record: DraftRecord) -> UUID | None:
-        """The charge row this approval wrote its videos on, or None (no video, no
-        quota, or already charged by an earlier approval of the same generation)."""
-        videos, seconds = self._videos_of(tenant_id, record)
-        if not videos or self._creations is None:
-            return None
-        return self._creations.charge_videos(
+    def _charge_videos(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, UUID | None]:
+        """(the revision charged, its row) for this approval's videos; no row (None) without
+        a video, without a quota, or when what it shows is paid already. On Postgres the new
+        revision (`_to_charge`) and the charge are one transaction under the piece's lock:
+        without enough seconds neither is written, and a second approval at the same time
+        reads what the first one charged."""
+        if self._creations is None:
+            return record.revision, None
+        if not isinstance(self._repo, PostgresContentRepository):
+            return self._charge_videos_at(tenant_id, record)
+        with tenant_unit_of_work(tenant_id):
+            now = self._require_draft(tenant_id=tenant_id, draft_id=record.id)
+            return self._charge_videos_at(tenant_id, now)
+
+    def _charge_videos_at(self, tenant_id: UUID, record: DraftRecord) -> tuple[int, UUID | None]:
+        item = self._to_charge(tenant_id, record)
+        if item is None or self._creations is None:
+            return record.revision, None
+        return item.revision, self._creations.charge_videos(
             tenant_id=tenant_id,
             brand_id=record.brand_id,
-            draft_id=record.id,
-            revision=record.revision,
-            videos=videos,
-            seconds=seconds,
+            draft_id=item.draft_id,
+            revision=item.revision,
+            videos=item.videos,
+            seconds=item.seconds,
         )
+
+    def _to_charge(self, tenant_id: UUID, record: DraftRecord) -> VideoCharge | None:
+        """What approving `record` charges, and where; None when nothing. The charge and the
+        final it pays go on ONE revision, the piece's current one: the queue, the worker and
+        every refund look for the charge there. When that revision's row can no longer take
+        them (given back with a new version that was cancelled or did not come out, or its
+        final's seconds given back: m-25406928) the piece moves to a new revision, as an
+        edited text does. Writes that revision: only inside the approval's transaction."""
+        videos, seconds = self._videos_of(tenant_id, record)
+        if not videos:
+            return None
+        revision = record.revision
+        if isinstance(self._repo, PostgresContentRepository):
+            if record.active_version_id and not self._drafted(tenant_id, record):
+                # no final is ordered for it: the row of the generation it shows, once
+                revision = self._generation_revision(tenant_id, record)
+            else:
+                row = self._video_charges(tenant_id, record.id).get(revision)
+                if row is not None and (row.status != CHARGED or row.videos > 0):
+                    revision = self._repo.bump_revision(tenant_id=tenant_id, draft_id=record.id)
+        return VideoCharge(record.id, revision, videos, seconds)
 
     def approval_videos(
         self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID | None = None
@@ -6779,7 +6945,13 @@ class ContentService:
 
             with tenant_session(tenant_id) as session:
                 version_row(session, draft_id, version_id)
-            record = replace(record, active_version_id=version_id)
+            # using it is a new revision waiting for approval (`versions.restore`)
+            record = replace(
+                record,
+                active_version_id=version_id,
+                status=GENERATED,
+                revision=record.revision + 1,
+            )
         elif record.status != GENERATED:
             return None
         videos, seconds = self._videos_of(tenant_id, record)
@@ -6794,13 +6966,39 @@ class ContentService:
             seconds += child_seconds
         if not videos:
             return None
-        balance = self._creations.balance(tenant_id=tenant_id, brand_id=record.brand_id)
+        if version_id is not None:
+            balance = self._balance_using_a_version(tenant_id, record)
+        else:
+            balance = self._creations.balance(tenant_id=tenant_id, brand_id=record.brand_id)
         if balance.unlimited:
             return None  # an unlimited plan: approving uses nothing worth announcing
         if balance.video_in_seconds:
             # ADR 44 F1 = (b): what approving uses, in seconds (as `charge_amount`)
             return (seconds or videos * legacy_seconds_per_video()), balance
         return videos, balance
+
+    def _balance_using_a_version(self, tenant_id: UUID, record: DraftRecord) -> CreationsBalance:
+        """The balance `approve_version` charges on: using a saved version first withdraws
+        the finals still in the queue and gives their seconds back (m-25406928)."""
+        assert self._creations is not None
+        giving_back = getattr(self._creations, "balance_giving_back", None)
+        if (
+            record.parent_draft_id is None
+            and isinstance(self._repo, PostgresContentRepository)
+            and callable(giving_back)
+        ):
+            from qualify_api.creative.parts import finals_to_give_back
+
+            with tenant_session(tenant_id) as session:
+                finals = finals_to_give_back(session, record.id)
+            if finals:
+                return giving_back(
+                    tenant_id=tenant_id,
+                    brand_id=record.brand_id,
+                    draft_id=record.id,
+                    finals=finals,
+                )
+        return self._creations.balance(tenant_id=tenant_id, brand_id=record.brand_id)
 
     def parts_approval_videos(
         self, *, tenant_id: UUID, parent_id: UUID
@@ -6896,14 +7094,10 @@ class ContentService:
         *,
         manual: bool = True,
         schedule_for: UUID | None = None,
-        charge_revision: int | None = None,
     ) -> None:
         """`schedule_for` (VE-10b): the piece whose publications set the night lane — a
         part's finals follow its video by parts' calendar, not their own (a part is
-        never on the calendar). `charge_revision` (m-25129408): the revision whose charge
-        row paid these finals when it is not the draft's current one (a Clip's child is
-        charged at the revision of the generation the Clip plays), so a failed final gives
-        its seconds back there."""
+        never on the calendar)."""
         if not assets:
             return
         from qualify_api.creative.final_review import configured_night_hours, schedule_final
@@ -6948,13 +7142,18 @@ class ContentService:
                     "final_batch_not_before": policy.not_before.isoformat(),
                     "attempt": uuid4().hex,
                     "claim": None,
+                    # an approval pays at the current revision; ordering it again
+                    # («Reintentar») is still paid by the row that paid it before
                     "charge_revision": (
-                        charge_revision
-                        if charge_revision is not None
+                        source["charge_revision"]
+                        if manual and isinstance(source.get("charge_revision"), int)
                         else None
                         if ordered_by is None
                         else ordered_by.revision
                     ),
+                    # a cancelled final ordered again is not cancelled any more: if this
+                    # one fails, «Reintentar» works (m-25406928)
+                    "failure_reason": None,
                 },
             )
         if self.dispatcher is None:
@@ -7001,10 +7200,9 @@ class ContentService:
         confirm_final(tenant_id=tenant_id, draft_id=draft_id, user_id=user_id, expected=expected)
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
 
+    @keeps_expired_refund
     @transactional_dispatch
-    def retry_final(
-        self, *, tenant_id: UUID, draft_id: UUID, charge_revision: int | None = None
-    ) -> DraftDetail:
+    def retry_final(self, *, tenant_id: UUID, draft_id: UUID) -> DraftDetail:
         """Order again the finals that failed (or were left half-made by a dead process:
         `rendering` past `FINAL_STALE_SECONDS` since their own work started, or never
         ordered because ordering failed after the approval was saved) of an
@@ -7012,6 +7210,15 @@ class ContentService:
         final can no longer be made: the operator regenerates) and the others are
         ordered; `DraftExpired` only when none of them can be. A final still
         legitimately rendering is never ordered twice."""
+        from qualify_api.creative.parts import lock_finals  # noqa: PLC0415
+
+        # no queue: no jobs to lock, and no unit of work that would hold the lock
+        if getattr(self.dispatcher, "supports_deferred_final", False):
+            with tenant_session(tenant_id) as session:
+                if has_queue(self):
+                    lock_piece(session, draft_id)  # as `release_stranded`, in one order
+                else:
+                    lock_finals(session, draft_id)  # before anything of the piece
         record = self._require_draft(tenant_id=tenant_id, draft_id=draft_id)
         kind_of = getattr(self._repo, "brief_kind", None)
         if (
@@ -7028,6 +7235,8 @@ class ContentService:
             return self._retry_clip_final(tenant_id=tenant_id, record=record, children=children)
         if record.status != APPROVED:
             raise InvalidTransition(f"draft {draft_id} is {record.status}, not approved")
+        if has_queue(self):
+            release_stranded(tenant_id=tenant_id, draft_id=draft_id)  # m-25418467
         now = time.time()
         all_assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
         if any(
@@ -7076,9 +7285,9 @@ class ContentService:
                 )
                 if outcome == "initial":
                     initial.append(asset)
-            self._order_finals(tenant_id, draft_id, tuple(initial), charge_revision=charge_revision)
+            self._order_finals(tenant_id, draft_id, tuple(initial))
         else:
-            self._order_finals(tenant_id, draft_id, live, charge_revision=charge_revision)
+            self._order_finals(tenant_id, draft_id, live)
         return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
 
     def run_finalize(self, *, tenant_id: UUID, draft_id: UUID) -> None:
@@ -7515,6 +7724,20 @@ class ContentService:
         ):
             raise OwnMediaLocked(draft_id)
 
+    def _withdraw_queued_finals(
+        self, tenant_id: UUID, record: DraftRecord, reason: str, *, refuse_in_flight: bool
+    ) -> None:
+        """`parts.withdraw_queued_finals` for a piece of its own; its fence
+        (`fenced_copy_edit`, `fenced_regeneration`) holds the locks already."""
+        if record.parent_draft_id is not None:
+            return  # a part: `part_changing` retired its final
+        if not isinstance(self._repo, PostgresContentRepository):
+            return
+        from qualify_api.creative.parts import withdraw_queued_finals
+
+        with tenant_session(tenant_id) as session:
+            withdraw_queued_finals(session, record.id, reason, refuse_in_flight=refuse_in_flight)
+
     @fenced_regeneration
     @transactional_dispatch
     def reject(
@@ -7572,6 +7795,14 @@ class ContentService:
             # through here too, with its new brief) is one more local build today —
             # refused before the revision, the charge or the job
             self._check_local_cap(tenant_id=tenant_id, brief_id=record.brief_id)
+            # m-25406928: a final still in the queue belongs to the version left behind; one
+            # being made now refuses the change, as for a part (`PartChangeRefused`)
+            self._withdraw_queued_finals(
+                tenant_id, record, "another_version", refuse_in_flight=True
+            )
+        elif has_queue(self):
+            # m-25418467: one the vendor was already asked for is paid; the discard goes on
+            self._withdraw_queued_finals(tenant_id, record, "discarded", refuse_in_flight=False)
         version = getattr(self._media, "new_generation_pipeline_version", PIPELINE_VERSION)
         stamped_revision = bool(regenerate and version == BRAND_APPLIED_PIPELINE_VERSION)
         if stamped_revision:
