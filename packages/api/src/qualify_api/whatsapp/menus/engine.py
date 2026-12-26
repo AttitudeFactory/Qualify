@@ -2048,6 +2048,17 @@ def _assisted(
     return RenderResult([answer], replace(state, attempts=0))
 
 
+def _typed_quantity(
+    definition: MenuDefinition, state: ThreadMenuState, inbound: Inbound
+) -> int | None:
+    """«How many» of the product just added, when that is what the typed text is."""
+    if inbound.kind != "text" or state.node_id not in _after_pick_nodes(definition):
+        return None
+    if not isinstance(state.context.get(CTX_LAST_ADDED), str):
+        return None
+    return quantity(inbound.value)
+
+
 def _set_quantity(
     definition: MenuDefinition,
     state: ThreadMenuState,
@@ -2056,12 +2067,10 @@ def _set_quantity(
 ) -> RenderResult | None:
     """m-25192038: a number typed right after a product was added («2») is how many of
     it, confirmed back on top of the same step. Bounded to `MAX_LINE_QTY`."""
-    if inbound.kind != "text" or state.node_id not in _after_pick_nodes(definition):
+    qty = _typed_quantity(definition, state, inbound)
+    if qty is None:
         return None
-    product_id = state.context.get(CTX_LAST_ADDED)
-    qty = quantity(inbound.value)
-    if qty is None or not isinstance(product_id, str):
-        return None
+    product_id = state.context[CTX_LAST_ADDED]
     context = copy.deepcopy(state.context)
     in_range = 1 <= qty <= MAX_LINE_QTY
     if in_range:
@@ -2075,7 +2084,11 @@ def _set_quantity(
         None,
     )
     if line is None:
-        return None
+        # Withdrawn: not None, or «3» would be read as the third button («Cancelar»).
+        summary = _summary_node_id(definition)
+        if summary is None:
+            return None
+        return render_node(definition, summary, replace(state, context=context), catalog)
     if not in_range:
         said = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
     else:
@@ -2142,8 +2155,14 @@ def _take_note(
     context = copy.deepcopy(state.context)
     previous = context.get(CTX_ORDER_NOTE)
     joined = f"{previous}; {note}" if isinstance(previous, str) and previous else note
-    context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
     _reopen(context, catalog)
+    if context.get(CTX_ORDER):
+        context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
+    else:  # nothing left to note: it must not join the next order
+        context.pop(CTX_ORDER_NOTE, None)
+        summary = _summary_node_id(definition)
+        if summary is not None:
+            return render_node(definition, summary, replace(state, context=context), catalog)
     assert state.node_id is not None
     said = NOTE_TAKEN.format(note=note)
     label = _add_more_label(definition, state.node_id)
@@ -2347,6 +2366,8 @@ def _confirming(definition: MenuDefinition, state: ThreadMenuState, inbound: Inb
     presses it: what the customer saw and confirmed is what is recorded and charged."""
     if state.context.get(CTX_ORDER_CONFIRMED):
         return True
+    if _typed_quantity(definition, state, inbound) is not None:
+        return False  # «1» is how many, not the first button
     node = definition.nodes.get(state.node_id) if state.node_id else None
     if not isinstance(node, OrderSummaryNode):
         return False

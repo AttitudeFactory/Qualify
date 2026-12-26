@@ -20,6 +20,7 @@ from qualify_api.whatsapp.menus.engine import (
     CTX_ORDER,
     CTX_ORDER_CONFIRMED,
     CTX_ORDER_EXPIRED,
+    CTX_ORDER_NOTE,
     CTX_ORDER_NOTICE,
     CTX_ORDER_TOUCHED_AT,
     ORDER_EXPIRED_NOTICE,
@@ -403,6 +404,36 @@ def test_the_form_over_a_repriced_confirmed_cart_is_not_the_customers_change() -
 def test_a_reopened_cart_keeps_stored_prices_without_a_live_catalog() -> None:
     result = _reopened("resumen", Inbound.text("sin cebolla"), (SHAWARMA, CHEAPER), live=False)
     assert result.state.context[CTX_ORDER] == PROD_ORDER
+
+
+@pytest.mark.parametrize("number", ["1", "2", "3"])
+@pytest.mark.parametrize("confirmed", [True, False])
+@pytest.mark.parametrize(
+    ("definition", "node"), [(_summary_after_pick(), "resumen"), (BIANKI_DEMO_MENU, "agregado")]
+)
+def test_a_number_for_a_withdrawn_product_shows_the_summary(
+    definition: MenuDefinition, node: str, confirmed: bool, number: str
+) -> None:
+    ctx = {"last_added": "p-combo", **({CTX_ORDER_CONFIRMED: True} if confirmed else {})}
+    result = step(definition, _at(node, PROD_ORDER, **ctx), Inbound.text(number),
+                  catalog=(SHAWARMA,), live_catalog=True)  # fmt: skip
+    assert "Quitamos de tu pedido «Combo Pollo»" in _body(result.actions)
+    assert result.state.context[CTX_ORDER] == PROD_ORDER[:1]
+    assert CTX_ORDER_CONFIRMED not in result.state.context
+
+
+def test_a_typed_one_after_a_pick_is_not_the_confirmar_button() -> None:
+    state = _at("resumen", PROD_ORDER, last_added="p-shawarma")
+    result = step(_summary_after_pick(), state, Inbound.text("1"),
+                  catalog=(SHAWARMA, CHEAPER), live_catalog=True)  # fmt: skip
+    assert "2 x Combo Pollo — COP 50.000" in _body(result.actions)
+    assert CTX_ORDER_CONFIRMED not in result.state.context
+
+
+def test_a_note_on_a_cart_that_emptied_is_not_kept() -> None:
+    result = _reopened("resumen", Inbound.text("sin cebolla"), ())
+    assert "Anoté" not in _body(result.actions)
+    assert CTX_ORDER_NOTE not in result.state.context
 
 
 def test_plural_notices() -> None:
