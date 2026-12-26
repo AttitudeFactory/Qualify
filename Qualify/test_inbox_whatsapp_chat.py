@@ -18,6 +18,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+import reflex as rx
 from qualify_api.whatsapp.chats import ThreadNotFound
 
 from . import whatsapp_chats_state as state_module
@@ -588,9 +589,9 @@ async def test_leaving_por_responder_forgets_the_saved_scroll(
     from .inbox_list_state import InboxListState
 
     inbox = InboxListState()
-    inbox._scroll = [640, 0]
+    inbox._scroll, inbox._opening = [640, 0], THREAD
     await _leave(monkeypatch, WhatsAppChatsState(), inbox=inbox)
-    assert inbox._scroll == []
+    assert inbox._scroll == [] and inbox._opening == ""
 
 
 # --- leaving the page with a chat open hides it (m-25408095) ------------------------------
@@ -713,12 +714,36 @@ async def test_the_entry_hides_a_chat_its_address_does_not_ask_for(
     assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
 
 
+async def test_a_new_entry_drops_the_tap_still_being_checked(numbers: list[UUID]) -> None:
+    """It would open (and push its address) over another tab; a deep link's own address
+    still opens, since it is asked for after the entry."""
+    state = WhatsAppChatsState()
+    _at(state, "tab=mensajes")
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD, True)  # type: ignore[attr-defined]
+    state.follow_address({"tab": "comentarios"})
+    assert await _drain(WhatsAppChatsState.open_pending.fn(state)) == []  # type: ignore[attr-defined]
+    assert state.open_thread_id == ""
+    assert not state._replace_url and not state._pending_writes
+    _at(state, f"tab=mensajes&cuenta={MINE}&chat={THREAD}")
+    state.follow_address(state.router.url.query_parameters)
+    await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
+    await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+    assert state.open_thread_id == THREAD
+
+
 def test_a_hidden_chat_marks_no_row_counts_no_suggestion_and_says_nothing() -> None:
     from .conversations_page import _conversation_pane, messages_assist_count
-    from .inbox_list_page import inbox_list_pane
+    from .inbox_list_page import _row
+    from .inbox_list_state import InboxListState
 
-    rows = str(inbox_list_pane())
-    assert "has_open_thread" in rows
+    row = str(rx.foreach(InboxListState.rows, _row))
+    for state in ("conversations_state", "whats_app_chats_state"):
+        # the row is marked only for a chat on screen
+        marked = (
+            rf"{state}\w*\.has_open_thread_rx_state_\)\), \(\) => \(\(row_rx_state_"
+            rf"[^=]*=== \w*{state}\w*\.open_thread_id"
+        )
+        assert re.search(marked, row)
     assert "has_open_thread" in str(messages_assist_count())
     pane = str(_conversation_pane())
     for state in ("conversations_state", "whats_app_chats_state"):

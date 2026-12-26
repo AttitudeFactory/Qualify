@@ -431,6 +431,8 @@ class ConversationsState(rx.State):
     #: other channel was open beside the list), as one Instagram chat replaces another.
     _replace_url: bool = False
     _pending_open: str = ""
+    #: m-25408095: the account of a row tapped before the accounts were read.
+    _pending_connection: str = ""
     #: The chat opened by id (not in this account's newest), kept while it is open.
     _pinned_thread: str = ""
 
@@ -842,6 +844,8 @@ class ConversationsState(rx.State):
         response, and the one it asks for is back on it."""
         self._entry_params = {key: str(value) for key, value in params.items()}
         self._acted = False
+        self._pending_connection = self._pending_open = ""  # a tap still being read
+        self._replace_url = False
         asked = thread_param(params, self.selected_connection_id)
         self._away = self.open_thread_id != "" and asked != self.open_thread_id
 
@@ -850,7 +854,7 @@ class ConversationsState(rx.State):
         dropped, so it never opens (or writes its address) over another page."""
         self._away = self.open_thread_id != ""
         self._acted = True
-        self._pending_open = ""
+        self._pending_connection = self._pending_open = ""
         self._replace_url = False
 
     def _asked_account(self, params: Mapping[str, object]) -> str:
@@ -871,6 +875,7 @@ class ConversationsState(rx.State):
                 self.accounts_loading = False
                 self.accounts_loaded = True
                 self.load_error = _NO_SESSION
+                self._pending_connection = self._pending_open = ""
             return
         gw = gateway()
         try:
@@ -884,6 +889,7 @@ class ConversationsState(rx.State):
                 self.accounts_loading = False
                 self.accounts_loaded = True
                 self.load_error = _ACCOUNTS_FAILED
+                self._pending_connection = self._pending_open = ""
             return
         async with self:
             self._zone_name = zone_name
@@ -898,6 +904,11 @@ class ConversationsState(rx.State):
                 params = self.router.url.query_parameters
             # Once the owner has tapped, the account is theirs, not the address's.
             requested = "" if self._acted else self._asked_account(params)
+            tapped, self._pending_connection = self._pending_connection, ""
+            if tapped in ids:
+                requested = tapped
+            elif tapped:  # not an account of this business: nothing opens
+                self._pending_open, self._replace_url = "", False
             if requested and requested != self.selected_connection_id:
                 self.selected_connection_id = requested
                 self._reset_list()
@@ -908,7 +919,10 @@ class ConversationsState(rx.State):
         if selected:
             failed = await self._read_access(silent=False)
             await self._read_list(silent=False)
-            yield ConversationsState.restore_address
+            if tapped in ids:
+                yield ConversationsState.open_pending
+            else:
+                yield ConversationsState.restore_address
             if failed:
                 yield rx.toast.warning(_SYNC_FAILED_TOAST, duration=_TOAST_MS)
 
@@ -1096,7 +1110,11 @@ class ConversationsState(rx.State):
         if not isinstance(connection_id, str) or not isinstance(thread_id, str):
             return None
         if connection_id not in {a.connection_id for a in self.accounts}:
+            if not self.accounts_loaded:  # first visit: `load_accounts` finishes the tap
+                self._acted, self._replace_url = True, replace is True
+                self._pending_connection, self._pending_open = connection_id, thread_id
             return None
+        self._pending_connection = ""
         self._acted = True
         self._replace_url = replace is True
         if connection_id != self.selected_connection_id:
@@ -1237,7 +1255,7 @@ class ConversationsState(rx.State):
         is dropped too, so it never opens behind the WhatsApp one."""
         self._acted = True
         self._replace_url = False
-        self._pending_open = ""
+        self._pending_connection = self._pending_open = ""
         if not self.open_thread_id:
             return None
         was_recording = self.recording

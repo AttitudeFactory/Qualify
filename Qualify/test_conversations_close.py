@@ -563,3 +563,98 @@ async def test_the_entry_hides_a_chat_its_address_does_not_ask_for(
     assert not state.has_open_thread and state.open_thread_id == str(thread)
     await _enter(state, f"tab=mensajes&cuenta={CONNECTION}&chat={thread}")
     assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
+
+
+@pytest.mark.parametrize("new_entry", ["tab=comentarios", "tab=mensajes"])
+async def test_a_new_entry_drops_the_tap_still_being_read(
+    world: World, monkeypatch: pytest.MonkeyPatch, new_entry: str
+) -> None:
+    """It would open (and push its address) over another tab."""
+    state, _ = await _listed_state(world)
+    _page(monkeypatch, state)
+    ConversationsState.open_from_inbox.fn(state, str(CONNECTION), str(uuid4()), True)  # type: ignore[attr-defined]
+    await _enter(state, new_entry)
+    assert ConversationsState.open_pending.fn(state) is None  # type: ignore[attr-defined]
+    assert await _drain(ConversationsState.open_by_id.fn(state)) == []  # type: ignore[attr-defined]
+    assert not state._replace_url
+
+
+# --- a tap before the accounts are read (m-25408095) ----------------------------------------
+
+
+def _reads_accounts(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    accounts = [_account(CONNECTION), _account(OTHER_CONNECTION, label="@otra")]
+    monkeypatch.setattr(world.gateway, "accounts", lambda tenant_id: accounts)
+    monkeypatch.setattr(world.gateway, "timezone", lambda tenant_id: "America/Bogota")
+
+
+async def _finish_entry(state: ConversationsState) -> None:
+    """The entry's real `load_accounts`, and the event it chains to open a tapped chat."""
+    events = await _drain(ConversationsState.load_accounts.fn(state))  # type: ignore[attr-defined]
+    if ConversationsState.open_pending in events:
+        ConversationsState.open_pending.fn(state)  # type: ignore[attr-defined]
+
+
+async def test_a_tap_before_the_accounts_are_read_opens_its_chat(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = str(world.inbound(connection_id=OTHER_CONNECTION, counterpart="igsid-bob"))
+    _reads_accounts(world, monkeypatch)
+    state = ConversationsState()
+    _page(monkeypatch, state)
+    await _enter(state, "tab=mensajes")
+    ConversationsState.open_from_inbox.fn(state, str(OTHER_CONNECTION), thread)  # type: ignore[attr-defined]
+    await _finish_entry(state)
+    assert state.selected_connection_id == str(OTHER_CONNECTION)
+    assert state.open_thread_id == thread and state.has_open_thread
+
+
+async def test_a_tap_before_the_accounts_are_read_never_trusts_the_wire(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _reads_accounts(world, monkeypatch)
+    state = ConversationsState()
+    ConversationsState.open_from_inbox.fn(state, str(uuid4()), str(uuid4()), True)  # type: ignore[attr-defined]
+    await _finish_entry(state)
+    assert state.open_thread_id == "" and state._pending_open == ""
+    assert not state._replace_url and state.selected_connection_id == str(CONNECTION)
+
+
+@pytest.mark.parametrize("dropped_by", ["failed_read", "leaving", "entry", "whatsapp_tap"])
+async def test_a_tap_before_the_accounts_are_read_can_be_dropped(
+    world: World, monkeypatch: pytest.MonkeyPatch, dropped_by: str
+) -> None:
+    thread = str(world.inbound())
+    _reads_accounts(world, monkeypatch)
+    state = ConversationsState()
+    _page(monkeypatch, state)
+    ConversationsState.open_from_inbox.fn(state, str(CONNECTION), thread)  # type: ignore[attr-defined]
+    if dropped_by == "failed_read":
+
+        def broken(tenant_id: UUID) -> str:
+            raise OperationalError("select", {}, Exception("down"))
+
+        monkeypatch.setattr(world.gateway, "timezone", broken)
+        await _finish_entry(state)
+        _reads_accounts(world, monkeypatch)
+    elif dropped_by == "leaving":
+        await _leave()
+    elif dropped_by == "entry":
+        await _enter(state, "tab=mensajes")
+    else:
+        ConversationsState.leave_for_other_chat.fn(state)  # type: ignore[attr-defined]
+    await _finish_entry(state)  # «Reintentar», or the next entry's read
+    assert state.open_thread_id == "" and state._pending_open == ""
+
+
+async def test_the_entrys_account_never_replaces_the_one_just_tapped(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    thread = str(world.inbound(connection_id=OTHER_CONNECTION, counterpart="igsid-bob"))
+    _reads_accounts(world, monkeypatch)
+    state, _ = await _listed_state(world)
+    _page(monkeypatch, state)
+    await _enter(state, f"tab=mensajes&cuenta={CONNECTION}")
+    ConversationsState.open_from_inbox.fn(state, str(OTHER_CONNECTION), thread)  # type: ignore[attr-defined]
+    await _finish_entry(state)
+    assert state.selected_connection_id == str(OTHER_CONNECTION)

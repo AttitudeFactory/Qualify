@@ -1014,6 +1014,8 @@ class WhatsAppChatsState(rx.State):
         """An entry of `/responder` (a tab change and the menu included, which unmount
         nothing): a chat its address does not ask for leaves the screen in that same
         response, and the one it asks for is back on it (m-25408095)."""
+        self._pending_connection = self._pending_thread = ""  # a tap still being checked
+        self._pending_writes = self._replace_url = False
         asked = (uuid_param(params, "cuenta"), uuid_param(params, "chat"))
         self._away = self.open_thread_id != "" and asked != (
             self._connection_id,
