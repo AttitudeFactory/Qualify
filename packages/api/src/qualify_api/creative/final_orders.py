@@ -43,6 +43,7 @@ from qualify_api.creative.draft_mode import (
     FINAL_STALE_TEXT,
     draft_expired,
     draft_state,
+    final_retryable,
     kept_raw_final,
 )
 from qualify_api.creative.fsm import APPROVED, GENERATED
@@ -323,9 +324,51 @@ def has_queue(service: Any) -> bool:
     )
 
 
+def _release_expired(repository: Any, *, tenant_id: UUID, draft_id: UUID) -> None:
+    """The finals ordered at the piece's own revision, its parts' and its AI scenes' too,
+    whose preview is too old to order them again: `failed` with their seconds back. Of an
+    APPROVED piece only: before that nothing was charged for them. A final the vendor has,
+    or may have, or whose paid file is kept, is left as it is."""
+    with tenant_unit_of_work(tenant_id), tenant_session(tenant_id) as session:
+        draft = lock_piece(session, draft_id)
+        if draft is None or draft.status != APPROVED:
+            return
+        children = session.scalars(
+            select(orm.ContentDraft.id)
+            .where(
+                orm.ContentDraft.parent_draft_id == draft_id,
+                orm.ContentDraft.part_removed_at.is_(None),
+                orm.ContentDraft.status == APPROVED,
+            )
+            .order_by(orm.ContentDraft.part_index, orm.ContentDraft.id)
+        ).all()
+        for piece_id in (draft_id, *children):
+            piece = draft if piece_id == draft_id else lock_piece(session, piece_id)
+            if piece is None or piece.status != APPROVED:
+                continue
+            for asset in repository.draft_videos_for(tenant_id=tenant_id, draft_id=piece_id):
+                block = draft_state(asset.params) or {}
+                if not (final_retryable(block, approved=True) and draft_expired(block)):
+                    continue
+                order = last_order(
+                    session, draft_id=piece_id, asset_id=asset.id, position=asset.position
+                )
+                if order is not None and block.get("status") != DRAFT_FAILED:
+                    if piece.parent_draft_id is None and order.revision < piece.revision:
+                        continue  # `release_stranded` decided it
+                    if order.doubt or order.kept or order.job["status"] in ("claimed", "submitted"):
+                        continue
+                repository.set_video_draft(
+                    tenant_id=tenant_id,
+                    asset_id=asset.id,
+                    changes={"status": DRAFT_FAILED, "error": DRAFT_EXPIRED_TEXT},
+                )
+
+
 def keeps_expired_refund(method: Callable[..., Any]) -> Callable[..., Any]:
     """Outside `transactional_dispatch`, whose rollback on `DraftExpired` would also undo
-    the seconds given back: they are given back again on their own."""
+    the seconds given back: they are given back again on their own, whichever revision
+    ordered them (`release_stranded` for an earlier one, `_release_expired` for the rest)."""
 
     @wraps(method)
     def call(self: Any, *args: Any, **kwargs: Any) -> Any:
@@ -337,6 +380,9 @@ def keeps_expired_refund(method: Callable[..., Any]) -> Callable[..., Any]:
             if has_queue(self):
                 release_stranded(
                     tenant_id=kwargs["tenant_id"], draft_id=kwargs["draft_id"], expired_only=True
+                )
+                _release_expired(
+                    self.repository, tenant_id=kwargs["tenant_id"], draft_id=kwargs["draft_id"]
                 )
             raise
 

@@ -48,6 +48,24 @@ duplican y cuadruplican cada cupo (D15):
 | **Videos** | 4 | Cada video generado con Seedance (clip, avatar de Seedance, cada diapositiva animada de un carrusel), de 5 o 10 s | **Al aprobar**, que es cuando se encarga el video final en alta calidad |
 | **Vistas previas** | 20 | Cada versión en calidad baja de un video, para decidir antes de aprobar | Al crear; no se devuelve salvo que el proveedor no haya entregado nada, o que un Clip termine fallido (con los límites de D7) |
 
+**La devolución va junto con el fallo.** Marcar fallida una creación (o el video final) y devolver
+lo que costó se guardan juntos o no se guardan. Así nunca queda algo fallido y cobrado, aunque el
+proceso se caiga a la mitad, y nunca se devuelve dos veces. Si la devolución no se puede guardar,
+lo demás sí queda escrito (el gasto, la versión, los textos y archivos, y el motivo del fallo) y
+la pieza sigue «en proceso» y cobrada hasta que ambas cosas se puedan guardar, sin volver a pagar
+nada al proveedor:
+
+- **Una creación:** la resuelve la siguiente pasada del worker, o la limpieza de creaciones
+  detenidas, con su motivo real. En la limpieza cada creación va aparte: una que no se puede
+  devolver no detiene a las demás del negocio.
+- **Un video final:** lo resuelve la siguiente pasada del worker, también si el texto cambió
+  después. Si antes el dueño pide otra versión o vuelve a una guardada, la devolución se hace junto
+  con ese cambio. La limpieza no toca los videos finales.
+
+No hay tope de intentos ni espera entre ellos: mientras la devolución falle, el worker lo intenta en
+cada pasada. En el código: `creative/undelivered.py` y `_settle_failed_final`
+(`creative/service.py`).
+
 **Por qué así, en tres frases.**
 
 1. La imagen, que es casi todo lo que se crea hoy, cuesta **USD 0,063 (p50) y 0,068 (p95)**

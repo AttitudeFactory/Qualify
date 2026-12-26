@@ -788,10 +788,13 @@ def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:
             return method(self, *args, **kwargs)
         with tenant_unit_of_work(run.tenant_id) as session:
             PipelineStore().fence(session, run)
+            # NO KEY for a failure, as `finish_generation` locks it: a failed Clip locks its
+            # children next, and a settling child must still be able to reference its Clip
+            lock = "FOR NO KEY UPDATE" if kwargs.get("new_status") == "failed" else "FOR UPDATE"
             draft = (
                 session.execute(
-                    text("""
-                SELECT revision,status FROM content_drafts WHERE id=:d FOR UPDATE
+                    text(f"""
+                SELECT revision,status FROM content_drafts WHERE id=:d {lock}
             """),
                     {"d": run.draft_id},
                 )

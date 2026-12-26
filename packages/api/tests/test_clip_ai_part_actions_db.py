@@ -19,10 +19,12 @@ from sqlalchemy import text
 from qualify_api.creative import clip_ai_part_actions as act
 from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_avatar as ca
+from qualify_api.creative import creations, parts
 from qualify_api.creative import models as orm
-from qualify_api.creative import parts
+from qualify_api.creative.dispatch import reap_stale_drafts
 from qualify_api.creative.media import MediaWrite
 from qualify_api.creative.part_extend import EXTEND_SWITCH
+from qualify_api.creative.queue_dispatch import CheckpointError
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, RECENT_OPENINGS, _openings
 from qualify_api.creative.video_pipeline.ai_parts import CLIP_AI_PARTS_SWITCH
 
@@ -34,6 +36,7 @@ from .test_clip_ai_parts import (
 from .test_clip_ai_parts_db import _clip, _count, _create
 from .test_clip_ai_parts_db import _world as _parts_world
 from .test_clip_keeps_text import _Producer
+from .test_clip_mixed_db import _make_stale
 
 pytestmark = pytest.mark.db
 
@@ -303,7 +306,9 @@ def test_set_part_trim_writes_only_the_trim_in_the_asset_and_never_across_busine
     assert _asset_of(tenant, part)[1] == after
 
 
+@pytest.mark.parametrize("settled_by", ["its run", "the next pass", "the reaper", "a new run"])
 def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
+    settled_by: str,
     monkeypatch: pytest.MonkeyPatch,
     assemble_at_the_sources_size: None,
     assembly_files: None,
@@ -361,7 +366,29 @@ def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
     producer.fails = True
     world["actions"].trim_part(**trim)
     assert _asset_of(tenant, part)[1]["part"]["trim_end_s"] == 2.0
-    failed = run()
+    if settled_by == "a new run":  # the connection broke: nothing was saved, nor said done
+        real = creations.refund_in_session
+
+        def lose(session: Any, *args: Any, **kwargs: Any) -> int:
+            session.connection().connection.driver_connection.close()
+            return real(session, *args, **kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(creations, "refund_in_session", lose)
+            with pytest.raises(CheckpointError):
+                run()
+        assert repo.get_draft(tenant_id=tenant, draft_id=made.clip_id).status == "drafting"
+    elif settled_by != "its run":  # its refund broke: settled, and the trim undone, later
+        with monkeypatch.context() as patch:
+            patch.setattr(creations, "refund_in_session", lambda *_a, **_k: 1 / 0)
+            assert run().status == "drafting"
+        assert _asset_of(tenant, part)[1]["part"]["trim_end_s"] == 2.0
+    if settled_by == "the reaper":
+        _make_stale(tenant, made.clip_id)
+        assert reap_stale_drafts(tenant_id=tenant) == 1
+        failed = repo.get_draft(tenant_id=tenant, draft_id=made.clip_id)
+    else:
+        failed = run()
     assert (failed.status, failed.brief_id) == ("generated", shown)
     assert failed.failure_detail.startswith(KEPT_PREVIOUS_PREFIX)
     assert failed.failure_detail.endswith("Para intentarlo otra vez, vuelve a hacer el cambio.")
