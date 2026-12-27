@@ -47,7 +47,15 @@ from .followups_vm import (
     UndeliveredVM,
 )
 from .inbox_vm import UNSURE_INTENT_NOTE
-from .ui import callout, card, empty_state, loading_spinner, skeleton_rows, tone_badge
+from .ui import (
+    button_link,
+    callout,
+    card,
+    empty_state,
+    loading_spinner,
+    skeleton_rows,
+    tone_badge,
+)
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
 from .ui.steps import step_progress
@@ -289,14 +297,12 @@ def _forward(c: FollowupCardVM, step: int, blank: rx.Var | bool = False) -> rx.C
 
 def _to_comments() -> rx.Component:
     """Step 1 when nobody can be written to: a way out instead of two dead steps."""
-    return rx.link(
-        rx.button(
-            rx.icon("arrow-left", size=T.ICON_SM),
-            "Volver a comentarios",
-            variant="soft",
-            size="2",
-            **_TAP,
-        ),
+    return button_link(
+        rx.icon("arrow-left", size=T.ICON_SM),
+        "Volver a comentarios",
+        variant="soft",
+        size="2",
+        **_TAP,
         href=COMMENTS_HREF,
     )
 
@@ -602,8 +608,11 @@ def _back_while_sending() -> rx.Component:
     """UX review (m-24849131, N3): while it goes out only «Siguiente» is held back —
     the way out stays, and the result still reaches the list through `undelivered`."""
     return _row(
-        rx.link(
-            rx.button("Volver a comentarios", variant="soft", size="2", **_TAP),
+        button_link(
+            "Volver a comentarios",
+            variant="soft",
+            size="2",
+            **_TAP,
             href=COMMENTS_HREF,
         ),
     )
@@ -622,13 +631,11 @@ def _done_actions() -> rx.Component:
             ),
             rx.fragment(),
         ),
-        rx.link(
-            rx.button(
-                "Volver a comentarios",
-                variant=rx.cond(F.followups_count > 0, "soft", "solid"),
-                size="2",
-                **_TAP,
-            ),
+        button_link(
+            "Volver a comentarios",
+            variant=rx.cond(F.followups_count > 0, "soft", "solid"),
+            size="2",
+            **_TAP,
             href=COMMENTS_HREF,
         ),
     )
@@ -711,8 +718,10 @@ def _list_or_empty() -> rx.Component:
                 "Nadie más está esperando para comprar",
                 "Cuando alguien pregunte por precios o pedidos en tus comentarios, "
                 "aparecerá aquí con un mensaje listo para que lo revises y lo envíes.",
-                action=rx.link(
-                    rx.button("Ver comentarios", size="3", min_height="44px"),
+                action=button_link(
+                    "Ver comentarios",
+                    size="3",
+                    min_height="44px",
                     href=COMMENTS_HREF,
                 ),
             ),

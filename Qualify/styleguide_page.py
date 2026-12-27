@@ -904,7 +904,7 @@ def _motion_demo() -> rx.Component:
                         )
                     ),
                     rx.hstack(
-                        rx.box(rx.icon("flame", size=14), class_name="q-temp q-temp--hot"),
+                        rx.box(rx.icon("flame", size=T.ICON_SM), class_name="q-temp q-temp--hot"),
                         rx.text(
                             "q-pulse — late unas veces y se queda quieto",
                             size="1",
@@ -1026,12 +1026,12 @@ def _buttons() -> rx.Component:
         rx.vstack(
             rx.text("Botones — un solo solid por pantalla", size="2", weight="medium"),
             rx.hstack(
-                rx.button(rx.icon("plus", size=16), "Acción principal", size="2"),
+                rx.button(rx.icon("plus", size=T.ICON_MD), "Acción principal", size="2"),
                 rx.button("Secundaria", variant="soft", size="2"),
                 rx.button("Terciaria", variant="outline", size="2"),
                 rx.button("Fantasma", variant="ghost", size="2"),
                 rx.button(
-                    rx.icon("trash-2", size=16),
+                    rx.icon("trash-2", size=T.ICON_MD),
                     "Destructiva",
                     color_scheme=T.tone_scale("error"),
                     variant="soft",
@@ -1219,10 +1219,10 @@ def _card_sample() -> rx.Component:
                 align="center",
             ),
             rx.hstack(
-                rx.icon("building-2", size=14, color=T.TEXT_FAINT),
+                rx.icon("building-2", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("La Casa del Café", size="2", color=T.TEXT_MUTED),
                 rx.text("·", color=T.TEXT_FAINT),
-                rx.icon("clock", size=14, color=T.TEXT_FAINT),
+                rx.icon("clock", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("Verificada: hace 2 h", size="2", color=T.TEXT_MUTED),
                 spacing="2",
                 align="center",
@@ -1234,7 +1234,7 @@ def _card_sample() -> rx.Component:
             rx.hstack(
                 rx.spacer(),
                 rx.button(
-                    rx.icon("unplug", size=15),
+                    rx.icon("unplug", size=T.ICON_SM),
                     "Desconectar",
                     variant="soft",
                     color_scheme="gray",
@@ -1313,7 +1313,7 @@ def _states() -> rx.Component:
                     "Aún no conectas ninguna cuenta",
                     "Conecta tu primera red social para empezar a "
                     "escuchar y responder desde Qualify.",
-                    action=rx.button(rx.icon("plus", size=16), "Conectar cuenta", size="3"),
+                    action=rx.button(rx.icon("plus", size=T.ICON_MD), "Conectar cuenta", size="3"),
                 ),
                 spacing="2",
                 width="100%",
@@ -1481,8 +1481,10 @@ def _four_cards() -> list[rx.Component]:
                 ),
                 rx.hstack(
                     media_thumb("", size="72px", icon="film"),
-                    media_thumb("", size="56px", icon="image-off", icon_size=20),
-                    media_thumb("", size="2.5rem", round=True, icon="user-round", icon_size=18),
+                    media_thumb("", size="56px", icon="image-off", icon_size=T.ICON_MD),
+                    media_thumb(
+                        "", size="2.5rem", round=True, icon="user-round", icon_size=T.ICON_MD
+                    ),
                     media_thumb("/favicon.ico", size="2.5rem", round=True, alt="Qualify"),
                     spacing="3",
                     align="center",

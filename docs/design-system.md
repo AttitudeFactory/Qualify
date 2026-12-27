@@ -153,7 +153,7 @@ Valores vigentes en `assets/qualify.css` (los de v2 que cambiaron se indican):
 
 Las sombras ya **no** salen de la rampa Radix (`--shadow-1..6`) sino de las dos del kit (`--lq-shadow-soft` reposo, `--lq-shadow` elevado) más una de overlay propia, cada una con su fuerza por tema en el puente. El par fondo/panel sigue siendo el de Radix (`--color-background` / `--color-panel-solid`): el panel de página es **opaco** a propósito (§10.12). Radios y curvas se leen de los tokens del kit: cambiar un dial o un `--lq-*` mueve todo el sistema.
 
-Iconos: lucide, tres tamaños (`ICON_SM`=14 dentro de badges/botones size 1, `ICON_MD`=18 en nav y botones size 2, `ICON_LG`=40 en empty states). Nada intermedio. En un botón size 3 también va `ICON_MD`. Es la regla que manda (la misma de `Qualify/ui/tokens.py`); los iconos de 11, 12, 13, 15, 16 y 22 px que todavía hay en las pantallas son deuda y los pasa CONS-7 (m-25418610).
+Iconos: lucide, tres tamaños (`ICON_SM`=14 dentro de badges y de botones size 1, `ICON_MD`=18 en nav y en botones, `ICON_LG`=40 en empty states). Nada intermedio. Es la regla que manda (la misma de `Qualify/ui/tokens.py`). Dentro de un botón la impone el CSS, pida lo que pida la pantalla (§5.5, CONS-7, m-25418610). Fuera de los botones quedan tamaños a mano: en las pantallas, y en `Qualify/ui/` los de piezas pequeñas o sobre el video (marcas de 12 px en discos de menos de 20 px y en los puntos de unión, 11 px en los bloques de la línea de tiempo, 22 px en reproducir y pausar).
 
 ### 3.3.1 Movimiento: el mismo de la landing (m-24840374, 2026-11-16)
 
@@ -629,7 +629,7 @@ Iconos por defecto del callout: `error`/`warn` → `triangle-alert`, `ok` → `c
 
 ### 5.5 Botones (Radix directo, con el skin del kit)
 
-El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 px (10 px en size 1), peso 700, y:
+El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 px (10 px en size 1), peso 700 (la medida del icono y el radio los fija el skin, en `assets/qualify.css`, y los vigila `Qualify/test_button_icon_guard.py`), y:
 
 - `solid` (por defecto, acento) = `lq-button--primary`: **degradado del relleno** (`--q-fill` → `--q-fill-hover` a 135°, §10.20-1), highlight interior y sombra teñida `accent-a5`; al hover queda plano en `--q-fill-hover` (solo oscurece), sube 2 px y la sombra crece. **Una** por pantalla — la acción que responde "¿qué hago ahora?".
   - **Letra blanca sobre relleno:** `--q-fill` es el paso 11 en claro y el 8 en oscuro (`assets/qualify.css`), por cada escala de acento. Mínimos medidos con blanco en verde y rojo: 4,56:1 en claro y 4,89:1 en oscuro; al hover sube. Vale para todo lo relleno con texto o visto (chips, días, pasos, casillas, etiquetas `solid`, opción resaltada de listas y menús), nunca el paso 9 o 10. Ámbar, amarillo, lima, menta y celeste, de letra oscura, siguen en el paso 9. Lo vigila `Qualify/test_fill_contrast_guard.py`.
@@ -639,7 +639,13 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 - No disponible pero enfocable: `q-button-off`. Es un `soft`/`outline`/`surface` con `aria-disabled` (nunca el `disabled` nativo, para que el lector de pantalla llegue a su motivo). Lleva los mismos grises que el principal deshabilitado: fondo `gray-a3`, texto `gray-a8`, borde `gray-a5`, sin elevarse al pasar el ratón y con `cursor: not-allowed`. Nunca un acento atenuado con opacidad, que parece activo (m-24993023, «Probar solo la parte 1»).
 - Destructiva: nunca `solid` en la pantalla. Abre un `rx.alert_dialog`, y ahí el verbo sí es `solid` tomato (el degradado toma la escala del `color_scheme`). El botón que abre el diálogo va en gris; el rojo sale solo en la confirmación (§12.9-1).
 - Tamaños: `2` por defecto; `1` dentro de badges de sesión/filas; `3` para la acción principal y para volver, «Reintentar» y los botones de un diálogo o de un estado vacío. El tamaño no reemplaza el alto de toque (`min_height=T.TAP`, §8).
-- Icono + texto: icono a la izquierda, `T.ICON_MD` en size 2 y 3 y `T.ICON_SM` en size 1 (§3.3). Nunca icono solo sin `aria-label`.
+- Icono: el CSS lo mide, no la pantalla (`rx.icon_button` reescribe el `size` según el tamaño del botón: 12, 24, 36 o 48). Vale para el icono de lucide que es hijo directo del botón, también ocupado (`loading`) y en un enlace con aspecto de botón (`as_child`).
+  - Botón de solo icono (`rx.icon_button`): 18 px en todos los tamaños, también size 1.
+  - Icono + texto: icono a la izquierda, 18 px (`T.ICON_MD`) en size 2 y 3 y 14 px (`T.ICON_SM`) en size 1.
+  - Excepción: el visto (`check`) de una opción elegida con `aria-pressed` va en 14 (§12.3).
+  - No toca iconos anidados más adentro (miniaturas, tarjetas dentro de un botón), badges, el spinner ni los glifos de marca.
+  - Nunca icono solo sin `aria-label`.
+- Radio: `radius="full"` en un botón no hace nada, manda el skin (también en flechas de carrusel y en cerrar sobre una foto). Excepciones: el «+» redondo de `orbit_menu` (`.q-orbit-trigger`) y la fila plana de la lista de audios en tendencia (`.q-trend-row`, radio 0).
 - Estados: `loading=Var` en cualquier botón que dispare I/O; `disabled` cuando la precondición no se cumple **y** el motivo está visible cerca.
 
 ### 5.6 Formularios (Radix directo, con el skin del kit)

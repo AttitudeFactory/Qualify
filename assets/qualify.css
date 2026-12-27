@@ -2321,6 +2321,23 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     box-shadow 220ms ease;
 }
 .radix-themes :is(.rt-Button, .rt-IconButton).rt-r-size-1 { border-radius: 10px; }
+/* CONS-7 (m-25418610): the glyph of a button is sized here, whatever the screen asked —
+   `rx.icon_button` rewrites it by Radix size (12/24/36/48) and lucide's width/height are
+   attributes, so CSS wins. Direct glyph only; a `loading` Radix button wraps its children
+   in a `display: contents` span. Icon-only: 18 at every size. With text: 18, or 14 in size 1
+   and for the check of a chosen chip (design-system §12.3). */
+.radix-themes :is(.rt-Button, .rt-IconButton) > svg.lucide,
+.radix-themes :is(.rt-Button, .rt-IconButton) > span[style*="display: contents"] > svg.lucide {
+  width: 18px;
+  height: 18px;
+}
+.radix-themes .rt-Button.rt-r-size-1 > svg.lucide,
+.radix-themes .rt-Button.rt-r-size-1 > span[style*="display: contents"] > svg.lucide,
+.radix-themes .rt-Button[aria-pressed] > svg.lucide-check,
+.radix-themes .rt-Button[aria-pressed] > span[style*="display: contents"] > svg.lucide-check {
+  width: 14px;
+  height: 14px;
+}
 .radix-themes :is(.rt-Button, .rt-IconButton).rt-variant-solid {
   background: linear-gradient(135deg, var(--q-fill) 48%, var(--q-fill-hover));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 14px 34px var(--accent-a5);
