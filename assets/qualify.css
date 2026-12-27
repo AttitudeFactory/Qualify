@@ -2330,6 +2330,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .radix-themes :is(.rt-Button, .rt-IconButton) > span[style*="display: contents"] > svg.lucide {
   width: 18px;
   height: 18px;
+  flex-shrink: 0;
 }
 .radix-themes .rt-Button.rt-r-size-1 > svg.lucide,
 .radix-themes .rt-Button.rt-r-size-1 > span[style*="display: contents"] > svg.lucide,

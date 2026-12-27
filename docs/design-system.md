@@ -2239,8 +2239,9 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
   reemplaza la decisión del 2026-12-27 (§10.20-3). Hoy el código la sigue pintando rellena, hasta
   CONS-16.
 - **«Aprobar los listos (n)»** va junto al avance de la temporada, antes de las tarjetas.
-- **`button_link` es la pieza de la casa** para un enlace que parece botón; en esta lista ya no hay
-  `rx.link` envolviendo `rx.button` (en otras pantallas todavía, se cambian al pasarlas).
+- **`button_link` es la pieza de la casa** para un enlace que parece botón: desde CONS-7
+  (m-25418610) ninguna pantalla envuelve un botón en un enlace y el tope de esa deuda es 0. Si abre
+  otra pestaña: `rx.button(rx.el.a(..., target="_blank", rel="noopener noreferrer"), as_child=True)`.
 - **Las etiquetas de la tarjeta conservan su ancho** (no se estiran por la columna), y el
   resplandor «caliente/frío» solo sale junto a su palabra («Por probar» / «Ya probada»).
 
@@ -2428,7 +2429,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Dónde** | Arriba del título, en el `kicker` de la cabecera; en el celular también. Nunca dentro del cuerpo |
 | **Cuándo** | En toda pantalla que se abre desde otra y no está en el menú |
 | **Cuándo no** | En una pantalla del menú. «Atrás», entre los pasos de un asistente, es otra cosa: `soft` gris en el pie (§4.5) |
-| **Qué cambia** | Hoy hay más de diez versiones: enlace que envuelve un botón (`planner_back.py:48`, `followups_page.py:289`), gris (`chat_thread.py:120`, `business_info_page.py:231`), flecha larga y «Volver a …» (`ad_results_page.py:867`, `creator_sheet_page.py:661`), otras medidas (`inbox_page.py:876`). Lo hace CONS-11 (m-25418613) |
+| **Qué cambia** | Hoy hay más de diez versiones: gris (`chat_thread.py:120`, `business_info_page.py:231`), flecha larga y «Volver a …» (`ad_results_page.py:867`, `creator_sheet_page.py:661`), otras medidas (`inbox_page.py:876`). Lo hace CONS-11 (m-25418613) |
 
 ### 12.3 Fila de filtros
 

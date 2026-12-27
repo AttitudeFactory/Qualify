@@ -1674,13 +1674,11 @@ def _step_frame_sample() -> rx.Component:
                 "«atrás» del navegador retrocede un paso.",
                 size="2",
             ),
-            rx.link(
-                rx.button(
-                    rx.icon("list-ordered", size=T.ICON_SM),
-                    "Abrir la muestra de 3 pasos",
-                    variant="soft",
-                ),
+            button_link(
+                rx.icon("list-ordered", size=T.ICON_MD),
+                "Abrir la muestra de 3 pasos",
                 href=f"{STEPS_DEMO_ROUTE}?{STEP_PARAM}=1",
+                variant="soft",
             ),
             spacing="3",
             width="100%",

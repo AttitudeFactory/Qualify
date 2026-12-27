@@ -49,6 +49,10 @@ def test_button_glyphs_keep_their_size() -> None:
             assert _measures(selector, prop) == [size], (selector, prop)
 
 
+def test_a_long_label_does_not_squeeze_the_glyph() -> None:
+    assert _measures(f"{_SKIN} > svg.lucide", "flex-shrink") == ["0"]
+
+
 def test_button_radius_is_14_and_10_in_size_1() -> None:
     assert _measures(_SKIN, "border-radius") == ["14px"]
     assert _measures(f"{_SKIN}.rt-r-size-1", "border-radius") == ["10px"]
