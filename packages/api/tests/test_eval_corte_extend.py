@@ -167,6 +167,19 @@ def test_nothing_is_sent_by_day(tmp_path: Path, video: bytes) -> None:
     assert provider.posts == [] and _rows(tmp_path) == {}
 
 
+def test_the_day_permission_lets_it_send_and_is_written_down(
+    tmp_path: Path, video: bytes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    provider = Provider()
+    deps = _deps(provider, video, _DAY)
+    assert exp.spend(tmp_path, _key(), deps) == 1
+    assert provider.posts == []
+    assert exp.spend(tmp_path, _key(), deps, allow_daytime=True) == 0
+    assert len(provider.posts) == 4
+    assert exp.read_ledger(tmp_path)["permisos_de_dia"] == [_DAY.isoformat()]
+    assert "AVISO: --allow-daytime" in capsys.readouterr().out
+
+
 def _timeout(request: httpx.Request) -> httpx.Response:
     raise httpx.ReadTimeout("slow", request=request)
 
@@ -324,11 +337,13 @@ def test_spend_reads_the_key_from_the_env_file_without_printing_it(
     env = tmp_path / ".env"
     env.write_text(f"{exp.APP_KEY_ENV}={_KEY}\n", encoding="utf-8")
     seen: list[str] = []
-    monkeypatch.setattr(exp, "spend", lambda out, key, deps: seen.append(key.value) or 0)
+    monkeypatch.setattr(
+        exp, "spend", lambda out, key, deps, allow: seen.append((key.value, allow)) or 0
+    )
     argv = ["--spend", "--out", str(tmp_path / "out"), "--env-file", str(env)]
     assert exp.main([*argv, "--cloudflared", "x"]) == 0
     printed = capsys.readouterr().out
-    assert seen == [_KEY] and _KEY not in printed
+    assert seen == [(_KEY, False)] and _KEY not in printed
     assert "AVISO: no hay llave de evaluación" in printed and exp.PROD_FINGERPRINT_ENV in printed
 
 

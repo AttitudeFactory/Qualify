@@ -472,7 +472,8 @@ class StopRun(Exception):
 
 
 class Run:
-    def __init__(self, out: Path, key: EvalKey, deps: Deps) -> None:
+    def __init__(self, out: Path, key: EvalKey, deps: Deps, allow_daytime: bool = False) -> None:
+        self.allow_daytime = allow_daytime
         self.out = out
         self.key = key
         self.deps = deps
@@ -505,6 +506,10 @@ class Run:
     # -- steps --------------------------------------------------------------------------
 
     def all(self) -> None:
+        if self.allow_daytime:
+            print("AVISO: --allow-daytime: se puede mandar fuera del horario de evaluaciones.")
+            self.ledger.setdefault("permisos_de_dia", []).append(self.deps.now().isoformat())
+            write_json(self.out / LEDGER, self.ledger)
         for step in STEPS:
             row = self.row(step)
             if row is None:
@@ -534,7 +539,7 @@ class Run:
                 return
             input_seconds, window = cut
             self.note(step, f"corte {window[0]}-{window[1]} s ({input_seconds} s)")
-        refusal = off_hours_refusal(self.deps.now())
+        refusal = off_hours_refusal(self.deps.now(), allow_daytime=self.allow_daytime)
         if refusal:
             raise StopRun(refusal)
         quote = quote_usd(step, input_seconds or TRIM_END_S)
@@ -863,9 +868,9 @@ def load_key(env_file: str) -> EvalKey:
     return key
 
 
-def spend(out: Path, key: EvalKey, deps: Deps) -> int:
+def spend(out: Path, key: EvalKey, deps: Deps, allow_daytime: bool = False) -> int:
     with single_run(out):
-        run = Run(out, key, deps)
+        run = Run(out, key, deps, allow_daytime)
         code = 0
         try:
             run.all()
@@ -883,6 +888,11 @@ def main(argv: Sequence[str] | None = None) -> int:
     mode.add_argument("--dry-run", action="store_true", help="por defecto: no manda nada")
     mode.add_argument("--spend", action="store_true", help="manda las tareas pagadas")
     mode.add_argument("--analyze", action="store_true", help="solo el análisis, sin costo")
+    parser.add_argument(
+        "--allow-daytime",
+        action="store_true",
+        help="manda fuera de las 23:00-05:00 de Bogotá; solo con el visto bueno del fundador",
+    )
     parser.add_argument("--out", help="carpeta de salida, fuera de git")
     parser.add_argument("--env-file", help=".env con la llave de BytePlus")
     parser.add_argument("--cloudflared", default=shutil.which("cloudflared"))
@@ -904,7 +914,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     if not args.cloudflared:
         raise SystemExit("no encuentro cloudflared: pásalo con --cloudflared")
     deps = Deps(tunnel=lambda port, route: cloudflare_tunnel(port, route, binary=args.cloudflared))
-    return spend(out, load_key(args.env_file), deps)
+    return spend(out, load_key(args.env_file), deps, args.allow_daytime)
 
 
 if __name__ == "__main__":

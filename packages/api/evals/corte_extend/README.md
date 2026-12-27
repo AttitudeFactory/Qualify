@@ -31,6 +31,10 @@ PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --dry-run
 PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --spend \
   --out $OUT --env-file C:/Users/deivi/OneDrive/Escritorio/work/Qualify/.env
 
+# de día, solo con el visto bueno del fundador (queda anotado en libro.json)
+PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --spend --allow-daytime \
+  --out $OUT --env-file C:/Users/deivi/OneDrive/Escritorio/work/Qualify/.env
+
 # rehacer solo el análisis (gratis)
 PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --analyze --out $OUT
 ```
@@ -39,6 +43,7 @@ Necesita `cloudflared` en el PATH (o `--cloudflared <ruta>`).
 
 ## Reglas que cumple
 
+- Solo manda de 23:00 a 05:00 (Bogotá), salvo con `--allow-daytime` (apagada por defecto).
 - **Tope US$2,30**, sin bandera para subirlo: gastado + reserva (cotización + 10 %) antes de cada
   tarea. Cotización total US$2,01; peor caso con reservas US$2,21.
 - **El libro (`libro.json`) es de la carpeta `--out`: usa siempre la misma.** Otra carpeta es un
