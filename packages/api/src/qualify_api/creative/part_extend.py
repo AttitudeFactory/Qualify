@@ -43,6 +43,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from qualify_api.creative.draft_mode import draft_expired, draft_state
+from qualify_api.planner.publishable import video_seconds_of
 
 logger = logging.getLogger(__name__)
 
@@ -245,6 +246,26 @@ def extend_offset(part: Mapping[str, Any] | None) -> float:
         return 0.0
     offset = _number(extend.get("input_seconds"))
     return offset if offset is not None and offset > 0 else 0.0
+
+
+def new_stretch_end(part: Mapping[str, Any] | None, reported: float | None) -> float | None:
+    """Where the new material ends inside a part's file by the length the vendor
+    reported (None: nothing reported). An «extend» part that came back `whole` holds the
+    previous part first: the report is the file's total length or only the new stretch's,
+    whichever it is closer to (as `extend_output` reads it). Another part: the report.
+    Pure."""
+    offset = extend_offset(part)
+    if part is None or reported is None or offset <= 0:
+        return reported
+    made = video_seconds_of(part.get("made_seconds"))
+    if made is not None and made > offset:
+        new: float | None = made - offset
+    else:
+        new = video_seconds_of(part.get("generation_seconds"))
+    only_new = reported <= offset or (
+        new is not None and abs(reported - new) < abs(reported - (offset + new))
+    )
+    return offset + reported if only_new else reported
 
 
 def source_key(params: Mapping[str, Any] | None) -> str | None:
@@ -631,6 +652,7 @@ __all__ = [
     "extend_available",
     "extend_is_stale",
     "extend_offset",
+    "new_stretch_end",
     "extend_output",
     "own_end_slack",
     "own_tail",

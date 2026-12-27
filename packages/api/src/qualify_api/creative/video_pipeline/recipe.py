@@ -180,6 +180,12 @@ def clip_seconds(part: PartRecipe) -> float:
     return part.seconds
 
 
+def _length_fits(seconds: float) -> bool:
+    """`LOCAL_TOTAL_MIN_S`-`LOCAL_TOTAL_MAX_S`, the top read in milliseconds: stretches
+    that add up to exactly 60 s can sum to 60.00000000000001."""
+    return LOCAL_TOTAL_MIN_S <= seconds and round(seconds, 3) <= LOCAL_TOTAL_MAX_S
+
+
 def _length_problems(part: PartRecipe, number: int | None, *, in_clip: bool) -> list:
     """A `local` piece's real length (its stretches at their speed): a Clip's AND a
     part's must be `LOCAL_TOTAL_MIN_S`-`LOCAL_TOTAL_MAX_S`, the speed step's own bounds
@@ -196,7 +202,7 @@ def _length_problems(part: PartRecipe, number: int | None, *, in_clip: bool) -> 
         joined = clip_seconds(part)
         if joined < LOCAL_TOTAL_MIN_S:
             total, duration = joined, round(joined, 1)
-        if not LOCAL_TOTAL_MIN_S <= total <= LOCAL_TOTAL_MAX_S:
+        if not _length_fits(total):
             return [
                 RecipeProblem(
                     code="local_length_out_of_range",
@@ -207,7 +213,7 @@ def _length_problems(part: PartRecipe, number: int | None, *, in_clip: bool) -> 
             ]
         return []
     found: list[RecipeProblem] = []
-    if not LOCAL_TOTAL_MIN_S <= total <= LOCAL_TOTAL_MAX_S:
+    if not _length_fits(total):
         # option A (Deivid): a `local` part is made by the same speed step (3-60 s), so a
         # shorter or longer one is refused here, never failed after it was created
         found.append(
