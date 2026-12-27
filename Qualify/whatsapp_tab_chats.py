@@ -80,6 +80,7 @@ from .chat_thread_vm import (
     UNASSIGNED_LABEL,
     WHATSAPP_SETTINGS_HREF,
 )
+from .connection_copy import WHATSAPP_SUPPORT_LINK
 from .r2_media import BACKEND_BASE
 from .reply_box import (
     plus_menu,
@@ -1333,11 +1334,26 @@ def _button_fields() -> rx.Component:
     )
 
 
+def _account_blocked() -> rx.Component:
+    """m-25407368: the number is disconnected — above the box, with where to go."""
+    return rx.cond(
+        S.account_blocked_notice != "",
+        rx.vstack(
+            callout(S.account_blocked_notice, "warn"),
+            rx.link(WHATSAPP_SUPPORT_LINK, href="/connections", size="2", min_height=T.TAP),
+            spacing="1",
+            width="100%",
+        ),
+        rx.fragment(),
+    )
+
+
 def _expired_composer() -> rx.Component:
     """m-24848535: the expired chat's way out, in place of the reply box. The header
     already says why (`window_line`, m-25027374: said once per screen)."""
     return reply_box_shell(
         WHATSAPP_BOX,
+        _account_blocked(),
         rx.button(
             rx.icon("message-square-text", size=T.ICON_SM),
             SEND_APPROVED_LABEL,
@@ -2325,7 +2341,7 @@ def _live_composer() -> rx.Component:
     box = WHATSAPP_BOX
     return reply_box(
         box,
-        above=(_button_fields(),),
+        above=(_account_blocked(), _button_fields()),
         tools=tuple(
             [
                 reply_tool(
