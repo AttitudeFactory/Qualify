@@ -60,16 +60,53 @@ def test_ordinary_words_and_the_saved_data_pass(body: str) -> None:
 
 
 @pytest.mark.parametrize(
-    "after", ["mil sillas", "MIL", "k", "K.", "millón", "millones", "Millon", "lucas", "luca"]
+    "after",
+    "MIL k K. millón millones Millon lucas luca billón billones mill mll mm".split()
+    + ["mil sillas", "mil gracias"],
 )
 def test_a_word_that_multiplies_a_fact_only_when_the_owner_wrote_it(after: str) -> None:
     for page in (
         _page(f"<p>{{{{precio}}}} {after}</p>"),
         _page(f"<p>{{{{precio}}}}<b>{after}</b>"),
+        _page(f"<p>{{{{precio}}}}</p><p>{after.replace('gracias', 'y más')}</p>"),
+        _page(f"<p>{{{{precio}}}}<br>({after.replace('gracias', 'y más')})</p>"),
     ):
-        assert any("en palabras" in problem for problem in free_problems(page, DATA))
+        assert free_problems(page, DATA)
         said = {**DATA, "lo_que_escribio_el_dueno": [f"Diez {after} por la casa"]}
         assert free_problems(page, said) == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>Mil gracias por venir</p>",
+        "<h1>Mil</h1><p>gracias por venir</p>",
+        "<p>{{precio}}</p><p>Mil gracias por venir</p>",
+        "<p>Con vitamina K</p>",
+        "<p>{{precio}}</p><p>Con vitamina K</p>",
+        "<p>Lucas te espera</p>",
+    ],
+)
+def test_words_that_only_look_like_a_quantity_pass(body: str) -> None:
+    assert free_problems(_page(body), DATA) == []
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "mil pesos",
+        "mil sillas",
+        "más de mil clientes",
+        "dos mil gracias",
+        "mil lucas",
+        "veinte lucas",
+        "veinte k",
+        "cienes de recetas",
+        "un billón",
+    ],
+)
+def test_quantities_in_words_never_pass(words: str) -> None:
+    assert free_problems(_page(f"<p>{words}</p>"), DATA)
 
 
 @pytest.mark.parametrize(

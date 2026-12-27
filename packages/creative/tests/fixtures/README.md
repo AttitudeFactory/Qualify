@@ -31,8 +31,9 @@ ffmpeg -y -f lavfi -i "testsrc=size=90x160:rate=1:duration=65" -c:v libx264 -pre
 uv run --no-sync python packages/creative/tests/fixtures/make_rotated_fixtures.py
 ```
 
-- `free_still_figures.json` — «Diseño libre»: small layouts (opening hours, a phone number, dates, an
-  address, prices in columns, and facts that the layout does put together) with the `figures` the
-  real render service measured in each one on 2026-12-27 (`measure.ts`, engine revision 3).
+- `free_still_figures.json` — «Diseño libre»: small layouts in Archivo, Bebas Neue, Anton, Oswald and
+  Poppins, some in 9:16 (`*_story`): hours, phones, dates, weights beside the price, «2x1», and the
+  ones that make a false price or put two facts together (`refused`). `figures` and the ink of the
+  price are what the real render service drew on 2026-12-27 (`measure.ts`, engine revision 4).
   `test_render_free_still.py` judges them; draw them again when what `measure.ts` says of a figure
   changes.

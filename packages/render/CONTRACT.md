@@ -404,8 +404,10 @@ output's `report` says `{engine_revision, measured: {moved, prices, figures}}`:
   (null: not laid out).
 - `figures`: every other figure of the design, so that the caller sees one drawn against the price
   or two facts that read as one: `box`; `digit`, the width of its widest digit; `text`, which text
-  node it is in, and `line`, the row of that text; `led`, whether a word or a symbol comes before it
-  in that text (after the price, when it is there too).
+  node it is in, and `line`, the row of that text; `led`, whether a word or a symbol is drawn before
+  it (after the price, when it is beside one), and `trailed`, whether a word or a unit is drawn right
+  after it. Both look only at what is drawn in the figure's own row, in whatever element it is. The
+  key is always there, empty when the design has no other figure.
 
 `props.view`, only with a price, draws the same design otherwise, so that the caller can compare:
 `without`, the price invisible; `alone`, only the price, black on white, with nothing that cuts or

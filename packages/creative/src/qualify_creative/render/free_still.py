@@ -66,7 +66,7 @@ MIN_DIGIT = 28
 MIN_CONTRAST = 3.0
 #: another figure closer than this part of the height of the digits reads as part of the price: on
 #: its left; on its right, where cents go, also with a point drawn between them; and on the side
-#: where the price has its symbol, or the figure has words of its own before it («$ 5 x 2»)
+#: where the price has its symbol, or the figure is told apart by a word («$ 5 x 2», «300 g»)
 NEAR_LEFT, NEAR_RIGHT, NEAR_CLOSED = 0.8, 1.2, 0.2
 #: how far above or below the price a figure is still beside it: cents are drawn small and raised
 RAISED = 0.5
@@ -218,7 +218,10 @@ def draw_free_still(
     }
     png, report = _draw(client, request, refs, timeout_seconds)
     measured = report.get("measured") or {}
-    joined = (JOINED,) if _joined(measured.get("figures") or ()) else ()
+    figures = measured.get("figures")
+    if figures is None:  # the service says nothing of them, which is not that there are none
+        return FreeStill(request.job_id(), png, (NOT_MEASURED,))
+    joined = (JOINED,) if _joined(figures) else ()
     if not request.price:
         return FreeStill(request.job_id(), png, joined)
     if not measured.get("prices"):
@@ -236,7 +239,7 @@ def draw_free_still(
         measured["prices"],
         request.price,
         request.format,
-        figures=measured.get("figures") or (),
+        figures=figures,
         turned=others[1][1]["measured"].get("turned") or (),
     )
     return FreeStill(request.job_id(), png, (*problems, *joined))
@@ -244,8 +247,8 @@ def draw_free_still(
 
 NOT_WRITTEN = "el precio no aparece escrito como texto normal en la pieza"
 NOT_MEASURED = (
-    "no se pudo comprobar que el precio se ve: escríbelo solo en su propio elemento, sin "
-    "overflow, filtros ni selectores que dependan de su posición"
+    "no se pudo comprobar que el precio y las cifras se ven bien: escribe cada uno solo en su "
+    "propio elemento, sin overflow, filtros ni selectores que dependan de su posición"
 )
 HIDDEN = "el precio no se ve entero: algo lo tapa, lo corta o se confunde con el fondo"
 OUTSIDE = "el precio se sale de la zona segura: x de {0} a {2}, y de {1} a {3}"
@@ -390,7 +393,10 @@ def _crowded(price: Box, tall: float, written: str, figures: Sequence[Figure]) -
         box, line = figure["box"], figure["line"]
         left = box[0] + box[2] < price[0] + price[2]
         gap = price[0] - box[2] if left else box[0] - price[2]
-        closed = not written[0 if left else -1].isdigit() or (figure["led"] and not left)
+        # what tells it apart from the price: the symbol of the price on that side, a word between
+        # them, or the unit of the figure
+        told = figure["trailed"] or (figure["led"] and not left)
+        closed = told or not written[0 if left else -1].isdigit()
         near = NEAR_CLOSED if closed else NEAR_LEFT if left else NEAR_RIGHT
         level = price[1] <= (box[1] + box[3]) / 2 <= price[3]
         # a row that runs over or under the price is another text, even where it goes past its end
@@ -403,16 +409,24 @@ def _crowded(price: Box, tall: float, written: str, figures: Sequence[Figure]) -
 
 def _joined(figures: Sequence[Figure]) -> bool:
     """Whether the layout put two facts together: «10» and «50» that read «1050». The figures of one
-    text are its own («8:00 a 18:00», a phone number), and count as one."""
+    text are its own («8:00 a 18:00», a phone number), and count as one. A word right after the
+    first one is between them («2 x 1», each in its own box)."""
     rows: dict[tuple[float, ...], list[Figure]] = {}
     for figure in figures:
         rows.setdefault((figure["text"], *figure["line"]), []).append(figure)
     ends = [
-        (key[0], _around([f["box"] for f in found]), max(f["digit"] for f in found))
+        (
+            key[0],
+            _around([f["box"] for f in found]),
+            max(f["digit"] for f in found),
+            max(found, key=lambda f: f["box"][2])["trailed"],
+        )
         for key, found in rows.items()
     ]
-    for text, one, wide in ends:
-        for other, next_, digit in ends:
+    for text, one, wide, trailed in ends:
+        if trailed:
+            continue
+        for other, next_, digit, _ in ends:
             shared = min(one[3], next_[3]) - max(one[1], next_[1])
             level = shared >= min(one[3] - one[1], next_[3] - next_[1]) / 2
             if text != other and level and abs(next_[0] - one[2]) < NEAR_FACTS * max(wide, digit):

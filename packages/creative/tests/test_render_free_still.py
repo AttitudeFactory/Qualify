@@ -27,8 +27,12 @@ from qualify_creative.render.registry import default_templates_dir
 W, H = 1080, 1350
 
 
-def _png(*rects: tuple[tuple[int, int, int, int], str], back: str = "white") -> bytes:
-    image = Image.new("RGB", (W, H), back)
+def _png(
+    *rects: tuple[tuple[int, int, int, int], str],
+    back: str = "white",
+    size: tuple[int, int] = (W, H),
+) -> bytes:
+    image = Image.new("RGB", size, back)
     for box, colour in rects:
         ImageDraw.Draw(image).rectangle((box[0], box[1], box[2] - 1, box[3] - 1), fill=colour)
     out = io.BytesIO()
@@ -131,9 +135,10 @@ def test_a_price_in_a_mirror_or_upside_down() -> None:
     assert _placed(AT, turned=[False]) == ()
 
 
-def _figure(box: Any, text: int = 0, line: Any = None, led: bool = False) -> dict[str, Any]:
+def _figure(box: Any, text: int = 0, line: Any = None, **said: bool) -> dict[str, Any]:
     """One figure outside the price, as measure.ts reports it: alone in its text unless `line`."""
-    return {"box": box, "text": text, "line": line or box, "led": led, "digit": box[2] - box[0]}
+    at = {"box": box, "text": text, "line": line or box, "digit": box[2] - box[0]}
+    return {**at, "led": False, "trailed": False, **said}
 
 
 def _against(price: str, **figure: Any) -> bool:
@@ -184,6 +189,11 @@ def test_a_figure_with_words_before_it_or_in_another_row_is_not_of_the_price() -
     under = (295, 262, 310, 290)
     assert _against("$5", box=under)
     assert not _against("$5", box=under, line=(200, 262, 330, 290))
+    # «300 g» beside it, on any side
+    assert not _against("$5", box=near, trailed=True) and not _against("25", box=near, trailed=True)
+    assert _against("25", box=(150, 200, 185, 260))
+    assert not _against("25", box=(150, 200, 185, 260), trailed=True)
+    assert _against("$5", box=(295, 200, 330, 260), trailed=True)
     # with the price in its own row nothing before it matters
     assert _against("$5", box=near, line=(200, 200, 330, 260))
 
@@ -214,6 +224,22 @@ def test_two_facts_put_together_by_the_layout(one: Any, other: Any, joined: bool
     assert said(1) == (JOINED if joined else ())
     # inside one fact, or one sentence, the page's own rules already spoke
     assert said(0) == ()
+
+
+def test_a_word_between_two_facts_keeps_them_apart() -> None:
+    views = _views()
+    one, other = (100, 500, 180, 560), (190, 500, 270, 560)
+    for first, second, joined in (
+        ({}, {}, True),
+        ({"trailed": True}, {}, False),  # «2», «x» and «1», each in its own box
+        ({}, {"trailed": True}, True),  # «10» and «50 g» read «1050 g»
+    ):
+        views["whole"][1]["measured"]["figures"] = [
+            _figure(one, 0, **first),
+            _figure(other, 1, **second),
+        ]
+        drawn = free_still.draw_free_still(FakeClient(views), REQUEST)  # type: ignore[arg-type]
+        assert drawn.price_problems == (JOINED if joined else ())
 
 
 def test_a_false_price_is_not_repaired_by_a_good_one() -> None:
@@ -278,7 +304,10 @@ def _views(**moved: bool) -> dict[str, tuple[bytes, dict[str, Any]]]:
         "alone": _png(*((b, "black") for b in AT)),
     }
     return {
-        view: (png, {"measured": {"moved": moved.get(view, False), "prices": [BOXES]}})
+        view: (
+            png,
+            {"measured": {"moved": moved.get(view, False), "prices": [BOXES], "figures": []}},
+        )
         for view, png in pngs.items()
     }
 
@@ -309,26 +338,48 @@ def test_two_facts_together_are_seen_with_no_price_too() -> None:
     assert drawn.price_problems == (free_still.NOT_WRITTEN, *JOINED)
 
 
-#: layouts drawn by the real service (2026-12-27, engine revision 3) and the figures it measured
+#: layouts drawn by the real service (2026-12-27, engine revision 4) and what it measured
 DRAWN = json.loads((Path(__file__).parent / "fixtures/free_still_figures.json").read_text("utf-8"))
 
 
 @pytest.mark.parametrize("name", DRAWN)
-def test_opening_hours_phones_dates_and_lists_are_not_two_facts_together(name: str) -> None:
-    views = _views()
-    views["whole"][1]["measured"]["figures"] = DRAWN[name]["figures"]
-    request = replace(REQUEST, price=None)
+def test_layouts_that_the_real_service_drew(name: str) -> None:
+    """Hours, phones, weights and lists pass; a false price or two facts in one do not."""
+    case = DRAWN[name]
+    size = free_still.SIZE_FOR_FORMAT[case["format"]]
+    ink = case["price_ink"]
+    inked = [tuple(box) for box in ink or [] if box]
+    pngs = {
+        "whole": _png(*((box, "red") for box in inked), size=size),
+        "without": _png(size=size),
+        "alone": _png(*((box, "black") for box in inked), size=size),
+    }
+    said = {"moved": False, "prices": [ink] if ink else [], "figures": case["figures"]}
+    views = {view: (png, {"measured": said}) for view, png in pngs.items()}
+    price = "$ 22.000" if ink else None
+    request = replace(REQUEST, price=price, format=case["format"])
     drawn = free_still.draw_free_still(FakeClient(views), request)  # type: ignore[arg-type]
-    assert drawn.price_problems == (JOINED if DRAWN[name]["joined"] else ())
+    refused = {"crowded": (free_still.CROWDED,), "joined": JOINED, "": ()}
+    assert drawn.price_problems == refused[case["refused"]]
 
 
 def test_a_price_that_cannot_be_measured_is_not_taken_for_good() -> None:
     drawn = free_still.draw_free_still(FakeClient(_views(alone=True)), REQUEST)  # type: ignore[arg-type]
     assert drawn.price_problems == (free_still.NOT_MEASURED,)
     views = _views()
-    views["whole"] = (views["whole"][0], {"measured": {"moved": False, "prices": []}})
+    views["whole"][1]["measured"]["prices"] = []
     drawn = free_still.draw_free_still(FakeClient(views), REQUEST)  # type: ignore[arg-type]
     assert drawn.price_problems == (free_still.NOT_WRITTEN,)
+
+
+@pytest.mark.parametrize("report", [{}, {"measured": None}, {"measured": {"prices": [BOXES]}}])
+def test_figures_the_service_says_nothing_of_are_not_taken_for_none(report: Any) -> None:
+    views = _views()
+    views["whole"] = (views["whole"][0], report)
+    for price in ("$5", None):
+        request = replace(REQUEST, price=price)
+        drawn = free_still.draw_free_still(FakeClient(views), request)  # type: ignore[arg-type]
+        assert drawn.price_problems == (free_still.NOT_MEASURED,)
 
 
 @pytest.mark.parametrize(

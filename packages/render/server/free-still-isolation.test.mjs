@@ -170,6 +170,28 @@ test('measure: a design with no price still says where its figures are', {skip},
   assert.ok(svg.figures.every(({box, line}) => box[0] >= line[0] - 1 && box[2] <= line[2] + 1), JSON.stringify(svg));
 });
 
+test('measure: a word tells a figure apart only where it is drawn', {skip}, async () => {
+  const beside = (body) => measured(`<p style="left:100px;top:300px">$ 5</p>${body}`).then(({figures}) => figures.map(({led, trailed}) => `${led ? 'led' : '-'} ${trailed ? 'trailed' : '-'}`));
+  const flex = (html) => `<div style="position:absolute;left:260px;top:300px;display:flex;align-items:center;font:100px Archivo">${html}</div>`;
+  const cases = [
+    ['<b style="left:260px;top:320px;font-size:40px">300 g</b>', ['- trailed']],
+    [flex('<span>300</span><span style="font-size:40px">g</span>'), ['- trailed']],
+    [flex('<span>2</span><span style="font-size:40px">x</span><span>1</span>'), ['- trailed', 'led -']],
+    [flex('<span>x</span><span>2</span>'), ['led -']],
+    // the word is in the row above: what is drawn against the price is only «50»
+    ['<b style="left:260px;top:200px;width:120px;line-height:100px">son 50</b>', ['- -']],
+    ['<b style="left:260px;top:300px;width:120px;line-height:100px">50 son</b>', ['- -']],
+    // nobody reads these
+    [flex('<span style="font-size:1px">x</span><span>50</span>'), ['- -']],
+    [flex('<span style="opacity:0">x</span><span>50</span>'), ['- -']],
+    // the word before the price says nothing of what comes after it
+    ['<b style="left:20px;top:320px;font-size:30px">Hoy</b><b style="left:260px;top:300px">50</b>', ['- -']],
+    // a word far away is of something else
+    ['<b style="left:260px;top:300px">50</b><b style="left:700px;top:300px">Pide</b>', ['- -']],
+  ];
+  for (const [body, said] of cases) assert.deepEqual(await beside(body), said, body);
+});
+
 test('measure: a price in a mirror or upside down, however it is turned', {skip}, async () => {
   const html = (style, outer = '') => `<div style="${outer}"><p style="left:300px;top:300px;${style}">$ 5</p></div>`;
   const svg = (attrs) => `<svg width="1080" height="1350"><text x="0" y="0" font-size="100" ${attrs}>$ 5</text></svg>`;

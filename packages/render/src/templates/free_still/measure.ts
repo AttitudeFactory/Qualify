@@ -25,8 +25,10 @@ export type Figure = {
   text: number;
   /** the row of that text it is in */
   line: Box;
-  /** something that is read, a word or a symbol, comes before it in that text and after the price */
+  /** a word or a symbol is drawn before it, in its own row, and after the price */
   led: boolean;
+  /** a word or a unit is drawn right after it, in its own row: «300 g», the «2» of «2 x 1» */
+  trailed: boolean;
 };
 export type Measure = {
   /** the price could not be hidden or set alone without moving it, so the drawings do not compare */
@@ -52,6 +54,7 @@ const UNCUT: [string, string][] = [
 const force = (el: Element, name: string, value: string): void => (el as HTMLElement | SVGElement).style.setProperty(name, value, 'important');
 
 const boxOf = (r: DOMRect): Box => [r.left, r.top, r.right, r.bottom];
+const middle = (box: Box): number => (box[0] + box[2]) / 2;
 
 const occurrences = (doc: Document, text: string): Range[] => {
   if (text === '') return [];
@@ -83,39 +86,67 @@ const boxes = (range: Range): (Box | null)[] => {
 
 /** What does not tell a figure from the one before it: spaces, points, other digits, and the letters
  * and bars that pass for a digit. */
-const UNLED = /^[\s\p{N}.,'’·…oOlI|]*$/u;
+const UNLED = /^[\s\p{N}.,'’·•∙⋅‚…oOlI|]*$/u;
+/** What may be the first character of a unit or a word. */
+const WORD = /^[\p{L}×%°]/u;
+/** Of the height of a figure: a character smaller than this beside it is not read. */
+const READ = 0.25;
+
+/** One character that is read, and whether it starts a word. */
+type Said = {box: Box; starts: boolean};
+
+/** Whether two characters are drawn in one row, whatever text each one is in. */
+const sameRow = (a: Box, b: Box): boolean =>
+  Math.min(a[3], b[3]) - Math.max(a[1], b[1]) >= Math.min(a[3] - a[1], b[3] - b[1]) / 2;
 
 /** Every figure outside the price: the model writes no digit, so they are of other facts. */
 const otherFigures = (doc: Document, prices: Range[]): Figure[] => {
   const walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
-  const found: Figure[] = [];
+  const found: Omit<Figure, 'led' | 'trailed'>[] = [];
+  const said: Said[] = [];
   const range = doc.createRange();
+  const drawn = (node: Node, text: string, start: number): (Box | null)[] => {
+    let at = start;
+    return [...text].map((char) => {
+      range.setStart(node, at);
+      range.setEnd(node, (at += char.length));
+      const r = range.getBoundingClientRect();
+      return r.width > 0 && r.height > 0 ? boxOf(r) : null;
+    });
+  };
   for (let node = walker.nextNode(), text = 0; node; node = walker.nextNode(), text++) {
     const data = node.nodeValue ?? '';
     const mine = prices.filter(({startContainer}) => startContainer === node);
-    // digits of the price are blanked, and every place in the text stays the same
+    // the price is blanked, and every place in the text stays the same
     const rest = mine.reduce((s, {startOffset: a, endOffset: b}) => s.slice(0, a) + ' '.repeat(b - a) + s.slice(b), data);
+    if (node.parentElement!.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}))
+      for (const {0: run, index} of rest.matchAll(/[^\s\p{N}]+/gu))
+        if (!UNLED.test(run)) said.push(...drawn(node, run, index).flatMap((box, i) => (box ? [{box, starts: i === 0 && WORD.test(run)}] : [])));
     range.selectNodeContents(node);
     const lines = [...range.getClientRects()].map(boxOf);
     for (const match of rest.matchAll(/\p{Nd}+/gu)) {
-      const digits: Box[] = [];
-      let at = match.index;
-      for (const char of match[0]) {
-        range.setStart(node, at);
-        range.setEnd(node, (at += char.length));
-        const r = range.getBoundingClientRect();
-        if (r.width > 0 && r.height > 0) digits.push(boxOf(r));
-      }
+      const digits = drawn(node, match[0], match.index).filter((box) => box !== null);
       if (digits.length === 0) continue;
       const sides = [0, 1, 2, 3].map((side) => digits.map((box) => box[side]!));
       const box: Box = [Math.min(...sides[0]!), Math.min(...sides[1]!), Math.max(...sides[2]!), Math.max(...sides[3]!)];
       const [x, y] = [(digits[0]![0] + digits[0]![2]) / 2, (digits[0]![1] + digits[0]![3]) / 2];
       const line = lines.find((l) => l[0] <= x && x <= l[2] && l[1] <= y && y <= l[3]) ?? box;
-      const from = Math.max(0, ...mine.map(({endOffset}) => endOffset).filter((end) => end <= match.index));
-      found.push({box, digit: Math.max(...digits.map((d) => d[2] - d[0])), text, line, led: !UNLED.test(rest.slice(from, match.index))});
+      found.push({box, digit: Math.max(...digits.map((d) => d[2] - d[0])), text, line});
     }
   }
-  return found;
+  const priced = prices.map((price) => boxOf(price.getBoundingClientRect()));
+  return found.map((figure) => {
+    const {box, digit} = figure;
+    const near = said.filter((s) => sameRow(s.box, box) && s.box[3] - s.box[1] >= READ * (box[3] - box[1]));
+    // cents are drawn higher or lower than the price: any price it may be beside counts
+    const beside = priced.filter((p) => middle(p) < box[0] && p[1] - (p[3] - p[1]) / 2 < box[3] && box[1] < p[3] + (p[3] - p[1]) / 2);
+    const from = Math.max(-Infinity, ...beside.map((p) => p[2]));
+    return {
+      ...figure,
+      led: near.some((s) => middle(s.box) > from && middle(s.box) < box[0]),
+      trailed: near.some((s) => s.starts && middle(s.box) > box[2] && s.box[0] - box[2] <= digit),
+    };
+  });
 };
 
 const PROBE = 20;

@@ -59,11 +59,20 @@ _EXAMPLE_SYSTEM = (
     "Transcribe todo el texto que se ve en las imágenes, una línea por cada renglón, tal como está "
     "escrito. No describas las imágenes ni agregues nada. Si no hay texto, entrega una lista vacía."
 )
-#: also what multiplies the fact before it: «{{cifra_1}} mil», «{{precio}} k»
 _NUMBERS = (WRITTEN - {"un", "uno", "una"}) | frozenset(
-    "cientos mil miles millon millones k luca lucas docena docenas".split()
+    "cientos cienes mil miles millon millones billon billones docena docenas".split()
 )
 _MARK = "…"
+#: «mil» that counts nothing: «Mil gracias por venir», but not «{{cifra_1}} mil gracias»
+_MANY = re.compile(
+    rf"(?<!{_MARK} )\bmil(?=\s+(?:gracias|amores|maneras|formas|razones|motivos|ganas|disculpas|"
+    r"besos|abrazos|felicidades)\b)",
+    re.IGNORECASE,
+)
+#: they multiply only the fact they follow: «{{cifra_1}} k», but «Vitamina K», «Lucas te espera»
+_TIMES = frozenset("mil k luca lucas mill mll mm".split())
+#: the word right after a fact, also in the next tag or line
+_AFTER = re.compile(rf"{_MARK}[\s\-–—(«\"“'‘]*([^\W\d_]+)")
 #: the keys of a figure that says nothing by itself (`free_order`): the price and the typed ones
 _BARE = re.compile(r"precio|cifra_\d+")
 #: a run of words is a phrase of the example from here on
@@ -115,6 +124,8 @@ def free_problems(page: Page, data: Mapping[str, Any]) -> list[str]:
                 f"cifras juntas sin nada que diga qué son: «{said}». Sepáralas o explícalas"
             )
     for reading in page.written:
+        reading = _MANY.sub("", reading)
+        found += _multiplied(reading, own)
         lines = [line for line in reading.split("\n") if line.strip(f"{_MARK} ")]
         seen: list[str] = []
         for size in (1, 2, 3):
@@ -126,6 +137,15 @@ def free_problems(page: Page, data: Mapping[str, Any]) -> list[str]:
                     seen.append(text)
                     found.append(why)
     return list(dict.fromkeys(found))
+
+
+def _multiplied(reading: str, own: set[str]) -> list[str]:
+    """The facts that a word of the model makes a thousand times bigger."""
+    return [
+        f"«{_short(match[0])}» cambia la cantidad de un dato. Quita «{match[1]}»"
+        for match in _AFTER.finditer(reading)
+        if (word := "".join(tokens(match[1]))) in _TIMES and word not in own
+    ]
 
 
 def _unproven(
