@@ -30,9 +30,12 @@ from qualify_api.http.app import create_app
 from qualify_api.webhooks.envelope import MAX_BODY_BYTES
 from qualify_api.whatsapp import flow_endpoint, flow_keys
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
+from qualify_api.whatsapp.flow_builder import live_screens, load_default_spec
 from qualify_api.whatsapp.flow_endpoint import (
+    CONTINUE_FAILED,
     LOAD_FAILED,
     NOT_SENT,
+    ORDER_CHANGED,
     RELOAD_ID,
     FlowTokenRejected,
     Offer,
@@ -46,6 +49,7 @@ KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 AREPA = OfferedProduct("p-arepa", "Arepa", Decimal("6000.00"), "COP", stock=3)
 JUGO = OfferedProduct("p-jugo", "Jugo", None, "", stock=None)
 KEYS = frozenset({"producto", "cantidad", "entrega", "notas"})
+SCREENS = live_screens(load_default_spec())
 
 
 class Endpoint:
@@ -101,7 +105,7 @@ def endpoint(monkeypatch: pytest.MonkeyPatch, token: str) -> Endpoint:
 
 
 def _sell(monkeypatch: pytest.MonkeyPatch, *products: OfferedProduct) -> None:
-    monkeypatch.setattr(whatsapp_routes, "load_offer", lambda *_: Offer(products, KEYS))
+    monkeypatch.setattr(whatsapp_routes, "load_offer", lambda *_: Offer(products, KEYS, SCREENS))
 
 
 def _no_database(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -269,10 +273,7 @@ def test_opening_or_going_back_shows_the_products_with_prices(
     assert endpoint.ask({"action": action, "flow_token": token}) == {
         "screen": "PRODUCTO",
         "data": {
-            "mensaje": (
-                "Elige un producto. Si quieres otros productos, envía primero este pedido y luego "
-                "escríbenos cuáles por el chat."
-            ),
+            "mensaje": ("Elige de la lista lo que quieres pedir."),
             "productos": [
                 {"id": "p-arepa", "title": "Arepa — $ 6.000", "description": "$ 6.000 COP"},
                 {"id": "p-jugo", "title": "Jugo"},
@@ -418,7 +419,9 @@ def test_more_products_than_a_dropdown_holds(
     )
     data = endpoint.ask({"action": "INIT", "flow_token": token})["data"]
     assert len(data["productos"]) == 200
-    assert data["mensaje"].startswith("Elige un producto. Te mostramos 200 de 230:")
+    assert data["mensaje"].startswith(
+        "Elige de la lista lo que quieres pedir. Te mostramos 200 de 230:"
+    )
     assert data["mensaje"].endswith("escribe «hablar con una persona» en el chat.")
     assert data["productos"][0]["title"] == "Combo famili… — $ 1.234.567,50"
     assert len(data["productos"][0]["title"]) == 30
@@ -466,6 +469,78 @@ def test_without_products_the_list_offers_to_load_again(
     assert [p["id"] for p in data["productos"]] == [RELOAD_ID]
 
 
+# --- several lines ------------------------------------------------------------------
+
+
+def _rows(token: str, **rows: Any) -> dict[str, Any]:
+    data = {"producto_1": "p-arepa", "cantidad_1": "1"} | rows
+    return {"action": "data_exchange", "screen": "PRODUCTO", "flow_token": token, "data": data}
+
+
+def _cart(token: str, carrito: Any, **data: Any) -> dict[str, Any]:
+    return {
+        "action": "data_exchange",
+        "screen": "PASO_A",
+        "flow_token": token,
+        "data": {"carrito": carrito} | data,
+    }
+
+
+def test_the_rows_answer_with_the_summary_and_the_cart(endpoint: Endpoint, token: str) -> None:
+    answered = endpoint.ask(
+        _rows(token, cantidad_1="2", producto_2="p-jugo", cantidad_2="1", producto_3=None)
+    )
+    assert answered == {
+        "screen": "PASO_A",
+        "data": {
+            "pedido": (
+                "2 × Arepa — $ 12.000 COP\n1 × Jugo\nTotal de los productos con precio: "
+                "$ 12.000 COP. Los demás te los confirmamos por el chat."
+            ),
+            "carrito": "p-arepa|2|6000.00|COP;p-jugo|1||",
+        },
+    }
+
+
+def test_choosing_reload_in_any_row_brings_the_list_again(endpoint: Endpoint, token: str) -> None:
+    again = endpoint.ask(_rows(token, producto_3=RELOAD_ID))
+    assert again["screen"] == "PRODUCTO" and "error_message" not in again["data"]
+    assert len(again["data"]["productos"]) == 2
+
+
+@pytest.mark.parametrize(
+    "carrito",
+    [
+        None,
+        7,
+        "",
+        "p-arepa|1|6000.00",
+        "p-gone|1||",
+        "p-arepa|4|6000.00|COP",  # over the stock
+        "p-arepa|0|6000.00|COP",
+        "p-arepa|x|6000.00|COP",
+        "p-arepa|1|NaN|COP",
+        "p-arepa|1|-1|COP",
+        "p-arepa|1|1E999999999|COP",
+        "p-arepa|1|6000.00|" + "C" * 11,
+        "p-arepa|1||;p-arepa|1||",
+        ";".join(["p-jugo|1||"] * 6),
+        "p-jugo|1||" + " " * 1000,
+    ],
+)
+def test_a_cart_that_is_not_ours_is_not_sent(endpoint: Endpoint, token: str, carrito: Any) -> None:
+    assert endpoint.ask(_cart(token, carrito)) == {
+        "screen": "PASO_A",
+        "data": {"error_message": ORDER_CHANGED},
+    }
+
+
+def test_a_form_made_with_0_1_0_still_walks_to_the_order(endpoint: Endpoint, token: str) -> None:
+    assert endpoint.ask(_choose(token, "p-arepa"))["screen"] == "CANTIDAD"
+    sent = endpoint.ask(_send(token, entrega="retiro"))
+    assert sent["data"]["extension_message_response"]["params"]["cantidad"] == "2"
+
+
 # --- failures and logs ------------------------------------------------------------------
 
 
@@ -481,10 +556,17 @@ def test_a_database_failure_is_a_message_not_a_500(
         assert failed["screen"] == "PRODUCTO"
         assert failed["data"]["error_message"] == LOAD_FAILED
         assert [p["id"] for p in failed["data"]["productos"]] == [RELOAD_ID]
-    assert endpoint.ask(_send(token)) == {
-        "screen": "PASO_A",
-        "data": {"error_message": NOT_SENT},
+    for request in (_send(token), _cart(token, "p-arepa|1||")):
+        assert endpoint.ask(request) == {
+            "screen": "PASO_A",
+            "data": {"error_message": NOT_SENT},
+        }
+    assert endpoint.ask(_rows(token)) == {
+        "screen": "PRODUCTO",
+        "data": {"error_message": CONTINUE_FAILED},
     }
+    reload = endpoint.ask(_rows(token, producto_1=RELOAD_ID))
+    assert reload["data"]["error_message"] == LOAD_FAILED
 
 
 def test_a_slow_read_is_answered_inside_the_budget(
@@ -508,7 +590,7 @@ def test_a_hung_database_does_not_take_the_shared_threads(
 
     def load(*_: Any) -> Offer:
         names.append(threading.current_thread().name)
-        return Offer((AREPA,), KEYS)
+        return Offer((AREPA,), KEYS, SCREENS)
 
     monkeypatch.setattr(whatsapp_routes, "load_offer", load)
     endpoint.ask({"action": "INIT", "flow_token": token})

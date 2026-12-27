@@ -23,23 +23,28 @@ from typing import Any, Final
 #: Bump on any change to what `compile_spec` emits (it is part of `spec_hash`).
 PIPELINE_VERSION: Final = "wa-flow-builder-0.1.0"
 #: The same for `compile_live_spec`.
-LIVE_PIPELINE_VERSION: Final = "wa-flow-live-0.1.0"
+LIVE_PIPELINE_VERSION: Final = "wa-flow-live-0.2.0"
 SPEC_VERSION: Final = 1
 FLOW_JSON_VERSION: Final = "7.3"
 #: From 4.0 Meta signs the `flow_token` for the endpoint. Unverified live.
 DATA_API_VERSION: Final = "4.0"
-#: The two screens `flow_endpoint` fills.
+#: The screens `flow_endpoint` answers to. `CANTIDAD` only exists in forms made with 0.1.0.
 SCREEN_PRODUCT: Final = "PRODUCTO"
 SCREEN_QUANTITY: Final = "CANTIDAD"
 #: Their titles, which the endpoint's messages name.
 TITLE_PRODUCT: Final = "Tu producto"
 TITLE_QUANTITY: Final = "Cantidad"
+#: The live form's first screen, where the whole order is picked.
+TITLE_ORDER: Final = "Tu pedido"
+#: Products one order of the live form takes.
+MAX_ORDER_LINES: Final = 5
+#: The quantity that drops a row after the first; its option's title is «Quitar».
+REMOVE_QUANTITY: Final = "0"
+#: The most a row's quantity offers (and Meta's options per Dropdown).
+MAX_QUANTITY: Final = 200
 #: An owner's screen that lost its product or quantity: its own title may name them.
 TITLE_REST: Final = "Datos de tu pedido"
-CHOOSE_PRODUCT: Final = (
-    "Elige un producto. Si quieres otros productos, envía primero este pedido y luego "
-    "escríbenos cuáles por el chat."
-)
+CHOOSE_PRODUCT: Final = "Elige de la lista lo que quieres pedir."
 
 # --- Meta's limits (from the docs; none verified live yet, F-7 fixes them on the test WABA)
 _COMPONENTS_DOC: Final = "https://developers.facebook.com/docs/whatsapp/flows/reference/components"
@@ -433,56 +438,85 @@ def _options(**example: str) -> dict[str, Any]:
     }
 
 
-def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
-    """The Flow JSON of the live form: the contract in `flow_endpoint`'s docstring. The
-    owner's screens follow `PRODUCTO` and `CANTIDAD`, without those two fields; the last one
-    ends with the order's summary. `FlowSpecError` when that summary does not fit."""
-    labels = {f.kind: f.label for s in spec.screens for f in s.fields}
+def live_screens(spec: FormSpec) -> tuple[FormScreen, ...]:
+    """The screens of the live form after `PRODUCTO`: the owner's without product and quantity,
+    or a confirmation. Never empty; `flow_endpoint` reads the same list."""
     own: list[FormScreen] = []
-    last_index = 0
-    for index, screen in enumerate(spec.screens):
-        if screen.id in (SCREEN_PRODUCT, SCREEN_QUANTITY):
-            raise FlowSpecError("invalid_screen_id", index)
+    for screen in spec.screens:
         rest = tuple(f for f in screen.fields if f.kind not in _REQUIRED_KINDS)
         if rest:
             title = screen.title if len(rest) == len(screen.fields) else TITLE_REST
             own.append(FormScreen(screen.id, title, rest))
-            last_index = index
-    if own:
-        screens = compile_spec(FormSpec(spec.spec_version, tuple(own)))["screens"]
-    else:  # nothing else to ask: the customer confirms
-        footer = {"type": "Footer", "label": "Enviar pedido", "on-click-action": {}}
-        screens = [
-            {
-                "id": "CONFIRMAR",
-                "title": "Confirma tu pedido",
-                "terminal": True,
-                "layout": {"type": "SingleColumnLayout", "children": [footer]},
-            }
-        ]
+    return tuple(own) or (FormScreen("CONFIRMAR", "Confirma tu pedido", ()),)
+
+
+def _order_rows(labels: dict[str, str]) -> list[dict[str, Any]]:
+    """A product and a quantity Dropdown per line; only the first is required."""
+    quantities = [{"id": str(n), "title": str(n)} for n in range(1, MAX_QUANTITY + 1)]
+    remove = {"id": REMOVE_QUANTITY, "title": "Quitar"}
+    rows: list[dict[str, Any]] = []
+    for n in range(1, MAX_ORDER_LINES + 1):
+        for name, label, source in (
+            ("producto", labels["product"] if n == 1 else f"Producto {n}", "${data.productos}"),
+            (
+                "cantidad",
+                labels["quantity"] if n == 1 else f"Cantidad {n}",
+                quantities if n == 1 else [remove, *quantities],
+            ),
+        ):
+            rows.append(
+                {
+                    "type": "Dropdown",
+                    "name": f"{name}_{n}",
+                    "label": label,
+                    "required": n == 1,
+                    "data-source": source,
+                }
+            )
+    return rows
+
+
+def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
+    """The Flow JSON of the live form: the contract in `flow_endpoint`'s docstring. The
+    owner's screens follow `PRODUCTO`, without product and quantity; the last one ends with
+    the order's summary. `FlowSpecError` when that summary does not fit."""
+    labels = {f.kind: f.label for s in spec.screens for f in s.fields}
+    for index, screen in enumerate(spec.screens):
+        if screen.id in (SCREEN_PRODUCT, SCREEN_QUANTITY):
+            raise FlowSpecError("invalid_screen_id", index)
+    own = live_screens(spec)
+    screens = compile_spec(FormSpec(spec.spec_version, own))["screens"]
+    for screen in screens:
+        parts = {c.get("name"): c for c in screen["layout"]["children"]}
+        address = parts.get("direccion")
+        # Only on the same screen: global references inside expressions are not documented.
+        if address and "entrega" in parts and not address["required"]:
+            address["required"] = "`${form.entrega} == 'envio'`"
+    screens[0]["data"] = {
+        "pedido": _example("1 × Arepa — $ 6.000 COP\nTotal de los productos: $ 6.000 COP"),
+        "carrito": _example("1|1|6000.00|COP"),
+    }
+
+    def from_first(name: str) -> str:
+        if len(screens) == 1:
+            return f"${{data.{name}}}"
+        return f"${{screen.{screens[0]['id']}.data.{name}}}"
+
     children = screens[-1]["layout"]["children"]
-    children[-1:-1] = [
-        {"type": "TextBody", "text": f"${{screen.{SCREEN_QUANTITY}.data.resumen}}"},
-        {"type": "TextCaption", "text": TITLE_QUANTITY},
-        {"type": "TextBody", "text": f"${{screen.{SCREEN_QUANTITY}.form.cantidad}}"},
-    ]
+    children.insert(-1, {"type": "TextBody", "text": from_first("pedido")})
     if len(children) > MAX_COMPONENTS_PER_SCREEN:
+        last_index = next(i for i, s in enumerate(spec.screens) if s.id == own[-1].id)
         raise FlowSpecError("too_many_fields", last_index)
     # The last button asks the endpoint, which checks the order again and closes the form.
     last = children[-1]
     last["on-click-action"] = {
         "name": "data_exchange",
-        "payload": last["on-click-action"].get("payload", {})
-        | {
-            "producto": f"${{screen.{SCREEN_PRODUCT}.form.producto}}",
-            "cantidad": f"${{screen.{SCREEN_QUANTITY}.form.cantidad}}",
-            "precio": f"${{screen.{SCREEN_QUANTITY}.data.precio}}",
-            "moneda": f"${{screen.{SCREEN_QUANTITY}.data.moneda}}",
-        },
+        "payload": last["on-click-action"].get("payload", {}) | {"carrito": from_first("carrito")},
     }
+    rows = _order_rows(labels)
     product = _live_screen(
         SCREEN_PRODUCT,
-        TITLE_PRODUCT,
+        TITLE_ORDER,
         {
             "mensaje": _example(CHOOSE_PRODUCT),
             "productos": _options(id="1", title="Arepa — $ 6.000", description="$ 6.000 COP"),
@@ -490,38 +524,15 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
         [
             {"type": "TextBody", "text": "${data.mensaje}"},
             {
-                "type": "Dropdown",
-                "name": "producto",
-                "label": labels["product"],
-                "required": True,
-                "data-source": "${data.productos}",
+                "type": "TextBody",
+                "text": f"Puedes pedir hasta {MAX_ORDER_LINES} productos distintos. "
+                "Deja vacíos los que no necesites.",
             },
+            *rows,
         ],
-        {"name": "data_exchange", "payload": {"producto": "${form.producto}"}},
+        {"name": "data_exchange", "payload": {r["name"]: f"${{form.{r['name']}}}" for r in rows}},
     )
-    quantity = _live_screen(
-        SCREEN_QUANTITY,
-        TITLE_QUANTITY,
-        {
-            "resumen": _example("Arepa — $ 6.000 COP c/u"),
-            "precio": _example("6000.00"),
-            "moneda": _example("COP"),
-            "cantidades": _options(id="1", title="1"),
-        },
-        [
-            {"type": "TextBody", "text": "${data.resumen}"},
-            {
-                "type": "Dropdown",
-                "name": "cantidad",
-                "label": labels["quantity"],
-                "required": True,
-                "data-source": "${data.cantidades}",
-            },
-        ],
-        {"name": "navigate", "next": {"type": "screen", "name": screens[0]["id"]}, "payload": {}},
-    )
-    quantity["refresh_on_back"] = True
-    screens = [product, quantity, *screens]
+    screens = [product, *screens]
     ids = [s["id"] for s in screens]
     return {
         "version": FLOW_JSON_VERSION,

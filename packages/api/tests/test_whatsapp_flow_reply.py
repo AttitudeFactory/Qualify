@@ -37,10 +37,12 @@ from qualify_api.whatsapp.orders import (
     CTX_ORDER_RECORD,
     FLOW_ENGINE_VERSION,
     MAX_RAW_TEXT_CHARS,
+    PARTIAL_TOTAL_LABEL,
     SOURCE_FLOW,
     CartProduct,
     flow_order_from_response,
     flow_raw_text,
+    order_ready_text,
     read_order,
 )
 from qualify_api.whatsapp.repository import MemoryWhatsAppInboxRepository, StoredThreadState
@@ -700,5 +702,103 @@ async def test_a_live_form_tried_by_the_owner_is_never_an_order() -> None:
     assert await world.deliver(value) == "processed"
 
     assert world.order_record() is None and world.state().paused_at is None
+    (row,) = world.repo.outbox
+    assert TEST_RECEIVED in str(row)
+
+
+# --- several products (m-25379653, `wa-flow-live-0.2.0`) --------------------------------
+
+JUGO = "e1000000-0000-4000-8000-000025379654"
+
+
+def _several(**more: Any) -> dict[str, Any]:
+    """What the live form sends for two products: no bare `producto`/`cantidad`."""
+    lines = {
+        "producto_1": "Arepa",
+        "product_id_1": AREPA,
+        "cantidad_1": "2",
+        "unit_price_1": "6000.00",
+        "currency_1": "COP",
+        "producto_2": "Jugo",
+        "product_id_2": JUGO,
+        "cantidad_2": "1",
+        "unit_price_2": "5000.00",
+        "currency_2": "COP",
+    }
+    return lines | more
+
+
+async def _deliver_several(
+    response: dict[str, Any], *, sold: tuple[str, ...] = (AREPA, JUGO)
+) -> tuple[World, dict[str, Any]]:
+    """The fixture's bare product and quantity taken out, as the live form leaves them."""
+    world, thread_id = await _world_with_thread()
+    for product_id, name, price in ((AREPA, "Arepa", 6000), (JUGO, "Jugo", 5000)):
+        if product_id in sold:
+            world.products[product_id] = CartProduct(product_id, name, Decimal(price), "COP")
+    value = _value(token=_token(thread_id), response=response)
+    reply = value["messages"][0]["interactive"]["nfm_reply"]
+    form = json.loads(reply["response_json"])
+    del form["producto"], form["cantidad"]
+    reply["response_json"] = json.dumps(form)
+    assert await world.deliver(value) == "processed"
+    return world, value
+
+
+async def test_every_line_of_the_answer_is_in_the_order_and_a_replay_changes_nothing() -> None:
+    world, value = await _deliver_several(_several())
+
+    order = read_order(world.state().context)
+    assert order is not None
+    assert [(line.name, line.qty, line.linked) for line in order.lines] == [
+        ("Arepa", 2, True),
+        ("Jugo", 1, True),
+    ]
+    assert (order.total, order.currency) == (Decimal("17000.00"), "COP")
+    assert order.confirmable and not order.partial_prices
+    assert world.repo.messages[(CONN, WAMID)]["text"].startswith("Pedido: 2 × Arepa, 1 × Jugo · ")
+    assert world.product_reads == [(UUID(AREPA), UUID(JUGO))]  # one query
+
+    before = dict(world.state().context)
+    assert await world.deliver(value) == "processed"
+    assert world.state().context == before
+
+
+async def test_a_line_gone_stays_by_name_and_its_total_is_never_called_the_total() -> None:
+    world, _ = await _deliver_several(_several(), sold=(AREPA,))
+
+    order = read_order(world.state().context)
+    assert order is not None
+    arepa, jugo = order.lines
+    assert arepa.linked and (jugo.name, jugo.linked, jugo.unit_price) == ("Jugo", False, None)
+    assert order.partial_prices and order.total == Decimal("12000.00")
+    assert f"{PARTIAL_TOTAL_LABEL}: " in order_ready_text(order)
+
+
+@pytest.mark.parametrize(
+    "broken",
+    [
+        {"cantidad_2": "0"},
+        {"cantidad_2": "dos"},
+        {"producto_2": ""},
+        {"producto_2": None},
+        {"producto_6": "Otro", "cantidad_6": "1"},
+    ],
+)
+async def test_a_broken_line_leaves_the_whole_answer_for_a_person(broken: dict[str, Any]) -> None:
+    world, _ = await _deliver_several(_several(**broken))
+
+    assert world.order_record() is None
+    text = world.repo.messages[(CONN, WAMID)]["text"]
+    assert text.startswith("Respuesta del formulario: Producto 1: Arepa · Cantidad 1: 2")
+
+
+async def test_a_test_reply_with_several_products_is_never_an_order() -> None:
+    world, thread_id = await _world_with_thread()
+    token = sign_flow_token(tenant_id=TENANT, flow_id=FLOW, thread_id=thread_id, test=True)
+
+    assert await world.deliver(_value(token=token, response=_several())) == "processed"
+
+    assert world.order_record() is None
     (row,) = world.repo.outbox
     assert TEST_RECEIVED in str(row)

@@ -1200,6 +1200,8 @@ class OrderCardVM:
     pickup_label: str = ""
     lines: list[OrderLineVM] = field(default_factory=list)
     total_label: str = ""
+    #: What `total_label` is the total of.
+    total_caption: str = "Total"
     items_label: str = ""
     collected: list[OrderFieldVM] = field(default_factory=list)
     confirmed_label: str = ""
@@ -1231,6 +1233,8 @@ class OrderCardVM:
 
 EMPTY_ORDER = OrderCardVM(present=False)
 
+#: `orders.PARTIAL_TOTAL_LABEL` (this module imports no backend).
+PARTIAL_TOTAL_LABEL = "Total de los productos con precio"
 READY_HINT_PRICED = "Envía al cliente el resumen y el total de su pedido."
 READY_HINT_UNPRICED = "Avísale a tu cliente que su pedido está listo."
 
@@ -1287,7 +1291,10 @@ def order_summary_label(order: OrderSummary) -> str:
     """«3 productos · COP 45.000» — the cart bubble and a previous order's line."""
     if not order.has_prices:
         return _items_label(order.item_count)
-    return f"{_items_label(order.item_count)} · {order_total_label(order)}"
+    total = order_total_label(order)
+    if order.partial_prices:
+        total = f"{PARTIAL_TOTAL_LABEL}: {total}"
+    return f"{_items_label(order.item_count)} · {total}"
 
 
 def build_order_card(
@@ -1376,6 +1383,7 @@ def build_order_card(
         lines=lines,
         # A Flow order carries no price: no «Total 0».
         total_label=order_total_label(order) if order.has_prices else "",
+        total_caption=PARTIAL_TOTAL_LABEL if order.partial_prices else "Total",
         ready_hint=READY_HINT_PRICED if order.has_prices else READY_HINT_UNPRICED,
         items_label=_items_label(order.item_count),
         collected=collected,

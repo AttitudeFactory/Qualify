@@ -1363,12 +1363,14 @@ def whatsapp_messages_handler(
             last_activity=stored.updated_at if stored is not None else None,
         ).context
         unfinished = unfinished_cart_text(cart.get(CTX_ORDER), cart.get(CTX_ORDER_NOTE))
-        product_id = order.product_id if order is not None else None
-        product = (
-            cart_product_loader(ctx.phone_row_id, (product_id,)).get(str(product_id))
-            if product_id is not None
-            else None
+        ids = tuple(
+            dict.fromkeys(
+                line.product_id
+                for line in (order.lines if order is not None else ())
+                if line.product_id is not None
+            )
         )
+        products = cart_product_loader(ctx.phone_row_id, ids) if ids else {}
         written = order is not None and record_flow_order(
             context,
             order,
@@ -1376,7 +1378,7 @@ def whatsapp_messages_handler(
             source_message_id=message.id,
             archived_at=now,
             flow_id=claims.flow_id,
-            product=product,
+            products=products,
             payment=context.get(CTX_PAYMENT_RECORD),
         )
         if written:
@@ -1432,7 +1434,7 @@ def whatsapp_messages_handler(
             thread_id,
             message.id,
             written,
-            product is not None,
+            bool(products),
             written and had_order,
             int(question is not None),
         )
