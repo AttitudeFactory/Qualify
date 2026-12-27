@@ -45,11 +45,15 @@ def with_draft(drafts: dict[str, SavedDraft], key: str, draft: SavedDraft) -> di
 
 def without_sent(drafts: dict[str, SavedDraft], key: str, sent: str) -> dict[str, SavedDraft]:
     """After a send from a chat that is not on screen: its saved text goes only if it is
-    what was sent; a newer one stays."""
+    what was sent. A newer one stays, without the key and the suggestion of the message
+    that already left."""
     saved = drafts.get(key)
-    if saved is None or saved.text.strip() != sent.strip():
+    if saved is None:
         return drafts
-    return without_draft(drafts, key)
+    if saved.text.strip() == sent.strip():
+        return without_draft(drafts, key)
+    newer = replace(saved, send_key="", send_content="", suggestion=None)
+    return {**drafts, key: newer}
 
 
 def with_late_text(

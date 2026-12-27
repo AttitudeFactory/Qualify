@@ -1,7 +1,8 @@
 """m-25419953: the reply typed and not sent in «Por responder» comes back with its chat,
 in a real browser, at phone and desktop widths, on both channels.
 
-Seeded by `chat_fixtures`; nothing is sent: no test taps «Enviar».
+Seeded by `chat_fixtures`; nothing is sent: the one test that taps «Enviar» asserts it
+queued nothing, and no worker runs here.
 """
 
 from __future__ import annotations
@@ -232,3 +233,56 @@ def test_a_chat_change_without_leaving_the_box_never_moves_letters(
     expect(_box(page)).to_have_value("")
     _open(page, name)
     expect(_box(page)).to_have_value("Solo para este chat")
+
+
+@pytest.mark.parametrize("channel", CHATS)
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_restored_reply_is_in_view_without_the_keyboard(chats_page, size, channel) -> None:  # noqa: ANN001
+    page = chats_page
+    name, same, _ = CHATS[channel]
+    _start(page, size, channel)
+    text = "\n".join(f"Renglón {n} del mensaje que quedó a medias" for n in range(1, 13))
+    _type(page, text)
+    page.wait_for_timeout(1_000)
+    _open(page, same)
+    _open(page, name)
+    expect(_box(page)).to_have_value(text)
+    page.wait_for_timeout(2_000)
+    expect(_box(page)).to_be_in_viewport()
+    expect(page.get_by_role("button", name="Enviar", exact=True)).to_be_in_viewport(ratio=0.99)
+    expect(_box(page)).not_to_be_focused()
+    assert _box(page).evaluate("el => [el.selectionStart, el.selectionEnd]") == [len(text)] * 2
+
+
+#: A row and «Enviar» of the chat still on screen, tapped before the server answers the first.
+_TAP_ROW_THEN_SEND = """
+(name) => {
+  const row = [...document.querySelectorAll('.q-conv-list .q-conv-row')]
+    .find((el) => el.textContent.includes(name));
+  const send = [...document.querySelectorAll('.q-reply-send')].find((el) => el.offsetParent);
+  row.click();
+  send.click();
+}
+"""
+
+
+@pytest.mark.parametrize("channel", CHATS)
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_enviar_never_sends_the_reply_of_the_chat_that_arrives(chats_page, size, channel) -> None:  # noqa: ANN001
+    page = chats_page
+    name, same, _ = CHATS[channel]
+    _start(page, size, channel)
+    _open(page, same)
+    _type(page, "A medias para el otro")
+    page.wait_for_timeout(1_000)
+    _open(page, name)
+    _type(page, "Listo para este")
+    page.wait_for_timeout(1_500)
+    page.evaluate(_TAP_ROW_THEN_SEND, same)
+    expect(page.get_by_role("heading", name=same).first).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(4_000)
+    expect(_box(page)).to_have_value("A medias para el otro")
+    _open(page, name)
+    # WhatsApp checks the number in the background: «Enviar» may reach the server while
+    # this chat is still the open one, and then its own text goes. Never the other's.
+    assert _box(page).input_value() in ("Listo para este", "")

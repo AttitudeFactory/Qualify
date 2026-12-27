@@ -128,7 +128,13 @@ from .nav_url import (
     uuid_param,
 )
 from .pending_state import PendingState
-from .reply_box_vm import SEND_FAILED_RETRY
+from .reply_box_vm import (
+    CHAT_GONE_UNSENT,
+    SEND_FAILED_RETRY,
+    UNCONFIRMED_NOTICE,
+    WA_REPLY_FIELD_ID,
+    show_restored_script,
+)
 from .tenant import tenant_uuid
 from .ui.primitives import ORBIT_FOCUS_SCRIPT
 from .ui.steps import settle_step
@@ -684,6 +690,11 @@ class WhatsAppChatsState(rx.State):
     _drafts: dict[str, SavedDraft] = {}
     _opened_chats: set[str] = set()
     _sent_texts: dict[str, str] = {}
+    #: m-25419953: chats whose unconfirmed send carried buttons; the chat whose restored
+    #: text is still to be brought into view; a toast a read leaves for its caller.
+    _unconfirmed: set[str] = set()
+    _restored: str = ""
+    _toast_due: str = ""
     #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
     #: what was being written) until the address asks for it again or it is tapped.
     _away: bool = False
@@ -1019,6 +1030,7 @@ class WhatsAppChatsState(rx.State):
         self._opened_chats = self._opened_chats | ({old, key} - {""})
         self._sent_texts = {k: v for k, v in self._sent_texts.items() if k != key}
         saved = self._drafts.get(key)
+        self._restored = key if saved else ""
         if saved is None:
             return
         self._drafts = without_draft(self._drafts, key)
@@ -1029,6 +1041,19 @@ class WhatsAppChatsState(rx.State):
         """A chat that no longer exists (m-25419953): its text goes with it."""
         self._drafts = without_draft(self._drafts, key)
         self._opened_chats = self._opened_chats - {key}
+        self._unconfirmed = self._unconfirmed - {key}
+
+    def _knows(self, key: str) -> bool:
+        """m-25419953: a chat this tab still has (not one from before a logout)."""
+        return key in self._opened_chats or key == self.draft_chat
+
+    def _mark_unconfirmed(self, key: str) -> None:
+        if self._knows(key):
+            self._unconfirmed = self._unconfirmed | {key}
+
+    def _take_toast(self) -> rx.event.EventSpec | None:
+        message, self._toast_due = self._toast_due, ""
+        return rx.toast.warning(message, duration=_TOAST_MS) if message else None
 
     def _close_here(self) -> None:
         """The open chat closes, no address written (the caller says where to go)."""
@@ -1231,7 +1256,19 @@ class WhatsAppChatsState(rx.State):
     @rx.event(background=True)
     async def load_conversation(self) -> AsyncIterator[rx.event.EventSpec]:
         await self._read_conversation(silent=False)
+        async with self:
+            gone = self._take_toast()
+            restored = False
+            if self.conv_ready:  # m-25419953: once the chat is on screen
+                if self.draft_chat in self._unconfirmed:
+                    self._set_banner(UNCONFIRMED_NOTICE, "warn")
+                restored = self._restored == self.draft_chat
+                self._restored = ""
+        if gone:
+            yield gone
         yield WhatsAppChatsState.restore_flow
+        if restored:
+            yield rx.call_script(show_restored_script(WA_REPLY_FIELD_ID))
 
     async def _read_conversation(self, *, silent: bool) -> None:
         async with self:
@@ -1274,9 +1311,13 @@ class WhatsAppChatsState(rx.State):
                     and self._connection_id == connection_id
                     and await self._tenant() == tenant_id
                 ):
+                    key = chat_key(connection_id, thread_id)
+                    unsent = bool(self.draft_text.strip()) or key in self._drafts
                     self._change_chat(connection_id, "")
-                    self._forget_chat(chat_key(connection_id, thread_id))
-                    self._set_banner(_THREAD_GONE, "warn")
+                    self._forget_chat(key)
+                    self._set_banner(CHAT_GONE_UNSENT if unsent else _THREAD_GONE, "warn")
+                    if unsent:
+                        self._toast_due = CHAT_GONE_UNSENT
             return
         except _DB_ERRORS as exc:
             logger.error("whatsapp chats conversation failed: %s", type(exc).__name__)
@@ -1465,7 +1506,7 @@ class WhatsAppChatsState(rx.State):
     # ==================================================================================
 
     @rx.event(background=True)
-    async def refresh(self) -> None:
+    async def refresh(self) -> AsyncIterator[rx.event.EventSpec]:
         """The open chat's 15 s heartbeat and the re-read after every act: the
         conversation and its row, without a skeleton."""
         async with self:
@@ -1477,6 +1518,9 @@ class WhatsAppChatsState(rx.State):
         finally:
             async with self:
                 self._refreshing = False
+                gone = self._take_toast()
+        if gone:
+            yield gone
 
     # ==================================================================================
     # Composer
@@ -1526,8 +1570,12 @@ class WhatsAppChatsState(rx.State):
         return user_id
 
     @rx.event(background=True)
-    async def send_message(self) -> AsyncIterator[rx.event.EventSpec]:
+    async def send_message(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
+        """`chat`: the one «Enviar» was drawn for (`draft_chat`). A tap made while
+        another chat was on its way sends nothing (m-25419953)."""
         async with self:
+            if chat and chat != self.draft_chat:
+                return
             if self.sending or not self.open_thread_id or not self.can_compose:
                 return
             if self.compose_error:
@@ -1564,6 +1612,7 @@ class WhatsAppChatsState(rx.State):
             chat_title=chat_title,
             clear_composer=True,
             sent_text=text.strip(),
+            parts=mode == COMPOSE_BUTTONS,
         ):
             yield event
 
@@ -1596,6 +1645,7 @@ class WhatsAppChatsState(rx.State):
         chat_title: str,
         clear_composer: bool,
         sent_text: str = "",
+        parts: bool = False,
     ) -> AsyncIterator[rx.event.EventSpec]:
         """The caller set `sending` under the lock that checked it (C2); this clears it
         on every way out, an unexpected error included (C1, m-25027374)."""
@@ -1607,6 +1657,7 @@ class WhatsAppChatsState(rx.State):
                 chat_title=chat_title,
                 clear_composer=clear_composer,
                 sent_text=sent_text,
+                parts=parts,
             ):
                 yield event
         finally:
@@ -1634,6 +1685,7 @@ class WhatsAppChatsState(rx.State):
         clear_composer: bool,
         chat_title: str,
         sent_text: str = "",
+        parts: bool = False,
     ) -> AsyncIterator[rx.event.EventSpec]:
         """Sends to the chat the caller captured; the screen changes only while that chat
         is still the open one."""
@@ -1696,7 +1748,10 @@ class WhatsAppChatsState(rx.State):
             async with self:
                 self._mark_disconnected(thread_id)
                 toast = self._send_refused(
-                    thread_id, "", "warn", lost(reason="ese WhatsApp está desconectado.")
+                    thread_id,
+                    "",
+                    "warn",
+                    lost(reason="ese WhatsApp está desconectado.", kept=True),
                 )
             if toast:
                 yield toast
@@ -1742,7 +1797,7 @@ class WhatsAppChatsState(rx.State):
                     thread_id,
                     _REJECTED,
                     "error",
-                    lost(reason="WhatsApp no acepta ese mensaje tal como estaba."),
+                    lost(reason="WhatsApp no acepta ese mensaje tal como estaba.", kept=True),
                 )
             if toast:
                 yield toast
@@ -1751,8 +1806,13 @@ class WhatsAppChatsState(rx.State):
             logger.error("whatsapp chats send failed: %s", type(exc).__name__)
             # It may have failed after queuing: never claim it did not go.
             async with self:
+                if parts:  # m-25419953: the buttons are not restored with the chat
+                    self._mark_unconfirmed(chat_key(connection_id, thread_id))
                 toast = self._send_refused(
-                    thread_id, _ACTION_FAILED, "error", lost(unconfirmed=True)
+                    thread_id,
+                    UNCONFIRMED_NOTICE if parts else _ACTION_FAILED,
+                    "warn" if parts else "error",
+                    lost(unconfirmed=True),
                 )
             if toast:
                 yield toast
@@ -1761,7 +1821,9 @@ class WhatsAppChatsState(rx.State):
             self.sending = False
             current = self.open_thread_id == thread_id and self._connection_id == connection_id
             sent_key = chat_key(connection_id, thread_id)
-            if sent_text:
+            if clear_composer:
+                self._unconfirmed = self._unconfirmed - {sent_key}
+            if sent_text and self._knows(sent_key):
                 self._sent_texts = {**self._sent_texts, sent_key: sent_text}
             if clear_composer and current:
                 # m-25419953: a text written after «Enviar» stays in the box.

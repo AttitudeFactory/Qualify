@@ -27,6 +27,7 @@ Strings here are client-facing Spanish (`qualify-copy-es`).
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Final
 
@@ -55,6 +56,16 @@ FIELD_LABEL: Final = "Tu respuesta"
 FIELD_PLACEHOLDER: Final = "Escribe aquí…"
 #: U2: Instagram's closed window — no box; this line where the box was.
 REPLY_LATER_LINE: Final = "Cuando vuelva a escribir, podrás responderle aquí."
+#: The two text boxes, for the states that scroll to them (m-25419953).
+IG_REPLY_FIELD_ID = "ig-reply-field"
+WA_REPLY_FIELD_ID = "wa-reply-field"
+#: m-25419953: the last send from this chat carried more than text and was not confirmed.
+#: Those parts are not restored, so sending again is a new message.
+UNCONFIRMED_NOTICE = (
+    "No pudimos confirmar tu último mensaje. Revisa el chat antes de enviarlo de nuevo."
+)
+#: m-25419953: the open chat no longer exists and something written was not sent.
+CHAT_GONE_UNSENT = "Este chat ya no está disponible. Lo que escribiste no se envió."
 #: U3: one wording for a send that did not go, on both channels.
 SEND_FAILED_RETRY: Final = "El mensaje no salió. Toca «Enviar» otra vez."
 #: Decision (vi), 2026-11-14: the menu bot is «Tu menú de bienvenida»; the note under
@@ -247,3 +258,22 @@ def plus_rows(box: ReplyBoxVM) -> tuple[PlusRow, ...]:
 
 WHATSAPP_BOX: Final = box_for(CHANNEL_WHATSAPP)
 INSTAGRAM_BOX: Final = box_for(CHANNEL_INSTAGRAM_DM)
+
+
+def show_restored_script(field_id: str) -> str:
+    """m-25419953: brings the reply box with its restored text into view, caret at the
+    end, without focusing it (no phone keyboard). Waits until the messages are drawn;
+    does nothing if the owner is already in the box or the box is gone."""
+    return (
+        "(() => { let tries = 0; const go = (seen) => {"
+        f" const el = document.getElementById({json.dumps(field_id)});"
+        " const drawn = el && el.value && el.offsetParent"
+        " && el.closest('.q-chat-thread')?.querySelector('.q-chat-scroll');"
+        " if (!drawn || el !== seen) {"
+        " if (tries++ < 120) requestAnimationFrame(() => go(drawn ? el : null)); return; }"
+        " if (document.activeElement === el) return;"
+        " el.setSelectionRange(el.value.length, el.value.length);"
+        " el.scrollTop = el.scrollHeight;"
+        " el.closest('.q-reply-box').scrollIntoView({block: 'end'}); };"
+        " requestAnimationFrame(() => go(null)); })()"
+    )

@@ -188,7 +188,13 @@ from .nav_url import (
     uuid_param,
 )
 from .pending_state import PendingState
-from .reply_box_vm import SEND_FAILED_RETRY
+from .reply_box_vm import (
+    CHAT_GONE_UNSENT,
+    IG_REPLY_FIELD_ID,
+    SEND_FAILED_RETRY,
+    UNCONFIRMED_NOTICE,
+    show_restored_script,
+)
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -206,7 +212,11 @@ WINDOW_CLOSED_NEUTRAL = "Ya no se puede responder a esta conversación."
 #: while the owner had something in the composer. Neutral on purpose: the list is the
 #: newest 50 threads of the account, so a thread can also drop out without anyone
 #: unsending — the cause cannot be told apart.
-_THREAD_GONE_DRAFT_LOST = "Esta conversación ya no está disponible. Lo que escribiste no se envió."
+_THREAD_GONE_TEXT_KEPT = (
+    "Este chat ya no aparece en tu lista y tu mensaje no se envió. "
+    "Si el chat vuelve, tu texto estará ahí."
+)
+_THREAD_GONE_FILE_LOST = "Este chat ya no aparece en tu lista. Lo que ibas a enviar no salió."
 _NO_USER = (
     "No encontramos tu usuario en este negocio, así que no podemos firmar la respuesta. "
     "Pide al equipo de Qualify que lo revise."
@@ -423,6 +433,12 @@ class ConversationsState(rx.State):
     _drafts: dict[str, SavedDraft] = {}
     _opened_chats: set[str] = set()
     _sent_texts: dict[str, str] = {}
+    #: m-25419953: chats whose unconfirmed send carried more than text; the chat whose
+    #: restored text is still to be brought into view; a toast a list read leaves for
+    #: its caller.
+    _unconfirmed: set[str] = set()
+    _restored: str = ""
+    _toast_due: str = ""
     _refreshing: bool = False
     _refresh_again: bool = False
     _typing_sent_at: float = 0.0
@@ -794,6 +810,7 @@ class ConversationsState(rx.State):
         self._opened_chats = self._opened_chats | ({old, key} - {""})
         self._sent_texts = {k: v for k, v in self._sent_texts.items() if k != key}
         saved = self._drafts.get(key)
+        self._restored = key if saved else ""
         if saved is None:
             return
         self._drafts = without_draft(self._drafts, key)
@@ -807,6 +824,19 @@ class ConversationsState(rx.State):
         """A chat that no longer exists (m-25419953): its text goes with it."""
         self._drafts = without_draft(self._drafts, key)
         self._opened_chats = self._opened_chats - {key}
+        self._unconfirmed = self._unconfirmed - {key}
+
+    def _knows(self, key: str) -> bool:
+        """m-25419953: a chat this tab still has (not one from before a logout)."""
+        return key in self._opened_chats or key == self.draft_chat
+
+    def _mark_unconfirmed(self, key: str) -> None:
+        if self._knows(key):
+            self._unconfirmed = self._unconfirmed | {key}
+
+    def _take_toast(self) -> rx.event.EventSpec | None:
+        message, self._toast_due = self._toast_due, ""
+        return rx.toast.warning(message, duration=_TOAST_MS) if message else None
 
     def _reset_conversation(self) -> None:
         self._away = False
@@ -985,6 +1015,10 @@ class ConversationsState(rx.State):
         if selected:
             failed = await self._read_access(silent=False)
             await self._read_list(silent=False)
+            async with self:
+                gone = self._take_toast()
+            if gone:
+                yield gone
             if tapped in ids:
                 yield ConversationsState.open_pending
             else:
@@ -1022,6 +1056,9 @@ class ConversationsState(rx.State):
         await self._read_list(silent=False)
         async with self:
             pending = self._pending_open != ""
+            gone = self._take_toast()
+        if gone:
+            yield gone
         if pending:
             yield ConversationsState.open_pending  # m-25017859: a row of the single list
         if failed:
@@ -1120,11 +1157,16 @@ class ConversationsState(rx.State):
                 # refresh, or a page re-load (the Reflex state, draft included, survives
                 # it); an account switch resets it first and filters never drop rows. Say
                 # so when something unsent would vanish with it; an empty box stays quiet.
-                had_draft = bool(self.draft_text.strip()) or self.attachment.object_key != ""
+                message = ""
+                if self.draft_text.strip():
+                    message = _THREAD_GONE_TEXT_KEPT
+                elif self.attachment.object_key:
+                    message = _THREAD_GONE_FILE_LOST
                 # The text stays saved: the chat may come back (m-25419953).
                 self._change_chat(connection_id, "")
-                if had_draft:
-                    self._set_banner(_THREAD_GONE_DRAFT_LOST, "warn")
+                if message:
+                    self._set_banner(message, "warn")
+                    self._toast_due = message  # a phone hides the pane with no chat
             return [r for r in rows if r.thread_id in fresh_ids]
 
     # ==================================================================================
@@ -1228,17 +1270,19 @@ class ConversationsState(rx.State):
             item = await asyncio.to_thread(gateway().thread_listing, tenant_id, connection, thread)
         except ThreadNotFound:
             async with self:
-                self._forget_chat(chat_key(connection_id, thread_id))
+                key = chat_key(connection_id, thread_id)
+                message = CHAT_GONE_UNSENT if key in self._drafts else _THREAD_GONE
+                self._forget_chat(key)
                 ours = self._pending_open == thread_id
                 if ours:
                     self._pending_open = ""
                     # Over another open chat the banner would read as about that one:
                     # then the toast alone says it.
                     if not self.open_thread_id:
-                        self._set_banner(_THREAD_GONE, "warn")
+                        self._set_banner(message, "warn")
             if not ours:
                 return  # another chat (of either channel) was asked for meanwhile
-            yield rx.toast.warning(_THREAD_GONE, duration=_TOAST_MS)
+            yield rx.toast.warning(message, duration=_TOAST_MS)
             yield _inbox_list_refresh()
             return
         except _DB_ERRORS as exc:
@@ -1341,6 +1385,18 @@ class ConversationsState(rx.State):
     @rx.event(background=True)
     async def load_conversation(self) -> AsyncIterator[rx.event.EventSpec]:
         await self._read_conversation(silent=False, mark_read=True)
+        async with self:
+            gone = self._take_toast()
+            restored = False
+            if self.conv_ready:  # m-25419953: once the chat is on screen
+                if self.draft_chat in self._unconfirmed:
+                    self._set_banner(UNCONFIRMED_NOTICE, "warn")
+                restored = self._restored == self.draft_chat
+                self._restored = ""
+        if gone:
+            yield gone
+        if restored:
+            yield rx.call_script(show_restored_script(IG_REPLY_FIELD_ID))
         yield PendingState.refresh_now  # m-24842963: opening marks it read, the count drops
 
     async def _read_conversation(self, *, silent: bool, mark_read: bool = False) -> None:
@@ -1371,9 +1427,13 @@ class ConversationsState(rx.State):
                     and self.selected_connection_id == connection_id
                     and await self._tenant() == tenant_id
                 ):
+                    key = chat_key(connection_id, thread_id)
+                    unsent = bool(self.draft_text.strip()) or key in self._drafts
                     self._change_chat(connection_id, "")
-                    self._forget_chat(chat_key(connection_id, thread_id))
-                    self._set_banner(_THREAD_GONE, "warn")
+                    self._forget_chat(key)
+                    self._set_banner(CHAT_GONE_UNSENT if unsent else _THREAD_GONE, "warn")
+                    if unsent:
+                        self._toast_due = CHAT_GONE_UNSENT
             return
         except _DB_ERRORS as exc:
             logger.error("conversations conversation failed: %s", type(exc).__name__)
@@ -1561,7 +1621,7 @@ class ConversationsState(rx.State):
                 return
             self._refreshing = True
             self._refresh_again = False
-        failed, fresh = False, []
+        failed, fresh, gone = False, [], None
         try:
             while True:
                 failed = await self._read_access(silent=True) or failed
@@ -1571,6 +1631,7 @@ class ConversationsState(rx.State):
                 ]
                 await self._read_conversation(silent=True)
                 async with self:
+                    gone = self._take_toast() or gone
                     # Check and release under ONE lock: a request arriving after this
                     # sees `_refreshing` False and starts its own run — none is lost.
                     if not self._refresh_again:
@@ -1580,6 +1641,8 @@ class ConversationsState(rx.State):
         finally:
             async with self:
                 self._refreshing = False
+        if gone:
+            yield gone
         if failed:
             yield rx.toast.warning(_SYNC_FAILED_TOAST, duration=_TOAST_MS)
         for row in fresh[:3]:
@@ -2036,8 +2099,12 @@ class ConversationsState(rx.State):
         yield ConversationsState.refresh
 
     @rx.event(background=True)
-    async def send_reply(self) -> AsyncIterator[rx.event.EventSpec]:
+    async def send_reply(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
+        """`chat`: the one «Enviar» was drawn for (`draft_chat`). A tap made while
+        another chat was on its way sends nothing (m-25419953)."""
         async with self:
+            if chat and chat != self.draft_chat:
+                return
             if self.sending or not self.open_thread_id or not self.can_send:
                 return
             self.sending = True
@@ -2082,6 +2149,10 @@ class ConversationsState(rx.State):
         buttons, quick_replies = plan.buttons, plan.quick_replies
         thread_id = plan.thread_id
         thread, connection = _uuid(thread_id), _uuid(plan.connection_id)
+        sent_key = chat_key(plan.connection_id, thread_id)
+        # m-25419953: what is not restored with the chat (a retry gets a new key).
+        parts = bool(attachment.object_key or buttons or quick_replies)
+        queued = False
         gw = gateway()
         try:
             if tenant_id is None or thread is None or connection is None:
@@ -2111,29 +2182,36 @@ class ConversationsState(rx.State):
                         attachment,
                         request_key=f"attachment:{thread_id}:{attachment.object_key}",
                     )
-                if text and buttons:
-                    await asyncio.to_thread(
-                        gw.reply_buttons,
-                        tenant_id,
-                        connection,
-                        thread,
-                        user,
-                        text,
-                        buttons,
-                        request_key=f"{plan.request_key}:buttons",
-                    )
-                elif text:
-                    await asyncio.to_thread(
-                        gw.reply,
-                        tenant_id,
-                        connection,
-                        thread,
-                        user,
-                        text,
-                        draft_id,
-                        quick_replies=quick_replies,
-                        request_key=f"{plan.request_key}:text",
-                    )
+                    queued = True
+                try:
+                    if text and buttons:
+                        await asyncio.to_thread(
+                            gw.reply_buttons,
+                            tenant_id,
+                            connection,
+                            thread,
+                            user,
+                            text,
+                            buttons,
+                            request_key=f"{plan.request_key}:buttons",
+                        )
+                    elif text:
+                        await asyncio.to_thread(
+                            gw.reply,
+                            tenant_id,
+                            connection,
+                            thread,
+                            user,
+                            text,
+                            draft_id,
+                            quick_replies=quick_replies,
+                            request_key=f"{plan.request_key}:text",
+                        )
+                except Exception:
+                    if queued:  # part of it left: never «refused before queuing»
+                        async with self:
+                            self._mark_unconfirmed(sent_key)
+                    raise
         except _NoSession:
             async with self:
                 self.sending = False
@@ -2195,9 +2273,15 @@ class ConversationsState(rx.State):
             return
         except Exception as exc:  # noqa: BLE001 — C1: worded, never a spinning «Enviar»
             logger.error("conversations reply failed: %s", type(exc).__name__)
+            # It may have failed after queuing: unconfirmed.
             async with self:
                 self.sending = False
-                self._set_banner(_ACTION_FAILED, "error")
+                if parts:
+                    self._mark_unconfirmed(sent_key)
+                if parts and self.draft_chat == sent_key:
+                    self._set_banner(UNCONFIRMED_NOTICE, "warn")
+                else:
+                    self._set_banner(_ACTION_FAILED, "error")
             return
         unused_offer: UUID | None = None
         async with self:
@@ -2206,8 +2290,8 @@ class ConversationsState(rx.State):
                 self.open_thread_id == thread_id
                 and self.selected_connection_id == plan.connection_id
             )
-            sent_key = chat_key(plan.connection_id, thread_id)
-            if text:
+            self._unconfirmed = self._unconfirmed - {sent_key}
+            if text and self._knows(sent_key):
                 self._sent_texts = {**self._sent_texts, sent_key: text}
             if not current:
                 self._drafts = without_sent(self._drafts, sent_key, text)

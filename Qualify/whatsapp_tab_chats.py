@@ -95,6 +95,7 @@ from .reply_box_vm import (
     FIELD_PLACEHOLDER,
     MENU_PAUSE_NOTE,
     TOOL_BUTTONS,
+    WA_REPLY_FIELD_ID,
     WHATSAPP_BOX,
     draws,
 )
@@ -2366,10 +2367,10 @@ def _live_composer() -> rx.Component:
                 "Texto que acompaña a los botones",
                 FIELD_PLACEHOLDER,
             ),
-            field_id="wa-reply-field",
+            field_id=WA_REPLY_FIELD_ID,
         ),
         send=send_button(
-            S.send_message,
+            S.send_message(S.draft_chat),
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),

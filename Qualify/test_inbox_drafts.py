@@ -7,6 +7,7 @@ into another chat or account, gone once sent, gone on `reset()` (logout, busines
 from __future__ import annotations
 
 import dataclasses
+import re
 from typing import Any
 from uuid import UUID
 
@@ -14,10 +15,12 @@ import pytest
 from qualify_api.conversations.service import ThreadNotFound
 from qualify_api.whatsapp.chats import ThreadNotFound as WhatsAppThreadNotFound
 
+from . import conversations_state as ig_module
 from . import whatsapp_chats_state as wa_module
 from .chat_drafts import SavedDraft, chat_key, with_draft, without_sent
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_DRAFT, EMPTY_THREAD, AttachmentVM
+from .reply_box_vm import CHAT_GONE_UNSENT, IG_REPLY_FIELD_ID, UNCONFIRMED_NOTICE
 from .test_conversations_provider import (
     CONNECTION,
     OTHER_CONNECTION,
@@ -28,6 +31,7 @@ from .test_conversations_templates_state import _drain, _install, _open_state
 from .test_whatsapp_chats_disconnected import _open as _wa_on_screen
 from .test_whatsapp_chats_disconnected import chats  # noqa: F401 — fixture
 from .whatsapp_chats_state import WhatsAppChatsState
+from .whatsapp_chats_vm import switched_chat_toast
 
 A, B = "f0000000-0000-4000-8000-000025419953", "f1000000-0000-4000-8000-000025419953"
 MINE, SECOND = "d0000000-0000-4000-8000-000025419953", "d1000000-0000-4000-8000-000025419953"
@@ -161,8 +165,6 @@ async def test_instagram_a_chat_that_no_longer_exists_loses_its_text(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _install(monkeypatch, World())
-    from . import conversations_state as ig_module
-
     monkeypatch.setattr(ig_module, "gateway", lambda: _Gone(ThreadNotFound))
     state = _ig()
     state.draft_text = "Algo"
@@ -258,17 +260,27 @@ def test_whatsapp_a_late_keystroke_for_a_chat_never_opened_is_dropped() -> None:
     assert state.draft_text == "" and state._drafts == {}
 
 
+def _assert_box_carries_its_chat(rendered: str, send: str) -> None:
+    """The field's key, the chat its `on_change` sends and the one «Enviar» sends, each
+    on its own: removing any of the three fails here."""
+    assert re.search(r"'key:[^']*\.draft_chat_rx_state_", rendered)
+    for event in ("set_draft_text", send):
+        args = re.search(rf'\.{event}", \(\{{(.*?)\}}\), \(\{{', rendered)
+        assert args and re.search(r'\["chat"\] : [\w.]+\.draft_chat_rx_state_', args[1]), event
+
+
 def test_whatsapp_the_box_sends_its_chat_with_the_text() -> None:
     from .whatsapp_tab_chats import _live_composer
 
-    rendered = str(_live_composer().render())
-    assert "draft_chat" in rendered
+    _assert_box_carries_its_chat(str(_live_composer().render()), "send_message")
 
 
 def test_a_newer_text_survives_the_send_of_an_older_one() -> None:
     key = chat_key(MINE, A)
     drafts = with_draft({}, key, SavedDraft(text="nuevo"))
     assert without_sent(drafts, key, "viejo") == drafts
+    spent = SavedDraft(text="nuevo", send_key="k", send_content="c", suggestion=EMPTY_DRAFT)
+    assert without_sent({key: spent}, key, "viejo") == drafts
     assert without_sent(drafts, key, " nuevo ") == {}
 
 
@@ -480,7 +492,7 @@ def test_instagram_a_late_text_signals_no_typing_and_names_only_opened_chats() -
 def test_instagram_the_box_sends_its_chat_with_the_text() -> None:
     from .conversations_page import _composer
 
-    assert "draft_chat" in str(_composer().render())
+    _assert_box_carries_its_chat(str(_composer().render()), "send_reply")
 
 
 async def test_instagram_a_chat_not_found_by_id_loses_its_text(
@@ -494,3 +506,256 @@ async def test_instagram_a_chat_not_found_by_id_loses_its_text(
     state._pending_open = gone
     await _drain(ConversationsState.open_by_id.fn(state))
     assert state._drafts == {}
+
+
+# --- «Enviar» carries its chat ----------------------------------------------------------
+
+
+async def test_instagram_enviar_of_another_chat_sends_nothing(sent: Any) -> None:
+    state, thread, keys, _ = sent
+    typed_in = state.draft_chat
+    state._open(B)
+    state.draft_text = "A medias"
+    await _drain(ConversationsState.send_reply.fn(state, typed_in))
+    assert keys == [] and state._send_key == "" and not state.sending
+    assert state.draft_text == "A medias" and state._drafts[typed_in].text == "Ya va"
+    _back_to(state, thread)
+    await _drain(ConversationsState.send_reply.fn(state, state.draft_chat))
+    assert len(keys) == 1
+
+
+async def test_whatsapp_enviar_of_another_chat_sends_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: Any,  # noqa: F811
+) -> None:
+    world, state, first, second = chats
+    keys = _wa_meanwhile(monkeypatch, world, list)
+    state.draft_text = "Ya va"
+    typed_in = state.draft_chat
+    state._change_chat(state._connection_id, str(second))
+    _wa_on_screen(state, second)
+    state.draft_text = "A medias"
+    events = await _drain(WhatsAppChatsState.send_message.fn(state, typed_in))
+    assert events == [] and keys == [] and state._send_key == "" and not state.sending
+    assert state.draft_text == "A medias" and state._drafts[typed_in].text == "Ya va"
+    await _drain(WhatsAppChatsState.send_message.fn(state, state.draft_chat))
+    assert len(keys) == 1
+
+
+# --- an unconfirmed send with more than text --------------------------------------------
+
+
+def _fail(state: Any, leave: Any = None, error: type[Exception] = RuntimeError) -> Any:
+    def run() -> None:
+        if leave:
+            leave()
+        raise error("x")
+
+    return run
+
+
+def _no_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`load_conversation` without its read: the test says whether it is on screen."""
+    for cls in (ConversationsState, WhatsAppChatsState):
+        monkeypatch.setattr(cls, "_read_conversation", _nothing_kw)
+
+
+async def _nothing_kw(*args: Any, **kwargs: Any) -> None:
+    return None
+
+
+async def _load(state: Any) -> list[Any]:
+    return await _drain(type(state).load_conversation.fn(state))
+
+
+async def test_instagram_unconfirmed_with_quick_replies_warns_on_reopening(
+    monkeypatch: pytest.MonkeyPatch, sent: Any
+) -> None:
+    state, thread, keys, meanwhile = sent
+    state.quick_replies_feature = dataclasses.replace(state.quick_replies_feature, enabled=True)
+    state.quick_replies = ["Sí"]
+    key = state.draft_chat
+    meanwhile.append(_fail(state, lambda: state._open(B)))
+    await _send(state)
+    assert key in state._unconfirmed and state.banner != UNCONFIRMED_NOTICE
+    _back_to(state, thread)
+    state.conv_loaded_for = thread
+    _no_read(monkeypatch)
+    await _load(state)
+    assert state.banner == UNCONFIRMED_NOTICE
+    await _send(state)  # text only now, and it goes
+    assert key not in state._unconfirmed and len(keys) == 2
+
+
+@pytest.mark.parametrize(
+    ("replies", "error", "banner"),
+    [(["Sí"], RuntimeError, True), (["Sí"], ValueError, False), ([], RuntimeError, False)],
+    ids=["unconfirmed", "refused", "text only"],
+)
+async def test_instagram_the_warning_only_for_an_unconfirmed_send_with_parts(
+    sent: Any, replies: list[str], error: type[Exception], banner: bool
+) -> None:
+    state, _, _, meanwhile = sent
+    state.quick_replies_feature = dataclasses.replace(state.quick_replies_feature, enabled=True)
+    state.quick_replies = replies
+    meanwhile.append(_fail(state, error=error))
+    await _send(state)
+    assert (state.banner == UNCONFIRMED_NOTICE) is banner
+    assert bool(state._unconfirmed) is banner
+
+
+@pytest.mark.parametrize("leave", [True, False])
+async def test_whatsapp_unconfirmed_buttons_warn_on_reopening(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: Any,  # noqa: F811
+    leave: bool,
+) -> None:
+    world, state, first, second = chats
+    away = (lambda: state._change_chat(state._connection_id, str(second))) if leave else None
+
+    def send_buttons(*args: Any, **kwargs: Any) -> None:
+        _fail(state, away)()
+
+    monkeypatch.setattr(world.gateway, "send_buttons", send_buttons)
+    key = state.draft_chat
+    state.draft_text, state.compose_mode, state.button_1 = "Elige", "buttons", "Sí"
+    await _wa_send(state)
+    assert key in state._unconfirmed
+    if leave:
+        assert state.banner == ""
+        state._change_chat(state._connection_id, str(first))
+        _wa_on_screen(state, first)
+        state.conv_loaded_for = str(first)
+        _no_read(monkeypatch)
+        await _load(state)
+    assert state.banner == UNCONFIRMED_NOTICE
+
+
+# --- nothing survives a logout ----------------------------------------------------------
+
+
+async def test_instagram_a_send_that_ends_after_reset_writes_nothing(sent: Any) -> None:
+    state, _, _, meanwhile = sent
+    meanwhile.append(state.reset)
+    await _send(state)
+    assert state._sent_texts == {} and state._unconfirmed == set()
+
+
+async def test_whatsapp_a_send_that_ends_after_reset_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: Any,  # noqa: F811
+) -> None:
+    world, state, _, _ = chats
+    _wa_meanwhile(monkeypatch, world, state.reset)
+    state.draft_text = "Ya va"
+    await _wa_send(state)
+    assert state._sent_texts == {} and state._unconfirmed == set()
+
+
+# --- the chat that is gone --------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "file", "message"),
+    [
+        ("Algo", False, ig_module._THREAD_GONE_TEXT_KEPT),
+        ("Algo", True, ig_module._THREAD_GONE_TEXT_KEPT),
+        ("", True, ig_module._THREAD_GONE_FILE_LOST),
+        ("", False, ""),
+    ],
+)
+async def test_instagram_a_dropped_chat_says_what_happened_to_the_reply(
+    monkeypatch: pytest.MonkeyPatch, text: str, file: bool, message: str
+) -> None:
+    world = _install(monkeypatch, World())
+    world.inbound()
+    state = _ig()
+    state.draft_text = text
+    if file:
+        state.attachment = AttachmentVM(
+            object_key="t/x/a.jpg", media_type="image", content_type="image/jpeg", name="a.jpg"
+        )
+    await state._read_list(silent=True)
+    toast = state._take_toast()
+    assert state.banner == message and state.open_thread_id == ""
+    assert (toast is None) is (message == "")
+    assert toast is None or message in str(toast)
+
+
+@pytest.mark.parametrize("channel", ["instagram", "whatsapp"])
+@pytest.mark.parametrize("text", ["Algo", ""])
+async def test_a_chat_not_found_says_the_text_was_not_sent(
+    monkeypatch: pytest.MonkeyPatch, channel: str, text: str
+) -> None:
+    async def tenant(self: Any) -> UUID:
+        return UUID(MINE)
+
+    if channel == "instagram":
+        _install(monkeypatch, World())
+        module, state, error = ig_module, _ig(), ThreadNotFound
+    else:
+        monkeypatch.setattr(WhatsAppChatsState, "_tenant", tenant)
+        module, state, error = wa_module, _wa(), WhatsAppThreadNotFound
+    monkeypatch.setattr(module, "gateway", lambda: _Gone(error))
+    state.draft_text = text
+    events = await _load_gone(state)
+    assert (state.banner == CHAT_GONE_UNSENT) is bool(text)
+    assert (CHAT_GONE_UNSENT in str(events)) is bool(text)
+    assert state._drafts == {}
+
+
+async def _load_gone(state: Any) -> list[Any]:
+    events = []
+    async for event in type(state).load_conversation.fn(state):
+        events.append(event)
+    return events
+
+
+async def test_instagram_not_found_by_id_says_the_saved_text_was_not_sent(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install(monkeypatch, World())
+    state = _ig()
+    state.close_conversation()
+    gone = "f2000000-0000-4000-8000-000025419953"
+    state._drafts = {chat_key(str(CONNECTION), gone): SavedDraft(text="Algo")}
+    state._pending_open = gone
+    events = await _drain(ConversationsState.open_by_id.fn(state))
+    assert state.banner == CHAT_GONE_UNSENT and CHAT_GONE_UNSENT in str(events)
+
+
+@pytest.mark.parametrize("name", ["Ana", ""])
+def test_whatsapp_a_failed_send_off_screen_says_when_the_text_is_kept(name: str) -> None:
+    said = switched_chat_toast(name, typed=True, reason="está desconectado.", kept=True)
+    assert said.endswith("está desconectado. Tu texto sigue en ese chat.")
+    for other in (
+        switched_chat_toast(name, typed=True, reason="se cerró."),
+        switched_chat_toast(name, typed=False, reason="está desconectado.", kept=True),
+    ):
+        assert "Tu texto" not in other
+
+
+# --- restored text comes into view ------------------------------------------------------
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+async def test_the_restored_box_is_brought_into_view_once(
+    monkeypatch: pytest.MonkeyPatch, make: Any
+) -> None:
+    state = make()
+    mine = state.draft_chat.split(":")
+    _no_read(monkeypatch)
+    state.conv_loaded_for = mine[1]
+    assert "scrollIntoView" not in str(await _load(state))  # nothing restored
+    state.draft_text = "Algo"
+    state._change_chat(mine[0], B)
+    state._change_chat(mine[0], mine[1])
+    state.conv_loaded_for = mine[1]
+    assert "scrollIntoView" in str(await _load(state))
+    assert "scrollIntoView" not in str(await _load(state))
+
+
+def test_the_states_scroll_to_the_boxes_the_pages_draw() -> None:
+    from .conversations_page import _REPLY_FIELD_ID
+
+    assert _REPLY_FIELD_ID == IG_REPLY_FIELD_ID
