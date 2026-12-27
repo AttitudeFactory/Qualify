@@ -446,8 +446,8 @@ def _lossless(image: bytes) -> bytes:
 
 
 class PostgresCutoutUsageLedger:
-    """`creative_usage_events` (draft-less) + the brand's `budget_spent_usd`, in ONE
-    `tenant_session`: the monthly dollar cap counts the cutouts. Once per attempt."""
+    """`creative_usage_events` (draft-less), in ONE `tenant_session`: the monthly dollar cap
+    counts the cutouts. Once per attempt."""
 
     def record(
         self,
@@ -461,7 +461,6 @@ class PostgresCutoutUsageLedger:
     ) -> bool:
         from qualify_creative.enums import PaidBy  # noqa: PLC0415
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
-        from sqlalchemy import select  # noqa: PLC0415
         from sqlalchemy.dialects.postgresql import insert  # noqa: PLC0415
 
         from qualify_api.creative import models as orm  # noqa: PLC0415
@@ -492,13 +491,6 @@ class PostgresCutoutUsageLedger:
             )
             if booked is None:
                 return False
-            config = session.scalar(
-                select(orm.CreativeEngineConfig)
-                .where(orm.CreativeEngineConfig.brand_id == cutout.brand_id)
-                .with_for_update()
-            )
-            if config is not None:
-                config.budget_spent_usd = Decimal(config.budget_spent_usd) + cost_usd
         return True
 
 
