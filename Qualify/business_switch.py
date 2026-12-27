@@ -48,6 +48,15 @@ _KEY_PREFIX = "business_switch"
 REFLEX_TOKEN_KEY = "token"
 REFLEX_TOKEN_KEY_PATTERN = "/^reflex:.*:token$/"
 
+#: Load the page again, once, if this tab ran a page compiled before Reflex 0.12 (only those
+#: write the older key; deleting it first is what stops a loop). Such a page never asks for
+#: the session cookie: a login made on it cannot upload files and ends at the next reconnect.
+RELOAD_OLD_PAGE_SCRIPT = (
+    f"if (window.sessionStorage.getItem({json.dumps(REFLEX_TOKEN_KEY)}) !== null) {{"
+    f" window.sessionStorage.removeItem({json.dumps(REFLEX_TOKEN_KEY)});"
+    " window.location.reload(); }"
+)
+
 
 class _Redis(Protocol):
     def set(self, name: str, value: str, ex: int | None = None) -> Any: ...
@@ -197,6 +206,7 @@ __all__ = [
     "PASS_PARAM",
     "PASS_TTL_SECONDS",
     "REFLEX_TOKEN_KEY",
+    "RELOAD_OLD_PAGE_SCRIPT",
     "SWITCH_ROUTE",
     "SwitchPass",
     "SwitchPassStore",

@@ -148,9 +148,10 @@
 	}
 
 	# Uploads carry the tab's client token in the `Reflex-Client-Token` header, and pages
-	# compiled before Reflex 0.12 in the WebSocket's query string (`/_event?token=…`). For those
-	# tabs it is the only credential (Qualify/legacy_tokens.py): kept out of this proxy's access
-	# log. The edge proxy (deploy/edge/Caddyfile) writes its own log, without this filter.
+	# compiled before Reflex 0.12 in the WebSocket's query string (`/_event?token=…`). Without the
+	# signed session it opens nothing (after a rollback to 0.10 it would), so it is kept out of
+	# this proxy's access log. The edge proxy (deploy/edge/Caddyfile) writes its own log, without
+	# this filter.
 	# Caddy itself hides the `Cookie` header, which carries the signed session.
 	log {
 		output stdout
