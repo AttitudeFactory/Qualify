@@ -682,7 +682,7 @@ def _business_menu_item(option: rx.Var) -> rx.Component:
                 rx.text(HERE_LABEL, size="1", weight="medium"),
                 spacing="1",
                 align="center",
-                color=rx.color("accent", 11),
+                class_name="q-here-mark",
                 margin_left="auto",
                 flex_shrink="0",
             ),

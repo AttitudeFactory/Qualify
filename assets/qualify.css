@@ -1410,7 +1410,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   justify-content: center;
   flex-shrink: 0;
   border-radius: 9999px;
-  background: linear-gradient(135deg, var(--accent-9), var(--accent-8));
+  background: linear-gradient(135deg, var(--q-fill) 48%, var(--q-fill-hover));
   color: var(--accent-contrast);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 4px 10px var(--accent-a5);
 }
@@ -1882,8 +1882,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   box-shadow: 0 0 0 3px var(--accent-a4);
 }
 .q-step-dot--done {
-  border-color: var(--accent-9);
-  background: var(--accent-9);
+  border-color: var(--q-fill);
+  background: var(--q-fill);
   color: var(--accent-contrast);
 }
 .q-step-line {
@@ -1930,14 +1930,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-dest-post  { --dest: var(--blue-9);    --dest-soft: var(--blue-a3);    --dest-line: var(--blue-a7);    --dest-ink: var(--blue-11); }
 .q-dest-reel  { --dest: var(--crimson-9); --dest-soft: var(--crimson-a3); --dest-line: var(--crimson-a7); --dest-ink: var(--crimson-11); }
 .q-dest-story { --dest: var(--purple-9);  --dest-soft: var(--purple-a3);  --dest-line: var(--purple-a7);  --dest-ink: var(--purple-11); }
-.q-tint-teal   { --tint: var(--teal-9);   --tint-soft: var(--teal-a3);   --tint-line: var(--teal-a7);   --tint-ink: var(--teal-11); }
-.q-tint-blue   { --tint: var(--blue-9);   --tint-soft: var(--blue-a3);   --tint-line: var(--blue-a7);   --tint-ink: var(--blue-11); }
-.q-tint-violet { --tint: var(--violet-9); --tint-soft: var(--violet-a3); --tint-line: var(--violet-a7); --tint-ink: var(--violet-11); }
-.q-tint-pink   { --tint: var(--pink-9);   --tint-soft: var(--pink-a3);   --tint-line: var(--pink-a7);   --tint-ink: var(--pink-11); }
-.q-tint-amber  { --tint: var(--amber-9);  --tint-soft: var(--amber-a3);  --tint-line: var(--amber-a7);  --tint-ink: var(--amber-11); }
-.q-tint-green  { --tint: var(--green-9);  --tint-soft: var(--green-a3);  --tint-line: var(--green-a7);  --tint-ink: var(--green-11); }
-.q-tint-orange { --tint: var(--orange-9); --tint-soft: var(--orange-a3); --tint-line: var(--orange-a7); --tint-ink: var(--orange-11); }
-.q-tint-gray   { --tint: var(--gray-9);   --tint-soft: var(--gray-a3);   --tint-line: var(--gray-a7);   --tint-ink: var(--gray-11); }
+.q-tint-teal   { --tint: var(--teal-9);   --tint-soft: var(--teal-a3);   --tint-line: var(--teal-a7);   --tint-ink: var(--teal-11); --tint-8: var(--teal-8); }
+.q-tint-blue   { --tint: var(--blue-9);   --tint-soft: var(--blue-a3);   --tint-line: var(--blue-a7);   --tint-ink: var(--blue-11); --tint-8: var(--blue-8); }
+.q-tint-violet { --tint: var(--violet-9); --tint-soft: var(--violet-a3); --tint-line: var(--violet-a7); --tint-ink: var(--violet-11); --tint-8: var(--violet-8); }
+.q-tint-pink   { --tint: var(--pink-9);   --tint-soft: var(--pink-a3);   --tint-line: var(--pink-a7);   --tint-ink: var(--pink-11); --tint-8: var(--pink-8); }
+.q-tint-amber  { --tint: var(--amber-9);  --tint-soft: var(--amber-a3);  --tint-line: var(--amber-a7);  --tint-ink: var(--amber-11); --tint-8: var(--amber-8); }
+.q-tint-green  { --tint: var(--green-9);  --tint-soft: var(--green-a3);  --tint-line: var(--green-a7);  --tint-ink: var(--green-11); --tint-8: var(--green-8); }
+.q-tint-orange { --tint: var(--orange-9); --tint-soft: var(--orange-a3); --tint-line: var(--orange-a7); --tint-ink: var(--orange-11); --tint-8: var(--orange-8); }
+.q-tint-gray   { --tint: var(--gray-9);   --tint-soft: var(--gray-a3);   --tint-line: var(--gray-a7);   --tint-ink: var(--gray-11); --tint-8: var(--gray-8); }
 
 /* QUA-143 — a POST's campaign. Identity (q-tint-*), never state: a flag tile on the
    one-line chip, a squared bordered badge elsewhere — distinct from the round tag pills
@@ -1945,7 +1945,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-campaign-mark {
   width: 13px; height: 13px; flex-shrink: 0;
   border-radius: 3px;
-  background: var(--tint, var(--gray-9));
+  background: var(--tint-fill);
   box-shadow: inset 0 0 0 1px var(--tint-line, var(--gray-a7));
 }
 .q-campaign-badge {
@@ -1983,7 +1983,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .q-step-dot--icon { width: 2rem; height: 2rem; border-width: 1.5px; }
 .q-step-dot--icon.q-step-dot--current {
-  background: var(--accent-9);
+  background: var(--q-fill);
   color: var(--accent-contrast);
   box-shadow: 0 0 0 4px var(--accent-a4), 0 4px 12px var(--accent-a5);
 }
@@ -2170,6 +2170,50 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    rule outranks Radix's own single-class rule. Semantics stay Radix's (variants,
    `color_scheme`, sizes); only the material changes. */
 
+/* ── Fills under white text (m-25418608, design-system §10.20-1) ────────────────
+   Every filled surface that carries text or a tick paints `--q-fill`, never step 9/10:
+   white reaches 4.5:1 on step 11 in light and on step 8 in dark, and hover only darkens
+   (towards 12 in light, 7 in dark). Declared on each element that carries its own accent
+   scale: a custom property resolves where it is declared. `:where` keeps every rule at
+   zero specificity, so the order below is the whole cascade. */
+:where(.radix-themes, [data-accent-color]) {
+  --q-fill: var(--accent-11);
+  --q-fill-hover: color-mix(in srgb, var(--accent-11) 85%, var(--accent-12));
+  --q-danger-fill: var(--tomato-11);
+}
+:where([class*="q-tint-"]) { --tint-fill: var(--tint-ink); }
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)),
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) :where([data-accent-color]) {
+  --q-fill: var(--accent-8);
+  --q-fill-hover: color-mix(in srgb, var(--accent-8) 75%, var(--accent-7));
+  --q-danger-fill: var(--tomato-8);
+}
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) :where([class*="q-tint-"]) {
+  --tint-fill: var(--tint-8);
+}
+/* The scales whose contrast colour is dark keep step 9 under their dark label. */
+:where([data-accent-color="amber"], [data-accent-color="yellow"], [data-accent-color="lime"], [data-accent-color="mint"], [data-accent-color="sky"]) {
+  --q-fill: var(--accent-9);
+  --q-fill-hover: var(--accent-10);
+}
+/* The tick of a checkbox and the dot of a radio. */
+.radix-themes :is(.rt-BaseCheckboxRoot, .rt-BaseRadioRoot) { --accent-indicator: var(--q-fill); }
+/* Radix paints step 9 on a solid badge and on the highlighted option of a solid list or
+   menu. A menu's content is its own `.radix-themes` in a portal: no ancestor to lean on. */
+.radix-themes .rt-Badge.rt-variant-solid:not(.rt-high-contrast),
+:is(.rt-SelectContent, .rt-BaseMenuContent).rt-variant-solid:not(.rt-high-contrast) :is(.rt-SelectItem, .rt-BaseMenuItem:not(.q-orbit-pill))[data-highlighted] {
+  background-color: var(--q-fill);
+}
+/* «Aquí estás» keeps its colour until its item is highlighted: then it takes the white. */
+.q-here-mark { color: var(--accent-11); }
+.rt-BaseMenuItem[data-highlighted] .q-here-mark { color: inherit; }
+/* A high-contrast solid button wears the same fill (the skin below), so Radix's gray-1
+   label and its lightening hover filter go. */
+.radix-themes .rt-BaseButton.rt-variant-solid.rt-high-contrast {
+  color: var(--accent-contrast);
+  filter: none;
+}
+
 /* `.lq-button` → Button / IconButton. Solid = `--primary` (gradient of the accent),
    soft/outline/surface = the glass button, ghost = `--ghost`. */
 .radix-themes :is(.rt-Button, .rt-IconButton) {
@@ -2184,11 +2228,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .radix-themes :is(.rt-Button, .rt-IconButton).rt-r-size-1 { border-radius: 10px; }
 .radix-themes :is(.rt-Button, .rt-IconButton).rt-variant-solid {
-  background: linear-gradient(135deg, var(--accent-9), var(--accent-10) 48%, var(--accent-8));
+  background: linear-gradient(135deg, var(--q-fill) 48%, var(--q-fill-hover));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 14px 34px var(--accent-a5);
 }
 .radix-themes :is(.rt-Button, .rt-IconButton).rt-variant-solid:where(:hover, :focus-visible) {
-  background: linear-gradient(135deg, var(--accent-10), var(--accent-10) 48%, var(--accent-9));
+  background: var(--q-fill-hover);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 18px 44px var(--accent-a6);
   transform: translateY(-2px);
 }
@@ -2368,7 +2412,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   overflow: hidden;
   border: 2px solid var(--q-control-hi);
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent-9), var(--accent-7));
+  background: linear-gradient(135deg, var(--q-fill) 48%, var(--q-fill-hover));
   color: var(--accent-contrast);
   font-size: 0.8rem;
   font-weight: 800;
@@ -2711,7 +2755,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* The stepper and the capsule take the accent gradient too. */
 .q-step-dot--done,
 .q-step-dot--icon.q-step-dot--current {
-  background: linear-gradient(135deg, var(--accent-9), var(--accent-8));
+  background: linear-gradient(135deg, var(--q-fill) 48%, var(--q-fill-hover));
 }
 
 /* QUA-152 — the mention peek: the hover card over a mention's text in the Dashboard de
@@ -2800,7 +2844,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* m-24971284: a busy step primary («Creando tu publicación…») is working, not invalid:
    it keeps the accent (no glow, no lift) and the kit's ring turns light on it. */
 .radix-themes .q-step-foot .rt-Button.q-step-primary.rt-variant-solid[aria-busy="true"]:is(:disabled, [data-disabled]) {
-  background: linear-gradient(135deg, var(--accent-9), var(--accent-10) 48%, var(--accent-8));
+  background: linear-gradient(135deg, var(--q-fill) 48%, var(--q-fill-hover));
   color: var(--accent-contrast);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
   transform: none;

@@ -412,7 +412,7 @@ body[data-rank-dragging] .q-rank-column { border-color: var(--q-card-edge); }
   cursor: pointer;
   border-radius: 9999px;
   color: var(--tomato-contrast, white);
-  background: var(--tomato-9);
+  background: var(--q-danger-fill);
   box-shadow: 0 0 0 2px var(--color-panel-solid);
 }
 

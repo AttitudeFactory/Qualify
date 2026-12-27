@@ -546,7 +546,7 @@ def _move_menu(item: PendingItemVM, *, overlay: bool = False) -> rx.Component:
                 rx.icon("x", size=T.ICON_SM),
                 "Quitar",
                 on_click=[P.remove_item(item.id, True), rx.call_script(_FORGET_SHARED_FILE)],
-                color=T.tone_color("error", 11),
+                **T.tone_scheme("error"),
             ),
             align="end",
         ),

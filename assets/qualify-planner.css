@@ -275,8 +275,8 @@
   transition: all var(--q-dur-fast) var(--q-ease);
 }
 .q-tile--selected .q-tile-check {
-  background: var(--accent-9);
-  border-color: var(--accent-9);
+  background: var(--q-fill);
+  border-color: var(--q-fill);
   color: var(--accent-contrast);
   transform: scale(1.08);
 }
@@ -345,7 +345,7 @@
   font-size: 0.75rem; color: var(--gray-11);
   transition: background var(--q-dur-fast) var(--q-ease), color var(--q-dur-fast) var(--q-ease);
 }
-.q-ampm--on { background: var(--accent-9); color: var(--accent-contrast); font-weight: 700; }
+.q-ampm--on { background: var(--q-fill); color: var(--accent-contrast); font-weight: 700; }
 .q-choice {
   display: inline-flex; align-items: center; gap: 0.35rem;
   padding: 0.3rem 0.65rem;
@@ -534,8 +534,8 @@
   color: transparent;
 }
 .q-goal--on { border-color: var(--tint); background: linear-gradient(135deg, var(--tint-soft), transparent 70%), var(--q-card-fill); }
-.q-goal--on .q-goal-glyph { background: var(--tint); color: white; }
-.q-goal--on .q-goal-check { background: var(--tint); border-color: var(--tint); color: white; }
+.q-goal--on .q-goal-glyph { background: var(--tint-fill); color: white; }
+.q-goal--on .q-goal-check { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
 
 /* Footer bits */
 .q-selection-pill {
@@ -804,7 +804,9 @@
 }
 .q-weekday:hover { border-color: var(--accent-8); color: var(--accent-11); background: var(--q-control-fill-hover); }
 .q-weekday:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
-.q-weekday--on { background: var(--accent-9); border-color: var(--accent-9); color: var(--accent-contrast); box-shadow: none; }
+/* `:hover` is listed: `.q-weekday:hover` outranks the single class. */
+.q-weekday--on { background: var(--q-fill); border-color: var(--accent-11); color: var(--accent-contrast); box-shadow: none; }
+.q-weekday--on:hover { background: var(--q-fill-hover); border-color: var(--accent-11); color: var(--accent-contrast); }
 
 
 /* Panel heads: a titled header — accent glyph, a real title, a quieter description. The
@@ -846,7 +848,9 @@
 }
 .q-goal-chip:hover { background: var(--tint-soft); }
 .q-goal-chip:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
-.q-goal-chip--on { background: var(--tint); border-color: var(--tint); color: white; }
+.q-goal-chip--on,
+.q-goal-chip--on:hover { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
+.q-goal-chip--on:hover { box-shadow: 0 0 0 2px var(--tint-line); }
 
 /* «Nueva publicación» tiles: the same Cold/Hot treatment as the /drafts cards — the
    picture covers the top, so frost and embers show from the bottom, with a tinted frame. */
@@ -1036,7 +1040,7 @@
 .q-tile-add-plus {
   width: 2.75rem; height: 2.75rem;
   border-radius: 999px;
-  background: var(--accent-9);
+  background: var(--q-fill);
   color: var(--accent-contrast);
 }
 /* The stored file, whole (contain), on the tiles' frame. */
