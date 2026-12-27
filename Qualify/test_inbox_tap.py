@@ -241,7 +241,8 @@ def test_the_notice_is_below_its_row_and_outside_its_name() -> None:
     assert "q-conv-late" in str(notice) and 'role:"button"' not in str(notice)
     assert "role:" not in str(notice)  # the list's one region announces it
     css = (Path(__file__).parents[1] / "assets" / "qualify-inbox.css").read_text("utf-8")
-    assert ".q-conv-late {\n  scroll-margin-bottom: calc(\n    var(--q-bottom-bar-h" in css
+    rule = css.split(".q-conv-late {", 1)[1].split("}", 1)[0]
+    assert "var(--q-bottom-bar-h" in rule.split("scroll-margin-bottom:", 1)[1]
 
 
 def test_the_status_region_is_always_in_the_list_pane() -> None:
