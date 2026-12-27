@@ -382,6 +382,64 @@ unknown-asset 422 first; both are `invalid_parameters`.
 beyond the server). Python turns ETA into money only if a paid runtime (Lambda, license)
 is configured.
 
+`free_still` **v1** (`docs/plan-diseno-libre.md` §8.2, option A) draws ONE design that Claude wrote
+as HTML/CSS, for ports `feed` (4:5) and `story` (9:16). Its three port types exist only for it:
+
+- `free_html` (`props.html`, up to `free_still.max_html_chars`): the document **as Python wrote it
+  again** from what it parsed, facts already in place, exactly `<!doctype html><html…><head>` + at
+  most one `<style>…</style>` + `</head><body…>…</body></html>`: lower-case tags, every attribute in
+  double quotes, values escaped as `html.escape` does. No `<meta>`, `<title>` or `@font-face`: the
+  template adds the policy and the fonts. No CSS escapes or comments, no control characters
+  other than tab and line feed, no `{{fact}}` left. A photo is `asset:NAME`, in `src`/`href` of `<img>` and
+  `<image>` or in a CSS `url()`; any other link is `#id`.
+- `image_map` (`props.images`): `{"NAME": "asset://<assetId>"}`, uploaded with `POST /assets` first.
+- `font_families` (`props.fonts`): families of `brand_still`'s `fonts.bundle.json`, all their weights,
+  normal style. Nothing is downloaded, and a brand's own font file is not supported yet.
+
+Optional, and not a manifest port: `props.measure`, the price exactly as it is written in the
+design, or `""` when it has none. The page that holds the frame (never the design) finds it and the
+output's `report` says `{engine_revision, measured: {moved, prices, figures, words}}`:
+
+- `prices`: for each time the price is written, one `[x0, y0, x1, y1]` in pixels per character
+  (null: not laid out).
+- `figures`: every other figure of the design, so that the caller sees one drawn against the price
+  or two facts that read as one: `box`; `digit`, the width of its widest digit; `text`, which text
+  node it is in, and `line`, the row of that text.
+- `words`: each character of a word or a symbol that is laid out in the row of one of those figures,
+  in whatever element it is: `box`; `color`, `[r, g, b, a]` as it is painted (null: not a plain
+  colour); `starts`, whether it is the first of a word or a unit. Being here does not say that it is
+  seen: the caller looks for that colour in the drawing. `figures` and `words` are always there,
+  empty when there is nothing to say.
+
+`props.view`, only with a price, draws the same design otherwise, so that the caller can compare:
+`without`, the price invisible; `alone`, only the price, black on white, with nothing that cuts or
+fades it, plus `turned`: for each price, whether it is drawn in a mirror or upside down.
+`moved: true` says that the price changed place in that drawing, so it does not compare. Without
+`measure`, `measured` is null.
+
+Three barriers, each enough on its own for what it covers:
+
+1. Python's allow-list (parse, drop, write again).
+2. `server/free-still.mjs` answers `422 invalid_parameters` to anything outside that grammar:
+   tags not in `free_still.tags`, `on*` and link-carrying attributes, external URLs in any spelling
+   (`image-set()`, `src()`, entities), `@import`, `@font-face`, names not in `images`. The CSS of
+   an attribute gets the same check as the `<style>`.
+3. The frame: `sandbox="allow-same-origin"` **without** `allow-scripts`, and a policy written before
+   the design that allows only the exact URLs of its photos and fonts, so the assets of another job
+   are blocked too. `allow-same-origin` lets the template see from outside that every font and photo
+   loaded; without `allow-scripts` it gives the design nothing. Never add `allow-scripts`.
+
+A design may still be too heavy to draw. `render.timeout_sec` (45; never above the service's
+`RENDER_TIMEOUT_SEC`) ends it as `timeout`; one that takes all the memory loses its tab and ends as
+`internal_error`: `render.browser_dies_first` starts this template's Chrome with the highest
+`oom_score_adj`, so the kernel never picks the service. In both the service goes on to the next job.
+
+A photo or font that does not load fails the output (`dependency_failed`), never draws a fallback.
+`free_still.engine_revision` is bumped with ANY change under `src/templates/free_still/`, or to the
+bundled fonts, that can move a pixel. `server/free-still-isolation.test.mjs` proves barrier 3 and
+the two heavy cases with the image's Chromium; it is skipped where there is no built bundle:
+`docker exec <render container> node --test server/free-still-isolation.test.mjs`.
+
 ## 2. Props (the JSON a composition receives)
 
 Same shape for every template; a template reads the ports it declares.
@@ -405,7 +463,7 @@ Same shape for every template; a template reads the ports it declares.
   Compositions never see storage keys or signed R2 URLs.
 - Fonts: Google Fonts by family name (loaded with `@remotion/google-fonts`); an unknown
   family falls back to the template default and is reported in the job (`warnings`).
-  `brand_still` is the exception: bundled files only (§1, `brand_still`).
+  `brand_still` and `free_still` are the exception: bundled files only (§1).
 - `texts` values are already validated against `max`; the composition may still auto-fit.
 
 ## 3. Compositions

@@ -20,6 +20,7 @@ import fcntl
 import json
 import os
 import secrets
+import threading
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -47,6 +48,9 @@ class Purse:
         self.path, self.total = LEDGERS / f"{name}.jsonl", total
         self._name, self._seen = name, 0
         self._held: int | None = None
+        #: threads of one run: `changed` guards the file, and whoever holds money for a call in
+        #: flight counts it in `flying` and notifies when it settles
+        self.changed, self.flying = threading.Condition(), 0
 
     def create(self) -> None:
         """An empty ledger. One that exists keeps what it says."""
@@ -59,6 +63,10 @@ class Purse:
             handle.write(json.dumps({"libro": self._name, "dia": f"{datetime.now(UTC):%F}"}) + "\n")
 
     def _entries(self) -> list[dict[str, Any]]:
+        with self.changed:
+            return self._read()
+
+    def _read(self) -> list[dict[str, Any]]:
         try:
             first, *lines = self.path.read_text("utf-8").splitlines()
             if json.loads(first)["libro"] != self._name:
@@ -92,6 +100,10 @@ class Purse:
         return self.total - self.spent
 
     def _append(self, entry: Mapping[str, Any]) -> None:
+        with self.changed:
+            self._write_line(entry)
+
+    def _write_line(self, entry: Mapping[str, Any]) -> None:
         self._entries()
         line = json.dumps({**entry, "dia": f"{datetime.now(UTC):%F}"}, ensure_ascii=False) + "\n"
         try:

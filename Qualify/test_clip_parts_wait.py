@@ -1171,7 +1171,10 @@ async def test_past_five_minutes_a_clip_waiting_for_its_owner_is_not_a_time_out(
 ) -> None:
     state = _creative(monkeypatch, PARENT)
     state.draft = SimpleNamespace(
-        draft_id=str(PARENT), kind="clip", queue=SimpleNamespace(queued=False)
+        draft_id=str(PARENT),
+        kind="clip",
+        long_design=False,
+        queue=SimpleNamespace(queued=False),
     )
     state._polling_draft_id = str(PARENT)
 

@@ -1358,6 +1358,7 @@ def _expired_composer() -> rx.Component:
             rx.icon("message-square-text", size=T.ICON_SM),
             SEND_APPROVED_LABEL,
             on_click=S.open_templates,
+            disabled=S.account_blocked_notice != "",
             size="3",
             min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
@@ -1522,6 +1523,7 @@ def _templates_body() -> rx.Component:
 
 def _templates_footer() -> rx.Component:
     return rx.vstack(
+        _account_blocked(),
         rx.cond(S.tpl_error != "", callout(S.tpl_error, "error")),
         rx.cond(S.tpl_hint != "", rx.text(S.tpl_hint, size="1", color=T.TEXT_MUTED)),
         rx.cond(
@@ -2257,12 +2259,21 @@ def _pick_footer() -> rx.Component:
         rx.cond(
             S.pick_window_closed,
             rx.vstack(
-                callout(S.pick_send_error, "warn"),
-                rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                rx.cond(
+                    (S.pick_send_error != "") & (S.pick_send_error != S.account_blocked_notice),
+                    callout(S.pick_send_error, "warn"),
+                ),
+                # m-25418735: disconnected, the approved message is no way out either.
+                _account_blocked(),
+                rx.cond(
+                    S.account_blocked_notice == "",
+                    rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                ),
                 rx.button(
                     rx.icon("message-square-text", size=T.ICON_SM),
                     SEND_APPROVED_LABEL,
                     on_click=S.pick_to_templates,
+                    disabled=S.account_blocked_notice != "",
                     size="3",
                     min_height=T.TAP,
                     width="100%",
@@ -2372,13 +2383,19 @@ def _live_composer() -> rx.Component:
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
-            rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
-            if box.has_menu_handoff
-            else rx.fragment(),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
         ),
+        note=rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
+        if box.has_menu_handoff
+        else None,
     )
 
 
