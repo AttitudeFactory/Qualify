@@ -494,10 +494,14 @@ def settings_index() -> rx.Component:
                     rx.vstack(
                         kv("Negocio", AuthState.business_name, stack=True),
                         kv("Correo de acceso", AuthState.user_email, mono=True, stack=True),
-                        rx.text(
-                            "Para entrar a otro negocio, sal y entra con el correo de ese negocio.",
-                            size="1",
-                            color=T.TEXT_MUTED,
+                        rx.cond(
+                            AuthState.can_switch_business,
+                            rx.text(
+                                "¿Llevas varios negocios? Cámbiate desde el nombre de tu "
+                                "negocio, en el menú.",
+                                size="1",
+                                color=T.TEXT_MUTED,
+                            ),
                         ),
                         spacing="2",
                     ),

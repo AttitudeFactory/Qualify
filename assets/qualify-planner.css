@@ -79,7 +79,7 @@
 }
 .q-cal-day-name { color: var(--gray-11); }
 .q-cal-day-num { color: var(--gray-12); }
-.q-cal-day--past .q-cal-day-num { color: var(--gray-11); }
+.q-cal-day--past .q-cal-day-num { color: var(--gray-11); font-weight: 400; }
 .q-cal-day--today { box-shadow: inset 0 -2px 0 var(--accent-9); }
 .q-cal-day--today .q-cal-day-name,
 .q-cal-day--today .q-cal-day-num { color: var(--accent-11); }

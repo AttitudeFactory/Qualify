@@ -106,7 +106,7 @@ línea de tiempo usa la escala **iris**, la misma del lavado de la zona «Public
 un estado (el estado conserva su tono) y nunca va solo: siempre con el ✦ y una palabra. Detalle
 en §5.10.1.
 
-**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1); el secundario es el paso 11 (`TEXT_MUTED`). **Verde y ámbar en claro:** el paso 11 solo llega a 4,56 y 4,61:1 sobre blanco puro y baja de 4,5:1 sobre cualquier fondo gris o de su propio tono; por eso el texto pasa al 12 (§10.20-6). `TEXT_FAINT` (gray-8) es para iconos decorativos y placeholders, **no** para texto que deba leerse. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8.
+**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1); el secundario es el paso 11 (`TEXT_MUTED`). **Verde y ámbar en claro:** el paso 11 solo llega a 4,56 y 4,61:1 sobre blanco puro y baja de 4,5:1 sobre cualquier fondo gris o de su propio tono; por eso el texto pasa al 12 (§10.20-6). `TEXT_FAINT` (gray-8) es para iconos decorativos y placeholders, **no** para texto que deba leerse. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8. En oscuro, en la tarjeta de ingreso y registro (`.q-auth-stage .q-card`) `--gray-11` vale `--gray-12`: sobre el vidrio el paso 11 bajaba a 3,64:1.
 
 ### 3.2 Tipografía
 
