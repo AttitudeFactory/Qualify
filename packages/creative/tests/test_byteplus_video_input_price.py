@@ -142,6 +142,29 @@ def test_the_minimum_applies_only_when_it_exceeds_input_plus_output() -> None:
     assert tokens(5) == round(per_second * 5)  # no input video, no minimum
 
 
+@pytest.mark.parametrize("input_seconds", [5, 10])
+def test_an_edit_with_automatic_duration_takes_no_minimum(input_seconds: int) -> None:
+    adapter = SeedanceVideoAdapter(model=MODEL)
+    params = {
+        "prompt": "x",
+        "resolution": "480p",
+        "ratio": "adaptive",
+        "duration_seconds": -1,
+        "reference_videos": [CLIP],
+        "reference_video_seconds": input_seconds,
+    }
+
+    def cost(task_type: str, billed_seconds: int) -> None:
+        tokens = round(854 * 480 * 24 * billed_seconds / 1024)
+        estimate = adapter.estimate_cost_usd(
+            request(**params, omni_reference_task_type=task_type), V7
+        )
+        assert estimate == video_cost_usd(V7, MODEL, "480p", tokens, video_input=True)
+
+    cost("edit", 30 + input_seconds)  # the longest output, as before m-25419973
+    cost("reference", 50)  # every other -1 keeps the minimum
+
+
 def test_a_task_with_a_reference_video_estimates_its_seconds_at_the_with_video_rate() -> None:
     adapter = SeedanceVideoAdapter(model=MODEL)
     params = {

@@ -389,6 +389,8 @@ def estimate_video_tokens(
     ratio: str,
     seconds: int,
     input_video_seconds: float = 0,
+    *,
+    minimum: bool = True,
 ) -> int:
     """`width × height × 24 × seconds / 1024` at the output size (ModelArk's own formula —
     the real count comes back in `usage.completion_tokens`).
@@ -406,7 +408,7 @@ def estimate_video_tokens(
     billed 86,467 against a minimum of 86,468."""
     width, height = output_dimensions(model_id, resolution, ratio)
     billed = seconds + input_video_seconds
-    if input_video_seconds > 0:
+    if minimum and input_video_seconds > 0:
         billed = max(billed, -(-5 * seconds // 3))
     return round(width * height * FPS * billed / 1024)
 
@@ -1472,6 +1474,11 @@ class SeedanceVideoAdapter(_ArkClient):
             spec.estimate_ratio,
             spec.estimate_seconds,
             spec.estimate_input_video_seconds,
+            # an `edit` with -1 is as long as its input (2 × input, above the minimum), but
+            # is priced at the longest output: the minimum on that guess would refuse it
+            minimum=not (
+                getattr(spec, "task_type", None) == "edit" and spec.seconds == AUTO_DURATION
+            ),
         )
         return video_cost_usd(
             pricing, spec.model_id, spec.resolution, tokens, video_input=spec.video_input

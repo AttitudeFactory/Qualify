@@ -264,8 +264,10 @@ pública «Minimum Token Usage», enlazada en la
 `ceil(5 × segundos de salida / 3)` segundos en total (entrada + salida), al tamaño de salida
 (5 s → 9; 10 s → 17; 15 s → 25); BytePlus publica los valores, no la fórmula. En EXT-002 el
 mínimo era 86.468 tokens y se cobraron 86.467. La estimación (`estimate_video_tokens`) ya lo
-cuenta. No comprobado: otros formatos distintos de 16:9 y 9:16, salidas de 20 a 30 s, ni 2.0 a
-480p y 720p.
+cuenta. En Seedance 2.0 a 1080p sí se comprobó en la tabla (4 a 15 s, 16:9 y 9:16, los mismos
+valores que 2.5). La excepción es `edit` con duración automática (`-1`): se estima sin el
+mínimo, porque su salida dura lo que la entrada. No comprobado: otros formatos distintos de
+16:9 y 9:16, salidas de 20 a 30 s, ni 2.0 a 480p y 720p.
 
 **Encendido (decisión de Deivid, 2026-12-27):** `.env.example` y `deploy/.env.prod.example`
 traen `QUALIFY_PARTS_EXTEND_VISIBLE_CUT=on`; si falta la variable, el código sigue en `off`.
