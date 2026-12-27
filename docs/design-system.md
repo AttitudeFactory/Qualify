@@ -139,6 +139,7 @@ Valores vigentes en `assets/qualify.css` (los de v2 que cambiaron se indican):
 | `T.SIDEBAR_W` / `T.SIDEBAR_ZEN_W` | 232px / 72px | sidebar expandida · rail zen |
 | `T.GAP` | 10px (6px < 900px) | aire entre islas, panel y borde de pantalla |
 | `T.CONTENT_MAX` | 1440px | tope del cuerpo en pantallas muy anchas |
+| `T.DIALOG_MAX` | 28rem (448px) | ancho máximo de una confirmación corta (`rx.alert_dialog`) |
 | Espaciado interno | escala Radix `spacing` 1-9 (4/8/12/16/24/32…) | `spacing="3"` dentro de tarjetas, `"4"` entre bloques |
 | `T.RADIUS_ISLAND` = `--q-lab-radius` | **32px** (antes 0.875rem; en zen también 32px) | islas del sidebar, panel de página |
 | `T.RADIUS_CARD` = `--lq-radius` | **20px** (antes 0.75rem) | `card`, overlays (popover, dropdown) |

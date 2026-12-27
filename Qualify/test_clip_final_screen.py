@@ -412,6 +412,11 @@ def test_revisa_el_video_shows_the_clips_failure_not_the_drafts(
     monkeypatch.setattr(final_review_provider, "tenant_session", lambda _t: _Session())
     monkeypatch.setattr(final_review_provider, "tenant_timezone", lambda _t: "America/Bogota")
     monkeypatch.setattr(final_review_provider, "candidate_ids", lambda _t: ())
+    monkeypatch.setattr(
+        final_review_provider,
+        "failed_final_discardable",
+        lambda *, tenant_id, draft_ids: frozenset(draft_ids),
+    )
     monkeypatch.setattr(final_review_provider, "issue_view_path", lambda *_a: "/v")
     monkeypatch.setattr(
         final_review_provider,
@@ -422,6 +427,7 @@ def test_revisa_el_video_shows_the_clips_failure_not_the_drafts(
     assert panel.state == vm.VIDEO_FAILED and panel.can_retry and not panel.can_confirm
     assert panel.note == cf.CHILD_FINAL_FAILED_TEXT
     assert panel.failed_parts == "No salió: parte con IA 2."
+    assert panel.can_discard  # the card's rule, asked for this piece
 
 
 # -- after the UX and code reviews --------------------------------------------------------
@@ -582,6 +588,11 @@ def _panel(monkeypatch: pytest.MonkeyPatch, clip: Parts, events: list[Any]) -> A
     monkeypatch.setattr(final_review_provider, "tenant_session", lambda _t: _Session())
     monkeypatch.setattr(final_review_provider, "tenant_timezone", lambda _t: "America/Bogota")
     monkeypatch.setattr(final_review_provider, "candidate_ids", lambda _t: ())
+    monkeypatch.setattr(
+        final_review_provider,
+        "failed_final_discardable",
+        lambda *, tenant_id, draft_ids: frozenset(),
+    )
     monkeypatch.setattr(final_review_provider, "issue_view_path", lambda *_a: "/v")
     monkeypatch.setattr(
         final_review_provider,

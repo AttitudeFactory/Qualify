@@ -47,7 +47,7 @@ CAPS: dict[str, tuple[int, int, int]] = {
     "conversations_page.py": (10, 0, 0),
     "conversations_pick_ui.py": (7, 0, 0),
     "create_gallery_page.py": (3, 0, 0),
-    "creative_pages.py": (27, 0, 0),
+    "creative_pages.py": (26, 0, 0),
     "creative_wizard_pages.py": (45, 3, 0),
     "creator_sheet_page.py": (2, 0, 0),
     "creators_compare_page.py": (8, 0, 0),
