@@ -84,13 +84,13 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` (decidido el 2026-12-27: el color de la opción activa cambia, §10.20-2) |
 | 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
 | 9-10 | Sólidos (botón, punto de estado, cifra) | `status_dot` = tono-9; cifra de stat = tono-10 (propuesta: la tinta legible de §12.6); tinte del material = `accent-9` |
-| 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = accent-11 en el código de hoy, gray-12 por decisión del 2026-12-27 (§10.20-2, CONS-3); verde y ámbar como texto en el tema claro = paso 12 por decisión (§10.20-6, CONS-5) |
+| 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde y ámbar como texto en el tema claro = paso 12 por decisión (§10.20-6, CONS-5) |
 
 **Tonos semánticos** (`T.TONE_SCALE`, se piden por rol):
 
 | Tono | Escala | Significa | Ejemplos |
 |---|---|---|---|
-| `accent` | teal | acción principal, marca, "lo que importa" | botón principal, nav activo, total de menciones |
+| `accent` | teal | acción principal, marca, "lo que importa" | botón principal, total de menciones |
 | `ok` | grass | sano, positivo, entregado | conexión activa, sentimiento positivo, publicado |
 | `warn` | amber | atención, degradado, temporal/demo | conexión degradada, "por verificar", banda demo |
 | `error` | tomato | fallo, revocado, negativo | error de carga, conexión revocada, sentimiento negativo |
@@ -252,7 +252,7 @@ El Lab es dark-only: el oscuro es su material «liquid» al pie de la letra (bla
 
 | Rol | Dónde | Receta (`assets/qualify.css`) | ¿Blur? |
 |---|---|---|---|
-| **island** | islas del sidebar (`.q-island`); popover, dropdown, hover card, lista de select; diálogo, alert dialog y `drawer`; toast; `page_header` sticky | `--q-glass-fill` + borde `--q-glass-edge` + highlight `--q-glass-hi`/`--q-glass-lo` + `--q-glass-shadow`; en las islas, además, la capa de profundidad (`::before`, un conic highlight refractado por `#q-refraction` y desenfocado 6 px) | sí — islas: dial (0 px) + saturate 120 %; overlays 28 px / 150 %; diálogo 30 px / 160 % (y el fondo oscurecido a 8 px); header 18 px / 140 %; cápsula 18 px / 160 %, etiqueta zen 18 px / 155 % |
+| **island** | islas del sidebar (`.q-island`); popover, dropdown, hover card, lista de select; diálogo, alert dialog y `drawer`; toast; `page_header` sticky | `--q-glass-fill` + borde `--q-glass-edge` + highlight `--q-glass-hi`/`--q-glass-lo` + `--q-glass-shadow`; en las islas, además, la capa de profundidad (`::before`, un conic highlight refractado por `#q-refraction` y desenfocado 6 px), menos en la isla del menú (`.q-rail-island`): en una caja tan alta se veía como un cono de luz sobre los módulos | sí — islas: dial (0 px) + saturate 120 %; overlays 28 px / 150 %; diálogo 30 px / 160 % (y el fondo oscurecido a 8 px); header 18 px / 140 %; cápsula 18 px / 160 %, etiqueta zen 18 px / 155 % |
 | **card** | `ui.card` (`.q-card`), tabla `surface`, callout `surface`, banda del stepper | `--q-card-fill` (claro: blanco 78 → 52 %; oscuro: 7,5 → 3 %), hairline `--q-card-edge`, highlight `--q-card-hi`, `T.ELEV_ISLAND`; al hover (solo `interactive`) borde `--q-card-edge-hover` + `T.ELEV_LIFT` | **no** |
 | **control** | botón `soft`/`outline`/`surface`, icon button, campo, text area, select, segmented, badge, barra de progreso | `--q-control-fill/-edge/-hi/-shadow`; los campos, `--q-field-fill` (pozo hundido) y `--q-field-fill-focus` | **no** |
 | **panel** | el panel de página (`.q-panel`) | `--color-panel-solid`, opaco, radio 32 px, borde `T.BORDER` | no |
@@ -353,8 +353,8 @@ El menú sigue el mapa de `docs/ux-guia-navegacion.md` §3 (NAV-1, m-24842957): 
 **El menú es vidrio líquido** (`assets/qualify.css` «Liquid glass menu» + `assets/glass-nav.js`; adaptado de `real-liquid-glass-os-effect.html`, un dock horizontal, a nuestras islas verticales):
 
 - **Islas** (`.q-island`, `_island` en `layout.py`): material *island* de §3.4 — relleno `--q-glass-fill`, borde al dial de edge, highlight interior, capa de profundidad refractada, `backdrop-filter` con los diales. El tinte de zona es un **lavado alfa debajo del vidrio** (`--q-zone-tint` → alfa 3, `--q-zone-line` → alfa 6, puestos por `T.zone_tint`/`T.zone_line` como custom properties): un paso opaco taparía el suelo que el vidrio debe refractar. `flex-shrink: 0`: una isla nunca se encoge para caber (con `overflow: hidden` recortaría sus filas); el nav scrollea.
-- **Luz del puntero**: el relleno «liquid» tiene una luz suave que sigue al cursor (`--q-pointer-x/y`, escritas por el script en la isla bajo el puntero). Apagada con puntero grueso (táctil) y con `prefers-reduced-motion`.
-- **La cápsula** (`.q-glass-blob`, una por isla, **dentro** de la isla — obligado: `backdrop-filter` hace de cada isla un stacking context, y una cápsula fuera sólo podría pintar sobre toda la isla o debajo, nunca entre su relleno y sus filas). Es el único resalte del menú: **su estado de reposo es la fila activa** (`aria-current="page"` en el link de la fila), sin palabra. Vuela a la fila bajo el puntero con la coreografía del dock (la palabra sale primero, el vidrio arranca a los ~40 ms, la palabra nueva crece a los ~235 ms), se deforma en la dirección del viaje (`skewY` ±2,5°, estirón y asentamiento; menos que los 7° del dock porque nuestras filas son anchas), y el icono de la fila se levanta 1 px. Al cambiar de isla, la anterior se apaga y la nueva entra deslizándose por el borde por el que llega. **Teclado igual que puntero** (`focusin`/`focusout`). Al salir, vuelve a reposo tras 120 ms.
+- **Luz del puntero**: el relleno «liquid» tiene una luz suave que sigue al cursor (`--q-pointer-x/y`, escritas por el script en la isla bajo el puntero). Apagada con puntero grueso (táctil), con `prefers-reduced-motion` y, en oscuro, en todo el menú: ahí le quitaba contraste al texto (m-25418607).
+- **La cápsula** (`.q-glass-blob`, una por isla, **dentro** de la isla — obligado: `backdrop-filter` hace de cada isla un stacking context, y una cápsula fuera sólo podría pintar sobre toda la isla o debajo, nunca entre su relleno y sus filas). Es el único resalte del menú: **su estado de reposo es la fila activa** (`aria-current="page"` en el link de la fila), sin palabra. Vuela a la fila bajo el puntero con la coreografía del dock (la palabra sale primero, el vidrio arranca a los ~40 ms, la palabra nueva crece a los ~235 ms), se deforma en la dirección del viaje (`skewY` ±2,5°, estirón y asentamiento; menos que los 7° del dock porque nuestras filas son anchas), y el icono de la fila se levanta 1 px. Al cambiar de isla, la anterior se apaga y la nueva entra deslizándose por el borde por el que llega. **Teclado igual que puntero** (`focusin`/`focusout`). Al salir, vuelve a reposo tras 120 ms. Mientras está en otra fila, la de la página actual conserva un fondo plano y quieto (`gray-a4`, m-25418607).
 - **La etiqueta zen** (`.q-glass-label`): con el rail contraído, el nombre aparece al lado del rail como una segunda pieza de vidrio con **cuello** apuntando a su fila, creciendo desde un desenfoque (`blur(5px)` → 0). Fija en el viewport (el nav recorta su overflow), sólo con puntero fino. Sustituye al tooltip `::after` de v2, que el `overflow: hidden` de la fila recortaba y nunca se veía.
 - **Sin script = fallback plano**: hasta que `glass-nav.js` marca el nav con `data-glass`, la fila activa lleva `accent-a4` y el hover `gray-a3` (`.q-sidebar:not([data-glass])`). Un documento sin JS sigue diciendo dónde estás.
 - **Carga del script**: `rx.el.script(src="/glass-nav.js", async_=True)` **dentro de `sidebar()`**, no en `rx.App(head_components=…)` — medido 2026-10-08, `head_components` pasa por react-helmet y no inyecta nada en el build de desarrollo (§10.14). El script se guarda de correr dos veces (`window.__qGlassNav`), delega todo al documento y se re-asienta con un `MutationObserver` filtrado (sólo mutaciones que tocan un sidebar; nunca las de sus propios nodos) y un `ResizeObserver`, así sobrevive a que Reflex remonte el sidebar en cada cambio de ruta y a la transición de ancho del zen. **Sólo después de la hidratación** (`rx.cond(_after_hydration(), …)`, 2026-11-14): desde m-24993451 la fila activa ya viene en el HTML prerenderizado, y si el script pone la cápsula antes de que React hidrate, React descarta el documento entero (error #418), vuelve a añadir `__reflex_global_styles` detrás de los estilos de emotion y los controles del teléfono aparecen en escritorio. Ningún script que toque el DOM de React debe correr antes de la hidratación: envuélvelo en `rx.cond(_after_hydration(), …)` (`Qualify/ui/layout.py`) como `glass-nav.js`, nunca en `head_components` ni en el `<head>`. El mismo archivo mide `--q-sticky-header-height` (PASOS-10), que ahora también se calcula después de la hidratación; hasta entonces vale el respaldo de 8rem.
@@ -1523,17 +1523,17 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 
 ### 10.20 Siete decisiones de consistencia (fundador, 2026-12-27)
 
-> **Decididas, no construidas.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en estas siete gana la decisión, y quien toque esa parte la sigue.
+> **Decididas; construida la 2.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
 
 | # | Decisión | Qué regla reemplaza | Quién la construye |
 |---|---|---|---|
 | 1 | **El botón relleno conserva la letra blanca sobre un verde más oscuro:** paso 11 en claro (4,56:1) y paso 8 en oscuro (4,89:1) | El degradado accent-9 → 10 → 8 de §5.5, donde el blanco queda entre 2,36 y 3,46:1 en claro y entre 2,64 y 4,89:1 en oscuro | CONS-4 (m-25418608) |
-| 2 | **La opción activa del menú va en gris 12**, no en verde: la cápsula ya marca cuál es | «acento + peso 600» de §11.2 y «accent-11 para nav activo» de §3.1 | CONS-3 (m-25418607) |
+| 2 | **La opción activa del menú va en gris 12**, no en verde: la cápsula ya marca cuál es | «acento + peso 600» de §11.2 y «accent-11 para nav activo» de §3.1 | **Construida:** CONS-3 (m-25418607) |
 | 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | CONS-16 (m-25418620) |
 | 4 | **«Nueva publicación» en Tu semana se llama «Programar publicación»** | El texto del botón de la cabecera de Tu semana; este documento no lo fijaba | CONS-17 (m-25418617) |
 | 5 | **En el computador, la columna de un formulario va a la izquierda**, alineada con el título | La costumbre de centrar la columna, que este documento no fijaba: Tu marca (`brand_minimal.py:1218`) y Crear (`content_generator.py:7005`) | CONS-12 (m-25418614) |
 | 6 | **En el tema claro, el texto verde y el ámbar usan el paso 12.** Sin colores nuevos | El paso 11 como texto de esos tonos en claro (§3.1). En oscuro el paso 11 se queda | CONS-5 (m-25418609) |
-| 7 | **Los precios en los chats se escriben «$45.000 COP»**, como en el resto de la app | «COP 45.000», que hoy sale en los chats; este documento no lo fijaba | Historia por crear |
+| 7 | **Los precios en los chats se escriben «$45.000 COP»**, como en el resto de la app | «COP 45.000», que hoy sale en los chats; este documento no lo fijaba | m-25418785 |
 
 ---
 
@@ -1614,8 +1614,7 @@ sugerencias nunca flota encima del trabajo en escritorio, lo empuja.
   sugerencias **no** lleva blur (ver §11.4); el presupuesto queda en 7 + overlay = 8, al límite.
 - **Celular:** sin cambios (§4.4 barra inferior de 4 accesos + «Más», que abre el cajón).
 - **Exactamente una entrada encendida** (`qualify-ux` §5c): `aria-current="page"` + gris 12 + peso
-  600 + la cápsula. *Decidido el 2026-12-27; hoy el código todavía la pinta en acento* (§10.20-2,
-  CONS-3). `/conversations` redirige a `/responder?tab=mensajes`: se enciende **«Por responder»** y el
+  600 + la cápsula (§10.20-2, CONS-3). `/conversations` redirige a `/responder?tab=mensajes`: se enciende **«Por responder»** y el
   título es «Por responder» (N1), nunca «Conversaciones».
 
 | Componente | Estado |
@@ -1858,6 +1857,14 @@ las creaciones, como última tarjeta y sin ✦ (`suggestion_card(..., ai=False)`
   tenue (gray-10, entonces `TEXT_MUTED`: 2,5–3,8:1) y la etiqueta de zona teal-11 en claro
   (≈ 4,1:1): dentro de `.q-sidebar` y `.q-page-header` `--gray-10` vale `--gray-11`, y `zone_ink`
   usa el paso 12. Desde m-25386971 `TEXT_MUTED` es gray-11 en toda la app.
+- **El menú, medido en pantalla** (m-25418607, píxeles reales detrás del texto, con el vidrio
+  encendido, 1280 y 360 px): todo su texto da ≥ 4,5:1 en claro y oscuro. Lo más justo es la opción
+  activa o señalada en oscuro (4,74:1) y las filas en claro (4,83:1). Para llegar ahí, solo en el menú
+  (`.q-sidebar` y la etiqueta del menú contraído): sin capa de profundidad; en oscuro, sin luz del puntero ni brillo de esquina y
+  una cápsula que oscurece lo que tiene detrás (brillo 0,45) con menos blanco; en claro, una sombra
+  de cápsula más corta, que ya no mancha la fila de abajo. «Qualify», en el crédito, va en gris 12. Con la cápsula en otra fila, la
+  opción activa conserva un fondo plano `gray-a4`. La etiqueta del menú contraído, visible, no
+  lleva `filter`: con él su vidrio no ve la página y el texto daba 2:1.
 - **Panel:** `assistant_panel` (lo recibe `app_shell(assistant=…)`), `assistant_toggle` en las
   acciones de `page_header` (fijas a la derecha de la primera fila; el subtítulo se parte),
   `suggestion_card`. Abierto/cerrado vive en `NavState` por sesión (fundador, 2026-12-06,
