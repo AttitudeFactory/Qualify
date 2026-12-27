@@ -250,7 +250,8 @@ def _is_item(name: str) -> bool:
     *owner, last = name.split(".")
     if last == "menu_item":
         return True
-    return last in _ITEMS and bool(owner) and owner[-1] in {"menu", "context_menu", "select"}
+    owners = {"menu", "dropdown_menu", "context_menu", "select"}
+    return last in _ITEMS and bool(owner) and owner[-1] in owners
 
 
 def test_no_menu_or_select_item_fixes_a_text_colour() -> None:
