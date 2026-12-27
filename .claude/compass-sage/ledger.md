@@ -331,3 +331,27 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-26 | revisor | review-agent | m-25400156 review of 617eaf9ae | not fit: 1 blocker, 1 to fix, 1 minor | model=sonnet; design=none; escalated=no; minor left as a known limit: very short stretches over a much shorter file |
 | 2026-12-26 | programador | qualify-dev-env | m-25400156 the 60 s cap on placed stretches; a forced cut is not read as the owner trim | success | model=sonnet; design=coordinator; escalated=no; the new tests fail without the fix |
 | 2026-12-26 | revisor | review-agent | m-25400156 second review, of 95373f271 | fit: 5 minor details | model=sonnet; design=none; escalated=no; detail 2 (a split part a short file forced) corrected here |
+| 2026-12-27 | programador | qualify-reflex | m-25386971 CONS-2 help text at 4.5:1 in both themes | success | model=sonnet; design=none; escalated=no; PR 1187 |
+| 2026-12-27 | revisor | review-agent | m-25386971 CONS-2 review and re-review | fixes applied before the PR | model=opus; design=none; escalated=no |
+| 2026-12-27 | ux-designer | qualify-ux | m-25386971 CONS-2 UX review (two passes) | success | model=opus; design=none; escalated=no |
+| 2026-12-27 | programador | qualify-dev-env, qualify-reflex | Screenshot and contrast harness for the consistency epic, kept in the scratchpad | success | model=sonnet; design=none; escalated=no; used by five stories: COMPASS candidate, nothing in the repo takes light/dark captures at 360 and 1280 px |
+| 2026-12-27 | lector | none | Maps for CONS-6, CONS-19, CONS-4 and CONS-5 (four reads) | success | model=haiku; design=none; escalated=no |
+| 2026-12-27 | programador | qualify-reflex | m-25418604 CONS-6 per-file caps on design debt | success | model=sonnet; design=none; escalated=no; PR 1188 waits for PR 1135 |
+| 2026-12-27 | revisor | review-agent | m-25418604 CONS-6 review and re-review | no findings in the second pass | model=opus; design=none; escalated=no |
+| 2026-12-27 | tickets | meegle-ticket | Read the tickets of the consistency epic | failure | model=haiku; design=none; escalated=yes; the main thread did it through the Meegle connector; same failure on 2026-12-25 |
+| 2026-12-27 | programador | qualify-reflex, qualify-copy-es | m-25418606 CONS-26 switch-business hint and calm /reset without a link | success | model=sonnet; design=none; escalated=no; PR 1189 |
+| 2026-12-27 | revisor | review-agent | m-25418606 CONS-26 review | done before the PR | model=opus; design=none; escalated=no |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418606 CONS-26 UX review | success | model=opus; design=none; escalated=no |
+| 2026-12-27 | programador | qualify-reflex | m-25418605 CONS-19 dates on the business clock | success | model=sonnet; design=none; escalated=no; PR 1191 |
+| 2026-12-27 | revisor | review-agent | m-25418605 CONS-19 review | done before the PR | model=opus; design=none; escalated=no |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418605 CONS-19 UX review | success | model=opus; design=none; escalated=no |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418603 CONS-1 signed decisions, proposed recipes and mockup | success | model=opus; design=open; escalated=no; PR 1192; the recipes wait for the founder |
+| 2026-12-27 | programador | qualify-reflex | m-25418607 CONS-3 readable current screen in the menu | success | model=sonnet; design=none; escalated=no; PR 1196 |
+| 2026-12-27 | revisor | review-agent | m-25418607 CONS-3 review and re-review | done before the PR | model=opus; design=none; escalated=no |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418607 CONS-3 UX review | success | model=opus; design=none; escalated=no |
+| 2026-12-27 | programador | qualify-reflex | m-25418608 CONS-4 white text on filled buttons, with three fix rounds | success | model=sonnet; design=none; escalated=no; PR 1197; the first version missed Radix surfaces |
+| 2026-12-27 | revisor | review-agent | m-25418608 CONS-4 review (three passes) | fit in the third | model=opus; design=none; escalated=no; caught menu items unreadable when highlighted |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418608 CONS-4 UX review | success | model=opus; design=none; escalated=no |
+| 2026-12-27 | programador | qualify-reflex | m-25418609 CONS-5 green and amber text in light, with one fix round | success | model=sonnet; design=none; escalated=no; PR 1199 |
+| 2026-12-27 | revisor | review-agent | m-25418609 CONS-5 review and re-review | 0 blocker, 1 should-fix, 4 nit | model=opus; design=none; escalated=no; four mutations survived the first guard |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418609 CONS-5 UX review | 4 suggestions, all applied | model=opus; design=none; escalated=no; links stopped reading as links once darker |
