@@ -634,6 +634,7 @@ def _mural_tile(item: PendingItemVM) -> rx.Component:
 
 
 def _before_tile(_slot: rx.Var[int]) -> rx.Component:
+    """Decoration (`aria-hidden`) in the faded half of the mural."""
     return rx.center(
         rx.text(BEFORE_TILE, size="1", color=T.TEXT_MUTED),
         class_name="q-pub-tile q-pub-mural-tile q-pub-mural-before",

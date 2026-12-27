@@ -51,7 +51,7 @@ _CSS_ALLOWED: dict[tuple[str, str], str] = {
     ("qualify.css", ".q-thumb--empty"): "icon placeholder",
     ("qualify.css", ".q-sort-handle"): "icon grip",
 }
-_CSS_DIM = re.compile(r"(?<![-\w])color:\s*var\(--gray-a?(?:8|9|10)\)")
+_CSS_DIM = re.compile(r"(?<![-\w])color:\s*var\(\s*--(?:gray|slate)-a?(?:8|9|10)\s*[,)]")
 
 
 def _token_step(name: str) -> int:
@@ -90,12 +90,24 @@ def test_muted_text_reaches_aa_and_stays_softer_than_strong() -> None:
             assert _contrast(scale[strong], ground) > ratio
 
 
+def _is_decoration(node: ast.Call) -> bool:
+    """An icon, a lone separator «·», or an `rx.center` that only holds icons."""
+    func = ast.unparse(node.func)
+    if func == "rx.icon":
+        return True
+    if func == "rx.center":
+        return bool(node.args) and all(
+            isinstance(a, ast.IfExp | ast.Call) and ast.unparse(a).startswith("rx.icon(")
+            for a in node.args
+        )
+    first = node.args[0] if node.args else None
+    return isinstance(first, ast.Constant) and first.value == "·"
+
+
 def _faint_texts(path: Path) -> list[str]:
     found: list[str] = []
     for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"), filename=str(path))):
-        if not (isinstance(node, ast.Call) and ast.unparse(node.func) in ("rx.text", "rx.badge")):
-            continue
-        if node.args and isinstance(node.args[0], ast.Constant) and node.args[0].value == "·":
+        if not isinstance(node, ast.Call) or _is_decoration(node):
             continue
         if any(k.arg == "color" and "TEXT_FAINT" in ast.unparse(k.value) for k in node.keywords):
             found.append(f"{path.relative_to(_APP_ROOT.parent)}:{node.lineno}")

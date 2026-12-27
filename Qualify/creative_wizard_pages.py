@@ -2894,7 +2894,7 @@ def _recap_row(label: str, value: rx.Var[str], fallback: str = "Sin definir") ->
         rx.cond(
             value != "",
             rx.text(value, size="2", overflow_wrap="anywhere", min_width="0", flex="1"),
-            rx.text(fallback, size="2", color=T.TEXT_MUTED),
+            rx.text(fallback, size="2", color=T.TEXT_MUTED, font_style="italic"),
         ),
         spacing="3",
         width="100%",
@@ -2925,7 +2925,7 @@ def _palette_recap_row() -> rx.Component:
                 spacing="2",
                 wrap="wrap",
             ),
-            rx.text("Sin definir", size="2", color=T.TEXT_MUTED),
+            rx.text("Sin definir", size="2", color=T.TEXT_MUTED, font_style="italic"),
         ),
         spacing="3",
         width="100%",
