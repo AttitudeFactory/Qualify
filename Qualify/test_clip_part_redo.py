@@ -383,6 +383,9 @@ def test_a_late_cost_of_one_piece_is_not_written_over_another(
 
 _NOTE = f"{KEPT_PREVIOUS_PREFIX} algo falló. Se mantiene la versión anterior."
 _OLD_NOTE = f"{KEPT_PREVIOUS_PREFIX} de antes. Se mantiene la versión anterior."
+#: m-25389576: what a screen shows of a note with a technical word
+_TECHNICAL_NOTE = f"{KEPT_PREVIOUS_PREFIX} ArkAPIError: HTTP 500."
+_CLEAN_NOTE = f"{KEPT_PREVIOUS_PREFIX} algo falló de nuestro lado. Se mantiene la versión anterior."
 _BEFORE = datetime(2026, 12, 20, 10, 0, tzinfo=UTC)  # the previous version of the Clip
 
 
@@ -433,6 +436,7 @@ def _moved(
         ((_moved("otra cosa", 0.5), _moved(None, 0.5)), (1, 2, 3), ""),
         ((_moved(_NOTE, 0.5, removed=True),), (1, 2, 3), ""),
         ((_moved(_NOTE, 0.5),), (3,), ""),  # a first video
+        ((_moved(_TECHNICAL_NOTE, 0.5),), (1, 2, 3), _CLEAN_NOTE),  # m-25389576
     ],
 )
 def test_a_parts_note_is_from_this_time_when_it_moved_after_the_previous_version(
@@ -934,6 +938,31 @@ def test_a_part_is_trimmed_when_it_plays_less_than_its_file() -> None:
     assert trimmed([_stretch(0, 2), _stretch(3, 5)], _video())
 
 
+def test_a_cut_a_short_file_forced_is_not_the_owners() -> None:
+    """m-25400156."""
+    trimmed = creative_provider._trimmed
+    short = _video(made_seconds=4.7)
+    # a Clip assembled before the fix plays past the end of its file
+    assert not trimmed([_stretch(0, 5)], short)
+    wish = {"trim": [None, None], "cuts": [[0.0, 4.7, 0.0, 5.0]]}
+    assert not trimmed([_stretch(0, 4.7)], _video(made_seconds=5.0, cut_wish=wish))
+    # the owner's own cut since: no longer the one the wish fitted
+    assert trimmed([_stretch(0, 3)], _video(made_seconds=4.7, cut_wish=wish))
+    by_hand = _video(made_seconds=4.7, cut_wish=wish, trim_start_s=0.0, trim_end_s=4.7)
+    assert trimmed([_stretch(1, 4.7)], by_hand)
+    # longer than planned is still the owner's
+    assert trimmed([_stretch(0, 4)], _video(seconds=2, made_seconds=5.0))
+
+
+def test_a_split_part_a_short_file_forced_is_not_the_owners_cut() -> None:
+    """m-25400156: split in two by its owner, it now wins its length back."""
+    trimmed = creative_provider._trimmed
+    halves = [_stretch(0, 2.35), _stretch(2.35, 4.7)]
+    wish = {"trim": [None, None], "cuts": [[0.0, 2.35, 0.0, 2.5], [2.35, 4.7, 2.5, 2.5]]}
+    assert not trimmed(halves, _video(made_seconds=4.7, cut_wish=wish))
+    assert trimmed(halves, _video(made_seconds=4.7))
+
+
 def test_the_read_numbers_the_parts_and_tells_a_version_that_did_not_come_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -976,6 +1005,10 @@ def test_the_read_numbers_the_parts_and_tells_a_version_that_did_not_come_out(
         (_B, 1, "", False),
         (_A, 2, note, True),
     ]
+    # m-25389576: the stored note is read as the owner may read it
+    store.parts_of = lambda **_k: (SimpleNamespace(id=a, failure_detail=_TECHNICAL_NOTE),)
+    again = creative_provider.clip_made_parts_read(_TENANT, _CLIP)
+    assert again is not None and [p.note for p in again.parts if p.part_id == _A] == [_CLEAN_NOTE]
     # another state of the Clip offers nothing
     other = dataclasses.replace(seen, clip_status="approved")
     monkeypatch.setattr(creative_provider, "clip_ai_part_reader", lambda *_a: other)

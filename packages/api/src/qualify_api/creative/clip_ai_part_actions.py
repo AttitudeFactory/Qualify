@@ -654,6 +654,8 @@ class ClipAiPartActions(ClipAiPartsService):
         waited = (
             _waited_slots(brief, rows, made=clip.active_version_id is not None) if waiting else None
         )
+        from qualify_api.creative.media import owner_failure_detail  # noqa: PLC0415
+
         views = []
         for row in rows:
             state = part_state(row)
@@ -675,7 +677,7 @@ class ClipAiPartActions(ClipAiPartsService):
                     slot=row.slot,
                     mode=row.mode,
                     state=state,
-                    owner_text=(row.failure_detail or PART_FAILED_TEXT)
+                    owner_text=(owner_failure_detail(row.failure_detail) or PART_FAILED_TEXT)
                     if state == "failed"
                     else None,
                     actions=actions,

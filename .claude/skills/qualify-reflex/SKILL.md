@@ -38,8 +38,8 @@ off by default; `QUALIFY_CALENDAR_WORKER=embedded` makes the local app publish f
   containers stay up; a second app needs `--otra`).
   Plain `uv run --no-sync reflex run` (after `just dev`) has no supervisor: stop it with Ctrl+C or
   SIGTERM. After `kill -9` its `multiprocessing.spawn` worker stays alive with its port and
-  memory (reproduced with granian 2026-12-24). `.claude/launch.json` has the ports
-  and `PYTHONPATH`, including the worktree variant that borrows the main checkout's venv.
+  memory (reproduced with granian 2026-12-24). `.claude/launch.json` (the
+  desktop app's preview) runs `just app --otra` on fixed ports: 3100 main checkout, 3320 worktree.
 - Other sessions run servers too: pick a free port (`--frontend-port`, `--backend-port`) and
   stop only the process you started.
 - Compile check, no server: `just ci-compile`. It catches broken imports and pages that pytest

@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.creative import clip_avatar as server
@@ -715,9 +716,7 @@ def test_the_provider_reads_with_a_service_double(presenter_on: None) -> None:
 def test_a_failed_avatar_shows_its_words_its_buttons_and_until_when(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import qualify_api.planner.composition as planner
-
-    monkeypatch.setattr(planner, "tenant_timezone", lambda tenant_id: "America/Bogota")
+    monkeypatch.setattr(provider, "business_zone", lambda _t: ZoneInfo("America/Bogota"))
     wait = _wait("block_failed", block_state="failed", actions=("retry", "remove"))
     read = provider.clip_waits(
         _TENANT, [str(wait.clip_id), "not-an-id"],
@@ -760,4 +759,6 @@ def test_avatar_block_failed_has_its_words_and_a_way_out() -> None:
     assert "No se cobró nada de los avatares" in label
     assert action == "Crear el video de nuevo" and route == "/create"
     failure = failure_vm(server.AVATAR_BLOCK_FAILED)
-    assert failure is not None and not failure.label.startswith("Falló la generación (")
+    assert failure is not None and failure.label == label
+    shown = f"{failure.label} {failure.action_label}"
+    assert server.AVATAR_BLOCK_FAILED not in shown  # the code never reaches the screen

@@ -445,7 +445,7 @@ def _own_upload_status() -> rx.Component:
                     align="center",
                     spacing="2",
                 ),
-                rx.text(CUT_CONNECTION_HINT, size="1", color=T.TEXT_FAINT),
+                rx.text(CUT_CONNECTION_HINT, size="1", color=T.TEXT_MUTED),
                 align="center",
                 spacing="1",
             ),
@@ -496,7 +496,7 @@ def _own_upload_pick() -> rx.Component:
             rx.text(
                 PICK_DESKTOP_HINT,
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
                 display=rx.breakpoints(initial="none", sm="block"),
             ),
             _own_upload_status(),

@@ -122,7 +122,7 @@ _INCOMPLETE = (
 _AUTH_DOWN = "No se pudo verificar la sesión. Inténtalo de nuevo en un momento."
 _RATE_LIMITED = "Demasiados intentos seguidos. Espera un minuto y vuelve a intentarlo."
 _RESET_LINK_DEAD = "Este enlace ya venció o ya se usó. Pide uno nuevo y ábrelo desde el correo."
-_RESET_LINK_MISSING = "Abre el enlace que te enviamos por correo para crear tu nueva contraseña."
+RESET_LINK_MISSING = "Abre el enlace que te enviamos por correo para crear tu nueva contraseña."
 _SESSION_STALE = "Tu sesión es antigua. Sal, vuelve a entrar y cambia la contraseña."
 
 
@@ -703,7 +703,8 @@ class AuthState(rx.State):
     # Forgotten password (2026-10-06). `reset_sent_to` is the address the screen says
     # it emailed — shown back whether or not it has an account (no enumeration).
     reset_sent_to: str = ""
-    #: The /reset page: "checking" (reading the link), "ready" (form), "invalid".
+    #: The /reset page: "checking" (reading the link), "ready" (form), "missing" (opened
+    #: without a link: not an error), "invalid" (dead link or failed submit).
     reset_link_state: str = "checking"
     #: Change-password card on /settings: a success line after saving.
     password_saved: bool = False
@@ -1780,8 +1781,7 @@ class AuthState(rx.State):
         elif self._recovery_token:
             self.reset_link_state = "ready"  # a reload of /reset after the hash was wiped
         else:
-            self.reset_link_state = "invalid"
-            self.auth_error = _RESET_LINK_MISSING
+            self.reset_link_state = "missing"
         # The token must not linger in the address bar, the history or a shared URL.
         return rx.call_script("history.replaceState(null, '', window.location.pathname)")
 
@@ -1797,7 +1797,7 @@ class AuthState(rx.State):
             async with self:
                 self.is_authenticating = False
                 self.reset_link_state = "invalid"
-                self.auth_error = _RESET_LINK_MISSING
+                self.auth_error = RESET_LINK_MISSING
             return
         try:
             result = await asyncio.to_thread(_complete_reset_blocking, token, password, confirm)

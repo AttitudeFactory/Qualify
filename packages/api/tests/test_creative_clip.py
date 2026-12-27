@@ -13,6 +13,7 @@ from qualify_creative.enums import ContentKind, FailureReason
 
 from qualify_api.creative.media import (
     CLIP_NO_PUBLIC_URL,
+    MODEL_NOT_OPEN_TEXT,
     MediaProducer,
     clip_prompt,
     generated_key,
@@ -550,7 +551,7 @@ def test_a_reference_video_without_the_2x_model_still_says_so() -> None:
     outcome = _produce(_clip_producer(store, seedance, RecordingLinks()), brief, uuid4())
 
     assert outcome.failure == FailureReason.PROVIDER_ERROR.value
-    assert "no está activado" in (outcome.detail or "")
+    assert outcome.detail == MODEL_NOT_OPEN_TEXT
     assert len(seedance.requests) == 1  # no frames-only retry: the video would be lost
 
 

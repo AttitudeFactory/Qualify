@@ -8,10 +8,12 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.catalog.service import UnknownProduct
 from qualify_api.creative.angle_sets import (
+    _OUR_SIDE_FAILURE,
     ANGLE_DISCARDED,
     ANGLE_FAILED,
     ANGLE_PROPOSED,
@@ -19,6 +21,7 @@ from qualify_api.creative.angle_sets import (
     INTERRUPTED,
     SET_ANGLES_READY,
     SET_COMPLETED,
+    SET_FAILED,
     SET_GENERATING,
     AngleGenerationFailed,
     AngleNotActionable,
@@ -56,6 +59,7 @@ from .variations_vm import (
 )
 
 TONES = {"ok", "warn", "error", "info", "neutral"}
+_GENERIC = "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo."
 
 
 def _angle(status: str = ANGLE_PROPOSED, **fields: object) -> AngleRecord:
@@ -247,14 +251,22 @@ def test_a_group_with_nothing_standing_is_not_listed() -> None:
 
 def test_a_completed_set_row_says_what_failed() -> None:
     """Request 2026-10-22: a group whose pieces failed must not read «Piezas listas»."""
-    ok = build_set_summary_vm(_set(status=SET_COMPLETED, ready_count=10, failed_count=0))
+    ok = build_set_summary_vm(
+        _set(status=SET_COMPLETED, ready_count=10, failed_count=0), ZoneInfo("UTC")
+    )
     assert (ok.status_label, ok.status_tone) == ("Piezas listas", "ok")
-    mixed = build_set_summary_vm(_set(status=SET_COMPLETED, ready_count=7, failed_count=3))
+    mixed = build_set_summary_vm(
+        _set(status=SET_COMPLETED, ready_count=7, failed_count=3), ZoneInfo("UTC")
+    )
     assert (mixed.status_label, mixed.status_tone) == ("7 piezas listas · 3 fallidas", "warn")
-    none = build_set_summary_vm(_set(status=SET_COMPLETED, ready_count=0, failed_count=3))
+    none = build_set_summary_vm(
+        _set(status=SET_COMPLETED, ready_count=0, failed_count=3), ZoneInfo("UTC")
+    )
     assert (none.status_label, none.status_tone) == ("Todas las piezas fallaron", "error")
     # while it is still generating, the status speaks, not the partial counts
-    running = build_set_summary_vm(_set(status=SET_GENERATING, ready_count=2, failed_count=1))
+    running = build_set_summary_vm(
+        _set(status=SET_GENERATING, ready_count=2, failed_count=1), ZoneInfo("UTC")
+    )
     assert running.status_label == "Generando piezas"
 
 
@@ -275,6 +287,63 @@ def test_failures_read_in_spanish() -> None:
     assert failed_draft.draft_tone == "error"
 
 
+@pytest.mark.parametrize(
+    ("status", "stored", "shown", "failed"),
+    [
+        (SET_ANGLES_READY, None, "", False),
+        (SET_ANGLES_READY, "Algunas ideas se parecen.", "Algunas ideas se parecen.", False),
+        (SET_FAILED, "Algunas ideas se parecen.", "Algunas ideas se parecen.", True),
+        (SET_FAILED, None, _GENERIC, True),
+        (SET_FAILED, "Claude no propuso ángulos utilizables. Inténtalo de nuevo.", _GENERIC, True),
+        (SET_FAILED, "La clave de Anthropic no está configurada en este entorno.", _GENERIC, True),
+        (
+            SET_FAILED,
+            "Anthropic no respondió (saturado o sin conexión). Inténtalo en unos minutos.",
+            _GENERIC,
+            True,
+        ),
+        (SET_ANGLES_READY, "anthropic answered HTTP 529", "", False),
+    ],
+)
+def test_the_set_view_says_whether_it_failed_and_hides_stored_technical_words(
+    status: str, stored: str | None, shown: str, failed: bool
+) -> None:
+    record = _set(status=status, failure_detail=stored)
+    vm = build_set_vm(AngleSetDetail(set=record, angles=()), _no_url)
+    assert vm.failure_text == shown and vm.failed is failed
+    assert vm.product_id == str(record.product_id) and vm.preset_key == record.preset_key
+
+
+@pytest.mark.parametrize(
+    ("status", "stored", "can_retry"),
+    [
+        (SET_FAILED, _GENERIC, True),
+        (SET_FAILED, None, True),
+        (SET_FAILED, _OUR_SIDE_FAILURE, False),  # ours: another try changes nothing
+        (SET_ANGLES_READY, None, False),
+    ],
+)
+def test_the_set_view_offers_another_try_only_where_it_can_help(
+    status: str, stored: str | None, can_retry: bool
+) -> None:
+    record = _set(status=status, failure_detail=stored)
+    vm = build_set_vm(AngleSetDetail(set=record, angles=()), _no_url)
+    assert vm.can_retry is can_retry
+
+
+def test_an_angles_stored_technical_detail_is_not_shown() -> None:
+    angle = _angle(ANGLE_FAILED, failure_detail="ValueError: seedream refused")
+    assert build_angle_vm(AngleView(angle=angle), _no_url).failure_text == ""
+    plain = _angle(ANGLE_FAILED, failure_detail="Se cortó la conexión.")
+    assert build_angle_vm(AngleView(angle=plain), _no_url).failure_text == "Se cortó la conexión."
+    draft = AngleView(
+        angle=_angle(ANGLE_QUEUED, draft_id=uuid4()),
+        draft_status=DraftStatus.FAILED.value,
+        draft_failure_detail="HTTP 500 from modelark",
+    )
+    assert build_angle_vm(draft, _no_url).failure_text == ""
+
+
 def test_the_set_view_counts_and_tells_a_missing_price() -> None:
     record = _set(price_missing=True, price_label="")
     detail = AngleSetDetail(
@@ -288,7 +357,7 @@ def test_the_set_view_counts_and_tells_a_missing_price() -> None:
     assert vm.pending_count == 1 and vm.kept_count == 1 and len(vm.angles) == 2
     assert vm.price_missing and vm.price_note == NO_PRICE_TEXT
     assert vm.status_label == "Ángulos listos" and vm.status_tone == "ok"
-    summary = build_set_summary_vm(record)
+    summary = build_set_summary_vm(record, ZoneInfo("UTC"))
     assert summary.created_label == "21/10 09:30" and summary.count == 10
 
 
@@ -309,17 +378,35 @@ def test_the_outcome_of_a_generation_in_one_line() -> None:
 @pytest.mark.parametrize(
     ("error", "words"),
     [
-        (AngleGenerationFailed("Anthropic no respondió.", reason="provider_error"), "Anthropic"),
+        (
+            AngleGenerationFailed(
+                "No pudimos preparar tus ideas esta vez. Inténtalo de nuevo en unos minutos.",
+                reason="provider_error",
+            ),
+            "en unos minutos",
+        ),
         (AngleNotActionable("Esa propuesta ya se está generando."), "ya se está generando"),
         (PresetNotAvailable("La plantilla necesita una foto."), "foto"),
-        (UnknownProduct("x"), "catálogo"),
-        (UnknownPreset("x"), "estilo"),
-        (UnknownAngleSet("x"), "grupo de variaciones"),
-        (UnknownAngle("x"), "propuesta"),
-        (BrandNotReady(missing=("voice_profile",)), "Brand Kit"),
+        (
+            UnknownProduct("x"),
+            "Ese producto ya no está disponible en tu Galería. Elige otro.",
+        ),
+        (UnknownPreset("x"), "Ese estilo ya no está disponible. Elige otro."),
+        (UnknownAngleSet("x"), "No encontramos ese grupo. Vuelve a la lista y elige otro."),
+        (
+            UnknownAngle("x"),
+            "No encontramos esa propuesta. Actualiza la página e inténtalo de nuevo.",
+        ),
+        (BrandNotReady(missing=("voice_profile",)), "Antes de crear, completa «Tu marca»."),
         (DraftExpired(), "Crea la publicación otra vez"),  # m-24820142
-        (ValueError("badly formed hexadecimal UUID string"), "no son válidos"),
-        (RuntimeError("connection reset by peer"), "Inténtalo de nuevo"),
+        (
+            ValueError("badly formed hexadecimal UUID string"),
+            "Algo de lo que elegiste no es válido. Revísalo e inténtalo de nuevo.",
+        ),
+        (
+            RuntimeError("connection reset by peer"),
+            "No pudimos hacerlo esta vez. Inténtalo de nuevo.",
+        ),
     ],
 )
 def test_every_error_has_a_spanish_message(error: BaseException, words: str) -> None:
@@ -339,3 +426,8 @@ def test_a_tile_says_when_its_new_version_did_not_come_out() -> None:
     assert build_angle_vm(priced, _no_url).failure_text == "El precio no coincide."
     other = replace(view, draft_failure_detail="un detalle de antes")
     assert build_angle_vm(other, _no_url).failure_text == ""
+    # m-25389576: a note with a technical word is not shown as stored
+    technical = replace(
+        view, draft_failure_detail="La nueva versión no se pudo generar: ArkAPIError."
+    )
+    assert "ArkAPIError" not in build_angle_vm(technical, _no_url).failure_text

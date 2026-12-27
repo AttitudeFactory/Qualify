@@ -314,6 +314,26 @@ async def test_tick_runs_every_tenant_in_scope_and_isolates_failures() -> None:
     assert report.tenants[1].send is not None and report.tenants[1].send.sent == 1
 
 
+async def test_tick_posts_no_notices_for_a_tenant_with_no_connected_account() -> None:
+    """m-25407368: its queue is still looked at; a notice would call Meta."""
+    connected, down = uuid4(), uuid4()
+
+    class Discovery(ScopedTenants):
+        dormant = frozenset({down})
+
+    class Notices:
+        def __init__(self) -> None:
+            self.calls: list[UUID] = []
+
+        async def run_once(self, tenant_id: UUID, *, limit: int = 50) -> None:
+            self.calls.append(tenant_id)
+
+    sender, notices = _RecordingSender(), Notices()
+    tick = ConversationsTick(tenants=Discovery([connected, down]), sender=sender, notices=notices)
+    await tick.run_once()
+    assert sender.calls == [connected, down] and notices.calls == [connected]
+
+
 async def test_tick_polls_at_most_every_sync_interval() -> None:
     tenant = uuid4()
     polls: list[UUID] = []
