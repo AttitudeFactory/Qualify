@@ -5,6 +5,7 @@ No vendor is called."""
 
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -14,6 +15,7 @@ from qualify_shared.db.session import tenant_session
 from sqlalchemy import text
 
 from qualify_api.creative import clip_ai_parts as cap
+from qualify_api.creative import models as orm
 from qualify_api.creative.media import MediaWrite
 from qualify_api.creative.part_extend import (
     EXTEND_CUT_SWITCH,
@@ -140,3 +142,63 @@ def test_it_reads_the_clips_stretch_only_with_the_switch_on(
 
     monkeypatch.setattr(cap, "stretch_before", broken)
     assert lookup(tenant_id=tenant, draft_id=second).source.visible == WHOLE_FILE
+
+
+def test_it_never_waits_for_the_clips_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(EXTEND_CUT_SWITCH, "on")
+    world = _parts_world(monkeypatch)
+    tenant = world["tenant"]
+    clip_id, (_first, second) = _assembled_clip(world)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        with tenant_session(tenant) as holder:  # released before the pool waits for its thread
+            holder.execute(
+                text("SELECT 1 FROM content_drafts WHERE id = :c FOR UPDATE"), {"c": clip_id}
+            )
+            asked = pool.submit(DbPreviousParts(), tenant_id=tenant, draft_id=second)
+            found = asked.result(timeout=20)
+    assert found.source.visible == (0.0, 3.0)
+
+
+def test_a_failed_clip_is_only_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(EXTEND_CUT_SWITCH, "on")
+    world = _parts_world(monkeypatch)
+    tenant = world["tenant"]
+    clip_id, (_first, second) = _assembled_clip(world)
+    loose = uuid4()
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET status = 'failed' WHERE id = :c"), {"c": clip_id}
+        )
+        # a file with no version: what a locking read of a failed piece would snapshot
+        session.add(
+            orm.ImageAsset(
+                id=loose,
+                tenant_id=tenant,
+                draft_id=clip_id,
+                media_url="clip.mp4",
+                object_key="clip.mp4",
+                media_type="video",
+                provider="local",
+                model_id="local",
+                params={},
+            )
+        )
+
+    def state() -> tuple[object, ...]:
+        with tenant_session(tenant) as session:
+            row = session.execute(
+                text("SELECT active_version_id, updated_at FROM content_drafts WHERE id = :c"),
+                {"c": clip_id},
+            ).one()
+            version = session.scalar(
+                text("SELECT version_id FROM image_assets WHERE id = :a"), {"a": loose}
+            )
+            versions = session.scalar(
+                text("SELECT count(*) FROM piece_versions WHERE draft_id = :c"), {"c": clip_id}
+            )
+        return (*row, version, versions)
+
+    before = state()
+    found = DbPreviousParts()(tenant_id=tenant, draft_id=second)
+    assert found.source.visible == (0.0, 3.0)
+    assert state() == before

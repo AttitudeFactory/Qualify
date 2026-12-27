@@ -257,7 +257,8 @@ quiere decir que acaba antes de lo que se pidió generar.
 **Condición antes de encender (decisión de Deivid):** una anterior cuyo archivo es `whole`
 (la entrada seguida del tramo nuevo) y que **no** está recortada se envía entera, con la
 parte más antigua delante, como hoy en `main`. Evitarlo obliga a recodificar partes sin
-recortar (caras y sonido).
+recortar (caras y sonido). También va entero, con la parte antigua delante, cuando la
+anterior es `whole`, está recortada y 2 s de su tramo nuevo no caben en el archivo.
 
 ## Prueba EF11-001 — cuadro preparado como «Image 1» en una parte «Nueva» con fotos (prompt de parte v6) — 2026-11-20/21 (m-25078702)
 

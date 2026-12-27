@@ -511,6 +511,8 @@ class DbPreviousParts:
                     text("""
                     SELECT c.part_index, c.parent_draft_id,
                            p.media_purged_at IS NOT NULL AS parent_purged,
+                           p.brief_id AS parent_brief_id,
+                           p.active_version_id IS NOT NULL AS parent_made,
                            cb.media->'part'->>'follows_try' AS follows_try,
                            cb.media->'part'->>'index' AS own_index
                     FROM content_drafts c
@@ -569,15 +571,29 @@ class DbPreviousParts:
         )
         if found.source is None or not extend_visible_cut_on():
             return found
-        return self._in_clip(tenant_id, me["parent_draft_id"], draft_id, found)
+        return self._in_clip(
+            tenant_id,
+            me["parent_draft_id"],
+            me["parent_brief_id"],
+            bool(me["parent_made"]),
+            draft_id,
+            found,
+        )
 
     @staticmethod
     def _in_clip(
-        tenant_id: UUID, parent_id: UUID, draft_id: UUID, found: PreviousLookup
+        tenant_id: UUID,
+        parent_id: UUID,
+        brief_id: UUID,
+        made: bool,
+        draft_id: UUID,
+        found: PreviousLookup,
     ) -> PreviousLookup:
         """m-25399878: under a Clip, what it plays of the previous part
         (`clip_ai_parts.stretch_before`, every read as the owning tenant); any other parent
-        as it was. Never raises: what cannot be read is sent whole."""
+        as it was. `brief_id`, `made`: the parent's, as the lookup read them (never
+        `get_draft`, which locks the Clip's row). Never raises: what cannot be read is sent
+        whole."""
         # both import this module's users
         from qualify_creative.enums import ContentKind  # noqa: PLC0415
 
@@ -590,9 +606,7 @@ class DbPreviousParts:
         source = found.source
         assert source is not None
         try:
-            repo = PostgresContentRepository()
-            clip = repo.get_draft(tenant_id=tenant_id, draft_id=parent_id)
-            brief = repo.get_brief(tenant_id=tenant_id, brief_id=clip.brief_id)
+            brief = PostgresContentRepository().get_brief(tenant_id=tenant_id, brief_id=brief_id)
             if brief.kind is not ContentKind.CLIP or brief.media.part is not None:
                 return found
             visible: Visible | None = stretch_before(
@@ -602,7 +616,7 @@ class DbPreviousParts:
                 previous_id=source.draft_id,
                 follower_id=draft_id,
                 store=PostgresAiPartsStore(),
-                made=clip.active_version_id is not None,
+                made=made,
             )
             if visible is None:
                 logger.warning(

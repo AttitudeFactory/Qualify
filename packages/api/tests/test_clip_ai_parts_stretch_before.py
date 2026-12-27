@@ -76,6 +76,17 @@ def test_before_the_assembly_it_is_the_blocks_stretch() -> None:
     assert _shown(world, made) == (0.0, 5.0)
 
 
+def test_an_unassembled_block_is_the_parts_stretch_not_the_planned_segment() -> None:
+    world, made, _ = _two()
+    part = made.part_ids[0]
+    video = world.store.videos[part]
+    meta = {**video.params["part"], "trim_start_s": 1.0, "trim_end_s": 3.0}
+    world.store.videos[part] = replace(video, params={**video.params, "part": meta})
+    planned = _brief_of(world, made.clip_id).media.segments[1]
+    assert (planned.start_s, planned.end_s) == (0, 5)
+    assert _shown(world, made) == (1.0, 3.0)
+
+
 def test_a_redone_part_keeps_the_cut_the_clips_stretch_holds() -> None:
     world, made, first = _two()
     _assemble(world, made)
