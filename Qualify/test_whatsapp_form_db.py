@@ -23,8 +23,8 @@ def _calls(tenant: UUID, connection: UUID, revision: int) -> list[Callable[[], A
     return [
         lambda: provider.load_form(tenant, connection),
         lambda: provider.save_form(tenant, connection, {"screens": []}, **who),
-        lambda: provider.try_form(tenant, connection, again=False, **who),
-        lambda: provider.try_form(tenant, connection, again=True, **who),
+        lambda: provider.try_form(tenant, connection, again=False, live=False, **who),
+        lambda: provider.try_form(tenant, connection, again=True, live=True, **who),
         lambda: provider.tried_state(tenant, connection),
         lambda: provider.publish_form(tenant, connection, **who),
     ]
@@ -45,7 +45,9 @@ def test_another_business_form_is_out_of_reach(monkeypatch: pytest.MonkeyPatch) 
     who = {"revision": 1, "email": "duena@example.com"}
     saved = provider.save_form(world.tenant, connection, draft, revision=0, email="")
     assert saved.revision == 1
-    assert provider.try_form(world.tenant, connection, again=False, **who).status == "ready"
+    assert provider.try_form(world.tenant, connection, again=False, live=False, **who).status == (
+        "ready"
+    )
     assert provider.tried_state(world.tenant, connection).state == "waiting"
     outcome = provider.publish_form(world.tenant, connection, **who)
     assert (outcome.result.status, outcome.menu_use) == ("published", "none")

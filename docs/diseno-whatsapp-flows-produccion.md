@@ -164,12 +164,20 @@ humana: nada se publica sin que el dueño pulse «Publicar» (asistido, nunca au
 teléfono» sube el borrador como `DRAFT` y da un enlace `wa.me` con un código de un solo uso que
 vence a los 15 minutos (`whatsapp_flow_tests`); el dueño manda ese mensaje y el webhook contesta
 **solo a ese chat**. Si el código venció, ya se usó o no existe, contesta «Este código ya venció o
-ya se usó. Vuelve a Qualify y toca «Probar en mi teléfono» otra vez.» y el menú no interviene. El
+ya se usó. Vuelve a Qualify y pide la prueba otra vez.» y el menú no interviene. El
 `flow_token` de la prueba va firmado como prueba: su respuesta nunca es un
 pedido, tampoco si ese mismo Flow se publica después. Un formulario probado y nunca publicado
 queda en Meta como `DRAFT` (uno por versión distinta; probar la misma no crea otro): ningún
 cliente puede recibirlo y hoy nada lo borra. Que un `DRAFT` se pueda mandar a cualquier teléfono
 con `mode: draft` sale de la documentación: **sin verificar en vivo**.
+Al lado, «Probar con mis precios de hoy» hace la misma prueba con el formulario **en vivo** (§3): un
+`DRAFT` con `data_exchange` y `flow_token` de prueba, que sube antes la clave del número. No pide
+`QUALIFY_FLOWS_LIVE_TENANTS`, nunca publica ni reemplaza nada y ningún cliente lo recibe; sin
+productos a la venta (o sin marca) o sin URL https no llama a Meta. «Mandarlo otra vez» repite la
+misma clase que se probó; cambiar de clase da un código nuevo. Ese `DRAFT` queda marcado como
+reemplazado por el fijo (si aún no hay fijo, al publicarse el primero, aunque entretanto lo hayan
+publicado a mano en Meta); `--live --publish` quita la marca. Caso aceptado: que alguien publique a
+mano en Meta, fuera de Qualify, los dos borradores (el fijo y el en vivo). **Sin verificar en vivo.**
 
 **La pantalla (`Qualify/whatsapp_form_*.py`).** Un panel sobre el paso «Formulario de pedido» del
 menú: armar → «Siguiente: probarlo» → «Siguiente: publicarlo» → «Publicar mi formulario». Probar no
@@ -273,7 +281,8 @@ health check de Meta.
   respuestas reales del endpoint, desde que se abre hasta que el pedido se lee.
 - **Cómo se activa.** Solo el operador, por número:
   `just wa-flow-create --tenant <uuid> [--phone <id>] --live [--publish] [--dry-run]`. Apagado por
-  defecto; nada más lo enciende. Usa las preguntas del formulario fijo **publicado** (sin él, se
+  defecto; nada más lo enciende (la prueba en `DRAFT` desde el editor, §2.4, no lo activa ni pide
+  la lista). Usa las preguntas del formulario fijo **publicado** (sin él, se
   niega), sube antes la clave del número y toma la dirección del endpoint de `QUALIFY_PUBLIC_URL`
   (tiene que ser https). Sin `--publish` queda en `DRAFT`. Volver a correrlo no crea nada nuevo; si
   cambia la dirección, crea otro Flow, porque uno publicado no se puede modificar.

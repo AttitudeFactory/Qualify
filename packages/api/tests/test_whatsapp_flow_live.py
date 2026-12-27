@@ -335,6 +335,44 @@ def test_publishing_other_questions_says_that_live_is_paused(
     assert world.repo.rows[live.id].replaced_at is None
 
 
+def test_a_live_draft_is_off_until_published_and_is_made_only_once() -> None:
+    world = World()
+    fixed = world.run(publish=True).flow
+    draft = world.run(live=_live(world))
+    assert (draft.flow.status, draft.flow.replaced_by_flow_id) == ("DRAFT", fixed.id)
+    assert draft.replaced == []
+    again = world.run(live=_live(world)).flow
+    assert again.id == draft.flow.id and world.meta.calls.count("create") == 2
+    on = world.run(publish=True, live=_live(world)).flow
+    assert (on.id, on.status, on.replaced_at) == (again.id, "PUBLISHED", None)
+    assert world.run(live=_live(world)).flow.replaced_at is None
+
+
+def test_a_live_draft_made_before_any_fixed_form_is_closed_by_the_first_one() -> None:
+    world = World()
+    draft = world.run(live=_live(world)).flow
+    assert draft.replaced_at is None
+    fixed = world.run(publish=True).flow
+    assert world.repo.rows[draft.id].replaced_by_flow_id == fixed.id
+
+
+def test_the_first_fixed_form_closes_a_live_one_published_by_hand() -> None:
+    world = World()
+    draft = world.run(live=_live(world)).flow
+    world.repo.set_status(tenant_id=TENANT, flow_id=draft.id, status="PUBLISHED")  # the webhook
+    fixed = world.run(publish=True).flow
+    assert world.repo.rows[draft.id].replaced_by_flow_id == fixed.id
+
+
+def test_a_new_fixed_form_never_turns_off_the_operators_live_one() -> None:
+    world = World()
+    fixed = world.run(publish=True).flow
+    on = world.run(publish=True, live=_live(world)).flow
+    world.repo.set_status(tenant_id=TENANT, flow_id=fixed.id, status="BLOCKED")
+    world.run(_other_spec(), publish=True)
+    assert world.repo.rows[on.id].replaced_at is None
+
+
 # --- the command ------------------------------------------------------------------------------
 
 
