@@ -73,6 +73,7 @@ from .home_page import home_index
 from .home_state import HomeState
 from .investment_profile_page import investment_profile_index
 from .investment_profile_state import InvestmentProfileState
+from .legacy_tokens import install as install_legacy_tokens
 from .monthly_post_state import MonthlyPostState
 from .not_found_page import not_found_index
 from .page_metadata import QualifyApp
@@ -143,6 +144,8 @@ install_state_keepalive()
 # m-25384399: a tab that comes back before the server noticed it left (Atrás while loading,
 # a change of network) keeps its session instead of being taken for a duplicate.
 install_tab_relink()
+# m-25419925: TEMPORARY, tabs opened before Reflex 0.12 keep their login (see the module).
+install_legacy_tokens()
 # m-25398459: time and bytes per event. Before `rx.App` is built: it keeps the socket's
 # serializer it finds. Nothing is touched unless QUALIFY_RUNTIME_METRICS is on.
 install_event_metrics()
