@@ -11,6 +11,7 @@ import pytest
 import reflex as rx
 
 from . import conversations_page, inbox_list_page, inbox_tap
+from .chat_row_vm import ChatRowVM
 from .conversations_state import ConversationsState
 from .inbox_list_state import SCROLL_JS, InboxListState
 from .whatsapp_chats_state import WhatsAppChatsState
@@ -33,7 +34,7 @@ def test_one_event_carries_the_row_the_tap_and_the_scroll() -> None:
 def test_the_mark_comes_first_and_ends_by_itself() -> None:
     rendered = _events()
     assert rendered.index("id: theRow, seq") < rendered.index("ReflexEvent(")
-    assert "popstate" in rendered and f"setTimeout(forget, {inbox_tap.TAP_LIFE_MS})" in rendered
+    assert "popstate" in rendered and f"}}, {inbox_tap.TAP_LIFE_MS})" in rendered
     # Only its own tap: the limit of an earlier one never takes a later one's mark.
     assert "?.seq === seq" in rendered
 
@@ -80,14 +81,27 @@ _CASES = {
 }
 
 
+def _node(script: str) -> object:
+    done = subprocess.run(
+        [str(_NODE), "-e", script], capture_output=True, text=True, timeout=30, check=False
+    )
+    assert done.returncode == 0, done.stderr
+    return json.loads(done.stdout)
+
+
 @pytest.mark.skipif(_NODE is None, reason="needs node")
-def test_the_mark_needs_a_tap_not_answered_or_still_fetched_and_not_on_screen() -> None:
-    """The compiled expression itself, run on every case: a swapped `&` / `|` or a lost
-    `~` in `opening_id` changes at least one of them."""
-    js = str(inbox_tap.opening_id())
+@pytest.mark.parametrize("late", [False, True])
+def test_the_mark_needs_a_tap_not_answered_or_still_fetched_and_not_on_screen(
+    late: bool,
+) -> None:
+    """The compiled expressions themselves, run on every case: a swapped `&` / `|` or a
+    lost `~` changes at least one of them. A late tap moves from the mark to the notice,
+    under the same conditions."""
+    expressions = [str(inbox_tap.opening_id()), str(inbox_tap.late_id())]
     names = {
         "tapped": inbox_tap._TAP.value["id"].to(str),
         "seq": inbox_tap._TAP.value["seq"].to(int),
+        "late": inbox_tap._TAP.value["late"].to(bool),
         "ack": InboxListState.tap_ack,
         "ig_fetching": ConversationsState.opening_thread_id,
         "wa_fetching": WhatsAppChatsState.opening_thread_id,
@@ -97,21 +111,106 @@ def test_the_mark_needs_a_tap_not_answered_or_still_fetched_and_not_on_screen() 
         "wa_shown": WhatsAppChatsState.has_open_thread,
     }
     for name, var in names.items():
-        assert str(var) in js, name
-        js = js.replace(str(var), name)
+        for index, js in enumerate(expressions):
+            assert str(var) in js, name
+            expressions[index] = js.replace(str(var), name)
     base = dict.fromkeys(names, "") | {"tapped": "A", "seq": _SEQ, "ack": _SEQ}
-    base |= {"ig_shown": True, "wa_shown": True}
+    base |= {"late": late, "ig_shown": True, "wa_shown": True}
     cases = [base | values for values, _marked in _CASES.values()]
-    script = (
-        f"{_PY_LOGIC}const f = ({{{', '.join(names)}}}) => {js};"
-        f"console.log(JSON.stringify({json.dumps(cases)}.map(f)));"
+    functions = ", ".join(f"({{{', '.join(names)}}}) => {js}" for js in expressions)
+    opening, notice = _node(
+        f"{_PY_LOGIC}console.log(JSON.stringify("
+        f"[{functions}].map((f) => {json.dumps(cases)}.map(f))));"
     )
-    done = subprocess.run(
-        [str(_NODE), "-e", script], capture_output=True, text=True, timeout=30, check=False
+    expected = ["A" if marked else "" for _, marked in _CASES.values()]
+    nothing = [""] * len(_CASES)
+    assert dict(zip(_CASES, opening, strict=True)) == dict(
+        zip(_CASES, nothing if late else expected, strict=True)
     )
-    assert done.returncode == 0, done.stderr
-    marked = dict(zip(_CASES, json.loads(done.stdout), strict=True))
-    assert marked == {case: "A" if expected else "" for case, (_, expected) in _CASES.items()}
+    assert dict(zip(_CASES, notice, strict=True)) == dict(
+        zip(_CASES, expected if late else nothing, strict=True)
+    )
+
+
+#: A browser for the two scripts: the value, its setter, timers and `popstate` by hand.
+_FAKE_BROWSER = """
+const refs = { _client_state_inbox_tap: { id: "", seq: 0, late: false } };
+refs._client_state_setInbox_tap = (v) => { refs._client_state_inbox_tap = v; };
+const timers = [];
+const setTimeout = (fn, ms) => timers.push({ fn, ms });
+let listeners = [];
+const window = {
+  addEventListener: (type, fn, options) => listeners.push({ type, fn, once: options?.once }),
+};
+const back = () => {
+  const heard = listeners.filter((l) => l.type === "popstate");
+  listeners = listeners.filter((l) => !(l.type === "popstate" && l.once));
+  heard.forEach((l) => l.fn());
+};
+const now = () => {
+  const { id, late } = refs._client_state_inbox_tap;
+  return [id, late];
+};
+const seen = [];
+"""
+
+
+def _browser(steps: str) -> list[list[object]]:
+    mark = str(inbox_tap._mark(rx.Var(_js_expr="id", _var_type=str)))
+    return _node(
+        f"{_FAKE_BROWSER}const tap = (id) => {mark}();"
+        f"const mount = () => {inbox_tap._forget_late()!s}();"
+        f"{steps}console.log(JSON.stringify(seen));"
+    )
+
+
+@pytest.mark.skipif(_NODE is None, reason="needs node")
+def test_a_tap_turns_late_at_its_limit_and_back_drops_it_before_or_after() -> None:
+    assert _browser(
+        'tap("A"); seen.push(now(), [timers[0].ms, false]); timers[0].fn(); seen.push(now());'
+        "back(); seen.push(now());"
+    ) == [["A", False], [inbox_tap.TAP_LIFE_MS, False], ["A", True], ["", False]]
+    # «Atrás» first: the limit that fires afterwards brings nothing back.
+    assert _browser('tap("A"); back(); seen.push(now()); timers[0].fn(); seen.push(now()[0]);') == [
+        ["", False],
+        "",
+    ]
+
+
+@pytest.mark.skipif(_NODE is None, reason="needs node")
+def test_an_older_tap_never_touches_a_newer_one() -> None:
+    assert _browser(
+        'tap("A"); tap("B"); timers[0].fn(); seen.push(now()); timers[1].fn(); seen.push(now());'
+        'tap("C"); seen.push(now()); timers[1].fn(); seen.push(now());'
+        # «Atrás» reaches the three listeners: only the last tap's acts, once.
+        "back(); seen.push(now(), [listeners.length, false]);"
+    ) == [["B", False], ["B", True], ["C", False], ["C", False], ["", False], [0, False]]
+
+
+@pytest.mark.skipif(_NODE is None, reason="needs node")
+def test_coming_back_to_the_list_drops_a_late_tap_only() -> None:
+    assert _browser(
+        'tap("A"); mount(); seen.push(now()); timers[0].fn(); mount(); seen.push(now());'
+        "seen.push([refs._client_state_inbox_tap.seq > 0, false]);"
+    ) == [["A", False], ["", False], [True, False]]
+
+
+def test_the_notice_is_below_its_row_and_outside_its_name() -> None:
+    drawn = inbox_list_page._row(rx.Var(_js_expr="row", _var_type=ChatRowVM).guess_type())
+    row, notice = drawn.children
+    assert 'role:"button"' in str(row) and "q-conv-late" not in str(row)
+    assert "q-conv-late" in str(notice) and 'role:"button"' not in str(notice)
+    assert "role:" not in str(notice)  # the list's one region announces it
+
+
+def test_the_status_region_is_always_in_the_list_pane() -> None:
+    """A child of the pane itself, under no condition, and it cleans up when it mounts."""
+    pane = inbox_list_page.inbox_list_pane()
+    regions = [c for c in pane.children if "q-inbox-tap-status" in str(c.class_name)]
+    assert len(regions) == 1
+    assert 'role:"status"' in str(regions[0]) and "on_mount" in regions[0].event_triggers
+    assert json.dumps(inbox_tap.TAP_OPENING_TEXT) in str(regions[0])
+    assert json.dumps(inbox_tap.TAP_LATE_TEXT) in str(regions[0])
 
 
 def test_the_list_and_the_pane_read_the_same_mark() -> None:

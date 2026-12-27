@@ -14,7 +14,11 @@ Nothing has to «clear» the mark: it is DERIVED, so it cannot outlive its reaso
 3. that chat is not already the one on screen (a hidden one, `has_open_thread`, is not).
 
 A new tap replaces the previous one, so the last always wins. The time limit covers what
-nobody answers: a lost connection.
+nobody answers (a lost connection): the tap keeps its row and turns `late`, so `late_id()`
+names it instead, under the same three conditions. The notice under that row
+(`late_notice`) thus goes by itself with a late answer, the chat reaching the screen or
+another tap; «atrás» drops the tap, and so does coming back to the list (`tap_status`
+mounts again: the value outlives the page). `tap_status` also tells screen readers.
 """
 
 from __future__ import annotations
@@ -24,16 +28,20 @@ from reflex.experimental.client_state import ClientStateVar
 from reflex.vars.base import Var, VarData
 from reflex.vars.function import FunctionVar
 
+from .clip_wait_ui import _SR_ONLY
 from .conversations_state import ConversationsState
 from .inbox_list_state import SCROLL_JS, InboxListState
+from .ui import tokens as T
 from .whatsapp_chats_state import WhatsAppChatsState
 
 #: How long a tap nobody answers stays marked.
 TAP_LIFE_MS = 10_000
+TAP_OPENING_TEXT = "Abriendo el chat…"
+TAP_LATE_TEXT = "No pudimos abrir el chat. Revisa tu conexión y tócalo de nuevo."
 
 _NAME = "inbox_tap"
-#: `{id, seq}` of the last tap, in the browser only (never stored).
-_TAP = ClientStateVar.create(_NAME, {"id": "", "seq": 0})
+#: `{id, seq, late}` of the last tap, in the browser only (never stored).
+_TAP = ClientStateVar.create(_NAME, {"id": "", "seq": 0, "late": False})
 #: Its value at the instant of the click: `_TAP.value` is the one of the last render.
 _NOW_JS = f"refs['_client_state_{_NAME}']"
 
@@ -44,12 +52,14 @@ def _mark(thread_id: rx.Var[str]) -> FunctionVar:
         "(() => {"
         f" const seq = Math.max(Date.now(), ({_NOW_JS}?.seq || 0) + 1);"
         f" const set = {_TAP.set!s};"
-        " const forget = () => {"
-        " window.removeEventListener('popstate', forget);"
-        f" if ({_NOW_JS}?.seq === seq) set({{ id: '', seq }}); }};"
-        " window.addEventListener('popstate', forget);"
-        f" setTimeout(forget, {TAP_LIFE_MS});"
-        f" set({{ id: {thread_id!s}, seq }}); }})"
+        # Outlives the time limit: «atrás» also takes a late tap's notice away.
+        " window.addEventListener('popstate', () => {"
+        f" if ({_NOW_JS}?.seq === seq) set({{ id: '', seq, late: false }}); }},"
+        " { once: true });"
+        " setTimeout(() => {"
+        f" const now = {_NOW_JS};"
+        f" if (now?.seq === seq) set({{ ...now, late: true }}); }}, {TAP_LIFE_MS});"
+        f" set({{ id: {thread_id!s}, seq, late: false }}); }})"
     )
     data = VarData.merge(_TAP._get_all_var_data(), thread_id._get_all_var_data())
     return Var(_js_expr=js, _var_data=data).to(FunctionVar)
@@ -68,8 +78,8 @@ def open_row_events(thread_id: rx.Var[str]) -> list[FunctionVar | rx.event.Event
     ]
 
 
-def opening_id() -> rx.Var[str]:
-    """The tapped chat that is not on screen yet, "" when there is none."""
+def _pending_tap() -> tuple[rx.Var[str], rx.Var[bool]]:
+    """The tapped id, and whether its chat is still to reach the screen."""
     tapped = _TAP.value["id"].to(str)
     unanswered = _TAP.value["seq"].to(int) != InboxListState.tap_ack
     fetching = (tapped == ConversationsState.opening_thread_id) | (
@@ -78,4 +88,57 @@ def opening_id() -> rx.Var[str]:
     on_screen = (
         ConversationsState.has_open_thread & (tapped == ConversationsState.open_thread_id)
     ) | (WhatsAppChatsState.has_open_thread & (tapped == WhatsAppChatsState.open_thread_id))
-    return rx.cond((tapped != "") & (unanswered | fetching) & ~on_screen, tapped, "")
+    return tapped, (tapped != "") & (unanswered | fetching) & ~on_screen
+
+
+def opening_id() -> rx.Var[str]:
+    """The tapped chat that is not on screen yet, "" when there is none."""
+    tapped, pending = _pending_tap()
+    return rx.cond(pending & ~_TAP.value["late"].to(bool), tapped, "")
+
+
+def late_id() -> rx.Var[str]:
+    """The tapped chat nobody answered in time, "" when there is none."""
+    tapped, pending = _pending_tap()
+    return rx.cond(pending & _TAP.value["late"].to(bool), tapped, "")
+
+
+def late_notice(thread_id: rx.Var[str]) -> rx.Component:
+    """Below its row, outside it (never part of the row's name); `tap_status` says it."""
+    return rx.cond(
+        late_id() == thread_id,
+        rx.text(
+            TAP_LATE_TEXT,
+            size="2",
+            color=T.tone_color("warn", 11),
+            width="100%",
+            class_name="q-conv-late",
+        ),
+        rx.fragment(),
+    )
+
+
+def _forget_late() -> FunctionVar:
+    """An old notice is not shown again. On mount, not on unmount: React's strict mode
+    runs an unmount right after the first mount in dev."""
+    js = (
+        f"(() => {{ const now = {_NOW_JS};"
+        f" if (now?.late) {_TAP.set!s}({{ ...now, id: '', late: false }}); }})"
+    )
+    return Var(_js_expr=js, _var_data=_TAP._get_all_var_data()).to(FunctionVar)
+
+
+def tap_status() -> rx.Component:
+    """The list's one live region, out of sight and always mounted: a region added
+    together with its text is not announced."""
+    return rx.box(
+        rx.cond(
+            opening_id() != "",
+            TAP_OPENING_TEXT,
+            rx.cond(late_id() != "", TAP_LATE_TEXT, ""),
+        ),
+        role="status",
+        style=_SR_ONLY,
+        class_name="q-inbox-tap-status",
+        on_mount=_forget_late(),
+    )

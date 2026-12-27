@@ -29,6 +29,8 @@ pytestmark = pytest.mark.e2e
 #: Wide enough for the list to stay beside an Instagram chat with «Qualify te sugiere» open.
 WIDE = {"width": 1600, "height": 900}
 GONE = "ya no está disponible"
+OPENING = "Abriendo el chat…"
+LATE = "No pudimos abrir el chat. Revisa tu conexión y tócalo de nuevo."
 
 
 class _Link:
@@ -79,6 +81,27 @@ def _pane_loading(page: Any) -> Any:
     return page.locator(".q-wa-chats__conv:not(:has(.q-chat-thread)) .rt-Skeleton")
 
 
+def _status(page: Any) -> Any:
+    """What a screen reader is told: the list's one hidden region."""
+    return page.locator('.q-inbox-tap-status[role="status"]')
+
+
+def _notice_under(page: Any, name: str) -> Any:
+    """The one notice of the list, which must be right below `name`'s row."""
+    notice = page.locator(".q-conv-list .q-conv-late")
+    expect(notice).to_have_count(1)
+    under = _row(page, name).locator("xpath=following-sibling::*[1]")
+    expect(under).to_have_class(re.compile("q-conv-late"))
+    expect(notice).to_have_text(LATE)
+    expect(_status(page)).to_have_text(LATE)
+    return notice
+
+
+def _no_notice(page: Any) -> None:
+    expect(page.locator(".q-conv-late")).to_have_count(0)
+    expect(_status(page)).to_have_text("")
+
+
 def _marked(page: Any, name: str) -> None:
     """`name`, and only it, is on its way."""
     expect(_busy(page)).to_have_count(1, timeout=1_000)
@@ -113,9 +136,11 @@ def test_the_tapped_chat_shows_it_is_coming_before_the_server_answers(chats_page
     page.set_viewport_size(WIDE)
     _list(page, "&filtro=todos")
 
+    expect(_status(page)).to_have_text("")
     link.hold()
     _row(page, "Laura Gómez").click()
     _marked(page, "Laura Gómez")
+    expect(_status(page)).to_have_text(OPENING)
     expect(_pane_loading(page).first).to_be_visible(timeout=1_000)
     page.wait_for_timeout(300)
     # One message opens the chat, and it carries the scroll: no question comes first.
@@ -130,6 +155,7 @@ def test_the_tapped_chat_shows_it_is_coming_before_the_server_answers(chats_page
     link.let_go()
     _thread_ready(page)
     _settled(page)
+    _no_notice(page)
     expect(_current(page)).to_have_count(1)
     expect(_current(page)).to_contain_text("Laura Gómez")
 
@@ -256,15 +282,42 @@ def test_the_mark_goes_when_the_chat_is_gone_or_nobody_answers(chats_page) -> No
     _settled(page)
 
     # The tap is lost on the way: the mark ends by itself and the row works again.
+    reply = page.locator(".q-reply-box").get_by_role("textbox", name="Tu respuesta")
+    reply.fill("Ya casi está tu pedido")
+    page.wait_for_timeout(1_500)  # the state has it
     link.hold()
     _row(page, "Cliente 02").click()
     _marked(page, "Cliente 02")
     link.lose()
     expect(_busy(page)).to_have_count(0, timeout=12_000)
     _settled(page)
+    expect(_notice_under(page, "Cliente 02")).to_be_visible()
     expect(page.get_by_role("heading", name="Laura Gómez")).to_be_visible()  # still open
+    expect(reply).to_have_value("Ya casi está tu pedido")
     _row(page, "Cliente 02").click()
     expect(_current(page)).to_contain_text("Cliente 02")
+    _settled(page)
+    _no_notice(page)
+
+
+def test_a_late_notice_is_not_there_on_coming_back(chats_page) -> None:  # noqa: ANN001
+    page = chats_page
+    link = _Link(page)
+    page.set_viewport_size(WIDE)
+    _list(page, "&filtro=todos")
+    tabs = page.get_by_role("radiogroup", name="Qué ver")
+
+    link.hold()
+    _row(page, "Laura Gómez").click()
+    link.lose()
+    expect(page.locator(".q-conv-late")).to_be_visible(timeout=12_000)
+    _notice_under(page, "Laura Gómez")
+    tabs.get_by_role("radio", name=re.compile("Comentarios")).click()
+    expect(page.locator(".q-conv-list")).to_have_count(0)
+    tabs.get_by_role("radio", name=re.compile("Mensajes")).click()
+    expect(page.locator(".q-conv-list .q-conv-row").first).to_be_visible(timeout=60_000)
+    page.wait_for_timeout(500)
+    _no_notice(page)
     _settled(page)
 
 
@@ -312,10 +365,15 @@ def test_on_a_phone_the_list_stays_until_the_chat_is_there(chats_page) -> None: 
     link.lose()
     expect(_busy(page)).to_have_count(0, timeout=12_000)
     assert abs(_panel_scroll(page) - before) <= 4
+    notice = _notice_under(page, "Cliente 14")
+    expect(notice).to_be_in_viewport()
+    box = notice.bounding_box()
+    assert box["x"] >= 0 and box["x"] + box["width"] <= PHONE["width"], box
 
     link.hold()
     row.click()
     _marked(page, "Cliente 14")
+    expect(notice).to_have_count(0)
     link.let_go()
     _thread_ready(page)
     expect(page).to_have_url(re.compile(rf"chat={fillers[-1]}"))
