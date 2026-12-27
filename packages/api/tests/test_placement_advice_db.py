@@ -30,6 +30,8 @@ from qualify_api.creative import placement_ai as pa
 from qualify_api.creative.upload_previews import preview_job_key, preview_key, request_preview
 from qualify_api.tenancy.models import Brand, Tenant
 
+from .test_brand_month_spend_db import seed_spend, spent_usd
+
 pytestmark = pytest.mark.db
 
 
@@ -177,9 +179,9 @@ def test_settle_twice_leaves_what_was_billed_and_the_brand_cap_untouched() -> No
                 tenant_id=tenant,
                 brand_id=brand,
                 monthly_budget_cap_usd=Decimal("10.00"),
-                budget_spent_usd=Decimal("1.25"),
             )
         )
+    seed_spend(tenant, brand, "1.25")
     source = _source(tenant)
     ledger = _ledger()
     event_id = _reserve(tenant, brand, source, ledger=ledger)
@@ -196,13 +198,7 @@ def test_settle_twice_leaves_what_was_billed_and_the_brand_cap_untouched() -> No
     assert row is not None
     assert Decimal(row.cost_usd) == Decimal("0.000812")
     assert row.input_tokens == 5_200 and row.output_tokens == 400
-    with tenant_session(tenant) as session:
-        spent = session.scalar(
-            select(orm.CreativeEngineConfig.budget_spent_usd).where(
-                orm.CreativeEngineConfig.brand_id == brand
-            )
-        )
-    assert Decimal(spent) == Decimal("1.25")
+    assert spent_usd(tenant, brand) == Decimal("1.25")
 
 
 # 5 --------------------------------------------------------------------------------------

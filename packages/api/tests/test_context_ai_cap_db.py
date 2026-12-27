@@ -21,6 +21,8 @@ from qualify_api.creative import models as orm
 from qualify_api.creative.suggestion_ledger import CapReached, Reserved
 from qualify_api.tenancy.models import Brand, Tenant
 
+from .test_brand_month_spend_db import seed_spend
+
 pytestmark = pytest.mark.db
 
 BOUND = Decimal("0.07")
@@ -50,10 +52,10 @@ def _business(*, cap: str | None = None) -> tuple[UUID, UUID]:
                     tenant_id=tenant,
                     brand_id=brand_id,
                     monthly_budget_cap_usd=Decimal(cap),
-                    budget_spent_usd=Decimal("1.000000"),
                     hard_stop_on_cap=True,
                 )
             )
+        seed_spend(tenant, brand_id, "1.000000")
     return tenant, brand_id
 
 
@@ -184,7 +186,7 @@ def test_settle_and_void_keep_the_row_and_the_brand_spend_in_step() -> None:
 def test_the_brands_monthly_dollar_cap_refuses_a_press_that_does_not_fit() -> None:
     tenant, brand = _business(cap="1.00")  # 1.00 spent: nothing left for a reservation
     assert _refused(tenant, brand) == "budget_cap"
-    assert _count(tenant) == 0
+    assert _count(tenant) == 1  # only the spend it already had
     tenant, brand = _business(cap="1.10")  # room for one worst case but not two
     _reserve(tenant, brand)
     assert _refused(tenant, brand) == "budget_cap"
