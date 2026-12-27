@@ -12573,6 +12573,15 @@ class CreativeState(StyleGate, rx.State):
         return timeline_vm.num(total)
 
     @rx.var
+    def clip_tl_sum_line(self) -> str:
+        """m-25129402: why the blocks add up to more than the video ("" = they do not).
+        "" too while a join's panel is open: it says so itself, and choosing «Fundido»
+        must not move it under the finger."""
+        if self.clip_join_chosen:
+            return ""
+        return clip_editor_vm.overlap_sum_line(self._clip_tl_media())
+
+    @rx.var
     def clip_tl_ticks(self) -> list[dict[str, str]]:
         return timeline_vm.ticks(clip_editor_vm.media_total(self._clip_tl_media()))
 
@@ -13030,9 +13039,10 @@ class CreativeState(StyleGate, rx.State):
         return whys[-1] if whys else clip_editor_vm.FAST_NEEDS_LONGER
 
     def _clip_fast_impossible(self) -> float:
-        """With «Cámara rápida» marked: how long even the WHOLE video lasts at ×5 when that
-        is still under 3 s (0.0 otherwise) — nothing a cut can fix; it stays out of the
-        recipe while this is on screen."""
+        """With «Cámara rápida» marked: how long even the whole own video lasts at the
+        slowest speed when that is still under 3 s (0.0 otherwise) — nothing a cut can fix.
+        Only the warning reads it (`clip_fast_warning`): the recipe keeps the timeline's
+        speed, and «Crear» stops on the video's total."""
         key = self._clip_edit_key()
         if (
             editor_contract.FAST_MOTION not in self.clip_effect_ids
@@ -13144,7 +13154,9 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def clip_fast_warning(self) -> str:
         """«Cámara rápida» outside a reel's 3–60 s, by EF-04's `plan_speed`: a warning
-        ("" otherwise)."""
+        ("" otherwise). m-25129402: with more than one block, «muy poco» is judged and
+        said with the WHOLE video's length, the one «Tu video durará» reads — never the
+        sped-up video alone."""
         key = clip_editor_vm.own_video(self.clip_videos).get("key", "")
         fast = editor_contract.FAST_MOTION in self.clip_effect_ids
         if not fast or not key or key != self.clip_source_key:
@@ -13152,12 +13164,21 @@ class CreativeState(StyleGate, rx.State):
         if self.clip_cut_end <= self.clip_cut_start:
             return ""
         impossible = self._clip_fast_impossible()
-        if impossible:
-            return clip_editor_vm.fast_impossible_line(impossible)
         start, end = self._clip_span()
-        _seconds, warning = clip_editor_vm.fast_check(
+        own_seconds, warning = clip_editor_vm.fast_check(
             key=key, start=start, end=end, speed=self.clip_speed
         )
+        segments = self._clip_edit_recipe().segments if self.clip_editor_shown else ()
+        if len(segments) > 1:
+            total = clip_editor_vm.local_length(segments)  # what stops «Crear»
+            if total < clip_editor_vm.FAST_MIN_SECONDS - 1e-6:
+                if impossible:
+                    return clip_editor_vm.fast_impossible_line(total)
+                return clip_editor_vm.fast_too_short_line(total)
+            too_long = own_seconds > clip_editor_vm.FAST_MAX_SECONDS
+            return clip_editor_vm.fast_too_long_line(total) if too_long else ""
+        if impossible:
+            return clip_editor_vm.fast_impossible_line(impossible)
         return warning
 
     @rx.var
@@ -13166,6 +13187,14 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_cut_usage_text(self) -> str:
+        # m-25129402: a chosen piece of a cut video, or one off ×1, speaks for itself,
+        # as its block does
+        key, index = clip_editor_vm.piece_of(self.clip_edit_block)
+        pieces = self._clip_pieces()
+        if key == self._clip_edit_key() and 0 <= index < len(pieces):
+            first, last, speed = pieces[index]
+            if len(pieces) > 1 or speed != 1:
+                return clip_editor_vm.usage_line(max(last - first, 0.0), speed)
         start, end = self._clip_span()
         return clip_editor_vm.usage_line(max(end - start, 0.0))
 

@@ -104,6 +104,7 @@ from .reels_ideas_vm import (
 )
 from .tenant import tenant_uuid
 from .ui import (
+    button_link,
     callout,
     card,
     drawer,
@@ -2405,8 +2406,10 @@ def _no_ideas_left() -> rx.Component:
     Alone when nothing else is left; over the reviewed reels when some are (RF-13)."""
     return rx.vstack(
         rx.text(reels_filters_vm.NO_IDEAS_LEFT, size="2", color=T.TEXT_MUTED),
-        rx.link(
-            rx.button(reels_filters_vm.NO_IDEAS_LEFT_ACTION, variant="soft", size="3"),
+        button_link(
+            reels_filters_vm.NO_IDEAS_LEFT_ACTION,
+            variant="soft",
+            size="3",
             href=ACCOUNTS_HREF,
         ),
         spacing="3",
@@ -2705,7 +2708,7 @@ def _action() -> rx.Component:
         S.action_to,
         (
             reels_ideas_vm.ACTION_ACCOUNTS,
-            rx.link(rx.button(label, variant="soft", size="3"), href=ACCOUNTS_HREF),
+            button_link(label, variant="soft", size="3", href=ACCOUNTS_HREF),
         ),
         (
             reels_ideas_vm.ACTION_REREAD,

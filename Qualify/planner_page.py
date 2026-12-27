@@ -65,6 +65,7 @@ from .ui import (
     app_shell,
     assistant_panel,
     assistant_toggle,
+    button_link,
     callout,
     card,
     drawer,
@@ -894,7 +895,7 @@ def _waiting_line() -> rx.Component:
 
 
 def _create_link() -> rx.Component:
-    return rx.link(rx.button(CREATE_ACTION, size="3", min_height=T.TAP), href="/create")
+    return button_link(CREATE_ACTION, size="3", min_height=T.TAP, href="/create")
 
 
 def _empty_week() -> rx.Component:
@@ -934,13 +935,11 @@ def _post_option(post) -> rx.Component:
         actions=rx.hstack(
             rx.cond(
                 post.detail_href != "",
-                rx.link(
-                    rx.button(
-                        "Ver publicación",
-                        size="2",
-                        variant="ghost",
-                        min_height=T.TAP,
-                    ),
+                button_link(
+                    "Ver publicación",
+                    size="2",
+                    variant="ghost",
+                    min_height=T.TAP,
                     href=post.detail_href + PlannerState.week_return_query,
                 ),
             ),
@@ -1004,8 +1003,11 @@ def _unscheduled_panel() -> rx.Component:
             ),
             rx.vstack(
                 rx.text(PlannerState.waiting_body, size="2", color=T.TEXT_MUTED),
-                rx.link(
-                    rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
+                button_link(
+                    CREATE_ACTION,
+                    size="2",
+                    variant="soft",
+                    min_height=T.TAP,
                     href="/create",
                 ),
                 spacing="2",
@@ -1560,8 +1562,11 @@ def planner_assistant() -> rx.Component:
                     "Nada pendiente por ahora",
                     "Aquí te avisamos cuando tengas publicaciones aprobadas sin fecha o "
                     "se acerque una fecha especial.",
-                    rx.link(
-                        rx.button(CREATE_ACTION, size="2", variant="soft", min_height=T.TAP),
+                    button_link(
+                        CREATE_ACTION,
+                        size="2",
+                        variant="soft",
+                        min_height=T.TAP,
                         href="/create",
                     ),
                     compact=True,

@@ -101,6 +101,7 @@ from .replies_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     chat_bubble,
@@ -279,8 +280,10 @@ def _no_connections_state() -> rx.Component:
         action=rx.cond(
             ReconnectState.has_target,
             reconnect_button(ReconnectState.connection_id, ReconnectState.cause, "/inbox"),
-            rx.link(
-                rx.button(rx.icon("link", size=16), "Ir a Tus redes", size="3"),
+            button_link(
+                rx.icon("link", size=16),
+                "Ir a Tus redes",
+                size="3",
                 href="/connections",
             ),
         ),
@@ -293,8 +296,10 @@ def _empty_candidates_state() -> rx.Component:
         "Sin Reels ni publicaciones en las últimas 2 semanas",
         "Esta cuenta no subió Reels ni publicaciones a tu perfil en los últimos 14 días.",
         # N8 (m-24842961): comments come from publishing.
-        action=rx.link(
-            rx.button(rx.icon("wand-sparkles", size=16), CREATE_LABEL, size="3"),
+        action=button_link(
+            rx.icon("wand-sparkles", size=16),
+            CREATE_LABEL,
+            size="3",
             href=CREATE_ROUTE,
         ),
     )
@@ -1260,10 +1265,11 @@ def _replies_sent_block() -> rx.Component:
             size="3",
             class_name="q-inbox-tap",
         ),
-        rx.link(
-            rx.button(
-                rx.icon("wand-sparkles", size=16), CREATE_LABEL, size="3", class_name="q-inbox-tap"
-            ),
+        button_link(
+            rx.icon("wand-sparkles", size=16),
+            CREATE_LABEL,
+            size="3",
+            class_name="q-inbox-tap",
             href=CREATE_ROUTE,
         ),
     )
