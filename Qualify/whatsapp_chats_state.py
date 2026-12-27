@@ -54,7 +54,7 @@ import logging
 import os
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -105,7 +105,14 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
 from .catalog_vm import new_product_href
-from .chat_drafts import SavedDraft, chat_key, with_draft, without_draft, without_sent
+from .chat_drafts import (
+    SavedDraft,
+    chat_key,
+    with_draft,
+    with_late_text,
+    without_draft,
+    without_sent,
+)
 from .chat_row_vm import unknown_contact
 from .chat_sent_preview_vm import SentMedia
 from .chat_thread_vm import order_strip_label, show_assign
@@ -672,9 +679,11 @@ class WhatsAppChatsState(rx.State):
     _send_key: str = ""
     _send_content: str = ""
     #: m-25419953: the unsent text of every chat that is not on screen (`chat_drafts`),
-    #: and the chats this tab has had open (a late keystroke may only name one of them).
+    #: the chats this tab has had open (a late keystroke may only name one of them) and
+    #: what was last sent from each, until it is opened again.
     _drafts: dict[str, SavedDraft] = {}
     _opened_chats: set[str] = set()
+    _sent_texts: dict[str, str] = {}
     #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
     #: what was being written) until the address asks for it again or it is tapped.
     _away: bool = False
@@ -1008,12 +1017,18 @@ class WhatsAppChatsState(rx.State):
         self._reset_conversation()
         key = chat_key(connection_id, thread_id)
         self._opened_chats = self._opened_chats | ({old, key} - {""})
+        self._sent_texts = {k: v for k, v in self._sent_texts.items() if k != key}
         saved = self._drafts.get(key)
         if saved is None:
             return
         self._drafts = without_draft(self._drafts, key)
         self.draft_text = saved.text
         self._send_key, self._send_content = saved.send_key, saved.send_content
+
+    def _forget_chat(self, key: str) -> None:
+        """A chat that no longer exists (m-25419953): its text goes with it."""
+        self._drafts = without_draft(self._drafts, key)
+        self._opened_chats = self._opened_chats - {key}
 
     def _close_here(self) -> None:
         """The open chat closes, no address written (the caller says where to go)."""
@@ -1260,9 +1275,7 @@ class WhatsAppChatsState(rx.State):
                     and await self._tenant() == tenant_id
                 ):
                     self._change_chat(connection_id, "")
-                    gone = chat_key(connection_id, thread_id)
-                    self._drafts = without_draft(self._drafts, gone)
-                    self._opened_chats = self._opened_chats - {gone}
+                    self._forget_chat(chat_key(connection_id, thread_id))
                     self._set_banner(_THREAD_GONE, "warn")
             return
         except _DB_ERRORS as exc:
@@ -1482,13 +1495,12 @@ class WhatsAppChatsState(rx.State):
         this can arrive after another chat is on screen (m-25419953): the text is then
         filed under its own chat, and only under one this tab has had open."""
         text = value if isinstance(value, str) else ""
-        if not chat or chat == self.draft_chat:
-            self.draft_text = text
+        if chat and chat != self.draft_chat:
+            self._drafts = with_late_text(
+                self._drafts, self._opened_chats, self._sent_texts, chat, text
+            )
             return
-        if not isinstance(chat, str) or chat not in self._opened_chats:
-            return
-        saved = self._drafts.get(chat) or SavedDraft(text="")
-        self._drafts = with_draft(self._drafts, chat, replace(saved, text=text))
+        self.draft_text = text
 
     @rx.event
     def set_button(self, index: int, value: str) -> None:
@@ -1748,13 +1760,15 @@ class WhatsAppChatsState(rx.State):
         async with self:
             self.sending = False
             current = self.open_thread_id == thread_id and self._connection_id == connection_id
+            sent_key = chat_key(connection_id, thread_id)
+            if sent_text:
+                self._sent_texts = {**self._sent_texts, sent_key: sent_text}
             if clear_composer and current:
                 # m-25419953: a text written after «Enviar» stays in the box.
                 newer = self.draft_text if self.draft_text.strip() != sent_text else ""
                 self._reset_composer()
                 self.draft_text = newer
             elif clear_composer:
-                sent_key = chat_key(connection_id, thread_id)
                 self._drafts = without_sent(self._drafts, sent_key, sent_text)
             self._mark_paused(thread_id, True)
         if current:

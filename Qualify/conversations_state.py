@@ -108,7 +108,14 @@ from qualify_api.tenancy.acting import acting_login, require_acting_member
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
-from .chat_drafts import SavedDraft, chat_key, with_draft, without_draft, without_sent
+from .chat_drafts import (
+    SavedDraft,
+    chat_key,
+    with_draft,
+    with_late_text,
+    without_draft,
+    without_sent,
+)
 from .conversations_provider import gateway
 from .conversations_vm import (
     BUTTON_LINK,
@@ -411,7 +418,11 @@ class ConversationsState(rx.State):
     _send_key: str = ""
     _send_content: str = ""
     #: m-25419953: the unsent text of every chat that is not on screen (`chat_drafts`).
+    #: With them, the chats this tab has had open (a late keystroke may only name one of
+    #: them) and what was last sent from each, until it is opened again.
     _drafts: dict[str, SavedDraft] = {}
+    _opened_chats: set[str] = set()
+    _sent_texts: dict[str, str] = {}
     _refreshing: bool = False
     _refresh_again: bool = False
     _typing_sent_at: float = 0.0
@@ -754,6 +765,11 @@ class ConversationsState(rx.State):
         self.list_error = ""
         self.access = EMPTY_ACCESS
 
+    @rx.var
+    def draft_chat(self) -> str:
+        """The chat the reply box is typing in (m-25419953)."""
+        return chat_key(self.selected_connection_id, self.open_thread_id)
+
     def _change_chat(self, connection_id: str, thread_id: str) -> None:
         """The one place the open chat (or account) changes (m-25419953): what is in the
         box is saved under the chat it was typed in BEFORE the ids move, and the new
@@ -775,6 +791,8 @@ class ConversationsState(rx.State):
         self.open_thread_id = thread_id
         self._reset_conversation()
         key = chat_key(connection_id, thread_id)
+        self._opened_chats = self._opened_chats | ({old, key} - {""})
+        self._sent_texts = {k: v for k, v in self._sent_texts.items() if k != key}
         saved = self._drafts.get(key)
         if saved is None:
             return
@@ -784,6 +802,11 @@ class ConversationsState(rx.State):
         self.suggestion = saved.suggestion or EMPTY_DRAFT
         self.applied_unresolved = list(saved.unresolved)
         self.applied_blanks = list(saved.blanks)
+
+    def _forget_chat(self, key: str) -> None:
+        """A chat that no longer exists (m-25419953): its text goes with it."""
+        self._drafts = without_draft(self._drafts, key)
+        self._opened_chats = self._opened_chats - {key}
 
     def _reset_conversation(self) -> None:
         self._away = False
@@ -1205,6 +1228,7 @@ class ConversationsState(rx.State):
             item = await asyncio.to_thread(gateway().thread_listing, tenant_id, connection, thread)
         except ThreadNotFound:
             async with self:
+                self._forget_chat(chat_key(connection_id, thread_id))
                 ours = self._pending_open == thread_id
                 if ours:
                     self._pending_open = ""
@@ -1348,8 +1372,7 @@ class ConversationsState(rx.State):
                     and await self._tenant() == tenant_id
                 ):
                     self._change_chat(connection_id, "")
-                    gone = chat_key(connection_id, thread_id)
-                    self._drafts = without_draft(self._drafts, gone)
+                    self._forget_chat(chat_key(connection_id, thread_id))
                     self._set_banner(_THREAD_GONE, "warn")
             return
         except _DB_ERRORS as exc:
@@ -1567,8 +1590,17 @@ class ConversationsState(rx.State):
     # ==================================================================================
 
     @rx.event
-    def set_draft_text(self, value: str) -> rx.event.EventSpec | None:
-        self.draft_text = value if isinstance(value, str) else ""
+    def set_draft_text(self, value: str, chat: str = "") -> rx.event.EventSpec | None:
+        """`chat`: the one the text was typed in (`draft_chat`). The box debounces, so
+        this can arrive after another chat is on screen (m-25419953): the text is then
+        filed under its own chat, and nothing is signalled to the one on screen."""
+        text = value if isinstance(value, str) else ""
+        if chat and chat != self.draft_chat:
+            self._drafts = with_late_text(
+                self._drafts, self._opened_chats, self._sent_texts, chat, text
+            )
+            return None
+        self.draft_text = text
         if not self.draft_text.strip() or not self.can_compose:
             return None
         if time.monotonic() - self._typing_sent_at < _TYPING_EVERY_S:
@@ -2174,8 +2206,10 @@ class ConversationsState(rx.State):
                 self.open_thread_id == thread_id
                 and self.selected_connection_id == plan.connection_id
             )
+            sent_key = chat_key(plan.connection_id, thread_id)
+            if text:
+                self._sent_texts = {**self._sent_texts, sent_key: text}
             if not current:
-                sent_key = chat_key(plan.connection_id, thread_id)
                 self._drafts = without_sent(self._drafts, sent_key, text)
             else:
                 # m-25249767: an offer the person answered without is set aside.

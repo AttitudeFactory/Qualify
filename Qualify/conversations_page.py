@@ -1594,7 +1594,8 @@ def _live_composer() -> rx.Component:
         ),
         field=reply_field(
             S.draft_text,
-            S.set_draft_text,
+            lambda value: S.set_draft_text(value, S.draft_chat),
+            key=S.draft_chat,
             disabled=~S.can_compose | S.recording,
             field_id=_REPLY_FIELD_ID,
         ),

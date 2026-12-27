@@ -140,6 +140,7 @@ def test_reset_forgets_every_saved_text() -> None:
     ig.reset()  # what `AuthState._reset_business_states` calls
     wa.reset()
     assert ig._drafts == {} and wa._drafts == {} and wa._opened_chats == set()
+    assert ig._opened_chats == set() and ig._sent_texts == wa._sent_texts == {}
 
 
 class _Gone:
@@ -320,7 +321,9 @@ async def test_instagram_a_sent_text_is_gone(sent: Any) -> None:
 async def test_instagram_sent_after_leaving_is_gone(sent: Any) -> None:
     state, thread, _, meanwhile = sent
     meanwhile.append(lambda: state._open(B))
+    typed_in = state.draft_chat
     await _send(state)
+    state.set_draft_text("Ya va", typed_in)  # the box's debounce, late
     assert state._drafts == {}
     _back_to(state, thread)
     assert state.draft_text == ""
@@ -389,8 +392,12 @@ async def test_whatsapp_a_sent_text_is_gone(
     world, state, first, second = chats
     action = (lambda: state._change_chat(state._connection_id, str(second))) if leave else list
     _wa_meanwhile(monkeypatch, world, action)
+    typed_in = state.draft_chat
     state.draft_text = "Ya va"
     await _wa_send(state)
+    if not leave:
+        state._change_chat(state._connection_id, str(second))
+    state.set_draft_text("Ya va", typed_in)  # the box's debounce, late
     state._change_chat(state._connection_id, str(first))
     assert state.draft_text == "" and state._drafts == {}
 
@@ -435,3 +442,55 @@ async def test_whatsapp_a_failure_after_leaving_resends_with_the_same_key(
     assert state.draft_text == "Ya va"
     await _wa_send(state)
     assert len(keys) == 2 and keys[0] == keys[1]
+
+
+# --- late keystrokes -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_a_late_text_never_brings_back_what_was_sent(make: Any) -> None:
+    state = make()
+    typed_in = state.draft_chat
+    other = chat_key(typed_in.split(":")[0], B)
+    state._sent_texts = {typed_in: "Ya va"}  # as a successful send leaves it
+    state._change_chat(typed_in.split(":")[0], B)
+    state.set_draft_text("Ya va ", typed_in)
+    assert state._drafts == {} and state.draft_chat == other
+    state.set_draft_text("Ya va, y algo más", typed_in)  # a newer text still counts
+    state._change_chat(typed_in.split(":")[0], A)
+    assert state.draft_text == "Ya va, y algo más"
+    state.set_draft_text("", state.draft_chat)
+    state.set_draft_text("Ya va", state.draft_chat)  # typed again after reopening
+    state._change_chat(typed_in.split(":")[0], B)
+    state._change_chat(typed_in.split(":")[0], A)
+    assert state.draft_text == "Ya va"
+
+
+def test_instagram_a_late_text_signals_no_typing_and_names_only_opened_chats() -> None:
+    state = _ig()
+    state.rows = [dataclasses.replace(r, window_open=True) for r in state.rows]
+    typed_in = state.draft_chat
+    state._open(B)
+    assert state.set_draft_text("Para A", typed_in) is None
+    assert state.set_draft_text("Intruso", chat_key(str(OTHER_CONNECTION), A)) is None
+    assert state.draft_text == "" and list(state._drafts) == [typed_in]
+    assert state._typing_sent_at == 0.0
+
+
+def test_instagram_the_box_sends_its_chat_with_the_text() -> None:
+    from .conversations_page import _composer
+
+    assert "draft_chat" in str(_composer().render())
+
+
+async def test_instagram_a_chat_not_found_by_id_loses_its_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install(monkeypatch, World())  # the account has no chat of this id
+    state = _ig()
+    gone = "f2000000-0000-4000-8000-000025419953"
+    key = chat_key(str(CONNECTION), gone)
+    state._drafts = {key: SavedDraft(text="Algo")}
+    state._pending_open = gone
+    await _drain(ConversationsState.open_by_id.fn(state))
+    assert state._drafts == {}

@@ -7,7 +7,7 @@ Every function returns a new dict (the state reassigns it).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .conversations_vm import DraftVM
 
@@ -50,3 +50,19 @@ def without_sent(drafts: dict[str, SavedDraft], key: str, sent: str) -> dict[str
     if saved is None or saved.text.strip() != sent.strip():
         return drafts
     return without_draft(drafts, key)
+
+
+def with_late_text(
+    drafts: dict[str, SavedDraft],
+    opened: set[str],
+    sent: dict[str, str],
+    chat: str,
+    text: str,
+) -> dict[str, SavedDraft]:
+    """A keystroke the box's debounce delivers after its chat left the screen: filed
+    under that chat. `chat` comes from the browser, so it counts only if this tab had
+    that chat open; and a text already sent from it never comes back."""
+    if not isinstance(chat, str) or chat not in opened or sent.get(chat) == text.strip():
+        return drafts
+    saved = drafts.get(chat) or SavedDraft(text="")
+    return with_draft(drafts, chat, replace(saved, text=text))
