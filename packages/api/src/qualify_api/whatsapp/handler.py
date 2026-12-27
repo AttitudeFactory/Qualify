@@ -199,7 +199,8 @@ time and counts for `WINDOW` from it; giving a paused chat back to the menu drop
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
 it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
 sendable Flow (`flow_loader`, production `flows.load_order_flow_for_phone`, read lazily,
-only when a step sends the form) with a `flow_token` signed for this tenant, that Flow and
+only when a step sends the form or our own form-or-list question) with a `flow_token` signed
+for this tenant, that Flow and
 this thread — exactly what the completion branch above verifies. With no sendable Flow
 (deprecated or blocked since the menu was published) or no signing secret, the customer is
 told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`CTX_HANDOFF`, reason
@@ -259,7 +260,12 @@ from qualify_api.whatsapp.client import (
     build_media_body,
     build_text_body,
 )
-from qualify_api.whatsapp.flow_builder import FlowSpecError, FormSpec, parse_spec
+from qualify_api.whatsapp.flow_builder import (
+    MAX_ORDER_LINES,
+    FlowSpecError,
+    FormSpec,
+    parse_spec,
+)
 from qualify_api.whatsapp.flow_token import (
     FlowTokenClaims,
     FlowTokenUnavailable,
@@ -310,6 +316,7 @@ from qualify_api.whatsapp.menus.engine import (
     step,
     touch_order,
 )
+from qualify_api.whatsapp.menus.order_form_upgrade import CHOICE_BODY, FORM_BODY
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.models import DELIVERY_STATUSES, MEDIA_TYPE_OTHER, MEDIA_TYPES
 from qualify_api.whatsapp.optins import (
@@ -392,6 +399,16 @@ FLOW_PAYMENT_OTHER_MESSAGE: Final = "Listo. Una persona del equipo te escribe pa
 FLOW_UNAVAILABLE_REASON: Final = "flow_unavailable"
 FLOW_UNAVAILABLE_MESSAGE: Final = (
     "Te paso con una persona del equipo para tomar tu pedido. Te responde lo antes posible."
+)
+#: Sent instead of the menu upgrade's own texts (`menus.order_form_upgrade`, saved inside the
+#: menu) while the number's form is live: those say the form takes one product.
+LIVE_FORM_BODY: Final = (
+    "Elige tus productos en este formulario y mira el total antes de enviar tu pedido. "
+    "Una persona del equipo te lo confirma."
+)
+LIVE_CHOICE_BODY: Final = (
+    "¿Cómo quieres hacer tu pedido? En el formulario puedes pedir hasta "
+    f"{MAX_ORDER_LINES} productos distintos."
 )
 #: The engine's working-cart keys a catalog cart closes (it supersedes the menu's cart).
 _CART_KEYS: Final = (
@@ -971,6 +988,13 @@ def whatsapp_messages_handler(
                     }
                 payloads.append((flow_payload, None))
                 continue
+            # The text first: the flow is only read for our own question.
+            if isinstance(action, SendButtons) and CHOICE_BODY in action.body:
+                flow = ctx.order_flow()
+                if flow is not None and flow.live:
+                    action = replace(
+                        action, body=action.body.replace(CHOICE_BODY, LIVE_CHOICE_BODY)
+                    )
             payload = outbox_payload(action, to=message.from_)
             if payload is not None:
                 payloads.append((payload, None))
@@ -1142,7 +1166,7 @@ def whatsapp_messages_handler(
             return None
         return build_flow_body(
             to,
-            action.body,
+            action.body.replace(FORM_BODY, LIVE_FORM_BODY) if flow.live else action.body,
             flow_id=flow.meta_flow_id,
             flow_cta=action.cta,
             flow_token=token,
@@ -1363,12 +1387,14 @@ def whatsapp_messages_handler(
             last_activity=stored.updated_at if stored is not None else None,
         ).context
         unfinished = unfinished_cart_text(cart.get(CTX_ORDER), cart.get(CTX_ORDER_NOTE))
-        product_id = order.product_id if order is not None else None
-        product = (
-            cart_product_loader(ctx.phone_row_id, (product_id,)).get(str(product_id))
-            if product_id is not None
-            else None
+        ids = tuple(
+            dict.fromkeys(
+                line.product_id
+                for line in (order.lines if order is not None else ())
+                if line.product_id is not None
+            )
         )
+        products = cart_product_loader(ctx.phone_row_id, ids) if ids else {}
         written = order is not None and record_flow_order(
             context,
             order,
@@ -1376,7 +1402,7 @@ def whatsapp_messages_handler(
             source_message_id=message.id,
             archived_at=now,
             flow_id=claims.flow_id,
-            product=product,
+            products=products,
             payment=context.get(CTX_PAYMENT_RECORD),
         )
         if written:
@@ -1432,7 +1458,7 @@ def whatsapp_messages_handler(
             thread_id,
             message.id,
             written,
-            product is not None,
+            bool(products),
             written and had_order,
             int(question is not None),
         )

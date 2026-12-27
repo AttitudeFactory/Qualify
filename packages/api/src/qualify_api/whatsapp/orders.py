@@ -108,6 +108,13 @@ and `linked`; the price stays the one the customer saw and `price_mismatch` says
 Galería's now (here a price missing on one side IS a difference: the form only ever shows
 Galería's). An id that is not found leaves the unlinked, unpriced line of a fixed form.
 
+**Several products (`wa-flow-live-0.2.0`).** With two or more, the answer carries `producto_1`,
+`product_id_1`, `cantidad_1`, `unit_price_1`, `currency_1`, `producto_2`… and no bare
+`producto`: each is a line, read and checked like the single one. A numbered line without a
+product or a whole quantity (or a number out of sequence) makes the whole answer unreadable,
+never a shorter order. A total that leaves out an unpriced line is never shown as the total
+(`OrderSummary.partial_prices`).
+
 **A menu cart left behind (m-25396782).** A form sent while an order was still being built in
 the menu does not take that order in: `add_unfinished_cart` writes its lines as one more
 labelled answer in `collected`, which the order card in Chats shows. They are text there, never
@@ -134,6 +141,7 @@ from typing import Any, Final
 from uuid import UUID
 
 from qualify_api.whatsapp.flow_builder import (
+    MAX_ORDER_LINES,
     NOTES_KEY,
     FormField,
     FormSpec,
@@ -170,7 +178,7 @@ _CENT: Final = Decimal("0.01")
 
 #: m-25362555: provenance of an order a customer placed through a WhatsApp Flow.
 SOURCE_FLOW: Final = "flow"
-FLOW_ENGINE_VERSION: Final = "wa-flow-order-0.2.0"
+FLOW_ENGINE_VERSION: Final = "wa-flow-order-0.3.0"
 #: The Flow's `entrega` ids → what the thread reads, and → the `collected["entrega"]` value
 #: the menu engine uses (`menus.engine.DELIVERY_PICKUP` / `DELIVERY_HOME`).
 FLOW_DELIVERY_LABELS: Final = {"retiro": "Paso a recogerlo", "envio": "Envío a domicilio"}
@@ -195,6 +203,8 @@ _FLOW_KEY_NAMES: Final = {
 
 #: «Pedido listo» line for a cart product that is not in Galería: its catalog code.
 UNLINKED_PRODUCT_LABEL: Final = "Producto (código {code})"
+#: What a total that leaves unpriced lines out of a form order is called.
+PARTIAL_TOTAL_LABEL: Final = "Total de los productos con precio"
 
 
 @dataclass(frozen=True)
@@ -264,6 +274,13 @@ class OrderSummary:
     def has_prices(self) -> bool:
         """Some line has a unit price (a Flow order has none: no total to show or send)."""
         return any(line.unit_price is not None for line in self.lines)
+
+    @property
+    def partial_prices(self) -> bool:
+        """A form order where the total leaves some line out."""
+        return (
+            self.is_flow and self.has_prices and any(line.unit_price is None for line in self.lines)
+        )
 
     @property
     def mixed_currency(self) -> bool:
@@ -601,8 +618,20 @@ class FlowField:
 
 
 @dataclass(frozen=True)
+class FlowLine:
+    """One product of a form's answer. All but the name and quantity: live form only."""
+
+    product: str
+    qty: int
+    product_id: UUID | None = None
+    unit_price: Decimal | None = None
+    currency: str | None = None
+
+
+@dataclass(frozen=True)
 class FlowOrder:
-    """What the «Hacer pedido» Flow's form carried, validated against its spec."""
+    """What the «Hacer pedido» Flow's form carried, validated against its spec. The first
+    product is on the order itself, the others in `more`."""
 
     product: str
     qty: int
@@ -620,6 +649,12 @@ class FlowOrder:
     product_id: UUID | None = None
     unit_price: Decimal | None = None
     currency: str | None = None
+    more: tuple[FlowLine, ...] = ()
+
+    @property
+    def lines(self) -> tuple[FlowLine, ...]:
+        first = FlowLine(self.product, self.qty, self.product_id, self.unit_price, self.currency)
+        return (first, *self.more)
 
 
 def parse_flow_response(raw: Any) -> dict[str, Any] | None:
@@ -697,6 +732,48 @@ def _field_value(item: FormField, raw: Any) -> str | None:
     return text[:MAX_NOTE_CHARS] or None
 
 
+def _flow_prices(data: Mapping[str, Any], suffix: str) -> dict[str, Any]:
+    """A live line's `product_id`, `unit_price` and `currency`, each `None` when unreadable."""
+    product_id = data.get(f"product_id{suffix}")
+    currency = data.get(f"currency{suffix}")
+    product_key = _uuid_text(product_id) if isinstance(product_id, str) else None
+    return {
+        "product_id": UUID(product_key) if product_key else None,
+        # 0 after rounding: none
+        "unit_price": _cart_price(data.get(f"unit_price{suffix}")) or None,
+        "currency": (
+            _currency(_clean(currency)[:MAX_FLOW_CURRENCY_CHARS])
+            if isinstance(currency, str)
+            else None
+        ),
+    }
+
+
+_LINE_KEYS: Final = ("producto", "cantidad", "product_id", "unit_price", "currency")
+
+
+def _line_numbers(data: Mapping[str, Any]) -> set[str]:
+    """The `<n>` of every `<line key>_<n>` in an answer: any of them makes it a numbered one."""
+    parts = (key.rpartition("_") for key in data)
+    return {n for name, _, n in parts if name in _LINE_KEYS and n.isdigit()}
+
+
+def _numbered_lines(data: Mapping[str, Any]) -> list[FlowLine] | None:
+    """The lines of an answer with several products; `None` when any of them is broken."""
+    numbers = _line_numbers(data)
+    if len(numbers) > MAX_ORDER_LINES or numbers != {str(n) for n in range(1, len(numbers) + 1)}:
+        return None
+    lines: list[FlowLine] = []
+    for n in range(1, len(numbers) + 1):
+        raw = data.get(f"producto_{n}")
+        name = _clean(raw)[:MAX_FLOW_PRODUCT_CHARS] if isinstance(raw, str) else ""
+        qty = _cart_qty(data.get(f"cantidad_{n}"))
+        if not name or qty is None:
+            return None
+        lines.append(FlowLine(name, qty, **_flow_prices(data, f"_{n}")))
+    return lines
+
+
 def flow_order_from_response(
     data: Mapping[str, Any], spec: FormSpec | None = None
 ) -> FlowOrder | None:
@@ -709,7 +786,16 @@ def flow_order_from_response(
     fields: list[FlowField] = []
     notes_label = "Notas"
     delivery_label: str | None = None
+    numbered: list[FlowLine] | None = None
+    if _line_numbers(data):
+        if "producto" in data or "cantidad" in data:  # two shapes at once: neither is trusted
+            return None
+        numbered = _numbered_lines(data)
+        if numbered is None:
+            return None
     for item in (f for screen in spec.screens for f in screen.fields):
+        if numbered and item.kind in ("product", "quantity"):
+            continue
         raw = data.get(item.key)
         value = _field_value(item, raw)
         if value is None:
@@ -724,11 +810,12 @@ def flow_order_from_response(
             notes_label = item.label
         elif item.kind not in ("product", "quantity", "delivery"):
             fields.append(FlowField(item.key, item.label, value))
-    product_id, currency = data.get("product_id"), data.get("currency")
-    product_key = _uuid_text(product_id) if isinstance(product_id, str) else None
+    first, *more = numbered or [
+        FlowLine(values["product"], int(values["quantity"]), **_flow_prices(data, ""))
+    ]
     return FlowOrder(
-        product=values["product"],
-        qty=int(values["quantity"]),
+        product=first.product,
+        qty=first.qty,
         delivery=values.get("delivery"),
         delivery_label=delivery_label,
         notes=values.get(NOTES_KEY),
@@ -736,20 +823,17 @@ def flow_order_from_response(
         fields=tuple(fields),
         spec_version=spec.spec_version,
         spec_hash=spec_hash(spec),
-        product_id=UUID(product_key) if product_key else None,
-        unit_price=_cart_price(data.get("unit_price")) or None,  # 0 after rounding: none
-        currency=(
-            _currency(_clean(currency)[:MAX_FLOW_CURRENCY_CHARS])
-            if isinstance(currency, str)
-            else None
-        ),
+        product_id=first.product_id,
+        unit_price=first.unit_price,
+        currency=first.currency,
+        more=tuple(more),
     )
 
 
 def flow_order_text(order: FlowOrder) -> str:
     """What the chat shows for the customer's reply:
     «Pedido: 2 × Arepa · Envío a domicilio · Notas: sin queso»."""
-    parts = [f"Pedido: {order.qty} × {order.product}"]
+    parts = ["Pedido: " + ", ".join(f"{line.qty} × {line.product}" for line in order.lines)]
     if order.delivery is not None:
         parts.append(FLOW_DELIVERY_LABELS[order.delivery])
     parts += [_pair(f.label, f.value) for f in order.fields]
@@ -764,6 +848,12 @@ def flow_raw_text(data: Mapping[str, Any], spec: FormSpec | None = None) -> str 
     known = {f.key: f for screen in spec.screens for f in screen.fields} if spec else {}
     # The form's own order (else the usual one), so a cut never takes the product first.
     order = [*known] if spec else [*_FLOW_KEY_NAMES]
+    numbered = {
+        f"{key}_{n}": f"{_FLOW_KEY_NAMES[key]} {n}"
+        for n in range(1, MAX_ORDER_LINES + 1)
+        for key in ("producto", "cantidad")
+    }
+    order = [*numbered, *order]
     keys = [k for k in order if k in data] + [k for k in data if k not in order]
     parts: list[str] = []
     for key in keys:
@@ -771,7 +861,7 @@ def flow_raw_text(data: Mapping[str, Any], spec: FormSpec | None = None) -> str 
         if key == "flow_token" or _empty(raw):
             continue
         item = known.get(key)
-        label = item.label if item else _FLOW_KEY_NAMES.get(key, "Otro dato")
+        label = item.label if item else (_FLOW_KEY_NAMES | numbered).get(key, "Otro dato")
         value = _clean(_raw_value(key, item.kind if item else None, raw))
         if len(value) > MAX_NOTE_CHARS:
             value = value[: MAX_NOTE_CHARS - 1] + "…"
@@ -793,7 +883,7 @@ def _collected_delivery(order: FlowOrder) -> dict[str, Any]:
     return {"entrega": value}
 
 
-def _flow_line(order: FlowOrder, product: CartProduct | None) -> dict[str, Any]:
+def _flow_line(order: FlowLine, product: CartProduct | None) -> dict[str, Any]:
     if product is None:
         return {
             "product_id": order.product,
@@ -830,13 +920,14 @@ def flow_order_record(
     confirmed_at: datetime,
     source_message_id: str,
     flow_id: UUID,
-    product: CartProduct | None = None,
+    products: Mapping[str, CartProduct] | None = None,
 ) -> dict[str, Any]:
-    """`product` is `order.product_id` as found among the receiving brand's products."""
-    line = _flow_line(order, product)
+    """`products` are the lines' `product_id`s as found among the receiving brand's
+    products, by canonical UUID text."""
+    lines = [_flow_line(line, (products or {}).get(str(line.product_id))) for line in order.lines]
     return {
-        "items": [line],
-        **_totals_fields(_line_totals([line])),
+        "items": lines,
+        **_totals_fields(_line_totals(lines)),
         "confirmed_at": confirmed_at.isoformat(),
         "collected": {
             **_collected_delivery(order),
@@ -846,7 +937,7 @@ def flow_order_record(
         "engine_version": FLOW_ENGINE_VERSION,
         "source": SOURCE_FLOW,
         "flow_id": str(flow_id),
-        "confirmable": line["linked"],
+        "confirmable": any(line["linked"] for line in lines),
         "spec_version": order.spec_version,
         "spec_hash": order.spec_hash,
         **({"note": order.notes} if order.notes else {}),
@@ -885,7 +976,7 @@ def record_flow_order(
     source_message_id: str,
     archived_at: datetime,
     flow_id: UUID,
-    product: CartProduct | None = None,
+    products: Mapping[str, CartProduct] | None = None,
     payment: Any = None,
 ) -> bool:
     """Store a Flow response as the thread's current order (`context` mutated). `False`
@@ -898,7 +989,7 @@ def record_flow_order(
         confirmed_at=confirmed_at,
         source_message_id=source_message_id,
         flow_id=flow_id,
-        product=product,
+        products=products,
     )
     return _store(context, record, archived_at=archived_at, payment=payment)
 
@@ -1232,7 +1323,10 @@ def order_ready_text(order: OrderSummary) -> str:
             text += f" — {format_money(line.line_total, line.currency)}"
         out.append(text)
     # An order with no price at all (a Flow order) has no total to send.
-    out += ["", f"Total: {order_total_label(order)}"] if order.has_prices else [""]
+    heading = PARTIAL_TOTAL_LABEL if order.partial_prices else "Total"
+    out += ["", f"{heading}: {order_total_label(order)}"] if order.has_prices else [""]
+    if order.partial_prices:
+        out.append("Falta sumar los productos sin precio.")
     out.append(ORDER_READY_CLOSING)
     return "\n".join(out)
 
@@ -1244,6 +1338,7 @@ __all__ = [
     "MAX_PREVIOUS_ORDERS",
     "ORDER_READY_CLOSING",
     "ORDER_READY_HEADLINE",
+    "PARTIAL_TOTAL_LABEL",
     "SOURCE_CART",
     "SOURCE_FLOW",
     "SOURCE_MENU",
@@ -1252,6 +1347,7 @@ __all__ = [
     "FLOW_DELIVERY_LABELS",
     "FLOW_ENGINE_VERSION",
     "FlowField",
+    "FlowLine",
     "FlowOrder",
     "OrderLine",
     "OrderSummary",
