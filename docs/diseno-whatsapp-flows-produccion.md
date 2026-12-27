@@ -296,7 +296,7 @@ health check de Meta.
     globales dentro de expresiones. En los dos casos el endpoint no deja enviar un envío sin
     dirección y dice en qué pantalla escribirla.
   - Con el formulario en vivo, los textos del menú que decían «un producto» se cambian al enviar
-    (solo si son exactamente los nuestros; los que escribió el dueño no se tocan).
+    (solo nuestra frase, también dentro de un mensaje más largo; lo que escribió el dueño no se toca).
   - Los borradores hechos con 0.1.0 siguen funcionando como entonces (sin la revisión de dirección).
   - **Sin verificar en vivo:** qué manda una lista opcional sin tocar, que las elecciones se
     conserven al mostrar un error, los saltos de línea en el resumen y la condición de obligatoria.
