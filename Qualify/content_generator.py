@@ -3109,7 +3109,7 @@ def _upload_zone(upload_id: str, label: str, handler: object, *, multiple: bool)
                         CUT_CONNECTION_HINT,
                         size="1",
                         text_align="center",
-                        color=T.TEXT_FAINT,
+                        color=T.TEXT_MUTED,
                     ),
                     align="center",
                     spacing="1",
@@ -3232,7 +3232,7 @@ def _brand_media_picker(
         items.length() > 0,
         rx.vstack(
             rx.text(title, size="1", weight="medium", color=T.TEXT_MUTED),
-            rx.text(hint, size="1", color=T.TEXT_FAINT) if hint else rx.fragment(),
+            rx.text(hint, size="1", color=T.TEXT_MUTED) if hint else rx.fragment(),
             rx.flex(
                 rx.foreach(items, lambda item: _brand_media_tile(item, flag, handler)),
                 wrap="wrap",
@@ -3617,7 +3617,7 @@ def _strip_picture(row: rx.Var) -> rx.Component:
                 ),
                 width="100%",
                 height="100%",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
         ),
     )

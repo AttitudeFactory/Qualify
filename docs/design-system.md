@@ -84,7 +84,7 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` |
 | 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
 | 9-10 | Sólidos (botón, punto de estado, cifra) | `status_dot` = tono-9; cifra de stat = tono-10; tinte del material = `accent-9` |
-| 11-12 | Texto | texto normal = gray-12; secundario = gray-10 (`TEXT_MUTED`); accent-11 para nav activo |
+| 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); accent-11 para nav activo |
 
 **Tonos semánticos** (`T.TONE_SCALE`, se piden por rol):
 
@@ -106,7 +106,7 @@ línea de tiempo usa la escala **iris**, la misma del lavado de la zona «Public
 un estado (el estado conserva su tono) y nunca va solo: siempre con el ✦ y una palabra. Detalle
 en §5.10.1.
 
-**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1). `TEXT_FAINT` (gray-8) es para iconos decorativos y placeholders, **no** para texto que deba leerse. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8.
+**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1); el secundario es el paso 11 (`TEXT_MUTED`). `TEXT_FAINT` (gray-8) es para iconos decorativos y placeholders, **no** para texto que deba leerse. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8. En oscuro, en la tarjeta de ingreso y registro (`.q-auth-stage .q-card`) `--gray-11` vale `--gray-12`: sobre el vidrio el paso 11 bajaba a 3,64:1.
 
 ### 3.2 Tipografía
 
@@ -654,7 +654,7 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 
 ### 5.7 Tablas y listas
 
-- `rx.table.root(variant="surface")` lleva el look `lq-table`: el marco es **material card** (radio 16 px, `--q-card-fill`, hairline y highlight), las cabeceras van en mayúsculas pequeñas y tenues (0.7rem, 750, tracking 0.08em, `gray-10`) y cada fila tiene un susurro de hover (`gray-a2`). Cabeceras en sentence case en el código — el skin las pone en mayúsculas.
+- `rx.table.root(variant="surface")` lleva el look `lq-table`: el marco es **material card** (radio 16 px, `--q-card-fill`, hairline y highlight), las cabeceras van en mayúsculas pequeñas y tenues (0.7rem, 750, tracking 0.08em, `gray-11`) y cada fila tiene un susurro de hover (`gray-a2`). Cabeceras en sentence case en el código — el skin las pone en mayúsculas.
 - Numéricas alineadas a la derecha y con `q-nums`. Identidad en la primera o segunda columna (`platform_badge`, `mono` para handles); estado con `signal_pill`.
 - Texto largo (captions) truncado con `text_overflow="ellipsis"` a un `max_width` fijo.
 - Envolver en `rx.box(overflow_x="auto")`.
@@ -1840,9 +1840,9 @@ las creaciones, como última tarjeta y sin ✦ (`suggestion_card(..., ai=False)`
   etiquetas del menú fuera de banda (gray-11) ≥ 5,4:1 claro y ≥ 5,2:1 oscuro; texto del
   encabezado (gray-12) ≥ 15:1; filas dentro de una banda: claro gray-11 ≥ 4,8:1, oscuro gray-12
   ≥ 6,1:1 (con gray-11 daba ≈ 1:1 sobre la mancha verde del fondo). Fallaban también el texto
-  tenue (gray-10, `TEXT_MUTED`: 2,5–3,8:1) y la etiqueta de zona teal-11 en claro (≈ 4,1:1):
-  dentro de `.q-sidebar` y `.q-page-header` `--gray-10` vale `--gray-11`, y `zone_ink` usa el
-  paso 12.
+  tenue (gray-10, entonces `TEXT_MUTED`: 2,5–3,8:1) y la etiqueta de zona teal-11 en claro
+  (≈ 4,1:1): dentro de `.q-sidebar` y `.q-page-header` `--gray-10` vale `--gray-11`, y `zone_ink`
+  usa el paso 12. Desde m-25386971 `TEXT_MUTED` es gray-11 en toda la app.
 - **Panel:** `assistant_panel` (lo recibe `app_shell(assistant=…)`), `assistant_toggle` en las
   acciones de `page_header` (fijas a la derecha de la primera fila; el subtítulo se parte),
   `suggestion_card`. Abierto/cerrado vive en `NavState` por sesión (fundador, 2026-12-06,
