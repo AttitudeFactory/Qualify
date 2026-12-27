@@ -297,7 +297,7 @@ health check de Meta.
   - Desde 0.3.0, si el formulario tiene entrega y dirección, la entrega es obligatoria. En la misma
     pantalla, el JSON muestra y exige la dirección solo al elegir «Envío a domicilio». En pantallas
     distintas (Meta no documenta referencias globales dentro de expresiones) la dirección nunca es
-    obligatoria y dice «Solo si elegiste envío a domicilio.». Con «Paso a recogerlo» el endpoint no
+    obligatoria y dice «Solo para envío a domicilio.». Con «Paso a recogerlo» el endpoint no
     envía la dirección, y en los dos casos no deja enviar un envío sin ella y dice en qué pantalla
     escribirla. El formulario fijo no cambia.
   - Con el formulario en vivo, los textos del menú que decían «un producto» se cambian al enviar

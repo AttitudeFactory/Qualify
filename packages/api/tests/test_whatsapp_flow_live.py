@@ -757,7 +757,7 @@ def test_an_optional_address_is_required_for_delivery_on_the_same_screen_only() 
         parts = {c.get("name"): c for s in apart for c in s["layout"]["children"]}
         assert parts["entrega"]["required"] is True
         assert parts["direccion"]["required"] is False and "visible" not in parts["direccion"]
-        assert parts["direccion"]["helper-text"] == "Solo si elegiste envío a domicilio."
+        assert parts["direccion"]["helper-text"] == "Solo para envío a domicilio."
     assert _address(_delivery([OPTIONAL])) is False
     assert _address(_delivery([REQUIRED])) is True  # no delivery: as written
     fixed = compile_spec(together)["screens"][-1]["layout"]["children"]

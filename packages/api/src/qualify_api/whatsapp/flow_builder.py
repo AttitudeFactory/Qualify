@@ -489,7 +489,7 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
         else:
             # Global references inside expressions are not documented: the endpoint checks it.
             address["required"] = False
-            address["helper-text"] = "Solo si elegiste envío a domicilio."
+            address["helper-text"] = "Solo para envío a domicilio."
     screens[0]["data"] = {
         "pedido": _example("1 × Arepa — $ 6.000 COP\nTotal de los productos: $ 6.000 COP"),
         "carrito": _example("1|1|6000.00|COP"),
