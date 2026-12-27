@@ -350,20 +350,9 @@ async def test_no_login_is_left_acting_after_a_handler(recorder: Recorder) -> No
     assert current_acting_login() is None
 
 
-# --- The field's size on touch screens (offline: tests/e2e never runs in CI). ---
+# --- Pinch zoom (the 16px size on touch screens is guarded in test_touch_field_font.py). ---
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def test_reply_field_is_16px_on_touch_and_narrow_screens() -> None:
-    css = (ROOT / "assets" / "qualify-inbox.css").read_text(encoding="utf-8")
-    block = re.search(
-        r"@media \(max-width: 767px\), \(pointer: coarse\) \{\s*"
-        r"\.q-reply-field textarea,\s*textarea\.q-reply-field,\s*"
-        r"\.q-reply-field \.rt-TextAreaInput \{([^}]*)\}",
-        css,
-    )
-    assert block and "font-size: var(--font-size-3);" in block.group(1)
 
 
 def test_pinch_zoom_is_never_disabled() -> None:

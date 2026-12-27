@@ -17,6 +17,7 @@ import pathlib
 import re
 
 import pytest
+import reflex as rx
 from qualify_api.auth import FakeAuthProvider
 
 from . import auth_state as auth_state_module
@@ -663,15 +664,51 @@ def test_recovery_link_fragment_is_read_and_kept_backend_only() -> None:
     assert "recovery_token" not in AuthState.__annotations__
 
 
-@pytest.mark.parametrize(
-    "fragment",
-    ["#error=access_denied&error_code=otp_expired", "", "#access_token=t&type=signup"],
-)
-def test_a_dead_or_missing_recovery_link_is_invalid(fragment: str) -> None:
+def test_a_dead_recovery_link_is_an_error() -> None:
     state = _state()
-    AuthState.receive_recovery_link.fn(state, fragment)
+    AuthState.receive_recovery_link.fn(state, "#error=access_denied&error_code=otp_expired")
     assert state.reset_link_state == "invalid"
     assert state.auth_error != ""
+
+
+@pytest.mark.parametrize("fragment", ["", "#access_token=t&type=signup"])
+def test_reset_opened_without_a_recovery_link_is_not_an_error(fragment: str) -> None:
+    state = _state()
+    AuthState.receive_recovery_link.fn(state, fragment)
+    assert state.reset_link_state == "missing"
+    assert state.auth_error == ""
+
+
+def _rendered(component: rx.Component) -> str:
+    return json.dumps(component.render(), default=str, ensure_ascii=False)
+
+
+def test_the_reset_page_informs_a_missing_link_and_alerts_a_dead_one() -> None:
+    from .auth_pages import reset_index
+
+    page = _rendered(reset_index())
+    missing = page[page.index(r"\"missing\"") : page.index(r"\"invalid\"")]
+    assert "Abre el enlace que te enviamos por correo" in missing
+    assert "blue" in missing and "tomato" not in missing
+    assert "/forgot" in missing and "/login" in missing
+
+
+def test_the_texts_from_one_business_per_login_are_gone() -> None:
+    settings = (_QUALIFY_DIR / "settings_page.py").read_text(encoding="utf-8")
+    pages = (_QUALIFY_DIR / "auth_pages.py").read_text(encoding="utf-8")
+    assert "sal y entra con el correo" not in settings
+    assert "Uno por negocio" not in pages
+
+
+def test_settings_offers_switching_only_to_a_login_with_several_businesses() -> None:
+    from .settings_page import settings_index
+
+    page = _rendered(settings_index())
+    text = page.index("desde el nombre de tu negocio")
+    # the shell's header has its own gate far above: take the one that wraps this line
+    gate = page.rindex('"cond_state"', 0, text)
+    assert "can_switch_business" in page[gate : gate + 150]
+    assert page.index('"true_value"', gate) < text < page.index('"false_value"', gate)
 
 
 async def test_reset_without_a_link_token_does_not_call_the_provider(monkeypatch) -> None:
@@ -686,6 +723,7 @@ async def test_reset_without_a_link_token_does_not_call_the_provider(monkeypatch
     ):
         raise AssertionError("no navigation without a token")
     assert state.reset_link_state == "invalid"
+    assert state.auth_error == auth_state_module.RESET_LINK_MISSING
 
 
 async def test_an_expired_link_on_submit_flips_to_invalid(monkeypatch) -> None:

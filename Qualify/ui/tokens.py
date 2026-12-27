@@ -144,8 +144,9 @@ SURFACE_BG_RAISED = rx.color("gray", 3)
 BORDER = f"1px solid {rx.color('gray', 5)}"
 BORDER_STRONG = f"1px solid {rx.color('gray', 7)}"
 
-TEXT_MUTED = rx.color("gray", 10)
-"""Secondary copy: subtitles, helper text, table meta. Contrast-safe on gray 1-3."""
+TEXT_MUTED = rx.color("gray", 11)
+"""Secondary copy: subtitles, helper text, table meta. Step 11 is Radix's first text step:
+4.5:1 or more on gray 1-3 and on the solid panel, light and dark."""
 
 TEXT_FAINT = rx.color("gray", 8)
 """Placeholders and decorative icons only — NOT for text that must be read."""
@@ -184,8 +185,23 @@ def tone_scheme(tone: str) -> dict[str, str]:
 
 
 def tone_color(tone: str, step: int = 9) -> rx.Var:
-    """A Radix step of a tone's scale (``9`` = solid, ``11`` = text, ``2/3`` = surface)."""
-    return rx.color(tone_scale(tone), step)
+    """A Radix step of a tone's scale (``9`` = solid, ``11`` = text, ``2/3`` = surface).
+
+    Step 11 of ``ok``/``warn`` is the scale's ink: step 12 in light, 11 in dark and on
+    icons (``assets/qualify.css``, §10.20-6). ``accent`` gets the same from the CSS."""
+    scale = tone_scale(tone)
+    if step == 11 and tone in ("ok", "warn"):
+        return rx.Var.create(f"var(--{scale}-ink)")
+    return rx.color(scale, step)
+
+
+def figure_color(tone: str) -> rx.Var:
+    """The colour of a big figure: step 10, and step 12 in light for green and amber,
+    where step 10 reads under 4.5:1 (§10.20-6)."""
+    scale = tone_scale(tone)
+    if tone not in ("accent", "ok", "warn"):
+        return rx.color(scale, 10)
+    return rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")
 
 
 # ---------------------------------------------------------------------------------------
