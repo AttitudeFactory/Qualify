@@ -18,7 +18,12 @@ from uuid import UUID, uuid4
 
 import pytest
 from qualify_creative.creations import REQUEST_LOCAL_VIDEO, weight_for
-from qualify_creative.enums import ContentFormat, ContentKind, GenerationTask
+from qualify_creative.enums import (
+    ContentFormat,
+    ContentKind,
+    FailureReason,
+    GenerationTask,
+)
 from qualify_creative.schemas import ContentBrief, MediaInputs, SourceSegment
 
 from qualify_api.creative import job_queue as q
@@ -1067,6 +1072,27 @@ def test_a_save_that_fails_says_so(queue_on: None, sources: dict[str, bytes]) ->
         save=Saver(),
     )
     assert outcome.detail == local.LOCAL_SAVE_FAILED_TEXT and outcome.media == ()
+
+
+def test_the_price_guard_is_our_failure_not_the_months_limit(
+    queue_on: None, sources: dict[str, bytes], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25419930: a table that priced local video is our fault: the owner hit no limit."""
+    monkeypatch.setattr(local, "local_price", lambda *_: 1)
+
+    class Saver:
+        def key_for(self, name: str) -> str:
+            return f"t/{TENANT_ID}/generated/x/r1/{name}"
+
+    outcome = local.produce_local(
+        tenant_id=TENANT_ID,
+        draft_id=uuid4(),
+        brief=_stamped(_local_clip()),
+        store=ReadingStore(sources),
+        save=Saver(),
+    )
+    assert outcome.failure == FailureReason.PROVIDER_ERROR.value and outcome.media == ()
+    assert outcome.detail == local.LOCAL_SOURCE_FAILED_TEXT
 
 
 # ---------------------------------------------------------------------------

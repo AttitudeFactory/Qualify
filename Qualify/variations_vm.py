@@ -46,7 +46,7 @@ from qualify_api.creative.media import owner_failure_detail
 from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, BrandNotReady, DraftExpired
 from qualify_creative.angles import AnglePreset, AngleProduct, AngleSetPlan, UnknownPreset
 from qualify_creative.creations import weight_for_request
-from qualify_creative.enums import DraftStatus
+from qualify_creative.enums import DraftStatus, FailureReason
 
 from .business_time import in_zone
 
@@ -231,10 +231,19 @@ def _failure_text(view: AngleView) -> str:
     if angle.status == ANGLE_FAILED:
         if angle.failure_reason == INTERRUPTED:
             return INTERRUPTED_TEXT
-        info = failure_vm(angle.failure_reason)
+        reason = angle.failure_reason
+        # m-25419930: the only thing that ever stored it on an idea is the charge that lost
+        # the race for the last of the month, so nothing was charged
+        if reason == FailureReason.BUDGET_EXCEEDED.value:
+            reason = FailureReason.NOT_ENOUGH_CREATIONS.value
+        info = failure_vm(reason)
         return info.label if info is not None else owner_failure_detail(angle.failure_detail)
     if view.draft_status == DraftStatus.FAILED.value:
-        info = failure_vm(view.draft_failure_reason)
+        info = failure_vm(
+            view.draft_failure_reason,
+            view.draft_failure_detail or "",
+            given_back=view.draft_given_back,
+        )
         return info.label if info is not None else owner_failure_detail(view.draft_failure_detail)
     # the one sentence every approval path refuses with (`angles.price_problem`)
     if view.price_problem:
