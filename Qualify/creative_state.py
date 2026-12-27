@@ -13135,7 +13135,9 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def clip_fast_warning(self) -> str:
         """«Cámara rápida» outside a reel's 3–60 s, by EF-04's `plan_speed`: a warning
-        ("" otherwise)."""
+        ("" otherwise). m-25129402: with more than one block, «muy poco» is judged and
+        said with the WHOLE video's length, the one «Tu video durará» reads — never the
+        sped-up video alone."""
         key = clip_editor_vm.own_video(self.clip_videos).get("key", "")
         fast = editor_contract.FAST_MOTION in self.clip_effect_ids
         if not fast or not key or key != self.clip_source_key:
@@ -13143,12 +13145,21 @@ class CreativeState(StyleGate, rx.State):
         if self.clip_cut_end <= self.clip_cut_start:
             return ""
         impossible = self._clip_fast_impossible()
-        if impossible:
-            return clip_editor_vm.fast_impossible_line(impossible)
         start, end = self._clip_span()
-        _seconds, warning = clip_editor_vm.fast_check(
+        own_seconds, warning = clip_editor_vm.fast_check(
             key=key, start=start, end=end, speed=self.clip_speed
         )
+        segments = self._clip_edit_recipe().segments if self.clip_editor_shown else ()
+        if len(segments) > 1:
+            total = clip_editor_vm.local_length(segments)  # what stops «Crear»
+            if total < clip_editor_vm.FAST_MIN_SECONDS - 1e-6:
+                if impossible:
+                    return clip_editor_vm.fast_impossible_line(total)
+                return clip_editor_vm.fast_too_short_line(total)
+            too_long = own_seconds > clip_editor_vm.FAST_MAX_SECONDS
+            return clip_editor_vm.fast_too_long_line(total) if too_long else ""
+        if impossible:
+            return clip_editor_vm.fast_impossible_line(impossible)
         return warning
 
     @rx.var

@@ -1641,3 +1641,62 @@ def test_the_line_is_recomputed_with_the_timeline_and_the_join_panel() -> None:
     deps = CreativeState.computed_vars["clip_tl_sum_line"]._deps(objclass=CreativeState)
     read = {name for names in deps.values() for name in names}
     assert {"clip_join_chosen", "clip_block_joins", "clip_cut_end", "clip_cut_pieces"} <= read
+
+
+# -- m-25129402: «muy poco para un reel» reads the whole video ----------------------------------
+
+
+def _own_and_another(own: float, other: float) -> CreativeState:
+    """The own video (the first, `own` s) and a second one (`other` s)."""
+    state = _state()
+    state.clip_images = []
+    state.clip_videos = [
+        {"key": _KEY, "name": "video.mp4", "source": "upload"},
+        {"key": _SECOND, "name": "otro.mp4", "source": "upload"},
+    ]
+    state.clip_sequence = [_KEY, _SECOND]
+    CreativeState.report_clip_source.fn(state, _KEY, own, 1080, 1920)
+    CreativeState.report_clip_media.fn(state, _SECOND, other, 1080, 1920)
+    return state
+
+
+def test_a_fast_video_alone_under_three_seconds_is_no_warning_beside_another(
+    editor_on: None, joins_on: None
+) -> None:
+    state = _own_and_another(4.0, 5.0)
+    state.clip_effect_ids = [contract.FAST_MOTION]
+    state.clip_speed = 2
+    _choose(state, _SECOND, joins.FADE)
+    CreativeState.set_clip_join_seconds.fn(state, [0.5])
+    before = (state.clip_cut_start, state.clip_cut_end, state.clip_speed, state.clip_effect_ids)
+    assert state.clip_speed_line == "Tu video durará 6,5 s."
+    assert state.clip_fast_warning == ""
+    assert state.clip_edit_problem == ["", ""]
+    after = (state.clip_cut_start, state.clip_cut_end, state.clip_speed, state.clip_effect_ids)
+    assert before == after  # reading the warning cuts and speeds nothing
+
+
+@pytest.mark.parametrize(
+    ("own", "speed", "line"),
+    [
+        (3.0, 2, vm.fast_impossible_line),  # even the whole own video at ×2 is 1,5 s
+        (10.0, 10, vm.fast_too_short_line),
+    ],
+)
+def test_a_whole_video_under_three_seconds_is_warned_with_its_total(
+    editor_on: None, own: float, speed: int, line: Any
+) -> None:
+    state = _own_and_another(own, 1.0)
+    state.clip_effect_ids = [contract.FAST_MOTION]
+    state.clip_speed = speed
+    total = own / speed + 1.0
+    assert state.clip_fast_warning == line(total)
+    words, tone = state.clip_edit_problem  # «Crear» stops on the same total
+    assert tone == "warn" and f"{contract.seconds_text(total)} s" in words
+
+
+def test_a_whole_video_over_sixty_seconds_still_stops_on_its_total(editor_on: None) -> None:
+    state = _own_and_another(60.0, 8.0)
+    state.clip_cut_end = 60.0
+    words, tone = state.clip_edit_problem
+    assert tone == "warn" and "68 s" in words
