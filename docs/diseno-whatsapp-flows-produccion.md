@@ -302,7 +302,8 @@ health check de Meta.
     ella y dice en qué pantalla escribirla. El formulario fijo no cambia.
   - Con el formulario en vivo, los textos del menú que decían «un producto» se cambian al enviar
     (solo nuestra frase, también dentro de un mensaje más largo; lo que escribió el dueño no se toca).
-  - Los borradores hechos con 0.1.0 siguen funcionando como entonces (sin la revisión de dirección).
+  - Los borradores hechos con 0.1.0 siguen funcionando como entonces (sin la revisión de dirección), salvo que
+    «Paso a recogerlo» ya no envía la dirección.
   - **Sin verificar en vivo:** qué manda una lista opcional sin tocar, que las elecciones se
     conserven al mostrar un error, los saltos de línea en el resumen y la condición de obligatoria.
 - **Productos de a uno (`wa-flow-live-0.3.0`, m-25420178).**

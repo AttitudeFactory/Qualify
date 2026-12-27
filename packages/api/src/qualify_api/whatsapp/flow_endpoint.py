@@ -71,7 +71,7 @@ it asks for the list again, because a Dropdown cannot be empty.
 **Limits.** Meta allows 200 options per Dropdown and 30 characters per title: with more
 products the first 200 in the catalog's order are offered and `mensaje` says so; a long name is
 cut and its price kept (a price too long to fit is only in `resumen`). The quantity goes up to
-the stock, or to 200 without stock control.
+the stock, or without stock control to 200 (199 from 0.3.0 on).
 
 From Meta's docs, not checked live (E-0): the claim of `flow_token_signature` that holds the
 token (read as `flow_token`; a valid signature without it is accepted and logged, since the

@@ -100,7 +100,8 @@ The response is read with the `FormSpec` of the Flow that was answered (m-253796
 other field lands in `collected[key]` as `{"key", "label", "value"}`, and the record keeps
 `spec_version` / `spec_hash`. A Flow with no stored spec is read leniently with
 `load_unstored_spec` (only product and quantity can fail it); with a stored spec, a missing required
-field or a value of the wrong type makes the response unreadable.
+field or a value of the wrong type makes the response unreadable (except the address of a live
+order that is picked up).
 
 **A live Flow order is linked (m-25379654).** The live form also answers `product_id`,
 `unit_price` and `currency`, all untrusted: the handler looks the id up among the products of
