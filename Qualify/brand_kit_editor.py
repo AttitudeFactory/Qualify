@@ -958,11 +958,16 @@ def _faint(text: str) -> rx.Component:
     return rx.text(text, size="2", color=T.TEXT_MUTED)
 
 
+def _empty_value(text: str) -> rx.Component:
+    """Nothing saved yet, in italic so it never reads as a saved value."""
+    return rx.text(text, size="2", color=T.TEXT_MUTED, font_style="italic")
+
+
 def _summary_text(value: rx.Var[str], empty: str) -> rx.Component:
     return rx.cond(
         value != "",
         rx.text(value, size="2", color=T.TEXT_MUTED, class_name="q-clamp-2"),
-        _faint(empty),
+        _empty_value(empty),
     )
 
 
@@ -983,7 +988,7 @@ def _palette_summary() -> rx.Component:
             spacing="2",
             wrap="wrap",
         ),
-        _faint("Sin colores"),
+        _empty_value("Sin colores"),
     )
 
 
@@ -1000,6 +1005,13 @@ def _voice_summary() -> rx.Component:
         ),
         size="2",
         color=T.TEXT_MUTED,
+        font_style=rx.match(
+            VoiceLabState.clone_status,
+            ("complete", "normal"),
+            ("processing", "normal"),
+            ("failed", "normal"),
+            "italic",
+        ),
     )
 
 
@@ -1512,7 +1524,7 @@ def _referentes_summary() -> rx.Component:
             size="2",
             color=T.TEXT_MUTED,
         ),
-        _faint("Todavía no hay negocios guardados"),
+        _empty_value("Todavía no hay negocios guardados"),
     )
 
 
