@@ -92,11 +92,14 @@ def is_worktree() -> bool:
 
 
 def venv_tool(name: str) -> str:
-    """This folder's venv, else the main checkout's. Never creates or syncs one."""
+    """A tool of one venv: this folder's, else the main checkout's. Never creates or syncs one.
+
+    Only a venv with `reflex` counts: `uv run --no-sync` in a worktree leaves one with `python`
+    and no packages."""
     for checkout in (ROOT, main_checkout()):
-        tool = checkout / ".venv" / ("Scripts" if WINDOWS else "bin") / name
-        if tool.with_suffix(".exe" if WINDOWS else "").is_file():
-            return str(tool)
+        scripts = checkout / ".venv" / ("Scripts" if WINDOWS else "bin")
+        if (scripts / ("reflex.exe" if WINDOWS else "reflex")).is_file():
+            return str(scripts / name)
     raise Refusal(
         "No encontré el entorno de Python (.venv) en esta carpeta ni en la principal.\n"
         "Corre `just actualizar` (o `just sync` en la carpeta principal) y vuelve a intentarlo."
