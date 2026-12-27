@@ -765,3 +765,48 @@ def test_the_spinner_and_the_next_button_sit_where_the_action_is() -> None:
     assert "discarding" in rendered and "always_next" in rendered
     assert rendered.index("always_next") < rendered.index("q-final-panel-discard")
     assert '["marginTop"] : "8px"' in rendered
+
+
+@pytest.mark.parametrize("entry", ["open_piece", "from_route"])
+async def test_opening_from_outside_shows_nothing_of_the_last_panel(
+    monkeypatch: pytest.MonkeyPatch, entry: str
+) -> None:
+    import asyncio
+    from types import SimpleNamespace
+
+    from . import final_review_state as module
+
+    url = SimpleNamespace(query_parameters={"revisar": "videos", "pieza": str(PIECE)})
+    router = property(lambda _self: SimpleNamespace(url=url))
+    monkeypatch.setattr(module.FinalReviewState, "router", router, raising=False)
+    monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
+    hold, started, release = _gate()
+    reads: list[object] = []
+    writes: list[object] = []
+
+    def slow(*_a: object, **_k: object):
+        reads.append(1)
+        hold()
+        return _panel(), ()
+
+    monkeypatch.setattr(module, "load_final_panel", slow)
+    for name in ("confirm_review", "retry_review", "request_another", "discard_failed_final"):
+        monkeypatch.setattr(module, name, lambda *a, **k: writes.append(1))
+    state = module.FinalReviewState()
+    # what the walk over the failed videos left behind
+    state.panel = _panel(piece_id=str(USER), always_next=True, can_confirm=True, can_retry=True)
+    args = (str(PIECE),) if entry == "open_piece" else ()
+    opening = asyncio.create_task(getattr(module.FinalReviewState, entry).fn(state, *args))
+    assert await asyncio.to_thread(started.wait, 5)
+
+    assert state.loading and state.panel == FinalPanelVM()
+    await module.FinalReviewState.refresh.fn(state)
+    await module.FinalReviewState.confirm.fn(state)
+    await module.FinalReviewState.retry.fn(state)
+    await module.FinalReviewState.another.fn(state)
+    module.FinalReviewState.ask_discard.fn(state)
+    assert await _confirm(state, str(USER)) == []
+    assert writes == [] and len(reads) == 1 and state.discard_id == "" and not state.busy
+    release.set()
+    await opening
+    assert state.panel == _panel()

@@ -130,6 +130,7 @@ class FinalReviewState(rx.State):
         if parsed is not None:
             async with self:
                 self._only_failed = False
+                self.panel = FinalPanelVM()  # opened from outside: nothing of the last one
             await self._read(parsed)
 
     @rx.event(background=True)
@@ -144,6 +145,7 @@ class FinalReviewState(rx.State):
         only_failed = str(query.get("fallos", "")) == "1"
         async with self:
             self._only_failed = only_failed
+            self.panel = FinalPanelVM()  # opened from outside: nothing of the last one
         raw = str(query.get("pieza", ""))
         piece = tenant_uuid(raw)
         if not raw:
