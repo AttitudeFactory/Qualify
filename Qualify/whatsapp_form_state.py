@@ -123,6 +123,8 @@ class WhatsAppFormState(rx.State):
     test_link: str = ""
     test_state: str = "none"
     test_outdated: bool = False
+    #: The last one tried was the live form.
+    test_live: bool = False
     test_stalled: bool = False
     #: We know this version never got to the owner's phone.
     untested: bool = False
@@ -373,7 +375,7 @@ class WhatsAppFormState(rx.State):
         self._sent = {}
         self.busy = self.load_error = self.notice = self.error = self.announced = ""
         self.test_link, self.test_state = "", "none"
-        self.test_outdated = self.test_stalled = self.has_previous = False
+        self.test_outdated = self.test_stalled = self.has_previous = self.test_live = False
 
     def _go(self, view: str) -> rx.event.EventSpec:
         self.view = view
@@ -732,7 +734,10 @@ class WhatsAppFormState(rx.State):
             if not self._current(context) or self.busy or not asked:
                 return
             self.test_state, self.test_outdated = status.state, status.outdated
-            self._reached = not status.outdated and (self._reached or status.state == "sent")
+            self.test_live = status.live
+            # A live test is not a try of the form that gets published.
+            sent = status.state == "sent" and not status.live
+            self._reached = not status.outdated and (self._reached or sent)
             self.untested = not self._reached
             if status.state != "waiting" or status.outdated:
                 self.test_link = ""
@@ -769,19 +774,25 @@ class WhatsAppFormState(rx.State):
         return context
 
     @rx.event(background=True)
-    async def try_it(self, again: bool = False) -> AsyncIterator[Any]:
-        """«Probar en mi teléfono» / «Mandarlo otra vez»."""
+    async def try_it(self, again: bool = False, live: bool = False) -> AsyncIterator[Any]:
+        """«Probar en mi teléfono» / «Probar con mis precios de hoy» / «Mandarlo otra vez»."""
         async with self:
             if self.view != vm.VIEW_TEST:
                 return
-            context, revision = await self._start_stored("test"), self.revision
+            action = "test_live" if live else "test"  # which button spins
+            context, revision = await self._start_stored(action), self.revision
         if context is None:
             yield _settle()
             return
         result, conflict, error = None, None, ""
         try:
             result = await self._call(
-                try_form, context, revision=revision, email=context[2], again=bool(again)
+                try_form,
+                context,
+                revision=revision,
+                email=context[2],
+                again=bool(again),
+                live=bool(live),
             )
         except DraftConflict as exc:
             conflict = exc.current
@@ -803,6 +814,7 @@ class WhatsAppFormState(rx.State):
             else:
                 self.test_link = result.link or ""
                 self.test_state = "waiting" if result.status == "ready" else "sending"
+                self.test_live = bool(live)
                 self.test_outdated = self.test_stalled = False
                 self._polls = 0
 

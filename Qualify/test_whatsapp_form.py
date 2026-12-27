@@ -182,8 +182,10 @@ def test_another_business_number_never_reaches_the_service(
     for call in (
         lambda: provider.load_form(TENANT, other),
         lambda: provider.save_form(TENANT, other, {}, revision=0, email="a@b.c"),
-        lambda: provider.try_form(TENANT, other, revision=0, email="a@b.c", again=False),
-        lambda: provider.try_form(TENANT, other, revision=0, email="a@b.c", again=True),
+        lambda: provider.try_form(
+            TENANT, other, revision=0, email="a@b.c", again=False, live=False
+        ),
+        lambda: provider.try_form(TENANT, other, revision=0, email="a@b.c", again=True, live=True),
         lambda: provider.tried_state(TENANT, other),
         lambda: provider.publish_form(TENANT, other, revision=0, email="a@b.c"),
     ):
@@ -206,6 +208,7 @@ class Backend:
         self.during: Callable[[], None] = lambda: None
         self.tried = FormTestResult("ready", link="https://wa.me/1?text=x", expires_at=NOW)
         self.status = FormTestStatus("none")
+        self.lives: list[bool] = []
         self.outcome = PublishOutcome(PublishResult("published"), "live")
 
     def form(self) -> OrderForm:
@@ -234,9 +237,17 @@ class Backend:
         return self.form()
 
     def try_it(
-        self, tenant: UUID, connection: UUID, *, revision: int, email: str, again: bool
+        self,
+        tenant: UUID,
+        connection: UUID,
+        *,
+        revision: int,
+        email: str,
+        again: bool,
+        live: bool,
     ) -> FormTestResult:
         self._called("again" if again else "try", tenant, connection, revision)
+        self.lives.append(live)
         return self.tried
 
     def state(self, tenant: UUID, connection: UUID) -> FormTestStatus:
@@ -578,6 +589,20 @@ async def test_the_sent_text_waits_for_the_send(editor: Editor) -> None:
     editor.backend.tried = FormTestResult("sending")
     await editor.run(WhatsAppFormState.try_it, True)
     assert editor.backend.calls[-1] == "again" and state.test_state == "sending"
+
+
+async def test_each_button_tries_its_own_kind_and_a_live_try_is_not_a_tested_form(
+    editor: Editor,
+) -> None:
+    await editor.to_test()
+    state = editor.state
+    await editor.run(WhatsAppFormState.try_it, False, True)
+    assert editor.backend.lives == [True] and state.test_live
+    editor.backend.status = FormTestStatus("sent", live=True)
+    await editor.run(WhatsAppFormState.tick)
+    assert state.test_live and state.untested
+    await editor.run(WhatsAppFormState.try_it, False)
+    assert editor.backend.lives == [True, False] and not state.test_live
 
 
 @pytest.mark.parametrize("settled", ["failed", "expired"])
@@ -1103,7 +1128,8 @@ def test_the_words_of_each_question() -> None:
         "«Responder en tu WhatsApp»."
     )
     assert vm.UNTESTED == (
-        "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
+        "Todavía no probaste el formulario que vas a publicar. Toca «Atrás» si quieres verlo "
+        "primero en tu teléfono."
     )
 
 
