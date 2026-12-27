@@ -59,7 +59,9 @@ Qué hace, en orden:
 3. **Idempotencia:** calcula `spec_hash = sha256(json canónico de la spec + pipeline_version)`.
    Si ya existe un Flow del número en `DRAFT`/`PUBLISHED`/`THROTTLED` con el mismo `spec_hash`,
    no crea otro: si está en `DRAFT` y se pidió `--publish`, lo publica; si no, informa y sale 0.
-   Volver a correr el comando no crea Flows duplicados en Meta.
+   Volver a correr el comando no crea Flows duplicados en Meta. Cuando cambia el formulario
+   estándar, el siguiente `wa-flow-create --publish` publica un Flow nuevo y pausa el formulario en
+   vivo del número hasta que se vuelva a correr con `--live --publish`.
 4. Crea el Flow en Meta (`DRAFT`), sube el JSON y guarda `validation_errors`. Con errores: sale
    con código ≠ 0 y los imprime; no publica.
 5. Con `--publish`: publica. Meta exige negocio verificado y calidad del número; el error de Meta

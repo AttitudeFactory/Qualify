@@ -210,7 +210,7 @@ def test_the_default_form_from_opening_to_a_readable_order() -> None:
         *("entrega", "direccion", "notas"),
     }
     assert _order(phone, SPEC) == (
-        "Pedido: 2 × Arepa · Envío a domicilio · Dirección: Calle 5 · Notas: sin queso"
+        "Pedido: 2 × Arepa · Envío a domicilio · Dirección de envío: Calle 5 · Notas: sin queso"
     )
 
 

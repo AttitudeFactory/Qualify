@@ -349,6 +349,7 @@ from qualify_api.whatsapp.orders import (
     record_flow_order,
     recorded_order_message_ids,
     unfinished_cart_text,
+    with_sent_address,
 )
 from qualify_api.whatsapp.payment_status import (
     CTX_PAYMENT_RECORD,
@@ -669,7 +670,10 @@ def read_flow_reply(
     order = None if broken else flow_order_from_response(data, spec)
     if order is not None and spec is not None and stored is not None and stored[1]:
         order = replace(order, spec_hash=stored[1])  # as stored with the Flow
-    return FlowReply(_flow_reply_text(order, data, spec), order, claims)
+    shown = order
+    if order is not None and stored is None:  # unknown Flow: the text only, never the order
+        shown = with_sent_address(order, data)
+    return FlowReply(_flow_reply_text(shown, data, spec), order, claims)
 
 
 @dataclass(frozen=True)

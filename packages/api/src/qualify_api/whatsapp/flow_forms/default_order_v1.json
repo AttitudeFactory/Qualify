@@ -8,7 +8,7 @@
         { "key": "producto", "kind": "product", "label": "Producto", "required": true },
         { "key": "cantidad", "kind": "quantity", "label": "Cantidad", "required": true },
         { "key": "entrega", "kind": "delivery", "label": "¿Cómo lo recibes?", "required": true },
-        { "key": "direccion", "kind": "address", "label": "Dirección", "required": false },
+        { "key": "direccion", "kind": "address", "label": "Dirección de envío", "required": false },
         { "key": "notas", "kind": "text", "label": "Notas", "required": false }
       ]
     }

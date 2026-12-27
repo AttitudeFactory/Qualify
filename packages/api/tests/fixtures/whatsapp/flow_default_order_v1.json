@@ -42,7 +42,7 @@
           {
             "type": "TextArea",
             "name": "direccion",
-            "label": "Dirección",
+            "label": "Dirección de envío",
             "required": false
           },
           {

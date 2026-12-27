@@ -84,7 +84,7 @@ def test_edits_copy_the_draft_and_refuse_positions_that_do_not_exist() -> None:
     before = copy.deepcopy(DEFAULT)
     moved = vm.move_field(DEFAULT, 0, 3, -1)
     assert [f["label"] for f in moved["screens"][0]["fields"]][2:4] == [
-        "Dirección",
+        "Dirección de envío",
         "¿Cómo lo recibes?",
     ]
     assert vm.set_required(DEFAULT, 0, 3, True)["screens"][0]["fields"][3]["required"] is True
@@ -331,7 +331,7 @@ async def test_it_opens_with_the_standard_form(editor: Editor) -> None:
         "Producto",
         "Cantidad",
         "¿Cómo lo recibes?",
-        "Dirección",
+        "Dirección de envío",
         "Notas",
     ]
     assert state.is_open and not state.dirty and not state.loading
@@ -563,7 +563,7 @@ async def test_an_incomplete_form_is_not_tried_and_the_marks_follow_the_edits(
     assert [f.name for f in state.steps[0].fields] == [
         "Cantidad",
         "¿Cómo lo recibes?",
-        "Dirección",
+        "Dirección de envío",
         "Notas",
     ]
     await editor.run(WhatsAppFormState.go_test)
