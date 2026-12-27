@@ -22,7 +22,7 @@ Etiquetas: **[V]** verificado en el código o medido · **[S]** cálculo o fuent
 | Ver el resultado | Una plantilla llena | Un diseño hecho para esa pieza |
 | Precio, horario, dirección | Los pone el sistema | **Igual** |
 | Aprobar y publicar | Una persona | **Igual** |
-| Cambiar una palabra | «Cambiar textos» | En la Fase 1 no aparece: se pide otra versión. Vuelve en la Fase 3 |
+| Cambiar una palabra | «Cambiar textos» | En la Fase 1 no aparece. «Otra versión» repite el mismo pedido y no deja decir qué cambiar: para corregir una frase se crea una publicación nueva con la frase escrita como se quiere. Vuelve en la Fase 3 |
 | Si algo falla | Aviso o diseño más simple | Sale con el diseño de hoy y se le avisa |
 | Marca nueva sin estilo (Fase 3) | 4 opciones hechas con plantillas | 4 piezas reales con su producto. Elige una |
 
@@ -244,6 +244,7 @@ El servicio `render` ya trae Chrome, no recibe secretos y dibuja de a uno, con 1
 - **Límites conocidos del precio, sin arreglo por ahora.** Pasa un precio que se ve, pero deformado a propósito: letras encimadas con `letter-spacing` extremo, aplastado con `scaleX`, inclinado con `skew` o con muchas sombras encima. Se rechaza uno que sí se lee: números blancos con borde oscuro sobre fondo blanco, porque la medida ignora el borde. Lo primero lo frena quien aprueba la pieza; lo segundo cuesta una ronda más.
 - **Diseños buenos que se devuelven.** Cuestan una ronda. Un dato con su unidad a menos de medio número del precio («$ 22.000 300 g» con 24 px entre los dos), y una palabra que separa pero está pintada con un degradado, con un color de acento claro, semitransparente, escrita en `oklch` o sobre una foto del mismo color.
 - **Límites conocidos de las cifras juntas, sin arreglo por ahora.** Pasan un círculo dibujado en SVG como punto entre dos cifras («10.50»), «10», «:» y «50» en tres cajas, y dos cifras en vertical o giradas 90°. También puede pasar una palabra que no se ve y además se monta sobre una cifra de su mismo color: en la prueba pasó desde unos 45 px de distancia entre las dos cifras, algo muy poco probable por accidente. Los frena quien aprueba la pieza.
+- **Moneda junto a una cifra que no es el precio.** Se devuelve, salvo que el dueño haya escrito esa cifra con esa moneda («ahorra 5.000 pesos»). Límites: pasa si hay otra palabra en medio («50 en pesos») o si el dueño escribió el mismo número como dinero y como otra cosa. Se devuelve de más «20 pesos» si el dueño escribió «$ 20», y «ves» junto a una cifra, que se lee como VES.
 - **Al cambiar lo que se acuerda con el servicio de dibujo.** Si un despliegue cambia ese acuerdo (`packages/render/CONTRACT.md`, `free_still`) con el interruptor encendido, se apaga para ese despliegue y se enciende al terminar. Mientras conviven las dos versiones, los diseños no se pueden revisar y gastan rondas.
 - **Nunca pagar dos veces.** Cada paso guarda su respuesta antes de seguir (`IP/layer_run.py:448`, `IP/style_run.py:856`). Los pasos nuevos usan números propios, fuera de −100 a −102, −110 y los de texto.
 - **Reserva.** Antes de cada llamada se aparta el peor costo y después se ajusta al real, como en la prueba. Al llegar al tope se usa el último dibujo que pasó las revisiones; si no hay, el respaldo.
