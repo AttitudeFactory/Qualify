@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.catalog.service import UnknownProduct
@@ -250,14 +251,22 @@ def test_a_group_with_nothing_standing_is_not_listed() -> None:
 
 def test_a_completed_set_row_says_what_failed() -> None:
     """Request 2026-10-22: a group whose pieces failed must not read «Piezas listas»."""
-    ok = build_set_summary_vm(_set(status=SET_COMPLETED, ready_count=10, failed_count=0))
+    ok = build_set_summary_vm(
+        _set(status=SET_COMPLETED, ready_count=10, failed_count=0), ZoneInfo("UTC")
+    )
     assert (ok.status_label, ok.status_tone) == ("Piezas listas", "ok")
-    mixed = build_set_summary_vm(_set(status=SET_COMPLETED, ready_count=7, failed_count=3))
+    mixed = build_set_summary_vm(
+        _set(status=SET_COMPLETED, ready_count=7, failed_count=3), ZoneInfo("UTC")
+    )
     assert (mixed.status_label, mixed.status_tone) == ("7 piezas listas · 3 fallidas", "warn")
-    none = build_set_summary_vm(_set(status=SET_COMPLETED, ready_count=0, failed_count=3))
+    none = build_set_summary_vm(
+        _set(status=SET_COMPLETED, ready_count=0, failed_count=3), ZoneInfo("UTC")
+    )
     assert (none.status_label, none.status_tone) == ("Todas las piezas fallaron", "error")
     # while it is still generating, the status speaks, not the partial counts
-    running = build_set_summary_vm(_set(status=SET_GENERATING, ready_count=2, failed_count=1))
+    running = build_set_summary_vm(
+        _set(status=SET_GENERATING, ready_count=2, failed_count=1), ZoneInfo("UTC")
+    )
     assert running.status_label == "Generando piezas"
 
 
@@ -348,7 +357,7 @@ def test_the_set_view_counts_and_tells_a_missing_price() -> None:
     assert vm.pending_count == 1 and vm.kept_count == 1 and len(vm.angles) == 2
     assert vm.price_missing and vm.price_note == NO_PRICE_TEXT
     assert vm.status_label == "Ángulos listos" and vm.status_tone == "ok"
-    summary = build_set_summary_vm(record)
+    summary = build_set_summary_vm(record, ZoneInfo("UTC"))
     assert summary.created_label == "21/10 09:30" and summary.count == 10
 
 

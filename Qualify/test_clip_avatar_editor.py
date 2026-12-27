@@ -12,6 +12,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.creative import clip_avatar as server
@@ -715,9 +716,7 @@ def test_the_provider_reads_with_a_service_double(presenter_on: None) -> None:
 def test_a_failed_avatar_shows_its_words_its_buttons_and_until_when(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import qualify_api.planner.composition as planner
-
-    monkeypatch.setattr(planner, "tenant_timezone", lambda tenant_id: "America/Bogota")
+    monkeypatch.setattr(provider, "business_zone", lambda _t: ZoneInfo("America/Bogota"))
     wait = _wait("block_failed", block_state="failed", actions=("retry", "remove"))
     read = provider.clip_waits(
         _TENANT, [str(wait.clip_id), "not-an-id"],
