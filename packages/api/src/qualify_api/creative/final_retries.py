@@ -15,7 +15,12 @@ from sqlalchemy.orm import Session
 
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
-from qualify_api.creative.draft_mode import draft_state
+from qualify_api.creative.draft_mode import (
+    DRAFT_FAILED,
+    draft_expired,
+    draft_state,
+    final_retryable,
+)
 from qualify_api.creative.versions import visible_version
 
 MAX_FINAL_ATTEMPTS = 3
@@ -211,6 +216,79 @@ def retry_outlook(
     return "closed" if action in ("blocked", "exhausted") else "works"
 
 
+def unfixable_videos(
+    session: Session, draft: orm.ContentDraft, *, moment: datetime
+) -> tuple[list[tuple[UUID, Mapping[str, Any]]], bool]:
+    """Of an approved piece (m-25406905): the videos (with their block) whose failed final
+    no retry can make (`retry_outlook`), and whether a tap still has seconds to give back.
+    Reads only."""
+    from qualify_api.creative.final_orders import refundable_stranded, shown_blocks
+
+    closed: list[tuple[UUID, Mapping[str, Any]]] = []
+    settle = False
+    # a part's final is never left behind by a new revision: nothing to look for
+    own = draft.parent_draft_id is None
+    shown = shown_blocks(session, draft.id) if own else {}
+    refundable = refundable_stranded(session, draft) if shown else frozenset()
+    for asset in session.scalars(
+        select(orm.ImageAsset).where(
+            orm.ImageAsset.draft_id == draft.id,
+            visible_version(orm.ImageAsset),
+            orm.ImageAsset.params.has_key("draft"),
+        )
+    ):
+        block = shown.get(asset.id) or dict(draft_state(asset.params) or {})
+        if not final_retryable(block, moment.timestamp(), approved=True):
+            continue
+        if asset.id in shown:
+            settle = settle or asset.id in refundable
+        elif draft_expired(block, moment.timestamp()):
+            # `retry_final` marks it; a final that failed gave its seconds back already (D9)
+            settle = settle or block.get("status") != DRAFT_FAILED
+        elif retry_outlook(session, draft, asset, moment=moment) == "closed":
+            closed.append((asset.id, block))
+    return closed, settle
+
+
+def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) -> bool:
+    """Whether what `draft`'s final belongs to — its own videos, or every part of its
+    Clip — has one that will never be made: then nothing more of it is asked of the vendor
+    (m-25406905). Reads only."""
+    from qualify_api.creative.clip_final import child_final_state
+    from qualify_api.creative.final_orders import shown_blocks
+
+    pieces = [draft]
+    if draft.parent_draft_id is not None:
+        clip = session.get(orm.ContentDraft, draft.parent_draft_id)
+        brief = None if clip is None else session.get(orm.ContentBrief, clip.brief_id)
+        if brief is not None and brief.kind == "clip":
+            pieces = list(
+                session.scalars(
+                    select(orm.ContentDraft).where(
+                        orm.ContentDraft.parent_draft_id == clip.id,
+                        orm.ContentDraft.part_removed_at.is_(None),
+                        orm.ContentDraft.status == "approved",
+                    )
+                )
+            )
+    for piece in pieces:
+        shown = shown_blocks(session, piece.id) if piece.parent_draft_id is None else {}
+        for asset in session.scalars(
+            select(orm.ImageAsset).where(
+                orm.ImageAsset.draft_id == piece.id,
+                visible_version(orm.ImageAsset),
+                orm.ImageAsset.params.has_key("draft"),
+            )
+        ):
+            block = shown.get(asset.id) or draft_state(asset.params)
+            state = child_final_state({"draft": block}, moment.timestamp())
+            if state in ("uncertain", "cancelled", "expired"):
+                return True
+        if unfixable_videos(session, piece, moment=moment)[0]:
+            return True
+    return False
+
+
 def closed_final_text(*, given_back: bool) -> str:
     """What the owner of a video reads when no retry can work (the founder's words); the
     refund is said only when it is on record."""
@@ -255,6 +333,9 @@ def retry_final_asset(
         if block.get("status") != "failed":
             return "inflight"
         plan = _decide(session, draft, asset, moment=moment, automatic=automatic, lock=True)
+        asks = plan.action in ("resume", "new", "initial")
+        if automatic and asks and _set_dead(session, draft, moment=moment):
+            return "blocked"
         if plan.action == "exhausted":
             block.update(error=FINAL_FAILED_TEXT, final_retry_exhausted=True)
             asset.params = {**dict(asset.params or {}), "draft": block}

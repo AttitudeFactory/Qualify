@@ -95,10 +95,15 @@ class Parts:
             tenant_id=TENANT_ID, draft_id=self.clip, variant_id=variant.id, user_id=USER_ID
         )
 
-    def mark(self, part: UUID, **changes: Any) -> None:
+    def mark(self, part: UUID, *, refund: bool = True, **changes: Any) -> None:
         self.world.repo.set_video_draft(
             tenant_id=TENANT_ID, asset_id=self.assets[part], changes=changes
         )
+        if refund and changes.get("status") == "failed":
+            # D9, as the worker: a final that failed gives its seconds back
+            self.world.content._refund_final_part(  # noqa: SLF001
+                TENANT_ID, part, "final_failed", (self.assets[part],)
+            )
 
     def mark_clip(self, **changes: Any) -> None:
         self.world.repo.set_video_draft(
@@ -288,6 +293,9 @@ def test_a_failed_scene_shows_no_part_line(monkeypatch: pytest.MonkeyPatch) -> N
     back._approve(world, made)
     world.repo.set_video_draft(
         tenant_id=TENANT_ID, asset_id=made.scene_asset, changes={"status": "failed"}
+    )
+    world.content._refund_final_part(  # noqa: SLF001
+        TENANT_ID, made.scene_id, "final_failed", (made.scene_asset,)
     )
     video = provider.final_video_state(TENANT_ID, made.clip_id)
     assert video is not None and video.note == cf.CHILD_FINAL_FAILED_TEXT
@@ -1058,3 +1066,16 @@ def test_a_video_no_retry_can_make_shows_why_and_the_way_on(
             TENANT_ID, TENANT_ID, [{"draft": block}], approved=approved
         )
         assert seen is None
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_a_part_that_failed_without_a_refund_on_record_does_not_promise_one(
+    monkeypatch: pytest.MonkeyPatch, expired: bool
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    error = DRAFT_EXPIRED_TEXT if expired else "x"
+    clip.mark(clip.parts[0], refund=False, status="failed", error=error)
+    note = clip.seen().note
+    assert "Te devolvimos" not in note and "segundos." not in note
+    assert note.startswith("Ya no podemos" if expired else "No pudimos preparar")

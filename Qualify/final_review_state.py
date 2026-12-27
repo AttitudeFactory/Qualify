@@ -7,6 +7,8 @@ from uuid import UUID
 
 import reflex as rx
 from qualify_api.creative.final_review import FinalIdentity
+from qualify_api.creative.fsm import InvalidTransition
+from qualify_api.creative.service import DraftExpired
 
 from .auth_state import AuthState
 from .clip_refs_vm import focus_script
@@ -248,6 +250,11 @@ class FinalReviewState(rx.State):
                 async with self:  # the button may be gone: the focus stays in the panel
                     target = PANEL_RETRY_ID if self.panel.can_retry else PANEL_NOTICE_ID
                 return rx.call_script(focus_script(target))
+        except (InvalidTransition, DraftExpired):
+            # m-25406905: the button was stale: the panel as it is now says why
+            if await self._write_if_current(ids, token):
+                await self._read(piece)
+                return rx.call_script(focus_script(PANEL_NOTICE_ID))
         except Exception:
             await self._write_if_current(
                 ids,

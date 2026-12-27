@@ -148,6 +148,11 @@ def dead_final_text(state: ChildFinalState, *, given_back: bool) -> str:
     return f"{_DEAD_FINAL_WORDS[state]}{refund} Crea otra publicación para tener tu video final."
 
 
+def _with_refund(words: str, *, given_back: bool) -> str:
+    """`words` without its «Te devolvimos sus segundos.» unless the refund is on record."""
+    return words if given_back else words.replace(" Te devolvimos sus segundos.", "")
+
+
 def child_kind(brief: ContentBrief | None) -> ChildKind | None:
     """An AI child of a Clip: a character scene, or a «parte con IA» (a `CLIP` with
     `media.part`). An avatar block (or anything else) is not one: None. Pure."""
@@ -341,8 +346,8 @@ def final_view(
 ) -> ClipFinalView | None:
     """`ClipFinalView` from the Clip's video block and each child's draft video params —
     None when the Clip has no final of this path. `closed`: the children whose failed final
-    no retry can make; `given_back`: the children whose finals in doubt, cancelled or
-    closed have their seconds recorded as given back.
+    no retry can make; `given_back`: the children whose finals that will not be made (or
+    failed) have their seconds recorded as given back — only then is it said.
 
     With several cases at once: an expired part comes first (unmarked, its tap is the only
     way its seconds go back), then a final in doubt, then a cancelled one, then a closed
@@ -375,7 +380,8 @@ def final_view(
         # settles it — never «te devolvimos» before it happened
         return ClipFinalView("expired", CHILD_EXPIRED_UNSETTLED_TEXT, expired, can_retry=True)
     if expired:
-        return ClipFinalView("expired", CHILD_EXPIRED_TEXT, expired)
+        words = _with_refund(CHILD_EXPIRED_TEXT, given_back=all(c in given_back for c in expired))
+        return ClipFinalView("expired", words, expired)
     for dead in _DEAD_FINAL_WORDS:
         found = tuple(c for c, seen in states.items() if any(st == dead for _, st in seen))
         if found:
@@ -385,13 +391,19 @@ def final_view(
     if failed:
         # «Te devolvimos sus segundos» only when a final really failed (D9 gave them
         # back); one never ordered, or left half-made, gave nothing back
-        given_back = any(
-            (draft_state(p) or {}).get("status") == DRAFT_FAILED
+        refunded = [
+            c
             for c in failed
-            for p, st in states[c]
-            if st == "failed"
+            if any(
+                st == "failed" and (draft_state(p) or {}).get("status") == DRAFT_FAILED
+                for p, st in states[c]
+            )
+        ]
+        words = (
+            _with_refund(CHILD_FINAL_FAILED_TEXT, given_back=all(c in given_back for c in refunded))
+            if refunded
+            else CHILD_FINAL_STUCK_TEXT
         )
-        words = CHILD_FINAL_FAILED_TEXT if given_back else CHILD_FINAL_STUCK_TEXT
         return ClipFinalView("failed", words, failed, can_retry=True)
     if block.get("status") == CLIP_FINAL_FAILED:
         return ClipFinalView("failed", CLIP_FINAL_FAILED_TEXT, can_retry=True)

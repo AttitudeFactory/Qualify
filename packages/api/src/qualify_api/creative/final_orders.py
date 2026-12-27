@@ -63,6 +63,8 @@ VENDOR_FAILED = "vendor_failed"
 UNDECIDED = "undecided"
 #: Nobody is making it, and approving (or «Reintentar») deals with it.
 _STRANDED = (KEPT, UNSENT, PARKED, VENDOR_FAILED)
+#: Of those, the ones that have seconds to give back (a kept one is paid).
+_REFUNDABLE = (UNSENT, PARKED, VENDOR_FAILED)
 
 
 @dataclass(frozen=True)
@@ -235,7 +237,7 @@ def release_stranded(
     seconds go back and the video is `failed`, which approving (or «Reintentar») then treats
     as any other. `expired_only`: only the last of these. `give_back_only` (m-25406905): the
     piece's final can no longer be completed, so nothing is asked nor finished — the seconds
-    of what was never sent or failed at the vendor go back."""
+    of what was never sent or failed at the vendor go back (a parked job is cancelled)."""
     from qualify_api.creative.final_deadline import deadline_for_preview  # noqa: PLC0415
     from qualify_api.creative.final_retries import (  # noqa: PLC0415
         MAX_FINAL_ATTEMPTS,
@@ -253,18 +255,14 @@ def release_stranded(
             needs_preview = state in (UNSENT, PARKED, QUEUED, VENDOR_FAILED)
             if needs_preview and draft_expired(block, moment.timestamp()):
                 if order.job["status"] == "queued":
-                    session.execute(
-                        text("""
-                        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now
-                        WHERE id = :j
-                    """),
-                        {"j": order.job["id"], "now": moment},
-                    )
+                    _cancel_queued_job(session, order, moment)
                 _give_back(session, asset, block, order, DRAFT_EXPIRED_TEXT, moment)
             elif expired_only:
                 continue
             elif give_back_only:
-                if state in (UNSENT, VENDOR_FAILED):
+                if state == PARKED:
+                    _cancel_queued_job(session, order, moment)
+                if state in _REFUNDABLE:
                     _give_back(session, asset, block, order, FINAL_FAILED_TEXT, moment)
             elif state == KEPT:
                 asset.params = {
@@ -290,6 +288,25 @@ def release_stranded(
                 )
             elif state in (UNSENT, VENDOR_FAILED):
                 _give_back(session, asset, block, order, FINAL_FAILED_TEXT, moment)
+
+
+def _cancel_queued_job(session: Session, order: FinalOrder, now: datetime) -> None:
+    session.execute(
+        text("""
+        UPDATE creative_jobs SET status = 'cancelled', finished_at = :now WHERE id = :j
+    """),
+        {"j": order.job["id"], "now": now},
+    )
+
+
+def refundable_stranded(session: Session, draft: orm.ContentDraft) -> frozenset[UUID]:
+    """The videos whose stranded final still holds seconds that go back: never sent, parked
+    or failed at the vendor — never a kept one, which is paid. Reads only."""
+    return frozenset(
+        asset.id
+        for asset, block, order in _waiting(session, draft)
+        if _state(block, order) in _REFUNDABLE
+    )
 
 
 def _wake(session: Session, order: FinalOrder) -> None:

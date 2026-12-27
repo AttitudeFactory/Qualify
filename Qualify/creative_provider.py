@@ -106,6 +106,7 @@ from qualify_creative.enums import (
     ImageRoute,
     VoiceProfileStatus,
 )
+from qualify_creative.queue_errors import CANCELLED_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -127,6 +128,7 @@ from sqlalchemy.orm import aliased
 from .connections_provider import acting_user_id
 from .creative_vm import (
     VIDEO_DRAFT,
+    VIDEO_EXPIRED,
     VIDEO_FAILED,
     VIDEO_FINAL_SCHEDULED,
     CopyVariantVM,
@@ -2091,6 +2093,26 @@ def closed_final_video(
     return dataclasses.replace(
         video, note=words, tone="warn", can_retry=False, clip_final=True, final_expired=True
     )
+
+
+def dead_final_video(
+    params: Sequence[Mapping[str, object] | None], *, approved: bool
+) -> VideoDraftVM | None:
+    """m-25406905: an approved video in doubt, cancelled or expired, in the words its own
+    page shows, for the panel that reads another state. «Crear otra publicación» for the
+    cancelled and the expired (`final_expired`). None for every other state."""
+    if not approved:
+        return None
+    video = video_draft_vm(
+        *draft_summary(list(params), approved=True),
+        still_rendering=draft_rendering(list(params)),
+        approved=True,
+    )
+    if video.state == VIDEO_EXPIRED:
+        return dataclasses.replace(video, clip_final=True, final_expired=True)
+    if video.state != VIDEO_FAILED or video.can_retry:
+        return None
+    return dataclasses.replace(video, clip_final=True, final_expired=video.note == CANCELLED_TEXT)
 
 
 def clip_final_video(

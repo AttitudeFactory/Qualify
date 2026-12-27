@@ -1653,6 +1653,19 @@ FINAL_READY_TEXT = "Tu video final está listo. Míralo y confírmalo para que s
 FINAL_READY_NOT_READY = "Tu video ya está listo. Revisa lo que falta antes de elegir cuándo sale."
 
 
+def follow_focus_script(element_id: str) -> str:
+    """The focus on `element_id`, asked for before the screen may have redrawn it: each
+    frame for ~2 s (as `ai_block_vm.focus_description_script`) it goes to the element, and
+    again to the one that replaces it, unless the owner moved it somewhere else."""
+    return (
+        "(function () { var tries = 0, last = null; (function go() {"
+        f" var el = document.getElementById('{element_id}');"
+        " if (el && el !== last && (last === null || document.activeElement === document.body))"
+        " { el.focus({preventScroll: true}); last = el; }"
+        " if (++tries < 120) window.requestAnimationFrame(go); })(); })()"
+    )
+
+
 def final_pending_note(video: VideoDraftVM) -> str:
     """Why an approved publication cannot be given a day and time because of its own
     video (m-24820142): its 1080p final is being made, or could not be ordered. Empty

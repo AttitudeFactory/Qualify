@@ -15,8 +15,9 @@ A piece can go this way when Inicio warns of it (`pieces.final_failed_piece`) an
 Discarding charges and gives back nothing, and creates no job.
 
 The locks are the ones the other writers take: the final runs and jobs before the rows
-(`parts.lock_finals`, as «Intentar de nuevo» does), the parts before their Clip, then the
-piece's row, which scheduling locks too (`promote_scheduled_final`).
+(`parts.lock_finals`), then the piece's row, which scheduling locks too
+(`promote_scheduled_final`). The Clip before its parts, the order of «Intentar de nuevo» and
+of approving, so none of them waits for the other (m-25406905).
 """
 
 from __future__ import annotations
@@ -98,7 +99,6 @@ def discard_failed_final(*, tenant_id: UUID, draft_id: UUID, user_id: UUID, reas
     (`FailedFinalNotDiscardable` otherwise, a second tap included)."""
     repo = PostgresContentRepository()
     with tenant_unit_of_work(tenant_id) as session:
-        lock_finals(session, draft_id)
         parts = session.scalars(
             text("""
             SELECT id FROM content_drafts
@@ -106,9 +106,8 @@ def discard_failed_final(*, tenant_id: UUID, draft_id: UUID, user_id: UUID, reas
         """),
             {"d": draft_id},
         ).all()
-        for piece in (*parts, draft_id):
-            if piece != draft_id:
-                lock_finals(session, piece)
+        for piece in (draft_id, *parts):
+            lock_finals(session, piece)
             # NO KEY UPDATE: a run opened for the piece (its foreign key) is not held up
             session.execute(
                 text("SELECT id FROM content_drafts WHERE id = :d FOR NO KEY UPDATE"),

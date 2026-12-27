@@ -6520,21 +6520,25 @@ class ContentService:
         waiting = {child.id: self._waiting_drafts(tenant_id, child.id) for child in children}
         if expired_children(waiting):
             raise DraftExpired()
+        # m-25406905: decided before anything is written — the text is approved, and
+        # nothing of a Clip that can have no final is charged or asked again
+        dead = self._clip_is_dead(tenant_id, children)
         # §13.4.2 (D6/D29): every child's REQUESTED seconds not charged yet, on its own
         # row at the revision its final is ordered at (`_to_charge`), with the Clip's own
         # videos and avatar blocks — ONE call, all or nothing (a refusal rolls back the
         # revisions opened for it)
         charges: list[VideoCharge] = []
-        own = self._to_charge(tenant_id, record)
+        own = None if dead else self._to_charge(tenant_id, record)
         if own is not None:
             charges.append(own)
-        for child in children:
+        for child in () if dead else children:
             item = self._to_charge(tenant_id, child.record)
             if item is not None:
                 charges.append(item)
         # its own charge may have moved the Clip to a new revision
         record = self._require_draft(tenant_id=tenant_id, draft_id=clip_id)
-        charges.extend(self._clip_avatar_charges(tenant_id, record))
+        if not dead:
+            charges.extend(self._clip_avatar_charges(tenant_id, record))
         charged: list[VideoCharge] = []
         if charges and self._creations is not None:
             charged = list(
@@ -6599,7 +6603,7 @@ class ContentService:
                 )
             now = time.time()
             try:
-                for child in children:
+                for child in () if dead else children:
                     assets = waiting[child.id]
                     if not assets:
                         continue  # its final is kept already (or on its way)
@@ -6840,54 +6844,55 @@ class ContentService:
                 continue
             assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
             children[child.id] = tuple(a.params for a in assets)
-            dead = [
+            states = [child_final_state(a.params) for a in assets]
+            # the finals whose refund the screen may speak of
+            gone = [
                 (a.id, draft_state(a.params) or {})
-                for a in assets
-                if child_final_state(a.params) in ("uncertain", "cancelled")
+                for a, state in zip(assets, states, strict=True)
+                if state in ("expired", "uncertain", "cancelled")
+                or (state == "failed" and (draft_state(a.params) or {}).get("status") == "failed")
             ]
-            stuck, settle = self._closed_videos(tenant_id, child.id)
-            if stuck and not settle:
-                closed.add(child.id)
-                dead += stuck
-            if dead and self._finals_given_back(tenant_id, child.id, dead):
+            if "failed" in states:
+                stuck, settle = self._closed_videos(tenant_id, child.id)
+                if stuck and not settle:
+                    closed.add(child.id)
+            if gone and self._finals_given_back(tenant_id, child.id, gone):
                 given_back.add(child.id)
         return final_view(draft_state(video.params), children, given_back=given_back, closed=closed)
 
     def _closed_videos(
         self, tenant_id: UUID, draft_id: UUID
     ) -> tuple[list[tuple[UUID, Mapping[str, Any]]], bool]:
-        """m-25406905, of an approved piece: the videos (with their block) whose failed
-        final no retry can make (`final_retries.retry_outlook`), and whether a tap still
-        has seconds to give back first. Only with the queue: without it «Intentar de
-        nuevo» always orders again. Reads only."""
-        closed: list[tuple[UUID, Mapping[str, Any]]] = []
-        settle = False
+        """m-25406905: `final_retries.unfixable_videos` of an approved piece. Only with the
+        queue: without it «Intentar de nuevo» always orders again. Reads only."""
         if not has_queue(self):
-            return closed, settle
-        from qualify_api.creative.final_retries import retry_outlook  # noqa: PLC0415
+            return [], False
+        from qualify_api.creative.final_retries import unfixable_videos  # noqa: PLC0415
 
-        moment = datetime.now(UTC)
         with tenant_session(tenant_id) as session:
             draft = session.get(orm.ContentDraft, draft_id)
             if draft is None or draft.status != APPROVED:
-                return closed, settle
-            shown = shown_blocks(session, draft_id)
-            for asset in session.scalars(
-                select(orm.ImageAsset).where(
-                    orm.ImageAsset.draft_id == draft_id,
-                    visible_version(orm.ImageAsset),
-                    orm.ImageAsset.params.has_key("draft"),
-                )
-            ):
-                block = shown.get(asset.id) or dict(draft_state(asset.params) or {})
-                if not final_retryable(block, moment.timestamp(), approved=True):
-                    continue
-                if asset.id in shown or draft_expired(block, moment.timestamp()):
-                    # `release_stranded` or `retry_final` deals with it, and may give back
-                    settle = True
-                elif retry_outlook(session, draft, asset, moment=moment) == "closed":
-                    closed.append((asset.id, block))
-        return closed, settle
+                return [], False
+            return unfixable_videos(session, draft, moment=datetime.now(UTC))
+
+    def _clip_is_dead(self, tenant_id: UUID, children: Sequence[Any]) -> bool:
+        """Whether a part of the Clip approved before will never have its final: in doubt,
+        cancelled, expired, or with no retry that can work — the Clip then has none either,
+        and nothing of it is charged or asked again (m-25406905). Reads only."""
+        from qualify_api.creative.clip_final import child_final_state  # noqa: PLC0415
+
+        for child in children:
+            if child.record.status != APPROVED:
+                continue
+            states = {
+                child_final_state(asset.params)
+                for asset in self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+            }
+            if states & {"uncertain", "cancelled", "expired"}:
+                return True
+            if "failed" in states and self._closed_videos(tenant_id, child.id)[0]:
+                return True
+        return False
 
     def closed_final(self, *, tenant_id: UUID, draft_id: UUID) -> str | None:
         """What the owner of an approved video reads when no retry can give it its final
@@ -7049,13 +7054,16 @@ class ContentService:
             )
         elif record.status != GENERATED:
             return None
+        children = self._clip_ai_children(tenant_id, record)
+        if self._clip_is_dead(tenant_id, children):
+            return None  # m-25406905: approving charges nothing
         videos, seconds = self._videos_of(tenant_id, record)
         # m-25112920: the Clip's avatar blocks no approval charged yet, as `approve`
         blocks = self._clip_avatar_charges(tenant_id, record)
         videos += sum(block.videos for block in blocks)
         seconds += sum(block.seconds for block in blocks)
         # m-25129408: and its AI children's requested seconds not charged yet, as `approve`
-        for child in self._clip_ai_children(tenant_id, record):
+        for child in children:
             child_videos, child_seconds = self._videos_of(tenant_id, child.record)
             videos += child_videos
             seconds += child_seconds
