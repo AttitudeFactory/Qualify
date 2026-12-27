@@ -1328,14 +1328,18 @@ def lock_finals(session: Session, draft_id: UUID) -> None:
     )
 
 
-def _unmade_finals(session: Session, draft_id: UUID, *, lock: bool) -> tuple[list[Any], bool]:
-    """The piece's 1080p finals still in the queue, which the vendor was never asked for,
-    and whether an APPROVED piece has another one it was: taken (`claimed`, `submitted`, or
+def _unmade_finals(
+    session: Session, draft_id: UUID, *, lock: bool
+) -> tuple[list[Any], list[Any], bool]:
+    """The piece's 1080p finals still in the queue, which the vendor was never asked for;
+    those that failed and still owe their seconds (`final_failure_due`); and whether an
+    APPROVED piece has another one the vendor was asked for: taken (`claimed`, `submitted`, or
     being finished), or back in the queue after a submission nobody knows the end of
     (`queue_visibility.sent_step_sql`)."""
     from qualify_api.creative.draft_mode import (  # noqa: PLC0415
         DRAFT_FINAL_SCHEDULED,
         DRAFT_RENDERING,
+        final_failure_due,
         final_stale,
     )
     from qualify_api.creative.queue_visibility import sent_step_sql  # noqa: PLC0415
@@ -1361,6 +1365,8 @@ def _unmade_finals(session: Session, draft_id: UUID, *, lock: bool) -> tuple[lis
     """),
         {"d": draft_id, "scheduled": DRAFT_FINAL_SCHEDULED, "rendering": DRAFT_RENDERING},
     ).all()
+    owed = [r for r in rows if final_failure_due(r.block) is not None]
+    rows = [r for r in rows if r not in owed]
     queued = [r for r in rows if r.job_status == "queued" and not r.vendor_task_id and not r.sent]
     taken = any(
         row.job_status in ("queued", "claimed", "submitted")
@@ -1373,11 +1379,11 @@ def _unmade_finals(session: Session, draft_id: UUID, *, lock: bool) -> tuple[lis
         for row in rows
         if row.piece == APPROVED and row not in queued
     )
-    return queued, taken
+    return queued, owed, taken
 
 
 def _paid_at(row: Any) -> int:
-    """The revision whose charge paid a queued final."""
+    """The revision whose charge paid a final not made."""
     paid_at = row.block.get("charge_revision")
     return paid_at if isinstance(paid_at, int) else int(row.revision)
 
@@ -1385,8 +1391,8 @@ def _paid_at(row: Any) -> int:
 def finals_to_give_back(session: Session, draft_id: UUID) -> tuple[tuple[int, UUID], ...]:
     """(revision that paid it, video) of each final another version would withdraw now
     (`withdraw_queued_finals`); none when that change would be refused. Reads only."""
-    queued, taken = _unmade_finals(session, draft_id, lock=False)
-    return () if taken else tuple((_paid_at(row), row.id) for row in queued)
+    queued, owed, taken = _unmade_finals(session, draft_id, lock=False)
+    return () if taken else tuple((_paid_at(row), row.id) for row in (*queued, *owed))
 
 
 def withdraw_queued_finals(
@@ -1402,14 +1408,22 @@ def withdraw_queued_finals(
     Only a final the vendor was never asked for (`_unmade_finals`). One already taken, or
     that may have been asked for, is paid: `PartChangeRefused` with
     `refuse_in_flight` (an APPROVED piece), else left exactly as it is. The videos
-    withdrawn."""
+    withdrawn.
+
+    One that failed and still owes its seconds is settled here when the piece leaves its
+    version (`refuse_in_flight`): its run would no longer be looked at. On a new text or a
+    discard its run still settles it."""
     from qualify_api.creative.creations import refund_final_in_session  # noqa: PLC0415
-    from qualify_api.creative.draft_mode import DRAFT_READY  # noqa: PLC0415
+    from qualify_api.creative.draft_mode import (  # noqa: PLC0415
+        DRAFT_FAILED,
+        DRAFT_READY,
+        final_failure_due,
+    )
     from qualify_api.creative.final_retries import final_phase  # noqa: PLC0415
     from qualify_api.creative.models import ContentDraft  # noqa: PLC0415
     from qualify_api.creative.queue_visibility import is_video_piece  # noqa: PLC0415
 
-    queued, taken = _unmade_finals(session, draft_id, lock=True)
+    queued, owed, taken = _unmade_finals(session, draft_id, lock=True)
     if refuse_in_flight and taken:
         video = is_video_piece(session, session.get(ContentDraft, draft_id))
         raise PartChangeRefused(VIDEO_FINAL_IN_FLIGHT_TEXT if video else POST_FINAL_IN_FLIGHT_TEXT)
@@ -1442,6 +1456,23 @@ def withdraw_queued_finals(
             draft_id=draft_id,
             revision=_paid_at(row),
             reason=reason,
+            asset_ids=(row.id,),
+            now=now,
+        )
+    for row in owed if refuse_in_flight else ():
+        failed = {"status": DRAFT_FAILED, "error": final_failure_due(row.block).get("error")}
+        session.execute(
+            text("""
+            UPDATE image_assets SET params = jsonb_set(params, '{draft}',
+                (params->'draft') || CAST(:changes AS jsonb)) WHERE id = :a
+        """),
+            {"a": row.id, "changes": json.dumps(failed)},
+        )
+        refund_final_in_session(
+            session,
+            draft_id=draft_id,
+            revision=_paid_at(row),
+            reason="final_failed",
             asset_ids=(row.id,),
             now=now,
         )

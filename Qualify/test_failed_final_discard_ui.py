@@ -70,7 +70,7 @@ def test_another_version_says_the_one_you_have_is_kept_unless_its_files_are_gone
     dialog = re.sub(
         r"\\u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), str(creative_pages._reject_dialog())
     )
-    short = "Haremos otra versión del mismo encargo."
+    short = "Haremos otra versión con lo mismo que pediste."
     kept = f"{short} La actual queda guardada para que puedas volver a ella."
     assert dialog.index("media_purged") < dialog.index(f'"{short}"') < dialog.index(kept)
 

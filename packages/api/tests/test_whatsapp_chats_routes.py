@@ -396,6 +396,22 @@ def test_send_outside_the_window_is_409_and_writes_nothing(h: Harness) -> None:
     assert thread_id not in h.repo.states
 
 
+def test_send_from_a_disconnected_number_is_409_and_writes_nothing(h: Harness) -> None:
+    thread_id = h.thread(inbound_ago=timedelta(hours=1))
+    h.repo.inactive_connections.add(h.repo.threads[thread_id].connection_id)
+
+    response = h.http.post(
+        f"/api/whatsapp/threads/{thread_id}/messages",
+        json={"type": "text", "text": "Hola"},
+        headers=AUTH_A,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "account_disconnected"}
+    assert h.outbox.rows == {}
+    assert thread_id not in h.repo.states
+
+
 def test_send_with_no_inbound_ever_is_409_with_null_instant(h: Harness) -> None:
     thread_id = h.thread(inbound_ago=None)
     response = h.http.post(

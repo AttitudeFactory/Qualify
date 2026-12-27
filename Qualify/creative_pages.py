@@ -1659,10 +1659,14 @@ def _generation_failed_panel() -> rx.Component:
         rx.cond(
             failure,
             rx.vstack(
-                rx.text(failure.label, size="2"),
-                rx.cond(
-                    CreativeState.draft.failure_detail != "",
-                    rx.text(CreativeState.draft.failure_detail, size="2", color=T.TEXT_MUTED),
+                # one message, not two: the precise reason when there is one
+                rx.text(
+                    rx.cond(
+                        CreativeState.draft.failure_detail != "",
+                        CreativeState.draft.failure_detail,
+                        failure.label,
+                    ),
+                    size="2",
                 ),
                 rx.cond(
                     CreativeState.draft.can_finish_gallery,
@@ -1682,7 +1686,10 @@ def _generation_failed_panel() -> rx.Component:
                             ),
                             href=failure.action_route,
                         ),
-                        rx.text(failure.action_label, size="2", weight="medium"),
+                        rx.cond(
+                            failure.action_label != "",
+                            rx.text(failure.action_label, size="2", weight="medium"),
+                        ),
                     ),
                 ),
                 spacing="3",
@@ -3116,9 +3123,9 @@ def _reject_dialog() -> rx.Component:
                     rx.cond(
                         # its files left with the retention: there is nothing to go back to
                         CreativeState.draft.media_purged,
-                        "Haremos otra versión del mismo encargo.",
-                        "Haremos otra versión del mismo encargo. La actual queda guardada para "
-                        "que puedas volver a ella.",
+                        "Haremos otra versión con lo mismo que pediste.",
+                        "Haremos otra versión con lo mismo que pediste. La actual queda guardada "
+                        "para que puedas volver a ella.",
                     ),
                     "La publicación se descarta y no se genera nada nuevo. No se podrá "
                     "aprobar ni publicar.",
@@ -3382,8 +3389,8 @@ def _decision_bar_or_nothing() -> rx.Component:
                     tone="amber",
                     icon="refresh-cw",
                     title=ANOTHER_VERSION_TITLE,
-                    text="Crea otra versi\u00f3n del mismo encargo. La actual queda guardada "
-                    "para que puedas volver a ella.",
+                    text="Crea otra versi\u00f3n con lo mismo que pediste. La actual queda "
+                    "guardada para que puedas volver a ella.",
                     button=rx.button(
                         rx.icon("refresh-cw", size=15),
                         REGENERATE_LABEL,

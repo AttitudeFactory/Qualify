@@ -358,7 +358,10 @@ def test_without_a_byteplus_key_the_ad_fails_without_naming_the_vendor() -> None
         _producer(_store(), seedream=FakeSeedream(), credentials=NoArkKey()), brief, uuid4()
     )
     assert outcome.failure == FailureReason.PROVIDER_ERROR.value
-    assert outcome.detail == "La generación no está disponible ahora mismo. Avisa al equipo."
+    assert outcome.detail == (
+        "Por ahora no podemos crear esto por un problema de nuestro lado. "
+        "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo."
+    )
     assert outcome.media == () and outcome.usage == ()
 
 
@@ -552,15 +555,15 @@ def test_a_seedance_brief_needs_no_voice_but_a_described_presenter() -> None:
 @pytest.mark.parametrize(
     ("raw", "expected"),
     [
-        ("ArkAPIError: HTTP 404 ModelNotOpen: x", "no está activado todavía"),
+        ("ArkAPIError: HTTP 404 ModelNotOpen: x", "videos o audios de ejemplo"),
         ("HTTP 400 InputImageSensitiveContentDetected.PrivacyInformation", "personas reales"),
         ("HTTP 400 OutputVideoSensitiveContentDetected", "filtro de contenido"),
-        ("HTTP 403 AccountOverdueError", "no está disponible ahora mismo"),
-        ("MissingPlatformKey: QUALIFY_BYTEPLUS_ARK_API_KEY", "no está disponible ahora mismo"),
+        ("HTTP 403 AccountOverdueError", "problema de nuestro lado"),
+        ("MissingPlatformKey: QUALIFY_BYTEPLUS_ARK_API_KEY", "problema de nuestro lado"),
         # m-24852154: a timeout is no failure any more (the task is resumed by id)
-        ("ArkTaskTimeout: task cgt-1 still running", "No se pudo generar la pieza."),
-        ("HTTP 429 RateLimitExceeded", "muchas generaciones en curso"),
-        ("something else", "No se pudo generar la pieza. Inténtalo de nuevo."),
+        ("ArkTaskTimeout: task cgt-1 still running", "No pudimos crear tu publicación."),
+        ("HTTP 429 RateLimitExceeded", "muchas publicaciones a la vez"),
+        ("something else", "No pudimos crear tu publicación. Inténtalo de nuevo."),
     ],
 )
 def test_modelarks_failures_read_in_the_operators_words(raw: str, expected: str) -> None:
