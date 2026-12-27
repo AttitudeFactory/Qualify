@@ -223,6 +223,7 @@ from qualify_api.creative.part_extend import (
     EXTEND_SOURCE_MIN_S,
     EXTEND_SOURCE_MIN_SLACK_S,
     PreviousLookup,
+    PreviousPart,
     extend_available,
     extend_output,
     extend_visible_cut_on,
@@ -1593,7 +1594,7 @@ def _cut_extend_tail(
 
 
 def _visible_previous_cut(
-    draft_id: UUID, data: bytes, params: Mapping[str, Any] | None, file_s: float
+    draft_id: UUID, data: bytes, source: PreviousPart, file_s: float
 ) -> tuple[bytes, list[float], float] | None:
     """m-25399878: the previous part's file cut to what the video shows — its bytes, the
     `[start_s, end_s]` cut and how long it came out — or None to send it whole: not trimmed,
@@ -1601,14 +1602,14 @@ def _visible_previous_cut(
     import tempfile  # noqa: PLC0415
 
     try:
-        wanted = visible_cut(params, file_s)
+        wanted = visible_cut(source.params, file_s, source.visible)
         if wanted is None:
             return None
         with tempfile.TemporaryDirectory(prefix="qualify-extend-cut-") as folder:
-            source = Path(folder) / "previous.mp4"
-            source.write_bytes(data)
+            file = Path(folder) / "previous.mp4"
+            file.write_bytes(data)
             out = Path(folder) / "tail.mp4"
-            window = _cut_extend_tail(source, *wanted, out, EXTEND_SOURCE_MAX_S)
+            window = _cut_extend_tail(file, *wanted, out, EXTEND_SOURCE_MAX_S)
             if window.duration_sec < EXTEND_SOURCE_MIN_S - EXTEND_SOURCE_MIN_SLACK_S:
                 raise ValueError(f"the cut came out {window.duration_sec} s long")
             return out.read_bytes(), [window.start_s, window.end_s], window.duration_sec
@@ -7300,7 +7301,7 @@ class MediaProducer:
             )
         name = f"extend-source-{source.asset_id or source.draft_id}"
         cutting = extend_visible_cut_on()
-        cut = _visible_previous_cut(draft_id, data, source.params, seconds) if cutting else None
+        cut = _visible_previous_cut(draft_id, data, source, seconds) if cutting else None
         sent, window = data, [0.0, round(seconds, 3)]
         if cut is not None:
             name, sent, window, seconds = f"{name}-cut", cut[0], cut[1], cut[2]

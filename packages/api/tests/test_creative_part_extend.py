@@ -478,7 +478,8 @@ def _trimmed(tmp_path: Path, seconds: float, **trim: float):
     return setup
 
 
-def _grey_24(path: Path, frames: int) -> None:
+def _grey_24(path: Path, frames: int, *, flat: int = 0) -> None:
+    """`frames` at 24 fps, each a different grey — the first `flat` of them one grey."""
     av = pytest.importorskip("av")
     np = pytest.importorskip("numpy")
     with av.open(str(path), "w", format="mp4") as sink:
@@ -487,7 +488,8 @@ def _grey_24(path: Path, frames: int) -> None:
         stream.options = {"crf": "0"}
         for i in range(frames):
             frame = av.VideoFrame.from_ndarray(
-                np.full((112, 64, 3), 20 + 2 * i, dtype=np.uint8), format="rgb24"
+                np.full((112, 64, 3), 20 if i < flat else 40 + 2 * (i - flat), dtype=np.uint8),
+                format="rgb24",
             )
             for packet in stream.encode(frame):
                 sink.mux(packet)
@@ -531,6 +533,9 @@ def test_the_visible_cut_is_off_unless_switched_on(
         ({"seconds": 5, "generation_seconds": 5}, 5.04, None),  # the file's own overrun
         ({"seconds": 4, "trim_start_s": 2.0, "trim_end_s": 4.0}, 4.04, None),  # start only
         ({"seconds": 1}, 2.0, None),  # the 2 s minimum is the whole file
+        # a file running over what was asked is not a trim
+        ({"seconds": 5, "generation_seconds": 5, "made_seconds": 5.15}, 5.15, None),
+        ({"seconds": 4, "trim_start_s": 0.0, "trim_end_s": 3.5}, 4.04, (0.5, 3.5)),
     ],
 )
 def test_the_window_sent_ends_at_the_last_visible_instant(
@@ -648,3 +653,83 @@ def test_a_retry_sends_the_same_request(
     first, second = seedance.requests
     assert first.params["reference_video_seconds"] == second.params["reference_video_seconds"]
     assert links.calls[0][0] == links.calls[1][0] and len(previous.calls) == 1
+
+
+def _whole(seconds: float, **trim: float) -> dict[str, Any]:
+    """An `extend` part whose file is the 2 s input followed by its new stretch."""
+    return {
+        "part": {
+            "mode": "extend",
+            "seconds": seconds,
+            "generation_seconds": 4,
+            "extend": {"output": "whole", "input_seconds": 2.0},
+            **trim,
+        }
+    }
+
+
+@pytest.mark.parametrize(
+    ("params", "file_s", "window"),
+    [
+        # 0-1 of the new stretch: never before 2 s, where the older part ends
+        (_whole(4, trim_start_s=0.0, trim_end_s=1.0), 4.0, (2.0, 4.0)),
+        (_whole(1), 6.0, (2.0, 4.0)),
+        (_whole(2.5), 6.0, (2.5, 4.5)),
+        (_whole(3), 6.0, (2.0, 5.0)),
+        (_whole(1), 3.5, None),  # 2 s of the new stretch do not fit: whole, as before
+        (_whole(4), 6.0, None),  # not trimmed: whole (older part included, as before)
+    ],
+)
+def test_the_window_never_reaches_an_older_part(
+    params: dict[str, Any], file_s: float, window: tuple[float, float] | None
+) -> None:
+    assert visible_cut(params, file_s) == window
+
+
+def test_what_a_clip_plays_wins_over_the_parts_params() -> None:
+    params = {"part": {"mode": "reference", "seconds": 5, "generation_seconds": 5}}
+    assert visible_cut(params, 5.04, (0.0, 3.0)) == (0.0, 3.0)
+    assert visible_cut(params, 5.04, (0.0, 5.0)) is None
+    assert visible_cut({"part": {**params["part"], "seconds": 2}}, 5.04, "whole") is None
+
+
+@pytest.mark.parametrize(("visible", "frames"), [((0.0, 3.0), 3 * 24), ("whole", 4 * 24)])
+def test_the_producer_sends_what_the_clip_plays(
+    cut_on: None, tmp_path: Path, visible: Any, frames: int
+) -> None:
+    producer, store, _seedance, previous, links = _trimmed(tmp_path, 4)
+    lookup = previous.lookup
+    previous.lookup = replace(lookup, source=replace(lookup.source, visible=visible))
+    outcome = _produce(producer, _extend_brief(), uuid4())
+    assert outcome.failure is None, outcome.detail
+    assert len(_means(_sent(store, links)[1])) == frames
+
+
+def test_a_chain_of_three_with_a_whole_output_never_sends_the_first_part(
+    cut_on: None, tmp_path: Path
+) -> None:
+    """Part 2 continues a trimmed part 1 (2 s sent) and comes back `whole` (2 + 4 s), up to
+    its vista previa; part 3 continues part 2, which shows 1 s of its new stretch."""
+    vendor = tmp_path / "vendor.mp4"
+    _grey_24(vendor, 6 * 24, flat=2 * 24)  # the input first, then the new stretch
+    producer, _store, seedance, _previous, _links = _trimmed(tmp_path, 2)
+    producer._download = lambda url: vendor.read_bytes()
+    second = _produce(producer, _extend_brief(seconds=1), uuid4())
+
+    assert second.failure is None, second.detail
+    assert seedance.requests[0].params["reference_video_seconds"] == 2.0
+    params = second.media[0].params
+    extend = params["part"]["extend"]
+    assert extend["output"] == WHOLE and extend["input_seconds"] == 2.0
+    assert part_span(params) == (2.0, 3.0)
+
+    lookup = _ready()
+    lookup = replace(lookup, source=replace(lookup.source, params=params))
+    producer, store, seedance, _previous, links = _setup(lookup)
+    store.files[RAW] = vendor.read_bytes()
+    third = _produce(producer, _extend_brief(), uuid4())
+
+    assert third.failure is None, third.detail
+    _key, data = _sent(store, links)
+    assert _frame_of(data, store.files[RAW], 0) == 48  # nothing of the input
+    assert _frame_of(data, store.files[RAW], -1) == 95
