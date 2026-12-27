@@ -714,6 +714,18 @@ def test_open_from_inbox_switches_account_then_opens() -> None:
     assert ConversationsState.open_from_inbox.fn(conv, str(uuid4()), thread) is None  # type: ignore[attr-defined]
 
 
+def test_a_refused_account_still_cancels_the_tap_before_it() -> None:
+    from .test_conversations_provider import OTHER_CONNECTION, _account
+
+    conv = ConversationsState()
+    conv.accounts = [_account(OTHER_CONNECTION, label="@otra")]
+    conv.accounts_loaded = True
+    ConversationsState.open_from_inbox.fn(conv, str(OTHER_CONNECTION), str(uuid4()), True)  # type: ignore[attr-defined]
+    assert conv._pending_open and conv._replace_url
+    assert ConversationsState.open_from_inbox.fn(conv, str(uuid4()), str(uuid4())) is None  # type: ignore[attr-defined]
+    assert conv._pending_open == conv._pending_connection == "" and not conv._replace_url
+
+
 def _inbox_at(wa: Any, query: str) -> None:
     from reflex.istate.data import ReflexURL, RouterData
 

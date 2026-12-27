@@ -1125,6 +1125,9 @@ class ConversationsState(rx.State):
             if not self.accounts_loaded:  # first visit: `load_accounts` finishes the tap
                 self._acted, self._replace_url = True, replace is True
                 self._pending_connection, self._pending_open = connection_id, thread_id
+            else:  # an earlier tap must not open after this one
+                self._pending_connection = self._pending_open = ""
+                self._replace_url = False
             return None
         self._pending_connection = ""
         self._acted = True

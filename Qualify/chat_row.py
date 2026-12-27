@@ -21,10 +21,9 @@ extra state handler — and Space does not scroll the page.
 
 from __future__ import annotations
 
-from typing import Any
-
 import reflex as rx
 from reflex.vars.base import Var
+from reflex.vars.function import FunctionVar
 
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, ChatRowVM
 from .ui import media_thumb, signal_pill, tag
@@ -166,7 +165,7 @@ def chat_row(
     row: ChatRowVM,
     *,
     is_open: rx.Var[bool],
-    on_open: Any,
+    on_open: rx.event.EventSpec | list[FunctionVar | rx.event.EventSpec],
     is_opening: rx.Var[bool] | bool = False,
 ) -> rx.Component:
     """One chat in a list. `is_open` marks the chat on screen, `is_opening` the one just
