@@ -679,6 +679,10 @@ textarea.q-reply-field::placeholder,
 .q-reply-send {
   flex-shrink: 0;
 }
+/* m-25418729: «Para {name}», drawn only on a phone while writing (below). */
+.q-reply-to {
+  display: none;
+}
 
 /* m-25029798: the header's «✕» exists only on a desk (below, the back row does it). */
 .q-chat-head .q-chat-close {
@@ -888,6 +892,20 @@ textarea.q-reply-field::placeholder,
     flex: 1 1 0;
     min-height: 8rem;
     max-height: none;
+  }
+  /* m-25418729: with the keyboard open the chat head is off screen: the box says who the
+     reply goes to, first of all. The messages give up the line and its gap, so nothing
+     below it in the box moves on focus or blur (a button that moves on blur loses the
+     tap). */
+  .q-reply-box:has(:is(textarea, input:not([type="file"])):focus) .q-reply-to {
+    display: block;
+    flex-shrink: 0;
+    line-height: 1.25rem;
+  }
+  .q-wa-chats--open
+    .q-chat-talk:has(.q-reply-box :is(textarea, input:not([type="file"])):focus)
+    > .q-chat-scroll.q-wa-scroll--messages {
+    min-height: calc(8rem - 1.25rem - var(--space-2));
   }
   .q-reply-tools {
     flex-wrap: nowrap;

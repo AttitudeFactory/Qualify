@@ -2356,6 +2356,7 @@ def _live_composer() -> rx.Component:
             else []
         ),
         plus=plus_menu(box, S.open_pick, disabled=~S.can_compose | S.sending),
+        to=S.open_thread.title,
         field=reply_field(
             S.draft_text,
             S.set_draft_text,
