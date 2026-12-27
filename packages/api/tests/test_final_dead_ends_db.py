@@ -1054,3 +1054,21 @@ def test_retrying_an_expired_video_never_gives_back_the_paid_one_beside_it(
         d=draft,
     )
     assert first not in [row[0] for row in refunded]
+
+
+def test_the_page_of_a_final_cancelled_in_the_queue_can_start_another(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from Qualify import creative_provider
+
+    from qualify_api.creative.queue_visibility import cancel_queued
+
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    assert cancel_queued(tenant_id=world["tenant"], draft_id=draft, user_id=world["user"])
+    monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "queue")
+    monkeypatch.setattr(creative_provider, "production_content_service", lambda: world["content"])
+    detail = creative_provider.draft_detail(world["tenant"], draft)
+    assert detail is not None and detail.status == "approved"
+    assert detail.queue.cancelled and not detail.queue.kept_previous
+    assert detail.video_draft.final_expired and not detail.video_draft.can_retry

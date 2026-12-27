@@ -1547,8 +1547,8 @@ class VideoDraftVM:
     clip_final: bool = False
     #: «No salió: parte con IA 2.» under that failure ("" = nothing to name).
     failed_parts: str = ""
-    #: That Clip's final can no longer be made (expired, in doubt or cancelled): nothing to
-    #: wait for any more.
+    #: That Clip's final can no longer be made (expired, in doubt or cancelled), or an
+    #: approved video's was cancelled: nothing to wait for any more.
     final_expired: bool = False
 
     @property
@@ -1833,7 +1833,10 @@ def video_draft_vm(
             rendering=still_rendering,
         )
     if state == VIDEO_FAILED and error == CANCELLED_TEXT:
-        return VideoDraftVM(state, "Cancelado", "gray", CANCELLED_TEXT, can_retry=False)
+        # m-25406905: approved, nothing to retry: the page offers another publication
+        return VideoDraftVM(
+            state, "Cancelado", "gray", CANCELLED_TEXT, can_retry=False, final_expired=approved
+        )
     if state == VIDEO_FAILED and uncertain_error(error):
         return VideoDraftVM(
             state,
