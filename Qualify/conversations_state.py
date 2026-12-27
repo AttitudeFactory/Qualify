@@ -231,6 +231,14 @@ _TEMPLATE_CREATED = "Plantilla creada."
 _TEMPLATE_SAVED = "Cambios guardados."
 _TEMPLATE_DELETED = "Plantilla borrada."
 _TOAST_MS = 4000
+#: m-25418728: on a phone «Usar esta respuesta» leaves «Enviar» in view once the sheet has
+#: folded and the text is painted; the field is not focused (no keyboard).
+_SHOW_SEND_ON_PHONE = (
+    "setTimeout(() => { if (!window.matchMedia('(max-width: 767px)').matches) return;"
+    " const send = document.querySelector('.q-chat-thread .q-reply-send');"
+    " if (!send) return; send.style.scrollMarginBottom = '2rem';"
+    " send.scrollIntoView({behavior: 'instant', block: 'nearest'}); }, 250)"
+)
 #: m-25026457: what the header's one status button may ask for.
 CHAT_STATUS_ACTIONS = frozenset({"close", "reopen"})
 
@@ -1785,16 +1793,17 @@ class ConversationsState(rx.State):
         yield rx.toast.success(_SUGGEST_READY, duration=_TOAST_MS)
 
     @rx.event
-    def use_suggestion(self) -> None:
+    def use_suggestion(self) -> rx.event.EventSpec | None:
         """«Usar esta respuesta» (m-25249767): the offer goes into the box, replacing what
         was there — what «Sugerir respuesta» did before the panel. Never sends."""
         if not self.offer.draft_id or not self.can_compose or self.busy:
-            return
+            return None
         self.suggestion = self.offer
         self.draft_text = self.offer.text
         self.applied_unresolved = []
         self.applied_blanks = []
         self.applied_buttons = []  # the template's buttons left with its text
+        return rx.call_script(_SHOW_SEND_ON_PHONE)
 
     @rx.event(background=True)
     async def discard_suggestion(self) -> None:
