@@ -161,7 +161,7 @@ def final_review_panel() -> rx.Component:
                 disabled=S.busy,
                 size="3",
                 width="100%",
-                min_height="44px",
+                min_height=T.TAP,
                 margin="0",
                 margin_top="8px",  # 16 px with the column's own 8
                 **T.tone_scheme("error"),

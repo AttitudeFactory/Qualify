@@ -57,7 +57,7 @@ def discard_dialog(
                 gap="0.75rem",
                 margin_top="1.25rem",
             ),
-            max_width="28rem",
+            max_width=T.DIALOG_MAX,
             **content_props,
         ),
         open=open_,
