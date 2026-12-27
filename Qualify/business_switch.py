@@ -41,10 +41,12 @@ SWITCH_ROUTE = "/cambiar"
 PASS_PARAM = "pase"
 PASS_TTL_SECONDS = 60
 _KEY_PREFIX = "business_switch"
-#: Reflex 0.10's client keeps the state token under this `sessionStorage` key
-#: (`reflex_base/.templates/web/utils/state.js`, `TOKEN_KEY`). Deleting it before a full
-#: navigation is what makes the next page open a NEW state.
+#: Where Reflex's client keeps the state token in `sessionStorage`
+#: (`reflex_base/.templates/web/utils/state.js`): under `reflex:<backend url>:token`, and it
+#: still reads this older key. Deleting both before a full navigation is what makes the next
+#: page open a NEW state.
 REFLEX_TOKEN_KEY = "token"
+REFLEX_TOKEN_KEY_PATTERN = "/^reflex:.*:token$/"
 
 
 class _Redis(Protocol):
@@ -133,13 +135,21 @@ def redeem_switch_pass(pass_value: str) -> SwitchPass | None:
     return _store().redeem(pass_value)
 
 
+def _forget_token(storage: str) -> str:
+    """JavaScript that deletes the Reflex token kept in `storage`."""
+    return (
+        f"{storage}.removeItem({json.dumps(REFLEX_TOKEN_KEY)});"
+        f"Object.keys({storage}).filter(key => {REFLEX_TOKEN_KEY_PATTERN}.test(key))"
+        f".forEach(key => {storage}.removeItem(key));"
+    )
+
+
 def switch_script(pass_value: str) -> str:
     """The browser half of step 2: forget this tab's Reflex token, then a full
     navigation (`replace`: «atrás» does not return to the abandoned state's page) to
     `/cambiar` with the pass in the fragment. Values are JSON-encoded, never pasted."""
     target = json.dumps(f"{SWITCH_ROUTE}#{PASS_PARAM}={pass_value}")
-    key = json.dumps(REFLEX_TOKEN_KEY)
-    return f"window.sessionStorage.removeItem({key}); window.location.replace({target});"
+    return f"{_forget_token('window.sessionStorage')} window.location.replace({target});"
 
 
 def pass_from_fragment(fragment: str) -> str:
@@ -152,13 +162,12 @@ def pass_from_fragment(fragment: str) -> str:
 
 def open_connections_tab_script() -> str:
     """Open during the click; clear only the child's copied Reflex token."""
-    key = json.dumps(REFLEX_TOKEN_KEY)
     return (
         "(() => { const tabs = window.__qualifyConnectionsTabs ||= {};"
         "if (Object.values(tabs).some(tab => !tab.closed)) return '';"
         "const tab = window.open('about:blank', '_blank');"
         "if (!tab) return '';"
-        f"tab.sessionStorage.removeItem({key});"
+        f"{_forget_token('tab.sessionStorage')}"
         "tab.opener = null; const id = crypto.randomUUID(); tabs[id] = tab; return id; })()"
     )
 

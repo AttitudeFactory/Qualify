@@ -4,7 +4,7 @@ Production runs one Reflex worker with the disk state manager: every tab's state
 login included, which lives only in backend state (`Qualify/auth_state.py`) — is pickled
 under `.states/`, on the named volume `reflex_states`. But `reflex run` deletes every file
 in that directory before it starts the server (`reflex.reflex._run` calls
-`reflex.istate.manager.reset_disk_state_manager()`, Reflex 0.10.0), so each deploy, OOM
+`reflex.istate.manager.reset_disk_state_manager()`, Reflex 0.12.1), so each deploy, OOM
 kill or restart logged out everyone with the app open, volume and keepalive
 (`Qualify/state_keepalive.py`) notwithstanding.
 
