@@ -2260,7 +2260,7 @@ def _pick_footer() -> rx.Component:
             S.pick_window_closed,
             rx.vstack(
                 rx.cond(
-                    S.pick_send_error != S.account_blocked_notice,
+                    (S.pick_send_error != "") & (S.pick_send_error != S.account_blocked_notice),
                     callout(S.pick_send_error, "warn"),
                 ),
                 # m-25418735: disconnected, the approved message is no way out either.
