@@ -54,6 +54,8 @@ class FinalPanelVM:
     can_another: bool = False
     #: m-25406906: the server says this piece can be thrown out for its failed final.
     can_discard: bool = False
+    #: Among the failed videos, the way to the next one is offered before any action.
+    always_next: bool = False
     another_note: str = ""
     confirm_label: str = "Confirmar video"
     confirmed_note: str = ""
@@ -68,6 +70,10 @@ class FinalPanelVM:
     clip_note: str = ""
     #: An expired Clip, given back: «Crear otra publicación» goes under its words.
     create_another: bool = False
+
+
+def next_label(count: int) -> str:
+    return f"Revisar el siguiente ({count} más)" if count else "Ver Tu semana"
 
 
 def final_state(

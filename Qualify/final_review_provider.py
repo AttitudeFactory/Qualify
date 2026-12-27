@@ -27,12 +27,15 @@ from .creative_vm import (
     previews_short_text,
     renewal_day_label,
 )
+from .discard_dialog import DISCARD_DONE
 from .final_review_vm import (
+    PANEL_DISCARDED,
     FinalPanelVM,
     FinalVideoVM,
     another_version_use,
     confirmation_note,
     final_state,
+    next_label,
     other_version_pending,
 )
 from .planner_vm import time_label_12h
@@ -89,7 +92,7 @@ def load_final_panel(
         member = session.scalar(select(TenantMember).where(TenantMember.user_id == user_id))
         approver = member is not None and member.role in {"owner", "admin"}
         state = draft_summary(params, approved=status == "approved")[0]
-        if status in {"drafting", "generated", "rejected"}:
+        if status in {"drafting", "generated"}:
             state = "other_version"
         elif state == "final" and any(
             not final_confirmed(asset.params, object_key=asset.object_key, revision=piece.revision)
@@ -98,6 +101,17 @@ def load_final_panel(
         ):
             state = "final_ready"
         nightly = any((draft_state(param) or {}).get("final_nightly") for param in params)
+    if status == "rejected":
+        others = _others(tenant_id, piece_id, failed_only=failed_only)
+        return FinalPanelVM(
+            title=title,
+            state=PANEL_DISCARDED,
+            note=DISCARD_DONE,
+            date_note="",
+            next_count=len(others),
+            next_label=next_label(len(others)),
+            always_next=failed_only and bool(others),
+        ), ()
     zone = ZoneInfo(tenant_timezone(tenant_id))
     local = at.astimezone(zone)
     earliest = dates[0].astimezone(zone) if dates else None
@@ -206,7 +220,8 @@ def load_final_panel(
         reschedule_href=review_href(str(piece_id)),
         event_id=event_id,
         next_count=len(remaining),
-        next_label=f"Revisar el siguiente ({len(remaining)} más)" if remaining else "Ver Tu semana",
+        next_label=next_label(len(remaining)),
+        always_next=failed_only and bool(remaining),
         other_version_pending=pending if state == "other_version" else "",
     ), manifest
 

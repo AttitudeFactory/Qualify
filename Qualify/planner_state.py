@@ -2686,7 +2686,8 @@ class PlannerState(rx.State):
         async with self:
             address = self._planner_address(ficha=wanted)
         yield rx.call_script(push_url_script(address))
-        await self._load_detail(wanted, "")
+        if review := await self._load_detail(wanted, ""):
+            yield review
 
     @rx.event(background=True)
     async def open_detail_asking(self, event_id: str, confirm: str):
@@ -2698,9 +2699,10 @@ class PlannerState(rx.State):
         async with self:
             address = self._planner_address(ficha=wanted)
         yield rx.call_script(push_url_script(address))
-        await self._load_detail(wanted, confirm)
+        if review := await self._load_detail(wanted, confirm):
+            yield review
 
-    async def _load_detail(self, event_id: str, confirm: str) -> None:
+    async def _load_detail(self, event_id: str, confirm: str) -> rx.event.EventSpec | None:
         async with self:
             self.detail_open = True
             self.detail_loading = True
@@ -2732,8 +2734,9 @@ class PlannerState(rx.State):
         if detail.final_review and not confirm:
             from .final_review_state import FinalReviewState
 
-            review = await self.get_state(FinalReviewState)
-            await review._read(UUID(detail.post_id))
+            # its own event, never `_read`: opening a piece leaves the failed-only walk
+            return FinalReviewState.open_piece(detail.post_id)
+        return None
 
     @rx.event
     def set_detail_open(self, value: bool) -> list[rx.event.EventSpec] | None:

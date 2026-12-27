@@ -49,6 +49,10 @@ class FinalReviewState(rx.State):
     #: The piece the «Descartar» dialog names ("" = closed), and its title.
     discard_id: str = ""
     discard_title: str = ""
+    #: The running action is the discard: the spinner is on its button.
+    discarding: bool = False
+    #: The last piece read: where the walk among the failed videos goes on from.
+    _at: str = ""
     #: Opened from Inicio's failed-final notice: the next one is another failed one.
     _only_failed: bool = False
     _manifest: tuple[FinalIdentity, ...] = ()
@@ -71,13 +75,21 @@ class FinalReviewState(rx.State):
                 setattr(self, name, value)
         return True
 
-    async def _read(self, piece_id: UUID, *, clear_success: bool = True) -> None:
+    async def _read(
+        self, piece_id: UUID, *, clear_success: bool = True, from_refresh: bool = False
+    ) -> None:
         ids = await self._identity()
         if ids is None:
             async with self:
                 self.error = "Vuelve a iniciar sesión para revisar el video."
             return
         async with self:
+            # asked again where the token is taken: an action may have begun since the tick
+            if from_refresh and (
+                self.busy or not self.open or self.panel.piece_id != str(piece_id)
+            ):
+                return
+            self._at = str(piece_id)
             self.open = True
             self.loading = True
             self.error = ""
@@ -161,7 +173,7 @@ class FinalReviewState(rx.State):
                 and self.panel.state not in {"final", "final_ready"}
             )
         if refresh and piece is not None:
-            await self._read(piece, clear_success=False)
+            await self._read(piece, clear_success=False, from_refresh=True)
 
     @rx.event
     def remember_history(self):
@@ -292,20 +304,26 @@ class FinalReviewState(rx.State):
         return None
 
     @rx.event(background=True)
-    async def next_review(self) -> None:
+    async def next_review(self) -> rx.event.EventSpec | None:
         ids = await self._identity()
         if ids is None:
-            return
+            return None
         async with self:
-            read_candidates = failed_candidate_ids if self._only_failed else candidate_ids
+            if self.busy:
+                return None
+            only_failed = self._only_failed
+        read_candidates = failed_candidate_ids if only_failed else candidate_ids
         values = await asyncio.to_thread(read_candidates, ids[0])
         async with self:
-            others = [value for value in values if value != self.panel.piece_id]
+            current = self._at if only_failed else self.panel.piece_id
+        others = [value for value in values if value != current]
+        if only_failed:  # the list goes by id: on from this one, then around
+            others = [value for value in others if value > current] or others
         if others:
             await self._read(UUID(others[0]))
-        else:
-            async with self:
-                self.close()
+            return None
+        async with self:
+            return self.close()  # its script leaves the address clean
 
     @rx.event
     def ask_discard(self):
@@ -327,7 +345,7 @@ class FinalReviewState(rx.State):
             self.discard_id = ""
             if ids is None or piece is None or self.busy or self.panel.piece_id != piece_id:
                 return
-            self.busy = True
+            self.busy = self.discarding = True
             # a read already in flight (the 30 s refresh) must not overwrite the outcome
             self._load_token = token = fresh_mark()
             self.loading = False
@@ -350,6 +368,7 @@ class FinalReviewState(rx.State):
             if await self._write_if_current(ids, token):
                 await self._read(piece)
                 async with self:
+                    # a piece already discarded says so itself
                     if self.open and self.panel.piece_id == piece_id:
                         self.error = DISCARD_CHANGED
                     focus = PANEL_DISCARD_ID if self.panel.can_discard else PANEL_NOTICE_ID
@@ -368,6 +387,7 @@ class FinalReviewState(rx.State):
                         date_note="",
                         next_count=self.panel.next_count,
                         next_label=self.panel.next_label,
+                        always_next=self.panel.always_next,
                     )
                     self._manifest = ()
                     self.success = DISCARD_DONE
@@ -375,7 +395,7 @@ class FinalReviewState(rx.State):
         finally:
             if await self._identity() == ids:
                 async with self:
-                    self.busy = False
+                    self.busy = self.discarding = False
         if focus:
             yield rx.call_script(focus_script(focus))
         if discarded and await self._identity() == ids:

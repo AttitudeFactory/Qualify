@@ -18,6 +18,18 @@ from .ui import callout, drawer, skeleton_card, tone_badge
 from .ui import tokens as T
 
 
+def _next_button(label: rx.Var) -> rx.Component:
+    return rx.button(
+        label,
+        variant="soft",
+        on_click=S.next_review,
+        disabled=S.busy,
+        size="3",
+        width="100%",
+        min_height="44px",
+    )
+
+
 def final_review_panel() -> rx.Component:
     from .creative_pages import create_another_button  # noqa: PLC0415
 
@@ -98,7 +110,7 @@ def final_review_panel() -> rx.Component:
             rx.button(
                 p.confirm_label,
                 on_click=S.confirm,
-                loading=S.busy,
+                loading=S.busy & ~S.discarding,
                 disabled=S.busy,
                 size="3",
                 width="100%",
@@ -111,7 +123,8 @@ def final_review_panel() -> rx.Component:
                 "Intentar de nuevo",
                 id=PANEL_RETRY_ID,
                 on_click=S.retry,
-                loading=S.busy,
+                loading=S.busy & ~S.discarding,
+                disabled=S.busy,
                 size="3",
                 width="100%",
                 min_height="44px",
@@ -129,6 +142,7 @@ def final_review_panel() -> rx.Component:
                 min_height="44px",
             ),
         ),
+        rx.cond(p.always_next, _next_button(p.next_label)),
         rx.cond(
             p.can_discard,
             rx.button(
@@ -137,11 +151,13 @@ def final_review_panel() -> rx.Component:
                 id=PANEL_DISCARD_ID,
                 variant="ghost",
                 on_click=S.ask_discard,
+                loading=S.discarding,
                 disabled=S.busy,
                 size="3",
                 width="100%",
                 min_height="44px",
                 margin="0",
+                margin_top="8px",  # 16 px with the column's own 8
                 **T.tone_scheme("error"),
             ),
         ),
@@ -170,18 +186,7 @@ def final_review_panel() -> rx.Component:
                 width="100%",
             ),
         ),
-        rx.cond(
-            S.success != "",
-            rx.button(
-                p.next_label,
-                variant="soft",
-                on_click=S.next_review,
-                disabled=S.busy,
-                size="3",
-                width="100%",
-                min_height="44px",
-            ),
-        ),
+        rx.cond((S.success != "") & ~p.always_next, _next_button(p.next_label)),
         spacing="2",
         width="100%",
     )

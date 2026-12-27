@@ -325,10 +325,126 @@ async def test_discarding_leaves_only_the_way_to_the_next_video(monkeypatch) -> 
     assert await _confirm(state) == [] and len(calls) == 1  # a second tap does nothing
 
 
-async def test_a_second_tap_while_it_runs_and_a_retry_in_flight_call_nothing(monkeypatch) -> None:
+def _gate():
+    """A blocking server call: `started` once it runs, finishes on `release`."""
+    import threading
+
+    started, release = threading.Event(), threading.Event()
+
+    def hold(*_a: object, **_k: object) -> None:
+        started.set()
+        release.wait(5)
+
+    return hold, started, release
+
+
+async def test_two_confirmations_at_once_discard_once(monkeypatch) -> None:
+    import asyncio
+
+    from . import final_review_state as module
+
+    state, _calls = await _open_discard(monkeypatch)
+    hold, started, release = _gate()
+    calls: list[object] = []
+    monkeypatch.setattr(module, "discard_failed_final", lambda **kw: (calls.append(kw), hold()))
+    first = asyncio.create_task(_confirm(state))
+    assert await asyncio.to_thread(started.wait, 5)
+    assert state.discarding and state.busy  # the spinner is on «Descartar»
+    assert await _confirm(state) == []
+    release.set()
+    assert await first and len(calls) == 1
+    assert not state.busy and not state.discarding
+
+
+async def test_a_retry_in_flight_keeps_the_discard_out(monkeypatch) -> None:
+    import asyncio
+
+    from . import final_review_state as module
+
     state, calls = await _open_discard(monkeypatch)
-    state.busy = True
+    state.panel = _panel(can_retry=True)
+    hold, started, release = _gate()
+    monkeypatch.setattr(module, "retry_review", hold)
+    retrying = asyncio.create_task(module.FinalReviewState.retry.fn(state))
+    assert await asyncio.to_thread(started.wait, 5)
+    assert state.busy and not state.discarding
     assert await _confirm(state) == [] and calls == []
+    release.set()
+    await retrying
+
+
+async def test_a_discard_confirmed_between_the_refresh_and_its_read_wins(monkeypatch) -> None:
+    """The 30 s refresh passed its check and has not taken its token yet."""
+    from . import final_review_state as module
+
+    state, calls = await _open_discard(monkeypatch)
+    reads: list[object] = []
+
+    def read(*_a: object, **_k: object):
+        reads.append(1)
+        return _panel(title="Vieja"), ()
+
+    monkeypatch.setattr(module, "load_final_panel", read)
+    in_gap = True
+
+    async def identity(self: object) -> tuple[UUID, UUID]:
+        nonlocal in_gap
+        if in_gap:  # `_read` asks who is here before it takes the token
+            in_gap = False
+            await _confirm(state)
+        return TENANT, USER
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", identity)
+    await module.FinalReviewState.refresh.fn(state)
+    assert len(calls) == 1 and reads == []
+    assert state.panel.state == "discarded" and state.success == "Publicación descartada."
+
+
+@pytest.mark.parametrize("now", [(USER, USER), None], ids=["another_business", "session_expired"])
+async def test_a_business_or_session_change_during_the_discard_writes_nothing(
+    monkeypatch, now: tuple[UUID, UUID] | None
+) -> None:
+    from . import final_review_state as module
+
+    state, calls = await _open_discard(monkeypatch)
+    session = {"ids": (TENANT, USER)}
+
+    async def identity(self: object):
+        return session["ids"]
+
+    def discard(**kw: object) -> None:
+        calls.append(kw)
+        session["ids"] = now
+        state.reset()  # what `AuthState` does with a change of session
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", identity)
+    monkeypatch.setattr(module, "discard_failed_final", discard)
+    assert await _confirm(state) == []  # no focus, no refresh of the other business
+    assert len(calls) == 1 and state.success == state.error == ""
+    assert state.panel == FinalPanelVM() and not state.busy and not state.discarding
+
+
+async def test_without_a_user_nothing_is_discarded(monkeypatch) -> None:
+    from . import final_review_state as module
+
+    state, calls = await _open_discard(monkeypatch)
+    monkeypatch.setattr(module, "acting_user_id", lambda _tenant: None)
+    await _confirm(state)
+    assert calls == [] and not state.busy
+    assert state.error == "No se pudo completar. Abre la publicación y vuelve a intentarlo."
+
+
+async def test_after_the_last_failed_video_it_goes_to_the_week(monkeypatch) -> None:
+    from . import final_review_state as module
+
+    state, _calls = await _open_discard(monkeypatch)
+    state.panel = _panel(next_count=0, next_label="Ver Tu semana")
+    await _confirm(state)
+    assert state.panel.next_label == "Ver Tu semana" and not state.panel.always_next
+    monkeypatch.setattr(module, "candidate_ids", lambda _t: ())
+    leaving = await module.FinalReviewState.next_review.fn(state)
+    assert not state.open
+    assert "searchParams.delete" in str(leaving)  # the address is left clean
 
 
 async def test_a_dialog_left_open_over_another_piece_discards_nothing(monkeypatch) -> None:
@@ -337,21 +453,39 @@ async def test_a_dialog_left_open_over_another_piece_discards_nothing(monkeypatc
     assert await _confirm(state) == [] and calls == []
 
 
-@pytest.mark.parametrize("changed", [True, False])
-async def test_a_refused_and_a_broken_discard_say_their_own_words(monkeypatch, changed) -> None:
+@pytest.mark.parametrize(
+    ("now", "words"),
+    [
+        (
+            _panel(can_discard=False),  # it got a date meanwhile
+            "Esta publicación cambió y no se descartó. Mira cómo está ahora.",
+        ),
+        (
+            FinalPanelVM(title="Promo", state="discarded", note="Publicación descartada."),
+            "",  # discarded in another tab: the panel says so and nothing contradicts it
+        ),
+    ],
+    ids=["changed", "already_discarded"],
+)
+async def test_a_refused_discard_shows_what_is_true_now(monkeypatch, now, words: str) -> None:
     from qualify_api.creative.failed_final_discard import FailedFinalNotDiscardable
 
-    error = FailedFinalNotDiscardable(str(PIECE)) if changed else RuntimeError("down")
-    state, calls = await _open_discard(monkeypatch, error=error)
+    from . import final_review_state as module
+
+    state, calls = await _open_discard(monkeypatch, error=FailedFinalNotDiscardable(str(PIECE)))
+    monkeypatch.setattr(module, "load_final_panel", lambda *a, **k: (now, ()))
     events = await _confirm(state)
-    assert len(calls) == 1
-    assert state.error == (
-        "Esta publicación cambió y no se descartó. Mira cómo está ahora."
-        if changed
-        else "No se pudo completar. Abre la publicación y vuelve a intentarlo."
-    )
+    assert len(calls) == 1 and state.panel == now and state.error == words
     assert state.success == "" and not state.busy
-    assert state.panel.piece_id == str(PIECE)
+    target = "q-final-panel-discard" if now.can_discard else "q-final-panel-notice"
+    assert len(events) == 1 and target in events[0]
+
+
+async def test_a_broken_discard_keeps_the_panel_and_says_the_usual_words(monkeypatch) -> None:
+    state, calls = await _open_discard(monkeypatch, error=RuntimeError("down"))
+    events = await _confirm(state)
+    assert len(calls) == 1 and state.panel == _panel() and not state.busy
+    assert state.error == "No se pudo completar. Abre la publicación y vuelve a intentarlo."
     assert len(events) == 1 and "q-final-panel-discard" in events[0]
 
 
@@ -438,3 +572,110 @@ def test_the_panel_asks_with_the_shared_dialog_and_passes_the_shown_piece() -> N
     assert "confirm_discard" in rendered
     args = rendered.split("confirm_discard", 1)[1][:200]
     assert "discard_id" in args
+
+
+@pytest.mark.parametrize(
+    ("current", "expected"),
+    [(1, 2), (2, 3), (3, 1)],
+    ids=["first", "middle", "last_wraps"],
+)
+async def test_the_failed_walk_goes_on_from_the_current_one(
+    monkeypatch, current: int, expected: int
+) -> None:
+    """A dated one that cannot be discarded does not hold the walk."""
+    from . import final_review_state as module
+
+    def panel(_t: UUID, piece: UUID, _u: UUID, **_k: object):
+        return _panel(piece_id=str(piece), can_discard=False), ()
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
+    monkeypatch.setattr(module, "load_final_panel", panel)
+    listed = tuple(str(UUID(int=n)) for n in (1, 2, 3))
+    monkeypatch.setattr(module, "failed_candidate_ids", lambda _t: listed)
+    state = module.FinalReviewState()
+    await module.FinalReviewState._read(state, UUID(int=current))
+    state._only_failed = True
+    await module.FinalReviewState.next_review.fn(state)
+    assert state.panel.piece_id == str(UUID(int=expected))
+    # after a discard the panel names no piece, and the walk still goes on from it
+    state.panel = FinalPanelVM(state="discarded")
+    monkeypatch.setattr(
+        module, "failed_candidate_ids", lambda _t: tuple(i for i in listed if i != state._at)
+    )
+    gone = expected
+    await module.FinalReviewState.next_review.fn(state)
+    assert state.panel.piece_id == str(UUID(int=gone % 3 + 1))
+
+
+@pytest.mark.parametrize("failed_only", [True, False])
+def test_a_discarded_piece_reloads_as_discarded(monkeypatch, failed_only: bool) -> None:
+    from types import SimpleNamespace
+
+    from . import final_review_provider as provider
+
+    class _Session:
+        def __enter__(self) -> _Session:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+        def get(self, *_a: object) -> object:
+            return SimpleNamespace(title="Promo", status="rejected", brand_id=USER, revision=1)
+
+        def scalars(self, _query: object) -> list[object]:
+            return []
+
+        def scalar(self, _query: object) -> None:
+            return None
+
+    monkeypatch.setattr(provider, "tenant_session", lambda _t: _Session())
+    monkeypatch.setattr(provider, "production_content_service", lambda: None)
+    monkeypatch.setattr(provider, "_others", lambda *_a, **_k: [str(USER)])
+    panel, manifest = provider.load_final_panel(TENANT, PIECE, USER, failed_only=failed_only)
+    assert panel == FinalPanelVM(
+        title="Promo",
+        state="discarded",
+        note="Publicación descartada.",
+        date_note="",
+        next_count=1,
+        next_label="Revisar el siguiente (1 más)",
+        always_next=failed_only,
+    )
+    assert manifest == ()  # no «Descartar», no «Elegir día y hora», no new preview to review
+
+
+async def test_the_planner_card_opens_the_review_out_of_the_failed_walk(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from . import final_review_state as module
+    from . import planner_state
+
+    class _Planner(SimpleNamespace):
+        async def __aenter__(self) -> _Planner:
+            return self
+
+        async def __aexit__(self, *_a: object) -> None:
+            return None
+
+        async def _tenant(self) -> UUID:
+            return TENANT
+
+    detail = SimpleNamespace(final_review=True, post_id=str(PIECE))
+    monkeypatch.setattr(planner_state, "event_detail", lambda *_a: detail)
+    opened = await planner_state.PlannerState._load_detail(_Planner(view_tz=""), "e", "")
+    assert "open_piece" in str(opened) and str(PIECE) in str(opened)
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
+    monkeypatch.setattr(module, "load_final_panel", lambda *a, **k: (_panel(), ()))
+    state = module.FinalReviewState()
+    state._only_failed = True
+    await module.FinalReviewState.open_piece.fn(state, str(PIECE))
+    assert not state._only_failed
+
+
+def test_the_spinner_and_the_next_button_sit_where_the_action_is() -> None:
+    rendered = str(final_review_panel())
+    assert "discarding" in rendered and "always_next" in rendered
+    assert rendered.index("always_next") < rendered.index("q-final-panel-discard")
+    assert '["marginTop"] : "8px"' in rendered
