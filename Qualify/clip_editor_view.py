@@ -2645,11 +2645,26 @@ def _timeline_body() -> rx.Component:
     return rx.fragment(_timeline_layout(), reader, strips, tenant, guides)
 
 
+def _sum_line() -> rx.Component:
+    """m-25129402: under the tracks, with a transition only. Never a live region: it
+    changes with every drag."""
+    return rx.cond(
+        S.clip_tl_sum_line != "",
+        rx.text(
+            S.clip_tl_sum_line,
+            size="1",
+            color=T.TEXT_MUTED,
+            class_name="q-nums",
+            margin_top="var(--space-2)",
+        ),
+    )
+
+
 def _timeline_layout() -> rx.Component:
     """The tracks (`.q-tl-stack__track`); their bar is `_timeline_bar`, a sibling of
     the timeline in the editor's grid (m-25026636)."""
     return rx.el.div(
-        rx.el.div(_tracks(), class_name="q-tl-stack__track"),
+        rx.el.div(_tracks(), _sum_line(), class_name="q-tl-stack__track"),
         class_name="q-tl-stack q-tl-stack--bar-below",
     )
 
