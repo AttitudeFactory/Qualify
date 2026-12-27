@@ -235,7 +235,7 @@ def _tone_slider(
             width="100%",
         ),
         rx.slider(value=[value], on_change=handler, min=0, max=100, step=1, width="100%"),
-        rx.text(value.to_string(), size="1", color=T.TEXT_FAINT),
+        rx.text(value.to_string(), size="1", color=T.TEXT_MUTED),
         spacing="1",
         width="100%",
         align_items="start",

@@ -247,7 +247,7 @@ def _chip_detail(event) -> rx.Component:
             rx.flex(rx.foreach(event.tags, tag_badge_plain), wrap="wrap", gap="0.25rem"),
         ),
         readiness_note(event.readiness_note),
-        rx.text("Ábrela para ver y cambiar", size="1", color=T.TEXT_FAINT),
+        rx.text("Ábrela para ver y cambiar", size="1", color=T.TEXT_MUTED),
         spacing="2",
         width="17rem",
     )

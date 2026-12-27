@@ -123,7 +123,7 @@
   background: var(--accent-a3); color: var(--accent-11);
 }
 .q-rv-title { font-size: 0.86rem; font-weight: 700; color: var(--gray-12); }
-.q-rv-hint { font-size: 0.74rem; color: var(--gray-10); }
+.q-rv-hint { font-size: 0.74rem; color: var(--gray-11); }
 .q-rv-count {
   font-size: 0.7rem; color: var(--gray-11);
   padding: 0.1rem 0.45rem; border-radius: 999px;
@@ -139,10 +139,10 @@
   border-left: 3px solid var(--accent-a7);
 }
 .q-rv-read--multi { white-space: pre-line; }
-.q-rv-read--empty { color: var(--gray-9); font-style: italic; border-left-color: var(--gray-a5); }
+.q-rv-read--empty { color: var(--gray-11); font-style: italic; border-left-color: var(--gray-a5); }
 /* m-24820837: provenance is information, not a saved field the operator edits — muted,
    no field fill, no accent left-border (which `q-rv-read` uses to mark "content exists"). */
-.q-rv-provenance { font-size: 0.88rem; line-height: 1.5; color: var(--gray-10); }
+.q-rv-provenance { font-size: 0.88rem; line-height: 1.5; color: var(--gray-11); }
 /* The link class lands on the inner <span>; only a clickable provenance changes on hover —
    plain provenance must not pretend to be touchable. */
 .q-rv-provenance.q-rv-provenance--link { color: var(--accent-11); text-decoration: underline; }
@@ -180,7 +180,7 @@
   position: relative;
   display: inline-flex; align-items: center; justify-content: center;
   width: 2.4rem; height: 1.75rem; border-radius: var(--q-radius-control);
-  color: var(--gray-10);
+  color: var(--gray-11);
   transition: color var(--q-dur-fast) var(--q-ease), background var(--q-dur-fast) var(--q-ease);
 }
 .q-rv-chip-why::after { content: ""; position: absolute; inset: -0.5rem -0.35rem -0.5rem 0; }

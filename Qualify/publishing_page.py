@@ -635,7 +635,7 @@ def _mural_tile(item: PendingItemVM) -> rx.Component:
 
 def _before_tile(_slot: rx.Var[int]) -> rx.Component:
     return rx.center(
-        rx.text(BEFORE_TILE, size="1", color=T.TEXT_FAINT),
+        rx.text(BEFORE_TILE, size="1", color=T.TEXT_MUTED),
         class_name="q-pub-tile q-pub-mural-tile q-pub-mural-before",
         aria_hidden="true",
     )
@@ -896,7 +896,7 @@ def _single_status() -> rx.Component:
                             rx.text(
                                 P.elapsed_label,
                                 size="1",
-                                color=T.TEXT_FAINT,
+                                color=T.TEXT_MUTED,
                                 class_name="q-mono q-nums",
                             ),
                             rx.fragment(),

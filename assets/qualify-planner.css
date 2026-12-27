@@ -77,9 +77,9 @@
   padding: 0.6rem 0.25rem;
   border-left: 1px solid var(--gray-a5);
 }
-.q-cal-day-name { color: var(--gray-10); }
+.q-cal-day-name { color: var(--gray-11); }
 .q-cal-day-num { color: var(--gray-12); }
-.q-cal-day--past .q-cal-day-num { color: var(--gray-10); }
+.q-cal-day--past .q-cal-day-num { color: var(--gray-11); }
 .q-cal-day--today { box-shadow: inset 0 -2px 0 var(--accent-9); }
 .q-cal-day--today .q-cal-day-name,
 .q-cal-day--today .q-cal-day-num { color: var(--accent-11); }
@@ -117,7 +117,7 @@
 .q-cal-chip--idle { --q-chip-edge: var(--gray-8); }
 .q-cal-chip--muted {
   background: var(--gray-a2);
-  color: var(--gray-10);
+  color: var(--gray-11);
   text-decoration: line-through;
 }
 
@@ -367,7 +367,7 @@
   font-weight: 600;
 }
 .q-choice--tag { border-color: var(--tint-line); background: var(--tint-soft); color: var(--tint-ink); font-weight: 600; }
-.q-choice--ghost { border-style: dashed; color: var(--gray-10); background: transparent; box-shadow: none; }
+.q-choice--ghost { border-style: dashed; color: var(--gray-11); background: transparent; box-shadow: none; }
 .q-date-chip {
   padding: 0.1rem 0.45rem; border-radius: 0.35rem;
   background: var(--gray-a3); font-size: 0.7rem; color: var(--gray-11);
@@ -525,7 +525,7 @@
   transition: all var(--q-dur-fast) var(--q-ease);
 }
 .q-goal-label { font-size: 0.85rem; font-weight: 700; color: var(--gray-12); }
-.q-goal-hint { font-size: 0.7rem; color: var(--gray-10); }
+.q-goal-hint { font-size: 0.7rem; color: var(--gray-11); }
 .q-goal-check {
   margin-left: auto; flex-shrink: 0;
   display: flex; align-items: center; justify-content: center;
@@ -595,7 +595,7 @@
 }
 .q-fact-label {
   font-size: 0.66rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
-  color: var(--gray-10);
+  color: var(--gray-11);
 }
 .q-fact-value { min-width: 0; display: flex; align-items: center; }
 .q-panel-section {

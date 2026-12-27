@@ -490,7 +490,7 @@ def _author_cell(mention: MentionRow) -> rx.Component:
         mono(mention.author),
         rx.vstack(
             _muted(mention.author, white_space="nowrap"),
-            rx.text(mention.author_note, size="1", color=T.TEXT_FAINT, max_width="14rem"),
+            rx.text(mention.author_note, size="1", color=T.TEXT_MUTED, max_width="14rem"),
             spacing="0",
             align_items="start",
         ),

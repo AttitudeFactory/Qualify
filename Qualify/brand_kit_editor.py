@@ -955,7 +955,7 @@ def needs_voice() -> rx.Var[bool]:
 
 
 def _faint(text: str) -> rx.Component:
-    return rx.text(text, size="2", color=T.TEXT_FAINT)
+    return rx.text(text, size="2", color=T.TEXT_MUTED)
 
 
 def _summary_text(value: rx.Var[str], empty: str) -> rx.Component:
