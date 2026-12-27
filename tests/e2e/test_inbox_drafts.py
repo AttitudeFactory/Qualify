@@ -1,0 +1,231 @@
+"""m-25419953: the reply typed and not sent in «Por responder» comes back with its chat,
+in a real browser, at phone and desktop widths, on both channels.
+
+Seeded by `chat_fixtures`; nothing is sent: no test taps «Enviar».
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from datetime import UTC, datetime, timedelta
+
+import pytest
+
+from .conftest import expect
+
+pytestmark = pytest.mark.e2e
+
+PHONE = {"width": 375, "height": 780}
+DESKTOP = {"width": 1280, "height": 800}
+#: channel → (its chat, another of the same channel, one of the other channel).
+CHATS = {
+    "whatsapp": ("Laura Gómez", "Cliente 01", "Camila Ríos"),
+    "instagram": ("Camila Ríos", "Mario Vélez", "Laura Gómez"),
+}
+
+
+def _second_instagram_chat(tenant_id: uuid.UUID, connection_id: str) -> None:
+    from qualify_api.inbox.models import Thread
+    from qualify_shared.db.session import tenant_session
+
+    from .chat_fixtures import _message
+
+    at = datetime.now(UTC) - timedelta(minutes=30)
+    with tenant_session(tenant_id) as session:
+        thread = Thread(
+            id=uuid.uuid4(),
+            tenant_id=tenant_id,
+            connection_id=uuid.UUID(connection_id),
+            channel="dm",
+            external_thread_id=f"e2e-ig-{uuid.uuid4().hex[:8]}",
+            status="open",
+            last_message_at=at,
+            last_inbound_at=at,
+            counterpart_name="Mario Vélez",
+            counterpart_username="mariov",
+        )
+        session.add(thread)
+        session.flush()
+        session.add(_message(thread, direction="inbound", at=at, text="Hola, ¿hay domicilio?"))
+
+
+def _box(page):  # noqa: ANN001, ANN202
+    return page.get_by_role("textbox", name="Tu respuesta")
+
+
+def _row(page, name: str):  # noqa: ANN001, ANN202
+    return page.locator(".q-conv-list .q-conv-row").filter(has_text=name).first
+
+
+def _back_link(page):  # noqa: ANN001, ANN202
+    return page.locator("button:visible").filter(
+        has=page.locator("svg.lucide-chevron-left"), has_text="Por responder"
+    )
+
+
+def _list(page) -> None:  # noqa: ANN001
+    origin = re.match(r"https?://[^/]+", page.url)
+    assert origin is not None
+    page.goto(origin[0] + "/responder?tab=mensajes&filtro=todos")
+    expect(page.locator(".q-conv-list .q-conv-row").first).to_be_visible(timeout=60_000)
+    page.wait_for_timeout(1_000)
+
+
+def _show_row(page, name: str) -> None:  # noqa: ANN001
+    """Without reloading: «‹ Por responder» on a phone, «Abiertos» after «Comentarios»."""
+    page.wait_for_timeout(500)
+    if _row(page, name).is_visible():
+        return
+    suggestions = page.get_by_role("button", name="Cerrar sugerencias")
+    if suggestions.count() and suggestions.first.is_visible():
+        suggestions.first.click()
+        page.wait_for_timeout(500)
+    if not _row(page, name).is_visible() and _back_link(page).count():
+        _back_link(page).first.click()
+        page.wait_for_timeout(1_000)
+    if not _row(page, name).is_visible():
+        chips = page.get_by_role("group", name="Qué chats ver")
+        chips.get_by_role("button", name=re.compile("^Abiertos")).click()
+
+
+def _open(page, name: str) -> None:  # noqa: ANN001
+    """The chat on screen, tapping its row only when it is not there already."""
+    page.wait_for_timeout(500)
+    heading = page.get_by_role("heading", name=name).first
+    if not (heading.is_visible() and _box(page).is_visible()):
+        _show_row(page, name)
+        _row(page, name).click()
+    expect(heading).to_be_visible(timeout=20_000)
+    expect(_box(page)).to_be_enabled(timeout=20_000)
+    page.wait_for_timeout(800)
+
+
+def _type(page, text: str) -> None:  # noqa: ANN001
+    _box(page).fill("")
+    _box(page).press_sequentially(text, delay=10)
+
+
+def _section(page, name: str, *, phone: bool) -> None:  # noqa: ANN001
+    label = re.compile(name)
+    if phone:
+        page.get_by_role("combobox", name="Qué ver").click()
+        page.get_by_role("option", name=label).first.click()
+    else:
+        group = page.get_by_role("group", name="Qué ver").or_(
+            page.get_by_role("radiogroup", name="Qué ver")
+        )
+        group.first.get_by_role("radio", name=label).click()
+    page.wait_for_timeout(2_000)
+
+
+def _start(page, size: dict[str, int], channel: str) -> None:  # noqa: ANN001
+    from .chat_fixtures import seed_more_whatsapp_chats
+
+    tenant_id, ids = page._qualify_e2e_tenant_id, page._qualify_e2e_chats
+    seed_more_whatsapp_chats(tenant_id, ids["whatsapp_connection"], 1)
+    _second_instagram_chat(tenant_id, ids["instagram_connection"])
+    page.set_viewport_size(size)
+    _list(page)
+    _open(page, CHATS[channel][0])
+
+
+@pytest.mark.parametrize("channel", CHATS)
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_the_unsent_reply_comes_back_with_its_chat(chats_page, size, channel) -> None:  # noqa: ANN001
+    page = chats_page
+    phone = size == PHONE
+    name, same, cross = CHATS[channel]
+    _start(page, size, channel)
+
+    def close() -> None:
+        if phone:
+            _back_link(page).first.click()
+        else:
+            page.locator(".q-chat-close:visible").first.click()
+
+    ways = (("close", close), ("browser back", page.go_back), ("reload", page.reload))
+    for way, leave in ways:
+        text = f"Borrador {way}"
+        _type(page, text)
+        page.wait_for_timeout(1_000)
+        leave()
+        page.wait_for_timeout(2_000)
+        _open(page, name)
+        expect(_box(page)).to_have_value(text)
+
+    for other in (same, cross):
+        text = f"Borrador antes de {other}"
+        _type(page, text)
+        page.wait_for_timeout(1_000)
+        _open(page, other)
+        expect(_box(page)).to_have_value("")
+        _open(page, name)
+        expect(_box(page)).to_have_value(text)
+
+    _type(page, "Borrador y comentarios")
+    page.wait_for_timeout(1_000)
+    if phone:  # the section switcher is not drawn with a chat open on a phone
+        _back_link(page).first.click()
+        page.wait_for_timeout(1_000)
+    _section(page, "Comentarios", phone=phone)
+    _section(page, "Mensajes", phone=phone)
+    _open(page, name)
+    expect(_box(page)).to_have_value("Borrador y comentarios")
+
+    # Leaving at once, inside the box's 300 ms debounce.
+    _type(page, "Sin esperar y cerrar")
+    close()
+    _open(page, name)
+    expect(_box(page)).to_have_value("Sin esperar y cerrar")
+    _type(page, "Sin esperar a otro chat")
+    if phone:
+        _back_link(page).first.click()
+    _row(page, same).click()
+    expect(page.get_by_role("heading", name=same).first).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(1_500)
+    expect(_box(page)).to_have_value("")
+    _open(page, name)
+    expect(_box(page)).to_have_value("Sin esperar a otro chat")
+
+
+@pytest.mark.parametrize("channel", CHATS)
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_browser_back_at_once_keeps_every_letter(chats_page, size, channel) -> None:  # noqa: ANN001
+    page = chats_page
+    name, _, _ = CHATS[channel]
+    _start(page, size, channel)
+    _type(page, "Sin esperar y atrás")
+    page.go_back()
+    page.wait_for_timeout(2_000)
+    _open(page, name)
+    expect(_box(page)).to_have_value("Sin esperar y atrás")
+
+
+@pytest.mark.parametrize(
+    "channel",
+    [
+        "whatsapp",
+        pytest.param(
+            "instagram",
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason="m-25419953: its box does not yet send the chat with the text "
+                "(`conversations_page.py`), so pending letters land in the next chat",
+            ),
+        ),
+    ],
+)
+def test_a_chat_change_without_leaving_the_box_never_moves_letters(chats_page, channel) -> None:  # noqa: ANN001
+    """The box sends 300 ms after the last key. A click that does not take the focus
+    (dispatched, as a change nobody tapped for) changes the chat inside that wait."""
+    page = chats_page
+    name, same, _ = CHATS[channel]
+    _start(page, DESKTOP, channel)
+    _type(page, "Solo para este chat")
+    _row(page, same).dispatch_event("click")
+    expect(page.get_by_role("heading", name=same).first).to_be_visible(timeout=20_000)
+    page.wait_for_timeout(1_500)
+    expect(_box(page)).to_have_value("")
+    _open(page, name)
+    expect(_box(page)).to_have_value("Solo para este chat")
