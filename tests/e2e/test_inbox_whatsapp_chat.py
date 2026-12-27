@@ -218,8 +218,10 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
     # scrolls) and the reply box stays inside the chat's card, never spilling out of it.
     page.set_viewport_size(DESKTOP)
     # Under 1440 px the Instagram chat left open hides the list behind «Qualify te
-    # sugiere» (m-25249767, design-system §11.12-d): start from the list again.
-    _list(page, "&filtro=todos")
+    # sugiere» (m-25249767, design-system §11.12-d): go back to it as the owner does.
+    head = page.locator(".q-chat-thread .q-chat-head")
+    head.get_by_role("button", name="Volver a Por responder").click()
+    expect(page.locator(".q-conv-list")).to_be_visible()
     _row(page, "Laura Gómez").click()
     _thread_ready(page)
     page.get_by_role("button", name=re.compile(r"^Pedido · 3 productos")).click()
