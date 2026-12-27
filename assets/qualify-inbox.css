@@ -922,7 +922,7 @@ textarea.q-reply-field::placeholder,
     min-height: 5.5rem;
   }
   /* m-25418729 + m-25418727: error AND focus. The focus rule above outweighs the error's,
-     so without this one the messages would keep 1.75rem too much and «Enviar» would jump on
+     so without this one the messages would keep 2.5rem too much and «Enviar» would jump on
      focus and blur: they give up both heights. */
   .q-wa-chats--open
     .q-chat-talk:has(.q-reply-box :is(textarea, input:not([type="file"])):focus):has(
