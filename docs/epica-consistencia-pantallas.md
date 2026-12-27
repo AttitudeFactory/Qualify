@@ -1,6 +1,6 @@
 # Épica — Que todas las pantallas se vean y funcionen igual
 
-`[v1 · 2026-12-26 · sin construir · 7 decisiones pendientes del fundador, §4]` · **Meegle:** Feature [m-25418600](https://project.larksuite.com/5h2wsx/story/detail/25418600) con 30 historias enlazadas por el campo Feature.
+`[v2 · 2026-12-27 · sin construir · 7 decisiones firmadas por el fundador, §4]` · **Meegle:** Feature [m-25418600](https://project.larksuite.com/5h2wsx/story/detail/25418600) con 30 historias enlazadas por el campo Feature.
 
 **Origen:** pedido del fundador (2026-12-26): «corre una auditoria de todas nuestras pantallas con impeccable para crear una epica con todas las mejoras a nuestro design system y las pantallas, no quiero perder la consistencia del diseño a traves de las pantallas».
 
@@ -77,7 +77,7 @@ CONS-2 ya existía y se sumó a la épica. m-25389301 pide lo mismo: se cierra c
 
 ## 3. Orden
 
-1. **Ya, en paralelo:** CONS-1 (decisiones y recetas), CONS-2 (gris), CONS-6 (prueba), CONS-19 (hora) y CONS-26 (textos). No esperan ninguna decisión, salvo CONS-1, que las recoge.
+1. **Ya, en paralelo:** CONS-1 (decisiones y recetas), CONS-2 (gris), CONS-6 (prueba), CONS-19 (hora) y CONS-26 (textos). No esperan nada. CONS-1 pasa a `design-system.md` las decisiones ya firmadas (§4).
 2. **Base, una sola persona y en serie:** CONS-3, 4 y 5 → CONS-7 → CONS-8, 9, 11, 12, 13 y 14 → CONS-10. Casi todas tocan `assets/qualify.css`, `Qualify/ui/layout.py`, `Qualify/ui/primitives.py`, `Qualify/ui/__init__.py` y `Qualify/styleguide_page.py`: en paralelo chocan.
 3. **Pantallas, en paralelo por zona:**
    - Atender: CONS-20 → CONS-21.
@@ -90,19 +90,19 @@ CONS-2 ya existía y se sumó a la épica. m-25389301 pide lo mismo: se cierra c
 
 Las historias de pantalla usan las piezas de la base; no crean versiones propias. Si a una pieza le falta algo, se cambia la pieza.
 
-## 4. Decisiones pendientes del fundador
+## 4. Decisiones del fundador (firmadas el 2026-12-27)
 
-Se responden en CONS-1. Mientras tanto, solo esperan las historias de la última columna.
+El fundador aprobó las siete recomendaciones. CONS-1 las escribe en [`design-system.md`](design-system.md); hasta entonces, donde ese documento diga otra cosa, vale esta tabla.
 
-| # | Pregunta | Opciones | Recomendación | Detiene |
-|---|---|---|---|---|
-| 1 | ¿Cómo se hace legible el botón relleno? | A: letra blanca y un verde más oscuro (4,56:1 en claro, 4,89:1 en oscuro). B: letra casi negra sobre el verde actual (5,35:1 o más) | A: conserva el aspecto de hoy | CONS-4 |
-| 2 | ¿De qué color va la opción activa del menú? | Letra blanca (gris 12), o verde con un fondo más oscuro. Hoy está firmado el verde | Letra blanca; la cápsula ya marca cuál es | CONS-3 |
-| 3 | En una lista, ¿el botón que se repite va suave? | Suave, o relleno en cada tarjeta. Hoy está firmado relleno en Por aprobar (§11.12-k) | Suave: el relleno queda para una sola acción | CONS-16 |
-| 4 | ¿Cómo se llama «Nueva publicación» en Tu semana? | «Programar publicación», o dejarlo | «Programar publicación»: es lo que hace | CONS-17 |
-| 5 | En el computador, ¿la columna de formularios va a la izquierda o centrada? | Izquierda, centrada | Izquierda, alineada con el título | CONS-12 |
-| 6 | ¿Los textos verdes y ámbar del tema claro pasan al paso 12, casi negro? | Paso 12, o un tono intermedio nuevo | Paso 12: no agrega colores | CONS-5 |
-| 7 | En los chats, ¿los precios pasan de «COP 45.000» a «$45.000 COP»? | Cambiar, o dejar | Cambiar: es el formato del resto de la app | Ninguna: si es sí, se crea su historia |
+| # | Pregunta | Decisión | Se aplica en |
+|---|---|---|---|
+| 1 | ¿Cómo se hace legible el botón relleno? | **Letra blanca y un verde más oscuro:** paso 11 en claro (4,56:1) y paso 8 en oscuro (4,89:1). Se descartó la letra casi negra | CONS-4 |
+| 2 | ¿De qué color va la opción activa del menú? | **Gris 12** (blanca en el tema oscuro), no verde: la cápsula ya marca cuál es. Reemplaza lo firmado en `design-system.md` §11.2 | CONS-3 |
+| 3 | En una lista, ¿el botón que se repite va suave? | **Suave.** El relleno queda para una sola acción por pantalla. Reemplaza §11.12-k, que pedía «Revisar» relleno en Por aprobar | CONS-16 |
+| 4 | ¿Cómo se llama «Nueva publicación» en Tu semana? | **«Programar publicación»** | CONS-17 |
+| 5 | En el computador, ¿dónde va la columna de formularios? | **A la izquierda**, alineada con el título | CONS-12 |
+| 6 | ¿Qué tono usan los textos verdes y ámbar del tema claro? | **Paso 12.** No se agregan colores | CONS-5 |
+| 7 | ¿Cómo se escriben los precios en los chats? | **«$45.000 COP»**, como en el resto de la app, no «COP 45.000» | Historia por crear |
 
 ## 5. Fuera de esta épica
 
