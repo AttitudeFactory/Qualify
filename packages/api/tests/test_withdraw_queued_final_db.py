@@ -23,7 +23,7 @@ from qualify_api.creative import creations, versions
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
 from qualify_api.creative.creations import NotEnoughCreations, PostgresCreationsLedger
-from qualify_api.creative.draft_mode import draft_summary
+from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT, draft_summary
 from qualify_api.creative.final_retries import retry_final_asset
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.parts import (
@@ -34,6 +34,7 @@ from qualify_api.creative.parts import (
     withdraw_queued_finals,
 )
 from qualify_api.creative.queue_visibility import cancel_queued
+from qualify_api.creative.service import DraftExpired
 from qualify_api.plans.read import plan_in_session
 
 from .test_approve_after_kept_version_db import (
@@ -684,3 +685,80 @@ def test_reintentar_and_a_new_text_at_once_do_not_block_each_other(
                 )
         with pytest.raises(InvalidTransition):  # read after the change: not approved any more
             retry.result(timeout=20)
+
+
+def _owes_its_seconds(world: dict[str, Any], draft: UUID) -> None:
+    """Its final failed long ago and the refund could not be saved: still charged."""
+    with tenant_session(world["tenant"]) as session:
+        session.execute(
+            text(
+                "UPDATE creative_jobs SET status='failed', vendor_task_id=id::text, "
+                "last_error='failed' WHERE draft_id=:d AND kind='final'"
+            ),
+            {"d": draft},
+        )
+    asset = _asset(world, draft)
+    _set_block(world, asset, status="rendering", rendering_at=1.0)
+    due = {"attempt": _block(world, draft)["attempt"], "error": "no salio"}
+    _set_block(world, asset, final_failure_due=due)
+
+
+@pytest.mark.parametrize("change", ["version_cancelled", "saved_version"])
+def test_a_final_that_owes_its_seconds_gives_them_back_when_its_version_is_left(
+    monkeypatch: pytest.MonkeyPatch, change: str
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _owes_its_seconds(world, draft)
+    assert _used(world) == SECONDS
+    CHANGES[change][0](world, draft, variant)
+    assert (_used(world), _videos(world, draft)) == (0, [(1, 1, SECONDS, 1)])
+    block = _block(world, draft)
+    assert (block["status"], block["error"]) == ("failed", "no salio")
+    asset = _asset(world, draft)
+    # its own run, late: nothing more to give
+    world["content"].run_queued_final(tenant_id=world["tenant"], draft_id=draft, asset_id=asset)
+    assert _videos(world, draft) == [(1, 1, SECONDS, 1)]
+
+
+def test_a_final_that_owes_its_seconds_is_still_settled_after_a_new_text(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _owes_its_seconds(world, draft)
+    _edit(world, variant)
+    assert (_used(world), _block(world, draft)["status"]) == (SECONDS, "rendering")
+    asset = _asset(world, draft)
+    world["content"].run_queued_final(tenant_id=world["tenant"], draft_id=draft, asset_id=asset)
+    assert (_used(world), _videos(world, draft)) == (0, [(1, 1, SECONDS, 1)])
+    assert _block(world, draft)["status"] == "failed"
+    _approve(world, draft, variant)
+    assert _videos(world, draft) == [(1, 1, SECONDS, 1), (2, 1, SECONDS, 0)]
+
+
+@pytest.mark.parametrize("sent", [False, True])
+def test_retrying_an_expired_final_gives_back_only_what_nobody_is_making(
+    monkeypatch: pytest.MonkeyPatch, sent: bool
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    if sent:
+        with tenant_session(world["tenant"]) as session:
+            session.execute(
+                text(
+                    "UPDATE creative_jobs SET status='submitted', vendor_task_id=id::text "
+                    "WHERE draft_id=:d AND kind='final'"
+                ),
+                {"d": draft},
+            )
+    _set_block(world, _asset(world, draft), status="rendering", rendering_at=1.0, created_at=1.0)
+    for _ in range(2):
+        with pytest.raises(DraftExpired):
+            world["content"].retry_final(tenant_id=world["tenant"], draft_id=draft)
+        block = _block(world, draft)
+        if sent:
+            assert (_used(world), block["status"]) == (SECONDS, "rendering")
+        else:
+            assert (block["status"], block["error"]) == ("failed", DRAFT_EXPIRED_TEXT)
+            assert _videos(world, draft) == [(1, 1, SECONDS, 1)]
