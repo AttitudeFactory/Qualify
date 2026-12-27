@@ -5,16 +5,20 @@ one forbids; this one freezes what the app already has, per file, in `design_deb
 
 * **size** — `width`, `height` and their `min_`/`max_` forms given a hand-written measure (a
   number, or a string holding a length such as `"44px"` or `"min(100%, 20rem)"`), as a keyword
-  of any call or inside its `style={...}`, also through responsive values (list, dict,
-  `rx.breakpoints`) and either branch of a conditional. Bare percentages, `"auto"`, zero and
-  tokens (`T.TAP`) do not count. Each property counts once.
+  of any call or inside its `style={...}` / `_hover={...}`, also through responsive values
+  (list, dict, `rx.breakpoints`), `rx.cond`, `rx.match` and either branch of a conditional.
+  Bare percentages, `"auto"`, zero and tokens (`T.TAP`) do not count. Each property counts once.
 * **title** — `title_size=` in a call.
 * **link** — `rx.link(...)` / `rx.el.a(...)` with a button as a direct positional child.
 
 A count must equal its cap, and a cap may not rise compared with `main`.
 
 Not detected: copies of a shared piece, a link built by another function or with the button
-nested deeper, sizes in `assets/*.css`, values held in a variable, percentages.
+nested deeper, sizes in `assets/*.css`, values held in a variable, a `**{...}` spread, a
+length assembled in an f-string (`f"{n}px"`), percentages.
+
+`just architecture-guard` also runs this file on a PR combined with today's `main`, from an
+exported tree with no git and only pytest: keep its imports to the standard library.
 """
 
 from __future__ import annotations
@@ -50,12 +54,35 @@ _FIXES = (
 _SIZE_KEYS = frozenset({"width", "height", "min_width", "min_height", "max_width", "max_height"})
 # A number with a length unit. The look-behind keeps out the digits inside names (`--q-2px`)
 # and the tail of a decimal.
-_LENGTH = re.compile(r"(?<![\w.#-])-?(\d*\.?\d+)(?:px|rem|em|ch|vh|vw|dvh|svh)(?!\w)")
+_LENGTH = re.compile(
+    r"(?<![\w.#-])-?(\d*\.?\d+)(?:px|pt|rem|em|ch|vh|vw|dvh|dvw|svh|vmin|vmax)(?!\w)"
+)
+
+
+def _branches(node: ast.expr) -> list[ast.expr]:
+    """The values an expression may carry through: conditionals, containers and responsive
+    helpers. Arithmetic and other calls are not followed (`f"{100 * x}%"` is not read)."""
+    match node:
+        case ast.IfExp(body=body, orelse=orelse):
+            return [body, orelse]
+        case ast.BoolOp(values=values) | ast.List(elts=values) | ast.Tuple(elts=values):
+            return values
+        case ast.Dict(values=values):
+            return values
+        case ast.Call(func=ast.Attribute(value=ast.Name(id="rx"), attr="cond")):
+            return node.args[1:]  # the first argument is the condition
+        case ast.Call(func=ast.Attribute(value=ast.Name(id="rx"), attr="match")):
+            # Subject, then (key, ..., value) cases and the default.
+            return [
+                case.elts[-1] if isinstance(case, ast.Tuple) else case for case in node.args[1:]
+            ]
+        case ast.Call(func=ast.Attribute(value=ast.Name(id="rx"), attr="breakpoints")):
+            return [*node.args, *(keyword.value for keyword in node.keywords)]
+    return []
 
 
 def _is_measure(node: ast.expr) -> bool:
-    """Whether a size value is written by hand. Only the shapes that carry a value through
-    are followed, so arithmetic and function arguments (`f"{100 * x}%"`) are not read."""
+    """Whether a size value is written by hand."""
     match node:
         case ast.Constant(value=bool()):
             return False
@@ -66,43 +93,24 @@ def _is_measure(node: ast.expr) -> bool:
         case ast.JoinedStr(values=parts):
             text = "".join(p.value if isinstance(p, ast.Constant) else "_" for p in parts)
             return _is_measure(ast.Constant(text))
-        case ast.IfExp(body=body, orelse=orelse):
-            return _is_measure(body) or _is_measure(orelse)
-        case ast.BoolOp(values=values) | ast.List(elts=values) | ast.Tuple(elts=values):
-            return any(map(_is_measure, values))
-        case ast.Dict(values=values):
-            return any(map(_is_measure, values))
-        case ast.Call(func=ast.Attribute(value=ast.Name(id="rx"), attr=attr)):
-            values = [*node.args, *(keyword.value for keyword in node.keywords)]
-            if attr == "cond":  # the first argument is the condition
-                return any(map(_is_measure, node.args[1:]))
-            if attr == "match":  # subject, then (key, ..., value) cases and the default
-                return any(
-                    _is_measure(case.elts[-1] if isinstance(case, ast.Tuple) else case)
-                    for case in node.args[1:]
-                )
-            return attr == "breakpoints" and any(map(_is_measure, values))
-    return False
+    return any(map(_is_measure, _branches(node)))
 
 
 def _style_measures(node: ast.expr) -> list[int]:
-    """Lines of the hand-written sizes in a `style=` value, nested selectors included."""
-    match node:
-        case ast.Dict(keys=keys, values=values):
-            lines: list[int] = []
-            for key, value in zip(keys, values):
-                name = key.value if isinstance(key, ast.Constant) else None
-                if isinstance(name, str):  # `minHeight` and `min-height` are `min_height`
-                    name = re.sub(r"(?<=[a-z])(?=[A-Z])|-", "_", name).lower()
-                if name in _SIZE_KEYS:
-                    if _is_measure(value):
-                        lines.append(value.lineno)
-                else:
-                    lines += _style_measures(value)
-            return lines
-        case ast.IfExp(body=body, orelse=orelse):
-            return _style_measures(body) + _style_measures(orelse)
-    return []
+    """Lines of the hand-written sizes in a style dict, nested selectors included."""
+    if not isinstance(node, ast.Dict):
+        return [line for branch in _branches(node) for line in _style_measures(branch)]
+    lines: list[int] = []
+    for key, value in zip(node.keys, node.values):
+        name = key.value if isinstance(key, ast.Constant) else None
+        if isinstance(name, str):  # `minHeight` and `min-height` are `min_height`
+            name = re.sub(r"(?<=[a-z])(?=[A-Z])|-", "_", name).lower()
+        if name in _SIZE_KEYS:
+            if _is_measure(value):
+                lines.append(value.lineno)
+        else:
+            lines += _style_measures(value)
+    return lines
 
 
 def _dotted(node: ast.expr) -> str:
@@ -115,7 +123,7 @@ def _is_button(node: ast.expr) -> bool:
     if not isinstance(node, ast.Call):
         return False
     name = _dotted(node.func)
-    return name in {"rx.button", "rx.icon_button", "button_link", "ui.button_link"}
+    return name in {"rx.button", "rx.icon_button", "rx.el.button", "button_link", "ui.button_link"}
 
 
 def _offences(source: str) -> Offences:
@@ -129,7 +137,8 @@ def _offences(source: str) -> Offences:
         for keyword in node.keywords:
             if keyword.arg in _SIZE_KEYS and _is_measure(keyword.value):
                 sizes.append(keyword.value.lineno)
-            elif keyword.arg == "style":
+            elif keyword.arg == "style" or (keyword.arg or "").startswith("_"):
+                # `_hover={...}` and the other pseudo-props are style dicts too.
                 sizes += _style_measures(keyword.value)
             elif keyword.arg == "title_size":
                 titles.append(keyword.value.lineno)
@@ -270,6 +279,15 @@ def test_caps_do_not_rise_against_main() -> None:
         'rx.box(style={"min-height": "44px"})',
         'rx.box(style={"minHeight": "44px"})',
         'rx.box(style={"& img": {"width": "56px"}})',
+        'rx.box(style=rx.cond(open, {"width": "20rem"}, {}))',
+        'rx.box(style=rx.match(kind, ("a", {"width": "1rem"}), {}))',
+        'rx.box(style={"width": "1rem"} if wide else {})',
+        'rx.box(style=extra or {"width": "1rem"})',
+        'rx.box(_hover={"width": "20rem"})',
+        'rx.box(width="50dvw")',
+        'rx.box(width="10vmin")',
+        'rx.box(height="10vmax")',
+        'rx.box(height="12pt")',
     ],
 )
 def test_size_detector_sees(call: str) -> None:
@@ -311,6 +329,7 @@ def test_title_detector() -> None:
     [
         'rx.link(rx.button("a"), href="/")',
         'rx.link(rx.icon_button("x"), href="/")',
+        'rx.link(rx.el.button("a"), href="/")',
         'rx.el.a(rx.button("a"), href="/")',
         'rx.link(ui.button_link("a", href="/"), href="/")',
         'rx.link(button_link("a", href="/"), href="/")',
