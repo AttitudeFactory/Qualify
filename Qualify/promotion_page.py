@@ -45,6 +45,7 @@ from .promotion_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     chat_bubble,
@@ -577,8 +578,10 @@ def _lead_destination() -> rx.Component:
                         size="2",
                         color=T.TEXT_MUTED,
                     ),
-                    rx.link(
-                        rx.button("Crear formulario", min_height="44px", size="3"),
+                    button_link(
+                        "Crear formulario",
+                        min_height="44px",
+                        size="3",
                         href="/promotions/forms",
                     ),
                     spacing="3",
@@ -1222,16 +1225,15 @@ def _wizard(body: rx.Component, foot: rx.Component) -> rx.Component:
         ),
         foot=rx.cond(
             S.paid_operation_locked,
-            rx.link(
-                rx.button(
-                    rx.cond(
-                        S.back_label == "Tu semana",
-                        "Volver a Tu semana",
-                        rx.cond(S.is_unpublished, "Ver pieza", "Ver publicación"),
-                    ),
-                    min_height="44px",
-                    size="3",
+            button_link(
+                rx.cond(
+                    S.back_label == "Tu semana",
+                    "Volver a Tu semana",
+                    rx.cond(S.is_unpublished, "Ver pieza", "Ver publicación"),
                 ),
+                min_height="44px",
+                size="3",
+                align_self="flex-start",
                 href=S.back_href,
             ),
             foot,

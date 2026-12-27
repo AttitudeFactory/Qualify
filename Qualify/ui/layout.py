@@ -733,7 +733,7 @@ def _business_switcher() -> rx.Component:
             rx.el.button(
                 business_logo(_ROW_LOGO),
                 _business_name(name),
-                rx.icon("chevron-down", size=14, flex_shrink="0", color=T.TEXT_MUTED),
+                rx.icon("chevron-down", size=T.ICON_SM, flex_shrink="0", color=T.TEXT_MUTED),
                 type="button",
                 class_name="q-biz-trigger",
                 disabled=AuthState.opening_business != "",

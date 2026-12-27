@@ -14,7 +14,13 @@ from .final_review_vm import (
     PANEL_SUCCESS_ID,
 )
 from .r2_media import BACKEND_BASE
-from .ui import callout, drawer, skeleton_card, tone_badge
+from .ui import (
+    button_link,
+    callout,
+    drawer,
+    skeleton_card,
+    tone_badge,
+)
 from .ui import tokens as T
 
 
@@ -89,10 +95,10 @@ def final_review_panel() -> rx.Component:
                 rx.cond(p.other_version_pending != "", callout(p.other_version_pending, "info")),
                 rx.cond(
                     p.state == "other_version",
-                    rx.link(
-                        rx.button(
-                            "Revisar la nueva vista previa", variant="soft", min_height="44px"
-                        ),
+                    button_link(
+                        "Revisar la nueva vista previa",
+                        variant="soft",
+                        min_height="44px",
                         href="/drafts/" + p.piece_id,
                     ),
                 ),

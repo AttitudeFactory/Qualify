@@ -19,6 +19,7 @@ from typing import Any
 import reflex as rx
 
 from .ui import (
+    button_link,
     callout,
     chat_bubble,
     choice_card,
@@ -64,15 +65,12 @@ from .whatsapp_chats_vm import (
 
 
 def link_button(label: str, icon: str, href: str | rx.Var[str]) -> rx.Component:
-    return rx.link(
-        rx.button(
-            rx.icon(icon, size=T.ICON_SM),
-            label,
-            variant="soft",
-            size="3",
-            min_height=T.TAP,
-            width="100%",
-        ),
+    return button_link(
+        rx.icon(icon, size=T.ICON_SM),
+        label,
+        variant="soft",
+        size="3",
+        min_height=T.TAP,
         href=href,
         width=rx.breakpoints(initial="100%", sm="auto"),
     )

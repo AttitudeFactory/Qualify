@@ -118,6 +118,7 @@ from .promotion_vm import (
 from .r2_media import BACKEND_BASE
 from .story_mark_vm import STORY_MARK_LABEL
 from .ui import (
+    button_link,
     callout,
     drawer,
     dropzone,
@@ -713,10 +714,11 @@ def _step_grid() -> rx.Component:
         rx.center(rx.icon("layout-grid", size=22), class_name="q-section-glyph q-glyph-lg"),
         rx.text("No hay publicaciones para programar", size="3", weight="bold"),
         rx.text(EMPTY_HINT, size="2", color=T.TEXT_MUTED, text_align="center"),
-        rx.link(
-            rx.button(
-                rx.icon("sparkles", size=16), "Crear una publicación", variant="soft", size="3"
-            ),
+        button_link(
+            rx.icon("sparkles", size=16),
+            "Crear una publicación",
+            variant="soft",
+            size="3",
             href="/create",
         ),
         align="center",
@@ -2354,13 +2356,12 @@ def _detail_body() -> rx.Component:
                 # one way out: the refusal's own link stands for this one while it shows
                 (d.detail_href != "") & (PlannerState.review_error == ""),
                 # Stays in Qualify (N9: no ↗) and comes back with «‹ Tu semana».
-                rx.link(
-                    rx.button(
-                        SEE_PIECE,
-                        size="2",
-                        variant="ghost",
-                        min_height="44px",
-                    ),
+                button_link(
+                    SEE_PIECE,
+                    size="2",
+                    variant="ghost",
+                    min_height="44px",
+                    align_self="flex-start",
                     href=d.detail_href + PlannerState.week_return_query,
                 ),
             ),
@@ -2475,17 +2476,18 @@ def _detail_footer() -> rx.Component:
         # m-25019217: the publication on Instagram, in a new tab — only with its address
         rx.cond(
             d.permalink != "",
-            rx.link(
-                rx.button(
+            rx.button(
+                rx.el.a(
                     rx.icon("external-link", size=16),
                     VIEW_ON_INSTAGRAM,
-                    variant="soft",
-                    size="3",
-                    width="100%",
+                    href=d.permalink,
+                    target="_blank",
+                    rel="noopener noreferrer",
+                    aria_label=VIEW_ON_INSTAGRAM + " (se abre en otra pestaña)",
                 ),
-                href=d.permalink,
-                is_external=True,
-                aria_label=VIEW_ON_INSTAGRAM + " (se abre en otra pestaña)",
+                as_child=True,
+                variant="soft",
+                size="3",
                 width="100%",
             ),
         ),

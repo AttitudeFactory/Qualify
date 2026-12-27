@@ -23,6 +23,7 @@ from .planner_vm import (
     URL_FROM,
     back_to_week_href,
 )
+from .ui import button_link
 from .ui import tokens as T
 from .ui.nav_vm import DRAFTS_ROUTE
 
@@ -47,14 +48,12 @@ class WeekBackState(rx.State):
 
 def _back_link(label: str, href: rx.Var | str) -> rx.Component:
     """«‹ <place>»: a way back a thumb can hit (N7 names the place, N12 the size)."""
-    return rx.link(
-        rx.button(
-            rx.icon("chevron-left", size=T.ICON_MD),
-            label,
-            variant="ghost",
-            size="3",
-            min_height=T.TAP,
-        ),
+    return button_link(
+        rx.icon("chevron-left", size=T.ICON_MD),
+        label,
+        variant="ghost",
+        size="3",
+        min_height=T.TAP,
         href=href,
     )
 
