@@ -284,7 +284,7 @@ def _color_chip(chip: rx.Var, uid: rx.Var, on_color: Callable[[Any, Any], Any]) 
     marca», «Negro»), never by its hex. One tab stop for the row (`assets/choice-radio.js`)."""
     on = chip["on"] == "1"
     return rx.el.button(
-        rx.cond(on, rx.icon("check", size=18, aria_hidden="true")),
+        rx.cond(on, rx.icon("check", size=T.ICON_MD, aria_hidden="true")),
         type="button",
         role="radio",
         aria_checked=rx.cond(on, "true", "false"),

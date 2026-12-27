@@ -30,6 +30,7 @@ from .leads_vm import (
     WRITE_LABEL,
 )
 from .ui import (
+    button_link,
     callout,
     card,
     empty_state,
@@ -205,8 +206,11 @@ def _empty_state() -> rx.Component:
             EMPTY_TITLE,
             EMPTY_NO_LINK,
             # N8 (m-24842961): meanwhile, the people already writing to the business.
-            action=rx.link(
-                rx.button("Ir a Por responder", variant="soft", size="3", min_height=_TARGET),
+            action=button_link(
+                "Ir a Por responder",
+                variant="soft",
+                size="3",
+                min_height=_TARGET,
                 href=RESPOND_ROUTE,
             ),
         ),

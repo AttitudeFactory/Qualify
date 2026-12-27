@@ -414,8 +414,10 @@ def brand_index() -> rx.Component:
                     _kit_accordion(),
                     rx.hstack(
                         rx.spacer(),
-                        rx.link(
-                            rx.button("Perfil de voz →", variant="soft", size="2"),
+                        button_link(
+                            "Perfil de voz →",
+                            variant="soft",
+                            size="2",
                             href="/brand/voice",
                         ),
                         rx.button(
@@ -526,10 +528,13 @@ def _voice_profile_card() -> rx.Component:
         ),
         rx.hstack(
             rx.spacer(),
-            rx.link(
+            button_link(
                 # S1 distills deterministically from the kit, so editing the proposal
                 # = editing the kit and distilling again.
-                rx.button(rx.icon("pencil", size=15), "Editar el kit", variant="soft", size="2"),
+                rx.icon("pencil", size=15),
+                "Editar el kit",
+                variant="soft",
+                size="2",
                 href="/brand",
             ),
             rx.button(
@@ -1677,13 +1682,11 @@ def _generation_failed_panel() -> rx.Component:
                     ),
                     rx.cond(
                         failure.action_route != "",
-                        rx.link(
-                            rx.button(
-                                failure.action_label,
-                                variant="soft",
-                                size="2",
-                                min_height="44px",
-                            ),
+                        button_link(
+                            failure.action_label,
+                            variant="soft",
+                            size="2",
+                            min_height="44px",
                             href=failure.action_route,
                         ),
                         rx.cond(
@@ -1884,8 +1887,11 @@ def _video_draft_notice() -> rx.Component:
                 ),
                 rx.cond(
                     video.can_review_final,
-                    rx.link(
-                        rx.button("Revisar video", variant="soft", size="2", min_height=T.TAP),
+                    button_link(
+                        "Revisar video",
+                        variant="soft",
+                        size="2",
+                        min_height=T.TAP,
                         href="/planner?revisar=videos&pieza=" + CreativeState.draft.draft_id,
                     ),
                 ),
@@ -3264,14 +3270,12 @@ def _approved_tiktok_next() -> rx.Component:
             rx.cond(
                 waiting,
                 rx.fragment(),
-                rx.link(
-                    rx.button(
-                        rx.icon("arrow-down", size=16),
-                        APPROVED_TIKTOK_GO,
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                    ),
+                button_link(
+                    rx.icon("arrow-down", size=16),
+                    APPROVED_TIKTOK_GO,
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
                     href="#tiktok-borrador",
                 ),
             ),
@@ -3843,16 +3847,17 @@ def _inspiration_card(parent_id: rx.Var[str] | str) -> rx.Component:
                     min_width="0",
                 ),
                 rx.spacer(),
-                rx.link(
-                    rx.button(
+                rx.button(
+                    rx.el.a(
                         review_vm.INSPIRATION_BUTTON,
-                        variant="soft",
-                        size="2",
-                        min_height="44px",
+                        href=F.inspiration_url,
+                        target="_blank",
+                        rel="noopener noreferrer",
                     ),
-                    href=F.inspiration_url,
-                    is_external=True,
-                    rel="noopener noreferrer",
+                    as_child=True,
+                    variant="soft",
+                    size="2",
+                    min_height="44px",
                 ),
                 align="center",
                 width="100%",

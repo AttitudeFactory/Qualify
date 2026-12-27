@@ -92,6 +92,7 @@ from .ui import (
     DragCard,
     app_shell,
     asset_script,
+    button_link,
     callout,
     card,
     choice_card,
@@ -6666,16 +6667,12 @@ def _connect_step_account() -> rx.Component:
             # ADR 42 R5: the read is not possible today — the owner goes on by hand
             rx.cond(
                 BrandConnectState.profile_capped,
-                rx.link(
-                    rx.button(
-                        rx.icon("pencil", size=T.ICON_SM),
-                        MANUAL_FLOW_LABEL,
-                        type="button",
-                        variant="soft",
-                        size="3",
-                        radius=_CONTROL_RADIUS,
-                        width="100%",
-                    ),
+                button_link(
+                    rx.icon("pencil", size=T.ICON_SM),
+                    MANUAL_FLOW_LABEL,
+                    variant="soft",
+                    size="3",
+                    radius=_CONTROL_RADIUS,
                     href=MANUAL_ROUTE,
                     width="100%",
                 ),
