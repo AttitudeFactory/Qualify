@@ -6992,7 +6992,7 @@ class ContentService:
         return final_view(draft_state(video.params), children, given_back=given_back, closed=closed)
 
     def _closed_videos(
-        self, tenant_id: UUID, draft_id: UUID
+        self, tenant_id: UUID, draft_id: UUID, *, approving: bool = False
     ) -> tuple[list[tuple[UUID, Mapping[str, Any]]], bool]:
         """m-25406905: `final_retries.unfixable_videos` of an approved piece. Only with the
         queue: without it «Intentar de nuevo» always orders again. Reads only."""
@@ -7004,7 +7004,7 @@ class ContentService:
             draft = session.get(orm.ContentDraft, draft_id)
             if draft is None or draft.status != APPROVED:
                 return [], False
-            return unfixable_videos(session, draft, moment=datetime.now(UTC))
+            return unfixable_videos(session, draft, moment=datetime.now(UTC), approving=approving)
 
     def _screen_videos(self, tenant_id: UUID, draft_id: UUID) -> tuple[ImageRecord, ...]:
         """`draft_videos_for`, with a final the worker gave up closing still on its way
@@ -7022,7 +7022,8 @@ class ContentService:
     def _clip_is_dead(self, tenant_id: UUID, children: Sequence[Any]) -> bool:
         """Whether a part of the Clip approved before will never have its final: in doubt,
         cancelled, expired, or with no retry that can work — the Clip then has none either,
-        and nothing of it is charged or asked again (m-25406905). Reads only."""
+        and nothing of it is charged or asked again (m-25406905). Asked before approving, so
+        the Clip waiting at the gate does not count as thrown out. Reads only."""
         from qualify_api.creative.clip_final import child_final_state  # noqa: PLC0415
 
         for child in children:
@@ -7034,7 +7035,7 @@ class ContentService:
             }
             if states & {"uncertain", "cancelled", "expired"}:
                 return True
-            if "failed" in states and self._closed_videos(tenant_id, child.id)[0]:
+            if "failed" in states and self._closed_videos(tenant_id, child.id, approving=True)[0]:
                 return True
         return False
 

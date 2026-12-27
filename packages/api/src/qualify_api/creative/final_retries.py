@@ -17,6 +17,7 @@ from qualify_api.creative import job_queue as q
 from qualify_api.creative import models as orm
 from qualify_api.creative.draft_mode import (
     DRAFT_FAILED,
+    DRAFT_READY,
     draft_expired,
     draft_state,
     final_retryable,
@@ -119,13 +120,15 @@ def _decide(
     moment: datetime,
     automatic: bool,
     lock: bool,
+    approving: bool = False,
 ) -> _Retry:
     """The one rule of a retry, for a failed final of an approved piece: the retry itself
     (`lock`) and the read of whether one can work (`retry_outlook`). Writes nothing."""
     from qualify_api.creative.final_orders import earlier_order
     from qualify_api.tenancy.models import Tenant
 
-    if _clip_gone(session, draft):
+    # `approving`: the Clip is about to be approved, so it is not gone
+    if not approving and _clip_gone(session, draft):
         return _Retry("blocked")
     block = dict(draft_state(asset.params) or {})
     tenant = session.get(Tenant, draft.tenant_id)
@@ -196,30 +199,41 @@ def _decide(
 
 
 def retry_outlook(
-    session: Session, draft: orm.ContentDraft, asset: orm.ImageAsset, *, moment: datetime
+    session: Session,
+    draft: orm.ContentDraft,
+    asset: orm.ImageAsset,
+    *,
+    moment: datetime,
+    approving: bool = False,
 ) -> Literal["works", "wait", "closed"]:
     """Whether «Intentar de nuevo» can work for this video of an approved piece
     (m-25406905): `wait` when something is still on its way for it, `closed` when no tap
     will ever order or resume its final. The queue's path only. Reads only."""
     from qualify_api.creative.final_orders import last_order, unclosed_blocks
 
-    if (draft_state(asset.params) or {}).get("status") != "failed":
-        if asset.id in unclosed_blocks(session, draft.id):
-            return "wait"  # paid and recoverable: not lost, though no tap moves it
-        # `retry_final_asset` orders nothing here: only what is already under way counts
+    status = (draft_state(asset.params) or {}).get("status")
+    if status != "failed":
+        paid = unclosed_blocks(session, draft.id).get(asset.id)
+        if paid is not None:  # no tap moves it: lost only once nothing can be recovered
+            return "closed" if paid.get("final_lapsed") else "wait"
         order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
+        gone = not approving and _clip_gone(session, draft)
+        if order is None and status in (None, DRAFT_READY):
+            return "closed" if gone else "works"  # never asked: a tap orders it
         live = order is not None and (
             order.pending or order.job["status"] in ("queued", "claimed", "submitted")
         )
-        return "wait" if live and not _clip_gone(session, draft) else "closed"
-    action = _decide(session, draft, asset, moment=moment, automatic=False, lock=False).action
+        return "wait" if live and not gone else "closed"
+    action = _decide(
+        session, draft, asset, moment=moment, automatic=False, lock=False, approving=approving
+    ).action
     if action == "inflight":
         return "wait"
     return "closed" if action in ("blocked", "exhausted") else "works"
 
 
 def unfixable_videos(
-    session: Session, draft: orm.ContentDraft, *, moment: datetime
+    session: Session, draft: orm.ContentDraft, *, moment: datetime, approving: bool = False
 ) -> tuple[list[tuple[UUID, Mapping[str, Any]]], bool]:
     """Of an approved piece (m-25406905): the videos (with their block) whose failed final
     no retry can make (`retry_outlook`), and whether a tap still has seconds to give back.
@@ -246,12 +260,14 @@ def unfixable_videos(
         block = shown.get(asset.id) or dict(draft_state(asset.params) or {})
         if not final_retryable(block, moment.timestamp(), approved=True):
             continue
-        if asset.id in shown:
+        if block.get("final_lapsed"):
+            closed.append((asset.id, block))  # paid and past recovering: nothing to give here
+        elif asset.id in shown:
             settle = settle or asset.id in refundable
         elif draft_expired(block, moment.timestamp()):
             # `retry_final` marks it; a final that failed gave its seconds back already (D9)
             settle = settle or block.get("status") != DRAFT_FAILED
-        elif retry_outlook(session, draft, asset, moment=moment) == "closed":
+        elif retry_outlook(session, draft, asset, moment=moment, approving=approving) == "closed":
             closed.append((asset.id, block))
     return closed, settle
 
@@ -321,6 +337,7 @@ def retry_final_asset(
     POST. Ambiguous submission failures are deliberately not retried automatically.
     A part of a Clip that is not approved any more is `blocked`.
     """
+    from qualify_api.creative.final_orders import last_order
     from qualify_api.creative.final_review import FINAL_FAILED_TEXT
     from qualify_api.creative.parts import lock_finals
 
@@ -338,7 +355,15 @@ def retry_final_asset(
             return "blocked"
         block = dict(draft_state(asset.params) or {})
         if block.get("status") != "failed":
-            return "inflight"
+            never_asked = (
+                block.get("status") in (None, DRAFT_READY)
+                and last_order(
+                    session, draft_id=draft_id, asset_id=asset_id, position=asset.position
+                )
+                is None
+                and not _clip_gone(session, draft)
+            )
+            return "initial" if never_asked else "inflight"
         plan = _decide(session, draft, asset, moment=moment, automatic=automatic, lock=True)
         asks = plan.action in ("resume", "new", "initial")
         if automatic and asks and _set_dead(session, draft, moment=moment):

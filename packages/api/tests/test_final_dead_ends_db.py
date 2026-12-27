@@ -467,9 +467,8 @@ def _scene(world: World, draft: UUID, asset: UUID, *, asked: str | None) -> None
     _job(draft, status="failed", vendor_task_id=asked, last_error="failed")
 
 
-def _doubt_and_failed(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID, UUID]:
-    """An approved Clip with two scenes: A's final in doubt, B's failed at the vendor (a
-    temporary failure the night would retry). Returns B's draft and video."""
+def _add_scene(world: World) -> tuple[UUID, UUID]:
+    """A second scene of the Clip, made and waiting for approval. Returns draft and video."""
     from .test_clip_final_db import (
         Decimal,
         _variant,
@@ -478,7 +477,6 @@ def _doubt_and_failed(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID, UUI
         scenes_db,
     )
 
-    world = _made(monkeypatch)
     tenant, clip, repo = world["tenant"], world["clip"], world["repo"]
     item = scenes_db._item(tenant, 6.0, 6)
     brief = scenes_db._clip(world["brand"], tenant, item)
@@ -520,6 +518,15 @@ def _doubt_and_failed(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID, UUI
             ),
             {"d": str(second), "a": str(video.id), "c": clip},
         )
+    return second, video.id
+
+
+def _doubt_and_failed(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID, UUID]:
+    """An approved Clip with two scenes: A's final in doubt, B's failed at the vendor (a
+    temporary failure the night would retry). Returns B's draft and video."""
+    world = _made(monkeypatch)
+    tenant, clip, repo = world["tenant"], world["clip"], world["repo"]
+    second, video = _add_scene(world)
     content = world["content"] = _service(Queued())
     (variant,) = repo.variants_for(tenant_id=tenant, draft_id=clip)
     content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant.id, user_id=world["user"])
@@ -534,7 +541,7 @@ def _doubt_and_failed(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID, UUI
         ),
         (
             second,
-            video.id,
+            video,
             "paid-b",
             {"error": "no salio", "final_transient_failure": True, "final_batch_not_before": night},
         ),
@@ -546,7 +553,7 @@ def _doubt_and_failed(monkeypatch: pytest.MonkeyPatch) -> tuple[World, UUID, UUI
             changes={"status": "failed", "final_origin": "approval", **changes},
         )
         content._refund_final_part(tenant, draft, "final_failed", (asset,))  # noqa: SLF001
-    return world, second, video.id
+    return world, second, video
 
 
 def _everything(world: World, *scenes: UUID) -> tuple[Any, ...]:
@@ -785,20 +792,30 @@ def test_a_clip_with_no_failed_part_reads_no_retry_and_a_part_no_stranded_order(
 _OLD_STAMP = 1_000_000.0
 
 
-def _unclosed(world: World, draft: UUID, asset: UUID, *, task: bool, result: bool) -> None:
+def _unclosed(
+    world: World, draft: UUID, asset: UUID, *, task: bool, result: bool, hours: float = 1
+) -> None:
     """The job failed `finish_failed` and the block left `rendering`, long stale and past
     its preview's days; with or without the vendor's id and the stored result."""
-    _job(draft, status="failed", last_error="finish_failed", vendor_task_id="t" if task else None)
+    _job(
+        draft,
+        status="failed",
+        last_error="finish_failed",
+        vendor_task_id="t" if task else None,
+        finished_at=datetime.now(UTC) - timedelta(hours=hours),
+    )
     if result:
         _run(
             world["tenant"],
             "INSERT INTO creative_pipeline_steps "
             "(tenant_id, draft_id, revision, phase, step, job_id, request, result) "
             "SELECT :t, :d, revision, :p, 0, id, '{}', '{}' FROM creative_jobs "
-            "WHERE draft_id=:d AND kind='final'",
+            "WHERE draft_id=:d AND kind='final' "
+            "AND position=(SELECT position FROM image_assets WHERE id=:a)",
             t=world["tenant"],
             d=draft,
             p=final_phase(asset, 0),
+            a=asset,
         )
     _run(
         world["tenant"],
@@ -897,3 +914,143 @@ def test_a_clips_paid_part_left_unclosed_is_neither_lost_nor_given_back(
     assert status[0][0] == "rendering"
     with pytest.raises(FailedFinalNotDiscardable):
         _discard(world)
+
+
+# -- the read before approving --------------------------------------------------------------
+
+
+def _announced_and_charged(world: World, variant: UUID) -> tuple[Any, int]:
+    """Approve the Clip; what was announced before, and the videos charged by it."""
+    content, tenant, clip = world["content"], world["tenant"], world["clip"]
+    announced = content.approval_videos(tenant_id=tenant, draft_id=clip)
+    before = _used(world)
+    content.approve(tenant_id=tenant, draft_id=clip, variant_id=variant, user_id=world["user"])
+    return announced, _used(world) - before
+
+
+@pytest.mark.parametrize("new_part", [False, True])
+def test_approving_again_orders_once_a_part_that_failed_for_now(
+    monkeypatch: pytest.MonkeyPatch, new_part: bool
+) -> None:
+    world = _failed_clip(monkeypatch)
+    content, tenant, clip = world["content"], world["tenant"], world["clip"]
+    (variant,) = world["repo"].variants_for(tenant_id=tenant, draft_id=clip)
+    second = _add_scene(world)[0] if new_part else None
+    _edit(world, variant.id)
+    jobs = len(_jobs(world, world["scene"]))
+    announced, charged = _announced_and_charged(world, variant.id)
+    assert len(_jobs(world, world["scene"])) == jobs + 1
+    if second is None:
+        assert (announced, charged) == (None, 0)  # given back already: never charged again
+    else:
+        assert second in content.dispatcher.finals
+        assert announced is not None and announced[0] == charged > 0
+
+
+@pytest.mark.parametrize("dead", [False, True])
+def test_the_clips_own_charges_and_avatar_blocks_follow_whether_it_is_dead(
+    monkeypatch: pytest.MonkeyPatch, dead: bool
+) -> None:
+    from qualify_api.creative.creations import VideoCharge
+
+    world = _doubt_and_failed(monkeypatch)[0] if dead else _failed_clip(monkeypatch)
+    content, tenant, clip = world["content"], world["tenant"], world["clip"]
+    (variant,) = world["repo"].variants_for(tenant_id=tenant, draft_id=clip)
+    _edit(world, variant.id)
+    monkeypatch.setattr(
+        content,
+        "_clip_avatar_charges",
+        # a revision of its own: a row no approval charged yet
+        lambda *_a: (VideoCharge(draft_id=clip, revision=99, videos=1, seconds=7),),
+    )
+    announced, charged = _announced_and_charged(world, variant.id)
+    taken = [row for row in _videos(world, clip) if row[0] == 99]
+    if dead:
+        assert (announced, charged, taken) == (None, 0, [])
+    else:
+        assert announced is not None and announced[0] == charged > 0 and len(taken) == 1
+
+
+def test_an_approved_video_never_ordered_is_not_lost(monkeypatch: pytest.MonkeyPatch) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _run(world["tenant"], "UPDATE content_drafts SET status='approved' WHERE id=:d", d=draft)
+    assert world["content"].closed_final(tenant_id=world["tenant"], draft_id=draft) is None
+    assert _screen(world, draft, monkeypatch).can_retry
+    _retry(world, draft)
+    assert len(_jobs(world, draft)) == 1
+
+
+# -- the limits of a paid final left unclosed -------------------------------------------------
+
+
+@pytest.mark.parametrize(("hours", "result"), [(23.0, False), (25.0, False), (25.0, True)])
+def test_a_paid_final_is_waited_for_only_while_its_file_can_be_recovered(
+    monkeypatch: pytest.MonkeyPatch, hours: float, result: bool
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _unclosed(world, draft, _asset(world, draft), task=True, result=result, hours=hours)
+    money, jobs = _money(world, draft), _jobs(world, draft)
+    seen = _screen(world, draft, monkeypatch)
+    text_ = world["content"].closed_final(tenant_id=world["tenant"], draft_id=draft)
+    if hours > 24 and not result:
+        assert not seen.can_retry and not seen.rendering
+        assert text_ is not None and "Te devolvimos" not in text_
+        assert seen.note == text_
+    else:
+        assert seen.rendering and text_ is None
+    _tap(world, draft)
+    nightly_maintenance((world["tenant"],), now=datetime.now(UTC))
+    assert (_money(world, draft), _jobs(world, draft)) == (money, jobs)
+    assert _block(world, draft)["status"] == "rendering"
+    with pytest.raises(FailedFinalNotDiscardable):
+        discard_failed_final(
+            tenant_id=world["tenant"], draft_id=draft, user_id=world["user"], reason="no"
+        )
+
+
+@pytest.mark.parametrize("hours", [23.0, 25.0])
+def test_a_clips_paid_part_past_its_link_is_lost_without_giving_back(
+    monkeypatch: pytest.MonkeyPatch, hours: float
+) -> None:
+    world = _failed_clip(monkeypatch, asked=False)
+    content, tenant, clip = world["content"], world["tenant"], world["clip"]
+    scene, asset = world["scene"], world["scene_asset"]
+    _run(
+        tenant,
+        "UPDATE creation_charges SET final_refunded_assets='{}', final_refunded_at=NULL "
+        "WHERE draft_id=:d",
+        d=scene,
+    )
+    _unclosed(world, scene, asset, task=True, result=False, hours=hours)
+    money, jobs = _clip_money(world), _jobs(world, scene)
+    view = content.clip_final_view(tenant_id=tenant, clip_id=clip)
+    assert not view.can_retry and "Te devolvimos" not in view.owner_text
+    assert view.state == ("waiting" if hours < 24 else "expired")
+    _tap(world, clip)
+    nightly_maintenance((tenant,), now=datetime.now(UTC))
+    assert (_clip_money(world), _jobs(world, scene)) == (money, jobs)
+    with pytest.raises(FailedFinalNotDiscardable):
+        _discard(world)
+
+
+def test_retrying_an_expired_video_never_gives_back_the_paid_one_beside_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.service import DraftExpired
+
+    world, draft, _variant_id, first, second = _gallery(monkeypatch)
+    _unclosed(world, draft, first, task=True, result=False)
+    _set_block(world, second, status="failed", error="no salio", created_at=_OLD_STAMP)
+    with pytest.raises(DraftExpired):
+        _retry(world, draft)
+    status = _rows(
+        world["tenant"], "SELECT params->'draft'->>'status' FROM image_assets WHERE id=:a", a=first
+    )
+    assert status[0][0] == "rendering"
+    refunded = _rows(
+        world["tenant"],
+        "SELECT unnest(final_refunded_assets) FROM creation_charges WHERE draft_id=:d",
+        d=draft,
+    )
+    assert first not in [row[0] for row in refunded]
