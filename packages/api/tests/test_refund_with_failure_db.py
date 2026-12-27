@@ -50,6 +50,7 @@ from qualify_api.creative.worker.pipeline import PipelinePreparation
 from . import test_content_service as base
 from . import test_creative_part_final_db as finals
 from . import test_gallery_finish_db as gallery
+from .test_brand_month_spend_db import spent_usd
 from .test_clip_mixed_db import (
     _approval_charged,
     _assembled,
@@ -270,14 +271,6 @@ def _paid_failure(
     return content, adapter, tenant, brand, draft
 
 
-def _budget_spent(tenant: UUID, brand: UUID) -> Decimal:
-    with tenant_session(tenant) as session:
-        return session.scalar(
-            text("SELECT budget_spent_usd FROM creative_engine_config WHERE brand_id = :b"),
-            {"b": brand},
-        )
-
-
 def _dirty(tenant: UUID, draft: UUID) -> bool:
     with tenant_session(tenant) as session:
         return bool(
@@ -310,7 +303,7 @@ def test_refund_errors_lose_no_spend_version_text_nor_reason(
     assert cost > 0
     assert first["versions"] == [(1, "failed", "fidelity_rejected", cost)]
     assert first["variants"] == [(0,)]
-    assert _budget_spent(tenant, brand) == round(cost, 2)  # the column keeps cents
+    assert spent_usd(tenant, brand) == cost
     state = (_status(tenant, draft), _rows_of(tenant, draft).status)
     assert state in (("failed", "refunded"), ("drafting", "charged"))
     if queue and state[0] == "drafting":
@@ -321,7 +314,7 @@ def test_refund_errors_lose_no_spend_version_text_nor_reason(
     assert (_status(tenant, draft), _rows_of(tenant, draft).status) == ("failed", "refunded")
     assert _reason_of(tenant, draft) == "fidelity_rejected"
     assert _recorded(tenant, draft) == first
-    assert _budget_spent(tenant, brand) == round(cost, 2)  # the column keeps cents
+    assert spent_usd(tenant, brand) == cost
     assert adapter.calls == 1
     assert all(units == back for units, back in _given_back(tenant, draft))
     assert not queue or not _dirty(tenant, draft)
@@ -346,7 +339,7 @@ def test_a_connection_lost_in_the_refund_writes_the_whole_outcome_again(
     recorded = _recorded(tenant, draft)
     ((_, cost),) = recorded["usage"]
     assert recorded["versions"] == [(1, "failed", "fidelity_rejected", cost)]
-    assert _budget_spent(tenant, brand) == round(cost, 2)  # the column keeps cents
+    assert spent_usd(tenant, brand) == cost
     assert (_status(tenant, draft), _rows_of(tenant, draft).status) == ("failed", "refunded")
     assert (len(lost), adapter.calls) == (5, 1)
 
@@ -409,6 +402,28 @@ def test_a_failure_with_its_spend_is_recorded_once_and_settled_by_the_next_write
     made_world["content"].run_generation(tenant_id=tenant, draft_id=part)
     assert (_status(tenant, part), _rows_of(tenant, part).status) == ("failed", "refunded")
     assert _recorded(tenant, part) == recorded
+
+
+def test_a_second_write_of_the_same_revision_settles_the_refund_still_owed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A late pass of the same revision writes its outcome over a version already recorded:
+    it records what it paid and settles the refund there, without waiting for the reaper."""
+    made_world = _made(monkeypatch)
+    tenant, part = made_world["tenant"], made_world["made"].part_ids[0]
+    broken, _ = _broken(1, creations.refund_in_session)
+    monkeypatch.setattr(creations, "refund_in_session", broken)
+    _outcome(made_world, part, "failed", None)
+    assert (_status(tenant, part), _rows_of(tenant, part).status) == ("drafting", "charged")
+    recorded = _recorded(tenant, part)
+
+    _outcome(made_world, part, "failed", None)
+
+    assert (_status(tenant, part), _rows_of(tenant, part).status) == ("failed", "refunded")
+    assert _reason_of(tenant, part) == "provider_error"
+    again = _recorded(tenant, part)
+    assert again["versions"] == recorded["versions"]  # the version is never overwritten
+    assert again["usage"] == recorded["usage"] * 2  # both passes paid
 
 
 @pytest.mark.parametrize("by_the_reaper", [None, False, True])

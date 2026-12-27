@@ -425,7 +425,7 @@ class BrandDocumentState(rx.State):
 def _value(value: rx.Var[str]) -> rx.Component:
     return rx.cond(
         value == "",
-        rx.text("(vacío)", size="1", color=T.TEXT_FAINT),
+        rx.text("(vacío)", size="1", color=T.TEXT_MUTED),
         rx.text(value, size="1", white_space="pre-line"),
     )
 

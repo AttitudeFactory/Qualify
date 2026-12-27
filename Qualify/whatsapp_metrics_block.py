@@ -252,7 +252,7 @@ def _analytics() -> rx.Component:
                 "Meta no informa costos para esta cuenta en el periodo (o se factura a través "
                 "de un proveedor).",
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
         ),
         spacing="3",

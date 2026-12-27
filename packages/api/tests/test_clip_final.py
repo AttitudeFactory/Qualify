@@ -17,6 +17,7 @@ import pytest
 from qualify_creative.creations import weight_for
 
 from qualify_api.creative import character_scene as cs
+from qualify_api.creative import clip_ai_parts as cap
 from qualify_api.creative import clip_final as cf
 from qualify_api.creative.character_scene_actions import (
     SCENE_NOT_FAILED,
@@ -658,6 +659,247 @@ def test_the_final_brief_plays_each_parts_1080p_with_the_same_cut() -> None:
     assert own == brief.media.segments[0]
     assert part.key == final and part.start_s == 0 and part.end_s == 2.5  # ends with its file
     assert part.transition_in == brief.media.segments[1].transition_in
+
+
+def _whole_part(input_s: float = 5.0, **part: Any) -> dict[str, Any]:
+    """The params of an «extend» part whose vendor handed back the previous part too."""
+    return {
+        "part": {
+            "mode": "extend",
+            "seconds": 5,
+            "generation_seconds": 5,
+            "made_seconds": input_s + 5,
+            "extend": {"output": "whole", "input_seconds": input_s},
+            **part,
+        }
+    }
+
+
+def _final_cut(
+    reported: float | None,
+    cut: tuple[float, float] = (5.0, 10.0),
+    params: dict[str, Any] | None = None,
+) -> tuple[float, float]:
+    """The stretch of the 1080p the Clip plays for a part whose preview played `cut`."""
+    preview = f"t/{TENANT_ID}/generated/p/r1/video.mp4"
+    segment = ai._own(4.0, preview).model_copy(update={"start_s": cut[0], "end_s": cut[1]})
+    swapped = cf.final_brief(
+        ai._clip(segments=(segment,), entries=()),
+        {
+            preview: cf.ChildFinal(
+                kind="ai_part",
+                draft_id=uuid4(),
+                slot=1,
+                revision=1,
+                asset_id=uuid4(),
+                preview_key=preview,
+                final_key=f"t/{TENANT_ID}/generated/p/r1/raw-1080.mp4",
+                seconds=reported,
+                params=_whole_part() if params is None else params,
+            )
+        },
+    )
+    (part,) = swapped.media.segments
+    return part.start_s, part.end_s
+
+
+@pytest.mark.parametrize(
+    ("reported", "expected"),
+    [
+        (5.0, (5.0, 10.0)),  # only the new stretch: all of it, not the previous part's end
+        (10.0, (5.0, 10.0)),  # the file's total
+        (None, (5.0, 10.0)),
+        (4.7, (5.0, 9.7)),  # a hair shorter than the cut
+        (9.7, (5.0, 9.7)),
+    ],
+)
+def test_a_whole_extends_1080p_plays_only_the_new_stretch(
+    reported: float | None, expected: tuple[float, float]
+) -> None:
+    assert _final_cut(reported) == expected
+
+
+def test_an_unmeasured_extend_is_read_by_the_length_it_asked_for() -> None:
+    assert _final_cut(5.0, params=_whole_part(made_seconds=None)) == (5.0, 10.0)
+
+
+def test_the_owners_trim_inside_the_new_stretch_is_kept() -> None:
+    assert _final_cut(5.0, (6.0, 8.5)) == (6.0, 8.5)
+
+
+@pytest.mark.parametrize(
+    "params",
+    [
+        {"part": {"mode": "extend", "extend": {"output": "segment", "input_seconds": 5.0}}},
+        {"part": {"mode": "reference", "generation_seconds": 5}},
+        {},
+    ],
+)
+def test_a_file_without_the_previous_part_is_cut_as_before(params: dict[str, Any]) -> None:
+    assert _final_cut(4.0, (0.0, 5.0), params) == (0.0, 4.0)
+
+
+def test_the_clips_final_reads_a_whole_extends_new_length_from_its_row() -> None:
+    world = ai._world()
+    made = ai._create(world)
+    keys = {part_id: ai._made(world, part_id) for part_id in made.part_ids}
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    _wire_children(world.repo)
+    world.content.dispatcher = FinalsDispatcher()
+    world.content._clip_final_store = MemoryClipFinal(world.repo)  # noqa: SLF001
+    assembler = Assembler()
+    world.content._media = assembler  # noqa: SLF001
+    for part_id, key in keys.items():
+        _variant(world.repo, part_id)
+        world.repo.media[part_id] = [_video(key, {"draft": _draft(finish="clip")})]
+    brief_id = world.repo.drafts[made.clip_id].brief_id
+    brief = world.repo.briefs[brief_id]
+    segments = tuple(
+        s.model_copy(update={"start_s": 5.0, "end_s": 10.0}) if s.key in keys.values() else s
+        for s in brief.media.segments
+    )
+    world.repo.briefs[brief_id] = brief.model_copy(
+        update={"media": brief.media.model_copy(update={"segments": segments})}
+    )
+    world.repo.media[made.clip_id] = [_video(f"t/{TENANT_ID}/generated/c/r1/local.mp4", {})]
+    (variant,) = world.repo.variants_for(tenant_id=TENANT_ID, draft_id=made.clip_id)[:1]
+    world.content.approve(
+        tenant_id=TENANT_ID, draft_id=made.clip_id, variant_id=variant.id, user_id=USER_ID
+    )
+    finals = set()
+    for part_id, key in keys.items():
+        final_key = key.replace("video.mp4", "raw-1080.mp4")
+        finals.add(final_key)
+        block = _draft(
+            finish="clip",
+            status="part_final",
+            part_final_key=final_key,
+            raw_final={"key": final_key, "duration_seconds": "5"},
+        )
+        world.repo.media[part_id] = [_video(key, {**_whole_part(), "draft": block})]
+
+    assert world.content.run_clip_final(tenant_id=TENANT_ID, clip_id=made.clip_id) is True
+    (call,) = assembler.calls
+    parts = [s for s in call["brief"].media.segments if s.key in finals]
+    assert [(s.start_s, s.end_s) for s in parts] == [(5.0, 10.0)] * len(keys)
+
+
+def _preview_video(entry: float, reported: float, measured: bool) -> cap.AiPartVideo:
+    part = _whole_part(entry)["part"]
+    if not measured:
+        del part["made_seconds"]
+    return cap.AiPartVideo(
+        asset_id=uuid4(),
+        object_key=f"t/{TENANT_ID}/generated/p/r2/video.mp4",
+        seconds=reported,
+        params={"part": part},
+    )
+
+
+@pytest.mark.parametrize("measured", [True, False])
+@pytest.mark.parametrize("says", ["total", "new", "short", None])
+@pytest.mark.parametrize("entry", [3.0, 4.9, 5.0, 5.1, 8.0])
+def test_preview_and_final_play_the_whole_new_stretch(
+    entry: float, says: str | None, measured: bool
+) -> None:
+    reported = {"total": entry + 5, "new": 5.0, "short": 4.7, None: None}[says]
+    expected = (entry, round(entry + (4.7 if says == "short" else 5), 3))
+    cut = expected
+    # a row always has a length for the preview: «nothing reported» is the final's case
+    if reported is not None:
+        video = _preview_video(entry, reported, measured)
+        made = cap.part_stretch(ai._block(0), video, 5)
+        assert (made.start_s, made.end_s) == pytest.approx(expected)
+        brief = ai._clip(segments=(ai._own(5.0, "old"),), entries=())
+        (again,) = cap.refresh(brief, {"old": video}).brief.media.segments
+        assert (again.start_s, again.end_s) == pytest.approx(expected)
+        cut = (made.start_s, made.end_s)
+    params = _preview_video(entry, 5.0, measured).params
+    assert _final_cut(reported, cut, dict(params)) == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("reported", [5.0, None])
+@pytest.mark.parametrize(
+    ("entry", "saved", "expected"),
+    [
+        (5.0, (4.9, 5.0), (5.0, 5.1)),
+        (8.0, (4.9, 5.0), (8.0, 8.1)),
+        (5.0, (3.0, 5.0), (5.0, 7.0)),
+        (5.0, (3.0, 8.0), (5.0, 8.0)),
+    ],
+)
+def test_a_cut_saved_in_the_previous_part_plays_the_new_stretch(
+    reported: float | None,
+    entry: float,
+    saved: tuple[float, float],
+    expected: tuple[float, float],
+) -> None:
+    assert _final_cut(reported, saved, _whole_part(entry)) == pytest.approx(expected)
+
+
+def test_a_short_input_does_not_make_the_new_length_look_like_the_total() -> None:
+    made = cap.part_stretch(ai._block(0), _preview_video(3.0, 5.0, True), 5)
+    assert _final_cut(5.0, (made.start_s, made.end_s), _whole_part(3.0)) == (3.0, 8.0)
+
+
+def test_a_part_made_again_as_an_extend_keeps_its_whole_new_stretch_to_the_final() -> None:
+    world = ai._world()
+    made = ai._create(world)
+    first, second = made.part_ids
+    old_key = ai._made(world, first, 5.0)
+    other_key = ai._made(world, second, 4.0)
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    # made again, continuing 3 s: the provider answers the new stretch's length only
+    old = world.store.videos[first]
+    new_key = old_key.replace("/r1/", "/r2/")
+    part = {**old.params["part"], **_whole_part(3.0)["part"]}
+    world.store.videos[first] = replace(
+        old, asset_id=uuid4(), object_key=new_key, params={"duration_seconds": 5, "part": part}
+    )
+    world.store.old_keys[old_key] = first
+    world.store.old_params[old_key] = old.params
+    brief_id = world.repo.drafts[made.clip_id].brief_id
+    refreshed = cap.refresh_gate(
+        tenant_id=TENANT_ID,
+        clip_id=made.clip_id,
+        brief=world.repo.briefs[brief_id],
+        store=world.store,
+    )
+    assert isinstance(refreshed, cap.AiPartsReady)
+    world.repo.briefs[brief_id] = refreshed.brief
+    (preview,) = [s for s in refreshed.brief.media.segments if s.key == new_key]
+    assert (preview.start_s, preview.end_s) == (3.0, 8.0)
+
+    _wire_children(world.repo)
+    world.content.dispatcher = FinalsDispatcher()
+    world.content._clip_final_store = MemoryClipFinal(world.repo)  # noqa: SLF001
+    assembler = Assembler()
+    world.content._media = assembler  # noqa: SLF001
+    keys = {first: new_key, second: other_key}
+    for part_id, key in keys.items():
+        _variant(world.repo, part_id)
+        world.repo.media[part_id] = [_video(key, {"draft": _draft(finish="clip")})]
+    world.repo.media[made.clip_id] = [_video(f"t/{TENANT_ID}/generated/c/r1/local.mp4", {})]
+    (variant,) = world.repo.variants_for(tenant_id=TENANT_ID, draft_id=made.clip_id)[:1]
+    world.content.approve(
+        tenant_id=TENANT_ID, draft_id=made.clip_id, variant_id=variant.id, user_id=USER_ID
+    )
+    for part_id, key in keys.items():
+        final_key = key.replace("video.mp4", "raw-1080.mp4")
+        block = _draft(
+            finish="clip",
+            status="part_final",
+            part_final_key=final_key,
+            raw_final={"key": final_key, "duration_seconds": "5" if part_id == first else "4"},
+        )
+        params = {"part": part} if part_id == first else {}
+        world.repo.media[part_id] = [_video(key, {**params, "draft": block})]
+
+    assert world.content.run_clip_final(tenant_id=TENANT_ID, clip_id=made.clip_id) is True
+    (call,) = assembler.calls
+    final_key = new_key.replace("video.mp4", "raw-1080.mp4")
+    (final,) = [s for s in call["brief"].media.segments if s.key == final_key]
+    assert (final.start_s, final.end_s) == (3.0, 8.0)
 
 
 # ---------------------------------------------------------------------------

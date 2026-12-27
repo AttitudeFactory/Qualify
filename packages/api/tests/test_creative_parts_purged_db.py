@@ -19,6 +19,7 @@ from qualify_api.creative.parts import PURGED_PARENT_TEXT, PartChangeRefused, Pa
 from qualify_api.creative.service import UsageWrite
 from qualify_api.creative.versions import PURGED_FILES_TEXT
 
+from .test_brand_month_spend_db import spent_usd
 from .test_creative_parts_db import _scalar, world  # noqa: F401 — `world` is a fixture
 
 pytestmark = pytest.mark.db
@@ -132,22 +133,20 @@ def test_a_dropped_generation_settles_its_task_and_records_its_spend_once_db(wor
             )
         )
     usage_rows = "SELECT count(*) FROM creative_usage_events WHERE draft_id=:d"
-    budget = "SELECT budget_spent_usd FROM creative_engine_config WHERE brand_id=:b"
-    if _scalar(tenant, budget, b=brand) is None:  # `world` makes none: the spend needs one
+    config = "SELECT id FROM creative_engine_config WHERE brand_id=:b"
+    if _scalar(tenant, config, b=brand) is None:  # `world` makes none
         with tenant_session(tenant) as session:
             session.add(
                 CreativeEngineConfig(
                     tenant_id=tenant,
                     brand_id=brand,
                     monthly_budget_cap_usd=Decimal("100"),
-                    budget_spent_usd=Decimal("0"),
                 )
             )
     rows_before, spent_before = (
         _scalar(tenant, usage_rows, d=part),
-        _scalar(tenant, budget, b=brand),
+        spent_usd(tenant, brand),
     )
-    assert spent_before is not None
     _purge(tenant, parent)
     usage = UsageWrite(
         provider="byteplus",
@@ -174,7 +173,7 @@ def test_a_dropped_generation_settles_its_task_and_records_its_spend_once_db(wor
             spent_usd=Decimal("0.50"),
         )
     assert _scalar(tenant, usage_rows, d=part) == rows_before + 1
-    assert _scalar(tenant, budget, b=brand) == spent_before + Decimal("0.50")  # once
+    assert spent_usd(tenant, brand) == spent_before + Decimal("0.50")  # once
     task = "SELECT status, settled_at IS NOT NULL FROM creative_vendor_tasks WHERE draft_id=:d"
     with tenant_session(tenant) as session:
         assert tuple(session.execute(text(task), {"d": part}).one()) == ("failed", True)

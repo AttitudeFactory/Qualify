@@ -11,6 +11,7 @@ matched pattern (`router.page.path` is `/index` on «/»).
 from __future__ import annotations
 
 import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -261,8 +262,93 @@ def test_ficha_origin_comes_from_the_same_client_location() -> None:
 
 
 def test_active_is_never_the_capsule_alone() -> None:
-    """Accent colour + weight 600 + `aria-current="page"` (not only the glass capsule)."""
+    """Weight 600 + `aria-current="page"` (not only the glass capsule), in gray 12."""
     rendered = str(layout._nav_item("Inicio", "house", "/", True).render())
     assert '"page"' in rendered
     assert '"600"' in rendered
-    assert "accent-11" in rendered
+    assert "gray-12" in rendered
+
+
+def test_active_entry_never_returns_to_accent_text() -> None:
+    """m-25418607: accent 11 on the glass capsule measured down to 1.1:1."""
+    rendered = str(layout._nav_item("Inicio", "house", "/", True).render())
+    assert "accent-11" not in rendered
+
+
+def _menu_rules() -> list[tuple[str, str]]:
+    """qualify.css as (selector, declarations), comments dropped and whitespace collapsed."""
+    css = (Path(__file__).parent.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [
+        (" ".join(selector.split()), " ".join(body.split()))
+        for selector, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css)
+    ]
+
+
+def _menu_rule(*parts: str) -> str:
+    """The body of the one rule whose selector holds every part."""
+    found = [body for sel, body in _menu_rules() if all(p in sel for p in parts)]
+    assert len(found) == 1, parts
+    return found[0]
+
+
+def test_the_menu_island_has_no_depth_layer() -> None:
+    """m-25418607: on the tall menu island that layer is a cone of light over the modules."""
+    assert _menu_rule(".q-rail-island::before") == "content: none;"
+
+
+def test_the_dark_menu_keeps_little_white_in_its_glass() -> None:
+    """m-25418607: these values are what keeps white text at 4.5:1 or more."""
+    body = _menu_rule(
+        ":is(.dark, .dark-theme)", ".radix-themes:not(.light, .light-theme) .q-sidebar,"
+    )
+    fill = body.split("--q-glass-fill:")[1].split(";")[0]
+    assert "radial-gradient" not in fill  # no pointer spot over the teal glow
+    for value in (
+        "--q-glass-sheen: linear-gradient(115deg, transparent 66%, rgba(255, 255, 255, 0.055));",
+        "radial-gradient(circle at 28% 13%, rgba(255, 255, 255, 0.06), transparent 34%)",
+        "linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02) 47%, "
+        "rgba(255, 255, 255, 0.05));",
+        "--q-blob-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.10), "
+        "rgba(255, 255, 255, 0.03) 46%, transparent);",
+        "--q-blob-shimmer: rgba(255, 255, 255, 0.04);",
+        "--q-blob-brightness: 0.45;",
+    ):
+        assert value in body
+
+
+def test_the_menu_capsule_shadow_is_short_in_light() -> None:
+    """m-25418607: the long shadow greyed the next row's label."""
+    bodies = [
+        body
+        for sel, body in _menu_rules()
+        if sel.startswith(".q-sidebar") and ".dark" not in sel and "--q-blob-shadow" in body
+    ]
+    assert len(bodies) == 1
+    assert "--q-blob-shadow: 0 4px 10px rgba(15, 23, 42, 0.10), 0 1px 3px" in bodies[0]
+
+
+def test_the_current_page_keeps_a_flat_background_while_the_capsule_is_away() -> None:
+    body = _menu_rule(":has(.is-glass-hover)", '[aria-current="page"]', ":not(.is-glass-hover)")
+    assert body == "background: var(--gray-a4);"
+
+
+def test_the_credit_name_reads_in_gray_12() -> None:
+    """m-25418607: accent 11 could not reach 4.5:1 on the menu's glass."""
+    source = (_HERE / "ui" / "layout.py").read_text(encoding="utf-8")
+    assert 'rx.text("Qualify", size="1", weight="medium", color=rx.color("gray", 12))' in source
+
+
+def test_the_collapsed_menu_label_takes_the_menu_values() -> None:
+    """m-25418607: the script appends the label outside `.q-sidebar`; dark read 2:1."""
+    selectors = [sel for sel, body in _menu_rules() if "--q-blob-shadow" in body]
+    mine = [sel for sel in selectors if ".q-sidebar" in sel]
+    assert len(mine) == 2 and all(".q-glass-label" in sel for sel in mine)
+    dark = next(sel for sel in mine if ".dark" in sel)
+    assert ".radix-themes:not(.light, .light-theme) .q-glass-label" in dark
+    assert ".radix-themes:is(.dark, .dark-theme) .q-glass-label" in dark
+
+
+def test_the_visible_collapsed_label_has_no_filter() -> None:
+    """m-25418607: a filter on it stops its backdrop-filter from seeing the page."""
+    assert "filter: none;" in _menu_rule(".q-glass-label.is-visible")

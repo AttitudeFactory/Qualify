@@ -659,7 +659,7 @@ _CLIP_MIDDLE_NOTE = CLIP_MIDDLE_NOTE
 _SLIDE_MEDIA_EXTRA = (
     "Una diapositiva animada usa una foto y un video: subimos el primero de cada uno."
 )
-_UPLOAD_REQUIRED = "Esta ruta trabaja sobre tu foto: súbela antes de enviar el encargo."
+_UPLOAD_REQUIRED = "Con esta opción necesitas tu foto. Súbela antes de crear."
 _TOPIC_REQUIRED = "Cuéntanos qué quieres en la publicación: es lo único obligatorio."
 _SCENE_REQUIRED = "Describe la escena de la imagen: es lo único obligatorio."
 _VOICES_DOWN = "No pudimos cargar las voces. Inténtalo de nuevo."
