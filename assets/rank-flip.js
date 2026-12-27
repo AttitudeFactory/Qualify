@@ -191,7 +191,8 @@
       "position:fixed;margin:0;z-index:50;pointer-events:none;" +
       "left:" + from.left + "px;top:" + from.top + "px;" +
       "width:" + from.width + "px;height:" + from.height + "px;";
-    document.body.appendChild(ghost);
+    // inside the theme: Radix colours and the text inks do not reach `body`
+    (card.closest(".radix-themes") || document.body).appendChild(ghost);
     card.style.opacity = "0"; // the real one is about to leave its list
     var dx = to.left + to.width / 2 - (from.left + from.width / 2);
     var dy = to.top + to.height / 2 - (from.top + from.height / 2);

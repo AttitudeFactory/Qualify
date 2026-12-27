@@ -15,6 +15,7 @@ import pytest
 from qualify_creative.schemas import SourceSegment
 
 from qualify_api.creative import clip_ai_parts as cap
+from qualify_api.creative.video_pipeline.recipe import validate_brief_recipe
 
 from .test_clip_ai_part_actions import _actions, _made_again
 from .test_clip_ai_parts import (
@@ -264,3 +265,18 @@ def test_many_clips_near_60_seconds_keep_every_rule() -> None:
             assert [(s.start_s, s.end_s) for s in repeat.brief.media.segments] == [
                 (pytest.approx(s.start_s, abs=2e-3), pytest.approx(s.end_s, abs=2e-3)) for s in out
             ], (case, made)
+
+
+def test_overlapping_stretches_refreshed_to_exactly_60_seconds_are_accepted() -> None:
+    # found with random.Random(25400156): the same part's overlapping stretches slid into
+    # a shorter file sum, with the owner's video, to a hair over the 60 s they make
+    brief = _brief((2.186, 2.999), (2.793, 3.326), own=(58.654,))
+    out = cap.refresh(brief, {OLD: _video(2.801)}, {OLD: _video(10.0, OLD).params}).brief
+    assert sum(s.output_seconds for s in out.media.segments) == 60.00000000000001
+    assert validate_brief_recipe(out) == ()
+
+
+@pytest.mark.parametrize("seconds", [60.001, 2.999])
+def test_a_length_a_millisecond_out_of_range_is_still_refused(seconds: float) -> None:
+    problems = validate_brief_recipe(_brief(own=(seconds,)))
+    assert [p.code for p in problems] == ["local_length_out_of_range"]
