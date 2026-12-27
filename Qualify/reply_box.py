@@ -8,8 +8,10 @@ its own state and hands over its channel's events; the box is the same on both:
     [«Para {name}», on a phone only while a text field of the box has focus]
     [what rides with the reply: a suggestion, an attachment, the buttons being written…]
     [tools, icon AND name: Botones · Mensajes guardados · ❤ · Sugerir respuesta]
+    [what to fix, when something stops the reply: above the text, so the phone's bottom
+     bar never covers it (m-25418727)]
     [«+»] [the text, growing with what is written]                         [«Enviar»]
-    [one line: what happens when you send, or what to fix]
+    [one line: what happens when you send]
 
 - What a channel cannot send is not drawn (`reply_box_vm.draws`); the view never asks
   a channel name, only the box's flags.
@@ -169,6 +171,7 @@ def reply_box(
     to: rx.Var[str],
     above: tuple[rx.Component, ...] = (),
     tools: tuple[rx.Component, ...] = (),
+    error: rx.Component | None = None,
     note: rx.Component | None = None,
 ) -> rx.Component:
     """The box, in its rows (module docstring). `q-wa-composer` stays: the thread's rules
@@ -206,6 +209,7 @@ def reply_box(
             if tools
             else []
         ),
+        *([error] if error is not None else []),
         rx.hstack(
             plus,
             rx.box(field, flex="1", min_width="0"),

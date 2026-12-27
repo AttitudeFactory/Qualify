@@ -203,3 +203,73 @@ def test_botones_takes_the_first_tap_while_writing(
         "line top:",
         shown["y"],
     )
+
+
+#: The share of each piece that is on top at its own place: not off screen, not clipped,
+#: not under the chat's pinned line.
+_IN_VIEW = """
+() => Object.fromEntries(['.q-reply-to', '.q-reply-error', '.q-reply-send'].map((sel) => {
+  const node = document.querySelector('.q-chat-thread ' + sel);
+  const r = node.getBoundingClientRect();
+  let hit = 0;
+  for (let i = 0; i < 12; i++) for (let j = 0; j < 4; j++) {
+    const x = r.left + 8 + i * (r.width - 16) / 11;
+    const y = r.top + 3 + j * (r.height - 6) / 3;
+    const at = document.elementFromPoint(x, y);
+    if (at && node.contains(at)) hit++;
+  }
+  return [sel, hit / 48];
+}))
+"""
+
+
+@pytest.mark.parametrize("channel", ["instagram", "whatsapp"])
+def test_the_name_and_the_reply_error_together(chats_page, channel: str) -> None:  # noqa: ANN001
+    """m-25418729 with m-25418727: both lines take their height from the messages, so
+    with an error showing, focus and blur still move nothing."""
+    page = chats_page
+    ids = page._qualify_e2e_chats
+    make = _instagram if channel == "instagram" else _whatsapp
+    box = page.locator(".q-chat-thread .q-reply-box")
+    field = box.locator(".q-reply-row textarea")
+    line, error = box.locator(".q-reply-to"), box.locator(".q-reply-error")
+    for width, height in ((375, 553), (360, 740), (390, 844)):
+        where = f"{channel} {width}x{height}, with the error"
+        page.set_viewport_size({"width": width, "height": height})
+        _open(page, make(ids, f"{channel}_closed"))
+        _open(page, make(ids, f"{channel}_open"))
+        field.fill("")
+        box.get_by_role("button", name="Botones").click()
+        if channel == "whatsapp":
+            box.get_by_role("textbox", name="Botón 1").fill("Pedir")
+        else:
+            box.get_by_role("textbox", name="Nuevo botón").fill("Quiero pedir")
+            box.get_by_role("button", name="Agregar").click()
+        expect(error).to_be_visible()
+        page.evaluate("() => document.activeElement?.blur()")
+        expect(page.locator(".q-bottom-bar")).to_be_visible()
+        page.wait_for_timeout(600)
+        page.evaluate(_NEAR_FOOT)
+        page.wait_for_timeout(300)
+        expect(line).to_be_hidden()
+        before = page.evaluate(_BOXES)
+
+        field.evaluate("el => el.focus({preventScroll: true})")
+        expect(line).to_be_visible()
+        expect(error).to_be_visible()
+        page.wait_for_timeout(300)
+        focused = page.evaluate(_BOXES)
+        seen = page.evaluate(_IN_VIEW)
+
+        field.blur()
+        expect(line).to_be_hidden()
+        page.wait_for_timeout(300)
+        after = page.evaluate(_BOXES)
+        shifts = (_moved(before, focused), _moved(before, after))
+        print(where, "shift on focus / after blur:", shifts, seen)  # noqa: T201
+        assert before["scroll"] == focused["scroll"] == after["scroll"], where
+        assert max(shifts) <= 1, f"{where}: {before} {focused} {after}"
+        # Instagram's editor on the shortest phone is taller than what the pinned head and
+        # the suggestions strip leave: the three cannot be on screen at once there.
+        if channel == "whatsapp" or height > 553:
+            assert all(share == 1 for share in seen.values()), f"{where}: {seen}"
