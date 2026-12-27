@@ -30,6 +30,7 @@ from qualify_api.creative.brand_style_models import BrandStyleVersion
 from qualify_api.creative.data_templates import PIPELINE_VERSION as TEMPLATE_PIPELINE_VERSION
 from qualify_api.creative.data_templates import SOURCE as TEMPLATE_SOURCE
 from qualify_api.creative.data_templates import phone_number
+from qualify_api.creative.free_design_switch import FREE_DESIGN
 from qualify_api.creative.image_pipeline.compose_run import STYLE_COMPOSE_PIPELINE
 from qualify_api.creative.image_pipeline.layer import (
     LAYER_PIPELINE_VERSION,
@@ -306,7 +307,10 @@ def _root_rows(
             "source": MODEL_SOURCE,
             "model_id": item.layer.model_id,
             "prompt_version": item.layer.prompt_version,
-            "pipeline_version": LAYER_PIPELINE_VERSION,
+            # a free design says its own (`free_run.PIPELINE_VERSION`)
+            "pipeline_version": item.layer.spec["pipeline_version"]
+            if _free(item)
+            else LAYER_PIPELINE_VERSION,
             "style_version_id": item.layer.style_version_id,
             "recipe_variant_id": item.layer.recipe_variant_id,
             "recipe_library_version": item.layer.recipe_library_version,
@@ -315,6 +319,10 @@ def _root_rows(
         for item in media
         if item.layer is not None
     ]
+
+
+def _free(item: MediaWrite) -> bool:
+    return item.layer is not None and item.layer.layout_id == FREE_DESIGN
 
 
 def _styled(item: MediaWrite) -> bool:
@@ -359,8 +367,8 @@ def record_layers(
     the `piece_base_photos` row of the same position — or the owner's photo it was composed
     over (`MediaWrite.base_media_ref`, «Usar mi foto»). For a piece drawn with `layer_still`
     it never raises: a refusal rolls back its savepoint only, and the piece is committed
-    without its layers. For one drawn with the brand's style (any of its files) every refusal
-    is raised, so the caller's transaction commits no piece without its style."""
+    without its layers. For one drawn with the brand's style (any of its files) or designed
+    freely every refusal is raised, so the caller's transaction commits no piece without it."""
     styled = [item for item in media if _styled(item)]
     if not styled and not any(item.layer is not None for item in media):
         return 0
@@ -381,7 +389,7 @@ def record_layers(
                 session.execute(insert(orm.PieceLayer), rows)
             return len(rows)
     except Exception as exc:  # noqa: BLE001 - a layer never fails the paid piece
-        if styled:
+        if styled or any(map(_free, media)):
             raise
         logger.warning("layers of draft %s not written: %s", draft_id, exc)
         return 0

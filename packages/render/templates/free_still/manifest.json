@@ -1,0 +1,33 @@
+{
+  "id": "free_still",
+  "version": 1,
+  "name": "Pieza con diseño libre",
+  "niche": [],
+  "serves_angles": ["free_design"],
+  "inputs": {
+    "html": {"type": "free_html"},
+    "images": {"type": "image_map"},
+    "fonts": {"type": "font_families"}
+  },
+  "outputs": {
+    "feed": {"kind": "still", "width": 1080, "height": 1350, "composition": "free-still-v1--feed", "format": "4:5"},
+    "story": {"kind": "still", "width": 1080, "height": 1920, "composition": "free-still-v1--story", "format": "9:16"}
+  },
+  "cost_model": {"seconds_per_still": 4.0},
+  "render": {"timeout_sec": 45, "browser_dies_first": true},
+  "free_still": {
+    "engine_revision": 5,
+    "max_html_chars": 200000,
+    "tags": [
+      "div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "b", "i", "u", "s",
+      "sup", "sub", "small", "ul", "li", "section", "article", "header", "footer", "main", "aside",
+      "figure", "figcaption", "blockquote", "table", "thead", "tbody", "tr", "td", "th", "br", "hr",
+      "img", "svg", "g", "path", "rect", "circle", "ellipse", "line", "polyline", "polygon", "defs",
+      "lineargradient", "radialgradient", "stop", "clippath", "mask", "text", "tspan", "textpath",
+      "pattern", "marker", "symbol", "use", "image", "filter", "fegaussianblur", "feoffset",
+      "feblend", "fecolormatrix", "fecomposite", "feflood", "femerge", "femergenode",
+      "feturbulence", "fedisplacementmap", "femorphology", "fedropshadow", "fecomponenttransfer",
+      "fefunca", "fefuncr", "fefuncg", "fefuncb"
+    ]
+  }
+}

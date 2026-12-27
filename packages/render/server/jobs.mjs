@@ -3,10 +3,12 @@
 // reasons, cancel, TTL sweeper. A restart loses the map; Python owns durable state.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {makeCancelSignal, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
+import {fileURLToPath} from 'node:url';
+import {ensureBrowser, makeCancelSignal, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import {log} from './config.mjs';
 import {HttpError} from './http.mjs';
 import {fontPlan, fontSourceOf, parseEvent, reportFromEvents} from './brand-still.mjs';
+import {measureOf} from './free-still.mjs';
 
 const OUTPUT_EXT = {video: '.mp4', still: '.png'};
 const OUTPUT_MIME = {video: 'video/mp4', still: 'image/png'};
@@ -49,6 +51,21 @@ export const renderConcurrencyOf = (manifest, serviceValue) => {
   const own = manifest?.render?.concurrency;
   if (!Number.isInteger(own) || own < 1) return serviceValue;
   return Number.isInteger(serviceValue) && serviceValue >= 1 ? Math.min(own, serviceValue) : own;
+};
+
+/** Seconds one output may take: the manifest's `render.timeout_sec`, never above the service's. */
+export const renderTimeoutOf = (manifest, serviceSec) => {
+  const own = manifest?.render?.timeout_sec;
+  return Number.isFinite(own) && own > 0 ? Math.min(own, serviceSec) : serviceSec;
+};
+
+const CHROME_FIRST_OOM = fileURLToPath(new URL('./chrome-first-oom.sh', import.meta.url));
+
+/** `render.browser_dies_first`: out of memory, the kernel takes this output's Chrome, not us. */
+const expendableBrowser = async (manifest) => {
+  if (!manifest.render?.browser_dies_first || process.platform !== 'linux') return {};
+  process.env.QUALIFY_CHROME = (await ensureBrowser({logLevel: 'error'})).path; // read by the script
+  return {browserExecutable: CHROME_FIRST_OOM};
 };
 
 /** ElevenCreative rollup rule (CONTRACT §4.1). */
@@ -230,7 +247,7 @@ export class JobManager {
     const timer = setTimeout(() => {
       timedOut = true;
       out.cancel.cancel();
-    }, this.config.renderTimeoutSec * 1000);
+    }, renderTimeoutOf(job.manifest, this.config.renderTimeoutSec) * 1000);
 
     try {
       const serveUrl = this.getServeUrl();
@@ -270,9 +287,12 @@ export class JobManager {
         });
       } else {
         // brand_still: the composition reports through the console (a dropped price, a shrunk
-        // text block); only that template listens, every other still renders as before
+        // text block), and free_still says where the price is when it is asked to `measure` it.
+        // Only those two listen, every other still renders as before
         const events = [];
         const brandStill = job.manifest.brand_still;
+        const freeStill = job.manifest.free_still;
+        const read = brandStill ? parseEvent : freeStill && job.props.measure !== undefined ? measureOf : null;
         await renderStill({
           composition,
           serveUrl,
@@ -281,13 +301,14 @@ export class JobManager {
           frame: 0,
           imageFormat: 'png',
           chromiumOptions,
+          ...(await expendableBrowser(job.manifest)),
           timeoutInMilliseconds: this.config.delayRenderTimeoutMs,
           cancelSignal: out.cancel.cancelSignal,
           logLevel: 'error',
-          ...(brandStill
+          ...(read
             ? {
                 onBrowserLog: ({text}) => {
-                  const ev = parseEvent(text);
+                  const ev = read(text);
                   if (ev) events.push(ev);
                 },
               }
@@ -300,6 +321,8 @@ export class JobManager {
             engineRevision: brandStill.engine_revision,
             fontSource: inputProps.meta.fontSource,
           });
+        } else if (freeStill) {
+          out.report = {engine_revision: freeStill.engine_revision, measured: events.at(-1) ?? null};
         }
       }
       const st = await fs.stat(out.file);
