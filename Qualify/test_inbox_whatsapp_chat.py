@@ -1013,6 +1013,20 @@ async def test_the_restore_never_reopens_a_whatsapp_chat_over_a_tapped_instagram
     assert conv.open_thread_id == row.thread_id
 
 
+@pytest.mark.parametrize("act", ["back_to_inbox", "leave_screen"])
+async def test_back_or_leaving_before_the_restore_leaves_nothing_to_open(
+    numbers: list[UUID], act: str
+) -> None:
+    state = await _open_with_draft(numbers)
+    _at(state, f"tab=mensajes&cuenta={MINE}&chat={OTHER_THREAD}")
+    state.follow_address(state.router.url.query_parameters)
+    getattr(WhatsAppChatsState, act).fn(state)
+    assert await WhatsAppChatsState.restore_inbox_address.fn(state) is None  # type: ignore[attr-defined]
+    assert state.opening_thread_id == ""
+    if act == "leave_screen":
+        assert state.open_thread_id == THREAD and state.draft_text == "Ya casi"
+
+
 async def test_the_next_entry_restores_the_chat_of_its_address_again(
     numbers: list[UUID],
 ) -> None:
