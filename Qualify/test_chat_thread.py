@@ -262,7 +262,7 @@ def test_no_payment_no_payment_part() -> None:
 def test_the_order_card_opens_inside_the_strip_unchanged() -> None:
     rendered = str(whatsapp_tab_chats._order_card())
     assert "q-chat-order" in rendered and "order_strip_label" in rendered
-    for text in ("Pedido listo", "Total", "send_order_ready", "LucideShoppingBag"):
+    for text in ("Pedido listo", "total_caption", "send_order_ready", "LucideShoppingBag"):
         assert text in rendered, text
 
 

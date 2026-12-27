@@ -745,7 +745,7 @@ def _order_card_body() -> rx.Component:
                 rx.cond(
                     order.total_label != "",
                     rx.hstack(
-                        rx.text("Total", size="2", weight="bold", flex="1"),
+                        rx.text(order.total_caption, size="2", weight="bold", flex="1"),
                         rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
                         width="100%",
                         align="baseline",
