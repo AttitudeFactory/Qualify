@@ -1542,11 +1542,13 @@ class VideoDraftVM:
     #: by expiry when opened from Inicio's «videos vencen pronto».
     expires_at: float = 0.0
     #: An approved Clip with AI children waiting for (or failed at) its final
-    #: (`clip_final_video_vm`): `note` is the server's own words, said everywhere.
+    #: (`clip_final_video_vm`): `note` is the server's own words, said everywhere. Also any
+    #: video no retry can finish (`creative_provider.closed_final_video`).
     clip_final: bool = False
     #: «No salió: parte con IA 2.» under that failure ("" = nothing to name).
     failed_parts: str = ""
-    #: That Clip's final expired: nothing to wait for any more.
+    #: That Clip's final can no longer be made (expired, in doubt or cancelled), or an
+    #: approved video's was cancelled: nothing to wait for any more.
     final_expired: bool = False
 
     @property
@@ -1729,6 +1731,19 @@ FINAL_READY_TEXT = "Tu video final está listo. Míralo y confírmalo para que s
 FINAL_READY_NOT_READY = "Tu video ya está listo. Revisa lo que falta antes de elegir cuándo sale."
 
 
+def follow_focus_script(element_id: str) -> str:
+    """The focus on `element_id`, asked for before the screen may have redrawn it: each
+    frame for ~2 s (as `ai_block_vm.focus_description_script`) it goes to the element, and
+    again to the one that replaces it, unless the owner moved it somewhere else."""
+    return (
+        "(function () { var tries = 0, last = null; (function go() {"
+        f" var el = document.getElementById('{element_id}');"
+        " if (el && el !== last && (last === null || document.activeElement === document.body))"
+        " { el.focus({preventScroll: true}); last = el; }"
+        " if (++tries < 120) window.requestAnimationFrame(go); })(); })()"
+    )
+
+
 def final_pending_note(video: VideoDraftVM) -> str:
     """Why an approved publication cannot be given a day and time because of its own
     video (m-24820142): its 1080p final is being made, or could not be ordered. Empty
@@ -1818,7 +1833,10 @@ def video_draft_vm(
             rendering=still_rendering,
         )
     if state == VIDEO_FAILED and error == CANCELLED_TEXT:
-        return VideoDraftVM(state, "Cancelado", "gray", CANCELLED_TEXT, can_retry=False)
+        # m-25406905: approved, nothing to retry: the page offers another publication
+        return VideoDraftVM(
+            state, "Cancelado", "gray", CANCELLED_TEXT, can_retry=False, final_expired=approved
+        )
     if state == VIDEO_FAILED and uncertain_error(error):
         return VideoDraftVM(
             state,

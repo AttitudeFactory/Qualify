@@ -19,7 +19,7 @@ from qualify_api.tenancy.models import TenantMember
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
-from .creative_provider import clip_final_video
+from .creative_provider import clip_final_video, closed_final_video, dead_final_video
 from .creative_vm import previews_short_text, renewal_day_label
 from .final_review_vm import (
     FinalPanelVM,
@@ -105,7 +105,10 @@ def load_final_panel(
     hour = time_label_12h(earliest) if earliest else ""
     # an approved Clip with AI children: the server's own state and words, over the
     # draft summary (which does not know that block)
-    clip = clip_final_video(tenant_id, piece_id, params, approved=status == "approved")
+    clip = clip_final_video(
+        tenant_id, piece_id, params, approved=status == "approved"
+    ) or closed_final_video(tenant_id, piece_id, params, approved=status == "approved")
+    clip = clip or dead_final_video(params, approved=status == "approved")
     if clip is not None:
         state = clip.state
     badge, tone, note = final_state(

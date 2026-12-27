@@ -1034,7 +1034,9 @@ def test_a_stored_video_error_reaches_the_screen_in_todays_words(
     from . import creative_provider
 
     stored = {"draft": {"status": "failed", "error": "No hay una plantilla para esta pieza."}}
-    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (stored,)))
+    service = SimpleNamespace(
+        video_drafts_state=lambda **_: ("approved", (stored,)), closed_final=lambda **_: None
+    )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
     video = creative_provider.final_video_state(uuid4(), uuid4())
     assert video is not None and video.can_retry
@@ -1054,7 +1056,9 @@ def test_a_video_final_stopped_by_the_budget_says_why(
     from . import creative_provider
 
     params = {"draft": {"status": "failed", "error": stored}}
-    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (params,)))
+    service = SimpleNamespace(
+        video_drafts_state=lambda **_: ("approved", (params,)), closed_final=lambda **_: None
+    )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
     video = creative_provider.final_video_state(uuid4(), uuid4())
     assert video is not None and video.note == media.BUDGET_TEXT
@@ -1628,6 +1632,28 @@ def test_an_image_says_the_shape_it_really_has(size: tuple, label: str) -> None:
 def test_the_review_shows_an_image_whole() -> None:
     css = (Path(__file__).parents[1] / "assets" / "qualify-creative.css").read_text("utf-8")
     assert ".q-rv-media--image { aspect-ratio: auto; height: auto; }" in css
+
+
+def test_a_clips_final_in_doubt_is_not_shown_as_being_prepared() -> None:
+    from uuid import uuid4
+
+    from qualify_api.creative import clip_final as cf
+
+    from .creative_vm import (
+        FINAL_POLL_FAILED,
+        FINAL_PREPARING_LABEL,
+        clip_final_video_vm,
+        final_poll_step,
+    )
+
+    part = {"draft": {"status": "failed", "failure_reason": "submission_uncertain"}}
+    view = cf.final_view(
+        {"finish": cf.FINISH_CLIP_FINAL, "status": cf.CLIP_FINAL_PENDING}, {uuid4(): (part,)}
+    )
+    video = clip_final_video_vm(view)
+    assert video is not None and video.badge != FINAL_PREPARING_LABEL
+    assert not video.rendering and not video.can_retry and video.final_expired
+    assert final_poll_step(video) == FINAL_POLL_FAILED
 
 
 def test_an_edited_piece_with_its_final_asked_says_to_approve_it_again() -> None:

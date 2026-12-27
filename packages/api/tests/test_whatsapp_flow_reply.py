@@ -24,6 +24,7 @@ from qualify_api.webhooks import processor
 from qualify_api.webhooks.repository import MAX_ATTEMPTS, ClaimedEvent
 from qualify_api.whatsapp.flow_builder import parse_spec
 from qualify_api.whatsapp.flow_token import SECRET_ENV, sign_flow_token
+from qualify_api.whatsapp.flow_trial import TEST_RECEIVED
 from qualify_api.whatsapp.flows import load_flow_spec
 from qualify_api.whatsapp.handler import (
     CTX_HANDOFF,
@@ -686,3 +687,18 @@ async def test_a_form_sent_to_the_id_chat_and_answered_in_the_phone_chat_goes_to
     state = world.repo.get_thread_state(thread_id)
     assert state is not None and state.paused_at is not None
     assert CTX_HANDOFF in state.context
+
+
+async def test_a_live_form_tried_by_the_owner_is_never_an_order() -> None:
+    world, thread_id = await _world_with_thread()
+    token = sign_flow_token(tenant_id=TENANT, flow_id=FLOW, thread_id=thread_id, test=True)
+    value = _value(
+        token=token,
+        response={"product_id": str(uuid4()), "unit_price": "6000", "currency": "COP"},
+    )
+
+    assert await world.deliver(value) == "processed"
+
+    assert world.order_record() is None and world.state().paused_at is None
+    (row,) = world.repo.outbox
+    assert TEST_RECEIVED in str(row)

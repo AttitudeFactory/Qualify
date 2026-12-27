@@ -288,6 +288,7 @@ from .creative_vm import (
     final_pending_note,
     final_poll_step,
     finish_gallery_cost_note,
+    follow_focus_script,
     format_ctas,
     format_hashtags,
     hashtag_count_label,
@@ -21810,10 +21811,19 @@ class CreativeState(StyleGate, rx.State):
                 vm = await asyncio.to_thread(retry_final, ids[0], draft_uuid)
         except UnknownDraft:
             error = _DRAFT_GONE
-        except InvalidTransition:
-            error = "Primero aprueba la publicación; después preparamos el video final."
-        except DraftExpired as exc:
-            error = exc.detail
+        except (InvalidTransition, DraftExpired) as exc:
+            error = (
+                exc.detail
+                if isinstance(exc, DraftExpired)
+                else "Primero aprueba la publicación; después preparamos el video final."
+            )
+            # m-25406905: the button was stale: the piece as it is now says why
+            try:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_uuid)
+            except SQLAlchemyError as read:
+                logger.error("final retry re-read failed: %s", type(read).__name__)
+            if vm is not None and vm.status == "approved":
+                error = ""
         except SQLAlchemyError as exc:
             logger.error("final retry failed: %s", type(exc).__name__)
             error = _DB_ERROR
@@ -21822,16 +21832,14 @@ class CreativeState(StyleGate, rx.State):
                 self.retrying_final = False
         rendering = False
         async with self:
-            if vm is None:
-                self.action_error = error
-            else:
+            if vm is not None:
                 self._apply_detail(vm)
                 rendering = self._starts_final_poll(vm)
+            if vm is None or error:
+                self.action_error = error
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
-        yield rx.call_script(
-            clip_refs_vm.focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID)
-        )
+        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
         if rendering:
             yield CreativeState.poll_final
 

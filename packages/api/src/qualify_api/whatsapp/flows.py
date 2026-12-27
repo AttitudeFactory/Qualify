@@ -16,13 +16,14 @@ changes the rule in one place: `SENDABLE_FLOW_STATUSES`.
 
 **Live and fixed forms (m-25379653).** A number may have, besides its fixed form, a live one
 (`endpoint_mode='live'`: products, prices and stock from `flow_endpoint`). Only the operator
-makes one (`flows_cli --live`). Each mode replaces and deprecates its own forms.
+turns one on (`flows_cli --live`); the owner's editor may make a DRAFT of it to try it.
+Each mode replaces and deprecates its own forms.
 `find_order_flow` prefers the live form while it is PUBLISHED AND has the very same `spec` as
 the current fixed one; a THROTTLED one (10 messages an hour, the rest fail) only when the fixed
 form is not PUBLISHED either. So when the owner publishes other questions they reach customers
 at once and live mode pauses until the operator runs the command again, or by itself until the
 owner publishes the same questions again: a live form with old questions is never sent.
-Templates and the owner's editor use fixed forms only.
+Templates and what the owner's editor shows and publishes are fixed forms only.
 
 shortcut: nothing reads a Flow back from Meta, so if Meta accepts a call and its answer or
 our save is lost, the row lags (a DRAFT that Meta already published, a JSON older than the
@@ -637,7 +638,9 @@ class FlowService:
             candidates = [
                 f
                 for f in flows.values()
-                if f.phone_number_row_id == phone and f.replaced_at and f.status != "DEPRECATED"
+                if f.phone_number_row_id == phone
+                and f.replaced_at
+                and f.status not in ("DRAFT", "DEPRECATED")
             ]
             if not dry_run and any(now - f.replaced_at >= DEPRECATE_AFTER for f in candidates):
                 try:
@@ -763,7 +766,10 @@ class FlowService:
         changes; it raises to stop a run that waited too long. A Flow with `validation_errors` or a
         status that cannot be sent is returned unpublished for the caller to report.
         `live` makes the live form instead, after the number's key; `spec` must be the
-        current fixed form's or `find_order_flow` will not send it. `FlowSpecError`, before
+        current fixed form's or `find_order_flow` will not send it. A live DRAFT left without
+        `publish` is marked replaced by the fixed form (now, or when the number's first one
+        takes over, even if published by hand meanwhile). Accepted gap: the fixed and the
+        live DRAFT both published by hand at Meta, outside Qualify. `FlowSpecError`, before
         anything else, when it has no room for the summary.
         `dry_run` reads the database only."""
         require_acting_member(tenant_id)
@@ -788,7 +794,9 @@ class FlowService:
             replaced = [
                 f
                 for f in self._repo.list(tenant_id=tenant_id, waba_id=ref.waba_id)
-                if f.phone_number_row_id == phone and f.replaced_at and f.status != "DEPRECATED"
+                if f.phone_number_row_id == phone
+                and f.replaced_at
+                and f.status not in ("DRAFT", "DEPRECATED")
             ]
             old_ids = {f.meta_flow_id for f in replaced}
             using = [
@@ -809,6 +817,8 @@ class FlowService:
             if live:
                 await live.ensure_key(tenant_id=tenant_id, phone_row_id=phone)
             client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+            # Read before this run changes any status: no fixed form was ever past DRAFT.
+            first_fixed = not live and self._fixed_form(tenant_id, ref.waba_id, phone) is None
             record, action = current(), "existing"
             known_live = record is not None and record.status != "DRAFT"
             if record is None:
@@ -870,20 +880,33 @@ class FlowService:
                 )
                 record = self._fresh(tenant_id, record.id)
                 if not live:
+                    self._close_live_forms(record, first=first_fixed)
                     self._warn_live_paused(record)
             elif (
                 live is not None
                 and not publish
                 and not known_live
-                and record.status not in ("DRAFT", "DEPRECATED")
+                and record.status != "DEPRECATED"
             ):
-                # Published at Meta without us knowing (even if blocked now): off until `publish`.
+                # A DRAFT (it may be published by hand at Meta), or published there without us
+                # knowing (even if blocked now): off until `publish`.
                 if fixed := self._fixed_form(tenant_id, ref.waba_id, phone):
                     self._repo.mark_replaced(
                         tenant_id=tenant_id, flow_id=record.id, by_flow_id=fixed.id
                     )
                     record = self._fresh(tenant_id, record.id)
             return outcome(record, action)
+
+    def _close_live_forms(self, fixed: FlowRecord, *, first: bool) -> None:
+        """Mark the live DRAFTs replaced by `fixed`. When it is the number's `first` fixed form,
+        every live one: none was turned on by the operator, who needs a fixed form to do it."""
+        for f in self._repo.list(tenant_id=fixed.tenant_id, waba_id=fixed.waba_id):
+            if (
+                f.endpoint_mode == "live"
+                and (f.status == "DRAFT" or (first and f.status != "DEPRECATED"))
+                and f.phone_number_row_id == fixed.phone_number_row_id
+            ):
+                self._repo.mark_replaced(tenant_id=f.tenant_id, flow_id=f.id, by_flow_id=fixed.id)
 
     def _warn_live_paused(self, fixed: FlowRecord) -> None:
         for f in self._repo.list(tenant_id=fixed.tenant_id, waba_id=fixed.waba_id):
