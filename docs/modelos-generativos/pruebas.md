@@ -22,6 +22,45 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="ext-002"></a>
+
+## EXT-002 — Seedance 2.5 `extend` sobre una parte anterior recortada, con y sin persona (m-25399878) — 2026-12-27 · LOS DOS CORTES ACEPTADOS Y SOLO VOLVIÓ EL TRAMO NUEVO; EL COBRO DE `extend` SUPERÓ LA ESTIMACIÓN UN 12 %; UNA PRUEBA POR TIPO; US$2,14
+
+**Resultado: BytePlus aceptó como entrada de `extend` una salida propia cortada a 3 s, también con una persona inventada por la IA y la cara visible.** Las dos veces devolvió solo lo nuevo (`segment`, 120 cuadros). Después de la prueba, Deivid decidió encender `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` en la configuración de ejemplo (2026-12-27); en el servidor de producción no se ha aplicado, eso va aparte con su permiso. Al encenderlo, Deivid también aceptó el caso `whole` sin recorte (se envía entero, como hoy); la prueba no lo vio y no se ha visto en ninguna continuación real medida.
+
+- **Qué se probó:** si la parte anterior [recortada](seedance-2-5.md) (0–3 s de 5, recodificada y sin sonido) se acepta, con y sin persona, y si la continuación empalma donde acaba lo que se ve.
+- **Modelo:** `dreamina-seedance-2-5-260628`. Borradores a **480p**, 9:16, 5 s, con audio pedido. Tarifas `v13`, compilador de prompt 6.
+- **Entradas:** solo texto, sin fotos de producto ni material de clientes.
+  - Pareja A (sin persona): A1 «Nueva», una peonza de madera que gira y avanza; A2 `extend` de A1 cortado a 0–3 s.
+  - Pareja B (persona adulta inventada, cara visible): B1 «Nueva», camina hacia la cámara con un vaso de jugo; B2 `extend` de B1 cortado a 0–3 s.
+- **Arnés:** [`corte_extend/run_experiment.py`](../../packages/api/evals/corte_extend/run_experiment.py). El corte (`_visible_previous_cut`), el prompt y el adaptador son los de la app; `MediaProducer` no se ejecutó. Una tarea a la vez, sin repeticiones, tope de **US$2,30** contando una reserva del 10 % sobre la estimación. Usó la llave de la app. Corrió de día (12:47–12:55 hora local, 11:47–11:55 en Bogotá), fuera del [horario de evaluaciones con video](#byteplus-llave-y-horario), con el visto bueno de Deivid. Nada se escribió en la base, en R2 ni en la carpeta de subidas.
+- **Primer intento de A2:** el enlace del túnel no respondió; no se envió ni se cobró nada. Al volver a correr salió bien.
+
+| Tarea | Paso | Tokens (`completion_tokens`) | Tarifa | Estimado | Costo | Salida |
+|---|---|---|---|---|---|---|
+| `cgt-20261228004735-qb72q` | A1 «Nueva» | 48.437 | 10,70/M | US$0,514007 | US$0,518276 | 121 cuadros |
+| `cgt-20261228005059-qafkq` | B1 «Nueva» | 48.437 | 10,70/M | US$0,514007 | US$0,518276 | 121 cuadros |
+| `cgt-20261228005216-bujnj` | B2 `extend` | 86.467 | 6,40/M | US$0,491904 | US$0,553389 | 120 cuadros |
+| `cgt-20261228005404-7qrvb` | A2 `extend` | 86.467 | 6,40/M | US$0,491904 | US$0,553389 | 120 cuadros |
+| | **Total** | | | **US$2,011822** | **US$2,143330** | |
+
+**La unión** (diferencia media por píxel):
+
+| Pareja | En la unión | Entre dos cuadros seguidos | Contra el último cuadro del archivo entero (de donde habría seguido sin el cambio) |
+|---|---|---|---|
+| A (sin persona) | 2,436 | 3,64 | 8,113 |
+| B (con persona) | 5,238 | 4,431 | 34,31 |
+
+- **Empalme:** en las dos parejas la continuación arranca mucho más cerca del último cuadro visible que del último del archivo entero.
+- **Costo:** los 86.467 tokens equivalen a **9,0 s** cobrados, no a 8: la entrada de 3 s se cobró como si fueran unos 4 s. El cobro fue un 12 % mayor que la estimación (US$0,4919), por encima incluso de la reserva del 10 % (US$0,5411). **Causa (confirmada con la tabla):** Seedance 2.5 cobra un mínimo de tokens cuando la entrada incluye video. La tabla pública «Minimum Token Usage», enlazada en la [página de precios de ModelArk](https://docs.byteplus.com/en/docs/modelark/model-pricing) (leída el 2026-12-27), da para 5 s de salida a 480p un mínimo de 86.468 tokens (9 s); aquí se cobraron 86.467. La regla que se dedujo de sus valores es `ceil(5 × segundos de salida / 3)` segundos en total (entrada + salida), al tamaño de salida: BytePlus publica los valores, no la fórmula. Desde m-25419973 la estimación de la app ya lo cuenta. En Seedance 2.0 a 1080p sí se comprobó en la tabla (4 a 15 s, 16:9 y 9:16, los mismos valores que 2.5). La excepción es `edit` con duración automática (`-1`): se estima sin el mínimo, porque su salida dura lo que la entrada. No comprobado: otros formatos distintos de 16:9 y 9:16, salidas de 20 a 30 s, ni 2.0 a 480p y 720p.
+- **Sonido:** el corte va sin audio, así que el modelo no oye la parte anterior. Nivel RMS de medio segundo antes de la unión (2,5–3,0 s del archivo entero) y medio segundo después: A 0,036 → 0,038; B 0,060 → 0,025 (baja a menos de la mitad).
+- **Límites:**
+  - **Una prueba por tipo.** La peonza, el vaso y la persona son inventados, sin fotos de producto.
+  - No se midió el final 1080p, ni una persona salida de una foto de referencia, ni un archivo de más de 30 días.
+- **Archivos (fuera del repositorio):** carpeta `m-25399878-corte` en la máquina de la prueba: `videos/`, `tareas/`, `libro.json`, `analisis.json`, uniones y tiras de cuadros.
+
+---
+
 <a id="disenolibre-002"></a>
 
 ## DISENOLIBRE-002 — ¿Claude puede proponer estilos a una marca sin piezas de referencia? (Polette, `diseno-libre-v1`) — 2026-12-26 · APROBADA: ELIGIÓ «ARTESANAL» Y PUBLICARÍA 5 DE 5 (PEDÍA 4); UNA MARCA, UN JUEZ, FOTOS DE ESTUDIO; US$3,93

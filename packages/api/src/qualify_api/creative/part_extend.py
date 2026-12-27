@@ -28,10 +28,10 @@ and the screens read:
 
 m-25399878 (`QUALIFY_PARTS_EXTEND_VISIBLE_CUT`, `off`): a previous part trimmed at its end
 is sent only up to its last visible instant (`visible_cut`), so the continuation does not
-start past what the video shows. OFF until a paid test with and without a person, which needs
-Deivid's written permission: BytePlus admits faces only in its own UNEDITED outputs
-(`docs/byteplus-datos-de-clientes.md` §1.4), so a cut may be refused when a person shows, and
-`cut_window` drops the sound.
+start past what the video shows. Off when the variable is missing; the example env files set
+it `on` (Deivid, 2026-12-27) after EXT-002: BytePlus, which admits faces only in its own
+unedited outputs (`docs/byteplus-datos-de-clientes.md` §1.4), accepted the cut with and without
+a person. `cut_window` drops the sound.
 """
 
 from __future__ import annotations

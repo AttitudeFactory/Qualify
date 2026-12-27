@@ -389,6 +389,8 @@ def estimate_video_tokens(
     ratio: str,
     seconds: int,
     input_video_seconds: float = 0,
+    *,
+    minimum: bool = True,
 ) -> int:
     """`width × height × 24 × seconds / 1024` at the output size (ModelArk's own formula —
     the real count comes back in `usage.completion_tokens`).
@@ -398,9 +400,17 @@ def estimate_video_tokens(
     the output's. Measured 2026-10-23 on Seedance 2.5 at 480p, 5 s out: no video in,
     49,673 billed (formula 48–49k); one 7.33 s video in, 115,690 and 118,851 billed
     (formula with it 118–122k, without it ~48k: a 2.4x undercount); two videos, 22 s in,
-    259,802 billed (formula 259–266k)."""
+    259,802 billed (formula 259–266k).
+
+    With video input BytePlus bills a minimum of `ceil(5 × seconds / 3)` total seconds. The
+    rule is deduced from the public «Minimum Token Usage» table linked from
+    https://docs.byteplus.com/en/docs/modelark/model-pricing (read 2026-12-27); EXT-002 was
+    billed 86,467 against a minimum of 86,468."""
     width, height = output_dimensions(model_id, resolution, ratio)
-    return round(width * height * FPS * (seconds + input_video_seconds) / 1024)
+    billed = seconds + input_video_seconds
+    if minimum and input_video_seconds > 0:
+        billed = max(billed, -(-5 * seconds // 3))
+    return round(width * height * FPS * billed / 1024)
 
 
 def video_cost_usd(
@@ -1464,6 +1474,11 @@ class SeedanceVideoAdapter(_ArkClient):
             spec.estimate_ratio,
             spec.estimate_seconds,
             spec.estimate_input_video_seconds,
+            # an `edit` with -1 is as long as its input (2 × input, above the minimum), but
+            # is priced at the longest output: the minimum on that guess would refuse it
+            minimum=not (
+                getattr(spec, "task_type", None) == "edit" and spec.seconds == AUTO_DURATION
+            ),
         )
         return video_cost_usd(
             pricing, spec.model_id, spec.resolution, tokens, video_input=spec.video_input
