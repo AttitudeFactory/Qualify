@@ -600,6 +600,13 @@ def _publish_version_action() -> rx.Component:
 CARD_PUBLISH_REASON_ID = "whatsapp-menu-card-publish-reason"
 
 
+def _warn_mark() -> rx.Component:
+    """The sign in front of an amber notice that has no box of its own."""
+    return rx.icon(
+        "triangle-alert", size=T.ICON_SM, color=T.tone_color("warn", 11), flex_shrink="0"
+    )
+
+
 def _publish_draft_action() -> rx.Component:
     """Changes customers do not have yet: the editor's own «Publicar en mi WhatsApp» (its
     confirmation, its `can_publish`). Not in «Más opciones» nor in step 4, where the
@@ -621,11 +628,16 @@ def _publish_draft_action() -> rx.Component:
             ),
             rx.cond(
                 blocked & ~S.publishing,
-                rx.text(
-                    S.publish_block_reason,
-                    id=CARD_PUBLISH_REASON_ID,
-                    size="1",
-                    color=T.tone_color("warn", 11),
+                rx.hstack(
+                    _warn_mark(),
+                    rx.text(
+                        S.publish_block_reason,
+                        id=CARD_PUBLISH_REASON_ID,
+                        size="1",
+                        color=T.tone_color("warn", 11),
+                    ),
+                    spacing="2",
+                    align="start",
                 ),
                 rx.fragment(),
             ),
@@ -1102,22 +1114,27 @@ def _actions() -> rx.Component:
         # In «Más opciones» the main button says why it is off, never a silent block.
         rx.cond(
             S.advanced_open & (S.publish_block_reason != "") & ~S.publishing,
-            rx.vstack(
-                rx.text(
-                    S.publish_block_reason,
-                    id=PUBLISH_REASON_ID,
-                    size="1",
-                    color=T.tone_color("warn", 11),
+            rx.hstack(
+                _warn_mark(),
+                rx.vstack(
+                    rx.text(
+                        S.publish_block_reason,
+                        id=PUBLISH_REASON_ID,
+                        size="1",
+                        color=T.tone_color("warn", 11),
+                    ),
+                    rx.text(
+                        S.publish_block_detail,
+                        id=PUBLISH_DETAIL_ID,
+                        size="1",
+                        color=T.tone_color("warn", 11),
+                        display=rx.cond(S.publish_block_detail != "", "block", "none"),
+                    ),
+                    spacing="1",
+                    align_items="start",
                 ),
-                rx.text(
-                    S.publish_block_detail,
-                    id=PUBLISH_DETAIL_ID,
-                    size="1",
-                    color=T.tone_color("warn", 11),
-                    display=rx.cond(S.publish_block_detail != "", "block", "none"),
-                ),
-                spacing="1",
-                align_items="start",
+                spacing="2",
+                align="start",
             ),
             rx.fragment(),
         ),
