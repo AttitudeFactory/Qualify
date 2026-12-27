@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import logging
 from datetime import UTC, datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
+from qualify_api.creative.service import DraftDetail, VersionSummary
 from qualify_api.planner import composition
 
 from . import business_time, canva_provider, creative_provider, variations_provider
@@ -169,3 +171,50 @@ def test_an_unreadable_zone_is_utc_and_only_names_the_error(
     with caplog.at_level(logging.WARNING):
         assert business_time.business_zone(uuid4()) == ZoneInfo("UTC")
     assert "RuntimeError" in caplog.text and "secret dsn" not in caplog.text
+
+
+@pytest.mark.parametrize(("zone", "long", "short"), CLOCKS)
+def test_a_piece_and_its_versions_read_the_zone_once(
+    monkeypatch: pytest.MonkeyPatch, zone: str, long: str, short: str
+) -> None:
+    versions = tuple(
+        VersionSummary(
+            id=uuid4(),
+            revision=revision,
+            created_at=when,
+            status="active",
+            model_id="test",
+            model_revision=None,
+            spent_usd=Decimal(0),
+        )
+        for revision, when in enumerate(INSTANTS, start=1)
+    )
+    detail = DraftDetail(
+        id=uuid4(),
+        brand_id=uuid4(),
+        brief_id=uuid4(),
+        status="generated",
+        failure_reason=None,
+        selected_variant_id=None,
+        voice_profile_version=None,
+        pipeline_version="test",
+        requires_ai_disclosure=False,
+        approved_by=None,
+        approved_at=None,
+        created_at=INSTANTS[0],
+        variants=(),
+        image=None,
+        # a previous version on screen: no download or editable texts to read
+        is_version_preview=True,
+        versions=versions,
+    )
+    monkeypatch.setattr(creative_provider, "_draft_costs", lambda *_: (None, ()))
+    monkeypatch.setattr(creative_provider, "_retention", lambda *_: None)
+    monkeypatch.setattr(
+        creative_provider, "_brief_context", lambda *_, **__: (False, "", False, False)
+    )
+    reads = _reads(monkeypatch, creative_provider, zone)
+    vm = creative_provider._detail_to_vm(uuid4(), detail)
+    assert vm.created_label == long
+    assert [version.created_label for version in vm.versions] == [long] * 3
+    assert len(reads) == 1
