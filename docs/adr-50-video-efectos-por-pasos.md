@@ -482,6 +482,10 @@ Lectura: la memoria no cambia con 7 uniones (278 MiB en la unión, pico en `prep
 
 ### 12.5 Interruptores y tipos actuales
 
+> **Nota del 2026-12-26 (m-25112978): vale el §14.** El §14, firmado el 2026-12-17, mantiene los bloques de avatar de OmniHuman en el Clip, junto a las partes con IA, y «+ Avatar» ya está en `main` (m-25112921). Por eso quedan sin efecto dos frases de este apartado: que ese camino «queda sin uso» y que su código «se retira en un ticket de limpieza» (P4). El personaje en su escena sigue siendo otra opción, con su propio interruptor. Los tres interruptores siguen apagados; encenderlos es otra decisión.
+>
+> **Firma de Deivid:** `[x]` «La firmo», escrito por Deivid en la sesión del editor · fecha: 2026-12-26.
+
 - **Interruptor nuevo (P3, decidido):** `QUALIFY_CLIP_CHARACTER_SCENE`, **apagado** en todos los entornos (`.env.example`, `deploy/.env.prod.example`). Cubre **la escena, los personajes guardados (m-25129385) y «Sugerir con IA» (m-25129386)**. Apagado, el servidor rechaza los tres antes de leer nada, con `switched_off` y el texto de «todavía no está disponible».
 - **`QUALIFY_CLIP_AVATAR_PRESENTER` y `QUALIFY_CLIP_AVATAR_ANIMATED`** siguen apagados y no se encienden. El camino del bloque de OmniHuman en el Clip queda sin uso.
 - **Se elimina** `ClipAvatarPlacement(at)` del brief (m-25128784). **Lo demás del camino de OmniHuman en el Clip** (`place_block`, `clip_avatar_block`, `AVATAR_BLOCK_REQ_KEY` y la ruta del presentador en el Clip) **se retira en un ticket de limpieza después de que la escena esté en `main`** (P4, decidido). Los borradores sueltos no entran en esa limpieza.

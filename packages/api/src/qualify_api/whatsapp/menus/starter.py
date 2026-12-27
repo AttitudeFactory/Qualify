@@ -436,48 +436,31 @@ def lay_out(answers: list[dict[str, str]]) -> tuple[list[dict[str, str]], list[d
     return list(answers[:BUTTONS_WITH_MORE]), list(answers[BUTTONS_WITH_MORE:MAX_ANSWERS])
 
 
-def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
-    """The definition a new menu starts from. Valid as is (the gaps are text); publishing
-    waits until `definition_gaps` is empty."""
-    name = _clean(facts.business_name, 80) or NAME_GAP
-    answers = [{"id": i, "label": label, "next": node} for i, label, node in _ANSWERS]
-    buttons, rows = lay_out(answers)
-    options = [*buttons]
-    nodes: dict[str, Any] = {}
-    if rows:
-        options.append({"id": MORE_OPTION_ID, "label": MORE_LABEL, "next": MORE_NODE_ID})
-        nodes[MORE_NODE_ID] = {
-            "kind": "list",
-            "title": MORE_LABEL,
-            "body": MORE_BODY,
-            "button_label": MORE_BUTTON,
-            "sections": [
-                {
-                    "title": MORE_SECTION,
-                    "rows": [{"id": r["id"], "title": r["label"], "next": r["next"]} for r in rows],
-                }
-            ],
-        }
-    nodes = {
-        "inicio": {"kind": "buttons", "title": "Saludo", "body": QUESTION, "options": options},
-        **nodes,
+def order_nodes(
+    *,
+    title: str = "Ver menú y pedir",
+    added_body: str = ADDED_BODY,
+    categories_body: str = FOOD_CATEGORIES_BODY,
+) -> dict[str, Any]:
+    """The steps of taking an order, from the catalog to the handoff. The defaults are the
+    food set's; an empty `categories_body` leaves the schema's neutral one."""
+    return {
         "productos": {
             "kind": "products",
-            "title": "Ver menú y pedir",
+            "title": title,
             "source": "catalog",
             "body": "Elige un producto para agregarlo a tu pedido.",
             "button_label": "Ver productos",
             "more_label": "Ver más",
             "page_size": MAX_LIST_ROWS,
-            # m-24955838: the food business's question over its categories list.
-            "categories_body": FOOD_CATEGORIES_BODY,
+            **({"categories_body": categories_body} if categories_body else {}),
             "next_after_pick": "agregado",
             "empty_body": "Por ahora no tenemos productos cargados. Escríbenos y te atendemos.",
         },
         "agregado": {
             "kind": "buttons",
             "title": "Producto agregado",
-            "body": ADDED_BODY,
+            "body": added_body,
             "options": [
                 {"id": "agregar_mas", "label": "Agregar más", "next": "productos"},
                 {"id": "ver_pedido", "label": "Ver mi pedido", "next": "resumen"},
@@ -512,6 +495,69 @@ def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
             "title": "Pedido cancelado",
             "body": "Listo, cancelé el pedido. Cuando quieras volver a empezar, escribe *menú*.",
         },
+    }
+
+
+def assemble_menu(
+    answers: list[dict[str, str]],
+    nodes: Mapping[str, Any],
+    *,
+    welcome: str,
+    question: str = QUESTION,
+) -> MenuDefinition:
+    """A whole menu around its ordered `answers` (`lay_out`'s shape) and their steps, which
+    must include `persona`. With the order steps, «menú» and «pedir» open the products."""
+    buttons, rows = lay_out(answers)
+    options = [*buttons]
+    more: dict[str, Any] = {}
+    if rows:
+        options.append({"id": MORE_OPTION_ID, "label": MORE_LABEL, "next": MORE_NODE_ID})
+        more[MORE_NODE_ID] = {
+            "kind": "list",
+            "title": MORE_LABEL,
+            "body": MORE_BODY,
+            "button_label": MORE_BUTTON,
+            "sections": [
+                {
+                    "title": MORE_SECTION,
+                    "rows": [{"id": r["id"], "title": r["label"], "next": r["next"]} for r in rows],
+                }
+            ],
+        }
+    keywords = {"hola": "inicio", "menú": "inicio"}
+    if "productos" in nodes:
+        keywords |= {"menú": "productos", "pedido": "productos", "pedir": "productos"}
+    return MenuDefinition.model_validate(
+        {
+            "version": 1,
+            "start_node": "inicio",
+            "entry": {
+                "on_first_message": True,
+                "welcome": welcome,
+                "keywords": {**keywords, "persona": "persona", "ayuda": "persona"},
+                "fallback_node": "persona",
+            },
+            "nodes": {
+                "inicio": {
+                    "kind": "buttons",
+                    "title": "Saludo",
+                    "body": question,
+                    "options": options,
+                },
+                **more,
+                **nodes,
+            },
+        }
+    )
+
+
+def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
+    """The definition a new menu starts from. Valid as is (the gaps are text); publishing
+    waits until `definition_gaps` is empty."""
+    name = _clean(facts.business_name, 80) or NAME_GAP
+    answers = [{"id": i, "label": label, "next": node} for i, label, node in _ANSWERS]
+    nodes = {
+        **order_nodes(),
         "horario": {"kind": "text", "title": "Horario", "body": HOURS_TEXT},
         "domicilio": {"kind": "text", "title": "Domicilio", "body": DELIVERY_TEXT},
         "ubicacion": {"kind": "text", "title": "Dónde estamos", "body": _location(facts)},
@@ -534,26 +580,7 @@ def build_starter_menu(facts: StarterFacts) -> MenuDefinition:
             "reason": "customer_request",
         },
     }
-    return MenuDefinition.model_validate(
-        {
-            "version": 1,
-            "start_node": "inicio",
-            "entry": {
-                "on_first_message": True,
-                "welcome": GREETING.format(name=name),
-                "keywords": {
-                    "hola": "inicio",
-                    "menú": "productos",
-                    "pedido": "productos",
-                    "pedir": "productos",
-                    "persona": "persona",
-                    "ayuda": "persona",
-                },
-                "fallback_node": "persona",
-            },
-            "nodes": nodes,
-        }
-    )
+    return assemble_menu(answers, nodes, welcome=GREETING.format(name=name))
 
 
 __all__ = [
@@ -581,9 +608,11 @@ __all__ = [
     "is_payment_answer",
     "payment_answer",
     "StarterFacts",
+    "assemble_menu",
     "build_starter_menu",
     "definition_gaps",
     "find_gaps",
     "lay_out",
+    "order_nodes",
     "reachable_nodes",
 ]

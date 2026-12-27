@@ -1720,8 +1720,7 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
   ejemplo debajo** (size 1, `TEXT_MUTED`: «Por ejemplo: 2x1 en shawarmas los martes») y el error
   debajo de la ayuda, en `tomato-11`, con icono y palabra (P1). Placeholder = ejemplo, nunca
   etiqueta (§5.6).
-- **Texto de 16 px dentro de los campos en el celular** (size 3): con menos, el Safari del iPhone
-  amplía la página al tocar el campo y el dueño pierde el botón de vista.
+- **Tamaño del texto dentro de los campos en el celular:** la regla está en §11.9.
 - Valores ya llenos con lo que Qualify sabe (tu marca, el último producto, el último horario).
 - Material: el pozo hundido `lq-field` de siempre (§5.6). Nada cambia en el skin.
 
@@ -1774,6 +1773,10 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
     lee de corrido (mensajes, sugerencias, textos de la publicación).
   - Ayuda y meta: size 1, `TEXT_MUTED`.
 - Sin mayúsculas fuera de las cabeceras de tabla (§3.2). Sentence case siempre (§7.1).
+- **Todo campo de texto mide 16 px en el celular y en pantallas táctiles** (`max-width: 767px` o
+  `pointer: coarse`), con una sola regla compartida en `assets/qualify.css`. Con menos, el iPhone
+  agranda la página al tocar el campo y la deja agrandada. No pongas un tamaño menor y nunca
+  desactives el zoom con los dedos.
 
 | Componente | Estado |
 |---|---|

@@ -618,6 +618,36 @@ class PostgresCreationsLedger:
             period = self._period(session, tenant_id)
             return self._balance(session, tenant_id, brand_id, period)
 
+    def balance_giving_back(
+        self,
+        *,
+        tenant_id: UUID,
+        brand_id: UUID,
+        draft_id: UUID,
+        finals: Sequence[tuple[int, UUID]],
+    ) -> CreationsBalance:
+        """The balance once `finals` (revision that paid it, video) are given back. The real
+        refund, undone before returning: whatever would not come back to THIS month's
+        balance (another month's seconds, an expired pack) is not in it either."""
+        with tenant_session(tenant_id) as session:
+            undo = session.begin_nested()
+            try:
+                now = self._clock()
+                for revision, asset_id in finals:
+                    refund_final_in_session(
+                        session,
+                        draft_id=draft_id,
+                        revision=revision,
+                        reason="quote",
+                        asset_ids=(asset_id,),
+                        now=now,
+                    )
+                session.flush()
+                period = self._period(session, tenant_id)
+                return self._balance(session, tenant_id, brand_id, period)
+            finally:
+                undo.rollback()
+
     def charge(
         self,
         *,

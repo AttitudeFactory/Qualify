@@ -19,6 +19,10 @@ from uuid import UUID
 
 import reflex as rx
 from qualify_api.creative.creations import NotEnoughCreations
+from qualify_api.creative.failed_final_discard import (
+    FailedFinalNotDiscardable,
+    discard_failed_final,
+)
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.service import ApprovalBlocked, DraftExpired
 from qualify_creative.creations import load_weights
@@ -95,6 +99,8 @@ _LOAD_FAILED = "No pudimos cargar tus publicaciones. Inténtalo de nuevo."
 #: m-24986801 (spec §3): «Aprobados» says what it could not bring, and offers «Reintentar».
 APPROVED_LOAD_FAILED = "No pudimos traer lo que aprobaste. Vuelve a intentarlo en un momento."
 _REVIEW_FAILED = "No se pudo completar. Abre la publicación y vuelve a intentarlo."
+#: m-25406906: the server refused the discard because the piece changed since its card was drawn.
+_DISCARD_CHANGED = "Esta publicación cambió y no se descartó. Mira cómo está ahora."
 _NO_PASSING_VARIANT = (
     "Ninguna versión cumple las reglas de tu marca: abre la publicación para editarla o crear otra."
 )
@@ -200,6 +206,8 @@ class GalleryState(rx.State):
     reject_post_title: str = ""
     #: The piece being discarded is the owner's own upload (m-25019224).
     reject_post_own: bool = False
+    #: m-25406906: the card asked from is one of a failed final (its own server path).
+    reject_post_failed_final: bool = False
     #: Opened from Inicio's «videos vencen pronto»: the soonest-expiring first.
     sort_by_expiry: bool = False
     # m-24986801: which list is open (`?ver=`), and whether the address chose it — when
@@ -745,6 +753,9 @@ class GalleryState(rx.State):
         self.reject_post_own = any(
             p.post_id == post_id and p.content_kind == OWN_MEDIA_KIND for p in self.posts
         )
+        self.reject_post_failed_final = any(
+            p.post_id == post_id and p.can_discard_failed for p in self.posts
+        )
 
     @rx.event
     def set_reject_post_open(self, value: bool) -> None:
@@ -752,11 +763,13 @@ class GalleryState(rx.State):
             self.reject_post_id = ""
             self.reject_post_title = ""
             self.reject_post_own = False
+            self.reject_post_failed_final = False
 
     @rx.event(background=True)
     async def confirm_reject_post(self):
         async with self:
             post_id = self.reject_post_id
+            failed_final = self.reject_post_failed_final
             self.reject_post_id = ""
             if not post_id or self.busy_post_id:
                 return
@@ -768,20 +781,34 @@ class GalleryState(rx.State):
             user_id = await asyncio.to_thread(acting_user_id, tenant_id)
             if user_id is None:
                 raise LookupError("no user")
-            await asyncio.to_thread(
-                lambda: reject_draft(
-                    tenant_id,
-                    UUID(post_id),
-                    user_id,
-                    reason="rejected from the gallery",
-                    regenerate=False,
+            if failed_final:
+                await asyncio.to_thread(
+                    lambda: discard_failed_final(
+                        tenant_id=tenant_id,
+                        draft_id=UUID(post_id),
+                        user_id=user_id,
+                        reason="rejected from the gallery",
+                    )
                 )
-            )
+            else:
+                await asyncio.to_thread(
+                    lambda: reject_draft(
+                        tenant_id,
+                        UUID(post_id),
+                        user_id,
+                        reason="rejected from the gallery",
+                        regenerate=False,
+                    )
+                )
         except Exception as exc:  # noqa: BLE001 — one card's failure never breaks the grid
             logger.warning("gallery quick reject failed: %s", type(exc).__name__)
             async with self:
                 self.busy_post_id = ""
-            yield rx.toast.error(_REVIEW_FAILED)
+            if isinstance(exc, FailedFinalNotDiscardable):
+                yield rx.toast.error(_DISCARD_CHANGED)
+                yield GalleryState.reload
+            else:
+                yield rx.toast.error(_REVIEW_FAILED)
             return
         async with self:
             self.busy_post_id = ""

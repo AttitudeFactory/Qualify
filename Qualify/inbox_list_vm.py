@@ -33,6 +33,8 @@ from dataclasses import dataclass
 from datetime import UTC, date, datetime, tzinfo
 from typing import Any, Final, Protocol
 
+from qualify_shared.social.wa_shapes import is_business_user_id
+
 from .chat_row_vm import (
     CHANNEL_INSTAGRAM,
     CHANNEL_WHATSAPP,
@@ -541,7 +543,7 @@ def _title(row: InboxRowLike, channel: str) -> tuple[str, str]:
     if handle:
         return f"@{handle}", handle
     phone = (row.counterpart_phone or "").strip()
-    if phone:
+    if phone and not is_business_user_id(phone):
         return phone_label(phone), ""
     return unknown_contact(channel), ""
 

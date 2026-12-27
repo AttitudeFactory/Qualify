@@ -473,3 +473,31 @@ async def test_a_replay_of_a_cart_without_readable_lines_is_never_repaired() -> 
     await world.handle(_event(value))
 
     assert world.repo.states == {} and world.repo.outbox == []
+
+
+async def test_a_cart_without_a_number_goes_through() -> None:
+    """m-25418365."""
+    user_id = "CO.13491208655302741918"
+    value = _value()
+    del value["messages"][0]["from"]
+    value["messages"][0]["from_user_id"] = user_id
+    value["contacts"] = []
+    repo = MemoryWhatsAppInboxRepository()
+
+    outcome = await whatsapp_messages_handler(
+        resolve=lambda _: RESOLVED, repo=repo, clock=lambda: NOW
+    )(
+        ClaimedEvent(
+            id=uuid4(),
+            delivery_id=uuid4(),
+            object="whatsapp_business_account",
+            entry_id="1",
+            field="messages",
+            value=value,
+            attempts=1,
+        )
+    )
+
+    assert outcome.status == "processed"
+    thread_id = repo.threads[(CONN, "whatsapp", user_id)]["id"]
+    assert repo.states[thread_id][1].context[CTX_HANDOFF]["reason"] == CART_HANDOFF_REASON

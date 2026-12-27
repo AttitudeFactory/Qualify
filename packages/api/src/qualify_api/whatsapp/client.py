@@ -86,6 +86,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Any, Final, Literal, Protocol
 
 import httpx
+from qualify_shared.social.wa_shapes import is_business_user_id
 
 from qualify_api.connections.resolver import AuthenticatedClient
 
@@ -1574,6 +1575,9 @@ class HttpWhatsAppClient:
         return _json_object(response, what)
 
     async def _send(self, payload: dict[str, Any], what: str) -> str:
+        to = payload.get("to")
+        if is_business_user_id(to):  # m-25418365: a BSUID goes in `recipient`, never `to`
+            payload = {k: v for k, v in payload.items() if k != "to"} | {"recipient": to}
         return _parse_send_response(await self._post_json(self._messages_url(), payload, what))
 
     # -- messages ------------------------------------------------------------------------

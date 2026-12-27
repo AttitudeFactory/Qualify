@@ -360,3 +360,40 @@ def test_actions_never_touch_another_tenants_thread(
 def test_list_messages_of_unknown_thread_raises(service: ChatService) -> None:
     with pytest.raises(ThreadNotFound):
         service.list_messages(TENANT, uuid4())
+
+
+# --- m-25407367: a key whose row will never go out -------------------------------------
+
+
+@pytest.mark.parametrize(("requeue", "rows"), [(False, 1), (True, 2)])
+def test_only_requeue_failed_queues_again_for_a_failed_row(
+    repo: MemoryChatRepository,
+    service: ChatService,
+    outbox: MemoryOutboxRepository,
+    requeue: bool,
+    rows: int,
+) -> None:
+    thread_id = _thread(repo, inbound_at=NOW)
+    body = TextSend(text="hola")
+    first = service.send(TENANT, thread_id, USER, body, request_key="k")
+    outbox.rows[first].status = "failed"
+    again = service.send(TENANT, thread_id, USER, body, request_key="k", requeue_failed=requeue)
+    assert (again == first) is not requeue
+    assert len(outbox.rows) == rows
+
+
+def test_release_leaves_a_template_reply_key_alone(outbox: MemoryOutboxRepository) -> None:
+    item = outbox.enqueue(
+        tenant_id=TENANT,
+        connection_id=CONN,
+        thread_id=uuid4(),
+        kind="template_reply",
+        payload={"to": WA_ID, "type": "template"},
+        created_by_user_id=USER,
+        request_key="k",
+        template_id=uuid4(),
+        template_category="utility",
+    )
+    outbox.rows[item].status = "failed"
+    outbox.release_unsent_request_key(tenant_id=TENANT, request_key="k")
+    assert outbox.find_by_request_key(tenant_id=TENANT, request_key="k") == item

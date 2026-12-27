@@ -225,8 +225,13 @@ from qualify_api.creative.part_extend import (
     extend_available,
     extend_output,
 )
-from qualify_api.creative.pipeline import current_preparation, frozen_brand_references
+from qualify_api.creative.pipeline import (
+    current_preparation,
+    frozen_brand_references,
+    paid_result_kept,
+)
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
+from qualify_api.creative.undelivered import KEPT_PREVIOUS_PREFIX
 from qualify_api.stock.guard import stock_problems
 from qualify_api.stock.keys import is_stock_key
 
@@ -1414,9 +1419,6 @@ NO_TEMPLATE_TEXT = "No tenemos una plantilla para esta publicación. Elige otra 
 FAITHFUL_COPY_UNAVAILABLE_TEXT = (
     "Por ahora no podemos hacer una copia fiel de este video. Elige otra opción y créalo otra vez."
 )
-#: How the note of a regeneration that kept the previous version starts
-#: (`ContentService._keep_previous_version`).
-KEPT_PREVIOUS_PREFIX = "La nueva versión no se pudo generar:"
 
 #: The talking presenter's vendors (Seed Speech, OmniHuman — § 2026-10-16), by meaning:
 #: error codes from their docs, read 2026-10-16. Matched on the text the adapters carry.
@@ -3388,7 +3390,7 @@ class MediaProducer:
                 failure=FailureReason.INVALID_PARAMETERS.value,
                 detail="Este video no es un borrador: no tiene versión final que generar.",
             )
-        if draft_expired(block):
+        if draft_expired(block) and not paid_result_kept():
             # before any call: the vendor no longer knows the draft (a raw final already
             # paid for and kept never expires: `draft_expired`)
             return FinalOutcome(

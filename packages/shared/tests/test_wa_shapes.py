@@ -23,6 +23,7 @@ from qualify_shared.social.wa_shapes import (
     WAMessagesValue,
     WATemplateQualityUpdate,
     WATemplateStatusUpdate,
+    is_business_user_id,
     parse_whatsapp_notification,
     summarize_notification,
 )
@@ -351,3 +352,45 @@ def test_flow_alert_doc_example_parses_and_an_integer_id_is_a_string() -> None:
     )
     assert value.new_status is None
     assert WAFlowEvent.model_validate({"event": "X", "flow_id": 12}).flow_id == "12"
+
+
+# --- a customer without a number (m-25418365) ---------------------------------------------
+
+BSUID = "CO.13491208655302741918"
+
+
+def test_a_message_and_contact_without_a_number_fall_back_to_the_user_id() -> None:
+    raw = {"from_user_id": BSUID, "id": "wamid.1", "timestamp": "1", "type": "text"}
+    value = WAMessagesValue.model_validate(
+        {
+            "messaging_product": "whatsapp",
+            "metadata": {"display_phone_number": "1", "phone_number_id": "2"},
+            "contacts": [{"user_id": BSUID, "profile": {"username": "ana"}}, {}],
+            "messages": [raw, {"id": "wamid.2", "timestamp": "1", "type": "system"}],
+            "statuses": [
+                {"id": "w", "status": "read", "timestamp": "1", "recipient_user_id": BSUID}
+            ],
+        }
+    )
+
+    first, system = value.messages
+    assert (first.from_, first.from_user_id, system.from_) == (BSUID, BSUID, "")
+    assert "from" not in raw  # the input is not mutated
+    assert [c.wa_id for c in value.contacts] == [BSUID, ""]
+    assert value.contacts[0].profile.username == "ana"
+    assert value.statuses[0].recipient_id is None
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        (BSUID, True),
+        ("US.ENT.11815799212886844830", True),
+        ("573001234567", False),
+        ("+573001234567", False),
+        ("CO." + "a" * 129, False),
+        (None, False),
+    ],
+)
+def test_is_business_user_id(value: object, expected: bool) -> None:
+    assert is_business_user_id(value) is expected

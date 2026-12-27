@@ -7,11 +7,16 @@ from typing import Any
 
 import pytest
 
-from qualify_api.whatsapp.flow_builder import build_spec, load_default_spec, spec_hash
+from qualify_api.whatsapp.flow_builder import (
+    build_spec,
+    draft_from_spec,
+    load_default_spec,
+    spec_hash,
+)
 from qualify_api.whatsapp.flow_trial import new_code, request_text, requested_code
-from qualify_api.whatsapp.order_form import LABEL_LIMITS, _draft_from_spec, validate_draft
+from qualify_api.whatsapp.order_form import LABEL_LIMITS, validate_draft
 
-DEFAULT = _draft_from_spec(load_default_spec().to_dict())
+DEFAULT = draft_from_spec(load_default_spec().to_dict())
 
 
 def test_the_default_form_as_a_draft_is_the_same_form() -> None:

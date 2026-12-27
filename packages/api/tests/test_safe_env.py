@@ -74,7 +74,8 @@ def _load_config(
     result = subprocess.run(  # noqa: S603 — our interpreter, fixed script
         [sys.executable, "-c", script],
         cwd=root,
-        env={**base, "PYTHONPATH": str(root), **shell},
+        # The copy comes first; the repo root only serves what `rxconfig.py` imports.
+        env={**base, "PYTHONPATH": os.pathsep.join([str(root), str(REPO_ROOT)]), **shell},
         capture_output=True,
         text=True,
         timeout=120,
@@ -128,7 +129,7 @@ def test_the_path_is_relative_to_the_repo_not_to_the_cwd(repo_copy: Path) -> Non
         cwd=elsewhere,
         env={
             "PATH": os.environ["PATH"],
-            "PYTHONPATH": str(repo_copy),
+            "PYTHONPATH": os.pathsep.join([str(repo_copy), str(REPO_ROOT)]),
             "QUALIFY_LOCAL_ENV_FILE": "dev/safe.env",
         },
         capture_output=True,

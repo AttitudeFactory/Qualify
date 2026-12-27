@@ -333,6 +333,19 @@ def load_default_spec() -> FormSpec:
     return parse_spec(json.loads(path.read_text(encoding="utf-8")))
 
 
+def draft_from_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """A stored spec as an editable draft: without the ids and keys `build_spec` assigns."""
+    return {
+        "screens": [
+            {
+                "title": screen["title"],
+                "fields": [{k: v for k, v in f.items() if k != "key"} for f in screen["fields"]],
+            }
+            for screen in spec["screens"]
+        ]
+    }
+
+
 # --- compiling -------------------------------------------------------------------------
 
 

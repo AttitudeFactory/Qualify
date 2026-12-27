@@ -32,6 +32,15 @@ SAME transaction as the insert (Fase C's followup): the callback gets the open s
 and the new row's id, and if it raises, the row is never queued. This module stays the
 only writer of the queue; the callback writes only its own table.
 
+`enqueue(..., request_key=)` (m-25407367, 0216) makes it idempotent: a second call with
+the same `(tenant_id, request_key)` writes nothing, runs no `on_enqueued` and returns the
+id of the row already queued. A `failed`/`dead` row is not retried by the worker, so it first gives
+up its key (it stays as history) and the call queues a new row.
+
+**Disconnected accounts (m-25407368).** `claim` sends only for an `active` connection; a
+queued row of any other one waits until its deadline (24 h window, or a private reply's 7
+days) and is then `failed` (`account_disconnected` / `private_reply_expired`).
+
 No user text in logs: ids, statuses and codes only.
 """
 
@@ -57,6 +66,11 @@ from qualify_api.conversations.contracts import MEDIA_TYPE_STICKER, REPLY_MEDIA_
 from qualify_api.conversations.interactive import template_payload
 from qualify_api.conversations.models import OUTBOX_CHANNELS, OUTBOX_KINDS
 from qualify_api.tenancy.acting import require_acting_member
+from qualify_api.whatsapp.window import (
+    ERROR_ACCOUNT_DISCONNECTED,
+    ERROR_SEND_AMBIGUOUS,
+    WINDOW,
+)
 
 logger = logging.getLogger("qualify_api.conversations.outbox")
 
@@ -67,6 +81,7 @@ BACKOFF_BASE_SECONDS: Final = 4
 STALE_AFTER: Final = timedelta(minutes=10)
 DEFAULT_BATCH: Final = 50
 ERROR_STALE_EXHAUSTED: Final = "stale_lock_attempts_exhausted"
+ERROR_PRIVATE_REPLY_EXPIRED: Final = "private_reply_expired"
 # `shape_version` of the outbound `messages` row `mark_sent` writes.
 OUTBOX_SHAPE_VERSION: Final = "conversation-outbox-1.0.0"
 
@@ -198,6 +213,7 @@ class ConversationOutboxRepository(Protocol):
         media: OutboxMedia | None = None,
         private_reply: PrivateReplyTarget | None = None,
         on_enqueued: OnEnqueued | None = None,
+        request_key: str | None = None,
     ) -> UUID: ...
 
     def claim(
@@ -243,7 +259,10 @@ def _validate_enqueue(
     thread_id: UUID,
     approval: HumanApproval | None,
     private_reply: PrivateReplyTarget | None = None,
+    request_key: str | None = None,
 ) -> None:
+    if request_key is not None and not request_key.strip():
+        raise ValueError("request_key must not be blank")
     if approval is None or not isinstance(approval, HumanApproval):
         raise ApprovalRequired("a private reply cannot be queued without a human approval")
     if channel not in OUTBOX_CHANNELS:
@@ -276,19 +295,67 @@ _ENQUEUE = text(
     INSERT INTO conversation_outbox (id, tenant_id, connection_id, thread_id, channel, kind,
                                      payload, approved_by_user_id, approved_at, draft_id,
                                      media_object_key, media_type, media_content_type,
-                                     comment_id, reply_deadline)
+                                     comment_id, reply_deadline, request_key)
     VALUES (:id, :tenant_id, :connection_id, :thread_id, :channel, :kind,
             CAST(:payload AS jsonb), :approved_by, :approved_at, :draft_id,
             :media_object_key, :media_type, :media_content_type,
-            :comment_id, :reply_deadline)
+            :comment_id, :reply_deadline, :request_key)
+    ON CONFLICT ON CONSTRAINT uq_conv_outbox_request_key DO NOTHING
+    RETURNING id
     """
 )
+
+# m-25407367: a row the worker no longer retries frees its key; a retry queues anew.
+_RELEASE_UNSENT_KEY = text(
+    """
+    UPDATE conversation_outbox
+       SET request_key = NULL
+     WHERE request_key = :request_key AND status IN ('failed', 'dead')
+    """
+)
+
+# RLS bounds the read to the business's own rows.
+_BY_REQUEST_KEY = text("SELECT id FROM conversation_outbox WHERE request_key = :request_key")
 
 _CLAIM_DEAD_STALE = text(
     """
     UPDATE conversation_outbox
        SET status = 'dead', error_code = :error, locked_at = NULL, locked_by = NULL
      WHERE status = 'sending' AND locked_at < :stale AND attempts >= :max
+    """
+)
+
+# m-25407368: `CLAIM_SQL` skips the rows of an account that is not `active`, so nothing would
+# ever look at their deadline. Once it passes the row is failed; before that it waits for the
+# account. A private reply goes by its own `reply_deadline`, anything else by the 24 h window
+# (no inbound later than `:closed_at`). A connection being erased is left alone: its rows are
+# about to be deleted and the purge fence (0106) rejects any write to them. A stale
+# `sending` row may already have reached the customer: it is failed as ambiguous.
+_CLAIM_FAIL_DISCONNECTED = text(
+    """
+    UPDATE conversation_outbox AS o
+       SET status = 'failed', locked_at = NULL, locked_by = NULL,
+           error_code = CASE
+               WHEN o.status = 'sending' THEN :ambiguous
+               WHEN o.kind = :private_reply THEN :expired
+               ELSE :disconnected
+           END
+     WHERE (o.status = 'pending' OR (o.status = 'sending' AND o.locked_at < :stale))
+       AND EXISTS (
+           SELECT 1 FROM social_connections AS connection
+            WHERE connection.id = o.connection_id
+              AND connection.tenant_id = o.tenant_id
+              AND connection.status <> 'active'
+              AND connection.purge_started_at IS NULL)
+       AND CASE
+           WHEN o.kind = :private_reply
+               THEN o.reply_deadline IS NULL OR o.reply_deadline <= :now
+           ELSE NOT EXISTS (
+               SELECT 1 FROM threads AS thread
+                WHERE thread.id = o.thread_id
+                  AND thread.tenant_id = o.tenant_id
+                  AND thread.last_inbound_at > :closed_at)
+           END
     """
 )
 
@@ -396,8 +463,9 @@ class PostgresConversationOutboxRepository:
         media: OutboxMedia | None = None,
         private_reply: PrivateReplyTarget | None = None,
         on_enqueued: OnEnqueued | None = None,
+        request_key: str | None = None,
     ) -> UUID:
-        _validate_enqueue(channel, payload, thread_id, approval, private_reply)
+        _validate_enqueue(channel, payload, thread_id, approval, private_reply, request_key)
         # S5 (m-24849192): the one door every DM / private reply / follow-up goes
         # through — the acting login must still be a member, checked fresh, before the
         # row exists (no-op for system callers).
@@ -405,7 +473,9 @@ class PostgresConversationOutboxRepository:
         item_id = uuid4()
         try:
             with tenant_session(tenant_id) as session:
-                session.execute(
+                if request_key is not None:
+                    session.execute(_RELEASE_UNSENT_KEY, {"request_key": request_key})
+                inserted = session.execute(
                     _ENQUEUE,
                     {
                         "id": item_id,
@@ -423,8 +493,14 @@ class PostgresConversationOutboxRepository:
                         "media_content_type": media.content_type if media else None,
                         "comment_id": private_reply.comment_id if private_reply else None,
                         "reply_deadline": private_reply.deadline if private_reply else None,
+                        "request_key": request_key,
                     },
-                )
+                ).scalar_one_or_none()
+                if inserted is None:
+                    # This key was queued before (a retried «Enviar»): that row.
+                    return session.execute(
+                        _BY_REQUEST_KEY, {"request_key": request_key}
+                    ).scalar_one()
                 if on_enqueued is not None:
                     on_enqueued(session, item_id)
         except IntegrityError as exc:
@@ -442,6 +518,18 @@ class PostgresConversationOutboxRepository:
             session.execute(
                 _CLAIM_DEAD_STALE,
                 {"error": ERROR_STALE_EXHAUSTED, "stale": stale, "max": MAX_ATTEMPTS},
+            )
+            session.execute(
+                _CLAIM_FAIL_DISCONNECTED,
+                {
+                    "private_reply": KIND_PRIVATE_REPLY,
+                    "expired": ERROR_PRIVATE_REPLY_EXPIRED,
+                    "disconnected": ERROR_ACCOUNT_DISCONNECTED,
+                    "ambiguous": ERROR_SEND_AMBIGUOUS,
+                    "stale": stale,
+                    "now": now,
+                    "closed_at": now - WINDOW,
+                },
             )
             rows = session.execute(
                 CLAIM_SQL, {"now": now, "stale": stale, "limit": limit, "worker": worker_id}
@@ -622,6 +710,7 @@ class MemoryOutboxRow:
     comment_id: str | None = None
     reply_deadline: datetime | None = None
     recipient_external_id: str | None = None
+    request_key: str | None = None
 
 
 # The statuses under which a private reply blocks another for the same comment (0073).
@@ -663,8 +752,16 @@ class MemoryConversationOutboxRepository:
         media: OutboxMedia | None = None,
         private_reply: PrivateReplyTarget | None = None,
         on_enqueued: OnEnqueued | None = None,
+        request_key: str | None = None,
     ) -> UUID:
-        _validate_enqueue(channel, payload, thread_id, approval, private_reply)
+        _validate_enqueue(channel, payload, thread_id, approval, private_reply, request_key)
+        if request_key is not None:
+            for existing in self.rows.values():
+                if existing.tenant_id == tenant_id and existing.request_key == request_key:
+                    if existing.status in ("failed", "dead"):
+                        existing.request_key = None
+                        break
+                    return existing.id
         if private_reply is not None and any(
             r.kind == KIND_PRIVATE_REPLY
             and r.connection_id == connection_id
@@ -691,6 +788,7 @@ class MemoryConversationOutboxRepository:
             media=media,
             comment_id=private_reply.comment_id if private_reply else None,
             reply_deadline=private_reply.deadline if private_reply else None,
+            request_key=request_key,
         )
         if on_enqueued is not None:
             on_enqueued(None, row.id)  # raising leaves nothing queued, like a rollback
@@ -850,6 +948,7 @@ __all__ = [
     "BACKOFF_BASE_SECONDS",
     "CLAIM_SQL",
     "DEFAULT_BATCH",
+    "ERROR_PRIVATE_REPLY_EXPIRED",
     "ERROR_STALE_EXHAUSTED",
     "KIND_PRIVATE_REPLY",
     "KIND_REPLY",

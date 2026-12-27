@@ -50,6 +50,7 @@ from qualify_api.whatsapp.flow_builder import (
     FlowSpecError,
     FormSpec,
     build_spec,
+    draft_from_spec,
     load_default_spec,
     spec_hash,
 )
@@ -225,19 +226,6 @@ def validate_draft(draft: Any) -> list[FlowProblem]:
     return list(dict.fromkeys(problems))
 
 
-def _draft_from_spec(spec: dict[str, Any]) -> dict[str, Any]:
-    """A stored spec as an editable draft: without the ids and keys `build_spec` assigns."""
-    return {
-        "screens": [
-            {
-                "title": screen["title"],
-                "fields": [{k: v for k, v in f.items() if k != "key"} for f in screen["fields"]],
-            }
-            for screen in spec["screens"]
-        ]
-    }
-
-
 def _hash(draft: Any) -> str | None:
     try:
         return spec_hash(build_spec(draft))
@@ -290,9 +278,9 @@ class OrderFormService:
         if row is not None:
             draft = row.draft
         elif shown is not None and shown.spec is not None:
-            draft = _draft_from_spec(shown.spec)
+            draft = draft_from_spec(shown.spec)
         else:
-            draft = _draft_from_spec(load_default_spec().to_dict())
+            draft = draft_from_spec(load_default_spec().to_dict())
         return OrderForm(
             draft=draft,
             revision=row.revision if row else 0,

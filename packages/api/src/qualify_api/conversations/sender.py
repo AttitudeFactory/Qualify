@@ -54,6 +54,7 @@ from qualify_api.conversations.contracts import (
 from qualify_api.conversations.interactive import has_quick_replies, is_structured_template
 from qualify_api.conversations.outbox import (
     DEFAULT_BATCH,
+    ERROR_PRIVATE_REPLY_EXPIRED,
     KIND_PRIVATE_REPLY,
     MAX_ATTEMPTS,
     ClaimedOutboxItem,
@@ -62,11 +63,11 @@ from qualify_api.conversations.outbox import (
 )
 from qualify_api.conversations.repository import ConversationRepository
 from qualify_api.conversations.window import window_state
+from qualify_api.whatsapp.window import ERROR_SEND_AMBIGUOUS
 
 logger = logging.getLogger("qualify_api.conversations.sender")
 
 ERROR_WINDOW_CLOSED: Final = "window_closed"
-ERROR_PRIVATE_REPLY_EXPIRED: Final = "private_reply_expired"
 ERROR_PRIVATE_REPLY_DISABLED: Final = "private_reply_disabled"
 #: m-24789472: a queued body with quick replies / a button template while its capability
 #: (`quick_replies` / `structured_templates`) is off in this deployment.
@@ -77,11 +78,6 @@ ERROR_THREAD_MISSING: Final = "thread_missing"
 ERROR_CONNECTION_MISSING: Final = "connection_missing"
 ERROR_AUTH: Final = "auth_error"
 ERROR_MAX_ATTEMPTS: Final = "max_attempts"
-#: The channel did not answer in time AFTER the request went out: the message may have
-#: reached the person. Retrying blindly duplicated a photo on 2026-10-16, so the row is
-#: settled as failed with this code and the person decides (the sync shows the echo if
-#: it did go out).
-ERROR_SEND_AMBIGUOUS: Final = "send_ambiguous"
 
 ConnectionReader = Callable[[UUID, UUID], SourceConnection | None]
 ConnectionDegrader = Callable[..., object]

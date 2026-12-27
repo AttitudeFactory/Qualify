@@ -22,6 +22,7 @@ from .clip_parts_wait_state import (
     STATUS_ID,
     ClipPartsWaitState,
 )
+from .clip_wait_ui import avatar_waiting
 from .creative_state import CreativeState
 from .part_progress_state import BUSY_LABEL
 from .part_progress_vm import REMOVE_CONFIRM_NO, REMOVE_CONFIRM_YES
@@ -466,7 +467,8 @@ def _list() -> rx.Component:
         rx.heading(S.status_line, id=STATUS_ID, tab_index=-1, as_="h2", size="3"),
         rx.cond(S.redoing, rx.text(vm.REDOING_KEEPS, size="2")),
         rx.cond(
-            S.avatar_pending,
+            # m-25112921: while the avatar's box is right above, no link to «Por aprobar»
+            S.avatar_pending & ~avatar_waiting(S.draft_id),
             rx.link(
                 vm.AVATAR_LINK,
                 href="/drafts",
@@ -499,13 +501,19 @@ def _list() -> rx.Component:
     )
 
 
-def clip_parts_wait_section(otherwise: rx.Component) -> rx.Component:
+def clip_parts_wait_section(
+    otherwise: rx.Component, above: rx.Component | None = None
+) -> rx.Component:
     """Mounted on a Clip being made. `otherwise`: what shows when it does not wait for AI
-    parts (the usual wait) — with the switch off, always."""
+    parts (the usual wait) — with the switch off, always. `above`: what goes over the
+    parts' list."""
     draft_id = CreativeState.draft.draft_id
+    listed = _list()
+    if above is not None:
+        listed = rx.vstack(above, listed, spacing="3", width="100%", min_width="0")
     return rx.box(
         rx.cond(S.top_error != "", callout(S.top_error, "error")),
-        rx.cond(shown_here(), _list(), otherwise),
+        rx.cond(shown_here(), listed, otherwise),
         rx.box(S.announcement, aria_live="polite", style=_SR_ONLY),
         key=draft_id,
         on_mount=S.load_for(draft_id),

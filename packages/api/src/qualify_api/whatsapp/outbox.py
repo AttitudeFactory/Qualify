@@ -42,6 +42,12 @@ policy). Schema: migration 0057 / `whatsapp/models.py`.
 The backoff is Meta's own recommendation (`4^X` seconds, cloud-api/overview): 4 s, 16 s,
 64 s, 256 s, then dead after the fifth failure (`MAX_ATTEMPTS`).
 
+## Disconnected accounts (m-25407368)
+
+`claim` sends only for an `active` connection. A queued free-form row of any other one waits
+while the 24 h window is open (it goes out if the account comes back) and is then `failed`
+with `account_disconnected`. Templates have no window: they wait for the account.
+
 ## Idempotency and crashes
 
 A row is claimed by moving it to `sending` with a lock; a worker that dies mid-send leaves
@@ -92,8 +98,8 @@ from typing import Any, Final, Protocol
 from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
-from qualify_shared.social.wa_shapes import SHAPE_VERSION
-from sqlalchemy import null, select, text, update
+from qualify_shared.social.wa_shapes import SHAPE_VERSION, is_business_user_id
+from sqlalchemy import bindparam, null, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from qualify_api.inbox.models import Message, Thread
@@ -110,7 +116,10 @@ from qualify_api.whatsapp.models import (
     WhatsAppOutboxItem,
 )
 from qualify_api.whatsapp.window import (
+    ERROR_ACCOUNT_DISCONNECTED,
+    ERROR_SEND_AMBIGUOUS,
     FREE_FORM_KINDS,
+    WINDOW,
     WINDOW_CLOSED_ERROR_CODES,
     is_free_form_allowed,
     window_state,
@@ -124,6 +133,9 @@ BACKOFF_BASE_SECONDS: Final = 4
 PACING: Final = timedelta(seconds=6)
 # A `sending` row whose lock is older than this belongs to a dead worker.
 STALE_AFTER: Final = timedelta(minutes=10)
+# m-25407367: what `release_unsent_request_key` may free: a person's reply no longer retried.
+_RELEASABLE_KIND: Final = "reply"
+_UNSENT_STATUSES: Final = ("failed", "dead")
 DEFAULT_BATCH: Final = 50
 
 ERROR_WINDOW_CLOSED: Final = "window_closed"
@@ -279,7 +291,8 @@ class OutboxRepository(Protocol):
         0087: a `template_reply` also needs `request_key`, `template_id` and
         `template_category`. With a `request_key` the enqueue is idempotent: a second
         call with the same `(tenant_id, request_key)` writes nothing and returns the id
-        of the row already queued.
+        of the row already queued, whatever its status; only
+        `release_unsent_request_key` frees the key of a row no longer retried.
 
         0123: `attachment` records what a chat send carries (provenance, the R2 copy of
         its bytes); the sender fills its `media_id`."""
@@ -288,6 +301,12 @@ class OutboxRepository(Protocol):
     def find_by_request_key(self, *, tenant_id: UUID, request_key: str) -> UUID | None:
         """The row already queued with this idempotency key, if any (m-24945888: a
         double tap returns it before anything is prepared again)."""
+        ...
+
+    def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
+        """m-25407367: take the key off a `failed`/`dead` `reply` row, so a retry of the
+        same send queues a new one. The old row stays as history; other kinds keep
+        theirs."""
         ...
 
     def record_media_id(self, *, tenant_id: UUID, item_id: UUID, media_id: str) -> None:
@@ -387,6 +406,31 @@ _CLAIM_DEAD_STALE = text(
      WHERE status = 'sending' AND locked_at < :stale AND attempts >= :max
     """
 )
+
+# m-25407368: `CLAIM_SQL` skips the rows of an account that is not `active`, so nothing would
+# ever look at their 24 h window. Once it closes (no inbound later than `:closed_at`, or no
+# thread) the free-form row is failed; before that it waits for the account. Approved
+# templates (`campaign_send`, `template_reply`) have no window and are never touched. A
+# stale `sending` row may already have reached the customer: it is failed as ambiguous.
+_CLAIM_FAIL_DISCONNECTED = text(
+    """
+    UPDATE whatsapp_outbox AS o
+       SET status = 'failed', locked_at = NULL, locked_by = NULL,
+           error_code = CASE WHEN o.status = 'sending' THEN :ambiguous ELSE :error END
+     WHERE (o.status = 'pending' OR (o.status = 'sending' AND o.locked_at < :stale))
+       AND o.kind IN :kinds
+       AND EXISTS (
+           SELECT 1 FROM social_connections AS connection
+            WHERE connection.id = o.connection_id
+              AND connection.tenant_id = o.tenant_id
+              AND connection.status <> 'active')
+       AND NOT EXISTS (
+           SELECT 1 FROM threads AS thread
+            WHERE thread.id = o.thread_id
+              AND thread.tenant_id = o.tenant_id
+              AND thread.last_inbound_at > :closed_at)
+    """
+).bindparams(bindparam("kinds", expanding=True))
 
 # A reclaimed stale row counts an attempt (see the module docstring); a fresh claim does
 # not — the sender counts attempts on the outcome, so pacing can defer for free.
@@ -549,6 +593,16 @@ class PostgresOutboxRepository:
                 _CLAIM_DEAD_STALE,
                 {"error": ERROR_STALE_EXHAUSTED, "stale": stale, "max": MAX_ATTEMPTS},
             )
+            session.execute(
+                _CLAIM_FAIL_DISCONNECTED,
+                {
+                    "error": ERROR_ACCOUNT_DISCONNECTED,
+                    "ambiguous": ERROR_SEND_AMBIGUOUS,
+                    "stale": stale,
+                    "kinds": sorted(FREE_FORM_KINDS),
+                    "closed_at": now - WINDOW,
+                },
+            )
             rows = session.execute(
                 CLAIM_SQL, {"worker": worker_id, "now": now, "stale": stale, "limit": limit}
             ).all()
@@ -574,6 +628,19 @@ class PostgresOutboxRepository:
         with tenant_session(tenant_id) as session:
             return session.scalar(
                 select(WhatsAppOutboxItem.id).where(WhatsAppOutboxItem.request_key == request_key)
+            )
+
+    def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
+        require_acting_member(tenant_id)
+        with tenant_session(tenant_id) as session:
+            session.execute(
+                update(WhatsAppOutboxItem)
+                .where(
+                    WhatsAppOutboxItem.request_key == request_key,
+                    WhatsAppOutboxItem.kind == _RELEASABLE_KIND,
+                    WhatsAppOutboxItem.status.in_(_UNSENT_STATUSES),
+                )
+                .values(request_key=None)
             )
 
     def record_media_id(self, *, tenant_id: UUID, item_id: UUID, media_id: str) -> None:
@@ -863,6 +930,17 @@ class MemoryOutboxRepository:
                 return row.id
         return None
 
+    def release_unsent_request_key(self, *, tenant_id: UUID, request_key: str) -> None:
+        require_acting_member(tenant_id)
+        for row in self.rows.values():
+            if (
+                row.tenant_id == tenant_id
+                and row.request_key == request_key
+                and row.kind == _RELEASABLE_KIND
+                and row.status in _UNSENT_STATUSES
+            ):
+                row.request_key = None
+
     def record_media_id(self, *, tenant_id: UUID, item_id: UUID, media_id: str) -> None:
         row = self._sending(tenant_id, item_id)
         if row is None:
@@ -986,8 +1064,11 @@ class OptInChecker(Protocol):
 
 def recipient_e164(to: str) -> str:
     """The opt-in key of an outbox `to`: campaigns store E.164 (`+57…`), but Meta also
-    accepts bare digits, so a digits-only `to` is read as `+<digits>`."""
-    return to if to.startswith("+") else f"+{recipient_digits(to)}"
+    accepts bare digits, so a digits-only `to` is read as `+<digits>`. A BSUID stays as is:
+    no opt-in matches it (m-25418365)."""
+    if to.startswith("+") or is_business_user_id(to):
+        return to
+    return f"+{recipient_digits(to)}"
 
 
 class AttachmentSource(Protocol):

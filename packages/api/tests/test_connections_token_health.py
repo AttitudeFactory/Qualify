@@ -31,7 +31,7 @@ SETTINGS = MetaOAuthSettings(
     redirect_uri="https://x/cb",
     state_secret="s",
 )
-GRAPH = "https://graph.facebook.com/v21.0"
+GRAPH = "https://graph.facebook.com/v26.0"
 TOKEN = "SUPER_SECRET_PAGE_TOKEN"
 CONNECTION = UUID("22222222-2222-4222-8222-222222222222")
 

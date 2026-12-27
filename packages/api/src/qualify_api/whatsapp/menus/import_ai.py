@@ -81,6 +81,7 @@ from qualify_api.claude_tools import (
     FIRST_TURN_MARGIN_TOKENS,
     Attribution,
     BudgetExhausted,
+    CallStats,
     ClaudeToolError,
     ClientFactory,
     DollarMeter,
@@ -1206,22 +1207,26 @@ def _warnings(document: SourceDocument, verified: _Verified) -> list[str]:
 # --- The call ------------------------------------------------------------------------------
 
 
-def _messages(document: SourceDocument, file_id: str | None) -> list[dict[str, Any]]:
+def _messages(
+    document: SourceDocument | None, file_id: str | None, text: str = ""
+) -> list[dict[str, Any]]:
     blocks = (
         [{"type": "document", "source": {"type": "file", "file_id": file_id}}]
         if file_id
-        else list(document.blocks)
+        else list(document.blocks if document else ())
     )
-    content = [*blocks, {"type": "text", "text": _instructions(document.kind)}]
-    return [{"role": "user", "content": content}]
+    text = text or _instructions(document.kind if document else "")
+    return [{"role": "user", "content": [*blocks, {"type": "text", "text": text}]}]
 
 
-def _media_ceiling(client: Any, messages: list[dict[str, Any]], tools: list[dict[str, Any]]) -> int:
+def _media_ceiling(
+    client: Any, system: str, messages: list[dict[str, Any]], tools: list[dict[str, Any]]
+) -> int:
     """The input bound of a photo or PDF turn, measured (`count_tokens` is free). Over
     `MAX_MEDIA_INPUT_TOKENS` the source is refused before any paid call."""
     try:
         counted = client.messages.count_tokens(
-            model=IMPORT_MODEL.model_id, system=SYSTEM_PROMPT, messages=messages, tools=tools
+            model=IMPORT_MODEL.model_id, system=system, messages=messages, tools=tools
         )
     except _TRANSPORT_ERRORS as exc:
         raise ImportUnavailable(f"count_tokens transport error: {type(exc).__name__}") from exc
@@ -1234,13 +1239,19 @@ def _media_ceiling(client: Any, messages: list[dict[str, Any]], tools: list[dict
 
 
 def _ask(
-    client: Any, document: SourceDocument, file_id: str | None, attribution: Attribution
+    client: Any,
+    messages: list[dict[str, Any]],
+    *,
+    measured: bool,
+    system: str,
+    tool: dict[str, Any],
+    max_tokens: int,
+    budget_usd: Decimal,
+    attribution: Attribution,
 ) -> tuple[dict[str, Any], Meter]:
     meter = Meter(IMPORT_MODEL)
-    budget = DollarMeter(IMPORT_BUDGET_USD)
-    tools = [_tool()]
-    messages = _messages(document, file_id)
-    ceiling = _media_ceiling(client, messages, tools) if document.text is None else None
+    budget = DollarMeter(budget_usd)
+    ceiling = _media_ceiling(client, system, messages, [tool]) if measured else None
     failure = "no answer"
     for _attempt in range(2):
         meter.last_bound = None  # each attempt is a fresh single-turn request
@@ -1249,14 +1260,14 @@ def _ask(
                 client,
                 IMPORT_MODEL,
                 meter,
-                system=SYSTEM_PROMPT,
+                system=system,
                 messages=messages,
-                tools=tools,
-                tool_choice=forced_or_auto(IMPORT_MODEL, TOOL_NAME),
-                max_tokens=MAX_TOKENS,
+                tools=[tool],
+                tool_choice=forced_or_auto(IMPORT_MODEL, tool["name"]),
+                max_tokens=max_tokens,
                 budget=budget,
                 input_ceiling=ceiling,
-                attribution=attribution.versioned(PROMPT_VERSION),
+                attribution=attribution,
             )
         except BudgetExhausted as exc:
             raise ImportUnavailable(f"budget exhausted ({budget.spent_usd} USD spent)") from exc
@@ -1265,13 +1276,55 @@ def _ask(
             continue
         except _TRANSPORT_ERRORS as exc:
             raise ImportUnavailable(f"transport error: {type(exc).__name__}") from exc
-        calls = [use for use in tool_uses(response) if use.name == TOOL_NAME]
+        calls = [use for use in tool_uses(response) if use.name == tool["name"]]
         if calls:
             meter.tool_calls += 1
             payload = calls[0].input if isinstance(calls[0].input, dict) else {}
             return payload, meter
-        failure = f"{IMPORT_MODEL.model_id} did not call {TOOL_NAME}"
+        failure = f"{IMPORT_MODEL.model_id} did not call {tool['name']}"
     raise ImportUnavailable(f"no proposal after the retry: {failure}")
+
+
+def run_tool(
+    document: SourceDocument | None,
+    *,
+    client_factory: ClientFactory,
+    system: str,
+    tool: dict[str, Any],
+    max_tokens: int,
+    budget_usd: Decimal,
+    attribution: Attribution,
+    text: str = "",
+) -> tuple[dict[str, Any], CallStats]:
+    """`tool`'s arguments for the source and `text` (this module's instructions when empty):
+    one call and one retry inside `budget_usd`. Shared with `propose_ai`."""
+    try:
+        client = client_factory(api_key_from_env())
+    except ClaudeToolError as exc:
+        raise ImportUnavailable(str(exc)) from exc
+    file_id: str | None = None
+    # Unreachable while MAX_UPLOAD_BYTES (10 MiB) < brief_ai.INLINE_PDF_MAX_BYTES (15 MiB,
+    # pinned by a test); kept so raising the upload cap cannot send an over-limit request.
+    if document is not None and document.upload is not None:
+        try:
+            file_id = _upload_pdf(client, *document.upload)
+        except _TRANSPORT_ERRORS as exc:
+            raise ImportUnavailable(f"upload transport error: {type(exc).__name__}") from exc
+    try:
+        payload, meter = _ask(
+            client,
+            _messages(document, file_id, text),
+            measured=document is not None and document.text is None,
+            system=system,
+            tool=tool,
+            max_tokens=max_tokens,
+            budget_usd=budget_usd,
+            attribution=attribution,
+        )
+    finally:
+        if file_id:
+            _delete_file(client, file_id)
+    return payload, meter.stats()
 
 
 @observability.traced("cargar menu whatsapp", tags=("whatsapp",))
@@ -1288,26 +1341,16 @@ def propose_menu_facts(
     survives verification; `ImportUnavailable` with no key, after a refusal or no tool
     call on the retry, on a transport error or when the budget is spent."""
     document = read_source(source, fetch=fetch)
-    try:
-        client = client_factory(api_key_from_env())
-    except ClaudeToolError as exc:
-        raise ImportUnavailable(str(exc)) from exc
-    file_id: str | None = None
-    # Unreachable while MAX_UPLOAD_BYTES (10 MiB) < brief_ai.INLINE_PDF_MAX_BYTES (15 MiB,
-    # pinned by a test); kept so raising the upload cap cannot send an over-limit request.
-    if document.upload is not None:
-        try:
-            file_id = _upload_pdf(client, *document.upload)
-        except _TRANSPORT_ERRORS as exc:
-            raise ImportUnavailable(f"upload transport error: {type(exc).__name__}") from exc
-    try:
-        payload, meter = _ask(client, document, file_id, attribution)
-    finally:
-        if file_id:
-            _delete_file(client, file_id)
-
+    payload, stats = run_tool(
+        document,
+        client_factory=client_factory,
+        system=SYSTEM_PROMPT,
+        tool=_tool(),
+        max_tokens=MAX_TOKENS,
+        budget_usd=IMPORT_BUDGET_USD,
+        attribution=attribution.versioned(PROMPT_VERSION),
+    )
     verified = verify_answer(payload, document)
-    stats = meter.stats()
     logger.info(
         "whatsapp menu import: kind=%s model=%s prompt=%s turns=%s in=%s out=%s facts=%s "
         "products=%s dropped=%s",
