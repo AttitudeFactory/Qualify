@@ -167,15 +167,29 @@ _ERROR_IN_VIEW = """
 """
 
 
-def _check_error(page) -> float:  # noqa: ANN001
-    """The error and «Enviar» whole, without scrolling past «Enviar»; where «Enviar» is."""
+def _put_the_keyboard_away(page, channel: str) -> None:  # noqa: ANN001
+    """No field focused: a focused one hides the bottom bar and folds the strip."""
+    page.evaluate("() => document.activeElement?.blur()")
+    expect(page.locator(".q-bottom-bar")).to_be_visible()
+    if channel == "instagram":
+        expect(page.locator(".q-assist")).to_be_visible()
+    page.wait_for_timeout(600)
+
+
+def _check_error(page, channel: str, *, send_as_left: bool = True) -> float:  # noqa: ANN001
+    """The error and «Enviar» whole, first with the page as it was left, then with
+    «Enviar» at the foot; where «Enviar» is in the page. `send_as_left=False`: only the
+    error is asked for before the scroll."""
     error = page.locator(".q-chat-thread .q-reply-box [role=status]")
     expect(error).to_be_visible()
-    page.wait_for_timeout(600)
+    _put_the_keyboard_away(page, channel)
+    as_left = page.evaluate(_ERROR_IN_VIEW)
+    assert as_left["error"] == 1, ("as left", page.viewport_size, as_left)
+    assert not send_as_left or as_left["send"] == 1, ("as left", page.viewport_size, as_left)
     page.evaluate(_SEND_AT_THE_FOOT)
     page.wait_for_timeout(300)
     seen = page.evaluate(_ERROR_IN_VIEW)
-    assert seen["error"] == 1 and seen["send"] == 1, (page.viewport_size, seen)
+    assert seen["error"] == 1 and seen["send"] == 1, ("at the foot", page.viewport_size, seen)
     return seen["at"]
 
 
@@ -194,7 +208,7 @@ def test_the_reply_error_is_not_covered(chats_page, channel: str) -> None:  # no
         if channel == "whatsapp":
             box.get_by_role("button", name="Botones").click()
             box.get_by_role("textbox", name="Botón 1").fill("Pedir")
-            _check_error(page)  # no text yet
+            _check_error(page, channel)  # no text yet
             box.get_by_role("textbox", name="Botón 2").fill("Pedir")  # repeated
         else:
             if not _open_buttons(page):
@@ -205,13 +219,18 @@ def test_the_reply_error_is_not_covered(chats_page, channel: str) -> None:  # no
             # Instagram: blank lines are still no text, so the error stays
             text = "Hola" if channel == "whatsapp" else " "
             field.fill("\n".join([text] * lines))
-            at_with_error = _check_error(page)
+            # Instagram's error with several lines takes blank lines, which no one types;
+            # a box that grows with Instagram's editor open goes past the fold with or
+            # without the error, so «Enviar» is asked for after the scroll there.
+            at_with_error = _check_error(
+                page, channel, send_as_left=channel == "whatsapp" or lines == 1
+            )
             if channel == "whatsapp":
                 box.get_by_role("textbox", name="Botón 2").fill("Ver menú")
             else:
                 field.fill("\n".join(["Hola"] * lines))
             expect(box.locator(".q-reply-error")).to_have_count(0)
-            page.wait_for_timeout(600)
+            _put_the_keyboard_away(page, channel)
             without = page.evaluate(
                 "() => document.querySelector('.q-chat-thread .q-reply-send')"
                 ".getBoundingClientRect().top"
