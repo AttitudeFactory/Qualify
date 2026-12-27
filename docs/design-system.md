@@ -2417,7 +2417,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | | |
 |---|---|
 | **Pieza** | La de Por responder y Resultados, que ya son iguales (`responder_page.py:192`, `results_page.py:82`), movida a `Qualify/ui/` |
-| **Medida** | Desde 768 px, `segmented_control` size 3. Por debajo, un selector a lo ancho, `T.TAP`, con etiqueta visible («Qué ver»): cinco pestañas no caben en 360 px |
+| **Medida** | Desde 768 px, `segmented_control` size 3. Por debajo, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»): cinco pestañas no caben en 360 px |
 | **Botón** | Ninguno: es un control de lugar, no una acción. La pestaña activa va en gris 12 con el vidrio, como la opción del menú |
 | **Cuándo** | De dos a cinco listas hermanas en la misma pantalla. La cuenta va en el texto: «Quieren comprar · 3» |
 | **Cuándo no** | Para filtrar una lista (§12.3), para pasos (§4.5) o para ir a otra pantalla del menú |
