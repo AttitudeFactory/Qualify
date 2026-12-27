@@ -1995,7 +1995,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--gray-10);
+  color: var(--gray-11);
 }
 .q-soft-box {
   padding: 0.6rem 0.75rem;
@@ -2442,7 +2442,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* `.lq-table` → Table: small-caps faint headers, a whisper of hover on each row,
    the surface variant framed like the kit's `.lq-table-wrap`. */
 .radix-themes .rt-TableColumnHeaderCell {
-  color: var(--gray-10);
+  color: var(--gray-11);
   font-size: 0.7rem;
   font-weight: 750;
   letter-spacing: 0.08em;
@@ -3112,9 +3112,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 :is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar .q-nav-group,
 .radix-themes:is(.dark, .dark-theme) .q-sidebar .q-nav-group { --gray-11: var(--gray-12); }
 
-/* Muted words on the shell's glass (the credit line, the header's subtitle) read at
-   gray step 11: step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1
-   (m-25249766). Scoped to the two glass surfaces; the opaque panel is unchanged. */
+/* Anything on the shell's glass that still asks for gray step 10 reads at step 11:
+   step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1 (m-25249766).
+   `T.TEXT_MUTED` is step 11 everywhere since m-25386971. */
 .q-sidebar,
 .q-page-header { --gray-10: var(--gray-11); }
 

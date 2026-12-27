@@ -1159,7 +1159,7 @@ carga el script después de la hidratación; comprobado en producción en escrit
   en m-25407367.
 - Cinco pruebas de navegador fallan en `origin/main` (Galería ×2, editor de partes ×2, la barra
   inferior del celular).
-- `TEXT_MUTED` (`gray-10`) no llega a 4,5:1, y `docs/design-system.md` §3 se contradice sobre ese gris.
+- `TEXT_MUTED` (`gray-10`) no llega a 4,5:1, y `docs/design-system.md` §3 se contradice sobre ese gris. Desde m-25386971 (2026-12-27) `TEXT_MUTED` es el paso 11.
 - «Entregado» y «Leído» se distinguen solo por el color.
 - El filtro de WhatsApp › Chats se ve distinto de los filtros de la lista única.
 - El ticket m-24984052 (PR #562, fusionado el 2026-11-09) sigue en «Todo» y sin Assignee.

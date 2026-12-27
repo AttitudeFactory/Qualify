@@ -109,7 +109,7 @@
   border: 0;
   border-radius: var(--q-radius-card);
   background: transparent;
-  color: var(--gray-10);
+  color: var(--gray-11);
   font: inherit;
   cursor: pointer;
   transition: color var(--q-dur) var(--q-ease);

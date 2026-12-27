@@ -341,7 +341,7 @@ def pill_editor(
     listed = rx.cond(
         items.length() > 0,
         pills,
-        rx.text(empty_hint, size="1", color=T.TEXT_FAINT) if empty_hint else rx.fragment(),
+        rx.text(empty_hint, size="1", color=T.TEXT_MUTED) if empty_hint else rx.fragment(),
     )
     return rx.vstack(
         listed if show_items else rx.fragment(),

@@ -174,7 +174,7 @@ def share_to_instagram_button(*, root_id: str, enabled: rx.Var[bool]) -> rx.Comp
             "¿Quieres ponerle música oficial? Ábrela en Instagram desde tu teléfono y "
             "termínala allá. Así no sale desde Qualify.",
             size="1",
-            color=T.TEXT_FAINT,
+            color=T.TEXT_MUTED,
         ),
         spacing="1",
         width="100%",
