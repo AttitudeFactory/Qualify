@@ -283,3 +283,31 @@ def test_seconds_need_videos_on_the_row() -> None:
         session.execute(
             update(CreationCharge).where(CreationCharge.draft_id == draft).values(video_seconds=5)
         )
+
+
+def test_creations_came_back_only_for_a_refunded_charge_of_creations() -> None:
+    ledger = PostgresCreationsLedger()
+    brand = _brand(TENANT_A)
+    image = CreationPrice("image", 1)
+    refunded, charged, free = (_charge(ledger, brand, p) for p in (image, image, CLIP))
+    unknown = uuid4()
+    for draft in (refunded, free):
+        assert ledger.refund(
+            tenant_id=TENANT_A, draft_id=draft, revision=1, reason="budget_exceeded"
+        )
+    asked = [refunded, charged, free, unknown]
+    assert ledger.creations_returned(tenant_id=TENANT_A, draft_ids=asked) == {
+        refunded: True,
+        charged: None,
+        free: False,
+        unknown: False,
+    }
+    # the latest revision speaks: another version of the refunded piece, still charged
+    assert ledger.charge(
+        tenant_id=TENANT_A, brand_id=brand, draft_id=refunded, revision=2, price=image
+    )
+    assert ledger.creations_returned(tenant_id=TENANT_A, draft_ids=[refunded]) == {refunded: None}
+    # another business reads none of these charges
+    _brand(TENANT_B)
+    assert ledger.creations_returned(tenant_id=TENANT_B, draft_ids=[refunded]) == {refunded: False}
+    assert ledger.creations_returned(tenant_id=TENANT_A, draft_ids=[]) == {}

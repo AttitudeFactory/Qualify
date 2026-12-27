@@ -94,7 +94,7 @@ from qualify_api.creative.queue_dispatch import queue_enabled
 from qualify_api.creative.queue_visibility import cancel_queued, queue_status
 from qualify_api.creative.readiness import readiness
 from qualify_api.creative.retention import Retention, retention_of
-from qualify_api.creative.service import DraftDetail
+from qualify_api.creative.service import DraftDetail, DraftRecord
 from qualify_api.creative.video_pipeline.ai_parts import AI_CHILDREN_MAX
 from qualify_api.creative.voice_service import VoiceProfileService
 from qualify_api.planner.draft_post_reader import data_template_of
@@ -108,6 +108,7 @@ from qualify_creative.enums import (
     ContentFormat,
     ContentKind,
     ContentType,
+    FailureReason,
     ImageRoute,
     VoiceProfileStatus,
 )
@@ -1318,6 +1319,7 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             ).all()
             topics = {row[0]: row[1] for row in rows}
     zone = business_zone(tenant_id) if records else ZoneInfo("UTC")
+    returned = _creations_returned(tenant_id, records)
     return tuple(
         build_draft_summary_vm(
             draft_id=str(record.id),
@@ -1325,9 +1327,22 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             status=record.status,
             created_label=_format_dt(record.created_at, zone),
             failure_reason=record.failure_reason,
+            failure_detail=getattr(record, "failure_detail", None) or "",
+            creations_returned=returned.get(record.id),
         )
         for record in records
     )
+
+
+def _creations_returned(
+    tenant_id: UUID, drafts: Sequence[DraftRecord | DraftDetail]
+) -> dict[UUID, bool | None]:
+    """m-25419930: what the ledger says of the drafts the monthly limit stopped, in one
+    read; nothing is read when there is none."""
+    stopped = [d.id for d in drafts if d.failure_reason == FailureReason.BUDGET_EXCEEDED.value]
+    if not stopped:
+        return {}
+    return production_content_service().creations_returned(tenant_id=tenant_id, draft_ids=stopped)
 
 
 def _draft_costs(tenant_id: UUID, draft_id: UUID) -> tuple[Decimal | None, tuple[str, ...]]:
@@ -1448,6 +1463,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         reuse_type=getattr(detail, "reuse_type", None),
         media=media,
         failure_detail=owner_failure_detail(detail.failure_detail),
+        creations_returned=_creations_returned(tenant_id, (detail,)).get(detail.id),
         warnings=tuple(warning.detail for warning in detail.warnings),
         notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),

@@ -45,7 +45,7 @@ from qualify_creative.schemas import (
     normalize_business_perks,
 )
 
-from .ask_more_vm import balance_with_extras
+from .ask_more_vm import ASK_MORE_BUTTON, balance_with_extras
 
 logger = logging.getLogger(__name__)
 
@@ -101,16 +101,31 @@ class FailureVM:
     action_route: str  # screen that fixes it ("" when the fix is not a screen)
 
 
+#: m-25419930: what follows the `budget_exceeded` label, by what the ledger says of the
+#: piece's creations (`failure_vm(creations_returned=)`); None adds nothing.
+_CREATIONS_NOTES: dict[bool | None, str] = {
+    True: " Te devolvimos tus creaciones.",
+    False: " No te descontamos creaciones.",
+}
+
 #: FailureReason value -> (label, action, route). A FAILED draft is terminal in the FSM,
 #: so "retry" always means a new brief — hence /create, not a regenerate edge.
 FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     # CREAR-5 (decision 8): the owner never reads money — the team's dollar cap is a
-    # safety net, and a generation it stops gives its creations back
+    # safety net. What it says of creations is only what the ledger shows (m-25419930):
+    # returned only when a charge of creations was refunded (`_CREATIONS_NOTES`)
     "budget_exceeded": (
-        "No pudimos crear esta publicación: tu negocio llegó a su límite de este mes. "
-        "Te devolvimos tus creaciones.",
+        "No pudimos crear esta publicación: tu negocio llegó a su límite de este mes.",
         "Escríbenos y lo revisamos contigo",
         "",
+    ),
+    # m-25419930: the ask lost the race for the last of the month, nothing was charged.
+    # Generic on purpose: what fell short may be creations, videos or vistas previas
+    "not_enough_creations": (
+        "No creamos esta publicación porque ya no te alcanzaba lo que te quedaba de este "
+        "mes. No te descontamos nada. Pide más o créala cuando se renueve.",
+        ASK_MORE_BUTTON,
+        "/settings#tu-plan",
     ),
     "credential_invalid": (
         "No pudimos crear tu publicación por un problema de nuestro lado. "
@@ -254,18 +269,30 @@ def needs_brand_fix(text: str) -> bool:
 #: `CLIP_NO_PUBLIC_URL`, `AVATAR_NO_PUBLIC_URL`; pinned to them by a test).
 _OUR_SIDE_MARKER = "por un problema de nuestro lado. Escríbenos"
 
+#: The words of `local.LOCAL_SOURCE_FAILED_TEXT` / `LOCAL_PART_FAILED_TEXT` (pinned to
+#: them by a test). The local video's price guard stored them as `budget_exceeded` before
+#: m-25419930: no monthly limit stopped that video.
+_LOCAL_FAILED_MARKER = "con las fotos y videos que elegiste. Prueba con otras"
 
-def failure_vm(reason: str | None, detail: str = "") -> FailureVM | None:
+
+def failure_vm(
+    reason: str | None, detail: str = "", *, creations_returned: bool | None = None
+) -> FailureVM | None:
     """Translate a typed failure reason; None in, None out. An unknown reason (a newer
     backend) reads as `provider_error` (the code goes to the log, never to the screen)
     rather than hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets
     that way as its action (`needs_brand_fix`), and one the owner cannot fix offers no
-    action: the detail already asks her to write to us."""
+    action: the detail already asks her to write to us. `creations_returned` is the
+    ledger's answer for a piece the monthly limit stopped."""
     if not reason:
         return None
+    if reason == "budget_exceeded" and _LOCAL_FAILED_MARKER in detail:
+        reason = "provider_error"
     if reason not in FAILURE_INFO:
         logger.warning("unknown failure reason: %s", reason)
     label, action, route = FAILURE_INFO.get(reason, FAILURE_INFO["provider_error"])
+    if reason == "budget_exceeded":
+        label += _CREATIONS_NOTES.get(creations_returned, "")
     if needs_brand_fix(detail):
         action, route = BRAND_FIX_LABEL, BRAND_FIX_ROUTE
     elif _OUR_SIDE_MARKER in detail:
@@ -949,8 +976,10 @@ def build_draft_summary_vm(
     status: str,
     created_label: str,
     failure_reason: str | None,
+    failure_detail: str = "",
+    creations_returned: bool | None = None,
 ) -> DraftSummaryVM:
-    failure = failure_vm(failure_reason)
+    failure = failure_vm(failure_reason, failure_detail, creations_returned=creations_returned)
     return DraftSummaryVM(
         draft_id=draft_id,
         topic=topic,
@@ -1935,6 +1964,7 @@ def build_draft_vm(
     reuse_type: str | None = None,
     data_template: bool = False,
     data_template_name: str = "",
+    creations_returned: bool | None = None,
 ) -> DraftVM:
     """Assemble the detail view-model. `can_approve` is the FSM fact (only a GENERATED
     draft has the approve edge); which VARIANT may be approved is per-variant `passed` —
@@ -1977,7 +2007,9 @@ def build_draft_vm(
         # m-25042561: it prints what the business saved; no model writes it again
         and not data_template,
         blocking_reason=blocking_reason,
-        failure=failure_vm(failure_reason, failure_detail or ""),
+        failure=failure_vm(
+            failure_reason, failure_detail or "", creations_returned=creations_returned
+        ),
         requires_ai_disclosure=requires_ai_disclosure,
         created_label=created_label,
         is_drafting=status == DraftStatus.DRAFTING.value,

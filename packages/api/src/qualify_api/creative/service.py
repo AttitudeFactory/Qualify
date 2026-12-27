@@ -3193,7 +3193,7 @@ class ContentService:
                 self._fail(
                     tenant_id=tenant_id,
                     draft_id=draft_id,
-                    reason=FailureReason.BUDGET_EXCEEDED.value,
+                    reason=FailureReason.NOT_ENOUGH_CREATIONS.value,
                 )
                 raise
         if self.dispatcher is not None:
@@ -3270,6 +3270,15 @@ class ContentService:
             return None
         balance = self._creations.balance(tenant_id=tenant_id, brand_id=brand_id)
         return None if balance.unlimited else balance
+
+    def creations_returned(
+        self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
+    ) -> dict[UUID, bool | None]:
+        """m-25419930: what a piece stopped by the monthly limit may say about its creations
+        (`CreationsLedger.creations_returned`). Empty without a ledger: claim nothing."""
+        if self._creations is None:
+            return {}
+        return self._creations.creations_returned(tenant_id=tenant_id, draft_ids=draft_ids)
 
     def recreate_price(self, *, tenant_id: UUID, draft_id: UUID) -> CreationPrice | None:
         """What «Crearla otra vez» of this piece would use — the same rule `recreate`

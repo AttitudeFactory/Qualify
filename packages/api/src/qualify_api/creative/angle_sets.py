@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
@@ -283,6 +283,8 @@ class AngleView:
     draft_status: str | None = None
     draft_failure_reason: str | None = None
     draft_failure_detail: str | None = None
+    #: m-25419930: `creations_returned` of a draft the monthly limit stopped; None claims nothing
+    draft_creations_returned: bool | None = None
     preview_key: str | None = None
     media_keys: tuple[str, ...] = ()
     variant_id: UUID | None = None
@@ -1098,8 +1100,9 @@ class AngleSetService:
         drafts = self._drafts.get_drafts(
             tenant_id=tenant_id, draft_ids=[a.draft_id for a in angles if a.draft_id]
         )
+        returned = self._creations_returned(tenant_id, drafts.values())
         views = tuple(
-            self._approved_elsewhere(tenant_id, self._view(record, angle, drafts))
+            self._approved_elsewhere(tenant_id, self._view(record, angle, drafts, returned))
             for angle in angles
         )
         record = self._settle(tenant_id, record, views)
@@ -1127,11 +1130,22 @@ class AngleSetService:
             return replace(record, status=SET_COMPLETED)
         return record
 
+    def _creations_returned(
+        self, tenant_id: UUID, drafts: Iterable[DraftDetail]
+    ) -> Mapping[UUID, bool | None]:
+        """What the ledger says of the drafts the monthly limit stopped; nothing is read
+        when there is none."""
+        stopped = [d.id for d in drafts if d.failure_reason == FailureReason.BUDGET_EXCEEDED.value]
+        if not stopped or self._creations is None:
+            return {}
+        return self._creations.creations_returned(tenant_id=tenant_id, draft_ids=stopped)
+
     def _view(
         self,
         record: AngleSetRecord,
         angle: AngleRecord,
         drafts: Mapping[UUID, DraftDetail],
+        returned: Mapping[UUID, bool | None] | None = None,
     ) -> AngleView:
         if angle.draft_id is None:
             return AngleView(angle=angle)
@@ -1158,6 +1172,7 @@ class AngleSetService:
             draft_status=detail.status,
             draft_failure_reason=detail.failure_reason,
             draft_failure_detail=detail.failure_detail,
+            draft_creations_returned=(returned or {}).get(angle.draft_id),
             preview_key=preview,
             media_keys=tuple(m.object_key for m in detail.media if m.object_key),
             variant_id=variant.id if variant else None,
@@ -1573,7 +1588,7 @@ class AngleSetService:
             raise AngleNotActionable("Antes de crear, completa «Tu marca».") from exc
         except NotEnoughCreations as exc:
             self._fail_reserved(
-                tenant_id, angle, request_key, FailureReason.BUDGET_EXCEEDED.value, str(exc)
+                tenant_id, angle, request_key, FailureReason.NOT_ENOUGH_CREATIONS.value, str(exc)
             )
             raise AngleNotActionable(not_enough_text(exc.missing)) from exc
         except RouteBlockedByPolicy as exc:

@@ -409,6 +409,14 @@ class CreationsLedger(Protocol):
         was charged."""
         ...
 
+    def creations_returned(
+        self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
+    ) -> dict[UUID, bool | None]:
+        """Whether each draft's creations came back, by the charge of its latest revision
+        (one entry per asked id): True refunded, False none was taken (no charge, or one of
+        no creations), None still charged, so nothing may be claimed."""
+        ...
+
     def refund_final(
         self,
         *,
@@ -422,6 +430,13 @@ class CreationsLedger(Protocol):
         v3 its seconds (`refunded_seconds`); False when there is none to give (no videos
         charged, each already given, or the whole charge refunded)."""
         ...
+
+
+def _creations_came_back(charge: tuple[str, int] | None) -> bool | None:
+    """`creations_returned` of one draft: the (status, weight) of its latest charge."""
+    if charge is None or charge[1] <= 0:
+        return False
+    return True if charge[0] == REFUNDED else None
 
 
 def month_start(now: datetime, zone: str) -> date:
@@ -878,6 +893,24 @@ class PostgresCreationsLedger:
     def refund(self, *, tenant_id: UUID, draft_id: UUID, revision: int, reason: str) -> bool:
         with tenant_session(tenant_id) as session:
             return refund_in_session(session, ((draft_id, revision),), reason, self._clock()) > 0
+
+    def creations_returned(
+        self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
+    ) -> dict[UUID, bool | None]:
+        if not draft_ids:
+            return {}
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                select(CreationCharge.draft_id, CreationCharge.status, CreationCharge.weight)
+                .where(
+                    CreationCharge.tenant_id == tenant_id,
+                    CreationCharge.draft_id.in_(draft_ids),
+                )
+                .order_by(CreationCharge.revision)
+            ).all()
+        # in revision order, so the latest charge of each draft is the one kept
+        latest = {draft_id: (status, weight) for draft_id, status, weight in rows}
+        return {draft_id: _creations_came_back(latest.get(draft_id)) for draft_id in draft_ids}
 
     def refund_final(
         self,
@@ -1445,6 +1478,15 @@ class InMemoryCreationsLedger:
         row.status = REFUNDED
         row.reason = reason
         return True
+
+    def creations_returned(
+        self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
+    ) -> dict[UUID, bool | None]:
+        latest = {
+            draft_id: (row.status, row.price.weight)
+            for (draft_id, _), row in sorted(self.rows.items(), key=lambda item: item[0][1])
+        }
+        return {draft_id: _creations_came_back(latest.get(draft_id)) for draft_id in draft_ids}
 
     def refund_final(
         self,

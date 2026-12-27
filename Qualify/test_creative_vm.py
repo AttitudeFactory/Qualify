@@ -25,6 +25,7 @@ from types import SimpleNamespace
 
 import pytest
 from qualify_api.creative import media
+from qualify_api.creative.video_pipeline import local
 from qualify_creative.enums import ContentType, DraftStatus, FailureReason, ImageRoute
 from qualify_creative.schemas import ImagePolicy
 
@@ -320,6 +321,57 @@ def test_specific_failure_actions() -> None:
     assert "Escríbenos a contacto@attitudefactory.co" in ours.label
     assert ours.action_label == "" and ours.action_route == ""
     assert failure_vm("timeout").action_route == "/create"
+
+
+_MONTH_LIMIT = "No pudimos crear esta publicación: tu negocio llegó a su límite de este mes."
+
+
+@pytest.mark.parametrize(
+    ("returned", "said"),
+    [
+        (True, " Te devolvimos tus creaciones."),
+        (False, " No te descontamos creaciones."),
+        (None, ""),
+    ],
+)
+def test_the_monthly_limit_says_only_what_the_ledger_shows(
+    returned: bool | None, said: str
+) -> None:
+    vm = failure_vm("budget_exceeded", creations_returned=returned)
+    assert vm is not None
+    assert vm.label == _MONTH_LIMIT + said
+    assert ("devolvimos" in vm.label) is (returned is True)
+    assert vm.action_label == "Escríbenos y lo revisamos contigo"
+    assert vm.action_route == ""
+
+
+def test_an_ask_the_month_could_not_pay_says_nothing_was_taken() -> None:
+    vm = failure_vm("not_enough_creations", creations_returned=True)
+    assert vm is not None
+    assert vm.label == (
+        "No creamos esta publicación porque ya no te alcanzaba lo que te quedaba de este "
+        "mes. No te descontamos nada. Pide más o créala cuando se renueve."
+    )
+    assert vm.action_label == "Pedir más a Qualify"
+    assert vm.action_route == "/settings#tu-plan"
+
+
+@pytest.mark.parametrize("detail", [local.LOCAL_SOURCE_FAILED_TEXT, local.LOCAL_PART_FAILED_TEXT])
+def test_a_local_video_stored_as_the_monthly_limit_reads_as_our_failure(detail: str) -> None:
+    shown = failure_vm("budget_exceeded", detail, creations_returned=False)
+    assert shown == failure_vm("provider_error", detail)
+
+
+def test_the_summary_and_the_detail_carry_what_the_ledger_shows() -> None:
+    summary = build_draft_summary_vm(
+        draft_id="d",
+        topic="t",
+        status="failed",
+        created_label="hoy",
+        failure_reason="budget_exceeded",
+        creations_returned=False,
+    )
+    assert summary.failure_label == _MONTH_LIMIT + " No te descontamos creaciones."
 
 
 # ---------------------------------------------------------------------------
@@ -903,6 +955,68 @@ def test_a_stored_failure_reaches_the_screen_in_todays_words(
     vm = creative_provider._detail_to_vm(uuid4(), detail)
     assert vm.failure_detail == media.UNAVAILABLE_TEXT
     assert vm.failure is not None and vm.failure.action_route == ""
+
+
+def test_the_list_and_the_detail_ask_the_ledger_only_about_the_monthly_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25419930: one read for the whole list, none for a piece that failed otherwise."""
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from datetime import UTC, datetime
+    from uuid import UUID, uuid4
+    from zoneinfo import ZoneInfo
+
+    from qualify_api.creative.service import DraftDetail
+
+    from . import creative_provider
+
+    monkeypatch.setattr(creative_provider, "_draft_costs", lambda t, d: (None, ()))
+    monkeypatch.setattr(creative_provider, "_retention", lambda t, d: None)
+    monkeypatch.setattr(creative_provider, "_brand_name", lambda t: "Marca")
+    monkeypatch.setattr(
+        creative_provider, "_brief_context", lambda *a, **k: (False, "", False, False)
+    )
+    monkeypatch.setattr(creative_provider, "business_zone", lambda _t: ZoneInfo("UTC"))
+    session = SimpleNamespace(execute=lambda _q: SimpleNamespace(all=lambda: []))
+    monkeypatch.setattr(creative_provider, "tenant_session", lambda _t: nullcontext(session))
+    stopped = DraftDetail(
+        id=uuid4(),
+        brand_id=uuid4(),
+        brief_id=uuid4(),
+        status="failed",
+        failure_reason="budget_exceeded",
+        selected_variant_id=None,
+        voice_profile_version=1,
+        pipeline_version="creative-v1",
+        requires_ai_disclosure=False,
+        approved_by=None,
+        approved_at=None,
+        created_at=datetime.now(UTC),
+        variants=(),
+        image=None,
+        media=(),
+    )
+    other = replace(stopped, id=uuid4(), failure_reason="timeout")
+    asked: list[list[UUID]] = []
+
+    def creations_returned(*, tenant_id: UUID, draft_ids: list[UUID]) -> dict[UUID, bool]:
+        asked.append(list(draft_ids))
+        return dict.fromkeys(draft_ids, False)
+
+    service = SimpleNamespace(
+        list_drafts=lambda **_: [stopped, other], creations_returned=creations_returned
+    )
+    monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
+
+    summaries = creative_provider.list_drafts(uuid4(), uuid4())
+    assert summaries[0].failure_label.endswith("No te descontamos creaciones.")
+    detail_vm = creative_provider._detail_to_vm(uuid4(), stopped)
+    assert detail_vm.failure is not None
+    assert detail_vm.failure.label == summaries[0].failure_label
+    assert asked == [[stopped.id], [stopped.id]]
+    creative_provider._detail_to_vm(uuid4(), other)
+    assert len(asked) == 2
 
 
 def test_a_stored_video_error_reaches_the_screen_in_todays_words(
