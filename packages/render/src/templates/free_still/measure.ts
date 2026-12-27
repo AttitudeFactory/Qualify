@@ -2,7 +2,8 @@
 // it is seen (CONTRACT «free_still», `measure`). Everything runs in THIS page, over a document
 // that runs nothing: the frame keeps its sandbox without `allow-scripts`.
 //
-// - no `view`: the design as it is, plus the rectangle of each character of the price.
+// - no `view`: the design as it is, plus the rectangle of each character of the price and of every
+//   other figure.
 // - `without`: the same design with the price invisible. What changes between the two is what is
 //   seen of the price: nothing where a photo covers it, or where it has the colour of what is
 //   behind it.
@@ -15,13 +16,25 @@ export const MEASURE_PREFIX = 'FREESTILL_MEASURE ';
 
 export type View = 'without' | 'alone';
 type Box = [number, number, number, number];
+/** Digits written one after another. */
+export type Figure = {
+  box: Box;
+  /** the width of its widest digit */
+  digit: number;
+  /** which text of the document it is in: two figures of one text are of the same sentence or fact */
+  text: number;
+  /** the row of that text it is in */
+  line: Box;
+  /** something that is read, a word or a symbol, comes before it in that text and after the price */
+  led: boolean;
+};
 export type Measure = {
   /** the price could not be hidden or set alone without moving it, so the drawings do not compare */
   moved: boolean;
   /** one list per time the price is written: a box per character, null where nothing is laid out */
   prices: (Box | null)[][];
-  /** without `view`: the box of every digit drawn that is not of the price */
-  digits?: Box[];
+  /** without `view`: every figure drawn that is not of the price */
+  figures?: Figure[];
   /** `alone`: whether each price is drawn in a mirror or upside down */
   turned?: boolean[];
 };
@@ -38,7 +51,10 @@ const UNCUT: [string, string][] = [
 ];
 const force = (el: Element, name: string, value: string): void => (el as HTMLElement | SVGElement).style.setProperty(name, value, 'important');
 
+const boxOf = (r: DOMRect): Box => [r.left, r.top, r.right, r.bottom];
+
 const occurrences = (doc: Document, text: string): Range[] => {
+  if (text === '') return [];
   const walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
   const found: Range[] = [];
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -61,24 +77,42 @@ const boxes = (range: Range): (Box | null)[] => {
     one.setStart(node, at);
     one.setEnd(node, (at += char.length));
     const r = one.getBoundingClientRect();
-    return r.width > 0 && r.height > 0 ? [r.left, r.top, r.right, r.bottom] : null;
+    return r.width > 0 && r.height > 0 ? boxOf(r) : null;
   });
 };
 
-/** Every digit of the design outside the price: the model writes none, so they are of other facts. */
-const otherDigits = (doc: Document, prices: Range[]): Box[] => {
+/** What does not tell a figure from the one before it: spaces, points, other digits, and the letters
+ * and bars that pass for a digit. */
+const UNLED = /^[\s\p{N}.,'’·…oOlI|]*$/u;
+
+/** Every figure outside the price: the model writes no digit, so they are of other facts. */
+const otherFigures = (doc: Document, prices: Range[]): Figure[] => {
   const walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
-  const found: Box[] = [];
-  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
-    const mine = prices.filter((range) => range.startContainer === node);
-    for (const match of (node.nodeValue ?? '').matchAll(/\p{Nd}/gu)) {
-      const at = match.index;
-      if (mine.some((range) => at >= range.startOffset && at < range.endOffset)) continue;
-      const range = doc.createRange();
-      range.setStart(node, at);
-      range.setEnd(node, at + match[0].length);
-      const r = range.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0) found.push([r.left, r.top, r.right, r.bottom]);
+  const found: Figure[] = [];
+  const range = doc.createRange();
+  for (let node = walker.nextNode(), text = 0; node; node = walker.nextNode(), text++) {
+    const data = node.nodeValue ?? '';
+    const mine = prices.filter(({startContainer}) => startContainer === node);
+    // digits of the price are blanked, and every place in the text stays the same
+    const rest = mine.reduce((s, {startOffset: a, endOffset: b}) => s.slice(0, a) + ' '.repeat(b - a) + s.slice(b), data);
+    range.selectNodeContents(node);
+    const lines = [...range.getClientRects()].map(boxOf);
+    for (const match of rest.matchAll(/\p{Nd}+/gu)) {
+      const digits: Box[] = [];
+      let at = match.index;
+      for (const char of match[0]) {
+        range.setStart(node, at);
+        range.setEnd(node, (at += char.length));
+        const r = range.getBoundingClientRect();
+        if (r.width > 0 && r.height > 0) digits.push(boxOf(r));
+      }
+      if (digits.length === 0) continue;
+      const sides = [0, 1, 2, 3].map((side) => digits.map((box) => box[side]!));
+      const box: Box = [Math.min(...sides[0]!), Math.min(...sides[1]!), Math.max(...sides[2]!), Math.max(...sides[3]!)];
+      const [x, y] = [(digits[0]![0] + digits[0]![2]) / 2, (digits[0]![1] + digits[0]![3]) / 2];
+      const line = lines.find((l) => l[0] <= x && x <= l[2] && l[1] <= y && y <= l[3]) ?? box;
+      const from = Math.max(0, ...mine.map(({endOffset}) => endOffset).filter((end) => end <= match.index));
+      found.push({box, digit: Math.max(...digits.map((d) => d[2] - d[0])), text, line, led: !UNLED.test(rest.slice(from, match.index))});
     }
   }
   return found;
@@ -125,11 +159,12 @@ const same = (a: (Box | null)[][], b: (Box | null)[][]): boolean =>
     }),
   );
 
-/** Changes the document for `view` and says where the price is. */
+/** Changes the document for `view` and says where the price is, and the other figures. `text`: the
+ * price, or nothing when the design has none. */
 export const measurePrice = (doc: Document, text: string, view?: View): Measure => {
   const found = occurrences(doc, text);
   const prices = found.map(boxes);
-  if (!view) return {moved: false, prices, digits: otherDigits(doc, found)};
+  if (!view) return {moved: false, prices, figures: otherFigures(doc, found)};
   // from the last one: wrapping cuts the text node, and the ones before it keep their offsets
   const marks = found.reverse().map((range) => {
     const inSvg = range.startContainer.parentElement?.namespaceURI === SVG;

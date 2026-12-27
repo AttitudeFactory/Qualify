@@ -35,6 +35,7 @@ from uuid import UUID
 import httpx
 from qualify_creative.enums import FailureReason
 from qualify_creative.photo.normalize import to_meta_jpeg
+from qualify_creative.render.client import RenderServiceError
 from qualify_creative.render.free_still import (
     SIZE_FOR_FORMAT,
     FreeStill,
@@ -627,7 +628,7 @@ class _Rounds:
             if isinstance(exc, FreeStillFailed):  # it ran: too heavy, or a file did not load
                 again = exc.code == "dependency_failed"
                 result = {"status": "again" if again else "refused", "detail": exc.code}
-            elif (kind := compose_run._kind(exc)) == "outage":
+            elif (kind := _kind(exc)) == "outage":
                 try:
                     steps.wait_for_render(number, attempt, compose_run._code(exc))
                 except RenderGone as gone:
@@ -648,6 +649,13 @@ class _Rounds:
         steps.done(step, result)
         steps.pause(f"free design: drawing {step} is saved")
         return result
+
+
+def _kind(exc: Exception) -> str:
+    """Today's compositor counts a 500 of the service as one try of two. Here giving up on a drawing
+    costs another paid round, so it is waited for like any other outage, up to its clock."""
+    broken = isinstance(exc, RenderServiceError) and exc.status >= 500
+    return "outage" if broken else compose_run._kind(exc)
 
 
 def _ratio(size: tuple[int, int]) -> str:

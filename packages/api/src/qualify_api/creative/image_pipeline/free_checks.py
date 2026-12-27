@@ -59,7 +59,10 @@ _EXAMPLE_SYSTEM = (
     "Transcribe todo el texto que se ve en las imágenes, una línea por cada renglón, tal como está "
     "escrito. No describas las imágenes ni agregues nada. Si no hay texto, entrega una lista vacía."
 )
-_NUMBERS = (WRITTEN - {"un", "uno", "una"}) | {"cientos", "miles", "docena", "docenas"}
+#: also what multiplies the fact before it: «{{cifra_1}} mil», «{{precio}} k»
+_NUMBERS = (WRITTEN - {"un", "uno", "una"}) | frozenset(
+    "cientos mil miles millon millones k luca lucas docena docenas".split()
+)
 _MARK = "…"
 #: the keys of a figure that says nothing by itself (`free_order`): the price and the typed ones
 _BARE = re.compile(r"precio|cifra_\d+")

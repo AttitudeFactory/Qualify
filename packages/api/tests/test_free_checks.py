@@ -60,6 +60,19 @@ def test_ordinary_words_and_the_saved_data_pass(body: str) -> None:
 
 
 @pytest.mark.parametrize(
+    "after", ["mil sillas", "MIL", "k", "K.", "millón", "millones", "Millon", "lucas", "luca"]
+)
+def test_a_word_that_multiplies_a_fact_only_when_the_owner_wrote_it(after: str) -> None:
+    for page in (
+        _page(f"<p>{{{{precio}}}} {after}</p>"),
+        _page(f"<p>{{{{precio}}}}<b>{after}</b>"),
+    ):
+        assert any("en palabras" in problem for problem in free_problems(page, DATA))
+        said = {**DATA, "lo_que_escribio_el_dueno": [f"Diez {after} por la casa"]}
+        assert free_problems(page, said) == []
+
+
+@pytest.mark.parametrize(
     ("body", "fine"),
     [
         ("<p>{{precio}} {{cifra_1}}</p>", False),

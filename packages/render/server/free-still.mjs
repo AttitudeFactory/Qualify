@@ -128,8 +128,8 @@ export const freeStillProblems = (manifest, props) => {
   }
   if (!Array.isArray(props.fonts)) out.push('fonts: required (family names)');
   else for (const family of props.fonts) if (!families.has(family)) out.push(`fonts: '${String(family)}' is not bundled`);
-  if (props.measure !== undefined && (typeof props.measure !== 'string' || props.measure.trim() === '' || props.measure.length > 200)) out.push('measure: expected the price as it is written');
-  if (props.view !== undefined && (!VIEWS.has(props.view) || props.measure === undefined)) out.push("view: 'without' or 'alone', with measure");
+  if (props.measure !== undefined && (typeof props.measure !== 'string' || (props.measure !== '' && props.measure.trim() === '') || props.measure.length > 200)) out.push("measure: expected the price as it is written, or ''");
+  if (props.view !== undefined && (!VIEWS.has(props.view) || !props.measure)) out.push("view: 'without' or 'alone', with the price in measure");
   out.push(...designProblems(props.html, images, manifest.free_still));
   return out;
 };

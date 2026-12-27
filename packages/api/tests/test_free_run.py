@@ -20,7 +20,7 @@ import pytest
 from PIL import Image
 from qualify_creative.enums import AdImageMode, ContentFormat, ContentKind
 from qualify_creative.photo.normalize import to_meta_jpeg
-from qualify_creative.render.client import RenderPending
+from qualify_creative.render.client import RenderPending, RenderServiceError
 from qualify_creative.render.free_still import (
     FreeStill,
     FreeStillFailed,
@@ -753,6 +753,33 @@ def test_an_outage_with_no_end_in_a_review_leaves_the_good_drawing(monkeypatch) 
     piece.drawer.script = [(), *[RenderUnavailable("down")] * 30]
     spec = piece.passes(JsonCheckpoints()).media[0].layer.spec
     assert (spec["round"], spec["stopped"]) == (0, "render_down")
+
+
+def _http_500() -> RenderServiceError:
+    return RenderServiceError("internal_error", 500, "the service broke")
+
+
+def test_a_500_of_the_service_is_waited_and_not_paid_for(monkeypatch) -> None:
+    piece = Piece(monkeypatch, _html(GOOD), YES)
+    piece.drawer.script = [_http_500()] * 3
+    spec = piece.passes(JsonCheckpoints()).media[0].layer.spec
+    assert (spec["round"], spec["approved_round"]) == (0, 0)
+    assert len(piece.designer.asked) == 2 and len(piece.drawer.requests) == 4
+
+
+def test_a_page_that_always_gives_500_ends_by_the_clock(monkeypatch) -> None:
+    start = Piece(monkeypatch, _html(GOOD))
+    start.drawer.script = [_http_500()] * 60
+    began = start.now
+    missed = _fallback(start.passes(JsonCheckpoints()))
+    assert missed["code"] == "render_down" and len(start.designer.asked) == 1
+    assert compose_run.OUTAGE_WINDOW <= start.now - began <= timedelta(minutes=15)
+
+    review = Piece(monkeypatch, _html(GOOD), _html(GOOD + "<p>Ven hoy</p>"))
+    review.drawer.script = [(), *[_http_500()] * 60]
+    spec = review.passes(JsonCheckpoints()).media[0].layer.spec
+    assert (spec["round"], spec["stopped"]) == (0, "render_down")
+    assert len(review.designer.asked) == 2
 
 
 # -- which way each piece went --------------------------------------------------------------------

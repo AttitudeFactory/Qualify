@@ -137,6 +137,13 @@ def test_a_figure_or_a_text_of_the_model_is_not_the_final_piece(document: str) -
         "</b><i>",
         "</b>.<i>",
         "</b><!-- x --><i>",
+        # other points that look like the one of a price
+        "·",
+        "</b>·<i>",
+        "\u066b",
+        "\u201a",
+        "\uff0e",
+        "\u2800",
     ],
 )
 def test_two_facts_that_touch_make_a_false_figure(between: str) -> None:
@@ -153,6 +160,8 @@ def test_two_words_in_their_own_tags_may_be_two_lines() -> None:
     apart = build_page("<div><b>{{zona}}</b><span>{{detalle}}</span></div>", facts, ())
     assert not apart.problems
     assert build_page("<div>{{zona}}{{detalle}}</div>", facts, ()).problems
+    # a point in the middle joins two figures, not two words
+    assert not build_page("<div>{{zona}}·{{detalle}}</div>", facts, ()).problems
 
 
 @pytest.mark.parametrize("between", [" ", " · ", "</p><p>", "<br>", " o llévate "])
@@ -160,7 +169,9 @@ def test_two_facts_apart_are_two_figures(between: str) -> None:
     assert not _page(f"<p>{{{{precio}}}}{between}{{{{producto}}}}</p>").problems
 
 
-@pytest.mark.parametrize("hidden", ["&shy;", "&#8203;", "\u2060", "\ufeff", "\u034f", "\ufe0f"])
+@pytest.mark.parametrize(
+    "hidden", ["&shy;", "&#8203;", "\u2060", "\ufeff", "\u034f", "\ufe0f", "\u2800"]
+)
 def test_what_draws_nothing_is_not_kept(hidden: str) -> None:
     page = _page(f"<p>di{hidden}ez mil {{{{pre{hidden}cio}}}}</p>")
     assert page.text == "diez mil $ 5" and "<p>diez mil $ 5</p>" in page.html

@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -130,20 +131,89 @@ def test_a_price_in_a_mirror_or_upside_down() -> None:
     assert _placed(AT, turned=[False]) == ()
 
 
+def _figure(box: Any, text: int = 0, line: Any = None, led: bool = False) -> dict[str, Any]:
+    """One figure outside the price, as measure.ts reports it: alone in its text unless `line`."""
+    return {"box": box, "text": text, "line": line or box, "led": led, "digit": box[2] - box[0]}
+
+
+def _against(price: str, **figure: Any) -> bool:
+    """Whether a figure is taken for part of `price`: two solid characters from (200, 200) to
+    (290, 260), with digits 60 px tall."""
+    whole, alone = (_png(*((b, ink) for b in AT)) for ink in ("red", "black"))
+    found = free_still.price_problems(
+        whole, _png(), alone, [BOXES], price, "4:5", figures=[_figure(**figure)]
+    )
+    assert found in ((), (free_still.CROWDED,))
+    return bool(found)
+
+
 @pytest.mark.parametrize(
-    ("digit", "crowded"),
+    ("price", "box", "crowded"),
     [
-        ((291, 200, 330, 260), True),  # «$5» and a «0» after it
-        ((160, 200, 199, 260), True),
-        ((337, 200, 360, 260), True),  # room for a point, no more
-        ((339, 200, 360, 260), False),
-        ((291, 262, 330, 322), False),  # another line
-        ((230, 205, 270, 255), True),  # over the price
+        ("$5", (291, 200, 330, 260), True),  # «$5» and a «0» after it
+        ("$5", (337, 200, 360, 260), True),  # room for a point
+        ("$5", (350, 200, 390, 260), True),  # and for a point drawn with air on both sides
+        ("$5", (361, 200, 390, 260), True),
+        ("$5", (363, 200, 390, 260), False),
+        ("$5", (300, 172, 320, 202), True),  # cents: small, up and to the right
+        ("$5", (300, 258, 320, 288), True),
+        ("$5", (300, 130, 320, 169), False),  # higher than half a digit
+        ("$5", (291, 292, 330, 340), False),  # another line
+        ("$5", (230, 205, 270, 255), True),  # over the price
+        # on the left the «$» already says where the price starts: «Combo 2: $ 5», «2x$ 5»
+        ("$5", (130, 200, 170, 260), False),
+        ("$5", (140, 200, 185, 260), False),
+        ("$5", (150, 200, 195, 260), True),
+        # with no symbol it does not
+        ("25", (130, 200, 151, 260), False),
+        ("25", (130, 200, 154, 260), True),
+        ("25", (150, 200, 185, 260), True),
+        # «5 $»: the symbol closes it on the right
+        ("5$", (310, 200, 340, 260), False),
+        ("5$", (295, 200, 340, 260), True),
     ],
 )
-def test_another_figure_against_the_price(digit: Any, crowded: bool) -> None:
-    said = (free_still.CROWDED,) if crowded else ()
-    assert _placed(AT, digits=[digit]) == said
+def test_another_figure_against_the_price(price: str, box: Any, crowded: bool) -> None:
+    assert _against(price, box=box) is crowded
+
+
+def test_a_figure_with_words_before_it_or_in_another_row_is_not_of_the_price() -> None:
+    near = (310, 200, 330, 260)
+    assert _against("$5", box=near) and not _against("$5", box=near, led=True)  # «$5 x 2»
+    # the row under the price, that runs past its end: «Pan de 300 g»
+    under = (295, 262, 310, 290)
+    assert _against("$5", box=under)
+    assert not _against("$5", box=under, line=(200, 262, 330, 290))
+    # with the price in its own row nothing before it matters
+    assert _against("$5", box=near, line=(200, 200, 330, 260))
+
+
+JOINED = (free_still.JOINED,)
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "joined"),
+    [
+        ((100, 500, 180, 560), (182, 500, 262, 560), True),  # «10» and «50» with a small gap
+        ((182, 500, 262, 560), (100, 500, 180, 560), True),  # whatever their order in the page
+        ((100, 500, 180, 560), (199, 500, 279, 560), True),
+        ((100, 500, 180, 560), (201, 500, 281, 560), False),
+        ((100, 500, 180, 560), (182, 480, 212, 520), True),  # the small one, raised
+        ((100, 500, 180, 560), (100, 562, 180, 622), False),  # a list in a column
+        ((100, 500, 180, 560), (182, 562, 262, 622), False),
+        ((100, 500, 180, 560), (105, 503, 185, 563), False),  # the same one twice: its echo
+    ],
+)
+def test_two_facts_put_together_by_the_layout(one: Any, other: Any, joined: bool) -> None:
+    def said(text: int) -> tuple[str, ...]:
+        pair = [_figure(one) | {"digit": 40}, _figure(other, text) | {"digit": 40}]
+        views = _views()
+        views["whole"][1]["measured"]["figures"] = pair
+        return free_still.draw_free_still(FakeClient(views), REQUEST).price_problems  # type: ignore[arg-type]
+
+    assert said(1) == (JOINED if joined else ())
+    # inside one fact, or one sentence, the page's own rules already spoke
+    assert said(0) == ()
 
 
 def test_a_false_price_is_not_repaired_by_a_good_one() -> None:
@@ -151,7 +221,7 @@ def test_a_false_price_is_not_repaired_by_a_good_one() -> None:
     whole, alone = (_png(*((b, ink) for b in AT + other)) for ink in ("red", "black"))
     prices = [BOXES, [[float(v) for v in b] for b in other]]
     found = free_still.price_problems(
-        whole, _png(), alone, prices, "$5", "4:5", digits=[(291, 200, 330, 260)]
+        whole, _png(), alone, prices, "$5", "4:5", figures=[_figure((291, 200, 330, 260))]
     )
     assert found == (free_still.CROWDED,)
 
@@ -222,7 +292,34 @@ def test_three_drawings_only_when_there_is_a_price() -> None:
 
     client = FakeClient(_views())
     free_still.draw_free_still(client, replace(REQUEST, price=None))  # type: ignore[arg-type]
-    assert len(client.sent) == 1 and "measure" not in client.sent[0]
+    # with no price there is still something to look at: two facts that read as one figure
+    assert len(client.sent) == 1 and client.sent[0]["measure"] == ""
+
+
+def test_two_facts_together_are_seen_with_no_price_too() -> None:
+    views = _views()
+    pair = [_figure((100, 500, 140, 560)), _figure((142, 500, 182, 560), 1)]
+    views["whole"][1]["measured"]["figures"] = pair
+    for price in ("$5", None):
+        request = replace(REQUEST, price=price)
+        drawn = free_still.draw_free_still(FakeClient(views), request)  # type: ignore[arg-type]
+        assert drawn.price_problems == JOINED
+    views["whole"][1]["measured"]["prices"] = []
+    drawn = free_still.draw_free_still(FakeClient(views), REQUEST)  # type: ignore[arg-type]
+    assert drawn.price_problems == (free_still.NOT_WRITTEN, *JOINED)
+
+
+#: layouts drawn by the real service (2026-12-27, engine revision 3) and the figures it measured
+DRAWN = json.loads((Path(__file__).parent / "fixtures/free_still_figures.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize("name", DRAWN)
+def test_opening_hours_phones_dates_and_lists_are_not_two_facts_together(name: str) -> None:
+    views = _views()
+    views["whole"][1]["measured"]["figures"] = DRAWN[name]["figures"]
+    request = replace(REQUEST, price=None)
+    drawn = free_still.draw_free_still(FakeClient(views), request)  # type: ignore[arg-type]
+    assert drawn.price_problems == (JOINED if DRAWN[name]["joined"] else ())
 
 
 def test_a_price_that_cannot_be_measured_is_not_taken_for_good() -> None:
@@ -265,7 +362,7 @@ def test_a_job_that_is_not_done_says_nothing_of_the_design(late: Exception) -> N
 
 def test_what_the_page_measured_is_what_is_judged() -> None:
     views = _views()
-    views["whole"][1]["measured"]["digits"] = [[291, 200, 330, 260]]
+    views["whole"][1]["measured"]["figures"] = [_figure((291, 200, 330, 260))]
     drawn = free_still.draw_free_still(FakeClient(views), REQUEST)  # type: ignore[arg-type]
     assert drawn.price_problems == (free_still.CROWDED,)
     views = _views()

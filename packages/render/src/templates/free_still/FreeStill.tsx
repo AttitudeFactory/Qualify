@@ -19,7 +19,8 @@ export type FreeStillProps = {
   images: Record<string, string>;
   /** families of the bundle the design may use */
   fonts: string[];
-  /** the price as it is written in the design: its place is reported (measure.ts) */
+  /** the price as it is written in the design, or '' when it has none: its place and the ones of
+   * the other figures are reported (measure.ts) */
   measure?: string;
   view?: View;
 };
@@ -72,7 +73,7 @@ export const FreeStill: React.FC<FreeStillProps> = ({html, images, fonts, measur
       if (doc?.URL !== 'about:srcdoc') return; // the empty document before the design
       Promise.all([settled(doc), ...Object.entries(images).map(([name, url]) => loadImage(name, url))]).then(
         async () => {
-          if (measure) {
+          if (measure !== undefined) {
             console.log(MEASURE_PREFIX + JSON.stringify(measurePrice(doc, measure, view)));
             await settled(doc);
           }

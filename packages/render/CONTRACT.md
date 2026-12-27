@@ -397,14 +397,21 @@ as HTML/CSS, for ports `feed` (4:5) and `story` (9:16). Its three port types exi
   normal style. Nothing is downloaded, and a brand's own font file is not supported yet.
 
 Optional, and not a manifest port: `props.measure`, the price exactly as it is written in the
-design. The page that holds the frame (never the design) finds it and the output's `report` says
-`{engine_revision, measured: {moved, prices, digits}}`: for each time it is written, one
-`[x0, y0, x1, y1]` in pixels per character (null: not laid out); `digits`, the same box for every
-digit of the design that is not of the price, so that the caller sees one drawn against it. `props.view` draws the same design otherwise, so that
-the caller can compare: `without`, the price invisible; `alone`, only the price, black on white, with
-nothing that cuts or fades it, plus `turned`: for each price, whether it is drawn in a mirror or
-upside down. `moved: true` says that the price changed place in that drawing, so it
-does not compare. Without `measure`, `measured` is null.
+design, or `""` when it has none. The page that holds the frame (never the design) finds it and the
+output's `report` says `{engine_revision, measured: {moved, prices, figures}}`:
+
+- `prices`: for each time the price is written, one `[x0, y0, x1, y1]` in pixels per character
+  (null: not laid out).
+- `figures`: every other figure of the design, so that the caller sees one drawn against the price
+  or two facts that read as one: `box`; `digit`, the width of its widest digit; `text`, which text
+  node it is in, and `line`, the row of that text; `led`, whether a word or a symbol comes before it
+  in that text (after the price, when it is there too).
+
+`props.view`, only with a price, draws the same design otherwise, so that the caller can compare:
+`without`, the price invisible; `alone`, only the price, black on white, with nothing that cuts or
+fades it, plus `turned`: for each price, whether it is drawn in a mirror or upside down.
+`moved: true` says that the price changed place in that drawing, so it does not compare. Without
+`measure`, `measured` is null.
 
 Three barriers, each enough on its own for what it covers:
 

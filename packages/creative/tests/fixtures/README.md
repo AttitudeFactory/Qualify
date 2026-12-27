@@ -30,3 +30,9 @@ ffmpeg -y -f lavfi -i "testsrc=size=90x160:rate=1:duration=65" -c:v libx264 -pre
 ```bash
 uv run --no-sync python packages/creative/tests/fixtures/make_rotated_fixtures.py
 ```
+
+- `free_still_figures.json` — «Diseño libre»: small layouts (opening hours, a phone number, dates, an
+  address, prices in columns, and facts that the layout does put together) with the `figures` the
+  real render service measured in each one on 2026-12-27 (`measure.ts`, engine revision 3).
+  `test_render_free_still.py` judges them; draw them again when what `measure.ts` says of a figure
+  changes.

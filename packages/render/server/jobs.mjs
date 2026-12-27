@@ -292,7 +292,7 @@ export class JobManager {
         const events = [];
         const brandStill = job.manifest.brand_still;
         const freeStill = job.manifest.free_still;
-        const read = brandStill ? parseEvent : freeStill && job.props.measure ? measureOf : null;
+        const read = brandStill ? parseEvent : freeStill && job.props.measure !== undefined ? measureOf : null;
         await renderStill({
           composition,
           serveUrl,

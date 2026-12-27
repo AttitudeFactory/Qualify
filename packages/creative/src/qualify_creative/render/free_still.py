@@ -64,9 +64,14 @@ MIN_DIGIT = 28
 #: the contrast of each character with what is behind it, in the middle of its pixels: what WCAG
 #: asks of large text
 MIN_CONTRAST = 3.0
-#: another figure closer than this part of the height of the digits reads as part of the price, also
-#: with a point drawn between them
-NEAR = 0.8
+#: another figure closer than this part of the height of the digits reads as part of the price: on
+#: its left; on its right, where cents go, also with a point drawn between them; and on the side
+#: where the price has its symbol, or the figure has words of its own before it («$ 5 x 2»)
+NEAR_LEFT, NEAR_RIGHT, NEAR_CLOSED = 0.8, 1.2, 0.2
+#: how far above or below the price a figure is still beside it: cents are drawn small and raised
+RAISED = 0.5
+#: two figures of different facts closer than this part of the width of a digit read as one
+NEAR_FACTS = 0.5
 #: seconds that one drawing is waited for in one pass
 DRAW_SECONDS = 60.0
 
@@ -96,7 +101,7 @@ class FreeStillRequest:
     images: Mapping[str, bytes]
     fonts: Sequence[str]
     format: str
-    #: the price exactly as the design writes it; None = nothing to measure
+    #: the price exactly as the design writes it; None = only its other figures are measured
     price: str | None = None
     view: View = "whole"
     attempt: int = 0
@@ -136,7 +141,8 @@ class FreeStillFailed(RenderServiceError):
 class FreeStill:
     job_id: str
     png: bytes
-    #: what is wrong with the price, for the model to fix; empty = seen, whole and in its place
+    #: what is wrong with the price (empty = seen, whole and in its place) and with the figures that
+    #: the layout put together, for the model to fix
     price_problems: tuple[str, ...] = ()
 
 
@@ -147,10 +153,9 @@ def build_props(request: FreeStillRequest, refs: Mapping[str, str]) -> dict[str,
         "images": dict(refs),
         "fonts": list(request.fonts),
     }
-    if request.price:
-        props["measure"] = request.price
-        if request.view != "whole":
-            props["view"] = request.view
+    props["measure"] = request.price or ""
+    if request.view != "whole":
+        props["view"] = request.view
     return props
 
 
@@ -205,24 +210,25 @@ def draw_free_still(
     *,
     timeout_seconds: float = DRAW_SECONDS,
 ) -> FreeStill:
-    """The PNG of the design and, when it carries a price, what is wrong with it. Raises
-    `RenderPending` while the service has not finished it."""
+    """The PNG of the design and what is wrong with its figures: the price, when it carries one, and
+    two facts that read as one. Raises `RenderPending` while the service has not finished it."""
     refs = {
         name: client.upload_asset(data, filename=name, content_type=_mime_of(data)).ref
         for name, data in request.images.items()
     }
     png, report = _draw(client, request, refs, timeout_seconds)
-    if not request.price:
-        return FreeStill(request.job_id(), png)
     measured = report.get("measured") or {}
+    joined = (JOINED,) if _joined(measured.get("figures") or ()) else ()
+    if not request.price:
+        return FreeStill(request.job_id(), png, joined)
     if not measured.get("prices"):
-        return FreeStill(request.job_id(), png, (NOT_WRITTEN,))
+        return FreeStill(request.job_id(), png, (NOT_WRITTEN, *joined))
     others = [
         _draw(client, replace(request, view=view), refs, timeout_seconds)
         for view in ("without", "alone")
     ]
     if any((other[1].get("measured") or {}).get("moved", True) for other in others):
-        return FreeStill(request.job_id(), png, (NOT_MEASURED,))
+        return FreeStill(request.job_id(), png, (NOT_MEASURED, *joined))
     problems = price_problems(
         png,
         others[0][0],
@@ -230,10 +236,10 @@ def draw_free_still(
         measured["prices"],
         request.price,
         request.format,
-        digits=measured.get("digits") or (),
+        figures=measured.get("figures") or (),
         turned=others[1][1]["measured"].get("turned") or (),
     )
-    return FreeStill(request.job_id(), png, problems)
+    return FreeStill(request.job_id(), png, (*problems, *joined))
 
 
 NOT_WRITTEN = "el precio no aparece escrito como texto normal en la pieza"
@@ -246,10 +252,16 @@ OUTSIDE = "el precio se sale de la zona segura: x de {0} a {2}, y de {1} a {3}"
 TURNED = "el precio está en espejo o al revés: escríbelo derecho"
 SMALL = "el precio se ve muy pequeño: sus cifras miden {0} px de alto y necesitan al menos {1}"
 PALE = "el precio no se lee bien: tiene poco contraste con lo que hay detrás"
+JOINED = (
+    "dos cifras de datos distintos quedaron pegadas y se leen como una sola: sepáralas o pon una "
+    "palabra entre ellas"
+)
 CROWDED = "otra cifra está pegada al precio y se lee como parte de él: sepárala"
 _SIDES = ("por la izquierda", "por arriba", "por la derecha", "por abajo")
 
 Box = Sequence[float]
+#: one written outside the price (measure.ts `Figure`)
+Figure = Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -272,12 +284,12 @@ def price_problems(
     price: str,
     ratio: str,
     *,
-    digits: Sequence[Box] = (),
+    figures: Sequence[Figure] = (),
     turned: Sequence[bool] = (),
 ) -> tuple[str, ...]:
     """Empty when at least one of the times the price is written is read well and in its place.
-    `digits`: the boxes of every digit that is not of the price. `turned`: whether each price is
-    drawn in a mirror or upside down."""
+    `figures`: every one that is not of the price. `turned`: whether each price is drawn in a mirror
+    or upside down."""
     images = [Image.open(io.BytesIO(data)).convert("RGB") for data in (whole, without, alone)]
     ink = images[2].convert("L").point(lambda value: 255 if value < 128 else 0)
     # the most changed of the three channels: a red on green changes little in grey
@@ -290,7 +302,7 @@ def price_problems(
         if i < len(turned) and turned[i]:
             problem: str | None = TURNED
         else:
-            problem = _problem(boxes, price, drawn, ratio, digits)
+            problem = _problem(boxes, price, drawn, ratio, figures)
         # a false figure is not repaired by another one that is right
         if problem == CROWDED:
             return (CROWDED,)
@@ -321,7 +333,7 @@ def _problem(
     price: str,
     drawn: _Seen,
     ratio: str,
-    digits: Sequence[Box],
+    figures: Sequence[Figure],
 ) -> str | None:
     if len(boxes) != len(price):
         return HIDDEN
@@ -353,18 +365,13 @@ def _problem(
         if char.isdigit():
             tall = max(tall, there[2] - there[0], there[3] - there[1])
             contrast = min(contrast, _contrast(drawn, area))
-    whole = (
-        min(p[0] for p in places),
-        min(p[1] for p in places),
-        max(p[2] for p in places),
-        max(p[3] for p in places),
-    )
+    whole = _around(places)
     if any(_past(whole, LIMIT_ZONE[ratio])):
         # told against the zone the designer was asked for, so that the next one is well inside
         past = zip(_past(whole, SAFE_ZONE[ratio]), _SIDES, strict=True)
         by = ", ".join(f"{px} px {side}" for px, side in past if px)
         return f"{OUTSIDE.format(*SAFE_ZONE[ratio])} (se pasa {by})"
-    if _crowded(whole, tall, digits):
+    if _crowded(whole, tall, price, figures):
         return CROWDED
     if tall < MIN_DIGIT:
         return SMALL.format(round(tall), MIN_DIGIT)
@@ -377,14 +384,49 @@ def _past(box: Box, zone: Sequence[int]) -> list[int]:
     return [max(0, math.ceil(side)) for side in past]
 
 
-def _crowded(price: Box, tall: float, digits: Sequence[Box]) -> bool:
-    """Whether another digit is on the line of the price with almost nothing between them."""
-    for box in digits:
-        middle = (box[1] + box[3]) / 2
-        gap = max(price[0] - box[2], box[0] - price[2])
-        if price[1] <= middle <= price[3] and gap < NEAR * tall:
+def _crowded(price: Box, tall: float, written: str, figures: Sequence[Figure]) -> bool:
+    """Whether another figure reads as part of the price: beside it, with almost nothing between."""
+    for figure in figures:
+        box, line = figure["box"], figure["line"]
+        left = box[0] + box[2] < price[0] + price[2]
+        gap = price[0] - box[2] if left else box[0] - price[2]
+        closed = not written[0 if left else -1].isdigit() or (figure["led"] and not left)
+        near = NEAR_CLOSED if closed else NEAR_LEFT if left else NEAR_RIGHT
+        level = price[1] <= (box[1] + box[3]) / 2 <= price[3]
+        # a row that runs over or under the price is another text, even where it goes past its end
+        apart = min(line[2], price[2]) - max(line[0], price[0]) <= RAISED * tall
+        beside = min(box[3], price[3]) - max(box[1], price[1]) > -RAISED * tall
+        if gap < near * tall and (level or (apart and beside)):
             return True
     return False
+
+
+def _joined(figures: Sequence[Figure]) -> bool:
+    """Whether the layout put two facts together: «10» and «50» that read «1050». The figures of one
+    text are its own («8:00 a 18:00», a phone number), and count as one."""
+    rows: dict[tuple[float, ...], list[Figure]] = {}
+    for figure in figures:
+        rows.setdefault((figure["text"], *figure["line"]), []).append(figure)
+    ends = [
+        (key[0], _around([f["box"] for f in found]), max(f["digit"] for f in found))
+        for key, found in rows.items()
+    ]
+    for text, one, wide in ends:
+        for other, next_, digit in ends:
+            shared = min(one[3], next_[3]) - max(one[1], next_[1])
+            level = shared >= min(one[3] - one[1], next_[3] - next_[1]) / 2
+            if text != other and level and abs(next_[0] - one[2]) < NEAR_FACTS * max(wide, digit):
+                return True
+    return False
+
+
+def _around(boxes: Sequence[Box]) -> tuple[float, float, float, float]:
+    return (
+        min(box[0] for box in boxes),
+        min(box[1] for box in boxes),
+        max(box[2] for box in boxes),
+        max(box[3] for box in boxes),
+    )
 
 
 def _mime_of(data: bytes) -> str:

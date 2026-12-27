@@ -61,7 +61,7 @@ _CONTROL = re.compile(r"[\0-\x08\x0b-\x1f\x7f]")
 _BIDI = re.compile("[\u202a-\u202e\u2066-\u2069]")
 #: like the ones of the category Cf (soft hyphen, zero-width space, joiners), they draw nothing
 _INVISIBLE = re.compile(
-    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]"
+    "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]"
 )
 #: letters of a Latin word that no accent explains; «ı» is not here, it passes for an «i»
 _LATIN = frozenset("ªºæÆœŒøØßłŁðÐþÞđĐ")
@@ -100,7 +100,9 @@ _FIGURE, _FACT = "\x1d", "\x1e"
 #: tags only the CSS says whether they touch, so there only two figures are refused («Cedritos» and
 #: «frente al parque», each in its own <span>, may be two lines)
 _THIN = ".,'’\u2006\u2008-\u200a\u202f"
-_JOINED = re.compile(f"[\x1d\x1e][{_THIN}]*(?=[\x1d\x1e])|\x1d[{_THIN}\x1f]*(?=\x1d)")
+#: the ones that look like the point or the comma of a figure, and only between two of them
+_POINTS = "\u00b7\u02d9\u066b\u066c\u201a\u2024\u2027\u2219\u22c5\uff0c\uff0e"
+_JOINED = re.compile(f"[\x1d\x1e][{_THIN}]*(?=[\x1d\x1e])|\x1d[{_THIN}{_POINTS}\x1f]*(?=\x1d)")
 
 
 @dataclass

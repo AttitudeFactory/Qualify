@@ -143,13 +143,31 @@ test('a design that hangs Chrome, or takes all its memory, fails and the next on
 });
 
 // what measure.ts says of a price, with the real layout (Python judges it: `free_still.py`)
-const measured = async (body, view) => measureOf((await draw(page(body, '<style>p,b{position:absolute;font:100px Archivo;margin:0}</style>'), {}, {measure: '$ 5', ...(view ? {view} : {})})).split('\n').find((line) => measureOf(line)));
+const measured = async (body, view, price = '$ 5') => measureOf((await draw(page(body, '<style>p,b{position:absolute;font:100px Archivo;margin:0}</style>'), {}, {measure: price, ...(view ? {view} : {})})).split('\n').find((line) => measureOf(line)));
 
-test('measure: the digits of the other facts, and none of the price', {skip}, async () => {
-  const {prices, digits} = await measured('<p style="left:100px;top:300px">$ 5</p><b style="left:300px;top:300px">Combo 12</b>');
+test('measure: the other figures, and nothing of the price', {skip}, async () => {
+  const {prices, figures} = await measured(
+    '<p style="left:100px;top:300px">$ 5 x 20</p><b style="left:500px;top:300px">Combo 12</b><p style="left:100px;top:500px;width:60px">7 8</p>',
+  );
   assert.equal(prices.length, 1);
-  assert.equal(digits.length, 2);
-  assert.ok(digits.every(([x0, y0]) => x0 > 300 && y0 >= 290), JSON.stringify(digits));
+  const [after, combo, seven, eight] = figures;
+  assert.equal(figures.length, 4, JSON.stringify(figures));
+  assert.ok(after.led && after.box[0] > prices[0].at(-1)[2] && after.line[0] < 110, JSON.stringify(after));
+  assert.ok(combo.led && combo.line[0] < 510 && combo.box[0] > 600, JSON.stringify(combo));
+  assert.ok(Math.abs(combo.box[2] - combo.box[0] - 2 * combo.digit) < 25, JSON.stringify(combo));
+  assert.ok(!seven.led && !eight.led && seven.text === eight.text && eight.line[1] > seven.line[1], JSON.stringify([seven, eight]));
+  assert.ok(after.text !== combo.text && combo.text !== seven.text);
+});
+
+test('measure: a design with no price still says where its figures are', {skip}, async () => {
+  const body = '<div style="position:absolute;top:300px;display:flex;font:90px Archivo"><span>10</span><span>50</span></div>';
+  const said = await measured(body, undefined, '');
+  assert.deepEqual(said.prices, []);
+  const [ten, fifty] = said.figures;
+  assert.ok(ten.text !== fifty.text && Math.abs(fifty.box[0] - ten.box[2]) < 1, JSON.stringify(said));
+  const svg = await measured('<svg width="1080" height="1350"><text x="100" y="400" font-size="90">10</text><text x="260" y="400" font-size="90">50</text></svg>', undefined, '');
+  assert.equal(svg.figures.length, 2);
+  assert.ok(svg.figures.every(({box, line}) => box[0] >= line[0] - 1 && box[2] <= line[2] + 1), JSON.stringify(svg));
 });
 
 test('measure: a price in a mirror or upside down, however it is turned', {skip}, async () => {

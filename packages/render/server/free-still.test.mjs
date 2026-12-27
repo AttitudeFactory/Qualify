@@ -124,7 +124,8 @@ test('measure: the price as text, and a view only with it', () => {
   const html = page('<p>$ 5</p>');
   assert.deepEqual(problems(html, {measure: '$ 5'}), []);
   assert.deepEqual(problems(html, {measure: '$ 5', view: 'alone'}), []);
-  for (const over of [{measure: ''}, {measure: 5}, {measure: 'x'.repeat(201)}, {view: 'alone'}, {measure: '$ 5', view: 'whole'}]) {
+  assert.deepEqual(problems(html, {measure: ''}), []); // a design with no price still has other figures
+  for (const over of [{measure: ' '}, {measure: '', view: 'alone'}, {measure: 5}, {measure: 'x'.repeat(201)}, {view: 'alone'}, {measure: '$ 5', view: 'whole'}]) {
     assert.equal(problems(html, over).length, 1, JSON.stringify(over));
   }
 });
