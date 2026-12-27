@@ -2383,13 +2383,19 @@ def _live_composer() -> rx.Component:
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
-            rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
-            if box.has_menu_handoff
-            else rx.fragment(),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
         ),
+        note=rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
+        if box.has_menu_handoff
+        else None,
     )
 
 

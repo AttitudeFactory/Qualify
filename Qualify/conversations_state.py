@@ -231,6 +231,14 @@ _TEMPLATE_CREATED = "Plantilla creada."
 _TEMPLATE_SAVED = "Cambios guardados."
 _TEMPLATE_DELETED = "Plantilla borrada."
 _TOAST_MS = 4000
+#: m-25418728: on a phone «Usar esta respuesta» leaves «Enviar» in view once the sheet has
+#: folded and the text is painted; the field is not focused (no keyboard).
+_SHOW_SEND_ON_PHONE = (
+    "setTimeout(() => { if (!window.matchMedia('(max-width: 767px)').matches) return;"
+    " const send = document.querySelector('.q-chat-thread .q-reply-send');"
+    " if (!send) return; send.style.scrollMarginBottom = '2rem';"
+    " send.scrollIntoView({behavior: 'instant', block: 'nearest'}); }, 250)"
+)
 #: m-25026457: what the header's one status button may ask for.
 CHAT_STATUS_ACTIONS = frozenset({"close", "reopen"})
 
@@ -541,17 +549,17 @@ class ConversationsState(rx.State):
 
     @rx.var
     def compose_hint(self) -> str:
-        """What sits under the box: in how many messages a long text goes out, else the
-        validation message once the person typed something (an empty box needs no
-        scolding: «Enviar» is off). A message with buttons is never split."""
-        if self.compose_error and (self.draft_text.strip() or self.quick_replies):
+        """What stops the reply, over the box: shown once the person typed something or
+        set quick replies (an empty box needs no scolding: «Enviar» is off)."""
+        if self.draft_text.strip() or self.quick_replies:
             return self.compose_error
-        if self.buttons_will_send:
-            return ""
-        parts = reply_parts_hint(self.draft_text)
-        if parts:
-            return parts
-        return self.compose_error if self.draft_text.strip() else ""
+        return ""
+
+    @rx.var
+    def parts_hint(self) -> str:
+        """Under the box: in how many messages a long text goes out. A message with
+        buttons is never split."""
+        return "" if self.buttons_will_send else reply_parts_hint(self.draft_text)
 
     # -- quick replies and buttons (m-24789472, phase 3) ---------------------------------
 
@@ -1785,16 +1793,17 @@ class ConversationsState(rx.State):
         yield rx.toast.success(_SUGGEST_READY, duration=_TOAST_MS)
 
     @rx.event
-    def use_suggestion(self) -> None:
+    def use_suggestion(self) -> rx.event.EventSpec | None:
         """«Usar esta respuesta» (m-25249767): the offer goes into the box, replacing what
         was there — what «Sugerir respuesta» did before the panel. Never sends."""
         if not self.offer.draft_id or not self.can_compose or self.busy:
-            return
+            return None
         self.suggestion = self.offer
         self.draft_text = self.offer.text
         self.applied_unresolved = []
         self.applied_blanks = []
         self.applied_buttons = []  # the template's buttons left with its text
+        return rx.call_script(_SHOW_SEND_ON_PHONE)
 
     @rx.event(background=True)
     async def discard_suggestion(self) -> None:
