@@ -54,6 +54,7 @@ from .ui.primitives import callout, card
 
 S = ClipMadeEditState
 _WHY_ID = "q-made-trim-save-why"
+_COPY_COST_ID = "q-made-copy-cost"
 _REDO_WHY_ID = "q-made-redo-why"
 _REDO_COST_ID = "q-made-redo-cost"
 _REDO_QUESTION_ID = "q-made-redo-question"
@@ -146,7 +147,12 @@ def _part(row: rx.Var) -> rx.Component:
 def _save_bar(copy: bool = False) -> rx.Component:
     """`copy`: an approved Clip, saved as a new video (its note goes under the buttons)."""
     reason = rx.cond(CreativeState.edit_mode, TEXT_EDIT_OPEN, rx.cond(S.changed, "", NO_CHANGES))
-    note = rx.text(S.copy_save_note if copy else SAVE_NOTE, size="2", color=T.TEXT_MUTED)
+    words = S.copy_save_note if copy else SAVE_NOTE
+    named = {"id": _COPY_COST_ID} if copy else {}
+    note = rx.text(words, size="2", color=T.TEXT_MUTED, **named)
+    described = rx.cond(reason != "", _WHY_ID, "")
+    if copy:  # the cost is read with the button, with why it is off
+        described = rx.cond(reason != "", _COPY_COST_ID + " " + _WHY_ID, _COPY_COST_ID)
     return rx.vstack(
         rx.fragment() if copy else note,
         rx.flex(
@@ -164,7 +170,7 @@ def _save_bar(copy: bool = False) -> rx.Component:
                 loading=S.saving,
                 on_click=S.save_copy if copy else S.save,
                 aria_disabled=rx.cond(reason != "", "true", "false"),
-                aria_describedby=rx.cond(reason != "", _WHY_ID, ""),
+                aria_describedby=described,
                 class_name=rx.cond(reason != "", "q-button-off", ""),
             ),
             gap="0.75rem",
@@ -553,7 +559,6 @@ def _copy_section() -> rx.Component:
                 ),
                 id=COPY_NOTE_ID,
                 tab_index=-1,
-                role="status",
                 spacing="2",
                 width="100%",
                 align_items="start",
@@ -565,15 +570,20 @@ def _copy_section() -> rx.Component:
     )
 
 
+def _made_copy_shown() -> rx.Var:
+    draft = CreativeState.draft
+    return (S.made_copy != "") & (S.made_copy == draft.draft_id) & draft.is_drafting
+
+
 def made_copy_notice() -> rx.Component:
-    """The video just made from an approved one's trim says so, and takes the focus."""
+    """The video just made from an approved one's trim says so while it is assembled, and
+    takes the focus (which reads it: no live region)."""
     return rx.cond(
-        (S.made_copy != "") & (S.made_copy == CreativeState.draft.draft_id),
+        _made_copy_shown(),
         rx.box(
-            callout(COPY_MADE_TEXT, "info"),
+            callout(COPY_MADE_TEXT, "info", live=False),
             id=COPY_NOTICE_ID,
             tab_index=-1,
-            role="status",
             width="100%",
             on_mount=rx.call_script(focus_script(COPY_NOTICE_ID)),
         ),

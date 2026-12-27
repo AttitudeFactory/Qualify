@@ -46,7 +46,7 @@ from qualify_api.creative.clip_copy import (
     plan_clip_copy,
 )
 from qualify_api.creative.clip_final import CLIP_FINAL_FAILED, child_final_state
-from qualify_api.creative.draft_mode import DRAFT_FAILED, draft_state
+from qualify_api.creative.draft_mode import draft_state
 from qualify_api.creative.final_orders import unclosed_blocks, with_shown_block
 from qualify_api.creative.fsm import APPROVED, DRAFTING, GENERATED, PUBLISHED, STAGED
 from qualify_api.creative.local_cap import LocalDailyCapReached, check_local_daily_cap
@@ -460,7 +460,7 @@ class ClipApprovedEdit(ClipAiPartActions):
                     raise _refused(_part_reason(states)) from None
                 if states & {"waiting", "uncertain", "cancelled"}:
                     raise _refused("part_final_pending") from None
-                if block.get("status") in (CLIP_FINAL_FAILED, DRAFT_FAILED):
+                if block.get("status") == CLIP_FINAL_FAILED:
                     raise _refused("final_failed") from None
                 raise _refused("final_pending") from None
             raise

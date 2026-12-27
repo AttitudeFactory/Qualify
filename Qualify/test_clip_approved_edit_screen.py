@@ -13,6 +13,7 @@ import pytest
 from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused
 from qualify_api.creative.clip_approved_edit import (
     COPY_FAILED_TEXT,
+    DEFECT_TEXT,
     FINAL_GONE_TEXT,
     ApprovedEditView,
     ApprovedTrim,
@@ -21,9 +22,9 @@ from qualify_api.creative.clip_approved_edit import (
 from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
 
+from . import clip_editor_vm, creative_provider
 from . import clip_made_edit_state as made
 from . import clip_made_edit_view as view
-from . import creative_provider
 from .clip_made_edit_state import ClipMadeEditState
 from .creative_provider import ApprovedSave, ClipAiPartRead
 from .creative_state import CreativeState
@@ -82,6 +83,7 @@ class _World:
 @pytest.fixture
 def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     box = _World()
+    monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", True)
     monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
 
     async def get_state(self: Any, cls: type) -> Any:
@@ -143,7 +145,7 @@ def test_every_approved_status_offers_it(world: _World, status: str) -> None:
     assert _loaded().copy_offered
 
 
-@pytest.mark.parametrize("change", ["generated", "another_kind", "switch_off"])
+@pytest.mark.parametrize("change", ["generated", "another_kind", "switch_off", "editor_off"])
 def test_nothing_is_read_off_an_approved_clip(
     world: _World, monkeypatch: pytest.MonkeyPatch, change: str
 ) -> None:
@@ -151,6 +153,8 @@ def test_nothing_is_read_off_an_approved_clip(
         world.status = "generated"
     elif change == "another_kind":
         world.kind = "static_flyer"
+    elif change == "editor_off":
+        monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", False)
     else:
         monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH)
     assert not _loaded().copy_offered
@@ -246,10 +250,8 @@ def test_created_opens_the_new_video_with_its_notice(world: _World) -> None:
     assert state.made_copy == str(_COPY) and not state.editing and not state.saving
     assert f"/drafts/{_COPY}" in str(events[0])
     assert events[-1].fn.__qualname__ == PendingState.refresh_now.fn.__qualname__
-    # the notice stays for the new video and goes on another piece
+    # its section mounts once the video is made: the notice is over
     asyncio.run(ClipMadeEditState.load_for.fn(state, str(_COPY)))
-    assert state.made_copy == str(_COPY)
-    asyncio.run(ClipMadeEditState.load_for.fn(state, str(_CLIP)))
     assert state.made_copy == ""
 
 
@@ -328,7 +330,8 @@ def test_a_late_answer_is_ignored(world: _World, meanwhile: str) -> None:
             world.tenant = str(UUID(int=999))
 
     world.on_save = move
-    assert _changed_and_saved(state) == []
+    events = _changed_and_saved(state)
+    assert [e.fn.__qualname__ for e in events] == [PendingState.refresh_now.fn.__qualname__]
     assert state.made_copy == "" and state.copy_note == ""
 
 
@@ -342,6 +345,96 @@ def test_a_late_read_is_ignored(world: _World, monkeypatch: pytest.MonkeyPatch) 
     monkeypatch.setattr(made, "clip_approved_edit_read", read)
     assert _events(ClipMadeEditState.open_copy_edit, state) == []
     assert not state.editing and not state.parts
+
+
+def test_opening_the_trim_again_forgets_a_lost_attempt(world: _World) -> None:
+    world.outcome = RuntimeError("connection lost")
+    state = _opened()
+    _changed_and_saved(state)
+    ClipMadeEditState.cancel.fn(state)
+    _events(ClipMadeEditState.open_copy_edit, state)
+    _changed_and_saved(state)
+    assert world.saves[0][-1] != world.saves[1][-1]
+
+
+@pytest.mark.parametrize("off", ["ai_parts", "editor"])
+def test_a_switch_turned_off_stops_the_tap_and_the_save(
+    world: _World, monkeypatch: pytest.MonkeyPatch, off: str
+) -> None:
+    def switch_off() -> None:
+        if off == "editor":
+            monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", False)
+        else:
+            monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH)
+
+    opened, loaded = _opened(), _loaded()
+    ClipMadeEditState.nudge.fn(opened, "end_less")
+    switch_off()
+    assert _events(ClipMadeEditState.save_copy, opened) == [] and world.saves == []
+    assert _events(ClipMadeEditState.open_copy_edit, loaded) == [] and not loaded.editing
+
+
+def test_a_lost_session_is_said_when_saving(world: _World) -> None:
+    state = _opened()
+    world.tenant = ""
+    events = _changed_and_saved(state)
+    assert state.error == made.NO_SESSION_TEXT and not state.saving and state.editing
+    assert made.ERROR_ID in _said(events) and world.saves == []
+
+
+def test_a_lost_session_is_said_by_the_save_of_por_aprobar(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.status = "generated"
+    reads = (ClipAiPartRead(_A, 0, "to_review", 6.0, 0.0, 5.0, (0,)),)
+    monkeypatch.setattr(made, "clip_ai_parts_read", lambda *_a: reads)
+    state = _loaded()
+    ClipMadeEditState.open_edit.fn(state)
+    ClipMadeEditState.nudge.fn(state, "end_less")
+    world.tenant = ""
+    events = _events(ClipMadeEditState.save, state)
+    assert state.error == made.NO_SESSION_TEXT and not state.saving
+    assert made.ERROR_ID in _said(events)
+
+
+def test_a_read_that_fails_on_the_tap_is_said(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _loaded()
+
+    def broken(*_a: Any) -> None:
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(made, "clip_approved_edit_read", broken)
+    events = _events(ClipMadeEditState.open_copy_edit, state)
+    assert state.copy_note == DEFECT_TEXT and not state.editing
+    assert made.COPY_NOTE_ID in _said(events)
+
+
+def test_an_approved_clip_reads_nothing_of_por_aprobar(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def never(*_a: Any, **_kw: Any) -> None:
+        raise AssertionError("read")
+
+    for name in ("clip_ai_parts_read", "clip_made_parts_read", "clip_add_part_read"):
+        monkeypatch.setattr(made, name, never)
+    monkeypatch.setattr(made, "_copy_screen", lambda *_a: made.CopyScreen(True))
+    assert _loaded().copy_offered
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
+@pytest.mark.parametrize(("drafting", "shown"), [(True, True), (False, False)])
+def test_the_new_videos_notice_shows_only_while_it_is_assembled(
+    drafting: bool, shown: bool
+) -> None:
+    var = view._made_copy_shown()
+    full = f"{ClipMadeEditState.get_full_name().replace('.', '__')}.made_copy_rx_state_"
+    expr = str(var)
+    assert full in expr
+    replaced = var._replace(_js_expr=expr.replace(full, f'"{_COPY}"'))
+    draft = {"draft_id": str(_COPY), "is_drafting": drafting}
+    assert _evaluate(replaced, {"draft": draft}) is shown
 
 
 # -- the provider's words ---------------------------------------------------------------------

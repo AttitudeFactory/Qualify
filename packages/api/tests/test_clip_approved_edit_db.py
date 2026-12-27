@@ -461,6 +461,8 @@ def test_the_copy_is_made_trimmed_assembled_and_approved_for_free(
         for source in (world.clip, world.part):
             assert f"generated/{source}/" not in stored
 
+    # still being assembled when its detail opens: that is when its notice shows
+    assert world.draft(copy).status == "drafting"
     assert world.generate(copy).status == "generated"
     (variant,) = repo.variants_for(tenant_id=tenant, draft_id=copy)
     assert (variant.edited_copy or variant.copy)["caption"] == "Texto del dueño"

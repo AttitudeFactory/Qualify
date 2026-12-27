@@ -32,7 +32,7 @@ from qualify_api.creative.clip_ai_part_actions import (
     ADD_NEEDS_DESCRIPTION_TEXT,
     CLIP_MOVED_TEXT,
 )
-from qualify_api.creative.clip_approved_edit import COPY_FAILED_TEXT
+from qualify_api.creative.clip_approved_edit import COPY_FAILED_TEXT, DEFECT_TEXT
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_creative.schemas import PART_GENERATION_MIN_SECONDS
 
@@ -550,8 +550,8 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             abort = self._abort()
             screen = self._generation
             tenant_id = await self._tenant()
-            if self.made_copy != piece:
-                self.made_copy = ""
+            # this section mounts only once a video is made: the notice of a new one is over
+            self.made_copy = ""
             draft = getattr(await self.get_state(CreativeState), "draft", None)
             approved = (
                 draft is not None
@@ -563,24 +563,25 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         if tenant_id is None or clip_id is None:
             return abort
         reads: Sequence[Any] = ()
-        if _switches_on():
+        if _switches_on() and not approved:
             try:
                 reads = await asyncio.to_thread(clip_ai_parts_read, tenant_id, clip_id)
             except Exception as exc:  # noqa: BLE001 — an extra on the screen: hidden, never fatal
                 logger.warning("ai parts of a made clip not read (%s)", type(exc).__name__)
         made: ClipMadeParts | None = None
-        try:
-            made = await asyncio.to_thread(clip_made_parts_read, tenant_id, clip_id)
-        except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
-            logger.warning("parts to remake not read (%s)", type(exc).__name__)
+        if not approved:
+            try:
+                made = await asyncio.to_thread(clip_made_parts_read, tenant_id, clip_id)
+            except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
+                logger.warning("parts to remake not read (%s)", type(exc).__name__)
         add: ClipAddPart | None = None
-        if ai_block_vm.switch_on():
+        if ai_block_vm.switch_on() and not approved:
             try:
                 add = await asyncio.to_thread(clip_add_part_read, tenant_id, clip_id)
             except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
                 logger.warning("add part not read (%s)", type(exc).__name__)
         offered = False
-        if approved and ai_block_vm.switch_on():
+        if approved and _switches_on():
             try:
                 offered = (await asyncio.to_thread(_copy_screen, tenant_id, clip_id)).offered
             except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
@@ -647,8 +648,9 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         """«Recortar partes» of an approved Clip: read it again, then the parts or why not."""
         async with self:
             busy = self.saving or self.opening or self.editing or self.draft_id in self._in_flight
-            if busy or not self.copy_offered or not ai_block_vm.switch_on():
+            if busy or not self.copy_offered or not _switches_on():
                 return
+            self._attempt = ""  # a trim opened again is a new attempt, whatever was lost
             self.opening = True
             self.copy_note = ""
             self.copy_id = ""
@@ -666,7 +668,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                 return
             self.opening = False
             if read is None:
-                self.copy_note = GENERIC_ERROR_TEXT
+                self.copy_note = DEFECT_TEXT
                 target = COPY_NOTE_ID
             elif not read.offered:  # the piece changed meanwhile
                 self.copy_offered = False
@@ -697,7 +699,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         never changes. An answer for a screen no longer shown is ignored."""
         async with self:
             busy = self.saving or self.draft_id in self._in_flight
-            if busy or not self.editing or not self.as_copy or not ai_block_vm.switch_on():
+            if busy or not self.editing or not self.as_copy or not _switches_on():
                 return
             creative = await self.get_state(CreativeState)
             if creative.edit_mode:  # opening the copy would lose what he typed
@@ -710,16 +712,22 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             piece = self.draft_id
             clip_id = tenant_uuid(piece)
             tenant_id = await self._tenant()
-            if not trims or clip_id is None or tenant_id is None:
+            if not trims or clip_id is None:
                 return
-            attempt = f"{piece}:{trims}"
-            if attempt != self._attempt:
-                self._attempt, self._attempt_key = attempt, str(uuid4())
-            key = UUID(self._attempt_key)
-            self.saving = True
-            self.error = ""
-            self._in_flight = [*self._in_flight, piece]
-            generation = self._generation
+            if tenant_id is None:
+                self.error = NO_SESSION_TEXT
+            else:
+                attempt = f"{piece}:{trims}"
+                if attempt != self._attempt:
+                    self._attempt, self._attempt_key = attempt, str(uuid4())
+                key = UUID(self._attempt_key)
+                self.saving = True
+                self.error = ""
+                self._in_flight = [*self._in_flight, piece]
+                generation = self._generation
+        if tenant_id is None:
+            yield rx.call_script(focus_script(ERROR_ID))
+            return
         saved: ApprovedSave | None = None
         here = False
         try:
@@ -762,6 +770,8 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                 if self.draft_id == piece:
                     self.saving = False
         if not here:
+            if saved is not None and saved.outcome == "created":
+                yield PendingState.refresh_now  # as `save`: «Por aprobar» counts it
             return
         if saved is None or saved.outcome == "refused":
             yield rx.call_script(focus_script(ERROR_ID))
@@ -1135,12 +1145,18 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             piece = self.draft_id
             clip_id = tenant_uuid(piece)
             tenant_id = await self._tenant()
-            if not trims or clip_id is None or tenant_id is None:
+            if not trims or clip_id is None:
                 return
-            self.saving = True
-            self.error = ""
-            self._in_flight = [*self._in_flight, piece]
+            lost = tenant_id is None
+            if lost:
+                self.error = NO_SESSION_TEXT
+            if not lost:
+                self.error = ""
+                self._in_flight = [*self._in_flight, piece]
             generation = self._generation
+        if lost:
+            yield rx.call_script(focus_script(ERROR_ID))
+            return
         try:
             try:
                 user_id = await asyncio.to_thread(acting_user_id, tenant_id)
