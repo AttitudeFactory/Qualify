@@ -41,6 +41,12 @@
           },
           {
             "type": "TextArea",
+            "name": "direccion",
+            "label": "Dirección",
+            "required": false
+          },
+          {
+            "type": "TextArea",
             "name": "notas",
             "label": "Notas",
             "required": false
@@ -54,6 +60,7 @@
                 "producto": "${form.producto}",
                 "cantidad": "${form.cantidad}",
                 "entrega": "${form.entrega}",
+                "direccion": "${form.direccion}",
                 "notas": "${form.notas}"
               }
             }

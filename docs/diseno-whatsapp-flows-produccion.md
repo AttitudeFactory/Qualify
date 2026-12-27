@@ -52,8 +52,9 @@ Qué hace, en orden:
 1. Resuelve la conexión de WhatsApp del tenant y su número (si hay más de uno, `--phone` es
    obligatorio). Sin número → sale con error, no crea nada.
 2. Genera el Flow JSON desde la **especificación del formulario** (§2): por defecto la del
-   formulario estándar «Hacer pedido» (producto, cantidad, entrega, notas), versionada en
-   `qualify_api/whatsapp/flow_forms/default_order_v1.json`. El JSON sale de un compilador puro
+   formulario estándar «Hacer pedido» (producto, cantidad, entrega, dirección, notas), versionada en
+   `qualify_api/whatsapp/flow_forms/default_order_v1.json` (un Flow sin especificación guardada se
+   sigue leyendo con `unstored_order_v1.json`, el formulario anterior sin dirección). El JSON sale de un compilador puro
    (`flow_builder.compile(spec) -> flow_json`), con `pipeline_version` propio.
 3. **Idempotencia:** calcula `spec_hash = sha256(json canónico de la spec + pipeline_version)`.
    Si ya existe un Flow del número en `DRAFT`/`PUBLISHED`/`THROTTLED` con el mismo `spec_hash`,
