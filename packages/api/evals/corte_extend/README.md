@@ -20,22 +20,23 @@ los campos que manda la app. El prompt es el que compila `media._part_prompt`.
 
 ## Órdenes
 
-Desde la raíz del worktree, con el Python del entorno del repositorio:
+Desde la raíz del worktree, con el Python del entorno del repositorio. `<raíz>` es la carpeta del
+repositorio que tiene `.venv` y `.env`:
 
 ```bash
-PY=C:/Users/deivi/OneDrive/Escritorio/work/Qualify/.venv/Scripts/python.exe
-OUT=C:/Users/deivi/qualify-pruebas/m-25399878-corte
+PY=<raíz>/.venv/Scripts/python.exe
+OUT=<carpeta-fuera-de-git>
 
 # no manda nada: peticiones, corte y costo (es el modo por defecto)
 PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --dry-run
 
 # gasta: de 23:00 a 05:00, hora de Bogotá
 PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --spend \
-  --out $OUT --env-file C:/Users/deivi/OneDrive/Escritorio/work/Qualify/.env
+  --out $OUT --env-file <raíz>/.env
 
 # de día, solo con el visto bueno del fundador (queda anotado en libro.json)
 PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --spend --allow-daytime \
-  --out $OUT --env-file C:/Users/deivi/OneDrive/Escritorio/work/Qualify/.env
+  --out $OUT --env-file <raíz>/.env
 
 # rehacer solo el análisis (gratis)
 PYTHONUTF8=1 $PY packages/api/evals/corte_extend/run_experiment.py --analyze --out $OUT
@@ -48,8 +49,10 @@ Necesita `cloudflared` en el PATH (o `--cloudflared <ruta>`).
 - Solo manda de 23:00 a 05:00 (Bogotá), salvo con `--allow-daytime` (apagada por defecto).
 - **Tope US$2,30**, sin bandera para subirlo: gastado + reserva (cotización + 10 %) antes de cada
   tarea. Cotización total US$2,01; peor caso con reservas US$2,21. En la corrida los `extend`
-  costaron un 12 % más que la cotización, por encima de la reserva: el tope se comprueba antes
-  de cada envío con esa reserva, así que no garantiza el costo final de la última tarea.
+  costaron un 12 % más que la cotización, por encima de la reserva, muy probablemente por el
+  mínimo de tokens que BytePlus cobra cuando la entrada incluye video (la cotización no lo
+  cuenta). El tope se comprueba antes de cada envío con esa reserva, así que no garantiza el
+  costo final de la última tarea.
 - **El libro (`libro.json`) es de la carpeta `--out`: usa siempre la misma.** Otra carpeta es un
   libro nuevo, con el tope entero otra vez.
 - Ningún paso se envía dos veces. Si no se sabe si se aceptó, queda `en_duda`, su reserva cuenta y

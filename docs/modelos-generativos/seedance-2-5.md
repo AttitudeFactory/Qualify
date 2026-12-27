@@ -252,7 +252,10 @@ caras en sus propias salidas **sin editar** (`docs/byteplus-datos-de-clientes.md
 Medido el 2026-12-27 en [EXT-002](pruebas.md#ext-002) (una prueba con persona inventada por la
 IA y otra sin persona, US$2,14): los dos cortes de 3 s se aceptaron y volvió solo el tramo
 nuevo, que empalma con lo último que se ve. El `extend` se cobró un 12 % por encima de la
-estimación (causa sin saber) y, en la prueba con persona, el nivel del sonido bajó a menos de
+estimación (muy probablemente por el mínimo de tokens
+que BytePlus cobra cuando la entrada incluye video, «Minimum token consumption» de su
+[página de precios](https://docs.byteplus.com/en/docs/modelark/model-pricing), consultada el
+2026-12-27; no leímos la tabla exacta, y la estimación de la app no lo cuenta) y, en la prueba con persona, el nivel del sonido bajó a menos de
 la mitad en la unión. No se midió el final 1080p, una persona salida de una foto de referencia
 ni un archivo de más de 30 días.
 

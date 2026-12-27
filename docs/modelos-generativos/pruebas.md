@@ -26,7 +26,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ## EXT-002 — Seedance 2.5 `extend` sobre una parte anterior recortada, con y sin persona (m-25399878) — 2026-12-27 · LOS DOS CORTES ACEPTADOS Y SOLO VOLVIÓ EL TRAMO NUEVO; EL COBRO DE `extend` SUPERÓ LA ESTIMACIÓN UN 12 %; UNA PRUEBA POR TIPO; US$2,14
 
-**Resultado: BytePlus aceptó como entrada de `extend` una salida propia cortada a 3 s, también con una persona inventada por la IA y la cara visible.** Las dos veces devolvió solo lo nuevo (`segment`, 120 cuadros). Después de la prueba, Deivid decidió encender `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` en la configuración de ejemplo (2026-12-27); en el servidor de producción no se ha aplicado, eso va aparte con su permiso. También aceptó el caso `whole` sin recorte (se envía entero, como hoy), que no se ha visto en ninguna continuación real medida.
+**Resultado: BytePlus aceptó como entrada de `extend` una salida propia cortada a 3 s, también con una persona inventada por la IA y la cara visible.** Las dos veces devolvió solo lo nuevo (`segment`, 120 cuadros). Después de la prueba, Deivid decidió encender `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` en la configuración de ejemplo (2026-12-27); en el servidor de producción no se ha aplicado, eso va aparte con su permiso. Al encenderlo, Deivid también aceptó el caso `whole` sin recorte (se envía entero, como hoy); la prueba no lo vio y no se ha visto en ninguna continuación real medida.
 
 - **Qué se probó:** si la parte anterior [recortada](seedance-2-5.md) (0–3 s de 5, recodificada y sin sonido) se acepta, con y sin persona, y si la continuación empalma donde acaba lo que se ve.
 - **Modelo:** `dreamina-seedance-2-5-260628`. Borradores a **480p**, 9:16, 5 s, con audio pedido. Tarifas `v13`, compilador de prompt 6.
@@ -52,8 +52,8 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 | B (con persona) | 5,238 | 4,431 | 34,31 |
 
 - **Empalme:** en las dos parejas la continuación arranca mucho más cerca del último cuadro visible que del último del archivo entero.
-- **Costo:** los 86.467 tokens equivalen a **9,0 s** cobrados, no a 8: la entrada de 3 s se cobró como si fueran unos 4 s. El cobro fue un 12 % mayor que la estimación (US$0,4919), por encima incluso de la reserva del 10 % (US$0,5411). **La causa no se sabe.**
-- **Sonido:** el corte va sin audio, así que el modelo no oye la parte anterior. Nivel RMS de medio segundo antes (parte entera) y después de la unión: A 0,036 → 0,038; B 0,060 → 0,025 (baja a menos de la mitad).
+- **Costo:** los 86.467 tokens equivalen a **9,0 s** cobrados, no a 8: la entrada de 3 s se cobró como si fueran unos 4 s. El cobro fue un 12 % mayor que la estimación (US$0,4919), por encima incluso de la reserva del 10 % (US$0,5411). **Causa muy probable:** la [página de precios de ModelArk](https://docs.byteplus.com/en/docs/modelark/model-pricing) («Minimum token consumption», consultada el 2026-12-27) dice que Seedance 2.5 cobra un mínimo de tokens cuando la entrada incluye video, según la resolución, el formato y la duración de la salida, y sus ejemplos cobran lo mismo por entradas de 2 a 4 s. Encaja con los 9 s cobrados (los 3 s contados como 4), pero no leímos la tabla exacta de mínimos. La estimación de la app no cuenta ese mínimo; el ticket (P3) está en creación.
+- **Sonido:** el corte va sin audio, así que el modelo no oye la parte anterior. Nivel RMS de medio segundo antes de la unión (2,5–3,0 s del archivo entero) y medio segundo después: A 0,036 → 0,038; B 0,060 → 0,025 (baja a menos de la mitad).
 - **Límites:**
   - **Una prueba por tipo.** La peonza, el vaso y la persona son inventados, sin fotos de producto.
   - No se midió el final 1080p, ni una persona salida de una foto de referencia, ni un archivo de más de 30 días.

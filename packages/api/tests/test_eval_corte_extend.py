@@ -48,6 +48,12 @@ def video(tmp_path_factory: pytest.TempPathFactory) -> bytes:
     return path.read_bytes()
 
 
+@pytest.fixture
+def no_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """For the tests about sending: the analysis re-encodes every pair and they do not read it."""
+    monkeypatch.setattr(exp, "analyze", lambda out: None)
+
+
 class Provider:
     """ModelArk as far as the harness sees it. `on_post[n]` overrides the n-th POST."""
 
@@ -118,7 +124,12 @@ def _rows(out: Path) -> dict[str, Any]:
     return exp.read_ledger(out)["pasos"]
 
 
-def test_full_rehearsal(tmp_path: Path, video: bytes, capsys: pytest.CaptureFixture[str]) -> None:
+def test_full_rehearsal(
+    tmp_path: Path,
+    video: bytes,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
     provider = Provider()
     assert _spend(tmp_path, provider, video) == 0
     rows = _rows(tmp_path)
@@ -143,7 +154,8 @@ def test_full_rehearsal(tmp_path: Path, video: bytes, capsys: pytest.CaptureFixt
     )
     for text in (printed, written):
         assert _KEY not in text and "http" not in text
-    # running again sends nothing
+    # running again sends nothing (the analysis, checked above, is not made twice)
+    monkeypatch.setattr(exp, "analyze", lambda out: None)
     assert _spend(tmp_path, provider, video) == 0
     assert len(provider.posts) == 4
 
@@ -161,12 +173,14 @@ def test_the_worst_case_of_the_four_fits_the_cap() -> None:
     assert total <= exp.CAP_USD == Decimal("2.30")
 
 
+@pytest.mark.usefixtures("no_analysis")
 def test_nothing_is_sent_by_day(tmp_path: Path, video: bytes) -> None:
     provider = Provider()
     assert _spend(tmp_path, provider, video, _DAY) == 1
     assert provider.posts == [] and _rows(tmp_path) == {}
 
 
+@pytest.mark.usefixtures("no_analysis")
 def test_the_day_permission_lets_it_send_and_is_written_down(
     tmp_path: Path, video: bytes, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -192,6 +206,7 @@ def _unavailable(request: httpx.Request) -> httpx.Response:
     return httpx.Response(503, json={"error": {"code": "InternalError", "message": "no"}})
 
 
+@pytest.mark.usefixtures("no_analysis")
 @pytest.mark.parametrize("failure", [_timeout, _unavailable])
 def test_an_unknown_outcome_is_never_sent_again(tmp_path: Path, video: bytes, failure: Any) -> None:
     provider = Provider()
@@ -206,6 +221,7 @@ def test_an_unknown_outcome_is_never_sent_again(tmp_path: Path, video: bytes, fa
     assert len(provider.posts) == 3
 
 
+@pytest.mark.usefixtures("no_analysis")
 def test_a_crash_while_sending_leaves_the_step_in_doubt(tmp_path: Path, video: bytes) -> None:
     provider = Provider()
     provider.on_post[1] = _killed
@@ -218,6 +234,7 @@ def test_a_crash_while_sending_leaves_the_step_in_doubt(tmp_path: Path, video: b
     assert len(provider.posts) == 3
 
 
+@pytest.mark.usefixtures("no_analysis")
 def test_a_saved_task_is_queried_not_created(tmp_path: Path, video: bytes) -> None:
     provider = Provider()
     provider.running = True
@@ -274,7 +291,11 @@ def test_only_one_file_is_served(tmp_path: Path) -> None:
         assert hits == ["GET", "GET", "HEAD"]
 
 
-def test_dry_run_prints_no_link_and_needs_no_key(capsys: pytest.CaptureFixture[str]) -> None:
+def test_dry_run_prints_no_link_and_needs_no_key(
+    monkeypatch: pytest.MonkeyPatch, video: bytes, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # the small synthetic draft: encoding the full-size one twice is most of this test
+    monkeypatch.setattr(exp, "synthetic_video", lambda path: path.write_bytes(video))
     assert exp.main([]) == 0
     printed = capsys.readouterr().out
     assert "0.0-3.0 s" in printed and "http" not in printed
@@ -321,6 +342,7 @@ def test_the_tunnel_is_checked_and_closed_also_on_error(monkeypatch: pytest.Monk
     assert started[0].ended
 
 
+@pytest.mark.usefixtures("no_analysis")
 def test_without_a_tunnel_the_extend_is_not_sent(tmp_path: Path, video: bytes) -> None:
     provider = Provider()
     deps = _deps(provider, video)
@@ -345,6 +367,7 @@ def test_spend_reads_the_key_from_the_env_file_without_printing_it(
     printed = capsys.readouterr().out
     assert seen == [(_KEY, False)] and _KEY not in printed
     assert "AVISO: no hay llave de evaluación" in printed and exp.PROD_FINGERPRINT_ENV in printed
+    assert f"Llave de BytePlus: {exp.APP_KEY_ENV}" in printed and "sha256:" not in printed
 
 
 def test_the_output_folder_is_outside_git() -> None:

@@ -858,7 +858,7 @@ def load_key(env_file: str) -> EvalKey:
         key = resolve_eval_key({n: pairs[n] for n in wanted if n in pairs})
     except EvalKeyError as exc:
         raise SystemExit(str(exc)) from None
-    print(key.describe())
+    print(f"Llave de BytePlus: {key.env_name}")
     if not key.is_dedicated:
         print(f"AVISO: no hay llave de evaluación ({EVAL_KEY_ENV}); se sigue con la de la app.")
     if not pairs.get(PROD_FINGERPRINT_ENV):
