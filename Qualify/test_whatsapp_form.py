@@ -83,12 +83,15 @@ def test_a_form_with_the_whole_palette_compiles() -> None:
 def test_edits_copy_the_draft_and_refuse_positions_that_do_not_exist() -> None:
     before = copy.deepcopy(DEFAULT)
     moved = vm.move_field(DEFAULT, 0, 3, -1)
-    assert [f["label"] for f in moved["screens"][0]["fields"]][2:] == ["Notas", "¿Cómo lo recibes?"]
+    assert [f["label"] for f in moved["screens"][0]["fields"]][2:4] == [
+        "Dirección de envío",
+        "¿Cómo lo recibes?",
+    ]
     assert vm.set_required(DEFAULT, 0, 3, True)["screens"][0]["fields"][3]["required"] is True
     assert DEFAULT == before
     for refused in (
         vm.move_field(DEFAULT, 0, 0, -1),
-        vm.move_field(DEFAULT, 0, 3, 1),
+        vm.move_field(DEFAULT, 0, 4, 1),
         vm.move_field(DEFAULT, 0, 1, 2),
         vm.move_step(DEFAULT, 0, 1),
         vm.remove_step(DEFAULT, 1),
@@ -328,6 +331,7 @@ async def test_it_opens_with_the_standard_form(editor: Editor) -> None:
         "Producto",
         "Cantidad",
         "¿Cómo lo recibes?",
+        "Dirección de envío",
         "Notas",
     ]
     assert state.is_open and not state.dirty and not state.loading
@@ -556,7 +560,12 @@ async def test_an_incomplete_form_is_not_tried_and_the_marks_follow_the_edits(
     shape = state.shape
     state.remove_field(shape)
     state.remove_field(shape)  # a double tap takes away one question, not two
-    assert [f.name for f in state.steps[0].fields] == ["Cantidad", "¿Cómo lo recibes?", "Notas"]
+    assert [f.name for f in state.steps[0].fields] == [
+        "Cantidad",
+        "¿Cómo lo recibes?",
+        "Dirección de envío",
+        "Notas",
+    ]
     await editor.run(WhatsAppFormState.go_test)
     assert state.problem == (
         "No pudimos preparar tu formulario: falta el dato «Producto». Agrégalo a un paso"
@@ -818,8 +827,8 @@ async def test_the_second_tap_changes_nothing(editor: Editor) -> None:
     shape = state.shape
     state.add_question("choice", shape)
     state.add_question("choice", shape)
-    assert len(state.steps[0].fields) == 5
-    state.set_option("Ajo", 0, 0, 4, state.shape)
+    assert len(state.steps[0].fields) == 6
+    state.set_option("Ajo", 0, 0, 5, state.shape)
     state.add_option(state.shape)
     shape = state.shape
     state.remove_option(1, shape)
@@ -1122,7 +1131,7 @@ def test_the_words_of_each_question() -> None:
     assert ticked.required_hint == "Tu cliente no puede enviar el pedido sin marcarla."
     assert product.required_hint == vm.REQUIRED_LOCKED
     picks = [p.kind for p in vm.palette_for(DEFAULT)]
-    assert picks[-3:] == ["product", "quantity", "delivery"] and picks[0] == "address"
+    assert picks[-4:] == ["product", "quantity", "delivery", "address"]
     assert vm.PUBLISHED_PAUSED == (
         "Publicamos tu formulario. Tu menú está en pausa: tus clientes lo verán cuando actives "
         "«Responder en tu WhatsApp»."

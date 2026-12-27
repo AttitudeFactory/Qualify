@@ -334,10 +334,19 @@ def build_spec(draft: Any) -> FormSpec:
     return FormSpec(SPEC_VERSION, tuple(screens))
 
 
-def load_default_spec() -> FormSpec:
-    """The standard «Hacer pedido» form: product, quantity, delivery, notes."""
-    path = files("qualify_api.whatsapp") / "flow_forms" / "default_order_v1.json"
+def _shipped_spec(name: str) -> FormSpec:
+    path = files("qualify_api.whatsapp") / "flow_forms" / name
     return parse_spec(json.loads(path.read_text(encoding="utf-8")))
+
+
+def load_default_spec() -> FormSpec:
+    """The standard «Hacer pedido» form: product, quantity, delivery, address, notes."""
+    return _shipped_spec("default_order_v1.json")
+
+
+def load_unstored_spec() -> FormSpec:
+    """What a Flow row with no stored spec was published with: frozen, never edit its JSON."""
+    return _shipped_spec("unstored_order_v1.json")
 
 
 def draft_from_spec(spec: dict[str, Any]) -> dict[str, Any]:

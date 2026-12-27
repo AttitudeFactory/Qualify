@@ -25,6 +25,7 @@ from qualify_api.whatsapp.flow_builder import (
     compile_spec,
     live_screens,
     load_default_spec,
+    load_unstored_spec,
     spec_hash,
 )
 from qualify_api.whatsapp.flow_endpoint import (
@@ -38,7 +39,7 @@ from qualify_api.whatsapp.flow_keys import FlowKeyStatus
 from qualify_api.whatsapp.flow_token import SECRET_ENV, sign_flow_token
 from qualify_api.whatsapp.flows import FlowRecord, LiveEndpoint
 from qualify_api.whatsapp.handler import read_flow_reply
-from qualify_api.whatsapp.orders import flow_order_text
+from qualify_api.whatsapp.orders import flow_order_from_response, flow_order_text
 
 from .test_whatsapp_order_flow import (
     CONNECTION,
@@ -201,14 +202,16 @@ def test_the_default_form_from_opening_to_a_readable_order() -> None:
     phone.next(**_one("p-arepa", 2))
     summary = "2 × Arepa — $ 12.000 COP\nTotal de los productos: $ 12.000 COP"
     assert phone.texts() == [summary]
-    phone.next(entrega="envio", notas="sin queso")
+    phone.next(entrega="envio", direccion="Calle 5", notas="sin queso")
     assert phone.params is not None
     assert (phone.params["product_id"], phone.params["unit_price"]) == ("p-arepa", "6000.00")
     assert set(phone.params) == {
         *("flow_token", "producto", "product_id", "cantidad", "unit_price", "currency"),
-        *("entrega", "notas"),
+        *("entrega", "direccion", "notas"),
     }
-    assert _order(phone, SPEC) == "Pedido: 2 × Arepa · Envío a domicilio · Notas: sin queso"
+    assert _order(phone, SPEC) == (
+        "Pedido: 2 × Arepa · Envío a domicilio · Dirección de envío: Calle 5 · Notas: sin queso"
+    )
 
 
 def test_two_products_with_a_gap_between_the_rows() -> None:
@@ -347,6 +350,16 @@ def _delivery(*screens: list[dict[str, Any]]) -> FormSpec:
 def _address(spec: FormSpec) -> Any:
     components = [c for s in compile_live_spec(spec)["screens"] for c in s["layout"]["children"]]
     return next(c["required"] for c in components if c.get("name") == "direccion")
+
+
+def test_the_default_live_form_asks_the_address_only_for_delivery() -> None:
+    phone = Phone(load_default_spec(), AREPA)
+    phone.next(**_one("p-arepa", 1))
+    phone.next(entrega="envio", direccion="  ")
+    assert phone.params is None
+    assert phone.error == "Para el envío a domicilio, escribe tu dirección en «Datos de tu pedido»."
+    phone.next(entrega="retiro")
+    assert phone.params is not None
 
 
 HOW = _f("delivery", "¿Cómo?")
@@ -632,7 +645,27 @@ def test_without_the_flag_nothing_live_is_made(monkeypatch: pytest.MonkeyPatch) 
 
 def test_the_fixed_form_did_not_change() -> None:
     """Its hash names every Flow already at Meta."""
-    assert spec_hash(load_default_spec()) == HASH_BEFORE_LIVE
+    assert spec_hash(load_unstored_spec()) == HASH_BEFORE_LIVE
+
+
+def test_a_flow_with_no_stored_spec_is_read_as_before_the_address_question() -> None:
+    sent = {"producto": "Arepa", "cantidad": "2", "entrega": "envio", "notas": ""}
+    order = flow_order_from_response(sent)
+    assert order is not None and (order.spec_hash, order.fields) == (HASH_BEFORE_LIVE, ())
+    assert flow_order_text(order) == "Pedido: 2 × Arepa · Envío a domicilio"
+
+
+def test_a_published_fixed_form_changes_only_when_published_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World()
+    old = world.run(load_unstored_spec(), publish=True).flow
+    assert world.repo.rows == {old.id: old}
+    assert _cli(world, monkeypatch, 1, "--publish") == 0  # the operator, standard form
+    (new,) = [f for f in world.repo.rows.values() if f.id != old.id]
+    assert (new.spec, new.status) == (SPEC.to_dict(), "PUBLISHED")
+    assert world.repo.rows[old.id].replaced_by_flow_id == new.id
+    assert world.repo.rows[old.id].spec == old.spec
 
 
 HASH_BEFORE_LIVE = "9e08431071d2e14556006094e4802cfafcaa7fcf627347fa7c4f055bb157b2ec"

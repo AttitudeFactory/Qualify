@@ -52,13 +52,16 @@ Qué hace, en orden:
 1. Resuelve la conexión de WhatsApp del tenant y su número (si hay más de uno, `--phone` es
    obligatorio). Sin número → sale con error, no crea nada.
 2. Genera el Flow JSON desde la **especificación del formulario** (§2): por defecto la del
-   formulario estándar «Hacer pedido» (producto, cantidad, entrega, notas), versionada en
-   `qualify_api/whatsapp/flow_forms/default_order_v1.json`. El JSON sale de un compilador puro
+   formulario estándar «Hacer pedido» (producto, cantidad, entrega, dirección, notas), versionada en
+   `qualify_api/whatsapp/flow_forms/default_order_v1.json` (un Flow sin especificación guardada se
+   sigue leyendo con `unstored_order_v1.json`, el formulario anterior sin dirección). El JSON sale de un compilador puro
    (`flow_builder.compile(spec) -> flow_json`), con `pipeline_version` propio.
 3. **Idempotencia:** calcula `spec_hash = sha256(json canónico de la spec + pipeline_version)`.
    Si ya existe un Flow del número en `DRAFT`/`PUBLISHED`/`THROTTLED` con el mismo `spec_hash`,
    no crea otro: si está en `DRAFT` y se pidió `--publish`, lo publica; si no, informa y sale 0.
-   Volver a correr el comando no crea Flows duplicados en Meta.
+   Volver a correr el comando no crea Flows duplicados en Meta. Cuando cambia el formulario
+   estándar, el siguiente `wa-flow-create --publish` publica un Flow nuevo y pausa el formulario en
+   vivo del número hasta que se vuelva a correr con `--live --publish`.
 4. Crea el Flow en Meta (`DRAFT`), sube el JSON y guarda `validation_errors`. Con errores: sale
    con código ≠ 0 y los imprime; no publica.
 5. Con `--publish`: publica. Meta exige negocio verificado y calidad del número; el error de Meta

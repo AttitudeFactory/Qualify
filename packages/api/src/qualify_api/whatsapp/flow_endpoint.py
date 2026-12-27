@@ -101,7 +101,7 @@ from qualify_api.whatsapp.flow_builder import (
     TITLE_QUANTITY,
     FormScreen,
     live_screens,
-    load_default_spec,
+    load_unstored_spec,
     parse_spec,
 )
 from qualify_api.whatsapp.flow_token import FlowTokenClaims, verify_flow_token
@@ -302,7 +302,7 @@ def load_offer(claims: FlowTokenClaims, phone_row_id: UUID) -> Offer:
         if row is None:
             raise FlowTokenRejected
         products = products_on_sale(session, row.brand_id)
-    spec = load_default_spec() if row.spec is None else parse_spec(row.spec)
+    spec = load_unstored_spec() if row.spec is None else parse_spec(row.spec)
     keys = frozenset(f.key for screen in spec.screens for f in screen.fields)
     return Offer(products, keys, live_screens(spec))
 

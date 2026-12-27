@@ -87,8 +87,9 @@ After a confirmed handoff the handler also clears the engine's working order (`o
 appending to — or silently re-confirming — the one already handed over.
 
 **A Flow order (m-25362555).** The «Hacer pedido» WhatsApp Flow completes with an `nfm_reply`
-whose `response_json` carries `{producto, cantidad, entrega, notas}`; `flow_order_from_response`
-reads it and `record_flow_order` stores it in the same `_order` slot (`source = "flow"`, one
+whose `response_json` carries `{producto, cantidad, entrega, direccion, notas}`;
+`flow_order_from_response` reads it and `record_flow_order` stores it in the same
+`_order` slot (`source = "flow"`, one
 unlinked line with the customer's own words as the name, no price: `total` "0"; the
 customer's note is the record's `note`, the delivery choice `collected["entrega"]` with the
 values the menu engine uses, so the order card words it as for a menu order). Same
@@ -97,9 +98,9 @@ methods the handler also asks how to pay (m-25389303).
 
 The response is read with the `FormSpec` of the Flow that was answered (m-25379646); every
 other field lands in `collected[key]` as `{"key", "label", "value"}`, and the record keeps
-`spec_version` / `spec_hash`. A Flow with no stored spec is read leniently with the default
-one (only product and quantity can fail it); with a stored spec, a missing required field or
-a value of the wrong type makes the response unreadable.
+`spec_version` / `spec_hash`. A Flow with no stored spec is read leniently with
+`load_unstored_spec` (only product and quantity can fail it); with a stored spec, a missing required
+field or a value of the wrong type makes the response unreadable.
 
 **A live Flow order is linked (m-25379654).** The live form also answers `product_id`,
 `unit_price` and `currency`, all untrusted: the handler looks the id up among the products of
@@ -134,7 +135,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from typing import Any, Final
@@ -146,6 +147,7 @@ from qualify_api.whatsapp.flow_builder import (
     FormField,
     FormSpec,
     load_default_spec,
+    load_unstored_spec,
     spec_hash,
 )
 from qualify_api.whatsapp.menus.engine import format_money
@@ -781,7 +783,7 @@ def flow_order_from_response(
     Flow stores none, see the module docs). `None` when it has no product or no whole,
     positive quantity, or breaks a stored spec. Keys the spec does not name are ignored."""
     strict = spec is not None
-    spec = spec or load_default_spec()
+    spec = spec or load_unstored_spec()
     values: dict[str, str] = {}
     fields: list[FlowField] = []
     notes_label = "Notas"
@@ -828,6 +830,16 @@ def flow_order_from_response(
         currency=first.currency,
         more=tuple(more),
     )
+
+
+def with_sent_address(order: FlowOrder, data: Mapping[str, Any]) -> FlowOrder:
+    """For the chat text of a reply whose Flow is unknown: it may be the current standard
+    form, and the unstored spec it was read with would drop the address."""
+    item = next(f for s in load_default_spec().screens for f in s.fields if f.kind == "address")
+    value = _field_value(item, data.get(item.key))
+    if value is None:
+        return order
+    return replace(order, fields=(*order.fields, FlowField(item.key, item.label, value)))
 
 
 def flow_order_text(order: FlowOrder) -> str:
