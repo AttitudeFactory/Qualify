@@ -4,8 +4,15 @@ from __future__ import annotations
 
 import reflex as rx
 
+from .clip_refs_vm import focus_script
+from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
 from .final_review_state import FinalReviewState as S
-from .final_review_vm import PANEL_NOTICE_ID, PANEL_RETRY_ID
+from .final_review_vm import (
+    PANEL_DISCARD_ID,
+    PANEL_NOTICE_ID,
+    PANEL_RETRY_ID,
+    PANEL_SUCCESS_ID,
+)
 from .r2_media import BACKEND_BASE
 from .ui import (
     button_link,
@@ -15,6 +22,18 @@ from .ui import (
     tone_badge,
 )
 from .ui import tokens as T
+
+
+def _next_button(label: rx.Var) -> rx.Component:
+    return rx.button(
+        label,
+        variant="soft",
+        on_click=S.next_review,
+        disabled=S.busy,
+        size="3",
+        width="100%",
+        min_height="44px",
+    )
 
 
 def final_review_panel() -> rx.Component:
@@ -31,18 +50,24 @@ def final_review_panel() -> rx.Component:
             id="q-final-review-close",
         ),
         rx.cond(S.error != "", callout(S.error, "error")),
-        rx.cond(S.success != "", callout(S.success, "ok")),
+        rx.cond(
+            S.success != "",
+            rx.box(callout(S.success, "ok"), id=PANEL_SUCCESS_ID, tab_index=-1, width="100%"),
+        ),
         rx.cond(
             S.loading,
             skeleton_card(5),
             rx.vstack(
                 rx.heading(p.title, size="5", as_="h2"),
-                rx.match(
-                    p.tone,
-                    ("ok", tone_badge(p.badge, "ok")),
-                    ("error", tone_badge(p.badge, "error")),
-                    ("warn", tone_badge(p.badge, "warn")),
-                    tone_badge(p.badge, "neutral"),
+                rx.cond(
+                    p.badge != "",
+                    rx.match(
+                        p.tone,
+                        ("ok", tone_badge(p.badge, "ok")),
+                        ("error", tone_badge(p.badge, "error")),
+                        ("warn", tone_badge(p.badge, "warn")),
+                        tone_badge(p.badge, "neutral"),
+                    ),
                 ),
                 # one announced region: the notice and which part did not come out
                 rx.box(
@@ -91,7 +116,7 @@ def final_review_panel() -> rx.Component:
             rx.button(
                 p.confirm_label,
                 on_click=S.confirm,
-                loading=S.busy,
+                loading=S.busy & ~S.discarding,
                 disabled=S.busy,
                 size="3",
                 width="100%",
@@ -104,7 +129,8 @@ def final_review_panel() -> rx.Component:
                 "Intentar de nuevo",
                 id=PANEL_RETRY_ID,
                 on_click=S.retry,
-                loading=S.busy,
+                loading=S.busy & ~S.discarding,
+                disabled=S.busy,
                 size="3",
                 width="100%",
                 min_height="44px",
@@ -121,6 +147,33 @@ def final_review_panel() -> rx.Component:
                 width="100%",
                 min_height="44px",
             ),
+        ),
+        rx.cond(p.always_next, _next_button(p.next_label)),
+        rx.cond(
+            p.can_discard,
+            rx.button(
+                rx.icon("circle-x", size=15),
+                "Descartar",
+                id=PANEL_DISCARD_ID,
+                variant="ghost",
+                on_click=S.ask_discard,
+                loading=S.discarding,
+                disabled=S.busy,
+                size="3",
+                width="100%",
+                min_height=T.TAP,
+                margin="0",
+                margin_top="8px",  # 16 px with the column's own 8
+                **T.tone_scheme("error"),
+            ),
+        ),
+        # inside the drawer: Escape and outside clicks then reach the dialog alone
+        discard_dialog(
+            open_=S.discard_id != "",
+            description="«" + S.discard_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            on_confirm=S.confirm_discard(S.discard_id),
+            on_open_change=S.set_discard_open,
+            on_close_auto_focus=rx.call_script(focus_script(PANEL_DISCARD_ID)).prevent_default,
         ),
         rx.cond(
             (p.state == "final_ready") | (p.state == "final"),
@@ -139,17 +192,7 @@ def final_review_panel() -> rx.Component:
                 width="100%",
             ),
         ),
-        rx.cond(
-            S.success != "",
-            rx.button(
-                p.next_label,
-                variant="soft",
-                on_click=S.next_review,
-                size="3",
-                width="100%",
-                min_height="44px",
-            ),
-        ),
+        rx.cond((S.success != "") & ~p.always_next, _next_button(p.next_label)),
         spacing="2",
         width="100%",
     )

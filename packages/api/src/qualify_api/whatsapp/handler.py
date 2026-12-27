@@ -199,7 +199,8 @@ time and counts for `WINDOW` from it; giving a paused chat back to the menu drop
 **The order form step (m-25362556).** A menu's `flow` node makes the engine emit `SendFlow`;
 it becomes ONE `automation` outbox row, an interactive `flow` message naming the number's
 sendable Flow (`flow_loader`, production `flows.load_order_flow_for_phone`, read lazily,
-only when a step sends the form) with a `flow_token` signed for this tenant, that Flow and
+only when a step sends the form or our own form-or-list question) with a `flow_token` signed
+for this tenant, that Flow and
 this thread — exactly what the completion branch above verifies. With no sendable Flow
 (deprecated or blocked since the menu was published) or no signing secret, the customer is
 told `FLOW_UNAVAILABLE_MESSAGE` and the chat goes to a person (`CTX_HANDOFF`, reason

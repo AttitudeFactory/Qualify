@@ -62,6 +62,7 @@ from .creative_vm import (
     SourceVM,
     ToneRowVM,
 )
+from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
 from .download_buttons import piece_download_button
 from .gallery_state import GalleryState
 from .media_carousel import media_carousel
@@ -1232,61 +1233,25 @@ def _pending_card(post) -> rx.Component:
 DISCARD_OWN_TEXT = "deja de aparecer en Aprobados. Lo que ya salió sigue en tu Instagram."
 
 
-#: m-25406906: discarding an approved piece whose video final failed.
-DISCARD_FAILED_FINAL_TEXT = (
-    "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
-    "usarlo gratis en vez de descartarla. Descartarla no te devuelve segundos."
-)
-
-
 #: m-25019224: the heading of an own upload's text on its page.
 OWN_MEDIA_TEXT_TITLE = "Texto que salió"
 
 
 def _gallery_reject_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Descartar esta publicación?"),
-            rx.alert_dialog.description(
-                rx.cond(
-                    GalleryState.reject_post_failed_final,
-                    "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
-                    rx.cond(
-                        GalleryState.reject_post_own,
-                        # m-25019224: an own upload — nothing is deleted from Instagram
-                        "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
-                        "«" + GalleryState.reject_post_title + "» se descarta y no se genera "
-                        "nada nuevo. No se podrá aprobar ni publicar.",
-                    ),
-                ),
-                size="2",
+    return discard_dialog(
+        open_=GalleryState.reject_post_id != "",
+        description=rx.cond(
+            GalleryState.reject_post_failed_final,
+            "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            rx.cond(
+                GalleryState.reject_post_own,
+                # m-25019224: an own upload — nothing is deleted from Instagram
+                "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
+                "«" + GalleryState.reject_post_title + "» se descarta y no se genera "
+                "nada nuevo. No se podrá aprobar ni publicar.",
             ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=15),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="2",
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("circle-x", size=15),
-                        "Sí, descartar",
-                        size="2",
-                        on_click=GalleryState.confirm_reject_post,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-            ),
-            max_width="28rem",
         ),
-        open=GalleryState.reject_post_id != "",
+        on_confirm=GalleryState.confirm_reject_post,
         on_open_change=GalleryState.set_reject_post_open,
     )
 
