@@ -852,7 +852,8 @@ def test_the_final_polls_light_read_is_the_screens_own_state(monkeypatch) -> Non
         UUID(int=21): ("approved", ({"draft": {"status": "draft"}},)),
     }
     service = SimpleNamespace(
-        video_drafts_state=lambda *, tenant_id, draft_id: answers.get(draft_id)
+        video_drafts_state=lambda *, tenant_id, draft_id: answers.get(draft_id),
+        closed_final=lambda **_kw: None,
     )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
 

@@ -113,6 +113,7 @@ from qualify_creative.enums import (
     ImageRoute,
     VoiceProfileStatus,
 )
+from qualify_creative.queue_errors import CANCELLED_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -135,6 +136,7 @@ from .business_time import business_zone, in_zone
 from .connections_provider import acting_user_id
 from .creative_vm import (
     VIDEO_DRAFT,
+    VIDEO_EXPIRED,
     VIDEO_FAILED,
     VIDEO_FINAL_SCHEDULED,
     CopyVariantVM,
@@ -1526,6 +1528,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
     vm = dataclasses.replace(
         vm,
         video_draft=clip_final_video(tenant_id, detail.id, video_params, approved=approved)
+        or closed_final_video(tenant_id, detail.id, video_params, approved=approved)
         or _with_expiry(
             tenant_id,
             video_draft_vm(
@@ -2086,16 +2089,67 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
         return None
     status, params = state
     approved = status == "approved"
-    return clip_final_video(tenant_id, draft_id, list(params), approved=approved) or _with_expiry(
-        tenant_id,
-        video_draft_vm(
-            *_video_draft_facts(list(params), approved=approved),
-            still_rendering=draft_rendering(list(params)),
+    return (
+        clip_final_video(tenant_id, draft_id, list(params), approved=approved)
+        or closed_final_video(tenant_id, draft_id, list(params), approved=approved)
+        or _with_expiry(
+            tenant_id,
+            video_draft_vm(
+                *_video_draft_facts(list(params), approved=approved),
+                still_rendering=draft_rendering(list(params)),
+                approved=approved,
+            ),
+            list(params),
             approved=approved,
-        ),
-        list(params),
-        approved=approved,
+        )
     )
+
+
+def closed_final_video(
+    tenant_id: UUID,
+    draft_id: UUID,
+    params: Sequence[Mapping[str, object] | None],
+    *,
+    approved: bool,
+) -> VideoDraftVM | None:
+    """m-25406905: an approved video whose failed final no retry can make: no «Intentar de
+    nuevo», the server's words and «Crear otra publicación». None for every other state,
+    without asking the server unless the screen would offer the retry."""
+    if not approved:
+        return None
+    video = video_draft_vm(
+        *_video_draft_facts(list(params), approved=True),
+        still_rendering=draft_rendering(list(params)),
+        approved=True,
+    )
+    if not (video.state == VIDEO_FAILED and video.can_retry):
+        return None
+    words = production_content_service().closed_final(tenant_id=tenant_id, draft_id=draft_id)
+    if words is None:
+        return None
+    return dataclasses.replace(
+        video, note=words, tone="warn", can_retry=False, clip_final=True, final_expired=True
+    )
+
+
+def dead_final_video(
+    params: Sequence[Mapping[str, object] | None], *, approved: bool
+) -> VideoDraftVM | None:
+    """m-25406905: an approved video in doubt, cancelled or expired, in the words its own
+    page shows, for the panel that reads another state. «Crear otra publicación» for the
+    cancelled and the expired (`final_expired`). None for every other state."""
+    if not approved:
+        return None
+    video = video_draft_vm(
+        *_video_draft_facts(list(params), approved=True),
+        still_rendering=draft_rendering(list(params)),
+        approved=True,
+    )
+    if video.state == VIDEO_EXPIRED:
+        return dataclasses.replace(video, clip_final=True, final_expired=True)
+    if video.state != VIDEO_FAILED or video.can_retry:
+        return None
+    return dataclasses.replace(video, clip_final=True, final_expired=video.note == CANCELLED_TEXT)
 
 
 def clip_final_video(

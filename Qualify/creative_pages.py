@@ -1816,6 +1816,21 @@ def _retention_notice() -> rx.Component:
     )
 
 
+def _cancelled_final_next() -> rx.Component:
+    """m-25406905: an approved video whose queued final was cancelled: the queue's words are
+    the notice (`_video_draft_notice` is hidden), and the way on goes under them, as in the
+    final review panel. `final_expired` is only set on an approved piece's video."""
+    draft = CreativeState.draft
+    return rx.cond(
+        draft.queue.cancelled
+        & ~draft.queue.kept_previous
+        & draft.video_draft.final_expired
+        & ~draft.video_draft.can_retry
+        & ~CreativeState.show_approved_next,
+        create_another_button(),
+    )
+
+
 def _video_draft_notice() -> rx.Component:
     """m-24820142: a Seedance 2.5 piece's video is a 480p draft until its approval makes
     the 1080p final — the badge says which, the note what happens, and a failed final
@@ -4043,6 +4058,7 @@ def _single_piece_detail() -> rx.Component:
             rx.fragment(),
             queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
         ),
+        _cancelled_final_next(),
         _video_draft_notice(),
         rx.cond(
             CreativeState.draft.other_version_pending != "",

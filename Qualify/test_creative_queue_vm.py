@@ -88,6 +88,9 @@ def test_cancelled_final_is_not_retryable_even_without_queue_visibility() -> Non
     vm = video_draft_vm("failed", None, CANCELLED_TEXT, approved=True)
     assert not vm.can_retry
     assert vm.badge == "Cancelado"
+    assert vm.final_expired  # the page's «Crear otra publicación» (m-25406905)
+    preview = video_draft_vm("failed", None, CANCELLED_TEXT, approved=False)
+    assert not preview.final_expired
 
 
 def test_the_button_says_what_cancelling_does() -> None:
@@ -194,3 +197,12 @@ def test_a_kept_version_says_only_what_was_given_back() -> None:
 def test_the_line_under_cancelar_el_cambio(video: bool, was_approved: bool, line: str) -> None:
     change = queue_vm(can_cancel=True, cancels_change=True, video=video, was_approved=was_approved)
     assert (change.button, change.button_line) == ("Cancelar el cambio", line)
+
+
+def test_the_page_offers_another_publication_under_a_cancelled_finals_words() -> None:
+    """m-25406905: a cancelled final hides the video notice, so the button is its own."""
+    from Qualify.creative_pages import _cancelled_final_next
+
+    shown = str(_cancelled_final_next())
+    for part in ("go_create_another", "final_expired", "cancelled"):
+        assert part in shown

@@ -432,6 +432,13 @@ class CreationsLedger(Protocol):
         charged, each already given, or the whole charge refunded)."""
         ...
 
+    def final_given_back(
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int | None
+    ) -> frozenset[UUID]:
+        """The videos of this charge whose failed final already gave its share back; of
+        any of the piece's charges when `revision` is None."""
+        ...
+
 
 def _charge_gave_back(charge: tuple[str, int, int] | None) -> GivenBack | None:
     """`given_back` of one draft: the (status, weight, previews) of its latest charge."""
@@ -939,6 +946,17 @@ class PostgresCreationsLedger:
                 asset_ids=asset_ids,
                 now=self._clock(),
             )
+
+    def final_given_back(
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int | None
+    ) -> frozenset[UUID]:
+        query = select(CreationCharge.final_refunded_assets).where(
+            CreationCharge.draft_id == draft_id
+        )
+        if revision is not None:
+            query = query.where(CreationCharge.revision == revision)
+        with tenant_session(tenant_id) as session:
+            return frozenset(a for given in session.scalars(query) for a in given or ())
 
 
 def refund_final_in_session(
@@ -1524,6 +1542,16 @@ class InMemoryCreationsLedger:
         row.final_refunded_assets = given
         row.final_reason = reason
         return True
+
+    def final_given_back(
+        self, *, tenant_id: UUID, draft_id: UUID, revision: int | None
+    ) -> frozenset[UUID]:
+        return frozenset(
+            asset
+            for (draft, at), row in self.rows.items()
+            if draft == draft_id and revision in (None, at)
+            for asset in row.final_refunded_assets
+        )
 
 
 __all__ = [
