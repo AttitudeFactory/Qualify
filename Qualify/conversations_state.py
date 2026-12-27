@@ -541,17 +541,17 @@ class ConversationsState(rx.State):
 
     @rx.var
     def compose_hint(self) -> str:
-        """What sits under the box: in how many messages a long text goes out, else the
-        validation message once the person typed something (an empty box needs no
-        scolding: «Enviar» is off). A message with buttons is never split."""
-        if self.compose_error and (self.draft_text.strip() or self.quick_replies):
+        """What stops the reply, over the box: shown once the person typed something or
+        set quick replies (an empty box needs no scolding: «Enviar» is off)."""
+        if self.draft_text.strip() or self.quick_replies:
             return self.compose_error
-        if self.buttons_will_send:
-            return ""
-        parts = reply_parts_hint(self.draft_text)
-        if parts:
-            return parts
-        return self.compose_error if self.draft_text.strip() else ""
+        return ""
+
+    @rx.var
+    def parts_hint(self) -> str:
+        """Under the box: in how many messages a long text goes out. A message with
+        buttons is never split."""
+        return "" if self.buttons_will_send else reply_parts_hint(self.draft_text)
 
     # -- quick replies and buttons (m-24789472, phase 3) ---------------------------------
 

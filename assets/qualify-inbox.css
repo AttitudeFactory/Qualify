@@ -889,6 +889,11 @@ textarea.q-reply-field::placeholder,
     min-height: 8rem;
     max-height: none;
   }
+  /* m-25418727: the error over the text takes its height from the messages, so «Enviar»
+     stays where it was (two lines of small text and the box's gap). */
+  .q-wa-chats--open .q-chat-talk:has(.q-reply-error) > .q-chat-scroll.q-wa-scroll--messages {
+    min-height: 5.5rem;
+  }
   .q-reply-tools {
     flex-wrap: nowrap;
     overflow-x: auto;

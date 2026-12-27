@@ -14,6 +14,7 @@ import pytest
 
 from .conftest import expect
 from .test_reply_box import DESKTOP, _instagram, _open, _whatsapp
+from .test_touch_field_font import _open_buttons
 
 pytestmark = pytest.mark.e2e
 
@@ -120,3 +121,102 @@ def test_send_stays_in_view_as_the_text_grows(chats_page, channel: str) -> None:
     ):
         failures.append(f"{channel} on a desk: «Enviar» is out of the window {boxes}")
     assert not failures, "\n".join(failures)
+
+
+# m-25418727: why the reply cannot go is said over the text, where nothing covers it
+_PHONES = ((360, 740), (390, 844))
+
+#: Scrolls the page until «Enviar» sits just above whatever covers the foot, no further.
+_SEND_AT_THE_FOOT = """
+() => {
+  const panel = document.querySelector('main.q-panel');
+  const send = document.querySelector('.q-chat-thread .q-reply-send');
+  const foot = [...document.querySelectorAll('.q-bottom-bar, .q-assist')]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.height > 0)
+    .map((r) => r.top);
+  const bottom = Math.min(panel.getBoundingClientRect().bottom, innerHeight, ...foot);
+  panel.scrollTop += send.getBoundingClientRect().bottom - bottom + 4;
+}
+"""
+
+#: The share of the error that is on top at its own place (not clipped, not under the
+#: chat's pinned line or the bottom bar), whether «Enviar» is whole, and where it is in
+#: the page.
+_ERROR_IN_VIEW = """
+() => {
+  const error = document.querySelector('.q-chat-thread .q-reply-box [role=status]');
+  const send = document.querySelector('.q-chat-thread .q-reply-send');
+  const shown = (node, inset) => {
+    const r = node.getBoundingClientRect();
+    let hit = 0;
+    for (let i = 0; i < 12; i++) for (let j = 0; j < 4; j++) {
+      const x = r.left + inset + i * (r.width - 2 * inset) / 11;
+      const y = r.top + inset + j * (r.height - 2 * inset) / 3;
+      const at = document.elementFromPoint(x, y);
+      if (at && node.contains(at)) hit++;
+    }
+    return hit / 48;
+  };
+  return {
+    error: shown(error, 2),
+    send: shown(send, 8),
+    at: send.getBoundingClientRect().top + document.querySelector('main.q-panel').scrollTop,
+  };
+}
+"""
+
+
+def _check_error(page) -> float:  # noqa: ANN001
+    """The error and «Enviar» whole, without scrolling past «Enviar»; where «Enviar» is."""
+    error = page.locator(".q-chat-thread .q-reply-box [role=status]")
+    expect(error).to_be_visible()
+    page.wait_for_timeout(600)
+    page.evaluate(_SEND_AT_THE_FOOT)
+    page.wait_for_timeout(300)
+    seen = page.evaluate(_ERROR_IN_VIEW)
+    assert seen["error"] == 1 and seen["send"] == 1, (page.viewport_size, seen)
+    return seen["at"]
+
+
+@pytest.mark.parametrize("channel", ["whatsapp", "instagram"])
+def test_the_reply_error_is_not_covered(chats_page, channel: str) -> None:  # noqa: ANN001
+    page = chats_page
+    ids = page._qualify_e2e_chats
+    box = page.locator(".q-chat-thread .q-reply-box")
+    field = box.locator(".q-reply-row textarea")
+    for width, height in _PHONES:
+        page.set_viewport_size({"width": width, "height": height})
+        make = _whatsapp if channel == "whatsapp" else _instagram
+        _open(page, make(ids, f"{channel}_closed"))
+        _open(page, make(ids, f"{channel}_open"))
+        field.fill("")
+        if channel == "whatsapp":
+            box.get_by_role("button", name="Botones").click()
+            box.get_by_role("textbox", name="Botón 1").fill("Pedir")
+            _check_error(page)  # no text yet
+            box.get_by_role("textbox", name="Botón 2").fill("Pedir")  # repeated
+        else:
+            if not _open_buttons(page):
+                pytest.skip("quick replies are off: QUALIFY_QUICK_REPLIES=on for this case")
+            box.get_by_role("textbox", name="Nuevo botón").fill("Quiero pedir")
+            box.get_by_role("button", name="Agregar").click()
+        for lines in (1, 3, 6):
+            # Instagram: blank lines are still no text, so the error stays
+            text = "Hola" if channel == "whatsapp" else " "
+            field.fill("\n".join([text] * lines))
+            at_with_error = _check_error(page)
+            if channel == "whatsapp":
+                box.get_by_role("textbox", name="Botón 2").fill("Ver menú")
+            else:
+                field.fill("\n".join(["Hola"] * lines))
+            expect(box.locator(".q-reply-error")).to_have_count(0)
+            page.wait_for_timeout(600)
+            without = page.evaluate(
+                "() => document.querySelector('.q-chat-thread .q-reply-send')"
+                ".getBoundingClientRect().top"
+                " + document.querySelector('main.q-panel').scrollTop"
+            )
+            assert abs(at_with_error - without) <= 4, (lines, at_with_error, without)
+            if channel == "whatsapp":
+                box.get_by_role("textbox", name="Botón 2").fill("Pedir")
