@@ -1358,6 +1358,7 @@ def _expired_composer() -> rx.Component:
             rx.icon("message-square-text", size=T.ICON_SM),
             SEND_APPROVED_LABEL,
             on_click=S.open_templates,
+            disabled=S.account_blocked_notice != "",
             size="3",
             min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
@@ -1522,6 +1523,7 @@ def _templates_body() -> rx.Component:
 
 def _templates_footer() -> rx.Component:
     return rx.vstack(
+        _account_blocked(),
         rx.cond(S.tpl_error != "", callout(S.tpl_error, "error")),
         rx.cond(S.tpl_hint != "", rx.text(S.tpl_hint, size="1", color=T.TEXT_MUTED)),
         rx.cond(
