@@ -797,7 +797,7 @@ async def test_a_line_gone_stays_by_name_and_its_total_is_never_called_the_total
         {"cantidad_2": "dos"},
         {"producto_2": ""},
         {"producto_2": None},
-        {"producto_6": "Otro", "cantidad_6": "1"},
+        {"producto_4": "Otro", "cantidad_4": "1"},  # out of sequence
     ],
 )
 async def test_a_broken_line_leaves_the_whole_answer_for_a_person(broken: dict[str, Any]) -> None:

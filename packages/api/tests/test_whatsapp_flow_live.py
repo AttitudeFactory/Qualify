@@ -15,9 +15,10 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from qualify_api.whatsapp import flows_cli
+from qualify_api.whatsapp import flow_endpoint, flows_cli
 from qualify_api.whatsapp.client import WhatsAppApiError
 from qualify_api.whatsapp.flow_builder import (
+    MAX_ORDER_LINES,
     FlowSpecError,
     FormSpec,
     build_spec,
@@ -32,6 +33,7 @@ from qualify_api.whatsapp.flow_endpoint import (
     ORDER_CHANGED,
     Offer,
     OfferedProduct,
+    UnknownFlowAction,
     answer,
     static_answer,
 )
@@ -80,11 +82,13 @@ class Phone:
 
     REF = re.compile(r"\$\{(?:screen\.(\w+)\.)?(form|data)\.(\w+)\}")
 
-    def __init__(self, spec: FormSpec, *products: OfferedProduct) -> None:
+    def __init__(self, spec: FormSpec, *products: OfferedProduct, kept: bool = False) -> None:
+        #: Meta does not say whether the inputs stay when the same screen is answered.
+        self.kept = kept
         self.json = compile_live_spec(spec)
         self.screens = {s["id"]: s for s in self.json["screens"]}
         keys = frozenset(f.key for s in spec.screens for f in s.fields)
-        self.offer = Offer(products, keys, live_screens(spec))
+        self.offer = Offer(products, keys, live_screens(spec), one_at_a_time=True)
         self.token = sign_flow_token(tenant_id=TENANT, flow_id=FLOW, thread_id=uuid4())
         self.values: dict[str, dict[str, dict[str, Any]]] = {}
         self.current = ""
@@ -120,8 +124,10 @@ class Phone:
         self._show(reply["screen"], data)
 
     def _show(self, screen: str, data: dict[str, Any]) -> None:
+        keep = self.kept and screen == self.current
+        form = self.values[screen]["form"] if keep else {}
         self.current = screen
-        self.values[screen] = {"data": data, "form": {}}
+        self.values[screen] = {"data": data, "form": form}
 
     def _resolve(self, value: str) -> Any:
         match = self.REF.fullmatch(value)
@@ -143,18 +149,42 @@ class Phone:
         source = next(c for c in self.children if c.get("name") == name)["data-source"]
         return self._resolve(source) if isinstance(source, str) else source
 
-    def next(self, **typed: Any) -> None:
+    def next(self, *, stale: dict[str, str] | None = None, **typed: Any) -> None:
+        """`stale`: what a now hidden field still holds, if the phone sends it."""
+        self._tap(self.children[-1]["on-click-action"], typed, footer=True, stale=stale)
+
+    def add(self, **typed: Any) -> None:
+        """Taps the EmbeddedLink, within Meta's limits for it."""
+        links = [c for c in self.children if c["type"] == "EmbeddedLink"]
+        assert len(links) <= 2 and all(len(c["text"]) <= 25 for c in links)
+        assert len(self.children) <= 50
+        (link,) = links
+        self._tap(link["on-click-action"], typed, footer=False)
+
+    def _tap(
+        self,
+        action: dict[str, Any],
+        typed: dict[str, Any],
+        *,
+        footer: bool,
+        stale: dict[str, str] | None = None,
+    ) -> None:
         fields = {c["name"]: c for c in self.children if "name" in c}
         assert set(typed) <= set(fields)
+        kept = self.values[self.current]["form"] if self.kept else {}
+        form = {n: "" for n in fields} | kept | typed  # untouched: ""
         for name, component in fields.items():
             required = component["required"]
+            if "visible" in component:
+                assert component["visible"] == required  # hidden is never required
             if isinstance(required, str):  # the only expression the compiler writes
                 assert required == "`${form.entrega} == 'envio'`"
-                required = typed.get("entrega") == "envio"
-            assert not required or typed.get(name), name
-        self.values[self.current]["form"] = typed
-        action = self.children[-1]["on-click-action"]
-        self.values[self.current]["form"] = {n: "" for n in fields} | typed  # untouched: ""
+                required = form.get("entrega") == "envio"
+                if "visible" in component and not required:
+                    assert name not in typed, "a hidden field cannot be typed into"
+                    form[name] = (stale or {}).get(name, "")
+            assert not (footer and required) or form[name], name
+        self.values[self.current]["form"] = form
         payload = {k: self._resolve(v) for k, v in action["payload"].items()}
         if action["name"] == "navigate":
             following = action["next"]["name"]
@@ -187,16 +217,45 @@ def _order(phone: Phone, spec: FormSpec) -> str:
     return flow_order_text(reply.order)
 
 
-def _one(product: str, quantity: int, **more: str) -> dict[str, str]:
-    return {"producto_1": product, "cantidad_1": str(quantity)} | more
+def _one(product: str, quantity: int) -> dict[str, str]:
+    return {"producto": product, "cantidad": str(quantity)}
 
 
-def test_the_default_form_from_opening_to_a_readable_order() -> None:
-    phone = Phone(SPEC, AREPA, JUGO)
-    assert [o["title"] for o in phone.options("producto_1")] == ["Arepa — $ 6.000", "Jugo"]
-    assert phone.options("cantidad_1")[0]["id"] == "1"
-    assert [phone.options("cantidad_2")[i]["title"] for i in (0, 1, -1)] == ["Quitar", "1", "199"]
-    phone.next(**_one("p-arepa", 1))
+BOTH = "Elige un producto y su cantidad."
+EMPTY = "No hay productos en tu pedido."
+UNREADABLE = "No pudimos leer tu pedido. Agrega tus productos otra vez."
+CART_GONE = (
+    "Sacamos de tu pedido lo que ya no está disponible. "
+    "Mira cómo quedó en «Tu pedido» antes de continuar."
+)
+OR_GO = "Elige un producto y su cantidad, o toca «Continuar» si ya terminaste."
+HELP = (
+    "Elige un producto y su cantidad. Si quieres más, toca «Agregar otro» antes de elegir el "
+    "siguiente."
+)
+ADD_OR_GO = "Elige otro producto o toca «Continuar»."
+modes = pytest.mark.parametrize("kept", [True, False], ids=["kept", "cleared"])
+
+
+def _pedido(phone: Phone) -> str:
+    return phone.values["PRODUCTO"]["data"]["pedido"]
+
+
+def _carrito(phone: Phone) -> str:
+    return phone.values["PRODUCTO"]["data"]["carrito"]
+
+
+def _said(phone: Phone) -> str:
+    return phone.values["PRODUCTO"]["data"]["mensaje"]
+
+
+@modes
+def test_the_default_form_from_opening_to_a_readable_order(kept: bool) -> None:
+    phone = Phone(SPEC, AREPA, JUGO, kept=kept)
+    assert [o["title"] for o in phone.options("producto")] == ["Arepa — $ 6.000", "Jugo"]
+    assert [phone.options("cantidad")[i]["title"] for i in (0, 1, -1)] == ["Quitar", "1", "199"]
+    assert (_pedido(phone), _carrito(phone)) == (EMPTY, "")
+    phone.next(**_one("p-arepa", 1))  # straight on, without «Agregar otro»
     phone.back()  # nothing is asked again: the choices are edited and sent
     assert phone.current == "PRODUCTO"
     phone.next(**_one("p-arepa", 2))
@@ -214,9 +273,16 @@ def test_the_default_form_from_opening_to_a_readable_order() -> None:
     )
 
 
-def test_two_products_with_a_gap_between_the_rows() -> None:
-    phone = Phone(SPEC, AREPA, JUGO)
-    phone.next(**_one("p-arepa", 2, producto_4="p-jugo", cantidad_4="1"))
+@modes
+def test_added_one_by_one_and_continuing_never_doubles_the_last(kept: bool) -> None:
+    phone = Phone(SPEC, AREPA, JUGO, kept=kept)
+    phone.add(**_one("p-arepa", 2))
+    assert phone.current == "PRODUCTO" and phone.error is None
+    assert _pedido(phone) == "2 × Arepa — $ 12.000 COP\nTotal de los productos: $ 12.000 COP"
+    phone.add(**_one("p-jugo", 1))
+    phone.add(**_one("p-jugo", 1))  # a second tap
+    assert _carrito(phone) == "p-arepa|2|6000.00|COP;p-jugo|1||"
+    phone.next()  # kept: the last choice is still selected
     assert phone.texts() == [
         "2 × Arepa — $ 12.000 COP\n1 × Jugo — precio por confirmar\n"
         "Total de los productos con precio: $ 12.000 COP. "
@@ -230,54 +296,290 @@ def test_two_products_with_a_gap_between_the_rows() -> None:
     assert _order(phone, SPEC) == "Pedido: 2 × Arepa, 1 × Jugo · Paso a recogerlo"
 
 
-def test_five_products_and_two_currencies() -> None:
-    products = [OfferedProduct(f"p{n}", f"P{n}", Decimal("1000"), "COP", None) for n in range(4)]
-    products.append(OfferedProduct("p4", "P4", Decimal("5"), "USD", None))
-    phone = Phone(SPEC, *products)
-    rows = {f"producto_{n + 1}": f"p{n}" for n in range(5)}
-    phone.next(**rows, **{f"cantidad_{n + 1}": "1" for n in range(5)})
-    assert phone.texts()[0].endswith("Total de los productos: $ 4.000 COP + $ 5 USD")
-    phone.next(entrega="retiro")
-    assert phone.params is not None and phone.params["currency_5"] == "USD"
-    assert _order(phone, SPEC).startswith("Pedido: 1 × P0, 1 × P1, 1 × P2, 1 × P3, 1 × P4")
+@modes
+def test_a_quantity_is_changed_in_place_and_quitar_takes_the_product_out(kept: bool) -> None:
+    phone = Phone(SPEC, AREPA, JUGO, kept=kept)
+    phone.add(**_one("p-arepa", 1))
+    phone.add(**_one("p-jugo", 1))
+    phone.add(**_one("p-arepa", 3))  # it keeps its place
+    assert _carrito(phone) == "p-arepa|3|6000.00|COP;p-jugo|1||"
+    assert _said(phone) == f"Listo: 3 × Arepa en tu pedido. {ADD_OR_GO}"
+    phone.add(**_one("p-arepa", 0))
+    assert _carrito(phone) == "p-jugo|1||"
+    assert _said(phone) == f"Sacamos «Arepa» de tu pedido. {ADD_OR_GO}"
+    phone.add(**_one("p-arepa", 0))  # not there: nothing happens
+    absent = "Ese producto no está en tu pedido."
+    assert (_carrito(phone), phone.error) == ("p-jugo|1||", None)
+    assert _said(phone) == f"{absent} {ADD_OR_GO}"
+    phone.add(**_one("p-jugo", 0))
+    assert (_pedido(phone), _carrito(phone), phone.error) == (EMPTY, "", None)
+    assert _said(phone) == "Tu pedido quedó vacío. Elige un producto y su cantidad."
+    phone.add(**_one("p-jugo", 0))
+    assert _said(phone) == f"{absent} Elige un producto y su cantidad."
+    phone.next(**_one("p-jugo", 0))  # nothing left to remove
+    assert (phone.current, phone.error, _carrito(phone)) == ("PRODUCTO", BOTH, "")
 
 
-def test_quitar_drops_a_row_and_the_same_product_adds_up() -> None:
-    phone = Phone(SPEC, AREPA, JUGO)
-    phone.next(
-        **_one("p-arepa", 1, producto_2="p-jugo", cantidad_2="0"),
-        producto_3="p-arepa",
-        cantidad_3="2",
+@modes
+def test_continuing_after_removing_the_last_product_says_the_order_is_empty(kept: bool) -> None:
+    phone = Phone(SPEC, AREPA, kept=kept)
+    assert _said(phone) == HELP
+    phone.add(**_one("p-arepa", 1))
+    phone.next(**_one("p-arepa", 0))
+    assert (phone.current, _carrito(phone)) == ("PRODUCTO", "")
+    assert phone.error == "Tu pedido quedó vacío. Elige un producto y su cantidad para continuar."
+
+
+@modes
+def test_quitar_on_a_product_gone_never_loops(kept: bool) -> None:
+    phone = Phone(SPEC, AREPA, JUGO, kept=kept)
+    phone.add(**_one("p-arepa", 1))
+    phone.offer = replace(phone.offer, products=(AREPA,))
+    phone.add(**_one("p-jugo", 1))
+    assert phone.error == (
+        "Ese producto ya no está disponible. Elige otro, o «Quitar» en la cantidad y toca "
+        "«Continuar»."
     )
-    assert phone.texts() == ["3 × Arepa — $ 18.000 COP\nTotal de los productos: $ 18.000 COP"]
+    phone.next(**_one("p-jugo", 0))
+    assert phone.current != "PRODUCTO" and phone.error is None
+    assert phone.texts()[0].startswith("1 × Arepa")
+
+
+def test_a_line_gone_and_a_refused_pick_are_both_said() -> None:
+    phone = Phone(SPEC, AREPA, JUGO)
+    phone.add(**_one("p-jugo", 1))
+    phone.offer = replace(phone.offer, products=(AREPA,))
+    phone.add(producto="p-arepa")
+    assert phone.error == (
+        f"{CART_GONE} Elige cuántos quieres de «Arepa», o «Quitar» si no lo quieres."
+    )
+    assert _carrito(phone) == ""
+
+
+@modes
+def test_back_and_another_product_without_adding_loses_the_continued_pick(kept: bool) -> None:
+    """The accepted limitation: the summary shows the real order."""
+    flan = OfferedProduct("p-flan", "Flan", Decimal("2000"), "COP", stock=None)
+    phone = Phone(SPEC, AREPA, JUGO, flan, kept=kept)
+    phone.add(**_one("p-arepa", 1))
+    phone.next(**_one("p-jugo", 1))
+    phone.back()
+    phone.next(**_one("p-flan", 1))
+    assert "Jugo" not in phone.texts()[0]
+    assert phone.texts()[0].startswith("1 × Arepa — $ 6.000 COP\n1 × Flan")
+
+
+@modes
+def test_back_brings_back_what_continuar_had_removed(kept: bool) -> None:
+    phone = Phone(SPEC, AREPA, JUGO, kept=kept)
+    phone.add(**_one("p-arepa", 1))
+    phone.add(**_one("p-jugo", 1))
+    phone.next(**_one("p-arepa", 0))
+    assert "Arepa" not in phone.texts()[0]
+    phone.back()
+    phone.next(**_one("p-jugo", 2))
+    assert phone.texts()[0].startswith("1 × Arepa — $ 6.000 COP\n2 × Jugo")
+
+
+def test_a_full_order_of_very_long_names_fits_the_text_body() -> None:
+    price = Decimal("9999999999.99")
+    products = [OfferedProduct(str(uuid4()), "N" * 300, price, "C" * 10, None) for _ in range(15)]
+    phone = Phone(SPEC, *products)
+    for product in products:
+        phone.add(**_one(product.id, 199))
+    assert phone.error is None and len(_pedido(phone).splitlines()) == 16
+    assert len(_pedido(phone)) < 4096
+
+
+@modes
+def test_fifteen_products_reach_the_order_and_the_sixteenth_has_a_way_out(kept: bool) -> None:
+    products = [OfferedProduct(f"p{n}", f"P{n}", Decimal("1000"), "COP", None) for n in range(14)]
+    products += [OfferedProduct(f"p{n}", f"P{n}", Decimal("5"), "USD", None) for n in (14, 15)]
+    phone = Phone(SPEC, *products, kept=kept)
+    for n in range(15):
+        phone.add(**_one(f"p{n}", 1))
+    full = "en tu pedido. Ya tienes 15 productos distintos, el máximo. Toca «Continuar»."
+    assert _said(phone) == f"Listo: 1 × P14 {full}"
+    phone.add(**_one("p0", 2))  # a changed quantity says it too
+    assert _said(phone) == f"Listo: 2 × P0 {full}"
+    phone.add(**_one("p0", 1))
+    before = _carrito(phone)
+    phone.add(**_one("p15", 1))
+    assert phone.error == (
+        "Tu pedido ya tiene 15 productos distintos, el máximo. Para seguir sin «P15», elige "
+        "«Quitar» en la cantidad y toca «Continuar»."
+    )
+    assert _carrito(phone) == before
+    phone.next(cantidad="0", **({"producto": "p15"} if kept else {}))
+    assert phone.texts()[0].endswith("Total de los productos: $ 14.000 COP + $ 5 USD")
+    phone.next(entrega="retiro")
+    assert phone.params is not None and phone.params["currency_15"] == "USD"
+    assert _order(phone, SPEC) == (
+        "Pedido: " + ", ".join(f"1 × P{n}" for n in range(15)) + " · Paso a recogerlo"
+    )
+
+
+@pytest.mark.parametrize(
+    ("typed", "message"),
+    [
+        ({}, BOTH),
+        ({"cantidad": "0"}, BOTH),
+        ({"producto": "p-jugo"}, "Elige cuántos quieres de «Jugo», o «Quitar» si no lo quieres."),
+        (
+            {"producto": "p-jugo", "cantidad": "x"},
+            "Elige cuántos quieres de «Jugo», o «Quitar» si no lo quieres.",
+        ),
+        ({"cantidad": "2"}, "Elige el producto, o «Quitar» en la cantidad si no quieres otro."),
+        (
+            _one("p-arepa", 4),
+            "De «Arepa» solo quedan 3. Elige ese producto y una cantidad de 3 o menos.",
+        ),
+        (
+            _one("p-jugo", 200),
+            "De «Jugo» puedes pedir hasta 199. Elige ese producto y una cantidad de 199 o menos.",
+        ),
+    ],
+)
+@pytest.mark.parametrize("tap", ["add", "next"])
+def test_what_is_wrong_is_said_and_the_order_stays(
+    typed: dict[str, str], message: str, tap: str
+) -> None:
+    phone = Phone(SPEC, AREPA, JUGO)
+    getattr(phone, tap)(**typed)
+    assert (phone.current, phone.error, _carrito(phone)) == ("PRODUCTO", message, "")
+
+
+def test_adding_nothing_to_an_order_says_to_choose() -> None:
+    phone = Phone(SPEC, AREPA)
+    phone.add(**_one("p-arepa", 1))
+    phone.add()
+    assert (phone.error, _carrito(phone)) == (OR_GO, "p-arepa|1|6000.00|COP")
+
+
+@modes
+def test_short_stock_of_an_older_line_is_fixed_by_choosing_it_again(kept: bool) -> None:
+    flan = OfferedProduct("p-flan", "Flan", Decimal("2000"), "COP", stock=5)
+    phone = Phone(SPEC, AREPA, flan, kept=kept)
+    phone.add(**_one("p-arepa", 3))
+    phone.add(**_one("p-flan", 5))
+    phone.offer = replace(phone.offer, products=(replace(AREPA, stock=1), replace(flan, stock=2)))
+    phone.next(producto="", cantidad="")
+    assert phone.current == "PRODUCTO"
+    assert phone.error == "De «Arepa» solo queda 1. Elige ese producto y cantidad 1."
+    phone.add(**_one("p-arepa", 1))  # the other one is still short: the fix is not lost
+    assert phone.error == "De «Flan» solo quedan 2. Elige ese producto y una cantidad de 2 o menos."
+    phone.add(**_one("p-flan", 2))
+    assert (phone.error, _carrito(phone)) == (None, "p-arepa|1|6000.00|COP;p-flan|2|2000|COP")
+
+
+@modes
+def test_a_product_gone_leaves_the_order_before_going_on(kept: bool) -> None:
+    phone = Phone(SPEC, AREPA, JUGO, kept=kept)
+    phone.add(**_one("p-arepa", 1))
+    phone.add(**_one("p-jugo", 1))
+    phone.offer = replace(phone.offer, products=(AREPA,))
+    phone.next(**_one("p-arepa", 2))  # applied too
+    assert (phone.current, phone.error) == ("PRODUCTO", CART_GONE)
+    assert _carrito(phone) == "p-arepa|2|6000.00|COP"
+    assert [o["id"] for o in phone.options("producto")] == ["p-arepa"]
+    phone.add(**_one("p-jugo", 1))  # the one chosen is gone, the order is not touched
+    assert phone.error and phone.error.startswith("Ese producto ya no está disponible.")
+    assert _carrito(phone) == "p-arepa|2|6000.00|COP"
+
+
+@pytest.mark.parametrize(
+    "carrito",
+    [
+        None,
+        7,
+        "p-arepa|1|6000.00",
+        "p-arepa|0||",
+        "p-arepa|x||",
+        "p-arepa|1||;p-arepa|1||",
+        ";".join(f"p{n}|1||" for n in range(16)),
+        "p-arepa|1||" + " " * 2000,
+    ],
+)
+def test_a_cart_that_is_not_ours_starts_an_empty_order(carrito: Any) -> None:
+    phone = Phone(SPEC, AREPA)
+    phone.values["PRODUCTO"]["data"]["carrito"] = carrito
+    phone.add(**_one("p-arepa", 1))
+    assert (phone.error, _carrito(phone), _pedido(phone)) == (UNREADABLE, "", EMPTY)
+
+
+def test_prices_and_names_are_the_offers_and_reload_keeps_the_order() -> None:
+    phone = Phone(SPEC, AREPA)
+    phone.add(**_one("p-arepa", 1))
+    phone.offer = replace(phone.offer, products=(replace(AREPA, price=Decimal("7000.00")),))
+    phone.values["PRODUCTO"]["data"]["carrito"] = "p-arepa|1|1.00|USD"
+    phone.add(producto="recargar")
+    assert (phone.error, _carrito(phone)) == (None, "p-arepa|1|7000.00|COP")
+    assert _pedido(phone).startswith("1 × Arepa — $ 7.000 COP")
+
+
+def test_an_unknown_action_is_refused() -> None:
+    phone = Phone(SPEC, AREPA)
+    with pytest.raises(UnknownFlowAction):
+        phone._ask("data_exchange", screen="PRODUCTO", data={"accion": "borrar"})
+
+
+def test_the_longest_order_fits_the_cart_limit() -> None:
+    line = f"{uuid4()}|200|9999999999.99|{'C' * 10}"
+    assert len(";".join([line] * MAX_ORDER_LINES)) <= flow_endpoint._MAX_CART_CHARS
+
+
+# --- forms made with 0.2.0: all the rows at once ----------------------------------------------
+
+
+def _rows(
+    rows: dict[str, str], *products: OfferedProduct
+) -> tuple[str, str | None, dict[str, Any]]:
+    offer = Offer(products or (AREPA, JUGO), frozenset(), live_screens(SPEC))
+    token = sign_flow_token(tenant_id=TENANT, flow_id=FLOW, thread_id=uuid4())
+    reply = answer(
+        {"action": "data_exchange", "screen": "PRODUCTO", "flow_token": token, "data": rows}, offer
+    )
+    data = dict(reply["data"])
+    return reply["screen"], data.pop("error_message", None), data
+
+
+def _old(product: str, quantity: int, **more: str) -> dict[str, str]:
+    return {"producto_1": product, "cantidad_1": str(quantity)} | more
+
+
+def test_0_2_0_rows_skip_gaps_drop_quitar_and_add_up_the_same_product() -> None:
+    screen, error, data = _rows(
+        _old("p-arepa", 1, producto_2="p-jugo", cantidad_2="0", producto_4="p-arepa")
+        | {"cantidad_4": "2"}
+    )
+    assert (screen, error) == (live_screens(SPEC)[0].id, None)
+    assert data["pedido"] == "3 × Arepa — $ 18.000 COP\nTotal de los productos: $ 18.000 COP"
 
 
 @pytest.mark.parametrize(
     ("rows", "message"),
     [
         (
-            _one("p-arepa", 2, producto_2="p-arepa", cantidad_2="2"),
+            _old("p-arepa", 2, producto_2="p-arepa", cantidad_2="2"),
             "De «Arepa» solo quedan 3. Elige 3 o menos en total.",
         ),
         (
-            _one("p-arepa", 1, producto_2="p-jugo"),
+            _old("p-arepa", 1, producto_2="p-jugo"),
             "Elige en «Cantidad 2» cuántos quieres de «Jugo», o «Quitar» si ya no lo quieres.",
         ),
         ({"producto_1": "p-jugo", "cantidad_1": "x"}, "Elige cuántos quieres de «Jugo»."),
         (
-            _one("p-arepa", 1, cantidad_3="2"),
+            _old("p-arepa", 1, cantidad_3="2"),
             "Falta elegir «Producto 3». Si no lo quieres, elige «Quitar» en «Cantidad 3».",
         ),
         (
-            _one("p-jugo", 150, producto_2="p-jugo", cantidad_2="100"),
+            _old("p-jugo", 150, producto_2="p-jugo", cantidad_2="100"),
             "De «Jugo» puedes pedir hasta 200. Elige 200 o menos en total.",
         ),
     ],
 )
-def test_a_row_that_is_wrong_keeps_the_choices(rows: dict[str, str], message: str) -> None:
-    phone = Phone(SPEC, AREPA, JUGO)
-    phone.next(**rows)
-    assert (phone.current, phone.error) == ("PRODUCTO", message)
+def test_0_2_0_a_row_that_is_wrong_keeps_the_choices(rows: dict[str, str], message: str) -> None:
+    assert _rows(rows) == ("PRODUCTO", message, {})
 
 
 @pytest.mark.parametrize(
@@ -291,15 +593,12 @@ def test_a_row_that_is_wrong_keeps_the_choices(rows: dict[str, str], message: st
         ),
     ],
 )
-def test_a_product_gone_brings_the_fresh_list(row: int, message: str) -> None:
-    phone = Phone(SPEC, AREPA, JUGO)
-    phone.offer = replace(phone.offer, products=(AREPA,))
-    rows = _one("p-arepa", 1) | {f"producto_{row}": "p-jugo", f"cantidad_{row}": "1"}
-    phone.next(**rows)
-    assert phone.current == "PRODUCTO" and [o["id"] for o in phone.options("producto_1")] == [
-        "p-arepa"
-    ]
-    assert phone.error == message
+def test_0_2_0_a_product_gone_brings_the_fresh_list(row: int, message: str) -> None:
+    rows = _old("p-arepa", 1) | {f"producto_{row}": "p-jugo", f"cantidad_{row}": "1"}
+    screen, error, data = _rows(rows, AREPA)
+    assert (screen, error) == ("PRODUCTO", message)
+    assert set(data) == {"mensaje", "productos"}  # nothing the older form does not declare
+    assert [o["id"] for o in data["productos"]] == ["p-arepa"]
 
 
 @pytest.mark.parametrize("products", [(replace(AREPA, stock=1),), ()], ids=["short", "gone"])
@@ -364,14 +663,103 @@ def test_the_default_live_form_asks_the_address_only_for_delivery() -> None:
 
 HOW = _f("delivery", "¿Cómo?")
 OPTIONAL = _f("address", "Dirección", required=False)
+REQUIRED = _f("address", "Dirección")
+STALE = pytest.mark.parametrize("stale", [{"direccion": "Calle 5"}, None], ids=["sent", "unsent"])
+
+
+@STALE
+@pytest.mark.parametrize("address", [OPTIONAL, REQUIRED], ids=["optional", "required"])
+def test_a_pickup_has_no_address_even_after_typing_one(
+    address: dict[str, Any], stale: dict[str, str] | None
+) -> None:
+    spec = _delivery([HOW, address])
+    phone = Phone(spec, AREPA)
+    phone.next(**_one("p-arepa", 1))
+    phone.next(entrega="envio", direccion="  ")  # delivery still needs one
+    assert phone.params is None and phone.error is not None
+    phone.next(entrega="retiro", stale=stale)
+    assert phone.params is not None and "direccion" not in phone.params
+    assert _order(phone, spec) == "Pedido: 1 × Arepa · Paso a recogerlo"
+
+
+@pytest.mark.parametrize("typed", ["", "Calle 5"], ids=["empty", "typed"])
+def test_an_address_on_another_screen_is_not_needed_or_sent_for_pickup(typed: str) -> None:
+    spec = _delivery([HOW], [REQUIRED])
+    phone = Phone(spec, AREPA)
+    phone.next(**_one("p-arepa", 1))
+    phone.next(entrega="retiro")
+    phone.next(direccion=typed)
+    assert phone.params is not None and "direccion" not in phone.params
+    assert _order(phone, spec) == "Pedido: 1 × Arepa · Paso a recogerlo"
+
+
+def test_delivery_without_the_address_of_another_screen_is_refused() -> None:
+    spec = _delivery([HOW], [REQUIRED])
+    phone = Phone(spec, AREPA)
+    phone.add(**_one("p-arepa", 1))
+    phone.next()
+    phone.next(entrega="envio")
+    phone.next()
+    assert phone.params is None
+    assert phone.error == "Para el envío a domicilio, escribe tu dirección en «Entrega»."
+    phone.next(direccion="Calle 5")
+    assert phone.params is not None and phone.params["direccion"] == "Calle 5"
+
+
+@pytest.mark.parametrize(
+    ("answered", "readable"),
+    [
+        ({"entrega": "retiro", "product_id": "x"}, True),
+        ({"entrega": "retiro"}, False),  # the fixed form: as before
+        ({"entrega": "envio", "product_id": "x"}, False),
+        ({"product_id": "x"}, False),
+    ],
+)
+def test_only_a_live_pickup_may_lack_a_required_address(
+    answered: dict[str, str], readable: bool
+) -> None:
+    spec = _delivery([HOW | {"required": False}, REQUIRED])
+    order = flow_order_from_response({"producto": "Arepa", "cantidad": "1"} | answered, spec)
+    assert (order is not None) is readable
+
+
+@pytest.mark.parametrize(("choice", "sent"), [("retiro", False), ("envio", True)])
+def test_a_0_1_0_form_sends_no_address_for_pickup(choice: str, sent: bool) -> None:
+    offer = Offer(
+        (AREPA,), frozenset({"entrega", "direccion"}), live_screens(_delivery([HOW, OPTIONAL]))
+    )
+    reply = answer(
+        {
+            "action": "data_exchange",
+            "screen": "PASO_A",
+            "flow_token": "t",
+            "data": {
+                "producto": "p-arepa",
+                "cantidad": "1",
+                "entrega": choice,
+                "direccion": "Calle 5",
+            },
+        },
+        offer,
+    )
+    assert ("direccion" in reply["data"]["extension_message_response"]["params"]) is sent
 
 
 def test_an_optional_address_is_required_for_delivery_on_the_same_screen_only() -> None:
     together = _delivery([HOW, OPTIONAL])
     assert _address(together) == "`${form.entrega} == 'envio'`"
-    assert _address(_delivery([HOW, _f("address", "Dirección")])) is True
-    assert _address(_delivery([HOW], [OPTIONAL])) is False
+    required = _delivery([HOW | {"required": False}, _f("address", "Dirección")])
+    assert _address(required) == "`${form.entrega} == 'envio'`"
+    components = compile_live_spec(required)["screens"][-1]["layout"]["children"]
+    assert next(c["required"] for c in components if c.get("name") == "entrega") is True
+    for address in (OPTIONAL, REQUIRED):
+        apart = compile_live_spec(_delivery([HOW | {"required": False}], [address]))["screens"]
+        parts = {c.get("name"): c for s in apart for c in s["layout"]["children"]}
+        assert parts["entrega"]["required"] is True
+        assert parts["direccion"]["required"] is False and "visible" not in parts["direccion"]
+        assert parts["direccion"]["helper-text"] == "Solo para envío a domicilio."
     assert _address(_delivery([OPTIONAL])) is False
+    assert _address(_delivery([REQUIRED])) is True  # no delivery: as written
     fixed = compile_spec(together)["screens"][-1]["layout"]["children"]
     assert [c["required"] for c in fixed if c.get("name") == "direccion"] == [False]
 
@@ -409,11 +797,14 @@ def test_the_rest_of_the_contract(spec: FormSpec) -> None:
     assert set(screens[1]["data"]) == {"pedido", "carrito"}
     assert all("data" not in s for s in screens[2:])
     assert screens[0]["title"] == "Elige tus productos"  # as the errors say
-    rows = [c for c in screens[0]["layout"]["children"] if c["type"] == "Dropdown"]
-    assert [r["name"] for r in rows] == [
-        f"{name}_{n}" for n in range(1, 6) for name in ("producto", "cantidad")
+    first = screens[0]["layout"]["children"]
+    assert [(c["name"], c["required"]) for c in first if c["type"] == "Dropdown"] == [
+        ("producto", False),
+        ("cantidad", False),
     ]
-    assert [r["required"] for r in rows] == [True, True] + [False] * 8
+    (link,) = [c for c in first if c["type"] == "EmbeddedLink"]
+    assert link["text"] == "Agregar otro"
+    assert set(screens[0]["data"]) == {"mensaje", "productos", "pedido", "carrito"}
     *_, heading, summary, footer = screens[-1]["layout"]["children"]
     assert (heading["type"], heading["text"]) == ("TextSubheading", "Revisa tu pedido")
     assert summary["text"].endswith(".pedido}")
