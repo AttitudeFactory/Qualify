@@ -391,3 +391,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | revisor | review-agent | m-25418610 review, two passes | success | model=opus; design=none; escalated=no; no blockers, stale guide text and a weak test fixed |
 | 2026-12-27 | ux-designer | qualify-ux | m-25418610 pre-PR review, unreached links seen in isolation | success | model=opus; design=none; escalated=no; no defect of the change, 4 older issues |
 | 2026-12-27 | programador | skills | m-25419973 the Seedance estimate counts the minimum tokens BytePlus bills when a task has video input, tests, docs | success | model=sonnet; design=none; escalated=no; no paid call |
+| 2026-12-27 | programador | qualify-reflex, qualify-copy-es, qualify-dev-env | m-25367033 + m-25388360 «Recortar partes» of an approved Clip saved as a new video, `final_gone` for finals nothing can bring, tests, contract | success | model=sonnet; design=none; escalated=no; db tests on a temp base |

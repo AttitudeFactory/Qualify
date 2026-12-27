@@ -6,9 +6,11 @@ trimmed. The original is compared row by row and byte by byte."""
 from __future__ import annotations
 
 import io
+import json
+import os
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,7 +21,7 @@ from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate
 from qualify_shared.objects.memory import MemoryObjectStore
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.creative import clip_ai_part_actions as act
@@ -809,6 +811,116 @@ def test_what_is_known_beforehand_is_said_by_the_read(
     world.sql("UPDATE content_drafts SET media_purged_at = NULL WHERE id = :d", d=world.part)
     world.sql("UPDATE content_drafts SET status = 'generated' WHERE id = :d", d=world.clip)
     assert world.view() == edit.ApprovedEditView(False)
+
+
+def _failed_job(world: _Approved, **job: Any) -> None:
+    """The part's last final job, as the worker left it (only its role writes it)."""
+    fields = {"status": "failed", "final_attempt": 0, "finished_at": datetime.now(UTC), **job}
+    sets = ", ".join(f"{name} = :{name}" for name in fields)
+    owner = create_engine(os.environ["QUALIFY_MIGRATION_DSN"])
+    with owner.begin() as conn:
+        conn.execute(
+            text(f"UPDATE creative_jobs SET {sets} WHERE draft_id = :d AND kind = 'final'"),
+            {"d": world.part, **fields},
+        )
+    owner.dispose()
+
+
+def _part_block(world: _Approved, **changes: Any) -> None:
+    """The approved part's final as `changes` says, not kept any more; the Clip waits."""
+    world.sql(
+        "UPDATE image_assets SET params = jsonb_set(params, '{draft}', "
+        "((params->'draft') - 'raw_final' - 'part_final_key') || CAST(:c AS jsonb)) "
+        "WHERE draft_id = :d AND params ? 'draft'",
+        c=json.dumps(changes),
+        d=world.part,
+    )
+    world.sql(
+        "UPDATE image_assets SET params = jsonb_set(params, '{draft,status}', "
+        "'\"clip_final_pending\"') WHERE draft_id = :d AND params ? 'draft'",
+        d=world.clip,
+    )
+
+
+_OLD = 1_000_000_000  # a `rendering` this old was left by a dead process
+_FINALS = {
+    "in doubt": ({"status": "failed", "failure_reason": "submission_uncertain"}, {}, "final_gone"),
+    "cancelled": ({"status": "failed", "failure_reason": "cancelled"}, {}, "final_gone"),
+    "no attempts left": (
+        {"status": "failed"},
+        {"vendor_task_id": "t", "last_error": "failed", "final_attempt": 2},
+        "final_gone",
+    ),
+    "no time left": (
+        {"status": "failed", "final_deadline": "2020-01-01T00:00:00+00:00"},
+        {},
+        "final_gone",
+    ),
+    "paid, unclosed past its link": (
+        {"status": "rendering", "rendering_at": _OLD},
+        {"vendor_task_id": "t", "last_error": "finish_failed", "hours": 25},
+        "final_gone",
+    ),
+    "paid, unclosed still recoverable": (
+        {"status": "rendering", "rendering_at": _OLD},
+        {"vendor_task_id": "t", "last_error": "finish_failed", "hours": 23},
+        "part_final_pending",
+    ),
+    "failed with a retry left": (
+        {"status": "failed"},
+        {"vendor_task_id": "t", "last_error": "failed"},
+        "part_final_failed",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_FINALS))
+def test_a_final_nothing_can_bring_is_not_told_to_be_retried_or_awaited(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    case: str,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    world = _Approved(monkeypatch, footage)
+    block, job, code = _FINALS[case]
+    job = dict(job)
+    if hours := job.pop("hours", 0):
+        job["finished_at"] = datetime.now(UTC) - timedelta(hours=hours)
+    jobs = "SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND kind = 'final'"
+    assert _count(world.tenant, jobs, d=world.part) == 1
+    _failed_job(world, **job)
+    _part_block(world, **block)
+    before, count, files = world.original(), world.pieces(), len(world.objects.objects)
+
+    view = world.view()
+    assert (view.can_edit, view.code) == (False, code), view
+    if code == "final_gone":
+        assert view.owner_message == edit.FINAL_GONE_TEXT
+    with pytest.raises(cap.ClipAiPartsRefused) as raised:
+        world.trim()
+    assert raised.value.code == code
+    assert (world.original(), world.pieces(), len(world.objects.objects)) == (before, count, files)
+
+
+def test_the_screen_reads_the_parts_of_an_approved_clip_only_when_asked_to(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    from Qualify.creative_provider import clip_ai_parts_read
+
+    world = _Approved(monkeypatch, footage)
+    before = world.original()
+    (plain,) = clip_ai_parts_read(world.tenant, world.clip)
+    (asked,) = clip_ai_parts_read(world.tenant, world.clip, approved=True)
+    assert (plain.state, plain.made_s) == ("ready", 0.0)
+    assert asked.state == "to_review" and asked.made_s > 1 and asked.places == plain.places
+    assert clip_ai_parts_read(uuid4(), world.clip, approved=True) == ()  # another business
+    assert world.original() == before
 
 
 # -- two connections at once -------------------------------------------------------------------
