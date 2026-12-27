@@ -2204,6 +2204,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 :is(.rt-SelectContent, .rt-BaseMenuContent).rt-variant-solid:not(.rt-high-contrast) :is(.rt-SelectItem, .rt-BaseMenuItem:not(.q-orbit-pill))[data-highlighted] {
   background-color: var(--q-fill);
 }
+/* «Aquí estás» keeps its colour until its item is highlighted: then it takes the white. */
+.q-here-mark { color: var(--accent-11); }
+.rt-BaseMenuItem[data-highlighted] .q-here-mark { color: inherit; }
 /* A high-contrast solid button wears the same fill (the skin below), so Radix's gray-1
    label and its lightening hover filter go. */
 .radix-themes .rt-BaseButton.rt-variant-solid.rt-high-contrast {

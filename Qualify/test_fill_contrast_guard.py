@@ -6,6 +6,7 @@ Radix's own colours are written here (@radix-ui/themes 3.3.0 `tokens/colors/`, s
 
 from __future__ import annotations
 
+import ast
 import re
 from pathlib import Path
 
@@ -217,6 +218,7 @@ _LABEL_DARK = ", ".join(
             ("--accent-indicator: var(--q-fill)",),
         ),
         (_HIGHLIGHT, ("background-color: var(--q-fill)",)),
+        (".rt-BaseMenuItem[data-highlighted] .q-here-mark", ("color: inherit",)),
         (
             ".radix-themes .rt-BaseButton.rt-variant-solid.rt-high-contrast",
             ("color: var(--accent-contrast)", "filter: none"),
@@ -228,3 +230,43 @@ def test_the_fill_rules_keep_their_selectors(selector: str, declarations: tuple[
     assert bodies, f"qualify.css lost the rule {selector}"
     for declaration in declarations:
         assert any(f"{declaration};" in body for body in bodies), f"{selector}: {declaration}"
+
+
+_ITEMS = {"item", "sub_trigger", "radio_item", "checkbox_item"}
+_PR_1135 = ("chat_", "responder", "conversations", "inbox")
+
+
+def _call_name(func: ast.expr) -> str:
+    parts: list[str] = []
+    while isinstance(func, ast.Attribute):
+        parts.append(func.attr)
+        func = func.value
+    if isinstance(func, ast.Name):
+        parts.append(func.id)
+    return ".".join(reversed(parts))
+
+
+def _is_item(name: str) -> bool:
+    *owner, last = name.split(".")
+    if last == "menu_item":
+        return True
+    return last in _ITEMS and bool(owner) and owner[-1] in {"menu", "context_menu", "select"}
+
+
+def test_no_menu_or_select_item_fixes_a_text_colour() -> None:
+    """A fixed colour beats the white of the highlighted option: colour the item with
+    `color_scheme`, or with a class that gives way under `[data-highlighted]`."""
+    fixed = []
+    for path in sorted(Path(__file__).parent.rglob("*.py")):
+        if path.name.startswith(("test_", *_PR_1135)):
+            continue
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if not (isinstance(node, ast.Call) and _is_item(_call_name(node.func))):
+                continue
+            for inner in ast.walk(node):
+                if (isinstance(inner, ast.keyword) and inner.arg == "color") or (
+                    isinstance(inner, ast.Dict)
+                    and any(isinstance(k, ast.Constant) and k.value == "color" for k in inner.keys)
+                ):
+                    fixed.append(f"{path.name}:{node.lineno}")
+    assert not fixed, fixed
