@@ -718,6 +718,13 @@ textarea.q-reply-field::placeholder,
     min-height: calc(100vh - var(--q-chat-pane-top));
     min-height: calc(100dvh - var(--q-chat-pane-top));
   }
+  /* m-25418730: the open «Qualify te sugiere» column can wrap the page header's subtitle
+     (18px more), so the pane starts lower. Same 1440px cut as §11.12-d (the list hides). */
+  @media (max-width: 1439px) {
+    .q-ground:has(.q-assist[data-open="true"]) .q-wa-chats--open .q-chat-thread {
+      --q-chat-pane-top: 14.875rem;
+    }
+  }
   .q-wa-chats--open .q-chat-thread > .rx-Stack {
     flex: 1 1 auto;
   }
