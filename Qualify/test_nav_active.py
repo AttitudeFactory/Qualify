@@ -261,8 +261,20 @@ def test_ficha_origin_comes_from_the_same_client_location() -> None:
 
 
 def test_active_is_never_the_capsule_alone() -> None:
-    """Accent colour + weight 600 + `aria-current="page"` (not only the glass capsule)."""
+    """Weight 600 + `aria-current="page"` (not only the glass capsule), in gray 12."""
     rendered = str(layout._nav_item("Inicio", "house", "/", True).render())
     assert '"page"' in rendered
     assert '"600"' in rendered
-    assert "accent-11" in rendered
+    assert "gray-12" in rendered
+
+
+def test_active_entry_never_returns_to_accent_text() -> None:
+    """m-25418607: accent 11 on the glass capsule measured down to 1.1:1."""
+    rendered = str(layout._nav_item("Inicio", "house", "/", True).render())
+    assert "accent-11" not in rendered
+
+
+def test_the_menu_island_has_no_depth_layer() -> None:
+    """m-25418607: on the tall menu island that layer is a cone of light over the modules."""
+    css = (Path(__file__).parent.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
+    assert ".q-rail-island::before { content: none; }" in css
