@@ -687,21 +687,20 @@ ACCOUNT_DISCONNECTED_LABEL = (
 def switched_chat_toast(
     chat: str, *, typed: bool, reason: str = "", unconfirmed: bool = False
 ) -> str:
-    """A send that failed with another chat already on screen (m-25407368): the draft was
-    discarded with the switch. `typed` is False for «Pedido listo», which has no text of
-    the owner's; `reason` is why writing it again would not help."""
+    """A send that failed with another chat already on screen (m-25407368): a typed text
+    stays saved in its own chat (m-25419953). `typed` is False for «Pedido listo», which
+    has no text of the owner's; `reason` is why sending it again would not help."""
     subject = "tu mensaje" if typed else "el aviso de pedido listo"
     to = f" a {chat}" if chat else ""
     there = "ese chat" if chat else "el chat"
     if unconfirmed:
-        again = "escribirlo" if typed else "enviarlo"
-        return f"No pudimos confirmar {subject}{to}. Revisa {there} antes de {again} de nuevo."
+        return f"No pudimos confirmar {subject}{to}. Revisa {there} antes de enviarlo de nuevo."
     start = f"{subject[0].upper()}{subject[1:]}{to} no se envió"
     if reason:
         return f"{start}: {reason}"
     back = "Vuelve a ese chat" if chat else "Vuelve al chat"
     if typed:
-        return f"{start} y el texto no se guardó. {back} y escríbelo de nuevo."
+        return f"{start}. El texto sigue en {there}: puedes enviarlo desde ahí."
     return f"{start}. {back} y envíalo de nuevo."
 
 

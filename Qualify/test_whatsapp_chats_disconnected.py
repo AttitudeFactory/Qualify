@@ -97,7 +97,7 @@ async def test_a_chat_switched_mid_send_still_sends_to_the_chat_it_was_written_i
     assert state.banner == "" and not state.sending
 
 
-_LOST = " no se envió y el texto no se guardó. "
+_KEPT = " no se envió. El texto sigue en "
 
 
 @pytest.mark.parametrize(
@@ -117,17 +117,17 @@ _LOST = " no se envió y el texto no se guardó. "
         (
             "Ana",
             PermissionError("x"),
-            "No pudimos confirmar tu mensaje a Ana. Revisa ese chat antes de escribirlo de nuevo.",
+            "No pudimos confirmar tu mensaje a Ana. Revisa ese chat antes de enviarlo de nuevo.",
         ),
         (
             "",
             RuntimeError("x"),
-            "No pudimos confirmar tu mensaje. Revisa el chat antes de escribirlo de nuevo.",
+            "No pudimos confirmar tu mensaje. Revisa el chat antes de enviarlo de nuevo.",
         ),
         (
             "Ana",
             ApprovalRequired("x"),
-            f"Tu mensaje a Ana{_LOST}Vuelve a ese chat y escríbelo de nuevo.",
+            f"Tu mensaje a Ana{_KEPT}ese chat: puedes enviarlo desde ahí.",
         ),
     ],
 )

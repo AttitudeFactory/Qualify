@@ -108,6 +108,7 @@ from qualify_api.tenancy.acting import acting_login, require_acting_member
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
+from .chat_drafts import SavedDraft, chat_key, with_draft, without_draft, without_sent
 from .conversations_provider import gateway
 from .conversations_vm import (
     BUTTON_LINK,
@@ -409,6 +410,8 @@ class ConversationsState(rx.State):
     #: m-25407367: the request key of the «Enviar» in the box, and what it was minted for.
     _send_key: str = ""
     _send_content: str = ""
+    #: m-25419953: the unsent text of every chat that is not on screen (`chat_drafts`).
+    _drafts: dict[str, SavedDraft] = {}
     _refreshing: bool = False
     _refresh_again: bool = False
     _typing_sent_at: float = 0.0
@@ -741,15 +744,46 @@ class ConversationsState(rx.State):
         self.template_saving = False
         self.template_form_buttons = []
 
-    def _reset_list(self) -> None:
+    def _reset_list(self, connection_id: str) -> None:
+        """The list of `connection_id` from scratch, with no chat open."""
+        self._change_chat(connection_id, "")
         self._reset_templates()
         self.rows = []
         self.list_loaded_for = ""
         self.list_loading_for = ""
         self.list_error = ""
         self.access = EMPTY_ACCESS
-        self.open_thread_id = ""
+
+    def _change_chat(self, connection_id: str, thread_id: str) -> None:
+        """The one place the open chat (or account) changes (m-25419953): what is in the
+        box is saved under the chat it was typed in BEFORE the ids move, and the new
+        chat gets its own back."""
+        old = chat_key(self.selected_connection_id, self.open_thread_id)
+        self._drafts = with_draft(
+            self._drafts,
+            old,
+            SavedDraft(
+                text=self.draft_text,
+                send_key=self._send_key,
+                send_content=self._send_content,
+                suggestion=self.suggestion if self.suggestion.draft_id else None,
+                unresolved=tuple(self.applied_unresolved),
+                blanks=tuple(self.applied_blanks),
+            ),
+        )
+        self.selected_connection_id = connection_id
+        self.open_thread_id = thread_id
         self._reset_conversation()
+        key = chat_key(connection_id, thread_id)
+        saved = self._drafts.get(key)
+        if saved is None:
+            return
+        self._drafts = without_draft(self._drafts, key)
+        self.draft_text = saved.text
+        self._send_key, self._send_content = saved.send_key, saved.send_content
+        self.suggestion = saved.suggestion or EMPTY_DRAFT
+        self.applied_unresolved = list(saved.unresolved)
+        self.applied_blanks = list(saved.blanks)
 
     def _reset_conversation(self) -> None:
         self._away = False
@@ -921,11 +955,9 @@ class ConversationsState(rx.State):
             elif tapped:  # not an account of this business: nothing opens
                 self._pending_open, self._replace_url = "", False
             if requested and requested != self.selected_connection_id:
-                self.selected_connection_id = requested
-                self._reset_list()
+                self._reset_list(requested)
             if self.selected_connection_id not in ids:
-                self.selected_connection_id = default_account(accounts)
-                self._reset_list()
+                self._reset_list(default_account(accounts))
             selected = self.selected_connection_id
         if selected:
             failed = await self._read_access(silent=False)
@@ -948,8 +980,7 @@ class ConversationsState(rx.State):
             return None  # arrived over the wire; refuse an id the list does not hold
         self._acted = True
         self._pending_connection = self._pending_open = ""
-        self.selected_connection_id = connection_id
-        self._reset_list()
+        self._reset_list(connection_id)
         self._sync_failure_key = ""
         return [
             rx.call_script(
@@ -1067,8 +1098,8 @@ class ConversationsState(rx.State):
                 # it); an account switch resets it first and filters never drop rows. Say
                 # so when something unsent would vanish with it; an empty box stays quiet.
                 had_draft = bool(self.draft_text.strip()) or self.attachment.object_key != ""
-                self.open_thread_id = ""
-                self._reset_conversation()
+                # The text stays saved: the chat may come back (m-25419953).
+                self._change_chat(connection_id, "")
                 if had_draft:
                     self._set_banner(_THREAD_GONE_DRAFT_LOST, "warn")
             return [r for r in rows if r.thread_id in fresh_ids]
@@ -1098,8 +1129,7 @@ class ConversationsState(rx.State):
             self._away = False
             return None
         was_open = self.open_thread_id != ""
-        self.open_thread_id = thread
-        self._reset_conversation()
+        self._change_chat(self.selected_connection_id, thread)
         if thread:
             return ConversationsState.load_conversation
         return _inbox_list_restore_scroll() if was_open else None
@@ -1133,8 +1163,7 @@ class ConversationsState(rx.State):
         self._acted = True
         self._replace_url = replace is True
         if connection_id != self.selected_connection_id:
-            self.selected_connection_id = connection_id
-            self._reset_list()
+            self._reset_list(connection_id)
             self._sync_failure_key = ""
             self._pending_open = thread_id
             return [ConversationsState.load_list]
@@ -1233,8 +1262,7 @@ class ConversationsState(rx.State):
         if same:
             self._away = False  # the hidden chat, tapped: its reply stays
         else:
-            self.open_thread_id = thread_id
-            self._reset_conversation()
+            self._change_chat(self.selected_connection_id, thread_id)
         return [
             rx.call_script(
                 writer(
@@ -1254,8 +1282,7 @@ class ConversationsState(rx.State):
         was_recording = self.recording
         self._acted = True
         self._pending_connection = self._pending_open = ""
-        self.open_thread_id = ""
-        self._reset_conversation()
+        self._change_chat(self.selected_connection_id, "")
         events: list[rx.event.EventSpec | rx.event.EventHandler] = [
             rx.call_script(
                 inbox_back_script(
@@ -1280,8 +1307,7 @@ class ConversationsState(rx.State):
         if not self.open_thread_id:
             return None
         was_recording = self.recording
-        self.open_thread_id = ""
-        self._reset_conversation()
+        self._change_chat(self.selected_connection_id, "")
         return [rx.call_script(_JS_VOICE_CANCEL)] if was_recording else None
 
     @rx.event
@@ -1321,8 +1347,9 @@ class ConversationsState(rx.State):
                     and self.selected_connection_id == connection_id
                     and await self._tenant() == tenant_id
                 ):
-                    self.open_thread_id = ""
-                    self._reset_conversation()
+                    self._change_chat(connection_id, "")
+                    gone = chat_key(connection_id, thread_id)
+                    self._drafts = without_draft(self._drafts, gone)
                     self._set_banner(_THREAD_GONE, "warn")
             return
         except _DB_ERRORS as exc:
@@ -2143,17 +2170,26 @@ class ConversationsState(rx.State):
         unused_offer: UUID | None = None
         async with self:
             self.sending = False
-            if self.open_thread_id == thread_id:
+            current = (
+                self.open_thread_id == thread_id
+                and self.selected_connection_id == plan.connection_id
+            )
+            if not current:
+                sent_key = chat_key(plan.connection_id, thread_id)
+                self._drafts = without_sent(self._drafts, sent_key, text)
+            else:
                 # m-25249767: an offer the person answered without is set aside.
                 if self.offer.draft_id != suggestion.draft_id:
                     unused_offer = _uuid(self.offer.draft_id)
                 self.offer = EMPTY_DRAFT
-                self.draft_text = ""
+                # m-25419953: a text written after «Enviar» stays in the box.
+                if self.draft_text.strip() == text:
+                    self.draft_text = ""
+                    self.applied_unresolved = []
+                    self.applied_blanks = []
                 self._send_key = self._send_content = ""
                 self.attachment = EMPTY_ATTACHMENT
                 self.suggestion = EMPTY_DRAFT
-                self.applied_unresolved = []
-                self.applied_blanks = []
                 self._clear_interactive()
                 self._typing_sent_at = 0.0
             row = self.open_thread if self.open_thread_id == thread_id else EMPTY_THREAD

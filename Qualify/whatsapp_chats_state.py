@@ -54,7 +54,7 @@ import logging
 import os
 import tempfile
 from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
@@ -105,6 +105,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
 from .catalog_vm import new_product_href
+from .chat_drafts import SavedDraft, chat_key, with_draft, without_draft, without_sent
 from .chat_row_vm import unknown_contact
 from .chat_sent_preview_vm import SentMedia
 from .chat_thread_vm import order_strip_label, show_assign
@@ -670,6 +671,10 @@ class WhatsAppChatsState(rx.State):
     #: A retry after a failure reuses it, so it queues once.
     _send_key: str = ""
     _send_content: str = ""
+    #: m-25419953: the unsent text of every chat that is not on screen (`chat_drafts`),
+    #: and the chats this tab has had open (a late keystroke may only name one of them).
+    _drafts: dict[str, SavedDraft] = {}
+    _opened_chats: set[str] = set()
     #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
     #: what was being written) until the address asks for it again or it is tapped.
     _away: bool = False
@@ -979,17 +984,41 @@ class WhatsAppChatsState(rx.State):
     # Number and closing
     # ==================================================================================
 
-    def _switch_number(self, connection_id: str) -> None:
-        """Everything tied to another number goes (its open chat)."""
+    @rx.var
+    def draft_chat(self) -> str:
+        """The chat the reply box is typing in (m-25419953)."""
+        return chat_key(self._connection_id, self.open_thread_id)
+
+    def _change_chat(self, connection_id: str, thread_id: str) -> None:
+        """The one place the open chat (or number) changes (m-25419953): what is in the
+        box is saved under the chat it was typed in BEFORE the ids move, and the new
+        chat gets its own back."""
+        old = chat_key(self._connection_id, self.open_thread_id)
+        self._drafts = with_draft(
+            self._drafts,
+            old,
+            SavedDraft(
+                text=self.draft_text,
+                send_key=self._send_key,
+                send_content=self._send_content,
+            ),
+        )
         self._connection_id = connection_id
-        self.open_thread_id = ""
+        self.open_thread_id = thread_id
         self._reset_conversation()
+        key = chat_key(connection_id, thread_id)
+        self._opened_chats = self._opened_chats | ({old, key} - {""})
+        saved = self._drafts.get(key)
+        if saved is None:
+            return
+        self._drafts = without_draft(self._drafts, key)
+        self.draft_text = saved.text
+        self._send_key, self._send_content = saved.send_key, saved.send_content
 
     def _close_here(self) -> None:
         """The open chat closes, no address written (the caller says where to go)."""
-        self.open_thread_id = ""
+        self._change_chat(self._connection_id, "")
         self.chat_return_href = self.chat_account = ""
-        self._reset_conversation()
 
     # ==================================================================================
     # Conversation
@@ -1146,13 +1175,10 @@ class WhatsAppChatsState(rx.State):
         same = thread_id == self.open_thread_id and connection_id == self._connection_id
         again = same and self._away  # the hidden chat, tapped: its reply stays
         self._pending_writes = self._replace_url = False
-        if connection_id != self._connection_id:
-            self._switch_number(connection_id)
         if again:
             self._away = False
         else:
-            self.open_thread_id = thread_id
-            self._reset_conversation()
+            self._change_chat(connection_id, thread_id)
             self.compose_mode = COMPOSE_TEXT
         href = inbox_chat_href(connection_id, thread_id, view=self._view())
         self.chat_return_href, self.chat_account = href, connection_id
@@ -1233,8 +1259,10 @@ class WhatsAppChatsState(rx.State):
                     and self._connection_id == connection_id
                     and await self._tenant() == tenant_id
                 ):
-                    self.open_thread_id = ""
-                    self._reset_conversation()
+                    self._change_chat(connection_id, "")
+                    gone = chat_key(connection_id, thread_id)
+                    self._drafts = without_draft(self._drafts, gone)
+                    self._opened_chats = self._opened_chats - {gone}
                     self._set_banner(_THREAD_GONE, "warn")
             return
         except _DB_ERRORS as exc:
@@ -1449,8 +1477,18 @@ class WhatsAppChatsState(rx.State):
         self.compose_mode = COMPOSE_TEXT if buttons else COMPOSE_BUTTONS
 
     @rx.event
-    def set_draft_text(self, value: str) -> None:
-        self.draft_text = value if isinstance(value, str) else ""
+    def set_draft_text(self, value: str, chat: str = "") -> None:
+        """`chat`: the one the text was typed in (`draft_chat`). The box debounces, so
+        this can arrive after another chat is on screen (m-25419953): the text is then
+        filed under its own chat, and only under one this tab has had open."""
+        text = value if isinstance(value, str) else ""
+        if not chat or chat == self.draft_chat:
+            self.draft_text = text
+            return
+        if not isinstance(chat, str) or chat not in self._opened_chats:
+            return
+        saved = self._drafts.get(chat) or SavedDraft(text="")
+        self._drafts = with_draft(self._drafts, chat, replace(saved, text=text))
 
     @rx.event
     def set_button(self, index: int, value: str) -> None:
@@ -1508,7 +1546,12 @@ class WhatsAppChatsState(rx.State):
             return gw.send_text(tenant, connection, thread, user, text, request_key=key)
 
         async for event in self._send(
-            call, thread_id, connection_id, chat_title=chat_title, clear_composer=True
+            call,
+            thread_id,
+            connection_id,
+            chat_title=chat_title,
+            clear_composer=True,
+            sent_text=text.strip(),
         ):
             yield event
 
@@ -1540,6 +1583,7 @@ class WhatsAppChatsState(rx.State):
         *,
         chat_title: str,
         clear_composer: bool,
+        sent_text: str = "",
     ) -> AsyncIterator[rx.event.EventSpec]:
         """The caller set `sending` under the lock that checked it (C2); this clears it
         on every way out, an unexpected error included (C1, m-25027374)."""
@@ -1550,6 +1594,7 @@ class WhatsAppChatsState(rx.State):
                 connection_id,
                 chat_title=chat_title,
                 clear_composer=clear_composer,
+                sent_text=sent_text,
             ):
                 yield event
         finally:
@@ -1576,6 +1621,7 @@ class WhatsAppChatsState(rx.State):
         *,
         clear_composer: bool,
         chat_title: str,
+        sent_text: str = "",
     ) -> AsyncIterator[rx.event.EventSpec]:
         """Sends to the chat the caller captured; the screen changes only while that chat
         is still the open one."""
@@ -1701,9 +1747,15 @@ class WhatsAppChatsState(rx.State):
             return
         async with self:
             self.sending = False
-            current = self.open_thread_id == thread_id
+            current = self.open_thread_id == thread_id and self._connection_id == connection_id
             if clear_composer and current:
+                # m-25419953: a text written after «Enviar» stays in the box.
+                newer = self.draft_text if self.draft_text.strip() != sent_text else ""
                 self._reset_composer()
+                self.draft_text = newer
+            elif clear_composer:
+                sent_key = chat_key(connection_id, thread_id)
+                self._drafts = without_sent(self._drafts, sent_key, sent_text)
             self._mark_paused(thread_id, True)
         if current:
             if flow_param(self.router.url.query_parameters, "mensaje-chat", 2):
