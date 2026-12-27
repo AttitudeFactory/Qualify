@@ -652,7 +652,6 @@ _UNLIMITED_BUDGET = BudgetState(remaining_usd=Decimal("1000000000"), hard_stop=F
 #: next pass (or the reaper).
 _SETTLE_TRIES = 3
 
-
 # ---------------------------------------------------------------------------
 # Collaborator seams
 
