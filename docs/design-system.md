@@ -1410,6 +1410,22 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 11. Ábrela en `/design` mentalmente: si tuviste que tocar una primitiva, muéstrala en `styleguide_page.py` y documéntala en §5.
 12. `just lint` + `just test` (los tests puros no importan páginas; el compilador de Reflex es la prueba de que renderiza). Capturas claro / oscuro / 375 px en el PR.
 
+#### 9.1.1 La deuda hecha a mano solo baja (CONS-6, m-25418604)
+
+`Qualify/test_design_debt_guard.py` cuenta, en los mismos módulos de página, tres cosas que ya existen y que no deben crecer. El tope de cada archivo está en `Qualify/design_debt_caps.py`, una línea por archivo: `"catalog_page.py": (medidas, títulos, enlaces),`.
+
+| Qué cuenta | Detalle | Qué usar |
+|---|---|---|
+| Medidas a mano | `width`, `height`, `min_*` y `max_*` con un número o con un texto en `px`, `rem`, `em`, `ch`, `vh`, `vw`, `dvh`, `dvw`, `svh`, `vmin`, `vmax` o `pt` (también dentro de `calc()`, `min()`, `clamp()`, de `style={…}` y `_hover={…}`, de `rx.cond`, de valores por tamaño de pantalla y de las dos ramas de una condición). No cuentan los porcentajes sueltos, `auto`, `fit-content`, `0` ni los tokens (`T.TAP`) | Un token de `Qualify/ui/tokens.py` o una pieza de `Qualify/ui/` |
+| Títulos | `title_size=` en una llamada | `ui.page_header` sin `title_size` |
+| Enlaces con botón | `rx.link` o `rx.el.a` con un botón como hijo directo | `ui.button_link` |
+
+- **El tope es exacto.** Si la cuenta sube, la prueba falla y dice en qué líneas. Si baja, también falla y pide «lower the cap to N»: se corrige el número en la misma línea, y la línea se borra cuando el archivo queda en cero.
+- **Un tope nunca sube.** Se compara con el de `main`. Un archivo nuevo (una pantalla partida o renombrada) puede traer deuda si el total de esa regla no crece.
+- **Una medida que de verdad hace falta** se define en `Qualify/ui/` (un token o una pieza) y la página la usa; no se escribe en la página.
+- **Lo que no detecta:** copias de una pieza compartida, un enlace armado con otra función o con el botón más adentro, medidas en `assets/*.css`, valores guardados en una variable, lo que se pasa con `**{…}`, medidas armadas en un f-string (`f"{n}px"`) y porcentajes.
+- **Dos PR en verde pueden romperla juntos** (los dos bajan el mismo tope): `just architecture-guard`, que `just merge` corre, ejecuta esta prueba sobre el PR combinado con el `main` del momento.
+
 ### 9.2 Cómo cambiar el sistema
 - **Acento/gris/radio Radix/modo por defecto:** `rxconfig.py`. Un cambio. El tinte del material sigue al acento solo.
 - **El material (blur, opacidad, saturación, radio de isla, edge, refracción, frecuencia, profundidad):** los diales `--q-lab-*` en `assets/qualify.css` (y `LAB_REFRACTION`/`LAB_FREQUENCY` en `ui/layout.py` para los dos que viven en el filtro SVG). Se mueven en el Glass Lab del kit y se copian; no se aproximan.

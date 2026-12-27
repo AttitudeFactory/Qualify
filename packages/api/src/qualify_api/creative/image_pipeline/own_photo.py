@@ -28,6 +28,7 @@ from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
 from qualify_creative.enums import ContentFormat, FailureReason
+from qualify_creative.router import BudgetContext
 from qualify_creative.schemas import BrandKit, ContentBrief, CopyPayload
 
 from qualify_api.creative.image_pipeline.base import BaseScene
@@ -37,6 +38,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
     printed_texts,
     require_price_drawn,
 )
+from qualify_api.creative.image_pipeline.free_run import draw_freely
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import run_layer_stage
 from qualify_api.creative.image_pipeline.style_fallen import without_the_scene
@@ -95,9 +97,11 @@ def own_photo_image(
     save: _Saver,
     brand_logo_key: str | None = None,
     style_spend: StyleSpend | None = None,
+    budget: BudgetContext | None = None,
 ) -> list[MediaWrite]:
     """The piece's one image: the owner's photo with its text layer, composed by Remotion —
-    with the brand's style when the business has one (`style_run`)."""
+    designed freely when the business has that on (`free_run`), or with the brand's style when it
+    has one (`style_run`)."""
     if not layer_enabled(tenant_id=tenant_id):
         raise _MediaFailed(FailureReason.INVALID_PARAMETERS.value, OWN_PHOTO_OFF_TEXT)
     media = brief.media
@@ -106,6 +110,22 @@ def own_photo_image(
     if not photo:
         raise _MediaFailed(FailureReason.ROUTE_BLOCKED_BY_POLICY.value, OWN_PHOTO_GONE_TEXT)
     brand = producer._brand_name(tenant_id, brief.brand_id)
+    free = draw_freely(
+        producer,
+        tenant_id=tenant_id,
+        draft_id=draft_id,
+        brief=brief,
+        copy=copy,
+        kit=kit,
+        brand_name=brand,
+        logo_key=brand_logo_key,
+        save=save,
+        usage=usage,
+        budget=budget,
+    )
+    if free and free.slide:
+        return [_image(brief, key, free.slide)]
+    notice = free.params if free else {}
     # m-25192166: NOT FOR REAL CLIENTS until two paid tests pass: the style's texts on real pieces
     # (`just eval-capa-estilo`) and the blind test of their checker (`style_check`).
     # QUALIFY_BRAND_STYLE is off
@@ -135,7 +155,7 @@ def own_photo_image(
         spend=spend,
     )
     if styled and styled.slide:
-        return [_image(brief, key, styled.slide)]
+        return [_image(brief, key, styled.slide, notice)]
     outcome = run_layer_stage(
         producer,
         tenant_id=tenant_id,
@@ -209,7 +229,7 @@ def own_photo_image(
         printed=printed_texts(drawn.layer.spec, drawn.params),
         owner_photo=True,
     )
-    return [_image(brief, key, drawn, missed)]
+    return [_image(brief, key, drawn, {**missed, **notice})]
 
 
 def _params(brief: ContentBrief, key: str, drawn: ComposedSlide) -> dict[str, Any]:

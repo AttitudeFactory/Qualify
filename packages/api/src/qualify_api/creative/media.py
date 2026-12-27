@@ -3150,6 +3150,7 @@ class MediaProducer:
         is_part = brief.media.part is not None
         # m-25192166: what the brand's style already cost this piece, before anything can fail
         style_spend = saved_spend(self, brief, usage)
+        saved_free_spend(self, brief, usage)  # and what designing it freely did
         try:
             brand_refs = (
                 BrandReferencesSet()
@@ -3278,6 +3279,7 @@ class MediaProducer:
                     save,
                     brand_logo_key,
                     style_spend,
+                    budget,
                 )
             elif brief.kind is ContentKind.STATIC_FLYER and self._generated_ad_images:
                 # ADR 49 §2.3: the image pipeline's own module
@@ -11836,6 +11838,7 @@ from qualify_api.creative.image_pipeline.base_prompt import (  # noqa: E402
     carousel_scene_prompt,
 )
 from qualify_api.creative.image_pipeline.compose import ad_image, carousel  # noqa: E402
+from qualify_api.creative.image_pipeline.free_run import saved_free_spend  # noqa: E402
 from qualify_api.creative.image_pipeline.layer import layer_enabled  # noqa: E402
 from qualify_api.creative.image_pipeline.own_photo import own_photo_image  # noqa: E402
 from qualify_api.creative.image_pipeline.style_run import saved_spend  # noqa: E402

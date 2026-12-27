@@ -2082,10 +2082,12 @@ def test_todays_layer_sends_the_same_bytes_and_nothing_live_uses_the_new_one() -
     users = []
     for path in SRC.rglob("*.py"):
         # m-25017300: the old-posts notice reads what a styled piece prints, never writes it;
-        # m-25042561: a data template draws with the style's look and saved data, no model
+        # m-25042561: a data template draws with the style's look and saved data, no model;
+        # «Diseño libre» takes the style's colours, letters and example, never its texts
         reads_only = path.relative_to(SRC) in {
             Path("business_info/stale.py"),
             Path("creative/data_template_piece.py"),
+            Path("creative/image_pipeline/free_order.py"),
         }
         for node in ast.walk(ast.parse(path.read_text("utf-8"))):
             names = (
