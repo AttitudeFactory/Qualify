@@ -984,11 +984,15 @@ class Resolved:
 
 def _file_seconds(video: AiPartVideo) -> float:
     """m-25400156: how long the part's file is, as measured (never past what the
-    provider answered, `_made_bounds`); the provider's answer when it was not measured."""
+    provider answered, `_made_bounds`); the provider's answer when it was not measured
+    (`part_extend.new_stretch_end`: of an «extend», it may count the new stretch only)."""
+    from qualify_api.creative.part_extend import new_stretch_end  # noqa: PLC0415
+
     part = video.params.get("part")
-    measured = part.get("made_seconds") if isinstance(part, Mapping) else None
+    meta = part if isinstance(part, Mapping) else {}
+    measured = meta.get("made_seconds")
     if not isinstance(measured, int | float) or measured <= 0:
-        return video.seconds
+        return new_stretch_end(meta, video.seconds) or video.seconds
     return _made_bounds(video)[1]
 
 
@@ -1070,10 +1074,13 @@ def _natural_start(params: Mapping[str, Any]) -> float:
 
 def _made_bounds(video: AiPartVideo) -> tuple[float, float]:
     """The stretch of a part's file that was really made for it, `(low, high)`: all of it,
-    after the part before in an «extend» that repeats it; never past `video.seconds`. A
-    file that was not measured counts its `generation_seconds`, else `video.seconds`.
-    Pure."""
-    from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
+    after the part before in an «extend» that repeats it; never past the end the provider
+    answered (`part_extend.new_stretch_end`). A file that was not measured counts its
+    `generation_seconds`, else that end. Pure."""
+    from qualify_api.creative.part_extend import (  # noqa: PLC0415
+        extend_offset,
+        new_stretch_end,
+    )
     from qualify_api.creative.part_join import made_seconds  # noqa: PLC0415
 
     part = video.params.get("part")
@@ -1084,10 +1091,11 @@ def _made_bounds(video: AiPartVideo) -> tuple[float, float]:
         # the generated length is the new stretch only, after the part before
         generated = meta.get("generation_seconds")
         high = None if not generated else low + float(generated)
+    answered = new_stretch_end(meta, video.seconds) or video.seconds
     if high is None:
-        high = video.seconds
-    elif video.seconds > low:
-        high = min(high, video.seconds)
+        high = answered
+    elif answered > low:
+        high = min(high, answered)
     return min(low, max(0.0, high - 0.1)), high
 
 
