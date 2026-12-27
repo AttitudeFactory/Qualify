@@ -22,7 +22,7 @@ import reflex.reflex as reflex_cli
 from reflex_base.config import reload_config
 from reflex_base.environment import environment
 
-from . import serve_backend
+from . import serve_backend, state_keepalive
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 COMPOSE = REPO_ROOT / "deploy" / "docker-compose.prod.yml"
@@ -101,6 +101,23 @@ def test_plain_reflex_run_wipes_them_which_is_the_bug(states_dir: Path) -> None:
         reflex_cli.cli.main(args=["run", *_prod_args()], prog_name="reflex", standalone_mode=False)
 
     assert not any(path.exists() for path in files)
+
+
+def test_the_browser_session_outlives_an_idle_logged_in_tab() -> None:
+    """m-25419925: the cookie must never be what ends a login. It is renewed once a day while
+    in use, so what is left of it after a renewal has to cover the idle time."""
+    config = reload_config()
+    idle = state_keepalive.DEFAULT_SESSION_IDLE_SECONDS
+    assert config.session_token_refresh_interval is not None
+    assert config.session_token_ttl - config.session_token_refresh_interval >= idle
+    assert config.session_token_max_age >= state_keepalive.MAX_SESSION_IDLE_SECONDS
+
+
+def test_production_does_not_start_without_the_key_of_the_session() -> None:
+    """m-25419925: a key made up at each start would log everyone out at each deploy."""
+    assert "REFLEX_SECRET_KEY: ${REFLEX_SECRET_KEY:?" in COMPOSE.read_text(encoding="utf-8")
+    example = (COMPOSE.parent / ".env.prod.example").read_text(encoding="utf-8")
+    assert "\nREFLEX_SECRET_KEY=\n" in example
 
 
 def test_the_installed_reflex_has_the_shape_the_launcher_relies_on() -> None:

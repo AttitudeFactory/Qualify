@@ -352,6 +352,10 @@ services:
       # keeps that tab's state files on disk this long. Memory is still released after
       # Reflex's 1 h and reloaded on reconnect; anonymous tabs keep the 1 h on disk too.
       QUALIFY_SESSION_IDLE_SECONDS: "604800"
+      # Signs the cookie that ties each tab to its browser (Reflex 0.12, m-25419925). Without
+      # it Reflex makes one up at every start and each deploy or restart logs everyone out,
+      # so a missing key stops the deploy before it touches anything.
+      REFLEX_SECRET_KEY: ${REFLEX_SECRET_KEY:?set in .env.prod (keeps clients logged in across deploys)}
     # m-25142806: `reflex run` itself deletes every file in .states before it starts, so
     # the volume alone never kept anyone logged in across a deploy/restart. The launcher is
     # that same `reflex run --env prod --backend-only --backend-port 8000` without the
