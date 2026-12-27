@@ -306,6 +306,7 @@
 .q-gcard-occasion .rt-Badge { white-space: normal; height: auto; }
 .q-gcard-occasion .rt-Badge svg { flex-shrink: 0; }
 .q-gcard-note { color: var(--amber-ink); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
+.q-gcard-note svg { color: var(--amber-ink); }
 /* m-24842981: ONE main button per card, full width, and «Descartar» under it as a quiet
    text button when the publication can still be thrown out. */
 .q-gcard-actions { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.9rem 0.9rem; }
