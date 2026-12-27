@@ -65,12 +65,17 @@ def test_ordinary_words_and_the_saved_data_pass(body: str) -> None:
     + ["mil sillas", "mil gracias"],
 )
 def test_a_word_that_multiplies_a_fact_only_when_the_owner_wrote_it(after: str) -> None:
-    for page in (
+    pages = [
         _page(f"<p>{{{{precio}}}} {after}</p>"),
         _page(f"<p>{{{{precio}}}}<b>{after}</b>"),
-        _page(f"<p>{{{{precio}}}}</p><p>{after.replace('gracias', 'y más')}</p>"),
-        _page(f"<p>{{{{precio}}}}<br>({after.replace('gracias', 'y más')})</p>"),
-    ):
+    ]
+    if after not in ("luca", "lucas"):  # in another line it is somebody's name
+        after = after.replace("gracias", "y más")
+        pages += [
+            _page(f"<p>{{{{precio}}}}</p><p>{after}</p>"),
+            _page(f"<p>{{{{precio}}}}<br>({after})</p>"),
+        ]
+    for page in pages:
         assert free_problems(page, DATA)
         said = {**DATA, "lo_que_escribio_el_dueno": [f"Diez {after} por la casa"]}
         assert free_problems(page, said) == []
@@ -85,10 +90,18 @@ def test_a_word_that_multiplies_a_fact_only_when_the_owner_wrote_it(after: str) 
         "<p>Con vitamina K</p>",
         "<p>{{precio}}</p><p>Con vitamina K</p>",
         "<p>Lucas te espera</p>",
+        "<p>{{precio}}</p><p>Lucas te espera</p>",
     ],
 )
 def test_words_that_only_look_like_a_quantity_pass(body: str) -> None:
     assert free_problems(_page(body), DATA) == []
+
+
+@pytest.mark.parametrize("sign", ["+", "*", ",", " + ", " * ", ", ", ",</p><p>"])
+def test_a_sign_does_not_part_a_fact_from_what_multiplies_it(sign: str) -> None:
+    assert free_problems(_page(f"<p>{{{{precio}}}}{sign}k</p>"), DATA)
+    if "<" not in sign:
+        assert free_problems(_page(f"<p>{{{{precio}}}}{sign}lucas</p>"), DATA)
 
 
 @pytest.mark.parametrize(

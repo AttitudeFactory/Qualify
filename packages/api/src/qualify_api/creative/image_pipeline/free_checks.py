@@ -72,7 +72,9 @@ _MANY = re.compile(
 #: they multiply only the fact they follow: «{{cifra_1}} k», but «Vitamina K», «Lucas te espera»
 _TIMES = frozenset("mil k luca lucas mill mll mm".split())
 #: the word right after a fact, also in the next tag or line
-_AFTER = re.compile(rf"{_MARK}[\s\-–—(«\"“'‘]*([^\W\d_]+)")
+_AFTER = re.compile(rf"{_MARK}[\s\-–—+*,(«\"“'‘]*([^\W\d_]+)")
+#: also a name, which in a line of its own multiplies nothing: «Lucas te espera» under the price
+_NAMES = frozenset(("luca", "lucas"))
 #: the keys of a figure that says nothing by itself (`free_order`): the price and the typed ones
 _BARE = re.compile(r"precio|cifra_\d+")
 #: a run of words is a phrase of the example from here on
@@ -145,6 +147,7 @@ def _multiplied(reading: str, own: set[str]) -> list[str]:
         f"«{_short(match[0])}» cambia la cantidad de un dato. Quita «{match[1]}»"
         for match in _AFTER.finditer(reading)
         if (word := "".join(tokens(match[1]))) in _TIMES and word not in own
+        if not (word in _NAMES and "\n" in match[0])
     ]
 
 

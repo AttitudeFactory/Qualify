@@ -25,10 +25,15 @@ export type Figure = {
   text: number;
   /** the row of that text it is in */
   line: Box;
-  /** a word or a symbol is drawn before it, in its own row, and after the price */
-  led: boolean;
-  /** a word or a unit is drawn right after it, in its own row: «300 g», the «2» of «2 x 1» */
-  trailed: boolean;
+};
+/** One character of a word or a symbol that may tell a figure apart from the one beside it. */
+export type Word = {
+  box: Box;
+  /** what it is painted with, `[r, g, b, a]`: whoever has the drawing says whether it is seen there.
+   * Null when it is not a plain colour */
+  color: number[] | null;
+  /** the first of a word or a unit: the «g» of «300 g», the «x» of «2 x 1» */
+  starts: boolean;
 };
 export type Measure = {
   /** the price could not be hidden or set alone without moving it, so the drawings do not compare */
@@ -37,6 +42,8 @@ export type Measure = {
   prices: (Box | null)[][];
   /** without `view`: every figure drawn that is not of the price */
   figures?: Figure[];
+  /** without `view`: the characters in the row of one of those figures, except the ones of a price */
+  words?: Word[];
   /** `alone`: whether each price is drawn in a mirror or upside down */
   turned?: boolean[];
 };
@@ -54,7 +61,6 @@ const UNCUT: [string, string][] = [
 const force = (el: Element, name: string, value: string): void => (el as HTMLElement | SVGElement).style.setProperty(name, value, 'important');
 
 const boxOf = (r: DOMRect): Box => [r.left, r.top, r.right, r.bottom];
-const middle = (box: Box): number => (box[0] + box[2]) / 2;
 
 const occurrences = (doc: Document, text: string): Range[] => {
   if (text === '') return [];
@@ -89,21 +95,25 @@ const boxes = (range: Range): (Box | null)[] => {
 const UNLED = /^[\s\p{N}.,'’·•∙⋅‚…oOlI|]*$/u;
 /** What may be the first character of a unit or a word. */
 const WORD = /^[\p{L}×%°]/u;
-/** Of the height of a figure: a character smaller than this beside it is not read. */
-const READ = 0.25;
 
-/** One character that is read, and whether it starts a word. */
-type Said = {box: Box; starts: boolean};
+/** The colour of the letters of `el`: a gradient or a photo behind them is not one. */
+const paint = (el: Element): number[] | null => {
+  const style = el.ownerDocument.defaultView!.getComputedStyle(el);
+  const value = el.namespaceURI === SVG ? style.fill : style.webkitTextFillColor;
+  const [r, g, b, a = 1] = /^rgba?\(/.test(value) ? (value.match(/[\d.]+/g) ?? []).map(Number) : [];
+  return r === undefined || g === undefined || b === undefined ? null : [r, g, b, a];
+};
 
 /** Whether two characters are drawn in one row, whatever text each one is in. */
 const sameRow = (a: Box, b: Box): boolean =>
   Math.min(a[3], b[3]) - Math.max(a[1], b[1]) >= Math.min(a[3] - a[1], b[3] - b[1]) / 2;
 
-/** Every figure outside the price: the model writes no digit, so they are of other facts. */
-const otherFigures = (doc: Document, prices: Range[]): Figure[] => {
+/** Every figure outside the price (the model writes no digit, so they are of other facts), and the
+ * words in their rows. */
+const otherFigures = (doc: Document, prices: Range[]): {figures: Figure[]; words: Word[]} => {
   const walker = doc.createTreeWalker(doc.body, 4 /* NodeFilter.SHOW_TEXT */);
-  const found: Omit<Figure, 'led' | 'trailed'>[] = [];
-  const said: Said[] = [];
+  const figures: Figure[] = [];
+  const words: Word[] = [];
   const range = doc.createRange();
   const drawn = (node: Node, text: string, start: number): (Box | null)[] => {
     let at = start;
@@ -119,9 +129,9 @@ const otherFigures = (doc: Document, prices: Range[]): Figure[] => {
     const mine = prices.filter(({startContainer}) => startContainer === node);
     // the price is blanked, and every place in the text stays the same
     const rest = mine.reduce((s, {startOffset: a, endOffset: b}) => s.slice(0, a) + ' '.repeat(b - a) + s.slice(b), data);
-    if (node.parentElement!.checkVisibility({checkOpacity: true, checkVisibilityCSS: true}))
-      for (const {0: run, index} of rest.matchAll(/[^\s\p{N}]+/gu))
-        if (!UNLED.test(run)) said.push(...drawn(node, run, index).flatMap((box, i) => (box ? [{box, starts: i === 0 && WORD.test(run)}] : [])));
+    const color = paint(node.parentElement!);
+    for (const {0: run, index} of rest.matchAll(/[^\s\p{N}]+/gu))
+      if (!UNLED.test(run)) words.push(...drawn(node, run, index).flatMap((box, i) => (box ? [{box, color, starts: i === 0 && WORD.test(run)}] : [])));
     range.selectNodeContents(node);
     const lines = [...range.getClientRects()].map(boxOf);
     for (const match of rest.matchAll(/\p{Nd}+/gu)) {
@@ -131,22 +141,10 @@ const otherFigures = (doc: Document, prices: Range[]): Figure[] => {
       const box: Box = [Math.min(...sides[0]!), Math.min(...sides[1]!), Math.max(...sides[2]!), Math.max(...sides[3]!)];
       const [x, y] = [(digits[0]![0] + digits[0]![2]) / 2, (digits[0]![1] + digits[0]![3]) / 2];
       const line = lines.find((l) => l[0] <= x && x <= l[2] && l[1] <= y && y <= l[3]) ?? box;
-      found.push({box, digit: Math.max(...digits.map((d) => d[2] - d[0])), text, line});
+      figures.push({box, digit: Math.max(...digits.map((d) => d[2] - d[0])), text, line});
     }
   }
-  const priced = prices.map((price) => boxOf(price.getBoundingClientRect()));
-  return found.map((figure) => {
-    const {box, digit} = figure;
-    const near = said.filter((s) => sameRow(s.box, box) && s.box[3] - s.box[1] >= READ * (box[3] - box[1]));
-    // cents are drawn higher or lower than the price: any price it may be beside counts
-    const beside = priced.filter((p) => middle(p) < box[0] && p[1] - (p[3] - p[1]) / 2 < box[3] && box[1] < p[3] + (p[3] - p[1]) / 2);
-    const from = Math.max(-Infinity, ...beside.map((p) => p[2]));
-    return {
-      ...figure,
-      led: near.some((s) => middle(s.box) > from && middle(s.box) < box[0]),
-      trailed: near.some((s) => s.starts && middle(s.box) > box[2] && s.box[0] - box[2] <= digit),
-    };
-  });
+  return {figures, words: words.filter((word) => figures.some((figure) => sameRow(word.box, figure.box)))};
 };
 
 const PROBE = 20;
@@ -195,7 +193,7 @@ const same = (a: (Box | null)[][], b: (Box | null)[][]): boolean =>
 export const measurePrice = (doc: Document, text: string, view?: View): Measure => {
   const found = occurrences(doc, text);
   const prices = found.map(boxes);
-  if (!view) return {moved: false, prices, figures: otherFigures(doc, found)};
+  if (!view) return {moved: false, prices, ...otherFigures(doc, found)};
   // from the last one: wrapping cuts the text node, and the ones before it keep their offsets
   const marks = found.reverse().map((range) => {
     const inSvg = range.startContainer.parentElement?.namespaceURI === SVG;

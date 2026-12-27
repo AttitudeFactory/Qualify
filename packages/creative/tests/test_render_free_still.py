@@ -135,18 +135,28 @@ def test_a_price_in_a_mirror_or_upside_down() -> None:
     assert _placed(AT, turned=[False]) == ()
 
 
-def _figure(box: Any, text: int = 0, line: Any = None, **said: bool) -> dict[str, Any]:
+def _figure(box: Any, text: int = 0, line: Any = None) -> dict[str, Any]:
     """One figure outside the price, as measure.ts reports it: alone in its text unless `line`."""
-    at = {"box": box, "text": text, "line": line or box, "digit": box[2] - box[0]}
-    return {**at, "led": False, "trailed": False, **said}
+    return {"box": box, "text": text, "line": line or box, "digit": box[2] - box[0]}
 
 
-def _against(price: str, **figure: Any) -> bool:
+def _word(box: Any, starts: bool = True) -> dict[str, Any]:
+    return {"box": box, "color": [17, 17, 17, 1], "starts": starts}
+
+
+def _against(price: str, *words: Any, **figure: Any) -> bool:
     """Whether a figure is taken for part of `price`: two solid characters from (200, 200) to
-    (290, 260), with digits 60 px tall."""
+    (290, 260), with digits 60 px tall. `words`: the boxes of the letters that are read."""
     whole, alone = (_png(*((b, ink) for b in AT)) for ink in ("red", "black"))
     found = free_still.price_problems(
-        whole, _png(), alone, [BOXES], price, "4:5", figures=[_figure(**figure)]
+        whole,
+        _png(),
+        alone,
+        [BOXES],
+        price,
+        "4:5",
+        figures=[_figure(**figure)],
+        words=[_word(box) for box in words],
     )
     assert found in ((), (free_still.CROWDED,))
     return bool(found)
@@ -184,18 +194,38 @@ def test_another_figure_against_the_price(price: str, box: Any, crowded: bool) -
 
 def test_a_figure_with_words_before_it_or_in_another_row_is_not_of_the_price() -> None:
     near = (310, 200, 330, 260)
-    assert _against("$5", box=near) and not _against("$5", box=near, led=True)  # «$5 x 2»
+    assert _against("$5", box=near)
+    assert not _against("$5", (296, 210, 306, 250), box=near)  # «$5 x 2»
+    assert _against("$5", (296, 262, 306, 302), box=near)  # the «x» is in the row below
+    assert _against("$5", (296, 225, 306, 235), box=near)  # and nobody reads this one
     # the row under the price, that runs past its end: «Pan de 300 g»
     under = (295, 262, 310, 290)
     assert _against("$5", box=under)
     assert not _against("$5", box=under, line=(200, 262, 330, 290))
-    # «300 g» beside it, on any side
-    assert not _against("$5", box=near, trailed=True) and not _against("25", box=near, trailed=True)
-    assert _against("25", box=(150, 200, 185, 260))
-    assert not _against("25", box=(150, 200, 185, 260), trailed=True)
-    assert _against("$5", box=(295, 200, 330, 260), trailed=True)
     # with the price in its own row nothing before it matters
     assert _against("$5", box=near, line=(200, 200, 330, 260))
+
+
+@pytest.mark.parametrize(
+    ("box", "crowded"),
+    [
+        ((322, 215, 350, 245), False),  # «$5  300 g», small and in the middle of the price
+        ((318, 215, 346, 245), True),  # closer than half a digit it reads «$5 300»
+        ((322, 180, 350, 210), True),  # raised, as cents are: «$5⁵⁰ COP»
+        ((322, 250, 350, 280), True),
+        ((322, 200, 350, 260), True),  # «$5 50 pesos», as big as the price
+        ((333, 200, 361, 260), False),
+        ((150, 215, 169, 245), False),  # on its left: «300 g  25»
+        ((150, 215, 172, 245), True),
+    ],
+)
+def test_a_unit_after_the_figure_does_not_part_it_from_a_price_that_is_close(
+    box: Any, crowded: bool
+) -> None:
+    unit = (box[2] + 1, box[1], box[2] + 11, box[3])
+    assert _against("25", unit, box=box) is crowded
+    # without the unit it is a bare figure: the whole distance
+    assert _against("25", box=box) is (box[0] > 290 or crowded or box[2] > 242 - 90)
 
 
 JOINED = (free_still.JOINED,)
@@ -226,20 +256,86 @@ def test_two_facts_put_together_by_the_layout(one: Any, other: Any, joined: bool
     assert said(0) == ()
 
 
-def test_a_word_between_two_facts_keeps_them_apart() -> None:
+def _said_of(figures: Any, words: Any, *ink: Any, back: str = "white") -> tuple[str, ...]:
+    """What is said of a design with no price. `ink`: what is drawn, (box, colour) each."""
     views = _views()
-    one, other = (100, 500, 180, 560), (190, 500, 270, 560)
-    for first, second, joined in (
-        ({}, {}, True),
-        ({"trailed": True}, {}, False),  # «2», «x» and «1», each in its own box
-        ({}, {"trailed": True}, True),  # «10» and «50 g» read «1050 g»
-    ):
-        views["whole"][1]["measured"]["figures"] = [
-            _figure(one, 0, **first),
-            _figure(other, 1, **second),
-        ]
-        drawn = free_still.draw_free_still(FakeClient(views), REQUEST)  # type: ignore[arg-type]
-        assert drawn.price_problems == (JOINED if joined else ())
+    views["whole"] = (_png(*ink, back=back), views["whole"][1])
+    views["whole"][1]["measured"] |= {"figures": figures, "words": words}
+    request = replace(REQUEST, price=None)
+    return free_still.draw_free_still(FakeClient(views), request).price_problems  # type: ignore[arg-type]
+
+
+#: «2», «x» and «1», each in its own box, and the stroke of the «x»
+TWO_BY_ONE = ((100, 500, 170, 560), (172, 510, 188, 550), (190, 500, 260, 560))
+STROKE = (177, 512, 182, 548)
+
+
+@pytest.mark.parametrize(
+    ("word", "joined"),
+    [
+        (TWO_BY_ONE[1], False),
+        ((262, 510, 278, 550), True),  # «10» and «50 g» read «1050 g»
+        ((80, 510, 96, 550), True),
+        ((172, 562, 188, 602), True),  # it is in the row below
+        ((172, 520, 176, 532), True),  # nobody reads it
+        ((150, 510, 190, 550), True),  # it is over the «2», not between the two
+    ],
+)
+def test_a_word_between_two_facts_keeps_them_apart(word: Any, joined: bool) -> None:
+    facts = [_figure(TWO_BY_ONE[0], 0), _figure(TWO_BY_ONE[2], 1)]
+    x0, y0, x1, y1 = word
+    middle = (x0 + x1) // 2
+    ink = ((middle - 1, y0, middle + 1, y1), "#111")
+    assert _said_of(facts, [_word(word)], ink) == (JOINED if joined else ())
+    # a dash or a point starts no word
+    assert _said_of(facts, [_word(word, starts=False)], ink) == JOINED
+
+
+def test_a_word_in_small_letters_still_parts_two_big_figures() -> None:
+    facts = [_figure((100, 400, 220, 640), 0), _figure((262, 400, 380, 640), 1)]
+    for tall, joined in ((56, False), (29, False), (27, True)):
+        x = (230, 500, 250, 500 + tall)
+        said = _said_of(facts, [_word(x)], ((238, 500, 242, 500 + tall), "#111"))
+        assert said == (JOINED if joined else ())
+
+
+@pytest.mark.parametrize(
+    ("color", "ink", "back", "seen"),
+    [
+        ([17, 17, 17, 1], "#111", "white", True),
+        ([255, 255, 255, 1], "white", "#222", True),
+        ([17, 17, 17, 0], "white", "white", False),  # transparent
+        ([255, 255, 255, 1], "white", "white", False),  # white on white
+        ([240, 240, 240, 1], "#f0f0f0", "white", False),  # and almost
+        ([17, 17, 17, 1], "#fafafa", "white", False),  # opacity .02, or a filter
+        ([17, 17, 17, 1], "white", "white", False),  # cut or covered
+        ([17, 17, 17, 1], "#111", "#111", False),
+        (None, "#111", "white", False),  # painted with something that is not a colour
+    ],
+)
+def test_a_word_that_nobody_sees_parts_nothing(color: Any, ink: str, back: str, seen: bool) -> None:
+    facts = [_figure(TWO_BY_ONE[0], 0), _figure(TWO_BY_ONE[2], 1)]
+    word = _word(TWO_BY_ONE[1]) | {"color": color}
+    assert _said_of(facts, [word], (STROKE, ink), back=back) == (() if seen else JOINED)
+
+
+def test_the_unit_of_the_next_figure_is_not_of_this_one() -> None:
+    """«50», «1» and «g» read «501 g»: the «g» says nothing of the «50»."""
+    fifty, one, unit = (322, 215, 340, 245), (341, 215, 347, 245), (348, 215, 358, 245)
+    whole = _png(*((b, "red") for b in AT), ((352, 217, 355, 243), "#111"))
+    alone = _png(*((b, "black") for b in AT))
+    for figures, crowded in (([fifty], False), ([fifty, one], True)):
+        found = free_still.price_problems(
+            whole,
+            _png(),
+            alone,
+            [BOXES],
+            "25",
+            "4:5",
+            figures=[_figure(box, i) for i, box in enumerate(figures)],
+            words=[_word(unit)],
+        )
+        assert found == ((free_still.CROWDED,) if crowded else ())
 
 
 def test_a_false_price_is_not_repaired_by_a_good_one() -> None:
@@ -306,7 +402,14 @@ def _views(**moved: bool) -> dict[str, tuple[bytes, dict[str, Any]]]:
     return {
         view: (
             png,
-            {"measured": {"moved": moved.get(view, False), "prices": [BOXES], "figures": []}},
+            {
+                "measured": {
+                    "moved": moved.get(view, False),
+                    "prices": [BOXES],
+                    "figures": [],
+                    "words": [],
+                }
+            },
         )
         for view, png in pngs.items()
     }
@@ -338,8 +441,14 @@ def test_two_facts_together_are_seen_with_no_price_too() -> None:
     assert drawn.price_problems == (free_still.NOT_WRITTEN, *JOINED)
 
 
-#: layouts drawn by the real service (2026-12-27, engine revision 4) and what it measured
+#: layouts drawn by the real service (2026-12-27, engine revision 5) and what it measured
 DRAWN = json.loads((Path(__file__).parent / "fixtures/free_still_figures.json").read_text("utf-8"))
+
+
+def _stroke(box: list[float]) -> tuple[int, int, int, int]:
+    x0, y0, x1, y1 = box
+    left = int(x0 + (x1 - x0) * 0.4)
+    return left, int(y0), left + max(1, int((x1 - x0) * 0.2)), int(y1)
 
 
 @pytest.mark.parametrize("name", DRAWN)
@@ -349,12 +458,21 @@ def test_layouts_that_the_real_service_drew(name: str) -> None:
     size = free_still.SIZE_FOR_FORMAT[case["format"]]
     ink = case["price_ink"]
     inked = [tuple(box) for box in ink or [] if box]
+    # a word that was seen there is a stroke of ink here
+    strokes = [_stroke(word["box"]) for word in case["words"] if word["seen"]]
     pngs = {
-        "whole": _png(*((box, "red") for box in inked), size=size),
+        "whole": _png(
+            *((box, "red") for box in inked), *((box, "#111") for box in strokes), size=size
+        ),
         "without": _png(size=size),
         "alone": _png(*((box, "black") for box in inked), size=size),
     }
-    said = {"moved": False, "prices": [ink] if ink else [], "figures": case["figures"]}
+    said = {
+        "moved": False,
+        "prices": [ink] if ink else [],
+        "figures": case["figures"],
+        "words": [_word(word["box"], word["starts"]) for word in case["words"]],
+    }
     views = {view: (png, {"measured": said}) for view, png in pngs.items()}
     price = "$ 22.000" if ink else None
     request = replace(REQUEST, price=price, format=case["format"])
@@ -372,7 +490,15 @@ def test_a_price_that_cannot_be_measured_is_not_taken_for_good() -> None:
     assert drawn.price_problems == (free_still.NOT_WRITTEN,)
 
 
-@pytest.mark.parametrize("report", [{}, {"measured": None}, {"measured": {"prices": [BOXES]}}])
+@pytest.mark.parametrize(
+    "report",
+    [
+        {},
+        {"measured": None},
+        {"measured": {"prices": [BOXES]}},
+        {"measured": {"prices": [BOXES], "figures": []}},  # an older service: it judged the words
+    ],
+)
 def test_figures_the_service_says_nothing_of_are_not_taken_for_none(report: Any) -> None:
     views = _views()
     views["whole"] = (views["whole"][0], report)

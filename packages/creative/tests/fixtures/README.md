@@ -33,7 +33,9 @@ uv run --no-sync python packages/creative/tests/fixtures/make_rotated_fixtures.p
 
 - `free_still_figures.json` — «Diseño libre»: small layouts in Archivo, Bebas Neue, Anton, Oswald and
   Poppins, some in 9:16 (`*_story`): hours, phones, dates, weights beside the price, «2x1», and the
-  ones that make a false price or put two facts together (`refused`). `figures` and the ink of the
-  price are what the real render service drew on 2026-12-27 (`measure.ts`, engine revision 4).
+  ones that make a false price or put two facts together (`refused`), also with a word that nobody
+  sees between the two (`hid_*`, `cover_*`). `figures`, `words` and the ink of the price are what the
+  real render service drew on 2026-12-27 (`measure.ts`, engine revision 5); `seen` is whether
+  `free_still.py` found the word in that drawing.
   `test_render_free_still.py` judges them; draw them again when what `measure.ts` says of a figure
   changes.

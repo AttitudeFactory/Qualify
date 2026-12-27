@@ -65,13 +65,29 @@ MIN_DIGIT = 28
 #: asks of large text
 MIN_CONTRAST = 3.0
 #: another figure closer than this part of the height of the digits reads as part of the price: on
-#: its left; on its right, where cents go, also with a point drawn between them; and on the side
-#: where the price has its symbol, or the figure is told apart by a word («$ 5 x 2», «300 g»)
+#: its left; on its right, where cents go, also with a point drawn between them; and where the
+#: symbol of the price, or a word («$ 5 x 2»), is between the two
 NEAR_LEFT, NEAR_RIGHT, NEAR_CLOSED = 0.8, 1.2, 0.2
+#: the same for a figure level with the price that only has its unit after it («$ 5  300 g»), and
+#: for one as big as the price («$ 5 50 pesos»): the word comes too late to undo «$ 5 50»
+NEAR_UNIT, NEAR_TWIN = 0.5, 0.7
+#: of the height of the digits: how far from the middle of the price a figure is still level with it
+LEVEL = 0.25
+#: of the height of the text of the price: a figure from here on is as big as it
+TWIN = 0.75
 #: how far above or below the price a figure is still beside it: cents are drawn small and raised
 RAISED = 0.5
 #: two figures of different facts closer than this part of the width of a digit read as one
 NEAR_FACTS = 0.5
+#: a word beside a figure is read from this part of its height on, or from these px on
+READ, READ_PX = 0.3, 28
+#: of 255: how far from its colour the ink of a word is drawn, at most
+INK = 48
+#: the part of its box that the ink of a letter takes. Less, it is covered or cut; more, what is
+#: behind has the same colour
+INKED = (0.03, 0.65)
+#: the part of a word that may be under a figure or the price: with more, they are not side by side
+UNDER = 0.25
 #: seconds that one drawing is waited for in one pass
 DRAW_SECONDS = 60.0
 
@@ -219,9 +235,11 @@ def draw_free_still(
     png, report = _draw(client, request, refs, timeout_seconds)
     measured = report.get("measured") or {}
     figures = measured.get("figures")
-    if figures is None:  # the service says nothing of them, which is not that there are none
+    if figures is None or measured.get("words") is None:
+        # the service says nothing of them, which is not that there are none
         return FreeStill(request.job_id(), png, (NOT_MEASURED,))
-    joined = (JOINED,) if _joined(figures) else ()
+    words = _read(png, measured["words"], figures, measured.get("prices") or ())
+    joined = (JOINED,) if _joined(figures, words) else ()
     if not request.price:
         return FreeStill(request.job_id(), png, joined)
     if not measured.get("prices"):
@@ -240,6 +258,7 @@ def draw_free_still(
         request.price,
         request.format,
         figures=figures,
+        words=words,
         turned=others[1][1]["measured"].get("turned") or (),
     )
     return FreeStill(request.job_id(), png, (*problems, *joined))
@@ -265,6 +284,8 @@ _SIDES = ("por la izquierda", "por arriba", "por la derecha", "por abajo")
 Box = Sequence[float]
 #: one written outside the price (measure.ts `Figure`)
 Figure = Mapping[str, Any]
+#: one character of a word (measure.ts `Word`)
+Word = Mapping[str, Any]
 
 
 @dataclass(frozen=True)
@@ -288,11 +309,12 @@ def price_problems(
     ratio: str,
     *,
     figures: Sequence[Figure] = (),
+    words: Sequence[Word] = (),
     turned: Sequence[bool] = (),
 ) -> tuple[str, ...]:
     """Empty when at least one of the times the price is written is read well and in its place.
-    `figures`: every one that is not of the price. `turned`: whether each price is drawn in a mirror
-    or upside down."""
+    `figures`: every one that is not of the price. `words`: the ones that are seen beside them
+    (`_read`). `turned`: whether each price is drawn in a mirror or upside down."""
     images = [Image.open(io.BytesIO(data)).convert("RGB") for data in (whole, without, alone)]
     ink = images[2].convert("L").point(lambda value: 255 if value < 128 else 0)
     # the most changed of the three channels: a red on green changes little in grey
@@ -305,7 +327,7 @@ def price_problems(
         if i < len(turned) and turned[i]:
             problem: str | None = TURNED
         else:
-            problem = _problem(boxes, price, drawn, ratio, figures)
+            problem = _problem(boxes, price, drawn, ratio, figures, words)
         # a false figure is not repaired by another one that is right
         if problem == CROWDED:
             return (CROWDED,)
@@ -316,7 +338,7 @@ def price_problems(
     return (HIDDEN,) if HIDDEN in found else tuple(dict.fromkeys(found)) or (NOT_WRITTEN,)
 
 
-def _light(image: Image.Image) -> np.ndarray:
+def _light(image: Image.Image | np.ndarray) -> np.ndarray:
     """Relative luminance (WCAG 2)."""
     value = np.asarray(image, dtype=np.float32) / 255
     linear = np.where(value <= 0.04045, value / 12.92, ((value + 0.055) / 1.055) ** 2.4)
@@ -337,6 +359,7 @@ def _problem(
     drawn: _Seen,
     ratio: str,
     figures: Sequence[Figure],
+    words: Sequence[Word],
 ) -> str | None:
     if len(boxes) != len(price):
         return HIDDEN
@@ -374,7 +397,8 @@ def _problem(
         past = zip(_past(whole, SAFE_ZONE[ratio]), _SIDES, strict=True)
         by = ", ".join(f"{px} px {side}" for px, side in past if px)
         return f"{OUTSIDE.format(*SAFE_ZONE[ratio])} (se pasa {by})"
-    if _crowded(whole, tall, price, figures):
+    size = max((box[3] - box[1] for box in boxes if box), default=0.0)
+    if _crowded(whole, tall, size, price, figures, words):
         return CROWDED
     if tall < MIN_DIGIT:
         return SMALL.format(round(tall), MIN_DIGIT)
@@ -387,18 +411,94 @@ def _past(box: Box, zone: Sequence[int]) -> list[int]:
     return [max(0, math.ceil(side)) for side in past]
 
 
-def _crowded(price: Box, tall: float, written: str, figures: Sequence[Figure]) -> bool:
-    """Whether another figure reads as part of the price: beside it, with almost nothing between."""
+def _read(
+    png: bytes,
+    words: Sequence[Word],
+    figures: Sequence[Figure],
+    prices: Sequence[Sequence[Box | None]],
+) -> list[Word]:
+    """The words that somebody sees beside the figures. One that is transparent, of the colour of
+    what is behind it, covered, cut or under a figure tells nothing apart."""
+    taken = [f["box"] for f in figures] + [box for price in prices for box in price if box]
+    pixels = np.asarray(Image.open(io.BytesIO(png)).convert("RGB")).astype(np.int16)
+
+    def under(box: Box) -> bool:
+        part = UNDER * (box[2] - box[0])
+        return any(
+            _same_row(box, t) and min(box[2], t[2]) - max(box[0], t[0]) > part for t in taken
+        )
+
+    return [w for w in words if not under(w["box"]) and _inked(pixels, w)]
+
+
+def _inked(pixels: np.ndarray, word: Word) -> bool:
+    """Whether the colour of a letter is drawn in its place, and is told from what is around it."""
+    color, box = word["color"], word["box"]
+    if color is None or color[3] < 0.5:
+        return False
+    x0, y0 = (max(0, math.floor(v)) for v in box[:2])
+    area = pixels[y0 : max(0, math.ceil(box[3])), x0 : max(0, math.ceil(box[2]))]
+    if area.size == 0:
+        return False
+    ink = np.abs(area - np.array(color[:3])).max(axis=2) <= INK
+    if not INKED[0] <= ink.mean() <= INKED[1]:
+        return False
+    one = float(_light(np.array(color[:3])))
+    other = float(np.median(_light(area[~ink])))
+    return (max(one, other) + 0.05) / (min(one, other) + 0.05) >= MIN_CONTRAST
+
+
+def _same_row(one: Box, other: Box) -> bool:
+    shared = min(one[3], other[3]) - max(one[1], other[1])
+    return shared >= min(one[3] - one[1], other[3] - other[1]) / 2
+
+
+def _beside(words: Sequence[Word], box: Box) -> list[Word]:
+    """The ones in the row of a figure that are big enough to be read with it."""
+    least = min(READ * (box[3] - box[1]), READ_PX)
+    return [w for w in words if _same_row(w["box"], box) and w["box"][3] - w["box"][1] >= least]
+
+
+def _middle(box: Box) -> float:
+    return (box[0] + box[2]) / 2
+
+
+def _trailed(figure: Figure, figures: Sequence[Figure], words: Sequence[Word]) -> bool:
+    """Whether a word or a unit comes right after it, and not after another figure: the «g» of «50»,
+    «1» and «g» is of the «1»."""
+    box = figure["box"]
+    ends = [f["box"][0] for f in figures if _middle(f["box"]) > box[2] and _same_row(f["box"], box)]
+    until = min([box[2] + figure["digit"], *ends])
+    return any(
+        w["starts"] and _middle(w["box"]) > box[2] and w["box"][0] <= until
+        for w in _beside(words, box)
+    )
+
+
+def _crowded(
+    price: Box,
+    tall: float,
+    size: float,
+    written: str,
+    figures: Sequence[Figure],
+    words: Sequence[Word],
+) -> bool:
+    """Whether another figure reads as part of the price: beside it, with almost nothing between.
+    `tall`: its digits. `size`: its line of text, which is what the box of a figure measures."""
     for figure in figures:
         box, line = figure["box"], figure["line"]
         left = box[0] + box[2] < price[0] + price[2]
         gap = price[0] - box[2] if left else box[0] - price[2]
-        # what tells it apart from the price: the symbol of the price on that side, a word between
-        # them, or the unit of the figure
-        told = figure["trailed"] or (figure["led"] and not left)
-        closed = told or not written[0 if left else -1].isdigit()
-        near = NEAR_CLOSED if closed else NEAR_LEFT if left else NEAR_RIGHT
-        level = price[1] <= (box[1] + box[3]) / 2 <= price[3]
+        middle = (box[1] + box[3]) / 2
+        led = not left and any(price[2] < _middle(w["box"]) < box[0] for w in _beside(words, box))
+        near = NEAR_LEFT if left else NEAR_RIGHT
+        if led or not written[0 if left else -1].isdigit():
+            near = NEAR_CLOSED
+        elif abs(middle - (price[1] + price[3]) / 2) <= LEVEL * tall and _trailed(
+            figure, figures, words
+        ):
+            near = NEAR_TWIN if box[3] - box[1] >= TWIN * size else NEAR_UNIT
+        level = price[1] <= middle <= price[3]
         # a row that runs over or under the price is another text, even where it goes past its end
         apart = min(line[2], price[2]) - max(line[0], price[0]) <= RAISED * tall
         beside = min(box[3], price[3]) - max(box[1], price[1]) > -RAISED * tall
@@ -407,29 +507,26 @@ def _crowded(price: Box, tall: float, written: str, figures: Sequence[Figure]) -
     return False
 
 
-def _joined(figures: Sequence[Figure]) -> bool:
+def _joined(figures: Sequence[Figure], words: Sequence[Word]) -> bool:
     """Whether the layout put two facts together: «10» and «50» that read «1050». The figures of one
-    text are its own («8:00 a 18:00», a phone number), and count as one. A word right after the
-    first one is between them («2 x 1», each in its own box)."""
+    text are its own («8:00 a 18:00», a phone number), and count as one. A word drawn between the
+    two keeps them apart («2 x 1», each in its own box)."""
     rows: dict[tuple[float, ...], list[Figure]] = {}
     for figure in figures:
         rows.setdefault((figure["text"], *figure["line"]), []).append(figure)
     ends = [
-        (
-            key[0],
-            _around([f["box"] for f in found]),
-            max(f["digit"] for f in found),
-            max(found, key=lambda f: f["box"][2])["trailed"],
-        )
+        (key[0], _around([f["box"] for f in found]), max(f["digit"] for f in found))
         for key, found in rows.items()
     ]
-    for text, one, wide, trailed in ends:
-        if trailed:
-            continue
-        for other, next_, digit, _ in ends:
-            shared = min(one[3], next_[3]) - max(one[1], next_[1])
-            level = shared >= min(one[3] - one[1], next_[3] - next_[1]) / 2
-            if text != other and level and abs(next_[0] - one[2]) < NEAR_FACTS * max(wide, digit):
+    for text, one, wide in ends:
+        for other, next_, digit in ends:
+            if text == other or not _same_row(one, next_):
+                continue
+            between = (
+                w["starts"] and one[2] < _middle(w["box"]) < next_[0]
+                for w in _beside(_beside(words, one), next_)
+            )
+            if abs(next_[0] - one[2]) < NEAR_FACTS * max(wide, digit) and not any(between):
                 return True
     return False
 

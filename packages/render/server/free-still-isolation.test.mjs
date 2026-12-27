@@ -146,17 +146,19 @@ test('a design that hangs Chrome, or takes all its memory, fails and the next on
 const measured = async (body, view, price = '$ 5') => measureOf((await draw(page(body, '<style>p,b{position:absolute;font:100px Archivo;margin:0}</style>'), {}, {measure: price, ...(view ? {view} : {})})).split('\n').find((line) => measureOf(line)));
 
 test('measure: the other figures, and nothing of the price', {skip}, async () => {
-  const {prices, figures} = await measured(
+  const {prices, figures, words} = await measured(
     '<p style="left:100px;top:300px">$ 5 x 20</p><b style="left:500px;top:300px">Combo 12</b><p style="left:100px;top:500px;width:60px">7 8</p>',
   );
   assert.equal(prices.length, 1);
   const [after, combo, seven, eight] = figures;
   assert.equal(figures.length, 4, JSON.stringify(figures));
-  assert.ok(after.led && after.box[0] > prices[0].at(-1)[2] && after.line[0] < 110, JSON.stringify(after));
-  assert.ok(combo.led && combo.line[0] < 510 && combo.box[0] > 600, JSON.stringify(combo));
+  assert.ok(after.box[0] > prices[0].at(-1)[2] && after.line[0] < 110, JSON.stringify(after));
+  assert.ok(combo.line[0] < 510 && combo.box[0] > 600, JSON.stringify(combo));
   assert.ok(Math.abs(combo.box[2] - combo.box[0] - 2 * combo.digit) < 25, JSON.stringify(combo));
-  assert.ok(!seven.led && !eight.led && seven.text === eight.text && eight.line[1] > seven.line[1], JSON.stringify([seven, eight]));
+  assert.ok(seven.text === eight.text && eight.line[1] > seven.line[1], JSON.stringify([seven, eight]));
   assert.ok(after.text !== combo.text && combo.text !== seven.text);
+  // «x» and «Combo»: the symbol of the price is of the price
+  assert.deepEqual(words.map(({starts}) => starts), [true, true, false, false, false, false]);
 });
 
 test('measure: a design with no price still says where its figures are', {skip}, async () => {
@@ -170,26 +172,29 @@ test('measure: a design with no price still says where its figures are', {skip},
   assert.ok(svg.figures.every(({box, line}) => box[0] >= line[0] - 1 && box[2] <= line[2] + 1), JSON.stringify(svg));
 });
 
-test('measure: a word tells a figure apart only where it is drawn', {skip}, async () => {
-  const beside = (body) => measured(`<p style="left:100px;top:300px">$ 5</p>${body}`).then(({figures}) => figures.map(({led, trailed}) => `${led ? 'led' : '-'} ${trailed ? 'trailed' : '-'}`));
+test('measure: the words in the row of a figure, and what they are painted with', {skip}, async () => {
+  const ink = [17, 17, 17, 1];
+  const beside = (body) => measured(`<div style="color:#111"><p style="left:100px;top:300px">$ 5</p>${body}</div>`).then(({words}) => words);
+  const said = async (body) => (await beside(body)).map(({color, starts}) => [color, starts]);
   const flex = (html) => `<div style="position:absolute;left:260px;top:300px;display:flex;align-items:center;font:100px Archivo">${html}</div>`;
   const cases = [
-    ['<b style="left:260px;top:320px;font-size:40px">300 g</b>', ['- trailed']],
-    [flex('<span>300</span><span style="font-size:40px">g</span>'), ['- trailed']],
-    [flex('<span>2</span><span style="font-size:40px">x</span><span>1</span>'), ['- trailed', 'led -']],
-    [flex('<span>x</span><span>2</span>'), ['led -']],
+    ['<b style="left:260px;top:320px;font-size:40px">300 gr</b>', [[ink, true], [ink, false]]],
+    [flex('<span>300</span><span style="font-size:40px">g</span>'), [[ink, true]]],
+    [flex('<span>2</span><span style="font-size:40px;color:rgba(255,0,0,.5)">x</span><span>1</span>'), [[[255, 0, 0, 0.5], true]]],
+    // the paint, not only the colour
+    [flex('<span>2</span><span style="-webkit-text-fill-color:transparent">x</span><span>1</span>'), [[[0, 0, 0, 0], true]]],
+    ['<svg style="position:absolute;left:0;top:0" width="1080" height="1350"><text x="260" y="400" font-size="100" fill="#0a0b0c">50 g</text></svg>', [[[10, 11, 12, 1], true]]],
+    // a sign is said, and that it starts no word
+    [flex('<span>- 50</span>'), [[ink, false]]],
     // the word is in the row above: what is drawn against the price is only «50»
-    ['<b style="left:260px;top:200px;width:120px;line-height:100px">son 50</b>', ['- -']],
-    ['<b style="left:260px;top:300px;width:120px;line-height:100px">50 son</b>', ['- -']],
-    // nobody reads these
-    [flex('<span style="font-size:1px">x</span><span>50</span>'), ['- -']],
-    [flex('<span style="opacity:0">x</span><span>50</span>'), ['- -']],
-    // the word before the price says nothing of what comes after it
-    ['<b style="left:20px;top:320px;font-size:30px">Hoy</b><b style="left:260px;top:300px">50</b>', ['- -']],
-    // a word far away is of something else
-    ['<b style="left:260px;top:300px">50</b><b style="left:700px;top:300px">Pide</b>', ['- -']],
+    ['<b style="left:260px;top:200px;width:120px;line-height:100px">son 50</b>', []],
+    // what the price has of its own is not a word
+    [flex('<span>50</span>'), []],
   ];
-  for (const [body, said] of cases) assert.deepEqual(await beside(body), said, body);
+  for (const [body, words] of cases) assert.deepEqual(await said(body), words, body);
+  // where it is: between the two figures
+  const {figures, words} = await measured(flex('<span>2</span><span style="font-size:40px">x</span><span>1</span>'), undefined, '');
+  assert.ok(words[0].box[0] >= figures[0].box[2] - 1 && words[0].box[2] <= figures[1].box[0] + 1, JSON.stringify({figures, words}));
 });
 
 test('measure: a price in a mirror or upside down, however it is turned', {skip}, async () => {

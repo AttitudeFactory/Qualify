@@ -398,16 +398,18 @@ as HTML/CSS, for ports `feed` (4:5) and `story` (9:16). Its three port types exi
 
 Optional, and not a manifest port: `props.measure`, the price exactly as it is written in the
 design, or `""` when it has none. The page that holds the frame (never the design) finds it and the
-output's `report` says `{engine_revision, measured: {moved, prices, figures}}`:
+output's `report` says `{engine_revision, measured: {moved, prices, figures, words}}`:
 
 - `prices`: for each time the price is written, one `[x0, y0, x1, y1]` in pixels per character
   (null: not laid out).
 - `figures`: every other figure of the design, so that the caller sees one drawn against the price
   or two facts that read as one: `box`; `digit`, the width of its widest digit; `text`, which text
-  node it is in, and `line`, the row of that text; `led`, whether a word or a symbol is drawn before
-  it (after the price, when it is beside one), and `trailed`, whether a word or a unit is drawn right
-  after it. Both look only at what is drawn in the figure's own row, in whatever element it is. The
-  key is always there, empty when the design has no other figure.
+  node it is in, and `line`, the row of that text.
+- `words`: each character of a word or a symbol that is laid out in the row of one of those figures,
+  in whatever element it is: `box`; `color`, `[r, g, b, a]` as it is painted (null: not a plain
+  colour); `starts`, whether it is the first of a word or a unit. Being here does not say that it is
+  seen: the caller looks for that colour in the drawing. `figures` and `words` are always there,
+  empty when there is nothing to say.
 
 `props.view`, only with a price, draws the same design otherwise, so that the caller can compare:
 `without`, the price invisible; `alone`, only the price, black on white, with nothing that cuts or

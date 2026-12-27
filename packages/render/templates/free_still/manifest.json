@@ -16,7 +16,7 @@
   "cost_model": {"seconds_per_still": 4.0},
   "render": {"timeout_sec": 45, "browser_dies_first": true},
   "free_still": {
-    "engine_revision": 4,
+    "engine_revision": 5,
     "max_html_chars": 200000,
     "tags": [
       "div", "span", "p", "h1", "h2", "h3", "h4", "h5", "h6", "strong", "em", "b", "i", "u", "s",
