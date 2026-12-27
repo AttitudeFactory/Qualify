@@ -1342,7 +1342,7 @@ def _source_row(product: SourceProductVM) -> rx.Component:
         rx.text(product.name, size="1", weight="medium"),
         rx.cond(
             product.updated_label != "",
-            rx.text(product.updated_label, size="1", color=T.TEXT_FAINT),
+            rx.text(product.updated_label, size="1", color=T.TEXT_MUTED),
             rx.fragment(),
         ),
         spacing="1",
@@ -1380,7 +1380,7 @@ def _draft_sources(draft: DraftVM) -> rx.Component:
             ),
             rx.fragment(),
         ),
-        rx.text(SOURCES_PRICE_NOTE, size="1", color=T.TEXT_FAINT),
+        rx.text(SOURCES_PRICE_NOTE, size="1", color=T.TEXT_MUTED),
         spacing="1",
         width="100%",
         align_items="start",

@@ -144,8 +144,9 @@ SURFACE_BG_RAISED = rx.color("gray", 3)
 BORDER = f"1px solid {rx.color('gray', 5)}"
 BORDER_STRONG = f"1px solid {rx.color('gray', 7)}"
 
-TEXT_MUTED = rx.color("gray", 10)
-"""Secondary copy: subtitles, helper text, table meta. Contrast-safe on gray 1-3."""
+TEXT_MUTED = rx.color("gray", 11)
+"""Secondary copy: subtitles, helper text, table meta. Step 11 is Radix's first text step:
+4.5:1 or more on gray 1-3 and on the solid panel, light and dark."""
 
 TEXT_FAINT = rx.color("gray", 8)
 """Placeholders and decorative icons only — NOT for text that must be read."""

@@ -450,7 +450,7 @@ def _nav_row(
         # `assets/glass-nav.js` moves between rows (one per island). The flat fallback
         # for a document without the script lives in `assets/qualify.css`, keyed on the
         # wrapper's `aria-current="page"`.
-        color=rx.cond(active, rx.color("accent", 11), rx.color("gray", 11)),
+        color=rx.cond(active, rx.color("gray", 12), rx.color("gray", 11)),
         font_weight=rx.cond(active, "600", "400"),
         class_name="q-nav-item",
         custom_attrs={"data-label": label if tooltip is None else tooltip},
@@ -821,7 +821,7 @@ def tenant_block() -> rx.Component:
         rx.hstack(
             rx.text(CREDIT_LABEL, size="1", color=T.TEXT_MUTED),
             qualify_mark(T.ICON_SM),
-            rx.text("Qualify", size="1", weight="medium", color=rx.color("accent", 11)),
+            rx.text("Qualify", size="1", weight="medium", color=rx.color("gray", 12)),
             align="center",
             spacing="1",
             white_space="nowrap",

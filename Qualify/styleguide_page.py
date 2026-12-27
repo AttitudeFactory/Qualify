@@ -920,7 +920,7 @@ def _motion_demo() -> rx.Component:
                 "Con «reducir movimiento» del sistema nada de esto se mueve: todo aparece en "
                 "su sitio.",
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
             spacing="3",
             width="100%",
@@ -998,7 +998,7 @@ def _motion_section() -> rx.Component:
                         size="2",
                         margin_top="0.25rem",
                     ),
-                    rx.text("Atajo: Ctrl . (⌘ . en Mac)", size="1", color=T.TEXT_FAINT),
+                    rx.text("Atajo: Ctrl . (⌘ . en Mac)", size="1", color=T.TEXT_MUTED),
                     spacing="1",
                     align_items="start",
                 )

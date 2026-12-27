@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.canva.repository import LinkRecord
@@ -57,7 +58,7 @@ def test_a_link_reopens_with_its_correlation_state() -> None:
         error=None,
         created_at=datetime(2026, 9, 28, 12, 0, tzinfo=UTC),
     )
-    item = link_item(link)
+    item = link_item(link, ZoneInfo("UTC"))
     assert parse_qs(urlsplit(item["open_url"]).query) == {"correlation_state": ["abc123"]}
     assert item["status_label"] == "Edición traída de Canva"
     assert item["exported_key"] == "generated/t/d/canva-1.png"

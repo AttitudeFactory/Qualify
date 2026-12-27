@@ -187,6 +187,12 @@ body {
    nav with `data-glass`): a document without the script still shows where it is. */
 .q-sidebar:not([data-glass]) [aria-current="page"] .q-nav-item { background: var(--accent-a4); }
 .q-sidebar:not([data-glass]) .q-nav-item:hover { background: var(--gray-a3); }
+/* While the capsule is on another row (pointer or keyboard focus: the script marks that row
+   `.is-glass-hover`), the current page keeps a flat, still background (m-25418607). Neutral:
+   `accent-a4` measured 4.48:1 over the teal glow at the top of the dark menu. */
+.q-sidebar[data-glass]:has(.is-glass-hover) [aria-current="page"] .q-nav-item:not(.is-glass-hover) {
+  background: var(--gray-a4);
+}
 
 /* The label is revealed with a mask, not a fade: it reads as material sliding out
    from behind the icon rather than as something switching on. */
@@ -619,7 +625,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .q-glass-label.is-visible {
   opacity: 1;
-  filter: blur(0);
+  /* `none`, not `blur(0)`: any filter here cuts the glass off from the page behind, so its
+     `backdrop-filter` did nothing (the dark text read 2:1 over a teal button, m-25418607). */
+  filter: none;
   transform: translateY(-50%) translateX(0) scale(1);
 }
 .q-glass-label__glass {
@@ -1995,7 +2003,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   font-weight: 700;
   letter-spacing: 0.07em;
   text-transform: uppercase;
-  color: var(--gray-10);
+  color: var(--gray-11);
 }
 .q-soft-box {
   padding: 0.6rem 0.75rem;
@@ -2442,7 +2450,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* `.lq-table` → Table: small-caps faint headers, a whisper of hover on each row,
    the surface variant framed like the kit's `.lq-table-wrap`. */
 .radix-themes .rt-TableColumnHeaderCell {
-  color: var(--gray-10);
+  color: var(--gray-11);
   font-size: 0.7rem;
   font-weight: 750;
   letter-spacing: 0.08em;
@@ -3096,6 +3104,47 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    `position: relative` paints it above the island's depth layer (`::before`, z 0)
    and still under the capsule (z 1) and the rows (z 2). */
 .q-rail-island { flex: 1 0 auto; }
+/* The menu reads first (m-25418607). No depth layer on its island: on a box this tall the
+   conic highlight is a cone of light over the modules, painted on top of the business name
+   and the credit. */
+.q-rail-island::before { content: none; }
+/* A shorter shadow under the capsule: the long one greyed the next row's label (4.3:1). */
+.q-sidebar,
+.q-glass-label {
+  --q-blob-shadow:
+    0 4px 10px rgba(15, 23, 42, 0.10),
+    0 1px 3px rgba(15, 23, 42, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    inset 1px 0 0 rgba(255, 255, 255, 0.6),
+    inset 0 -1px 1px rgba(15, 23, 42, 0.08);
+}
+/* Dark: less white in the menu's glass, so white text reads on the capsule and at the top
+   of the island (≥ 4.5:1; the capsule measured down to 1.1:1): no pointer spot or top-left
+   sheen over the teal glow, and a capsule that darkens what is behind it. Edge, gloss and
+   shadow stay.
+   Scoped to the menu: other glass keeps the Lab's dials. The collapsed menu's label is the
+   script's own node outside the sidebar (2:1 without these). */
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar,
+.radix-themes:is(.dark, .dark-theme) .q-sidebar,
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-glass-label,
+.radix-themes:is(.dark, .dark-theme) .q-glass-label {
+  --q-glass-fill:
+    linear-gradient(145deg, rgba(255, 255, 255, calc(var(--q-lab-opacity) + 0.035)), color-mix(in srgb, var(--q-lab-tint) var(--q-lab-tint-mix), transparent));
+  --q-glass-sheen: linear-gradient(115deg, transparent 66%, rgba(255, 255, 255, 0.055));
+  --q-blob-fill:
+    radial-gradient(circle at 28% 13%, rgba(255, 255, 255, 0.06), transparent 34%),
+    radial-gradient(circle at 77% 84%, var(--accent-a5), transparent 45%),
+    linear-gradient(135deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.02) 47%, rgba(255, 255, 255, 0.05));
+  --q-blob-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0.03) 46%, transparent);
+  --q-blob-shimmer: rgba(255, 255, 255, 0.04);
+  --q-blob-brightness: 0.45;
+  --q-blob-shadow:
+    0 10px 27px rgba(0, 0, 0, 0.17),
+    0 2px 8px rgba(0, 0, 0, 0.14),
+    inset 0 1px 0 rgba(255, 255, 255, 0.43),
+    inset 1px 0 0 rgba(255, 255, 255, 0.11),
+    inset 0 -1px 1px rgba(0, 0, 0, 0.15);
+}
 .q-nav-foot { margin-top: auto; }
 .q-nav-group--zone {
   position: relative;
@@ -3112,9 +3161,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 :is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar .q-nav-group,
 .radix-themes:is(.dark, .dark-theme) .q-sidebar .q-nav-group { --gray-11: var(--gray-12); }
 
-/* Muted words on the shell's glass (the credit line, the header's subtitle) read at
-   gray step 11: step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1
-   (m-25249766). Scoped to the two glass surfaces; the opaque panel is unchanged. */
+/* Anything on the shell's glass that still asks for gray step 10 reads at step 11:
+   step 10 measured 2.5–3.8:1 over the glass, under WCAG's 4.5:1 (m-25249766).
+   `T.TEXT_MUTED` is step 11 everywhere since m-25386971. */
 .q-sidebar,
 .q-page-header { --gray-10: var(--gray-11); }
 
