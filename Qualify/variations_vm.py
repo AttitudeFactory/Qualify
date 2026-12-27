@@ -13,6 +13,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo
 
 from qualify_api.catalog.service import UnknownProduct
 from qualify_api.creative.angle_sets import (
@@ -46,6 +47,8 @@ from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, BrandNotReady, Dr
 from qualify_creative.angles import AnglePreset, AngleProduct, AngleSetPlan, UnknownPreset
 from qualify_creative.creations import weight_for_request
 from qualify_creative.enums import DraftStatus
+
+from .business_time import in_zone
 
 # the audience labels live with the generator's, so the ideas and «¿A quién le habla este
 # video?» say the same words (m-25026509)
@@ -339,7 +342,7 @@ def summary_outcome(record: AngleSetRecord) -> tuple[str, str]:
     return (f"{ready} · {failed}", "warn")
 
 
-def build_set_summary_vm(record: AngleSetRecord) -> SetSummaryVM:
+def build_set_summary_vm(record: AngleSetRecord, zone: ZoneInfo) -> SetSummaryVM:
     label, tone = summary_outcome(record)
     return SetSummaryVM(
         id=str(record.id),
@@ -349,7 +352,9 @@ def build_set_summary_vm(record: AngleSetRecord) -> SetSummaryVM:
         status=record.status,
         status_label=label,
         status_tone=tone,
-        created_label=record.created_at.strftime("%d/%m %H:%M") if record.created_at else "",
+        created_label=in_zone(record.created_at, zone).strftime("%d/%m %H:%M")
+        if record.created_at
+        else "",
     )
 
 

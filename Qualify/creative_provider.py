@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 from qualify_api.claude_tools import Attribution
@@ -128,6 +129,7 @@ from sqlalchemy import cast, func, select
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import aliased
 
+from .business_time import business_zone, in_zone
 from .connections_provider import acting_user_id
 from .creative_vm import (
     VIDEO_DRAFT,
@@ -217,10 +219,12 @@ __all__ = [
 _MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
-def _format_dt(value: datetime | None) -> str:
-    """Pre-format server-side — the frontend never receives a raw datetime var."""
+def _format_dt(value: datetime | None, zone: ZoneInfo) -> str:
+    """Pre-format server-side — the frontend never receives a raw datetime var. On the
+    business's clock (`business_time`)."""
     if value is None:
         return ""
+    value = in_zone(value, zone)
     month = _MONTHS[value.month - 1]  # `strftime` would say it in English
     return f"{value:%d} {month} {value:%Y, %H:%M}"
 
@@ -1313,12 +1317,13 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
                 )
             ).all()
             topics = {row[0]: row[1] for row in rows}
+    zone = business_zone(tenant_id) if records else ZoneInfo("UTC")
     return tuple(
         build_draft_summary_vm(
             draft_id=str(record.id),
             topic=owner_topic(topics.get(record.brief_id) or ""),
             status=record.status,
-            created_label=_format_dt(record.created_at),
+            created_label=_format_dt(record.created_at, zone),
             failure_reason=record.failure_reason,
         )
         for record in records
@@ -1425,6 +1430,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
             ),
         )
     )
+    zone = business_zone(tenant_id) if detail.created_at else ZoneInfo("UTC")
     vm = build_draft_vm(
         draft_id=str(detail.id),
         status=detail.status,
@@ -1437,7 +1443,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         data_template=getattr(detail, "pipeline_version", None) == DATA_TEMPLATE_VERSION,
         data_template_name=data_template_of(detail.media),
         requires_ai_disclosure=detail.requires_ai_disclosure,
-        created_label=_format_dt(detail.created_at),
+        created_label=_format_dt(detail.created_at, zone),
         kind=detail.kind,
         reuse_type=getattr(detail, "reuse_type", None),
         media=media,
@@ -1474,7 +1480,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
             PieceVersionVM(
                 version_id=str(version.id),
                 label=f"Versi\u00f3n {version.revision}",
-                created_label=_format_dt(version.created_at),
+                created_label=_format_dt(version.created_at, zone),
                 available=version.status == "active",
                 current=str(version.id) == active_id,
             )
@@ -2466,16 +2472,7 @@ def _business_time(tenant_id: UUID, when: datetime | None) -> datetime | None:
     """`when` in the business's own zone (the planner's), UTC when it cannot be read."""
     if when is None:
         return None
-    from zoneinfo import ZoneInfo  # noqa: PLC0415
-
-    from qualify_api.planner.composition import tenant_timezone  # noqa: PLC0415
-
-    try:
-        zone = ZoneInfo(tenant_timezone(tenant_id))
-    except Exception:  # noqa: BLE001 — UTC still says the day
-        zone = ZoneInfo("UTC")
-    moment = when if when.tzinfo is not None else when.replace(tzinfo=UTC)
-    return moment.astimezone(zone)
+    return in_zone(when, business_zone(tenant_id))
 
 
 def clip_waits(

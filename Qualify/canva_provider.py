@@ -8,7 +8,9 @@ Not exercised against the live Canva API yet (no integration credentials, § req
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from qualify_api.canva import (
     CanvaNotConfigured,
@@ -22,6 +24,8 @@ from qualify_api.canva import (
 from qualify_api.canva.composition import production_canva_service
 from qualify_api.canva.repository import LinkRecord
 from qualify_creative.adapters.canva_connect import with_correlation_state
+
+from .business_time import business_zone, in_zone
 
 __all__ = [
     "CanvaNotConfigured",
@@ -66,17 +70,25 @@ def canva_return(tenant_id: UUID, user_id: UUID, correlation_jwt: str) -> dict[s
     link = production_canva_service().handle_return(
         tenant_id=tenant_id, user_id=user_id, correlation_jwt=correlation_jwt
     )
-    return link_item(link)
+    return link_item(link, _zone_for(tenant_id, [link]))
 
 
 def canva_pull(tenant_id: UUID, user_id: UUID, link_id: UUID) -> dict[str, str]:
     link = production_canva_service().pull(tenant_id=tenant_id, user_id=user_id, link_id=link_id)
-    return link_item(link)
+    return link_item(link, _zone_for(tenant_id, [link]))
 
 
 def canva_links(tenant_id: UUID, draft_id: UUID) -> list[dict[str, str]]:
     links = production_canva_service().links(tenant_id=tenant_id, draft_id=draft_id)
-    return [link_item(link) for link in links]
+    zone = _zone_for(tenant_id, links)
+    return [link_item(link, zone) for link in links]
+
+
+def _zone_for(tenant_id: UUID, links: Sequence[LinkRecord]) -> ZoneInfo:
+    """The business's zone, read only when some link has a date to show."""
+    if any(link.exported_at for link in links):
+        return business_zone(tenant_id)
+    return ZoneInfo("UTC")
 
 
 _STATUS_LABELS = {
@@ -86,7 +98,7 @@ _STATUS_LABELS = {
 }
 
 
-def link_item(link: LinkRecord) -> dict[str, str]:
+def link_item(link: LinkRecord, zone: ZoneInfo) -> dict[str, str]:
     """A link as the UI shows it (plain strings, Reflex-serializable)."""
     return {
         "id": str(link.id),
@@ -99,6 +111,8 @@ def link_item(link: LinkRecord) -> dict[str, str]:
         if link.edit_url
         else "",
         "exported_key": link.exported_object_key or "",
-        "exported_at": link.exported_at.strftime("%d/%m %H:%M") if link.exported_at else "",
+        "exported_at": in_zone(link.exported_at, zone).strftime("%d/%m %H:%M")
+        if link.exported_at
+        else "",
         "error": link.error or "",
     }
