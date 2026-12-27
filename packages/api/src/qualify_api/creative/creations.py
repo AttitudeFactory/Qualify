@@ -68,6 +68,7 @@ from qualify_creative.creations import (
     REQUEST_GENERATED_VIDEO,
     CreationPrice,
     CreationWeights,
+    GivenBack,
     load_weights,
 )
 from qualify_shared.db.session import tenant_session
@@ -409,6 +410,14 @@ class CreationsLedger(Protocol):
         was charged."""
         ...
 
+    def given_back(
+        self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
+    ) -> dict[UUID, GivenBack | None]:
+        """What each draft got back, by the charge of its latest revision (one entry per
+        asked id): the creations and vistas previas of a refunded charge, zero of both when
+        none were taken, None while still charged, so nothing may be claimed."""
+        ...
+
     def refund_final(
         self,
         *,
@@ -429,6 +438,16 @@ class CreationsLedger(Protocol):
         """The videos of this charge whose failed final already gave its share back; of
         any of the piece's charges when `revision` is None."""
         ...
+
+
+def _charge_gave_back(charge: tuple[str, int, int] | None) -> GivenBack | None:
+    """`given_back` of one draft: the (status, weight, previews) of its latest charge."""
+    if charge is None:
+        return GivenBack()
+    status, creations, previews = charge
+    if status == REFUNDED:
+        return GivenBack(creations=creations, previews=previews)
+    return None if creations > 0 or previews > 0 else GivenBack()
 
 
 def month_start(now: datetime, zone: str) -> date:
@@ -885,6 +904,29 @@ class PostgresCreationsLedger:
     def refund(self, *, tenant_id: UUID, draft_id: UUID, revision: int, reason: str) -> bool:
         with tenant_session(tenant_id) as session:
             return refund_in_session(session, ((draft_id, revision),), reason, self._clock()) > 0
+
+    def given_back(
+        self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
+    ) -> dict[UUID, GivenBack | None]:
+        if not draft_ids:
+            return {}
+        with tenant_session(tenant_id) as session:
+            rows = session.execute(
+                select(
+                    CreationCharge.draft_id,
+                    CreationCharge.status,
+                    CreationCharge.weight,
+                    CreationCharge.previews,
+                )
+                .where(
+                    CreationCharge.tenant_id == tenant_id,
+                    CreationCharge.draft_id.in_(draft_ids),
+                )
+                .order_by(CreationCharge.revision)
+            ).all()
+        # in revision order, so the latest charge of each draft is the one kept
+        latest = {draft_id: (status, weight, seen) for draft_id, status, weight, seen in rows}
+        return {draft_id: _charge_gave_back(latest.get(draft_id)) for draft_id in draft_ids}
 
     def refund_final(
         self,
@@ -1463,6 +1505,17 @@ class InMemoryCreationsLedger:
         row.status = REFUNDED
         row.reason = reason
         return True
+
+    def given_back(
+        self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
+    ) -> dict[UUID, GivenBack | None]:
+        # the Postgres row's `previews` column
+        counted = self._weights.monthly_preview_quota > 0
+        latest = {
+            draft_id: (row.status, row.price.weight, row.price.videos if counted else 0)
+            for (draft_id, _), row in sorted(self.rows.items(), key=lambda item: item[0][1])
+        }
+        return {draft_id: _charge_gave_back(latest.get(draft_id)) for draft_id in draft_ids}
 
     def refund_final(
         self,

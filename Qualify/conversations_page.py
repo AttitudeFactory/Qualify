@@ -1576,6 +1576,7 @@ def _live_composer() -> rx.Component:
             _quick_replies_panel(),
         ),
         tools=tuple(tools),
+        to=S.open_thread.title,
         # m-25143229: «Formas de pago» and «Cómo llegar» (the rows `SEND_DOORS` opens);
         # each opens the panel at its first step and never sends.
         # m-25143229: WhatsApp's rows Instagram can send; «Cómo llegar» only when the
