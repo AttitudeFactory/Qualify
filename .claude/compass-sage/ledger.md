@@ -331,3 +331,13 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-26 | revisor | review-agent | m-25400156 review of 617eaf9ae | not fit: 1 blocker, 1 to fix, 1 minor | model=sonnet; design=none; escalated=no; minor left as a known limit: very short stretches over a much shorter file |
 | 2026-12-26 | programador | qualify-dev-env | m-25400156 the 60 s cap on placed stretches; a forced cut is not read as the owner trim | success | model=sonnet; design=coordinator; escalated=no; the new tests fail without the fix |
 | 2026-12-26 | revisor | review-agent | m-25400156 second review, of 95373f271 | fit: 5 minor details | model=sonnet; design=none; escalated=no; detail 2 (a split part a short file forced) corrected here |
+| 2026-12-27 | lector | none | m-25418730/728/727/729 map of the reply box and the files the four tickets share | success | model=haiku; design=none; escalated=no; read-only |
+| 2026-12-27 | programador | qualify-dev-env | m-25418730 two failing chat browser tests | success | model=sonnet; design=none; escalated=no; PR 1186 |
+| 2026-12-27 | revisor | review-agent | m-25418730 review of the final diff | success | model=opus; design=none; escalated=no; read-only |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418730 local UX review | success | model=opus; design=none; escalated=no; suggestions pasted in the PR |
+| 2026-12-27 | programador | qualify-dev-env | m-25418728 and m-25418727 «Enviar» in view with the sheet open; the error notice above the field | success | model=sonnet; design=none; escalated=no; PRs 1190 and 1193 |
+| 2026-12-27 | revisor | review-agent | m-25418728 and m-25418727, two rounds each | success | model=opus; design=none; escalated=no; confirmed defects fixed before the PR |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418728 and m-25418727 local UX review | success | model=opus; design=none; escalated=no; suggestions pasted in the PRs |
+| 2026-12-27 | programador | qualify-dev-env | m-25418729 the client's name over the reply box while writing | success | model=sonnet; design=coordinator; escalated=no; first version moved the tools 28 px and lost taps, fixed after review |
+| 2026-12-27 | revisor | review-agent | m-25418729 two rounds | success | model=opus; design=none; escalated=no; found the lost tap by measuring the layout |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418729 local UX review | success | model=opus; design=none; escalated=no; confirmed the lost tap with simulated touches |
