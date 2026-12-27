@@ -20,6 +20,11 @@ shape the swap relies on (the function renamed or moved, or `_run` no longer imp
 it from its module at call time): a silent fallback would wipe the states again.
 `Qualify/test_serve_backend.py` pins the same assumption against the installed Reflex
 and runs the real start-up phase over a pre-seeded states directory.
+
+`python -m Qualify.serve_backend --check` starts nothing: it exits non-zero for whatever
+would make the real start exit at once, the key of the browser sessions included. `migrate`
+runs it first (`deploy/docker-compose.prod.yml`), so such a release stops the deploy while
+the previous one is still serving (m-25419925).
 """
 
 from __future__ import annotations
@@ -35,6 +40,8 @@ logger = logging.getLogger("qualify.serve_backend")
 #: Where Reflex defines the reset, and the name `reflex.reflex._run` imports it by.
 RESET_MODULE = "reflex.istate.manager"
 RESET_NAME = "reset_disk_state_manager"
+#: The argument that only checks (see the module docstring).
+CHECK_FLAG = "--check"
 #: The import `_run` must still do at call time for the swap to take effect.
 RESET_IMPORT = f"from {RESET_MODULE} import {RESET_NAME}"
 
@@ -112,6 +119,20 @@ def _json_mode_requested(args: Sequence[str]) -> bool:
         return True
 
 
+def check_session_key() -> None:
+    """Exit unless Reflex accepts REFLEX_SECRET_KEY, every part of `new,old` included. Reflex's
+    own rule, so it cannot drift from it; its message names the variable, never the value."""
+    from reflex_base.environment import environment
+    from reflex_base.session import ensure_secret_key
+
+    if environment.REFLEX_SECRET_KEY.get() is None:
+        raise SystemExit("serve_backend: REFLEX_SECRET_KEY is not set (openssl rand -hex 32)")
+    try:
+        ensure_secret_key()
+    except ValueError as exc:
+        raise SystemExit(f"serve_backend: {exc} (openssl rand -hex 32)") from None
+
+
 def _launcher_logger() -> logging.Logger:
     """The launcher's own stderr handler. The root logger is left untouched: Granian's
     workers inherit it, and `Qualify/Qualify.py`'s `basicConfig` (with timestamps) only
@@ -126,7 +147,7 @@ def _launcher_logger() -> logging.Logger:
 
 
 def main(argv: Sequence[str] | None = None) -> None:
-    """`reflex run <argv>` without the states wipe."""
+    """`reflex run <argv>` without the states wipe; with `--check`, only the checks."""
     args = list(sys.argv[1:] if argv is None else argv)
     if _json_mode_requested(args):
         raise SystemExit(
@@ -141,6 +162,10 @@ def main(argv: Sequence[str] | None = None) -> None:
             f"serve_backend: refusing to start, it cannot keep the saved states: {exc}. "
             "Check reflex.reflex._run in the installed Reflex (m-25142806)"
         ) from exc
+    if args == [CHECK_FLAG]:
+        check_session_key()
+        print("serve_backend: ready to start")
+        return
     _launcher_logger()
 
     from reflex.reflex import cli

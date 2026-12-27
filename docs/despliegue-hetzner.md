@@ -149,7 +149,7 @@ Cada variable está comentada en el ejemplo. Lo esencial:
 | `QUALIFY_DB_OWNER_PASSWORD`, `QUALIFY_DB_APP_PASSWORD`, `QUALIFY_DB_ADMIN_PASSWORD`, `QUALIFY_DB_CREDENTIAL_PASSWORD`, `QUALIFY_DB_WEBHOOK_PASSWORD`, `QUALIFY_DB_WEBHOOK_WORKER_PASSWORD` | `openssl rand -hex 24` cada una (hex: van dentro de una URL) |
 | `QUALIFY_DEV_FERNET_KEY` | `python3 -c "import base64,os;print(base64.urlsafe_b64encode(os.urandom(32)).decode())"`. **Guardarla también en el gestor de contraseñas:** si se pierde, todos los tokens OAuth guardados quedan ilegibles |
 | `QUALIFY_OAUTH_STATE_SECRET` | `openssl rand -hex 32` |
-| `REFLEX_SECRET_KEY` | `openssl rand -hex 32`. Firma la cookie de sesión de los clientes: cambiarla los saca a todos. Para rotarla sin cerrar sesiones, `nueva,vieja` durante 8 días |
+| `REFLEX_SECRET_KEY` | `openssl rand -hex 32`. Firma la cookie de sesión de los clientes: cambiarla los saca a todos. Para rotarla sin cerrar sesiones, `nueva,vieja` durante 8 días. Cada llave necesita 32 bytes o más: con una más corta, `migrate` detiene el deploy antes de reemplazar nada y `just env-push` se niega |
 | `QUALIFY_RESEND_API_KEY`, `QUALIFY_MAIL_FROM`, `QUALIFY_INVITE_SIGNER`, `QUALIFY_MAIL_REPLY_TO`, `QUALIFY_RESEND_WEBHOOK_SECRET` | Correo transaccional (invitaciones y SMTP de Supabase), ver §9 «Resend». Sin la API key la app arranca igual: `just invite` crea la invitación y **imprime el enlace** para mandarlo a mano, y la recuperación de contraseña sigue saliendo por el remitente por defecto de Supabase (sólo llega a miembros del proyecto) |
 | `QUALIFY_META_*`, `QUALIFY_SUPABASE_*`, `QUALIFY_R2_*`, `QUALIFY_ANTHROPIC_API_KEY`, … | Los mismos valores que el `.env` local (no copiar `QUALIFY_*_DSN` ni `QUALIFY_REDIS_URL`: el compose los arma) |
 

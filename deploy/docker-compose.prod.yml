@@ -274,14 +274,20 @@ services:
       # the worker starts no run (it logs `reels.worker.*_failed` once a minute).
       QUALIFY_DB_REELS_WORKER_PASSWORD: ${QUALIFY_DB_REELS_WORKER_PASSWORD:-}
       QUALIFY_DB_CONNECTION_PURGE_PASSWORD: ${QUALIFY_DB_CONNECTION_PURGE_PASSWORD:-}
+      REFLEX_SECRET_KEY: ${REFLEX_SECRET_KEY}
     command:
       - sh
       - -c
+      # serve_backend --check goes first: what would make `reflex` exit at start (a
+      # REFLEX_SECRET_KEY Reflex refuses) stops the deploy here, before the schema or the
+      # running app is touched. It travels with the release, so it does not depend on
+      # the version of server-deploy.sh installed on the server (m-25419925).
       # platform_app: registers QUALIFY_META_APP_ID in `platform_apps` (idempotent). Without
       # that row every OAuth callback 500s with PlatformAppMissing; the seed that used to
       # create it never runs in production. After bootstrap: it connects as qualify_admin.
       - >-
-        alembic upgrade head && python deploy/bootstrap_db_roles.py
+        python -m Qualify.serve_backend --check
+        && alembic upgrade head && python deploy/bootstrap_db_roles.py
         && python -m qualify_api.connections.platform_app
     depends_on:
       postgres:

@@ -19,6 +19,7 @@ from pathlib import Path
 
 import pytest
 import reflex.reflex as reflex_cli
+import yaml
 from reflex_base.config import reload_config
 from reflex_base.environment import environment
 
@@ -118,6 +119,43 @@ def test_production_does_not_start_without_the_key_of_the_session() -> None:
     assert "REFLEX_SECRET_KEY: ${REFLEX_SECRET_KEY:?" in COMPOSE.read_text(encoding="utf-8")
     example = (COMPOSE.parent / ".env.prod.example").read_text(encoding="utf-8")
     assert "\nREFLEX_SECRET_KEY=\n" in example
+
+
+KEY = "k" * 32
+
+
+@pytest.mark.parametrize("value", [KEY, f"{KEY},{KEY}", f" {KEY} , {KEY} "])
+def test_the_check_before_a_deploy_accepts_a_valid_key(
+    value: str, states_dir: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("REFLEX_SECRET_KEY", value)
+    serve_backend.main([serve_backend.CHECK_FLAG])  # returns: nothing would start
+
+
+@pytest.mark.parametrize(
+    "value", ["", "short-one", f"{KEY},short-one", f"short-one,{KEY}", f"{KEY},"]
+)
+def test_a_key_reflex_refuses_stops_the_deploy_and_is_not_printed(
+    value: str,
+    states_dir: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    monkeypatch.setenv("REFLEX_SECRET_KEY", value)
+    with pytest.raises(SystemExit) as stopped:
+        serve_backend.main([serve_backend.CHECK_FLAG])
+    captured = capsys.readouterr()
+    message = f"{stopped.value}{captured.out}{captured.err}"
+    assert "REFLEX_SECRET_KEY" in message
+    assert "short-one" not in message and KEY not in message
+
+
+def test_migrate_checks_the_start_before_it_touches_the_database() -> None:
+    migrate = yaml.safe_load(COMPOSE.read_text(encoding="utf-8"))["services"]["migrate"]
+    assert migrate["command"][-1].startswith(
+        "python -m Qualify.serve_backend --check && alembic upgrade head && "
+    )
+    assert migrate["environment"]["REFLEX_SECRET_KEY"] == "${REFLEX_SECRET_KEY}"
 
 
 def test_the_installed_reflex_has_the_shape_the_launcher_relies_on() -> None:
