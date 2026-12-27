@@ -50,6 +50,16 @@ def _second_instagram_chat(tenant_id: uuid.UUID, connection_id: str) -> None:
         session.add(_message(thread, direction="inbound", at=at, text="Hola, ¿hay domicilio?"))
 
 
+#: The box sends 300 ms after the last key (`rx.text_area`'s debounce): held for 5 s, so
+#: a chat change always lands inside the wait, however fast the chat opens.
+_HOLD_DEBOUNCE = """
+() => {
+  const real = window.setTimeout;
+  window.setTimeout = (fn, ms, ...args) => real(fn, ms === 300 ? 5000 : ms, ...args);
+}
+"""
+
+
 def _box(page):  # noqa: ANN001, ANN202
     return page.get_by_role("textbox", name="Tu respuesta")
 
@@ -202,30 +212,23 @@ def test_browser_back_at_once_keeps_every_letter(chats_page, size, channel) -> N
     expect(_box(page)).to_have_value("Sin esperar y atrás")
 
 
-@pytest.mark.parametrize(
-    "channel",
-    [
-        "whatsapp",
-        pytest.param(
-            "instagram",
-            marks=pytest.mark.xfail(
-                strict=True,
-                reason="m-25419953: its box does not yet send the chat with the text "
-                "(`conversations_page.py`), so pending letters land in the next chat",
-            ),
-        ),
-    ],
-)
-def test_a_chat_change_without_leaving_the_box_never_moves_letters(chats_page, channel) -> None:  # noqa: ANN001
-    """The box sends 300 ms after the last key. A click that does not take the focus
-    (dispatched, as a change nobody tapped for) changes the chat inside that wait."""
+@pytest.mark.parametrize("channel", CHATS)
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_chat_change_without_leaving_the_box_never_moves_letters(
+    chats_page,
+    size,
+    channel,  # noqa: ANN001
+) -> None:
+    """A click that does not take the focus (dispatched, as a change nobody tapped for)
+    changes the chat while the box still holds what it has not sent."""
     page = chats_page
     name, same, _ = CHATS[channel]
-    _start(page, DESKTOP, channel)
+    _start(page, size, channel)
+    page.evaluate(_HOLD_DEBOUNCE)
     _type(page, "Solo para este chat")
     _row(page, same).dispatch_event("click")
     expect(page.get_by_role("heading", name=same).first).to_be_visible(timeout=20_000)
-    page.wait_for_timeout(1_500)
+    page.wait_for_timeout(6_000)  # past the held send
     expect(_box(page)).to_have_value("")
     _open(page, name)
     expect(_box(page)).to_have_value("Solo para este chat")
