@@ -76,18 +76,27 @@ class FinalReviewState(rx.State):
         return True
 
     async def _read(
-        self, piece_id: UUID, *, clear_success: bool = True, from_refresh: bool = False
+        self,
+        piece_id: UUID,
+        *,
+        clear_success: bool = True,
+        from_refresh: bool = False,
+        only_if: int | None = None,
     ) -> None:
         ids = await self._identity()
         if ids is None:
             async with self:
                 self.error = "Vuelve a iniciar sesión para revisar el video."
+                self.loading = False
             return
         async with self:
             # asked again where the token is taken: an action may have begun since the tick
             if from_refresh and (
                 self.busy or not self.open or self.panel.piece_id != str(piece_id)
             ):
+                return
+            # the owner closed the panel, or something else was read meanwhile
+            if only_if is not None and (only_if != self._load_token or not self.open):
                 return
             self._at = str(piece_id)
             self.open = True
@@ -161,6 +170,7 @@ class FinalReviewState(rx.State):
                 self.open = True
                 self.panel = FinalPanelVM()
                 self.error = "No hay videos por confirmar en este negocio."
+                self.loading = False
             return
         await self._read(piece)
 
@@ -202,6 +212,7 @@ class FinalReviewState(rx.State):
         self._only_failed = False
         self._manifest = ()
         self._load_token = fresh_mark()
+        self.loading = False  # the read in flight no longer owns the panel
         return rx.call_script("""(()=>{
             window.removeEventListener('popstate',window.__qFinalBack);
             window.__qFinalBack=null;
@@ -315,20 +326,24 @@ class FinalReviewState(rx.State):
                 return None
             self.loading = True  # taken here, so a second tap cannot skip a video
             only_failed = self._only_failed
+            token = self._load_token
         read_candidates = failed_candidate_ids if only_failed else candidate_ids
         try:
             values = await asyncio.to_thread(read_candidates, ids[0])
         except Exception:
             async with self:
-                self.loading = False
+                if token == self._load_token:
+                    self.loading = False
             raise
         async with self:
+            if token != self._load_token or not self.open:
+                return None  # closed (or read again) while the list was read
             current = self._at if only_failed else self.panel.piece_id
         others = [value for value in values if value != current]
         if only_failed:  # the list goes by id: on from this one, then around
             others = [value for value in others if value > current] or others
         if others:
-            await self._read(UUID(others[0]))
+            await self._read(UUID(others[0]), only_if=token)
             return None
         async with self:
             self.loading = False

@@ -810,3 +810,107 @@ async def test_opening_from_outside_shows_nothing_of_the_last_panel(
     release.set()
     await opening
     assert state.panel == _panel()
+
+
+def _walking(monkeypatch: pytest.MonkeyPatch, listed: tuple[str, ...]):
+    """A panel open on the first video, and the reads it makes from now on."""
+    from . import final_review_state as module
+
+    reads: list[UUID] = []
+
+    def panel(_t: UUID, piece: UUID, _u: UUID, **_k: object):
+        reads.append(piece)
+        return _panel(piece_id=str(piece)), ()
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
+    monkeypatch.setattr(module, "load_final_panel", panel)
+    monkeypatch.setattr(module, "candidate_ids", lambda _t: listed)
+    return module.FinalReviewState(), reads
+
+
+async def test_a_session_lost_before_the_next_read_stops_the_loading(monkeypatch) -> None:
+    from . import final_review_state as module
+
+    state, reads = _walking(monkeypatch, (str(USER),))
+    await module.FinalReviewState._read(state, PIECE)
+    answers = iter([(TENANT, USER), None])  # here for the list, gone for the piece
+
+    async def identity(_self: object):
+        return next(answers)
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", identity)
+    await module.FinalReviewState.next_review.fn(state)
+    assert not state.loading and reads == [PIECE]
+    assert state.error == "Vuelve a iniciar sesión para revisar el video."
+
+
+async def test_closing_during_a_read_stops_the_loading(monkeypatch) -> None:
+    import asyncio
+
+    from . import final_review_state as module
+
+    hold, started, release = _gate()
+    monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
+    monkeypatch.setattr(module, "load_final_panel", lambda *a, **k: (hold(), (_panel(), ()))[1])
+    state = module.FinalReviewState()
+    reading = asyncio.create_task(module.FinalReviewState.open_piece.fn(state, str(PIECE)))
+    assert await asyncio.to_thread(started.wait, 5) and state.loading
+    module.FinalReviewState.close.fn(state)
+    assert not state.loading
+    release.set()
+    await reading
+    assert not state.loading and not state.open
+
+
+async def test_a_route_with_nothing_to_review_stops_the_loading(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from . import final_review_state as module
+
+    url = SimpleNamespace(query_parameters={"revisar": "videos"})
+    router = property(lambda _self: SimpleNamespace(url=url))
+    monkeypatch.setattr(module.FinalReviewState, "router", router, raising=False)
+    state, _reads = _walking(monkeypatch, ())
+    state.loading = True
+    await module.FinalReviewState.from_route.fn(state)
+    assert state.open and not state.loading
+
+
+@pytest.mark.parametrize("others", [(str(USER),), ()], ids=["another_video", "none_left"])
+async def test_closing_while_the_next_list_is_read_keeps_the_panel_closed(
+    monkeypatch, others: tuple[str, ...]
+) -> None:
+    import asyncio
+
+    from . import final_review_state as module
+
+    state, reads = _walking(monkeypatch, ())
+    await module.FinalReviewState._read(state, PIECE)
+    hold, started, release = _gate()
+    monkeypatch.setattr(module, "candidate_ids", lambda _t: (hold(), others)[1])
+    moving = asyncio.create_task(module.FinalReviewState.next_review.fn(state))
+    assert await asyncio.to_thread(started.wait, 5)
+    module.FinalReviewState.close.fn(state)
+    release.set()
+    # no second «close» script either: the address was already left clean
+    assert await moving is None
+    assert not state.open and not state.loading and reads == [PIECE]
+
+
+async def test_closing_between_the_list_and_the_next_read_keeps_it_closed(monkeypatch) -> None:
+    from . import final_review_state as module
+
+    state, reads = _walking(monkeypatch, (str(USER),))
+    await module.FinalReviewState._read(state, PIECE)
+    asked = 0
+
+    async def identity(_self: object):
+        nonlocal asked
+        asked += 1
+        if asked == 2:  # `_read` asks who is here before it takes the token
+            module.FinalReviewState.close.fn(state)
+        return TENANT, USER
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", identity)
+    await module.FinalReviewState.next_review.fn(state)
+    assert asked == 2 and not state.open and not state.loading and reads == [PIECE]
