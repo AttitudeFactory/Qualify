@@ -416,6 +416,44 @@ def keeps_expired_refund(method: Callable[..., Any]) -> Callable[..., Any]:
     return call
 
 
+def unclosed_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
+    """m-25406905: of an APPROVED piece, the finals the vendor finished and the worker gave up
+    closing: paid and still recoverable, so neither lost nor given back, and no tap does
+    anything for them (resuming them is m-25419928). Shown as still on their way. A kept one
+    of an earlier revision is not one: `release_stranded` finishes it. Reads only."""
+    draft = session.get(orm.ContentDraft, draft_id)
+    if draft is None or draft.status != APPROVED:
+        return {}
+    found: dict[UUID, dict[str, Any]] = {}
+    for asset in session.scalars(
+        select(orm.ImageAsset).where(
+            orm.ImageAsset.draft_id == draft_id,
+            visible_version(orm.ImageAsset),
+            orm.ImageAsset.params["draft"]["status"].astext.in_(
+                (DRAFT_FINAL_SCHEDULED, DRAFT_RENDERING)
+            ),
+        )
+    ):
+        block = dict(draft_state(asset.params) or {})
+        order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
+        if order is None or order.job["status"] != "failed":
+            continue
+        if order.revision < draft.revision and _state(block, order) == KEPT:
+            continue
+        paid_and_done = bool(
+            order.job["vendor_task_id"] and order.job["last_error"] == "finish_failed"
+        )
+        if paid_and_done or order.kept or kept_raw_final(block) is not None:
+            found[asset.id] = {
+                **block,
+                "status": DRAFT_RENDERING,
+                "error": None,
+                "rendering_at": None,
+                "final_nightly": False,
+            }
+    return found
+
+
 def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
     """What the screen says of the finals an earlier revision ordered. Of an APPROVED piece,
     the stranded ones, instead of «Preparando» for ever: `failed`, so «Reintentar» lights, or
@@ -447,7 +485,7 @@ def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]
                 "error": FINAL_STALE_TEXT,
                 "created_at": None,
             }
-    return shown
+    return {**shown, **unclosed_blocks(session, draft_id)}
 
 
 def _shown_unapproved(

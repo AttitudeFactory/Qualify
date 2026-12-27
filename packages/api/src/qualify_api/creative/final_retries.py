@@ -201,9 +201,11 @@ def retry_outlook(
     """Whether «Intentar de nuevo» can work for this video of an approved piece
     (m-25406905): `wait` when something is still on its way for it, `closed` when no tap
     will ever order or resume its final. The queue's path only. Reads only."""
-    from qualify_api.creative.final_orders import last_order
+    from qualify_api.creative.final_orders import last_order, unclosed_blocks
 
     if (draft_state(asset.params) or {}).get("status") != "failed":
+        if asset.id in unclosed_blocks(session, draft.id):
+            return "wait"  # paid and recoverable: not lost, though no tap moves it
         # `retry_final_asset` orders nothing here: only what is already under way counts
         order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
         live = order is not None and (
@@ -222,14 +224,18 @@ def unfixable_videos(
     """Of an approved piece (m-25406905): the videos (with their block) whose failed final
     no retry can make (`retry_outlook`), and whether a tap still has seconds to give back.
     Reads only."""
-    from qualify_api.creative.final_orders import refundable_stranded, shown_blocks
+    from qualify_api.creative.final_orders import (
+        refundable_stranded,
+        shown_blocks,
+        unclosed_blocks,
+    )
 
     closed: list[tuple[UUID, Mapping[str, Any]]] = []
     settle = False
     # a part's final is never left behind by a new revision: nothing to look for
     own = draft.parent_draft_id is None
-    shown = shown_blocks(session, draft.id) if own else {}
-    refundable = refundable_stranded(session, draft) if shown else frozenset()
+    shown = shown_blocks(session, draft.id) if own else unclosed_blocks(session, draft.id)
+    refundable = refundable_stranded(session, draft) if own and shown else frozenset()
     for asset in session.scalars(
         select(orm.ImageAsset).where(
             orm.ImageAsset.draft_id == draft.id,
@@ -255,7 +261,7 @@ def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) ->
     Clip — has one that will never be made: then nothing more of it is asked of the vendor
     (m-25406905). Reads only."""
     from qualify_api.creative.clip_final import child_final_state
-    from qualify_api.creative.final_orders import shown_blocks
+    from qualify_api.creative.final_orders import shown_blocks, unclosed_blocks
 
     pieces = [draft]
     if draft.parent_draft_id is not None:
@@ -272,7 +278,8 @@ def _set_dead(session: Session, draft: orm.ContentDraft, *, moment: datetime) ->
                 )
             )
     for piece in pieces:
-        shown = shown_blocks(session, piece.id) if piece.parent_draft_id is None else {}
+        reader = shown_blocks if piece.parent_draft_id is None else unclosed_blocks
+        shown = reader(session, piece.id)
         for asset in session.scalars(
             select(orm.ImageAsset).where(
                 orm.ImageAsset.draft_id == piece.id,

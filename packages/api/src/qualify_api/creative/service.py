@@ -127,6 +127,7 @@ from qualify_api.creative.draft_mode import (
     draft_state,
     final_failure_due,
     final_retryable,
+    final_stale,
     raw_final_task_id,
 )
 from qualify_api.creative.final_orders import (
@@ -6786,7 +6787,7 @@ class ContentService:
         for child in children:
             if child.record.status != APPROVED:
                 continue
-            assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+            assets = self._screen_videos(tenant_id, child.id)
             states = [(a, child_final_state(a.params, now)) for a in assets]
             expired = [
                 a
@@ -6952,7 +6953,7 @@ class ContentService:
         for child in self._clip_ai_children(tenant_id, record):
             if child.record.status != APPROVED:
                 continue
-            assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+            assets = self._screen_videos(tenant_id, child.id)
             children[child.id] = tuple(a.params for a in assets)
             states = [child_final_state(a.params) for a in assets]
             # the finals whose refund the screen may speak of
@@ -6985,6 +6986,19 @@ class ContentService:
                 return [], False
             return unfixable_videos(session, draft, moment=datetime.now(UTC))
 
+    def _screen_videos(self, tenant_id: UUID, draft_id: UUID) -> tuple[ImageRecord, ...]:
+        """`draft_videos_for`, with a final the worker gave up closing still on its way
+        (m-25406905, `final_orders.unclosed_blocks`): left to age it would read as half-made,
+        offering a retry and, past its draft's days, giving back what is paid. Reads only."""
+        assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
+        if not has_queue(self) or not any(final_stale(draft_state(a.params)) for a in assets):
+            return assets
+        from qualify_api.creative.final_orders import unclosed_blocks  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            shown = unclosed_blocks(session, draft_id)
+        return tuple(replace(a, params=with_shown_block(a.params, shown.get(a.id))) for a in assets)
+
     def _clip_is_dead(self, tenant_id: UUID, children: Sequence[Any]) -> bool:
         """Whether a part of the Clip approved before will never have its final: in doubt,
         cancelled, expired, or with no retry that can work — the Clip then has none either,
@@ -6996,7 +7010,7 @@ class ContentService:
                 continue
             states = {
                 child_final_state(asset.params)
-                for asset in self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+                for asset in self._screen_videos(tenant_id, child.id)
             }
             if states & {"uncertain", "cancelled", "expired"}:
                 return True
@@ -7456,7 +7470,7 @@ class ContentService:
                 tenant_id=tenant_id, draft_id=draft_id, give_back_only=bool(stuck)
             )
         now = time.time()
-        all_assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
+        all_assets = self._screen_videos(tenant_id, draft_id)
         if any(
             (draft_state(asset.params) or {}).get("failure_reason") == "cancelled"
             for asset in all_assets

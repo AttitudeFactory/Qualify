@@ -778,3 +778,122 @@ def test_a_clip_with_no_failed_part_reads_no_retry_and_a_part_no_stranded_order(
     )
     monkeypatch.setattr(content, "_closed_videos", never)
     assert content.clip_final_view(tenant_id=tenant, clip_id=clip).state == "waiting"
+
+
+# -- a final the vendor finished and the worker gave up closing ---------------------------
+
+_OLD_STAMP = 1_000_000.0
+
+
+def _unclosed(world: World, draft: UUID, asset: UUID, *, task: bool, result: bool) -> None:
+    """The job failed `finish_failed` and the block left `rendering`, long stale and past
+    its preview's days; with or without the vendor's id and the stored result."""
+    _job(draft, status="failed", last_error="finish_failed", vendor_task_id="t" if task else None)
+    if result:
+        _run(
+            world["tenant"],
+            "INSERT INTO creative_pipeline_steps "
+            "(tenant_id, draft_id, revision, phase, step, job_id, request, result) "
+            "SELECT :t, :d, revision, :p, 0, id, '{}', '{}' FROM creative_jobs "
+            "WHERE draft_id=:d AND kind='final'",
+            t=world["tenant"],
+            d=draft,
+            p=final_phase(asset, 0),
+        )
+    _run(
+        world["tenant"],
+        "UPDATE creative_pipeline_runs SET prepared_version=dirty_version WHERE draft_id=:d",
+        d=draft,
+    )
+    world["content"].repository.set_video_draft(
+        tenant_id=world["tenant"],
+        asset_id=asset,
+        changes={"status": "rendering", "rendering_at": _OLD_STAMP, "created_at": _OLD_STAMP},
+    )
+
+
+_RECOVERABLE = [(True, False), (True, True), (False, True)]
+
+
+@pytest.mark.parametrize(("task", "result"), _RECOVERABLE)
+def test_a_paid_final_left_unclosed_is_neither_lost_nor_given_back(
+    monkeypatch: pytest.MonkeyPatch, task: bool, result: bool
+) -> None:
+    from Qualify import creative_provider, final_review_provider
+
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _unclosed(world, draft, _asset(world, draft), task=task, result=result)
+    money, jobs = _money(world, draft), _jobs(world, draft)
+    seen = _screen(world, draft, monkeypatch)
+    assert seen.rendering and not seen.can_retry and "Te devolvimos" not in seen.note
+    monkeypatch.setattr(
+        final_review_provider, "production_content_service", lambda: world["content"]
+    )
+    monkeypatch.setattr(final_review_provider, "issue_view_path", lambda *_a: "/v")
+    panel, _manifest = final_review_provider.load_final_panel(world["tenant"], draft, world["user"])
+    assert panel.state == "rendering" and not panel.can_retry and not panel.create_another
+    detail = creative_provider.draft_detail(world["tenant"], draft)
+    assert detail is not None and detail.video_draft == seen
+    assert world["content"].closed_final(tenant_id=world["tenant"], draft_id=draft) is None
+    _retry(world, draft)
+    nightly_maintenance((world["tenant"],), now=datetime.now(UTC))
+    assert (_money(world, draft), _jobs(world, draft)) == (money, jobs)
+    assert _block(world, draft)["status"] == "rendering"
+    with pytest.raises(FailedFinalNotDiscardable):
+        discard_failed_final(
+            tenant_id=world["tenant"], draft_id=draft, user_id=world["user"], reason="no"
+        )
+
+
+def test_a_final_left_unclosed_with_neither_id_nor_result_stays_as_today(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    _unclosed(world, draft, _asset(world, draft), task=False, result=False)
+    _set_block(world, _asset(world, draft), created_at=datetime.now(UTC).timestamp())
+    assert not _screen(world, draft, monkeypatch).rendering
+
+
+@pytest.mark.parametrize("sibling", ["alone", "beside_a_failed_one"])
+@pytest.mark.parametrize(("task", "result"), _RECOVERABLE)
+def test_a_clips_paid_part_left_unclosed_is_neither_lost_nor_given_back(
+    monkeypatch: pytest.MonkeyPatch, task: bool, result: bool, sibling: str
+) -> None:
+    if sibling == "alone":
+        world = _failed_clip(monkeypatch, asked=False)
+        scene, asset = world["scene"], world["scene_asset"]
+        _run(
+            world["tenant"],
+            "UPDATE creation_charges SET final_refunded_assets='{}', final_refunded_at=NULL "
+            "WHERE draft_id=:d",
+            d=scene,
+        )
+        other = None
+    else:
+        world, other, _video = _doubt_and_failed(monkeypatch)
+        scene, asset = world["scene"], world["scene_asset"]
+        _run(
+            world["tenant"],
+            "UPDATE creation_charges SET final_refunded_assets='{}', final_refunded_at=NULL "
+            "WHERE draft_id=:d",
+            d=scene,
+        )
+    content, tenant, clip = world["content"], world["tenant"], world["clip"]
+    _unclosed(world, scene, asset, task=task, result=result)
+    money, jobs = _clip_money(world), _jobs(world, scene)
+    view = content.clip_final_view(tenant_id=tenant, clip_id=clip)
+    if other is None:
+        assert view.state == "waiting" and not view.can_retry
+    else:  # the other part failed: nothing of the unclosed one is named nor promised
+        assert world["scene"] not in view.failed_children
+    _tap(world, clip)
+    nightly_maintenance((tenant,), now=datetime.now(UTC))
+    assert (_clip_money(world), _jobs(world, scene)) == (money, jobs)
+    status = _rows(
+        tenant, "SELECT params->'draft'->>'status' FROM image_assets WHERE id=:a", a=asset
+    )
+    assert status[0][0] == "rendering"
+    with pytest.raises(FailedFinalNotDiscardable):
+        _discard(world)

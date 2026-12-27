@@ -897,7 +897,9 @@ def test_a_stored_video_error_reaches_the_screen_in_todays_words(
     from . import creative_provider
 
     stored = {"draft": {"status": "failed", "error": "No hay una plantilla para esta pieza."}}
-    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (stored,)))
+    service = SimpleNamespace(
+        video_drafts_state=lambda **_: ("approved", (stored,)), closed_final=lambda **_: None
+    )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
     video = creative_provider.final_video_state(uuid4(), uuid4())
     assert video is not None and video.can_retry
@@ -917,7 +919,9 @@ def test_a_video_final_stopped_by_the_budget_says_why(
     from . import creative_provider
 
     params = {"draft": {"status": "failed", "error": stored}}
-    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (params,)))
+    service = SimpleNamespace(
+        video_drafts_state=lambda **_: ("approved", (params,)), closed_final=lambda **_: None
+    )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
     video = creative_provider.final_video_state(uuid4(), uuid4())
     assert video is not None and video.note == media.BUDGET_TEXT

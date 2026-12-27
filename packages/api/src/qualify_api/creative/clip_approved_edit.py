@@ -47,6 +47,7 @@ from qualify_api.creative.clip_copy import (
 )
 from qualify_api.creative.clip_final import CLIP_FINAL_FAILED, child_final_state
 from qualify_api.creative.draft_mode import DRAFT_FAILED, draft_state
+from qualify_api.creative.final_orders import unclosed_blocks, with_shown_block
 from qualify_api.creative.fsm import APPROVED, DRAFTING, GENERATED, PUBLISHED, STAGED
 from qualify_api.creative.local_cap import LocalDailyCapReached, check_local_daily_cap
 from qualify_api.creative.pieces import orm_top_level_piece, top_level_piece
@@ -424,9 +425,13 @@ class ClipApprovedEdit(ClipAiPartActions):
         # the finals first: «on its way» and «failed» are told apart here
         states = set()
         for part in source.parts:
+            with tenant_session(tenant_id) as session:
+                # m-25406905: paid and done at the vendor: still on its way, no retry to tap
+                shown = unclosed_blocks(session, part.draft.id)
             for asset in part.videos:
                 if draft_state(asset.params) is not None:  # without one it is final already
-                    states.add(child_final_state(asset.params))
+                    block = with_shown_block(asset.params, shown.get(asset.id))
+                    states.add(child_final_state(block))
         block = (
             draft_state(source.clip.videos[0].params) if len(source.clip.videos) == 1 else None
         ) or {}
