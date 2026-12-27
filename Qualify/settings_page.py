@@ -169,7 +169,6 @@ def _plan_card() -> rx.Component:
             width="100%",
         ),
         width="min(420px, 100%)",
-        id="tu-plan",
         on_mount=SettingsState.load_plan,
     )
 
@@ -508,10 +507,16 @@ def settings_index() -> rx.Component:
                     width="min(420px, 100%)",
                 ),
             ),
-            section(
-                "Tu plan",
-                _plan_card(),
-                description="Lo que puedes crear cada mes.",
+            # anchored like «Tu página web» below (`/settings#tu-plan`, m-25419930)
+            rx.box(
+                section(
+                    "Tu plan",
+                    _plan_card(),
+                    description="Lo que puedes crear cada mes.",
+                ),
+                id="tu-plan",
+                scroll_margin_top=T.SCROLL_MARGIN_TOP,
+                width="100%",
             ),
             section(
                 "País y moneda",
