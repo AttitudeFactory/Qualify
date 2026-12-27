@@ -1597,9 +1597,19 @@ def _live_composer() -> rx.Component:
             field_id=_REPLY_FIELD_ID,
         ),
         send=send_button(S.send_reply, loading=S.sending, disabled=~S.can_send),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
+        ),
+        note=rx.cond(
+            S.parts_hint != "",
+            rx.text(S.parts_hint, size="1", color=T.tone_color("warn", 11), role="status"),
             rx.text(S.reply_as, size="1", color=T.TEXT_MUTED),
         ),
     )
