@@ -77,6 +77,17 @@ def preference(
         return enabled if enabled is not None else row.enabled, row.token
 
 
+#: The job `j` made the final of the video `a` the piece `d` shows: ordered at its current
+#: revision, or before a new text, which leaves the final as it was (m-25418467).
+ORDERED_NOW = """j.revision=d.revision OR EXISTS (
+    SELECT 1 FROM creative_pipeline_runs r
+    WHERE r.draft_id=j.draft_id AND r.revision=j.revision
+      AND r.phase='final:' || a.id::text ||
+          CASE WHEN j.final_attempt=0 THEN '' ELSE '@' || j.final_attempt END
+      AND j.final_attempt=COALESCE((a.params->'draft'->>'final_attempt')::int,0)
+      AND COALESCE((a.params->'draft'->>'charge_revision')::int,j.revision)=j.revision)"""
+
+
 def _new_videos(session: Any, cut: datetime) -> tuple[FinalVideo, ...]:
     rows = session.execute(
         text(f"""
@@ -87,7 +98,8 @@ def _new_videos(session: Any, cut: datetime) -> tuple[FinalVideo, ...]:
              WHERE e.post_id=d.id AND e.status='scheduled') AS scheduled_at
         FROM content_drafts d JOIN image_assets a ON a.draft_id=d.id
             AND (a.version_id IS NULL OR a.version_id=d.active_version_id)
-        JOIN creative_jobs j ON j.draft_id=d.id AND j.revision=d.revision AND j.position=a.position
+        JOIN creative_jobs j ON j.draft_id=d.id AND j.position=a.position
+            AND ({ORDERED_NOW})
         WHERE d.status='approved' AND {top_level_piece("d")}
           AND j.kind='final' AND j.status IN ('succeeded','failed')
           AND j.finished_at > :start AND j.finished_at <= :cut
@@ -312,8 +324,11 @@ def send_pending(tenant_id: UUID, *, now: datetime, mailer: Mailer) -> int:
                       (SELECT min(e.scheduled_at) FROM calendar_events e
                        WHERE e.post_id=d.id AND e.status='scheduled') AS scheduled_at,
                       (SELECT j.id FROM creative_jobs j WHERE j.draft_id=d.id
-                         AND j.revision=d.revision AND j.kind='final'
-                       ORDER BY j.final_attempt DESC,j.created_at DESC,j.id
+                         AND j.kind='final' AND EXISTS (SELECT 1 FROM image_assets a
+                             WHERE a.draft_id=d.id AND a.position=j.position
+                               AND (a.version_id IS NULL OR a.version_id=d.active_version_id)
+                               AND ({ORDERED_NOW}))
+                       ORDER BY j.revision DESC,j.final_attempt DESC,j.created_at DESC,j.id
                        LIMIT 1) AS source_job_id
                     FROM content_drafts d JOIN image_assets a ON a.draft_id=d.id
             AND (a.version_id IS NULL OR a.version_id=d.active_version_id)

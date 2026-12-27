@@ -68,6 +68,7 @@ from .chat_thread import (
     thread_frame,
     thread_header,
     thread_scroll,
+    thread_talk,
     window_text,
 )
 from .chat_thread_vm import (
@@ -1575,6 +1576,7 @@ def _live_composer() -> rx.Component:
             _quick_replies_panel(),
         ),
         tools=tuple(tools),
+        to=S.open_thread.title,
         # m-25143229: «Formas de pago» and «Cómo llegar» (the rows `SEND_DOORS` opens);
         # each opens the panel at its first step and never sends.
         # m-25143229: WhatsApp's rows Instagram can send; «Cómo llegar» only when the
@@ -1596,9 +1598,19 @@ def _live_composer() -> rx.Component:
             field_id=_REPLY_FIELD_ID,
         ),
         send=send_button(S.send_reply, loading=S.sending, disabled=~S.can_send),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
+        ),
+        note=rx.cond(
+            S.parts_hint != "",
+            rx.text(S.parts_hint, size="1", color=T.tone_color("warn", 11), role="status"),
             rx.text(S.reply_as, size="1", color=T.TEXT_MUTED),
         ),
     )
@@ -1609,13 +1621,15 @@ def _conversation() -> rx.Component:
         CHANNEL_INSTAGRAM,
         _conversation_header(),
         _banner(S.banner, S.banner_tone),
-        thread_body(
-            error=S.conv_error,
-            on_retry=S.load_conversation,
-            ready=S.conv_ready,
-            content=_messages(),
+        thread_talk(
+            thread_body(
+                error=S.conv_error,
+                on_retry=S.load_conversation,
+                ready=S.conv_ready,
+                content=_messages(),
+            ),
+            _composer(),
         ),
-        _composer(),
     )
 
 
@@ -1629,8 +1643,9 @@ def _conversation_pane() -> rx.Component:
                 S.has_open_thread,
                 _conversation(),
                 rx.vstack(
-                    _banner(S.banner, S.banner_tone),
-                    whatsapp_chat_banner(),
+                    # m-25408095: a hidden chat keeps its banner to itself.
+                    rx.cond(S.open_thread_id == "", _banner(S.banner, S.banner_tone)),
+                    rx.cond(WA.open_thread_id == "", whatsapp_chat_banner()),
                     no_chat_open(EMPTY_PANE_TEXT),
                     width="100%",
                 ),
@@ -1753,7 +1768,7 @@ def messages_assist_idle() -> rx.Var[bool]:
 
 def messages_assist_count() -> rx.Var[str]:
     """One count for the strip and «Sugerencias»: a suggestion not yet in the box."""
-    return rx.cond(S.has_offer & ~S.offer_in_box, "1", "")
+    return rx.cond(S.has_open_thread & S.has_offer & ~S.offer_in_box, "1", "")
 
 
 def messages_assistant() -> rx.Component:

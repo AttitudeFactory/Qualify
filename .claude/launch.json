@@ -3,40 +3,29 @@
   "configurations": [
     {
       "name": "qualify-crm",
-      "runtimeExecutable": "uv",
+      "runtimeExecutable": "just",
       "runtimeArgs": [
-        "run",
-        "--no-sync",
-        "reflex",
-        "run",
+        "app",
+        "--otra",
         "--frontend-port",
         "3100",
         "--backend-port",
         "8100"
       ],
-      "env": {
-        "PYTHONPATH": "packages/api/src:packages/shared/src:packages/scraper/src:packages/creative/src:packages/models/src"
-      },
       "port": 3100,
       "autoPort": false
     },
     {
       "name": "qualify-crm-worktree",
-      "runtimeExecutable": "uv",
+      "runtimeExecutable": "just",
       "runtimeArgs": [
-        "run",
-        "--no-sync",
-        "reflex",
-        "run",
+        "app",
+        "--otra",
         "--frontend-port",
         "3320",
         "--backend-port",
         "8320"
       ],
-      "env": {
-        "PYTHONPATH": "packages/api/src:packages/shared/src:packages/scraper/src:packages/creative/src:packages/models/src",
-        "UV_PROJECT_ENVIRONMENT": "/Users/herwin/dev/Qualify/.venv"
-      },
       "port": 3320,
       "autoPort": false
     },

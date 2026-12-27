@@ -72,6 +72,22 @@ def test_the_approve_button_says_what_happens_and_is_a_phone_target() -> None:
         assert 'wrap="wrap"' in source
 
 
+def test_the_approve_button_grows_and_wraps_on_a_phone() -> None:
+    """A long handle pushed the button out of its card at 360 px."""
+    for fn in (inbox_page._draft_view_mode, inbox_page._draft_edit_mode):
+        assert "class_name=_APPROVE_CLASS" in _src(fn)
+    assert inbox_page._APPROVE_CLASS == "q-approve-reply"
+    css = _CSS.read_text(encoding="utf-8")
+    rule = css.split(".rt-Button.q-approve-reply {", 1)[1].split("}", 1)[0]
+    phone = css.split("@media (max-width: 640px)", 1)[1].split("/* ── WhatsApp", 1)[0]
+    assert ".rt-Button.q-approve-reply {" in phone
+    for declaration in ("height: auto;", "min-height: 44px;", "overflow-wrap: anywhere;"):
+        assert f"    {declaration}" in rule
+    assert 'class_name="q-cancel-edit"' in _src(inbox_page._draft_edit_mode)
+    cancel = phone.split(".rt-Button.q-cancel-edit {", 1)[1].split("}", 1)[0]
+    assert "margin: 0;" in cancel
+
+
 def test_a_reply_card_shows_no_internal_id() -> None:
     assert "source_id" not in _src(inbox_page._draft_card).split('"""', 2)[-1]
 

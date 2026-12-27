@@ -19,6 +19,17 @@ def _business_zone_is_utc(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _piece_dates_zone_is_utc(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25418605: the dates of pieces, variations and Canva designs read the business's
+    zone from the database (`business_time.business_zone`). Offline tests never do: the
+    zone is UTC unless a test sets its own."""
+    from . import canva_provider, creative_provider, variations_provider
+
+    for module in (canva_provider, creative_provider, variations_provider):
+        monkeypatch.setattr(module, "business_zone", lambda _tenant_id: ZoneInfo("UTC"))
+
+
+@pytest.fixture(autouse=True)
 def _no_uncategorized_notice(monkeypatch: pytest.MonkeyPatch) -> None:
     """m-24955838: the «N productos sin categoría» rule is a database read
     (`catalog_provider.uncategorized_notice`). Offline tests never touch the database for

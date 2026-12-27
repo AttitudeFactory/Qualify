@@ -1074,8 +1074,8 @@ def sample_key(one: StyleRound, n: int, piece: str) -> str:
 
 
 class PostgresRoundLedger:
-    """`creative_usage_events` (draft-less) and the brand's `budget_spent_usd` in ONE
-    `tenant_session`, once per round: the monthly dollar cap counts the rounds. With no
+    """`creative_usage_events` (draft-less) in ONE `tenant_session`, once per round: the
+    monthly dollar cap counts the rounds. With no
     `answer` the consumption ledger gets the quote too: the interceptor only books what was
     answered. An answered call is written there again under the interceptor's own key, in case
     the database refused it then."""
@@ -1148,7 +1148,6 @@ class PostgresRoundLedger:
             )
             if event is not None:
                 held_at = event.occurred_at
-                self._spend(session, one, cost - Decimal(event.cost_usd))
                 event.cost_usd = cost
                 event.input_tokens = check.get("input_tokens", 0)
                 event.output_tokens = check.get("output_tokens", 0)
@@ -1207,20 +1206,6 @@ class PostgresRoundLedger:
             idempotency_key=key,
         )
 
-    @staticmethod
-    def _spend(session: Any, one: StyleRound, cost_usd: Decimal) -> None:
-        from sqlalchemy import select  # noqa: PLC0415
-
-        from qualify_api.creative import models as orm  # noqa: PLC0415
-
-        config = session.scalar(
-            select(orm.CreativeEngineConfig)
-            .where(orm.CreativeEngineConfig.brand_id == one.brand_id)
-            .with_for_update()
-        )
-        if config is not None:
-            config.budget_spent_usd = Decimal(config.budget_spent_usd) + cost_usd
-
     def _event(
         self,
         one: StyleRound,
@@ -1264,7 +1249,6 @@ class PostgresRoundLedger:
             )
             if booked is None:
                 return False
-            self._spend(session, one, cost_usd)
         return True
 
 

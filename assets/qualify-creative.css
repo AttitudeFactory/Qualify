@@ -123,7 +123,7 @@
   background: var(--accent-a3); color: var(--accent-11);
 }
 .q-rv-title { font-size: 0.86rem; font-weight: 700; color: var(--gray-12); }
-.q-rv-hint { font-size: 0.74rem; color: var(--gray-10); }
+.q-rv-hint { font-size: 0.74rem; color: var(--gray-11); }
 .q-rv-count {
   font-size: 0.7rem; color: var(--gray-11);
   padding: 0.1rem 0.45rem; border-radius: 999px;
@@ -139,10 +139,10 @@
   border-left: 3px solid var(--accent-a7);
 }
 .q-rv-read--multi { white-space: pre-line; }
-.q-rv-read--empty { color: var(--gray-9); font-style: italic; border-left-color: var(--gray-a5); }
+.q-rv-read--empty { color: var(--gray-11); font-style: italic; border-left-color: var(--gray-a5); }
 /* m-24820837: provenance is information, not a saved field the operator edits — muted,
    no field fill, no accent left-border (which `q-rv-read` uses to mark "content exists"). */
-.q-rv-provenance { font-size: 0.88rem; line-height: 1.5; color: var(--gray-10); }
+.q-rv-provenance { font-size: 0.88rem; line-height: 1.5; color: var(--gray-11); }
 /* The link class lands on the inner <span>; only a clickable provenance changes on hover —
    plain provenance must not pretend to be touchable. */
 .q-rv-provenance.q-rv-provenance--link { color: var(--accent-11); text-decoration: underline; }
@@ -180,7 +180,7 @@
   position: relative;
   display: inline-flex; align-items: center; justify-content: center;
   width: 2.4rem; height: 1.75rem; border-radius: var(--q-radius-control);
-  color: var(--gray-10);
+  color: var(--gray-11);
   transition: color var(--q-dur-fast) var(--q-ease), background var(--q-dur-fast) var(--q-ease);
 }
 .q-rv-chip-why::after { content: ""; position: absolute; inset: -0.5rem -0.35rem -0.5rem 0; }
@@ -194,8 +194,8 @@
   color: var(--gray-11); background: var(--q-control-fill);
   box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
 }
-.q-rv-pill--ok { color: var(--grass-11); background: var(--grass-a3); box-shadow: inset 0 0 0 1px var(--grass-a6); }
-.q-rv-pill--warn { color: var(--amber-11); background: var(--amber-a3); box-shadow: inset 0 0 0 1px var(--amber-a6); }
+.q-rv-pill--ok { color: var(--grass-ink); background: var(--grass-a3); box-shadow: inset 0 0 0 1px var(--grass-a6); }
+.q-rv-pill--warn { color: var(--amber-ink); background: var(--amber-a3); box-shadow: inset 0 0 0 1px var(--amber-a6); }
 .q-rv-blocking { padding: 0.6rem 0.75rem; border-radius: var(--q-radius-control); background: var(--tomato-a3); }
 .q-rv-savebar {
   width: 100%;
@@ -233,7 +233,7 @@
 .q-decide-card--green { border-top: 3px solid var(--accent-9); background: linear-gradient(180deg, var(--accent-a2), transparent 60%), var(--q-card-fill); }
 .q-decide-glyph { width: 1.9rem; height: 1.9rem; flex-shrink: 0; border-radius: 0.6rem; }
 .q-decide-red   { background: var(--tomato-a3); color: var(--tomato-11); }
-.q-decide-amber { background: var(--amber-a3);  color: var(--amber-11); }
+.q-decide-amber { background: var(--amber-a3);  color: var(--amber-ink); }
 .q-decide-green { background: var(--accent-a3); color: var(--accent-11); }
 
 /* ── /drafts gallery cards (QUA-118 v2 polish) ─────────────────────────────── */
@@ -278,7 +278,7 @@
   background: var(--black-a9); color: white;
   box-shadow: inset 0 0 0 1px var(--white-a4);
 }
-.q-gstate--schedulable { background: var(--accent-9); color: var(--accent-contrast); box-shadow: none; }
+.q-gstate--schedulable { background: var(--q-fill); color: var(--accent-contrast); box-shadow: none; }
 .q-gstate--needs_action { color: var(--amber-9); }
 .q-gstate--used { color: var(--blue-9); }
 .q-gstate--discarded { color: var(--tomato-9); }
@@ -305,7 +305,8 @@
    it wraps on a narrow card instead of overflowing. */
 .q-gcard-occasion .rt-Badge { white-space: normal; height: auto; }
 .q-gcard-occasion .rt-Badge svg { flex-shrink: 0; }
-.q-gcard-note { color: var(--amber-11); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
+.q-gcard-note { color: var(--amber-ink); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
+.q-gcard-note svg { color: var(--amber-ink); }
 /* m-24842981: ONE main button per card, full width, and «Descartar» under it as a quiet
    text button when the publication can still be thrown out. */
 .q-gcard-actions { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.9rem 0.9rem; }
@@ -1488,16 +1489,15 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   transition: transform 120ms ease;
 }
 /* Deivid (option A): «Fundido» / «Barrido» fill the point with the accent and carry their
-   icon in the accent's contrast colour (white on teal-9: 3.1:1, WCAG 1.4.11's 3:1 for a
-   graphic); «Corte» stays empty. A block too short keeps the warning tone. */
+   icon in the accent's contrast colour (on `--q-fill`, m-25418608); «Corte» stays empty. A block too short keeps the warning tone. */
 .q-tl__join[data-join-kind="fundido"] .q-tl__join-dot,
-.q-tl__join[data-join-kind="barrido"] .q-tl__join-dot { border-color: var(--accent-9); background: var(--accent-9); color: var(--accent-contrast); }
+.q-tl__join[data-join-kind="barrido"] .q-tl__join-dot { border-color: var(--q-fill); background: var(--q-fill); color: var(--accent-contrast); }
 .q-tl__join-icon { display: block; }
 .q-tl__join[data-join-warn="1"] .q-tl__join-dot { border-color: var(--amber-9); background: var(--amber-9); color: var(--amber-contrast); }
 .q-tl__join[aria-expanded="true"] .q-tl__join-dot { transform: scale(1.2); box-shadow: 0 0 0 3px var(--accent-a6); }
 .q-tl__join:hover .q-tl__join-dot { transform: scale(1.1); }
 .q-tl__join:focus-visible { outline: 2px solid var(--focus-8); outline-offset: 0; }
-.q-tl-panel__warn { color: var(--amber-11); }
+.q-tl-panel__warn { color: var(--amber-ink); }
 @media (prefers-reduced-motion: reduce) { .q-tl__join-dot { transition: none; } }
 /* Deivid 2026-11-26 («bloques enteros, encimados»): every block is drawn whole; the next
    one starts where it really starts and lies over the end of this one (it comes later,
@@ -1712,7 +1712,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   font-weight: 600;
   white-space: nowrap;
   background: var(--amber-3);
-  color: var(--amber-11);
+  color: var(--amber-ink);
   box-shadow: inset 0 0 0 1px var(--amber-a8);
 }
 .q-tl__block:is([data-tl-block="refphoto"], [data-tl-block="refvideo"], [data-tl-block="refaudio"]) {
@@ -1859,7 +1859,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   gap: 4px;
   font-size: var(--font-size-1);
   font-weight: 600;
-  color: var(--amber-11);
+  color: var(--amber-ink);
 }
 .q-tl__ref-toggle-warn-long { display: none; }
 /* the folded lane and its short rows: each under its part, as long as it */
@@ -2171,7 +2171,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 .q-tl__block[data-tl-pic="1"] .q-tl__label { flex: 0 1 auto; }
 .q-tl__secs { font-variant-numeric: tabular-nums; font-weight: 500; }
-.q-tl__block[data-tl-pic="1"] .q-tl__speed { background: var(--accent-9); color: var(--accent-contrast); }
+.q-tl__block[data-tl-pic="1"] .q-tl__speed { background: var(--q-fill); color: var(--accent-contrast); }
 /* ED-11 review (Deivid: «el efecto de vidrio lo veo pero muy poco»): the liquid lens
    (`.q-tl__canvas > .q-glass-blob`, z 1) rests under the chosen block, and a block with a
    picture covers it whole. So the chosen one wears the lens's own material ON its
@@ -2499,7 +2499,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   left: 0;
   padding: 0 var(--space-1);
   border-radius: var(--q-radius-control);
-  background: var(--accent-9);
+  background: var(--q-fill);
   color: var(--accent-contrast);
   font-size: var(--font-size-1);
   font-weight: 600;
@@ -2579,7 +2579,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   margin: var(--space-1) 0 0;
   font-size: var(--font-size-1);
   line-height: var(--line-height-1);
-  color: var(--amber-11);
+  color: var(--amber-ink);
   overflow-wrap: anywhere;
 }
 .q-text-fit-note:empty { display: none; }

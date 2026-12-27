@@ -134,6 +134,7 @@ NONE_VALUE: Final = "__none__"
 
 TEMPLATE_EMPTY: Final = "empty"
 TEMPLATE_FAST_FOOD: Final = "fast_food"
+TEMPLATE_TELL: Final = "tell"  # the starter, then «Cuéntanos cómo vendes» (m-25414545)
 
 _NODE_ID_RE = re.compile(r"^[a-z0-9_][a-z0-9_\-]{0,63}$")
 
@@ -1913,9 +1914,8 @@ ANSWER_ROW_NAME_TOO_LONG: Final = (
     "Usa hasta 20 letras para que pueda ir en un botón o en la lista. Por ejemplo: «Horario»."
 )
 ANSWER_NAME_NEEDS_FIX: Final = "Antes de publicar, corrige el nombre de una respuesta en el paso 2."
-NO_PRODUCTS_WARNING: Final = (
-    "Todavía no tienes productos: tu cliente verá «Ver menú y pedir» vacío."
-)
+#: With the products button's real name (`AnswersVM.products_label`).
+NO_PRODUCTS_WARNING: Final = "Todavía no tienes productos: tu cliente verá «{label}» vacío."
 ANSWER_NAME_TAKEN: Final = "Ya tienes una respuesta llamada «{name}». Ponle otro nombre."
 ANSWER_TEXT_MISSING: Final = "Escribe lo que le respondes a tu cliente."
 ANSWERS_FULL: Final = (
@@ -2065,6 +2065,8 @@ class AnswerVM:
     #: server's fixed sentence when that text has a gap), with its lead-in.
     fallback_text: str = ""
     fallback_label: str = ""
+    #: m-25414545: what to check in a proposed answer, until the owner's «Listo».
+    review_note: str = ""
 
 
 #: Step 2, an answer composed from the payment methods (m-24955648 §6).
@@ -2105,6 +2107,7 @@ class AnswersVM:
     name_issue: bool  # the blocking part that is a name (not «datos por completar»)
     with_gaps: list[str]  # names of the answers with something to complete, in order
     suggestions: list[SuggestionVM]
+    products_label: str = ""  # the name of the answer that opens the catalog
 
 
 EMPTY_ANSWERS = AnswersVM(
@@ -2527,7 +2530,17 @@ def answers_view(
         name_issue=any(v.label_error for v in vms),
         with_gaps=[v.label.strip() or "Sin nombre" for v in vms if v.has_gaps],
         suggestions=suggestions,
+        products_label=next((v.label for v in vms if v.is_products), ""),
     )
+
+
+def with_review_notes(answers: AnswersVM, notes: Mapping[str, str]) -> AnswersVM:
+    """The answers of a saved proposal the owner still has to check (m-25414545)."""
+
+    def noted(rows: list[AnswerVM]) -> list[AnswerVM]:
+        return [replace(a, review_note=notes.get(a.option_id, "")) for a in rows]
+
+    return replace(answers, buttons=noted(answers.buttons), rows=noted(answers.rows))
 
 
 def answers_without_gaps(form: MenuForm, *, keep: Collection[str] = ()) -> MenuForm:
@@ -3342,6 +3355,7 @@ FACT_ANSWERS: Final[dict[str, str]] = {
 }
 # The starter's hours sentence (`starter.HOURS_TEXT`): the three gaps are one fact.
 _HOURS_SPAN: Final = "de [qué días], de [hora de abrir] a [hora de cerrar]"
+_DELIVERY_TIME_SPANS: Final = ("unos [minutos] minutos", "[cuánto tarda]")
 _WEEKDAYS: Final = ("lunes", "martes", "miercoles", "jueves", "viernes", "sabado", "domingo")
 _ROUGH: Final = ("unos ", "unas ", "entre ", "de ", "aprox", "menos ", "mas ", "hasta ", "media ")
 #: The folded starts of the gaps each fact fills (`[dirección y barrio]`, …).
@@ -3412,13 +3426,15 @@ def fill_fact(text: str, key: str, value: str) -> str | None:
         return _sentence(v)
     if key == "hours":
         return text.replace(_HOURS_SPAN, _hours_phrase(v), 1) if _HOURS_SPAN in text else None
-    if key == "delivery_time" and "unos [minutos] minutos" in text:
+    # The starter's own words, or a proposed answer's (`propose_ai`).
+    span = next((s for s in _DELIVERY_TIME_SPANS if s in text), "")
+    if key == "delivery_time" and span:
         folded = normalize_keyword(v)
         if folded.startswith(_ROUGH):
             phrase = v
         else:
             phrase = f"unos {v}" if "min" in folded or "hora" in folded else f"unos {v} minutos"
-        return text.replace("unos [minutos] minutos", phrase, 1)
+        return text.replace(span, phrase, 1)
     if key == "delivery_cost" and "gratis" in normalize_keyword(v):
         span = "El envío cuesta [precio del envío]"
         if span in text:
@@ -4634,6 +4650,8 @@ __all__ = [
     "SAVE_ONLY_BUTTON",
     "TEMPLATE_EMPTY",
     "TEMPLATE_FAST_FOOD",
+    "TEMPLATE_TELL",
+    "with_review_notes",
     "CatalogRowVM",
     "CatalogSectionVM",
     "CHANGE_ORDER",

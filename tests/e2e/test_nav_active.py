@@ -50,14 +50,11 @@ def _url(app_server: str, route: str) -> re.Pattern[str]:
     return re.compile(re.escape(app_server + route) + r"(\?.*)?$")
 
 
-_ACTIVE_COLOUR_DIFFERS = """() => {
+_RESTING_ROWS_ARE_LIGHTER = """() => {
   const nav = document.querySelector('nav[aria-label="Secciones"]');
   const rows = nav ? [...nav.querySelectorAll('.q-nav-item')] : [];
-  const lit = rows.find(r => r.closest('[aria-current="page"]'));
-  const rest = rows.find(r => !r.closest('[aria-current="page"]'));
-  if (!lit || !rest) return false;
-  const a = getComputedStyle(lit).color, b = getComputedStyle(rest).color;
-  return a !== '' && b !== '' && a !== b;
+  const rest = rows.filter(r => !r.closest('[aria-current="page"]'));
+  return rest.length > 0 && rest.every(r => getComputedStyle(r).fontWeight !== '600');
 }"""
 
 
@@ -67,8 +64,8 @@ def _expect_sidebar_lit(page, route: str) -> None:  # noqa: ANN001
     expect(menu.locator('[aria-current="page"]')).to_have_count(1)
     row = menu.locator('[aria-current="page"] .q-nav-item')
     expect(row).to_have_css("font-weight", "600")
-    # Never the capsule alone: the active row's colour is not the resting rows' grey.
-    page.wait_for_function(_ACTIVE_COLOUR_DIFFERS, timeout=5_000)
+    # Never the capsule alone: only the active row is bold.
+    page.wait_for_function(_RESTING_ROWS_ARE_LIGHTER, timeout=5_000)
 
 
 # The glass capsule of the active row's island sits on that row (pointer off the menu).

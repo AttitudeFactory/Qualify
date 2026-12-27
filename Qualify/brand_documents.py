@@ -425,7 +425,7 @@ class BrandDocumentState(rx.State):
 def _value(value: rx.Var[str]) -> rx.Component:
     return rx.cond(
         value == "",
-        rx.text("(vacío)", size="1", color=T.TEXT_FAINT),
+        rx.text("(vacío)", size="1", color=T.TEXT_MUTED),
         rx.text(value, size="1", white_space="pre-line"),
     )
 
@@ -565,8 +565,9 @@ def _brief_card() -> rx.Component:
                     ),
                     spacing="0",
                     align_items="start",
+                    class_name="q-brief-text",
                 ),
-                rx.spacer(),
+                rx.spacer(class_name="q-brief-spacer"),
                 dropzone(
                     rx.button(
                         rx.icon("upload", size=T.ICON_SM),
@@ -587,6 +588,8 @@ def _brief_card() -> rx.Component:
                 align="center",
                 spacing="3",
                 width="100%",
+                # on a phone the button goes under the text (qualify-brand.css)
+                class_name="q-brief-row",
             ),
             padding="0.75rem 1rem",
             width="100%",

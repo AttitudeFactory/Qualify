@@ -71,6 +71,8 @@ from .creative_vm import (
     BRAND_FIX_LABEL,
     BRAND_FIX_ROUTE,
     CATEGORY_OPTIONS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TEXT,
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
     PRICE_FACT_LABEL,
@@ -3107,7 +3109,7 @@ def _upload_zone(upload_id: str, label: str, handler: object, *, multiple: bool)
                         CUT_CONNECTION_HINT,
                         size="1",
                         text_align="center",
-                        color=T.TEXT_FAINT,
+                        color=T.TEXT_MUTED,
                     ),
                     align="center",
                     spacing="1",
@@ -3171,7 +3173,7 @@ def _brand_media_tile(item: rx.Var, flag: str, handler: object) -> rx.Component:
                     position="absolute",
                     top="0.25rem",
                     right="0.25rem",
-                    background=T.tone_color("accent", 9),
+                    background="var(--q-fill)",
                     border_radius="9999px",
                     padding="0.15rem",
                     display="flex",
@@ -3230,7 +3232,7 @@ def _brand_media_picker(
         items.length() > 0,
         rx.vstack(
             rx.text(title, size="1", weight="medium", color=T.TEXT_MUTED),
-            rx.text(hint, size="1", color=T.TEXT_FAINT) if hint else rx.fragment(),
+            rx.text(hint, size="1", color=T.TEXT_MUTED) if hint else rx.fragment(),
             rx.flex(
                 rx.foreach(items, lambda item: _brand_media_tile(item, flag, handler)),
                 wrap="wrap",
@@ -3615,7 +3617,7 @@ def _strip_picture(row: rx.Var) -> rx.Component:
                 ),
                 width="100%",
                 height="100%",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
         ),
     )
@@ -7360,8 +7362,12 @@ def _waiting() -> rx.Component:
     return _card(
         progress_panel(
             CreativeState.gen_waiting_label,
-            "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
-            creep_seconds=60,
+            rx.cond(
+                CreativeState.gen_long_design,
+                LONG_DESIGN_TEXT,
+                "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+            ),
+            creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
         ),
         rx.cond(
             CreativeState.gen_waiting_vendor,
@@ -7369,11 +7375,7 @@ def _waiting() -> rx.Component:
             callout(WAITING_VENDOR_TEXT, "warn"),
             rx.cond(
                 CreativeState.gen_timed_out,
-                callout(
-                    "Está tardando más de lo normal, pero sigue en preparación. Cuando "
-                    "esté lista, aparecerá en Por aprobar.",
-                    "warn",
-                ),
+                callout(LATE_DESIGN_TEXT, "warn"),
             ),
         ),
     )

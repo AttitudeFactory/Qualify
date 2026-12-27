@@ -66,6 +66,11 @@ class RenderTimeout(RenderServiceError):
     being down (a proxy's HTTP 504 is a plain `RenderServiceError`)."""
 
 
+class RenderPending(RenderServiceError):
+    """`wait(..., cancel=False)` gave up on a job that is still alive: in line behind others, or
+    being drawn. Asking for the same job id again later finds it."""
+
+
 @dataclass(frozen=True)
 class AssetRef:
     asset_id: str
@@ -302,10 +307,13 @@ class RemotionRenderClient:
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         interval_seconds: float = POLL_INTERVAL_SECONDS,
         on_update: Callable[[RenderJob], None] | None = None,
+        cancel: bool = True,
     ) -> RenderJob:
         """Poll until terminal (CONTRACT: "at a modest interval"). On timeout, cancels
         the job and raises `RenderServiceError('timeout', 504, …)` so nothing keeps
-        burning CPU for a draft nobody waits for any more."""
+        burning CPU for a draft nobody waits for any more. `cancel=False`: the job is left
+        alive (the service ends by itself what draws for too long) and `RenderPending` is
+        raised, for a caller that comes back."""
         deadline = self._clock() + timeout_seconds
         last: RenderJob | None = None
         while True:
@@ -316,6 +324,10 @@ class RemotionRenderClient:
             if job.status.terminal:
                 return job
             if self._clock() >= deadline:
+                if not cancel:
+                    raise RenderPending(
+                        "pending", 503, f"render job {job_id} is {job.status.value} yet"
+                    )
                 try:
                     self.cancel(job_id)
                 except RenderServiceError:

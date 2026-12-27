@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
 from qualify_api.creative.failed_final_discard import failed_final_discardable
+from qualify_api.creative.final_orders import shown_blocks, with_shown_block
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
 from qualify_api.creative.pieces import final_failed_piece
@@ -20,7 +21,7 @@ from qualify_api.tenancy.models import TenantMember
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
-from .creative_provider import clip_final_video
+from .creative_provider import clip_final_video, closed_final_video, dead_final_video
 from .creative_vm import (
     VIDEO_FAILED,
     VideoDraftVM,
@@ -78,7 +79,13 @@ def load_final_panel(
                 .order_by(ImageAsset.position)
             )
         )
-        params = [asset.params for asset in assets]
+        # m-25418467: an approved piece's finals nobody is making, as its own page shows them
+        waiting = status == "approved" and any(
+            (draft_state(asset.params) or {}).get("status") in ("final_scheduled", "rendering")
+            for asset in assets
+        )
+        shown = shown_blocks(session, piece_id) if waiting else {}
+        params = [with_shown_block(asset.params, shown.get(asset.id)) for asset in assets]
         keys = [asset.object_key for asset in assets if draft_state(asset.params)]
         events = list(
             session.scalars(
@@ -128,7 +135,10 @@ def load_final_panel(
     hour = time_label_12h(earliest) if earliest else ""
     # an approved Clip with AI children: the server's own state and words, over the
     # draft summary (which does not know that block)
-    clip = clip_final_video(tenant_id, piece_id, params, approved=status == "approved")
+    clip = clip_final_video(
+        tenant_id, piece_id, params, approved=status == "approved"
+    ) or closed_final_video(tenant_id, piece_id, params, approved=status == "approved")
+    clip = clip or dead_final_video(params, approved=status == "approved")
     if clip is not None:
         state = clip.state
     badge, tone, note = final_state(

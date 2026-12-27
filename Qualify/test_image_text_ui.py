@@ -8,6 +8,7 @@ import re
 from dataclasses import replace
 from datetime import UTC, datetime
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.creative.image_pipeline.text_edit import (
@@ -173,7 +174,7 @@ def test_the_price_line_says_where_the_printed_price_came_from(
 
 def test_the_versions_are_dated_in_spanish() -> None:
     made = datetime(2026, 12, 22, 11, 57, tzinfo=UTC)
-    assert creative_provider._format_dt(made) == "22 dic 2026, 11:57"
+    assert creative_provider._format_dt(made, ZoneInfo("UTC")) == "22 dic 2026, 11:57"
 
 
 async def test_a_text_over_the_limit_is_kept_whole_and_said_beside_its_field(monkeypatch) -> None:

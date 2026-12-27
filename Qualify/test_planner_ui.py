@@ -2014,3 +2014,30 @@ def test_the_suggestions_panel_copy_agrees_and_waits_for_the_load() -> None:
     state.loading = False
     assert state.assist_idle
     assert SeasonNoticeVM().dismiss_label == "Ahora no"
+
+
+# --- m-25418467: a piece waiting for approval, and its final video ---------------
+
+
+def _final_card(**changes: object) -> EventCardVM:
+    at = datetime(2026, 9, 23, 10, 0, tzinfo=CARACAS)
+    return build_card(_item("f1", at, **changes), zone=CARACAS, connections=CONNS)
+
+
+@pytest.mark.parametrize("state", ["rendering", "final_scheduled", "failed"])
+def test_a_piece_to_approve_says_so_and_not_what_its_final_does(state: str) -> None:
+    card = _final_card(approval="pending", final_state=state)
+    assert card == _final_card(approval="pending")
+    assert card.status_label == "Pendiente" and card.overdue is True
+    approved = _final_card(approval="approved", final_state=state)
+    assert approved.approval_label != _final_card(approval="approved").approval_label
+    assert approved.overdue is False
+
+
+@pytest.mark.parametrize(
+    ("late", "label"), [("overdue", "Falta tu confirmación"), ("expired", "Vencido")]
+)
+def test_a_piece_to_approve_whose_time_passed_still_says_so(late: str, label: str) -> None:
+    card = _final_card(approval="pending", final_state="failed", **{late: True})
+    assert card.approval_label == label
+    assert card.overdue is True

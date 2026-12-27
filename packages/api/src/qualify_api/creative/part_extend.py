@@ -25,6 +25,13 @@ and the screens read:
   it) and `release_next_extend` lets it go when the previous part settles;
 - «Hay que rehacerla» (`extend_is_stale`): the part continued a file the previous part
   no longer shows. It is never made again by itself.
+
+m-25399878 (`QUALIFY_PARTS_EXTEND_VISIBLE_CUT`, `off`): a previous part trimmed at its end
+is sent only up to its last visible instant (`visible_cut`), so the continuation does not
+start past what the video shows. OFF until a paid test with and without a person, which needs
+Deivid's written permission: BytePlus admits faces only in its own UNEDITED outputs
+(`docs/byteplus-datos-de-clientes.md` §1.4), so a cut may be refused when a person shows, and
+`cut_window` drops the sound.
 """
 
 from __future__ import annotations
@@ -43,6 +50,7 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from qualify_api.creative.draft_mode import draft_expired, draft_state
+from qualify_api.planner.publishable import video_seconds_of
 
 logger = logging.getLogger(__name__)
 
@@ -52,10 +60,19 @@ EXTEND_SWITCH = "QUALIFY_PARTS_EXTEND"
 #: `segment` (default, measured in EXT-001), `auto` or `whole`: what an `extend` task
 #: returns.
 EXTEND_OUTPUT_SWITCH = "QUALIFY_SEEDANCE_EXTEND_OUTPUT"
+#: m-25399878: `off` (default) or `on`: whether a previous part trimmed at its end is sent cut
+#: to what is visible instead of whole.
+EXTEND_CUT_SWITCH = "QUALIFY_PARTS_EXTEND_VISIBLE_CUT"
+#: How far short of what the part was made to last its visible end may be and still be read
+#: as not trimmed: that file goes as it came.
+EXTEND_CUT_SLACK_S = 0.1
 
 SEGMENT = "segment"
 WHOLE = "whole"
 ExtendOutput = Literal["segment", "whole"]
+#: m-25399878: `PreviousPart.visible` when what a Clip plays of the file cannot be told.
+WHOLE_FILE: Literal["whole"] = "whole"
+Visible = tuple[float, float] | Literal["whole"]
 
 #: ModelArk's reference-video bounds on Seedance 2.5 (`byteplus_ark`, 2–30 s each and in
 #: total): a previous part's file outside them is refused before any spend.
@@ -194,6 +211,61 @@ def extend_available() -> bool:
     return False
 
 
+def extend_visible_cut_on() -> bool:
+    """Whether a trimmed previous part is sent cut (`QUALIFY_PARTS_EXTEND_VISIBLE_CUT`).
+    An unknown value is logged and read as off."""
+    value = os.environ.get(EXTEND_CUT_SWITCH, "off").strip().lower()
+    if value in ("", "off"):
+        return False
+    if value == "on":
+        return True
+    logger.error("%s must be off or on, not %r: read as off", EXTEND_CUT_SWITCH, value)
+    return False
+
+
+def visible_cut(
+    params: Mapping[str, Any] | None, file_s: float, visible: Visible | None = None
+) -> tuple[float, float] | None:
+    """m-25399878: the `(start_s, end_s)` of the previous part's file (`file_s` long) an
+    «extend» part sends when that part is trimmed at its end, or None to send it whole.
+    `visible`: what a Clip plays of it (`PreviousPart.visible`); None: what the join keeps
+    (`part_join.part_span`). Trimmed means ending before what the part was made to last
+    (`generation_seconds`, after `extend_offset`): the few frames a file runs over are not.
+    The window is whole seconds (`cut_window`), at least `EXTEND_SOURCE_MIN_S`, ending at the
+    last visible instant — or as early as the minimum allows — and never starting before an
+    «extend» file's new stretch (`extend_offset`): older parts are never sent. Pure."""
+    import math  # noqa: PLC0415
+
+    # part_join imports this module
+    from qualify_api.creative.part_join import part_span  # noqa: PLC0415
+
+    if visible == WHOLE_FILE:
+        return None
+    start, visible_end = part_span(params) if visible is None else visible
+    if visible_end is None:
+        return None
+    part = (params or {}).get("part")
+    part = part if isinstance(part, Mapping) else {}
+    shift = extend_offset(part)
+    asked = _number(part.get("generation_seconds"))
+    made_end = file_s if asked is None else min(file_s, shift + asked)
+    if visible_end >= made_end - EXTEND_CUT_SLACK_S:
+        return None
+    end = max(visible_end, shift + EXTEND_SOURCE_MIN_S)
+    seconds = min(
+        math.ceil(visible_end - start - EXTEND_SOURCE_MIN_SLACK_S),
+        math.floor(end - shift + EXTEND_SOURCE_MIN_SLACK_S),
+        int(EXTEND_SOURCE_MAX_S),
+    )
+    seconds = max(int(EXTEND_SOURCE_MIN_S), seconds)
+    cut_start = max(0.0, end - seconds)
+    if end > file_s + EXTEND_SOURCE_MIN_SLACK_S:
+        return None  # the minimum does not fit in the file
+    if cut_start <= EXTEND_CUT_SLACK_S and end >= file_s - EXTEND_CUT_SLACK_S:
+        return None  # the cut would be the whole file
+    return round(cut_start, 4), round(end, 4)
+
+
 def extend_output(*, output_s: float | None, input_s: float | None, asked_s: float) -> ExtendOutput:
     """What an `extend` task returned: `segment` (only the new stretch) or `whole` (the
     input then the new stretch). `QUALIFY_SEEDANCE_EXTEND_OUTPUT` decides:
@@ -245,6 +317,26 @@ def extend_offset(part: Mapping[str, Any] | None) -> float:
         return 0.0
     offset = _number(extend.get("input_seconds"))
     return offset if offset is not None and offset > 0 else 0.0
+
+
+def new_stretch_end(part: Mapping[str, Any] | None, reported: float | None) -> float | None:
+    """Where the new material ends inside a part's file by the length the vendor
+    reported (None: nothing reported). An «extend» part that came back `whole` holds the
+    previous part first: the report is the file's total length or only the new stretch's,
+    whichever it is closer to (as `extend_output` reads it). Another part: the report.
+    Pure."""
+    offset = extend_offset(part)
+    if part is None or reported is None or offset <= 0:
+        return reported
+    made = video_seconds_of(part.get("made_seconds"))
+    if made is not None and made > offset:
+        new: float | None = made - offset
+    else:
+        new = video_seconds_of(part.get("generation_seconds"))
+    only_new = reported <= offset or (
+        new is not None and abs(reported - new) < abs(reported - (offset + new))
+    )
+    return offset + reported if only_new else reported
 
 
 def source_key(params: Mapping[str, Any] | None) -> str | None:
@@ -310,6 +402,11 @@ class PreviousPart:
     asset_id: UUID | None
     key: str
     made_at: float | None
+    #: m-25399878: its asset's params — what of the file the video shows (`visible_cut`)
+    params: Mapping[str, Any] | None = None
+    #: m-25399878: what a Clip plays of the file before the part that continues it
+    #: (`clip_ai_parts.stretch_before`); None: no Clip, what the join keeps
+    visible: Visible | None = None
 
 
 @dataclass(frozen=True)
@@ -368,6 +465,7 @@ def pick_previous(
             asset_id=previous.asset_id,
             key=key,
             made_at=made,
+            params=previous.params,
         ),
     )
 
@@ -413,6 +511,8 @@ class DbPreviousParts:
                     text("""
                     SELECT c.part_index, c.parent_draft_id,
                            p.media_purged_at IS NOT NULL AS parent_purged,
+                           p.brief_id AS parent_brief_id,
+                           p.active_version_id IS NOT NULL AS parent_made,
                            cb.media->'part'->>'follows_try' AS follows_try,
                            cb.media->'part'->>'index' AS own_index
                     FROM content_drafts c
@@ -466,9 +566,74 @@ class DbPreviousParts:
             )
             for row in rows
         ]
-        return pick_previous(
+        found = pick_previous(
             int(me["part_index"]), siblings, parent_purged=bool(me["parent_purged"])
         )
+        if found.source is None or not extend_visible_cut_on():
+            return found
+        return self._in_clip(
+            tenant_id,
+            me["parent_draft_id"],
+            me["parent_brief_id"],
+            bool(me["parent_made"]),
+            draft_id,
+            found,
+        )
+
+    @staticmethod
+    def _in_clip(
+        tenant_id: UUID,
+        parent_id: UUID,
+        brief_id: UUID,
+        made: bool,
+        draft_id: UUID,
+        found: PreviousLookup,
+    ) -> PreviousLookup:
+        """m-25399878: under a Clip, what it plays of the previous part
+        (`clip_ai_parts.stretch_before`, every read as the owning tenant); any other parent
+        as it was. `brief_id`, `made`: the parent's, as the lookup read them (never
+        `get_draft`, which locks the Clip's row). Never raises: what cannot be read is sent
+        whole."""
+        # both import this module's users
+        from qualify_creative.enums import ContentKind  # noqa: PLC0415
+
+        from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+            PostgresAiPartsStore,
+            stretch_before,
+        )
+        from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415
+
+        source = found.source
+        assert source is not None
+        try:
+            brief = PostgresContentRepository().get_brief(tenant_id=tenant_id, brief_id=brief_id)
+            if brief.kind is not ContentKind.CLIP or brief.media.part is not None:
+                return found
+            visible: Visible | None = stretch_before(
+                tenant_id=tenant_id,
+                clip_id=parent_id,
+                brief=brief,
+                previous_id=source.draft_id,
+                follower_id=draft_id,
+                store=PostgresAiPartsStore(),
+                made=made,
+            )
+            if visible is None:
+                logger.warning(
+                    "part %s: what clip %s shows of the part before cannot be told: sent whole",
+                    draft_id,
+                    parent_id,
+                )
+                visible = WHOLE_FILE
+        except Exception:  # noqa: BLE001 — the whole file is what was sent before
+            logger.warning(
+                "part %s: clip %s unreadable, previous part sent whole",
+                draft_id,
+                parent_id,
+                exc_info=True,
+            )
+            visible = WHOLE_FILE
+        return PreviousLookup("ready", replace(source, visible=visible))
 
     @staticmethod
     def _of_try(session: Session, previous_id: UUID, index: int) -> PreviousLookup:
@@ -606,6 +771,8 @@ def release_followers_of_clip_parts(session: Session, clip_id: UUID) -> None:
 
 
 __all__ = [
+    "EXTEND_CUT_SLACK_S",
+    "EXTEND_CUT_SWITCH",
     "EXTEND_MANIFEST",
     "release_followers_of_clip_parts",
     "release_try_followers",
@@ -629,8 +796,10 @@ __all__ = [
     "SiblingPart",
     "continued_key",
     "extend_available",
+    "extend_visible_cut_on",
     "extend_is_stale",
     "extend_offset",
+    "new_stretch_end",
     "extend_output",
     "own_end_slack",
     "own_tail",
@@ -641,4 +810,5 @@ __all__ = [
     "release_next_extend",
     "release_next_try_extend",
     "source_key",
+    "visible_cut",
 ]

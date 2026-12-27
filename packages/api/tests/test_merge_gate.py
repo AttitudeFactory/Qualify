@@ -224,7 +224,8 @@ def test_admin_check_only_says_the_gate_does_not_pass(tmp_path: Path) -> None:
 
 CYCLES = "packages/api/tests/test_module_cycles.py"
 SANCTITY = "packages/shared/tests/test_ui_database_sanctity.py"
-# Stand-ins: the guard runs whatever the combined tree has under these two names.
+DEBT = "Qualify/test_design_debt_guard.py"
+# Stand-ins: the guard runs whatever the combined tree has under these three names.
 STAND_INS = {
     CYCLES: (
         "from pathlib import Path\n\n\ndef test_no_cycle() -> None:\n"
@@ -233,6 +234,7 @@ STAND_INS = {
         '    assert not both, "New import cycle: a -> b -> a"\n'
     ),
     SANCTITY: "def test_screens() -> None:\n    pass\n",
+    DEBT: "def test_caps() -> None:\n    pass\n",
     # Longer than a pipe's buffer, as the real one: a reader that stops early breaks the pipe.
     "uv.lock": '[[package]]\nname = "pytest"\nversion = "9.1.1"\n' + "# x\n" * 50_000,
     "conftest.py": 'raise RuntimeError("the guard must not load the project\'s conftest")\n',
@@ -337,7 +339,7 @@ def test_two_branches_that_pass_alone_fail_combined(repo: _Repo) -> None:
     repo.branch("other", {"a.py": "\n"})
     for alone in ("main..pr", "main..other"):
         done = repo.guard(alone)
-        assert done.returncode == 0 and "(2 pruebas)" in done.stdout, done.stderr
+        assert done.returncode == 0 and "(3 pruebas)" in done.stdout, done.stderr
     repo.git("branch", "-f", "main", "other")
     done = repo.guard()
     assert done.returncode == 1
@@ -353,7 +355,7 @@ def test_a_change_without_python_is_skipped_in_silence(repo: _Repo) -> None:
     assert not repo.uv_calls.exists()
 
 
-@pytest.mark.parametrize("gone", [CYCLES, SANCTITY])
+@pytest.mark.parametrize("gone", [CYCLES, SANCTITY, DEBT])
 def test_deleting_a_test_file_does_not_disable_the_guard(repo: _Repo, gone: str) -> None:
     repo.branch("pr", {gone: None})
     done = repo.guard()
@@ -531,7 +533,7 @@ def test_pytest_is_downloaded_with_the_callers_network_and_run_offline(repo: _Re
     runs = [line for line in repo.uv_calls.read_text().splitlines() if line.startswith("run ")]
     warm, *tests = runs
     assert warm.endswith("--with pytest==9.1.1 python -c pass") and "--offline" not in warm
-    assert len(tests) == 2 and all(line.startswith("run --offline ") for line in tests)
+    assert len(tests) == 3 and all(line.startswith("run --offline ") for line in tests)
     assert all("--python 3.12 --with pytest==9.1.1" in line for line in runs)
     warm_env = Path(f"{repo.uv_calls}.warm").read_text()
     clean_env = Path(f"{repo.uv_calls}.env").read_text()

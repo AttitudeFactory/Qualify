@@ -30,8 +30,11 @@ Scope is MANDATORY and explicit — there is no default that means "everyone":
 - `--tenant <uuid>` (repeatable): exactly those tenants. Use it locally: a development
   database holds test tenants a production pass would act on.
 - `--all-tenants`: the production discovery (`DiscoveredTenants`: every tenant with an
-  active Instagram connection, ids only, through `admin_session` — `qualify_admin` holds
-  SELECT on `social_connections` (0002) and nothing on the outbox).
+  Instagram connection in any status, ids only, through `admin_session` — `qualify_admin`
+  holds SELECT on `social_connections` (0002) and nothing on the outbox). A disconnected
+  account is visited so its queued replies are settled once their deadline passes
+  (m-25407368); with no active connection the tenant gets no Meta call: nothing is claimed
+  to send, the poll reads active connections only and the notices are skipped.
 
 In `memory` mode (`QUALIFY_CONVERSATIONS_DM_CHANNEL=memory`) the sender "delivers" to the
 in-memory pair, the notices go to an in-memory client and the poll reads the seeded
@@ -105,12 +108,18 @@ class ScopedTenants:
 
 
 class DiscoveredTenants:
-    """Every tenant with an active Instagram connection — ids only, via `admin_session`.
-    Only the production composition builds it."""
+    """Every tenant with an Instagram connection, whatever its status — ids only, via
+    `admin_session`. Only the production composition builds it.
+
+    `tenants` also leaves in `dormant` those without an `active` one: their queue is still
+    looked at, but their public notices are not posted (that post would call Meta)."""
+
+    def __init__(self) -> None:
+        self.dormant: frozenset[UUID] = frozenset()
 
     def tenants(self, *, now: datetime) -> list[UUID]:
         from qualify_shared.db.admin import admin_session  # noqa: PLC0415
-        from sqlalchemy import select  # noqa: PLC0415
+        from sqlalchemy import func, select  # noqa: PLC0415
 
         from qualify_api.connections.models import SocialConnection  # noqa: PLC0415
         from qualify_api.conversations.composition import (  # noqa: PLC0415
@@ -119,17 +128,17 @@ class DiscoveredTenants:
         )
 
         with admin_session() as session:
-            return list(
-                session.scalars(
-                    select(SocialConnection.tenant_id)
-                    .where(
-                        SocialConnection.platform == PLATFORM_INSTAGRAM,
-                        SocialConnection.status == STATUS_ACTIVE,
-                    )
-                    .distinct()
-                    .order_by(SocialConnection.tenant_id)
+            rows = session.execute(
+                select(
+                    SocialConnection.tenant_id,
+                    func.bool_or(SocialConnection.status == STATUS_ACTIVE),
                 )
-            )
+                .where(SocialConnection.platform == PLATFORM_INSTAGRAM)
+                .group_by(SocialConnection.tenant_id)
+                .order_by(SocialConnection.tenant_id)
+            ).all()
+        self.dormant = frozenset(tenant_id for tenant_id, active in rows if not active)
+        return [tenant_id for tenant_id, _ in rows]
 
 
 # --- one pass -----------------------------------------------------------------------------
@@ -428,7 +437,7 @@ class ConversationsTick:
             except Exception as exc:  # noqa: BLE001 — one tenant must not stop the others
                 logger.exception("conversations.worker.tenant_failed tenant_id=%s", tenant_id)
                 tenant_pass.errors.append(f"send:{type(exc).__name__}")
-            if self._notices is None:
+            if self._notices is None or tenant_id in getattr(self._tenants, "dormant", ()):
                 continue
             try:
                 tenant_pass.notices = await self._notices.run_once(tenant_id, limit=self._limit)
@@ -564,8 +573,8 @@ def production_tick(
     limit: int = DEFAULT_BATCH,
     background_sync: bool = False,
 ) -> ConversationsTick:
-    """The PRODUCTION pass: every tenant with an active Instagram connection. Do not run
-    it against a database that holds test tenants."""
+    """The PRODUCTION pass: every tenant with an Instagram connection, in any status. Do not
+    run it against a database that holds test tenants."""
     return _tick(
         DiscoveredTenants(),
         sync=sync,
@@ -605,7 +614,7 @@ def build_parser() -> argparse.ArgumentParser:
     scope.add_argument(
         "--all-tenants",
         action="store_true",
-        help="Every tenant with an active Instagram connection (production discovery).",
+        help="Every tenant with an Instagram connection (production discovery).",
     )
     parser.add_argument("--once", action="store_true", help="Run one pass and exit.")
     parser.add_argument(

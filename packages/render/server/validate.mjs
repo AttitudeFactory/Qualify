@@ -13,9 +13,13 @@
 //   brand_visual_system        → props.system  (brand_still: the exported style schema, closed
 //   recipe_id                  → props.recipe   font list, recipe format vs ports, asset://
 //   slot_data                  → props.content  only — server/brand-still.mjs, checked once)
+//   free_html                  → props.html     (free_still: the design's grammar, its images
+//   image_map                  → props.images   and its bundled families — server/free-still.mjs,
+//   font_families              → props.fonts    checked once)
 import {HttpError} from './http.mjs';
 import {layerProblems} from '../src/templates/layer_still/spec.mjs';
 import {brandStillProblems} from './brand-still.mjs';
+import {freeStillProblems} from './free-still.mjs';
 
 export const ASSET_SCHEME = 'asset://';
 
@@ -165,6 +169,15 @@ export const validateProps = (manifest, props, ports = undefined) => {
       case 'recipe_id':
       case 'slot_data':
         if (!['system', 'recipe', 'content'].includes(name)) problems.push(`manifest port '${name}' of type '${port.type}' must be named recipe/content`);
+        break;
+      // free_still: the three ports are checked together, once, on the html port
+      case 'free_html': {
+        problems.push(...freeStillProblems(manifest, props));
+        break;
+      }
+      case 'image_map':
+      case 'font_families':
+        if (!['images', 'fonts'].includes(name)) problems.push(`manifest port '${name}' of type '${port.type}' must be named images/fonts`);
         break;
       default:
         problems.push(`manifest port '${name}' has unknown type '${port.type}'`);
