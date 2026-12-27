@@ -40,6 +40,10 @@ TAP_OPENING_TEXT = "Abriendo el chat…"
 TAP_LATE_TEXT = "No pudimos abrir el chat. Revisa tu conexión y tócalo de nuevo."
 
 _NAME = "inbox_tap"
+#: Where the browser keeps the one «atrás» listener, the last tap's.
+_BACK_KEY = "__qualifyInboxTapBack"
+#: And the number of the last tap whose notice was already shown.
+_SHOWN_KEY = "__qualifyInboxTapShown"
 #: `{id, seq, late}` of the last tap, in the browser only (never stored).
 _TAP = ClientStateVar.create(_NAME, {"id": "", "seq": 0, "late": False})
 #: Its value at the instant of the click: `_TAP.value` is the one of the last render.
@@ -53,9 +57,10 @@ def _mark(thread_id: rx.Var[str]) -> FunctionVar:
         f" const seq = Math.max(Date.now(), ({_NOW_JS}?.seq || 0) + 1);"
         f" const set = {_TAP.set!s};"
         # Outlives the time limit: «atrás» also takes a late tap's notice away.
-        " window.addEventListener('popstate', () => {"
-        f" if ({_NOW_JS}?.seq === seq) set({{ id: '', seq, late: false }}); }},"
-        " { once: true });"
+        f" window.removeEventListener('popstate', window.{_BACK_KEY});"
+        f" window.{_BACK_KEY} = () => {{"
+        f" if ({_NOW_JS}?.seq === seq) set({{ id: '', seq, late: false }}); }};"
+        f" window.addEventListener('popstate', window.{_BACK_KEY}, {{ once: true }});"
         " setTimeout(() => {"
         f" const now = {_NOW_JS};"
         f" if (now?.seq === seq) set({{ ...now, late: true }}); }}, {TAP_LIFE_MS});"
@@ -103,6 +108,27 @@ def late_id() -> rx.Var[str]:
     return rx.cond(pending & _TAP.value["late"].to(bool), tapped, "")
 
 
+def _reveal_late() -> Var:
+    """The notice's `ref`: bring it into view, only as far as needed (its `scroll-margin`
+    clears a phone's bottom bar) and only while its row is in view, so an owner who
+    scrolled away is not moved. Once per tap: React calls it again on any render. A `ref`
+    and not `on_mount`: a row is drawn inside a `foreach`, whose one component would get
+    the effect, run when the list mounts and never when a notice appears."""
+    js = (
+        "((notice) => {"
+        f" const seq = {_NOW_JS}?.seq;"
+        f" if (!notice || window.{_SHOWN_KEY} === seq) return;"
+        f" window.{_SHOWN_KEY} = seq;"
+        " const row = notice.previousElementSibling;"
+        " const at = row.getBoundingClientRect();"
+        " const list = row.parentElement.getBoundingClientRect();"
+        " if (at.bottom > Math.max(list.top, 0)"
+        " && at.top < Math.min(list.bottom, window.innerHeight))"
+        " notice.scrollIntoView({ block: 'nearest', behavior: 'instant' }); })"
+    )
+    return Var(_js_expr=js, _var_data=_TAP._get_all_var_data())
+
+
 def late_notice(thread_id: rx.Var[str]) -> rx.Component:
     """Below its row, outside it (never part of the row's name); `tap_status` says it."""
     return rx.cond(
@@ -113,6 +139,7 @@ def late_notice(thread_id: rx.Var[str]) -> rx.Component:
             color=T.tone_color("warn", 11),
             width="100%",
             class_name="q-conv-late",
+            custom_attrs={"ref": _reveal_late()},
         ),
         rx.fragment(),
     )

@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+from pathlib import Path
 
 import pytest
 import reflex as rx
@@ -140,7 +141,11 @@ const timers = [];
 const setTimeout = (fn, ms) => timers.push({ fn, ms });
 let listeners = [];
 const window = {
+  innerHeight: 800,
   addEventListener: (type, fn, options) => listeners.push({ type, fn, once: options?.once }),
+  removeEventListener: (type, fn) => {
+    listeners = listeners.filter((l) => !(l.type === type && l.fn === fn));
+  },
 };
 const back = () => {
   const heard = listeners.filter((l) => l.type === "popstate");
@@ -160,6 +165,7 @@ def _browser(steps: str) -> list[list[object]]:
     return _node(
         f"{_FAKE_BROWSER}const tap = (id) => {mark}();"
         f"const mount = () => {inbox_tap._forget_late()!s}();"
+        f"const reveal = (notice) => {inbox_tap._reveal_late()!s}(notice);"
         f"{steps}console.log(JSON.stringify(seen));"
     )
 
@@ -182,17 +188,50 @@ def test_an_older_tap_never_touches_a_newer_one() -> None:
     assert _browser(
         'tap("A"); tap("B"); timers[0].fn(); seen.push(now()); timers[1].fn(); seen.push(now());'
         'tap("C"); seen.push(now()); timers[1].fn(); seen.push(now());'
-        # «Atrás» reaches the three listeners: only the last tap's acts, once.
+        # One «atrás» listener however many taps, the last one's, and it acts once.
+        "seen.push([listeners.length, false]);"
         "back(); seen.push(now(), [listeners.length, false]);"
-    ) == [["B", False], ["B", True], ["C", False], ["C", False], ["", False], [0, False]]
+    ) == [
+        ["B", False],
+        ["B", True],
+        ["C", False],
+        ["C", False],
+        [1, False],
+        ["", False],
+        [0, False],
+    ]
+
+
+#: The list, 100–700 px of an 800 px window; the row is wherever each case puts it.
+_FAKE_LIST = """
+let top = 0, bottom = 0;
+const moves = [];
+const row = {
+  getBoundingClientRect: () => ({ top, bottom }),
+  parentElement: { getBoundingClientRect: () => ({ top: 100, bottom: 700 }) },
+};
+const notice = { previousElementSibling: row, scrollIntoView: (o) => moves.push(o) };
+const late = (t, b) => {
+  [top, bottom] = [t, b]; moves.length = 0;
+  tap("A"); timers.at(-1).fn(); reveal(notice); seen.push([...moves]);
+};
+"""
 
 
 @pytest.mark.skipif(_NODE is None, reason="needs node")
-def test_coming_back_to_the_list_drops_a_late_tap_only() -> None:
+def test_the_notice_is_brought_into_view_once_and_only_while_its_row_is_in_view() -> None:
+    move = {"block": "nearest", "behavior": "instant"}
     assert _browser(
-        'tap("A"); mount(); seen.push(now()); timers[0].fn(); mount(); seen.push(now());'
-        "seen.push([refs._client_state_inbox_tap.seq > 0, false]);"
-    ) == [["A", False], ["", False], [True, False]]
+        f"{_FAKE_LIST}late(600, 690); late(680, 770); late(20, 90); late(710, 800);"
+        # The same tap again (a render, the list mounted again): nothing moves.
+        "late(600, 690); moves.length = 0; reveal(notice); reveal(null); seen.push([...moves]);"
+    ) == [[move], [move], [], [], [move], []]  # in view; partly; above; below
+
+
+def test_the_notice_carries_its_ref_into_the_list() -> None:
+    """Drawn inside the `foreach`: a `ref` on the element runs when it appears."""
+    notice = str(inbox_tap.late_notice(rx.Var(_js_expr="id", _var_type=str)))
+    assert "scrollIntoView" in notice and "ref" in notice
 
 
 def test_the_notice_is_below_its_row_and_outside_its_name() -> None:
@@ -201,6 +240,8 @@ def test_the_notice_is_below_its_row_and_outside_its_name() -> None:
     assert 'role:"button"' in str(row) and "q-conv-late" not in str(row)
     assert "q-conv-late" in str(notice) and 'role:"button"' not in str(notice)
     assert "role:" not in str(notice)  # the list's one region announces it
+    css = (Path(__file__).parents[1] / "assets" / "qualify-inbox.css").read_text("utf-8")
+    assert ".q-conv-late {\n  scroll-margin-bottom: calc(\n    var(--q-bottom-bar-h" in css
 
 
 def test_the_status_region_is_always_in_the_list_pane() -> None:

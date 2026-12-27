@@ -81,7 +81,16 @@
    sign on a phone, where the list stays until the chat is there. */
 .q-wa-row--opening {
   background: linear-gradient(var(--accent-a4), var(--accent-a4)), var(--q-card-fill);
-  --gray-10: var(--gray-11); /* the last message and the hour stay readable on the tint */
+}
+/* The notice of a tap nobody answered (`inbox_tap`): scrolled into view, it stops above
+   a phone's fixed bottom bar. Closer to its own row than to the next, and set in from the
+   card's edge, so it does not read as the next row's title. */
+.q-conv-list .q-conv-late {
+  margin-block: -4px 4px;
+  padding-left: 16px;
+  scroll-margin-bottom: calc(
+    var(--q-bottom-bar-h, 0px) + 2 * var(--q-gap) + env(safe-area-inset-bottom, 0px)
+  );
 }
 .q-wa-ellipsis {
   overflow: hidden;

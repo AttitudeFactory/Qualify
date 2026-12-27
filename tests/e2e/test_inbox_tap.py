@@ -315,7 +315,10 @@ def test_a_late_notice_is_not_there_on_coming_back(chats_page) -> None:  # noqa:
     tabs.get_by_role("radio", name=re.compile("Comentarios")).click()
     expect(page.locator(".q-conv-list")).to_have_count(0)
     tabs.get_by_role("radio", name=re.compile("Mensajes")).click()
-    expect(page.locator(".q-conv-list .q-conv-row").first).to_be_visible(timeout=60_000)
+    # Coming back starts at «Por responder», empty here.
+    chips = page.get_by_role("group", name="Qué chats ver")
+    chips.get_by_role("button", name=re.compile("^Abiertos")).click()
+    expect(_row(page, "Laura Gómez")).to_be_visible(timeout=60_000)
     page.wait_for_timeout(500)
     _no_notice(page)
     _settled(page)
@@ -364,7 +367,8 @@ def test_on_a_phone_the_list_stays_until_the_chat_is_there(chats_page) -> None: 
     # Never answered: the owner is exactly where they were.
     link.lose()
     expect(_busy(page)).to_have_count(0, timeout=12_000)
-    assert abs(_panel_scroll(page) - before) <= 4
+    # It may move just enough to show the notice, never away from the row.
+    assert -4 <= _panel_scroll(page) - before <= 160
     notice = _notice_under(page, "Cliente 14")
     expect(notice).to_be_in_viewport()
     box = notice.bounding_box()
@@ -378,6 +382,54 @@ def test_on_a_phone_the_list_stays_until_the_chat_is_there(chats_page) -> None: 
     _thread_ready(page)
     expect(page).to_have_url(re.compile(rf"chat={fillers[-1]}"))
     expect(page.locator(".q-conv-list")).to_be_hidden()
+
+
+#: Index of the lowest row nothing covers: inside the list, the window and above the bar.
+_LOWEST_ROW = """
+(rows) => rows.reduce((found, row, index) => {
+  const box = row.getBoundingClientRect();
+  const x = box.left + box.width / 2;
+  const seen = [box.top + 2, box.bottom - 2].every(
+    (y) => row.contains(document.elementFromPoint(x, y)));
+  return seen ? index : found;
+}, -1)
+"""
+#: Every corner of the notice is the notice itself: in view and under nothing.
+_UNCOVERED = """
+(notice) => {
+  const box = notice.getBoundingClientRect();
+  return [box.left + 2, box.right - 2].every((x) => [box.top + 2, box.bottom - 2].every(
+    (y) => notice.contains(document.elementFromPoint(x, y))));
+}
+"""
+
+
+@pytest.mark.parametrize("size", [PHONE, WIDE], ids=["phone", "desk"])
+def test_the_notice_of_the_lowest_row_is_not_out_of_sight(chats_page, size) -> None:  # noqa: ANN001
+    from .chat_fixtures import seed_more_whatsapp_chats
+
+    page = chats_page
+    ids = page._qualify_e2e_chats
+    seed_more_whatsapp_chats(page._qualify_e2e_tenant_id, ids["whatsapp_connection"], 14)
+    link = _Link(page)
+    page.set_viewport_size(size)
+    _list(page, "&filtro=todos&canal=whatsapp")
+    page.wait_for_timeout(1_000)
+    rows = page.locator(".q-conv-list .q-conv-row")
+    # The list starts near the fold: go down to where rows fill the screen.
+    rows.nth(7).evaluate("(row) => row.scrollIntoView({ block: 'center' })")
+    page.wait_for_timeout(300)
+    index = rows.evaluate_all(_LOWEST_ROW)
+    assert index >= 0
+
+    link.hold()
+    # By script: a click by hand would scroll the row first.
+    rows.nth(index).evaluate("(row) => row.click()")
+    link.lose()
+    notice = page.locator(".q-conv-list .q-conv-late")
+    expect(notice).to_be_visible(timeout=12_000)
+    page.wait_for_timeout(300)
+    assert notice.evaluate(_UNCOVERED), notice.bounding_box()
 
 
 def test_a_tab_changes_the_address_at_once_and_keeps_its_step(signed_up_page) -> None:  # noqa: ANN001
