@@ -35,13 +35,15 @@ SCREEN_QUANTITY: Final = "CANTIDAD"
 TITLE_PRODUCT: Final = "Tu producto"
 TITLE_QUANTITY: Final = "Cantidad"
 #: The live form's first screen, where the whole order is picked.
-TITLE_ORDER: Final = "Tu pedido"
+TITLE_ORDER: Final = "Elige tus productos"
 #: Products one order of the live form takes.
 MAX_ORDER_LINES: Final = 5
 #: The quantity that drops a row after the first; its option's title is «Quitar».
 REMOVE_QUANTITY: Final = "0"
 #: The most a row's quantity offers (and Meta's options per Dropdown).
 MAX_QUANTITY: Final = 200
+#: What one row of the live form offers: with «Quitar», Meta's 200 options per Dropdown.
+MAX_ROW_QUANTITY: Final = 199
 #: An owner's screen that lost its product or quantity: its own title may name them.
 TITLE_REST: Final = "Datos de tu pedido"
 CHOOSE_PRODUCT: Final = "Elige de la lista lo que quieres pedir."
@@ -452,7 +454,7 @@ def live_screens(spec: FormSpec) -> tuple[FormScreen, ...]:
 
 def _order_rows(labels: dict[str, str]) -> list[dict[str, Any]]:
     """A product and a quantity Dropdown per line; only the first is required."""
-    quantities = [{"id": str(n), "title": str(n)} for n in range(1, MAX_QUANTITY + 1)]
+    quantities = [{"id": str(n), "title": str(n)} for n in range(1, MAX_ROW_QUANTITY + 1)]
     remove = {"id": REMOVE_QUANTITY, "title": "Quitar"}
     rows: list[dict[str, Any]] = []
     for n in range(1, MAX_ORDER_LINES + 1):
@@ -503,7 +505,10 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
         return f"${{screen.{screens[0]['id']}.data.{name}}}"
 
     children = screens[-1]["layout"]["children"]
-    children.insert(-1, {"type": "TextBody", "text": from_first("pedido")})
+    children[-1:-1] = [
+        {"type": "TextSubheading", "text": "Revisa tu pedido"},
+        {"type": "TextBody", "text": from_first("pedido")},
+    ]
     if len(children) > MAX_COMPONENTS_PER_SCREEN:
         last_index = next(i for i, s in enumerate(spec.screens) if s.id == own[-1].id)
         raise FlowSpecError("too_many_fields", last_index)
@@ -524,9 +529,9 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
         [
             {"type": "TextBody", "text": "${data.mensaje}"},
             {
-                "type": "TextBody",
-                "text": f"Puedes pedir hasta {MAX_ORDER_LINES} productos distintos. "
-                "Deja vacíos los que no necesites.",
+                "type": "TextCaption",
+                "text": f"Hasta {MAX_ORDER_LINES} productos distintos. Deja vacío lo que no "
+                "uses; para sacar uno, elige «Quitar» en su cantidad.",
             },
             *rows,
         ],

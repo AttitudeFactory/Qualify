@@ -275,7 +275,7 @@ health check de Meta.
 
 - **Compilador.** `flow_builder.compile_live_spec` arma el Flow en vivo con ese contrato (JSON 7.3,
   `data_api_version` 4.0, `routing_model`). La última pantalla muestra el pedido (cada producto con
-  cantidad y el total) justo antes de «Enviar pedido»: ocupa 1 de los 50 componentes de Meta, y si no
+  cantidad y el total) justo antes de «Enviar pedido»: ocupa 2 de los 50 componentes de Meta, y si no
   cabe el comando se niega antes de llamar a Meta. Si el formulario solo pide producto y cantidad, se
   añade la pantalla «Confirma tu pedido». Una pantalla del dueño que perdió el producto o la cantidad
   se titula «Datos de tu pedido». Una prueba maneja el JSON compilado con las
@@ -283,8 +283,8 @@ health check de Meta.
 - **Varios productos, dirección y total (`wa-flow-live-0.2.0`, tras la primera prueba en un
   teléfono).** Solo el formulario en vivo; el fijo sigue como antes (un producto, dirección
   opcional que puede ir vacía y sin total).
-  - La primera pantalla («Tu pedido») admite hasta 5 productos, cada uno con su cantidad; las filas
-    2 a 5 son opcionales y se pueden quitar. Ya no hay pantalla «Cantidad». El endpoint suma las
+  - La primera pantalla («Elige tus productos») admite hasta 5 productos, cada uno con su cantidad
+    (1 a 199 por fila, 200 en total por producto); las filas 2 a 5 son opcionales y se pueden quitar. Ya no hay pantalla «Cantidad». El endpoint suma las
     filas repetidas, revisa existencias y devuelve el pedido con su total; la última pantalla reenvía
     las líneas y se vuelven a revisar. Sin precio en algún producto se dice «Total de los productos
     con precio», y la tarjeta de pago no muestra esa suma como total.
@@ -295,6 +295,8 @@ health check de Meta.
     exige al elegir «Envío a domicilio». En pantallas distintas no: Meta no documenta referencias
     globales dentro de expresiones. En los dos casos el endpoint no deja enviar un envío sin
     dirección y dice en qué pantalla escribirla.
+  - Con el formulario en vivo, los textos del menú que decían «un producto» se cambian al enviar
+    (solo si son exactamente los nuestros; los que escribió el dueño no se tocan).
   - Los borradores hechos con 0.1.0 siguen funcionando como entonces (sin la revisión de dirección).
   - **Sin verificar en vivo:** qué manda una lista opcional sin tocar, que las elecciones se
     conserven al mostrar un error, los saltos de línea en el resumen y la condición de obligatoria.

@@ -494,8 +494,9 @@ def test_the_rows_answer_with_the_summary_and_the_cart(endpoint: Endpoint, token
         "screen": "PASO_A",
         "data": {
             "pedido": (
-                "2 × Arepa — $ 12.000 COP\n1 × Jugo\nTotal de los productos con precio: "
-                "$ 12.000 COP. Los demás te los confirmamos por el chat."
+                "2 × Arepa — $ 12.000 COP\n1 × Jugo — precio por confirmar\n"
+                "Total de los productos con precio: $ 12.000 COP. "
+                "Lo que falta por sumar te lo confirmamos por el chat."
             ),
             "carrito": "p-arepa|2|6000.00|COP;p-jugo|1||",
         },

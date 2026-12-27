@@ -749,11 +749,18 @@ def _flow_prices(data: Mapping[str, Any], suffix: str) -> dict[str, Any]:
     }
 
 
+_LINE_KEYS: Final = ("producto", "cantidad", "product_id", "unit_price", "currency")
+
+
+def _line_numbers(data: Mapping[str, Any]) -> set[str]:
+    """The `<n>` of every `<line key>_<n>` in an answer: any of them makes it a numbered one."""
+    parts = (key.rpartition("_") for key in data)
+    return {n for name, _, n in parts if name in _LINE_KEYS and n.isdigit()}
+
+
 def _numbered_lines(data: Mapping[str, Any]) -> list[FlowLine] | None:
     """The lines of an answer with several products; `None` when any of them is broken."""
-    numbers = {
-        key.rpartition("_")[2] for key in data if key.rpartition("_")[0] in ("producto", "cantidad")
-    }
+    numbers = _line_numbers(data)
     if len(numbers) > MAX_ORDER_LINES or numbers != {str(n) for n in range(1, len(numbers) + 1)}:
         return None
     lines: list[FlowLine] = []
@@ -780,7 +787,9 @@ def flow_order_from_response(
     notes_label = "Notas"
     delivery_label: str | None = None
     numbered: list[FlowLine] | None = None
-    if "producto_1" in data:
+    if _line_numbers(data):
+        if "producto" in data or "cantidad" in data:  # two shapes at once: neither is trusted
+            return None
         numbered = _numbered_lines(data)
         if numbered is None:
             return None
@@ -1316,6 +1325,8 @@ def order_ready_text(order: OrderSummary) -> str:
     # An order with no price at all (a Flow order) has no total to send.
     heading = PARTIAL_TOTAL_LABEL if order.partial_prices else "Total"
     out += ["", f"{heading}: {order_total_label(order)}"] if order.has_prices else [""]
+    if order.partial_prices:
+        out.append("Falta sumar los productos sin precio.")
     out.append(ORDER_READY_CLOSING)
     return "\n".join(out)
 

@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from qualify_api.whatsapp.order_confirm import OrderChanged, StockCheck
 from qualify_api.whatsapp.orders import PARTIAL_TOTAL_LABEL as ORDERS_PARTIAL_TOTAL_LABEL
-from qualify_api.whatsapp.orders import PreviousOrder, read_order
+from qualify_api.whatsapp.orders import PreviousOrder, order_ready_text, read_order
 
 from . import whatsapp_chats_state as state_module
 from .whatsapp_chats_state import WhatsAppChatsState
@@ -290,4 +290,11 @@ def test_a_total_that_leaves_a_line_out_says_so() -> None:
     partial = replace(order, lines=(*order.lines, unpriced))
     assert _card(order).total_caption == "Total"
     assert _card(partial).total_caption == PARTIAL_TOTAL_LABEL == ORDERS_PARTIAL_TOTAL_LABEL
-    assert f"{PARTIAL_TOTAL_LABEL}: " in order_summary_label(partial)
+    assert order_summary_label(partial).endswith(" + productos sin precio")
+    card = _card(partial)
+    assert (card.total_suffix, card.lines[-1].amount) == (" + productos sin precio", "Sin precio")
+    assert "total" not in card.ready_hint
+    assert "Falta sumar los productos sin precio." in order_ready_text(partial)
+    assert "Falta sumar" not in order_ready_text(order)
+    cart = _card(replace(partial, source="cart", confirmable=False))
+    assert cart.lines[-1].amount == "" and cart.total_suffix == ""

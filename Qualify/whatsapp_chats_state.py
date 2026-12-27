@@ -733,7 +733,7 @@ class WhatsAppChatsState(rx.State):
         payment only when the header shows none and something waits behind the fold."""
         return order_strip_label(
             self.order.items_label,
-            self.order.total_label,
+            self.order.total_label + self.order.total_suffix,
             strip_payment_part(self.payment),
             ORDER_WAITS if self.order.confirm_key else "",
         )

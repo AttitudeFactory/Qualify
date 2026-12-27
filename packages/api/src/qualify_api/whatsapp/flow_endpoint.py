@@ -8,13 +8,14 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
 `wa-flow-live-0.2.0`). Flow JSON 7.3, `data_api_version` 4.0, sent with
 `flow_action: data_exchange` (so that opening it asks for `INIT`). Every value below is a string.
 
-1. `PRODUCTO` («Tu pedido»), the entry screen: the whole order, up to `MAX_ORDER_LINES` (5) lines.
+1. `PRODUCTO` («Elige tus productos»), the entry screen: the whole order, up to
+   `MAX_ORDER_LINES` (5) lines.
    - data: `mensaje` (a text to show, never empty) and `productos`, 1 to 200 items
      `{"id", "title", "description"}`; `description` is the price with its currency, after the
      whole name when `title` cut it; a product without a price and with its whole name in
      `title` carries none.
    - Dropdowns `producto_1`..`producto_5` on `productos` and `cantidad_1`..`cantidad_5` with
-     static options 1 to 200; the rows after the first start with `"0"` («Quitar»). Only the
+     static options 1 to 199; the rows after the first start with `"0"` («Quitar»). Only the
      first row is required.
    - footer: `data_exchange` with the ten `${form.…}` values. Absent, null and `""` are the same
      empty field; rows may leave gaps; the same product twice is added up, and stock and the 200
@@ -142,8 +143,8 @@ CONTINUE_FAILED: Final = (
     "No pudimos continuar con tu pedido. Espera un momento y toca «Continuar» otra vez."
 )
 ORDER_CHANGED: Final = (
-    "Tu pedido cambió: un producto ya no está disponible o no alcanza. "
-    f"Vuelve hasta «{TITLE_ORDER}» y toca «Continuar»."
+    "Un producto ya no está disponible o no alcanza. "
+    f"Vuelve a «{TITLE_ORDER}» y toca «Continuar» para ver cuál."
 )
 NO_TOTAL: Final = "Total: te lo confirmamos por el chat."
 
@@ -465,7 +466,9 @@ def _order_text(lines: Sequence[_Line]) -> str:
     totals: dict[str, tuple[OfferedProduct, Decimal]] = {}
     for line in lines:
         text = f"{line.quantity} × {line.product.name}"
-        if line.price is not None:
+        if line.price is None:
+            text += " — precio por confirmar"
+        else:
             amount = line.price * line.quantity
             text += f" — {_money(line.product, amount, line.currency)}"
             before = totals.get(line.currency, (line.product, Decimal(0)))[1]
@@ -477,7 +480,8 @@ def _order_text(lines: Sequence[_Line]) -> str:
         out.append(NO_TOTAL)
     elif any(line.price is None for line in lines):
         out.append(
-            f"Total de los productos con precio: {total}. Los demás te los confirmamos por el chat."
+            f"Total de los productos con precio: {total}. "
+            "Lo que falta por sumar te lo confirmamos por el chat."
         )
     else:
         out.append(f"Total de los productos: {total}")
@@ -499,20 +503,28 @@ def _pick(data: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
         if raw == REMOVE_QUANTITY or (chosen in (None, "") and raw in (None, "")):
             continue
         if chosen in (None, ""):
+            if n == 1:
+                return refuse("Falta elegir el primer producto.")
             return refuse(
-                f"En la fila {n} falta el producto. Si no quieres otro, elige «Quitar» en "
-                f"«Cantidad {n}»."
+                f"Falta elegir «Producto {n}». Si no lo quieres, elige «Quitar» en «Cantidad {n}»."
             )
         product = on_sale.get(chosen) if isinstance(chosen, str) else None
         if product is None:
-            or_remove = " o «Quitar» en su cantidad" if n > 1 else ""
-            return _product_screen(
-                offer.products,
-                f"El producto {n} ya no está disponible. Elige otro{or_remove}.",
-            )
+            gone = "El primer producto ya no está disponible. Elige otro."
+            if n > 1:
+                gone = (
+                    f"Lo que elegiste en «Producto {n}» ya no está disponible. Elige otro, o "
+                    f"«Quitar» en «Cantidad {n}»."
+                )
+            return _product_screen(offer.products, gone)
         quantity = _quantity(raw)
         if quantity < 1:
-            return refuse(f"Elige cuántos quieres de «{product.name}».")
+            if n == 1:
+                return refuse(f"Elige cuántos quieres de «{product.name}».")
+            return refuse(
+                f"Elige en «Cantidad {n}» cuántos quieres de «{product.name}», o «Quitar» si "
+                "ya no lo quieres."
+            )
         wanted[product.id] = wanted.get(product.id, 0) + quantity
     if not wanted:
         return refuse(CHOOSE_PRODUCT)
@@ -556,14 +568,16 @@ def _read_cart(value: Any, products: Sequence[OfferedProduct]) -> list[_Line] | 
     return list(lines.values())
 
 
-def _missing_address(data: Mapping[str, Any], offer: Offer) -> str | None:
+def _missing_address(data: Mapping[str, Any], offer: Offer, screen: str) -> str | None:
     if data.get("entrega") != "envio" or "direccion" not in offer.keys:
         return None
     address = data.get("direccion")
     if isinstance(address, str) and address.strip():
         return None
-    title = next(s.title for s in offer.screens if any(f.key == "direccion" for f in s.fields))
-    return f"Para el envío a domicilio, escribe tu dirección en «{title}»."
+    asked = next(s for s in offer.screens if any(f.key == "direccion" for f in s.fields))
+    if asked.id != screen:
+        return f"Vuelve a «{asked.title}» y escribe tu dirección para el envío a domicilio."
+    return f"Para el envío a domicilio, escribe tu dirección en «{asked.title}»."
 
 
 def _line_params(line: _Line, suffix: str) -> dict[str, str]:
@@ -582,7 +596,7 @@ def _send_order(payload: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
     lines = _read_cart(data["carrito"], offer.products)
     if lines is None:
         return _screen(screen, {}, ORDER_CHANGED)
-    missing = _missing_address(data, offer)
+    missing = _missing_address(data, offer, screen)
     if missing:
         return _screen(screen, {}, missing)
     params = {k: v for k, v in data.items() if k in offer.keys}

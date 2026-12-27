@@ -259,7 +259,12 @@ from qualify_api.whatsapp.client import (
     build_media_body,
     build_text_body,
 )
-from qualify_api.whatsapp.flow_builder import FlowSpecError, FormSpec, parse_spec
+from qualify_api.whatsapp.flow_builder import (
+    MAX_ORDER_LINES,
+    FlowSpecError,
+    FormSpec,
+    parse_spec,
+)
 from qualify_api.whatsapp.flow_token import (
     FlowTokenClaims,
     FlowTokenUnavailable,
@@ -310,6 +315,7 @@ from qualify_api.whatsapp.menus.engine import (
     step,
     touch_order,
 )
+from qualify_api.whatsapp.menus.order_form_upgrade import CHOICE_BODY, FORM_BODY
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.models import DELIVERY_STATUSES, MEDIA_TYPE_OTHER, MEDIA_TYPES
 from qualify_api.whatsapp.optins import (
@@ -392,6 +398,16 @@ FLOW_PAYMENT_OTHER_MESSAGE: Final = "Listo. Una persona del equipo te escribe pa
 FLOW_UNAVAILABLE_REASON: Final = "flow_unavailable"
 FLOW_UNAVAILABLE_MESSAGE: Final = (
     "Te paso con una persona del equipo para tomar tu pedido. Te responde lo antes posible."
+)
+#: Sent instead of the menu upgrade's own texts (`menus.order_form_upgrade`, saved inside the
+#: menu) while the number's form is live: those say the form takes one product.
+LIVE_FORM_BODY: Final = (
+    "Elige tus productos en este formulario y mira el total antes de enviar tu pedido. "
+    "Una persona del equipo te lo confirma."
+)
+LIVE_CHOICE_BODY: Final = (
+    "¿Cómo quieres hacer tu pedido? En el formulario puedes pedir hasta "
+    f"{MAX_ORDER_LINES} productos distintos."
 )
 #: The engine's working-cart keys a catalog cart closes (it supersedes the menu's cart).
 _CART_KEYS: Final = (
@@ -971,6 +987,13 @@ def whatsapp_messages_handler(
                     }
                 payloads.append((flow_payload, None))
                 continue
+            # The text first: the flow is only read for our own question.
+            if isinstance(action, SendButtons) and CHOICE_BODY in action.body:
+                flow = ctx.order_flow()
+                if flow is not None and flow.live:
+                    action = replace(
+                        action, body=action.body.replace(CHOICE_BODY, LIVE_CHOICE_BODY)
+                    )
             payload = outbox_payload(action, to=message.from_)
             if payload is not None:
                 payloads.append((payload, None))
@@ -1142,7 +1165,7 @@ def whatsapp_messages_handler(
             return None
         return build_flow_body(
             to,
-            action.body,
+            action.body.replace(FORM_BODY, LIVE_FORM_BODY) if flow.live else action.body,
             flow_id=flow.meta_flow_id,
             flow_cta=action.cta,
             flow_token=token,

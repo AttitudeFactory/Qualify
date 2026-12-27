@@ -793,6 +793,26 @@ async def test_a_broken_line_leaves_the_whole_answer_for_a_person(broken: dict[s
     assert text.startswith("Respuesta del formulario: Producto 1: Arepa · Cantidad 1: 2")
 
 
+@pytest.mark.parametrize(
+    "mixed",
+    [
+        {"producto": "Arepa", "cantidad": "2", "producto_2": "Jugo", "cantidad_2": "1"},
+        {"producto": "Arepa", "cantidad": "2", "product_id_3": JUGO, "unit_price_3": "1"},
+        _several(product_id_3=JUGO, unit_price_3="1.00"),
+    ],
+)
+def test_a_numbered_key_beside_bare_ones_or_without_its_line_is_no_order(
+    mixed: dict[str, Any],
+) -> None:
+    assert flow_order_from_response(mixed) is None
+
+
+def test_bare_prices_and_extra_questions_are_still_one_line() -> None:
+    answer = {"producto": "Arepa", "cantidad": "2", "product_id": JUGO, "unit_price": "1"}
+    order = flow_order_from_response(answer | {"extra_1": "x"})
+    assert order is not None and (order.product, order.qty, order.more) == ("Arepa", 2, ())
+
+
 async def test_a_test_reply_with_several_products_is_never_an_order() -> None:
     world, thread_id = await _world_with_thread()
     token = sign_flow_token(tenant_id=TENANT, flow_id=FLOW, thread_id=thread_id, test=True)
