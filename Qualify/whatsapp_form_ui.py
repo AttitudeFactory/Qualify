@@ -373,7 +373,11 @@ def _other_test(label: str, live: bool, icon: str) -> rx.Component:
 def _test_view() -> rx.Component:
     busy = F.busy != ""
     start = _button(
-        vm.TEST_BUTTON, F.try_it(False), icon="smartphone", loading=F.busy == "test", disabled=busy
+        vm.TEST_BUTTON,
+        F.try_it(False, False),
+        icon="smartphone",
+        loading=F.busy == "test",
+        disabled=busy,
     )
     again = _button(
         vm.TEST_AGAIN,
