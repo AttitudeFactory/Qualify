@@ -476,16 +476,20 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
             raise FlowSpecError("invalid_screen_id", index)
     own = live_screens(spec)
     screens = compile_spec(FormSpec(spec.spec_version, own))["screens"]
-    for screen in screens:
-        parts = {c.get("name"): c for c in screen["layout"]["children"]}
+    by_screen = [{c.get("name"): c for c in s["layout"]["children"]} for s in screens]
+    delivery = next((parts["entrega"] for parts in by_screen if "entrega" in parts), None)
+    for parts in by_screen:
         address = parts.get("direccion")
-        # Only on the same screen: global references inside expressions are not documented.
-        if address and "entrega" in parts:
-            # An owner who requires the address needs to know which of the two it is.
-            if address["required"]:
-                parts["entrega"]["required"] = True
+        if not (address and delivery):
+            continue
+        delivery["required"] = True
+        if "entrega" in parts:
             # Picked up: no address to fill in. A hidden field must never be plainly required.
             address["visible"] = address["required"] = "`${form.entrega} == 'envio'`"
+        else:
+            # Global references inside expressions are not documented: the endpoint checks it.
+            address["required"] = False
+            address["helper-text"] = "Solo si elegiste envío a domicilio."
     screens[0]["data"] = {
         "pedido": _example("1 × Arepa — $ 6.000 COP\nTotal de los productos: $ 6.000 COP"),
         "carrito": _example("1|1|6000.00|COP"),

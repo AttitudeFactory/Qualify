@@ -222,7 +222,7 @@ def _one(product: str, quantity: int) -> dict[str, str]:
 
 
 BOTH = "Elige un producto y su cantidad."
-EMPTY = "Todavía no has agregado productos."
+EMPTY = "No hay productos en tu pedido."
 UNREADABLE = "No pudimos leer tu pedido. Agrega tus productos otra vez."
 CART_GONE = (
     "Sacamos de tu pedido lo que ya no está disponible. "
@@ -308,10 +308,14 @@ def test_a_quantity_is_changed_in_place_and_quitar_takes_the_product_out(kept: b
     assert _carrito(phone) == "p-jugo|1||"
     assert _said(phone) == f"Sacamos «Arepa» de tu pedido. {ADD_OR_GO}"
     phone.add(**_one("p-arepa", 0))  # not there: nothing happens
-    assert (_carrito(phone), phone.error, _said(phone)) == ("p-jugo|1||", None, HELP)
+    absent = "Ese producto no está en tu pedido."
+    assert (_carrito(phone), phone.error) == ("p-jugo|1||", None)
+    assert _said(phone) == f"{absent} {ADD_OR_GO}"
     phone.add(**_one("p-jugo", 0))
     assert (_pedido(phone), _carrito(phone), phone.error) == (EMPTY, "", None)
     assert _said(phone) == "Tu pedido quedó vacío. Elige un producto y su cantidad."
+    phone.add(**_one("p-jugo", 0))
+    assert _said(phone) == f"{absent} Elige un producto y su cantidad."
     phone.next(**_one("p-jugo", 0))  # nothing left to remove
     assert (phone.current, phone.error, _carrito(phone)) == ("PRODUCTO", BOTH, "")
 
@@ -394,6 +398,11 @@ def test_fifteen_products_reach_the_order_and_the_sixteenth_has_a_way_out(kept: 
     phone = Phone(SPEC, *products, kept=kept)
     for n in range(15):
         phone.add(**_one(f"p{n}", 1))
+    full = "en tu pedido. Ya tienes 15 productos distintos, el máximo. Toca «Continuar»."
+    assert _said(phone) == f"Listo: 1 × P14 {full}"
+    phone.add(**_one("p0", 2))  # a changed quantity says it too
+    assert _said(phone) == f"Listo: 2 × P0 {full}"
+    phone.add(**_one("p0", 1))
     before = _carrito(phone)
     phone.add(**_one("p15", 1))
     assert phone.error == (
@@ -673,14 +682,28 @@ def test_a_pickup_has_no_address_even_after_typing_one(
     assert _order(phone, spec) == "Pedido: 1 × Arepa · Paso a recogerlo"
 
 
-def test_a_required_address_on_another_screen_is_asked_but_not_sent_for_pickup() -> None:
+@pytest.mark.parametrize("typed", ["", "Calle 5"], ids=["empty", "typed"])
+def test_an_address_on_another_screen_is_not_needed_or_sent_for_pickup(typed: str) -> None:
     spec = _delivery([HOW], [REQUIRED])
     phone = Phone(spec, AREPA)
     phone.next(**_one("p-arepa", 1))
     phone.next(entrega="retiro")
-    phone.next(direccion="Calle 5")
+    phone.next(direccion=typed)
     assert phone.params is not None and "direccion" not in phone.params
     assert _order(phone, spec) == "Pedido: 1 × Arepa · Paso a recogerlo"
+
+
+def test_delivery_without_the_address_of_another_screen_is_refused() -> None:
+    spec = _delivery([HOW], [REQUIRED])
+    phone = Phone(spec, AREPA)
+    phone.add(**_one("p-arepa", 1))
+    phone.next()
+    phone.next(entrega="envio")
+    phone.next()
+    assert phone.params is None
+    assert phone.error == "Para el envío a domicilio, escribe tu dirección en «Entrega»."
+    phone.next(direccion="Calle 5")
+    assert phone.params is not None and phone.params["direccion"] == "Calle 5"
 
 
 @pytest.mark.parametrize(
@@ -729,8 +752,14 @@ def test_an_optional_address_is_required_for_delivery_on_the_same_screen_only() 
     assert _address(required) == "`${form.entrega} == 'envio'`"
     components = compile_live_spec(required)["screens"][-1]["layout"]["children"]
     assert next(c["required"] for c in components if c.get("name") == "entrega") is True
-    assert _address(_delivery([HOW], [OPTIONAL])) is False
+    for address in (OPTIONAL, REQUIRED):
+        apart = compile_live_spec(_delivery([HOW | {"required": False}], [address]))["screens"]
+        parts = {c.get("name"): c for s in apart for c in s["layout"]["children"]}
+        assert parts["entrega"]["required"] is True
+        assert parts["direccion"]["required"] is False and "visible" not in parts["direccion"]
+        assert parts["direccion"]["helper-text"] == "Solo si elegiste envío a domicilio."
     assert _address(_delivery([OPTIONAL])) is False
+    assert _address(_delivery([REQUIRED])) is True  # no delivery: as written
     fixed = compile_spec(together)["screens"][-1]["layout"]["children"]
     assert [c["required"] for c in fixed if c.get("name") == "direccion"] == [False]
 

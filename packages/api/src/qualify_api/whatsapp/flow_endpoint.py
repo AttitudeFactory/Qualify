@@ -34,10 +34,11 @@ Served by `POST /api/whatsapp/flows/data/{tenant_id}/{phone_row_id}`
    always at least one** (a confirmation when the form has nothing else). The first one
    declares the only `data`, both never empty: `pedido` (each line and the total, from the
    prices just shown) and `carrito` (`id|quantity|price|currency` per line, joined by `;`,
-   price and currency empty without a price). A `direccion` on the screen of `entrega` is
-   visible and required there only when the choice is `envio` (a Flow JSON expression; one the
-   owner requires makes `entrega` required too). With `retiro` no address is sent. The last
-   one is terminal, shows `pedido` and its footer, **labelled «Enviar pedido»** (the error
+   price and currency empty without a price). With `entrega` and `direccion` in the form,
+   `entrega` is required; an address on its screen is visible and required only when the choice
+   is `envio` (a Flow JSON expression), one on another screen is never required and says it is
+   only for delivery (the last step refuses `envio` without it). With `retiro` none is sent.
+   The last one is terminal, shows `pedido` and its footer, **labelled «Enviar pedido»** (the error
    message names that button), is a `data_exchange` with `{"carrito": <the first screen's>,
    "<key>": <every other field of the spec>}`.
 
@@ -173,12 +174,13 @@ ORDER_CHANGED: Final = (
     f"Vuelve a «{TITLE_ORDER}», revisa tu pedido y toca «Continuar»."
 )
 NO_TOTAL: Final = "Total: te lo confirmamos por el chat."
-NOTHING_YET: Final = "Todavía no has agregado productos."
+NOTHING_YET: Final = "No hay productos en tu pedido."
 _CHOOSE_BOTH: Final = "Elige un producto y su cantidad."
 _CHOOSE_OR_GO: Final = "Elige un producto y su cantidad, o toca «Continuar» si ya terminaste."
 _NOW_EMPTY: Final = f"Tu pedido quedó vacío. {_CHOOSE_BOTH}"
 _EMPTY_ON_CONTINUE: Final = "Tu pedido quedó vacío. Elige un producto y su cantidad para continuar."
 _ADD_OR_GO: Final = "Elige otro producto o toca «Continuar»."
+_NOT_IN_ORDER: Final = "Ese producto no está en tu pedido."
 _CHOOSE_WHICH: Final = "Elige el producto, o «Quitar» en la cantidad si no quieres otro."
 _CART_UNREADABLE: Final = "No pudimos leer tu pedido. Agrega tus productos otra vez."
 _CART_GONE: Final = (
@@ -635,6 +637,8 @@ def _add(data: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
                 if wanted
                 else _NOW_EMPTY
             )
+        else:
+            said = f"{_NOT_IN_ORDER} {_ADD_OR_GO if wanted else _CHOOSE_BOTH}"
     else:
         product = on_sale.get(chosen) if isinstance(chosen, str) else None
         if product is None:
@@ -655,7 +659,10 @@ def _add(data: Mapping[str, Any], offer: Offer) -> dict[str, Any]:
             return refuse(_over_stock(product, sets=True))
         changed = wanted.get(product.id) != quantity
         wanted[product.id] = quantity
-        said = f"Listo: {quantity} × {product.name} en tu pedido. {_ADD_OR_GO}"
+        then = _ADD_OR_GO
+        if len(wanted) == MAX_ORDER_LINES:
+            then = f"Ya tienes {MAX_ORDER_LINES} productos distintos, el máximo. Toca «Continuar»."
+        said = f"Listo: {quantity} × {product.name} en tu pedido. {then}"
 
     if dropped:
         return _product_screen(offer, _CART_GONE, lines())

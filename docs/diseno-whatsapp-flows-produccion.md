@@ -294,12 +294,12 @@ health check de Meta.
   - La respuesta de un producto es la de siempre; con dos o más van numeradas (`producto_1`…) y el
     pedido guarda una línea por producto (`wa-flow-order-0.3.0`). Una línea ilegible deja toda la
     respuesta para una persona.
-  - Si la dirección está en la misma pantalla que la entrega, el JSON la muestra y la exige solo al
-    elegir «Envío a domicilio» (desde 0.3.0, también si el dueño la marcó obligatoria; en ese caso
-    la entrega queda obligatoria). En pantallas distintas no: Meta no documenta referencias
-    globales dentro de expresiones, y una dirección obligatoria sigue siéndolo. Con «Paso a
-    recogerlo» el endpoint no envía la dirección, y en los dos casos no deja enviar un envío sin
-    ella y dice en qué pantalla escribirla. El formulario fijo no cambia.
+  - Desde 0.3.0, si el formulario tiene entrega y dirección, la entrega es obligatoria. En la misma
+    pantalla, el JSON muestra y exige la dirección solo al elegir «Envío a domicilio». En pantallas
+    distintas (Meta no documenta referencias globales dentro de expresiones) la dirección nunca es
+    obligatoria y dice «Solo si elegiste envío a domicilio.». Con «Paso a recogerlo» el endpoint no
+    envía la dirección, y en los dos casos no deja enviar un envío sin ella y dice en qué pantalla
+    escribirla. El formulario fijo no cambia.
   - Con el formulario en vivo, los textos del menú que decían «un producto» se cambian al enviar
     (solo nuestra frase, también dentro de un mensaje más largo; lo que escribió el dueño no se toca).
   - Los borradores hechos con 0.1.0 siguen funcionando como entonces (sin la revisión de dirección), salvo que
