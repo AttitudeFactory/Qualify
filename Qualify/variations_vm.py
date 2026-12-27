@@ -242,7 +242,7 @@ def _failure_text(view: AngleView) -> str:
         info = failure_vm(
             view.draft_failure_reason,
             view.draft_failure_detail or "",
-            creations_returned=view.draft_creations_returned,
+            given_back=view.draft_given_back,
         )
         return info.label if info is not None else owner_failure_detail(view.draft_failure_detail)
     # the one sentence every approval path refuses with (`angles.price_problem`)

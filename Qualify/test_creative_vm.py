@@ -26,6 +26,7 @@ from types import SimpleNamespace
 import pytest
 from qualify_api.creative import media
 from qualify_api.creative.video_pipeline import local
+from qualify_creative.creations import GivenBack
 from qualify_creative.enums import ContentType, DraftStatus, FailureReason, ImageRoute
 from qualify_creative.schemas import ImagePolicy
 
@@ -327,49 +328,55 @@ _MONTH_LIMIT = "No pudimos crear esta publicación: tu negocio llegó a su lími
 
 
 @pytest.mark.parametrize(
-    ("returned", "said"),
+    ("given_back", "said"),
     [
-        (True, " Te devolvimos tus creaciones."),
-        (False, " No te descontamos creaciones."),
+        (GivenBack(creations=1), " Te devolvimos tus creaciones."),
+        (GivenBack(creations=3, previews=1), " Te devolvimos tus creaciones y tu vista previa."),
+        (GivenBack(creations=3, previews=2), " Te devolvimos tus creaciones y vistas previas."),
+        (GivenBack(previews=1), " Te devolvimos tu vista previa."),  # a video the cap stopped
+        (GivenBack(previews=3), " Te devolvimos tus vistas previas."),
+        (GivenBack(), " No te descontamos creaciones."),
         (None, ""),
     ],
 )
 def test_the_monthly_limit_says_only_what_the_ledger_shows(
-    returned: bool | None, said: str
+    given_back: GivenBack | None, said: str
 ) -> None:
-    vm = failure_vm("budget_exceeded", creations_returned=returned)
+    vm = failure_vm("budget_exceeded", given_back=given_back)
     assert vm is not None
     assert vm.label == _MONTH_LIMIT + said
-    assert ("devolvimos" in vm.label) is (returned is True)
+    came_back = given_back is not None and given_back != GivenBack()
+    assert ("devolvimos" in vm.label) is came_back
     assert vm.action_label == "Escríbenos y lo revisamos contigo"
     assert vm.action_route == ""
 
 
 def test_an_ask_the_month_could_not_pay_says_nothing_was_taken() -> None:
-    vm = failure_vm("not_enough_creations", creations_returned=True)
+    vm = failure_vm("not_enough_creations", given_back=GivenBack(creations=1))
     assert vm is not None
     assert vm.label == (
-        "No creamos esta publicación porque ya no te alcanzaba lo que te quedaba de este "
-        "mes. No te descontamos nada. Pide más o créala cuando se renueve."
+        "Lo que te quedaba este mes no alcanzó para crear esta publicación. No te "
+        "descontamos nada. Pide más en Configuración, en «Tu plan», o créala cuando se "
+        "renueve tu plan."
     )
-    assert vm.action_label == "Pedir más a Qualify"
+    assert vm.action_label == "Ir a pedir más"
     assert vm.action_route == "/settings#tu-plan"
 
 
 @pytest.mark.parametrize("detail", [local.LOCAL_SOURCE_FAILED_TEXT, local.LOCAL_PART_FAILED_TEXT])
 def test_a_local_video_stored_as_the_monthly_limit_reads_as_our_failure(detail: str) -> None:
-    shown = failure_vm("budget_exceeded", detail, creations_returned=False)
+    shown = failure_vm("budget_exceeded", detail, given_back=GivenBack())
     assert shown == failure_vm("provider_error", detail)
 
 
-def test_the_summary_and_the_detail_carry_what_the_ledger_shows() -> None:
+def test_the_summary_carries_what_the_ledger_shows() -> None:
     summary = build_draft_summary_vm(
         draft_id="d",
         topic="t",
         status="failed",
         created_label="hoy",
         failure_reason="budget_exceeded",
-        creations_returned=False,
+        given_back=GivenBack(),
     )
     assert summary.failure_label == _MONTH_LIMIT + " No te descontamos creaciones."
 
@@ -1000,17 +1007,15 @@ def test_the_list_and_the_detail_ask_the_ledger_only_about_the_monthly_limit(
     other = replace(stopped, id=uuid4(), failure_reason="timeout")
     asked: list[list[UUID]] = []
 
-    def creations_returned(*, tenant_id: UUID, draft_ids: list[UUID]) -> dict[UUID, bool]:
+    def given_back(*, tenant_id: UUID, draft_ids: list[UUID]) -> dict[UUID, GivenBack]:
         asked.append(list(draft_ids))
-        return dict.fromkeys(draft_ids, False)
+        return dict.fromkeys(draft_ids, GivenBack(previews=1))
 
-    service = SimpleNamespace(
-        list_drafts=lambda **_: [stopped, other], creations_returned=creations_returned
-    )
+    service = SimpleNamespace(list_drafts=lambda **_: [stopped, other], given_back=given_back)
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
 
     summaries = creative_provider.list_drafts(uuid4(), uuid4())
-    assert summaries[0].failure_label.endswith("No te descontamos creaciones.")
+    assert summaries[0].failure_label.endswith("Te devolvimos tu vista previa.")
     detail_vm = creative_provider._detail_to_vm(uuid4(), stopped)
     assert detail_vm.failure is not None
     assert detail_vm.failure.label == summaries[0].failure_label

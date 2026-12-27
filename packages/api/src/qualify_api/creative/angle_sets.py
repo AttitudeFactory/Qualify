@@ -65,7 +65,7 @@ from qualify_creative.angles import (
     price_conflicts,
     price_problem,
 )
-from qualify_creative.creations import weight_for_request
+from qualify_creative.creations import GivenBack, weight_for_request
 from qualify_creative.enums import AwarenessLevel, ContentKind, DraftStatus, FailureReason
 from qualify_creative.pricing import SEEDREAM_PRO_MODEL, seedream_image_cost
 from qualify_creative.providers import PricingTable
@@ -283,8 +283,8 @@ class AngleView:
     draft_status: str | None = None
     draft_failure_reason: str | None = None
     draft_failure_detail: str | None = None
-    #: m-25419930: `creations_returned` of a draft the monthly limit stopped; None claims nothing
-    draft_creations_returned: bool | None = None
+    #: m-25419930: `given_back` of a draft the monthly limit stopped; None claims nothing
+    draft_given_back: GivenBack | None = None
     preview_key: str | None = None
     media_keys: tuple[str, ...] = ()
     variant_id: UUID | None = None
@@ -1100,9 +1100,9 @@ class AngleSetService:
         drafts = self._drafts.get_drafts(
             tenant_id=tenant_id, draft_ids=[a.draft_id for a in angles if a.draft_id]
         )
-        returned = self._creations_returned(tenant_id, drafts.values())
+        given_back = self._given_back(tenant_id, drafts.values())
         views = tuple(
-            self._approved_elsewhere(tenant_id, self._view(record, angle, drafts, returned))
+            self._approved_elsewhere(tenant_id, self._view(record, angle, drafts, given_back))
             for angle in angles
         )
         record = self._settle(tenant_id, record, views)
@@ -1130,22 +1130,22 @@ class AngleSetService:
             return replace(record, status=SET_COMPLETED)
         return record
 
-    def _creations_returned(
+    def _given_back(
         self, tenant_id: UUID, drafts: Iterable[DraftDetail]
-    ) -> Mapping[UUID, bool | None]:
+    ) -> Mapping[UUID, GivenBack | None]:
         """What the ledger says of the drafts the monthly limit stopped; nothing is read
         when there is none."""
         stopped = [d.id for d in drafts if d.failure_reason == FailureReason.BUDGET_EXCEEDED.value]
         if not stopped or self._creations is None:
             return {}
-        return self._creations.creations_returned(tenant_id=tenant_id, draft_ids=stopped)
+        return self._creations.given_back(tenant_id=tenant_id, draft_ids=stopped)
 
     def _view(
         self,
         record: AngleSetRecord,
         angle: AngleRecord,
         drafts: Mapping[UUID, DraftDetail],
-        returned: Mapping[UUID, bool | None] | None = None,
+        given_back: Mapping[UUID, GivenBack | None] | None = None,
     ) -> AngleView:
         if angle.draft_id is None:
             return AngleView(angle=angle)
@@ -1172,7 +1172,7 @@ class AngleSetService:
             draft_status=detail.status,
             draft_failure_reason=detail.failure_reason,
             draft_failure_detail=detail.failure_detail,
-            draft_creations_returned=(returned or {}).get(angle.draft_id),
+            draft_given_back=(given_back or {}).get(angle.draft_id),
             preview_key=preview,
             media_keys=tuple(m.object_key for m in detail.media if m.object_key),
             variant_id=variant.id if variant else None,

@@ -42,6 +42,7 @@ from qualify_creative.angles import (
     UnknownPreset,
     price_problem,
 )
+from qualify_creative.creations import GivenBack
 from qualify_creative.enums import DraftStatus
 
 from .variations_vm import (
@@ -292,23 +293,27 @@ def test_an_idea_stopped_before_its_charge_never_says_creations_came_back() -> N
     stored = build_angle_vm(
         AngleView(angle=_angle(ANGLE_FAILED, failure_reason="budget_exceeded")), _no_url
     )
-    assert "ya no te alcanzaba" in stored.failure_text
+    assert "no alcanzó para crear" in stored.failure_text
     assert "No te descontamos nada" in stored.failure_text
     assert "devolvimos" not in stored.failure_text
 
 
 @pytest.mark.parametrize(
-    ("returned", "said"),
-    [(True, "Te devolvimos tus creaciones."), (False, "No te descontamos creaciones.")],
+    ("given_back", "said"),
+    [
+        (GivenBack(creations=1), "Te devolvimos tus creaciones."),
+        (GivenBack(previews=1), "Te devolvimos tu vista previa."),
+        (GivenBack(), "No te descontamos creaciones."),
+    ],
 )
 def test_an_idea_whose_piece_hit_the_limit_says_what_the_ledger_shows(
-    returned: bool, said: str
+    given_back: GivenBack, said: str
 ) -> None:
     view = AngleView(
         angle=_angle(ANGLE_QUEUED, draft_id=uuid4()),
         draft_status=DraftStatus.FAILED.value,
         draft_failure_reason="budget_exceeded",
-        draft_creations_returned=returned,
+        draft_given_back=given_back,
     )
     assert build_angle_vm(view, _no_url).failure_text.endswith(said)
 

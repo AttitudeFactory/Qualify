@@ -47,6 +47,7 @@ from qualify_creative.creations import (
     REQUEST_LOCAL_VIDEO,
     CreationNotOffered,
     CreationPrice,
+    GivenBack,
     weight_for,
 )
 from qualify_creative.effects import RecipeProblem
@@ -3271,14 +3272,14 @@ class ContentService:
         balance = self._creations.balance(tenant_id=tenant_id, brand_id=brand_id)
         return None if balance.unlimited else balance
 
-    def creations_returned(
+    def given_back(
         self, *, tenant_id: UUID, draft_ids: Sequence[UUID]
-    ) -> dict[UUID, bool | None]:
-        """m-25419930: what a piece stopped by the monthly limit may say about its creations
-        (`CreationsLedger.creations_returned`). Empty without a ledger: claim nothing."""
+    ) -> dict[UUID, GivenBack | None]:
+        """m-25419930: what a piece stopped by the monthly limit may say it got back
+        (`CreationsLedger.given_back`). Empty without a ledger: claim nothing."""
         if self._creations is None:
             return {}
-        return self._creations.creations_returned(tenant_id=tenant_id, draft_ids=draft_ids)
+        return self._creations.given_back(tenant_id=tenant_id, draft_ids=draft_ids)
 
     def recreate_price(self, *, tenant_id: UUID, draft_id: UUID) -> CreationPrice | None:
         """What «Crearla otra vez» of this piece would use — the same rule `recreate`
