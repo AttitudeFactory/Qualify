@@ -151,9 +151,10 @@ class WindowClosed(Exception):
 
 
 class AccountDisconnected(Exception):
-    """A free-form reply was refused because the thread's connection is not `active`
-    (m-25407368): queueing it would leave it unsent until somebody reconnects. Checked
-    after the window, so a closed one still answers `WindowClosed`."""
+    """A reply was refused because the thread's connection is not `active` (m-25407368;
+    approved templates too, m-25418735): queueing it would leave it unsent until somebody
+    reconnects. A free-form one is checked after the window, so a closed one still answers
+    `WindowClosed`."""
 
     def __init__(self) -> None:
         super().__init__("whatsapp account is disconnected")

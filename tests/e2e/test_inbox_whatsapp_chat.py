@@ -195,6 +195,10 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
         _list(page, "&filtro=todos")
         for name in ("Laura Gómez", "Camila Ríos"):
             _row(page, name).click()
+            # The chat open before stays on screen until this one answers, and its
+            # messages would satisfy `_thread_ready`: wait for THIS chat's header first.
+            head = page.locator(".q-chat-thread .q-chat-head")
+            expect(head.get_by_role("heading", name=name)).to_be_visible(timeout=60_000)
             _thread_ready(page)
             page.evaluate("() => { document.querySelector('main.q-panel').scrollTop = 0; }")
             page.wait_for_timeout(300)
@@ -213,6 +217,11 @@ def test_the_wide_open_chat_gives_the_messages_the_room(chats_page) -> None:  # 
     # The order card unfolded is taller than the window allows: the chat grows (the page
     # scrolls) and the reply box stays inside the chat's card, never spilling out of it.
     page.set_viewport_size(DESKTOP)
+    # Under 1440 px the Instagram chat left open hides the list behind «Qualify te
+    # sugiere» (m-25249767, design-system §11.12-d): go back to it as the owner does.
+    head = page.locator(".q-chat-thread .q-chat-head")
+    head.get_by_role("button", name="Volver a Por responder").click()
+    expect(page.locator(".q-conv-list")).to_be_visible()
     _row(page, "Laura Gómez").click()
     _thread_ready(page)
     page.get_by_role("button", name=re.compile(r"^Pedido · 3 productos")).click()

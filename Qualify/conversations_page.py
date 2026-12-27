@@ -1582,6 +1582,7 @@ def _live_composer() -> rx.Component:
             _quick_replies_panel(),
         ),
         tools=tuple(tools),
+        to=S.open_thread.title,
         # m-25143229: «Formas de pago» and «Cómo llegar» (the rows `SEND_DOORS` opens);
         # each opens the panel at its first step and never sends.
         # m-25143229: WhatsApp's rows Instagram can send; «Cómo llegar» only when the
@@ -1603,9 +1604,19 @@ def _live_composer() -> rx.Component:
             field_id=_REPLY_FIELD_ID,
         ),
         send=send_button(S.send_reply, loading=S.sending, disabled=~S.can_send),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
+        ),
+        note=rx.cond(
+            S.parts_hint != "",
+            rx.text(S.parts_hint, size="1", color=T.tone_color("warn", 11), role="status"),
             rx.text(S.reply_as, size="1", color=T.TEXT_MUTED),
         ),
     )

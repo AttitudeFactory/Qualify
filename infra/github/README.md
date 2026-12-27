@@ -43,7 +43,7 @@ primera `down_revision` no es la cabeza de `main` (main avanzó desde que corri�
 edita o borra una migración que ya está en `main`, se niega — hay que mergear main en la rama
 y renumerar, o escribir una migración nueva. Un PR sin migraciones no cambia.
 Después corre `just architecture-guard <pr>` (m-25397998): como el CI no corre sobre `main`, ejecuta
-las pruebas de ciclos de importación y de pantallas sin base sobre el PR combinado con el `main`
+las pruebas de ciclos de importación, de pantallas sin base y de topes de deuda de las pantallas sobre el PR combinado con el `main`
 de ese momento, solo si el PR cambia algún `.py`. Si fallan, o si no puede correr (sin red,
 conflicto, git anterior a 2.38), se niega; con `--admin` avisa, sigue adelante y lo anota en el comentario del PR.
 No corre el código de un PR que venga de un fork: alguien del equipo lo revisa y lo sube a una

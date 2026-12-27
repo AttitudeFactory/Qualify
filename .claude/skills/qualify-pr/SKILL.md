@@ -46,7 +46,8 @@ renumber or write a new migration (`qualify-migration`). `just merge <pr> --chec
 whole gate without merging; `git fetch origin && just migration-guard origin/main..HEAD` checks a local branch (it refuses a
 base that is behind origin).
 Then comes **`just architecture-guard`** (m-25397998): CI never runs on `main`, so it runs
-`test_module_cycles.py` and `test_ui_database_sanctity.py` on the PR combined with today's `main`
+`test_module_cycles.py`, `test_ui_database_sanctity.py` and `Qualify/test_design_debt_guard.py`
+(UI debt caps: two green PRs lowering one cap merge cleanly and break it) on the PR combined with today's `main`
 (only when the PR changes a `.py` file). It refuses if they fail or if it cannot run (no network,
 merge conflict, git older than 2.38, a PR from a fork, whose code never runs locally); `--admin`
 warns, goes on and says so in the PR comment.

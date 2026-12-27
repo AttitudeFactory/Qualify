@@ -240,6 +240,26 @@ despliegue y corra una semana; se anotan aquí como SD25-003 (borrador y final d
   llegue al dueño.
 - `QUALIFY_PARTS_EXTEND` sigue en `off`; encenderlo (`draft`) es una decisión aparte.
 
+### Parte anterior recortada (m-25399878) — apagado, sin medir
+
+`QUALIFY_PARTS_EXTEND_VISIBLE_CUT` (`off` por omisión, `on`): si la parte anterior se ve
+recortada al final, se manda solo hasta lo último que se ve (`cut_window`, segundos
+enteros, mínimo 2 s) para que la continuación no salte. Sin recorte al final, el archivo va
+intacto; si no se puede cortar, también. Queda apagado hasta una prueba pagada **con y sin
+persona**, que necesita el permiso escrito de Deivid: BytePlus solo admite caras en sus
+propias salidas **sin editar** (`docs/byteplus-datos-de-clientes.md` §1.4), así que un corte
+puede ser rechazado cuando sale una persona, y `cut_window` quita el sonido.
+
+En un Clip con partes de IA, lo visible es el tramo de la parte anterior que se reproduce
+justo antes del bloque que la continúa (si no se puede saber, archivo entero). Recortada
+quiere decir que acaba antes de lo que se pidió generar.
+
+**Condición antes de encender (decisión de Deivid):** una anterior cuyo archivo es `whole`
+(la entrada seguida del tramo nuevo) y que **no** está recortada se envía entera, con la
+parte más antigua delante, como hoy en `main`. Evitarlo obliga a recodificar partes sin
+recortar (caras y sonido). También va entero, con la parte antigua delante, cuando la
+anterior es `whole`, está recortada y 2 s de su tramo nuevo no caben en el archivo.
+
 ## Prueba EF11-001 — cuadro preparado como «Image 1» en una parte «Nueva» con fotos (prompt de parte v6) — 2026-11-20/21 (m-25078702)
 
 - **Qué se mide:** EF-11 (m-25026585, PR #768) dejó detrás de

@@ -57,7 +57,8 @@ async def test_a_suggestion_waits_in_the_panel_and_usar_fills_the_box(
     assert state.has_offer and not state.offer_in_box
     assert state.draft_text == "Hola" and state.suggestion == EMPTY_DRAFT
 
-    state.use_suggestion()
+    shown = state.use_suggestion()
+    assert "q-reply-send" in str(shown)  # m-25418728: a phone scrolls to «Enviar»
     assert state.draft_text == "¡Hola! Sí, tenemos envíos."
     assert state.offer_in_box and state.has_suggestion
 

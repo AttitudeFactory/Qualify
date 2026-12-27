@@ -221,9 +221,13 @@ from qualify_api.creative.part_extend import (
     EXTEND_OWN_SOURCE_MAX_S,
     EXTEND_SOURCE_MAX_S,
     EXTEND_SOURCE_MIN_S,
+    EXTEND_SOURCE_MIN_SLACK_S,
     PreviousLookup,
+    PreviousPart,
     extend_available,
     extend_output,
+    extend_visible_cut_on,
+    visible_cut,
 )
 from qualify_api.creative.pipeline import (
     current_preparation,
@@ -261,6 +265,8 @@ from .voice_access import (
 )
 
 if TYPE_CHECKING:
+    from qualify_creative.video.cut import CutWindow
+
     from .part_join import PartJoinStore
 
 logger = logging.getLogger(__name__)
@@ -1567,6 +1573,49 @@ def _media_seconds(data: bytes) -> float | None:
     except Exception:  # noqa: BLE001 — a fallback length is computed by the caller
         return None
     return None
+
+
+def _cut_extend_tail(
+    source: Path, start_s: float, end_s: float, out: Path, max_seconds: float
+) -> CutWindow:
+    """The whole seconds ending at `end_s` an «extend» part sends, cut into `out`."""
+    from qualify_creative.video.cut import cut_window  # noqa: PLC0415
+
+    return cut_window(
+        source,
+        start_s,
+        end_s,
+        out=out,
+        toward="previous",
+        min_seconds=int(EXTEND_SOURCE_MIN_S),
+        max_seconds=int(max_seconds),
+        rounding="down",
+    )
+
+
+def _visible_previous_cut(
+    draft_id: UUID, data: bytes, source: PreviousPart, file_s: float
+) -> tuple[bytes, list[float], float] | None:
+    """m-25399878: the previous part's file cut to what the video shows — its bytes, the
+    `[start_s, end_s]` cut and how long it came out — or None to send it whole: not trimmed,
+    or it could not be cut (never a failed part for this)."""
+    import tempfile  # noqa: PLC0415
+
+    try:
+        wanted = visible_cut(source.params, file_s, source.visible)
+        if wanted is None:
+            return None
+        with tempfile.TemporaryDirectory(prefix="qualify-extend-cut-") as folder:
+            file = Path(folder) / "previous.mp4"
+            file.write_bytes(data)
+            out = Path(folder) / "tail.mp4"
+            window = _cut_extend_tail(file, *wanted, out, EXTEND_SOURCE_MAX_S)
+            if window.duration_sec < EXTEND_SOURCE_MIN_S - EXTEND_SOURCE_MIN_SLACK_S:
+                raise ValueError(f"the cut came out {window.duration_sec} s long")
+            return out.read_bytes(), [window.start_s, window.end_s], window.duration_sec
+    except Exception as exc:  # noqa: BLE001 — the whole file is what was sent before
+        logger.warning("part %s: previous part sent whole, not cut: %s", draft_id, exc)
+        return None
 
 
 #: A clip frame with one of these endings is a video (§ request 2026-10-19: a video
@@ -7075,6 +7124,8 @@ class MediaProducer:
                 "input_seconds",
             )
         }
+        if "source_sent" in manifest:  # m-25399878: only with the visible-cut switch on
+            extend["source_sent"] = manifest["source_sent"]
         sent = brief.media.model_copy(update={"clip_video_keys": (sent_key,)})
         return brief.model_copy(update={"media": sent}), extend
 
@@ -7119,7 +7170,6 @@ class MediaProducer:
         from pathlib import Path  # noqa: PLC0415
 
         from qualify_creative.video._source import VideoSourceError  # noqa: PLC0415
-        from qualify_creative.video.cut import cut_window  # noqa: PLC0415
 
         from qualify_api.creative.part_extend import (  # noqa: PLC0415
             OwnTailRefused,
@@ -7176,15 +7226,8 @@ class MediaProducer:
                     raw=f"own video not measured: {exc}",
                 ) from exc
             try:
-                window = cut_window(
-                    source,
-                    tail.start_s,
-                    tail.end_s,
-                    out=out,
-                    toward="previous",
-                    min_seconds=int(EXTEND_SOURCE_MIN_S),
-                    max_seconds=int(EXTEND_OWN_SOURCE_MAX_S),
-                    rounding="down",
+                window = _cut_extend_tail(
+                    source, tail.start_s, tail.end_s, out, EXTEND_OWN_SOURCE_MAX_S
                 )
             except VideoSourceError as exc:
                 raise _MediaFailed(
@@ -7258,8 +7301,19 @@ class MediaProducer:
                 raw=f"previous file of {seconds} s outside "
                 f"{EXTEND_SOURCE_MIN_S:g}-{EXTEND_SOURCE_MAX_S:g} s",
             )
-        name = f"extend-source-{source.asset_id or source.draft_id}.mp4"
-        sent_key = save(name, data, MP4)  # the same bytes: never re-encoded
+        name = f"extend-source-{source.asset_id or source.draft_id}"
+        cutting = extend_visible_cut_on()
+        cut = _visible_previous_cut(draft_id, data, source, seconds) if cutting else None
+        sent, window = data, [0.0, round(seconds, 3)]
+        if cut is not None:
+            name, sent, window, seconds = f"{name}-cut", cut[0], cut[1], cut[2]
+        # whole: the same bytes, never re-encoded
+        sent_key = save(f"{name}.mp4", sent, MP4)
+        provenance: dict[str, Any] = (
+            {"source_sent": "whole" if cut is None else "cut", "source_window": window}
+            if cutting
+            else {}
+        )
         return {
             "source_draft_id": str(source.draft_id),
             "source_index": source.index,
@@ -7268,7 +7322,8 @@ class MediaProducer:
             "source_made_at": source.made_at,
             "sent_key": sent_key,
             "input_seconds": round(seconds, 3),
-            "sha256": hashlib.sha256(data).hexdigest(),
+            "sha256": hashlib.sha256(sent).hexdigest(),
+            **provenance,
         }
 
     def _require_saved_cut(self, tenant_id: UUID, keys: tuple[str, ...]) -> None:
