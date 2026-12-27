@@ -2238,6 +2238,26 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .radix-themes .rt-CalloutRoot:not(.rt-high-contrast) > .rt-CalloutIcon {
   color: var(--q-mark, currentColor);
 }
+/* Icons of amber and teal notes that inherit their text colour: the step 11 too. */
+.radix-themes .q-media-empty.q-kind-image svg { color: var(--amber-ink); }
+.radix-themes .q-media-empty.q-kind-pack svg { color: var(--teal-ink); }
+/* At step 12 a link no longer stands out from the text by colour alone, so light underlines it,
+   as `underline="always"` does. Only text links: one wrapping a card, image, icon row or button
+   has its own cue. `.q-underline-light` is for a ghost button that reads as a link. */
+.radix-themes :is(
+    .rt-Link.rt-underline-auto:not(:has(> :not(.rt-Text)), :focus-visible),
+    .q-underline-light
+  ):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
+  text-decoration-line: underline;
+}
+/* Reflex paints every `rx.link` in step 8 on hover, which light text cannot be read in. */
+.radix-themes .rt-Link.rt-underline-auto:hover:not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
+  color: var(--accent-11);
+}
+.radix-themes .q-underline-light {
+  text-decoration-color: color-mix(in oklab, var(--accent-a5), var(--gray-a6));
+  text-underline-offset: calc(0.025em + 2px);
+}
 
 /* ── Fills under white text (m-25418608, design-system §10.20-1) ────────────────
    Every filled surface that carries text or a tick paints `--q-fill`, never step 9/10:

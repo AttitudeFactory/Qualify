@@ -10,8 +10,10 @@ import re
 from pathlib import Path
 
 import pytest
+import reflex as rx
 
 from Qualify.test_fill_contrast_guard import _ASSETS, _DARK, _rules
+from Qualify.ui import tokens as T
 
 _APP_ROOT = Path(__file__).resolve().parent
 _SCALES = ("teal", "grass", "green", "amber")
@@ -52,6 +54,15 @@ def _value(body: str, prop: str) -> str:
     found = re.search(rf"(?<![-\w]){prop}:\s*([^;]+);", body)
     assert found, f"{prop} is not declared"
     return found[1].strip()
+
+
+def _ink_blocks() -> tuple[str, str]:
+    """The light and the dark declarations of the inks."""
+    blocks = [(s, body) for s, body in _rules("qualify.css") if "--teal-ink:" in body]
+    light = next((body for s, body in blocks if s == ":where(.radix-themes)"), "")
+    dark = next((body for s, body in blocks if s == _DARK), "")
+    assert light and dark, "qualify.css lost the light or the dark inks"
+    return light, dark
 
 
 @pytest.mark.parametrize("scale", _SCALES)
@@ -118,9 +129,11 @@ def test_nothing_else_redefines_the_text_step_of_a_component() -> None:
 
 
 def test_python_text_tones_and_figures_use_the_ink() -> None:
-    tokens = (_APP_ROOT / "ui" / "tokens.py").read_text(encoding="utf-8")
-    assert 'rx.Var.create(f"var(--{scale}-ink)")' in tokens
-    assert 'rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")' in tokens
+    for tone, scale in (("ok", "grass"), ("warn", "amber")):
+        assert str(T.tone_color(tone, 11)) == str(rx.Var.create(f"var(--{scale}-ink)")), tone
+    for tone, scale in (("accent", "accent"), ("ok", "grass"), ("warn", "amber")):
+        expected = rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")
+        assert str(T.figure_color(tone)) == str(expected), tone
     for name, call in (
         ("ui/primitives.py", "T.figure_color(tone)"),
         ("components.py", "T.figure_color(tone)"),
@@ -128,3 +141,40 @@ def test_python_text_tones_and_figures_use_the_ink() -> None:
         ("results_page.py", 'T.figure_color("accent")'),
     ):
         assert call in (_APP_ROOT / name).read_text(encoding="utf-8"), name
+
+
+def test_figures_are_step_12_in_light_and_step_10_in_dark() -> None:
+    light, dark = _ink_blocks()
+    for scale in ("accent", "grass", "amber"):
+        assert f"--q-figure-{scale}: var(--{scale}-12);" in light, scale
+        # unset, so `T.figure_color` falls back to its step 10
+        assert f"--q-figure-{scale}: initial;" in dark, scale
+
+
+def test_an_element_with_its_own_colour_drops_the_inherited_icon_mark() -> None:
+    rules = dict(_rules("qualify.css"))
+    reset = ':where([data-accent-color]:not([data-accent-color=""]))'
+    assert "--q-mark: initial;" in rules[reset]
+
+
+def test_text_links_are_underlined_in_light_only() -> None:
+    underlined = [
+        selector
+        for selector, body in _rules("qualify.css")
+        if "text-decoration-line: underline" in body and ".rt-Link.rt-underline-auto" in selector
+    ]
+    assert len(underlined) == 1
+    selector = underlined[0]
+    assert ":not(:has(> :not(.rt-Text)), :focus-visible)" in selector
+    assert ".q-underline-light" in selector
+    assert ":not(:where(:is(.dark, .dark-theme)" in selector
+
+
+def test_a_hovered_text_link_keeps_the_ink_in_light() -> None:
+    """Reflex's own `rx.link` hover is step 8, under 2:1 on white."""
+    hovered = [
+        body
+        for selector, body in _rules("qualify.css")
+        if selector.startswith(".radix-themes .rt-Link.rt-underline-auto:hover:not(")
+    ]
+    assert hovered and _value(hovered[0], "color") == "var(--accent-11)"
