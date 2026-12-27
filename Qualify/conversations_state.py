@@ -189,6 +189,7 @@ from .nav_url import (
 )
 from .pending_state import PendingState
 from .reply_box_vm import (
+    CHAT_GONE_ELSEWHERE,
     CHAT_GONE_UNSENT,
     IG_REPLY_FIELD_ID,
     SEND_FAILED_RETRY,
@@ -842,6 +843,13 @@ class ConversationsState(rx.State):
     def _unmark(self, key: str) -> None:
         self._unconfirmed = {k: v for k, v in self._unconfirmed.items() if k != key}
 
+    def _drop_warning(self) -> None:
+        """The box was emptied: nothing left to send twice. Attachment-only stays."""
+        if self._unconfirmed.get(self.draft_chat):
+            self._unmark(self.draft_chat)
+            if self.banner == UNCONFIRMED_NOTICE:
+                self.banner = ""
+
     def _take_toast(self) -> rx.event.EventSpec | None:
         message, self._toast_due = self._toast_due, ""
         return rx.toast.warning(message, duration=_TOAST_MS) if message else None
@@ -1290,7 +1298,7 @@ class ConversationsState(rx.State):
                         self._set_banner(message, "warn")
             if not ours:  # another chat (of either channel) was asked for meanwhile
                 if message == CHAT_GONE_UNSENT:  # never dropped in silence
-                    yield rx.toast.warning(message, duration=_TOAST_MS)
+                    yield rx.toast.warning(CHAT_GONE_ELSEWHERE, duration=_TOAST_MS)
                 return
             yield rx.toast.warning(message, duration=_TOAST_MS)
             yield _inbox_list_refresh()
@@ -1675,8 +1683,8 @@ class ConversationsState(rx.State):
             )
             return None
         self.draft_text = text
-        if not text.strip() and self._unconfirmed.get(self.draft_chat):
-            self._unmark(self.draft_chat)
+        if not text.strip():
+            self._drop_warning()
         if not self.draft_text.strip() or not self.can_compose:
             return None
         if time.monotonic() - self._typing_sent_at < _TYPING_EVERY_S:
@@ -1948,6 +1956,7 @@ class ConversationsState(rx.State):
                 self.offer = EMPTY_DRAFT
             self.suggestion = EMPTY_DRAFT
             self.draft_text = ""
+            self._drop_warning()
             tenant_id = await self._tenant()
         if draft_id is None or tenant_id is None:
             return
@@ -2115,10 +2124,13 @@ class ConversationsState(rx.State):
     async def send_reply(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
         """`chat`: the one «Enviar» was drawn for (`draft_chat`). A tap made while
         another chat was on its way sends nothing (m-25419953)."""
-        refused = ""
+        refused: str | None = None  # not None: nothing is sent
         async with self:
             if chat and chat != self.draft_chat:
-                refused = enviar_refused(chat in self._drafts)
+                # Silent if that message is going out or already went.
+                went = chat in self._sent_texts and chat not in self._drafts
+                quiet = went or self._sending_chat == chat
+                refused = "" if quiet else enviar_refused(chat in self._drafts)
             elif self.sending or not self.open_thread_id or not self.can_send:
                 return
             else:
@@ -2140,8 +2152,9 @@ class ConversationsState(rx.State):
                 if not self._send_key or content != self._send_content:
                     self._send_key, self._send_content = str(uuid4()), content
                 request_key = self._send_key
-        if refused:
-            yield rx.toast.warning(refused, duration=_TOAST_MS)
+        if refused is not None:
+            if refused:
+                yield rx.toast.warning(refused, duration=_TOAST_MS)
             return
         plan = _ReplyPlan(
             text=text,

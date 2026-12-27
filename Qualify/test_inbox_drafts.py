@@ -21,6 +21,7 @@ from .chat_drafts import SavedDraft, chat_key, with_draft, without_sent
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_DRAFT, EMPTY_THREAD, AttachmentVM
 from .reply_box_vm import (
+    CHAT_GONE_ELSEWHERE,
     CHAT_GONE_UNSENT,
     ENVIAR_OTHER_CHAT,
     IG_REPLY_FIELD_ID,
@@ -38,7 +39,7 @@ from .test_conversations_templates_state import _drain, _install, _open_state
 from .test_whatsapp_chats_disconnected import _open as _wa_on_screen
 from .test_whatsapp_chats_disconnected import chats  # noqa: F401 — fixture
 from .whatsapp_chats_state import WhatsAppChatsState
-from .whatsapp_chats_vm import switched_chat_toast
+from .whatsapp_chats_vm import EMPTY_ORDER, switched_chat_toast
 
 A, B = "f0000000-0000-4000-8000-000025419953", "f1000000-0000-4000-8000-000025419953"
 MINE, SECOND = "d0000000-0000-4000-8000-000025419953", "d1000000-0000-4000-8000-000025419953"
@@ -960,10 +961,82 @@ async def test_instagram_a_chat_gone_after_another_tap_toasts_only_with_text(
 
     monkeypatch.setattr(world.gateway, "thread_listing", listing)
     events = await _drain(ConversationsState.open_by_id.fn(state))
-    assert (CHAT_GONE_UNSENT in str(events)) is bool(text)
+    assert (CHAT_GONE_ELSEWHERE in str(events)) is bool(text)
+    assert CHAT_GONE_UNSENT not in str(events)
     assert len(events) == bool(text) and state.banner == "" and state._drafts == {}
 
 
 def test_the_caret_moves_only_with_a_mouse() -> None:
     script = show_restored_script(IG_REPLY_FIELD_ID)
     assert script.index("(pointer: fine)") < script.index("setSelectionRange")
+    assert "had.focus({preventScroll: true})" in script
+
+
+# --- a late «Enviar» for a message that is going or went --------------------------------
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+async def test_a_late_enviar_says_nothing_of_a_message_going_or_gone(make: Any) -> None:
+    state = make()
+    send = (ConversationsState.send_reply if make is _ig else WhatsAppChatsState.send_message).fn
+    other = "other:chat"
+    state._sending_chat = other  # on its way
+    assert await _drain(send(state, other)) == []
+    state._sending_chat, state._sent_texts = "", {other: "Ya va"}  # went
+    assert await _drain(send(state, other)) == []
+    state._drafts = {other: SavedDraft(text="Lo siguiente")}  # written after it went
+    assert enviar_refused(True) in str(await _drain(send(state, other)))
+
+
+@pytest.mark.parametrize("fails", [False, True], ids=["goes", "fails"])
+async def test_whatsapp_order_ready_keeps_the_warning_of_an_unconfirmed_message(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: Any,  # noqa: F811
+    fails: bool,
+) -> None:
+    world, state, _, _ = chats
+    key = state.draft_chat
+    state._unconfirmed = {key}
+    state.banner = UNCONFIRMED_NOTICE
+    state.order = dataclasses.replace(EMPTY_ORDER, present=True)
+    taken: list[str] = []
+
+    def order_ready(*args: Any, **kwargs: Any) -> None:
+        taken.append(state._sending_chat)
+        if fails:
+            raise RuntimeError("x")
+
+    monkeypatch.setattr(world.gateway, "send_order_ready", order_ready)
+    await _drain(WhatsAppChatsState.send_order_ready.fn(state))
+    assert taken == [""] and state._unconfirmed == {key}
+    assert state.banner == (wa_module._ACTION_FAILED if fails else UNCONFIRMED_NOTICE)
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+@pytest.mark.parametrize(("shown", "left"), [(UNCONFIRMED_NOTICE, ""), ("Otra", "Otra")])
+def test_emptying_the_box_takes_the_warning_off_the_screen(
+    make: Any, shown: str, left: str
+) -> None:
+    state = make()
+    key = state.draft_chat
+    state._unconfirmed = {key: True} if make is _ig else {key}
+    state.banner = shown
+    state.set_draft_text("", key)
+    assert state.banner == left and key not in state._unconfirmed
+
+
+@pytest.mark.parametrize("had_text", [True, False])
+async def test_instagram_discarding_the_suggestion_takes_the_warning_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+    had_text: bool,
+) -> None:
+    async def tenant(self: Any) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationsState, "_tenant", tenant)
+    state = _ig()
+    key = state.draft_chat
+    state._unconfirmed = {key: had_text}
+    state.banner, state.draft_text = UNCONFIRMED_NOTICE, "Hola"
+    await ConversationsState.discard_suggestion.fn(state)
+    assert (state.banner == "") is had_text and (key in state._unconfirmed) is not had_text

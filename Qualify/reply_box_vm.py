@@ -75,6 +75,10 @@ def enviar_refused(text_kept: bool) -> str:
 
 #: m-25419953: the open chat no longer exists and something written was not sent.
 CHAT_GONE_UNSENT = "Este chat ya no está disponible. Lo que escribiste no se envió."
+#: The same, said while another chat is opening.
+CHAT_GONE_ELSEWHERE = (
+    "El chat donde escribías ya no está disponible. Lo que escribiste no se envió."
+)
 #: U3: one wording for a send that did not go, on both channels.
 SEND_FAILED_RETRY: Final = "El mensaje no salió. Toca «Enviar» otra vez."
 #: Decision (vi), 2026-11-14: the menu bot is «Tu menú de bienvenida»; the note under

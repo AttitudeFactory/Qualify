@@ -1549,8 +1549,10 @@ class WhatsAppChatsState(rx.State):
             )
             return
         self.draft_text = text
-        if not text.strip():
+        if not text.strip() and self.draft_chat in self._unconfirmed:
             self._unconfirmed = self._unconfirmed - {self.draft_chat}
+            if self.banner == UNCONFIRMED_NOTICE:
+                self.banner = ""
 
     @rx.event
     def set_button(self, index: int, value: str) -> None:
@@ -1579,10 +1581,13 @@ class WhatsAppChatsState(rx.State):
     async def send_message(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
         """`chat`: the one «Enviar» was drawn for (`draft_chat`). A tap made while
         another chat was on its way sends nothing (m-25419953)."""
-        refused = ""
+        refused: str | None = None  # not None: nothing is sent
         async with self:
             if chat and chat != self.draft_chat:
-                refused = enviar_refused(chat in self._drafts)
+                # Silent if that message is going out or already went.
+                went = chat in self._sent_texts and chat not in self._drafts
+                quiet = went or self._sending_chat == chat
+                refused = "" if quiet else enviar_refused(chat in self._drafts)
             elif self.sending or not self.open_thread_id or not self.can_compose:
                 return
             else:
@@ -1605,8 +1610,9 @@ class WhatsAppChatsState(rx.State):
                 # m-25407368: the chat the text was written in, read in the same lock.
                 thread_id, connection_id = self.open_thread_id, self._connection_id
                 chat_title = self.thread_row.title
-        if refused:
-            yield rx.toast.warning(refused, duration=_TOAST_MS)
+        if refused is not None:
+            if refused:
+                yield rx.toast.warning(refused, duration=_TOAST_MS)
             return
         gw = gateway()
 
@@ -1634,7 +1640,6 @@ class WhatsAppChatsState(rx.State):
             if self.sending or not self.order.present or not self.can_compose:
                 return
             self.sending = True  # C2: in the lock that checked it
-            self._sending_chat = self.draft_chat
             thread_id, connection_id = self.open_thread_id, self._connection_id
             chat_title = self.thread_row.title
         gw = gateway()
@@ -1841,6 +1846,9 @@ class WhatsAppChatsState(rx.State):
                 self._unconfirmed = self._unconfirmed - {sent_key}
                 if current and self.banner == UNCONFIRMED_NOTICE:
                     self.banner = ""
+            elif current and sent_key in self._unconfirmed:
+                # «Pedido listo» does not confirm the earlier message: warn again.
+                self._set_banner(UNCONFIRMED_NOTICE, "warn")
             if sent_text and self._knows(sent_key):
                 self._sent_texts = {**self._sent_texts, sent_key: sent_text}
             if clear_composer and current:
