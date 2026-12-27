@@ -26,7 +26,7 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ## EXT-002 — Seedance 2.5 `extend` sobre una parte anterior recortada, con y sin persona (m-25399878) — 2026-12-27 · LOS DOS CORTES ACEPTADOS Y SOLO VOLVIÓ EL TRAMO NUEVO; EL COBRO DE `extend` SUPERÓ LA ESTIMACIÓN UN 12 %; UNA PRUEBA POR TIPO; US$2,14
 
-**Resultado: BytePlus aceptó como entrada de `extend` una salida propia cortada a 3 s, también con una persona inventada por la IA y la cara visible.** Las dos veces devolvió solo lo nuevo (`segment`, 120 cuadros). `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` sigue en `off`: encenderlo es una decisión aparte de Deivid.
+**Resultado: BytePlus aceptó como entrada de `extend` una salida propia cortada a 3 s, también con una persona inventada por la IA y la cara visible.** Las dos veces devolvió solo lo nuevo (`segment`, 120 cuadros). Después de la prueba, Deivid decidió encender `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` en la configuración de ejemplo (2026-12-27); en el servidor de producción no se ha aplicado, eso va aparte con su permiso. También aceptó el caso `whole` sin recorte (se envía entero, como hoy), que no se ha visto en ninguna continuación real medida.
 
 - **Qué se probó:** si la parte anterior [recortada](seedance-2-5.md) (0–3 s de 5, recodificada y sin sonido) se acepta, con y sin persona, y si la continuación empalma donde acaba lo que se ve.
 - **Modelo:** `dreamina-seedance-2-5-260628`. Borradores a **480p**, 9:16, 5 s, con audio pedido. Tarifas `v13`, compilador de prompt 6.

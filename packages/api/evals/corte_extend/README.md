@@ -3,8 +3,8 @@
 Comprueba si Seedance 2.5 acepta como entrada de `extend` una parte anterior **cortada** (0–3 s de
 5, sin sonido), con y sin persona, y si la continuación empalma donde acaba lo que se ve.
 **Corrido el 2026-12-27** (US$2,14): resultados en
-[EXT-002](../../../../docs/modelos-generativos/pruebas.md#ext-002). El interruptor
-`QUALIFY_PARTS_EXTEND_VISIBLE_CUT` sigue apagado.
+[EXT-002](../../../../docs/modelos-generativos/pruebas.md#ext-002). Después,
+`QUALIFY_PARTS_EXTEND_VISIBLE_CUT` quedó en `on` en los archivos de ejemplo.
 
 Cuatro borradores 480p, 9:16, 5 s, uno a la vez:
 

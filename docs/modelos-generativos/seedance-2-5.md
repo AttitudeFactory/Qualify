@@ -240,7 +240,7 @@ despliegue y corra una semana; se anotan aquí como SD25-003 (borrador y final d
   llegue al dueño.
 - `QUALIFY_PARTS_EXTEND` sigue en `off`; encenderlo (`draft`) es una decisión aparte.
 
-### Parte anterior recortada (m-25399878) — apagado, medido en EXT-002
+### Parte anterior recortada (m-25399878) — medido en EXT-002, encendido en la configuración de ejemplo
 
 `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` (`off` por omisión, `on`): si la parte anterior se ve
 recortada al final, se manda solo hasta lo último que se ve (`cut_window`, segundos
@@ -254,18 +254,26 @@ IA y otra sin persona, US$2,14): los dos cortes de 3 s se aceptaron y volvió so
 nuevo, que empalma con lo último que se ve. El `extend` se cobró un 12 % por encima de la
 estimación (causa sin saber) y, en la prueba con persona, el nivel del sonido bajó a menos de
 la mitad en la unión. No se midió el final 1080p, una persona salida de una foto de referencia
-ni un archivo de más de 30 días. El interruptor sigue apagado: encenderlo es decisión de
-Deivid.
+ni un archivo de más de 30 días.
+
+**Encendido (decisión de Deivid, 2026-12-27):** `.env.example` y `deploy/.env.prod.example`
+traen `QUALIFY_PARTS_EXTEND_VISIBLE_CUT=on`; si falta la variable, el código sigue en `off`.
+**En el servidor de producción no se ha aplicado:** eso va aparte, con su permiso. Solo actúa
+donde además «Sigue a la anterior» está encendido (`QUALIFY_PARTS_EXTEND=draft`, que en los
+archivos de ejemplo sigue en `off`).
 
 En un Clip con partes de IA, lo visible es el tramo de la parte anterior que se reproduce
 justo antes del bloque que la continúa (si no se puede saber, archivo entero). Recortada
 quiere decir que acaba antes de lo que se pidió generar.
 
-**Condición antes de encender (decisión de Deivid):** una anterior cuyo archivo es `whole`
+**Caso aceptado al encender (decisión de Deivid, 2026-12-27):** una anterior cuyo archivo es `whole`
 (la entrada seguida del tramo nuevo) y que **no** está recortada se envía entera, con la
 parte más antigua delante, como hoy en `main`. Evitarlo obliga a recodificar partes sin
 recortar (caras y sonido). También va entero, con la parte antigua delante, cuando la
-anterior es `whole`, está recortada y 2 s de su tramo nuevo no caben en el archivo.
+anterior es `whole`, está recortada y 2 s de su tramo nuevo no caben en el archivo. Ninguna de
+las continuaciones reales medidas (EXT-001, las dos de EXT-002 y
+[EXTPROPIO-001](#prueba-extpropio-001--sigue-a-la-anterior-después-de-un-video-propio-del-dueño--2026-11-30-m-25129406--un-solo-caso-aceptado-faltan-los-juicios))
+devolvió `whole`.
 
 ## Prueba EF11-001 — cuadro preparado como «Image 1» en una parte «Nueva» con fotos (prompt de parte v6) — 2026-11-20/21 (m-25078702)
 
