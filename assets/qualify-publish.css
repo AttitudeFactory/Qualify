@@ -19,7 +19,7 @@
  * — and the inactive one a hover tint. Colour only: Radix already renders both label
  * weights stacked, so nothing resizes or shifts. */
 .radix-themes .rt-SegmentedControlRoot.q-flow-switch {
-  --segmented-control-indicator-background-color: var(--accent-9);
+  --segmented-control-indicator-background-color: var(--q-fill);
 }
 .q-flow-switch .rt-SegmentedControlItemLabel {
   transition:
@@ -97,7 +97,7 @@
   box-shadow: inset 0 0 0 1px var(--q-tooltip-edge), 0 0 0 2px var(--q-card-hi), 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 .radix-themes .rt-IconButton.q-pub-tile-x:where(:hover, :focus-visible) {
-  background: var(--tomato-9);
+  background: var(--q-fill);
   transform: none;
   box-shadow: inset 0 0 0 1px var(--q-tooltip-edge), 0 0 0 2px var(--q-card-hi), 0 2px 8px rgba(0, 0, 0, 0.35);
 }

@@ -631,7 +631,8 @@ Iconos por defecto del callout: `error`/`warn` → `triangle-alert`, `ok` → `c
 
 El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 px (10 px en size 1), peso 700, y:
 
-- `solid` (por defecto, acento) = `lq-button--primary`: **degradado del acento** (accent-9 → 10 → 8 a 135°), highlight interior y sombra teñida `accent-a5`; el verde pasa a uno más oscuro por decisión del 2026-12-27, todavía sin construir (§10.20-1); al hover sube 2 px y la sombra crece. **Una** por pantalla — la acción que responde "¿qué hago ahora?".
+- `solid` (por defecto, acento) = `lq-button--primary`: **degradado del relleno** (`--q-fill` → `--q-fill-hover` a 135°, §10.20-1), highlight interior y sombra teñida `accent-a5`; al hover queda plano en `--q-fill-hover` (solo oscurece), sube 2 px y la sombra crece. **Una** por pantalla — la acción que responde "¿qué hago ahora?".
+  - **Letra blanca sobre relleno:** `--q-fill` es el paso 11 en claro y el 8 en oscuro (`assets/qualify.css`), por cada escala de acento. Mínimos medidos con blanco en verde y rojo: 4,56:1 en claro y 4,89:1 en oscuro; al hover sube. Vale para todo lo relleno con texto o visto (chips, días, pasos, casillas), nunca el paso 9 o 10. Ámbar, amarillo, lima, menta y celeste, de letra oscura, siguen en el paso 9. Lo vigila `Qualify/test_fill_contrast_guard.py`.
 - `soft` / `outline` / `surface` = el botón de **vidrio** (material control: `--q-control-edge` + `--q-control-hi` + `--q-control-shadow`; al hover, borde más marcado y 2 px arriba). `soft`: secundarias (Cancelar) y toda acción que se repite en cada fila o tarjeta de una lista (§10.20-3). `outline`: terciarias.
 - `ghost` = `lq-button--ghost`: sin relieve; dentro de tablas/filas y para el toggle de modo.
 - Pulsado: `scale(0.975)`. Deshabilitado: sin sombra ni movimiento.
@@ -1523,11 +1524,11 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 
 ### 10.20 Siete decisiones de consistencia (fundador, 2026-12-27)
 
-> **Decididas; construida la 2.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
+> **Decididas; construidas la 1 y la 2.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
 
 | # | Decisión | Qué regla reemplaza | Quién la construye |
 |---|---|---|---|
-| 1 | **El botón relleno conserva la letra blanca sobre un verde más oscuro:** paso 11 en claro (4,56:1) y paso 8 en oscuro (4,89:1) | El degradado accent-9 → 10 → 8 de §5.5, donde el blanco queda entre 2,36 y 3,46:1 en claro y entre 2,64 y 4,89:1 en oscuro | CONS-4 (m-25418608) |
+| 1 | **El botón relleno conserva la letra blanca sobre un verde más oscuro:** paso 11 en claro (4,56:1) y paso 8 en oscuro (4,89:1) | El degradado accent-9 → 10 → 8 que tenía §5.5, donde el blanco queda entre 2,36 y 3,46:1 en claro y entre 2,64 y 4,89:1 en oscuro | **Construida:** CONS-4 (m-25418608) |
 | 2 | **La opción activa del menú va en gris 12**, no en verde: la cápsula ya marca cuál es | «acento + peso 600» de §11.2 y «accent-11 para nav activo» de §3.1 | **Construida:** CONS-3 (m-25418607) |
 | 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | CONS-16 (m-25418620) |
 | 4 | **«Nueva publicación» en Tu semana se llama «Programar publicación»** | El texto del botón de la cabecera de Tu semana; este documento no lo fijaba | CONS-17 (m-25418617) |

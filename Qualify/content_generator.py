@@ -3171,7 +3171,7 @@ def _brand_media_tile(item: rx.Var, flag: str, handler: object) -> rx.Component:
                     position="absolute",
                     top="0.25rem",
                     right="0.25rem",
-                    background=T.tone_color("accent", 9),
+                    background="var(--q-fill)",
                     border_radius="9999px",
                     padding="0.15rem",
                     display="flex",

@@ -278,7 +278,7 @@
   background: var(--black-a9); color: white;
   box-shadow: inset 0 0 0 1px var(--white-a4);
 }
-.q-gstate--schedulable { background: var(--accent-9); color: var(--accent-contrast); box-shadow: none; }
+.q-gstate--schedulable { background: var(--q-fill); color: var(--accent-contrast); box-shadow: none; }
 .q-gstate--needs_action { color: var(--amber-9); }
 .q-gstate--used { color: var(--blue-9); }
 .q-gstate--discarded { color: var(--tomato-9); }
@@ -1488,10 +1488,9 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   transition: transform 120ms ease;
 }
 /* Deivid (option A): «Fundido» / «Barrido» fill the point with the accent and carry their
-   icon in the accent's contrast colour (white on teal-9: 3.1:1, WCAG 1.4.11's 3:1 for a
-   graphic); «Corte» stays empty. A block too short keeps the warning tone. */
+   icon in the accent's contrast colour (on `--q-fill`, m-25418608); «Corte» stays empty. A block too short keeps the warning tone. */
 .q-tl__join[data-join-kind="fundido"] .q-tl__join-dot,
-.q-tl__join[data-join-kind="barrido"] .q-tl__join-dot { border-color: var(--accent-9); background: var(--accent-9); color: var(--accent-contrast); }
+.q-tl__join[data-join-kind="barrido"] .q-tl__join-dot { border-color: var(--q-fill); background: var(--q-fill); color: var(--accent-contrast); }
 .q-tl__join-icon { display: block; }
 .q-tl__join[data-join-warn="1"] .q-tl__join-dot { border-color: var(--amber-9); background: var(--amber-9); color: var(--amber-contrast); }
 .q-tl__join[aria-expanded="true"] .q-tl__join-dot { transform: scale(1.2); box-shadow: 0 0 0 3px var(--accent-a6); }
@@ -2171,7 +2170,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 }
 .q-tl__block[data-tl-pic="1"] .q-tl__label { flex: 0 1 auto; }
 .q-tl__secs { font-variant-numeric: tabular-nums; font-weight: 500; }
-.q-tl__block[data-tl-pic="1"] .q-tl__speed { background: var(--accent-9); color: var(--accent-contrast); }
+.q-tl__block[data-tl-pic="1"] .q-tl__speed { background: var(--q-fill); color: var(--accent-contrast); }
 /* ED-11 review (Deivid: «el efecto de vidrio lo veo pero muy poco»): the liquid lens
    (`.q-tl__canvas > .q-glass-blob`, z 1) rests under the chosen block, and a block with a
    picture covers it whole. So the chosen one wears the lens's own material ON its
@@ -2499,7 +2498,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   left: 0;
   padding: 0 var(--space-1);
   border-radius: var(--q-radius-control);
-  background: var(--accent-9);
+  background: var(--q-fill);
   color: var(--accent-contrast);
   font-size: var(--font-size-1);
   font-weight: 600;
