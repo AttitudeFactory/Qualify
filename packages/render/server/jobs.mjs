@@ -3,7 +3,8 @@
 // reasons, cancel, TTL sweeper. A restart loses the map; Python owns durable state.
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import {makeCancelSignal, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
+import {fileURLToPath} from 'node:url';
+import {ensureBrowser, makeCancelSignal, renderMedia, renderStill, selectComposition} from '@remotion/renderer';
 import {log} from './config.mjs';
 import {HttpError} from './http.mjs';
 import {fontPlan, fontSourceOf, parseEvent, reportFromEvents} from './brand-still.mjs';
@@ -49,6 +50,21 @@ export const renderConcurrencyOf = (manifest, serviceValue) => {
   const own = manifest?.render?.concurrency;
   if (!Number.isInteger(own) || own < 1) return serviceValue;
   return Number.isInteger(serviceValue) && serviceValue >= 1 ? Math.min(own, serviceValue) : own;
+};
+
+/** Seconds one output may take: the manifest's `render.timeout_sec`, never above the service's. */
+export const renderTimeoutOf = (manifest, serviceSec) => {
+  const own = manifest?.render?.timeout_sec;
+  return Number.isFinite(own) && own > 0 ? Math.min(own, serviceSec) : serviceSec;
+};
+
+const CHROME_FIRST_OOM = fileURLToPath(new URL('./chrome-first-oom.sh', import.meta.url));
+
+/** `render.browser_dies_first`: out of memory, the kernel takes this output's Chrome, not us. */
+const expendableBrowser = async (manifest) => {
+  if (!manifest.render?.browser_dies_first || process.platform !== 'linux') return {};
+  process.env.QUALIFY_CHROME = (await ensureBrowser({logLevel: 'error'})).path; // read by the script
+  return {browserExecutable: CHROME_FIRST_OOM};
 };
 
 /** ElevenCreative rollup rule (CONTRACT §4.1). */
@@ -230,7 +246,7 @@ export class JobManager {
     const timer = setTimeout(() => {
       timedOut = true;
       out.cancel.cancel();
-    }, this.config.renderTimeoutSec * 1000);
+    }, renderTimeoutOf(job.manifest, this.config.renderTimeoutSec) * 1000);
 
     try {
       const serveUrl = this.getServeUrl();
@@ -281,6 +297,7 @@ export class JobManager {
           frame: 0,
           imageFormat: 'png',
           chromiumOptions,
+          ...(await expendableBrowser(job.manifest)),
           timeoutInMilliseconds: this.config.delayRenderTimeoutMs,
           cancelSignal: out.cancel.cancelSignal,
           logLevel: 'error',
