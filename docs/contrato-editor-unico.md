@@ -615,6 +615,8 @@ Además pasan los de `trim_parts` (`trim_*`, `part_not_in_video`, `switched_off`
 
 Sin migración y sin pantalla (la pantalla es el carril B, después de m-25112921 y m-25367033). El dueño recibe una sugerencia que puede aceptar, editar o descartar, nunca algo automático. Aplica a tres textos: el guion del avatar de cada parte, el texto en pantalla (de una parte o del Clip) y la descripción de la publicación (el *caption*) del Clip. Queda fuera la línea del personaje (m-25129386, que sigue como está), las respuestas automáticas y los subtítulos.
 
+**Pantalla, texto de publicación (PR 1) `[CONSTRUIDO]`:** la tarjeta «Mejorar con IA» sale bajo «Texto de la publicación» al editar un Clip, solo con el interruptor encendido (`DraftVM.clip_text_ai`). El `subject_key` de la descripción es fijo por Clip (recargar no reinicia el tope de 10) y el bloqueo por tope se levanta a la medianoche del negocio. La versión elegida queda en el campo y se guarda con «Guardar», como un texto escrito a mano. El guion y el texto en pantalla todavía no tienen pantalla (PR 2).
+
 **Interruptor:** `QUALIFY_CLIP_TEXT_AI` (`1`/`on`/`true`; apagado en todos los entornos). **Condición para encenderlo (Deivid, 2026-12-22): no se enciende sin el aviso en pantalla de qué dato falta** (`missing`); en `TEXTOS-CLIP-003` una versión de guion perdió el horario del dueño y se aceptó el fallo con esa condición. Apagado, el servidor rechaza con `switched_off` antes de leer nada. La pantalla pregunta por `Qualify.creative_provider.clip_text_on()`.
 
 **La llamada:**

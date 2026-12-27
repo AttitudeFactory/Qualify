@@ -302,6 +302,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .clarity_state import ClarityState
     from .clip_made_edit_state import ClipMadeEditState
     from .clip_parts_wait_state import ClipPartsWaitState
+    from .clip_text_ai_state import ClipTextAiState
     from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
@@ -406,6 +407,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         ClipMadeEditState,
         # m-25026640: a Clip waiting for its AI parts, on its detail
         ClipPartsWaitState,
+        # m-25367364: the business's texts and their suggestions
+        ClipTextAiState,
         # m-24921082 UI-7: the rows of a video by parts
         PartProgressState,
         # m-25026643 ED-09: the editor's video whose 480p copy failed (a tenant key)

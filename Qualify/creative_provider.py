@@ -1695,7 +1695,42 @@ def draft_detail(tenant_id: UUID, draft_id: UUID) -> DraftVM | None:
         vm = dataclasses.replace(
             vm, video_draft=dataclasses.replace(vm.video_draft, can_retry=False)
         )
+    if vm.kind == "clip" and vm.can_edit and clip_text_on():
+        about, product_id = _clip_text_context(tenant_id, detail.brand_id, detail.brief_id)
+        vm = dataclasses.replace(
+            vm, clip_text_ai=True, clip_about=about, clip_product_id=product_id
+        )
     return dataclasses.replace(vm, queue=queue)
+
+
+def _clip_text_context(tenant_id: UUID, brand_id: UUID, brief_id: UUID) -> tuple[str, str]:
+    """`(about, product_id)` of a Clip for «Mejorar con IA»: the owner's idea as they wrote
+    it, and the product of its reference photos or else the only Catálogo product with the
+    brief's product name. Best effort: without them the suggestion says less."""
+    from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415
+
+    from .catalog_provider import list_products  # noqa: PLC0415
+    from .generator_summary_vm import owner_topic  # noqa: PLC0415
+
+    about, product_id = "", ""
+    try:
+        brief = PostgresContentRepository().get_brief(tenant_id=tenant_id, brief_id=brief_id)
+        if brief is None:
+            return about, product_id
+        about = owner_topic(brief.topic)
+        product_id = next(
+            (str(r.product_id) for r in brief.media.clip_references if r.product_id), ""
+        )
+        if not product_id and brief.product_ref:
+            named = [
+                p.product_id
+                for p in list_products(tenant_id, brand_id)
+                if p.name.strip() == brief.product_ref.strip()
+            ]
+            product_id = named[0] if len(named) == 1 else ""
+    except Exception as exc:  # noqa: BLE001 — an extra of the read, never fatal
+        logger.warning("clip text context not read (%s)", type(exc).__name__)
+    return about, product_id
 
 
 def _queue_dispatch() -> bool:

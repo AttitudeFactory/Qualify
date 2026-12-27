@@ -4450,6 +4450,13 @@ class CreativeState(StyleGate, rx.State):
         self.edit_caption = value
 
     @rx.event
+    def use_suggested_caption(self, value: str):
+        """m-25367364: a «Mejorar con IA» version (or the owner's text back) goes into the
+        field exactly as if typed; its words bring their catalog tags."""
+        self.edit_caption = value
+        return CreativeState.load_catalog_hashtags
+
+    @rx.event
     def set_edit_hashtags(self, value: str) -> None:
         self.edit_hashtags = value
 
