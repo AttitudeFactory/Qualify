@@ -28,6 +28,7 @@ import os
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from decimal import Decimal
+from functools import lru_cache
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -1704,33 +1705,37 @@ def draft_detail(tenant_id: UUID, draft_id: UUID) -> DraftVM | None:
 
 
 def _clip_text_context(tenant_id: UUID, brand_id: UUID, brief_id: UUID) -> tuple[str, str]:
+    """`_read_clip_text_context`, best effort: without it the suggestion says less."""
+    try:
+        return _read_clip_text_context(tenant_id, brand_id, brief_id)
+    except Exception as exc:  # noqa: BLE001 — an extra of the read, never fatal
+        logger.warning("clip text context not read (%s)", type(exc).__name__)
+        return "", ""
+
+
+@lru_cache(maxsize=256)
+def _read_clip_text_context(tenant_id: UUID, brand_id: UUID, brief_id: UUID) -> tuple[str, str]:
     """`(about, product_id)` of a Clip for «Mejorar con IA»: the owner's idea as they wrote
-    it, and the product of its reference photos or else the only Catálogo product with the
-    brief's product name. Best effort: without them the suggestion says less."""
+    it, and the one product of its reference photos or, with none, the only Catálogo product
+    with the brief's product name. Cached: a brief never changes and the piece is read on
+    every poll; a failed read raises, so it is tried again."""
     from qualify_api.creative.service import PostgresContentRepository  # noqa: PLC0415
 
     from .catalog_provider import list_products  # noqa: PLC0415
     from .generator_summary_vm import owner_topic  # noqa: PLC0415
 
-    about, product_id = "", ""
-    try:
-        brief = PostgresContentRepository().get_brief(tenant_id=tenant_id, brief_id=brief_id)
-        if brief is None:
-            return about, product_id
-        about = owner_topic(brief.topic)
-        product_id = next(
-            (str(r.product_id) for r in brief.media.clip_references if r.product_id), ""
-        )
-        if not product_id and brief.product_ref:
-            named = [
-                p.product_id
-                for p in list_products(tenant_id, brand_id)
-                if p.name.strip() == brief.product_ref.strip()
-            ]
-            product_id = named[0] if len(named) == 1 else ""
-    except Exception as exc:  # noqa: BLE001 — an extra of the read, never fatal
-        logger.warning("clip text context not read (%s)", type(exc).__name__)
-    return about, product_id
+    brief = PostgresContentRepository().get_brief(tenant_id=tenant_id, brief_id=brief_id)
+    if brief is None:
+        return "", ""
+    shown = {str(r.product_id) for r in brief.media.clip_references if r.product_id}
+    if not shown and brief.product_ref:
+        named = [
+            p.product_id
+            for p in list_products(tenant_id, brand_id)
+            if p.name.strip() == brief.product_ref.strip()
+        ]
+        shown = set(named) if len(named) == 1 else set()
+    return owner_topic(brief.topic), shown.pop() if len(shown) == 1 else ""
 
 
 def _queue_dispatch() -> bool:

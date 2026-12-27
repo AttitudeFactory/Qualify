@@ -31,6 +31,9 @@ class Harness(st.ClipTextAiMixin, rx.State):
     def set_field(self, value: str) -> None:
         self.field = value
 
+    def _write(self, slot: str, text: str) -> Any:
+        return Harness.set_field(text)
+
 
 class World:
     def __init__(self) -> None:
@@ -90,6 +93,21 @@ def _ask(state: Harness, text: str = TEXT, slot: str = SLOT, **kw: Any) -> list[
     return asyncio.run(run())
 
 
+def _choose(state: Harness, index: int, text: str | None = None) -> Any:
+    """A tap on «Usar esta versión»; `text` is the field's live value."""
+    live = state.cards[SLOT].current if text is None else text
+    return Harness.choose.fn(state, SLOT, index, live)
+
+
+def _undo(state: Harness, text: str | None = None) -> Any:
+    return Harness.undo.fn(state, SLOT, state.cards[SLOT].current if text is None else text)
+
+
+def _discard(state: Harness, text: str | None = None) -> Any:
+    live = state.cards[SLOT].current if text is None else text
+    return Harness.discard.fn(state, SLOT, "f", live)
+
+
 def test_the_versions_arrive_and_nothing_fills_the_field(world: World) -> None:
     state = Harness()
     _ask(state)
@@ -107,14 +125,14 @@ def test_the_versions_arrive_and_nothing_fills_the_field(world: World) -> None:
 def test_choose_edit_restore_and_the_free_warning(world: World) -> None:
     state = Harness()
     _ask(state)
-    Harness.choose.fn(state, SLOT, 1)
+    _choose(state, 1)
     card = state.cards[SLOT]
-    assert card.used and card.holds_version and card.current == world.texts[1]
+    assert card.used and card.current == world.texts[1]
     assert card.original == TEXT
     assert card.missing == ["No incluye tu precio: $5."]
     Harness.sync.fn(state, SLOT, "Ven por tus arepas a $5.")
-    assert state.cards[SLOT].missing == [] and not state.cards[SLOT].holds_version
-    Harness.undo.fn(state, SLOT)
+    assert state.cards[SLOT].missing == []
+    _undo(state)
     card = state.cards[SLOT]
     assert card.current == TEXT and not card.used and card.missing == []
     assert card.versions  # another one can still be chosen
@@ -124,20 +142,126 @@ def test_choose_edit_restore_and_the_free_warning(world: World) -> None:
 def test_more_versions_ask_again_from_the_owners_text(world: World) -> None:
     state = Harness()
     _ask(state)
-    Harness.choose.fn(state, SLOT, 0)
+    _choose(state, 0)
     _ask(state, text=world.texts[0])
     assert world.calls[1][1]["text"] == TEXT
     assert world.calls[1][1]["request_key"] != world.calls[0][1]["request_key"]
     assert world.calls[1][1]["subject_key"] == world.calls[0][1]["subject_key"]
 
 
-def test_an_edited_field_is_the_new_original(world: World) -> None:
+def test_before_any_version_an_edited_field_is_the_new_original(world: World) -> None:
     state = Harness()
     _ask(state)
-    Harness.choose.fn(state, SLOT, 0)
     _ask(state, text="Otra cosa")
-    assert world.calls[1][1]["text"] == "Otra cosa"
     assert state.cards[SLOT].original == "Otra cosa"
+
+
+def test_retouching_a_version_never_replaces_the_first_text(world: World) -> None:
+    state = Harness()
+    _ask(state)
+    _choose(state, 0)
+    retouched = "Arepas ricas a $5. Ven."
+    Harness.sync.fn(state, SLOT, retouched)
+    _ask(state, text=retouched)
+    _choose(state, 1)
+    _undo(state)
+    assert state.cards[SLOT].current == TEXT
+
+
+def test_the_facts_are_read_again_from_what_the_owner_left_written(world: World) -> None:
+    state = Harness()
+    _ask(state)
+    _choose(state, 0)
+    retouched = "Arepas ricas a $6. Hoy 2x1."
+    Harness.sync.fn(state, SLOT, retouched)
+    world.texts = ("Arepas a $6.", "Ven por tus arepas.")
+    _ask(state, text=retouched)
+    assert world.calls[1][1]["text"] == retouched
+    first, second = state.cards[SLOT].versions
+    assert first.missing == ["No incluye tu promoción: «2x1»."]
+    assert not any("$5" in line for line in first.missing + second.missing)
+    # asked again with a version in the field: what goes to improve is still the owner's
+    _choose(state, 1)
+    _ask(state, text=world.texts[1])
+    assert world.calls[2][1]["text"] == retouched
+
+
+def test_what_the_video_is_about_is_checked_beside_the_fields_text(world: World) -> None:
+    state = Harness()
+    _ask(state, about="Promo 2x1, a $5")
+    assert world.calls[0][1]["about"] == "Promo 2x1, a $5"
+    assert state.cards[SLOT].versions[0].missing == ["No incluye tu promoción: «2x1»."]
+
+
+@pytest.mark.parametrize(
+    ("tap", "button"),
+    [(_choose, vm.USE_LABEL), (_undo, vm.RESTORE_LABEL), (_discard, vm.DISCARD_LABEL)],
+)
+def test_a_tap_never_writes_over_what_was_just_typed(
+    world: World, tap: Callable[..., Any], button: str
+) -> None:
+    state = Harness()
+    _ask(state)
+    _choose(state, 0)
+    typed = "Recién escrito"
+    args = (state, 1, typed) if tap is _choose else (state, typed)
+
+    assert tap(*args) is None
+
+    card = state.cards[SLOT]
+    assert card.current == typed and card.versions
+    assert card.error == vm.STALE_TEXT.format(button=button)
+    again = (state, 1) if tap is _choose else (state,)
+    tap(*again)  # the card has read it now
+    assert state.cards[SLOT].error == ""
+
+
+def test_a_browsers_line_ends_are_not_typing(world: World) -> None:
+    state = Harness()
+    _ask(state, text="Arepas\r\na $5")
+    assert _choose(state, 0, "Arepas\na $5") is not None
+
+
+def test_each_tap_hands_its_text_to_the_field(world: World) -> None:
+    state = Harness()
+    _ask(state)
+    assert f'"{world.texts[1]}"' in str(_choose(state, 1))
+    assert f'"{TEXT}"' in str(_undo(state))
+    _choose(state, 0)
+    events = str(_discard(state))
+    assert "set_field" in events and f'"{TEXT}"' in events
+
+
+def test_a_failed_tap_leaves_no_old_number(world: World) -> None:
+    state = Harness()
+    _ask(state)
+    world.raises = RuntimeError("boom")
+    _ask(state)
+    assert state.cards[SLOT].left_text == ""
+
+
+def test_a_late_answer_beside_versions_names_their_button(world: World) -> None:
+    state = Harness()
+    _ask(state)
+    world.meanwhile = lambda: Harness.sync.fn(state, SLOT, "Lo que escribí mientras")
+    _ask(state)
+    assert state.cards[SLOT].error == vm.STALE_TEXT.format(button=vm.AGAIN_LABEL)
+
+
+def test_a_load_while_the_answer_lands_does_not_drop_it(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    enter = Harness.__aenter__
+
+    async def loaded_first(self: Harness) -> Any:
+        if world.calls:  # just before the lock that writes the answer
+            Harness.load.fn(self)
+        return await enter(self)
+
+    monkeypatch.setattr(Harness, "__aenter__", loaded_first)
+    state = Harness()
+    _ask(state)
+    assert state.cards[SLOT].versions and not state.cards[SLOT].busy
 
 
 @pytest.mark.parametrize("chosen", [True, False])
@@ -145,8 +269,8 @@ def test_discard_leaves_the_owners_text(world: World, chosen: bool) -> None:
     state = Harness()
     _ask(state)
     if chosen:
-        Harness.choose.fn(state, SLOT, 0)
-    Harness.discard.fn(state, SLOT, "f")
+        _choose(state, 0)
+    _discard(state)
     card = state.cards[SLOT]
     assert card.versions == [] and card.current == TEXT and card.missing == []
 
@@ -274,12 +398,11 @@ def test_switched_off_nothing_is_asked(world: World, monkeypatch: pytest.MonkeyP
 def test_discard_after_more_versions_still_gives_the_owners_text_back(world: World) -> None:
     state = Harness()
     _ask(state)
-    Harness.choose.fn(state, SLOT, 0)
+    _choose(state, 0)
     chosen = world.texts[0]
     world.texts = ("Otra a $5.", "Una más a $5.")
     _ask(state, text=chosen)
-    assert state.cards[SLOT].holds_version
-    Harness.discard.fn(state, SLOT, "f")
+    _discard(state)
     assert state.cards[SLOT].current == TEXT
 
 

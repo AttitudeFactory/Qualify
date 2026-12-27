@@ -53,15 +53,29 @@ def _detail(monkeypatch: pytest.MonkeyPatch, *, kind: str, on: bool) -> DraftVM:
     return found
 
 
-def _brief(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(autouse=True)
+def _no_cached_context() -> None:
+    creative_provider._read_clip_text_context.cache_clear()
+
+
+def _brief(monkeypatch: pytest.MonkeyPatch, *, references: tuple[UUID, ...] = ()) -> list[int]:
     brief = SimpleNamespace(
         topic="Arepas de la casa",
         product_ref="Arepa",
-        media=SimpleNamespace(clip_references=()),
+        media=SimpleNamespace(
+            clip_references=tuple(SimpleNamespace(product_id=p) for p in references)
+        ),
     )
-    monkeypatch.setattr(PostgresContentRepository, "get_brief", lambda _self, **_kw: brief)
+    reads: list[int] = []
+
+    def get_brief(_self: object, **_kw: object) -> object:
+        reads.append(1)
+        return brief
+
+    monkeypatch.setattr(PostgresContentRepository, "get_brief", get_brief)
     product = SimpleNamespace(product_id=str(_PRODUCT), name="Arepa")
     monkeypatch.setattr(catalog_provider, "list_products", lambda _t, _b: (product,))
+    return reads
 
 
 def test_a_clip_brings_what_it_is_about_and_its_product(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,3 +95,37 @@ def test_switched_off_or_not_a_clip_the_piece_is_read_as_before(
     monkeypatch.setattr(PostgresContentRepository, "get_brief", never)
     found = _detail(monkeypatch, kind=kind, on=on)
     assert dataclasses.astuple(found)[-3:] == (False, "", "")
+
+
+def test_the_card_is_mounted_only_editing_a_piece_that_offers_it() -> None:
+    drawn = str(creative_pages._generated_editor())
+    offered = 'draft_rx_state_?.["clip_text_ai"]))?(jsx(Fragment,{},jsx("div"'
+    assert offered in drawn
+    before = drawn[: drawn.index(offered)]
+    assert before.rsplit("pyAnd(", 1)[1].count("edit_mode_rx_state_") == 1
+
+
+def test_the_suggestion_is_asked_with_the_clips_about_and_product() -> None:
+    drawn = str(creative_pages._generated_editor())
+    assert '["about"] : ' in drawn
+    assert '?.["clip_about"], ["draft_id"]' in drawn
+    assert '?.["clip_product_id"], ["seconds"]' in drawn
+
+
+@pytest.mark.parametrize(
+    ("products", "expected"),
+    [((_PRODUCT,), str(_PRODUCT)), ((_PRODUCT, _PRODUCT), str(_PRODUCT)),
+     ((_PRODUCT, UUID(int=9)), "")],
+)  # fmt: skip
+def test_the_product_of_the_references_only_when_they_agree(
+    monkeypatch: pytest.MonkeyPatch, products: tuple[UUID, ...], expected: str
+) -> None:
+    _brief(monkeypatch, references=products)
+    assert _detail(monkeypatch, kind="clip", on=True).clip_product_id == expected
+
+
+def test_each_poll_does_not_read_the_brief_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads = _brief(monkeypatch)
+    for _ in range(3):
+        assert _detail(monkeypatch, kind="clip", on=True).clip_about == "Arepas de la casa"
+    assert len(reads) == 1

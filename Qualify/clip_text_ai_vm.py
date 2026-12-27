@@ -15,7 +15,6 @@ from qualify_api.creative.clip_avatar import script_seconds
 from qualify_api.creative.clip_text_data import (
     OwnerDatumKind,
     missing_owner_data,
-    owner_words,
 )
 
 AVATAR_SCRIPT: Final = "avatar_script"
@@ -73,9 +72,10 @@ class Version:
 @dataclasses.dataclass(frozen=True)
 class Card:
     """What the screen keeps for one text. `current`: the field as last seen. `original`:
-    the text «Volver a mi texto» brings back. `facts`: the owner's own words the missing
-    data is read from. `used`: the field's text came from a version (chosen, then maybe
-    edited). `missing`: the lines for the field's text, only when `used`."""
+    the text «Volver a mi texto» brings back (the one before any version was used). `facts`:
+    the owner's latest own words, read for the missing data and sent to improve. `used`: the
+    field's text came from a version (chosen, then maybe edited). `missing`: the lines for
+    the field's text, only when `used`."""
 
     versions: list[Version] = dataclasses.field(default_factory=list)
     current: str = ""
@@ -83,8 +83,6 @@ class Card:
     facts: str = ""
     about: str = ""
     used: bool = False
-    #: The field holds a version, untouched (`chosen`, or one on screen).
-    holds_version: bool = False
     #: The last version chosen: still not the owner's text after other versions arrive.
     chosen: str = ""
     missing: list[str] = dataclasses.field(default_factory=list)
@@ -121,7 +119,7 @@ def missing_lines(facts: str, about: str, version: str) -> list[str]:
     """The owner's data `version` does not say (free: no model call)."""
     return [
         _MISSING_LINES[datum.kind].format(dato=datum.text)
-        for datum in missing_owner_data(owner_words(facts, about), version)
+        for datum in missing_owner_data(facts, version, about=about)
     ]
 
 
@@ -132,13 +130,17 @@ def duration_line(text: str) -> str:
 
 def holds(text: str, versions: Sequence[Version]) -> bool:
     """Whether the field holds one of the versions, untouched."""
-    return any(text.strip() == version.text.strip() for version in versions)
+    return any(same_text(text, version.text) for version in versions)
+
+
+def same_text(one: str, other: str) -> bool:
+    """Whether two readings of a field are the same (a browser drops the CR of a line end)."""
+    return one.replace("\r\n", "\n").strip() == other.replace("\r\n", "\n").strip()
 
 
 def holds_ai(card: Card, text: str) -> bool:
     """Whether `text` is a version as it came: on screen, or the one chosen earlier."""
-    chosen = card.chosen.strip()
-    return holds(text, card.versions) or bool(chosen and text.strip() == chosen)
+    return holds(text, card.versions) or bool(card.chosen) and same_text(text, card.chosen)
 
 
 def versions_of(suggestion: Any, target: str, facts: str, about: str) -> list[Version]:
@@ -161,20 +163,19 @@ def versions_of(suggestion: Any, target: str, facts: str, about: str) -> list[Ve
 def seen(card: Card, text: str) -> Card:
     """The field now holds `text` (typed, chosen or restored)."""
     missing = missing_lines(card.facts, card.about, text) if card.used and text.strip() else []
-    return dataclasses.replace(
-        card, current=text, holds_version=holds_ai(card, text), missing=missing
-    )
+    return dataclasses.replace(card, current=text, missing=missing)
 
 
 def rebased(card: Card, text: str, about: str) -> Card:
-    """`text` is what the field holds now. When it is not a version, it is the owner's
-    text to go back to; the facts stay the ones written before any version was used."""
+    """`text` is what the field holds now. When it is not a version as it came, it is what
+    the owner wrote: the facts are read from it again. The text to go back to is the one
+    before any version was used: retouching a version never replaces it."""
     if holds_ai(card, text):
-        return dataclasses.replace(card, current=text)
+        return dataclasses.replace(card, current=text, about=about)
     return dataclasses.replace(
         card,
         current=text,
-        original=text,
-        facts=card.facts if card.used else text,
+        original=card.original if card.used else text,
+        facts=text,
         about=about,
     )

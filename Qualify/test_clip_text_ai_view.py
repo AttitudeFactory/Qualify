@@ -24,7 +24,6 @@ def _card() -> str:
             editor_key=Harness.field,
             element="caption",
             text=Harness.field,
-            on_choose=Harness.set_field,
             field_id="the-field",
         )
     )
@@ -42,7 +41,13 @@ def test_the_card_has_its_words_and_hands_the_text_to_the_screen() -> None:
         vm.PICK_TITLE,
     ):
         assert label in drawn or json.dumps(label)[1:-1] in drawn, label
-    assert "set_field" in drawn and "the-field-ai" in drawn
+    assert "the-field-ai" in drawn
+    # every button sends the field's live value, and the state decides what to write
+    live = 'document.getElementById("the-field")?.value'
+    for event in ("ask", "choose", "undo", "discard"):
+        calls = drawn.split(f'.{event}", ')
+        assert len(calls) > 1, event
+        assert all(live in call.split("})")[0] for call in calls[1:]), event
     assert "está todo" not in drawn
 
 

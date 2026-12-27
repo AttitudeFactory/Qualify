@@ -4,8 +4,9 @@ The logic is a MIXIN; `ClipTextAiState` is the state the screens use. It is list
 `auth_state.business_state_classes()`: the cards hold the business's texts and a logout or a
 business switch must clear them.
 
-Nothing here writes the field or stores anything: choosing a version only hands its text
-to the screen's own handler (`clip_text_ai_view`). One card per text (`slot`), so a text
+Nothing here stores anything: choosing a version only hands its text to the screen's own
+handler (`_write`). Every tap brings the field's live text, and what the owner typed that the
+card had not seen yet is never written over. One card per text (`slot`), so a text
 never shows another's versions. A tap is one request (`busy` + token); an answer that
 arrives after the owner typed is dropped (their text wins). Spending only happens in
 `ask`, and the server caps it (`qualify_api.creative.clip_text_ai`)."""
@@ -38,6 +39,7 @@ from .auth_state import AuthState
 from .clip_made_edit_state import focus_script
 from .connections_provider import acting_user_id
 from .creative_provider import clip_text_on, default_brand_id, suggest_clip_text
+from .creative_state import CreativeState
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -130,35 +132,53 @@ class ClipTextAiMixin(rx.State, mixin=True):
         if card is not None and card.current != text:
             self._put(slot, vm.seen(card, text))
 
+    def _write(self, slot: str, text: str) -> Any:
+        """The screen's event that puts `text` in the field of `slot`."""
+        raise NotImplementedError
+
+    def _typed_unseen(self, slot: str, card: vm.Card, text: str, button: str) -> bool:
+        """Whether the field holds something typed just before the tap: then nothing is
+        written over it, the card reads it and the owner taps again."""
+        if vm.same_text(card.current, text):
+            return False
+        stale = vm.STALE_TEXT.format(button=button)
+        card = dataclasses.replace(card, error=stale, announcement=stale)
+        self._put(slot, vm.seen(card, text))
+        return True
+
     @rx.event
-    def choose(self, slot: str, index: int) -> None:
+    def choose(self, slot: str, index: int, text: str) -> Any:
         card = self.cards.get(slot)
         if card is None or card.busy or not 0 <= index < len(card.versions):
-            return
-        card = vm.rebased(card, card.current, card.about)
-        text = card.versions[index].text
+            return None
+        if self._typed_unseen(slot, card, text, vm.USE_LABEL):
+            return None
+        card = vm.rebased(card, text, card.about)
+        version = card.versions[index].text
         card = dataclasses.replace(
-            card, used=True, chosen=text, error=card.error if card.capped else ""
+            card, used=True, chosen=version, error=card.error if card.capped else ""
         )
-        self._put(slot, vm.seen(card, text))
+        self._put(slot, vm.seen(card, version))
+        return self._write(slot, version)
 
     @rx.event
-    def undo(self, slot: str) -> None:
+    def undo(self, slot: str, text: str) -> Any:
         """«Volver a mi texto». The versions stay, so another can still be chosen."""
         card = self.cards.get(slot)
-        if card is None or card.busy:
-            return
+        if card is None or card.busy or self._typed_unseen(slot, card, text, vm.RESTORE_LABEL):
+            return None
         card = dataclasses.replace(card, used=False, error=card.error if card.capped else "")
         self._put(slot, vm.seen(card, card.original))
+        return self._write(slot, card.original)
 
     @rx.event
-    def discard(self, slot: str, field_id: str) -> rx.event.EventSpec | None:
+    def discard(self, slot: str, field_id: str, text: str) -> Any:
         """The versions go. A field still holding one of them gets the owner's text back."""
         card = self.cards.get(slot)
-        if card is None or card.busy:
+        if card is None or card.busy or self._typed_unseen(slot, card, text, vm.DISCARD_LABEL):
             return None
-        restore = card.holds_version
-        text = card.original if restore else card.current
+        restore = vm.holds_ai(card, text)
+        kept = card.original if restore else text
         card = dataclasses.replace(
             card,
             versions=[],
@@ -167,8 +187,9 @@ class ClipTextAiMixin(rx.State, mixin=True):
             error=card.error if card.capped else "",
             announcement="",
         )
-        self._put(slot, vm.seen(card, text))
-        return rx.call_script(focus_script(trigger_id(field_id)))
+        self._put(slot, vm.seen(card, kept))
+        focus = rx.call_script(focus_script(trigger_id(field_id)))
+        return [self._write(slot, kept), focus] if restore else focus
 
     async def _ids(self) -> tuple[UUID, UUID, UUID] | None:
         async with self:
@@ -211,7 +232,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
             else:
                 subject = vm.subject_key(self._session, slot)
             card = vm.rebased(card, text, about)
-            base = card.original if vm.holds_ai(card, text) else text
+            base = card.facts if vm.holds_ai(card, text) else text
             self._put(
                 slot,
                 dataclasses.replace(
@@ -251,9 +272,12 @@ class ClipTextAiMixin(rx.State, mixin=True):
         except Exception as exc:  # noqa: BLE001 — a timeout, the network, the database
             logger.warning("clip text suggestion failed: %s", type(exc).__name__)
             message = REFUSAL_TEXT[TEXT_SUGGESTION_UNAVAILABLE]
-        finally:
+        except BaseException:  # cancelled: nobody will answer
             _RUNNING.discard(token)
+            raise
         async with self:
+            # inside the lock: a `load` in between would take the request for a lost one
+            _RUNNING.discard(token)
             card = self.cards.get(slot)
             if card is None or card.token != token:  # logged out or another Clip
                 return
@@ -267,7 +291,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
                     dataclasses.replace(
                         card,
                         capped=card.capped or code == TEXT_DAILY_CAP,
-                        left_text="" if code == TEXT_DAILY_CAP else card.left_text,
+                        # the failed tap may have been counted: an old number would lie
+                        left_text="",
                         error=message,
                         announcement=message,
                     ),
@@ -285,8 +310,9 @@ class ClipTextAiMixin(rx.State, mixin=True):
             else:
                 self.business_block = left
         card = dataclasses.replace(card, left_text=left)
-        if card.current.strip() != text.strip():  # typed meanwhile: their words win
-            stale = vm.STALE_TEXT.format(button=vm.button_label(card.current))
+        if not vm.same_text(card.current, text):  # typed meanwhile: their words win
+            button = vm.AGAIN_LABEL if card.versions else vm.button_label(card.current)
+            stale = vm.STALE_TEXT.format(button=button)
             self._put(slot, dataclasses.replace(card, error=stale, announcement=stale))
             return
         versions = vm.versions_of(suggestion, target, card.facts, card.about)
@@ -296,3 +322,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
 
 class ClipTextAiState(ClipTextAiMixin, rx.State):
     """The cards of «Mejorar con IA» in this tab."""
+
+    def _write(self, slot: str, text: str) -> Any:
+        # the publication's caption is the only field wired (PR 1)
+        return CreativeState.use_suggested_caption(text)

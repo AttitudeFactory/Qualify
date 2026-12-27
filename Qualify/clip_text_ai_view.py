@@ -1,13 +1,13 @@
 """m-25367364: «Mejorar con IA» under a text of a Clip, one self-contained piece.
 
-The screen gives it the field (which text: `target` + `element`), the text the field holds
-and how to put a chosen one back (`on_choose`); it never writes anything else. Put it
+The screen gives it the field (which text: `target` + `element`, and its HTML id) and the
+text it holds; its state's `_write` puts a chosen one back. It never writes anything else. Put it
 right under the field. With `QUALIFY_CLIP_TEXT_AI` off it shows nothing. Designed for
 360 px: one column, 44 px buttons."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
+import json
 from typing import Any
 
 import reflex as rx
@@ -81,6 +81,13 @@ def _quiet_button(label: str, icon: str, **props: Any) -> rx.Component:
     )
 
 
+def _live_text(field_id: str) -> rx.Var[str]:
+    """What the field holds at the tap, read in the browser: the state may be one typing
+    pause behind."""
+    element = f"document.getElementById({json.dumps(field_id)})"
+    return rx.Var(_js_expr=f'({element}?.value ?? "")').to(str)
+
+
 def clip_text_ai(
     state: type[st.ClipTextAiMixin],
     *,
@@ -88,7 +95,6 @@ def clip_text_ai(
     editor_key: rx.Var | str,
     element: rx.Var | str,
     text: rx.Var[str],
-    on_choose: Callable[[Any], Any],
     field_id: str,
     about: rx.Var | str = "",
     draft_id: rx.Var | str = "",
@@ -97,8 +103,7 @@ def clip_text_ai(
 ) -> rx.Component:
     """`target`: `avatar_script`, `on_screen` or `caption`. `editor_key`: the editing
     session or the Clip; `element`: the text's id inside it (`t1`, `a1`, `caption`).
-    `text`: what the field holds now. `on_choose(value)`: the screen's handler that puts
-    a text in the field. `field_id`: the field's HTML id. `seconds`: the block's fixed
+    `text`: what the field holds now. `field_id`: the field's HTML id. `seconds`: the block's fixed
     time (avatar) or how long the text shows (on screen)."""
     slot = rx.Var.create(f"{editor_key}:{target}:{element}").to(str)
     card = state.cards[slot]
@@ -106,7 +111,8 @@ def clip_text_ai(
     blocked = state.business_block != ""
     text = rx.Var.create(text).to(str)
     field_focus = rx.call_script(focus_field_script(field_id))
-    ask = state.ask(slot, field_id, target, text, about, draft_id, product_id, seconds)
+    live = _live_text(field_id)
+    ask = state.ask(slot, field_id, target, live, about, draft_id, product_id, seconds)
 
     def version_card(version: rx.Var, index: rx.Var[int]) -> rx.Component:
         chosen = card.current.strip() == version.text.strip()
@@ -129,7 +135,7 @@ def clip_text_ai(
                     ),
                 ),
                 use_label=rx.cond(chosen, vm.USED_LABEL, vm.USE_LABEL),
-                on_use=[state.choose(slot, index), on_choose(version.text), field_focus],
+                on_use=[state.choose(slot, index, live), field_focus],
                 disabled=card.busy,
             ),
             role="group",
@@ -143,22 +149,17 @@ def clip_text_ai(
             _quiet_button(
                 vm.RESTORE_LABEL,
                 "undo-2",
-                on_click=[state.undo(slot), on_choose(card.original), field_focus],
+                on_click=[state.undo(slot, live), field_focus],
                 disabled=card.busy,
             ),
         )
 
     def discard() -> rx.Component:
-        forget = state.discard(slot, field_id)
-        return rx.cond(
-            card.holds_version,
-            _quiet_button(
-                vm.DISCARD_LABEL,
-                "x",
-                on_click=[forget, on_choose(card.original)],
-                disabled=card.busy,
-            ),
-            _quiet_button(vm.DISCARD_LABEL, "x", on_click=forget, disabled=card.busy),
+        return _quiet_button(
+            vm.DISCARD_LABEL,
+            "x",
+            on_click=state.discard(slot, field_id, live),
+            disabled=card.busy,
         )
 
     def trigger(loading: Any) -> rx.Component:
