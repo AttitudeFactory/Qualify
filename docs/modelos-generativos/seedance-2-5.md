@@ -252,12 +252,20 @@ caras en sus propias salidas **sin editar** (`docs/byteplus-datos-de-clientes.md
 Medido el 2026-12-27 en [EXT-002](pruebas.md#ext-002) (una prueba con persona inventada por la
 IA y otra sin persona, US$2,14): los dos cortes de 3 s se aceptaron y volvió solo el tramo
 nuevo, que empalma con lo último que se ve. El `extend` se cobró un 12 % por encima de la
-estimación (muy probablemente por el mínimo de tokens
-que BytePlus cobra cuando la entrada incluye video, «Minimum token consumption» de su
-[página de precios](https://docs.byteplus.com/en/docs/modelark/model-pricing), consultada el
-2026-12-27; no leímos la tabla exacta, y la estimación de la app no lo cuenta) y, en la prueba con persona, el nivel del sonido bajó a menos de
-la mitad en la unión. No se midió el final 1080p, una persona salida de una foto de referencia
+estimación de entonces, por el mínimo de tokens que BytePlus cobra cuando la entrada incluye
+video (ver abajo) y, en la prueba con persona, el nivel del sonido bajó a menos de la mitad en
+la unión. No se midió el final 1080p, una persona salida de una foto de referencia
 ni un archivo de más de 30 días.
+
+**Mínimo de tokens con video de entrada (confirmado con la tabla, m-25419973):** la tabla
+pública «Minimum Token Usage», enlazada en la
+[página de precios](https://docs.byteplus.com/en/docs/modelark/model-pricing) (leída el
+2026-12-27), fija lo menos que se cobra. La regla que se dedujo de sus valores es
+`ceil(5 × segundos de salida / 3)` segundos en total (entrada + salida), al tamaño de salida
+(5 s → 9; 10 s → 17; 15 s → 25); BytePlus publica los valores, no la fórmula. En EXT-002 el
+mínimo era 86.468 tokens y se cobraron 86.467. La estimación (`estimate_video_tokens`) ya lo
+cuenta. No comprobado: otros formatos distintos de 16:9 y 9:16, salidas de 20 a 30 s, ni 2.0 a
+480p y 720p.
 
 **Encendido (decisión de Deivid, 2026-12-27):** `.env.example` y `deploy/.env.prod.example`
 traen `QUALIFY_PARTS_EXTEND_VISIBLE_CUT=on`; si falta la variable, el código sigue en `off`.
