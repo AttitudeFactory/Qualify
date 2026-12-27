@@ -14,7 +14,7 @@ from qualify_api.auth import SIGNUP_ROUTE
 
 from .access_interest_state import MODE_CODE, MODE_FORM, MODE_SENT, AccessInterestState
 from .access_vm import ACCESS_NOTICE, CONSENT_LABEL, INTEREST_SENT, INTEREST_SENT_TITLE
-from .auth_state import AuthState
+from .auth_state import RESET_LINK_MISSING, AuthState
 from .business_vm import CHOOSE_HELP, CHOOSE_TITLE, LEAVE_LABEL
 from .settings_vm import country_options
 from .ui import (
@@ -330,6 +330,23 @@ def forgot_index() -> rx.Component:
     )
 
 
+def _reset_dead_end(message: rx.Component) -> rx.Component:
+    """/reset with no usable link: why, then the way to get a new one."""
+    return rx.vstack(
+        message,
+        button_link(
+            "Pedir un enlace nuevo",
+            href="/forgot",
+            width="100%",
+            size="3",
+            min_height=T.TAP,
+        ),
+        _footer_link("¿Ya la tienes?", "Inicia sesión", "/login"),
+        spacing="4",
+        width="100%",
+    )
+
+
 def reset_index() -> rx.Component:
     """Where the recovery email's link lands: the new password, twice."""
     return _auth_card(
@@ -377,22 +394,8 @@ def reset_index() -> rx.Component:
                     width="100%",
                 ),
             ),
-            (
-                "invalid",
-                rx.vstack(
-                    _error_banner(),
-                    button_link(
-                        "Pedir un enlace nuevo",
-                        href="/forgot",
-                        width="100%",
-                        size="3",
-                        min_height=T.TAP,
-                    ),
-                    _footer_link("¿Ya la tienes?", "Inicia sesión", "/login"),
-                    spacing="4",
-                    width="100%",
-                ),
-            ),
+            ("missing", _reset_dead_end(callout(RESET_LINK_MISSING, "info"))),
+            ("invalid", _reset_dead_end(_error_banner())),
             rx.hstack(
                 loading_spinner("sm"),
                 rx.text("Revisando el enlace…", size="2", color=T.TEXT_MUTED),
@@ -818,7 +821,7 @@ def _signup_form() -> rx.Component:
                     hint=rx.cond(
                         invited,
                         "Es el correo de tu invitación: con él entras siempre.",
-                        "Uno por negocio: con este correo entras siempre.",
+                        "Con este correo entras siempre.",
                     ),
                 ),
                 labeled_field(
