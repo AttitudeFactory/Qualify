@@ -444,6 +444,8 @@ class ConversationsState(rx.State):
     _toast_due: str = ""
     #: The chat of the send that has `sending` taken.
     _sending_chat: str = ""
+    #: chat → the staged file it was left with, never sent; "" once a file of it went.
+    _left_files: dict[str, str] = {}
     _refreshing: bool = False
     _refresh_again: bool = False
     _typing_sent_at: float = 0.0
@@ -808,12 +810,15 @@ class ConversationsState(rx.State):
                 blanks=tuple(self.applied_blanks),
             ),
         )
+        if old and self.attachment.object_key:  # dropped below: not saved
+            self._left_files = {**self._left_files, old: self.attachment.object_key}
         self.selected_connection_id = connection_id
         self.open_thread_id = thread_id
         self._reset_conversation()
         key = chat_key(connection_id, thread_id)
         self._opened_chats = self._opened_chats | ({old, key} - {""})
         self._sent_texts = {k: v for k, v in self._sent_texts.items() if k != key}
+        self._left_files = {k: v for k, v in self._left_files.items() if k != key}
         saved = self._drafts.get(key)
         self._restored = key if saved else ""
         if saved is None:
@@ -829,6 +834,7 @@ class ConversationsState(rx.State):
         """A chat that no longer exists (m-25419953): its text goes with it."""
         self._drafts = without_draft(self._drafts, key)
         self._opened_chats = self._opened_chats - {key}
+        self._left_files = {k: v for k, v in self._left_files.items() if k != key}
         self._unmark(key)
 
     def _knows(self, key: str) -> bool:
@@ -2128,7 +2134,9 @@ class ConversationsState(rx.State):
         async with self:
             if chat and chat != self.draft_chat:
                 # Silent if that message is going out or already went.
-                went = chat in self._sent_texts and chat not in self._drafts
+                left = self._left_files.get(chat)  # None: left with no file
+                gone = left == "" or (left is None and chat in self._sent_texts)
+                went = gone and chat not in self._drafts
                 quiet = went or self._sending_chat == chat
                 refused = "" if quiet else enviar_refused(chat in self._drafts)
             elif self.sending or not self.open_thread_id or not self.can_send:
@@ -2329,6 +2337,9 @@ class ConversationsState(rx.State):
                 self.banner = ""
             if text and self._knows(sent_key):
                 self._sent_texts = {**self._sent_texts, sent_key: text}
+            file = attachment.object_key
+            if file and self._knows(sent_key) and self._left_files.get(sent_key, file) == file:
+                self._left_files = {**self._left_files, sent_key: ""}
             if not current:
                 self._drafts = without_sent(self._drafts, sent_key, text)
             else:

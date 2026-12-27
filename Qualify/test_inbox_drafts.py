@@ -6,6 +6,7 @@ into another chat or account, gone once sent, gone on `reset()` (logout, busines
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import re
 from typing import Any
@@ -1040,3 +1041,57 @@ async def test_instagram_discarding_the_suggestion_takes_the_warning_with_it(
     state.banner, state.draft_text = UNCONFIRMED_NOTICE, "Hola"
     await ConversationsState.discard_suggestion.fn(state)
     assert (state.banner == "") is had_text and (key in state._unconfirmed) is not had_text
+
+
+# --- a staged file that never left ------------------------------------------------------
+
+
+def _photo() -> AttachmentVM:
+    return AttachmentVM(
+        object_key="t/x/a.jpg", media_type="image", content_type="image/jpeg", name="a.jpg"
+    )
+
+
+async def test_instagram_a_late_enviar_says_the_photo_did_not_go(sent: Any) -> None:
+    state, thread, keys, _ = sent
+    typed_in = state.draft_chat
+    await _send(state)  # "Ya va" goes
+    state.attachment = _photo()
+    state._open(B)  # the photo is dropped
+    events = await _drain(ConversationsState.send_reply.fn(state, typed_in))
+    assert len(events) == 1 and ENVIAR_OTHER_CHAT in str(events) and len(keys) == 1
+    assert "Tu texto" not in str(events)
+    _back_to(state, thread)
+    assert typed_in not in state._left_files
+    state.reset()
+    assert state._left_files == {}
+
+
+@pytest.mark.parametrize("before", ["", "Ya va"], ids=["first", "after a text"])
+async def test_instagram_a_photo_in_flight_stays_silent(
+    monkeypatch: pytest.MonkeyPatch, sent: Any, before: str
+) -> None:
+    state, _, _, _ = sent
+    typed_in = state.draft_chat
+    state._sent_texts = {typed_in: before} if before else {}
+    during: list[Any] = []
+
+    def media(*args: Any, **kwargs: Any) -> None:
+        state._open(B)
+        quiet = ConversationsState.send_reply.fn(state, typed_in)
+        during.append(asyncio.run(_drain(quiet)))  # this runs in a thread
+
+    _with_photo(state, monkeypatch, media)
+    state.draft_text = ""
+    await _send(state)
+    assert during == [[]] and state._left_files == {typed_in: ""}
+    assert await _drain(ConversationsState.send_reply.fn(state, typed_in)) == []
+
+
+def test_instagram_reset_forgets_the_files_left_behind() -> None:
+    state = _ig()
+    state.attachment = _photo()
+    state._open(B)
+    assert state._left_files
+    state.reset()
+    assert state._left_files == {}
