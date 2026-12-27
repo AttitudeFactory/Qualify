@@ -187,6 +187,12 @@ body {
    nav with `data-glass`): a document without the script still shows where it is. */
 .q-sidebar:not([data-glass]) [aria-current="page"] .q-nav-item { background: var(--accent-a4); }
 .q-sidebar:not([data-glass]) .q-nav-item:hover { background: var(--gray-a3); }
+/* While the capsule is on another row (pointer or keyboard focus: the script marks that row
+   `.is-glass-hover`), the current page keeps a flat, still background (m-25418607). Neutral:
+   `accent-a4` measured 4.48:1 over the teal glow at the top of the dark menu. */
+.q-sidebar[data-glass]:has(.is-glass-hover) [aria-current="page"] .q-nav-item:not(.is-glass-hover) {
+  background: var(--gray-a4);
+}
 
 /* The label is revealed with a mask, not a fade: it reads as material sliding out
    from behind the icon rather than as something switching on. */
@@ -619,7 +625,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .q-glass-label.is-visible {
   opacity: 1;
-  filter: blur(0);
+  /* `none`, not `blur(0)`: any filter here cuts the glass off from the page behind, so its
+     `backdrop-filter` did nothing (the dark text read 2:1 over a teal button, m-25418607). */
+  filter: none;
   transform: translateY(-50%) translateX(0) scale(1);
 }
 .q-glass-label__glass {
@@ -3101,7 +3109,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    and the credit. */
 .q-rail-island::before { content: none; }
 /* A shorter shadow under the capsule: the long one greyed the next row's label (4.3:1). */
-.q-sidebar {
+.q-sidebar,
+.q-glass-label {
   --q-blob-shadow:
     0 4px 10px rgba(15, 23, 42, 0.10),
     0 1px 3px rgba(15, 23, 42, 0.08),
@@ -3113,9 +3122,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    of the island (≥ 4.5:1; the capsule measured down to 1.1:1): no pointer spot or top-left
    sheen over the teal glow, and a capsule that darkens what is behind it. Edge, gloss and
    shadow stay.
-   Scoped to the menu: other glass keeps the Lab's dials. */
+   Scoped to the menu: other glass keeps the Lab's dials. The collapsed menu's label is the
+   script's own node outside the sidebar (2:1 without these). */
 :is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-sidebar,
-.radix-themes:is(.dark, .dark-theme) .q-sidebar {
+.radix-themes:is(.dark, .dark-theme) .q-sidebar,
+:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) .q-glass-label,
+.radix-themes:is(.dark, .dark-theme) .q-glass-label {
   --q-glass-fill:
     linear-gradient(145deg, rgba(255, 255, 255, calc(var(--q-lab-opacity) + 0.035)), color-mix(in srgb, var(--q-lab-tint) var(--q-lab-tint-mix), transparent));
   --q-glass-sheen: linear-gradient(115deg, transparent 66%, rgba(255, 255, 255, 0.055));
