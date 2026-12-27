@@ -767,8 +767,9 @@ class FlowService:
         status that cannot be sent is returned unpublished for the caller to report.
         `live` makes the live form instead, after the number's key; `spec` must be the
         current fixed form's or `find_order_flow` will not send it. A live DRAFT left without
-        `publish` is marked replaced by the fixed form (now, or when one is published), so
-        publishing it by hand at Meta reaches nobody. `FlowSpecError`, before
+        `publish` is marked replaced by the fixed form (now, or when the number's first one
+        takes over, even if published by hand meanwhile). Accepted gap: the fixed and the
+        live DRAFT both published by hand at Meta, outside Qualify. `FlowSpecError`, before
         anything else, when it has no room for the summary.
         `dry_run` reads the database only."""
         require_acting_member(tenant_id)
@@ -816,6 +817,8 @@ class FlowService:
             if live:
                 await live.ensure_key(tenant_id=tenant_id, phone_row_id=phone)
             client = await self._clients(tenant_id=tenant_id, connection_id=connection_id)
+            # Read before this run changes any status: no fixed form was ever past DRAFT.
+            first_fixed = not live and self._fixed_form(tenant_id, ref.waba_id, phone) is None
             record, action = current(), "existing"
             known_live = record is not None and record.status != "DRAFT"
             if record is None:
@@ -877,7 +880,7 @@ class FlowService:
                 )
                 record = self._fresh(tenant_id, record.id)
                 if not live:
-                    self._close_live_drafts(record)
+                    self._close_live_forms(record, first=first_fixed)
                     self._warn_live_paused(record)
             elif (
                 live is not None
@@ -894,12 +897,13 @@ class FlowService:
                     record = self._fresh(tenant_id, record.id)
             return outcome(record, action)
 
-    def _close_live_drafts(self, fixed: FlowRecord) -> None:
-        """Live DRAFTs made while there was no fixed form to mark them replaced by."""
+    def _close_live_forms(self, fixed: FlowRecord, *, first: bool) -> None:
+        """Mark the live DRAFTs replaced by `fixed`. When it is the number's `first` fixed form,
+        every live one: none was turned on by the operator, who needs a fixed form to do it."""
         for f in self._repo.list(tenant_id=fixed.tenant_id, waba_id=fixed.waba_id):
             if (
                 f.endpoint_mode == "live"
-                and f.status == "DRAFT"
+                and (f.status == "DRAFT" or (first and f.status != "DEPRECATED"))
                 and f.phone_number_row_id == fixed.phone_number_row_id
             ):
                 self._repo.mark_replaced(tenant_id=f.tenant_id, flow_id=f.id, by_flow_id=fixed.id)

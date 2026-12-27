@@ -175,8 +175,9 @@ Al lado, «Probar con mis precios de hoy» hace la misma prueba con el formulari
 `QUALIFY_FLOWS_LIVE_TENANTS`, nunca publica ni reemplaza nada y ningún cliente lo recibe; sin
 productos a la venta (o sin marca) o sin URL https no llama a Meta. «Mandarlo otra vez» repite la
 misma clase que se probó; cambiar de clase da un código nuevo. Ese `DRAFT` queda marcado como
-reemplazado por el fijo (si aún no hay fijo, al publicarse el primero): publicarlo a mano en Meta no
-se lo manda a ningún cliente; `--live --publish` quita la marca. **Sin verificar en vivo.**
+reemplazado por el fijo (si aún no hay fijo, al publicarse el primero, aunque entretanto lo hayan
+publicado a mano en Meta); `--live --publish` quita la marca. Caso aceptado: que alguien publique a
+mano en Meta, fuera de Qualify, los dos borradores (el fijo y el en vivo). **Sin verificar en vivo.**
 
 **La pantalla (`Qualify/whatsapp_form_*.py`).** Un panel sobre el paso «Formulario de pedido» del
 menú: armar → «Siguiente: probarlo» → «Siguiente: publicarlo» → «Publicar mi formulario». Probar no
