@@ -2702,7 +2702,7 @@ class PlannerState(rx.State):
         if review := await self._load_detail(wanted, confirm):
             yield review
 
-    async def _load_detail(self, event_id: str, confirm: str) -> rx.event.EventSpec | None:
+    async def _load_detail(self, event_id: str, confirm: str) -> list[rx.event.EventSpec] | None:
         async with self:
             self.detail_open = True
             self.detail_loading = True
@@ -2733,9 +2733,16 @@ class PlannerState(rx.State):
                 self.detail_open = False
         if detail.final_review and not confirm:
             from .final_review_state import FinalReviewState
+            from .nav_url import replace_url_script
 
-            # its own event, never `_read`: opening a piece leaves the failed-only walk
-            return FinalReviewState.open_piece(detail.post_id)
+            async with self:
+                address = self._planner_address(ficha="")
+            return [
+                # first: with `ficha` left there, closing the review would reopen this card
+                rx.call_script(replace_url_script(address)),
+                # its own event, never `_read`: opening a piece leaves the failed-only walk
+                FinalReviewState.open_piece(detail.post_id),
+            ]
         return None
 
     @rx.event

@@ -309,11 +309,17 @@ class FinalReviewState(rx.State):
         if ids is None:
             return None
         async with self:
-            if self.busy:
+            if self.busy or self.loading:
                 return None
+            self.loading = True  # taken here, so a second tap cannot skip a video
             only_failed = self._only_failed
         read_candidates = failed_candidate_ids if only_failed else candidate_ids
-        values = await asyncio.to_thread(read_candidates, ids[0])
+        try:
+            values = await asyncio.to_thread(read_candidates, ids[0])
+        except Exception:
+            async with self:
+                self.loading = False
+            raise
         async with self:
             current = self._at if only_failed else self.panel.piece_id
         others = [value for value in values if value != current]
@@ -323,6 +329,7 @@ class FinalReviewState(rx.State):
             await self._read(UUID(others[0]))
             return None
         async with self:
+            self.loading = False
             return self.close()  # its script leaves the address clean
 
     @rx.event

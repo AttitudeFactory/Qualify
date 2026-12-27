@@ -645,33 +645,119 @@ def test_a_discarded_piece_reloads_as_discarded(monkeypatch, failed_only: bool) 
     assert manifest == ()  # no «Descartar», no «Elegir día y hora», no new preview to review
 
 
-async def test_the_planner_card_opens_the_review_out_of_the_failed_walk(monkeypatch) -> None:
+EVENT = "e0000000-0000-4000-8000-000000000001"
+
+
+def _planner(monkeypatch: pytest.MonkeyPatch, *, final_review: bool):
+    """The real planner state on the month view, and the address its router reads."""
     from types import SimpleNamespace
 
-    from . import final_review_state as module
     from . import planner_state
 
-    class _Planner(SimpleNamespace):
-        async def __aenter__(self) -> _Planner:
-            return self
+    async def tenant(_self: object) -> UUID:
+        return TENANT
 
-        async def __aexit__(self, *_a: object) -> None:
-            return None
-
-        async def _tenant(self) -> UUID:
-            return TENANT
-
-    detail = SimpleNamespace(final_review=True, post_id=str(PIECE))
+    url = SimpleNamespace(query_parameters={})
+    router = property(lambda _self: SimpleNamespace(url=url))
+    detail = planner_state.EventDetailVM(
+        event_id=EVENT, post_id=str(PIECE), final_review=final_review
+    )
+    monkeypatch.setattr(planner_state.PlannerState, "router", router, raising=False)
+    monkeypatch.setattr(planner_state.PlannerState, "_tenant", tenant)
     monkeypatch.setattr(planner_state, "event_detail", lambda *_a: detail)
-    opened = await planner_state.PlannerState._load_detail(_Planner(view_tz=""), "e", "")
+    state = planner_state.PlannerState()
+    state.monday_iso, state.view_mode = "2026-12-21", "month"
+    return state, url
+
+
+async def _open_card(state: object) -> list[object]:
+    from .planner_state import PlannerState
+
+    return [event async for event in PlannerState.open_detail.fn(state, EVENT)]
+
+
+@pytest.mark.parametrize("arrived", [{}, {"ficha": EVENT}], ids=["tapped", "reloaded"])
+async def test_a_card_that_opens_the_review_leaves_no_ficha_to_reopen(
+    monkeypatch, arrived: dict[str, str]
+) -> None:
+    from . import final_review_state as module
+    from .planner_state import PlannerState
+    from .planner_vm import week_href
+
+    state, url = _planner(monkeypatch, final_review=True)
+    url.query_parameters = arrived
+    pushed, review = await _open_card(state)
+    assert "pushState" in str(pushed) and EVENT in str(pushed)
+    replaced, opened = review  # in this order
+    assert "replaceState" in str(replaced) and "ficha" not in str(replaced)
+    assert week_href("2026-12-21", "month") in str(replaced)  # week and view are kept
     assert "open_piece" in str(opened) and str(PIECE) in str(opened)
+    # closing the review goes back to that address: nothing reopens the card
+    url.query_parameters = {}
+    assert not state.detail_open
+    assert PlannerState.restore_address.fn(state) is None and not state.detail_open
+    url.query_parameters = {"ficha": EVENT}  # what it did with `ficha` left there
+    assert "open_detail" in str(PlannerState.restore_address.fn(state))
 
     monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
     monkeypatch.setattr(module, "load_final_panel", lambda *a, **k: (_panel(), ()))
+    review_state = module.FinalReviewState()
+    review_state._only_failed = True
+    await module.FinalReviewState.open_piece.fn(review_state, str(PIECE))
+    assert not review_state._only_failed
+
+
+async def test_any_other_card_keeps_its_ficha_in_the_address(monkeypatch) -> None:
+    state, _url = _planner(monkeypatch, final_review=False)
+    events = await _open_card(state)
+    assert len(events) == 1 and "pushState" in str(events[0]) and EVENT in str(events[0])
+    assert state.detail_open
+
+
+async def test_two_taps_on_next_move_one_video(monkeypatch) -> None:
+    import asyncio
+
+    from . import final_review_state as module
+
+    def panel(_t: UUID, piece: UUID, _u: UUID, **_k: object):
+        return _panel(piece_id=str(piece)), ()
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
+    monkeypatch.setattr(module, "load_final_panel", panel)
     state = module.FinalReviewState()
+    await module.FinalReviewState._read(state, UUID(int=1))
     state._only_failed = True
-    await module.FinalReviewState.open_piece.fn(state, str(PIECE))
-    assert not state._only_failed
+    hold, started, release = _gate()
+    reads: list[int] = []
+
+    def listed(_tenant: UUID) -> tuple[str, ...]:
+        reads.append(1)
+        hold()
+        return tuple(str(UUID(int=n)) for n in (1, 2, 3))
+
+    monkeypatch.setattr(module, "failed_candidate_ids", listed)
+    first = asyncio.create_task(module.FinalReviewState.next_review.fn(state))
+    assert await asyncio.to_thread(started.wait, 5)
+    assert state.loading
+    assert await module.FinalReviewState.next_review.fn(state) is None
+    release.set()
+    await first
+    assert state.panel.piece_id == str(UUID(int=2)) and len(reads) == 1
+    assert not state.loading
+
+
+async def test_a_list_that_cannot_be_read_frees_the_panel(monkeypatch) -> None:
+    from . import final_review_state as module
+
+    def broken(_tenant: UUID) -> tuple[str, ...]:
+        raise RuntimeError("down")
+
+    monkeypatch.setattr(module.FinalReviewState, "_identity", _ids)
+    monkeypatch.setattr(module, "candidate_ids", broken)
+    state = module.FinalReviewState()
+    with pytest.raises(RuntimeError):
+        await module.FinalReviewState.next_review.fn(state)
+    assert not state.loading
 
 
 def test_the_spinner_and_the_next_button_sit_where_the_action_is() -> None:
