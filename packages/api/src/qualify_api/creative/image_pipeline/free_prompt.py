@@ -39,7 +39,8 @@ marca.
 
 Datos: todo precio, hora, dirección, peso o cualquier otro dato se escribe como {{clave}} usando \
 solo las claves recibidas, y solo en texto visible. Dos claves nunca van pegadas: sepáralas con \
-palabras o ponlas en bloques distintos. Nunca escribas una cifra tú, ni en el texto ni \
+palabras o ponlas en bloques distintos. La palabra o la «x» que separa dos cifras va del mismo \
+color que ellas y opaca. Nunca escribas una cifra tú, ni en el texto ni \
 en CSS. No inventes datos, promesas, ofertas ni cualidades que no te hayan dado, tampoco en \
 palabras («diez mil», «dos por uno»). De una pieza de referencia se toma el estilo, nunca \
 sus frases.

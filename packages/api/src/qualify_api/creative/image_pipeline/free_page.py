@@ -121,6 +121,9 @@ class Page:
     glued: str = ""
     #: the same two without the facts: only what the model wrote
     written: tuple[str, str] = ("", "")
+    #: the same two with each fact as its `{{key}}`, and what each key says
+    keyed: tuple[str, str] = ("", "")
+    facts: dict[str, str] = field(default_factory=dict)
     #: the keys it shows, in order
     keys: list[str] = field(default_factory=list)
     #: the keys of each block where the model wrote no word at all
@@ -291,12 +294,12 @@ class _Rewriter(HTMLParser):
                 self._unsafe(f"no existe el dato {match[0]}")
                 return ""
             self.page.keys.append(match[1])
+            self.page.facts[match[1]] = self.facts[match[1]]
             return self.facts[match[1]]
 
         shown = PLACEHOLDER.sub(fact, data)
         self.shown.append(" ".join(re.split(r"\s", shown)))
-        # a mark, so that «dos {{x}} por uno» does not read as «dos por uno»
-        self.wrote.append(" ".join(re.split(r"\s", PLACEHOLDER.sub(" … ", data))))
+        self.wrote.append(" ".join(re.split(r"\s", PLACEHOLDER.sub(r" {{\1}} ", data))))
         self.bare.append(PLACEHOLDER.sub(" ", data))
         self.joint.append(re.sub(r"[ \t\n\r]+", " ", PLACEHOLDER.sub(self._mark, data)))
         self.body.append(html.escape(shown, quote=False))
@@ -344,7 +347,9 @@ def build_page(document: str, facts: Mapping[str, str], assets: Collection[str])
     if _BIDI.search(body + page.css):
         page.unsafe.append("sin caracteres que cambien la dirección del texto")
     page.text, page.glued = _lines(rewriter.shown, " "), _lines(rewriter.shown, "")
-    page.written = _lines(rewriter.wrote, " "), _lines(rewriter.wrote, "")
+    page.keyed = _lines(rewriter.wrote, " "), _lines(rewriter.wrote, "")
+    # a mark, so that «dos {{x}} por uno» does not read as «dos por uno»
+    page.written = PLACEHOLDER.sub("…", page.keyed[0]), PLACEHOLDER.sub("…", page.keyed[1])
     joint = "".join(rewriter.joint)
     if _JOINED.search(joint):
         page.invented.append(

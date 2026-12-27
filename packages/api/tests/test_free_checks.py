@@ -104,6 +104,90 @@ def test_a_sign_does_not_part_a_fact_from_what_multiplies_it(sign: str) -> None:
         assert free_problems(_page(f"<p>{{{{precio}}}}{sign}lucas</p>"), DATA)
 
 
+MONEY = {**FACTS, "cifra_1": "50", "cifra_2": "5.000", "cifra_3": "$ 20", "cifra_4": "30"}
+TYPED = {
+    **DATA,
+    "lo_que_escribio_el_dueno": ["Vaso de 50 g, ahorra 5.000 pesos", "Bono de Bs 30, menos $ 20"],
+}
+
+
+def _relabelled(body: str, typed: tuple[str, ...] | None = None) -> list[str]:
+    data = TYPED if typed is None else {**DATA, "lo_que_escribio_el_dueno": list(typed)}
+    return [p for p in free_problems(build_page(body, MONEY, ()), data) if "moneda" in p]
+
+
+@pytest.mark.parametrize(
+    "money",
+    "peso pesos Pesos COP cop bolívar bolívares BOLIVARES Bs bs. VES dólar dólares USD US$ $ UYU "
+    "$U euro euros €".split(),
+)
+def test_a_figure_that_is_not_money_never_gets_a_currency(money: str) -> None:
+    for body in (
+        "<p>{{cifra_1}} %s</p>",
+        "<p>{{cifra_1}}%s</p>",
+        "<p>{{cifra_1}} (%s)</p>",
+        "<p>{{cifra_1}}<b>%s</b></p>",
+        "<p>{{cifra_1}}</p><p>%s</p>",
+    ):
+        assert _relabelled(body % money), body
+    if money != "peso":
+        for body in (
+            "<p>%s {{cifra_1}}</p>",
+            "<p>%s: {{cifra_1}}</p>",
+            "<p><b>%s</b>{{cifra_1}}</p>",
+            "<p>%s</p><p>{{cifra_1}}</p>",
+            "<p>{{producto}} %s {{cifra_1}}</p>",
+        ):
+            assert _relabelled(body % money), body
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>{{cifra_1}} pe<b>sos</b></p>",
+        "<p>{{precio}}</p><p>$ {{cifra_1}}</p>",
+        "<p>{{precio}} $ {{cifra_1}}</p>",
+        # typed as money, but not as this one
+        "<p>{{cifra_2}} dólares</p>",
+        "<p>{{cifra_3}} dólares</p>",
+        "<p>{{cifra_4}} pesos</p>",
+    ],
+)
+def test_a_currency_the_owner_did_not_give_that_figure(body: str) -> None:
+    assert _relabelled(body)
+
+
+def test_what_the_owner_wrote_beside_another_figure_is_not_of_this_one() -> None:
+    assert _relabelled("<p>{{cifra_1}} pesos</p>", ("Ahorra 5.000 pesos 50 g más",))
+    assert _relabelled("<p>$ {{cifra_1}}</p>", ("Lleva 50 $20.000",))
+    assert _relabelled("<p>{{cifra_1}} pesos</p>", ("Lleva 150 pesos", "50.000 pesos"))
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        "<p>Ahorra {{cifra_2}} pesos</p>",
+        "<p>Ahorra {{cifra_2}}</p><p>PESOS</p>",
+        "<p>{{cifra_4}} bolívares</p>",
+        "<p>$ {{cifra_3}}</p>",
+        "<p>{{cifra_1}} g</p>",
+        # the currency is of the price
+        "<p>{{precio}} pesos</p>",
+        "<p>{{precio}} pesos</p><p>{{cifra_1}} g</p>",
+        "<p>{{precio}} COP {{cifra_1}} g</p>",
+        "<p>{{cifra_1}} g</p><p>COP {{precio}}</p>",
+        "<p>{{cifra_1}}</p><p>COP {{precio}}</p>",
+        # not a currency
+        "<p>Peso: {{cifra_1}} g</p>",
+        "<p>Peso Pluma en vivo</p><p>{{cifra_1}} g</p>",
+        "<p>{{cifra_1}} bsas</p><p>Jobs {{cifra_1}}</p>",
+        "<p>{{cifra_1}} pesositos</p><p>Eurobuses {{cifra_1}}</p>",
+    ],
+)
+def test_a_currency_the_owner_gave_or_of_another_figure_passes(body: str) -> None:
+    assert _relabelled(body) == []
+
+
 @pytest.mark.parametrize(
     "words",
     [

@@ -19,7 +19,8 @@ changed.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+import unicodedata
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -36,7 +37,7 @@ from qualify_api.claude_tools import (
     strict_tool,
     tool_uses,
 )
-from qualify_api.creative.image_pipeline.free_page import Page
+from qualify_api.creative.image_pipeline.free_page import PLACEHOLDER, Page
 from qualify_api.creative.image_pipeline.free_prompt import image_block
 from qualify_api.creative.image_pipeline.style_check import (
     CHECK_MODEL,
@@ -77,6 +78,21 @@ _AFTER = re.compile(rf"{_MARK}[\s\-–—+*,(«\"“'‘]*([^\W\d_]+)")
 _NAMES = frozenset(("luca", "lucas"))
 #: the keys of a figure that says nothing by itself (`free_order`): the price and the typed ones
 _BARE = re.compile(r"precio|cifra_\d+")
+#: a figure the owner typed: what it is of, only its sentence says
+_TYPED = re.compile(r"cifra_\d+")
+#: a currency in a text without accents. Which one it is: the name of the group that matched
+_MONEY = (
+    r"(?:(?P<dolar>us\$|(?<!\w)(?:usd|dolar(?:es)?)(?!\w))"
+    r"|(?P<uyu>\$u(?!\w)|(?<!\w)uyu(?!\w))"
+    r"|(?P<euro>€|(?<!\w)euros?(?!\w))"
+    r"|(?P<bolivar>(?<!\w)(?:bs|ves|bolivar(?:es)?)(?!\w))"
+    r"|(?P<cop>(?<!\w)cop(?!\w))"
+    r"|(?P<peso>(?<!\w)pesos?(?!\w))"
+    r"|(?P<signo>\$))"
+)
+#: right after a figure, and right before one, whatever sign or line is between them
+_MONEY_AFTER = re.compile(rf"[^\w$€]*{_MONEY}", re.IGNORECASE)
+_MONEY_BEFORE = re.compile(rf"{_MONEY}[^\w$€]*$", re.IGNORECASE)
 #: a run of words is a phrase of the example from here on
 _COPIED = 3
 
@@ -138,7 +154,70 @@ def free_problems(page: Page, data: Mapping[str, Any]) -> list[str]:
                 if why := _unproven(text, names, own, data, alone=size == 1):
                     seen.append(text)
                     found.append(why)
-    return list(dict.fromkeys(found))
+    return list(dict.fromkeys([*found, *_relabelled(page, data)]))
+
+
+def _plain(text: str) -> str:
+    """Without accents, a line for each line."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text) if not unicodedata.combining(c))
+
+
+def _money_beside(left: str, right: str, *, typed: bool = False) -> Iterator[tuple[str, str]]:
+    """(currency, as it is written) of the ones on each side of a figure, except the one of the
+    figure that is next to it. `typed`: the owner's text, where a doubt gives it no currency."""
+    if after := _MONEY_AFTER.match(right):
+        # «50» over «COP 22.000»
+        next_ = re.match(r"[^\S\n]*[.:]?[^\S\n]*\d", right[after.end() :])
+        if not (next_ and (typed or "\n" in after[0])):
+            yield str(after.lastgroup), after[after.lastgroup or 0]
+    if before := _MONEY_BEFORE.search(left):
+        name, said = str(before.lastgroup), before[before.lastgroup or 0]
+        # «22.000 pesos 50 g». A «$» goes before its figure, unless a line ends after it
+        last = re.search(r"\d[^\S\n]*$", left[: before.start()])
+        theirs = last and ("$" not in said or "\n" in before[0])
+        # «Peso: 300 g» is what it weighs
+        if not theirs and said.lower() != "peso":
+            yield name, said
+
+
+def _typed_money(figure: str, data: Mapping[str, Any]) -> set[str]:
+    """The currencies the owner gave to that figure."""
+    digits = re.escape(re.sub(r"[$€\s]", "", figure))
+    alone = re.compile(rf"(?<!\d)(?<!\d[.,:/]){digits}(?![.,:/]?\d)")
+    return {
+        name
+        for line in _plain(_lines_said(list(data.values()))).split("\n")
+        for match in alone.finditer(line)
+        for name, _ in _money_beside(line[: match.start()], line[match.end() :], typed=True)
+    }
+
+
+def _lines_said(value: Any) -> str:
+    return "\n".join(map(_lines_said, value)) if isinstance(value, list | tuple) else str(value)
+
+
+def _relabelled(page: Page, data: Mapping[str, Any]) -> list[str]:
+    """The figures the model turns into money: the «50» of «50 g», written «50 pesos»."""
+
+    def shown(match: re.Match[str]) -> str:
+        return "0" if any(c.isdigit() for c in page.facts.get(match[1], "")) else "x"
+
+    found: list[str] = []
+    for reading in map(_plain, page.keyed):
+        for match in PLACEHOLDER.finditer(reading):
+            if not _TYPED.fullmatch(match[1]) or match[1] not in page.facts:
+                continue
+            beside = _money_beside(
+                PLACEHOLDER.sub(shown, reading[: match.start()]),
+                PLACEHOLDER.sub(shown, reading[match.end() :]),
+            )
+            found += [
+                f"«{said}» le pone moneda a {match[0]}, y el cliente no lo escribió así. "
+                f"Quita «{said}»"
+                for name, said in beside
+                if name not in _typed_money(page.facts[match[1]], data)
+            ]
+    return found
 
 
 def _multiplied(reading: str, own: set[str]) -> list[str]:
