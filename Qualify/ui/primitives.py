@@ -85,7 +85,7 @@ def stat_card(
             value_var,
             size="7",
             weight="bold",
-            color=T.tone_color(tone, 10),
+            color=T.figure_color(tone),
             class_name="q-nums",
             line_height="1.2",
         ),
@@ -341,7 +341,7 @@ def pill_editor(
     listed = rx.cond(
         items.length() > 0,
         pills,
-        rx.text(empty_hint, size="1", color=T.TEXT_FAINT) if empty_hint else rx.fragment(),
+        rx.text(empty_hint, size="1", color=T.TEXT_MUTED) if empty_hint else rx.fragment(),
     )
     return rx.vstack(
         listed if show_items else rx.fragment(),

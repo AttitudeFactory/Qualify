@@ -224,7 +224,7 @@ valor solo.
 | 5 | Hora, «Enviado», ✓ y ✓✓ sin leer, dentro de la burbuja del negocio | `--gray-12` (hoy `gray-10`) | Propuesta, falta el visto bueno del fundador |
 | 6 | Enlace dentro de cualquier burbuja | `--accent-12` = `rx.link(high_contrast=True)`, con subrayado | Propuesta, falta el visto bueno del fundador |
 | 7 | Error dentro de la burbuja del negocio | `--tomato-12` | Propuesta, falta el visto bueno del fundador |
-| 8 | Hora en la burbuja del cliente | `--gray-11` (hoy `gray-10`); **no hay token de rol** para el paso 11 (`Qualify/ui/tokens.py` tiene `TEXT_MUTED` = 10, `TEXT_FAINT` = 8, `TEXT_STRONG` = 12, y la regla P7 pide tokens por rol): BU-A5 necesita un token nuevo o una decisión del sistema de diseño | Propuesta, falta el visto bueno del fundador |
+| 8 | Hora en la burbuja del cliente | `--gray-11` (hoy `gray-10`); **no hay token de rol** para el paso 11 (`Qualify/ui/tokens.py` tiene `TEXT_MUTED` = 10, `TEXT_FAINT` = 8, `TEXT_STRONG` = 12, y la regla P7 pide tokens por rol): BU-A5 necesita un token nuevo o una decisión del sistema de diseño. Desde m-25386971 (2026-12-27) `TEXT_MUTED` es el paso 11. | Propuesta, falta el visto bueno del fundador |
 | 9 | Fondo debajo de los mensajes | `--gray-a2` solo, sin lavado del canal debajo del hilo. Hoy los dos lo tienen: WhatsApp verde (`green-a3` en una esquina + `green-a2` arriba del hilo) e Instagram rosa y morado (`pink-a3` y `purple-a3` en dos esquinas, `assets/qualify-inbox.css:351–356`) | Propuesta, falta el visto bueno del fundador |
 | — | ✓✓ «Leído» | `--accent-11` (ícono, pasa 3:1) | Sin cambio |
 
@@ -253,7 +253,7 @@ contraste no la mide.
 `TEXT_MUTED` (`gray-10`) no llega a 4,5:1 ni sobre la burbuja del cliente (3,50 en claro), y
 `docs/design-system.md` §3 dice a la vez «secundario = gray-10» y «texto solo en pasos 11-12»;
 conviene revisarlo en todo el sistema. Y «Entregado» y «Leído» usan el mismo ✓✓ y se distinguen
-solo por el color (WCAG 1.4.1): en el chat tiene `aria-label`, pero a la vista no.
+solo por el color (WCAG 1.4.1): en el chat tiene `aria-label`, pero a la vista no. Desde m-25386971 (2026-12-27) `TEXT_MUTED` es el paso 11.
 
 ### D3 · Promociones — **Decidido por el fundador (2026-11-12)**
 

@@ -284,8 +284,16 @@ def preview_key_of(asset: Any) -> str | None:
 def final_brief(brief: ContentBrief, finals: Mapping[str, ChildFinal]) -> ContentBrief:
     """The approved Clip's recipe with each stretch that played a child's 480p file
     (`finals`: that file → its final) playing the 1080p instead — the same cut, speed and
-    join; a final a hair shorter than the cut ends where the file ends. The scenes are
-    windows laid from their rows, which already read their finals. Pure."""
+    join; a final a hair shorter than the cut ends where the file ends
+    (`part_extend.new_stretch_end`). No cut goes back into the previous part an «extend»
+    file repeats: a cut saved there, or left under 0.1 s, plays the new stretch from its
+    start for the same length. The scenes are windows laid from their rows, which already
+    read their finals. Pure."""
+    from qualify_api.creative.part_extend import (  # noqa: PLC0415
+        extend_offset,
+        new_stretch_end,
+    )
+
     media = brief.media
     segments = []
     changed = False
@@ -294,10 +302,18 @@ def final_brief(brief: ContentBrief, finals: Mapping[str, ChildFinal]) -> Conten
         if final is None:
             segments.append(segment)
             continue
+        part = final.params.get("part")
+        meta = part if isinstance(part, Mapping) else None
+        offset, limit = extend_offset(meta), new_stretch_end(meta, final.seconds)
         end = segment.end_s
-        if final.seconds is not None and final.seconds < end:
-            end = round(final.seconds, 3)
-        start = min(segment.start_s, max(0.0, end - 0.1))
+        if limit is not None and limit < end:
+            end = round(limit, 3)
+        start = max(offset, min(segment.start_s, end - 0.1))
+        if offset > 0 and round(end - start, 3) < 0.1:
+            # a cut saved before the new stretch was told apart from the previous part
+            start = offset
+            end = offset + max(segment.end_s - segment.start_s, 0.1)
+            end = round(end if limit is None else min(end, limit), 3)
         segments.append(
             segment.model_copy(update={"key": final.final_key, "start_s": start, "end_s": end})
         )

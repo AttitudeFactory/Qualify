@@ -139,7 +139,7 @@ def _read(tenant_id: UUID, brand_id: UUID) -> tuple[str, str, str]:
 
 
 def _faint(text: str) -> rx.Component:
-    return rx.text(text, size="2", color=T.TEXT_FAINT)
+    return rx.text(text, size="2", color=T.TEXT_MUTED)
 
 
 def _body() -> rx.Component:

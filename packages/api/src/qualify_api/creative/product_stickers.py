@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Sequence
+from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
@@ -388,6 +389,7 @@ class ProductStickerService:
         weights: CreationWeights | None = None,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
         id_factory: Callable[[], UUID] = uuid4,
+        unit_of_work: Callable[[UUID], AbstractContextManager[Any]] = nullcontext,
     ) -> None:
         self._repo = repo
         self._products = products
@@ -396,6 +398,8 @@ class ProductStickerService:
         self._weights = weights
         self._clock = clock
         self._new_id = id_factory
+        #: The transaction the charge and its character share (production: the database's).
+        self._unit_of_work = unit_of_work
 
     # --- step 1: what can be drawn ------------------------------------------------------
 
@@ -452,34 +456,38 @@ class ProductStickerService:
             raise CostChanged()
         character_id = self._new_id()
         try:
-            charge_id = self._ledger.charge(
-                tenant_id=tenant_id,
-                brand_id=brand_id,
-                draft_id=character_id,
-                revision=CHARGE_REVISION,
-                price=price,
-            )
+            # one transaction: a character that cannot be stored leaves no charge behind,
+            # not even when the process dies in between
+            with self._unit_of_work(tenant_id):
+                charge_id = self._ledger.charge(
+                    tenant_id=tenant_id,
+                    brand_id=brand_id,
+                    draft_id=character_id,
+                    revision=CHARGE_REVISION,
+                    price=price,
+                )
+                stored = self._repo.insert_with_job(
+                    StickerCharacter(
+                        id=character_id,
+                        tenant_id=tenant_id,
+                        brand_id=brand_id,
+                        product_id=photo.product_id,
+                        product_name=photo.name,
+                        source_media_id=photo.media_id,
+                        quoted_usd=character_quote_usd(),
+                        creation_charge_id=charge_id,
+                        created_by=user_id,
+                        created_at=self._clock(),
+                    )
+                )
         except NotEnoughCreations as exc:
             balance = self._ledger.balance(tenant_id=tenant_id, brand_id=brand_id)
             raise NotEnoughCreationsLeft(
                 max(exc.missing, 1), getattr(balance, "renews_on", None)
             ) from exc
-        character = StickerCharacter(
-            id=character_id,
-            tenant_id=tenant_id,
-            brand_id=brand_id,
-            product_id=photo.product_id,
-            product_name=photo.name,
-            source_media_id=photo.media_id,
-            quoted_usd=character_quote_usd(),
-            creation_charge_id=charge_id,
-            created_by=user_id,
-            created_at=self._clock(),
-        )
-        try:
-            stored = self._repo.insert_with_job(character)
         except Exception as exc:
             logger.exception("product_stickers.start_failed character=%s", character_id)
+            # nothing to give back when the transaction above took the charge with it
             self._ledger.refund(
                 tenant_id=tenant_id,
                 draft_id=character_id,
@@ -1046,6 +1054,8 @@ class PostgresProductReads:
 
 
 def production_product_sticker_service() -> ProductStickerService:
+    from qualify_shared.db.session import tenant_unit_of_work  # noqa: PLC0415
+
     from qualify_api.creative.creations import PostgresCreationsLedger  # noqa: PLC0415
     from qualify_api.whatsapp.seasonal import production_seasonal_service  # noqa: PLC0415
 
@@ -1054,6 +1064,7 @@ def production_product_sticker_service() -> ProductStickerService:
         products=PostgresProductReads(),
         ledger=PostgresCreationsLedger(),
         library=production_seasonal_service(),
+        unit_of_work=tenant_unit_of_work,
     )
 
 

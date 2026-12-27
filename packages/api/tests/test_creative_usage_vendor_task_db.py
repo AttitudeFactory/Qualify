@@ -1,6 +1,6 @@
 """`db`: m-25112161 against Postgres — a usage event names the vendor task it paid for
 (`creative_usage_events.vendor_task_id`, 0179), and the same `(tenant, task)` is written
-once: a repeat adds neither a row nor spend to `budget_spent_usd`. Events without a task
+once: a repeat adds neither a row nor spend to the brand's month. Events without a task
 id are written every time, as before.
 
 Every task id is fresh per test (`uuid4`): the key is unique for the tenant, and the
@@ -109,16 +109,13 @@ def test_events_without_a_vendor_task_are_written_every_time() -> None:
     brand_id, draft_id, asset_id = _draft_with_video(repo, _budgeted_brand(), TENANT_G)
     spent = _budget(brand_id)
 
-    # whole cents on purpose: `budget_spent_usd` is NUMERIC(10,2) (0009) and Postgres
-    # rounds every addition to the cent, while `cost_usd` keeps 6 decimals — two calls of
-    # 0.035 leave 0.08 on the budget (0.04 + 0.04), as on main before 0179
     for _ in range(2):
-        _settle_failed(repo, brand_id, draft_id, asset_id, (_usage("0.04"),))
+        _settle_failed(repo, brand_id, draft_id, asset_id, (_usage("0.035"),))
 
     rows = _usage_rows(draft_id, TENANT_G)
     assert [r.vendor_task_id for r in rows] == [None, None]
-    assert [r.cost_usd for r in rows] == [Decimal("0.04"), Decimal("0.04")]
-    assert _budget(brand_id) - spent == Decimal("0.08")
+    assert [r.cost_usd for r in rows] == [Decimal("0.035"), Decimal("0.035")]
+    assert _budget(brand_id) - spent == Decimal("0.07")
 
 
 def test_the_same_task_id_in_another_tenant_is_its_own_event() -> None:

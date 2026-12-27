@@ -402,7 +402,8 @@ _DIRECT_CALLS = re.compile(
 )
 #: Where a direct call is allowed: (file, enclosing class or function, or None = whole
 #: file). `claude_tools` IS the interceptor; the reel analysis' `_Recording` is the
-#: client handed TO `create_turn` (its calls are still booked); `anthropic_copy` is the
+#: client handed TO `create_turn` (its calls are still booked), and so does `menu_proposals`,
+#: to take the day's place right before the paid call; `anthropic_copy` is the
 #: generator's copy adapter, not yet routed through it (ticket m-24976796). The textos_clip
 #: eval's `MeteredBaseline` is only a measuring proxy around the client handed to that
 #: (already allowed) copy adapter, which is the one that makes the call; the eval keeps its
@@ -411,6 +412,7 @@ _DIRECT_CALLS = re.compile(
 _DIRECT_ALLOWED: dict[str, str | None] = {
     "packages/api/src/qualify_api/claude_tools.py": None,
     "packages/api/src/qualify_api/referentes/reel_analysis_ai.py": "_Recording",
+    "packages/api/src/qualify_api/menu_proposals/__init__.py": "_Messages",
     "packages/creative/src/qualify_creative/adapters/anthropic_copy.py": None,
     "packages/api/evals/textos_clip/run_once.py": "MeteredBaseline",
 }

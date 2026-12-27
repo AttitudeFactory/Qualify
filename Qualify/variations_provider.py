@@ -19,6 +19,7 @@ from collections.abc import Callable, Mapping, Sequence
 from functools import cache
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from qualify_api.catalog.service import UnknownProduct
 from qualify_api.creative.angle_sets import SET_DRAFTING, AngleSetRecord, AngleSetService
@@ -32,6 +33,7 @@ from qualify_creative.angles import DEFAULT_ANGLE_COUNT, AnglePreset
 from qualify_creative.render.client import RemotionRenderClient
 from qualify_creative.render.registry import TemplateRegistry
 
+from .business_time import business_zone
 from .creative_provider import clip_final_video
 from .creative_vm import VideoDraftVM, video_draft_vm
 from .r2_media import is_r2_key, issue_view_path
@@ -228,11 +230,14 @@ def worth_listing(record: AngleSetRecord) -> bool:
 
 
 def list_variation_sets(tenant_id: UUID, brand_id: UUID) -> tuple[SetSummaryVM, ...]:
-    return tuple(
-        build_set_summary_vm(record)
+    records = [
+        record
         for record in _service().list_sets(tenant_id=tenant_id, brand_id=brand_id)
         if worth_listing(record)
-    )
+    ]
+    dated = any(record.created_at for record in records)
+    zone = business_zone(tenant_id) if dated else ZoneInfo("UTC")
+    return tuple(build_set_summary_vm(record, zone) for record in records)
 
 
 def variation_set_detail(tenant_id: UUID, set_id: str) -> SetVM:

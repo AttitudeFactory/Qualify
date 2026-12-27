@@ -144,6 +144,23 @@ def test_a_server_that_is_off_names_the_main_checkout(
     assert "connection refused" in message
 
 
+def test_an_empty_worktree_venv_is_skipped_for_every_tool(
+    module: ModuleType, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    scripts = Path(".venv", "Scripts" if module.WINDOWS else "bin")
+    suffix = ".exe" if module.WINDOWS else ""
+    worktree, main = tmp_path / "rama", tmp_path / "Qualify"
+    for root, tools in ((worktree, ["python"]), (main, ["python", "reflex"])):
+        (root / scripts).mkdir(parents=True)
+        for tool in tools:
+            (root / scripts / f"{tool}{suffix}").touch()
+    monkeypatch.setattr(module, "ROOT", worktree)
+    monkeypatch.setattr(module, "main_checkout", lambda: main)
+
+    for tool in ("python", "reflex"):
+        assert module.venv_tool(tool) == str(main / scripts / tool)
+
+
 # -- the recipes, through the script -------------------------------------------------------
 
 
@@ -161,6 +178,7 @@ class Checkouts:
         _executable(tmp_path / "bin" / "uv", FAKE_TOOL)
         self.main = self._checkout("Qualify")
         _executable(self.main / ".venv" / "bin" / "python", FAKE_TOOL)
+        _executable(self.main / ".venv" / "bin" / "reflex", FAKE_TOOL)  # what makes it usable
         self.worktree = self._checkout("rama")
 
     def _checkout(self, name: str) -> Path:

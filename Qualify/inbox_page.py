@@ -1342,7 +1342,7 @@ def _source_row(product: SourceProductVM) -> rx.Component:
         rx.text(product.name, size="1", weight="medium"),
         rx.cond(
             product.updated_label != "",
-            rx.text(product.updated_label, size="1", color=T.TEXT_FAINT),
+            rx.text(product.updated_label, size="1", color=T.TEXT_MUTED),
             rx.fragment(),
         ),
         spacing="1",
@@ -1380,7 +1380,7 @@ def _draft_sources(draft: DraftVM) -> rx.Component:
             ),
             rx.fragment(),
         ),
-        rx.text(SOURCES_PRICE_NOTE, size="1", color=T.TEXT_FAINT),
+        rx.text(SOURCES_PRICE_NOTE, size="1", color=T.TEXT_MUTED),
         spacing="1",
         width="100%",
         align_items="start",
@@ -1484,6 +1484,10 @@ def _draft_intents(draft: DraftVM) -> rx.Component:
     )
 
 
+#: Lets the approve button grow and wrap its label on a phone (qualify-inbox.css).
+_APPROVE_CLASS = "q-approve-reply"
+
+
 def _approve_label(draft: DraftVM) -> rx.Var:
     """N13: the button says who gets the answer — «Aprobar y responder a @ana» — and
     falls back to «Aprobar y responder» when the channel did not give the author."""
@@ -1520,6 +1524,7 @@ def _draft_view_mode(draft: DraftVM, *, private_button: bool = False) -> rx.Comp
             size="3",
             variant="soft",
             width="100%",
+            class_name=_APPROVE_CLASS,
             **T.tone_scheme("ok"),
         ),
         # ATENDER-4b: on a complaint the recommended way on is private — right under
@@ -1588,6 +1593,7 @@ def _draft_edit_mode(draft: DraftVM) -> rx.Component:
                 disabled=is_busy | _send_locked_editing(draft),
                 size="3",
                 variant="soft",
+                class_name=_APPROVE_CLASS,
                 **T.tone_scheme("ok"),
             ),
             rx.button(
@@ -1596,9 +1602,11 @@ def _draft_edit_mode(draft: DraftVM) -> rx.Component:
                 disabled=is_busy,
                 size="3",
                 variant="ghost",
+                class_name="q-cancel-edit",
             ),
             spacing="2",
             wrap="wrap",
+            width="100%",
         ),
         spacing="2",
         width="100%",

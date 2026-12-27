@@ -71,7 +71,7 @@ def _tile(t: rx.Var[ChosenVM]) -> rx.Component:
             height="1.75rem",
             padding_x="0.35rem",
             border_radius="999px",
-            background=T.tone_color("accent", 9),
+            background="var(--q-fill)",
             color="var(--accent-contrast)",
             class_name="q-nums",
             aria_hidden="true",

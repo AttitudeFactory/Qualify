@@ -30,6 +30,7 @@ from datetime import UTC, datetime
 from decimal import Decimal
 from typing import Any
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
 from qualify_api.claude_tools import Attribution
@@ -68,7 +69,11 @@ from qualify_api.creative.draft_mode import (
 from qualify_api.creative.final_video import PreviewUse
 from qualify_api.creative.image_pipeline.compose_run import COMPOSERS
 from qualify_api.creative.image_pipeline.text_edit import images_seen
-from qualify_api.creative.media import LocalMediaStore, R2ReadingMediaStore
+from qualify_api.creative.media import (
+    LocalMediaStore,
+    R2ReadingMediaStore,
+    owner_failure_detail,
+)
 from qualify_api.creative.part_extend import extend_available
 from qualify_api.creative.part_request import parts_preview_use
 from qualify_api.creative.parts import (
@@ -125,6 +130,7 @@ from sqlalchemy import cast, func, select
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import aliased
 
+from .business_time import business_zone, in_zone
 from .connections_provider import acting_user_id
 from .creative_vm import (
     VIDEO_DRAFT,
@@ -215,10 +221,12 @@ __all__ = [
 _MONTHS = ("ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic")
 
 
-def _format_dt(value: datetime | None) -> str:
-    """Pre-format server-side — the frontend never receives a raw datetime var."""
+def _format_dt(value: datetime | None, zone: ZoneInfo) -> str:
+    """Pre-format server-side — the frontend never receives a raw datetime var. On the
+    business's clock (`business_time`)."""
     if value is None:
         return ""
+    value = in_zone(value, zone)
     month = _MONTHS[value.month - 1]  # `strftime` would say it in English
     return f"{value:%d} {month} {value:%Y, %H:%M}"
 
@@ -1311,12 +1319,13 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
                 )
             ).all()
             topics = {row[0]: row[1] for row in rows}
+    zone = business_zone(tenant_id) if records else ZoneInfo("UTC")
     return tuple(
         build_draft_summary_vm(
             draft_id=str(record.id),
             topic=owner_topic(topics.get(record.brief_id) or ""),
             status=record.status,
-            created_label=_format_dt(record.created_at),
+            created_label=_format_dt(record.created_at, zone),
             failure_reason=record.failure_reason,
         )
         for record in records
@@ -1423,6 +1432,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
             ),
         )
     )
+    zone = business_zone(tenant_id) if detail.created_at else ZoneInfo("UTC")
     vm = build_draft_vm(
         draft_id=str(detail.id),
         status=detail.status,
@@ -1435,11 +1445,11 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         data_template=getattr(detail, "pipeline_version", None) == DATA_TEMPLATE_VERSION,
         data_template_name=data_template_of(detail.media),
         requires_ai_disclosure=detail.requires_ai_disclosure,
-        created_label=_format_dt(detail.created_at),
+        created_label=_format_dt(detail.created_at, zone),
         kind=detail.kind,
         reuse_type=getattr(detail, "reuse_type", None),
         media=media,
-        failure_detail=detail.failure_detail,
+        failure_detail=owner_failure_detail(detail.failure_detail),
         warnings=tuple(warning.detail for warning in detail.warnings),
         notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
@@ -1471,7 +1481,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
             PieceVersionVM(
                 version_id=str(version.id),
                 label=f"Versi\u00f3n {version.revision}",
-                created_label=_format_dt(version.created_at),
+                created_label=_format_dt(version.created_at, zone),
                 available=version.status == "active",
                 current=str(version.id) == active_id,
             )
@@ -1505,7 +1515,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
             tenant_id,
             video_draft_vm(
                 # approved with a video still at its draft: its final was never ordered
-                *draft_summary(video_params, approved=approved),
+                *_video_draft_facts(video_params, approved=approved),
                 still_rendering=draft_rendering(video_params),
                 approved=approved,
             ),
@@ -2043,6 +2053,15 @@ FINAL_POLL_WINDOW_SECONDS = FINAL_STALE_SECONDS + 2 * 60
 CLIP_FINAL_POLL_WINDOW_SECONDS = FINAL_POLL_WINDOW_SECONDS * (AI_CHILDREN_MAX + 1)
 
 
+def _video_draft_facts(
+    params: list[Mapping[str, object] | None], *, approved: bool
+) -> tuple[str, str | None, str]:
+    """`draft_mode.draft_summary` as the screen may show it: a stored error can carry a text
+    of an earlier release (the ones the screen matches on pass unchanged)."""
+    state, cost, error = draft_summary(params, approved=approved)
+    return state, cost, owner_failure_detail(error, keep_budget=True)
+
+
 def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
     """The piece's draft videos as the screen shows them — what the final poll reads
     every few seconds: the draft row and its draft videos only, never the whole piece
@@ -2058,7 +2077,7 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
         or _with_expiry(
             tenant_id,
             video_draft_vm(
-                *draft_summary(list(params), approved=approved),
+                *_video_draft_facts(list(params), approved=approved),
                 still_rendering=draft_rendering(list(params)),
                 approved=approved,
             ),
@@ -2081,7 +2100,7 @@ def closed_final_video(
     if not approved:
         return None
     video = video_draft_vm(
-        *draft_summary(list(params), approved=True),
+        *_video_draft_facts(list(params), approved=True),
         still_rendering=draft_rendering(list(params)),
         approved=True,
     )
@@ -2104,7 +2123,7 @@ def dead_final_video(
     if not approved:
         return None
     video = video_draft_vm(
-        *draft_summary(list(params), approved=True),
+        *_video_draft_facts(list(params), approved=True),
         still_rendering=draft_rendering(list(params)),
         approved=True,
     )
@@ -2506,16 +2525,7 @@ def _business_time(tenant_id: UUID, when: datetime | None) -> datetime | None:
     """`when` in the business's own zone (the planner's), UTC when it cannot be read."""
     if when is None:
         return None
-    from zoneinfo import ZoneInfo  # noqa: PLC0415
-
-    from qualify_api.planner.composition import tenant_timezone  # noqa: PLC0415
-
-    try:
-        zone = ZoneInfo(tenant_timezone(tenant_id))
-    except Exception:  # noqa: BLE001 — UTC still says the day
-        zone = ZoneInfo("UTC")
-    moment = when if when.tzinfo is not None else when.replace(tzinfo=UTC)
-    return moment.astimezone(zone)
+    return in_zone(when, business_zone(tenant_id))
 
 
 def clip_waits(
@@ -3166,9 +3176,16 @@ class ClipMadeParts:
 
 def _trimmed(segments: Sequence[Any], video: Any) -> bool:
     """Whether the Clip plays another stretch of this part's file than it would untrimmed:
-    shorter, or longer than the planned seconds."""
-    from qualify_api.creative.clip_ai_parts import part_stretch  # noqa: PLC0415
+    shorter, or longer than the planned seconds. Not a cut of the owner's: a stretch past
+    the end of a shorter file, or one a short file forced (m-25400156, `cut_wish`)."""
+    from qualify_api.creative.clip_ai_parts import (  # noqa: PLC0415
+        _file_seconds,
+        part_stretch,
+        remembered_cuts,
+    )
 
+    if remembered_cuts(video.params, segments) is not None:
+        return False
     if len(segments) > 1:
         return True
     meta = video.params.get("part")
@@ -3181,7 +3198,8 @@ def _trimmed(segments: Sequence[Any], video: Any) -> bool:
         dataclasses.replace(video, params={**video.params, "part": plain}),
         float(seconds) if isinstance(seconds, int | float) else None,
     )
-    length = (whole.end_s - whole.start_s) - (played.end_s - played.start_s)
+    end_s = min(played.end_s, _file_seconds(video))
+    length = (whole.end_s - whole.start_s) - (end_s - played.start_s)
     return abs(played.start_s - whole.start_s) > 0.05 or abs(length) > 0.05
 
 
@@ -3214,7 +3232,7 @@ def clip_made_parts_read(tenant_id: UUID, clip_id: UUID) -> ClipMadeParts | None
     for part in offered:
         found = places.get(part.part_id) or []
         row = rows.get(part.part_id)
-        detail = (row.failure_detail or "") if row is not None else ""
+        detail = owner_failure_detail(row.failure_detail) if row is not None else ""
         note = detail if detail.startswith(KEPT_PREVIOUS_PREFIX) else (part.owner_text or "")
         parts.append(
             ClipMadePart(
@@ -3435,7 +3453,7 @@ def clip_part_new_failure(tenant_id: UUID, clip_id: UUID) -> str:
         return ""  # a first video: nothing was made again
     since = before[-1].created_at
     for row in _plain_parts().parts_of(tenant_id=tenant_id, clip_id=clip_id):
-        detail = row.failure_detail or ""
+        detail = owner_failure_detail(row.failure_detail)
         if row.removed or not detail.startswith(KEPT_PREVIOUS_PREFIX):
             continue
         versions = repo.versions_for(tenant_id=tenant_id, draft_id=row.id)
