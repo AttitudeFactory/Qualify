@@ -263,7 +263,8 @@ camino del webhook, ya idempotente. Eso lo deja sin estado y reintentable.
 FastAPI lee el cuerpo entero antes de autenticar; la ruta del endpoint además corta en 1 MiB.
 
 **Construido en E-3 (m-25362560):** `whatsapp/flow_endpoint.py`, cuyo docstring es el contrato de
-pantallas contra el que E-4 compila el Flow en vivo: `PRODUCTO` (lista) → `CANTIDAD` (hasta el
+pantallas contra el que E-4 compila el Flow en vivo (en 0.1.0, desde 0.2.0 sin `CANTIDAD`, ver
+E-4): `PRODUCTO` (lista) → `CANTIDAD` (hasta el
 stock) → las pantallas del formulario del dueño. Con más de 200 productos (tope de Meta por lista)
 se muestran los primeros 200 en el orden de la Galería y se avisa. Si la base no responde al leer la
 clave no hay cómo cifrar un mensaje: se responde 421 y Meta reintenta. **Sin verificar en vivo**
@@ -273,12 +274,32 @@ health check de Meta.
 **Construido en E-4 (m-25379653):**
 
 - **Compilador.** `flow_builder.compile_live_spec` arma el Flow en vivo con ese contrato (JSON 7.3,
-  `data_api_version` 4.0, `routing_model`). La última pantalla muestra el resumen (producto con
-  precio y cantidad) justo antes de «Enviar pedido»: ocupa 3 de los 50 componentes de Meta, y si no
+  `data_api_version` 4.0, `routing_model`). La última pantalla muestra el pedido (cada producto con
+  cantidad y el total) justo antes de «Enviar pedido»: ocupa 2 de los 50 componentes de Meta, y si no
   cabe el comando se niega antes de llamar a Meta. Si el formulario solo pide producto y cantidad, se
   añade la pantalla «Confirma tu pedido». Una pantalla del dueño que perdió el producto o la cantidad
   se titula «Datos de tu pedido». Una prueba maneja el JSON compilado con las
   respuestas reales del endpoint, desde que se abre hasta que el pedido se lee.
+- **Varios productos, dirección y total (`wa-flow-live-0.2.0`, tras la primera prueba en un
+  teléfono).** Solo el formulario en vivo; el fijo sigue como antes (un producto, dirección
+  opcional que puede ir vacía y sin total).
+  - La primera pantalla («Elige tus productos») admite hasta 5 productos, cada uno con su cantidad
+    (1 a 199 por fila, 200 en total por producto); las filas 2 a 5 son opcionales y se pueden quitar. Ya no hay pantalla «Cantidad». El endpoint suma las
+    filas repetidas, revisa existencias y devuelve el pedido con su total; la última pantalla reenvía
+    las líneas y se vuelven a revisar. Sin precio en algún producto se dice «Total de los productos
+    con precio», y la tarjeta de pago no muestra esa suma como total.
+  - La respuesta de un producto es la de siempre; con dos o más van numeradas (`producto_1`…) y el
+    pedido guarda una línea por producto (`wa-flow-order-0.3.0`). Una línea ilegible deja toda la
+    respuesta para una persona.
+  - Si el dueño dejó la dirección opcional y está en la misma pantalla que la entrega, el JSON la
+    exige al elegir «Envío a domicilio». En pantallas distintas no: Meta no documenta referencias
+    globales dentro de expresiones. En los dos casos el endpoint no deja enviar un envío sin
+    dirección y dice en qué pantalla escribirla.
+  - Con el formulario en vivo, los textos del menú que decían «un producto» se cambian al enviar
+    (solo nuestra frase, también dentro de un mensaje más largo; lo que escribió el dueño no se toca).
+  - Los borradores hechos con 0.1.0 siguen funcionando como entonces (sin la revisión de dirección).
+  - **Sin verificar en vivo:** qué manda una lista opcional sin tocar, que las elecciones se
+    conserven al mostrar un error, los saltos de línea en el resumen y la condición de obligatoria.
 - **Cómo se activa.** Solo el operador, por número:
   `just wa-flow-create --tenant <uuid> [--phone <id>] --live [--publish] [--dry-run]`. Apagado por
   defecto; nada más lo enciende (la prueba en `DRAFT` desde el editor, §2.4, no lo activa ni pide
