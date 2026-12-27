@@ -204,12 +204,13 @@ def test_every_mapping_uses_design_system_tones_only() -> None:
 
 def test_unknown_enum_values_surface_as_themselves() -> None:
     assert quality_display("PURPLE") == ("PURPLE", "neutral")
-    assert tier_display("TIER_2K") == "TIER_2K"
+    assert tier_display("TIER_5K") == "TIER_5K"
     assert platform_status_display("NEW_STATE") == ("NEW_STATE", "neutral")
 
 
 def test_tier_labels() -> None:
     assert tier_display("TIER_1K") == "1.000 conversaciones al día"
+    assert tier_display("TIER_2K") == "2.000 conversaciones al día"
     assert tier_display("TIER_UNLIMITED") == "Sin límite"
     assert tier_display(None) == "Sin dato"
 

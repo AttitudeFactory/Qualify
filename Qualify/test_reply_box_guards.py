@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import re
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -346,3 +348,22 @@ async def test_no_login_is_left_acting_after_a_handler(recorder: Recorder) -> No
     await _drain(WhatsAppChatsState.send_message.fn(_wa()))
     await _drain(ConversationsState.send_reply.fn(_ig()))
     assert current_acting_login() is None
+
+
+# --- Pinch zoom (the 16px size on touch screens is guarded in test_touch_field_font.py). ---
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_pinch_zoom_is_never_disabled() -> None:
+    sources = [ROOT / "rxconfig.py", *(ROOT / "Qualify").rglob("*.py")]
+    offenders = [
+        str(path.relative_to(ROOT))
+        for path in sources
+        if path != Path(__file__).resolve()
+        and re.search(
+            r"user-scalable\s*=\s*(no|0)|maximum-scale\s*=\s*1(\.0+)?(?![\d.])",
+            path.read_text(encoding="utf-8"),
+        )
+    ]
+    assert not offenders

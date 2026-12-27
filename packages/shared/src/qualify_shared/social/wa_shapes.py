@@ -56,23 +56,40 @@ m-25362557 added `WAFlowEvent` (`FIELD_FLOWS`), the `value` of a `flows` change:
 status change and its health alerts. Doc-derived and provisional too (fixtures
 `whatsapp_flows_*_doc.json`, from the Flows webhooks reference).
 
+**No phone (m-25418365).** Meta may omit a customer's number: `contacts[].wa_id` and
+`messages[].from` are then absent and `user_id` / `from_user_id` carry a business-scoped
+user id (BSUID, `CC.` + up to 128 alphanumerics; `CC.ENT.…` for the parent form), which
+`from_` / `wa_id` fall back to (`is_business_user_id` tells them apart). The same customer
+arrives sometimes with a number and sometimes without. A `system` message may carry
+neither: `from_` is then "". Statuses to a BSUID carry `recipient_user_id` and no
+`recipient_id`. Doc-derived, not observed live.
+
 NOT A TABLE SCHEMA. Nothing here names a column; migration `0046` (WA-04) decides
 what persists.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Any, Final, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
 
 # Bumped when a field's name, type or nullability changes in a way that makes a
 # consumer's assumptions wrong. Consumers record it alongside what they parsed
 # (`messages.shape_version` already does this for the Instagram contract).
 # 0.2.0: inbound media objects (`WAMedia` on image/audio/video/document/sticker) —
 # additive, but the handler now persists what they carry, so rows record the version.
-SHAPE_VERSION: Final = "wa-webhook-shapes-0.2.0"
+# 0.3.0 (m-25418365): `from_`/`wa_id` may be a BSUID or "", `recipient_id` may be absent.
+SHAPE_VERSION: Final = "wa-webhook-shapes-0.3.0"
 
 OBJECT_WHATSAPP_BUSINESS_ACCOUNT: Final = "whatsapp_business_account"
 FIELD_MESSAGES: Final = "messages"
@@ -95,6 +112,21 @@ FIELD_POLICIES: Final[dict[str, dict[str, Any]]] = {
 }
 
 
+_BUSINESS_USER_ID: Final = re.compile(r"[A-Z]{2}\.(?:ENT\.)?[A-Za-z0-9]{1,128}")
+
+
+def is_business_user_id(value: object) -> bool:
+    """Whether `value` is a BSUID (see the module docstring), never a phone number."""
+    return isinstance(value, str) and _BUSINESS_USER_ID.fullmatch(value) is not None
+
+
+def _fall_back(data: Any, key: str, fallback: str) -> Any:
+    """`data` with `key` taken from `fallback` when Meta left it out (a new dict)."""
+    if isinstance(data, dict) and not data.get(key) and data.get(fallback):
+        return {**data, key: data[fallback]}
+    return data
+
+
 class _Shape(BaseModel):
     # Unknown keys are ignored, never rejected: Meta adds fields without a version
     # bump, and a stricter model would turn every such addition into 7 days of
@@ -109,11 +141,18 @@ class WAMetadata(_Shape):
 
 class WAContactProfile(_Shape):
     name: str | None = None
+    username: str | None = None
 
 
 class WAContact(_Shape):
-    wa_id: str
+    wa_id: str = ""  # the BSUID when Meta omits the number
+    user_id: str | None = None
     profile: WAContactProfile | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_phone(cls, data: Any) -> Any:
+        return _fall_back(data, "wa_id", "user_id")
 
 
 class WAText(_Shape):
@@ -231,14 +270,16 @@ MEDIA_MESSAGE_TYPES: Final = ("image", "audio", "video", "document", "sticker")
 
 
 class WAMessage(_Shape):
-    """One inbound message. Provisional (see module docstring) — only `id`, `from`,
-    `timestamp`, `type` are asserted required; everything type-specific is optional
+    """One inbound message. Provisional (see module docstring) — only `id`,
+    `timestamp`, `type` are asserted required (`from` falls back to `from_user_id`, then
+    ""); everything type-specific is optional
     so an unmodelled type (`location`…) still parses and reaches the sink
     with its `type` intact. The five media types are modelled (`WAMedia`), and the
     catalog cart (`order`, `WAOrder`, m-25018684)."""
 
     id: str
-    from_: str = Field(alias="from")
+    from_: str = Field(default="", alias="from")  # the BSUID when Meta omits the number
+    from_user_id: str | None = None
     timestamp: str
     type: str
     text: WAText | None = None
@@ -249,6 +290,13 @@ class WAMessage(_Shape):
     document: WAMedia | None = None
     sticker: WAMedia | None = None
     order: WAOrder | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def _without_phone(cls, data: Any) -> Any:
+        if isinstance(data, dict) and data.get("from_"):
+            return data
+        return _fall_back(data, "from", "from_user_id")
 
     @field_validator("order", mode="before")
     @classmethod
@@ -292,7 +340,8 @@ class WAStatus(_Shape):
     id: str
     status: str
     timestamp: str
-    recipient_id: str
+    recipient_id: str | None = None  # absent for a BSUID recipient
+    recipient_user_id: str | None = None
     conversation: WAConversation | None = None
     pricing: WAPricing | None = None
     errors: list[WAError] = Field(default_factory=list)

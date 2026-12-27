@@ -1,19 +1,24 @@
-"""«Por aprobar»: what a Clip waiting for its avatars shows on its card (m-25112921,
-`clip_wait_state`). The words are the server's (`clip_wait`'s `owner_text`, each failed
-avatar's), the state a `tone_badge` by tone, the buttons the server offers.
+"""What a Clip waiting for its avatars shows — on its «Por aprobar» card, on «Crear
+publicación»'s result and on its own page (m-25112921, `clip_wait_state`). The words are
+the server's (`clip_wait`'s `owner_text`, each failed avatar's), the state a `tone_badge` by
+tone, the buttons the server offers.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 import reflex as rx
 
 from . import clip_avatar_vm as vm
 from .clip_wait_state import (
+    AVATAR_WAITING,
+    REMOVE_ID_PREFIX,
     REMOVE_NOTE_ID_PREFIX,
     RETRY_ID_PREFIX,
     RETRY_NOTE_ID_PREFIX,
+    STATE_ID_PREFIX,
     ClipWaitState,
 )
 from .gallery_state import GalleryState
@@ -105,6 +110,7 @@ def _avatar_row(row: Any) -> rx.Component:
                         rx.button(
                             rx.icon("trash-2", size=15),
                             rx.cond(busy, vm.BUSY, vm.REMOVE),
+                            id=REMOVE_ID_PREFIX + row["block_id"],
                             size="2",
                             min_height="44px",
                             variant="soft",
@@ -134,10 +140,12 @@ def _avatar_row(row: Any) -> rx.Component:
             # the last refusal stays here (besides the toast) until the owner acts again
             rx.cond(
                 S.refusals.contains(row["block_id"]),  # type: ignore[attr-defined]
-                rx.text(S.refusals[row["block_id"]], size="2", role="alert"),
+                # no `role`: the live region already says it once
+                rx.text(S.refusals[row["block_id"]], size="2"),
             ),
             spacing="1",
             width="100%",
+            min_width="0",
             align_items="start",
         ),
     )
@@ -150,7 +158,7 @@ def clip_wait_box(post_id: Any) -> rx.Component:
     return rx.cond(
         S.cards.contains(post_id),  # type: ignore[attr-defined]
         rx.vstack(
-            _state_badge(card),
+            rx.box(_state_badge(card), id=STATE_ID_PREFIX + post_id, tab_index=-1),
             rx.text(card["text"], size="2"),
             rx.cond(
                 card["until"] != "",
@@ -162,10 +170,61 @@ def clip_wait_box(post_id: Any) -> rx.Component:
             ),
             spacing="2",
             width="100%",
+            min_width="0",
             align_items="start",
             class_name="q-clip-wait",
         ),
     )
+
+
+def avatar_needs_owner(clip_id: Any) -> Any:
+    """An avatar failed: the Clip waits for its owner."""
+    return S.cards.contains(clip_id) & (S.cards[clip_id]["state"] == "block_failed")  # type: ignore[attr-defined]
+
+
+def avatar_waiting(clip_id: Any) -> Any:
+    """The Clip waits for its avatars (being made, or one failed): it is not «en fila»."""
+    state = S.cards[clip_id]["state"]
+    making, failed = AVATAR_WAITING
+    return S.cards.contains(clip_id) & ((state == making) | (state == failed))  # type: ignore[attr-defined]
+
+
+def clip_wait_or(
+    clip_id: Any,
+    mixed: Any,
+    otherwise: rx.Component,
+    frame: Callable[[rx.Component], rx.Component],
+) -> rx.Component:
+    """On the screen of one Clip: its avatars' box (in `frame`) instead of the general
+    wait (`otherwise`), never both. `mixed` (AI parts too): only while an avatar is what
+    it waits for — «armando» would be false while its parts are still to be made."""
+    return rx.cond(
+        S.cards.contains(clip_id) & (~mixed | avatar_waiting(clip_id)),  # type: ignore[attr-defined]
+        frame(clip_wait_box(clip_id)),
+        otherwise,
+    )
+
+
+def clip_wait_one_watcher(clip_id: Any, waiting: Any) -> rx.Component:
+    """The watch of the ONE Clip a screen shows, mounted only while it is being made and
+    has avatars (`waiting`); it stops when it leaves or shows another."""
+    return rx.cond(
+        S.avatar_on & waiting,
+        rx.fragment(
+            rx.box(
+                display="none",
+                key=clip_id,
+                on_mount=S.watch_clip(clip_id),
+                on_unmount=S.leave,
+            ),
+            _announcer(),
+        ),
+    )
+
+
+def _announcer() -> rx.Component:
+    """The watch's one polite live region: the last change."""
+    return rx.el.span(S.announcement, style=_SR_ONLY, aria_live="polite", role="status")
 
 
 def clip_wait_watcher() -> rx.Component:
@@ -176,8 +235,15 @@ def clip_wait_watcher() -> rx.Component:
             S.avatar_on & ~GalleryState.loading,  # both switches off: not mounted at all
             rx.box(display="none", on_mount=S.watch, on_unmount=S.leave),
         ),
-        rx.el.span(S.announcement, style=_SR_ONLY, aria_live="polite", role="status"),
+        _announcer(),
     )
 
 
-__all__ = ["clip_wait_box", "clip_wait_watcher"]
+__all__ = [
+    "avatar_needs_owner",
+    "avatar_waiting",
+    "clip_wait_box",
+    "clip_wait_one_watcher",
+    "clip_wait_or",
+    "clip_wait_watcher",
+]

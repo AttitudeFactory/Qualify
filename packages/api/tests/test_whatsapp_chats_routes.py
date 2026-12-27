@@ -182,6 +182,14 @@ def test_list_threads_carries_preview_unread_window_and_assignment(h: Harness) -
     }
 
 
+def test_a_chat_without_a_number_lists_a_null_wa_id(h: Harness) -> None:
+    """m-25418365."""
+    thread = h.repo.threads[h.thread()]
+    thread.wa_id = "CO.13491208655302741918"
+    listed = h.http.get("/api/whatsapp/threads", headers=AUTH_A).json()["threads"]
+    assert [t["wa_id"] for t in listed] == [None]
+
+
 def test_closed_window_lists_as_closed_without_an_instant(h: Harness) -> None:
     h.thread(inbound_ago=timedelta(hours=30))
     [thread] = h.http.get("/api/whatsapp/threads", headers=AUTH_A).json()["threads"]
@@ -384,6 +392,22 @@ def test_send_outside_the_window_is_409_and_writes_nothing(h: Harness) -> None:
         "code": "window_closed",
         "closes_at": closed_at.isoformat(),
     }
+    assert h.outbox.rows == {}
+    assert thread_id not in h.repo.states
+
+
+def test_send_from_a_disconnected_number_is_409_and_writes_nothing(h: Harness) -> None:
+    thread_id = h.thread(inbound_ago=timedelta(hours=1))
+    h.repo.inactive_connections.add(h.repo.threads[thread_id].connection_id)
+
+    response = h.http.post(
+        f"/api/whatsapp/threads/{thread_id}/messages",
+        json={"type": "text", "text": "Hola"},
+        headers=AUTH_A,
+    )
+
+    assert response.status_code == 409
+    assert response.json()["detail"] == {"code": "account_disconnected"}
     assert h.outbox.rows == {}
     assert thread_id not in h.repo.states
 

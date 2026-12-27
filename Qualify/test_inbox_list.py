@@ -1085,6 +1085,7 @@ async def test_back_cancels_an_instagram_chat_still_being_fetched(
     def back(conv: Any, b: str) -> None:
         query = "tab=mensajes&filtro=todos" if on_screen else "tab=mensajes&filtro=cerrados"
         _inbox_at(conv, query)
+        conv.follow_address(conv.router.url.query_parameters)  # the entry at that address
         ConversationsState.enter_page.fn(conv)  # type: ignore[attr-defined]
         assert conv.opening_thread_id == ""
         ConversationsState.restore_address.fn(conv)  # type: ignore[attr-defined]
@@ -1386,3 +1387,9 @@ def test_the_chips_paint_with_the_first_loaded_counts() -> None:
 
     rendered = str(inbox_list_pane())
     assert rendered.index("counts_loaded") < rendered.index("q-inbox-chips")
+
+
+def test_a_whatsapp_customer_without_a_number_never_shows_the_user_id() -> None:
+    """m-25418365."""
+    row = build(inbox_row(counterpart_name=None, counterpart_phone="CO.13491208655302741918"))
+    assert (row.title, row.initials) == ("Cliente de WhatsApp", "")

@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import delete, func, or_, select, update
+from sqlalchemy.orm import Session
 
 from qualify_api.planner.fsm import EventStatus, EventTrigger, apply_transition
 from qualify_api.planner.models import CalendarEvent, CalendarEventTag, PlannerTag
@@ -563,6 +564,18 @@ def _require_one_tenant(news: Sequence[NewEvent]) -> UUID:
     return news[0].tenant_id
 
 
+def _refuse_discarded(session: Session, post_id: UUID) -> None:
+    """m-25406906: a POST discarded after it was checked takes no date. Read after
+    `promote_scheduled_final` locked its row, so a discard under way has committed."""
+    from qualify_api.creative.fsm import REJECTED  # noqa: PLC0415
+    from qualify_api.creative.models import ContentDraft  # noqa: PLC0415
+    from qualify_api.planner.service import PostNotSchedulable  # noqa: PLC0415
+
+    status = session.scalar(select(ContentDraft.status).where(ContentDraft.id == post_id))
+    if status == REJECTED:
+        raise PostNotSchedulable(f"post {post_id} is rejected")
+
+
 class PostgresPlannerRepository:
     """Every call opens its own `tenant_session` — RLS decides visibility."""
 
@@ -600,6 +613,7 @@ class PostgresPlannerRepository:
 
             for post_id in {row.post_id for row in rows}:
                 promote_scheduled_final(session, tenant_id=tenant_id, draft_id=post_id)
+                _refuse_discarded(session, post_id)
             for row in rows:
                 session.refresh(row)
             return [_snapshot(row) for row in rows]

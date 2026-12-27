@@ -21,6 +21,7 @@ Rules this adapter keeps so it can never become a second POST definition:
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Protocol
 from uuid import UUID
@@ -29,6 +30,7 @@ from pydantic import ValidationError
 from qualify_creative.schemas import CopyPayload
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.orm import Session
 
 from qualify_api.creative import fsm as draft_fsm
@@ -96,13 +98,13 @@ def _caption(variant: creative.CopyVariant | None) -> str:
     return caption if isinstance(caption, str) else ""
 
 
-def _approved_caption(session: Session, draft: creative.ContentDraft) -> str | None:
+def _approved_caption(
+    draft: creative.ContentDraft, variant: creative.CopyVariant | None
+) -> str | None:
     """The organic caption of the variant the human approved (`selected_variant_id`),
     through `CopyPayload.rendered_caption` — the one concatenation the creative module
-    defines for the publisher. None when there is no readable selected variant."""
-    if draft.selected_variant_id is None:
-        return None
-    variant = session.get(creative.CopyVariant, draft.selected_variant_id)
+    defines for the publisher. `variant` is the row `selected_variant_id` names, if it was
+    read; None when there is no readable selected variant."""
     if variant is None or variant.draft_id != draft.id:
         return None
     try:
@@ -125,10 +127,10 @@ def data_template_of(images: Sequence[creative.ImageAsset]) -> str:
 
 
 def _candidate(
-    session: Session,
     tenant_id: UUID,
     draft: creative.ContentDraft,
     images: Sequence[creative.ImageAsset],
+    approved: creative.CopyVariant | None,
     output_port: str | None = None,
     destination: str | None = None,
 ) -> PostCandidate:
@@ -143,7 +145,7 @@ def _candidate(
         revision=draft.revision,
         approved_revision=draft.approved_revision,
         category=draft.category,
-        caption=_approved_caption(session, draft),
+        caption=_approved_caption(draft, approved),
         media=tuple(
             MediaCandidate(
                 object_key=image.object_key,
@@ -217,10 +219,10 @@ def output_ports_of(images: Sequence[creative.ImageAsset]) -> tuple[str, ...]:
 
 
 def _outputs(
-    session: Session,
     tenant_id: UUID,
     draft: creative.ContentDraft,
     images: Sequence[creative.ImageAsset],
+    approved: creative.CopyVariant | None,
 ) -> tuple[PostOutput, ...]:
     outputs: list[PostOutput] = []
     for port in output_ports_of(images):
@@ -228,7 +230,7 @@ def _outputs(
             (image for image in images if image.output_port == port),
             key=lambda image: image.position,
         )
-        verdict = evaluate(_candidate(session, tenant_id, draft, images, output_port=port))
+        verdict = evaluate(_candidate(tenant_id, draft, images, approved, output_port=port))
         publishable = isinstance(verdict, PublishablePost)
         schedulable = verdict
         if not publishable and verdict.reason in {
@@ -236,7 +238,8 @@ def _outputs(
             UnpublishableReason.MEDIA_FINAL_UNCONFIRMED,
         }:
             schedulable = evaluate(
-                _candidate(session, tenant_id, draft, images, output_port=port), for_scheduling=True
+                _candidate(tenant_id, draft, images, approved, output_port=port),
+                for_scheduling=True,
             )
         port_images = [image for image in images if image.output_port == port]
         types, size = media_shape(port_images)
@@ -356,17 +359,87 @@ def _campaigns(
     return {row.id: PostCampaign(id=row.id, name=row.name, color=row.color) for row in rows}
 
 
-def _images(session: Session, draft_id: UUID) -> list[creative.ImageAsset]:
-    """In creation order (the card's thumbnail is the first); `evaluate` orders the
-    publishable media by `position` itself."""
+def _images_by_draft(
+    session: Session, draft_ids: Sequence[UUID]
+) -> dict[UUID, list[creative.ImageAsset]]:
+    """The visible images of each draft, in creation order (the card's thumbnail is the
+    first); `evaluate` orders the publishable media by `position` itself. `position` breaks
+    the tie of rows made in one transaction, so a batch and a single read agree."""
     from qualify_api.creative.versions import visible_version
 
-    return list(
-        session.scalars(
-            select(creative.ImageAsset)
-            .where(creative.ImageAsset.draft_id == draft_id, visible_version(creative.ImageAsset))
-            .order_by(creative.ImageAsset.created_at)
-        ).all()
+    images: dict[UUID, list[creative.ImageAsset]] = {}
+    for image in session.scalars(
+        select(creative.ImageAsset)
+        .where(creative.ImageAsset.draft_id.in_(draft_ids), visible_version(creative.ImageAsset))
+        .order_by(creative.ImageAsset.created_at, creative.ImageAsset.position)
+    ):
+        images.setdefault(image.draft_id, []).append(image)
+    return images
+
+
+def _images(session: Session, draft_id: UUID) -> list[creative.ImageAsset]:
+    return _images_by_draft(session, [draft_id]).get(draft_id, [])
+
+
+@dataclass(frozen=True)
+class _Loaded:
+    """The rows a batch of summaries is built from, each dict keyed by draft id."""
+
+    briefs: dict[UUID, creative.ContentBrief]
+    #: The variant the card shows: the selected one, else the first visible one.
+    shown: dict[UUID, creative.CopyVariant]
+    #: The row `selected_variant_id` names, when there is one.
+    approved: dict[UUID, creative.CopyVariant]
+    images: dict[UUID, list[creative.ImageAsset]]
+
+
+def _load(session: Session, drafts: Sequence[creative.ContentDraft]) -> _Loaded:
+    """Everything `_summarize` reads per piece, in a fixed number of queries."""
+    from qualify_api.creative.versions import visible_version
+
+    if not drafts:
+        return _Loaded({}, {}, {}, {})
+    briefs = {
+        brief.id: brief
+        for brief in session.scalars(
+            select(creative.ContentBrief).where(
+                creative.ContentBrief.id.in_({draft.brief_id for draft in drafts})
+            )
+        )
+    }
+    selected_ids = {d.selected_variant_id for d in drafts if d.selected_variant_id is not None}
+    selected: dict[UUID, creative.CopyVariant] = {}
+    if selected_ids:
+        selected = {
+            variant.id: variant
+            for variant in session.scalars(
+                select(creative.CopyVariant).where(creative.CopyVariant.id.in_(selected_ids))
+            )
+        }
+    approved = {
+        draft.id: selected[draft.selected_variant_id]
+        for draft in drafts
+        if draft.selected_variant_id in selected
+    }
+    shown = dict(approved)
+    # Not approved yet: show the first variant of the selected version, one row per draft.
+    unselected = [draft.id for draft in drafts if draft.id not in shown]
+    if unselected:
+        for variant in session.scalars(
+            select(creative.CopyVariant)
+            .where(
+                creative.CopyVariant.draft_id.in_(unselected),
+                visible_version(creative.CopyVariant),
+            )
+            .ext(distinct_on(creative.CopyVariant.draft_id))
+            .order_by(creative.CopyVariant.draft_id, creative.CopyVariant.ordinal)
+        ):
+            shown[variant.draft_id] = variant
+    return _Loaded(
+        briefs={d.id: briefs[d.brief_id] for d in drafts if d.brief_id in briefs},
+        shown=shown,
+        approved=approved,
+        images=_images_by_draft(session, [draft.id for draft in drafts]),
     )
 
 
@@ -427,17 +500,8 @@ class DraftPostReader:
                     orm_top_level_piece(creative.ContentDraft),
                 )
             ).all()
-            history = _history(session, [draft.id for draft in drafts], now=self._clock())
-            campaigns = _campaigns(session, drafts)
-            retention = retention_of(
-                session, tenant_id, [draft.id for draft in drafts], self._clock()
-            )
-            return {
-                draft.id: self._summarize(
-                    session, tenant_id, draft, history.get(draft.id), campaigns, retention
-                )
-                for draft in drafts
-            }
+            summaries = self._summarize_all(session, tenant_id, drafts)
+            return {summary.post_id: summary for summary in summaries}
 
     def list_schedulable(self, *, tenant_id: UUID, brand_id: UUID) -> list[PostSummary]:
         with tenant_session(tenant_id) as session:
@@ -451,17 +515,7 @@ class DraftPostReader:
                 .order_by(creative.ContentDraft.created_at.desc())
                 .limit(_SCHEDULABLE_LIMIT)
             ).all()
-            history = _history(session, [draft.id for draft in drafts], now=self._clock())
-            campaigns = _campaigns(session, drafts)
-            retention = retention_of(
-                session, tenant_id, [draft.id for draft in drafts], self._clock()
-            )
-            return [
-                self._summarize(
-                    session, tenant_id, draft, history.get(draft.id), campaigns, retention
-                )
-                for draft in drafts
-            ]
+            return self._summarize_all(session, tenant_id, drafts)
 
     def list_for_brand(self, *, tenant_id: UUID, brand_id: UUID) -> list[PostSummary]:
         with tenant_session(tenant_id) as session:
@@ -474,17 +528,7 @@ class DraftPostReader:
                 .order_by(creative.ContentDraft.created_at.desc())
                 .limit(_GALLERY_LIMIT)
             ).all()
-            history = _history(session, [draft.id for draft in drafts], now=self._clock())
-            campaigns = _campaigns(session, drafts)
-            retention = retention_of(
-                session, tenant_id, [draft.id for draft in drafts], self._clock()
-            )
-            return [
-                self._summarize(
-                    session, tenant_id, draft, history.get(draft.id), campaigns, retention
-                )
-                for draft in drafts
-            ]
+            return self._summarize_all(session, tenant_id, drafts)
 
     def get_publishable(
         self,
@@ -504,8 +548,13 @@ class DraftPostReader:
                     output_port=output_port,
                 )
             images = _images(session, draft.id)
+            approved = (
+                session.get(creative.CopyVariant, draft.selected_variant_id)
+                if draft.selected_variant_id is not None
+                else None
+            )
             verdict = evaluate(
-                _candidate(session, tenant_id, draft, images, output_port, destination)
+                _candidate(tenant_id, draft, images, approved, output_port, destination)
             )
             digests = {
                 image.object_key: (draft_state(image.params) or {}).get("confirmed_sha256")
@@ -528,35 +577,36 @@ class DraftPostReader:
                         )
         return verdict
 
+    def _summarize_all(
+        self, session: Session, tenant_id: UUID, drafts: Sequence[creative.ContentDraft]
+    ) -> list[PostSummary]:
+        ids = [draft.id for draft in drafts]
+        history = _history(session, ids, now=self._clock())
+        campaigns = _campaigns(session, drafts)
+        retention = retention_of(session, tenant_id, ids, self._clock())
+        loaded = _load(session, drafts)
+        return [
+            self._summarize(tenant_id, draft, loaded, history.get(draft.id), campaigns, retention)
+            for draft in drafts
+        ]
+
     def _summarize(
         self,
-        session: Session,
         tenant_id: UUID,
         draft: creative.ContentDraft,
+        loaded: _Loaded,
         history: tuple[int, bool, int] | None = None,
         campaigns: dict[UUID, PostCampaign] | None = None,
         retention: dict[UUID, Retention] | None = None,
     ) -> PostSummary:
         times_published, has_live_event, event_count = history or (0, False, 0)
         kept = (retention or {}).get(draft.id)
-        brief = session.get(creative.ContentBrief, draft.brief_id)
-        variant = None
-        if draft.selected_variant_id is not None:
-            variant = session.get(creative.CopyVariant, draft.selected_variant_id)
-        if variant is None:
-            from qualify_api.creative.versions import visible_version
-
-            # Not approved yet: show the first variant of the selected version.
-            variant = session.scalars(
-                select(creative.CopyVariant)
-                .where(
-                    creative.CopyVariant.draft_id == draft.id, visible_version(creative.CopyVariant)
-                )
-                .order_by(creative.CopyVariant.ordinal)
-            ).first()
+        brief = loaded.briefs.get(draft.id)
+        variant = loaded.shown.get(draft.id)
+        approved = loaded.approved.get(draft.id)
         from qualify_api.creative.image_pipeline.text_edit import cover_seen
 
-        images = _images(session, draft.id)
+        images = loaded.images.get(draft.id, [])
         # m-25384385: the card paints the very row its value is computed from — the draft's
         # own `preview_key` was read earlier and may be of a picture already replaced
         seen, still = cover_seen(images)
@@ -572,7 +622,7 @@ class DraftPostReader:
             )
         )
 
-        outputs = _outputs(session, tenant_id, draft, images)
+        outputs = _outputs(tenant_id, draft, images, approved)
         if outputs:
             # MP-11: a POST with template outputs is published one output at a time, so
             # "publishable" means at least one output is; the whole-POST verdict would
@@ -581,7 +631,7 @@ class DraftPostReader:
             media_product_type = None
             reason = "" if publishable else outputs[0].unpublishable_reason
         else:
-            verdict = evaluate(_candidate(session, tenant_id, draft, images))
+            verdict = evaluate(_candidate(tenant_id, draft, images, approved))
             publishable = isinstance(verdict, PublishablePost)
             schedule_verdict = verdict
             if not publishable and verdict.reason in {
@@ -589,7 +639,7 @@ class DraftPostReader:
                 UnpublishableReason.MEDIA_FINAL_UNCONFIRMED,
             }:
                 schedule_verdict = evaluate(
-                    _candidate(session, tenant_id, draft, images), for_scheduling=True
+                    _candidate(tenant_id, draft, images, approved), for_scheduling=True
                 )
             media_product_type = (
                 schedule_verdict.media_product_type

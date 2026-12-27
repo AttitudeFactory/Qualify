@@ -29,6 +29,8 @@ from qualify_creative.enums import AwarenessLevel, ContentType, DraftStatus, Ima
 from qualify_creative.queue_errors import (
     CANCELLED_TEXT,
     FINAL_EXPIRED_TEXT,
+    FINAL_LEFT_BEHIND_MARK,
+    FINAL_UNDERWAY_MARK,
     UNCERTAIN_PUBLICATION_TEXT,
     UNCERTAIN_REASON,
     UNCERTAIN_VIDEO_TEXT,
@@ -1209,19 +1211,41 @@ class QueueVM:
     button_line: str = ""
 
 
-def _cancelled_note(kept_previous: bool, refunded_previews: int | None) -> str:
+def _given_back(previews: int, creations: int) -> str:
+    """The end of a kept version's notice: only what really came back (m-25406928)."""
+    if not (previews or creations):
+        return ""
+    if previews == 1 and creations == 1:
+        said = "la vista previa y la creación"
+    elif previews and creations:
+        said = (
+            f"{previews} {'vista previa' if previews == 1 else 'vistas previas'} y "
+            f"{creations} {'creación' if creations == 1 else 'creaciones'}"
+        )
+    elif previews:
+        said = "la vista previa" if previews == 1 else f"{previews} vistas previas"
+    else:
+        said = "la creación" if creations == 1 else f"{creations} creaciones"
+    return f" y te devolvimos {said}"
+
+
+def _cancelled_note(
+    kept_previous: bool,
+    refunded_previews: int | None,
+    refunded_creations: int,
+    video: bool,
+    was_approved: bool,
+) -> str:
     """What a cancel did, by what it really gave back (m-25400724)."""
     if kept_previous:
-        if refunded_previews and refunded_previews > 1:
-            return (
-                "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos "
-                f"{refunded_previews} vistas previas."
-            )
-        if refunded_previews:
-            return (
-                "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa."
-            )
-        return "Cancelamos el cambio. Tu video sigue como estaba."
+        subject = "Tu video" if video else "Tu publicación"
+        given = _given_back(refunded_previews or 0, refunded_creations)
+        note = f"Cancelamos el cambio. {subject} sigue como estaba{given}."
+        if not was_approved:
+            return note
+        if video:
+            return f"{note} Apruébalo de nuevo para poder programarlo."
+        return f"{note} Apruébala de nuevo para poder programarla."
     if refunded_previews == 1:
         return "Cancelamos tu video. Te devolvimos la vista previa."
     if refunded_previews:
@@ -1239,18 +1263,27 @@ def queue_vm(
     estimated_minutes: int | None = None,
     kept_previous: bool = False,
     refunded_previews: int | None = None,
+    refunded_creations: int = 0,
+    video: bool = True,
     cancels_change: bool = False,
     first_video: bool = False,
+    was_approved: bool = False,
 ) -> QueueVM:
     note = ""
     if cancelled:
-        note = _cancelled_note(kept_previous, refunded_previews)
+        note = _cancelled_note(
+            kept_previous, refunded_previews, refunded_creations, video, was_approved
+        )
     elif queued and estimated_minutes is not None and estimated_minutes >= 1:
         end = "1 minuto" if estimated_minutes == 1 else f"unos {estimated_minutes} minutos"
         note = f"Tu video está en fila. Estará listo en {end}."
     button, button_line = "Cancelar", ""
     if cancels_change:
-        button, button_line = "Cancelar el cambio", "Tu video vuelve a como estaba."
+        subject = "Tu video" if video else "Tu publicación"
+        button, button_line = "Cancelar el cambio", f"{subject} vuelve a como estaba."
+        if was_approved:
+            again = "aprobarlo" if video else "aprobarla"
+            button_line = f"{subject} vuelve a como estaba, pero tendrás que {again} de nuevo."
     elif first_video:
         button = "Cancelar este video"
     label = "En fila" if queued and note else ""
@@ -1386,6 +1419,11 @@ class DraftVM:
     image_texts: tuple[ImageTextSlideVM, ...] = ()
     #: m-25017288: the composed images on screen; approving sends it back.
     images_seen: str = ""
+    #: m-25112921: a Clip with avatar blocks (its plan, or the one it was just made from),
+    #: and one that also carries AI parts still to be made. False with both avatar
+    #: switches off (not read).
+    clip_avatars: bool = False
+    clip_mixed: bool = False
 
 
 # -- Seedance 2.5 draft mode (m-24820142) --------------------------------------------------
@@ -1638,6 +1676,14 @@ FINAL_NEEDS_APPROVAL_TEXT = (
 )
 
 
+#: m-25418467 (founder's texts): the owner changed the words of a piece whose final was
+#: already asked for, and has to approve it again.
+FINAL_UNDERWAY_NOTE = (
+    "Tu video final sigue en marcha. Aprueba la publicación de nuevo para que pueda salir."
+)
+FINAL_LEFT_BEHIND_NOTE = "Falta el video final. Lo preparamos cuando vuelvas a aprobar."
+
+
 def video_draft_vm(
     state: str,
     cost_usd: str | None,
@@ -1654,6 +1700,9 @@ def video_draft_vm(
     owner never sees money (founder decision 8, m-24851824) — the spend stays recorded
     for the team, not on this screen."""
     del cost_usd
+    # m-25418467: the piece was approved between the screen's two reads; a mark is never text
+    if approved and error in (FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY_MARK):
+        error = ""
     if not state:
         return NO_VIDEO_DRAFT
     if state == VIDEO_DRAFT:
@@ -1665,9 +1714,10 @@ def video_draft_vm(
             "preparamos el mismo video en alta calidad.",
         )
     if state == VIDEO_FINAL_SCHEDULED:
-        return VideoDraftVM(
-            state, "Video final mañana", "neutral", "Tu video final estará listo mañana temprano."
-        )
+        note = "Tu video final estará listo mañana temprano."
+        if error == FINAL_UNDERWAY_MARK and not approved:
+            note = FINAL_UNDERWAY_NOTE
+        return VideoDraftVM(state, "Video final mañana", "neutral", note)
     if state == VIDEO_FINAL_READY:
         return VideoDraftVM(
             state,
@@ -1677,9 +1727,10 @@ def video_draft_vm(
             can_review_final=True,
         )
     if state == VIDEO_RENDERING:
-        return VideoDraftVM(
-            state, FINAL_PREPARING_LABEL, "info", FINAL_RENDERING_NOTE, rendering=True
-        )
+        note = FINAL_RENDERING_NOTE
+        if error == FINAL_UNDERWAY_MARK and not approved:
+            note = FINAL_UNDERWAY_NOTE
+        return VideoDraftVM(state, FINAL_PREPARING_LABEL, "info", note, rendering=True)
     if state in (VIDEO_FAILED, VIDEO_EXPIRED) and error == FINAL_EXPIRED_TEXT:
         return VideoDraftVM(
             VIDEO_EXPIRED,
@@ -1704,7 +1755,9 @@ def video_draft_vm(
             state,
             "Falta el video final",
             "warn",
-            FINAL_NEEDS_APPROVAL_TEXT,
+            FINAL_LEFT_BEHIND_NOTE
+            if error == FINAL_LEFT_BEHIND_MARK
+            else FINAL_NEEDS_APPROVAL_TEXT,
             rendering=still_rendering,
         )
     if state == VIDEO_FAILED:

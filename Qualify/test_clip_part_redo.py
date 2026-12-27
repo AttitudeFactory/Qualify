@@ -934,6 +934,31 @@ def test_a_part_is_trimmed_when_it_plays_less_than_its_file() -> None:
     assert trimmed([_stretch(0, 2), _stretch(3, 5)], _video())
 
 
+def test_a_cut_a_short_file_forced_is_not_the_owners() -> None:
+    """m-25400156."""
+    trimmed = creative_provider._trimmed
+    short = _video(made_seconds=4.7)
+    # a Clip assembled before the fix plays past the end of its file
+    assert not trimmed([_stretch(0, 5)], short)
+    wish = {"trim": [None, None], "cuts": [[0.0, 4.7, 0.0, 5.0]]}
+    assert not trimmed([_stretch(0, 4.7)], _video(made_seconds=5.0, cut_wish=wish))
+    # the owner's own cut since: no longer the one the wish fitted
+    assert trimmed([_stretch(0, 3)], _video(made_seconds=4.7, cut_wish=wish))
+    by_hand = _video(made_seconds=4.7, cut_wish=wish, trim_start_s=0.0, trim_end_s=4.7)
+    assert trimmed([_stretch(1, 4.7)], by_hand)
+    # longer than planned is still the owner's
+    assert trimmed([_stretch(0, 4)], _video(seconds=2, made_seconds=5.0))
+
+
+def test_a_split_part_a_short_file_forced_is_not_the_owners_cut() -> None:
+    """m-25400156: split in two by its owner, it now wins its length back."""
+    trimmed = creative_provider._trimmed
+    halves = [_stretch(0, 2.35), _stretch(2.35, 4.7)]
+    wish = {"trim": [None, None], "cuts": [[0.0, 2.35, 0.0, 2.5], [2.35, 4.7, 2.5, 2.5]]}
+    assert not trimmed(halves, _video(made_seconds=4.7, cut_wish=wish))
+    assert trimmed(halves, _video(made_seconds=4.7))
+
+
 def test_the_read_numbers_the_parts_and_tells_a_version_that_did_not_come_out(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

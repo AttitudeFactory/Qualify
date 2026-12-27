@@ -131,7 +131,8 @@ def attribute_inbound_message(
                   FROM messages m JOIN threads t ON t.id=m.thread_id AND t.tenant_id=m.tenant_id
                  WHERE m.connection_id=:connection AND m.external_message_id=:mid
                    AND m.thread_id=:thread AND t.connection_id=m.connection_id
-                   AND m.author_external_id=:sender AND t.external_thread_id=:sender
+                   AND m.author_external_id IN (t.external_thread_id, t.counterpart_user_id)
+                   AND (t.external_thread_id=:sender OR t.counterpart_user_id=:sender)
                    AND t.channel=:channel AND m.direction='inbound' AND m.deleted_at IS NULL
                 ON CONFLICT DO NOTHING
             """),
@@ -307,15 +308,11 @@ def promotion_interest_counts(
     }
 
 
-def raw_whatsapp_referral(event: ClaimedEvent, message_id: str, sender: str) -> Any:
+def raw_whatsapp_referral(event: ClaimedEvent, message_id: str) -> Any:
     value = event.value
     if not isinstance(value, dict) or not isinstance(value.get("messages"), list):
         return None
-    matches = [
-        m
-        for m in value["messages"]
-        if isinstance(m, dict) and m.get("id") == message_id and m.get("from") == sender
-    ]
+    matches = [m for m in value["messages"] if isinstance(m, dict) and m.get("id") == message_id]
     return matches[0].get("referral") if len(matches) == 1 else None
 
 
@@ -337,7 +334,7 @@ def event_message_evidence(
         if len(matches) != 1:
             return None
         message = matches[0]
-        sender = message.get("from")
+        sender = message.get("from") or message.get("from_user_id")
     elif channel == "dm" and event.object == "instagram":
         message = value.get("message")
         if (

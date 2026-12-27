@@ -741,7 +741,7 @@ class InboxListState(rx.State):
         self._scroll = _scroll_pair(scroll)
         instagram = await self.get_state(ConversationsState)
         whatsapp = await self.get_state(WhatsAppChatsState)
-        replace = bool(instagram.open_thread_id or whatsapp.open_thread_id)
+        replace = instagram.has_open_thread or whatsapp.has_open_thread
         if row.channel == CHANNEL_INSTAGRAM:
             whatsapp.leave_for_other_chat()
             return instagram.open_from_inbox(row.connection_id, row.thread_id, replace)

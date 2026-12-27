@@ -52,6 +52,7 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.models import ContentBrief, ContentDraft, CreativeVendorTask
+from qualify_api.creative.undelivered import settle_recorded, with_refund
 from qualify_api.creative.vendor_tasks import FAILED as TASK_FAILED
 from qualify_api.creative.vendor_tasks import GIVE_UP_AFTER, PENDING
 
@@ -181,6 +182,8 @@ def reap_stale_drafts(
     character scenes and AI parts, only for what the owner never got and never an approval
     charge (`refund_clip_previews_in_session`); the children themselves are left as they
     are. A Clip that moved while the reaper waited for its row is not reaped.
+
+    Each draft is settled apart: one whose refund fails is logged and left for the next read.
     """
     now = datetime.now(UTC)
     cutoff = now - timedelta(minutes=older_than_minutes)
@@ -236,21 +239,14 @@ def reap_stale_drafts(
             )
             stale = [draft for draft in stale if draft.id not in clips or draft.id in held]
             clips = [clip_id for clip_id in clips if clip_id in held]
-        for draft in stale:
-            draft.status = apply_transition(draft.status, DraftTrigger.REAP)
-            draft.failure_reason = REAP_FAILURE_REASON
-        # CREAR-5: a reaped generation gives its creations back, in the same transaction
-        if stale:
-            refund_in_session(
-                session, ((draft.id, draft.revision) for draft in stale), REAP_FAILURE_REASON, now
-            )
-            for clip_id in clips:
-                refund_clip_previews_in_session(
-                    session, clip_id, REAP_FAILURE_REASON, ai_parts=True, now=now
-                )
+        # the Clips, already locked, go first. One savepoint per draft: one whose refund
+        # cannot be saved stays as it was, and never holds back the others
+        stale.sort(key=lambda draft: (draft.id not in clips, draft.id))
+        reaped = [draft for draft in stale if _reap(session, draft, cutoff, now, clips)]
+        if reaped:
             # m-25205601 (D15): a «Sigue a la anterior» try waiting for a reaped try is woken
             # (it fails and gives its vista previa back); only tries have followers
-            tries = [draft.id for draft in stale if draft.try_key is not None]
+            tries = [draft.id for draft in reaped if draft.try_key is not None]
             if tries:
                 from qualify_api.creative.part_extend import release_try_followers
 
@@ -260,12 +256,38 @@ def reap_stale_drafts(
             session.execute(
                 update(CreativeVendorTask)
                 .where(
-                    CreativeVendorTask.draft_id.in_([draft.id for draft in stale]),
+                    CreativeVendorTask.draft_id.in_([draft.id for draft in reaped]),
                     CreativeVendorTask.status == PENDING,
                 )
                 .values(status=TASK_FAILED, settled_at=now, updated_at=now)
             )
-        return len(stale)
+        return len(reaped)
+
+
+def _reap(
+    session: Any, draft: ContentDraft, cutoff: datetime, now: datetime, clips: Sequence[UUID]
+) -> bool:
+    """One stale draft: `timeout` and its refund, together (CREAR-5) — or, when its run ended
+    and only the refund was missing, that run's own reason (`settle_recorded`). False when it
+    moved meanwhile, or when its refund cannot be saved: it stays `drafting` for the next pass."""
+    session.refresh(draft, with_for_update={"key_share": True})
+    if draft.status != DRAFTING or draft.updated_at >= cutoff:
+        return False
+    settled = settle_recorded(session, draft)
+    if settled is not None:
+        return settled
+
+    def write() -> None:
+        draft.status = apply_transition(draft.status, DraftTrigger.REAP)
+        draft.failure_reason = REAP_FAILURE_REASON
+        session.flush()
+        refund_in_session(session, ((draft.id, draft.revision),), REAP_FAILURE_REASON, now)
+        if draft.id in clips:
+            refund_clip_previews_in_session(
+                session, draft.id, REAP_FAILURE_REASON, ai_parts=True, now=now
+            )
+
+    return with_refund(session, write, f"stale draft {draft.id}")
 
 
 def claim_waiting_drafts(

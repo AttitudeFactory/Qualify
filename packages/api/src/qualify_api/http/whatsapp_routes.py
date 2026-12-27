@@ -31,7 +31,8 @@ loudly instead of accepting an unverified webhook with a dev default.
 
 **WA-10 (QUA-209) adds the chats API** below the webhook pair, over
 `qualify_api.whatsapp.chats.ChatService`: list threads, read a thread, answer it
-(`kind='reply'` into `whatsapp_outbox`, 409 `window_closed` outside the 24 h window),
+(`kind='reply'` into `whatsapp_outbox`, 409 `window_closed` outside the 24 h window, 409
+`account_disconnected` when the number is not connected),
 assign / close / reopen / takeover / resume, and the media endpoint (0061: 307 to a
 public-media token URL, else 404/501/410/502 — see `get_media` and `whatsapp/media.py`). Unlike the
 webhook these are Qualify's own routes: identity is the `Principal` (C1) and the tenant
@@ -70,6 +71,7 @@ from uuid import UUID
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
+from qualify_shared.social.wa_shapes import is_business_user_id
 from starlette.concurrency import run_in_threadpool
 
 from qualify_api.http.body import read_body
@@ -85,6 +87,7 @@ from qualify_api.whatsapp.analytics import (
 from qualify_api.whatsapp.chats import (
     DEFAULT_LIMIT,
     MAX_LIMIT,
+    AccountDisconnected,
     ChatService,
     MediaExpired,
     MediaLocator,
@@ -328,7 +331,8 @@ class WindowOut(BaseModel):
 class ThreadOut(BaseModel):
     id: UUID
     connection_id: UUID
-    wa_id: str
+    #: None when the customer has no visible number (a BSUID chat).
+    wa_id: str | None
     contact_name: str | None
     last_message_preview: str | None
     last_message_direction: Literal["inbound", "outbound"] | None
@@ -346,7 +350,7 @@ class ThreadOut(BaseModel):
             {
                 "id": summary.id,
                 "connection_id": summary.connection_id,
-                "wa_id": summary.wa_id,
+                "wa_id": None if is_business_user_id(summary.wa_id) else summary.wa_id,
                 "contact_name": summary.contact_name,
                 "last_message_preview": summary.last_message_preview,
                 "last_message_direction": summary.last_message_direction,
@@ -502,6 +506,8 @@ def send_message(
                 "closes_at": exc.closes_at.isoformat() if exc.closes_at else None,
             },
         ) from None
+    except AccountDisconnected:
+        raise HTTPException(status_code=409, detail={"code": "account_disconnected"}) from None
     except ValueError as exc:
         # A Cloud API limit (button title length, body size…) from the client builders.
         # Their messages name the limit, never echo the user's text.

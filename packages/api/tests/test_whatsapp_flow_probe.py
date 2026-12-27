@@ -227,3 +227,19 @@ def test_probe_flow_json_matches_the_probe_answers() -> None:
         {"action": "data_exchange", "screen": "PRODUCTS", "data": {"product": "arepa_prueba"}}
     )
     assert set(confirm["data"]) == set(screens["CONFIRM"]["data"])
+
+
+async def test_probe_calls_the_version_the_app_uses(monkeypatch: pytest.MonkeyPatch) -> None:
+    urls: list[str] = []
+
+    async def get(self: object, url: str) -> httpx.Response:
+        urls.append(url)
+        return httpx.Response(200)
+
+    monkeypatch.setattr(flow_probe._InjectedAuthClient, "get", get)
+    monkeypatch.delenv("QUALIFY_GRAPH_BASE_URL", raising=False)
+    monkeypatch.delenv("QUALIFY_META_API_VERSION", raising=False)
+    await flow_probe._graph_call("1", "t")
+    monkeypatch.setenv("QUALIFY_META_API_VERSION", "v99.0")
+    await flow_probe._graph_call("1", "t")
+    assert urls == ["https://graph.facebook.com/v26.0/1", "https://graph.facebook.com/v99.0/1"]

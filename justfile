@@ -786,6 +786,11 @@ eval-precarga *args:
 eval-mejorar-texto *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/mejorar_texto/run_experiment.py {{args}}
 
+# «Arma mi menú»: eleven fictional businesses, most not food — valid menu, the owner's
+# literal words, expected facts and gaps. Spends ≈ USD 0.25-0.40 per run; stops at `--cap-usd`.
+eval-menu-whatsapp *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp/run_experiment.py {{args}}
+
 # m-25026482: awareness levels + business perks — angles, copy and video by parts, baseline
 # vs change, Haiku 5.5 judge. `--suite identity` is free; a paid run stops at `--cap-usd`.
 eval-niveles *args:

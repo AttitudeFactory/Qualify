@@ -225,7 +225,11 @@ from qualify_api.creative.part_extend import (
     extend_available,
     extend_output,
 )
-from qualify_api.creative.pipeline import current_preparation, frozen_brand_references
+from qualify_api.creative.pipeline import (
+    current_preparation,
+    frozen_brand_references,
+    paid_result_kept,
+)
 from qualify_api.creative.queue_dispatch import CheckpointError, GenerationDeferred
 from qualify_api.stock.guard import stock_problems
 from qualify_api.stock.keys import is_stock_key
@@ -3291,7 +3295,7 @@ class MediaProducer:
                 failure=FailureReason.INVALID_PARAMETERS.value,
                 detail="Este video no es un borrador: no tiene versión final que generar.",
             )
-        if draft_expired(block):
+        if draft_expired(block) and not paid_result_kept():
             # before any call: the vendor no longer knows the draft (a raw final already
             # paid for and kept never expires: `draft_expired`)
             return FinalOutcome(

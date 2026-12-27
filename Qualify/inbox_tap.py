@@ -11,7 +11,7 @@ Nothing has to «clear» the mark: it is DERIVED, so it cannot outlive its reaso
 2. the server has not answered it (`InboxListState.tap_ack`, which `open_row` sets for
    EVERY tap it receives, opened or not), or has and is still fetching that chat
    (`opening_thread_id` of the channel);
-3. that chat is not already the one on screen.
+3. that chat is not already the one on screen (a hidden one, `has_open_thread`, is not).
 
 A new tap replaces the previous one, so the last always wins. The time limit covers what
 nobody answers: a lost connection.
@@ -75,7 +75,7 @@ def opening_id() -> rx.Var[str]:
     fetching = (tapped == ConversationsState.opening_thread_id) | (
         tapped == WhatsAppChatsState.opening_thread_id
     )
-    on_screen = (tapped == ConversationsState.open_thread_id) | (
-        tapped == WhatsAppChatsState.open_thread_id
-    )
+    on_screen = (
+        ConversationsState.has_open_thread & (tapped == ConversationsState.open_thread_id)
+    ) | (WhatsAppChatsState.has_open_thread & (tapped == WhatsAppChatsState.open_thread_id))
     return rx.cond((tapped != "") & (unanswered | fetching) & ~on_screen, tapped, "")

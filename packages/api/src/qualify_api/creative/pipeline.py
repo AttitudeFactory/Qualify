@@ -759,6 +759,25 @@ def has_paid_steps() -> bool:
     return row is not None and any(row[name] is not None for name in ("result", "error", "job_id"))
 
 
+def paid_result_kept() -> bool:
+    """m-25418467: this queue run repeats one whose vendor result is already ours, so it
+    needs nothing more from the vendor (a preview too old to be asked again included).
+    False outside the queue."""
+    run = _preparation.get()
+    if run is None:
+        return False
+    row = PipelineStore().load_step(run, 0)
+    return row is not None and row["result"] is not None
+
+
+def _final_order_stands(session: Any, run: Preparation, asset_id: UUID) -> bool:
+    from qualify_api.creative.final_orders import order_stands  # noqa: PLC0415
+
+    return order_stands(
+        session, draft_id=run.draft_id, revision=run.revision, asset_id=asset_id, phase=run.phase
+    )
+
+
 def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:
     """Fence the final database write, including all cost rows, in one transaction."""
 
@@ -769,17 +788,23 @@ def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:
             return method(self, *args, **kwargs)
         with tenant_unit_of_work(run.tenant_id) as session:
             PipelineStore().fence(session, run)
+            # NO KEY for a failure, as `finish_generation` locks it: a failed Clip locks its
+            # children next, and a settling child must still be able to reference its Clip
+            lock = "FOR NO KEY UPDATE" if kwargs.get("new_status") == "failed" else "FOR UPDATE"
             draft = (
                 session.execute(
-                    text("""
-                SELECT revision,status FROM content_drafts WHERE id=:d FOR UPDATE
+                    text(f"""
+                SELECT revision,status FROM content_drafts WHERE id=:d {lock}
             """),
                     {"d": run.draft_id},
                 )
                 .mappings()
                 .one()
             )
-            if draft["revision"] != run.revision:
+            if draft["revision"] != run.revision and not (
+                method.__name__ == "settle_final"
+                and _final_order_stands(session, run, kwargs["asset_id"])
+            ):
                 raise CheckpointError("piece revision changed during preparation")
             if method.__name__ == "finish_generation" and draft["status"] != "drafting":
                 return None

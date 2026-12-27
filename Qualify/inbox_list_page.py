@@ -210,8 +210,14 @@ def _row(row: ChatRowVM) -> rx.Component:
     (`inbox_tap`), before the server answers."""
     opening = opening_id()
     is_open = (
-        (row.channel == CHANNEL_INSTAGRAM) & (row.thread_id == ConversationsState.open_thread_id)
-    ) | ((row.channel == CHANNEL_WHATSAPP) & (row.thread_id == WhatsAppChatsState.open_thread_id))
+        (row.channel == CHANNEL_INSTAGRAM)
+        & ConversationsState.has_open_thread
+        & (row.thread_id == ConversationsState.open_thread_id)
+    ) | (
+        (row.channel == CHANNEL_WHATSAPP)
+        & WhatsAppChatsState.has_open_thread
+        & (row.thread_id == WhatsAppChatsState.open_thread_id)
+    )
     return chat_row(
         row,
         is_open=is_open & (opening == ""),

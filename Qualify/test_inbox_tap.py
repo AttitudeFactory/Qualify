@@ -71,6 +71,12 @@ _CASES = {
     "on screen, WhatsApp": (dict(wa_open="A"), False),
     "on screen already, no answer yet": (dict(ack=_BEFORE, ig_open="A"), False),
     "on screen already, WhatsApp, no answer yet": (dict(ack=_BEFORE, wa_open="A"), False),
+    "hidden Instagram chat tapped": (dict(ack=_BEFORE, ig_open="A", ig_shown=False), True),
+    "hidden WhatsApp chat tapped": (dict(ack=_BEFORE, wa_open="A", wa_shown=False), True),
+    "hidden WhatsApp chat, its number being checked": (
+        dict(wa_open="A", wa_shown=False, wa_fetching="A"),
+        True,
+    ),
 }
 
 
@@ -87,11 +93,14 @@ def test_the_mark_needs_a_tap_not_answered_or_still_fetched_and_not_on_screen() 
         "wa_fetching": WhatsAppChatsState.opening_thread_id,
         "ig_open": ConversationsState.open_thread_id,
         "wa_open": WhatsAppChatsState.open_thread_id,
+        "ig_shown": ConversationsState.has_open_thread,
+        "wa_shown": WhatsAppChatsState.has_open_thread,
     }
     for name, var in names.items():
         assert str(var) in js, name
         js = js.replace(str(var), name)
     base = dict.fromkeys(names, "") | {"tapped": "A", "seq": _SEQ, "ack": _SEQ}
+    base |= {"ig_shown": True, "wa_shown": True}
     cases = [base | values for values, _marked in _CASES.values()]
     script = (
         f"{_PY_LOGIC}const f = ({{{', '.join(names)}}}) => {js};"
