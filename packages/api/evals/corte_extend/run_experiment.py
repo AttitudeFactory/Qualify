@@ -1,8 +1,8 @@
 """m-25399878: does Seedance 2.5 accept a CUT previous part in an `extend` task, and does the
 continuation start where the visible video ends? Four paid 480p drafts, at most US$2.30.
 
-PREPARED, NOT RUN. `--dry-run` is the default and sends nothing; only `--spend` pays. See
-`README.md` beside this file for the commands.
+Run on 2026-12-27 (EXT-002 in `docs/modelos-generativos/pruebas.md`). `--dry-run` is the default
+and sends nothing; only `--spend` pays. See `README.md` beside this file for the commands.
 
 Pair A has no person, pair B an adult made up by the model. X1 is a «Nueva» part from words
 alone; X2 an `extend` of X1 cut to what is shown (0-3 s of 5) by the app's own

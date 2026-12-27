@@ -2,7 +2,9 @@
 
 Comprueba si Seedance 2.5 acepta como entrada de `extend` una parte anterior **cortada** (0–3 s de
 5, sin sonido), con y sin persona, y si la continuación empalma donde acaba lo que se ve.
-**Preparado, sin correr.** Antes de encender `QUALIFY_PARTS_EXTEND_VISIBLE_CUT`.
+**Corrido el 2026-12-27** (US$2,14): resultados en
+[EXT-002](../../../../docs/modelos-generativos/pruebas.md#ext-002). El interruptor
+`QUALIFY_PARTS_EXTEND_VISIBLE_CUT` sigue apagado.
 
 Cuatro borradores 480p, 9:16, 5 s, uno a la vez:
 
@@ -45,7 +47,9 @@ Necesita `cloudflared` en el PATH (o `--cloudflared <ruta>`).
 
 - Solo manda de 23:00 a 05:00 (Bogotá), salvo con `--allow-daytime` (apagada por defecto).
 - **Tope US$2,30**, sin bandera para subirlo: gastado + reserva (cotización + 10 %) antes de cada
-  tarea. Cotización total US$2,01; peor caso con reservas US$2,21.
+  tarea. Cotización total US$2,01; peor caso con reservas US$2,21. En la corrida los `extend`
+  costaron un 12 % más que la cotización, por encima de la reserva: el tope se comprueba antes
+  de cada envío con esa reserva, así que no garantiza el costo final de la última tarea.
 - **El libro (`libro.json`) es de la carpeta `--out`: usa siempre la misma.** Otra carpeta es un
   libro nuevo, con el tope entero otra vez.
 - Ningún paso se envía dos veces. Si no se sabe si se aceptó, queda `en_duda`, su reserva cuenta y

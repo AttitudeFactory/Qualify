@@ -240,15 +240,22 @@ despliegue y corra una semana; se anotan aquí como SD25-003 (borrador y final d
   llegue al dueño.
 - `QUALIFY_PARTS_EXTEND` sigue en `off`; encenderlo (`draft`) es una decisión aparte.
 
-### Parte anterior recortada (m-25399878) — apagado, sin medir
+### Parte anterior recortada (m-25399878) — apagado, medido en EXT-002
 
 `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` (`off` por omisión, `on`): si la parte anterior se ve
 recortada al final, se manda solo hasta lo último que se ve (`cut_window`, segundos
 enteros, mínimo 2 s) para que la continuación no salte. Sin recorte al final, el archivo va
-intacto; si no se puede cortar, también. Queda apagado hasta una prueba pagada **con y sin
-persona**, que necesita el permiso escrito de Deivid: BytePlus solo admite caras en sus
-propias salidas **sin editar** (`docs/byteplus-datos-de-clientes.md` §1.4), así que un corte
-puede ser rechazado cuando sale una persona, y `cut_window` quita el sonido.
+intacto; si no se puede cortar, también. El riesgo que había que medir: BytePlus solo admite
+caras en sus propias salidas **sin editar** (`docs/byteplus-datos-de-clientes.md` §1.4), y
+`cut_window` recodifica y quita el sonido.
+
+Medido el 2026-12-27 en [EXT-002](pruebas.md#ext-002) (una prueba con persona inventada por la
+IA y otra sin persona, US$2,14): los dos cortes de 3 s se aceptaron y volvió solo el tramo
+nuevo, que empalma con lo último que se ve. El `extend` se cobró un 12 % por encima de la
+estimación (causa sin saber) y, en la prueba con persona, el nivel del sonido bajó a menos de
+la mitad en la unión. No se midió el final 1080p, una persona salida de una foto de referencia
+ni un archivo de más de 30 días. El interruptor sigue apagado: encenderlo es decisión de
+Deivid.
 
 En un Clip con partes de IA, lo visible es el tramo de la parte anterior que se reproduce
 justo antes del bloque que la continúa (si no se puede saber, archivo entero). Recortada

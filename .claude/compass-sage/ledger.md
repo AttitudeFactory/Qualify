@@ -363,3 +363,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-27 | revisor | review-agent | m-25379485 review | the change is right; blocked only by the merge with main | model=opus; design=none; escalated=no; |
 | 2026-12-27 | revisor | review-agent | m-25399878 review, two passes | first not fit, second fit: last details corrected | model=sonnet; design=none; escalated=no; |
 | 2026-12-27 | programador | skills | m-25399878 last details: the parent Clip is read with no lock or write, tests for the unassembled block, one more case in the doc | success | model=sonnet; design=coordinator; escalated=no; db tests on a temp base |
+| 2026-12-27 | programador | skills | m-25399878 harness for the cut previous part `extend` experiment, the day flag, and EXT-002 written up from the run | success | model=sonnet; design=none; escalated=no; 16 offline tests; the run cost 12 % over the quote on `extend` |
