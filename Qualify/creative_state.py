@@ -12556,7 +12556,11 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_tl_sum_line(self) -> str:
-        """m-25129402: why the blocks add up to more than the video ("" = they do not)."""
+        """m-25129402: why the blocks add up to more than the video ("" = they do not).
+        "" too while a join's panel is open: it says so itself, and choosing «Fundido»
+        must not move it under the finger."""
+        if self.clip_join_chosen:
+            return ""
         return clip_editor_vm.overlap_sum_line(self._clip_tl_media())
 
     @rx.var
@@ -13153,12 +13157,13 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_cut_usage_text(self) -> str:
-        # m-25129402: a chosen piece off ×1 speaks for itself, as its block does
+        # m-25129402: a chosen piece of a cut video, or one off ×1, speaks for itself,
+        # as its block does
         key, index = clip_editor_vm.piece_of(self.clip_edit_block)
         pieces = self._clip_pieces()
         if key == self._clip_edit_key() and 0 <= index < len(pieces):
             first, last, speed = pieces[index]
-            if speed != 1:
+            if len(pieces) > 1 or speed != 1:
                 return clip_editor_vm.usage_line(max(last - first, 0.0), speed)
         start, end = self._clip_span()
         return clip_editor_vm.usage_line(max(end - start, 0.0))

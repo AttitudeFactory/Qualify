@@ -576,12 +576,17 @@ def usage_line(seconds: float, speed: float = 1.0) -> str:
 def overlap_sum_line(media: Sequence[Mapping[str, object]]) -> str:
     """m-25129402: under the timeline, why its blocks (drawn whole) add up to more than
     the video — "" without a transition that overlaps. The video's length is rounded as
-    the timeline's clock reads it (`CreativeState.clip_tl_total`), and the parts are that
-    figure plus the overlap's, so the two numbers of the line always add up."""
+    the visible clock reads it: the preview's last `out_end` (`edit_sequence._lay_out`:
+    the blocks added in order, to the thousandth), then once to the tenth
+    (`seqPaintTimeline`, `assets/edit-preview.js`). The parts are that figure plus the
+    overlap's, so the two numbers of the line always add up."""
     overlap = sum(clip_joins_vm.tail_of(item) for item in media)
     if overlap <= 0:
         return ""
-    total = contract.tenths(float(timeline_vm.exact(media_total(media))))
+    end = 0.0
+    for item in media:  # never `sum`: its compensated float differs from the preview's
+        end += _shown_length(item)
+    total = contract.tenths(round(end, 3))
     parts = total + contract.tenths(overlap)
     return (
         f"Tus partes suman {contract.seconds_text(parts / 10)} s. Las transiciones se ven "

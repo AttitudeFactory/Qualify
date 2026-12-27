@@ -650,9 +650,28 @@ def test_of_several_pieces_the_fast_chosen_one_speaks_for_itself(editor_on: None
     CreativeState.select_clip_block.fn(state, first)
     assert state.clip_cut_usage_text == "3,3 s en tu video, de 6,6 s de tu grabación."
     assert state.clip_tl_chosen["panel"].endswith("· 3,3 s en tu video")
-    CreativeState.select_clip_block.fn(state, second)  # ×1: as before, all it uses
-    assert state.clip_cut_usage_text == "Usas 12 s de tu video."
+    CreativeState.select_clip_block.fn(state, second)  # ×1: itself too
+    assert state.clip_cut_usage_text == "Usas 5,4 s de tu video."
     assert state.clip_tl_chosen["panel"].endswith("· 5,4 s")
+    CreativeState.select_clip_block.fn(state, first)
+    assert state.clip_cut_usage_text == "3,3 s en tu video, de 6,6 s de tu grabación."
+
+
+def test_each_piece_of_a_cut_video_at_normal_speed_says_its_own_seconds(editor_on: None) -> None:
+    state = _measured(20.0)
+    state.clip_cut_pieces = [[0.0, 6.6, 1.0], [6.6, 12.0, 1.0]]
+    assert state.clip_cut_usage_text == "Usas 12 s de tu video."  # none chosen: all of it
+    for row, seconds in zip(state.clip_tl_media_rows, ("6,6", "5,4"), strict=True):
+        CreativeState.select_clip_block.fn(state, row["id"])
+        assert row["secs"] == f"{seconds} s"
+        assert state.clip_cut_usage_text == f"Usas {seconds} s de tu video."
+
+
+def test_one_piece_says_what_it_uses_chosen_or_not(editor_on: None) -> None:
+    state = _measured(6.6)
+    assert state.clip_cut_usage_text == "Usas 6,6 s de tu video."
+    CreativeState.select_clip_block.fn(state, _KEY)
+    assert state.clip_cut_usage_text == "Usas 6,6 s de tu video."
 
 
 async def test_a_failing_session_never_leaves_the_preview_pending(
