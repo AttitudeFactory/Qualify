@@ -947,6 +947,12 @@ def test_disconnected_connection_preserves_approved_pending_reply_until_reconnec
     with tenant_session(TENANT) as session:
         session.get(SocialConnection, seeded["connection"]).status = "degraded"
     now = _claim_now()
+    # m-25407368: it is kept while the 24 h window is open; past it, it is failed.
+    with tenant_session(TENANT) as session:
+        session.execute(
+            text("UPDATE threads SET last_inbound_at = :at WHERE id = :id"),
+            {"at": now - timedelta(hours=1), "id": tid},
+        )
     assert item_id not in {
         item.id for item in outbox.claim(tenant_id=TENANT, worker_id="paused", now=now, limit=LIMIT)
     }

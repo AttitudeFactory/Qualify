@@ -1,5 +1,10 @@
 # Seedream 5.0 pro — transferir colores y aplicar textura (m-24849234) · BORRADOR
 
+## Prueba DISENOLIBRE-001 — 2026-12-26
+
+Seedream 5.0 pro, dentro del módulo de imagen de hoy, contra un diseño en HTML de Claude; el HTML ganó el voto a ciegas, 10 de 10:
+[pruebas.md](pruebas.md#disenolibre-001).
+
 ## Prueba RECORTE-005 — 2026-12-22 (m-25042551)
 
 Regla de recorte `recorte-key-3`, con el código del producto, en 12 fotos nuevas de 3 negocios

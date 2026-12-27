@@ -169,7 +169,6 @@ def _plan_card() -> rx.Component:
             width="100%",
         ),
         width="min(420px, 100%)",
-        id="tu-plan",
         on_mount=SettingsState.load_plan,
     )
 
@@ -494,20 +493,30 @@ def settings_index() -> rx.Component:
                     rx.vstack(
                         kv("Negocio", AuthState.business_name, stack=True),
                         kv("Correo de acceso", AuthState.user_email, mono=True, stack=True),
-                        rx.text(
-                            "Para entrar a otro negocio, sal y entra con el correo de ese negocio.",
-                            size="1",
-                            color=T.TEXT_MUTED,
+                        rx.cond(
+                            AuthState.can_switch_business,
+                            rx.text(
+                                "¿Llevas varios negocios? Cámbiate desde el nombre de tu "
+                                "negocio, en el menú.",
+                                size="1",
+                                color=T.TEXT_MUTED,
+                            ),
                         ),
                         spacing="2",
                     ),
                     width="min(420px, 100%)",
                 ),
             ),
-            section(
-                "Tu plan",
-                _plan_card(),
-                description="Lo que puedes crear cada mes.",
+            # anchored like «Tu página web» below (`/settings#tu-plan`, m-25419930)
+            rx.box(
+                section(
+                    "Tu plan",
+                    _plan_card(),
+                    description="Lo que puedes crear cada mes.",
+                ),
+                id="tu-plan",
+                scroll_margin_top=T.SCROLL_MARGIN_TOP,
+                width="100%",
             ),
             section(
                 "País y moneda",

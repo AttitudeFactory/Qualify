@@ -85,7 +85,7 @@ def stat_card(
             value_var,
             size="7",
             weight="bold",
-            color=T.tone_color(tone, 10),
+            color=T.figure_color(tone),
             class_name="q-nums",
             line_height="1.2",
         ),
@@ -341,7 +341,7 @@ def pill_editor(
     listed = rx.cond(
         items.length() > 0,
         pills,
-        rx.text(empty_hint, size="1", color=T.TEXT_FAINT) if empty_hint else rx.fragment(),
+        rx.text(empty_hint, size="1", color=T.TEXT_MUTED) if empty_hint else rx.fragment(),
     )
     return rx.vstack(
         listed if show_items else rx.fragment(),
@@ -895,7 +895,7 @@ def progress_panel(
     *,
     value: rx.Var[int] | int | None = None,
     steps: rx.Var[list[dict[str, str]]] | None = None,
-    creep_seconds: int = 30,
+    creep_seconds: int | rx.Var[int] = 30,
 ) -> rx.Component:
     """A blocking wait with a progress bar (§ request 2026-10-01): voice analysis,
     referentes search, hashtag suggestions. With a `value` (0-100) the bar shows real
@@ -920,7 +920,11 @@ def progress_panel(
         aria = {"aria_valuenow": value, "aria_valuemin": 0, "aria_valuemax": 100}
     return rx.vstack(
         rx.text(title, size="3", weight="medium", text_align="center"),
-        *([rx.text(detail, size="2", color=T.TEXT_MUTED, text_align="center")] if detail else []),
+        *(
+            [rx.text(detail, size="2", color=T.TEXT_MUTED, text_align="center")]
+            if isinstance(detail, rx.Var) or detail
+            else []
+        ),
         *(
             # min height = one line, so the bar does not jump between two stages
             [

@@ -336,7 +336,7 @@ def _angle_field(label: str, value: rx.Var[str]) -> rx.Component:
     return rx.cond(
         value != "",
         rx.vstack(
-            rx.text(label, size="1", color=T.TEXT_FAINT),
+            rx.text(label, size="1", color=T.TEXT_MUTED),
             rx.text(value, size="2"),
             spacing="0",
             align_items="start",
@@ -505,7 +505,7 @@ def _angle_card(angle: rx.Var) -> rx.Component:
     return card(
         rx.vstack(
             rx.hstack(
-                rx.text(angle.position.to_string() + ".", size="2", color=T.TEXT_FAINT),
+                rx.text(angle.position.to_string() + ".", size="2", color=T.TEXT_MUTED),
                 rx.text(angle.title, size="2", weight="bold"),
                 rx.spacer(),
                 rx.cond(angle.in_flight, loading_spinner("sm")),
@@ -589,7 +589,7 @@ def _editor_field(label: str, hint: str, control: rx.Component) -> rx.Component:
     return rx.vstack(
         rx.text(label, size="2", weight="medium"),
         control,
-        rx.text(hint, size="1", color=T.TEXT_FAINT),
+        rx.text(hint, size="1", color=T.TEXT_MUTED),
         spacing="1",
         width="100%",
         align_items="start",
@@ -792,9 +792,25 @@ def _angles_review() -> rx.Component:
                     VariationsState.set_price_note != "",
                     callout(VariationsState.set_price_note, "warn"),
                 ),
+                # a group that failed is an error; one that only came back short, a warning
                 rx.cond(
                     VariationsState.set_failure_text != "",
-                    callout(VariationsState.set_failure_text, "error"),
+                    rx.cond(
+                        VariationsState.set_failed,
+                        callout(VariationsState.set_failure_text, "error"),
+                        callout(VariationsState.set_failure_text, "warn"),
+                    ),
+                ),
+                rx.cond(
+                    VariationsState.set_can_retry,
+                    rx.button(
+                        rx.icon("refresh-cw", size=15),
+                        "Intentar de nuevo",
+                        size="2",
+                        min_height="44px",
+                        loading=VariationsState.creating,
+                        on_click=VariationsState.retry_set,
+                    ),
                 ),
                 rx.foreach(VariationsState.composition_notes, lambda text: callout(text, "warn")),
                 rx.cond(
@@ -908,7 +924,7 @@ def _set_row_button(summary: rx.Var) -> rx.Component:
                     summary.count.to_string() + " ángulos · ",
                     summary.created_label,
                     size="1",
-                    color=T.TEXT_FAINT,
+                    color=T.TEXT_MUTED,
                 ),
                 spacing="0",
                 align_items="start",

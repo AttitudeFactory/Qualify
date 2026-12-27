@@ -92,7 +92,7 @@ Una fila por **opción dibujada**. La ronda es el conjunto de filas con el mismo
 - **Dibujar un personaje no descuenta creaciones ni videos.** Es un paso de preparación, como «Sugerir con IA» (m-25129386). Esto es la pregunta 2.
 - **Sí cuenta**, siempre:
   - el evento en `creative_usage_events`, con unidad `business_character_image`, id derivado de la opción (un solo registro), `paid_by=platform` y `pricing_table_version`;
-  - el gasto del mes del negocio (`budget_spent_usd`).
+  - el gasto del mes de la marca: la suma de sus eventos del mes (`creative/brand_spend.py`, m-25379485).
 - El uso del personaje en una escena lo cobra m-25128784: el borrador no cobra y la aprobación descuenta de la cuota de videos.
 
 ### Interruptor

@@ -45,6 +45,8 @@ from .creative_vm import (
     FINISH_GALLERY_ONE,
     HARD_RULES_HINT,
     HASHTAG_KIND_LABELS,
+    LONG_DESIGN_TEXT,
+    LONG_DESIGN_TITLE,
     PURGED_TEXT,
     RECREATE_LABEL,
     REGENERATE_LABEL,
@@ -235,7 +237,7 @@ def _tone_slider(
             width="100%",
         ),
         rx.slider(value=[value], on_change=handler, min=0, max=100, step=1, width="100%"),
-        rx.text(value.to_string(), size="1", color=T.TEXT_FAINT),
+        rx.text(value.to_string(), size="1", color=T.TEXT_MUTED),
         spacing="1",
         width="100%",
         align_items="start",
@@ -1589,7 +1591,11 @@ def _drafting_panel() -> rx.Component:
                 rx.cond(
                     CreativeState.draft.queue.label != "",
                     CreativeState.draft.queue.label,
-                    "Creando tu publicación…",
+                    rx.cond(
+                        CreativeState.draft.long_design,
+                        LONG_DESIGN_TITLE,
+                        "Creando tu publicación…",
+                    ),
                 ),
                 size="4",
                 as_="h2",
@@ -1604,7 +1610,11 @@ def _drafting_panel() -> rx.Component:
             spacing="2",
         ),
         rx.text(
-            "Texto → imagen → revisión. La pantalla se actualiza sola.",
+            rx.cond(
+                CreativeState.draft.long_design,
+                LONG_DESIGN_TEXT,
+                "Texto → imagen → revisión. La pantalla se actualiza sola.",
+            ),
             size="1",
             color=T.TEXT_MUTED,
         ),
@@ -1649,10 +1659,14 @@ def _generation_failed_panel() -> rx.Component:
         rx.cond(
             failure,
             rx.vstack(
-                rx.text(failure.label, size="2"),
-                rx.cond(
-                    CreativeState.draft.failure_detail != "",
-                    rx.text(CreativeState.draft.failure_detail, size="2", color=T.TEXT_MUTED),
+                # one message, not two: the precise reason when there is one
+                rx.text(
+                    rx.cond(
+                        CreativeState.draft.failure_detail != "",
+                        CreativeState.draft.failure_detail,
+                        failure.label,
+                    ),
+                    size="2",
                 ),
                 rx.cond(
                     CreativeState.draft.can_finish_gallery,
@@ -1672,7 +1686,10 @@ def _generation_failed_panel() -> rx.Component:
                             ),
                             href=failure.action_route,
                         ),
-                        rx.text(failure.action_label, size="2", weight="medium"),
+                        rx.cond(
+                            failure.action_label != "",
+                            rx.text(failure.action_label, size="2", weight="medium"),
+                        ),
                     ),
                 ),
                 spacing="3",
@@ -3103,7 +3120,13 @@ def _reject_dialog() -> rx.Component:
             rx.alert_dialog.description(
                 rx.cond(
                     regenerate,
-                    "Esta versión se descarta y se generan versiones nuevas del mismo encargo.",
+                    rx.cond(
+                        # its files left with the retention: there is nothing to go back to
+                        CreativeState.draft.media_purged,
+                        "Haremos otra versión con lo mismo que pediste.",
+                        "Haremos otra versión con lo mismo que pediste. La actual queda guardada "
+                        "para que puedas volver a ella.",
+                    ),
                     "La publicación se descarta y no se genera nada nuevo. No se podrá "
                     "aprobar ni publicar.",
                 ),
@@ -3366,8 +3389,8 @@ def _decision_bar_or_nothing() -> rx.Component:
                     tone="amber",
                     icon="refresh-cw",
                     title=ANOTHER_VERSION_TITLE,
-                    text="Crea otra versi\u00f3n del mismo encargo. La actual queda guardada "
-                    "para que puedas volver a ella.",
+                    text="Crea otra versi\u00f3n con lo mismo que pediste. La actual queda "
+                    "guardada para que puedas volver a ella.",
                     button=rx.button(
                         rx.icon("refresh-cw", size=15),
                         REGENERATE_LABEL,

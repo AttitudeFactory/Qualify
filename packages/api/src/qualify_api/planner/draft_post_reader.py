@@ -454,14 +454,16 @@ def _style_notes(
     the product's warning or something that they typed. Each in its own box, in this order."""
     from qualify_api.creative.image_pipeline.style_notices import (
         caption_texts,
+        free_design_notice,
         left_out_notices,
         style_notice,
     )
+    from qualify_api.creative.media import owner_failure_detail
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 
     caption = caption_texts(variant and (variant.edited_copy or variant.copy))
-    notice = style_notice(images, caption)
-    kept = draft.failure_detail or ""
+    notice = style_notice(images, caption) or free_design_notice(images)
+    kept = owner_failure_detail(draft.failure_detail)
     said = (
         notice[1] if notice else "",
         kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else "",

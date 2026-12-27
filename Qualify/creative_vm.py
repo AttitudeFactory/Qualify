@@ -16,6 +16,7 @@ User-facing strings are Spanish (the operator is Spanish-speaking); code stays E
 
 from __future__ import annotations
 
+import logging
 import re
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
@@ -25,6 +26,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple, Protocol
 
 from qualify_creative.ad_destination import AD_CTA_LABELS, AdCTA
+from qualify_creative.creations import GivenBack
 from qualify_creative.enums import AwarenessLevel, ContentType, DraftStatus, ImageRoute
 from qualify_creative.queue_errors import (
     CANCELLED_TEXT,
@@ -45,6 +47,8 @@ from qualify_creative.schemas import (
 )
 
 from .ask_more_vm import balance_with_extras
+
+logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Draft status display
@@ -102,16 +106,27 @@ class FailureVM:
 #: so "retry" always means a new brief — hence /create, not a regenerate edge.
 FAILURE_INFO: dict[str, tuple[str, str, str]] = {
     # CREAR-5 (decision 8): the owner never reads money — the team's dollar cap is a
-    # safety net, and a generation it stops gives its creations back
+    # safety net. What it says came back is only what the ledger shows (m-25419930): the
+    # creations and vistas previas of a refunded charge (`_limit_note`)
     "budget_exceeded": (
-        "No pudimos crear esta publicación: tu negocio llegó a su límite de este mes. "
-        "Te devolvimos tus creaciones.",
+        "No pudimos crear esta publicación: tu negocio llegó a su límite de este mes.",
         "Escríbenos y lo revisamos contigo",
         "",
     ),
+    # m-25419930: the ask lost the race for the last of the month, nothing was charged.
+    # Generic on purpose: what fell short may be creations, videos or vistas previas.
+    # Its action is a link to the screen, not the button that sends the request
+    "not_enough_creations": (
+        "Lo que te quedaba este mes no alcanzó para crear esta publicación. No te "
+        "descontamos nada. Pide más en Configuración, en «Tu plan», o créala cuando se "
+        "renueve tu plan.",
+        "Ir a pedir más",
+        "/settings#tu-plan",
+    ),
     "credential_invalid": (
-        "La clave del proveedor de IA no es válida o expiró.",
-        "Renueva la clave de la plataforma",
+        "No pudimos crear tu publicación por un problema de nuestro lado. "
+        "Escríbenos a contacto@attitudefactory.co y lo revisamos contigo.",
+        "",
         "",
     ),
     UNCERTAIN_REASON: (
@@ -119,9 +134,17 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "Escríbenos para revisarlo",
         "",
     ),
+    # «Esta no se te cobró» is true because a draft reads `failed` only once its refund is saved
+    # in the same transaction, a Clip's scene vistas previas included since m-25389799
+    # (`creative/undelivered.py`; a waiting Clip: `_fail_waiting_clip`). While the refund cannot
+    # be saved it stays in progress and charged, with no failure shown (m-25414407). Limits: what
+    # an earlier version delivered stays charged, and a draft that failed before m-25414407 may
+    # have kept its charge. It does not repeat the failed panel's heading («No pudimos crear tu
+    # publicación») nor say how to retry, because a gallery shows «Crear las que faltan» instead.
     "provider_error": (
-        "El proveedor de IA falló al generar.",
-        "Crea un nuevo encargo para reintentar",
+        "Algo falló mientras creábamos tu publicación. Esta no se te cobró. "
+        "Puedes intentarlo otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     "fidelity_rejected": (
@@ -132,34 +155,35 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "/brand/kit",
     ),
     "route_blocked_by_policy": (
-        "La ruta de imagen elegida está bloqueada para esta marca.",
-        "Elige otra ruta de imagen en un nuevo encargo",
+        "Con esa opción de imagen no pudimos crear tu publicación. Elige otra y créala otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     "refusal": (
-        "La IA rechazó el encargo por política de contenido.",
-        "Reformula el tema y crea un nuevo encargo",
+        "No pudimos crear esta publicación con ese tema. Cámbialo un poco y créala otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     "media_expired": (
-        "La imagen caducó antes de publicarse.",
-        "Crea un nuevo encargo para regenerar la imagen",
+        "La imagen venció antes de publicarse. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     "timeout": (
-        "La generación tardó demasiado y se marcó como fallida.",
-        "Crea un nuevo encargo para reintentarlo",
+        "Tu publicación tardó demasiado y no alcanzó a salir. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     # Template render (plan-mvp-plantillas-remotion.md; packages/render/CONTRACT.md §4.2)
     "render_error": (
-        "No pudimos armar la publicación con la plantilla.",
-        "Crea un nuevo encargo para intentarlo otra vez",
+        "No pudimos armar tu publicación con la plantilla. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     "invalid_parameters": (
-        "El texto o las fotos no caben en la plantilla (gancho muy largo, fotos de menos).",
-        "Ajusta el encargo: acorta el texto o agrega fotos del producto",
+        "El texto o las fotos no sirvieron para esta publicación. "
+        "Acorta el texto o cambia las fotos y créala otra vez.",
+        "Crear otra publicación",
         "/create",
     ),
     # The text layer's compositor (m-25040499): one honest reason, the piece is refunded
@@ -182,8 +206,8 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
         "/brand/kit",
     ),
     "cancelled": (
-        "La publicación se canceló antes de terminar.",
-        "Crea un nuevo encargo para intentarlo otra vez",
+        "La publicación se canceló antes de terminar. Créala otra vez cuando quieras.",
+        "Crear otra publicación",
         "/create",
     ),
     # Video por partes (VE-09): a part that could not be made as planned; its vista
@@ -237,18 +261,55 @@ def needs_brand_fix(text: str) -> bool:
     return _BRAND_FIX_MARKER in (text or "")
 
 
-def failure_vm(reason: str | None, detail: str = "") -> FailureVM | None:
+#: The words of a failure the owner cannot fix (`media.UNAVAILABLE_TEXT`,
+#: `CLIP_NO_PUBLIC_URL`, `AVATAR_NO_PUBLIC_URL`; pinned to them by a test).
+_OUR_SIDE_MARKER = "por un problema de nuestro lado. Escríbenos"
+
+#: The words of `local.LOCAL_SOURCE_FAILED_TEXT` / `LOCAL_PART_FAILED_TEXT` (pinned to
+#: them by a test). The local video's price guard stored them as `budget_exceeded` before
+#: m-25419930: no monthly limit stopped that video.
+_LOCAL_FAILED_MARKER = "con las fotos y videos que elegiste. Prueba con otras"
+
+
+def _limit_note(given_back: GivenBack | None) -> str:
+    """m-25419930: what follows the `budget_exceeded` label: only what the ledger shows
+    came back; None adds nothing."""
+    if given_back is None:
+        return ""
+    creations, previews = given_back.creations, given_back.previews
+    if creations and previews:
+        seen = "tu vista previa" if previews == 1 else "vistas previas"
+        return f" Te devolvimos tus creaciones y {seen}."
+    if creations:
+        return " Te devolvimos tus creaciones."
+    if previews:
+        seen = "tu vista previa" if previews == 1 else "tus vistas previas"
+        return f" Te devolvimos {seen}."
+    return " No te descontamos creaciones."
+
+
+def failure_vm(
+    reason: str | None, detail: str = "", *, given_back: GivenBack | None = None
+) -> FailureVM | None:
     """Translate a typed failure reason; None in, None out. An unknown reason (a newer
-    backend) degrades to showing the raw code with the generic retry action rather than
-    hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets that way
-    as its action (`needs_brand_fix`)."""
+    backend) reads as `provider_error` (the code goes to the log, never to the screen)
+    rather than hiding that the draft failed. A `detail` whose fix is in «Tu marca» gets
+    that way as its action (`needs_brand_fix`), and one the owner cannot fix offers no
+    action: the detail already asks her to write to us. `given_back` is the ledger's
+    answer for a piece the monthly limit stopped."""
     if not reason:
         return None
-    label, action, route = FAILURE_INFO.get(
-        reason, (f"Falló la generación ({reason}).", "Crea un nuevo encargo", "/create")
-    )
+    if reason == "budget_exceeded" and _LOCAL_FAILED_MARKER in detail:
+        reason = "provider_error"
+    if reason not in FAILURE_INFO:
+        logger.warning("unknown failure reason: %s", reason)
+    label, action, route = FAILURE_INFO.get(reason, FAILURE_INFO["provider_error"])
+    if reason == "budget_exceeded":
+        label += _limit_note(given_back)
     if needs_brand_fix(detail):
         action, route = BRAND_FIX_LABEL, BRAND_FIX_ROUTE
+    elif _OUR_SIDE_MARKER in detail:
+        action, route = "", ""
     return FailureVM(reason=reason, label=label, action_label=action, action_route=route)
 
 
@@ -584,7 +645,7 @@ _ROUTE_COPY: dict[ImageRoute, tuple[str, str, str]] = {
     ),
     ImageRoute.GENERATE: (
         "Generar desde cero",
-        "La imagen se inventa por completo a partir del encargo.",
+        "La imagen se inventa por completo a partir de lo que pidas.",
         _ONE_CREATION,
     ),
 }
@@ -928,8 +989,10 @@ def build_draft_summary_vm(
     status: str,
     created_label: str,
     failure_reason: str | None,
+    failure_detail: str = "",
+    given_back: GivenBack | None = None,
 ) -> DraftSummaryVM:
-    failure = failure_vm(failure_reason)
+    failure = failure_vm(failure_reason, failure_detail, given_back=given_back)
     return DraftSummaryVM(
         draft_id=draft_id,
         topic=topic,
@@ -1197,6 +1260,19 @@ WAITING_VENDOR_TEXT = (
 )
 
 
+#: What the owner reads while Claude designs the whole image: longer than the other images.
+LONG_DESIGN_TITLE = "Estamos diseñando tu publicación…"
+LONG_DESIGN_TEXT = (
+    "Tarda unos 3 minutos. Puedes salir de esta pantalla: cuando esté lista, la verás en "
+    "«Por aprobar»."
+)
+#: ...and once it takes longer than that
+LATE_DESIGN_TEXT = (
+    "Está tardando más de lo normal, pero sigue en preparación. Cuando esté lista, aparecerá "
+    "en Por aprobar."
+)
+
+
 @dataclass(frozen=True)
 class QueueVM:
     queued: bool = False
@@ -1366,6 +1442,8 @@ class DraftVM:
     #: m-24852154: still generating because its video waits in line longer than usual;
     #: it lands in Por aprobar on its own (the screen says so, `WAITING_VENDOR_TEXT`).
     waiting_vendor: bool = False
+    #: still generating, and its design takes about three minutes (`LONG_DESIGN_TEXT`)
+    long_design: bool = False
     #: What the composition had to leave out (ticket 24803289: a catalog price that
     #: could not be printed whole), in the operator's words.
     warnings: tuple[str, ...] = ()
@@ -1894,10 +1972,12 @@ def build_draft_vm(
     warnings: Sequence[str] = (),
     notes: tuple[str, ...] = (),
     waiting_vendor: bool = False,
+    long_design: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
     data_template: bool = False,
     data_template_name: str = "",
+    given_back: GivenBack | None = None,
 ) -> DraftVM:
     """Assemble the detail view-model. `can_approve` is the FSM fact (only a GENERATED
     draft has the approve edge); which VARIANT may be approved is per-variant `passed` —
@@ -1940,7 +2020,7 @@ def build_draft_vm(
         # m-25042561: it prints what the business saved; no model writes it again
         and not data_template,
         blocking_reason=blocking_reason,
-        failure=failure_vm(failure_reason, failure_detail or ""),
+        failure=failure_vm(failure_reason, failure_detail or "", given_back=given_back),
         requires_ai_disclosure=requires_ai_disclosure,
         created_label=created_label,
         is_drafting=status == DraftStatus.DRAFTING.value,
@@ -1963,6 +2043,7 @@ def build_draft_vm(
         is_own_media=own_media,
         view_only_note=VIEW_ONLY_NOTE if is_view_only_upload(kind, reuse_type) else "",
         waiting_vendor=waiting_vendor and status == DraftStatus.DRAFTING.value,
+        long_design=long_design and status == DraftStatus.DRAFTING.value,
         source_reel_note=source_note,
         source_reel_url=source_url,
     )

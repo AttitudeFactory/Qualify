@@ -190,6 +190,7 @@ def _access_help_button() -> rx.Component:
         text_align="left",
         margin="0",
         padding_x="0",
+        class_name="q-underline-light",
     )
 
 

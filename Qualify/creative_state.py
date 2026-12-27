@@ -249,6 +249,8 @@ from .creative_vm import (
     HASHTAG_LIMIT,
     HOOK_LIMIT,
     KIND_LABELS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TITLE,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
     REGENERATE_LABEL,
@@ -659,7 +661,7 @@ _CLIP_MIDDLE_NOTE = CLIP_MIDDLE_NOTE
 _SLIDE_MEDIA_EXTRA = (
     "Una diapositiva animada usa una foto y un video: subimos el primero de cada uno."
 )
-_UPLOAD_REQUIRED = "Esta ruta trabaja sobre tu foto: súbela antes de enviar el encargo."
+_UPLOAD_REQUIRED = "Con esta opción necesitas tu foto. Súbela antes de crear."
 _TOPIC_REQUIRED = "Cuéntanos qué quieres en la publicación: es lo único obligatorio."
 _SCENE_REQUIRED = "Describe la escena de la imagen: es lo único obligatorio."
 _VOICES_DOWN = "No pudimos cargar las voces. Inténtalo de nuevo."
@@ -1542,10 +1544,12 @@ _POLL_TIMEOUT = (
     "Lleva más de 5 minutos sin terminar. Vuelve en un rato: en Por aprobar verás cómo quedó."
 )
 
-#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes.
+#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes (at 10 when Claude
+#: designs the whole image: three minutes is its usual).
 _POLL_DELAYS = (1.0, 2.0, 4.0)
 _POLL_CAP_SECONDS = 5.0
 _POLL_BUDGET_SECONDS = 300.0
+_LONG_DESIGN_POLL_SECONDS = 600.0
 #: m-25112921: a Clip in these states of its avatar wait is not late.
 _AVATAR_WAITS = ("waiting_blocks", "block_failed")
 #: `announce_landing`'s reads of the piece: a database blip must not lose the notice.
@@ -3844,7 +3848,13 @@ class CreativeState(StyleGate, rx.State):
         return [[str(i), f"Opción {i + 1}"] for i in range(len(self.gen_draft.variants))]
 
     @rx.var
+    def gen_long_design(self) -> bool:
+        return self.gen_draft is not None and self.gen_draft.long_design
+
+    @rx.var
     def gen_waiting_label(self) -> str:
+        if self.gen_long_design:
+            return LONG_DESIGN_TITLE
         return _GEN_WAITING.get(self.gen_kind, "Creando…")
 
     @rx.var
@@ -13021,9 +13031,10 @@ class CreativeState(StyleGate, rx.State):
         return whys[-1] if whys else clip_editor_vm.FAST_NEEDS_LONGER
 
     def _clip_fast_impossible(self) -> float:
-        """With «Cámara rápida» marked: how long even the WHOLE video lasts at ×5 when that
-        is still under 3 s (0.0 otherwise) — nothing a cut can fix; it stays out of the
-        recipe while this is on screen."""
+        """With «Cámara rápida» marked: how long even the whole own video lasts at the
+        slowest speed when that is still under 3 s (0.0 otherwise) — nothing a cut can fix.
+        Only the warning reads it (`clip_fast_warning`): the recipe keeps the timeline's
+        speed, and «Crear» stops on the video's total."""
         key = self._clip_edit_key()
         if (
             editor_contract.FAST_MOTION not in self.clip_effect_ids
@@ -21053,7 +21064,9 @@ class CreativeState(StyleGate, rx.State):
                 if queued or (previous in _AVATAR_WAITS and waiting not in _AVATAR_WAITS):
                     started = time.monotonic()
                 previous = waiting
-                if time.monotonic() - started >= _POLL_BUDGET_SECONDS and not queued:
+                long_design = seen is not None and seen.long_design
+                budget = _LONG_DESIGN_POLL_SECONDS if long_design else _POLL_BUDGET_SECONDS
+                if time.monotonic() - started >= budget and not queued:
                     async with self:
                         # m-25112921: waiting for avatars is not late; their watch wakes this
                         if (
@@ -21062,7 +21075,7 @@ class CreativeState(StyleGate, rx.State):
                             and not await self._waits_for_parts(polling_id)
                         ):
                             self.poll_timed_out = True
-                            self.detail_error = _POLL_TIMEOUT
+                            self.detail_error = LATE_DESIGN_TEXT if long_design else _POLL_TIMEOUT
                         # decided to go: a wake must not find the slot taken
                         if self._polling_draft_id == polling_id:
                             self._polling_draft_id = ""

@@ -624,9 +624,9 @@ class PostgresAiReads:
 
 
 class PostgresUsageLedger:
-    """`creative_usage_events` (draft-less: `draft_id` NULL) + `creative_engine_config.
-    budget_spent_usd`, in ONE `tenant_session` — where the generator records every paid
-    call, so the brand's monthly cap counts seasonal AI videos too. A business's monthly
+    """`creative_usage_events` (draft-less: `draft_id` NULL), in ONE `tenant_session` —
+    where the generator records every paid call, so the brand's monthly cap counts seasonal
+    AI videos too. A business's monthly
     seasonal-AI total: `seasonal_ai_month_total` (its `seasonal_video` tasks' rows only,
     month in the business's zone)."""
 
@@ -644,7 +644,6 @@ class PostgresUsageLedger:
     ) -> bool:
         from qualify_creative.enums import PaidBy  # noqa: PLC0415
         from qualify_shared.db.session import tenant_session  # noqa: PLC0415
-        from sqlalchemy import select  # noqa: PLC0415
         from sqlalchemy.dialects.postgresql import insert  # noqa: PLC0415
 
         from qualify_api.creative import models as orm  # noqa: PLC0415
@@ -683,13 +682,6 @@ class PostgresUsageLedger:
             )
             if booked is None:
                 return False
-            config = session.scalar(
-                select(orm.CreativeEngineConfig)
-                .where(orm.CreativeEngineConfig.brand_id == brand_id)
-                .with_for_update()
-            )
-            if config is not None:
-                config.budget_spent_usd = Decimal(config.budget_spent_usd) + cost_usd
         return True
 
 

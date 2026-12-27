@@ -491,7 +491,7 @@ class RecordingSession:
     def __init__(self, taken: list[UUID], row: Any = None) -> None:
         self.taken = taken
         self.row = row
-        self.config = SimpleNamespace(budget_spent_usd=Decimal("1.000000"))
+        self.config = object()
         self.calls: list[str] = []
 
     def execute(self, statement: Any, params: Any = None) -> None:

@@ -1102,8 +1102,9 @@ def produce_local(
             )
             cost = local_price(made.seconds)
             if cost != 0:  # the price guard: a local video never pays a vendor
+                # m-25419930: our pricing table's fault, not the business's monthly limit
                 raise LocalVideoFailed(
-                    FailureReason.BUDGET_EXCEEDED.value,
+                    FailureReason.PROVIDER_ERROR.value,
                     failed_text,
                     raw=f"{LOCAL_PRICING_VERSION} prices local video at {cost}",
                     code="price",
