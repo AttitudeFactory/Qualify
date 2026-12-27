@@ -2,9 +2,14 @@
 
 from __future__ import annotations
 
+import time
+from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
+from qualify_api.creative import clip_final
+from qualify_creative.queue_errors import CANCELLED_TEXT, FINAL_EXPIRED_TEXT
 
 from .creative_pages import _video_draft_notice
 from .creative_vm import video_draft_vm
@@ -238,8 +243,6 @@ def test_discard_is_offered_on_the_card_rule_and_asked_only_after_a_failed_final
     offered: bool,
     asked: bool,
 ) -> None:
-    from types import SimpleNamespace
-
     from . import final_review_provider as provider
 
     calls: list[list[UUID]] = []
@@ -765,6 +768,123 @@ def test_the_spinner_and_the_next_button_sit_where_the_action_is() -> None:
     assert "discarding" in rendered and "always_next" in rendered
     assert rendered.index("always_next") < rendered.index("q-final-panel-discard")
     assert '["marginTop"] : "8px"' in rendered
+
+
+# -- m-25406905 + m-25418564: what the panel offers for each outcome of a final ------------
+
+
+def _child(status: str, **extra: object) -> dict[str, object]:
+    return {"draft": {"status": status, "created_at": time.time(), **extra}}
+
+
+_EXPIRED = {"error": FINAL_EXPIRED_TEXT}
+_IN_DOUBT = {"failure_reason": "submission_uncertain"}
+_CANCELLED = {"failure_reason": "cancelled", "error": CANCELLED_TEXT}
+
+# (video | clip, its final or its AI part's, then what the server answers and what shows:
+# retry, discard, «Crear otra publicación»). `discardable` is `failed_final_discardable`'s
+# verdict for those rows (its own SQL is tested in `test_failed_final_discard_db.py`).
+_OUTCOMES = {
+    "video-retryable": ("video", _child("failed"), {}, True, (True, True, False)),
+    "video-no-attempts": ("video", _child("failed"), {"closed": True}, True, (False, True, True)),
+    "video-in-doubt": ("video", _child("failed", **_IN_DOUBT), {}, False, (False, False, False)),
+    "video-cancelled": ("video", _child("failed", **_CANCELLED), {}, True, (False, True, True)),
+    "video-expired": ("video", _child("failed", **_EXPIRED), {}, True, (False, True, True)),
+    "video-wait": ("video", _child("rendering"), {}, False, (False, False, False)),
+    "video-wait-lapsed": (
+        "video",
+        _child("rendering"),
+        {"closed": True, "lapsed": True},
+        False,
+        (False, False, True),
+    ),
+    "video-ordered": ("video", _child("final_scheduled"), {}, False, (False, False, False)),
+    "video-dated": ("video", _child("failed"), {"dated": True}, False, (True, False, False)),
+    "clip-retryable": ("clip", _child("failed"), {}, True, (True, True, False)),
+    "clip-no-attempts": ("clip", _child("failed"), {"closed": True}, True, (False, True, True)),
+    "clip-in-doubt": ("clip", _child("failed", **_IN_DOUBT), {}, True, (False, True, True)),
+    "clip-cancelled": ("clip", _child("failed", **_CANCELLED), {}, True, (False, True, True)),
+    "clip-expired": ("clip", _child("failed", **_EXPIRED), {}, True, (False, True, True)),
+    "clip-wait": ("clip", _child("rendering"), {}, False, (False, False, False)),
+    "clip-dated": ("clip", _child("failed"), {"dated": True}, False, (True, False, False)),
+}
+
+
+@pytest.mark.parametrize("name", _OUTCOMES)
+def test_the_panel_offers_what_the_outcome_and_the_server_allow(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    from . import creative_provider
+    from . import final_review_provider as provider
+
+    kind, final, facts, discardable, offered = _OUTCOMES[name]
+    child_id = UUID(int=7)
+    own = final
+    if kind == "clip":
+        own = {"draft": {"finish": clip_final.FINISH_CLIP_FINAL, "status": "clip_final_pending"}}
+    events = []
+    if facts.get("dated"):
+        later = datetime.now(UTC) + timedelta(days=2)
+        events = [SimpleNamespace(id=UUID(int=8), scheduled_at=later)]
+    asked: list[list[UUID]] = []
+
+    class _Session:
+        def __enter__(self) -> _Session:
+            return self
+
+        def __exit__(self, *_a: object) -> None:
+            return None
+
+        def get(self, _model: object, _id: UUID) -> SimpleNamespace:
+            return SimpleNamespace(title="Promo", status="approved", brand_id=USER, revision=1)
+
+        def scalars(self, query: object) -> list[object]:
+            if "FROM image_assets" in str(query):
+                return [SimpleNamespace(id=UUID(int=9), params=own, object_key="v.mp4")]
+            return events if "FROM calendar_events" in str(query) else []
+
+        def scalar(self, _query: object) -> SimpleNamespace:
+            return SimpleNamespace(role="owner")
+
+    def clip_view(**_kw: object) -> object:
+        return clip_final.final_view(
+            own["draft"],
+            {child_id: (final,)},
+            closed={child_id} if facts.get("closed") else (),
+        )
+
+    def read(*, tenant_id: UUID, draft_ids: list[UUID]) -> frozenset[UUID]:
+        asked.append(draft_ids)
+        return frozenset(draft_ids) if discardable else frozenset()
+
+    service = SimpleNamespace(
+        creations_balance=lambda **_kw: None,
+        closed_final=lambda **_kw: "Ya no se puede." if facts.get("closed") else None,
+        clip_final_view=clip_view,
+    )
+    lapsed = {"draft": {**final["draft"], "status": "failed", "final_lapsed": True}}
+    monkeypatch.setattr(provider, "tenant_session", lambda _t: _Session())
+    monkeypatch.setattr(provider, "tenant_timezone", lambda _t: "America/Bogota")
+    monkeypatch.setattr(provider, "candidate_ids", lambda _t: ())
+    monkeypatch.setattr(provider, "issue_view_path", lambda *_a: "/v")
+    monkeypatch.setattr(
+        provider,
+        "shown_blocks",
+        lambda *_a: {UUID(int=9): lapsed["draft"]} if facts.get("lapsed") else {},
+    )
+    monkeypatch.setattr(provider, "failed_final_discardable", read)
+    monkeypatch.setattr(provider, "production_content_service", lambda: service)
+    monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
+    monkeypatch.setattr(creative_provider, "_clip_child_params", lambda *_a: [final])
+    monkeypatch.setattr(creative_provider, "_ai_part_numbers", lambda *_a: [1])
+
+    panel, _manifest = provider.load_final_panel(TENANT, PIECE, USER)
+
+    assert (panel.can_retry, panel.can_discard, panel.create_another) == offered
+    assert not panel.can_confirm
+    # never offered without the server's yes, and never left out when it says yes
+    assert panel.can_discard is discardable
+    assert asked in ([], [[PIECE]]) and (asked or not discardable)
 
 
 @pytest.mark.parametrize("entry", ["open_piece", "from_route"])
