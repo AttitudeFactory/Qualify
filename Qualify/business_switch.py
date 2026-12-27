@@ -48,15 +48,6 @@ _KEY_PREFIX = "business_switch"
 REFLEX_TOKEN_KEY = "token"
 REFLEX_TOKEN_KEY_PATTERN = "/^reflex:.*:token$/"
 
-#: Load the page again, once, if this tab ran a page compiled before Reflex 0.12 (only those
-#: write the older key; deleting it first is what stops a loop). Such a page never asks for
-#: the session cookie: a login made on it cannot upload files and ends at the next reconnect.
-RELOAD_OLD_PAGE_SCRIPT = (
-    f"if (window.sessionStorage.getItem({json.dumps(REFLEX_TOKEN_KEY)}) !== null) {{"
-    f" window.sessionStorage.removeItem({json.dumps(REFLEX_TOKEN_KEY)});"
-    " window.location.reload(); }"
-)
-
 
 class _Redis(Protocol):
     def set(self, name: str, value: str, ex: int | None = None) -> Any: ...
@@ -161,6 +152,22 @@ def switch_script(pass_value: str) -> str:
     return f"{_forget_token('window.sessionStorage')} window.location.replace({target});"
 
 
+def reload_old_page_script(client_token: str) -> str:
+    """Load the page again, once, if it was compiled before Reflex 0.12. Such a page never
+    asks for the session cookie: a login made on it cannot upload files and ends at the next
+    reconnect. It is the only one that keeps the token in use, `client_token`, under the older
+    key. A page of 0.12 leaves there what it found (a tab already refreshed), whatever other
+    keys exist: that is only deleted. Blocked storage: nothing."""
+    key = json.dumps(REFLEX_TOKEN_KEY)
+    return (
+        "try { (() => { const store = window.sessionStorage;"
+        f" const old = store.getItem({key}); if (old === null) return;"
+        f" store.removeItem({key});"
+        f" if (old === {json.dumps(client_token)}) window.location.reload();"
+        " })(); } catch (_) {}"
+    )
+
+
 def pass_from_fragment(fragment: str) -> str:
     """The pass of `#pase=…`, or "" when the fragment carries none."""
     from urllib.parse import parse_qs  # noqa: PLC0415
@@ -206,12 +213,12 @@ __all__ = [
     "PASS_PARAM",
     "PASS_TTL_SECONDS",
     "REFLEX_TOKEN_KEY",
-    "RELOAD_OLD_PAGE_SCRIPT",
     "SWITCH_ROUTE",
     "SwitchPass",
     "SwitchPassStore",
     "issue_switch_pass",
     "pass_from_fragment",
     "redeem_switch_pass",
+    "reload_old_page_script",
     "switch_script",
 ]

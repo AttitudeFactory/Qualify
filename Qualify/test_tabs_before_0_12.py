@@ -5,6 +5,9 @@ still show is loaded again on the way to the login."""
 from __future__ import annotations
 
 import asyncio
+import json
+import shutil
+import subprocess
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
@@ -22,7 +25,7 @@ from reflex_base.session import SessionTokenManager, is_client_token
 from reflex_components_core.core import _upload
 from starlette.applications import Starlette
 
-from .business_switch import RELOAD_OLD_PAGE_SCRIPT
+from .business_switch import reload_old_page_script
 from .Qualify import app as qualify_app
 from .state_keepalive import root_state_file
 
@@ -106,9 +109,46 @@ def test_the_screens_before_a_login_load_an_old_page_again(route: str) -> None:
     """Without it the login is made on a page that has no cookie: uploads fail and the next
     reconnect signs the client out."""
     events = qualify_app._unevaluated_pages[route].on_load
-    assert RELOAD_OLD_PAGE_SCRIPT in str(events)
+    assert "reload_old_page" in str(events)
 
 
-def test_the_reload_happens_once() -> None:
-    remove = RELOAD_OLD_PAGE_SCRIPT.index("removeItem")
-    assert remove < RELOAD_OLD_PAGE_SCRIPT.index("location.reload")
+_NODE = shutil.which("node")
+_KEY_0_12 = "reflex:wss://app.example.com/_event:token"
+
+
+def _run_script(kept: dict[str, str] | None, times: int = 1) -> dict[str, object]:
+    """Run it `times` in a tab whose token is `now`; `kept` None = the storage is blocked."""
+    assert _NODE is not None
+    script = f"""
+const kept = {json.dumps(kept)}; let reloads = 0;
+const store = {{getItem: k => kept[k] ?? null, removeItem: k => {{ delete kept[k]; }}}};
+const window = {{location: {{reload: () => {{ reloads++; }}}},
+  get sessionStorage() {{ if (!kept) throw new Error("SecurityError"); return store; }}}};
+for (let i = 0; i < {times}; i++) eval({json.dumps(reload_old_page_script("now"))});
+console.log(JSON.stringify({{reloads, kept}}));
+"""
+    done = subprocess.run([_NODE, "-e", script], capture_output=True, text=True, check=True)
+    assert done.stderr == ""
+    return json.loads(done.stdout)
+
+
+@pytest.mark.skipif(_NODE is None, reason="node is not installed")
+@pytest.mark.parametrize(
+    ("kept", "times", "reloads", "left"),
+    [
+        pytest.param({"token": "now"}, 1, 1, {}, id="page of 0.10"),
+        pytest.param({"token": "now"}, 2, 1, {}, id="second run, no loop"),
+        pytest.param(
+            {"token": "now", _KEY_0_12: "older"}, 1, 1, {_KEY_0_12: "older"}, id="0.10, both keys"
+        ),
+        pytest.param(
+            {"token": "old", _KEY_0_12: "now"}, 1, 0, {_KEY_0_12: "now"}, id="refreshed into 0.12"
+        ),
+        pytest.param({_KEY_0_12: "now"}, 1, 0, {_KEY_0_12: "now"}, id="new visitor"),
+        pytest.param(None, 1, 0, None, id="blocked storage"),
+    ],
+)
+def test_only_a_page_of_0_10_loads_again_and_once(
+    kept: dict[str, str] | None, times: int, reloads: int, left: dict[str, str] | None
+) -> None:
+    assert _run_script(kept, times) == {"reloads": reloads, "kept": left}
