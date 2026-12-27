@@ -164,7 +164,7 @@ humana: nada se publica sin que el dueño pulse «Publicar» (asistido, nunca au
 teléfono» sube el borrador como `DRAFT` y da un enlace `wa.me` con un código de un solo uso que
 vence a los 15 minutos (`whatsapp_flow_tests`); el dueño manda ese mensaje y el webhook contesta
 **solo a ese chat**. Si el código venció, ya se usó o no existe, contesta «Este código ya venció o
-ya se usó. Vuelve a Qualify y toca «Probar en mi teléfono» otra vez.» y el menú no interviene. El
+ya se usó. Vuelve a Qualify y pide la prueba otra vez.» y el menú no interviene. El
 `flow_token` de la prueba va firmado como prueba: su respuesta nunca es un
 pedido, tampoco si ese mismo Flow se publica después. Un formulario probado y nunca publicado
 queda en Meta como `DRAFT` (uno por versión distinta; probar la misma no crea otro): ningún
@@ -174,7 +174,9 @@ Al lado, «Probar con mis precios de hoy» hace la misma prueba con el formulari
 `DRAFT` con `data_exchange` y `flow_token` de prueba, que sube antes la clave del número. No pide
 `QUALIFY_FLOWS_LIVE_TENANTS`, nunca publica ni reemplaza nada y ningún cliente lo recibe; sin
 productos a la venta (o sin marca) o sin URL https no llama a Meta. «Mandarlo otra vez» repite la
-misma clase que se probó; cambiar de clase da un código nuevo. **Sin verificar en vivo.**
+misma clase que se probó; cambiar de clase da un código nuevo. Ese `DRAFT` queda marcado como
+reemplazado por el fijo (si aún no hay fijo, al publicarse el primero): publicarlo a mano en Meta no
+se lo manda a ningún cliente; `--live --publish` quita la marca. **Sin verificar en vivo.**
 
 **La pantalla (`Qualify/whatsapp_form_*.py`).** Un panel sobre el paso «Formulario de pedido» del
 menú: armar → «Siguiente: probarlo» → «Siguiente: publicarlo» → «Publicar mi formulario». Probar no

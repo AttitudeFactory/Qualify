@@ -692,6 +692,8 @@ class OrderFormService:
         if flow.status in SENDABLE_FLOW_STATUSES:
             return flow
         if flow.status == "DRAFT" and flow.validation_errors:
+            if live:  # the live JSON has other screens: Meta's positions are not the owner's
+                raise _Halt(_NEEDS_HELP)
             raise _Halt(*from_meta_errors(flow.validation_errors, spec))
         if publish or flow.status != "DRAFT":  # blocked at Meta: only a different form works
             raise _Halt(_NEEDS_HELP)

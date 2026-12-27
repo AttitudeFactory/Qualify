@@ -231,15 +231,17 @@ CHANGED_ELSEWHERE: Final = (
 )
 
 TEST_TITLE: Final = "Prueba tu formulario"
+TEST_LIVE_HELP_ID: Final = "wa-form-test-live-help"
 TEST_HELP: Final = (
-    "Te lo mandamos por WhatsApp para que lo veas como tus clientes. Probarlo no lo publica ni "
-    "crea un pedido."
+    "Te lo mandamos por WhatsApp para que lo veas en tu teléfono. Probarlo no lo publica ni crea "
+    "un pedido."
 )
 TEST_BUTTON: Final = "Probar en mi teléfono"
 TEST_AGAIN: Final = "Mandarlo otra vez"
 TEST_LIVE_BUTTON: Final = "Probar con mis precios de hoy"
 TEST_LIVE_HELP: Final = (
-    "Tus clientes todavía no reciben esta versión: es solo para que la veas en tu teléfono."
+    "Con tus precios de hoy, se elige de una lista con los productos de tu Galería. Esa prueba no "
+    "cambia lo que reciben tus clientes."
 )
 OPEN_WHATSAPP: Final = "Abrir WhatsApp"
 TEST_OPEN: Final = (
@@ -250,7 +252,8 @@ TEST_SENDING: Final = "Recibimos tu mensaje. Te estamos mandando el formulario�
 TEST_SENT: Final = "Te mandamos el formulario a tu WhatsApp para que lo pruebes."
 TEST_FAILED: Final = "No pudimos mandarte el formulario. Toca «Mandarlo otra vez»."
 TEST_EXPIRED: Final = (
-    "Pasaron los 15 minutos y no recibimos tu mensaje. Toca «Probar en mi teléfono» otra vez."
+    "Pasaron los 15 minutos y no recibimos tu mensaje. Toca otra vez el botón de la prueba que "
+    "quieres hacer."
 )
 TEST_OUTDATED: Final = (
     "Cambiaste el formulario después de probarlo. Pruébalo otra vez para ver los cambios."
@@ -280,7 +283,8 @@ PUBLISHED_NOT_LAST: Final = (
     "publícalo otra vez."
 )
 UNTESTED: Final = (
-    "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
+    "Todavía no probaste el formulario que vas a publicar. Toca «Atrás» si quieres verlo primero "
+    "en tu teléfono."
 )
 PREVIOUS_NOTICE: Final = (
     "Tu formulario anterior sigue funcionando una semana para quien ya lo tenga en su chat."

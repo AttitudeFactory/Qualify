@@ -366,6 +366,7 @@ def _other_test(label: str, live: bool, icon: str) -> rx.Component:
         variant="outline",
         loading=F.busy == ("test_live" if live else "test"),
         disabled=F.busy != "",
+        **({"aria_describedby": vm.TEST_LIVE_HELP_ID} if live else {}),
     )
 
 
@@ -441,7 +442,7 @@ def _test_view() -> rx.Component:
         ),
         rx.cond(
             ~F.test_stalled & (F.test_state != "sending"),
-            rx.fragment(other, _hint(vm.TEST_LIVE_HELP)),
+            rx.fragment(other, rx.box(_hint(vm.TEST_LIVE_HELP), id=vm.TEST_LIVE_HELP_ID)),
         ),
         **_COLUMN,
     )

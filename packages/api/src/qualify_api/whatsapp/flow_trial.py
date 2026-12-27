@@ -37,7 +37,7 @@ TEST_BODY: Final = (
 TEST_CTA: Final = "Abrir formulario"
 TEST_RECEIVED: Final = "Recibimos tu prueba: tu formulario funciona. No se creó ningún pedido."
 TEST_EXPIRED: Final = (
-    "Este código ya venció o ya se usó. Vuelve a Qualify y toca «Probar en mi teléfono» otra vez."
+    "Este código ya venció o ya se usó. Vuelve a Qualify y pide la prueba otra vez."
 )
 
 

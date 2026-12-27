@@ -1128,7 +1128,8 @@ def test_the_words_of_each_question() -> None:
         "«Responder en tu WhatsApp»."
     )
     assert vm.UNTESTED == (
-        "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
+        "Todavía no probaste el formulario que vas a publicar. Toca «Atrás» si quieres verlo "
+        "primero en tu teléfono."
     )
 
 

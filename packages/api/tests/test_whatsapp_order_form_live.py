@@ -103,6 +103,16 @@ def test_a_live_test_that_cannot_be_made_touches_nothing_at_meta(
     assert world.meta.calls == [] and world.repo.rows == {}
 
 
+def test_metas_errors_on_a_live_form_ask_for_help(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World()
+    world.meta.upload_errors = [{"error": "INVALID_PROPERTY_VALUE", "message": "x"}]
+    service = _service(monkeypatch, world)
+
+    result = service.start_test(TENANT, PHONE, revision=1, user_id=None, live=True)
+
+    assert (result.status, result.problems) == ("problems", (order_form._NEEDS_HELP,))
+
+
 @pytest.mark.parametrize("live", [False, True])
 def test_outdated_compares_the_questions_of_either_kind(
     monkeypatch: pytest.MonkeyPatch, live: bool
