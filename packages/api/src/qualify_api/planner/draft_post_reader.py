@@ -457,11 +457,12 @@ def _style_notes(
         left_out_notices,
         style_notice,
     )
+    from qualify_api.creative.media import owner_failure_detail
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 
     caption = caption_texts(variant and (variant.edited_copy or variant.copy))
     notice = style_notice(images, caption)
-    kept = draft.failure_detail or ""
+    kept = owner_failure_detail(draft.failure_detail)
     said = (
         notice[1] if notice else "",
         kept if kept.startswith(KEPT_PREVIOUS_PREFIX) else "",

@@ -96,6 +96,7 @@ from .seasonal_state import SeasonalState
 from .settings_page import settings_index
 from .signals_page import signals_index
 from .stale_notice import StaleNoticeState
+from .startup_gc import freeze_startup_objects
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
 from .tab_relink import install as install_tab_relink
@@ -250,6 +251,16 @@ async def creative_dispatcher_lifespan():
 async def runtime_metrics_lifespan():
     async with measure_runtime(service="reflex"):
         yield
+
+
+# m-25414577: full garbage collections stop walking what start-up loaded. Keep it the LAST
+# lifespan registered: they are entered in that order, all of them before the first request.
+# Synchronous on purpose, nothing is served yet.
+@app.register_lifespan_task
+@contextlib.asynccontextmanager
+async def startup_gc_lifespan():
+    freeze_startup_objects()
+    yield
 
 
 # Living style guide: static, no tenant data, so it needs no session. Not linked from

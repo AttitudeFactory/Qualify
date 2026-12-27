@@ -118,7 +118,7 @@ def _row_menu(row: rx.Var[PaymentRowVM]) -> rx.Component:
                 rx.icon("trash-2", size=T.ICON_SM),
                 DELETE,
                 on_click=P.ask_delete(row.method_id),
-                color=T.tone_color("error", 11),
+                **T.tone_scheme("error"),
             ),
             align="end",
         ),

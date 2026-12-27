@@ -73,7 +73,7 @@ def _trend_option(option: TrendAudioOptionVM) -> rx.Component:
                 rx.spacer(),
                 rx.cond(
                     option.duration_label != "",
-                    rx.text(option.duration_label, size="1", color=T.TEXT_FAINT, flex_shrink="0"),
+                    rx.text(option.duration_label, size="1", color=T.TEXT_MUTED, flex_shrink="0"),
                 ),
                 align="center",
                 spacing="3",
@@ -151,7 +151,7 @@ def _trend_audio_section() -> rx.Component:
         rx.text(
             "Solo una referencia para ti — no se adjunta a la publicación.",
             size="1",
-            color=T.TEXT_FAINT,
+            color=T.TEXT_MUTED,
         ),
         rx.cond(
             TrendingState.trend_expanded & (TrendingState.trend_options.length() > 0),
@@ -282,11 +282,11 @@ def _trending_video_card(candidate: TrendingVideoVM) -> rx.Component:
                 ),
                 rx.text(candidate.author_label, size="1", color=T.TEXT_MUTED),
                 rx.hstack(
-                    rx.text("♥ ", candidate.likes_label, size="1", color=T.TEXT_FAINT),
-                    rx.text("💬 ", candidate.comments_label, size="1", color=T.TEXT_FAINT),
+                    rx.text("♥ ", candidate.likes_label, size="1", color=T.TEXT_MUTED),
+                    rx.text("💬 ", candidate.comments_label, size="1", color=T.TEXT_MUTED),
                     rx.cond(
                         candidate.plays_label != "",
-                        rx.text("▶ ", candidate.plays_label, size="1", color=T.TEXT_FAINT),
+                        rx.text("▶ ", candidate.plays_label, size="1", color=T.TEXT_MUTED),
                     ),
                     spacing="3",
                 ),
@@ -412,7 +412,7 @@ def _trending_discovery_section() -> rx.Component:
             "exclusivamente una región ni tu país. Solo referencia visual: nada se "
             "descarga ni se adjunta automáticamente a la historia.",
             size="1",
-            color=T.TEXT_FAINT,
+            color=T.TEXT_MUTED,
         ),
         _trending_platform_section(
             label="Tendencia en TikTok",

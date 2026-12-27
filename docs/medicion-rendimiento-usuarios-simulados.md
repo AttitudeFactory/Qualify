@@ -1,6 +1,6 @@
 # Rendimiento de la app con usuarios simulados
 
-`[MEDIDO 2026-12-24 y 2026-12-25 · m-25398469 (RL-15) y m-25408094 (RL-26)]` · Épica:
+`[MEDIDO 2026-12-24 a 2026-12-27 · m-25398469 (RL-15), m-25408094 (RL-26), m-25408095 (RL-27) y m-25414577 (RL-29)]` · Épica:
 [Rendimiento y entorno local](epica-rendimiento-entorno-local.md)
 
 ## Resumen
@@ -13,8 +13,9 @@
   cosas su parte baja mucho. RL-28 corrigió lo que más lo disparaba. Ver «Qué pausa el servidor».
 - **Más piezas, pantallas más lentas.** La lista de piezas hace tres consultas por pieza. Con 200
   piezas, los datos de Inicio tardan hasta 5 s.
-- **Cuatro toques en un chat no abrieron los mensajes en 30 s.** No se sabe si falla la app o la
-  prueba.
+- **Algunos toques en un chat no abrían los mensajes.** Fallaba la app: al volver a «Por responder»
+  la lista bajaba de golpe y el toque caía en otra cosa. Corregido en RL-27: 460 de 460 toques
+  abrieron su chat. Ver «Chats que no abrían».
 
 ## Por qué con usuarios simulados
 
@@ -101,10 +102,37 @@ Trabajo nuevo, en este orden:
    qué pausa el servidor. Hecha: el resultado está en «Qué pausa el servidor», y sus dos arreglos
    son RL-28 y RL-29.
 3. **RL-27** ([m-25408095](https://project.larksuite.com/5h2wsx/issue/detail/25408095)): chats que
-   no abrieron en las pruebas.
+   no abrieron en las pruebas. Hecha: el resultado está en «Chats que no abrían».
 
 La pausa de merges de rendimiento queda levantada: protegía la semana de uso real que ya no se
 mide.
+
+## Chats que no abrían
+
+`[MEDIDO 2026-12-26 · m-25408095 (RL-27)]`
+
+**Qué pasaba.** Si el dueño salía de «Por responder» con un chat abierto y volvía por el menú, la
+app mostraba primero el chat viejo y lo cerraba 0,1 a 0,2 s después. Al cerrarlo reaparecían los
+avisos de arriba y la lista bajaba unos 520 px. Un toque hecho en ese momento caía en un aviso, no
+en el chat.
+
+**Evidencia.** En una corrida de 9 minutos con 5 usuarios, 5 de 355 toques no abrieron su chat. En
+los cinco, el toque cayó en un aviso y el navegador no envió al servidor la orden de abrir. Otros
+8 tardaron más de 10 s, pero sí llegaron: eso es carga, no este fallo. El salto se repitió en 8 de
+8 vueltas con un solo usuario.
+
+**El arreglo.** El chat se oculta al salir, así que la lista aparece ya en su sitio. Además, un
+toque hecho antes de que la app lea las cuentas ya no se pierde, y el último toque gana sobre uno
+anterior que siga cargando.
+
+| Prueba con el arreglo (commit `497b7bd`) | Resultado |
+|---|---|
+| 3 corridas seguidas de 10 usuarios, 5 minutos cada una | 460 de 460 toques abrieron su chat |
+| Tocar un chat justo al volver, en computador y en tamaño de teléfono | 24 de 24 abiertos a los 5 s |
+
+**Lo que sigue lento.** Con 10 usuarios a la vez en este equipo, abrir un chat tardó de 0,5 a 0,7 s
+de mediana y de 3,1 a 5,2 s de p95. Al volver con «atrás» a un chat, la lista se ve cerca de 0,1 s
+antes del chat.
 
 ## Qué pausa el servidor
 
@@ -193,7 +221,7 @@ ronda del código anterior (`8ac83479d`) y dos del nuevo (`1c3c9be62`).
 - Las columnas del recolector suman solo su parte en pausas de 100 ms o más.
 - Antes, la limpieza disparó 83 de las 86 revisiones completas. Después hubo 5 en ocho corridas, y una
   la disparó el repaso de cada minuto que protege las pestañas abiertas.
-- Cada revisión completa sigue durando de 0,4 a 0,6 s. Acortarla es RL-29.
+- Cada revisión completa siguió durando de 0,4 a 0,6 s. RL-29 la acortó: ver «Después de RL-29».
 - La primera corrida del código nuevo, con 8 usuarios, tuvo 33 pausas que suman 8,1 s: 0,6 s son del
   recolector y el resto se reparte entre funciones sin relación, como cuando el equipo está ocupado. La
   repetición tuvo una pausa de 0,5 s.
@@ -211,8 +239,46 @@ a recorrer. `gc.freeze` los saca de la revisión. Se probó con una corrida por 
 | 5 | 6.879 | 241 ms | 46 ms | 7,3 s | 0,2 s |
 
 Cada revisión se acorta siempre. **El tiempo total no bajó en todos los casos**: en la segunda fila
-subió, casi todo por pausas que no son del recolector. Falta repetirlo para saber cuánto mejora.
+subió, casi todo por pausas que no son del recolector. RL-29 lo repitió con más corridas.
 Cambiar además los umbrales del recolector no mostró una mejora clara.
+
+### Después de RL-29
+
+Desde RL-29 (m-25414577), `Qualify/startup_gc.py` llama a `gc.collect` y `gc.freeze` una sola vez, cuando
+la app terminó de cargar y antes de atender usuarios. Saca de la revisión unos 631.000 objetos y tarda
+unos 0,15 s. Los umbrales del recolector no cambiaron. Medido el 2026-12-27: `e3d3ef47f` contra
+`2d28bab90`, corridas de 2 minutos con 60 piezas por negocio.
+
+**Corridas normales**, en dos rondas de 3 corridas por caso. En la primera, las corridas de «antes»
+coincidieron con más trabajo en el equipo y eso exagera la mejora; la segunda fue más pareja:
+
+| Ronda | Usuarios | Revisiones completas, antes | Después | Media, antes | Después | Suma del recolector, antes | Después | Pausas de 100 ms o más, antes | Después |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 8 | 5 | 15 | 1.080 ms | 82 ms | 5,4 s | 1,2 s | 22,9 s | 2,8 s |
+| 1 | 5 | 3 | 9 | 798 ms | 74 ms | 2,4 s | 0,7 s | 9,7 s | 1,5 s |
+| 2 | 8 | 3 | 14 | 660 ms | 112 ms | 2,0 s | 1,6 s | 4,5 s | 8,2 s |
+| 2 | 5 | 2 | 9 | 455 ms | 93 ms | 0,9 s | 0,8 s | 1,3 s | 0,9 s |
+| Las dos | 8 | 8 | 29 | 923 ms | 96 ms | 7,4 s | 2,8 s | 27,4 s | 11,0 s |
+| Las dos | 5 | 5 | 18 | 661 ms | 84 ms | 3,3 s | 1,5 s | 11,0 s | 2,4 s |
+
+**Corridas con una revisión forzada cada 5 segundos**, para tener más de 40 por caso (2 corridas cada uno):
+
+| Usuarios | Revisiones, antes | Después | Media, antes | Después | La más larga, antes | Después |
+|---|---|---|---|---|---|---|
+| 8 | 43 | 47 | 594 ms | 102 ms | 1.345 ms | 226 ms |
+| 5 | 46 | 47 | 220 ms | 77 ms | 367 ms | 159 ms |
+
+- **Cada revisión es mucho más corta.** En las corridas normales la media queda en 96 ms con 8 usuarios
+  y 84 ms con 5. Con 8 usuarios es justo: en la segunda ronda y en las forzadas pasó de 100 ms.
+- **Hay entre 3 y 4 veces más revisiones completas.** Python hace una cuando los objetos nuevos pasan
+  del 25 % de los que ya vigila; al vigilar menos, llega antes. Aun así, la suma del recolector no subió
+  en ningún caso; en la ronda pareja bajó poco.
+- **No está demostrado que baje el tiempo total en pausas de 100 ms o más.** En la ronda pareja bajó con 5
+  usuarios y subió con 8. Casi todo ese aumento está en dos corridas, una de ellas con un pico de carga
+  del equipo al terminar.
+- La memoria del proceso no subió: de 433 a 433 MiB al final de la segunda ronda, y de 432 a 431 en la
+  primera.
+- Una primera tanda se descartó: otras pruebas corrían en el equipo a la vez.
 
 ### Qué se arregla
 
@@ -234,7 +300,7 @@ No se miró cuántos archivos de sesión hay hoy en producción.
 - Es un Mac, no el servidor de producción. Sirve para comparar una versión con otra, no para
   prometer tiempos a un cliente.
 - El computador también movía los navegadores simulados y otros trabajos.
-- Son dos minutos por corrida, y una o dos corridas por caso.
+- Son dos minutos por corrida, y una o dos corridas por caso (seis en RL-29).
 - No cubre proveedores, imágenes, «Crear pieza», los workers, escribir datos ni más de 10 usuarios
   a la vez.
 - Cuando haya clientes usando la app, conviene leer los mismos registros en producción.
