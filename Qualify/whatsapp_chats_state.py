@@ -2518,8 +2518,9 @@ class WhatsAppChatsState(rx.State):
     @rx.event
     def pick_to_templates(self) -> list[rx.event.EventSpec | rx.event.EventHandler] | None:
         """The window closed while choosing: «Enviar un mensaje aprobado» closes the
-        drawer and opens that list (one drawer at a time)."""
-        if not self.pick_window_closed:
+        drawer and opens that list (one drawer at a time). A disconnected number keeps the
+        panel, with the reason on it (m-25418735)."""
+        if not self.pick_window_closed or not self.open_thread.account_ok:
             return None
         thread_id = self._pick_thread
         self._reset_picker()

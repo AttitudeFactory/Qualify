@@ -447,3 +447,18 @@ async def test_an_approved_message_refused_as_disconnected(
     else:
         assert state.tpl_open and state.account_blocked_notice == ACCOUNT_BLOCKED_NOTICE
         assert not state.can_send_template
+
+
+def test_the_send_panel_cannot_lead_to_the_approved_message_while_disconnected(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    _world, state, first, _ = chats
+    state.pick_open = True
+    state.pick_window_closed = True
+    state._mark_disconnected(str(first))
+
+    assert state.pick_to_templates() is None
+    assert state.pick_open and state.pick_window_closed  # the reason stays on screen
+    footer = str(whatsapp_tab_chats._pick_footer())
+    assert re.search(r"disabled:[^,}]*account_blocked_notice", footer)
+    assert "/connections" in footer

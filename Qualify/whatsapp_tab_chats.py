@@ -2259,12 +2259,21 @@ def _pick_footer() -> rx.Component:
         rx.cond(
             S.pick_window_closed,
             rx.vstack(
-                callout(S.pick_send_error, "warn"),
-                rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                rx.cond(
+                    S.pick_send_error != S.account_blocked_notice,
+                    callout(S.pick_send_error, "warn"),
+                ),
+                # m-25418735: disconnected, the approved message is no way out either.
+                _account_blocked(),
+                rx.cond(
+                    S.account_blocked_notice == "",
+                    rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                ),
                 rx.button(
                     rx.icon("message-square-text", size=T.ICON_SM),
                     SEND_APPROVED_LABEL,
                     on_click=S.pick_to_templates,
+                    disabled=S.account_blocked_notice != "",
                     size="3",
                     min_height=T.TAP,
                     width="100%",
