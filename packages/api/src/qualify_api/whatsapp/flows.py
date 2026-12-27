@@ -16,13 +16,14 @@ changes the rule in one place: `SENDABLE_FLOW_STATUSES`.
 
 **Live and fixed forms (m-25379653).** A number may have, besides its fixed form, a live one
 (`endpoint_mode='live'`: products, prices and stock from `flow_endpoint`). Only the operator
-makes one (`flows_cli --live`). Each mode replaces and deprecates its own forms.
+turns one on (`flows_cli --live`); the owner's editor may make a DRAFT of it to try it.
+Each mode replaces and deprecates its own forms.
 `find_order_flow` prefers the live form while it is PUBLISHED AND has the very same `spec` as
 the current fixed one; a THROTTLED one (10 messages an hour, the rest fail) only when the fixed
 form is not PUBLISHED either. So when the owner publishes other questions they reach customers
 at once and live mode pauses until the operator runs the command again, or by itself until the
 owner publishes the same questions again: a live form with old questions is never sent.
-Templates and the owner's editor use fixed forms only.
+Templates and what the owner's editor shows and publishes are fixed forms only.
 
 shortcut: nothing reads a Flow back from Meta, so if Meta accepts a call and its answer or
 our save is lost, the row lags (a DRAFT that Meta already published, a JSON older than the

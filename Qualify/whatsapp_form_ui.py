@@ -357,13 +357,36 @@ def _field_view() -> rx.Component:
     )
 
 
+def _other_test(label: str, live: bool, icon: str) -> rx.Component:
+    """The secondary button: start a test of the other kind of form."""
+    return _button(
+        label,
+        F.try_it(False, live),
+        icon=icon,
+        variant="outline",
+        loading=F.busy == ("test_live" if live else "test"),
+        disabled=F.busy != "",
+    )
+
+
 def _test_view() -> rx.Component:
     busy = F.busy != ""
     start = _button(
         vm.TEST_BUTTON, F.try_it(False), icon="smartphone", loading=F.busy == "test", disabled=busy
     )
     again = _button(
-        vm.TEST_AGAIN, F.try_it(True), icon="rotate-ccw", loading=F.busy == "test", disabled=busy
+        vm.TEST_AGAIN,
+        F.try_it(True, F.test_live),
+        icon="rotate-ccw",
+        loading=(F.busy == "test") | (F.busy == "test_live"),
+        disabled=busy,
+    )
+    live = _other_test(vm.TEST_LIVE_BUTTON, True, "tag")
+    # After a try, the button for the kind not tried; before one, the live one.
+    other = rx.cond(
+        F.test_live & (F.test_state != "none") & (F.test_state != "expired"),
+        _other_test(vm.TEST_BUTTON, False, "smartphone"),
+        live,
     )
     return rx.vstack(
         _hint(vm.TEST_HELP),
@@ -415,6 +438,10 @@ def _test_view() -> rx.Component:
                 ("failed", again),
                 start,
             ),
+        ),
+        rx.cond(
+            ~F.test_stalled & (F.test_state != "sending"),
+            rx.fragment(other, _hint(vm.TEST_LIVE_HELP)),
         ),
         **_COLUMN,
     )

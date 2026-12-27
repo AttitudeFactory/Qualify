@@ -237,6 +237,10 @@ TEST_HELP: Final = (
 )
 TEST_BUTTON: Final = "Probar en mi teléfono"
 TEST_AGAIN: Final = "Mandarlo otra vez"
+TEST_LIVE_BUTTON: Final = "Probar con mis precios de hoy"
+TEST_LIVE_HELP: Final = (
+    "Tus clientes todavía no reciben esta versión: es solo para que la veas en tu teléfono."
+)
 OPEN_WHATSAPP: Final = "Abrir WhatsApp"
 TEST_OPEN: Final = (
     "Abre WhatsApp y envía el mensaje que ya está escrito. Te respondemos con tu formulario. "

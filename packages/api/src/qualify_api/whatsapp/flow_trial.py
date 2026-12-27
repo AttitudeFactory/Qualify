@@ -48,6 +48,8 @@ class FlowTestRef:
     flow_id: UUID
     meta_flow_id: str
     status: str
+    #: A live form opens with `data_exchange` (`endpoint_mode='live'`).
+    live: bool = False
 
 
 def new_code() -> str:
@@ -78,6 +80,7 @@ def build_test_message(
         flow_cta=TEST_CTA,
         flow_token=token,
         mode="draft" if flow.status == "DRAFT" else "published",
+        live=flow.live,
     )
     return payload, {
         "kind": ATTACHMENT_KIND_FLOW_TEST,
