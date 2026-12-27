@@ -103,10 +103,10 @@ def _rgb(theme: str, scale: str, step: int) -> tuple[float, ...]:
 
 
 def _resolve(theme: str, scale: str, value: str) -> tuple[float, ...]:
-    if found := re.fullmatch(r"var\(--[a-z]+-(\d+)\)", value):
+    if found := re.fullmatch(r"var\(--(?:q-)?[a-z]+-(\d+)\)", value):
         return _rgb(theme, scale, int(found[1]))
     mix = re.fullmatch(
-        r"color-mix\(in srgb, var\(--accent-(\d+)\) (\d+)%, var\(--accent-(\d+)\)\)", value
+        r"color-mix\(in srgb, var\(--(?:q-)?accent-(\d+)\) (\d+)%, var\(--accent-(\d+)\)\)", value
     )
     assert mix, f"unreadable fill: {value}"
     one, two, share = _rgb(theme, scale, int(mix[1])), _rgb(theme, scale, int(mix[3])), mix[2]
@@ -209,7 +209,12 @@ _LABEL_DARK = ", ".join(
     ("selector", "declarations"),
     [
         # who carries the fills: the theme and every element with its own scale
-        (":where(.radix-themes, [data-accent-color])", ("--q-fill: var(--accent-11)",)),
+        (":where(.radix-themes, [data-accent-color])", ("--q-fill: var(--q-accent-11)",)),
+        # an empty attribute is not a scale: there `--accent-11` is the inherited ink
+        (
+            ':where(.radix-themes, [data-accent-color]:not([data-accent-color=""]))',
+            ("--q-accent-11: var(--accent-11)",),
+        ),
         (f"{_DARK}, {_DARK} :where([data-accent-color])", ("--q-fill: var(--accent-8)",)),
         (f":where({_LABEL_DARK})", ("--q-fill: var(--accent-9)",)),
         # what Radix would otherwise paint on step 9

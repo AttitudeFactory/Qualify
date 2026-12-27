@@ -506,7 +506,10 @@ def _scale_row(name: str, scale: str) -> rx.Component:
             *[
                 rx.box(
                     rx.text(str(step), size="1", color=rx.color(scale, 12 if step < 9 else 1)),
-                    background=rx.color(scale, step),
+                    # the teal ramp shows step 11 itself, not the text ink (§10.20-6)
+                    background="var(--q-accent-11)"
+                    if (scale, step) == ("accent", 11)
+                    else rx.color(scale, step),
                     height="2.5rem",
                     flex="1",
                     display="flex",

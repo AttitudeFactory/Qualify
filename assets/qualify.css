@@ -1922,22 +1922,22 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    goal its own (q-tint-*), Cold/Hot their gradient. States stay on signal_pill tones.
    Every colour is a Radix variable, so light and dark mode need no rules of their own. */
 /* What the content IS (image / video / carousel / package) — identity, not state. */
-.q-kind-image    { --kind: var(--amber-9);  --kind-soft: var(--amber-a3);  --kind-line: var(--amber-a7);  --kind-ink: var(--amber-11); }
+.q-kind-image    { --kind: var(--amber-9);  --kind-soft: var(--amber-a3);  --kind-line: var(--amber-a7);  --kind-ink: var(--amber-ink); }
 .q-kind-video    { --kind: var(--cyan-9);   --kind-soft: var(--cyan-a3);   --kind-line: var(--cyan-a7);   --kind-ink: var(--cyan-11); }
 .q-kind-carousel { --kind: var(--orange-9); --kind-soft: var(--orange-a3); --kind-line: var(--orange-a7); --kind-ink: var(--orange-11); }
-.q-kind-pack     { --kind: var(--teal-9);   --kind-soft: var(--teal-a3);   --kind-line: var(--teal-a7);   --kind-ink: var(--teal-11); }
+.q-kind-pack     { --kind: var(--teal-9);   --kind-soft: var(--teal-a3);   --kind-line: var(--teal-a7);   --kind-ink: var(--teal-ink); }
 /* WHERE it goes out (QUA-118 v2): Publicación / Reel / Historia. Always glyph + word. */
 .q-dest-post  { --dest: var(--blue-9);    --dest-soft: var(--blue-a3);    --dest-line: var(--blue-a7);    --dest-ink: var(--blue-11); }
 .q-dest-reel  { --dest: var(--crimson-9); --dest-soft: var(--crimson-a3); --dest-line: var(--crimson-a7); --dest-ink: var(--crimson-11); }
 .q-dest-story { --dest: var(--purple-9);  --dest-soft: var(--purple-a3);  --dest-line: var(--purple-a7);  --dest-ink: var(--purple-11); }
-.q-tint-teal   { --tint: var(--teal-9);   --tint-soft: var(--teal-a3);   --tint-line: var(--teal-a7);   --tint-ink: var(--teal-11); --tint-8: var(--teal-8); }
-.q-tint-blue   { --tint: var(--blue-9);   --tint-soft: var(--blue-a3);   --tint-line: var(--blue-a7);   --tint-ink: var(--blue-11); --tint-8: var(--blue-8); }
-.q-tint-violet { --tint: var(--violet-9); --tint-soft: var(--violet-a3); --tint-line: var(--violet-a7); --tint-ink: var(--violet-11); --tint-8: var(--violet-8); }
-.q-tint-pink   { --tint: var(--pink-9);   --tint-soft: var(--pink-a3);   --tint-line: var(--pink-a7);   --tint-ink: var(--pink-11); --tint-8: var(--pink-8); }
-.q-tint-amber  { --tint: var(--amber-9);  --tint-soft: var(--amber-a3);  --tint-line: var(--amber-a7);  --tint-ink: var(--amber-11); --tint-8: var(--amber-8); }
-.q-tint-green  { --tint: var(--green-9);  --tint-soft: var(--green-a3);  --tint-line: var(--green-a7);  --tint-ink: var(--green-11); --tint-8: var(--green-8); }
-.q-tint-orange { --tint: var(--orange-9); --tint-soft: var(--orange-a3); --tint-line: var(--orange-a7); --tint-ink: var(--orange-11); --tint-8: var(--orange-8); }
-.q-tint-gray   { --tint: var(--gray-9);   --tint-soft: var(--gray-a3);   --tint-line: var(--gray-a7);   --tint-ink: var(--gray-11); --tint-8: var(--gray-8); }
+.q-tint-teal   { --tint: var(--teal-9);   --tint-soft: var(--teal-a3);   --tint-line: var(--teal-a7);   --tint-ink: var(--teal-ink); --tint-11: var(--teal-11); --tint-8: var(--teal-8); }
+.q-tint-blue   { --tint: var(--blue-9);   --tint-soft: var(--blue-a3);   --tint-line: var(--blue-a7);   --tint-ink: var(--blue-11); --tint-11: var(--blue-11); --tint-8: var(--blue-8); }
+.q-tint-violet { --tint: var(--violet-9); --tint-soft: var(--violet-a3); --tint-line: var(--violet-a7); --tint-ink: var(--violet-11); --tint-11: var(--violet-11); --tint-8: var(--violet-8); }
+.q-tint-pink   { --tint: var(--pink-9);   --tint-soft: var(--pink-a3);   --tint-line: var(--pink-a7);   --tint-ink: var(--pink-11); --tint-11: var(--pink-11); --tint-8: var(--pink-8); }
+.q-tint-amber  { --tint: var(--amber-9);  --tint-soft: var(--amber-a3);  --tint-line: var(--amber-a7);  --tint-ink: var(--amber-ink); --tint-11: var(--amber-11); --tint-8: var(--amber-8); }
+.q-tint-green  { --tint: var(--green-9);  --tint-soft: var(--green-a3);  --tint-line: var(--green-a7);  --tint-ink: var(--green-ink); --tint-11: var(--green-11); --tint-8: var(--green-8); }
+.q-tint-orange { --tint: var(--orange-9); --tint-soft: var(--orange-a3); --tint-line: var(--orange-a7); --tint-ink: var(--orange-11); --tint-11: var(--orange-11); --tint-8: var(--orange-8); }
+.q-tint-gray   { --tint: var(--gray-9);   --tint-soft: var(--gray-a3);   --tint-line: var(--gray-a7);   --tint-ink: var(--gray-11); --tint-11: var(--gray-11); --tint-8: var(--gray-8); }
 
 /* QUA-143 — a POST's campaign. Identity (q-tint-*), never state: a flag tile on the
    one-line chip, a squared bordered badge elsewhere — distinct from the round tag pills
@@ -2170,18 +2170,112 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    rule outranks Radix's own single-class rule. Semantics stay Radix's (variants,
    `color_scheme`, sizes); only the material changes. */
 
+/* ── Green and amber as text in light (m-25418609, design-system §10.20-6) ──────
+   Step 11 of these scales stays under 4.5:1 on any tinted or gray ground, so in light the
+   text takes step 12; dark keeps step 11. `--<scale>-ink` is that text colour, declared per
+   theme, and Radix's `--accent-11`/`-a11` point to it on every element of those scales, so
+   its text, links, soft buttons, badges and callouts follow. `--q-accent-11` keeps the
+   scale's true step 11 for what is not text. Icons stay on step 11 (they need 3:1 only). */
+:where(.radix-themes) {
+  --teal-ink: var(--teal-12);
+  --teal-ink-a: var(--teal-12);
+  --grass-ink: var(--grass-12);
+  --grass-ink-a: var(--grass-12);
+  --green-ink: var(--green-12);
+  --green-ink-a: var(--green-12);
+  --amber-ink: var(--amber-12);
+  --amber-ink-a: var(--amber-12);
+  /* A big figure wears step 10 in dark (`T.figure_color`). */
+  --q-figure-accent: var(--accent-12);
+  --q-figure-grass: var(--grass-12);
+  --q-figure-amber: var(--amber-12);
+}
+:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) {
+  --teal-ink: var(--teal-11);
+  --teal-ink-a: var(--teal-a11);
+  --grass-ink: var(--grass-11);
+  --grass-ink-a: var(--grass-a11);
+  --green-ink: var(--green-11);
+  --green-ink-a: var(--green-a11);
+  --amber-ink: var(--amber-11);
+  --amber-ink-a: var(--amber-a11);
+  --q-figure-accent: initial;
+  --q-figure-grass: initial;
+  --q-figure-amber: initial;
+}
+:where([data-accent-color]:not([data-accent-color=""])) { --q-mark: initial; }
+.radix-themes[data-accent-color="teal"], .radix-themes [data-accent-color="teal"] {
+  --accent-11: var(--teal-ink);
+  --accent-a11: var(--teal-ink-a);
+  --q-accent-11: var(--teal-11);
+  --q-mark: var(--teal-a11);
+}
+.radix-themes[data-accent-color="grass"], .radix-themes [data-accent-color="grass"] {
+  --accent-11: var(--grass-ink);
+  --accent-a11: var(--grass-ink-a);
+  --q-accent-11: var(--grass-11);
+  --q-mark: var(--grass-a11);
+}
+.radix-themes[data-accent-color="green"], .radix-themes [data-accent-color="green"] {
+  --accent-11: var(--green-ink);
+  --accent-a11: var(--green-ink-a);
+  --q-accent-11: var(--green-11);
+  --q-mark: var(--green-a11);
+}
+.radix-themes[data-accent-color="amber"], .radix-themes [data-accent-color="amber"] {
+  --accent-11: var(--amber-ink);
+  --accent-a11: var(--amber-ink-a);
+  --q-accent-11: var(--amber-11);
+  --q-mark: var(--amber-a11);
+}
+.radix-themes svg {
+  --accent-11: var(--q-accent-11);
+  --teal-ink: var(--teal-11);
+  --grass-ink: var(--grass-11);
+  --green-ink: var(--green-11);
+  --amber-ink: var(--amber-11);
+}
+.radix-themes .rt-CalloutRoot:not(.rt-high-contrast) > .rt-CalloutIcon {
+  color: var(--q-mark, currentColor);
+}
+/* Icons of amber and teal notes that inherit their text colour: the step 11 too. */
+.radix-themes .q-media-empty.q-kind-image svg { color: var(--amber-ink); }
+.radix-themes .q-media-empty.q-kind-pack svg { color: var(--teal-ink); }
+/* At step 12 a link no longer stands out from the text by colour alone, so light underlines it,
+   as `underline="always"` does. Only text links: one wrapping a card, image, icon row or button
+   has its own cue. `.q-underline-light` is for a ghost button that reads as a link. */
+.radix-themes :is(
+    .rt-Link.rt-underline-auto:not(:has(> :not(.rt-Text)), :focus-visible),
+    .q-underline-light
+  ):not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
+  text-decoration-line: underline;
+}
+/* Reflex paints every `rx.link` in step 8 on hover, which light text cannot be read in. */
+.radix-themes .rt-Link.rt-underline-auto:hover:not(:where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme) *, .radix-themes:is(.dark, .dark-theme) *)) {
+  color: var(--accent-11);
+}
+.radix-themes .q-underline-light {
+  text-decoration-color: color-mix(in oklab, var(--accent-a5), var(--gray-a6));
+  text-underline-offset: calc(0.025em + 2px);
+}
+
 /* ── Fills under white text (m-25418608, design-system §10.20-1) ────────────────
    Every filled surface that carries text or a tick paints `--q-fill`, never step 9/10:
    white reaches 4.5:1 on step 11 in light and on step 8 in dark, and hover only darkens
    (towards 12 in light, 7 in dark). Declared on each element that carries its own accent
    scale: a custom property resolves where it is declared. `:where` keeps every rule at
    zero specificity, so the order below is the whole cascade. */
+/* Radix writes `data-accent-color=""` on a button with no colour of its own: it has no
+   scale of its own, and reading `--accent-11` there would take the inherited ink. */
+:where(.radix-themes, [data-accent-color]:not([data-accent-color=""])) {
+  --q-accent-11: var(--accent-11);
+}
 :where(.radix-themes, [data-accent-color]) {
-  --q-fill: var(--accent-11);
-  --q-fill-hover: color-mix(in srgb, var(--accent-11) 85%, var(--accent-12));
+  --q-fill: var(--q-accent-11);
+  --q-fill-hover: color-mix(in srgb, var(--q-accent-11) 85%, var(--accent-12));
   --q-danger-fill: var(--tomato-11);
 }
-:where([class*="q-tint-"]) { --tint-fill: var(--tint-ink); }
+:where([class*="q-tint-"]) { --tint-fill: var(--tint-11); }
 :where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)),
 :where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), .radix-themes:is(.dark, .dark-theme)) :where([data-accent-color]) {
   --q-fill: var(--accent-8);

@@ -373,8 +373,8 @@
   background: var(--gray-a3); font-size: 0.7rem; color: var(--gray-11);
 }
 .q-plan-status { display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.25rem 0.55rem; border-radius: 0.5rem; }
-.q-plan-status--ok { color: var(--grass-11); background: var(--grass-a3); }
-.q-plan-status--todo { color: var(--amber-11); background: var(--amber-a3); }
+.q-plan-status--ok { color: var(--grass-ink); background: var(--grass-a3); }
+.q-plan-status--todo { color: var(--amber-ink); background: var(--amber-a3); }
 
 /* «Confirmar»: hero, timeline and phone mocks */
 /* The confirm summary: a calm tint of the accent over the card material, not a
@@ -805,8 +805,8 @@
 .q-weekday:hover { border-color: var(--accent-8); color: var(--accent-11); background: var(--q-control-fill-hover); }
 .q-weekday:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 /* `:hover` is listed: `.q-weekday:hover` outranks the single class. */
-.q-weekday--on { background: var(--q-fill); border-color: var(--accent-11); color: var(--accent-contrast); box-shadow: none; }
-.q-weekday--on:hover { background: var(--q-fill-hover); border-color: var(--accent-11); color: var(--accent-contrast); }
+.q-weekday--on { background: var(--q-fill); border-color: var(--q-accent-11); color: var(--accent-contrast); box-shadow: none; }
+.q-weekday--on:hover { background: var(--q-fill-hover); border-color: var(--q-accent-11); color: var(--accent-contrast); }
 
 
 /* Panel heads: a titled header — accent glyph, a real title, a quieter description. The

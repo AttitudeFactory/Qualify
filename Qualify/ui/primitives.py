@@ -85,7 +85,7 @@ def stat_card(
             value_var,
             size="7",
             weight="bold",
-            color=T.tone_color(tone, 10),
+            color=T.figure_color(tone),
             class_name="q-nums",
             line_height="1.2",
         ),

@@ -194,8 +194,8 @@
   color: var(--gray-11); background: var(--q-control-fill);
   box-shadow: inset 0 0 0 1px var(--q-control-edge), inset 0 1px 0 var(--q-control-hi);
 }
-.q-rv-pill--ok { color: var(--grass-11); background: var(--grass-a3); box-shadow: inset 0 0 0 1px var(--grass-a6); }
-.q-rv-pill--warn { color: var(--amber-11); background: var(--amber-a3); box-shadow: inset 0 0 0 1px var(--amber-a6); }
+.q-rv-pill--ok { color: var(--grass-ink); background: var(--grass-a3); box-shadow: inset 0 0 0 1px var(--grass-a6); }
+.q-rv-pill--warn { color: var(--amber-ink); background: var(--amber-a3); box-shadow: inset 0 0 0 1px var(--amber-a6); }
 .q-rv-blocking { padding: 0.6rem 0.75rem; border-radius: var(--q-radius-control); background: var(--tomato-a3); }
 .q-rv-savebar {
   width: 100%;
@@ -233,7 +233,7 @@
 .q-decide-card--green { border-top: 3px solid var(--accent-9); background: linear-gradient(180deg, var(--accent-a2), transparent 60%), var(--q-card-fill); }
 .q-decide-glyph { width: 1.9rem; height: 1.9rem; flex-shrink: 0; border-radius: 0.6rem; }
 .q-decide-red   { background: var(--tomato-a3); color: var(--tomato-11); }
-.q-decide-amber { background: var(--amber-a3);  color: var(--amber-11); }
+.q-decide-amber { background: var(--amber-a3);  color: var(--amber-ink); }
 .q-decide-green { background: var(--accent-a3); color: var(--accent-11); }
 
 /* ── /drafts gallery cards (QUA-118 v2 polish) ─────────────────────────────── */
@@ -305,7 +305,8 @@
    it wraps on a narrow card instead of overflowing. */
 .q-gcard-occasion .rt-Badge { white-space: normal; height: auto; }
 .q-gcard-occasion .rt-Badge svg { flex-shrink: 0; }
-.q-gcard-note { color: var(--amber-11); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
+.q-gcard-note { color: var(--amber-ink); background: var(--amber-a2); border-radius: var(--q-radius-control); padding: 0.35rem 0.5rem; }
+.q-gcard-note svg { color: var(--amber-ink); }
 /* m-24842981: ONE main button per card, full width, and «Descartar» under it as a quiet
    text button when the publication can still be thrown out. */
 .q-gcard-actions { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.9rem 0.9rem; }
@@ -1496,7 +1497,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-tl__join[aria-expanded="true"] .q-tl__join-dot { transform: scale(1.2); box-shadow: 0 0 0 3px var(--accent-a6); }
 .q-tl__join:hover .q-tl__join-dot { transform: scale(1.1); }
 .q-tl__join:focus-visible { outline: 2px solid var(--focus-8); outline-offset: 0; }
-.q-tl-panel__warn { color: var(--amber-11); }
+.q-tl-panel__warn { color: var(--amber-ink); }
 @media (prefers-reduced-motion: reduce) { .q-tl__join-dot { transition: none; } }
 /* Deivid 2026-11-26 («bloques enteros, encimados»): every block is drawn whole; the next
    one starts where it really starts and lies over the end of this one (it comes later,
@@ -1711,7 +1712,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   font-weight: 600;
   white-space: nowrap;
   background: var(--amber-3);
-  color: var(--amber-11);
+  color: var(--amber-ink);
   box-shadow: inset 0 0 0 1px var(--amber-a8);
 }
 .q-tl__block:is([data-tl-block="refphoto"], [data-tl-block="refvideo"], [data-tl-block="refaudio"]) {
@@ -1858,7 +1859,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   gap: 4px;
   font-size: var(--font-size-1);
   font-weight: 600;
-  color: var(--amber-11);
+  color: var(--amber-ink);
 }
 .q-tl__ref-toggle-warn-long { display: none; }
 /* the folded lane and its short rows: each under its part, as long as it */
@@ -2578,7 +2579,7 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
   margin: var(--space-1) 0 0;
   font-size: var(--font-size-1);
   line-height: var(--line-height-1);
-  color: var(--amber-11);
+  color: var(--amber-ink);
   overflow-wrap: anywhere;
 }
 .q-text-fit-note:empty { display: none; }
