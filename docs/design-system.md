@@ -83,8 +83,8 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 | 1-2 | Fondos de app / de superficie | panel de página = `--color-panel-solid` (opaco); el suelo (`T.GROUND`) y la tarjeta ya no son pasos planos sino material (§3.4) |
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` (decidido el 2026-12-27: el color de la opción activa cambia, §10.20-2) |
 | 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
-| 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10 (propuesta: la tinta legible de §12.6); tinte del material = `accent-9` |
-| 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde y ámbar como texto en el tema claro = paso 12 por decisión (§10.20-6, CONS-5) |
+| 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10, y en claro paso 12 si es verde o ámbar (`T.figure_color`); tinte del material = `accent-9` |
+| 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde y ámbar como texto en el tema claro = paso 12 (§10.20-6) |
 
 **Tonos semánticos** (`T.TONE_SCALE`, se piden por rol):
 
@@ -106,7 +106,7 @@ línea de tiempo usa la escala **iris**, la misma del lavado de la zona «Public
 un estado (el estado conserva su tono) y nunca va solo: siempre con el ✦ y una palabra. Detalle
 en §5.10.1.
 
-**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1); el secundario es el paso 11 (`TEXT_MUTED`). **Verde y ámbar en claro:** el paso 11 solo llega a 4,56 y 4,61:1 sobre blanco puro y baja de 4,5:1 sobre cualquier fondo gris o de su propio tono; por eso el texto pasa al 12 (§10.20-6). `TEXT_FAINT` (gray-8) es para iconos decorativos y placeholders, **no** para texto que deba leerse. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8. En oscuro, en la tarjeta de ingreso y registro (`.q-auth-stage .q-card`) `--gray-11` vale `--gray-12`: sobre el vidrio el paso 11 bajaba a 3,64:1.
+**Contraste:** texto solo en pasos 11-12 sobre fondos 1-3 (Radix garantiza ≥ 4.5:1); el secundario es el paso 11 (`TEXT_MUTED`). **Verde y ámbar en claro:** el paso 11 solo llega a 4,56 y 4,61:1 sobre blanco puro y baja de 4,5:1 sobre cualquier fondo gris o de su propio tono; por eso el texto pasa al 12 (§10.20-6). Lo hace `assets/qualify.css` en un solo sitio: `--<escala>-ink` (claro 12, oscuro 11) para teal, grass, green y amber, y `--accent-11`/`-a11` apuntan a él en esas escalas; enlaces, botones, insignias, avisos y `T.tone_color(…, 11)` lo siguen. Para texto nuevo se escribe `var(--<escala>-ink)`, nunca `var(--<escala>-11)`. El paso 11 se queda en los iconos (les basta 3:1), los rellenos (`--q-accent-11`) y todo el tema oscuro. Lo vigila `Qualify/test_ink_contrast_guard.py`. `TEXT_FAINT` (gray-8) es para iconos decorativos y placeholders, **no** para texto que deba leerse. Sobre vidrio claro el ratio no lo garantiza Radix sino el relleno del material — ver §8. En oscuro, en la tarjeta de ingreso y registro (`.q-auth-stage .q-card`) `--gray-11` vale `--gray-12`: sobre el vidrio el paso 11 bajaba a 3,64:1.
 
 ### 3.2 Tipografía
 
@@ -1524,7 +1524,7 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 
 ### 10.20 Siete decisiones de consistencia (fundador, 2026-12-27)
 
-> **Decididas; construidas la 1 y la 2.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
+> **Decididas; construidas la 1, la 2 y la 6.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
 
 | # | Decisión | Qué regla reemplaza | Quién la construye |
 |---|---|---|---|
@@ -1533,7 +1533,7 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 | 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | CONS-16 (m-25418620) |
 | 4 | **«Nueva publicación» en Tu semana se llama «Programar publicación»** | El texto del botón de la cabecera de Tu semana; este documento no lo fijaba | CONS-17 (m-25418617) |
 | 5 | **En el computador, la columna de un formulario va a la izquierda**, alineada con el título | La costumbre de centrar la columna, que este documento no fijaba: Tu marca (`brand_minimal.py:1218`) y Crear (`content_generator.py:7005`) | CONS-12 (m-25418614) |
-| 6 | **En el tema claro, el texto verde y el ámbar usan el paso 12.** Sin colores nuevos | El paso 11 como texto de esos tonos en claro (§3.1). En oscuro el paso 11 se queda | CONS-5 (m-25418609) |
+| 6 | **En el tema claro, el texto verde y el ámbar usan el paso 12.** Sin colores nuevos | El paso 11 como texto de esos tonos en claro (§3.1). En oscuro el paso 11 se queda | **Construida:** CONS-5 (m-25418609) |
 | 7 | **Los precios en los chats se escriben «$45.000 COP»**, como en el resto de la app | «COP 45.000», que hoy sale en los chats; este documento no lo fijaba | m-25418785 |
 
 ---
