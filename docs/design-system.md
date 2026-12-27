@@ -83,7 +83,7 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 | 1-2 | Fondos de app / de superficie | panel de página = `--color-panel-solid` (opaco); el suelo (`T.GROUND`) y la tarjeta ya no son pasos planos sino material (§3.4) |
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` (decidido el 2026-12-27: el color de la opción activa cambia, §10.20-2) |
 | 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
-| 9-10 | Sólidos (botón, punto de estado, cifra) | `status_dot` = tono-9; cifra de stat = tono-10 (propuesta: la tinta legible de §12.6); tinte del material = `accent-9` |
+| 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10 (propuesta: la tinta legible de §12.6); tinte del material = `accent-9` |
 | 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde y ámbar como texto en el tema claro = paso 12 por decisión (§10.20-6, CONS-5) |
 
 **Tonos semánticos** (`T.TONE_SCALE`, se piden por rol):
@@ -632,7 +632,7 @@ Iconos por defecto del callout: `error`/`warn` → `triangle-alert`, `ok` → `c
 El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 px (10 px en size 1), peso 700, y:
 
 - `solid` (por defecto, acento) = `lq-button--primary`: **degradado del relleno** (`--q-fill` → `--q-fill-hover` a 135°, §10.20-1), highlight interior y sombra teñida `accent-a5`; al hover queda plano en `--q-fill-hover` (solo oscurece), sube 2 px y la sombra crece. **Una** por pantalla — la acción que responde "¿qué hago ahora?".
-  - **Letra blanca sobre relleno:** `--q-fill` es el paso 11 en claro y el 8 en oscuro (`assets/qualify.css`), por cada escala de acento. Mínimos medidos con blanco en verde y rojo: 4,56:1 en claro y 4,89:1 en oscuro; al hover sube. Vale para todo lo relleno con texto o visto (chips, días, pasos, casillas), nunca el paso 9 o 10. Ámbar, amarillo, lima, menta y celeste, de letra oscura, siguen en el paso 9. Lo vigila `Qualify/test_fill_contrast_guard.py`.
+  - **Letra blanca sobre relleno:** `--q-fill` es el paso 11 en claro y el 8 en oscuro (`assets/qualify.css`), por cada escala de acento. Mínimos medidos con blanco en verde y rojo: 4,56:1 en claro y 4,89:1 en oscuro; al hover sube. Vale para todo lo relleno con texto o visto (chips, días, pasos, casillas, etiquetas `solid`, opción resaltada de listas y menús), nunca el paso 9 o 10. Ámbar, amarillo, lima, menta y celeste, de letra oscura, siguen en el paso 9. Lo vigila `Qualify/test_fill_contrast_guard.py`.
 - `soft` / `outline` / `surface` = el botón de **vidrio** (material control: `--q-control-edge` + `--q-control-hi` + `--q-control-shadow`; al hover, borde más marcado y 2 px arriba). `soft`: secundarias (Cancelar) y toda acción que se repite en cada fila o tarjeta de una lista (§10.20-3). `outline`: terciarias.
 - `ghost` = `lq-button--ghost`: sin relieve; dentro de tablas/filas y para el toggle de modo.
 - Pulsado: `scale(0.975)`. Deshabilitado: sin sombra ni movimiento.

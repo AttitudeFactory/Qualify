@@ -188,3 +188,43 @@ def test_python_chips_paint_the_fill(name: str) -> None:
     source = (_APP_ROOT / name).read_text(encoding="utf-8")
     assert not re.search(r'background=T\.tone_color\("accent", (9|10)\)', source)
     assert 'background="var(--q-fill)"' in source
+
+
+_DARK = (
+    ":where(:is(.dark, .dark-theme) .radix-themes:not(.light, .light-theme), "
+    ".radix-themes:is(.dark, .dark-theme))"
+)
+_HIGHLIGHT = (
+    ".radix-themes .rt-Badge.rt-variant-solid:not(.rt-high-contrast), "
+    ":is(.rt-SelectContent, .rt-BaseMenuContent).rt-variant-solid:not(.rt-high-contrast) "
+    ":is(.rt-SelectItem, .rt-BaseMenuItem:not(.q-orbit-pill))[data-highlighted]"
+)
+_LABEL_DARK = ", ".join(
+    f'[data-accent-color="{scale}"]' for scale in ("amber", "yellow", "lime", "mint", "sky")
+)
+
+
+@pytest.mark.parametrize(
+    ("selector", "declarations"),
+    [
+        # who carries the fills: the theme and every element with its own scale
+        (":where(.radix-themes, [data-accent-color])", ("--q-fill: var(--accent-11)",)),
+        (f"{_DARK}, {_DARK} :where([data-accent-color])", ("--q-fill: var(--accent-8)",)),
+        (f":where({_LABEL_DARK})", ("--q-fill: var(--accent-9)",)),
+        # what Radix would otherwise paint on step 9
+        (
+            ".radix-themes :is(.rt-BaseCheckboxRoot, .rt-BaseRadioRoot)",
+            ("--accent-indicator: var(--q-fill)",),
+        ),
+        (_HIGHLIGHT, ("background-color: var(--q-fill)",)),
+        (
+            ".radix-themes .rt-BaseButton.rt-variant-solid.rt-high-contrast",
+            ("color: var(--accent-contrast)", "filter: none"),
+        ),
+    ],
+)
+def test_the_fill_rules_keep_their_selectors(selector: str, declarations: tuple[str, ...]) -> None:
+    bodies = [body for found, body in _rules("qualify.css") if found == selector]
+    assert bodies, f"qualify.css lost the rule {selector}"
+    for declaration in declarations:
+        assert any(f"{declaration};" in body for body in bodies), f"{selector}: {declaration}"

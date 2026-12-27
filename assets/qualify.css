@@ -2198,6 +2198,18 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 /* The tick of a checkbox and the dot of a radio. */
 .radix-themes :is(.rt-BaseCheckboxRoot, .rt-BaseRadioRoot) { --accent-indicator: var(--q-fill); }
+/* Radix paints step 9 on a solid badge and on the highlighted option of a solid list or
+   menu. A menu's content is its own `.radix-themes` in a portal: no ancestor to lean on. */
+.radix-themes .rt-Badge.rt-variant-solid:not(.rt-high-contrast),
+:is(.rt-SelectContent, .rt-BaseMenuContent).rt-variant-solid:not(.rt-high-contrast) :is(.rt-SelectItem, .rt-BaseMenuItem:not(.q-orbit-pill))[data-highlighted] {
+  background-color: var(--q-fill);
+}
+/* A high-contrast solid button wears the same fill (the skin below), so Radix's gray-1
+   label and its lightening hover filter go. */
+.radix-themes .rt-BaseButton.rt-variant-solid.rt-high-contrast {
+  color: var(--accent-contrast);
+  filter: none;
+}
 
 /* `.lq-button` → Button / IconButton. Solid = `--primary` (gradient of the accent),
    soft/outline/surface = the glass button, ghost = `--ghost`. */

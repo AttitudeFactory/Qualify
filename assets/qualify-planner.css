@@ -805,8 +805,8 @@
 .q-weekday:hover { border-color: var(--accent-8); color: var(--accent-11); background: var(--q-control-fill-hover); }
 .q-weekday:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 /* `:hover` is listed: `.q-weekday:hover` outranks the single class. */
-.q-weekday--on { background: var(--q-fill); border-color: var(--q-fill); color: var(--accent-contrast); box-shadow: none; }
-.q-weekday--on:hover { background: var(--q-fill-hover); border-color: var(--q-fill-hover); color: var(--accent-contrast); }
+.q-weekday--on { background: var(--q-fill); border-color: var(--accent-11); color: var(--accent-contrast); box-shadow: none; }
+.q-weekday--on:hover { background: var(--q-fill-hover); border-color: var(--accent-11); color: var(--accent-contrast); }
 
 
 /* Panel heads: a titled header — accent glyph, a real title, a quieter description. The
@@ -850,6 +850,7 @@
 .q-goal-chip:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
 .q-goal-chip--on,
 .q-goal-chip--on:hover { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
+.q-goal-chip--on:hover { box-shadow: 0 0 0 2px var(--tint-line); }
 
 /* «Nueva publicación» tiles: the same Cold/Hot treatment as the /drafts cards — the
    picture covers the top, so frost and embers show from the bottom, with a tinted frame. */
