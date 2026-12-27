@@ -109,7 +109,7 @@ and `linked`; the price stays the one the customer saw and `price_mismatch` says
 Galería's now (here a price missing on one side IS a difference: the form only ever shows
 Galería's). An id that is not found leaves the unlinked, unpriced line of a fixed form.
 
-**Several products (`wa-flow-live-0.2.0`).** With two or more, the answer carries `producto_1`,
+**Several products (live forms from 0.2.0 on).** With two or more, the answer carries `producto_1`,
 `product_id_1`, `cantidad_1`, `unit_price_1`, `currency_1`, `producto_2`… and no bare
 `producto`: each is a line, read and checked like the single one. A numbered line without a
 product or a whole quantity (or a number out of sequence) makes the whole answer unreadable,
@@ -795,6 +795,8 @@ def flow_order_from_response(
         numbered = _numbered_lines(data)
         if numbered is None:
             return None
+    # The live endpoint (the only sender of a `product_id`) drops the address of a pickup.
+    live_pickup = (numbered is not None or "product_id" in data) and data.get("entrega") == "retiro"
     for item in (f for screen in spec.screens for f in screen.fields):
         if numbered and item.kind in ("product", "quantity"):
             continue
@@ -802,6 +804,8 @@ def flow_order_from_response(
         value = _field_value(item, raw)
         if value is None:
             answered = not _empty(raw)
+            if live_pickup and item.kind == "address" and not answered:
+                continue
             if item.kind in ("product", "quantity") or (strict and (item.required or answered)):
                 return None
             continue
