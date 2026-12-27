@@ -193,6 +193,7 @@ from .reply_box_vm import (
     IG_REPLY_FIELD_ID,
     SEND_FAILED_RETRY,
     UNCONFIRMED_NOTICE,
+    enviar_refused,
     show_restored_script,
 )
 from .tenant import tenant_uuid
@@ -436,9 +437,12 @@ class ConversationsState(rx.State):
     #: m-25419953: chats whose unconfirmed send carried more than text; the chat whose
     #: restored text is still to be brought into view; a toast a list read leaves for
     #: its caller.
-    _unconfirmed: set[str] = set()
+    #: chat → whether that send had text (emptying the box then drops the warning).
+    _unconfirmed: dict[str, bool] = {}
     _restored: str = ""
     _toast_due: str = ""
+    #: The chat of the send that has `sending` taken.
+    _sending_chat: str = ""
     _refreshing: bool = False
     _refresh_again: bool = False
     _typing_sent_at: float = 0.0
@@ -824,15 +828,19 @@ class ConversationsState(rx.State):
         """A chat that no longer exists (m-25419953): its text goes with it."""
         self._drafts = without_draft(self._drafts, key)
         self._opened_chats = self._opened_chats - {key}
-        self._unconfirmed = self._unconfirmed - {key}
+        self._unmark(key)
 
     def _knows(self, key: str) -> bool:
         """m-25419953: a chat this tab still has (not one from before a logout)."""
         return key in self._opened_chats or key == self.draft_chat
 
-    def _mark_unconfirmed(self, key: str) -> None:
+    def _mark_unconfirmed(self, key: str, text: str) -> None:
         if self._knows(key):
-            self._unconfirmed = self._unconfirmed | {key}
+            had_text = self._unconfirmed.get(key, True) and bool(text)
+            self._unconfirmed = {**self._unconfirmed, key: had_text}
+
+    def _unmark(self, key: str) -> None:
+        self._unconfirmed = {k: v for k, v in self._unconfirmed.items() if k != key}
 
     def _take_toast(self) -> rx.event.EventSpec | None:
         message, self._toast_due = self._toast_due, ""
@@ -1280,8 +1288,10 @@ class ConversationsState(rx.State):
                     # then the toast alone says it.
                     if not self.open_thread_id:
                         self._set_banner(message, "warn")
-            if not ours:
-                return  # another chat (of either channel) was asked for meanwhile
+            if not ours:  # another chat (of either channel) was asked for meanwhile
+                if message == CHAT_GONE_UNSENT:  # never dropped in silence
+                    yield rx.toast.warning(message, duration=_TOAST_MS)
+                return
             yield rx.toast.warning(message, duration=_TOAST_MS)
             yield _inbox_list_refresh()
             return
@@ -1389,7 +1399,8 @@ class ConversationsState(rx.State):
             gone = self._take_toast()
             restored = False
             if self.conv_ready:  # m-25419953: once the chat is on screen
-                if self.draft_chat in self._unconfirmed:
+                busy = self.sending and self._sending_chat == self.draft_chat
+                if self.draft_chat in self._unconfirmed and not busy:
                     self._set_banner(UNCONFIRMED_NOTICE, "warn")
                 restored = self._restored == self.draft_chat
                 self._restored = ""
@@ -1664,6 +1675,8 @@ class ConversationsState(rx.State):
             )
             return None
         self.draft_text = text
+        if not text.strip() and self._unconfirmed.get(self.draft_chat):
+            self._unmark(self.draft_chat)
         if not self.draft_text.strip() or not self.can_compose:
             return None
         if time.monotonic() - self._typing_sent_at < _TYPING_EVERY_S:
@@ -2102,28 +2115,34 @@ class ConversationsState(rx.State):
     async def send_reply(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
         """`chat`: the one «Enviar» was drawn for (`draft_chat`). A tap made while
         another chat was on its way sends nothing (m-25419953)."""
+        refused = ""
         async with self:
             if chat and chat != self.draft_chat:
+                refused = enviar_refused(chat in self._drafts)
+            elif self.sending or not self.open_thread_id or not self.can_send:
                 return
-            if self.sending or not self.open_thread_id or not self.can_send:
-                return
-            self.sending = True
-            self.banner = ""
-            text = self.draft_text.strip()
-            attachment = self.attachment
-            suggestion = self.suggestion
-            # m-24789472: a picked template's buttons (when that feature is on) or the
-            # quick replies written for this message — never both (`quick_replies_to_send`).
-            buttons = list(self.applied_buttons) if self.buttons_will_send else []
-            quick_replies = list(self.quick_replies_to_send)
-            thread_id, connection_id = self.open_thread_id, self.selected_connection_id
-            tenant_id = await self._tenant()
-            login = await self._login()
-            # m-25407367: the same content in the same chat is the same intent.
-            content = repr((thread_id, text, buttons, quick_replies, attachment.object_key))
-            if not self._send_key or content != self._send_content:
-                self._send_key, self._send_content = str(uuid4()), content
-            request_key = self._send_key
+            else:
+                self.sending = True
+                self._sending_chat = self.draft_chat
+                self.banner = ""
+                text = self.draft_text.strip()
+                attachment = self.attachment
+                suggestion = self.suggestion
+                # m-24789472: a picked template's buttons (when that feature is on) or the
+                # quick replies written for this message — never both (`quick_replies_to_send`).
+                buttons = list(self.applied_buttons) if self.buttons_will_send else []
+                quick_replies = list(self.quick_replies_to_send)
+                thread_id, connection_id = self.open_thread_id, self.selected_connection_id
+                tenant_id = await self._tenant()
+                login = await self._login()
+                # m-25407367: the same content in the same chat is the same intent.
+                content = repr((thread_id, text, buttons, quick_replies, attachment.object_key))
+                if not self._send_key or content != self._send_content:
+                    self._send_key, self._send_content = str(uuid4()), content
+                request_key = self._send_key
+        if refused:
+            yield rx.toast.warning(refused, duration=_TOAST_MS)
+            return
         plan = _ReplyPlan(
             text=text,
             attachment=attachment,
@@ -2141,6 +2160,7 @@ class ConversationsState(rx.State):
             # m-25027374 (C1): whatever happened, «Enviar» never stays busy.
             async with self:
                 self.sending = False
+                self._sending_chat = ""
 
     async def _reply_once(
         self, plan: _ReplyPlan, tenant_id: UUID | None, login: UUID | None
@@ -2210,7 +2230,7 @@ class ConversationsState(rx.State):
                 except Exception:
                     if queued:  # part of it left: never «refused before queuing»
                         async with self:
-                            self._mark_unconfirmed(sent_key)
+                            self._mark_unconfirmed(sent_key, text)
                     raise
         except _NoSession:
             async with self:
@@ -2276,9 +2296,10 @@ class ConversationsState(rx.State):
             # It may have failed after queuing: unconfirmed.
             async with self:
                 self.sending = False
+                unsure = parts or sent_key in self._unconfirmed
                 if parts:
-                    self._mark_unconfirmed(sent_key)
-                if parts and self.draft_chat == sent_key:
+                    self._mark_unconfirmed(sent_key, text)
+                if unsure and self.draft_chat == sent_key:
                     self._set_banner(UNCONFIRMED_NOTICE, "warn")
                 else:
                     self._set_banner(_ACTION_FAILED, "error")
@@ -2290,7 +2311,9 @@ class ConversationsState(rx.State):
                 self.open_thread_id == thread_id
                 and self.selected_connection_id == plan.connection_id
             )
-            self._unconfirmed = self._unconfirmed - {sent_key}
+            self._unmark(sent_key)
+            if current and self.banner == UNCONFIRMED_NOTICE:
+                self.banner = ""
             if text and self._knows(sent_key):
                 self._sent_texts = {**self._sent_texts, sent_key: text}
             if not current:

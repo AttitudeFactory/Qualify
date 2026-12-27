@@ -251,7 +251,8 @@ def test_a_restored_reply_is_in_view_without_the_keyboard(chats_page, size, chan
     expect(_box(page)).to_be_in_viewport()
     expect(page.get_by_role("button", name="Enviar", exact=True)).to_be_in_viewport(ratio=0.99)
     expect(_box(page)).not_to_be_focused()
-    assert _box(page).evaluate("el => [el.selectionStart, el.selectionEnd]") == [len(text)] * 2
+    if page.evaluate("matchMedia('(pointer: fine)').matches"):
+        assert _box(page).evaluate("el => [el.selectionStart, el.selectionEnd]") == [len(text)] * 2
 
 
 #: A row and «Enviar» of the chat still on screen, tapped before the server answers the first.

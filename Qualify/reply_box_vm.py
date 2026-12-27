@@ -64,6 +64,15 @@ WA_REPLY_FIELD_ID = "wa-reply-field"
 UNCONFIRMED_NOTICE = (
     "No pudimos confirmar tu último mensaje. Revisa el chat antes de enviarlo de nuevo."
 )
+#: m-25419953: «Enviar» was tapped for a chat that is no longer the one on screen.
+ENVIAR_OTHER_CHAT = "Tu mensaje no se envió: el chat cambió."
+
+
+def enviar_refused(text_kept: bool) -> str:
+    kept = " Tu texto sigue en el chat donde lo escribiste." if text_kept else ""
+    return ENVIAR_OTHER_CHAT + kept
+
+
 #: m-25419953: the open chat no longer exists and something written was not sent.
 CHAT_GONE_UNSENT = "Este chat ya no está disponible. Lo que escribiste no se envió."
 #: U3: one wording for a send that did not go, on both channels.
@@ -261,8 +270,8 @@ INSTAGRAM_BOX: Final = box_for(CHANNEL_INSTAGRAM_DM)
 
 
 def show_restored_script(field_id: str) -> str:
-    """m-25419953: brings the reply box with its restored text into view, caret at the
-    end, without focusing it (no phone keyboard). Waits until the messages are drawn;
+    """m-25419953: brings the reply box with its restored text into view (caret at the
+    end with a mouse), without focusing it (no phone keyboard). Waits until the messages are drawn;
     does nothing if the owner is already in the box or the box is gone."""
     return (
         "(() => { let tries = 0; const go = (seen) => {"
@@ -272,7 +281,12 @@ def show_restored_script(field_id: str) -> str:
         " if (!drawn || el !== seen) {"
         " if (tries++ < 120) requestAnimationFrame(() => go(drawn ? el : null)); return; }"
         " if (document.activeElement === el) return;"
+        # A phone's browser may focus a field on a selection change (its keyboard).
+        " if (matchMedia('(pointer: fine)').matches) {"
+        " const had = document.activeElement;"
         " el.setSelectionRange(el.value.length, el.value.length);"
+        " if (document.activeElement === el) {"
+        " el.blur(); if (had && had !== document.body) had.focus({preventScroll: true}); } }"
         " el.scrollTop = el.scrollHeight;"
         " el.closest('.q-reply-box').scrollIntoView({block: 'end'}); };"
         " requestAnimationFrame(() => go(null)); })()"

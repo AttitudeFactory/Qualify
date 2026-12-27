@@ -20,7 +20,14 @@ from . import whatsapp_chats_state as wa_module
 from .chat_drafts import SavedDraft, chat_key, with_draft, without_sent
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_DRAFT, EMPTY_THREAD, AttachmentVM
-from .reply_box_vm import CHAT_GONE_UNSENT, IG_REPLY_FIELD_ID, UNCONFIRMED_NOTICE
+from .reply_box_vm import (
+    CHAT_GONE_UNSENT,
+    ENVIAR_OTHER_CHAT,
+    IG_REPLY_FIELD_ID,
+    UNCONFIRMED_NOTICE,
+    enviar_refused,
+    show_restored_script,
+)
 from .test_conversations_provider import (
     CONNECTION,
     OTHER_CONNECTION,
@@ -516,9 +523,15 @@ async def test_instagram_enviar_of_another_chat_sends_nothing(sent: Any) -> None
     typed_in = state.draft_chat
     state._open(B)
     state.draft_text = "A medias"
-    await _drain(ConversationsState.send_reply.fn(state, typed_in))
+    events = await _drain(ConversationsState.send_reply.fn(state, typed_in))
     assert keys == [] and state._send_key == "" and not state.sending
     assert state.draft_text == "A medias" and state._drafts[typed_in].text == "Ya va"
+    assert enviar_refused(True) in str(events) and state.banner == ""
+    state._drafts = {}  # nothing saved there: it must not claim the text is waiting
+    events = await _drain(ConversationsState.send_reply.fn(state, typed_in))
+    assert ENVIAR_OTHER_CHAT in str(events) and "Tu texto" not in str(events)
+    state.draft_text = "A medias"
+    state._drafts = {typed_in: SavedDraft(text="Ya va")}
     _back_to(state, thread)
     await _drain(ConversationsState.send_reply.fn(state, state.draft_chat))
     assert len(keys) == 1
@@ -536,8 +549,13 @@ async def test_whatsapp_enviar_of_another_chat_sends_nothing(
     _wa_on_screen(state, second)
     state.draft_text = "A medias"
     events = await _drain(WhatsAppChatsState.send_message.fn(state, typed_in))
-    assert events == [] and keys == [] and state._send_key == "" and not state.sending
+    assert keys == [] and state._send_key == "" and not state.sending
     assert state.draft_text == "A medias" and state._drafts[typed_in].text == "Ya va"
+    assert enviar_refused(True) in str(events)
+    saved, state._drafts = state._drafts, {}
+    events = await _drain(WhatsAppChatsState.send_message.fn(state, typed_in))
+    assert ENVIAR_OTHER_CHAT in str(events) and "Tu texto" not in str(events)
+    state._drafts = saved
     await _drain(WhatsAppChatsState.send_message.fn(state, state.draft_chat))
     assert len(keys) == 1
 
@@ -638,7 +656,7 @@ async def test_instagram_a_send_that_ends_after_reset_writes_nothing(sent: Any) 
     state, _, _, meanwhile = sent
     meanwhile.append(state.reset)
     await _send(state)
-    assert state._sent_texts == {} and state._unconfirmed == set()
+    assert state._sent_texts == {} and state._unconfirmed == {}
 
 
 async def test_whatsapp_a_send_that_ends_after_reset_writes_nothing(
@@ -759,3 +777,193 @@ def test_the_states_scroll_to_the_boxes_the_pages_draw() -> None:
     from .conversations_page import _REPLY_FIELD_ID
 
     assert _REPLY_FIELD_ID == IG_REPLY_FIELD_ID
+
+
+# --- the warning and a send on its way --------------------------------------------------
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+async def test_reopening_does_not_warn_while_that_chat_is_sending(
+    monkeypatch: pytest.MonkeyPatch, make: Any
+) -> None:
+    state = make()
+    key = state.draft_chat
+    _no_read(monkeypatch)
+    state.conv_loaded_for = state.open_thread_id
+    state._unconfirmed = {key: True} if make is _ig else {key}
+    state.sending, state._sending_chat = True, key
+    await _load(state)
+    assert state.banner == ""
+    state._sending_chat = "other:chat"
+    await _load(state)
+    assert state.banner == UNCONFIRMED_NOTICE
+
+
+@pytest.mark.parametrize(("shown", "left"), [(UNCONFIRMED_NOTICE, ""), ("Otra cosa", "Otra cosa")])
+async def test_instagram_a_retry_that_goes_clears_only_the_warning(
+    sent: Any, shown: str, left: str
+) -> None:
+    state, _, _, meanwhile = sent
+    key = state.draft_chat
+    state._unconfirmed = {key: True}
+    taken: list[str] = []
+
+    def during() -> None:
+        taken.append(state._sending_chat)
+        state.banner = shown
+
+    meanwhile.append(during)
+    await _send(state)
+    assert taken == [key] and state._sending_chat == ""
+    assert state.banner == left and state._unconfirmed == {}
+
+
+@pytest.mark.parametrize(("shown", "left"), [(UNCONFIRMED_NOTICE, ""), ("Otra cosa", "Otra cosa")])
+async def test_whatsapp_a_retry_that_goes_clears_only_the_warning(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: Any,  # noqa: F811
+    shown: str,
+    left: str,
+) -> None:
+    world, state, _, _ = chats
+    key = state.draft_chat
+    taken: list[str] = []
+
+    def during() -> None:
+        taken.append(state._sending_chat)
+        state.banner = shown
+
+    _wa_meanwhile(monkeypatch, world, during)
+    state._unconfirmed = {key}
+    state.draft_text = "Ya va"
+    await _wa_send(state)
+    assert taken == [key] and state._sending_chat == ""
+    assert state.banner == left and state._unconfirmed == set()
+
+
+async def test_instagram_a_failed_retry_of_a_warned_chat_warns_again(sent: Any) -> None:
+    state, _, _, meanwhile = sent
+    state._unconfirmed = {state.draft_chat: True}
+    meanwhile.append(_fail(state))
+    await _send(state)
+    assert state.banner == UNCONFIRMED_NOTICE
+
+
+async def test_whatsapp_a_failed_retry_of_a_warned_chat_warns_again(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: Any,  # noqa: F811
+) -> None:
+    world, state, _, _ = chats
+    _wa_meanwhile(monkeypatch, world, _fail(state))
+    state._unconfirmed = {state.draft_chat}
+    state.draft_text = "Ya va"
+    await _wa_send(state)
+    assert state.banner == UNCONFIRMED_NOTICE
+
+
+# --- emptying the box -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_emptying_the_box_drops_the_warning_of_its_chat_only(make: Any) -> None:
+    state = make()
+    key = state.draft_chat
+    state._unconfirmed = {key: True, "other:chat": True} if make is _ig else {key, "other:chat"}
+    state.set_draft_text("", "other:chat")  # a late keystroke of another chat
+    state.set_draft_text("Algo", key)
+    assert key in state._unconfirmed
+    state.set_draft_text("  ", key)
+    assert set(state._unconfirmed) == {"other:chat"}
+
+
+def _with_photo(state: ConversationsState, monkeypatch: pytest.MonkeyPatch, media: Any) -> None:
+    monkeypatch.setattr(ig_module.gateway(), "reply_media", media)
+    state.attachment = AttachmentVM(
+        object_key="t/x/a.jpg", media_type="image", content_type="image/jpeg", name="a.jpg"
+    )
+
+
+async def test_instagram_an_attachment_only_warning_survives_an_emptied_box(
+    monkeypatch: pytest.MonkeyPatch, sent: Any
+) -> None:
+    state, _, _, _ = sent
+    key = state.draft_chat
+
+    def media(*args: Any, **kwargs: Any) -> None:
+        raise RuntimeError("x")
+
+    _with_photo(state, monkeypatch, media)
+    state.draft_text = ""
+    await _send(state)
+    assert key in state._unconfirmed
+    state.set_draft_text("Algo", key)
+    state.set_draft_text("", key)
+    assert key in state._unconfirmed
+
+
+async def test_instagram_a_photo_queued_and_a_text_refused_is_remembered(
+    monkeypatch: pytest.MonkeyPatch, sent: Any
+) -> None:
+    state, _, _, meanwhile = sent
+    queued: list[int] = []
+    _with_photo(state, monkeypatch, lambda *a, **k: queued.append(1))
+    meanwhile.append(_fail(state, error=ValueError))
+    await _send(state)
+    assert queued == [1] and state.draft_chat in state._unconfirmed
+    assert state.banner == ig_module._REJECTED
+
+
+# --- the toast owed to a phone ----------------------------------------------------------
+
+
+def _said(events: list[Any]) -> int:
+    """How many of `events` carry the owed toast (its text repeats inside one)."""
+    return sum("Aviso pendiente" in str(e) for e in events)
+
+
+async def test_instagram_load_accounts_and_refresh_toast_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _install(monkeypatch, World())
+    state = _ig()
+    state.list_loaded_for = str(CONNECTION)
+    for handler in (ConversationsState.load_accounts, ConversationsState.refresh):
+        state._toast_due = "Aviso pendiente"
+        assert _said(await _drain(handler.fn(state))) == 1
+        assert _said(await _drain(handler.fn(state))) == 0
+
+
+async def test_whatsapp_refresh_toasts_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    _no_read(monkeypatch)
+    state = _wa()
+    state._toast_due = "Aviso pendiente"
+    handler = WhatsAppChatsState.refresh
+    assert _said(await _drain(handler.fn(state))) == 1
+    assert _said(await _drain(handler.fn(state))) == 0
+
+
+@pytest.mark.parametrize("text", ["Algo", ""])
+async def test_instagram_a_chat_gone_after_another_tap_toasts_only_with_text(
+    monkeypatch: pytest.MonkeyPatch, text: str
+) -> None:
+    world = _install(monkeypatch, World())
+    state = _ig()
+    state.close_conversation()
+    gone = "f2000000-0000-4000-8000-000025419953"
+    if text:
+        state._drafts = {chat_key(str(CONNECTION), gone): SavedDraft(text=text)}
+    state._pending_open = gone
+
+    def listing(*args: Any) -> None:
+        state._pending_open = B  # tapped while the read was on its way
+        raise ThreadNotFound("x")
+
+    monkeypatch.setattr(world.gateway, "thread_listing", listing)
+    events = await _drain(ConversationsState.open_by_id.fn(state))
+    assert (CHAT_GONE_UNSENT in str(events)) is bool(text)
+    assert len(events) == bool(text) and state.banner == "" and state._drafts == {}
+
+
+def test_the_caret_moves_only_with_a_mouse() -> None:
+    script = show_restored_script(IG_REPLY_FIELD_ID)
+    assert script.index("(pointer: fine)") < script.index("setSelectionRange")
