@@ -396,6 +396,16 @@ as HTML/CSS, for ports `feed` (4:5) and `story` (9:16). Its three port types exi
 - `font_families` (`props.fonts`): families of `brand_still`'s `fonts.bundle.json`, all their weights,
   normal style. Nothing is downloaded, and a brand's own font file is not supported yet.
 
+Optional, and not a manifest port: `props.measure`, the price exactly as it is written in the
+design. The page that holds the frame (never the design) finds it and the output's `report` says
+`{engine_revision, measured: {moved, prices, digits}}`: for each time it is written, one
+`[x0, y0, x1, y1]` in pixels per character (null: not laid out); `digits`, the same box for every
+digit of the design that is not of the price, so that the caller sees one drawn against it. `props.view` draws the same design otherwise, so that
+the caller can compare: `without`, the price invisible; `alone`, only the price, black on white, with
+nothing that cuts or fades it, plus `turned`: for each price, whether it is drawn in a mirror or
+upside down. `moved: true` says that the price changed place in that drawing, so it
+does not compare. Without `measure`, `measured` is null.
+
 Three barriers, each enough on its own for what it covers:
 
 1. Python's allow-list (parse, drop, write again).

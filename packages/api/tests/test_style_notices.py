@@ -62,7 +62,10 @@ def test_nothing_is_said_of_a_piece_that_missed_nothing() -> None:
 
 
 def test_every_sentence_says_what_happened_first_and_one_next_step() -> None:
-    texts = [v for k, v in vars(notices).items() if k.endswith("_TEXT")]
+    # the ones of «Diseño libre» are not about the brand's style: `test_free_run_db` reads them
+    texts = [
+        v for k, v in vars(notices).items() if k.endswith("_TEXT") and not k.startswith("FREE_")
+    ]
     names = [notices.fallback_text(_params(code)) for code in notices.NAME_REASONS]
     assert len(texts) == 15
     assert len(set(names)) == 4 and all("el nombre del producto" in text for text in names)

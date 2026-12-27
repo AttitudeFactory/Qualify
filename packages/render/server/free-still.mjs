@@ -103,7 +103,21 @@ export const designProblems = (html, images, {tags, max_html_chars: max}) => {
   return [...new Set(out)];
 };
 
-/** The three ports of the template, checked together. */
+const VIEWS = new Set(['without', 'alone']);
+const MEASURE_PREFIX = 'FREESTILL_MEASURE ';
+
+/** What the composition measured (src/templates/free_still/measure.ts), or null: another line. */
+export const measureOf = (text) => {
+  if (typeof text !== 'string' || !text.startsWith(MEASURE_PREFIX)) return null;
+  try {
+    const found = JSON.parse(text.slice(MEASURE_PREFIX.length));
+    return isObj(found) && Array.isArray(found.prices) ? found : null;
+  } catch {
+    return null;
+  }
+};
+
+/** The three ports of the template, checked together, and what may be asked to be measured. */
 export const freeStillProblems = (manifest, props) => {
   const out = [];
   const images = isObj(props.images) ? props.images : {};
@@ -114,6 +128,8 @@ export const freeStillProblems = (manifest, props) => {
   }
   if (!Array.isArray(props.fonts)) out.push('fonts: required (family names)');
   else for (const family of props.fonts) if (!families.has(family)) out.push(`fonts: '${String(family)}' is not bundled`);
+  if (props.measure !== undefined && (typeof props.measure !== 'string' || props.measure.trim() === '' || props.measure.length > 200)) out.push('measure: expected the price as it is written');
+  if (props.view !== undefined && (!VIEWS.has(props.view) || props.measure === undefined)) out.push("view: 'without' or 'alone', with measure");
   out.push(...designProblems(props.html, images, manifest.free_still));
   return out;
 };

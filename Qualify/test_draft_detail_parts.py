@@ -18,6 +18,7 @@ import json
 import re
 import shutil
 import subprocess
+from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -392,6 +393,36 @@ async def test_a_wait_that_ran_long_keeps_its_wait(monkeypatch: pytest.MonkeyPat
     assert seen["detail_error"] != "" and seen["poll_timed_out"] is True
     assert _evaluate(cp._parts_parent_stale(), seen) is False
     assert _evaluate(CreativeState.draft.is_drafting, seen) is True
+
+
+async def test_a_free_design_is_watched_for_ten_minutes(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Five minutes end the watch of any other piece; a free design's needs ten."""
+    now = [0.0]
+
+    async def wait(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(creative_state_module.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(creative_state_module.asyncio, "sleep", wait)
+    late = (
+        "Está tardando más de lo normal, pero sigue en preparación. Cuando esté lista, "
+        "aparecerá en Por aprobar."
+    )
+    for long_design, minutes, said in (
+        (False, 5, creative_state_module._POLL_TIMEOUT),
+        (True, 10, late),
+    ):
+        now[0] = 0.0
+        state = _creative(monkeypatch, PARENT)
+        state.draft = replace(state.draft, long_design=long_design)
+        drafting = state.draft
+        monkeypatch.setattr(
+            creative_state_module, "draft_detail", lambda tenant, draft, seen=drafting: seen
+        )
+        state._polling_draft_id = str(PARENT)
+        await _drain(CreativeState.poll_draft.fn(state))
+        assert state.detail_error == said
+        assert minutes * 60 <= now[0] < minutes * 60 + 10
 
 
 @needs_node

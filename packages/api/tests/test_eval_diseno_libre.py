@@ -3,7 +3,9 @@ lets no invented number through and never pays twice. No call leaves this test."
 
 from __future__ import annotations
 
+import base64
 import importlib.util
+import io
 import json
 import sys
 import threading
@@ -15,6 +17,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
+from qualify_api.creative.image_pipeline import free_page, free_prompt
 from qualify_api.evals import ledger
 
 EVAL = Path(__file__).parents[1] / "evals" / "diseno_libre"
@@ -96,79 +99,30 @@ def _html(body: str) -> str:
     return f"```html\n<!doctype html><html><head></head><body>{body}</body></html>\n```"
 
 
-def test_facts_go_in_escaped_and_assets_as_data(bench: ModuleType) -> None:
+def test_the_checked_page_gets_its_files_as_data(bench: ModuleType) -> None:
+    files = {"logo": "data:image/png;base64,AA", "plato": "data:image/png;base64,BB"}
     page = bench.build_page(
-        '<style>.a{background:url(asset:plato)}</style><img src="asset:logo"><p>{{precio}}</p>',
+        "<style>.a{background:url('asset:plato')}</style><img src=\"asset:logo\">"
+        "<i style=\"background:url('asset:plato')\">{{precio}}</i>",
         {"precio": "<b>5</b>"},
-        {"logo": "data:image/png;base64,AA", "plato": "data:image/png;base64,BB"},
+        files,
     )
     assert not page.problems
-    assert "&lt;b&gt;5&lt;/b&gt;" in page.html and "<b>5" not in page.html
-    assert 'src="data:image/png;base64,AA"' in page.html
-    assert 'url("data:image/png;base64,BB")' in page.html
-    assert "default-src 'none'" in page.html
-
-
-@pytest.mark.parametrize(
-    "document",
-    [
-        "<script>alert(1)</script>",
-        "<iframe src='#a'></iframe>",
-        "<object data='x'></object>",
-        "<div onclick='x()'>a</div>",
-        "<link rel='stylesheet' href='https://x.y/a.css'>",
-        "<img src='https://x.y/a.png'>",
-        "<img src='file:///etc/passwd'>",
-        "<img src='/etc/passwd'>",
-        "<img src='data:image/png;base64,AA'>",
-        "<img src='asset:nada'>",
-        "<div style='background:url(https://x.y/a.png)'></div>",
-        r"<style>a{background:u\72l(file:///a)}</style>",
-        "<style>@import 'https://x.y/a.css';</style>",
-        "<svg><rect fill='url(https://x.y/#a)'/></svg>",
-        '<style>a{content:"/*"}b{background:url(//x.y/a)}c{content:"*/"}</style>',
-    ],
-)
-def test_what_reaches_outside_is_not_rendered(bench: ModuleType, document: str) -> None:
-    assert bench.build_page(document, {}, {}).unsafe
-
-
-@pytest.mark.parametrize(
-    "document",
-    [
-        "<p>Solo $12</p>",
-        "<p>&#57;</p>",
-        "<p>½ kilo</p>",
-        "<svg><text>24 horas</text></svg>",
-        "<style>a:after{content:'3x2'}</style>",
-        "<style>a{--p:'$9'}a:after{content:var(--p)}</style>",
-        "<style>a:after{counter-reset:a 5;content:counter(a)}</style>",
-        "<p>{{otro}}</p>",
-        "<div title='{{precio}}'></div>",
-    ],
-)
-def test_a_number_that_is_not_a_fact_is_a_violation(bench: ModuleType, document: str) -> None:
-    page = bench.build_page(document, {"precio": "1"}, {})
-    assert page.invented and not page.unsafe
-
-
-def test_css_numbers_and_font_names_are_not_visible_text(bench: ModuleType) -> None:
-    page = bench.build_page(
-        "<style>p{font:700 40px 'Source Sans 3';width:100%}</style><p>Hola {{n}}</p>",
-        {"n": "3"},
-        {},
-    )
-    assert not page.problems
+    shown = bench.with_files(page, files, "@font-face{}")
+    assert "&lt;b&gt;5&lt;/b&gt;" in shown and "<b>5" not in shown
+    assert 'src="data:image/png;base64,AA"' in shown and "asset:" not in shown
+    assert shown.count("url(data:image/png;base64,BB)") == 2
+    assert "default-src 'none'" in shown and "<style>@font-face{}</style>" in shown
 
 
 def test_cases_are_checked_and_downscaled(bench: ModuleType, cases_file: Path) -> None:
     brand, cases = bench.load_cases(cases_file)
     sizes = []
-    for block in bench.brief(brand, cases[0]):
+    for block in free_prompt.brief(bench.order(brand, cases[0])):
         if block["type"] == "image":
-            raw = bench.base64.b64decode(block["source"]["data"])
-            sizes.append(Image.open(bench.io.BytesIO(raw)).size)
-    assert max(max(size) for size in sizes) == bench.CALL_EDGE_PX
+            raw = base64.b64decode(block["source"]["data"])
+            sizes.append(Image.open(io.BytesIO(raw)).size)
+    assert max(max(size) for size in sizes) == free_prompt.CALL_EDGE_PX
     cases_file.write_text(cases_file.read_text("utf-8").replace('"c10"', '"c1"'), "utf-8")
     with pytest.raises(ValueError, match="once each"):
         bench.load_cases(cases_file)
@@ -184,7 +138,7 @@ def test_the_loop_keeps_the_last_clean_render_and_never_pays_twice(
 
     row = json.loads((out / "results.jsonl").read_text("utf-8"))
     assert (row["status"], row["final_round"], row["rounds"]) == ("ok", 1, 4)
-    assert row["approved"] and len(row["violations"]) == 3 and row["violations"][1] == []
+    assert not row["approved"] and len(row["violations"]) == 3 and row["violations"][1] == []
     assert Decimal(row["usd"]) == 4 * Decimal("0.08") == purse.spent
     assert (out / "c1" / "final.png").read_bytes() == (out / "c1" / "round1.png").read_bytes()
     assert "cifra escrita a mano" in sent[1]["messages"][0]["content"][-1]["text"]
@@ -194,6 +148,113 @@ def test_the_loop_keeps_the_last_clean_render_and_never_pays_twice(
     (out / "results.jsonl").unlink()  # cut before the row: the paid answers are replayed
     bench.run(_client(answers, sent), brand, cases[:1], out, purse, _draw)
     assert len(sent) == 4
+
+
+def test_the_eval_runs_the_product_code(bench: ModuleType) -> None:
+    assert bench.build_page is free_page.build_page and bench.read_answer is free_page.read_answer
+    assert bench.SYSTEM is free_prompt.SYSTEM and bench.MODEL is free_prompt.MODEL
+
+
+def _one(
+    bench: ModuleType, cases_file: Path, purse: Any, out: Path, answers: list[str], **more: Any
+):  # noqa: E501, ANN202
+    brand, cases = bench.load_cases(cases_file)
+    sent: list[dict[str, Any]] = []
+    draw = more.pop("draw", _draw)
+    bench.run(_client(answers, sent), brand, cases[:1], out, purse, draw)
+    return json.loads((out / "results.jsonl").read_text("utf-8")), sent
+
+
+def test_a_yes_to_a_page_with_problems_is_no_approval(
+    bench: ModuleType, cases_file: Path, purse: Any, tmp_path: Path
+) -> None:
+    bad, good = _html("<p>Solo 5</p>"), _html("<p>{{precio}}</p>")
+    row, _ = _one(bench, cases_file, purse, tmp_path / "a", [good, bad, "approved"])
+    assert (row["status"], row["final_round"]) == ("ok", 0)
+    assert row["approved"] is False and row["approved_round"] is None
+    row, _ = _one(bench, cases_file, purse, tmp_path / "b", [bad, "approved", good, "approved"])
+    assert row["final_round"] == row["approved_round"] == 2 and row["approved"] is True
+
+
+def test_a_page_that_does_not_draw_is_a_problem_of_its_round(
+    bench: ModuleType, cases_file: Path, purse: Any, tmp_path: Path
+) -> None:
+    drawn: list[Path] = []
+
+    def draw(page: str, size: tuple[int, int], png: Path) -> None:
+        drawn.append(png)
+        if len(drawn) == 1:
+            raise bench.NotDrawn("Chrome did not finish in 90 s")
+        _draw(page, size, png)
+
+    answers = [_html("<p>{{precio}}</p>")] * 2 + ["approved"]
+    row, sent = _one(bench, cases_file, purse, tmp_path / "out", answers, draw=draw)
+    assert row["status"] == "ok" and row["approved_round"] == 1
+    assert "no se pudo dibujar" in sent[1]["messages"][0]["content"][-1]["text"]
+
+
+def test_the_digest_names_everything_an_answer_depends_on(
+    bench: ModuleType, cases_file: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    brand, cases = bench.load_cases(cases_file)
+    seen = {bench._digest(brand, cases[0])}
+    changes = {
+        "MODEL": bench.claude_tools.ModelConfig("claude-opus-5-6", effort="high"),
+        "PROMPT_VERSION": "otra",
+        "MAX_TOKENS": 9_000,
+    }
+    for name, value in changes.items():
+        with monkeypatch.context() as patch:
+            patch.setattr(bench, name, value)
+            seen.add(bench._digest(brand, cases[0]))
+    assert len(seen) == 4
+
+
+def test_the_answer_is_saved_before_the_ledger_settles(
+    bench: ModuleType, cases_file: Path, purse: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "out"
+    write, seen = purse.write, []
+
+    def watched(key: str, usd: Decimal, what: str) -> None:
+        seen.append((out / "c1" / "round0.json").is_file())
+        write(key, usd, what)
+
+    monkeypatch.setattr(purse, "write", watched)
+    _one(bench, cases_file, purse, out, ["approved"])
+    assert seen == [False, True]  # the hold, then the cost
+    assert not list(out.rglob("*.part"))
+
+
+def test_nothing_is_bought_after_a_stop(
+    bench: ModuleType, cases_file: Path, purse: Any, tmp_path: Path
+) -> None:
+    brand, cases = bench.load_cases(cases_file)
+    stop, sent = threading.Event(), []
+
+    def draw(page: str, size: tuple[int, int], png: Path) -> None:
+        _draw(page, size, png)
+        stop.set()  # Ctrl+C while the first drawing is made
+
+    with pytest.raises(bench.Stopped):
+        client = _client([_html("<p>5</p>")], sent)
+        bench.run_case(client, brand, cases[0], tmp_path / "out", purse, draw, stop)
+    assert len(sent) == 1
+
+    stop.clear()
+    purse.flying = 1  # another case holds the money: this one waits, and is woken by the stop
+    purse.write("otra", purse.left - Decimal("0.05"), "otra|")
+    woke = threading.Timer(0.1, lambda: (stop.set(), _notify(purse)))
+    woke.start()
+    with pytest.raises(bench.Stopped):
+        bench.hold(purse, "k", "c1|x", "c1", 10_000, stop)
+    woke.join()
+    assert purse.booked("c1|x") == []
+
+
+def _notify(purse: Any) -> None:
+    with purse.changed:
+        purse.changed.notify_all()
 
 
 def test_no_clean_render_is_a_recorded_failure(

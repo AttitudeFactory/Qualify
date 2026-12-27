@@ -347,6 +347,24 @@ def _variant(variant_id: str, ordinal: int, passed: bool) -> object:
     )
 
 
+@pytest.mark.parametrize(("status", "shown"), [("drafting", True), ("generated", False)])
+def test_draft_vm_says_a_design_is_long_only_while_it_is_made(status: str, shown: bool) -> None:
+    vm = build_draft_vm(
+        draft_id="d-1",
+        status=status,
+        failure_reason=None,
+        variants=[],
+        image_url=None,
+        total_cost_usd=Decimal("0"),
+        voice_profile_version=1,
+        model_ids=[],
+        requires_ai_disclosure=False,
+        created_label="hoy",
+        long_design=True,
+    )
+    assert vm.long_design is shown
+
+
 def test_draft_vm_generated_is_approvable_with_fidelity_summary() -> None:
     vm = build_draft_vm(
         draft_id="d-1",

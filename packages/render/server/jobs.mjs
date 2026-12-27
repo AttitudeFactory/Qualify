@@ -8,6 +8,7 @@ import {ensureBrowser, makeCancelSignal, renderMedia, renderStill, selectComposi
 import {log} from './config.mjs';
 import {HttpError} from './http.mjs';
 import {fontPlan, fontSourceOf, parseEvent, reportFromEvents} from './brand-still.mjs';
+import {measureOf} from './free-still.mjs';
 
 const OUTPUT_EXT = {video: '.mp4', still: '.png'};
 const OUTPUT_MIME = {video: 'video/mp4', still: 'image/png'};
@@ -286,9 +287,12 @@ export class JobManager {
         });
       } else {
         // brand_still: the composition reports through the console (a dropped price, a shrunk
-        // text block); only that template listens, every other still renders as before
+        // text block), and free_still says where the price is when it is asked to `measure` it.
+        // Only those two listen, every other still renders as before
         const events = [];
         const brandStill = job.manifest.brand_still;
+        const freeStill = job.manifest.free_still;
+        const read = brandStill ? parseEvent : freeStill && job.props.measure ? measureOf : null;
         await renderStill({
           composition,
           serveUrl,
@@ -301,10 +305,10 @@ export class JobManager {
           timeoutInMilliseconds: this.config.delayRenderTimeoutMs,
           cancelSignal: out.cancel.cancelSignal,
           logLevel: 'error',
-          ...(brandStill
+          ...(read
             ? {
                 onBrowserLog: ({text}) => {
-                  const ev = parseEvent(text);
+                  const ev = read(text);
                   if (ev) events.push(ev);
                 },
               }
@@ -317,6 +321,8 @@ export class JobManager {
             engineRevision: brandStill.engine_revision,
             fontSource: inputProps.meta.fontSource,
           });
+        } else if (freeStill) {
+          out.report = {engine_revision: freeStill.engine_revision, measured: events.at(-1) ?? null};
         }
       }
       const st = await fs.stat(out.file);

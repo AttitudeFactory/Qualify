@@ -10,7 +10,7 @@ Etiquetas: **[V]** verificado en el código o medido · **[S]** cálculo o fuent
 - **Qué propongo.** Poner ese diseñador dentro de «Crear» para Bianki, con el mismo flujo, la misma aprobación y el módulo de hoy como respaldo. No hace falta otro proveedor, otra base de datos ni otro servidor.
 - **Qué recibes primero.** La Fase 1: creas una imagen de Bianki en la app y sale con diseño libre. Lo demás se construye solo si esa fase pasa.
 - **Cuánto cuesta.** Unos US$0,42 a 0,53 por imagen, con el texto de la publicación, contra 0,14 hoy. En un mes típico el margen baja de 74 % a 67–69 % en Básico (§5).
-- **Lo que más me preocupa.** Las dos pruebas usaron buenas fotos, un solo juez y una computadora de escritorio. Faltan las fotos de celular y el dibujo dentro del servidor.
+- **Lo que más me preocupa.** Las dos pruebas usaron buenas fotos y un solo juez. Faltan las fotos de celular y confirmar el dibujo en el servidor real; la prueba local ya pasó (§4).
 - **Qué firmaste.** La Fase 1 en Bianki, tope de US$0,75 por pieza, Claude decide las posiciones y sin «Cambiar textos» por ahora (2026-12-26).
 
 ## 2. Qué cambia para el cliente
@@ -60,6 +60,17 @@ Tamaño relativo: S chico, M mediano, L grande. Una fase no empieza si la anteri
 ### Fase 1 — Bianki lo usa en la app (M)
 
 **Primero, una prueba sin costo de IA (S).** Volver a dibujar los diseños ya guardados con el servicio de dibujo de producción, en local y con su límite de memoria. **Sigue** si se ven igual a simple vista, si el pico no pasa de 768 MB (la mitad del límite) y si cada dibujo tarda menos de 10 s. **Para** si no: se vuelve a la tabla de opciones del §8.2.
+
+**Resultado (2026-12-26): PASA.** **[V]** 20 diseños guardados (16 en 4:5 y 4 en 9:16), con la imagen
+Docker de producción construida en local (Linux arm64), 1.536 MB, uno a la vez y sin red.
+
+- Pico de memoria: 637 MB (límite 768).
+- Dibujo más lento, con el servicio ya caliente: 2,38 s (límite 10).
+- Los 20 se ven igual; al repetirlos salen idénticos píxel a píxel. Un título
+  (`polette-minimalista`) salió un poco más ancho.
+- Un diseño hecho para agotar la memoria podía tumbar el servicio. Arreglado para esta plantilla:
+  el sistema cierra primero Chrome, y el diseño siguiente se dibuja.
+- Producción usa la misma arquitectura (arm64). Falta verlo en el servidor real; en x86, que usa CI, no se probó.
 
 **Se entrega:**
 
@@ -167,7 +178,7 @@ Menos revisiones · un modelo más barato para revisar · reutilizar en caché l
 | Riesgo | Estado | Qué se hace |
 |---|---|---|
 | Fotos comunes de celular | No probado | Fase 2, antes de abrir |
-| El servidor dibuja distinto o usa más memoria | No probado: se dibujó con Chrome en Mac | Prueba inicial de la Fase 1 |
+| El servidor dibuja distinto o usa más memoria | Probado en local (Linux arm64): pasa **[V]**. Falta el servidor real | Hecho: prueba inicial de la Fase 1 (§4) |
 | Dato falso en palabras, o frase copiada del ejemplo | Pasó con frases **[V]** | Revisor de textos y tu aprobación |
 | La foto no coincide con el texto (Coca-Cola y Pepsi) | Pasó **[V]** | Nada lo detecta hoy. Se corrige la foto o el producto |
 | Un diseño lento frena a otros negocios | Seguro si se copia la prueba tal cual **[V]** | Una llamada por turno (§8.3) |
@@ -175,7 +186,10 @@ Menos revisiones · un modelo más barato para revisar · reutilizar en caché l
 | Piezas parecidas o repetidas con los meses | No probado | Mirar las 10 primeras juntas |
 | Un solo juez, que es el dueño | Límite de las dos pruebas | Un segundo juez en la Fase 2 |
 
-La prueba no tiene ticket y su código no ha tenido revisión independiente. Las dos cosas van antes de llevar algo al producto.
+El código ya tuvo una revisión independiente. Encontró tres huecos en el filtro: archivos externos,
+claves sin reemplazar y cifras escritas por el modelo. Se corrigen antes de producción. Por eso, las
+cero cifras inventadas de las pruebas fueron un resultado del filtro, no una garantía. Ticket:
+m-25418712.
 
 ## 7. Decisiones del fundador
 
@@ -214,7 +228,7 @@ El servicio `render` ya trae Chrome, no recibe secretos y dibuja de a uno, con 1
 
 | Opción | A favor | En contra |
 |---|---|---|
-| **A. Plantilla nueva de Remotion con el diseño en un marco aislado (recomendada)** | Reusa cola, archivos, letras y límite. Remotion sigue siendo el único que dibuja | Falta probar filtros y espera de letras dentro del marco |
+| **A. Plantilla nueva de Remotion con el diseño en un marco aislado (recomendada)** | Reusa cola, archivos, letras y límite. Remotion sigue siendo el único que dibuja | Prueba inicial pasada (§4): 20 diseños se ven igual. Falta el servidor real |
 | B. Ruta que abre Chrome directo | Más parecida a la prueba | Otro camino que mantener y otro proceso en la misma memoria |
 | C. Contenedor aparte, sin red | Mejor aislamiento | Puede dibujar a la vez que `render`, en un servidor de 4 GB |
 | D. Proveedor de capturas | No usa memoria nuestra | Proveedor nuevo, costo, y datos de clientes que salen |
@@ -223,14 +237,16 @@ El servicio `render` ya trae Chrome, no recibe secretos y dibuja de a uno, con 1
 
 ### 8.3 Cola, plata y fallas
 
-- **Una llamada por turno.** El trabajador prepara las piezas una tras otra dentro de su ciclo (`C/worker/runner.py:421`, `C/worker/pipeline.py`). Un diseño de 81 a 183 s seguidos frenaría a todos. Cada llamada se guarda como un paso, se suelta la pieza y sigue en la vuelta siguiente, con el patrón de `RenderWait`. El freno máximo es una llamada.
+- **Una llamada o un dibujo por turno.** El trabajador prepara las piezas una tras otra dentro de su ciclo (`C/worker/runner.py:421`, `C/worker/pipeline.py`). Un diseño de 81 a 183 s seguidos frenaría a todos. Cada llamada, y cada dibujo con sus dos medidas del precio, se guarda como un paso, se suelta la pieza y sigue en la vuelta siguiente, con el patrón de `RenderWait`. El freno máximo es una llamada (240 s) o un dibujo (180 s), y los dos caben, con su guardado, en los 300 s que espera el trabajador al detenerse.
+- **Servicio de dibujo caído u ocupado.** No es un error del diseño: la pieza espera hasta 10 minutos con un reloj propio de cada dibujo (`IP/free_steps.py`), sin otra ronda pagada. Solo es error del diseño si el servicio lo empezó y pasó de 45 s. Agotada la espera, se usa el último dibujo bueno; si no hay, el respaldo.
+- **Precio que se lee.** Se mide en el dibujo: 28 px de alto, contraste de 3 a 1, derecho y sin otra cifra pegada. A Claude se le pide un margen de 64 px y se rechaza con menos de 40; arriba y abajo de una historia siguen los límites de Instagram.
 - **Nunca pagar dos veces.** Cada paso guarda su respuesta antes de seguir (`IP/layer_run.py:448`, `IP/style_run.py:856`). Los pasos nuevos usan números propios, fuera de −100 a −102, −110 y los de texto.
 - **Reserva.** Antes de cada llamada se aparta el peor costo y después se ajusta al real, como en la prueba. Al llegar al tope se usa el último dibujo que pasó las revisiones; si no hay, el respaldo.
 - **Presupuesto aparte.** El respaldo resta lo ya gastado de sus topes de US$0,12 y 0,25 (`IP/style_run.py:167`, `:867`; `IP/layer.py:120`). Si se le pasa el gasto del diseño libre, el respaldo no tendría saldo. Se suma al costo de la pieza, no a esos topes.
 - **Base de datos.** Ninguna transacción abierta durante una llamada o un dibujo. Todo por `tenant_session`; fotos, logo y ejemplo se leen con el negocio y la marca del borrador.
 - **Cancelar.** Como hoy: se puede mientras espera, no cuando ya empezó (`C/queue_visibility.py:646`).
 - **Otra versión.** Si falla en una pieza que ya tiene diseño libre, se conserva la que el dueño ve, como `_kept` (`IP/style_run.py:499`). El respaldo es solo para piezas nuevas.
-- **Procedencia.** Modelo, prompt, versión del proceso, tabla de precios, versión del estilo, huellas del ejemplo y de las fotos, y costo de cada llamada.
+- **Procedencia.** Modelo, prompt, versión del proceso, tabla de precios, versión del estilo, huellas del ejemplo y de las fotos, y costo de cada llamada. Con el interruptor encendido, cada pieza guarda además qué camino tomó y por qué (`free_design_path`), también en el registro.
 
 ### 8.4 Revisiones: qué sirve y qué no
 

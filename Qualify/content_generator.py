@@ -71,6 +71,8 @@ from .creative_vm import (
     BRAND_FIX_LABEL,
     BRAND_FIX_ROUTE,
     CATEGORY_OPTIONS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TEXT,
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
     PRICE_FACT_LABEL,
@@ -7360,8 +7362,12 @@ def _waiting() -> rx.Component:
     return _card(
         progress_panel(
             CreativeState.gen_waiting_label,
-            "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
-            creep_seconds=60,
+            rx.cond(
+                CreativeState.gen_long_design,
+                LONG_DESIGN_TEXT,
+                "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+            ),
+            creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
         ),
         rx.cond(
             CreativeState.gen_waiting_vendor,
@@ -7369,11 +7375,7 @@ def _waiting() -> rx.Component:
             callout(WAITING_VENDOR_TEXT, "warn"),
             rx.cond(
                 CreativeState.gen_timed_out,
-                callout(
-                    "Está tardando más de lo normal, pero sigue en preparación. Cuando "
-                    "esté lista, aparecerá en Por aprobar.",
-                    "warn",
-                ),
+                callout(LATE_DESIGN_TEXT, "warn"),
             ),
         ),
     )

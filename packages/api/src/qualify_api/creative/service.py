@@ -134,6 +134,7 @@ from qualify_api.creative.final_orders import (
     shown_blocks,
     with_shown_block,
 )
+from qualify_api.creative.free_design_switch import FREE_DESIGN
 from qualify_api.creative.fsm import (
     APPROVED,
     DRAFT_STATUSES,
@@ -147,8 +148,11 @@ from qualify_api.creative.fsm import (
     apply_transition,
 )
 from qualify_api.creative.heartbeat import beating
+from qualify_api.creative.image_pipeline.free_run import free_design_on
+from qualify_api.creative.image_pipeline.free_scope import takes_free_design
 from qualify_api.creative.image_pipeline.style_notices import (
     caption_texts,
+    free_design_notice,
     kept_step,
     left_out_notices,
     style_notice,
@@ -491,6 +495,8 @@ class DraftDetail:
     #: m-24852154: still `drafting` because its video waits in the vendor's queue past
     #: the usual time — the screen says so (it will land in Por aprobar on its own).
     waiting_vendor: bool = False
+    #: still `drafting`, and Claude designs it freely (`free_run`): it takes about three minutes
+    long_design: bool = False
     #: m-24828906: every version of this draft, ordered by revision (the version
     #: selector), and the one the screen shows (the rest can be reactivated without
     #: paying another generation).
@@ -529,6 +535,8 @@ class DraftDetail:
                     seen.setdefault((warning.code, warning.detail), warning)
         # m-25192166: made without the brand's style
         if notice := style_notice(self.media, self._caption):
+            seen.setdefault(notice, DraftWarning(*notice))
+        elif notice := free_design_notice(self.media):  # one is enough: both offer the same
             seen.setdefault(notice, DraftWarning(*notice))
         return tuple(seen.values())
 
@@ -5180,9 +5188,13 @@ class ContentService:
             # m-25192166: a piece drawn with the brand's style is refused whole when its style
             # cannot be pinned (a photo or the cutout withdrawn meanwhile), and its spend with
             # it: recorded again with the failure. Anything else fails as it always did.
-            if not any(item.layer and item.layer.style_version_id for item in media_writes):
+            # The same for a free design, which nobody can explain without its layer.
+            if not any(
+                item.layer and (item.layer.style_version_id or item.layer.layout_id == FREE_DESIGN)
+                for item in media_writes
+            ):
                 raise
-            logger.exception("draft %s: its brand style could not be pinned", draft.id)
+            logger.exception("draft %s: its brand style or design was not kept", draft.id)
             self._fail(
                 tenant_id=tenant_id,
                 draft_id=draft.id,
@@ -5529,11 +5541,19 @@ class ContentService:
         if detail.status == FAILED and detail.kind == ContentKind.CAROUSEL.value:
             kept, total = self._kept_slides(tenant_id, draft_id, record)
             return replace(detail, kept_slides=kept, gallery_slides=total if kept else 0)
+        if detail.status == DRAFTING:
+            detail = replace(detail, long_design=self._designs_freely(tenant_id, record, detail))
         if detail.status != DRAFTING or self._vendor_tasks is None:
             return detail
         # m-24852154: the screen waiting on this piece is what resumes its vendor task
         self._sweep(tenant_id)
         return replace(detail, waiting_vendor=detail.id in self._waiting(tenant_id, [detail]))
+
+    def _designs_freely(self, tenant_id: UUID, record: DraftRecord, detail: DraftDetail) -> bool:
+        if detail.kind != ContentKind.STATIC_FLYER.value or not free_design_on(tenant_id):
+            return False
+        brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+        return brief is not None and takes_free_design(brief)
 
     def preview_version(self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID) -> DraftDetail:
         from qualify_api.creative.versions import version_row

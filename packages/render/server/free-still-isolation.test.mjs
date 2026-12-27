@@ -12,6 +12,7 @@ import {after, before, test} from 'node:test';
 import {setTimeout as sleep} from 'node:timers/promises';
 import {renderStill, selectComposition} from '@remotion/renderer';
 import {config} from './config.mjs';
+import {measureOf} from './free-still.mjs';
 
 const skip = fs.existsSync(path.join(config.bundleDir, 'index.html')) ? false : 'no built bundle';
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
@@ -35,12 +36,12 @@ before(async () => {
 });
 after(() => [trap, other].forEach((s) => s.close()));
 
-const draw = async (html, images = {}) => {
+const draw = async (html, images = {}, asked = {}) => {
   hits = [];
   connections = 0;
   const logs = [];
   const out = path.join(os.tmpdir(), `free-still-${process.pid}.png`);
-  const inputProps = {html, images: {slow: `${base}/slow`, ...images}, fonts: ['Archivo']};
+  const inputProps = {html, images: {slow: `${base}/slow`, ...images}, fonts: ['Archivo'], ...asked};
   const common = {serveUrl: config.bundleDir, inputProps, chromiumOptions: {enableMultiProcessOnLinux: true}, logLevel: 'error'};
   const composition = await selectComposition({...common, id: 'free-still-v1--feed'});
   try {
@@ -139,4 +140,32 @@ test('a design that hangs Chrome, or takes all its memory, fails and the next on
   } finally {
     server.kill('SIGTERM');
   }
+});
+
+// what measure.ts says of a price, with the real layout (Python judges it: `free_still.py`)
+const measured = async (body, view) => measureOf((await draw(page(body, '<style>p,b{position:absolute;font:100px Archivo;margin:0}</style>'), {}, {measure: '$ 5', ...(view ? {view} : {})})).split('\n').find((line) => measureOf(line)));
+
+test('measure: the digits of the other facts, and none of the price', {skip}, async () => {
+  const {prices, digits} = await measured('<p style="left:100px;top:300px">$ 5</p><b style="left:300px;top:300px">Combo 12</b>');
+  assert.equal(prices.length, 1);
+  assert.equal(digits.length, 2);
+  assert.ok(digits.every(([x0, y0]) => x0 > 300 && y0 >= 290), JSON.stringify(digits));
+});
+
+test('measure: a price in a mirror or upside down, however it is turned', {skip}, async () => {
+  const html = (style, outer = '') => `<div style="${outer}"><p style="left:300px;top:300px;${style}">$ 5</p></div>`;
+  const svg = (attrs) => `<svg width="1080" height="1350"><text x="0" y="0" font-size="100" ${attrs}>$ 5</text></svg>`;
+  const cases = [
+    [html(''), false],
+    [html('transform:rotate(-12deg) skewX(-10deg)'), false],
+    [html('transform:rotate(90deg)'), false],
+    [html('transform:scaleX(-1)'), true],
+    [html('scale:-1 1'), true],
+    [html('rotate:180deg'), true],
+    [html('', 'transform:scaleY(-1);transform-origin:0 400px'), true],
+    [svg('transform="translate(300 400) rotate(10)"'), false],
+    [svg('transform="translate(600 400) scale(-1 1)"'), true],
+    [svg('style="translate:600px 400px;rotate:180deg"'), true],
+  ];
+  for (const [body, turned] of cases) assert.deepEqual((await measured(body, 'alone')).turned, [turned], body);
 });

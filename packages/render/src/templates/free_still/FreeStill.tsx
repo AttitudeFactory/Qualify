@@ -10,6 +10,7 @@ import React, {useCallback, useMemo, useState} from 'react';
 import {AbsoluteFill, cancelRender, continueRender, delayRender, staticFile} from 'remotion';
 import bundle from '../../../templates/brand_still/fonts.bundle.json';
 import {frameDocument, type Face} from './document';
+import {MEASURE_PREFIX, measurePrice, type View} from './measure';
 
 export type FreeStillProps = {
   meta?: {templateId: string; version: number; port: string};
@@ -18,6 +19,9 @@ export type FreeStillProps = {
   images: Record<string, string>;
   /** families of the bundle the design may use */
   fonts: string[];
+  /** the price as it is written in the design: its place is reported (measure.ts) */
+  measure?: string;
+  view?: View;
 };
 
 const absolute = (url: string): string => new URL(url, window.location.href).href;
@@ -59,7 +63,7 @@ const settled = async (doc: Document): Promise<void> => {
   await nextFrame();
 };
 
-export const FreeStill: React.FC<FreeStillProps> = ({html, images, fonts}) => {
+export const FreeStill: React.FC<FreeStillProps> = ({html, images, fonts, measure, view}) => {
   const [handle] = useState(() => delayRender('free_still: photos and fonts of the design'));
   const source = useMemo(() => frameDocument(html, images, facesOf(fonts)), [html, images, fonts]);
   const onLoad = useCallback(
@@ -67,11 +71,16 @@ export const FreeStill: React.FC<FreeStillProps> = ({html, images, fonts}) => {
       const doc = event.currentTarget.contentDocument;
       if (doc?.URL !== 'about:srcdoc') return; // the empty document before the design
       Promise.all([settled(doc), ...Object.entries(images).map(([name, url]) => loadImage(name, url))]).then(
-        () => continueRender(handle),
-        (error: unknown) => cancelRender(error),
-      );
+        async () => {
+          if (measure) {
+            console.log(MEASURE_PREFIX + JSON.stringify(measurePrice(doc, measure, view)));
+            await settled(doc);
+          }
+          continueRender(handle);
+        },
+      ).catch((error: unknown) => cancelRender(error));
     },
-    [handle, images],
+    [handle, images, measure, view],
   );
   return (
     <AbsoluteFill style={{backgroundColor: '#fff'}}>

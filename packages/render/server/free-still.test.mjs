@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import {test} from 'node:test';
 import {renderTimeoutOf} from './jobs.mjs';
+import {measureOf} from './free-still.mjs';
 import {validateProps} from './validate.mjs';
 import {frameDocument} from '../src/templates/free_still/document.ts';
 
@@ -117,4 +118,18 @@ test('the frame: the policy goes first and allows only the exact photos and font
   assert.equal(doc.split('http://127.0.0.1:3200/assets/abc').length - 1, 4); // the policy and three uses
   assert.ok(doc.includes('>asset:logo</p>')); // visible text is not touched
   assert.match(frameDocument(html, {}, []), /img-src 'none'; font-src 'none'/);
+});
+
+test('measure: the price as text, and a view only with it', () => {
+  const html = page('<p>$ 5</p>');
+  assert.deepEqual(problems(html, {measure: '$ 5'}), []);
+  assert.deepEqual(problems(html, {measure: '$ 5', view: 'alone'}), []);
+  for (const over of [{measure: ''}, {measure: 5}, {measure: 'x'.repeat(201)}, {view: 'alone'}, {measure: '$ 5', view: 'whole'}]) {
+    assert.equal(problems(html, over).length, 1, JSON.stringify(over));
+  }
+});
+
+test('measure: only its own console line is read', () => {
+  assert.deepEqual(measureOf('FREESTILL_MEASURE {"moved":false,"prices":[]}'), {moved: false, prices: []});
+  for (const line of ['hola', 'FREESTILL_MEASURE {', 'FREESTILL_MEASURE {"a":1}', undefined]) assert.equal(measureOf(line), null);
 });

@@ -45,6 +45,8 @@ from .creative_vm import (
     FINISH_GALLERY_ONE,
     HARD_RULES_HINT,
     HASHTAG_KIND_LABELS,
+    LONG_DESIGN_TEXT,
+    LONG_DESIGN_TITLE,
     PURGED_TEXT,
     RECREATE_LABEL,
     REGENERATE_LABEL,
@@ -1589,7 +1591,11 @@ def _drafting_panel() -> rx.Component:
                 rx.cond(
                     CreativeState.draft.queue.label != "",
                     CreativeState.draft.queue.label,
-                    "Creando tu publicación…",
+                    rx.cond(
+                        CreativeState.draft.long_design,
+                        LONG_DESIGN_TITLE,
+                        "Creando tu publicación…",
+                    ),
                 ),
                 size="4",
                 as_="h2",
@@ -1604,7 +1610,11 @@ def _drafting_panel() -> rx.Component:
             spacing="2",
         ),
         rx.text(
-            "Texto → imagen → revisión. La pantalla se actualiza sola.",
+            rx.cond(
+                CreativeState.draft.long_design,
+                LONG_DESIGN_TEXT,
+                "Texto → imagen → revisión. La pantalla se actualiza sola.",
+            ),
             size="1",
             color=T.TEXT_MUTED,
         ),
@@ -3103,7 +3113,13 @@ def _reject_dialog() -> rx.Component:
             rx.alert_dialog.description(
                 rx.cond(
                     regenerate,
-                    "Esta versión se descarta y se generan versiones nuevas del mismo encargo.",
+                    rx.cond(
+                        # its files left with the retention: there is nothing to go back to
+                        CreativeState.draft.media_purged,
+                        "Haremos otra versión del mismo encargo.",
+                        "Haremos otra versión del mismo encargo. La actual queda guardada para "
+                        "que puedas volver a ella.",
+                    ),
                     "La publicación se descarta y no se genera nada nuevo. No se podrá "
                     "aprobar ni publicar.",
                 ),

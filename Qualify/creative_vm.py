@@ -1197,6 +1197,19 @@ WAITING_VENDOR_TEXT = (
 )
 
 
+#: What the owner reads while Claude designs the whole image: longer than the other images.
+LONG_DESIGN_TITLE = "Estamos diseñando tu publicación…"
+LONG_DESIGN_TEXT = (
+    "Tarda unos 3 minutos. Puedes salir de esta pantalla: cuando esté lista, la verás en "
+    "«Por aprobar»."
+)
+#: ...and once it takes longer than that
+LATE_DESIGN_TEXT = (
+    "Está tardando más de lo normal, pero sigue en preparación. Cuando esté lista, aparecerá "
+    "en Por aprobar."
+)
+
+
 @dataclass(frozen=True)
 class QueueVM:
     queued: bool = False
@@ -1366,6 +1379,8 @@ class DraftVM:
     #: m-24852154: still generating because its video waits in line longer than usual;
     #: it lands in Por aprobar on its own (the screen says so, `WAITING_VENDOR_TEXT`).
     waiting_vendor: bool = False
+    #: still generating, and its design takes about three minutes (`LONG_DESIGN_TEXT`)
+    long_design: bool = False
     #: What the composition had to leave out (ticket 24803289: a catalog price that
     #: could not be printed whole), in the operator's words.
     warnings: tuple[str, ...] = ()
@@ -1894,6 +1909,7 @@ def build_draft_vm(
     warnings: Sequence[str] = (),
     notes: tuple[str, ...] = (),
     waiting_vendor: bool = False,
+    long_design: bool = False,
     source_reel: Mapping[str, object] | None = None,
     reuse_type: str | None = None,
     data_template: bool = False,
@@ -1963,6 +1979,7 @@ def build_draft_vm(
         is_own_media=own_media,
         view_only_note=VIEW_ONLY_NOTE if is_view_only_upload(kind, reuse_type) else "",
         waiting_vendor=waiting_vendor and status == DraftStatus.DRAFTING.value,
+        long_design=long_design and status == DraftStatus.DRAFTING.value,
         source_reel_note=source_note,
         source_reel_url=source_url,
     )

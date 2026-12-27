@@ -60,6 +60,7 @@ from qualify_api.creative.image_pipeline.compose_run import (
     printed_texts,
     require_price_drawn,
 )
+from qualify_api.creative.image_pipeline.free_run import draw_freely
 from qualify_api.creative.image_pipeline.layer import layer_enabled
 from qualify_api.creative.image_pipeline.layer_run import LayerOutcome, run_layer_stage
 from qualify_api.creative.image_pipeline.style_fallen import without_the_scene
@@ -165,6 +166,23 @@ def ad_image(
         "usage": usage,
         "save": save,
     }
+    # «Diseño libre»: Claude designs the whole piece, before any photo is paid
+    free = draw_freely(
+        producer,
+        tenant_id=tenant_id,
+        draft_id=draft_id,
+        brief=brief,
+        copy=copy,
+        kit=kit,
+        brand_name=brand,
+        logo_key=brand_logo_key,
+        save=save,
+        usage=usage,
+        budget=budget,
+    )
+    if free and free.slide:
+        return [_free_image(brief, mode, free.slide, products)]
+    notice = free.params if free else {}
     # m-25192166: the brand's style, decided before the photo is paid. NOT FOR REAL CLIENTS
     # until two paid tests pass: its texts on real pieces (`just eval-capa-estilo`) and the blind
     # test of their checker (`style_check`). QUALIFY_BRAND_STYLE is off
@@ -195,7 +213,8 @@ def ad_image(
     if styled:
         based = [styled.scene, *based[1:]]
     if styled and styled.slide:
-        return [_styled_image(brief, mode, plans, based[0], styled.slide, products, background)]
+        image = _styled_image(brief, mode, plans, based[0], styled.slide, products, background)
+        return [replace(image, params={**image.params, **notice})]
     # m-25017283: the text layer, between the base and the composition — only with
     # QUALIFY_IMAGE_LAYER=on (off: returns at once, nothing changes); a base with invented
     # text is made again once (the scene of the same index). NO router call may follow
@@ -345,11 +364,40 @@ def ad_image(
                     ),
                     **_base_params(bases[position] if position < len(bases) else None),
                     **(drawn.params if drawn else {}),
-                    **(missed if position == 0 else {}),
+                    **({**missed, **notice} if position == 0 else {}),
                 },
             )
         )
     return out
+
+
+def _free_image(
+    brief: ContentBrief, mode: AdImageMode, slide: ComposedSlide, products: list[bytes]
+) -> MediaWrite:
+    """The advertising image designed freely (`free_run`): no image model made any of it."""
+    width, height = brief.format.dimensions
+    return MediaWrite(
+        position=0,
+        media_type="image",
+        media_url=slide.key,
+        object_key=slide.key,
+        width=width,
+        height=height,
+        aspect_ratio=brief.format.aspect_ratio,
+        model_id=COMPOSE_MODEL,
+        provider="qualify",
+        content_type=JPEG,
+        ai_generated=False,
+        layer=slide.layer,
+        params={
+            "ad_mode": mode.value,
+            "scene_prompt": brief.media.scene_prompt,
+            "carousel": False,
+            "slides": 1,
+            "products": len(products),
+            **slide.params,
+        },
+    )
 
 
 def _styled_image(

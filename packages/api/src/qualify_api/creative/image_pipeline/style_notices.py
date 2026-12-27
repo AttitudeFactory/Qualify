@@ -50,6 +50,21 @@ QUOTE_MAX = 140
 #: `piece_versions.failure_reason` of a new version that did not come out: this + the code.
 STYLE_CAUSE = "brand_style:"
 
+#: «Diseño libre» (`free_run`): why a piece came out with today's look instead, in the params of its
+#: first file, and the cause kept with a version that did not replace a free design.
+FREE_FALLBACK_PARAM = "free_design_fallback"
+FREE_CAUSE = "free_design:"
+#: which way the piece went, for us to count: `free_design`, or why not (never shown)
+FREE_PATH_PARAM = "free_design_path"
+#: in the params of a free design: the version of the brand's style it was made with, if any
+FREE_STYLE_PARAM = "free_design_style"
+FREE_AGAIN_TEXT = (
+    "Esta vez la publicación salió con un diseño más sencillo. Puedes usarla así o pedir otra "
+    "versión para intentarlo de nuevo."
+)
+#: inside «La nueva versión no se pudo generar: … Se mantiene la versión anterior»
+FREE_KEPT_TEXT = "el diseño no quedó bien esta vez"
+
 #: The first words of `detail` in a `file_missing`: which file it was.
 LOGO_FILE = "the brand's logo"
 CUTOUT_FILE = "the product's cutout"
@@ -856,11 +871,22 @@ def before_the_review(notice: str, review: str, another: str, button: str, pendi
     return notice
 
 
+def free_design_notice(media: Iterable[Any]) -> tuple[str, str] | None:
+    """`(code, text)` of a piece that was to be a free design and came out with today's look."""
+    for item in media:
+        if missed := (item.params or {}).get(FREE_FALLBACK_PARAM):
+            return FREE_CAUSE + str(missed.get("code") or ""), FREE_AGAIN_TEXT
+    return None
+
+
 def styled(media: Iterable[Any]) -> bool:
     """Every image has the brand's style: its letter and colours are the style's, not the kit's,
     so the kit's warnings about them say nothing true of this piece."""
-    composers = [(item.params or {}).get("composer") for item in media]
-    return bool(composers) and set(composers) == {TEMPLATE_ID}
+    all_params = [item.params or {} for item in media]
+    return bool(all_params) and all(
+        params.get("composer") == TEMPLATE_ID or params.get(FREE_STYLE_PARAM)
+        for params in all_params
+    )
 
 
 def kept_cause(code: str, detail: str) -> str:
@@ -882,6 +908,8 @@ def kept_reason(code: str, detail: str, text: str = "") -> str:
 def kept_step(cause: str) -> str:
     """What the owner can do when their styled piece stayed, by the cause kept with the version
     that did not come out; "" for any other cause."""
+    if cause.startswith(FREE_CAUSE):
+        return KEPT_AGAIN_STEP
     if not cause.startswith(STYLE_CAUSE):
         return ""
     code, _, gone = cause.removeprefix(STYLE_CAUSE).partition(":")
@@ -898,6 +926,10 @@ def kept_step(cause: str) -> str:
 
 
 __all__ = [
+    "FREE_CAUSE",
+    "FREE_FALLBACK_PARAM",
+    "FREE_PATH_PARAM",
+    "free_design_notice",
     "LEFT_OUT_PARAM",
     "SAYS_PARAM",
     "NAME_REASONS",
