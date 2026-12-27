@@ -29,6 +29,8 @@ from qualify_creative.enums import AwarenessLevel, ContentType, DraftStatus, Ima
 from qualify_creative.queue_errors import (
     CANCELLED_TEXT,
     FINAL_EXPIRED_TEXT,
+    FINAL_LEFT_BEHIND_MARK,
+    FINAL_UNDERWAY_MARK,
     UNCERTAIN_PUBLICATION_TEXT,
     UNCERTAIN_REASON,
     UNCERTAIN_VIDEO_TEXT,
@@ -1674,6 +1676,14 @@ FINAL_NEEDS_APPROVAL_TEXT = (
 )
 
 
+#: m-25418467 (founder's texts): the owner changed the words of a piece whose final was
+#: already asked for, and has to approve it again.
+FINAL_UNDERWAY_NOTE = (
+    "Tu video final sigue en marcha. Aprueba la publicación de nuevo para que pueda salir."
+)
+FINAL_LEFT_BEHIND_NOTE = "Falta el video final. Lo preparamos cuando vuelvas a aprobar."
+
+
 def video_draft_vm(
     state: str,
     cost_usd: str | None,
@@ -1690,6 +1700,9 @@ def video_draft_vm(
     owner never sees money (founder decision 8, m-24851824) — the spend stays recorded
     for the team, not on this screen."""
     del cost_usd
+    # m-25418467: the piece was approved between the screen's two reads; a mark is never text
+    if approved and error in (FINAL_LEFT_BEHIND_MARK, FINAL_UNDERWAY_MARK):
+        error = ""
     if not state:
         return NO_VIDEO_DRAFT
     if state == VIDEO_DRAFT:
@@ -1701,9 +1714,10 @@ def video_draft_vm(
             "preparamos el mismo video en alta calidad.",
         )
     if state == VIDEO_FINAL_SCHEDULED:
-        return VideoDraftVM(
-            state, "Video final mañana", "neutral", "Tu video final estará listo mañana temprano."
-        )
+        note = "Tu video final estará listo mañana temprano."
+        if error == FINAL_UNDERWAY_MARK and not approved:
+            note = FINAL_UNDERWAY_NOTE
+        return VideoDraftVM(state, "Video final mañana", "neutral", note)
     if state == VIDEO_FINAL_READY:
         return VideoDraftVM(
             state,
@@ -1713,9 +1727,10 @@ def video_draft_vm(
             can_review_final=True,
         )
     if state == VIDEO_RENDERING:
-        return VideoDraftVM(
-            state, FINAL_PREPARING_LABEL, "info", FINAL_RENDERING_NOTE, rendering=True
-        )
+        note = FINAL_RENDERING_NOTE
+        if error == FINAL_UNDERWAY_MARK and not approved:
+            note = FINAL_UNDERWAY_NOTE
+        return VideoDraftVM(state, FINAL_PREPARING_LABEL, "info", note, rendering=True)
     if state in (VIDEO_FAILED, VIDEO_EXPIRED) and error == FINAL_EXPIRED_TEXT:
         return VideoDraftVM(
             VIDEO_EXPIRED,
@@ -1740,7 +1755,9 @@ def video_draft_vm(
             state,
             "Falta el video final",
             "warn",
-            FINAL_NEEDS_APPROVAL_TEXT,
+            FINAL_LEFT_BEHIND_NOTE
+            if error == FINAL_LEFT_BEHIND_MARK
+            else FINAL_NEEDS_APPROVAL_TEXT,
             rendering=still_rendering,
         )
     if state == VIDEO_FAILED:

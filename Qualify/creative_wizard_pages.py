@@ -1846,7 +1846,7 @@ _BRANDBOARD_COLUMN_MAX = "min(100%, 58.25rem)"
 #: The one typography tile (a preview, a name and a dropzone) in a column of its own
 #: (`_TYPOGRAPHY_COLUMN_MAX`), centred like every other step's fields.
 _TYPOGRAPHY_COLUMN_MAX = "min(100%, 26rem)"
-_FONT_GRID = {**_TILE_GRID, "grid_template_columns": "1fr"}
+_FONT_GRID = {**_TILE_GRID, "grid_template_columns": "minmax(0, 1fr)"}
 #: The frame every tile of that grid has, so an uploaded element and the "+" read as
 #: the same object as a logo version.
 _TILE_FRAME = {
@@ -2192,10 +2192,8 @@ def _font_card(key: str, name: str, blurb: str) -> rx.Component:
                     ),
                     size="1",
                     color=T.TEXT_FAINT,
-                    overflow="hidden",
-                    text_overflow="ellipsis",
-                    white_space="nowrap",
-                    min_width="0",
+                    # one line with «…»; on a phone the hint wraps, a file name does not
+                    class_name=rx.cond(staged, "q-font-hint", "q-font-hint q-font-hint--wrap"),
                 ),
                 spacing="2",
                 align="center",
@@ -2210,7 +2208,8 @@ def _font_card(key: str, name: str, blurb: str) -> rx.Component:
             padding="0.5rem",
             width="100%",
         ),
-        **_TILE_FRAME,
+        # 44 px field and dropzone on a phone (qualify-brand.css)
+        **{**_TILE_FRAME, "class_name": "q-card q-font-tile"},
     )
 
 

@@ -90,6 +90,12 @@ def thread_body(
     )
 
 
+def thread_talk(body: rx.Component, composer: rx.Component) -> rx.Component:
+    """The messages and the reply box in one column, so on a phone the messages give up
+    the height the box gains (CSS), and on a wide screen they fill the pane."""
+    return rx.vstack(body, composer, spacing="3", width="100%", class_name="q-chat-talk")
+
+
 def no_chat_open(text: str) -> rx.Component:
     """The right pane while no chat is open (desktop): a quiet hint, not an empty state."""
     return rx.center(

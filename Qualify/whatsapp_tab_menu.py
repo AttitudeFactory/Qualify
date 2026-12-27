@@ -76,6 +76,11 @@ from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import editor_button, form_editor
 from .whatsapp_marketing_ui import order_form_help
+from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
+from .whatsapp_menu_propose_ui import propose_step, propose_steps
+from .whatsapp_menu_propose_vm import MENU_ITEM as PROPOSE_ITEM
+from .whatsapp_menu_propose_vm import TEMPLATE_HELP as TELL_HELP
+from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
 from .whatsapp_menu_state import (
     _NO_SESSION,
     ANSWER_TEXT_ID,
@@ -195,6 +200,7 @@ from .whatsapp_menu_vm import (
     SUGGESTION_CUSTOM,
     TEMPLATE_EMPTY,
     TEMPLATE_FAST_FOOD,
+    TEMPLATE_TELL,
     UNSAVED_TAG,
     AnswerVM,
     CatalogRowVM,
@@ -395,6 +401,7 @@ def _new_menu_dialog() -> rx.Component:
                     "Con lo que ya sabemos de tu negocio",
                     "Tu nombre, tu dirección y tus productos. Tú completas lo que falte.",
                 ),
+                _template_choice(TEMPLATE_TELL, TELL_TITLE, TELL_HELP),
                 _template_choice(
                     TEMPLATE_EMPTY,
                     "Vacío",
@@ -775,7 +782,8 @@ DELETE_BLOCKED_ID = "whatsapp-menu-delete-blocked"
 
 
 def _more_menu() -> rx.Component:
-    """«⋯» of the menu the editor holds: «Eliminar este menú», or why it cannot go yet."""
+    """«⋯» of the menu the editor holds: another version, and «Eliminar este menú» or why it
+    cannot go yet."""
     p = S.picker
     return rx.menu.root(
         rx.menu.trigger(
@@ -793,12 +801,20 @@ def _more_menu() -> rx.Component:
             ),
         ),
         rx.menu.content(
+            rx.menu.item(
+                rx.icon("message-square-text", size=T.ICON_SM),
+                PROPOSE_ITEM,
+                on_click=S.open_proposal,
+                min_height=TARGET_MIN,
+            ),
+            rx.menu.separator(),
             rx.cond(
                 p.can_delete,
                 rx.menu.item(
                     rx.icon("trash-2", size=T.ICON_SM),
                     DELETE_MENU_ITEM,
                     on_click=S.set_delete_confirm_open(True),
+                    min_height=TARGET_MIN,
                     **T.tone_scheme("error"),
                 ),
                 # m-24986800: never on the menu that answers — a readable line says why
@@ -2438,7 +2454,11 @@ def _answer_row(answer: AnswerVM) -> rx.Component:
                         min_width="0",
                     ),
                     rx.spacer(),
-                    signal_pill(answer.status_label, answer.status_tone),
+                    rx.cond(
+                        answer.review_note != "",
+                        signal_pill("Revisar", "warn"),
+                        signal_pill(answer.status_label, answer.status_tone),
+                    ),
                     width="100%",
                     align="center",
                     spacing="2",
@@ -2620,7 +2640,7 @@ def _answer_panel() -> rx.Component:
                 **T.tone_scheme("neutral"),
             ),
             rx.spacer(),
-            rx.button("Listo", on_click=S.close_answer_panel, size="3", min_height=TARGET_MIN),
+            rx.button("Listo", on_click=S.finish_answer, size="3", min_height=TARGET_MIN),
             width="100%",
             align="center",
             wrap="wrap",
@@ -2648,6 +2668,7 @@ def _answer_panel() -> rx.Component:
                     **T.tone_scheme("neutral"),
                 ),
                 rx.dialog.title(rx.cond(a.label != "", a.label, "Tu respuesta"), margin="0"),
+                rx.cond(a.review_note != "", callout(a.review_note, "warn"), rx.fragment()),
                 _field(
                     "Nombre (lo que ve tu cliente)",
                     rx.input(
@@ -2910,7 +2931,7 @@ def _no_products_warning() -> rx.Component:
     return rx.cond(
         S.answers.shows_products & (S.catalog_count == 0),
         rx.vstack(
-            callout(NO_PRODUCTS_WARNING, "warn"),
+            callout(NO_PRODUCTS_WARNING.format(label=S.answers.products_label), "warn"),
             rx.button(
                 "Ir a la Galería",
                 on_click=S.save_and_open_catalog,
@@ -3379,7 +3400,8 @@ IMPORT_ACCEPT = {
 
 
 def _import_heading(text: str | rx.Var, *below: rx.Component, heading_id: str = "") -> rx.Component:
-    focus = {"id": heading_id, "tab_index": -1} if heading_id else {}
+    # `dialog.title` drops a `tab_index` prop (it is no plain element).
+    focus = {"id": heading_id, "custom_attrs": {"tabIndex": -1}} if heading_id else {}
     return rx.vstack(
         rx.dialog.title(text, size="4", margin="0", **focus),
         *below,
@@ -3402,12 +3424,13 @@ def _import_back() -> rx.Component:
 
 
 def _import_source_card(source: str, icon: str, title: str, help_text: str) -> rx.Component:
+    muted = T.tone_color("neutral", 11)  # the card's own grey needs more than TEXT_MUTED
     return choice_card(
         rx.hstack(
-            rx.icon(icon, size=20, color=T.TEXT_MUTED, aria_hidden="true"),
+            rx.icon(icon, size=20, color=muted, aria_hidden="true", flex_shrink="0"),
             rx.vstack(
                 rx.text(title, size="3", weight="medium"),
-                rx.text(help_text, size="2", color=T.TEXT_MUTED),
+                rx.text(help_text, size="2", color=muted),
                 spacing="1",
                 align_items="start",
             ),
@@ -3427,7 +3450,9 @@ def _import_choose() -> rx.Component:
     """One decision: where the facts come from. «Ahora no» is always the way past it."""
     return rx.vstack(
         _import_heading(
-            IMPORT_OFFER_TITLE, rx.text(IMPORT_OFFER_HELP, size="2", color=T.TEXT_MUTED)
+            IMPORT_OFFER_TITLE,
+            rx.text(IMPORT_OFFER_HELP, size="2", color=T.TEXT_MUTED),
+            heading_id=PROPOSE_HEADING_ID,
         ),
         _import_source_card(IMPORT_PHOTO, "camera", IMPORT_PHOTO_CARD, IMPORT_PHOTO_CARD_HELP),
         _import_source_card(IMPORT_PAGE, "globe", IMPORT_PAGE_CARD, IMPORT_PAGE_CARD_HELP),
@@ -3450,7 +3475,9 @@ def _import_photo() -> rx.Component:
     return rx.vstack(
         _import_back(),
         _import_heading(
-            IMPORT_PHOTO_TITLE, rx.text(IMPORT_PHOTO_HELP, size="2", color=T.TEXT_MUTED)
+            IMPORT_PHOTO_TITLE,
+            rx.text(IMPORT_PHOTO_HELP, size="2", color=T.TEXT_MUTED),
+            heading_id=PROPOSE_HEADING_ID,
         ),
         dropzone(
             rx.button(
@@ -3480,7 +3507,11 @@ def _import_photo() -> rx.Component:
 def _import_page() -> rx.Component:
     return rx.vstack(
         _import_back(),
-        _import_heading(IMPORT_PAGE_TITLE, rx.text(IMPORT_PAGE_HELP, size="2", color=T.TEXT_MUTED)),
+        _import_heading(
+            IMPORT_PAGE_TITLE,
+            rx.text(IMPORT_PAGE_HELP, size="2", color=T.TEXT_MUTED),
+            heading_id=PROPOSE_HEADING_ID,
+        ),
         _field(
             IMPORT_PAGE_LABEL,
             rx.input(
@@ -3941,9 +3972,15 @@ def _import_review() -> rx.Component:
 
 
 def _import_dialog() -> rx.Component:
-    """The import, one decision at a time: choose → upload or link → wait → review."""
+    """The import, one decision at a time: choose → upload or link → wait → review. Also
+    «Cuéntanos cómo vendes», which reuses its sources and its products."""
+    sources = [
+        _import_source_card(IMPORT_PHOTO, "camera", IMPORT_PHOTO_CARD, IMPORT_PHOTO_CARD_HELP),
+        _import_source_card(IMPORT_PAGE, "globe", IMPORT_PAGE_CARD, IMPORT_PAGE_CARD_HELP),
+    ]
     return rx.dialog.root(
         rx.dialog.content(
+            propose_step(),
             rx.match(
                 S.import_phase,
                 (IMPORT_CHOOSE, _import_choose()),
@@ -3952,7 +3989,7 @@ def _import_dialog() -> rx.Component:
                 (IMPORT_READING, _import_reading()),
                 (IMPORT_REVIEW, _import_review()),
                 (IMPORT_EMPTY_PHASE, _import_problem("info")),
-                _import_problem("warn"),
+                *propose_steps(sources, _import_products(), _import_problem("warn")),
             ),
             max_width="34rem",
         ),

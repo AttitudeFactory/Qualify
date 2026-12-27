@@ -21265,6 +21265,8 @@ class CreativeState(StyleGate, rx.State):
                 self._edit_revision = None
         if not failures:
             await self._reload_detail()
+            # m-25418467: a new text may take a queued final back, or leave a paid one
+            await self._load_approval_videos(tenant_id, route_id)
 
     async def _reload_detail(self) -> None:
         async with self:

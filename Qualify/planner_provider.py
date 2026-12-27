@@ -19,6 +19,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from qualify_api.ads.unpublished_repository import story_ads
+from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
 from qualify_api.creative.image_pipeline.style_notices import before_the_review
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
@@ -296,6 +297,7 @@ def _post_option(
     video: VideoDraftVM | None = None,
     recreate_note: str = "",
     occasion_label: str = "",
+    can_discard_failed: bool = False,
 ) -> PostOptionVM:
     """`occupied` is the POST's live event per output (`PlannerService.occupied_outputs`),
     so each chip can say when and where that output goes out. `video_url` is the
@@ -359,6 +361,7 @@ def _post_option(
         approved_at=post.approved_at or "",  # m-24986801: «Aprobados» newest first
         reuse_type=post.reuse_type,  # m-25019220: a view-only upload
         occasion_label=occasion_label,
+        can_discard_failed=can_discard_failed,
     )
     if (
         video is not None
@@ -500,6 +503,7 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
     }
     states = {p.post_id: _video_state(tenant_id, p) for p in posts}
     occasions = _occasion_labels(tenant_id, [p.post_id for p in posts])
+    discardable = _failed_discardable(tenant_id, posts)
     options = [
         _post_option(
             p,
@@ -516,11 +520,23 @@ def load_gallery(tenant_id: UUID) -> GalleryData:
                 else ""
             ),
             occasion_label=occasions.get(p.post_id, ""),
+            can_discard_failed=p.post_id in discardable,
         )
         for p in posts
     ]
     options = _with_story_ads(tenant_id, options)
     return GalleryData(posts=options, categories=category_options(options))
+
+
+def _failed_discardable(tenant_id: UUID, posts: list[PostSummary]) -> frozenset[UUID]:
+    """m-25406906: the approved posts whose card offers «Descartar» for a failed final.
+    One batched read; a failed read offers none."""
+    approved = [p.post_id for p in posts if p.lifecycle_status == "approved"]
+    try:
+        return failed_final_discardable(tenant_id=tenant_id, draft_ids=approved)
+    except Exception as exc:  # noqa: BLE001 — a button less, never a broken grid
+        logger.warning("gallery failed final read failed: %s", type(exc).__name__)
+        return frozenset()
 
 
 def story_share_url_of(tenant_id: UUID, post: PostSummary) -> str:

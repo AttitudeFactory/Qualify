@@ -571,6 +571,29 @@ def _switch_dialog() -> rx.Component:
     )
 
 
+def _replace_dialog() -> rx.Component:
+    """Trying the proposed questions saves them over the form the owner has: ask first."""
+    big = {"type": "button", "size": "3", "min_height": T.TAP}
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title(vm.REPLACE_TITLE),
+            rx.alert_dialog.description(vm.REPLACE_BODY, size="2"),
+            rx.flex(
+                rx.alert_dialog.cancel(
+                    rx.button(vm.REPLACE_CANCEL, variant="soft", **big, **T.tone_scheme("neutral"))
+                ),
+                rx.button(vm.REPLACE_SAVE, on_click=F.replace_and_test, **big),
+                spacing="3",
+                wrap="wrap",
+                justify="end",
+                margin_top="1rem",
+            ),
+        ),
+        open=F.replacing,
+        on_open_change=F.set_replacing,
+    )
+
+
 def form_editor() -> rx.Component:
     return rx.fragment(
         # Outside the drawer: the switch dialog waits for `busy` too.
@@ -616,7 +639,7 @@ def form_editor() -> rx.Component:
         ),
         unsaved_dialog(
             vm.LEAVE_TITLE,
-            rx.cond(F.busy != "", vm.WAIT, vm.LEAVE_BODY),
+            rx.cond(F.busy != "", vm.WAIT, rx.cond(F.replaces, vm.LEAVE_REPLACES, vm.LEAVE_BODY)),
             stay=vm.LEAVE_STAY,
             discard=vm.LEAVE_DISCARD,
             save=vm.LEAVE_SAVE,
@@ -628,6 +651,7 @@ def form_editor() -> rx.Component:
             discard_disabled=F.busy != "",
         ),
         _switch_dialog(),
+        _replace_dialog(),
     )
 
 

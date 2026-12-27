@@ -302,6 +302,17 @@ def test_set_part_trim_writes_only_the_trim_in_the_asset_and_never_across_busine
     store.set_part_trim(tenant_id=other, asset_id=asset, start_s=0.0, end_s=1.0)
     assert _asset_of(tenant, part)[1] == after
 
+    # m-25400156: the wish is written beside the trim, never across businesses, and
+    # undoing a trim keeps it
+    wish = {"trim": [1.5, 4.0], "cuts": [[1.5, 4.0, 0.0, 5.0]]}
+    store.set_cut_wish(tenant_id=other, asset_id=asset, wish=wish)
+    assert _asset_of(tenant, part)[1] == after
+    store.set_cut_wish(tenant_id=tenant, asset_id=asset, wish=wish)
+    assert _asset_of(tenant, part)[1]["part"] == {**after["part"], "cut_wish": wish}
+    store.restore_part_trim(tenant_id=tenant, asset_id=asset, start_s=None, end_s=None)
+    restored = _asset_of(tenant, part)[1]["part"]
+    assert restored["cut_wish"] == wish and "trim_start_s" not in restored
+
 
 def test_a_trim_keeps_the_text_and_one_that_does_not_come_out_is_undone(
     monkeypatch: pytest.MonkeyPatch,

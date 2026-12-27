@@ -349,6 +349,7 @@ def test_sentences_go_out_in_the_order_of_the_source() -> None:
         "Las compro a 20 mil en el centro",
         "Tengo pocas tallas, no lo pongas",
         "Cerramos en enero pero no les digas",
+        "Esto es solo para nosotros: el local se muda en marzo",
         "vendo ropa atiendo de lunes a viernes de 9 a 6 mando a todo cali vale 8 mil y mi margen "
         "es de 40 por ciento en cada blusa que vendo por aquí",
     ],
@@ -387,6 +388,21 @@ def test_a_condition_in_the_next_sentence_is_shown_to_the_owner() -> None:
     )
     both = _plan(_answer("delivery", "Hacemos envíos", "A Cali no llegamos"))
     assert _warned(_propose(both, source)) == ()
+
+
+@pytest.mark.parametrize(
+    "private",
+    [
+        "Esto es solo para nosotros: a cada una le ganamos 2 dólares y el pan es de Don Luis.",
+        "A cada una solo le ganamos 2 dólares.",
+        "Esto es solo para nosotras: el local se muda en marzo.",
+    ],
+)
+def test_a_private_next_sentence_is_never_offered_to_the_owner(private: str) -> None:
+    """m-25418572, seen in production: «Si es una condición, agrégala» over the margin."""
+    source = f"Hacemos envíos. {private}"
+    proposal = _propose(_plan(_answer("delivery", "Hacemos envíos")), source)
+    assert _warned(proposal) == ()
 
 
 def test_the_known_city_backs_nothing() -> None:
@@ -621,6 +637,16 @@ def test_an_invalid_form_falls_back_to_the_standard_one() -> None:
     assert draft == standard and warnings[-1] == propose_ai.WARN_FORM_DEFAULT
 
 
+def test_only_what_is_about_the_form_is_marked_so() -> None:
+    build = propose_ai._Build.__new__(propose_ai._Build)
+    build.warnings = []
+    build.warn("del menú")
+    build.warn_question("Talla")
+    build.warn_question("")
+    assert [w.form for w in build.warnings] == [False, True, True]
+    assert build.warnings[1].text == "Cambiamos o quitamos «Talla». Revísala en tu formulario."
+
+
 # --- the source ---------------------------------------------------------------------------
 
 
@@ -737,7 +763,7 @@ def test_one_retry_then_unavailable_without_model_text() -> None:
 
 
 def test_the_sdk_does_not_retry_behind_the_budget() -> None:
-    assert propose_ai._client("k").max_retries == 0
+    assert propose_ai.claude_client("k").max_retries == 0
 
 
 def test_the_budget_pays_two_worst_turns_of_the_largest_input() -> None:
@@ -764,3 +790,34 @@ def test_no_db_door_and_no_content_in_the_log(caplog: pytest.LogCaptureFixture) 
     logged = " ".join(r.getMessage() for r in caplog.records)
     assert "prompt=wa-propose-1" in logged
     assert "ropa" not in logged.lower() and "Trapos" not in logged
+
+
+def test_a_refused_connection_of_the_real_client_is_not_billed() -> None:
+    import anthropic
+
+    from qualify_api.menu_proposals import _not_billed
+
+    client = anthropic.Anthropic(api_key="x", base_url="http://127.0.0.1:9", max_retries=0)
+    with pytest.raises(anthropic.APIConnectionError) as refused:
+        client.messages.create(model="m", max_tokens=1, messages=[{"role": "user", "content": "x"}])
+    assert _not_billed(refused.value)
+
+
+def test_a_connect_timeout_is_not_billed_and_a_read_timeout_may_be() -> None:
+    import anthropic
+    import httpx2
+
+    from qualify_api.menu_proposals import _not_billed
+
+    def fails(cause: Exception) -> bool:
+        error = anthropic.APITimeoutError(request=httpx2.Request("POST", "http://x"))
+        error.__cause__ = cause
+        return _not_billed(error)
+
+    assert fails(httpx2.ConnectTimeout("x")) and not fails(httpx2.ReadTimeout("x"))
+
+
+def test_the_real_client_does_not_wait_the_sdk_ten_minutes() -> None:
+    client = propose_ai.claude_client("x")
+    assert client.max_retries == 0
+    assert (client.timeout.connect, client.timeout.read) == (5.0, propose_ai.CALL_TIMEOUT_SECONDS)

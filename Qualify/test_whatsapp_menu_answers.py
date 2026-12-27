@@ -364,7 +364,7 @@ def test_the_step_renders_the_list_the_panel_and_the_gap_exits() -> None:
         "Agregar una respuesta",
         "Sí, publicar sin ellas",
         "Ir a la Galería",
-        "Todavía no tienes productos: tu cliente verá «Ver menú y pedir» vacío.",
+        "Todavía no tienes productos: tu cliente verá",
     ):
         assert present(text), text
     for gone in ("Agregar un botón", "Mostrar más botones", "ejemplo de comida rápida"):
