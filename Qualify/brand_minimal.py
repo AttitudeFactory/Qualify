@@ -1213,6 +1213,7 @@ def _notices() -> rx.Component:
         read_notice(BrandMinimalState.step == vm.FIRST_STEP),
         spacing="3",
         width="100%",
+        max_width=T.READ_MAX,  # also on a wide step (§12.8)
         align_items="center",
     )
 

@@ -47,6 +47,8 @@ from .upload_images import PHOTO_MAX_BYTES
 _POST = "4 / 5"
 _STORY = "9 / 16"
 _BIG: dict[str, Any] = {"size": "3", "min_height": T.TAP}
+# the two photos side by side: any wider, each box shows empty bands beside its photo
+_PAIR_MAX = "32rem"
 
 
 def _button(label: str | rx.Var, on_click: Any, *, soft: bool = False, **props: Any):
@@ -664,6 +666,7 @@ def _catalog_picture() -> rx.Component:
             columns="2",
             gap="0.75rem",
             width="100%",
+            max_width=_PAIR_MAX,
         ),
         _whole(BACKEND_BASE + photo.url, photo.url, photo.name),
     )

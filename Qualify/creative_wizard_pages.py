@@ -3227,6 +3227,7 @@ def _kit_notices() -> rx.Component:
         ),
         spacing="3",
         width="100%",
+        max_width=T.READ_MAX,  # also on a wide step (§12.8)
         align_items="center",
     )
 
@@ -3457,8 +3458,7 @@ def brand_choice_index() -> rx.Component:
                         ),
                         spacing="4",
                         width="100%",
-                        # Same centring as every step screen: the two options sit in the
-                        # middle of the frame rather than at its top.
+                        # The two options sit in the middle of the card, not at its top.
                         flex="1",
                         justify_content="center",
                     ),

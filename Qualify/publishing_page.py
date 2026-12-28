@@ -1153,8 +1153,6 @@ def _leave_guard() -> rx.Component:
 def _assistant_frame() -> rx.Component:
     reviewing = P.step_id == STEP_REVIEW
     review_ready = rx.cond(P.resumable, P.can_continue, P.can_publish)
-    # the gallery and the profile mural are grids: the rest are plain columns (§12.8)
-    grid_step = (P.step_id == STEP_WHAT) | ((P.step_id == STEP_ORDER) & (P.mode == MODE_ONE_BY_ONE))
     return step_frame(
         rx.cond(
             H.entered,
@@ -1194,7 +1192,8 @@ def _assistant_frame() -> rx.Component:
         direction=H.direction,
         on_pop=H.read_step,
         on_leave=H.leave_frame,
-        width=rx.cond(grid_step, "full", "read"),
+        # the gallery is a grid: the rest are plain columns (§12.8)
+        width=rx.cond(P.step_id == STEP_WHAT, "full", "read"),
     )
 
 

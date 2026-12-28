@@ -1775,7 +1775,6 @@ def _return_banner() -> rx.Component:
             ),
             spacing="2",
             width="100%",
-            max_width=T.READ_MAX,
         ),
     )
 
@@ -1811,7 +1810,6 @@ def _summary_view() -> rx.Component:
         _referentes_section(),
         spacing="3",
         width="100%",
-        max_width=T.READ_MAX,
         class_name="q-settle q-content-ready",
     )
 
@@ -1978,6 +1976,7 @@ def brand_edit_index() -> rx.Component:
                 spacing="4",
                 width="100%",
             ),
+            width="read",
         ),
         assistant=rx.cond(_assist_shown(), brand_assistant()),
     )
