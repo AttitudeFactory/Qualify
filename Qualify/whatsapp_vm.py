@@ -1015,9 +1015,10 @@ def graph_error_notice(
 ) -> tuple[str, str]:
     """(message, tone) for a failed Graph call. An auth error (401 / code 190) means the
     stored token no longer works: the number is degraded and only an administrator can
-    re-run the connection, so the banner is `WHATSAPP_RECONNECT_HINT` in `warn`."""
+    re-run the connection, so the banner is `HEALTH_DEGRADED` (what happened and who fixes
+    it) in `warn`."""
     if is_auth_error:
-        return WHATSAPP_RECONNECT_HINT, "warn"
+        return HEALTH_DEGRADED, "warn"
     if is_transport:
         return GRAPH_TRANSPORT_ERROR, "warn"
     return (

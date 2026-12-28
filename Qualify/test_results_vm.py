@@ -146,7 +146,16 @@ def test_every_figure_opens_its_list() -> None:
         "mentions": ("Hablaron de ti", 1, "/resultados?tab=menciones"),
     }
     assert {stat.href for stat in vm.whatsapp} == {V.WHATSAPP_CHATS_URL}
-    assert [stat.value for stat in vm.whatsapp] == [7, 1]
+    # m-25418621: messages received live in «Actividad del número», not here too.
+    assert [(stat.label, stat.value) for stat in vm.whatsapp] == [
+        ("Personas que te escribieron", 1)
+    ]
+
+
+@pytest.mark.parametrize(("messages", "people"), [(3, 0), (0, 1)])
+def test_whatsapp_is_quiet_only_with_no_messages_and_no_people(messages: int, people: int) -> None:
+    vm = V.build_results_vm(_counts(messages_week_whatsapp=messages, people_week_whatsapp=people))
+    assert not vm.whatsapp_quiet and not vm.whatsapp_needs_connection
 
 
 def test_people_hint_is_singular_or_plural() -> None:

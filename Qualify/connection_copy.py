@@ -11,6 +11,11 @@ RECONNECT_ACTION = "Volver a conectar"
 ACCESS_HELP = "¿No tienes acceso a ese Facebook? Pide ayuda"
 WHATSAPP_SUPPORT_ACTION = "Avisar al equipo de Qualify"
 WHATSAPP_RECONNECT_HINT = "Este arreglo lo hace el equipo de Qualify"
+#: m-25418621: Resultados' WhatsApp notice when Meta's figures cannot be read.
+WHATSAPP_ANALYTICS_DISCONNECTED = (
+    "Tu WhatsApp está desconectado y no podemos leer cuántos mensajes llegaron cada día ni "
+    "cuánto costaron. Lo que ya tenías guardado sigue aquí. " + WHATSAPP_RECONNECT_HINT + "."
+)
 #: m-25407368: the link under the chat's notice. It navigates, it does not notify.
 WHATSAPP_SUPPORT_LINK = "Ir a Tus redes para avisar al equipo"
 #: m-25407368: a queued bubble of a disconnected account, on both channels.
