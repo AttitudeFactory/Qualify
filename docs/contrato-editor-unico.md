@@ -302,6 +302,8 @@ ClipAiPartsService(content).create_clip_with_ai_parts(
 | El tope de 10 armados al día | `LocalDailyCapReached` | El de siempre |
 | Sin creaciones o vistas previas | `NotEnoughCreations` | El de siempre |
 
+El tope de dólares se compara antes de escribir nada con una estimación. La de una parte «Sigue a la anterior» cuenta además el video que continúa (que aún no existe: se calcula desde el plan) y el mínimo que BytePlus cobra cuando recibe video (m-25420006).
+
 **Espera y armado.**
 
 - Mientras un hijo se hace, el Clip **espera** en `drafting` (`ClipBlocksWait`, con latido cada pasada, sin leer, escribir ni pagar nada propio). Cuando termina un hijo, el Clip se despierta (`mark_parent_dirty`); además se reintenta solo cada 30 s.
