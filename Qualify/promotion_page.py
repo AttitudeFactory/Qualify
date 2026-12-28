@@ -1190,6 +1190,20 @@ def promotion_index() -> rx.Component:
     )
 
 
+def _wide_step() -> rx.Var[bool]:
+    """A grid of media to choose from, or the two-column review (the carousel's is one
+    column): not the reading column."""
+    media = (
+        (S.step_key == "story_media")
+        | (S.step_key == "images")
+        | (S.step_key == "products")
+        | (S.step_key == "feed_video")
+        | (S.step_key == "vertical_video")
+    )
+    two_columns = ~S.form.story & S.is_unpublished & (S.form.media_kind != "carousel")
+    return rx.cond(S.reviewed, two_columns, media)
+
+
 def _wizard(body: rx.Component, foot: rx.Component) -> rx.Component:
     return step_frame(
         step_sync(S.step, S.direction),
@@ -1241,4 +1255,5 @@ def _wizard(body: rx.Component, foot: rx.Component) -> rx.Component:
         step=S.step,
         direction=S.direction,
         on_pop=S.read_step,
+        width=rx.cond(_wide_step(), "full", "read"),
     )

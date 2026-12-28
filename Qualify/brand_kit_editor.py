@@ -1775,16 +1775,14 @@ def _return_banner() -> rx.Component:
             ),
             spacing="2",
             width="100%",
-            max_width="46rem",
-            align_self="center",
         ),
     )
 
 
 def _summary_view() -> rx.Component:
-    """The page by default (m-24842970): the brand by sections, one column, centred
-    (§ request 2026-10-05: no side index) — «Tu avatar animado» first (§ request
-    2026-10-19 — generated, so it has no «Cambiar»), the kit's sections and, last,
+    """The page by default (m-24842970): the brand by sections, one column at the reading
+    width, on the left (§12.8; § request 2026-10-05: no side index) — «Tu avatar animado»
+    first (§ request 2026-10-19 — generated, so it has no «Cambiar»), the kit's sections and, last,
     «Negocios parecidos al tuyo». The voice to prepare is a card of the panel."""
     from .seasonal_ui import brand_section  # noqa: PLC0415
 
@@ -1812,8 +1810,6 @@ def _summary_view() -> rx.Component:
         _referentes_section(),
         spacing="3",
         width="100%",
-        max_width="46rem",
-        align_self="center",
         class_name="q-settle q-content-ready",
     )
 
@@ -1980,6 +1976,7 @@ def brand_edit_index() -> rx.Component:
                 spacing="4",
                 width="100%",
             ),
+            width="read",
         ),
         assistant=rx.cond(_assist_shown(), brand_assistant()),
     )

@@ -51,8 +51,10 @@ from .primitives import (
     ASSIST_ID,
     MARK_Q,
     MARK_WAVES,
+    BodyWidth,
     _count_tag,
     assist_shown_closed,
+    body_class,
     loading_spinner,
     media_thumb,
     theme_toggle,
@@ -1127,17 +1129,17 @@ def page_header(
 
 
 def page_body(
-    *children: rx.Component, spacing: str = "4", align_items: str = "start"
+    *children: rx.Component,
+    spacing: str = "4",
+    align_items: str = "start",
+    width: BodyWidth = "full",
 ) -> rx.Component:
     """The gutter every block below the header shares. Children settle in on load,
     staggered by position — one orchestrated entrance per screen, never per component.
 
-    ``align_items`` defaults to "start" — every existing page reads left-to-right.
-    Pass "center" for a screen whose body is a single narrow column that should sit
-    in the middle of the panel instead of hugging its left edge (e.g. the Brand Kit
-    wizard steps). Centering is set here, on the flex container, rather than left to
-    a child's own ``align_self`` — the two must agree for a narrower child to
-    actually land in the middle instead of at the container's own start edge.
+    ``width="read"`` is the reading column (§12.8): forms and settings, on the left,
+    under the title. ``"full"`` (the default) is for lists and grids. It also takes a
+    Var holding one of the two.
     """
     return rx.vstack(
         *children,
@@ -1152,7 +1154,7 @@ def page_body(
         flex="1 0 auto",
         # `q-page-body`: on a phone the shell reserves the bottom bar's height at its
         # foot (assets/qualify.css, "Bottom bar"), so no page writes it by hand.
-        class_name="q-settle q-page-body",
+        class_name=body_class("q-settle q-page-body", width),
     )
 
 

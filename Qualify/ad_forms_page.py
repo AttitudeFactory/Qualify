@@ -340,6 +340,7 @@ def _editor() -> rx.Component:
         step=S.step,
         direction=S.direction,
         on_pop=S.read_step,
+        width="read",
     )
 
 

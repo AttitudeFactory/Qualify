@@ -33,7 +33,6 @@ from .ui.route_history import route_history
 S = DataPostState
 
 _BIG = {"size": "3", "min_height": T.TAP}
-_WIDTH = "34rem"
 
 
 def _muted(text: Any, **props: Any) -> rx.Component:
@@ -45,7 +44,6 @@ def _column(*children: Any, **props: Any) -> rx.Component:
         *children,
         spacing="3",
         width="100%",
-        max_width=_WIDTH,
         align_items="stretch",
         **props,
     )
@@ -54,7 +52,7 @@ def _column(*children: Any, **props: Any) -> rx.Component:
 def _page(title: Any, back_label: str, back_href: str, *body: Any) -> rx.Component:
     return rx.fragment(
         page_header(title, kicker=back_link(back_label, href=back_href)),
-        page_body(_column(*body)),
+        page_body(_column(*body), width="read"),
     )
 
 
@@ -494,6 +492,7 @@ def _two_steps() -> rx.Component:
             reason=S.reason,
         ),
         step=S.step,
+        width="read",
     )
 
 
@@ -591,11 +590,14 @@ def data_post_index() -> rx.Component:
         route_history(S.enter_history, ack=S.history_ack, on_leave=S.leave_page),
         rx.cond(
             S.load_error != "",
-            page_body(retry_callout(S.load_error, S.retry_load, session_lost=S.session_lost)),
+            page_body(
+                retry_callout(S.load_error, S.retry_load, session_lost=S.session_lost),
+                width="read",
+            ),
             rx.cond(
                 S.allowed & S.loaded,
                 _screen(),
-                page_body(skeleton_rows(rows=5, height="4rem")),
+                page_body(skeleton_rows(rows=5, height="4rem"), width="read"),
             ),
         ),
     )

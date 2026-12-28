@@ -29,6 +29,21 @@ from .state import NavState
 _ASSETS = Path(__file__).resolve().parents[2] / "assets"
 
 
+#: How wide a page or step body is (§12.8): "full", "read", or a Var holding one.
+BodyWidth = str | rx.Var[str]
+_READ_BODY_CLASS = "q-body-read"
+
+
+def body_class(base: str, width: BodyWidth) -> str | rx.Var[str]:
+    """``base`` plus the reading column's class when ``width`` is "read"."""
+    read = f"{base} {_READ_BODY_CLASS}"
+    if isinstance(width, rx.Var):
+        return rx.cond(width == "read", read, base)
+    if width not in ("full", "read"):
+        raise ValueError(f"unknown body width: {width!r}")
+    return read if width == "read" else base
+
+
 def button_link(*children: rx.Component | str, href: Any, **button_props: Any) -> rx.Component:
     """A link that looks like a button, as ONE element: a button inside a link is two tab
     stops and invalid HTML. Uses react-router's own link (client-side navigation) rather

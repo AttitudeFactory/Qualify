@@ -247,6 +247,7 @@ def _steps() -> rx.Component:
         step=S.step,
         direction=S.direction,
         on_pop=S.read_step,
+        width="read",
     )
 
 
@@ -334,6 +335,7 @@ def _result() -> rx.Component:
                 width="100%",
             ),
             _next(),
+            width="read",
         ),
     )
 
@@ -360,6 +362,7 @@ def _offer() -> rx.Component:
                 wrap="wrap",
                 gap="0.75rem",
             ),
+            width="read",
         ),
     )
 
@@ -405,6 +408,7 @@ def _waiting() -> rx.Component:
                     ),
                 ),
             ),
+            width="read",
         ),
     )
 

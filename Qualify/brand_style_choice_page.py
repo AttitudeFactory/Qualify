@@ -47,6 +47,8 @@ from .upload_images import PHOTO_MAX_BYTES
 _POST = "4 / 5"
 _STORY = "9 / 16"
 _BIG: dict[str, Any] = {"size": "3", "min_height": T.TAP}
+# the two photos side by side: any wider, each box shows empty bands beside its photo
+_PAIR_MAX = "32rem"
 
 
 def _button(label: str | rx.Var, on_click: Any, *, soft: bool = False, **props: Any):
@@ -664,6 +666,7 @@ def _catalog_picture() -> rx.Component:
             columns="2",
             gap="0.75rem",
             width="100%",
+            max_width=_PAIR_MAX,
         ),
         _whole(BACKEND_BASE + photo.url, photo.url, photo.name),
     )
@@ -741,7 +744,7 @@ def _check_body(
         # the notice's box is always there (it is read when it changes), without a gap of its own
         _step_note(S.photo_error, margin_top=rx.cond(S.photo_error != "", "0", "-0.75rem")),
         # without a picture to look at, «usar otra» is what the owner has to find
-        rx.cond(opened, rx.box(picture, width="100%", max_width="32rem")),
+        rx.cond(opened, rx.box(picture, width="100%")),
         under,
         rx.cond(
             opened,
@@ -810,7 +813,6 @@ def _pick_body() -> rx.Component:
             flex_direction="column",
             gap="0.75rem",
             width="100%",
-            max_width="32rem",
             color=T.TEXT_STRONG,
         ),
         rx.cond(
@@ -901,7 +903,6 @@ def _product_body() -> rx.Component:
         ),
         spacing="4",
         width="100%",
-        max_width="32rem",
         align_items="start",
     )
 
@@ -1000,6 +1001,7 @@ def _steps() -> rx.Component:
             foot(None),
         ),
         step=S.photo_step,
+        width="read",
     )
 
 
