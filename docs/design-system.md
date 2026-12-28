@@ -83,7 +83,7 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 | 1-2 | Fondos de app / de superficie | panel de página = `--color-panel-solid` (opaco); el suelo (`T.GROUND`) y la tarjeta ya no son pasos planos sino material (§3.4) |
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` (decidido el 2026-12-27: el color de la opción activa cambia, §10.20-2) |
 | 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
-| 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10, y en claro paso 12 si es verde o ámbar (`T.figure_color`); tinte del material = `accent-9` |
+| 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10, gris en paso 12, y en claro paso 12 si es verde o ámbar (`T.figure_color`); tinte del material = `accent-9` |
 | 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde y ámbar como texto en el tema claro = paso 12 (§10.20-6) |
 
 **Tonos semánticos** (`T.TONE_SCALE`, se piden por rol):
@@ -2515,7 +2515,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 |---|---|
 | **Pieza** | `stat_card(label, value, tone, hint)` (`ui/primitives.py`). `href`: toda la tarjeta es un enlace. `on_click` + `pressed` + `action`: toda la tarjeta es un botón que filtra, con `aria-pressed`. `badge`: el veredicto junto a la etiqueta. `nested=True`: la cifra dentro de una tarjeta, sin superficie propia |
 | **Medida** | Etiqueta size 2 gris 11 · cifra size 7 (28 px) negrita, `q-nums` · ayuda size 1 gris 11. Relleno 1 × 1,25 rem. Columnas: 1 en el celular, 2 desde 640 px y hasta 4 en escritorio |
-| **Color** | La cifra en **tinta** del tono. Hoy usa el paso 10: en claro da 3,46:1 en verde y 1,71:1 en ámbar |
+| **Color** | La cifra en **tinta** del tono; la neutra, en gris 12. Hoy usa el paso 10: en claro da 3,46:1 en verde y 1,71:1 en ámbar |
 | **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón |
 | **Cuándo** | Un número que el dueño entiende solo, con una etiqueta en sus palabras |
 | **Cuándo no** | Para un texto o una fecha (§12.7). Si no se pudo leer, no se pinta «0»: se dice que falta el dato |
@@ -2527,7 +2527,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 |---|---|
 | **Pieza** | `summary_row(label, value, action, *, icon, divider)` y `change_button(name, *, on_click, href, missing)` (`ui/primitives.py`). Con `icon` es el encabezado de una sección: icono de marca, etiqueta size 3 negrita y el valor debajo. `kv` queda para el detalle que no se cambia |
 | **Medida** | Etiqueta 10 rem gris 11 · valor gris 12 · acción a la derecha, todo size 2, con una línea entre filas. En el celular: etiqueta y acción arriba, valor debajo a lo ancho |
-| **Botón** | «Cambiar», `ghost` gris size 2, `T.TAP`, con el nombre completo para el lector de pantalla («Cambiar el horario»). Si falta el dato, «Agregar» |
+| **Botón** | «Cambiar», `ghost` gris size 2, `T.TAP`, con el nombre completo para el lector de pantalla («Cambiar el horario»). Si falta el dato, «Agregar» (en Tu marca, salvo Logo y las secciones cuyo resumen es un texto fijo) |
 | **Cuándo** | Para revisar lo elegido antes de crear, publicar o enviar, y para leer los datos de tu negocio |
 | **Cuándo no** | Para una cifra que se compara (§12.6) o para editar ahí mismo: el cambio se hace en su paso |
 | **Qué cambia** | Construida con CONS-14 (m-25418616): «Revisa y crea», las respuestas de «¿Cuánto te conviene pagar?», Datos de tu negocio y su tarjeta, y las secciones de Tu marca |

@@ -69,19 +69,6 @@ _TARGET = "44px"
 # --- figures ------------------------------------------------------------------------------
 
 
-def _card_link(href: rx.Var[str] | str, *children: rx.Component) -> rx.Component:
-    """A whole card that is a real link (keyboard and «atrás» work as with any link).
-    No `aria_label`: the visible text — figure included — already names the link."""
-    return rx.link(
-        card(*children, interactive=True, min_height=_TARGET),
-        href=href,
-        underline="none",
-        width="100%",
-        display="block",
-        color="inherit",
-    )
-
-
 def _stat(stat: rx.Var[ResultStatVM]) -> rx.Component:
     return stat_card(stat.label, stat.value_label, hint=stat.hint, href=stat.href)
 

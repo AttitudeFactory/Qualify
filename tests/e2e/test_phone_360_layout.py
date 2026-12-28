@@ -228,7 +228,7 @@ def test_the_brand_kit_tiles_stay_inside_their_sections(
 
     section = page.locator("#seccion-tipografia")
     expect(section).to_be_visible(timeout=60_000)
-    section.get_by_role("button", name="Cambiar", exact=True).click()
+    section.get_by_role("button", name=re.compile("^(Cambiar|Agregar) tu letra$")).click()
     dropzone = section.locator(".q-dropzone--compact").first
     expect(dropzone).to_be_visible()
     dropzone.scroll_into_view_if_needed()
@@ -264,7 +264,7 @@ def test_the_brand_kit_tiles_stay_inside_their_sections(
         problems.append(f"«Tu letra» scrolls the page sideways {_sideways(page)}px")
 
     section = page.locator("#seccion-marca")
-    section.get_by_role("button", name="Cambiar", exact=True).click()
+    section.get_by_role("button", name=re.compile("^(Cambiar|Agregar) marca$")).click()
     upload = section.get_by_role("button", name="Subir documento", exact=True)
     expect(upload).to_be_visible()
     upload.scroll_into_view_if_needed()

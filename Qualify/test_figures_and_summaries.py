@@ -9,6 +9,7 @@ import pytest
 import reflex as rx
 
 from . import (
+    brand_kit_editor,
     business_info_page,
     clarity_page,
     content_generator,
@@ -18,6 +19,7 @@ from . import (
     results_page,
 )
 from .ui import change_button, stat_card, summary_row
+from .ui import tokens as T
 
 
 class FiguresState(rx.State):
@@ -149,3 +151,38 @@ def test_the_hours_review_keeps_its_button_and_its_warning() -> None:
     )
     assert _quoted("Revisa este día") in page
     assert "button_id" in page and "button_name" in page and "open_day" in page
+
+
+def test_the_profile_answers_wait_while_it_is_busy() -> None:
+    page = _js(
+        rx.box(
+            rx.foreach(investment_profile_page.S.answer_rows, investment_profile_page._answer_row)
+        )
+    )
+    assert f"disabled:{investment_profile_page.S.busy!s}" in page
+
+
+def test_the_address_card_adds_only_with_no_address_at_all() -> None:
+    state = business_info_page.S
+    missing = ~state.has_address & (state.whatsapp_address == "")
+    label = rx.cond(missing, "Agregar", "Cambiar")
+    assert str(label) in _js(business_info_page._address_card())
+
+
+def test_a_brand_section_says_add_while_it_is_empty() -> None:
+    specs = {spec[0]: spec for spec in brand_kit_editor.SECTIONS}
+    empty = ("marca", "tipografia", "paleta", "voz", "ofrece", "anuncios", "rubro")
+    assert set(empty) <= set(specs)
+    for key, spec in specs.items():
+        page = _js(brand_kit_editor._section(*spec))
+        missing = brand_kit_editor._missing(key)
+        if key in empty:
+            assert str(rx.cond(missing, "Agregar", "Cambiar")) in page, key
+        else:
+            assert missing is False and "Agregar" not in str(
+                change_button(spec[1].lower(), on_click=rx.toast.info("x"), missing=missing)
+            ), key
+
+
+def test_a_neutral_figure_is_darker_than_its_label() -> None:
+    assert str(T.figure_color("neutral")) == str(rx.color("gray", 12))

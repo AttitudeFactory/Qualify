@@ -3581,16 +3581,20 @@ label.rt-Text > .rt-Flex:has(> .q-check-tall) { align-items: center; }
 /* One datum to check and change (`summary_row`, design-system §12.7): label · value ·
    action in a row; on a phone label and action share the top line and the value takes the
    full width below, so no word is ever cut in half (m-24820845). A value only breaks
-   inside a word when that word alone is wider than the line (a long link). `--title` is
-   a section's header: glyph, bold label and the value under it. */
-.q-summary-row { display: grid; width: 100%; grid-template-columns: 10rem minmax(0, 1fr) auto; grid-template-areas: "label value action"; column-gap: var(--space-3); row-gap: 0.15rem; align-items: start; padding-block: 0.55rem; }
+   inside a word when that word alone is wider than the line (a long link). The action is
+   as tall as one line of text, so its 44 px button centres on the label and overflows
+   into the row's padding without reaching the next row's. `--title` is a section's
+   header: glyph, bold label and the value under it, aligned to the top on a desktop. */
+.q-summary-row { display: grid; width: 100%; grid-template-columns: 10rem minmax(0, 1fr) auto; grid-template-areas: "label value action"; column-gap: var(--space-3); row-gap: 0.15rem; align-items: start; padding-block: 0.75rem; }
 .q-summary-row.is-divided:not(:last-child) { border-bottom: 1px solid var(--gray-5); }
 .q-summary-label { grid-area: label; min-width: 0; }
 .q-summary-value { grid-area: value; min-width: 0; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; hyphens: none; }
-.q-summary-action { grid-area: action; justify-self: end; }
+.q-summary-action { grid-area: action; justify-self: end; align-self: start; display: flex; align-items: center; height: var(--line-height-2); }
 .q-summary-icon { grid-area: icon; }
-.q-summary-row--title { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label action" "icon value action"; align-items: center; padding-block: 0; }
+.q-summary-row--title { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label action" "icon value action"; align-items: start; padding-block: 0; }
+.q-summary-row--title > .q-summary-action { height: var(--line-height-3); }
 @media (max-width: 640px) {
   .q-summary-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label action" "value value"; align-items: center; }
   .q-summary-row--title { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label action" "value value value"; }
+  .q-summary-row--title > .q-summary-action { align-self: center; display: block; height: auto; }
 }

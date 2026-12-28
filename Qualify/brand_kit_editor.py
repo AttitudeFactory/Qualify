@@ -182,7 +182,7 @@ RUBRO_NO_SEARCH = (
 )
 RUBRO_TAGS_EMPTY = (
     "Agrega hasta 5 palabras que describan tu negocio: con ellas buscamos negocios "
-    "parecidos al tuyo y te sugerimos etiquetas para tus publicaciones. Toca «Cambiar»."
+    "parecidos al tuyo y te sugerimos etiquetas para tus publicaciones."
 )
 RUBRO_ADD_TAG = "Agregar etiqueta"
 #: The open list's line on the order (m-25029206): why, and the three ways to change it.
@@ -966,17 +966,48 @@ def _empty_value(text: str) -> rx.Component:
     return rx.text(text, size="2", color=T.TEXT_MUTED, font_style="italic")
 
 
-def _summary_text(value: rx.Var[str], empty: str) -> rx.Component:
+#: What a closed «Voz» says for each state of the clone; any other one is no clone.
+_VOICE_WORDS = (
+    ("complete", "Voz clonada"),
+    ("processing", "Clonando tu voz…"),
+    ("failed", "El clon de tu voz falló"),
+)
+
+
+def _missing(key: str) -> bool | rx.Var[bool]:
+    """Nothing saved in a section yet: its summary says so and its button reads «Agregar».
+    False for the logo and the sections whose summary is a fixed blurb."""
+    if key == "marca":
+        return CreativeState.kit_positioning == ""
+    if key == "tipografia":
+        return CreativeState.kit_typography_summary == ""
+    if key == "paleta":
+        return ~CreativeState.has_palette_colors
+    if key == VOICE_SECTION:
+        return ~rx.Var.create([status for status, _words in _VOICE_WORDS]).contains(
+            VoiceLabState.clone_status
+        )
+    if key == "anuncios":
+        return CreativeState.kit_ads_destination_url == ""
+    if key == PERKS_SECTION:
+        return CreativeState.kit_perks_summary == ""
+    if key == rubro_vm.RUBRO_SECTION:
+        return BrandConnectState.rubro_text == ""
+    return False
+
+
+def _summary_text(key: str, value: rx.Var[str], empty: str) -> rx.Component:
     return rx.cond(
-        value != "",
-        rx.text(value, size="2", color=T.TEXT_MUTED, class_name="q-clamp-2"),
+        _missing(key),
         _empty_value(empty),
+        rx.text(value, size="2", color=T.TEXT_MUTED, class_name="q-clamp-2"),
     )
 
 
 def _palette_summary() -> rx.Component:
     return rx.cond(
-        CreativeState.has_palette_colors,
+        _missing("paleta"),
+        _empty_value("Sin colores"),
         rx.hstack(
             rx.foreach(
                 CreativeState.palette_colors,
@@ -991,7 +1022,6 @@ def _palette_summary() -> rx.Component:
             spacing="2",
             wrap="wrap",
         ),
-        _empty_value("Sin colores"),
     )
 
 
@@ -999,28 +1029,20 @@ def _voice_summary() -> rx.Component:
     return rx.text(
         rx.match(
             VoiceLabState.clone_status,
-            ("complete", "Voz clonada"),
-            ("processing", "Clonando tu voz…"),
-            ("failed", "El clon de tu voz falló"),
+            *_VOICE_WORDS,
             # no "Pendiente" here (§ request 2026-10-05): editing comes after the first
             # check, which already asked for the voice — a missing clone is just a fact
             "Sin voz clonada",
         ),
         size="2",
         color=T.TEXT_MUTED,
-        font_style=rx.match(
-            VoiceLabState.clone_status,
-            ("complete", "normal"),
-            ("processing", "normal"),
-            ("failed", "normal"),
-            "italic",
-        ),
+        font_style=rx.cond(_missing(VOICE_SECTION), "italic", "normal"),
     )
 
 
 def _summary(key: str) -> rx.Component:
     if key == "marca":
-        return _summary_text(CreativeState.kit_positioning, "Sin posicionamiento")
+        return _summary_text(key, CreativeState.kit_positioning, "Sin posicionamiento")
     if key == "brandboard":
         versions = BrandWizardState.logo_versions.length()
         extras = BrandWizardState.brand_extras.length()
@@ -1033,15 +1055,17 @@ def _summary(key: str) -> rx.Component:
             color=T.TEXT_MUTED,
         )
     if key == "tipografia":
-        return _summary_text(CreativeState.kit_typography_summary, "Sin definir")
+        return _summary_text(key, CreativeState.kit_typography_summary, "Sin definir")
     if key == "paleta":
         return _palette_summary()
     if key == VOICE_SECTION:
         return _voice_summary()
     if key == "anuncios":
-        return _summary_text(CreativeState.kit_ads_destination_url, "Sin enlace predeterminado")
+        return _summary_text(
+            key, CreativeState.kit_ads_destination_url, "Sin enlace predeterminado"
+        )
     if key == PERKS_SECTION:
-        return _summary_text(CreativeState.kit_perks_summary, PERKS_EMPTY)
+        return _summary_text(key, CreativeState.kit_perks_summary, PERKS_EMPTY)
     if key == rubro_vm.RUBRO_SECTION:
         return _rubro_summary()
     blurb = next(text for k, _t, _i, text in SECTIONS if k == key)
@@ -1052,7 +1076,7 @@ def _rubro_summary() -> rx.Component:
     """Closed: the rubro and its etiquetas as they are saved — with none, the invitation
     to add them (most businesses have none yet, m-25029206)."""
     return rx.vstack(
-        _summary_text(BrandConnectState.rubro_text, "Sin rubro"),
+        _summary_text(rubro_vm.RUBRO_SECTION, BrandConnectState.rubro_text, "Sin rubro"),
         rx.cond(
             BrandConnectState.rubro_hashtags.length() > 0,
             rx.vstack(
@@ -1440,8 +1464,8 @@ def _ad_section_form(*children: rx.Component, **props: Any) -> rx.Component:
 
 
 def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
-    """One section: closed, its summary and "Editar"; open, the wizard's controls and
-    its own Cancelar / Guardar."""
+    """One section: closed, its summary and «Cambiar» («Agregar» while empty); open, the
+    wizard's controls and its own Cancelar / Guardar."""
     is_open = BrandEditState.open_section == key
     return card(
         rx.vstack(
@@ -1453,7 +1477,9 @@ def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
                 rx.cond(
                     is_open,
                     tone_badge("Editando", "info"),
-                    change_button(title.lower(), on_click=BrandEditState.open(key)),
+                    change_button(
+                        title.lower(), on_click=BrandEditState.open(key), missing=_missing(key)
+                    ),
                 ),
                 icon=icon,
                 divider=False,
@@ -1917,7 +1943,7 @@ def brand_edit_index() -> rx.Component:
         page_header(
             "Tu marca",
             "Tus colores, tu logo y tu forma de hablar, para que todo lo que crees salga con tu "
-            "estilo. Toca «Cambiar» en lo que quieras.",
+            "estilo. Completa o cambia lo que quieras.",
             rx.button(
                 rx.icon("pencil", size=T.ICON_SM),
                 "Editar mi marca",
