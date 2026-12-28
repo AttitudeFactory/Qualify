@@ -83,6 +83,8 @@ from .conversations_pick_state import InstagramPickState as IGP
 from .conversations_pick_ui import instagram_pick_drawer
 from .conversations_state import ConversationsState
 from .conversations_vm import (
+    ATTACHMENT_READY,
+    ATTACHMENT_READY_OTHER,
     BUTTON_KINDS,
     BUTTON_LINK,
     BUTTON_REPLY,
@@ -756,7 +758,11 @@ def _attachment_chip() -> rx.Component:
             ),
             rx.vstack(
                 rx.text(a.name, size="2", weight="medium", class_name="q-wa-ellipsis"),
-                rx.text(a.ready_label, size="1", color=T.TEXT_MUTED),
+                rx.text(
+                    rx.match(a.media_type, *ATTACHMENT_READY.items(), ATTACHMENT_READY_OTHER),
+                    size="1",
+                    color=T.TEXT_MUTED,
+                ),
                 spacing="0",
                 min_width="0",
                 flex="1",

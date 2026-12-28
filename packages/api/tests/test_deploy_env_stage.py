@@ -135,6 +135,25 @@ def test_both_modes_keep_dangerous_key_refusals_before_ssh(stage, action, key):
 
 
 @pytest.mark.parametrize("action", ["env-push", "env-stage"])
+@pytest.mark.parametrize("value", ["short-one", "k" * 32 + ",short-one", "k" * 32 + ","])
+def test_a_session_key_reflex_refuses_never_reaches_the_server(stage, action, value):
+    # m-25419925: env-push restarts reflex right away, and it would not start again.
+    run, source, _, calls = stage
+    source.write_text(source.read_text() + f"REFLEX_SECRET_KEY={value}\n")
+    result = run("REFLEX_SECRET_KEY", action=action)
+    assert result.returncode != 0 and "refusing REFLEX_SECRET_KEY" in result.stderr
+    assert "short-one" not in result.stdout + result.stderr and "kkkk" not in result.stderr
+    assert not calls.exists()
+
+
+@pytest.mark.parametrize("value", ["k" * 32, "k" * 32 + ", " + "o" * 32])
+def test_a_valid_session_key_is_sent(stage, value):
+    run, source, _, _ = stage
+    source.write_text(source.read_text() + f"REFLEX_SECRET_KEY={value}\n")
+    assert run("--dry-run", "REFLEX_SECRET_KEY").returncode == 0
+
+
+@pytest.mark.parametrize("action", ["env-push", "env-stage"])
 @pytest.mark.parametrize("key", ["QUALIFY_IMAGE_LAYER", "QUALIFY_IMAGE_LAYER_TENANTS"])
 def test_image_layer_flags_are_runtime_settings_not_refused(stage, action, key):
     # m-25041793: the stack-shape guard covers the image coordinates only, not these flags.
