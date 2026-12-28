@@ -246,6 +246,16 @@ async def test_one_changed_event_reaches_the_screen(session: Session, week: dict
     assert "days" in session.sent()
 
 
+async def test_the_week_remembers_the_filters_it_was_read_with(session: Session) -> None:
+    await session.load()
+    assert session.state.week_filtered is False
+    async with session.state:
+        session.state.connection_filter = "c1"
+    assert session.state.week_filtered is False  # nothing read yet with it
+    await session.load()
+    assert session.state.week_filtered is True
+
+
 def _changed_days() -> list:
     days = make_week().days
     return [replace(days[0], title="Otro título"), *days[1:]]
