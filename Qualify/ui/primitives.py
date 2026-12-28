@@ -1288,6 +1288,127 @@ def form_field(
     return rx.vstack(top, control, *below, **column)
 
 
+CLEAR_FILTERS_LABEL = "Quitar filtros"
+FILTERS_LABEL = "Filtros"
+
+
+def _count_badge(count: int | rx.Var[int]) -> rx.Component:
+    return rx.badge(
+        count, variant="soft", color_scheme="gray", radius="full", size="1", class_name="q-nums"
+    )
+
+
+def choice_chip(
+    label: str | rx.Var[str],
+    *,
+    selected: bool | rx.Var[bool],
+    on_click: Any,
+    count: int | rx.Var[int] | None = None,
+    **props: Any,
+) -> rx.Component:
+    """One option of a row, chosen or not (§12.3). Chosen is soft in the accent with a
+    check, never solid: a state, not the screen's action. ONE button whose props change,
+    so choosing never drops the keyboard focus. ``count`` shows only above zero."""
+    chosen = rx.Var.create(selected).to(bool)
+    children: list[rx.Component | rx.Var | str] = [
+        rx.cond(chosen, rx.icon("check", size=T.ICON_SM, aria_hidden="true")),
+        label,
+    ]
+    if count is not None:
+        children.append(rx.cond(rx.Var.create(count).to(int) > 0, _count_badge(count)))
+    return rx.button(
+        *children,
+        on_click=on_click,
+        size="2",
+        variant="soft",
+        # "" is not a Radix colour, so the button falls back to the accent.
+        color_scheme=rx.cond(chosen, "", "gray"),
+        type="button",
+        min_height=T.TAP,
+        flex_shrink="0",
+        aria_pressed=rx.cond(chosen, "true", "false"),
+        class_name="q-choice-chip",
+        **props,
+    )
+
+
+def filter_row(*children: rx.Component, label: str, **props: Any) -> rx.Component:
+    """A group of ``choice_chip`` that wraps; ``label`` names it for a screen reader."""
+    style: dict[str, Any] = {
+        "wrap": "wrap",
+        "gap": "0.5rem",
+        "align": "center",
+        "width": "100%",
+        "role": "group",
+        "aria_label": label,
+    }
+    style.update(props)
+    return rx.flex(*children, **style)
+
+
+def filter_select(
+    label: str,
+    *options: rx.Component,
+    select_id: str,
+    value: str | rx.Var[str],
+    on_change: Any,
+    min_width: str = "12rem",
+) -> rx.Component:
+    """Six options or more: a select with its label in sight, the two on one line."""
+    return rx.flex(
+        rx.el.label(rx.text(label, size="2", weight="medium", as_="span"), html_for=select_id),
+        rx.select.root(
+            rx.select.trigger(id=select_id, min_height=T.TAP, min_width=min_width),
+            rx.select.content(*options),
+            value=value,
+            on_change=on_change,
+            size="2",
+        ),
+        gap="0.5rem",
+        align="center",
+        wrap="nowrap",
+    )
+
+
+def clear_filters_button(on_click: Any, label: str = CLEAR_FILTERS_LABEL) -> rx.Component:
+    """The way out of a filtered list. The caller decides when it shows."""
+    return rx.button(
+        label,
+        on_click=on_click,
+        size="2",
+        variant="ghost",
+        color_scheme="gray",
+        type="button",
+        min_height=T.TAP,
+    )
+
+
+def filters_button(count: int | rx.Var[int], on_click: Any) -> rx.Component:
+    """«Filtros», for several groups behind one panel: how many are on, in the chosen
+    look, so a filtered list never looks like an empty one."""
+    active = rx.Var.create(count).to(int)
+    return rx.button(
+        rx.icon("sliders-horizontal", size=T.ICON_SM),
+        FILTERS_LABEL,
+        rx.cond(active > 0, _count_badge(count)),
+        on_click=on_click,
+        size="2",
+        variant=rx.cond(active > 0, "soft", "ghost"),
+        color_scheme=rx.cond(active > 0, "", "gray"),
+        type="button",
+        min_height=T.TAP,
+        aria_label=rx.cond(
+            active > 0,
+            rx.cond(
+                active == 1,
+                f"{FILTERS_LABEL}: 1 activo",
+                f"{FILTERS_LABEL}: " + active.to_string() + " activos",
+            ),
+            FILTERS_LABEL,
+        ),
+    )
+
+
 MORE_ACTIONS_LABEL = "Más acciones"
 
 

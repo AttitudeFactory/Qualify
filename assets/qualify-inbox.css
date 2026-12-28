@@ -225,9 +225,6 @@
 .q-conv-chats {
   grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
 }
-.q-conv-filters .q-conv-filter {
-  flex: 0 0 auto;
-}
 .q-conv-list {
   padding: 2px 2px 0.5rem;
 }

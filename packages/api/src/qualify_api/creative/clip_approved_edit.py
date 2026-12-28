@@ -46,7 +46,7 @@ from qualify_api.creative.clip_copy import (
     plan_clip_copy,
 )
 from qualify_api.creative.clip_final import CLIP_FINAL_FAILED, child_final_state
-from qualify_api.creative.draft_mode import DRAFT_FAILED, draft_state
+from qualify_api.creative.draft_mode import draft_state
 from qualify_api.creative.final_orders import coming_blocks, with_shown_block
 from qualify_api.creative.fsm import APPROVED, DRAFTING, GENERATED, PUBLISHED, STAGED
 from qualify_api.creative.local_cap import LocalDailyCapReached, check_local_daily_cap
@@ -76,6 +76,10 @@ FINAL_PENDING_TEXT = "Tu video final todavía no está listo. Podrás editarlo c
 FINAL_FAILED_TEXT = (
     "No pudimos preparar tu video final. Abre el video y toca «Intentar de nuevo»; "
     "cuando esté listo, podrás editarlo."
+)
+FINAL_GONE_TEXT = (
+    "El video final de esta publicación ya no se puede preparar, así que no puedes "
+    "editarlo. Crea un video nuevo para hacer cambios."
 )
 NO_PARTS_TEXT = (
     "Este video no tiene partes creadas con IA para recortar. Crea uno nuevo para hacer cambios."
@@ -119,6 +123,7 @@ _TEXTS = {
     "part_final_expired": PART_FINAL_EXPIRED_TEXT,
     "final_pending": FINAL_PENDING_TEXT,
     "final_failed": FINAL_FAILED_TEXT,
+    "final_gone": FINAL_GONE_TEXT,
     "copy_failed": COPY_FAILED_TEXT,
     "no_parts": NO_PARTS_TEXT,
     "original_changed": ORIGINAL_CHANGED_TEXT,
@@ -439,6 +444,15 @@ class ClipApprovedEdit(ClipAiPartActions):
             # a throwaway plan: it says what `plan_clip_copy` refuses, and writes nothing
             self._plan(tenant_id, uuid4(), source)
         except ClipAiPartsRefused as refused:
+            unready = (CopyRefusal.PART_FINAL_NOT_READY.value, CopyRefusal.FINAL_NOT_READY.value)
+            # m-25367033: never «retry» nor «wait» for a final no tap can bring (an expired
+            # preview keeps its own words)
+            if (
+                refused.code in unready
+                and "expired" not in states
+                and self._final_gone(tenant_id, source.clip.draft.id)
+            ):
+                raise _refused("final_gone") from None
             if refused.code == CopyRefusal.PART_FINAL_NOT_READY.value:
                 raise _refused(_part_reason(states) or "part_final_pending") from None
             if refused.code == CopyRefusal.FINAL_NOT_READY.value:
@@ -446,10 +460,17 @@ class ClipApprovedEdit(ClipAiPartActions):
                     raise _refused(_part_reason(states)) from None
                 if states & {"waiting", "uncertain", "cancelled"}:
                     raise _refused("part_final_pending") from None
-                if block.get("status") in (CLIP_FINAL_FAILED, DRAFT_FAILED):
+                if block.get("status") == CLIP_FINAL_FAILED:
                     raise _refused("final_failed") from None
                 raise _refused("final_pending") from None
             raise
+
+    def _final_gone(self, tenant_id: UUID, clip_id: UUID) -> bool:
+        """The detail's own rule (`clip_final_view`): its `expired` is a final that will
+        never be made (expired, in doubt, cancelled, no attempts or time left, or paid and
+        lost), so «Intentar de nuevo» and waiting are both useless."""
+        view = self._content.clip_final_view(tenant_id=tenant_id, clip_id=clip_id)
+        return view is not None and view.state == "expired"
 
     def _plan(self, tenant_id: UUID, key: UUID, source: _Source) -> ClipCopy:
         try:
