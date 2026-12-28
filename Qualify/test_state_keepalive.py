@@ -192,9 +192,17 @@ def test_our_purge_deletes_exactly_what_reflex_s_deletes(manager: StateManagerDi
     upgrade that adds another condition needs a look at Reflex's own purge."""
     keepalive.install()
     reflex_purge = StateManagerDisk._purge_expired_states.__wrapped__
-    ages = {"old.pkl": 2 * HOUR, "new.pkl": 60, "old.session": 2 * HOUR, "old.txt": 2 * HOUR}
+    ages = {
+        "old.pkl": 2 * HOUR,
+        "new.pkl": 60,
+        "old.session": 2 * HOUR,
+        "old.txt": 2 * HOUR,
+        # what a write cut off by a crash leaves (Reflex 0.12)
+        ".old.pkl.a1.tmp": 2 * HOUR,
+        ".new.pkl.a2.tmp": 60,
+    }
 
-    def survivors(purge: Callable[[StateManagerDisk], None]) -> set[str]:
+    def survivors(purge: Callable[[StateManagerDisk], object]) -> set[str]:
         now = time.time()
         for name, age in ages.items():
             path = manager.states_directory / name
@@ -203,9 +211,54 @@ def test_our_purge_deletes_exactly_what_reflex_s_deletes(manager: StateManagerDi
         purge(manager)
         return {path.name for path in manager.states_directory.iterdir()}
 
-    expected = {"new.pkl", "old.session", "old.txt"}
+    expected = {"new.pkl", "old.session", "old.txt", ".new.pkl.a2.tmp"}
     assert survivors(reflex_purge) == expected
     assert survivors(keepalive.purge_expired_files) == expected
+
+
+def _due_in(manager: StateManagerDisk) -> float:
+    """Seconds until Reflex calls the purge again, as the manager keeps it."""
+    asyncio.run(manager._maybe_purge_expired_states())
+    return manager._next_disk_purge - time.monotonic()
+
+
+def test_the_next_purge_is_never_further_than_the_once_a_minute_passes(
+    manager: StateManagerDisk,
+) -> None:
+    """Reflex would wait an hour: a login of the next minute would have no marker, a live
+    tab would not be refreshed and a failed protection would not be retried."""
+    keepalive.install()
+    manager._next_disk_purge = 0.0
+    assert 55 < _due_in(manager) <= keepalive.REFRESH_EVERY_SECONDS
+    due = manager._next_disk_purge
+    _due_in(manager)
+    assert manager._next_disk_purge == due, "scanned before it was due"
+
+
+def test_the_next_purge_is_when_the_first_file_expires(manager: StateManagerDisk) -> None:
+    keepalive.install()
+    path = manager.states_directory / "visitor.pkl"
+    path.write_bytes(b"x")
+    then = time.time() - HOUR + 10
+    os.utime(path, (then, then))
+    manager._next_disk_purge = 0.0
+    assert 5 < _due_in(manager) <= 10
+
+
+def test_a_paused_purge_is_tried_again_within_a_minute(
+    manager: StateManagerDisk, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keepalive.install()
+
+    def broken(*_args: object) -> int:
+        raise OSError("states dir unreadable")
+
+    monkeypatch.setattr(keepalive, "protect_marked_files", broken)
+    [expired] = _expired_files(manager, 1)
+    setattr(manager, keepalive._LAST_SESSIONS_ATTR, 0.0)
+    manager._next_disk_purge = 0.0
+    assert 55 < _due_in(manager) <= keepalive.REFRESH_EVERY_SECONDS
+    assert expired.exists()
 
 
 def test_a_purge_does_not_trigger_collections_proportional_to_the_files(

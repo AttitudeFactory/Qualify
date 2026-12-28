@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import uuid
 
-from .tab_relink_fixtures import bad_network  # noqa: F401 — pytest fixture
+from .tab_relink_fixtures import TOKEN_KEY_JS, bad_network  # noqa: F401 — pytest fixture
 
 
 def test_a_tab_gone_mute_and_a_session_that_is_not_there(bad_network) -> None:  # noqa: ANN001, F811
@@ -33,7 +33,7 @@ def test_a_tab_gone_mute_and_a_session_that_is_not_there(bad_network) -> None:  
     copy.walk_to("/responder")
 
     # a code the server has nothing under (expired, restarted without its states)
-    copy.page.evaluate("t => sessionStorage.setItem('token', t)", str(uuid.uuid4()))
+    copy.page.evaluate(f"t => sessionStorage.setItem({TOKEN_KEY_JS}, t)", str(uuid.uuid4()))
     copy.page.reload()
     copy.expect_out()
 

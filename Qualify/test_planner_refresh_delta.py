@@ -1,8 +1,9 @@
 """m-25398453 — the Planificador's 30 s refresh sends only what changed.
 
-The real background handlers run against Reflex's own `StateProxy` over the in-memory state
-manager, so the deltas measured are the ones Reflex would emit (every `async with self`
-exit, computed vars included). `load_week` is a fake that builds FRESH equal objects."""
+The real background handlers run on the state as Reflex hands it to them (read-only outside
+`async with self`) over the in-memory state manager, so the deltas measured are the ones Reflex
+would emit (every `async with self` exit, computed vars included). `load_week` is a fake that
+builds FRESH equal objects."""
 
 from __future__ import annotations
 
@@ -10,16 +11,16 @@ from collections.abc import AsyncIterator, Callable
 from dataclasses import fields, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pytest
 from reflex.istate.manager.memory import StateManagerMemory
 from reflex.istate.manager.token import BaseStateToken
-from reflex.istate.proxy import StateProxy
 from reflex.utils import format as rx_format
 from reflex_base.event import EventHandler
 from reflex_base.event.context import EventContext
+from reflex_base.session import SessionTokenManager
 
 from . import planner_state
 from .auth_state import AuthState
@@ -136,11 +137,13 @@ def _handler_name(event: Any) -> str:
 
 
 class Session:
-    """One tab: the real handlers over Reflex's state proxy, recording each emitted delta."""
+    """One tab: the real handlers on Reflex's own state, recording each emitted delta."""
 
     def __init__(self) -> None:
         self.manager = StateManagerMemory()
-        self.token = str(uuid4())
+        sessions = SessionTokenManager("Qualify", secrets=(b"k" * 32,))
+        self.session = sessions.create()
+        self.token = sessions.create_client_token(self.session)
         self.deltas: list[dict[str, Any]] = []
         self.events: list[Any] = []  # what the last handler yielded
 
@@ -151,18 +154,20 @@ class Session:
         raise AssertionError("no event should be enqueued")
 
     async def __aenter__(self) -> Session:
-        self._reset = EventContext.set(
-            EventContext(
-                token=self.token,
-                state_manager=self.manager,
-                enqueue_impl=self._enqueue,
-                emit_delta_impl=self._emit,
-            )
+        context = EventContext(
+            token=self.token,
+            session_token=self.session,
+            state_manager=self.manager,
+            enqueue_impl=self._enqueue,
+            emit_delta_impl=self._emit,
         )
-        root = await self.manager.get_state(BaseStateToken(ident=self.token, cls=PlannerState))
-        (await root.get_state(AuthState)).session_tenant_id = str(TENANT)
-        self.state = await root.get_state(PlannerState)
-        root._clean()
+        self._reset = EventContext.set(context)
+        # Reflex takes the state under the lock and hands it to a background task once released.
+        token = BaseStateToken(ident=self.token, cls=PlannerState)
+        async with context.modify_state(token) as root:
+            (await root.get_state(AuthState)).session_tenant_id = str(TENANT)
+            self.state = await root.get_state(PlannerState)
+            root._clean()
         return self
 
     async def __aexit__(self, *_exc: object) -> None:
@@ -172,7 +177,7 @@ class Session:
     async def run(self, handler: Any, **payload: Any) -> int:
         """Run one background handler; returns the bytes of the deltas it emitted."""
         self.deltas.clear()
-        self.events = [e async for e in handler.fn(StateProxy(self.state), **payload)]
+        self.events = [e async for e in handler.fn(self.state, **payload)]
         return sum(len(rx_format.json_dumps(d).encode()) for d in self.deltas)
 
     async def follow(self, name: str) -> None:
@@ -292,9 +297,9 @@ async def test_groups_and_tag_filter_are_still_pruned(
     await session.load()
     group = next(g.key for day in session.state.days for g in day.groups if g.is_group)
     tags = [t.id for t in make_week().tags]
-    session.state.open_groups = [group]
-    session.state.tag_filter = tags[:2]
-    session.state._get_root_state()._clean()
+    async with session.state:
+        session.state.open_groups = [group]
+        session.state.tag_filter = tags[:2]
 
     await session.refresh()
     assert session.state.open_groups == [group] and session.state.tag_filter == tags[:2]
@@ -359,24 +364,26 @@ async def _submit(session: Session) -> None:
 
 async def _assign(session: Session) -> None:
     await session.load()
-    session.state._open_assign(post_id=_post(100).post_id, day_iso="2099-01-05")
-    session.state._add_post(_post(101).post_id)
-    session.state.form_goals = [PLAN_GOALS[0].key]
-    session.state._go_to(STEP_LAST)
+    async with session.state:
+        session.state._open_assign(post_id=_post(100).post_id, day_iso="2099-01-05")
+        session.state._add_post(_post(101).post_id)
+        session.state.form_goals = [PLAN_GOALS[0].key]
+        session.state._go_to(STEP_LAST)
     await _submit(session)
 
 
 async def _move(session: Session, event_id: str) -> None:
     await session.load()
-    session.state.detail = EventDetailVM(
-        event_id=event_id,
-        post_id="p20",
-        local_date="2099-01-05",
-        local_time="09:00",
-        connection_id="ig1",
-        destination="post",
-    )
-    session.state.reschedule_from_detail()
+    async with session.state:
+        session.state.detail = EventDetailVM(
+            event_id=event_id,
+            post_id="p20",
+            local_date="2099-01-05",
+            local_time="09:00",
+            connection_id="ig1",
+            destination="post",
+        )
+        session.state.reschedule_from_detail()
     await _submit(session)
 
 
@@ -407,7 +414,8 @@ async def test_back_after_scheduling_opens_an_empty_drawer(
 ) -> None:
     await _assign(session)
     _address(monkeypatch, "programar", 3)
-    session.state.restore_flow()
+    async with session.state:
+        session.state.restore_flow()
     assert session.state.form_open and session.state.form_step == STEP_POST
     assert session.state.plan_items == []
     assert session.state.form_goals == [] and session.state.form_reached == STEP_POST
@@ -421,7 +429,8 @@ async def test_back_after_a_move_reads_the_event_again(
     await _move(session, event_id)
 
     _address(monkeypatch, "reprogramar", 2, event_id)
-    event = session.state.restore_flow()
+    async with session.state:
+        event = session.state.restore_flow()
     assert session.state.form_open is False
     assert "open_reschedule" in str(event) and event_id in str(event)
 
