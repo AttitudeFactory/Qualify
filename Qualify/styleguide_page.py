@@ -26,6 +26,7 @@ from .ui import (
     asset_script,
     assistant_panel,
     assistant_toggle,
+    back_link,
     brand_mark,
     button_link,
     callout,
@@ -1952,6 +1953,16 @@ def _marks_sample() -> rx.Component:
     )
 
 
+def _back_link_sample() -> rx.Component:
+    return _sample(
+        "back_link",
+        "El camino de regreso, arriba del título (§12.2): el nombre del lugar, como enlace "
+        "(href) o como botón cuando salir necesita guardar algo (on_click).",
+        back_link("Anuncios", href="/design"),
+        back_link("Tus grupos", on_click=rx.console_log("back_link")),
+    )
+
+
 def _expandable_sample() -> rx.Component:
     return _sample(
         "expandable_text",
@@ -2226,6 +2237,7 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
         _grid_sample(),
         _tiles_sample(),
         _expandable_sample(),
+        _back_link_sample(),
         _timeline_section(),
         _ai_part_section(),
     ]
