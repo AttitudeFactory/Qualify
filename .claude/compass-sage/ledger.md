@@ -477,6 +477,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25418626 | success | model=opus; design=none; escalated=no; story title lingered from the menu, fixed; steps 2-3 from code |
 | 2026-12-27 | creative-engineer | skills | m-25419928 review fixes: approving again never orders a paid final twice, a tap never gives back one the vendor has, three 404 in a row before it is lost, tests with their own vendor slots, ADR 41 | success | model=opus; design=none; escalated=no; no migration; db tests on a temp base with a fake vendor |
 | 2026-12-28 | creative-engineer | skills | m-25419928 second review: the approved Clip edit cases and a screen double follow the final recovery rule, ADR 41 wording | success | model=opus; design=none; escalated=no; tests and docs only |
+| 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25421989 faster first load of the dynamic routes | success | model=opus; design=yes; escalated=no; 6.9 s to 4.6 s on a simulated phone network (-33 %, goal 30 %); a blocked web font left the app unstyled until `onerror` applied the sheet |
 | 2026-12-28 | lector | qualify-reflex | m-25418623 | success | model=haiku; design=none; escalated=no; where «Por responder» states and texts live |
 | 2026-12-28 | programador | qualify-reflex | m-25418623 | success | model=sonnet; design=none; escalated=no; CONS-20 one state before the first check |
 | 2026-12-28 | programador | qualify-reflex | m-25418623 | success | model=sonnet; design=none; escalated=no; two rounds of review fixes: every account checked in one read, messages off in Instagram |
@@ -491,3 +492,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | review-agent | m-25418621 | success | model=opus; design=none; escalated=no; found the disconnected sentence twice on the QR tab |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418621 | success | model=opus; design=none; escalated=no; six suggestions, five applied |
 | 2026-12-28 | programador | qualify-reflex | m-25418622 | success | model=sonnet; design=none; escalated=no; phone decision bar: minifier :is() merge and quiet buttons padding |
+| 2026-12-28 | lector | qualify-context | m-25418629 | success | model=haiku; design=none; escalated=no; map of the permission texts in Tus redes |
+| 2026-12-28 | programador | qualify-reflex | m-25418629 | success | model=sonnet; design=none; escalated=no; one permission notice and one way to reconnect, with tests |
+| 2026-12-28 | revisor | review-agent | m-25418629 | success | model=opus; design=none; escalated=no; found the reason repeated once per ad account |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418629 | success | model=opus; design=none; escalated=no; six suggestions, five applied |

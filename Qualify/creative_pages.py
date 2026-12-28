@@ -4026,7 +4026,9 @@ def draft_detail_index() -> rx.Component:
                 callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
             ),
             rx.cond(
-                CreativeState.detail_loading,
+                # no piece and no error: the server has not answered, or `load_draft` not begun
+                CreativeState.detail_loading
+                | (~CreativeState.draft & (CreativeState.detail_error == "")),
                 skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD),
                 rx.cond(
                     CreativeState.draft,
