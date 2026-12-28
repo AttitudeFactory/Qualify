@@ -721,8 +721,11 @@ def test_retrying_an_expired_final_keeps_it_expired_and_given_back(
     before = finals._part_blocks(tenant, ids)  # noqa: SLF001
 
     for _ in range(2):
-        with pytest.raises(DraftExpired):
-            service.retry_final(tenant_id=tenant, draft_id=parent if whole_video else ids[1])
+        if whole_video:  # m-25419928: the video can no longer be completed: only settled
+            service.retry_final(tenant_id=tenant, draft_id=parent)
+        else:
+            with pytest.raises(DraftExpired):
+                service.retry_final(tenant_id=tenant, draft_id=ids[1])
         blocks = finals._part_blocks(tenant, ids)  # noqa: SLF001
         assert (blocks[1]["status"], blocks[1]["error"]) == ("failed", DRAFT_EXPIRED_TEXT)
         assert finals._seconds_left(brand, tenant) == charged + 4  # noqa: SLF001
