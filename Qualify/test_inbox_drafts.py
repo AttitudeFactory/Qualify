@@ -18,7 +18,14 @@ from qualify_api.whatsapp.chats import ThreadNotFound as WhatsAppThreadNotFound
 
 from . import conversations_state as ig_module
 from . import whatsapp_chats_state as wa_module
-from .chat_drafts import SavedDraft, chat_key, with_draft, without_sent
+from .chat_drafts import (
+    PREVIEW_MAX,
+    SavedDraft,
+    chat_key,
+    preview_lines,
+    with_draft,
+    without_sent,
+)
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_DRAFT, EMPTY_THREAD, AttachmentVM
 from .reply_box_vm import (
@@ -1095,3 +1102,59 @@ def test_instagram_reset_forgets_the_files_left_behind() -> None:
     assert state._left_files
     state.reset()
     assert state._left_files == {}
+
+
+# -- «Sin enviar: …» on the rows of «Por responder» -------------------------------------
+
+
+def test_the_preview_is_one_short_line_per_thread() -> None:
+    long = SavedDraft(text="palabra " * 40)
+    lines = preview_lines(
+        {
+            chat_key(MINE, A): SavedDraft(text="  Sí,\n\n tenemos \t hoy "),
+            chat_key(SECOND, B): long,
+        }
+    )
+    assert lines[A] == "Sí, tenemos hoy"
+    assert lines[B].endswith("…") and len(lines[B]) <= PREVIEW_MAX
+    assert preview_lines({}) == {}
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_the_rows_preview_follows_the_saved_texts(make: Any) -> None:
+    """A cached var over a backend-only dict: it must be recomputed, never stale."""
+    state = make()
+    computed = type(state).computed_vars["unsent_previews"]
+    assert computed._cache
+    assert "_drafts" in computed._deps(objclass=type(state))[state.get_full_name()]
+    assert state.unsent_previews == {}
+    state.draft_text = "Sí, tenemos"
+    assert state.unsent_previews == {}  # the open chat's text is in the box
+
+    state._change_chat(state.draft_chat.partition(":")[0], B)
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+    state._change_chat(state.draft_chat.partition(":")[0], A)  # reopened: in the box
+    assert state.unsent_previews == {}
+
+    state._change_chat(state.draft_chat.partition(":")[0], B)
+    key = chat_key(state.draft_chat.partition(":")[0], A)
+    state.set_draft_text("Otra cosa", key)
+    assert state.unsent_previews == {A: "Otra cosa"}
+    state.set_draft_text("", key)  # erased
+    assert state.unsent_previews == {}
+
+    state.set_draft_text("Por enviar", key)
+    assert state.unsent_previews == {A: "Por enviar"}
+    state._drafts = without_sent(state._drafts, key, "Por enviar")  # sent
+    assert state.unsent_previews == {}
+
+    state.set_draft_text("De un chat que ya no existe", key)
+    assert state.unsent_previews
+    state._forget_chat(key)
+    assert state.unsent_previews == {}
+
+    state.draft_text = "Antes de salir"
+    state._change_chat(state.draft_chat.partition(":")[0], A)
+    assert state.unsent_previews
+    state.reset()  # logout, business switch
+    assert state.unsent_previews == {}

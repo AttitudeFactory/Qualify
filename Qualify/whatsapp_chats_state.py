@@ -109,6 +109,7 @@ from .catalog_vm import new_product_href
 from .chat_drafts import (
     SavedDraft,
     chat_key,
+    preview_lines,
     with_draft,
     with_late_text,
     without_draft,
@@ -1009,6 +1010,11 @@ class WhatsAppChatsState(rx.State):
     # ==================================================================================
     # Number and closing
     # ==================================================================================
+
+    @rx.var
+    def unsent_previews(self) -> dict[str, str]:
+        """m-25419953: «Sin enviar: …» of each chat's row in «Por responder»."""
+        return preview_lines(self._drafts)
 
     @rx.var
     def draft_chat(self) -> str:

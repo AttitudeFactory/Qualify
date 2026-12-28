@@ -11,6 +11,9 @@ from dataclasses import dataclass, replace
 
 from .conversations_vm import DraftVM
 
+#: The most of an unsent text a row of the list carries.
+PREVIEW_MAX = 120
+
 
 @dataclass(frozen=True)
 class SavedDraft:
@@ -29,6 +32,18 @@ class SavedDraft:
 def chat_key(account_id: str, thread_id: str) -> str:
     """The chat a text belongs to ("" with no chat open)."""
     return f"{account_id}:{thread_id}" if account_id and thread_id else ""
+
+
+def preview_lines(drafts: dict[str, SavedDraft]) -> dict[str, str]:
+    """Thread id → its unsent text on one line, for that chat's row in the list."""
+    lines: dict[str, str] = {}
+    for key, draft in drafts.items():
+        line = " ".join(draft.text.split())
+        if len(line) > PREVIEW_MAX:
+            line = line[: PREVIEW_MAX - 1].rstrip() + "…"
+        if line:
+            lines[key.partition(":")[2]] = line
+    return lines
 
 
 def without_draft(drafts: dict[str, SavedDraft], key: str) -> dict[str, SavedDraft]:

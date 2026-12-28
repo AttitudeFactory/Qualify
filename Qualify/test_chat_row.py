@@ -24,6 +24,7 @@ from .chat_row_vm import (
     PAYMENT_PROOF_PILL,
     PAYMENT_REVIEW_PILL,
     REPLY_SOON_TEMPLATE,
+    UNSENT_LABEL,
     WANTS_TO_BUY_PILL,
     ChatRowVM,
     accessible_name,
@@ -404,3 +405,20 @@ def test_a_picture_without_letters_keeps_the_avatar_fallback() -> None:
     rule = css[css.index(".q-chat-avatar .q-chat-avatar__over .rt-AvatarRoot") :]
     assert "background: transparent" in rule[: rule.index("}")]
     assert ".q-chat-avatar__over {" in css and "position: absolute" in css
+
+
+def test_an_unsent_reply_takes_the_preview_line_and_ends_the_accessible_name() -> None:
+    unsent = rx.Var(_js_expr="kept", _var_type=str)
+    rendered = str(
+        chat_row(
+            rx.Var.create(_row(preview_icon="image")),  # type: ignore[arg-type]
+            is_open=rx.Var.create(False),
+            on_open=rx.console_log("open"),
+            unsent=unsent,
+        )
+    )
+    assert f'"{UNSENT_LABEL}"' in rendered and "var(--amber-ink)" in rendered
+    assert f", {UNSENT_LABEL} " in rendered  # the accessible name, in words
+    plain = _rendered(_row(preview_icon="image"))
+    assert UNSENT_LABEL not in plain
+    assert "Sin enviar" not in str(_row().aria_label)

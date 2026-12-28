@@ -52,6 +52,9 @@ AWAITING_PILL: Final = "Por responder"
 WAITING_LABEL: Final = "por responder"
 #: A closed chat is muted on the row; the accessible name says it in words too.
 CLOSED_LABEL: Final = "cerrado"
+#: m-25419953: opens the row's preview, and ends its accessible name, when the chat
+#: holds a reply typed and not sent.
+UNSENT_LABEL: Final = "Sin enviar:"
 #: m-25017859 (N7): the button that leaves an open chat names the single list it returns
 #: to, on both channels — «‹ Por responder».
 INBOX_BACK_LABEL: Final = "Por responder"

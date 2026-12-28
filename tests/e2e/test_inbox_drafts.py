@@ -165,8 +165,9 @@ def test_the_unsent_reply_comes_back_with_its_chat(chats_page, size, channel) ->
         _open(page, name)
         expect(_box(page)).to_have_value(text)
 
-    for other in (same, cross):
-        text = f"Borrador antes de {other}"
+    # Never a chat's name in a text: the row that keeps it would match that name too.
+    for number, other in enumerate((same, cross)):
+        text = f"Borrador antes de cambiar {number}"
         _type(page, text)
         page.wait_for_timeout(1_000)
         _open(page, other)
@@ -287,3 +288,62 @@ def test_enviar_never_sends_the_reply_of_the_chat_that_arrives(chats_page, size,
     # WhatsApp checks the number in the background: «Enviar» may reach the server while
     # this chat is still the open one, and then its own text goes. Never the other's.
     assert _box(page).input_value() in ("Listo para este", "")
+
+
+@pytest.mark.parametrize("channel", CHATS)
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_the_row_says_what_was_left_unsent(chats_page, size, channel) -> None:  # noqa: ANN001
+    """«Sin enviar: …» on the row and in its accessible name, until erased or sent. «Enviar»
+    only queues: no worker runs here and the connections have no credential."""
+    page = chats_page
+    phone = size == PHONE
+    name, same, _ = CHATS[channel]
+    _start(page, size, channel)
+    text = "Sí, te lo separo"
+    label = re.compile(f", Sin enviar: {text}$")
+
+    def leave() -> None:
+        page.wait_for_timeout(1_000)
+        if phone:
+            _back_link(page).first.click()
+        else:
+            page.locator(".q-chat-close:visible").first.click()
+        page.wait_for_timeout(1_000)
+        _show_row(page, name)
+
+    def assert_marked() -> None:
+        expect(_row(page, name)).to_contain_text(f"Sin enviar: {text}")
+        expect(_row(page, name)).to_have_attribute("aria-label", label)
+        expect(_row(page, same)).not_to_contain_text("Sin enviar")
+
+    def assert_unmarked() -> None:
+        expect(_row(page, name)).not_to_contain_text("Sin enviar")
+        expect(_row(page, name)).not_to_have_attribute("aria-label", re.compile("Sin enviar"))
+
+    page.wait_for_timeout(500)
+    if phone:
+        _back_link(page).first.click()
+    _show_row(page, name)
+    height = _row(page, name).bounding_box()["height"]
+    _open(page, name)
+    _type(page, text)
+    leave()
+    assert_marked()
+    assert _row(page, name).bounding_box()["height"] == height
+
+    _open(page, name)
+    expect(_box(page)).to_have_value(text)
+    _box(page).fill("")
+    leave()
+    assert_unmarked()
+
+    _open(page, name)
+    _type(page, text)
+    leave()
+    assert_marked()
+    _open(page, name)
+    page.wait_for_timeout(1_500)
+    page.locator(".q-reply-send:visible").first.click()
+    expect(_box(page)).to_have_value("", timeout=20_000)
+    leave()
+    assert_unmarked()
