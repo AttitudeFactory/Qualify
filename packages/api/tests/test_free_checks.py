@@ -259,3 +259,67 @@ def test_an_example_that_was_not_transcribed_is_an_error(monkeypatch) -> None:
     calls = SmallCalls(client, Attribution(feature="free-design", tenant_id=uuid4()))
     with pytest.raises(ClaudeToolError):
         calls.example([])
+
+
+# -- how many there are (DISENOLIBRE-003, `docs/plan-diseno-libre.md` §8.6) -------------------
+
+BOTH = "Combo mixto con papas y Coca-Cola, con su precio, para el que quiere probar las dos carnes."
+COUNTED = ("{{producto}}", "LAS DOS", "{{precio}}")
+
+
+def _refused(name: str, typed: str, *blocks: str, saved: str = "") -> bool:
+    """By the code alone, whatever Haiku reads."""
+    facts = {"producto": name, "precio": "$29.000"}
+    page = build_page("".join(f"<p>{block}</p>" for block in blocks), facts, ())
+    data = {
+        **facts,
+        "productos": [name],
+        "descripcion_del_producto": saved,
+        "lo_que_escribio_el_dueno": [typed],
+    }
+    return bool(free_problems(page, data))
+
+
+def test_the_count_of_the_real_piece_is_still_sent_back() -> None:
+    """True, and refused: every exception that let it pass let a false offer through as well."""
+    saved = "Shawarma mixto de 300 g + papas + refresco de botella."
+    assert _refused("Combo Mixto", BOTH, "LAS DOS", "¿Qué carne quieres?", saved=saved)
+
+
+@pytest.mark.parametrize(
+    ("name", "typed", "blocks"),
+    [
+        # beside the name and the price, it is two of the product
+        ("Hamburguesa", "Hamburguesa para el que quiere probar las dos carnes", COUNTED),
+        ("Hamburguesa", "Hamburguesa con dos carnes", COUNTED),
+        ("Hamburguesa", "Hamburguesa con 2 carnes", COUNTED),
+        ("Pechuga de pollo", "2 carnes", COUNTED),
+        ("Docena mixta", "Docena mixta de pollo y carne", COUNTED),
+        ("Papas fritas", "Shawarma mixto de pollo y carne", COUNTED),
+        ("Combo Mixto", "Shawarma mixto de pollo y carne", COUNTED),
+        ("Salsa de ajo", "Lleva 2 salsas", COUNTED),
+        ("Salsa de ajo", "Lleva 3 salsas", ("{{producto}}", "Tres salsas", "{{precio}}")),
+        ("Queso costeño", "Lleva 2 quesos", ("{{producto}}", "Dos quesos", "{{precio}}")),
+        ("Combo Mixto", "El Combo Familiar trae 2 presas", ("Dos presas",)),
+        ("Combo Mixto", "Combo para dos personas", COUNTED),
+        ("Combo Mixto", "Abrimos a las 2", COUNTED),
+        *(
+            ("Combo Mixto", BOTH, blocks)
+            for blocks in (
+                ("Dos combos",),
+                ("Lleva dos",),
+                ("Dos por uno",),
+                ("Las dos carnes gratis",),
+                (*COUNTED, "La segunda gratis"),
+                (*COUNTED, "Paga una"),
+                (*COUNTED, "¿Una para ti y una para tu pareja?"),
+                (*COUNTED, "¿Una para cada uno?"),
+                (*COUNTED, "¿Papas o ensalada?"),
+            )
+        ),
+    ],
+)
+def test_a_count_that_reads_as_an_offer_is_sent_back(
+    name: str, typed: str, blocks: tuple[str, ...]
+) -> None:
+    assert _refused(name, typed, *blocks)

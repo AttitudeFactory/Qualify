@@ -61,6 +61,48 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="disenolibre-003"></a>
+
+## DISENOLIBRE-003 — ¿El camino real del producto hace las piezas de «Diseño libre»? (Bianki, `diseno-libre-v2`) — 2026-12-27 · EL FUNDADOR PUBLICARÍA 3 DE 3 (NO FUE A CIEGAS, UN SOLO JUEZ, NADA PUBLICADO); SIN RESPALDO Y CON DATOS CORRECTOS; TRES FALLOS DEL PRODUCTO, CORREGIDOS DESPUÉS SIN OTRA PRUEBA PAGADA; US$1,38
+
+- **Pregunta:** ¿qué calidad, costo y tiempo da el código del producto, con sus revisiones de textos, precios y promesas y su servicio de dibujo, y qué devuelve a corregir?
+- **Qué corrió:** `draw_freely` del producto (PR 1194), `claude-opus-5-6` esfuerzo `medium`, prompt `diseno-libre-v2`, Haiku para leer el ejemplo y revisar las frases, y el servicio de
+  dibujo real con el límite de memoria de producción. Todo local: base, cola y carpeta de archivos propias. Nada se publicó ni se encendió.
+- **Entradas:** los pedidos 1, 5 y 8 de [DISENOLIBRE-001](#disenolibre-001) con el mismo texto, fotos y logo; el volante rojo cargado como última capa invisible del estilo.
+- **Regla:** un intento por pedido, sin retoque; si cae al módulo de hoy, se detiene; tope total de US$2,25 con reserva antes de cada llamada.
+
+> **Falla del producto encontrada antes de gastar.** `free_run.CALL_TIMEOUT` es un `httpx.Timeout` y la librería de Anthropic instalada (2.3.0) solo acepta `httpx2`: crear el cliente lanza
+> `TypeError`. Comprobado sin red: la pieza cae al módulo de hoy con el código `failed`, US$0 y ninguna llamada. **Encendido así, «Diseño libre» no haría ninguna pieza.** La prueba automática no lo ve
+> porque usa un cliente simulado. El arnés entregó el mismo cliente con los mismos cuatro tiempos en `httpx2`; el código del producto no se tocó. Hay que corregirlo antes de encender.
+
+| Pedido | US$ (Opus + Haiku) | Llamadas (Opus + Haiku) | Dibujos | Cierre | Segundos: total | Claude | Dibujo |
+|---|---|---|---|---|---|---|---|
+| 1. Shawarma de pollo | 0,4978 (0,4969 + 0,0009) | 4 + 2 | 3 | visto bueno propio | 214,1 | 163,5 | 39,2 |
+| 5. Combo mixto | 0,6127 (0,6117 + 0,0011) | 4 + 3 | 4 | agotó las 3 revisiones | 289,4 | 222,1 | 52,5 |
+| 8. Horarios | 0,2678 (0,2671 + 0,0007) | 2 + 2 | 1 | visto bueno propio, primer diseño | 144,1 | 96,1 | 29,6 |
+| **Total** | **1,3783** | 10 + 7 | 8 | | | | |
+| **Promedio** | **0,459** | | | | 215,9 | | |
+
+- **Contra DISENOLIBRE-001, mismos pedidos:** US$1,2564 y 409,5 s entonces; US$1,3783 y 647,6 s ahora.
+- **Devoluciones del producto: una**, en el primer diseño del pedido 5: «sin respaldo en los datos: «LAS DOS». Quítalo o dilo con los datos». **Parece un rechazo equivocado:** respondía a «¿Qué carne quieres?»,
+  el pedido dice «las dos carnes» y el combo es mixto. Claude cambió el titular por el nombre del producto. Las demás rondas las pidió el propio Claude al mirar su dibujo. Un caso no mide la frecuencia.
+- **Datos, revisados a ojo:** precios, 300 g, ingredientes, horario y dirección correctos en las 3.
+- **Lo que se ve mal o hay que mirar:**
+  - Pedido 5: quedan astillas negras del fondo de la foto en el recorte del shawarma. Salen tres botellas (7UP, Golden, Pepsi) y el combo trae un refresco; la foto del catálogo es así.
+  - Pedido 5: Claude avisó en las 4 respuestas de que el pedido dice Coca-Cola y la foto muestra otras marcas. **Ese aviso queda en la respuesta guardada y no llega al dueño.**
+  - Pedido 8: sin foto, dibujó un shawarma con hojas verdes que parecen lechuga; la descripción de los productos no la nombra. El horario sale abreviado, «Lun a dom», como lo escribe el producto.
+- **Memoria del servicio de dibujo:** pico de 278 MiB contados con su caché, de un límite de 1.536.
+- **Diferencias con producción:** los textos «gancho» e «invitación» fueron vacíos (en la app los escribe Claude y entran como idea); el documento de estilo se armó con el de ejemplo del repositorio y los
+  colores de Bianki, no es el «Rojo trompo» guardado; dirección en una sola línea; no hubo espera entre pasadas de la cola ni otras piezas dibujándose, así que en la app tardará más.
+- **Juicio del fundador (2026-12-27): publicaría las 3.** No fue a ciegas: sabía que eran de «Diseño libre». Un solo juez. Ninguna se publicó.
+- **De los tres fallos, dos se corrigieron el mismo día sin llamadas pagadas** (detalle y límites en [plan-diseno-libre.md §8.6](../plan-diseno-libre.md#86-los-tres-fallos-de-disenolibre-003)): el cliente de Claude se
+  crea con el tiempo de su propia librería, y el aviso de Claude llega al dueño antes de aprobar; en el pedido 5 lee el de la respuesta que diseñó la imagen final. **«LAS DOS» se sigue devolviendo:** se probó una
+  excepción y se quitó, porque todas sus versiones dejaban pasar alguna oferta falsa. Cuesta una ronda de corrección y a veces un titular más flojo. Las piezas de arriba son de antes de estos cambios.
+- **Límites:** una marca, 3 piezas, un intento. No mide con qué frecuencia cae al módulo de hoy.
+- **Archivos (fuera del repositorio):** carpeta `diseno-libre-003` en la máquina de la prueba: finales, cada ronda, hojas «Antes» y «Ahora», `results.jsonl` y el arnés.
+
+---
+
 <a id="disenolibre-002"></a>
 
 ## DISENOLIBRE-002 — ¿Claude puede proponer estilos a una marca sin piezas de referencia? (Polette, `diseno-libre-v1`) — 2026-12-26 · APROBADA: ELIGIÓ «ARTESANAL» Y PUBLICARÍA 5 DE 5 (PEDÍA 4); UNA MARCA, UN JUEZ, FOTOS DE ESTUDIO; US$3,93
