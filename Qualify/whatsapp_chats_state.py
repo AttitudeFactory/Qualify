@@ -1237,6 +1237,8 @@ class WhatsAppChatsState(rx.State):
         asked = (uuid_param(params, "cuenta"), uuid_param(params, "chat"))
         if self.open_thread_id != "" and asked != (self._connection_id, self.open_thread_id):
             self._away = True
+            # Its drawer remounts on the way back: no history step until `restore_flow`.
+            self.flow_ready = False
         else:
             self._unhide()
 
@@ -1244,6 +1246,7 @@ class WhatsAppChatsState(rx.State):
         """The page was left: the open chat is hidden and a tap still being checked is
         dropped, so it never opens (or writes its address) over another page."""
         self._away = self.open_thread_id != ""
+        self.flow_ready = False
         self._acted = True
         self._pending_connection = self._pending_thread = ""
         self._pending_writes = self._replace_url = False
@@ -2195,14 +2198,18 @@ class WhatsAppChatsState(rx.State):
         except AccountDisconnected:
             # No `tpl_error`: the notice says it once, and the panel stays open.
             async with self:
-                self.tpl_sending = False
+                same_chat = self.open_thread_id == thread_id
+                off_screen = not same_chat or self._away
+                if same_chat:
+                    self.tpl_sending = False
+                # The key is looked up before this refusal: nothing was queued with it.
+                self._drawer_settled(thread_id, connection_id, request_key)
                 self._mark_disconnected(thread_id)
-                switched = self.open_thread_id != thread_id
-            if switched:
-                yield rx.toast.error(
-                    switched_chat_toast(chat_title, typed=True, reason=_DISCONNECTED_REASON),
-                    duration=_TOAST_MS,
+            if off_screen:
+                lost = drawer_lost_toast(
+                    chat_title, "el mensaje aprobado", ACCOUNT_BLOCKED_NOTICE, unknown=False
                 )
+                yield rx.toast.error(lost, duration=_TOAST_MS * 2)
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return

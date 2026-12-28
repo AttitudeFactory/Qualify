@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
+import reflex as rx
 from qualify_api.assisted.approval import ApprovalRequired
 from qualify_api.whatsapp.attachments import AttachmentRefused
 from qualify_api.whatsapp.chats import AccountDisconnected, WindowClosed
@@ -49,6 +50,7 @@ from .whatsapp_chats_state import (
     _ACTION_FAILED,
     _NEEDS_APPROVAL,
     _REJECTED,
+    _TOAST_MS,
     PICK_MENU,
     WhatsAppChatsState,
     pick_send_error,
@@ -1356,6 +1358,20 @@ def test_the_expired_chat_button_and_the_panel_show_the_disconnection() -> None:
     assert "account_blocked_notice" in footer and "/connections" in footer
 
 
+_TEMPLATE_DOWN_TOAST = str(
+    rx.toast.error(
+        "El mensaje aprobado a Ana no se envió: ese WhatsApp está desconectado. "
+        "Avisa al equipo de Qualify desde Tus redes.",
+        duration=_TOAST_MS * 2,
+    ).args
+)
+
+
+def _toast_args(events: list[Any]) -> list[str]:
+    """What each toast says and for how long (the event's own repr carries addresses)."""
+    return [str(event.args) for event in events if "toast" in str(event)]
+
+
 @pytest.mark.parametrize("switched", [False, True])
 async def test_an_approved_message_refused_as_disconnected(
     monkeypatch: pytest.MonkeyPatch,
@@ -1368,7 +1384,7 @@ async def test_an_approved_message_refused_as_disconnected(
 
     def refuse(*args: object, **kwargs: object) -> None:
         if switched:
-            _open(state, second)
+            _switch(state, second)  # as the screen does: the drawers are reset
         raise AccountDisconnected()
 
     monkeypatch.setattr(world.gateway, "send_template", refuse)
@@ -1377,13 +1393,124 @@ async def test_an_approved_message_refused_as_disconnected(
 
     assert WhatsAppChatsState.refresh in events
     assert state.tpl_error == "" and not state.tpl_sending
-    toast = "Tu mensaje a Ana no se envió: ese WhatsApp está desconectado."
-    assert any(toast in str(event) for event in events) is switched
+    assert bool(_toasts(events)) is switched
+    assert state.banner == ""
     if switched:
+        assert _toast_args(events) == [_TEMPLATE_DOWN_TOAST]
         assert state.thread_row.account_ok  # the other chat is left as it was
     else:
         assert state.tpl_open and state.account_blocked_notice == ACCOUNT_BLOCKED_NOTICE
         assert not state.can_send_template
+
+
+@pytest.mark.parametrize("hide", _HIDE)
+async def test_an_approved_message_refused_as_disconnected_in_a_hidden_chat(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    hide: str,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, "template", "known")
+    _refused_after(monkeypatch, world, method, AccountDisconnected(), lambda: _HIDE[hide](state))
+
+    events = await _drain(handler(state))
+
+    assert _toast_args(events) == [_TEMPLATE_DOWN_TOAST]
+    assert state.banner == "" and state.tpl_error == "" and not state.tpl_sending
+
+
+async def test_a_disconnected_refusal_leaves_the_other_chats_send_alone(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, second = chats
+    method, handler, _ = await _ready_drawer(world, state, "template", "known")
+
+    def meanwhile() -> None:
+        _switch(state, second)
+        state.tpl_sending = True  # the other chat's own send
+
+    _refused_after(monkeypatch, world, method, AccountDisconnected(), meanwhile)
+
+    await _drain(handler(state))
+
+    assert state.tpl_sending
+
+
+async def test_a_disconnected_retry_drops_the_approved_messages_earlier_doubt(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, raised = await _ready_drawer(world, state, "template", "unknown")
+    _then(
+        monkeypatch,
+        world,
+        method,
+        (state.leave_screen, raised),
+        (lambda: None, AccountDisconnected()),
+    )
+    await _drain(handler(state))
+    assert state._drawer_doubts and state._unconfirmed_drawers
+
+    await _drain(handler(state))  # the same request key
+
+    assert not state._drawer_doubts and not state._unconfirmed_drawers
+
+
+async def _templates_drawer_ready(world: World, state: WhatsAppChatsState) -> str:
+    """The approved-message drawer open on step 2, writing its history step."""
+    await _ready_drawer(world, state, "template", "known")
+    state.tpl_reviewing = True
+    state.flow_ready = True
+    return state.tpl_selected
+
+
+@pytest.mark.parametrize("hide", _HIDE)
+async def test_a_hidden_chats_drawer_stops_writing_its_history_step(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID], hide: str
+) -> None:
+    world, state, _first, _ = chats
+    await _templates_drawer_ready(world, state)
+
+    _HIDE[hide](state)
+
+    assert not state.flow_ready and state.tpl_open  # still this send's drawer
+
+
+@pytest.mark.parametrize("with_step", [False, True])
+async def test_back_on_the_chat_the_address_decides_the_drawer(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    with_step: bool,
+) -> None:
+    world, state, _first, _ = chats
+    chosen = await _templates_drawer_ready(world, state)
+    state.leave_screen()
+    params = {"cuenta": str(NUMBER), "chat": state.open_thread_id}
+    if with_step:
+        params |= {"flujo": "mensaje-chat", "paso": "2", "objeto": chosen}
+    url = type("Url", (), {"query_parameters": params})()
+    router = type("Router", (), {"url": url})()
+    monkeypatch.setattr(WhatsAppChatsState, "router", property(lambda self: router))
+
+    state.follow_address(params)
+    events = await WhatsAppChatsState.restore_inbox_address.fn(state)
+    assert WhatsAppChatsState.restore_flow in events
+    state.restore_flow()
+
+    assert (state.tpl_open, state.flow_ready) == (with_step, with_step)
+    if with_step:
+        assert state.tpl_selected == chosen and state.tpl_reviewing
+
+
+async def test_a_chat_never_hidden_keeps_its_drawer_ready(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    world, state, _first, _ = chats
+    await _templates_drawer_ready(world, state)
+
+    state.follow_address({"cuenta": str(NUMBER), "chat": state.open_thread_id})
+
+    assert state.flow_ready and state.tpl_open
 
 
 def test_the_send_panel_cannot_lead_to_the_approved_message_while_disconnected(
