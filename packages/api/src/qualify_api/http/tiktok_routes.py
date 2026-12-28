@@ -23,6 +23,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from qualify_api.config import TikTokSettings
@@ -168,8 +169,9 @@ async def _callback_outcome(
         SQLAlchemyError,
         ConnectionPurgeInProgress,
         PlatformAppMissing,  # TikTok's `platform_apps` row not seeded: a config gap, not a 500
+        RedisError,
     ):
-        # The jti is spent: retrying means a new consent. Never echo a provider error.
+        # The jti may be spent: retrying means a new consent. Never echo a provider error.
         return _back(
             page_url,
             "degraded",

@@ -58,6 +58,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from qualify_api.connections.ad_accounts import AdAccountUnavailable
@@ -295,8 +296,9 @@ async def _callback_outcome(
         SQLAlchemyError,
         ConnectionPurgeInProgress,
         AdAccountUnavailable,
+        RedisError,
     ):
-        # complete_connect has already spent its jti. Retry means a new consent flow;
+        # The jti may already be spent. Retry means a new consent flow;
         # keep only the authenticated original route, never a provider error or token.
         return _back_to_connections(
             page_url,

@@ -1,8 +1,8 @@
 """Fixed-window rate limiting for the public intake surface.
 
 Redis-backed because the intake endpoint is the first surface in the codebase that
-anonymous strangers can POST to. A fixed window (INCR + first-write EXPIRE) is enough
-here: the cost being bounded is junk rows in `leads`, not money or platform quota, so
+anonymous strangers can POST to. A fixed window (INCR + EXPIRE NX, in one transaction) is
+enough here: the cost being bounded is junk rows in `leads`, not money or platform quota, so
 the sliding-window refinement buys nothing yet.
 """
 
@@ -26,11 +26,12 @@ class RedisFixedWindowLimiter:
 
     def allow(self, key: str) -> bool:
         full_key = f"leads:intake:{key}"
-        count = self._client.incr(full_key)
-        if count == 1:
-            # Set the window only on the first hit; re-EXPIREing every call would let a
-            # steady drip keep the window open forever without ever resetting the count.
-            self._client.expire(full_key, self._window_seconds)
+        # One transaction, so a client timeout cannot leave a count without expiry. NX
+        # keeps the window fixed and gives an expiry to a key left without one.
+        pipe = self._client.pipeline(transaction=True)
+        pipe.incr(full_key)
+        pipe.expire(full_key, self._window_seconds, nx=True)
+        count, _ = pipe.execute()
         return count <= self._limit
 
 

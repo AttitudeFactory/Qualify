@@ -23,6 +23,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import RedisError
 
 from qualify_api.config import MetaOAuthSettings
 from qualify_api.connections.crypto import DevEncryptor
@@ -1616,3 +1617,18 @@ def test_meta_callback_lands_on_the_public_host_it_arrived_on(
         client = TestClient(app, base_url=f"https://{host}", follow_redirects=False)
         response = client.get("/api/connections/callback?error=access_denied")
         assert response.headers["location"] == landing
+
+
+def test_callback_route_degrades_when_redis_fails(
+    client_and_harness: tuple[TestClient, Harness], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    client, harness = client_and_harness
+    state = start_and_extract_state(harness)
+
+    async def redis_down(**kwargs: object) -> None:
+        raise RedisError("timeout")
+
+    monkeypatch.setattr(harness.service, "complete_connect", redis_down)
+    response = client.get("/api/connections/callback", params={"code": "c", "state": state})
+
+    assert _landing(response) == (PAGE_URL, {"connect": "degraded"})

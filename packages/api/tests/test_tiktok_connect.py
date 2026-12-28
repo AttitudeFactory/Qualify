@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import RedisError
 
 from qualify_api.config import TikTokSettings
 from qualify_api.connections.crypto import DevEncryptor
@@ -677,3 +678,16 @@ def test_in_process_start_from_app_host_signs_that_redirect_uri() -> None:
         tenant_id=TENANT, brand_id=BRAND, user_id=USER, browser_origin="https://evil.example"
     )
     assert other.callback_url == SETTINGS.redirect_uri
+
+
+def test_callback_degrades_when_redis_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    service, _, _, _ = build()
+    state = _state_of(service.start_connect(tenant_id=TENANT, brand_id=BRAND, user_id=USER))
+
+    async def redis_down(**kwargs: object) -> None:
+        raise RedisError("timeout")
+
+    monkeypatch.setattr(service, "complete_connect", redis_down)
+    query = _landing(_client(service).get(f"/api/connections/tiktok/callback?code=c&state={state}"))
+
+    assert query == {"connect": "degraded", "platform": "tiktok"}
