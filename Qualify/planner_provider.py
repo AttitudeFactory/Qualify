@@ -21,7 +21,10 @@ from zoneinfo import ZoneInfo
 from qualify_api.ads.unpublished_repository import story_ads
 from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
-from qualify_api.creative.image_pipeline.style_notices import before_the_review
+from qualify_api.creative.image_pipeline.style_notices import (
+    FREE_NOTE_ON_THE_PLAN,
+    before_the_review,
+)
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, UploadedPiece, record_planner_upload
 from qualify_api.creative.service import ApprovalBlocked
@@ -73,7 +76,6 @@ from .campaign_provider import CampaignOptionVM, brand_campaign_options
 from .connections_provider import acting_user_id, connections_for
 from .creative_provider import default_brand_id, final_video_state, recreate_note
 from .creative_vm import (
-    ANOTHER_VERSION_TITLE,
     OWN_MEDIA_KIND,
     REGENERATE_LABEL,
     VideoDraftVM,
@@ -117,6 +119,7 @@ from .planner_vm import (
     week_label,
 )
 from .promotion_unpublished_provider import story_ad_offers
+from .publish_wizard_vm import account_handle
 from .r2_media import is_r2_key, issue_view_path
 from .story_mark_vm import next_live_event, scheduled_event_href
 
@@ -254,7 +257,7 @@ def _connection_index(
     index: dict[str, tuple[str, str]] = {}
     active: list[ConnectionChoiceVM] = []
     for connection in connections_for(tenant_id):
-        label = f"@{connection.external_username}" if connection.external_username else "Cuenta"
+        label = account_handle(connection.external_username or "") or "Cuenta"
         index[connection.id] = (connection.platform, label)
         if connection.status == "active":
             compatible = connection.platform in SCHEDULABLE_PLATFORMS
@@ -1111,7 +1114,8 @@ def _video_url(tenant_id: UUID, key: str | None) -> str:
 def _on_the_panel(notice: str) -> str:
     """A notice of the piece as the panel says it: the buttons it names are on the publication's
     own page (m-25042550)."""
-    return before_the_review(notice, SEE_PIECE, ANOTHER_VERSION_TITLE, REGENERATE_LABEL, SEE_PIECE)
+    button, end = REGENERATE_LABEL, FREE_NOTE_ON_THE_PLAN
+    return before_the_review(notice, SEE_PIECE, button, SEE_PIECE, end)
 
 
 def cancellable_date_href(tenant_id: UUID, draft_id: UUID) -> str:

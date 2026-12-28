@@ -197,7 +197,9 @@ class QueueDispatcher:
         """This video's final is on its way since an earlier revision (the piece's text
         changed while the vendor made it): ordering a sibling's, in a gallery, never pays it
         twice. One still queued, ended, or whose submission nobody knew the end of, is this
-        order's own when the block names its revision."""
+        order's own when the block names its revision. m-25419928: one the vendor took and
+        that ended without closing (its file is still being brought, or is ours) was asked
+        too, whatever its job says."""
         from qualify_api.creative.final_retries import final_phase
         from qualify_api.creative.queue_visibility import sent_step_sql
 
@@ -209,7 +211,10 @@ class QueueDispatcher:
         in_doubt = ""
         if paid_at != draft.revision:
             live.append("queued")
-            in_doubt = f"OR {sent_step_sql('r')}"
+            in_doubt = f"""OR {sent_step_sql("r")}
+                OR (j.status = 'failed' AND (j.vendor_task_id IS NOT NULL OR EXISTS (
+                    SELECT 1 FROM creative_pipeline_steps s
+                    WHERE s.job_id = j.id AND s.result IS NOT NULL)))"""
         if isinstance(paid_at, int) and paid_at != draft.revision:
             if block.get("final_origin") == "approval":
                 live.append("succeeded")

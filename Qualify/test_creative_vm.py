@@ -426,7 +426,7 @@ def test_variant_vm_shows_model_copy_with_fidelity_failures() -> None:
             "hard_failures": [{"rule": "forbidden_claim", "detail": "«el mejor precio»"}],
         },
     )
-    assert vm.label == "Variante 1"
+    assert vm.label == "Texto 1"
     assert not vm.passed
     # A detail that is not in the engine's own shape still shows, labelled — never lost.
     assert vm.failure_labels == ("Regla de marca (forbidden_claim): «el mejor precio»",)

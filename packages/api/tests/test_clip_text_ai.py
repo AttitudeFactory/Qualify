@@ -1112,6 +1112,15 @@ def test_a_version_that_loses_data_is_kept_and_goes_after_the_complete_ones() ->
     assert got.missing == ((), (ct.OwnerDatum(ct.OwnerDatumKind.PRICE, "8 dólares"),))
 
 
+def test_data_of_about_is_missing_beside_the_text_too() -> None:
+    factory = FakeFactory(response(ct.ClipTextTarget.ON_SCREEN, "Tu copa a 8 dólares", "", ""))
+    service, _, _ = _service(factory)
+    ask = ct.ClipTextAsk(
+        ct.ClipTextTarget.ON_SCREEN, text="Copa de mango 8 dólares", about="Hoy 2x1"
+    )
+    assert _suggest(service, ask).missing == ((ct.OwnerDatum(ct.OwnerDatumKind.PROMO, "2x1"),),)
+
+
 @pytest.mark.parametrize(
     "text",
     [

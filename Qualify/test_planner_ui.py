@@ -39,6 +39,7 @@ from qualify_api.planner.service import (
     compose_instant,
 )
 
+from . import planner_provider
 from . import planner_vm as planner_vm_mod
 from .planner_provider import planner_error_message, view_zone
 from .planner_state import (
@@ -436,7 +437,7 @@ def test_waiting_copy_counts_the_approved_publications_without_a_date() -> None:
     repeat = waiting_copy(0, has_approved=True, can_repeat=True)
     assert repeat.body == (
         "No tienes publicaciones por programar. "
-        "Para repetir una, toca «Nueva publicación» y elígela."
+        "Para repetir una, toca «Programar publicación» y elígela."
     )
     assert waiting_copy(3, has_approved=True, can_repeat=True) == three
     assert EMPTY_WEEK_TITLE == "Tu semana está libre"
@@ -881,6 +882,31 @@ def test_a_post_that_is_not_approved_keeps_its_approval_wording() -> None:
     ready = readiness("pending", is_publishable=ok, reason=reason)
     assert (ready.label, ready.tone) == ("En revisión", "warn")
     assert ready.note == "La publicación no está aprobada."
+    # m-25418624: only the «Por aprobar» card drops it — the calendar and drawer keep it
+    option = build_post_option(
+        post_id="p1",
+        title="Nuevo sabor: taro",
+        caption_excerpt="",
+        thumbnail_url=None,
+        category="galeria",
+        approval="pending",
+        detail_href="/drafts/p1",
+        is_publishable=ok,
+        unpublishable_reason=reason,
+    )
+    assert (option.readiness_note, option.card_note) == (ready.note, "")
+    card = build_card(
+        _item(
+            "e0",
+            datetime(2026, 9, 23, 23, 25, tzinfo=CARACAS),
+            approval="pending",
+            is_publishable=ok,
+            unpublishable_reason=reason,
+        ),
+        zone=CARACAS,
+        connections=CONNS,
+    )
+    assert card.readiness_note == ready.note
 
 
 def test_card_and_detail_share_one_function() -> None:
@@ -1366,12 +1392,15 @@ def test_the_drawer_opens_on_the_content_step_and_a_chosen_post_skips_ahead() ->
     state.open_assign_blank()
     assert state.form_open and state.form_step == 0 and state.form_reached == 0
     assert state.plan_items == [] and state.form_selection_label == "Nada seleccionado"
-    assert state.form_step_error == "Elige al menos una publicación lista para salir."
+    assert state.form_step_error == "Elige al menos una publicación."
     assert not state.form_can_advance
+    assert state.form_foot_note == "Elige al menos una publicación."
     state.toggle_plan_post("p1")
     assert state.form_can_advance and state.form_selection_label == "1 publicación seleccionada"
+    assert state.form_foot_note == "1 publicación seleccionada"
     state.next_step()
     assert state.form_step == 1
+    assert state.form_foot_note == state.form_step_error  # past «Contenido», no count
     state.open_assign_for_post("p1")
     assert state.form_step == 1 and state.form_post_ok
     assert state.form_steps_done[0] is True
@@ -2064,3 +2093,18 @@ def test_a_piece_to_approve_whose_time_passed_still_says_so(late: str, label: st
     card = _final_card(approval="pending", final_state="failed", **{late: True})
     assert card.approval_label == label
     assert card.overdue is True
+
+
+@pytest.mark.parametrize("stored", ["arepera.demo", "@arepera.demo"])
+def test_an_account_label_has_one_at_however_it_is_stored(
+    monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    account = SimpleNamespace(
+        id="c-1", platform="instagram", status="active", external_username=stored
+    )
+    monkeypatch.setattr(planner_provider, "connections_for", lambda tenant_id: [account])
+
+    index, active = planner_provider._connection_index(uuid4())
+
+    assert index["c-1"] == ("instagram", "@arepera.demo")
+    assert [choice.label for choice in active] == ["@arepera.demo"]

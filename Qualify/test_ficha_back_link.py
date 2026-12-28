@@ -54,7 +54,7 @@ def _enclosing_conditions(js: str, pos: int) -> list[str]:
 
 def _back_link_positions(js: str, label: str) -> list[int]:
     """Where the ficha's way back (a 44 px button with ``label``) is drawn."""
-    pattern = r'"minHeight"\] : "var\(--q-tap\)".{0,200}?"' + label
+    pattern = r'"minHeight"\] : "var\(--q-tap\)".{0,400}?"' + label
     return [m.start() for m in re.finditer(pattern, js)]
 
 

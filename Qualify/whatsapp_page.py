@@ -23,9 +23,8 @@ every state is a TONE (`ok`/`warn`/`error`/`info`/`neutral`) through `signal_pil
 
 **The shell** (m-24842998). Header + number selector (only when the tenant has more than
 one number) + the page's strip of panels, if it has one (only «Promociones por
-WhatsApp» does) + the active panel's body. From `md` up the strip is a segmented control;
-on a phone it is a grid of 44 px buttons, so it fits at 360 px without sliding sideways
-(N12).
+WhatsApp» does) + the active panel's body. The strip is `ui.tab_strip` (§12.4), which
+fits at 360 px without sliding sideways (N12).
 
 **No chats here (m-25029799, BU-A11).** WhatsApp's chats are attended only in «Por
 responder», beside Instagram's (`whatsapp_tab_chats` keeps the open chat that pane
@@ -46,10 +45,11 @@ from __future__ import annotations
 import reflex as rx
 
 from .business_info_state import BusinessInfoState
-from .business_info_vm import BACK_TO_WHATSAPP_RETURN
 from .business_info_vm import ROUTE as BUSINESS_ROUTE
+from .business_info_vm import TITLE as BUSINESS_TITLE
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -62,13 +62,16 @@ from .ui import (
     page_body,
     page_header,
     platform_badge,
+    refresh_button,
     retry_callout,
     signal_pill,
     skeleton_card,
     skeleton_rows,
+    tab_strip,
     tag,
 )
 from .ui import tokens as T
+from .ui.primitives import BodyWidth
 from .ui.route_history import route_history
 from .whatsapp_location_ui import back_to_chat_link, map_point_block
 from .whatsapp_menu_state import WhatsAppMenuState
@@ -76,11 +79,11 @@ from .whatsapp_metrics_block import metrics_block
 from .whatsapp_payments_vm import HELP as PAYMENTS_HELP
 from .whatsapp_payments_vm import TITLE as PAYMENTS_TITLE
 from .whatsapp_state import _NO_SESSION, WhatsAppState
-from .whatsapp_tab_campaigns import campaigns_tab
-from .whatsapp_tab_contacts import contacts_tab
+from .whatsapp_tab_campaigns import campaigns_tab, send_promotion_button
+from .whatsapp_tab_contacts import add_contact_button, contacts_tab
 from .whatsapp_tab_menu import back_to_guided, menu_step_frame, menu_tab
 from .whatsapp_tab_payments import payments_tab
-from .whatsapp_tab_templates import templates_tab
+from .whatsapp_tab_templates import create_message_button, templates_tab
 from .whatsapp_vm import (
     ACCOUNT_PARAM,
     ACTIVITY_ANCHOR,
@@ -106,7 +109,6 @@ from .whatsapp_vm import (
     PROFILE_SUBTITLE,
     PROMOTION_SUBS,
     PROMOTIONS_SUBTITLE,
-    PROMOTIONS_TITLE,
     QR_CHANNELS,
     QR_SUBTITLE,
     QR_TITLE,
@@ -126,10 +128,8 @@ from .whatsapp_vm import (
 )
 
 _TONES = ("ok", "warn", "error", "info", "neutral")
-# N12: every target of the strips and the no-number state is at least 44 px tall.
+# N12: every target of the no-number state is at least 44 px tall.
 _TAP = {"min_height": T.TAP}
-_DESKTOP_ONLY = rx.breakpoints(initial="none", md="flex")
-_PHONE_ONLY = rx.breakpoints(initial="grid", md="none")
 _PHOTO_UPLOAD_ID = "whatsapp_profile_photo"
 _PHOTO_ACCEPT = {"image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"]}
 
@@ -166,14 +166,11 @@ def number_selector() -> rx.Component:
     return rx.cond(
         WhatsAppState.has_many_numbers,
         rx.select.root(
-            # m-25029799 (UX review): on a phone the column's width, leaving room for
-            # the theme button on the same row; 280 px from `sm` up. 44 px tall (N12).
-            # m-25142793: at ≤ 640 px the header's pinned bar already keeps the toggle's
-            # corner, and `.q-page-head-actions > .rt-SelectTrigger` (qualify.css) gives
-            # the trigger its whole row; the calc below holds from 641 to 767 px.
+            # The whole row below `sm`, 280 px from there up; 44 px tall (N12). The
+            # header bar keeps the theme button's corner at every width (m-25418612).
             rx.select.trigger(
                 placeholder="Elige un número",
-                width=rx.breakpoints(initial="calc(100% - 4.5rem)", sm="280px"),
+                width=rx.breakpoints(initial="100%", sm="280px"),
                 min_height="44px",
             ),
             rx.select.content(rx.foreach(WhatsAppState.numbers, _number_item)),
@@ -184,72 +181,17 @@ def number_selector() -> rx.Component:
     )
 
 
-def _phone_choice(
-    key: str, label: str, value: rx.Var[str], on_pick: rx.event.EventHandler
-) -> rx.Component:
-    """One tab as a button, for the phone grid. `aria-pressed` says which one is on."""
-    active = value == key
-    return rx.button(
-        label,
-        on_click=on_pick(key),
-        variant=rx.cond(active, "soft", "ghost"),
-        size="2",
-        width="100%",
-        height="auto",
-        white_space="normal",
-        padding_y="0.5rem",
-        custom_attrs={"aria-pressed": rx.cond(active, "true", "false")},
-        **_TAP,
-        **T.tone_scheme("neutral"),
-    )
-
-
-def _choice_strip(
-    options: tuple[tuple[str, str], ...],
-    value: rx.Var[str],
-    on_pick: rx.event.EventHandler,
-    *,
-    label: str,
-    phone_columns: str,
-    size: str,
-) -> rx.Component:
-    """N12: the same choices as a `segmented_control` from `md` up and, on a phone, as a
-    grid of buttons that all fit at 360 px without sliding sideways."""
-    return rx.fragment(
-        rx.flex(
-            rx.segmented_control.root(
-                *[rx.segmented_control.item(text, value=key) for key, text in options],
-                value=value,
-                on_change=on_pick,
-                size=size,
-            ),
-            display=_DESKTOP_ONLY,
-            width="100%",
-        ),
-        rx.grid(
-            *[_phone_choice(key, text, value, on_pick) for key, text in options],
-            columns=phone_columns,
-            spacing="2",
-            display=_PHONE_ONLY,
-            width="100%",
-            role="group",
-            aria_label=label,
-        ),
-    )
-
-
 def sub_strip() -> rx.Component:
     """Promociones por WhatsApp › Enviadas · Mensajes aprobados · Clientes que aceptaron
     — the one strip left: «Tu número»'s sub-tabs are pages of their own (m-25027373)."""
     return rx.cond(
         WhatsAppState.active_section == SECTION_PROMOTIONS,
-        _choice_strip(
+        tab_strip(
             PROMOTION_SUBS,
-            WhatsAppState.active_sub,
-            WhatsAppState.select_sub,
-            label=PROMOTIONS_TITLE,
-            phone_columns="3",
-            size="2",
+            value=WhatsAppState.active_sub,
+            on_change=WhatsAppState.select_sub,
+            label="Promociones que estás viendo",
+            select_id="promotions-tab",
         ),
         rx.fragment(),
     )
@@ -395,6 +337,7 @@ def _no_numbers_state() -> rx.Component:
             width="100%",
             max_width="440px",
         ),
+        card=True,
     )
 
 
@@ -445,7 +388,9 @@ def _on_promotions_page() -> rx.Var[bool]:
     return WhatsAppState.active_section == SECTION_PROMOTIONS
 
 
-def _whatsapp_body(*strips: rx.Component, mine: rx.Var[bool]) -> rx.Component:
+def _whatsapp_body(
+    *strips: rx.Component, mine: rx.Var[bool], width: BodyWidth = "full"
+) -> rx.Component:
     """Loading, error and no-number states, then the page's `strips` and the panel.
 
     m-25017862: both pages read the one shared `active_tab`, which the arriving page's
@@ -495,6 +440,23 @@ def _whatsapp_body(*strips: rx.Component, mine: rx.Var[bool]) -> rx.Component:
                 ),
             ),
         ),
+        width=width,
+    )
+
+
+def _promotions_action() -> rx.Component:
+    """The open tab's main action in the header, only while `_whatsapp_body` draws its
+    panel: read without error and with a number."""
+    return rx.cond(
+        (WhatsAppState.load_error == "") & WhatsAppState.has_numbers,
+        rx.match(
+            WhatsAppState.active_tab,
+            (TAB_CAMPAIGNS, send_promotion_button()),
+            (TAB_TEMPLATES, create_message_button()),
+            (TAB_CONTACTS, add_contact_button()),
+            rx.fragment(),
+        ),
+        rx.fragment(),
     )
 
 
@@ -528,36 +490,24 @@ def _on_panel(panel: str) -> rx.Var[bool]:
     return WhatsAppState.active_tab == panel
 
 
-def _back_link(label: str, href: str) -> rx.Component:
-    """«‹ <the place this page hangs from>» (N7)."""
-    return rx.link(
-        rx.hstack(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            rx.text(label, size="2"),
-            spacing="1",
-            align="center",
-        ),
-        href=href,
-        underline="none",
-        color=T.TEXT_MUTED,
-        display="inline-flex",
-        align_items="center",
-        min_height="44px",  # N12, as `back_to_guided` (`whatsapp_tab_menu.TARGET_MIN`)
-    )
-
-
 def back_to_chat_settings() -> rx.Component:
     """«‹ Ajustes de chats» (N7): the way back to the hub this page hangs from."""
-    return _back_link(CHAT_SETTINGS_TITLE, CHAT_SETTINGS_ROUTE)
+    return back_link(CHAT_SETTINGS_TITLE, href=CHAT_SETTINGS_ROUTE)
 
 
 def back_to_connections() -> rx.Component:
     """«‹ Tus redes» (N7): Actividad hangs from the number's card there (m-25027373)."""
-    return _back_link(CONNECTIONS_TITLE, CONNECTIONS_ROUTE)
+    return back_link(CONNECTIONS_TITLE, href=CONNECTIONS_ROUTE)
 
 
 def _panel_page(
-    panel: str, title: str, subtitle: str, back: rx.Component, *, selector: bool = True
+    panel: str,
+    title: str,
+    subtitle: str,
+    back: rx.Component,
+    *,
+    selector: bool = True,
+    width: BodyWidth = "full",
 ) -> rx.Component:
     """m-25027373: one of the number's old panels on its own page — the same panel,
     state, number selector (with two or more numbers; not where `selector` is False)
@@ -566,7 +516,7 @@ def _panel_page(
     return app_shell(
         _history(),
         page_header(title, subtitle, *([number_selector()] if selector else []), kicker=back),
-        _whatsapp_body(mine=_on_panel(panel)),
+        _whatsapp_body(mine=_on_panel(panel), width=width),
     )
 
 
@@ -576,10 +526,10 @@ def whatsapp_profile_index() -> rx.Component:
     # m-25017300: opened from «Datos de tu negocio», the way back leads there
     back = rx.cond(
         BusinessInfoState.from_business,
-        _back_link(BACK_TO_WHATSAPP_RETURN, BUSINESS_ROUTE),
+        back_link(BUSINESS_TITLE, href=BUSINESS_ROUTE),
         back_to_chat_settings(),
     )
-    return _panel_page(TAB_PROFILE, PROFILE_PAGE_TITLE, PROFILE_SUBTITLE, back)
+    return _panel_page(TAB_PROFILE, PROFILE_PAGE_TITLE, PROFILE_SUBTITLE, back, width="read")
 
 
 def whatsapp_qr_index() -> rx.Component:
@@ -642,7 +592,12 @@ def whatsapp_promotions_index() -> rx.Component:
     return app_shell(
         _history(),
         # The menu's own word (N1); `test_nav_one_name` reads it here, as a literal.
-        page_header("Promociones por WhatsApp", PROMOTIONS_SUBTITLE, number_selector()),
+        page_header(
+            "Promociones por WhatsApp",
+            PROMOTIONS_SUBTITLE,
+            _promotions_action(),
+            number_selector(),
+        ),
         _whatsapp_body(sub_strip(), mine=_on_promotions_page()),
     )
 
@@ -1291,6 +1246,7 @@ def _qr_list() -> rx.Component:
                         "Aún no tienes códigos QR",
                         "Crea uno por cada lugar donde te encuentran tus clientes: el mostrador, "
                         "el empaque, la bio de Instagram.",
+                        card=True,
                     ),
                 ),
             ),
@@ -1310,15 +1266,7 @@ def qr_tab() -> rx.Component:
         rx.hstack(
             rx.heading("Tus códigos", size="3", as_="h2"),
             rx.spacer(),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Actualizar",
-                on_click=WhatsAppState.reload_qr,
-                variant="ghost",
-                size="2",
-                **_TAP,
-                **T.tone_scheme("neutral"),
-            ),
+            refresh_button(WhatsAppState.reload_qr),
             width="100%",
             align="center",
         ),

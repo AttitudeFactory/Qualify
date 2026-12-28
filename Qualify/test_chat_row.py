@@ -7,9 +7,12 @@ the fallback name, the accessible name — and both pages draw the same `chat_ro
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
+import pytest
 import reflex as rx
 from qualify_api.whatsapp.chats import WindowView
 from qualify_api.whatsapp.payment_status import STATUS_LABELS
@@ -24,6 +27,7 @@ from .chat_row_vm import (
     PAYMENT_PROOF_PILL,
     PAYMENT_REVIEW_PILL,
     REPLY_SOON_TEMPLATE,
+    UNSENT_LABEL,
     WANTS_TO_BUY_PILL,
     ChatRowVM,
     accessible_name,
@@ -336,6 +340,33 @@ def test_the_rendered_row_anatomy() -> None:
     assert 'color:"white"' not in rendered
 
 
+def test_a_tapped_row_is_marked_but_is_not_the_current_one_yet() -> None:
+    """`aria-current` stays with the chat on screen; the one on its way is only busy. The
+    mark is a still tint: nothing to stop under `prefers-reduced-motion`."""
+
+    def row(is_open: rx.Var[bool], is_opening: rx.Var[bool]) -> str:
+        return str(
+            chat_row(
+                rx.Var.create(_row()),  # type: ignore[arg-type]
+                is_open=is_open,
+                is_opening=is_opening,
+                on_open=rx.console_log("open"),
+            )
+        )
+
+    is_open = rx.Var(_js_expr="onScreen", _var_type=bool)
+    is_opening = rx.Var(_js_expr="onItsWay", _var_type=bool)
+    rendered = row(is_open, is_opening)
+    assert '"aria-current":(isTrue(onScreen) ? "true" : "false")' in rendered
+    assert '"aria-busy":(isTrue(onItsWay) ? "true" : "false")' in rendered
+    assert '(pyOr(onScreen, () => (onItsWay)) ? " q-wa-row--active" : "")' in rendered
+    assert '(isTrue(onItsWay) ? " q-wa-row--opening" : "")' in rendered
+    css = _CSS.read_text()
+    rule = css[css.index(".q-wa-row--opening {") :]
+    rule = rule[: rule.index("}")]
+    assert "animation" not in rule and "transition" not in rule
+
+
 def test_enter_and_space_click_the_row_itself() -> None:
     js = ROW_KEY_HANDLER._js_expr
     assert "e.key === 'Enter'" in js and "e.key === ' '" in js
@@ -377,3 +408,44 @@ def test_a_picture_without_letters_keeps_the_avatar_fallback() -> None:
     rule = css[css.index(".q-chat-avatar .q-chat-avatar__over .rt-AvatarRoot") :]
     assert "background: transparent" in rule[: rule.index("}")]
     assert ".q-chat-avatar__over {" in css and "position: absolute" in css
+
+
+def test_an_unsent_reply_takes_the_preview_line_and_ends_the_accessible_name() -> None:
+    unsent = rx.Var(_js_expr="kept", _var_type=str)
+    rendered = str(
+        chat_row(
+            rx.Var.create(_row(preview_icon="image")),  # type: ignore[arg-type]
+            is_open=rx.Var.create(False),
+            on_open=rx.console_log("open"),
+            unsent=unsent,
+        )
+    )
+    assert f'"{UNSENT_LABEL}"' in rendered and "var(--amber-ink)" in rendered
+    assert f", {UNSENT_LABEL} " in rendered  # the accessible name, in words
+    plain = _rendered(_row(preview_icon="image"))
+    assert UNSENT_LABEL not in plain
+    assert "Sin enviar" not in str(_row().aria_label)
+
+
+@pytest.mark.parametrize("make", [ig_row, inbox_row], ids=["instagram", "whatsapp"])
+def test_each_channels_row_carries_its_reply_window(make: Callable[..., Any]) -> None:
+    """m-25419953: from the window itself, not from the pill."""
+    for is_open in (True, False):
+        row = inbox_chat_row(make(window_open=is_open), now=IG_NOW, zone=IG_ZONE)
+        assert row is not None and row.window_open is is_open
+
+
+def test_an_unsent_reply_hides_with_the_window_closed_and_stays_muted() -> None:
+    row = rx.Var(_js_expr="item", _var_type=ChatRowVM).guess_type()
+    rendered = str(
+        chat_row(
+            row,
+            is_open=rx.Var.create(False),
+            on_open=rx.console_log("open"),
+            unsent=rx.Var(_js_expr="kept", _var_type=str),
+        )
+    )
+    shown = 'pyAnd(!((kept?.valueOf?.() === ""?.valueOf?.())), () => (item?.["window_open"]))'
+    assert rendered.count(shown) == 2  # the preview line and the accessible name
+    unsent_line = rendered[: rendered.index(f'"{UNSENT_LABEL}"')].rsplit("RadixThemesText,", 2)
+    assert '["color"] : "var(--gray-11)"' in unsent_line[-2]  # also when the customer waits

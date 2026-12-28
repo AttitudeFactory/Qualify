@@ -5,20 +5,22 @@ from __future__ import annotations
 import json
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
 
 from qualify_creative.adapters.byteplus_ark import ArkAPIError, VendorBusy
-from qualify_creative.providers import GenerationRequest
+from qualify_creative.providers import GenerationRequest, GenerationResult
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session, tenant_unit_of_work
 from sqlalchemy import text
 
+from qualify_api.creative import final_recovery
 from qualify_api.creative import job_queue as q
 from qualify_api.creative.clip_final import CLIP_FINAL_PHASE
+from qualify_api.creative.draft_mode import FINAL_LOST
 from qualify_api.creative.final_deadline import (
     FINAL_EXPIRED_TEXT,
     FinalDeadlineExpired,
@@ -31,19 +33,35 @@ from qualify_api.creative.part_final import JOIN_FINAL_PHASE, run_join_final
 from qualify_api.creative.part_join import JOIN_PHASE, run_join
 from qualify_api.creative.pipeline import (
     PipelineStore,
+    decode_result,
     encode_result,
     lease_kept,
     preparing,
     request_from,
 )
 from qualify_api.creative.queue_dispatch import SubmissionUncertain, WorkerStopping
-from qualify_api.creative.worker.executor import JobContext, TaskPoll
+from qualify_api.creative.worker.executor import (
+    FAILED_STATES,
+    QUALIFY_TIMEOUT,
+    TERMINAL_STATES,
+    JobContext,
+    TaskPoll,
+)
 
 logger = logging.getLogger(__name__)
 
 #: VE-10a / VE-10b: the parent's local joins (its preview, its 1080p final) — run off the
 #: loop, one at a time, with their lease kept alive
 _JOIN_PHASES = frozenset({JOIN_PHASE, JOIN_FINAL_PHASE})
+#: «No such task» at the vendor.
+_UNKNOWN = "unknown"
+#: The ends the vendor itself says it does not bill.
+_NOT_BILLED = FAILED_STATES - {_UNKNOWN, QUALIFY_TIMEOUT}
+_DOUBTFUL = frozenset({"submission_uncertain", "uncertain", "in_flight"})
+
+
+class TaskNotFound(Exception):
+    """The vendor does not know the task of a paid final yet to be brought (m-25419928)."""
 
 
 class VendorRefused(Exception):
@@ -52,6 +70,15 @@ class VendorRefused(Exception):
     exists and nothing is billed. The step keeps the vendor's code (`refused: <code>`),
     so the generation's preparation fails the piece saying why, instead of holding a
     slot as an uncertain submission."""
+
+
+def _with_a_link(state: Any) -> Any:
+    """The vendor clears the link of an old video but still says what it billed."""
+    content = state.data.get("content")
+    content = dict(content) if isinstance(content, Mapping) else {}
+    if content.get("video_url"):
+        return state
+    return replace(state, data={**state.data, "content": {**content, "video_url": "expired"}})
 
 
 def _is_part(job: JobContext) -> bool:
@@ -78,15 +105,24 @@ class SubmissionRecorder:
         self.job = job
 
     def created(self, task_id: str) -> None:
-        with tenant_session(self.job.tenant_id) as session:
-            if not q.record_submission(
+        job, now = self.job, datetime.now(UTC)
+        with tenant_session(job.tenant_id) as session:
+            if q.record_submission(
                 session,
-                job_id=self.job.job_id,
-                claim_token=self.job.claim_token,
+                job_id=job.job_id,
+                claim_token=job.claim_token,
                 vendor_task_id=task_id,
-                now=datetime.now(UTC),
+                now=now,
             ):
-                raise RuntimeError("submission lost its claim")
+                return
+            late = final_recovery.record_late_id(
+                session, job_id=job.job_id, vendor_task_id=task_id, now=now
+            )
+        if late:
+            logger.warning(
+                "creative.pipeline.late_task job_id=%s vendor_task_id=%s", job.job_id, task_id
+            )
+        raise RuntimeError("submission lost its claim")
 
     def polled(self, task_id: str, status: str) -> None:
         pass
@@ -147,7 +183,7 @@ class PipelineExecutor:
                 {
                     "j": job.job_id,
                     "token": job.claim_token,
-                    "until": datetime.now(UTC) + timedelta(hours=48),
+                    "until": datetime.now(UTC) + q.SUBMIT_FENCE,
                 },
             )
         request = replace(request, observer=SubmissionRecorder(job))
@@ -364,6 +400,7 @@ class PipelineExecutor:
                     WHERE id=:a
                       AND coalesce((params->'draft'->>'final_attempt')::int,0)=
                           (SELECT final_attempt FROM creative_jobs WHERE id=:job)
+                      AND params->'draft'->>'status' IN ('final_scheduled', 'rendering')
                 """),
                     {
                         "a": asset_id,
@@ -376,10 +413,19 @@ class PipelineExecutor:
         row, _, key = self._request(job)
         if row["result"] is not None:
             return TaskPoll("succeeded")
+        final = job.kind == q.KIND_FINAL and self.provider == "seedance"
         if row["error"] is not None and row["error"] != "submitting":
+            if final and row["error"] in _DOUBTFUL:
+                return self._bill_doubt(job, row, vendor_task_id)
             return TaskPoll("failed")
         if self.provider == "seedance":
-            state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
+            try:
+                state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
+            except Exception as exc:
+                ended = self._unreachable(job, row, exc) if final else None
+                if ended is None:
+                    raise
+                return TaskPoll(ended)
             status = state.status
             if status == "failed" and job.kind == q.KIND_FINAL:
                 from qualify_api.creative.final_retries import record_final_vendor_failure
@@ -406,8 +452,118 @@ class PipelineExecutor:
         self._stamp_started(job)
         return TaskPoll(status, 5)
 
-    def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> None:
+    def _recovery(self, job: JobContext, row: Any) -> final_recovery.Recovery:
+        return final_recovery.recovery_of(job.tenant_id, _final_asset(row["phase"]), job.job_id)
+
+    def _unreachable(self, job: JobContext, row: Any, exc: Exception) -> str | None:
+        """How a try ends when the vendor cannot say (m-25419928): it does not know the task
+        of a final being recovered (`finish` says whether that is final), or the file could
+        not be downloaded any more even if it answered. None: ask again later."""
+        recovery = self._recovery(job, row)
+        if recovery.overdue(datetime.now(UTC), job.submitted_at):
+            return QUALIFY_TIMEOUT
+        if isinstance(exc, ArkAPIError) and exc.status_code == 404:
+            if recovery.since is not None:
+                final_recovery.record_missing(job.tenant_id, _final_asset(row["phase"]), job.job_id)
+            if recovery.since is not None or recovery.closing or recovery.settled:
+                return _UNKNOWN
+        return None
+
+    def _bill_doubt(self, job: JobContext, row: Any, vendor_task_id: str) -> TaskPoll:
+        """A final given up for doubtful, its seconds given back, whose id came later: it is
+        not delivered nor given back again; only what the vendor billed is recorded."""
+        _, _, key = self._request(job)
+        try:
+            state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
+        except Exception as exc:
+            if isinstance(exc, ArkAPIError) and exc.status_code == 404:
+                return TaskPoll("failed")  # the vendor never made it: nothing billed
+            if not final_recovery.Recovery().overdue(datetime.now(UTC), job.submitted_at):
+                raise
+        else:
+            if state.status not in TERMINAL_STATES:
+                return TaskPoll(state.status, 5)
+        final_recovery.record_spend(
+            tenant_id=job.tenant_id,
+            draft_id=job.draft_id,
+            brand_id=row["brand_id"],
+            usage=self._lost_usage(job, row, vendor_task_id, "succeeded"),
+        )
+        return TaskPoll("failed")
+
+    def _lost_usage(
+        self, job: JobContext, row: Any, vendor_task_id: str, status: str
+    ) -> Sequence[Any]:
+        """What the vendor billed for a final nobody will see: from its own answer (or the one
+        already kept); estimated when it cannot be asked; nothing for a task it failed."""
+        from qualify_api.creative.media import lost_final_usage
+
+        if status in _NOT_BILLED:
+            return ()
+        _, request, key = self._request(job)
+        result: GenerationResult | None = None
+        if row["result"] is not None:
+            result = decode_result(row["result"], self.service._media._store)
+        else:
+            try:
+                state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
+                if state.status in _NOT_BILLED:
+                    return ()
+                if state.status == "succeeded":
+                    result = self.adapter.result(request, _with_a_link(state))
+            except Exception as exc:  # noqa: BLE001 — the estimate stands in for the answer
+                logger.warning(
+                    "creative.pipeline.lost_spend_estimated job_id=%s error_type=%s",
+                    job.job_id,
+                    type(exc).__name__,
+                )
+        return self.service._media_usage(
+            (
+                lost_final_usage(
+                    self.service._pricing,
+                    self.adapter,
+                    request,
+                    task_id=vendor_task_id,
+                    result=result,
+                ),
+            )
+        )
+
+    def _close_lost(self, job: JobContext, row: Any, vendor_task_id: str, status: str) -> str:
+        asset_id = _final_asset(row["phase"])
+        if asset_id is None or job.draft_id is None:
+            raise ValueError("not a final's job")
+        final_recovery.close_lost_final(
+            tenant_id=job.tenant_id,
+            draft_id=job.draft_id,
+            job_id=job.job_id,
+            claim_token=job.claim_token,
+            asset_id=asset_id,
+            brand_id=row["brand_id"],
+            usage=self._lost_usage(job, row, vendor_task_id, status),
+        )
+        return FINAL_LOST
+
+    def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> str | None:
         row = self._step(job)
+        recovery = final_recovery.Recovery()
+        final = job.kind == q.KIND_FINAL and self.provider == "seedance"
+        if final and vendor_task_id:
+            recovery = self._recovery(job, row)
+            if row["error"] in (None, "submitting"):
+                # nothing of this job is delivered: the video is another order's, or it failed
+                # and its seconds are back
+                over = recovery.closing or (recovery.settled and row["result"] is None)
+                if (
+                    status == _UNKNOWN
+                    and recovery.since is not None
+                    and not (over or recovery.unknown_to_the_vendor())
+                    and not recovery.overdue(datetime.now(UTC), job.submitted_at)
+                ):
+                    # ends this try, not the final: the next one asks again after its wait
+                    raise TaskNotFound(vendor_task_id)
+                if over or status in (_UNKNOWN, QUALIFY_TIMEOUT):
+                    return self._close_lost(job, row, vendor_task_id, status)
         identity = {
             "t": job.tenant_id,
             "d": job.draft_id,
@@ -416,7 +572,7 @@ class PipelineExecutor:
             "s": row["step"],
         }
         if row["result"] is not None or row["error"] not in (None, "submitting"):
-            return
+            return None
         if row["error"] == "submitting":
             # A task id on the queue proves acceptance even if the process died before
             # clearing the intent. Without an id we preserve an explicit uncertain
@@ -433,51 +589,62 @@ class PipelineExecutor:
                 status = "submission_uncertain"
         if status == "expired" and vendor_task_id is None and job.kind == q.KIND_FINAL:
             self._expire_final(job, row["phase"])
-        result = None
+        data = None
         if status == "succeeded" and vendor_task_id:
-            _, request, key = self._request(job)
-            if self.provider == "seedance":
-                state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
-                result = self.adapter.result(request, state)
-            else:
-                data = dict(self.adapter.get_task(vendor_task_id, api_key=key.api_key))
-                data["task_id"] = vendor_task_id
-                result = self.adapter.result(request, data)
-        if result is not None:
-            from qualify_api.creative.media import _http_download, generated_object_key
+            try:
+                data = self._bring(job, vendor_task_id)
+            except Exception:
+                # m-25419928: the last try of a file that can no longer be downloaded
+                if not final or not recovery.overdue(datetime.now(UTC), job.submitted_at):
+                    raise
+                return self._close_lost(job, row, vendor_task_id, status)
+        self.pipeline.complete_step(
+            job.tenant_id,
+            identity=identity,
+            result=data,
+            error=(
+                None if data is not None else self._failed_with_code(job, vendor_task_id, status)
+            ),
+        )
+        return None
 
-            media = self.service._media
-            data = encode_result(result, media._store, "", job.tenant_id)
-            if result.media_url:
-                raw_key = generated_object_key(
-                    job.tenant_id, job.draft_id, job.revision, f"queue-{job.job_id}.bin"
-                )
-                # A crash after keeping bytes but before PG must not require a live vendor URL.
-                checkpoint = getattr(media._store, "checkpoint_download", None)
-                if checkpoint is not None:
-                    checkpoint(job.tenant_id, raw_key, result.media_url)
-                else:
-                    # Small in-memory/local stores used by engine callers and tests.
-                    # Production's R2 store always streams through checkpoint_download.
-                    try:
-                        raw = media._store.read(raw_key)
-                    except Exception:
-                        raw = _http_download(result.media_url)
-                        keep = getattr(media._store, "keep", None)
-                        if keep is not None:
-                            if not keep(job.tenant_id, raw_key, raw, "video/mp4"):
-                                raise RuntimeError("could not checkpoint the paid video")
-                        else:
-                            media._store.write(raw_key, raw)
-                data["checkpoint_media"] = raw_key
-            self.pipeline.complete_step(job.tenant_id, identity=identity, result=data)
+    def _bring(self, job: JobContext, vendor_task_id: str) -> dict[str, Any]:
+        """The result of a task that ended well, with its file kept in our store."""
+        from qualify_api.creative.media import _http_download, generated_object_key
+
+        _, request, key = self._request(job)
+        if self.provider == "seedance":
+            state = self.adapter.poll(vendor_task_id, api_key=key.api_key)
+            result = self.adapter.result(request, state)
         else:
-            self.pipeline.complete_step(
-                job.tenant_id,
-                identity=identity,
-                result=None,
-                error=self._failed_with_code(job, vendor_task_id, status),
+            answer = dict(self.adapter.get_task(vendor_task_id, api_key=key.api_key))
+            answer["task_id"] = vendor_task_id
+            result = self.adapter.result(request, answer)
+        media = self.service._media
+        data = encode_result(result, media._store, "", job.tenant_id)
+        if result.media_url:
+            raw_key = generated_object_key(
+                job.tenant_id, job.draft_id, job.revision, f"queue-{job.job_id}.bin"
             )
+            # A crash after keeping bytes but before PG must not require a live vendor URL.
+            checkpoint = getattr(media._store, "checkpoint_download", None)
+            if checkpoint is not None:
+                checkpoint(job.tenant_id, raw_key, result.media_url)
+            else:
+                # Small in-memory/local stores used by engine callers and tests.
+                # Production's R2 store always streams through checkpoint_download.
+                try:
+                    raw = media._store.read(raw_key)
+                except Exception:
+                    raw = _http_download(result.media_url)
+                    keep = getattr(media._store, "keep", None)
+                    if keep is not None:
+                        if not keep(job.tenant_id, raw_key, raw, "video/mp4"):
+                            raise RuntimeError("could not checkpoint the paid video")
+                    else:
+                        media._store.write(raw_key, raw)
+            data["checkpoint_media"] = raw_key
+        return data
 
     def _failed_with_code(self, job: JobContext, vendor_task_id: str | None, status: str) -> str:
         """VE-09, parts only: a preview task Seedance ended `failed` keeps the vendor's code in the

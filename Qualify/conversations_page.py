@@ -59,6 +59,7 @@ from .chat_row_vm import CHANNEL_INSTAGRAM
 from .chat_thread import (
     back_button,
     bubble_meta,
+    chat_opening,
     close_button,
     day_separator,
     message_row,
@@ -117,6 +118,7 @@ from .conversations_vm import (
     TemplateVM,
 )
 from .inbox_list_page import inbox_list_pane
+from .inbox_tap import opening_id
 from .reconnect_panel import reconnect_button, reconnect_result_panel
 from .reply_box import (
     plus_menu,
@@ -160,6 +162,7 @@ from .ui import (
     more_menu,
     platform_badge,
     removable_pill,
+    retry_callout,
     skeleton_rows,
     suggestion_card,
     tone_badge,
@@ -200,17 +203,6 @@ def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
 
 def _heartbeat() -> rx.Component:
     return rx.moment(interval=_REFRESH_MS, on_change=lambda _tick: S.refresh, display="none")
-
-
-def _retry_button(label: str, on_click: rx.event.EventHandler) -> rx.Component:
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        label,
-        on_click=on_click,
-        variant="soft",
-        size="2",
-        **T.tone_scheme("neutral"),
-    )
 
 
 # ======================================================================================
@@ -868,12 +860,7 @@ def _template_item(t: TemplateVM) -> rx.Component:
 def _templates_menu_list() -> rx.Component:
     return rx.cond(
         S.templates_error != "",
-        rx.vstack(
-            callout(S.templates_error, "error"),
-            _retry_button("Reintentar", S.load_templates),
-            spacing="2",
-            width="100%",
-        ),
+        retry_callout(S.templates_error, S.load_templates),
         rx.cond(
             S.templates_ready,
             rx.cond(
@@ -1324,12 +1311,7 @@ def templates_manager() -> rx.Component:
             ),
             rx.cond(
                 S.templates_error != "",
-                rx.vstack(
-                    callout(S.templates_error, "error"),
-                    _retry_button("Reintentar", S.load_templates),
-                    spacing="2",
-                    width="100%",
-                ),
+                retry_callout(S.templates_error, S.load_templates),
                 rx.fragment(),
             ),
             _template_form(),
@@ -1599,11 +1581,12 @@ def _live_composer() -> rx.Component:
         ),
         field=reply_field(
             S.draft_text,
-            S.set_draft_text,
+            lambda value: S.set_draft_text(value, S.draft_chat),
+            key=S.draft_chat,
             disabled=~S.can_compose | S.recording,
             field_id=_REPLY_FIELD_ID,
         ),
-        send=send_button(S.send_reply, loading=S.sending, disabled=~S.can_send),
+        send=send_button(S.send_reply(S.draft_chat), loading=S.sending, disabled=~S.can_send),
         error=rx.cond(
             S.compose_hint != "",
             rx.text(
@@ -1640,24 +1623,31 @@ def _conversation() -> rx.Component:
 
 
 def _conversation_pane() -> rx.Component:
-    """The right pane: the open chat of either channel (m-25029798), else the hint."""
+    """The right pane: the chat just tapped, loading (`inbox_tap`); the open chat of
+    either channel (m-25029798); else the hint. On a phone the pane shows only once the
+    server has opened the chat (`chat_is_open`): until then the list stays, its row
+    marked, so a tap that opens nothing never costs the owner their place."""
     return rx.cond(
-        WA.has_open_thread,
-        whatsapp_chat_pane(),
-        rx.box(
-            rx.cond(
-                S.has_open_thread,
-                _conversation(),
-                rx.vstack(
-                    # m-25408095: a hidden chat keeps its banner to itself.
-                    rx.cond(S.open_thread_id == "", _banner(S.banner, S.banner_tone)),
-                    rx.cond(WA.open_thread_id == "", whatsapp_chat_banner()),
-                    no_chat_open(EMPTY_PANE_TEXT),
-                    width="100%",
+        opening_id() != "",
+        rx.box(chat_opening(), class_name="q-wa-chats__conv", width="100%"),
+        rx.cond(
+            WA.has_open_thread,
+            whatsapp_chat_pane(),
+            rx.box(
+                rx.cond(
+                    S.has_open_thread,
+                    _conversation(),
+                    rx.vstack(
+                        # m-25408095: a hidden chat keeps its banner to itself.
+                        rx.cond(S.open_thread_id == "", _banner(S.banner, S.banner_tone)),
+                        rx.cond(WA.open_thread_id == "", whatsapp_chat_banner()),
+                        no_chat_open(EMPTY_PANE_TEXT),
+                        width="100%",
+                    ),
                 ),
+                class_name="q-wa-chats__conv",
+                width="100%",
             ),
-            class_name="q-wa-chats__conv",
-            width="100%",
         ),
     )
 
@@ -1839,12 +1829,7 @@ def _accounts_error() -> rx.Component:
     Instagram row cannot open until this is retried."""
     return rx.cond(
         S.load_error != "",
-        rx.vstack(
-            callout(S.load_error, "error"),
-            _retry_button("Reintentar", S.load_accounts),
-            width="100%",
-            spacing="3",
-        ),
+        retry_callout(S.load_error, S.load_accounts),
         rx.fragment(),
     )
 

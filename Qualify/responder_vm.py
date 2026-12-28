@@ -66,9 +66,6 @@ ALL_CLEAR_BODY: Final = (
 ALL_CLEAR_ACTION: Final = "Crear publicación"
 ALL_CLEAR_HREF: Final = "/create"
 
-#: The visible label over the phone's tab select.
-TAB_SELECT_LABEL: Final = "Estás viendo"
-
 COUNTS_FAILED: Final = (
     "No pudimos contar quién espera tu respuesta. Revisa tu conexión y toca «Reintentar»."
 )
@@ -78,6 +75,10 @@ def resolve_tab(requested: str | None) -> str:
     """The tab a `?tab=` value asks for; anything unknown is Mensajes."""
     value = (requested or "").strip().lower()
     return value if value in TAB_KEYS else DEFAULT_TAB
+
+
+#: `tab_href(<key>)` is this + the key, for the address the browser builds by itself.
+TAB_HREF_PREFIX: Final = f"{ROUTE}?tab="
 
 
 def tab_href(tab: str, **params: str) -> str:

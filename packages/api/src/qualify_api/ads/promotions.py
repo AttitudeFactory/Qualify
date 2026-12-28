@@ -367,7 +367,7 @@ class PromotionService:
             from qualify_api.ads.enhancements import EnhancementsUnavailable
 
             raise EnhancementsUnavailable(
-                "Esta aprobación es anterior a los permisos de cambios. Prepara otra promoción."
+                "Esta aprobación es anterior a los permisos de cambios. Prepara otro anuncio."
             )
         for resource in STEPS:
             promotion = self.repository.get(tenant_id, promotion_id)

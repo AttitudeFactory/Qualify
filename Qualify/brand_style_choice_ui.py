@@ -27,10 +27,13 @@ def _go(variant: str) -> rx.Component:
     )
 
 
-def style_choice_card(icon: rx.Component, *, logo_known: rx.Var[bool]) -> rx.Component:
+def style_choice_card(
+    icon: rx.Component, *, logo_known: rx.Var[bool], may_fill: rx.Var[bool]
+) -> rx.Component:
     """Nothing with the switch off or once the brand has a style (its own card says it).
     `logo_known`: the page offers the logo itself, or just received it; asking for it here too
-    would say it twice, or say something that is no longer true."""
+    would say it twice, or say something that is no longer true. `may_fill`: nothing else on
+    the page is filled (no section open), so its main button may be."""
     return rx.fragment(
         rx.box(display="none", on_mount=S.load_card),
         rx.cond(
@@ -50,7 +53,7 @@ def style_choice_card(icon: rx.Component, *, logo_known: rx.Var[bool]) -> rx.Com
                         align="center",
                         width="100%",
                     ),
-                    rx.cond(S.card_soft, _go("soft"), _go("solid")),
+                    rx.cond(may_fill & ~S.card_soft, _go("solid"), _go("soft")),
                     spacing="4",
                     width="100%",
                     align_items="start",

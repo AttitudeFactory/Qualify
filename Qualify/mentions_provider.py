@@ -50,6 +50,7 @@ from qualify_api.mentions.repository import (
 from .connections_provider import connections_for
 from .mentions_paging import pages_label
 from .planner_vm import CALENDAR_DEFAULT_TZ
+from .publish_wizard_vm import account_handle
 
 NOT_AVAILABLE = "No disponible"
 UNKNOWN_ACCOUNT = "Cuenta desconocida"
@@ -168,9 +169,7 @@ def account_labels(tenant_id: UUID) -> dict[UUID, str]:
     naming its account after a disconnect. Blocking DB call."""
     return {
         # `ConnectionVM.id` is text; mention records carry a UUID.
-        UUID(connection.id): (
-            f"@{connection.external_username}" if connection.external_username else UNKNOWN_ACCOUNT
-        )
+        UUID(connection.id): account_handle(connection.external_username or "") or UNKNOWN_ACCOUNT
         for connection in connections_for(tenant_id)
         if connection.platform == "instagram"
     }
@@ -182,8 +181,9 @@ def _author(record: MentionRecord, *, is_comment: bool, unread: bool) -> tuple[s
     # A comment row's author can only be the commenter: it is written solely from the
     # `comments` webhook's `from` (comments on the account's own posts); no read ever puts
     # the publication's owner there.
-    if record.author_username:
-        return f"@{record.author_username}", ""
+    author = account_handle(record.author_username or "")
+    if author:
+        return author, ""
     if is_comment:
         return NOT_AVAILABLE, AUTHOR_NOTE_COMMENT
     return NOT_AVAILABLE, AUTHOR_NOTE_POST

@@ -153,6 +153,7 @@ def _night_preparation(
 ) -> Callable[[], None]:
     import time
 
+    from qualify_api.creative.final_recovery import recover_finals
     from qualify_api.creative.final_review import nightly_maintenance
 
     next_night_maintenance = 0.0
@@ -176,6 +177,11 @@ def _night_preparation(
                                 )
                             )
                         )
+                # m-25419928: apart, so an error of one never stops the other
+                try:
+                    recover_finals(night_tenants)
+                except Exception:
+                    logger.exception("creative.worker.final_recovery_failed")
                 nightly_maintenance(night_tenants)
             except Exception:
                 logger.exception("creative.worker.nightly_maintenance_failed")

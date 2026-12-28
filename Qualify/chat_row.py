@@ -7,7 +7,8 @@ worded the accessible name; this only draws.
 
 Anatomy: picture or initial with the channel's glyph on its corner · the breathing dot
 while the customer waits · name (bold while waiting), who attends it (with a team) and
-time on one line · preview with its media icon · the one pill. A closed chat (in a
+time on one line · preview with its media icon (or «Sin enviar: …», the reply typed
+and not sent) · the one pill. A closed chat (in a
 list that mixes open and closed) has its name and preview in the muted token, and
 «cerrado» in its accessible name.
 Channel identity = glyph + the platform scale (`T.PLATFORM_SCALE`, painted by
@@ -23,8 +24,9 @@ from __future__ import annotations
 
 import reflex as rx
 from reflex.vars.base import Var
+from reflex.vars.function import FunctionVar
 
-from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, ChatRowVM
+from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, UNSENT_LABEL, ChatRowVM
 from .ui import media_thumb, signal_pill, tag
 from .ui import tokens as T
 
@@ -160,9 +162,56 @@ def _agent_chip(row: ChatRowVM) -> rx.Component:
     )
 
 
-def chat_row(row: ChatRowVM, *, is_open: rx.Var[bool], on_open: rx.event.EventSpec) -> rx.Component:
-    """One chat in a list. `is_open` marks the chat on screen; `on_open` opens it (by
-    click, tap, Enter or Space)."""
+def _preview_line(
+    *content: rx.Component | rx.Var[str] | str, color: rx.Var[str] | str
+) -> rx.Component:
+    return rx.text(
+        *content,
+        size="2",
+        color=color,
+        class_name="q-wa-ellipsis",
+        flex="1",
+        min_width="0",
+    )
+
+
+def _last_message(row: ChatRowVM) -> rx.Component:
+    return rx.fragment(
+        rx.cond(
+            row.preview_icon != "",
+            rx.icon(row.preview_icon, size=T.ICON_SM, color=T.TEXT_MUTED),
+            rx.fragment(),
+        ),
+        _preview_line(
+            row.preview,
+            color=rx.cond(row.waiting & ~row.closed, T.TEXT_STRONG, T.TEXT_MUTED),
+        ),
+    )
+
+
+def _unsent_reply(unsent: rx.Var[str]) -> rx.Component:
+    label = rx.text.span(UNSENT_LABEL, weight="medium", color=T.tone_color("warn", 11))
+    return _preview_line(label, " ", unsent, color=T.TEXT_MUTED)
+
+
+def chat_row(
+    row: ChatRowVM,
+    *,
+    is_open: rx.Var[bool],
+    on_open: rx.event.EventSpec | list[FunctionVar | rx.event.EventSpec],
+    is_opening: rx.Var[bool] | bool = False,
+    unsent: rx.Var[str] | None = None,
+) -> rx.Component:
+    """One chat in a list. `is_open` marks the chat on screen, `is_opening` the one just
+    tapped and not on screen yet (`aria-busy`: only the first is `aria-current`);
+    `on_open` opens it (by click, tap, Enter or Space). A non-empty `unsent` takes the
+    last message's place on the preview line while the reply window is open."""
+    preview = _last_message(row)
+    aria_label = row.aria_label
+    if unsent is not None:
+        shown = (unsent != "") & row.window_open
+        preview = rx.cond(shown, _unsent_reply(unsent), preview)
+        aria_label = rx.cond(shown, aria_label + f", {UNSENT_LABEL} " + unsent.to(str), aria_label)
     return rx.box(
         rx.hstack(
             _avatar(row),
@@ -191,24 +240,7 @@ def chat_row(row: ChatRowVM, *, is_open: rx.Var[bool], on_open: rx.event.EventSp
                     align="center",
                     spacing="2",
                 ),
-                rx.hstack(
-                    rx.cond(
-                        row.preview_icon != "",
-                        rx.icon(row.preview_icon, size=T.ICON_SM, color=T.TEXT_MUTED),
-                        rx.fragment(),
-                    ),
-                    rx.text(
-                        row.preview,
-                        size="2",
-                        color=rx.cond(row.waiting & ~row.closed, T.TEXT_STRONG, T.TEXT_MUTED),
-                        class_name="q-wa-ellipsis",
-                        flex="1",
-                        min_width="0",
-                    ),
-                    width="100%",
-                    align="center",
-                    spacing="1",
-                ),
+                rx.hstack(preview, width="100%", align="center", spacing="1"),
                 # ONE line of labels at most, and only for the pill the VM picked: the
                 # same third line on both channels.
                 rx.cond(
@@ -225,24 +257,16 @@ def chat_row(row: ChatRowVM, *, is_open: rx.Var[bool], on_open: rx.event.EventSp
             width="100%",
         ),
         on_click=on_open,
-        class_name=rx.cond(
-            is_open,
-            rx.cond(
-                row.fresh,
-                "q-card q-lift q-wa-row q-conv-row q-wa-row--active q-conv-row--fresh",
-                "q-card q-lift q-wa-row q-conv-row q-wa-row--active",
-            ),
-            rx.cond(
-                row.fresh,
-                "q-card q-lift q-wa-row q-conv-row q-conv-row--fresh",
-                "q-card q-lift q-wa-row q-conv-row",
-            ),
-        ),
+        class_name=rx.Var.create("q-card q-lift q-wa-row q-conv-row")
+        + rx.cond(is_open | is_opening, " q-wa-row--active", "")
+        + rx.cond(is_opening, " q-wa-row--opening", "")
+        + rx.cond(row.fresh, " q-conv-row--fresh", ""),
         role="button",
         tab_index=0,
-        aria_label=row.aria_label,
+        aria_label=aria_label,
         custom_attrs={
             "aria-current": rx.cond(is_open, "true", "false"),
+            "aria-busy": rx.cond(is_opening, "true", "false"),
             "onKeyDown": ROW_KEY_HANDLER,
         },
         cursor="pointer",

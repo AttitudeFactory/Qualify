@@ -82,14 +82,14 @@ def test_switches_off_it_reads_nothing_and_the_option_says_proximamente(
 
     state = _state()
     before = state._clip_edit_media()
-    assert state.clip_avatar_add_off and state.clip_avatar_soon == "Próximamente"
+    assert state.clip_avatar_add_off and state.clip_avatar_soon == "Pronto"
     assert CreativeState.open_clip_flow.fn(state, vm.KIND) == []
     assert state.clip_avatars == [] and state._clip_avatar_placements() == []
     assert state._clip_edit_media() == before and "avatar" not in str(before)
     # the free reads return before touching `avatar_daily_left` / the database
     reads = provider.clip_avatar_reads(_TENANT, _BRAND)
     assert reads.used == 0 and reads.read
-    assert vm.add_option(False, False)["label"] == "Avatar · Próximamente"
+    assert vm.add_option(False, False)["label"] == "Avatar · Pronto"
     # an entry left in the state (a switch turned off meanwhile) is never on the timeline
     state.clip_avatars = [vm.new_entry([], "presenter")]
     state.clip_sequence = [*state.clip_sequence, vm.token_of("a1")]

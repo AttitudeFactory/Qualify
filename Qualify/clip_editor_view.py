@@ -2120,7 +2120,7 @@ def _avatar_step(label: str, delta: int, off: rx.Var) -> rx.Component:
 
 
 def _avatar_kind_button(block: rx.Var, kind: rx.Var) -> rx.Component:
-    """One kind of avatar. Switched off, it reads «… · Próximamente», is disabled and sends
+    """One kind of avatar. Switched off, it reads «… · Pronto», is disabled and sends
     nothing."""
     look = {
         "type": "button",
@@ -2744,7 +2744,7 @@ def _actions() -> rx.Component:
             ai_vm.ADD_KEY: S.clip_ai_add_off,  # ED-07: 8 blocks, 6 AI parts or 60 s
             # m-25142725: «Mostrar a la IA» off without an AI part (signed)
             vm.FLOW_REF: S.clip_ref_add_off,
-            # m-25112921: «Avatar» — «Próximamente» with its switches off, else why not
+            # m-25112921: «Avatar» — «Pronto» with its switches off, else why not
             avatar_vm.KIND: S.clip_avatar_add_off,
         },
         add_soon={avatar_vm.KIND: S.clip_avatar_soon},
