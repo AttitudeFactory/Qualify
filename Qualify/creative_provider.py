@@ -2686,12 +2686,21 @@ def clip_ai_part_actions() -> Any:
     return ClipAiPartActions(production_content_service())
 
 
-def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, ...]:
+def clip_ai_parts_read(
+    tenant_id: UUID, clip_id: UUID, *, approved: bool = False
+) -> tuple[ClipAiPartRead, ...]:
     """The AI parts of a made Clip, in their places, for the editor (their state and, once
     made, how long the file is and what is played of it). `()` with `QUALIFY_CLIP_AI_PARTS`
-    off, for a Clip of another business (RLS) or one without AI parts. Free."""
+    off, for a Clip of another business (RLS) or one without AI parts. `approved`: the trim
+    is also read for an approved Clip (it is saved as a new video). Free."""
     from qualify_api.creative.clip_ai_parts import PostgresAiPartsStore, part_state  # noqa: PLC0415
-    from qualify_api.creative.fsm import GENERATED, REJECTED  # noqa: PLC0415
+    from qualify_api.creative.fsm import (  # noqa: PLC0415
+        APPROVED,
+        GENERATED,
+        PUBLISHED,
+        REJECTED,
+        STAGED,
+    )
     from qualify_api.creative.part_extend import extend_offset  # noqa: PLC0415
     from qualify_api.creative.part_join import made_seconds, part_span  # noqa: PLC0415
     from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
@@ -2708,8 +2717,11 @@ def clip_ai_parts_read(tenant_id: UUID, clip_id: UUID) -> tuple[ClipAiPartRead, 
         return ()
     segments = _video_segments(tenant_id, brief_id)
     store = PostgresAiPartsStore()
-    # the trim is only offered while the Clip waits for its owner's approval
-    trimmable = status in (GENERATED, REJECTED)
+    # the trim is only offered while the Clip waits for its owner's approval, or to be saved
+    # as a new video from an approved one
+    trimmable = status in (GENERATED, REJECTED) or (
+        approved and status in (APPROVED, STAGED, PUBLISHED)
+    )
     out: list[ClipAiPartRead] = []
     for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id):
         state = part_state(row)
@@ -2816,6 +2828,64 @@ def trim_clip_ai_parts(
         unsaved_text=TRIMS_UNSAVED_TEXT,
         codes=(TRIM_MOVED, TRIM_BUSY),
     )
+
+
+# m-25367033: the trim of an APPROVED Clip, saved as a new video (`ClipApprovedEdit`)
+
+APPROVED_CAP_TEXT = "Ya usaste los {cap} cambios de hoy. Mañana podrás editar este video."
+
+
+@dataclasses.dataclass(frozen=True)
+class ApprovedSave:
+    """What saving a trim of an approved Clip did: `outcome` is the server's (`created`,
+    `open_copy`, `unchanged`) with the copy's `draft_id`, or `refused` with the owner's
+    words in `text`."""
+
+    outcome: str
+    draft_id: str = ""
+    text: str = ""
+
+
+def clip_approved_edit() -> Any:
+    from qualify_api.creative.clip_approved_edit import ClipApprovedEdit  # noqa: PLC0415
+
+    return ClipApprovedEdit(production_content_service())
+
+
+def clip_approved_edit_read(tenant_id: UUID, clip_id: UUID) -> Any:
+    """`ApprovedEditView` of a Clip (None for no Clip of this business). Reads only."""
+    return clip_approved_edit().approved_edit_view(tenant_id=tenant_id, clip_id=clip_id)
+
+
+def trim_approved_clip(
+    tenant_id: UUID,
+    user_id: UUID,
+    clip_id: UUID,
+    trims: Sequence[tuple[UUID, float, float]],
+    attempt_key: UUID,
+) -> ApprovedSave:
+    """`trim_approved` in the owner's words. An unexpected failure is raised: nobody knows
+    whether the copy was made, so the caller repeats it with the same `attempt_key`."""
+    from qualify_api.creative.clip_ai_parts import ClipAiPartsRefused  # noqa: PLC0415
+    from qualify_api.creative.clip_approved_edit import COPY_FAILED_TEXT  # noqa: PLC0415
+    from qualify_api.creative.local_cap import LocalDailyCapReached  # noqa: PLC0415
+    from qualify_api.creative.service import UnknownDraft  # noqa: PLC0415
+
+    try:
+        done = clip_approved_edit().trim_approved(
+            tenant_id=tenant_id,
+            user_id=user_id,
+            clip_id=clip_id,
+            trims=trims,
+            attempt_key=attempt_key,
+        )
+    except LocalDailyCapReached as capped:
+        return ApprovedSave("refused", text=APPROVED_CAP_TEXT.format(cap=capped.cap))
+    except ClipAiPartsRefused as refused:
+        return ApprovedSave("refused", text=refused.owner_message)
+    except UnknownDraft:
+        return ApprovedSave("refused", text=COPY_FAILED_TEXT)
+    return ApprovedSave(done.outcome, str(done.draft_id or ""))
 
 
 def _trim_outcome(
