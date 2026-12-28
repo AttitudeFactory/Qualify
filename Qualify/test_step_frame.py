@@ -387,7 +387,7 @@ def test_a_narrow_panel_stacks_the_foot_like_a_phone() -> None:
     areas = _rule(".q-step-foot,\n  .q-step-foot:has(> .q-step-reason:not(:empty))", narrow)
     assert '"reason reason"' in areas and '"back primary"' in areas and '"later later"' in areas
     assert "min-width: 0; width: 100%" in _rule(".q-step-primary", narrow)
-    assert "min-height: 40px" in _rule(".q-step-later", narrow)  # as on a phone
+    assert "min-height: 44px" in _rule(".q-step-later")
 
 
 def test_the_narrow_panel_rules_come_after_the_foots_base_rules() -> None:
@@ -395,7 +395,7 @@ def test_the_narrow_panel_rules_come_after_the_foots_base_rules() -> None:
     base `.q-step-primary` (its 9rem minimum) and `.q-step-later` rules."""
     query = _CSS.index("@container q-step-slot (max-width: 480px) {")
     base_primary = _CSS.index(".q-step-primary { grid-area: primary;")
-    base_later = _CSS.index(".q-step-later { grid-area: later; }")
+    base_later = _CSS.index(".q-step-later { grid-area: later;")
     assert base_primary < query and base_later < query
 
 

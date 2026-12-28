@@ -1009,5 +1009,7 @@
   background: var(--gray-a3);
   overflow: hidden;
 }
+/* On a phone the optional text has to show under it. */
+@media (max-width: 640px) { .q-own-upload-preview { height: min(16rem, 32vh); } }
 .q-own-upload-preview video { display: block; object-fit: contain; }
 @media (prefers-reduced-motion: reduce) { .q-tile-add { transition: none; } }

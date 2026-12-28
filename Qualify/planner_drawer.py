@@ -1849,7 +1849,7 @@ def _assign_footer() -> rx.Component:
             rx.cond(PlannerState.own_upload_not_listed, SHOW_AGAIN, OWN_UPLOAD_SAVE),
             on_primary=PlannerState.save_own_upload,
             primary_loading=PlannerState.own_upload_saving,
-            primary_disabled=PlannerState.own_upload_foot_note != "",
+            primary_disabled=PlannerState.own_upload_blocked,
             reason=PlannerState.own_upload_foot_note,
             **common,
         ),

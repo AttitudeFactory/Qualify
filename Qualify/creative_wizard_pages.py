@@ -8805,7 +8805,16 @@ def _logo_step_complete() -> rx.Var[bool]:
 
 
 def _identity_reason() -> rx.Var[str]:
-    return rx.cond(_identity_complete(), "", "Responde las dos preguntas para seguir.")
+    """Names the answer that is missing, or both while neither is there."""
+    return rx.cond(
+        CreativeState.kit_positioning != "",
+        rx.cond(CreativeState.kit_audience != "", "", "Cuéntanos quién te compra para seguir."),
+        rx.cond(
+            CreativeState.kit_audience != "",
+            "Cuéntanos qué te hace distinto para seguir.",
+            "Responde las dos preguntas para seguir.",
+        ),
+    )
 
 
 def _logo_step_reason() -> rx.Var[str]:
@@ -8815,7 +8824,7 @@ def _logo_step_reason() -> rx.Var[str]:
         rx.cond(
             BrandWizardState.has_logo == "si",
             "Sube tu logo para seguir.",
-            "Responde la primera pregunta para seguir.",
+            "Cuéntanos qué estilo buscas para seguir.",
         ),
     )
 
@@ -8880,14 +8889,24 @@ def _connect_reason() -> rx.Var[str]:
 
 
 def _rubro_reason() -> rx.Var[str]:
-    """Tu rubro y ubicación: a creator only picks a «Categoría» (`rubro_complete`)."""
+    """Tu rubro y ubicación, one missing answer at a time, in the screen's order. A creator
+    only picks a «Categoría» (`rubro_complete`)."""
+    no_rubro = (BrandConnectState.sector == "") & (BrandConnectState.rubro_text.strip() == "")
     return rx.cond(
         BrandConnectState.rubro_complete,
         "",
         rx.cond(
             BrandConnectState.is_influencer,
             "Elige tu categoría para seguir.",
-            "Completa tu rubro, tu país y tu ciudad para seguir.",
+            rx.cond(
+                no_rubro,
+                "Cuéntanos cuál es tu rubro para seguir.",
+                rx.cond(
+                    BrandConnectState.country_code == "",
+                    "Elige tu país para seguir.",
+                    "Escribe tu ciudad para seguir.",
+                ),
+            ),
         ),
     )
 

@@ -378,11 +378,18 @@ def test_show_again_is_the_foots_button_under_the_not_listed_note() -> None:
 def test_the_upload_foot_says_why_it_cannot_save() -> None:
     state = PlannerState()
     assert state.own_upload_foot_note == "Sube una foto o un video para seguir."
+    assert state.own_upload_blocked
     state.own_upload_busy = True
     assert state.own_upload_foot_note == "Espera a que termine de subir tu archivo."
     state = _stored_state()
-    assert state.own_upload_foot_note == ""  # "" is the gate: the button is on
+    # the button is on; the foot only tells where the optional text is, until there is one
+    state.own_upload_caption = ""
+    assert not state.own_upload_blocked
+    assert state.own_upload_foot_note == planner_upload_vm.UPLOAD_READY_NOTE
+    state.own_upload_caption = "Hoy hay arepas"
+    assert state.own_upload_foot_note == ""
     state.own_upload_busy = True  # «Cambiar archivo» on the way up
+    assert state.own_upload_blocked
     assert state.own_upload_foot_note == "Espera a que termine de subir tu archivo."
 
 

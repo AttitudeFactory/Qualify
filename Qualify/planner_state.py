@@ -84,6 +84,7 @@ from .planner_upload_vm import (
     UPLOAD_BUSY_REASON,
     UPLOAD_FAILED_TEXT,
     UPLOAD_MISSING_REASON,
+    UPLOAD_READY_NOTE,
     VIDEO,
     VIDEO_CONTENT_TYPES,
     VIEW_TITLE_ID,
@@ -861,7 +862,7 @@ class PlannerState(rx.State):
                 return ""
             if len(pending) == 1:
                 return f"«{pending[0].title}»: {pending[0].error}"
-            return f"Revisa {len(pending)} publicaciones: falta completar su programación."
+            return f"Completa lo que falta en {len(pending)} publicaciones."
         return ""
 
     @rx.var
@@ -2059,11 +2060,19 @@ class PlannerState(rx.State):
 
     @rx.var
     def own_upload_foot_note(self) -> str:
-        """Why the upload's «Guardar y continuar» is off ("" when it can be pressed): the
-        button is disabled exactly while this says something."""
+        """What the upload's foot says: why «Guardar y continuar» is off
+        (`own_upload_blocked`), or that the file is ready and may still get its text."""
         if self.own_upload_busy:
             return UPLOAD_BUSY_REASON
-        return "" if self.own_upload_key else UPLOAD_MISSING_REASON
+        if not self.own_upload_key:
+            return UPLOAD_MISSING_REASON
+        if self.own_upload_caption.strip() or self.own_upload_not_listed:
+            return ""
+        return UPLOAD_READY_NOTE
+
+    @rx.var
+    def own_upload_blocked(self) -> bool:
+        return self.own_upload_busy or not self.own_upload_key
 
     @rx.var
     def story_upload_too_long(self) -> bool:
