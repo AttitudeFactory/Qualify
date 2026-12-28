@@ -71,6 +71,7 @@ import logging
 import time
 from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
+from functools import partial
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -137,6 +138,7 @@ from .conversations_vm import (
     MEDIA_AUDIO,
     NO_INBOUND_NOTICE,
     QUIET_ACCESS_KINDS,
+    UNKNOWN_PERSON,
     VOICE_CONTENT_TYPE,
     WINDOW_CLOSED_NOTICE,
     AccessVM,
@@ -191,6 +193,7 @@ from .pending_state import PendingState
 from .reply_box_vm import (
     CHAT_GONE_ELSEWHERE,
     CHAT_GONE_UNSENT,
+    HEART_OTHER_CHAT,
     IG_REPLY_FIELD_ID,
     SEND_FAILED_RETRY,
     UNCONFIRMED_NOTICE,
@@ -198,6 +201,7 @@ from .reply_box_vm import (
     show_restored_script,
 )
 from .tenant import tenant_uuid
+from .whatsapp_chats_vm import switched_chat_toast
 
 logger = logging.getLogger(__name__)
 
@@ -268,10 +272,25 @@ class _ReplyPlan:
     connection_id: str
     #: m-25407367: the intent's key; a retry after a failure reuses it.
     request_key: str
+    #: The contact's name, for a failure said after the chat changed ("" = unnamed).
+    who: str
 
 
 class _NoSession(Exception):
     """No tenant or ids to act on (never a subclass of a backend refusal)."""
+
+
+def _as_reason(sentence: str) -> str:
+    """A banner sentence continued after «no se envió: »."""
+    return sentence[:1].lower() + sentence[1:]
+
+
+def _closed_window_reason(notice: str) -> str:
+    """The toast's short form of a closed-window banner, which points at «aquí»."""
+    return {
+        WINDOW_CLOSED_NOTICE: "pasaron más de 24 horas desde su último mensaje.",
+        NO_INBOUND_NOTICE: "esa persona eliminó sus mensajes.",
+    }.get(notice, _as_reason(notice))
 
 
 def _inbox_list_restore_scroll() -> rx.event.EventHandler:
@@ -855,6 +874,29 @@ class ConversationsState(rx.State):
             self._unmark(self.draft_chat)
             if self.banner == UNCONFIRMED_NOTICE:
                 self.banner = ""
+
+    def _contact_name(self) -> str:
+        """The open chat's person, "" when Instagram gave no name."""
+        row = self.open_thread
+        who = row.handle or row.title
+        return "" if who == UNKNOWN_PERSON else who
+
+    def _send_refused(
+        self, sent_key: str, message: str, tone: str, lost: str
+    ) -> rx.event.EventSpec | None:
+        """A banner on the chat it was written in; with another chat on screen, `lost` as
+        the toast to yield, so the failure is not silent nor shown on the wrong chat."""
+        self.sending = False
+        if self.draft_chat != sent_key:
+            return rx.toast.error(lost, duration=_TOAST_MS)
+        self._set_banner(message, tone)
+        return None
+
+    async def _refuse(
+        self, sent_key: str, message: str, tone: str, lost: str
+    ) -> rx.event.EventSpec | None:
+        async with self:
+            return self._send_refused(sent_key, message, tone, lost)
 
     def _take_toast(self) -> rx.event.EventSpec | None:
         message, self._toast_due = self._toast_due, ""
@@ -2046,20 +2088,27 @@ class ConversationsState(rx.State):
         return user_id
 
     @rx.event(background=True)
-    async def send_heart(self) -> AsyncIterator[rx.event.EventSpec]:
+    async def send_heart(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
         """The ❤️ — one tap, queued like any reply, with this person's approval. It goes
         out as the emoji text (`HEART_TEXT`): the API's `like_heart` sticker shows as a
-        white heart in the person's Instagram, the emoji as the big red one."""
+        white heart in the person's Instagram, the emoji as the big red one. `chat`: the
+        one the button was drawn for (`draft_chat`); a late tap sends nothing."""
         async with self:
-            if self.busy or self.recording or not self.open_thread_id or not self.can_compose:
-                return
-            self.sending = True
-            self.banner = ""
-            thread_id, connection_id = self.open_thread_id, self.selected_connection_id
-            tenant_id = await self._tenant()
-            login = await self._login()
+            stale = bool(chat) and chat != self.draft_chat
+            if not stale:
+                if self.busy or self.recording or not self.open_thread_id or not self.can_compose:
+                    return
+                self.sending = True
+                self.banner = ""
+                thread_id, connection_id = self.open_thread_id, self.selected_connection_id
+                who = self._contact_name()
+                tenant_id = await self._tenant()
+                login = await self._login()
+        if stale:
+            yield rx.toast.warning(HEART_OTHER_CHAT, duration=_TOAST_MS)
+            return
         try:
-            async for event in self._heart_once(tenant_id, thread_id, connection_id, login):
+            async for event in self._heart_once(tenant_id, thread_id, connection_id, login, who):
                 yield event
         finally:
             # m-25027374 (C1): whatever happened, «Enviar» and ❤ never stay busy.
@@ -2067,37 +2116,58 @@ class ConversationsState(rx.State):
                 self.sending = False
 
     async def _heart_once(
-        self, tenant_id: UUID | None, thread_id: str, connection_id: str, login: UUID | None
+        self,
+        tenant_id: UUID | None,
+        thread_id: str,
+        connection_id: str,
+        login: UUID | None,
+        who: str,
     ) -> AsyncIterator[rx.event.EventSpec]:
         thread, connection = _uuid(thread_id), _uuid(connection_id)
+        sent_key = chat_key(connection_id, thread_id)
+        lost = partial(switched_chat_toast, who, typed=False, subject="tu corazón")
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
             user = await self._acting_user(tenant_id)
             if user is None:
-                async with self:
-                    self.sending = False
-                    self._set_banner(_NO_USER, "error")
+                toast = await self._refuse(
+                    sent_key,
+                    _NO_USER,
+                    "error",
+                    lost(reason="no encontramos tu usuario en este negocio."),
+                )
+                if toast:
+                    yield toast
                 return
             with acting_login(login):
                 await asyncio.to_thread(
                     gateway().reply, tenant_id, connection, thread, user, HEART_TEXT
                 )
         except _NoSession:
-            async with self:
-                self.sending = False
-                self._set_banner(_NO_SESSION, "error")
+            toast = await self._refuse(
+                sent_key,
+                _NO_SESSION,
+                "error",
+                lost(reason="tu sesión se cerró. Vuelve a iniciar sesión."),
+            )
+            if toast:
+                yield toast
             return
         except NotAMember as gone:
-            async with self:
-                self.sending = False
-                self._set_banner(gone.message, "error")
+            toast = await self._refuse(
+                sent_key, gone.message, "error", lost(reason=_as_reason(gone.message))
+            )
+            if toast:
+                yield toast
             return
         except (WindowClosed, DispatchWindowClosed):
             notice = await self._window_closed_cause(tenant_id, connection, thread)
-            async with self:
-                self.sending = False
-                self._set_banner(notice, "warn")
+            toast = await self._refuse(
+                sent_key, notice, "warn", lost(reason=_closed_window_reason(notice))
+            )
+            if toast:
+                yield toast
             yield ConversationsState.refresh
             return
         except (
@@ -2108,18 +2178,18 @@ class ConversationsState(rx.State):
             DraftNotSupported,
             ApprovalRequired,
             ValueError,
-            *_DB_ERRORS,
         ) as exc:
             logger.error("conversations heart failed: %s", type(exc).__name__)
-            async with self:
-                self.sending = False
-                self._set_banner(_ACTION_FAILED, "error")
+            toast = await self._refuse(sent_key, _ACTION_FAILED, "error", lost())
+            if toast:
+                yield toast
             return
         except Exception as exc:  # noqa: BLE001 — C1: worded, never a stuck button
             logger.error("conversations heart failed: %s", type(exc).__name__)
-            async with self:
-                self.sending = False
-                self._set_banner(_ACTION_FAILED, "error")
+            # It may have failed after queuing: never claim it did not go.
+            toast = await self._refuse(sent_key, _ACTION_FAILED, "error", lost(unconfirmed=True))
+            if toast:
+                yield toast
             return
         async with self:
             self.sending = False
@@ -2153,6 +2223,7 @@ class ConversationsState(rx.State):
                 buttons = list(self.applied_buttons) if self.buttons_will_send else []
                 quick_replies = list(self.quick_replies_to_send)
                 thread_id, connection_id = self.open_thread_id, self.selected_connection_id
+                who = self._contact_name()
                 tenant_id = await self._tenant()
                 login = await self._login()
                 # m-25407367: the same content in the same chat is the same intent.
@@ -2173,6 +2244,7 @@ class ConversationsState(rx.State):
             thread_id=thread_id,
             connection_id=connection_id,
             request_key=request_key,
+            who=who,
         )
         try:
             async for event in self._reply_once(plan, tenant_id, login):
@@ -2194,15 +2266,33 @@ class ConversationsState(rx.State):
         # m-25419953: what is not restored with the chat (a retry gets a new key).
         parts = bool(attachment.object_key or buttons or quick_replies)
         queued = False
+
+        def lost(reason: str = "", kept: bool = False, unconfirmed: bool = False) -> str:
+            """The toast when another chat is on screen. Once the file is queued, or with
+            no way to know, it never says it did not go."""
+            return switched_chat_toast(
+                plan.who,
+                typed=bool(text),
+                subject="" if text else "tu archivo",
+                reason=reason,
+                kept=kept,
+                unconfirmed=unconfirmed or queued,
+            )
+
         gw = gateway()
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
             user = await self._acting_user(tenant_id)
             if user is None:
-                async with self:
-                    self.sending = False
-                    self._set_banner(_NO_USER, "error")
+                toast = await self._refuse(
+                    sent_key,
+                    _NO_USER,
+                    "error",
+                    lost(reason="no encontramos tu usuario en este negocio."),
+                )
+                if toast:
+                    yield toast
                 return
             with acting_login(login):
                 draft_id: UUID | None = None
@@ -2254,76 +2344,107 @@ class ConversationsState(rx.State):
                             self._mark_unconfirmed(sent_key, text)
                     raise
         except _NoSession:
-            async with self:
-                self.sending = False
-                self._set_banner(_NO_SESSION, "error")
+            toast = await self._refuse(
+                sent_key,
+                _NO_SESSION,
+                "error",
+                lost(reason="tu sesión se cerró. Vuelve a iniciar sesión."),
+            )
+            if toast:
+                yield toast
             return
         except NotAMember as gone:
-            async with self:
-                self.sending = False
-                self._set_banner(gone.message, "error")
+            toast = await self._refuse(
+                sent_key, gone.message, "error", lost(reason=_as_reason(gone.message))
+            )
+            if toast:
+                yield toast
             return
         except (WindowClosed, DispatchWindowClosed):
             notice = await self._window_closed_cause(tenant_id, connection, thread)
-            async with self:
-                self.sending = False
-                self._set_banner(notice, "warn")
+            toast = await self._refuse(
+                sent_key, notice, "warn", lost(reason=_closed_window_reason(notice))
+            )
+            if toast:
+                yield toast
             yield ConversationsState.refresh
             return
         except (ThreadNotFound, DispatchThreadNotFound):
-            async with self:
-                self.sending = False
-                self._set_banner(_THREAD_GONE, "warn")
+            toast = await self._refuse(
+                sent_key,
+                _THREAD_GONE,
+                "warn",
+                lost(reason="esa conversación ya no está disponible."),
+            )
+            if toast:
+                yield toast
             yield ConversationsState.refresh
             return
         except (UnknownChannel, NotAnInboxChannel):
             # The dispatcher's is a ValueError: caught here, before «texto rechazado».
-            async with self:
-                self.sending = False
-                self._set_banner(_NO_SENDER, "warn")
+            toast = await self._refuse(
+                sent_key, _NO_SENDER, "warn", lost(reason=_as_reason(_NO_SENDER))
+            )
+            if toast:
+                yield toast
             return
         except (ActionNotSupported, DraftNotSupported) as exc:
             logger.error("conversations reply refused: %s", type(exc).__name__)
-            async with self:
-                self.sending = False
-                self._set_banner(_ACTION_FAILED, "error")
+            toast = await self._refuse(sent_key, _ACTION_FAILED, "error", lost())
+            if toast:
+                yield toast
             return
         except CapabilityUnavailable as off:
             # The deployment switched the feature off after the screen loaded.
-            async with self:
-                self.sending = False
-                self._set_banner(off.message, "warn")
+            toast = await self._refuse(
+                sent_key, off.message, "warn", lost(reason=_as_reason(off.message), kept=True)
+            )
+            if toast:
+                yield toast
             return
         except InteractiveMessageError as refusal:
             # A ValueError too: caught first so its own sentence is shown.
-            async with self:
-                self.sending = False
-                self._set_banner(refusal.message, "warn")
+            toast = await self._refuse(
+                sent_key,
+                refusal.message,
+                "warn",
+                lost(reason=_as_reason(refusal.message), kept=True),
+            )
+            if toast:
+                yield toast
             return
         except ApprovalRequired:
             # Unreachable from here (the provider always builds the approval); worded
             # rather than swallowed so a regression is visible, never silent.
-            async with self:
-                self.sending = False
-                self._set_banner(_NEEDS_APPROVAL, "error")
+            toast = await self._refuse(sent_key, _NEEDS_APPROVAL, "error", lost())
+            if toast:
+                yield toast
             return
         except ValueError:
-            async with self:
-                self.sending = False
-                self._set_banner(_REJECTED, "error")
+            toast = await self._refuse(
+                sent_key,
+                _REJECTED,
+                "error",
+                lost(reason="Instagram no acepta ese mensaje tal como estaba.", kept=True),
+            )
+            if toast:
+                yield toast
             return
         except Exception as exc:  # noqa: BLE001 — C1: worded, never a spinning «Enviar»
             logger.error("conversations reply failed: %s", type(exc).__name__)
             # It may have failed after queuing: unconfirmed.
             async with self:
-                self.sending = False
                 unsure = parts or sent_key in self._unconfirmed
                 if parts:
                     self._mark_unconfirmed(sent_key, text)
-                if unsure and self.draft_chat == sent_key:
-                    self._set_banner(UNCONFIRMED_NOTICE, "warn")
-                else:
-                    self._set_banner(_ACTION_FAILED, "error")
+                toast = self._send_refused(
+                    sent_key,
+                    UNCONFIRMED_NOTICE if unsure else _ACTION_FAILED,
+                    "warn" if unsure else "error",
+                    lost(unconfirmed=True),
+                )
+            if toast:
+                yield toast
             return
         unused_offer: UUID | None = None
         async with self:
