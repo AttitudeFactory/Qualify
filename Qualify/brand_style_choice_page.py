@@ -909,8 +909,17 @@ def _product_body() -> rx.Component:
 
 
 def _photo_reason() -> rx.Var[str]:
-    """Why the foot waits for `photo_ready` ("" once it loaded, or while busy)."""
-    return rx.cond(~S.photo_ready & ~S.busy, "Espera a que cargue la foto.", "")
+    """Why the foot waits for `photo_ready` ("" once it loaded, or while busy). A photo
+    that could not be opened never loads: the way on is another one."""
+    return rx.cond(
+        ~S.photo_ready & ~S.busy,
+        rx.cond(
+            S.photo_error == vm.PHOTO_UNREADABLE,
+            "Elige otra foto para seguir.",
+            "Espera a que cargue la foto.",
+        ),
+        "",
+    )
 
 
 def _steps() -> rx.Component:

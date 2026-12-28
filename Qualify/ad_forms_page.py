@@ -311,7 +311,7 @@ def _editor() -> rx.Component:
                     on_primary=S.publish,
                     on_back=S.back_step,
                     primary_disabled=~S.can_publish,
-                    primary_busy=S.busy,
+                    primary_busy=S.busy | S.loading,
                     reason=_publish_reason(),
                 ),
                 step_foot(

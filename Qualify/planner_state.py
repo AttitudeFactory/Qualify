@@ -2609,7 +2609,7 @@ class PlannerState(rx.State):
 
     @rx.event
     def next_step(self) -> None:
-        """«Continuar»: only past a valid step — the step's own message says otherwise."""
+        """«Siguiente»: only past a valid step — the step's own message says otherwise."""
         if self.form_can_advance:
             self._go_to(self.form_step + 1)
 

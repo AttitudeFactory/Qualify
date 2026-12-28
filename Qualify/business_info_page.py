@@ -586,8 +586,7 @@ def _hours() -> rx.Component:
                 step=S.step,
                 on_primary=S.next_step,
                 on_back=S.back_step,
-                # Radix: an explicit `disabled` wins over `loading`, so saving disables too
-                primary_disabled=S.saving | ((S.step == 1) & (S.open_days.length() == 0)),
+                primary_disabled=(S.step == 1) & (S.open_days.length() == 0),
                 primary_loading=S.saving,
                 reason=rx.cond((S.step == 1) & (S.open_days.length() == 0), vm.NO_DAYS, ""),
             ),

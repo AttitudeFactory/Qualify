@@ -522,8 +522,10 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
    siempre montado como región viva (`role="status"`, `aria-live="polite"`), vacío cuando el paso
    ya es válido y sin ocupar lugar, y el botón principal lo señala con `aria-describedby`. Los
    **cajones usan el mismo pie** (`step_foot(..., in_drawer=True)`), sin «Cancelar»: se sale con
-   la ✕. Un botón principal apagado sin motivo hace fallar la prueba
-   (`Qualify/test_step_frame.py`), salvo las excepciones anotadas ahí.
+   la ✕. Mientras guarda (`primary_loading`), el botón gira y queda apagado. Un botón principal
+   apagado sin motivo hace fallar la prueba (`Qualify/test_step_frame.py`), salvo las excepciones
+   anotadas ahí. Queda aparte la tarjeta de Seguimientos (`followups_page.py`): son pasos dentro
+   de una tarjeta de la lista, con sus propios botones.
 3. Debajo, **«Seguir después»** (ghost): guarda lo que lleva el dueño y lleva a **Inicio** en todos
    los asistentes (N2, decisión del fundador 2026-10-25). Inicio muestra lo que quedó a medias con
    «Seguir».

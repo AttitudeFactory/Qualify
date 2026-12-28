@@ -12,7 +12,9 @@ from __future__ import annotations
 import ast
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
+from typing import Any
 
 import pytest
 import reflex as rx
@@ -510,7 +512,7 @@ def test_a_foot_without_a_reason_renders_no_region() -> None:
 
 
 def test_an_empty_reason_takes_no_room_and_stays_mounted() -> None:
-    empty = _rule(".q-step-reason:empty,\n.q-live-reason:empty")
+    empty = _rule(".q-step-reason:empty")
     assert "position: absolute" in empty and "display: none" not in empty
     # Every rule that makes room for a reason asks for one with text.
     css = re.sub(r"/\*.*?\*/", "", _CSS, flags=re.S)
@@ -600,10 +602,44 @@ def test_each_wizard_gate_has_a_reason_on_the_same_steps(flow: str) -> None:
     assert gated and _match_steps(f"_{flow}_reason") == gated
 
 
-def test_the_campaign_wizards_own_foot_announces_its_problem_too() -> None:
+def test_the_campaign_wizard_uses_the_shared_foot() -> None:
     from Qualify import whatsapp_tab_campaigns as campaigns
 
     rendered = str(campaigns._wizard_footer().render())
-    assert f'id:"{steps.REASON_ID_DRAWER}"' in rendered and "q-live-reason" in rendered
-    assert 'role:"status"' in rendered and '"aria-live":"polite"' in rendered
+    assert "q-step-foot--drawer" in rendered and "Enviar ahora" in rendered
+    assert f'id:"{steps.REASON_ID_DRAWER}"' in rendered
     assert f'"aria-describedby":"{steps.REASON_ID_DRAWER}"' in rendered
+
+
+def _primary_props(**kwargs: Any) -> dict[str, str]:
+    foot = steps.step_foot("Programar", step=1, on_primary=rx.console_log("n"), **kwargs)
+    button = next(
+        part for part in _walk(foot) if "q-step-primary" in str(getattr(part, "class_name", ""))
+    )
+    return {"disabled": str(button.disabled), "loading": str(button.loading)}
+
+
+def _walk(component: rx.Component) -> Iterator[rx.Component]:
+    yield component
+    for child in component.children:
+        yield from _walk(child)
+
+
+def test_a_primary_that_is_saving_cannot_be_pressed_again() -> None:
+    """Radix lets an explicit `disabled` win over `loading`: the foot has to say both."""
+    saving, blocked = _Demo.n == 2, _Demo.n == 1
+    assert _primary_props(primary_loading=saving)["disabled"] == str(saving)
+    both = _primary_props(primary_loading=saving, primary_disabled=blocked)["disabled"]
+    assert str(saving) in both and str(blocked) in both
+    busy = _primary_props(primary_busy=blocked, primary_loading=saving)["disabled"]
+    assert str(saving) in busy and str(blocked) in busy
+
+
+def test_a_photo_that_does_not_open_asks_for_another_one() -> None:
+    from Qualify import brand_style_choice_page as page
+    from Qualify import brand_style_choice_vm as choice_vm
+
+    reason = str(page._photo_reason())
+    assert _has(reason, choice_vm.PHOTO_UNREADABLE)
+    assert _has(reason, "Elige otra foto para seguir.")
+    assert _has(reason, "Espera a que cargue la foto.")

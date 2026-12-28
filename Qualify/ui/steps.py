@@ -283,6 +283,14 @@ def step_foot(
         # while the work runs there is no step to go back to: the result shows on its own
         # (UX review m-24971284), and the primary takes the whole row on a phone
         back = rx.cond(primary_busy, rx.fragment(), back)
+    # Radix: an explicit `disabled` wins over `loading`, so what is saving must also be
+    # disabled here or it could be pressed again
+    if primary_loading is False:
+        off = primary_disabled
+    elif primary_disabled is False:
+        off = primary_loading
+    else:
+        off = primary_disabled | primary_loading
     primary = (
         None
         if primary_label is None
@@ -290,8 +298,8 @@ def step_foot(
             primary_label,
             size="3",
             on_click=on_primary,
-            disabled=primary_disabled,
-            aria_disabled=primary_disabled,
+            disabled=off,
+            aria_disabled=off,
             loading=primary_loading,
             class_name="q-step-primary",
             **described,
@@ -302,8 +310,8 @@ def step_foot(
             primary_label,
             size="3",
             on_click=on_primary,
-            disabled=primary_busy | primary_disabled,
-            aria_disabled=primary_busy | primary_disabled,
+            disabled=primary_busy | off,
+            aria_disabled=primary_busy | off,
             aria_busy=primary_busy,
             loading=~primary_busy & primary_loading,
             class_name="q-step-primary",

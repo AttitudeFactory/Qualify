@@ -1015,8 +1015,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* The reason is a live region, mounted even with nothing to say (m-25418619): empty, it
    leaves the flow and takes no room. Not `display: none`, which would unmount it for a
    screen reader. */
-.q-step-reason:empty,
-.q-live-reason:empty {
+.q-step-reason:empty {
   position: absolute;
   width: 1px;
   height: 1px;
