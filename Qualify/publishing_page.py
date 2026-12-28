@@ -310,7 +310,7 @@ def _connect_notice(*, solid: rx.Var[bool] | bool, compact: bool) -> rx.Componen
     stays in the session while the owner connects (only the step goes back to 1)."""
     if not compact:
         return empty_state(
-            "link", _CONNECT_TITLE, _CONNECT_BODY, action=_connect_button(solid=solid)
+            "link", _CONNECT_TITLE, _CONNECT_BODY, action=_connect_button(solid=solid), card=True
         )
     return callout(
         rx.flex(

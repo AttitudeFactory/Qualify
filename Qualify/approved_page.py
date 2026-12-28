@@ -104,12 +104,14 @@ def _empty() -> rx.Component:
                 min_height=T.TAP,
                 on_click=GalleryState.clear_approved_filters,
             ),
+            card=True,
         ),
         empty_state(
             "list-checks",
             EMPTY_TITLE,
             EMPTY_TEXT,
             action=button_link(EMPTY_ACTION, href="/drafts", size="3", min_height=T.TAP),
+            card=True,
         ),
     )
 

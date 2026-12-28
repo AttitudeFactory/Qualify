@@ -261,7 +261,7 @@ def test_the_page_talks_to_the_state_only() -> None:
 def test_targets_are_thumb_sized_and_nothing_is_hover_only() -> None:
     """N12: every button of the page is ≥ 44 px; no tooltip/hover card carries content."""
     source = (_HERE / "responder_page.py").read_text(encoding="utf-8")
-    assert source.count("min_height=_TARGET") >= 3
+    assert source.count("min_height=_TARGET") >= 2  # «Reintentar» is `retry_callout`'s
     # The phone's tab select is `ui.tab_strip`'s (CONS-9): 44 px there too.
     assert f'["minHeight"] : "{T.TAP}"' in str(responder_page._tab_strip().render())
     assert "interactive=True" in source  # the whole count row is the target (N11)

@@ -915,6 +915,7 @@ def _filtered_week() -> rx.Component:
             min_height=T.TAP,
             on_click=PlannerState.clear_week_filters,
         ),
+        card=True,
     )
 
 
@@ -927,6 +928,7 @@ def _empty_week() -> rx.Component:
         EMPTY_WEEK_TITLE,
         PlannerState.waiting_body,
         rx.cond(PlannerState.has_waiting, _program_waiting_button(), _create_link()),
+        card=True,
     )
 
 

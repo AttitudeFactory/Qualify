@@ -417,3 +417,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418614 reading column for forms, settings and steps, then the review fixes | success | model=sonnet; design=none; escalated=no; two rounds |
 | 2026-12-28 | revisor | review-agent | m-25418614 pre-PR review and two re-reviews | success | model=opus; design=none; escalated=no; 3 should-fix and 9 nits, all applied |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418614 pre-PR UX review | success | model=opus; design=none; escalated=no; 5 suggestions, 2 applied and 1 in part; closed early, some steps not reached |
+| 2026-12-28 | programador | qualify-reflex | m-25418615 | partial | model=sonnet; design=none; escalated=no; notices, retry and refresh pieces across the named screens; the lead closed leftovers (untitled filters, second actions) |
+| 2026-12-28 | revisor | review-agent | m-25418615 | success | model=opus; design=none; escalated=no; 1 important (failed replies read shown as an empty queue) + 4 minor |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418615 | success | model=opus; design=none; escalated=no; 8 suggestions, 5 applied |

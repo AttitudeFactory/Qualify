@@ -627,6 +627,7 @@ def _not_read_yet() -> rx.Component:
                 loading=S.refreshing,
                 on_click=S.refresh,
             ),
+            card=True,
         ),
         _rate_section(),
         _foot(solid=False),
@@ -663,6 +664,7 @@ def _sheet_unread() -> rx.Component:
                 size="3",
                 min_height=T.TAP,
             ),
+            card=True,
         ),
         retry_callout(S.load_error, S.load, session_lost=session_lost(S.load_error)),
     )

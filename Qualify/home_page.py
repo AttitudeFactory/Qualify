@@ -38,11 +38,11 @@ from .publish_hub_state import PublishHubState
 from .ui import (
     app_shell,
     button_link,
-    callout,
     card,
     empty_state,
     page_body,
     page_header,
+    retry_callout,
     section,
     skeleton_card,
     tone_badge,
@@ -248,24 +248,7 @@ def _loading() -> rx.Component:
 
 
 def _error() -> rx.Component:
-    return rx.vstack(
-        callout(HomeState.error, "error"),
-        rx.cond(
-            HomeState.session_lost,
-            _full_width_button("Iniciar sesión", "log-in", "/login"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_MD),
-                "Reintentar",
-                on_click=HomeState.load,
-                variant="soft",
-                size="3",
-                min_height=_MIN_TARGET,
-            ),
-        ),
-        spacing="3",
-        align_items="start",
-        width="100%",
-    )
+    return retry_callout(HomeState.error, HomeState.load, session_lost=HomeState.session_lost)
 
 
 def _invite_button(label: rx.Var[str] | str, **props: object) -> rx.Component:

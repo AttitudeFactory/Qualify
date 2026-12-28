@@ -17,6 +17,7 @@ from .ui import (
     empty_state,
     form_field,
     mono,
+    refresh_button,
     retry_callout,
     signal_pill,
     skeleton_rows,
@@ -29,7 +30,6 @@ from .whatsapp_contacts_vm import FILTERS, IMPORT_CONDITION, OptInVM
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    ghost_refresh,
     section_head,
     table_or_cards,
     tone_banner,
@@ -192,6 +192,7 @@ def _list() -> rx.Component:
                             size="3",
                             min_height="44px",
                         ),
+                        card=True,
                     ),
                 ),
             ),
@@ -312,7 +313,7 @@ def contacts_tab() -> rx.Component:
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Clientes que aceptaron",
-            ghost_refresh("Actualizar", S.reload, loading=S.loading),
+            refresh_button(S.reload, loading=S.loading),
             _import_action(),
             rx.button(
                 rx.icon("user-plus", size=16),

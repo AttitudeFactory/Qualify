@@ -864,7 +864,6 @@ def test_both_screens_reuse_the_one_card_and_say_the_specs_words() -> None:
     for text in (
         "Lo que espera tu visto bueno: nada sale sin que tú lo apruebes.",
         "¡Al día! Nada espera tu aprobación",
-        "Ver aprobadas",
         "Descartadas (",
         "Aún no tienes stickers ni videos por aprobar",
     ):

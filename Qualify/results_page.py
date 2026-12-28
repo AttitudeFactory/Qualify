@@ -49,11 +49,11 @@ from .results_vm import (
 from .ui import (
     app_shell,
     button_link,
-    callout,
     card,
     empty_state,
     page_body,
     page_header,
+    retry_callout,
     section,
     skeleton_card,
     tab_strip,
@@ -131,24 +131,7 @@ def _figures_loading() -> rx.Component:
 
 
 def _figures_error(on_retry: Any) -> rx.Component:
-    return rx.vstack(
-        callout(R.error, "error"),
-        rx.cond(
-            R.session_lost,
-            _full_width_button("Iniciar sesión", "log-in", "/login"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_MD),
-                "Reintentar",
-                on_click=on_retry,
-                variant="soft",
-                size="3",
-                min_height=_TARGET,
-            ),
-        ),
-        spacing="3",
-        align_items="start",
-        width="100%",
-    )
+    return retry_callout(R.error, on_retry, session_lost=R.session_lost)
 
 
 def _figures(body: rx.Component, on_retry: Any = R.load) -> rx.Component:

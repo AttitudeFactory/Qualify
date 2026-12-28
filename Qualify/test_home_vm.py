@@ -219,7 +219,7 @@ def test_session_lost_offers_login_not_retry() -> None:
     page = (_HERE / "home_page.py").read_text(encoding="utf-8")
     state = (_HERE / "home_state.py").read_text(encoding="utf-8")
     assert "Tu sesión se cerró. Entra de nuevo para ver tu resumen." in state
-    assert '"Iniciar sesión", "log-in", "/login"' in page
+    assert "session_lost=HomeState.session_lost" in page  # `retry_callout` draws the login
     assert "aria_label=" not in page  # the visible text, figure included, names each link
 
 

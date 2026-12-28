@@ -508,6 +508,7 @@ def _listing_body() -> rx.Component:
                             "Con un formulario, quien ve tu anuncio te deja su nombre y su "
                             "teléfono o correo para que lo contactes.",
                             action=rx.cond(~S.has_unfinished, _prepare(), rx.fragment()),
+                            card=True,
                         ),
                         empty_state(
                             "clipboard-list",
@@ -519,6 +520,7 @@ def _listing_body() -> rx.Component:
                                 size="3",
                                 min_height="44px",
                             ),
+                            card=True,
                         ),
                     ),
                 ),

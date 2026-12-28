@@ -157,7 +157,7 @@ async def test_load_fills_the_catalog_picker(monkeypatch: pytest.MonkeyPatch) ->
     assert state.products_loaded
 
 
-async def test_an_empty_catalog_says_where_to_add_products(
+async def test_an_empty_catalog_is_not_an_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     state = _state(monkeypatch)
@@ -165,7 +165,8 @@ async def test_an_empty_catalog_says_where_to_add_products(
     await VariationsState.load.fn(state)
     assert not state.has_products
     assert state.products_loaded
-    assert "Galería" in state.error
+    # the picker's empty notice says it and has the way to add one: no red notice on top
+    assert state.error == ""
 
 
 async def test_loading_and_failed_reads_never_claim_the_catalog_is_empty(

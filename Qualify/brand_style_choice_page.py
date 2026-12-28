@@ -471,14 +471,12 @@ def _own() -> rx.Component:
         vm.OWN_TITLE,
         rx.text.span(vm.OWN_TEXT, color=T.TEXT_STRONG),
         rx.vstack(
-            _actions(
-                _button(vm.MORE_LABEL, S.want_options),
-                _link(vm.GO_TO_BRAND, vm.BRAND_ROUTE, soft=True),
-            ),
+            _button(vm.MORE_LABEL, S.want_options),
             rx.text(vm.OWN_NOTE, size="2", color=T.TEXT_STRONG, text_align="center"),
             spacing="3",
             align="center",
         ),
+        card=True,
     )
 
 
@@ -546,6 +544,7 @@ def _by_kind() -> rx.Component:
                 vm.FAILED_TITLE,
                 _still(vm.FAILED_TEXT),
                 _ask_button(vm.RETRY),
+                card=True,
             ),
         ),
         (
@@ -555,6 +554,7 @@ def _by_kind() -> rx.Component:
                 vm.FAILED_TITLE,
                 _still(vm.FAILED_LOGO_TEXT),
                 _actions(_link(vm.UPLOAD_LOGO, S.logo_href), _ask_button(vm.RETRY, soft=True)),
+                card=True,
             ),
         ),
         (
@@ -564,6 +564,7 @@ def _by_kind() -> rx.Component:
                 vm.FAILED_TITLE,
                 _still(vm.NONE_HELP_TEXT),
                 _help(vm.HELP_NONE_READY),
+                card=True,
             ),
         ),
         rx.fragment(),
