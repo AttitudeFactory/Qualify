@@ -310,6 +310,9 @@ ESCRITORIO (debajo de la lista de partes) ────────────�
   Un solo botón que nombra las partes, **«Crear la parte 3 otra vez»** («Crear las partes 2 y 3 otra vez»), rehace
   **solo las partes vencidas**: «Crea otra vez la parte 3. Usa 1 vista previa. Te quedan 9 vistas previas.» Si no
   alcanzan: «… y este mes te queda 1 vista previa. Vuelven el 1 de diciembre.»
+  El aviso de vencimiento es **uno solo** en «Tu video completo» (§4, m-25420003): la fila de cada parte vencida
+  queda con «Venció» y «Crearla otra vez», sin repetir la frase (la repite solo donde la tarjeta no sale: video
+  fallido).
 
 ### 3f. Con presentador (Avatar)
 
@@ -348,7 +351,9 @@ producto»**. La propuesta por defecto pone al presentador en la **primera** par
 | Parte en fila | En fila. Se crea cuando termine la anterior. | — |
 | Parte fallida | No pudimos crear esta parte. Te devolvimos la vista previa. | [Intentar de nuevo] [Cambiar] [Quitar parte] |
 | Rechazada por persona | No pudimos usar el original en esta parte porque parece que aparece una persona. Podemos hacerla nueva, inspirada en el original; la persona será otra. Te devolvimos la vista previa. | [Hacerla nueva] [Quitar parte] |
-| Vista previa vencida (7 días) | La vista previa de la parte {n} venció. Créala otra vez para tener el video final. | [Crear la parte {n} otra vez] |
+| Vista previa vencida (7 días), una parte | La vista previa de la parte {n} venció. Créala otra vez para tener el video final. | [Crear la parte {n} otra vez] |
+| Vista previa vencida, varias partes (no todas) | Las vistas previas de las partes 1 y 3 vencieron. Créalas otra vez para tener el video final. | [Crear las partes 1 y 3 otra vez] |
+| Vista previa vencida, todas las partes (2 o más) | Las vistas previas de tus {n} partes vencieron. Créalas otra vez para tener el video final. | [Crear las partes 1, 2 y 3 otra vez] |
 | Sin vistas previas suficientes | Crear las {n} partes usa {n} vistas previas y te quedan {p}. Crea primero las {p} que más te importan o espera al {día}, cuando vuelven tus {cupo}. | [Crear {p} partes] |
 | Sin videos suficientes (si rige D5, §7 P1) | Tu video tiene {n} partes y este mes te quedan {v} videos. Quita {n−v} partes o espera al {día}, cuando vuelven tus {cupo}. | [Quitar partes] |
 | Reel sin video para bajar | No pudimos bajar el video de este reel; a veces la red lo retira. Elige otro o arma tu video por partes sin él. | [Elegir otro reel] [Armar sin el reel] |

@@ -404,11 +404,96 @@ async def test_recreate_only_the_expired_parts(backend: Backend) -> None:
     assert state.card.recreate_text == (
         "Crea otra vez la parte 2. Usa 1 vista previa. Te quedan 9 vistas previas."
     )
-    await _drain(FinalVideoState.recreate.fn(state))
+    events = await _drain(FinalVideoState.recreate.fn(state))
     assert backend.calls == [("recreate", (TENANT, PARENT, USER))]
+    assert module.PARTS_STATUS_ID in str(events[0])  # the keyboard: the parts' status line
+    backend.fail["recreate"] = NotEnoughCreations(previews=1, previews_left=0)
+    events = await _drain(FinalVideoState.recreate.fn(state))
+    assert state.error.startswith("Ya usaste tus 20 vistas previas de este mes.")
+    assert module.PARTS_STATUS_ID not in str(events)  # refused: the focus is not moved
+
+
+@pytest.mark.parametrize(
+    ("parts", "numbers", "text"),
+    [
+        (
+            (_part(1, expired=True), _part(2, failed=True)),
+            (1,),
+            "La vista previa de la parte 1 venció.",
+        ),
+        (
+            (_part(1, expired=True), _part(2, expired=True), _part(3, creating=True)),
+            (1, 2),
+            "Las vistas previas de las partes 1 y 2 vencieron.",
+        ),
+        (
+            (_part(1, approved=True), _part(2, expired=True), _part(3, expired=True)),
+            (2, 3),
+            "Las vistas previas de las partes 2 y 3 vencieron.",
+        ),
+        # part 2 of the plan was removed: the numbers shown have no gap
+        (
+            (_part(1, expired=True, number=1), _part(3, expired=True, number=2)),
+            (1, 2),
+            "Las vistas previas de tus 2 partes vencieron.",
+        ),
+    ],
+)
+async def test_the_cards_one_notice_counts_every_kept_part(
+    backend: Backend, parts: tuple, numbers: tuple[int, ...], text: str
+) -> None:
+    backend.final = _final(
+        JoinState.WAITING, parts=parts, can_approve=False, blocker=Blocker.EXPIRED
+    )
+    state = await _loaded()
+    assert state.card.expired_numbers == numbers
+    assert state.card.expired_text.startswith(text)
+
+
+@pytest.mark.parametrize("skipped", [False, True])
+async def test_recreated_lasts_until_the_next_refresh(backend: Backend, skipped: bool) -> None:
+    state = await _loaded()
+    assert not state.recreated
+    await _drain(FinalVideoState.recreate.fn(state))
+    assert state.recreated
+    if skipped:
+        state.busy = module.APPROVE  # the read is skipped, the flag still goes
+    backend.reads.clear()
+    await _drain(FinalVideoState.refresh.fn(state, str(PARENT)))
+    assert not state.recreated and bool(backend.reads) is not skipped
+
+
+async def test_a_refused_or_reset_card_has_not_recreated(backend: Backend) -> None:
+    state = await _loaded()
     backend.fail["recreate"] = NotEnoughCreations(previews=1, previews_left=0)
     await _drain(FinalVideoState.recreate.fn(state))
-    assert state.error.startswith("Ya usaste tus 20 vistas previas de este mes.")
+    assert not state.recreated
+    state.recreated = True
+    FinalVideoState._reset(state, str(OTHER))
+    assert not state.recreated
+
+
+async def test_a_second_tap_while_it_works_sends_nothing(backend: Backend) -> None:
+    """The recreate button stays focusable (aria-disabled): the handler refuses."""
+    state = await _loaded()
+    state.busy = module.RECREATE
+    assert await _drain(FinalVideoState.recreate.fn(state)) == []
+    assert backend.calls == []
+
+
+def test_the_recreate_button_keeps_the_keyboard_while_it_works() -> None:
+    from .final_video_card import _recreate
+
+    rendered = str(_recreate().render())
+    assert "aria-disabled" in rendered or "ariaDisabled" in rendered
+    assert "disabled:" not in rendered.replace("aria-disabled:", "")
+    assert "loading:" not in rendered
+
+
+def test_the_notice_is_one_note_and_the_recreate_button_wraps() -> None:
+    rendered = str(final_video_card(FinalVideoState.parent_id).render())
+    assert "expired_text" in rendered and "expired_parts" not in rendered
+    assert '["whiteSpace"] : "normal"' in rendered and '["height"] : "auto"' in rendered
 
 
 async def test_change_a_part(backend: Backend) -> None:

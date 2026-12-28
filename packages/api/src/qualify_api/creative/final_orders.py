@@ -19,12 +19,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from functools import wraps
 from typing import Any
 from uuid import UUID
 
-from qualify_creative.adapters.byteplus_ark import MEDIA_URL_TTL_SECONDS
 from qualify_creative.queue_errors import (
     FINAL_LEFT_BEHIND_MARK,
     FINAL_UNDERWAY_MARK,
@@ -41,13 +40,16 @@ from qualify_api.creative.draft_mode import (
     DRAFT_FAILED,
     DRAFT_FINAL_SCHEDULED,
     DRAFT_RENDERING,
+    FINAL_RECOVERING,
     FINAL_STALE_TEXT,
     draft_expired,
     draft_state,
     final_retryable,
+    final_stale,
     kept_raw_final,
 )
 from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_api.creative.job_queue import FINISH_FAILED
 from qualify_api.creative.queue_visibility import sent_step_sql
 from qualify_api.creative.versions import visible_version
 
@@ -389,6 +391,8 @@ def _release_expired(repository: Any, *, tenant_id: UUID, draft_id: UUID) -> Non
                         continue  # `release_stranded` decided it
                     if order.doubt or order.kept or order.job["status"] in ("claimed", "submitted"):
                         continue
+                    if order.job["status"] == "queued" and order.job["vendor_task_id"]:
+                        continue  # m-25419928: asked already, its worker only brings the file
                 repository.set_video_draft(
                     tenant_id=tenant_id,
                     asset_id=asset.id,
@@ -421,19 +425,66 @@ def keeps_expired_refund(method: Callable[..., Any]) -> Callable[..., Any]:
 
 
 def unclosed_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
-    """m-25406905: of an APPROVED piece, the finals the vendor finished and the worker gave up
-    closing: paid, so never given back here nor asked again (both are m-25419928). Shown as
-    still on their way while their file can be recovered — kept by us, or still at the vendor,
-    whose link lasts `MEDIA_URL_TTL_SECONDS` counted from `finished_at`, when the worker gave
-    up (never before the vendor finished, so a final is not called lost too early). Past that
-    with nothing kept: `failed` and `final_lapsed`, which no retry can make. A kept one of an
-    earlier revision is not one: `release_stranded` finishes it. Reads only."""
-    from qualify_api.creative.final_review import FINAL_FAILED_TEXT  # noqa: PLC0415
+    """m-25406905, m-25419928: of an APPROVED piece, the finals the vendor finished and the
+    worker gave up closing: paid, so never given back here nor asked again. Shown as still on
+    their way (`FINAL_RECOVERING`) until `final_recovery` brings their file or, past its days,
+    marks them `failed` with their seconds back. A kept one of an earlier revision is not one:
+    `release_stranded` finishes it. Reads only."""
+    found: dict[UUID, dict[str, Any]] = {}
+    for asset, block, order, revision in _waiting_orders(session, draft_id):
+        if order.job["status"] != "failed":
+            continue
+        if order.revision < revision and _state(block, order) == KEPT:
+            continue
+        paid_and_done = order.job["vendor_task_id"] and order.job["last_error"] == FINISH_FAILED
+        if paid_and_done or order.kept or kept_raw_final(block) is not None:
+            found[asset.id] = _on_its_way(block)
+    return found
 
+
+def live_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
+    """m-25419928: of an APPROVED piece, the finals that aged with the worker, the vendor or
+    the queue still on them. No tap moves one, so the screen offers none. Not one whose
+    preview is too old and was never asked for: a tap gives its seconds back. For the screen
+    only: `unclosed_blocks` is what must never be given back. Reads only."""
+    return {
+        asset.id: _on_its_way(block)
+        for asset, block, order, _ in _waiting_orders(session, draft_id)
+        if final_stale(block)
+        and (order.job["vendor_task_id"] or order.doubt or not draft_expired(block))
+        and (
+            order.pending
+            or order.job["status"] in ("claimed", "submitted")
+            or (order.job["status"] == "queued" and order.job["not_before"] < _PARKED)
+        )
+    }
+
+
+def coming_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]:
+    """Every final the screen shows on its way whatever its age. Reads only."""
+    return {**live_blocks(session, draft_id), **unclosed_blocks(session, draft_id)}
+
+
+def _on_its_way(block: Mapping[str, Any]) -> dict[str, Any]:
+    return {
+        **block,
+        "status": DRAFT_RENDERING,
+        "error": None,
+        "rendering_at": None,
+        "final_nightly": False,
+        FINAL_RECOVERING: True,
+    }
+
+
+def _waiting_orders(
+    session: Session, draft_id: UUID
+) -> list[tuple[orm.ImageAsset, dict[str, Any], FinalOrder, int]]:
+    """The visible videos of an APPROVED piece that wait for a final, with its last order,
+    and the piece's revision."""
     draft = session.get(orm.ContentDraft, draft_id)
     if draft is None or draft.status != APPROVED:
-        return {}
-    found: dict[UUID, dict[str, Any]] = {}
+        return []
+    found = []
     for asset in session.scalars(
         select(orm.ImageAsset).where(
             orm.ImageAsset.draft_id == draft_id,
@@ -443,40 +494,9 @@ def unclosed_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, An
             ),
         )
     ):
-        block = dict(draft_state(asset.params) or {})
         order = last_order(session, draft_id=draft.id, asset_id=asset.id, position=asset.position)
-        if order is None or order.job["status"] != "failed":
-            continue
-        if order.revision < draft.revision and _state(block, order) == KEPT:
-            continue
-        kept = order.kept or kept_raw_final(block) is not None
-        paid_and_done = bool(
-            order.job["vendor_task_id"] and order.job["last_error"] == "finish_failed"
-        )
-        ended = order.job["finished_at"]
-        lapsed = (
-            not kept
-            and ended is not None
-            and datetime.now(UTC) - ended >= timedelta(seconds=MEDIA_URL_TTL_SECONDS)
-        )
-        if paid_and_done and lapsed:
-            found[asset.id] = {
-                **block,
-                "status": DRAFT_FAILED,
-                "error": FINAL_FAILED_TEXT,
-                "rendering_at": None,
-                "created_at": None,
-                "final_nightly": False,
-                "final_lapsed": True,
-            }
-        elif paid_and_done or kept:
-            found[asset.id] = {
-                **block,
-                "status": DRAFT_RENDERING,
-                "error": None,
-                "rendering_at": None,
-                "final_nightly": False,
-            }
+        if order is not None:
+            found.append((asset, dict(draft_state(asset.params) or {}), order, draft.revision))
     return found
 
 
@@ -511,7 +531,7 @@ def shown_blocks(session: Session, draft_id: UUID) -> dict[UUID, dict[str, Any]]
                 "error": FINAL_STALE_TEXT,
                 "created_at": None,
             }
-    return {**shown, **unclosed_blocks(session, draft_id)}
+    return {**live_blocks(session, draft_id), **shown, **unclosed_blocks(session, draft_id)}
 
 
 def _shown_unapproved(
