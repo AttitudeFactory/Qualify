@@ -110,19 +110,32 @@ _FALLBACK_FILE = constants.ReactRouter.SPA_FALLBACK
 _STYLESHEET = re.compile(r'<link href="([^"]+\.css)" rel="stylesheet" type="text/css"/>')
 _HREFS = re.compile(r'href="([^"]+)"')
 
-# The app's sheet no longer holds the first paint. The app itself stays hidden until it
-# arrives (`assets/qualify.css` shows the root again), so nobody sees it without styles; only
-# `.q-boot`, which carries its own, shows meanwhile. `error` also fires when only the web font
-# it imports fails, so it applies the sheet too; if the sheet itself failed, the app shows bare.
-# A sheet that never answers hides it 10 s at most.
-_LATE_STYLESHEET = (
-    '<style id="q-boot-css">.radix-themes[data-is-root-theme="true"]{visibility:hidden;'
-    "animation:q-boot-late 0s 10s forwards}@keyframes q-boot-late{to{visibility:visible}}"
-    ".q-boot{visibility:visible}</style>"
-    '<link href="%s" rel="stylesheet" type="text/css" media="print"'
-    " onload=\"this.media='all'\""
-    " onerror=\"this.media='all';document.getElementById('q-boot-css').remove()\"/>"
+# The app's sheet no longer holds the first paint. Until it arrives the app is hidden, so nobody
+# sees it without styles: `.q-boot` shows, with its own, and if the app mounts first the still
+# mark takes its place. `error` applies the sheet too, because it also fires when only the web
+# font it imports fails; if the sheet itself failed, the app shows bare. One that never answers
+# hides the app 10 s at most.
+_ROOT = '.radix-themes[data-is-root-theme="true"]'
+_MARK = "%s url(/qualify-mark%s.svg) center/3.5rem no-repeat"
+_LATE_CSS = (
+    f"{_ROOT}{{visibility:hidden;animation:q-boot-app 0s 10s forwards}}"
+    f'{_ROOT}::after{{content:"";position:fixed;inset:0;visibility:visible;'
+    f"background:{_MARK % ('#111113', '')};animation:q-boot-mark 0s 10s forwards}}"
+    f".light {_ROOT}::after{{background:{_MARK % ('#fcfcfd', '-light')}}}"
+    ".q-boot{visibility:visible}"
+    "@keyframes q-boot-app{to{visibility:visible}}"
+    "@keyframes q-boot-mark{to{visibility:hidden}}"
 )
+_APPLY_SHEET = "this.media='all';document.getElementById('q-boot-css')?.remove()"
+
+
+def _late_stylesheet(href: str) -> str:
+    return (
+        f'<style id="q-boot-css">{_LATE_CSS}</style>'
+        f'<link href="{href}" rel="stylesheet" type="text/css" media="print"'
+        f' onload="{_APPLY_SHEET}" onerror="{_APPLY_SHEET}"/>'
+    )
+
 
 # Starts the screen's files at once, instead of after the app's have run. It goes after
 # Reflex's own inline scripts: React matches those by position when it hydrates.
@@ -154,7 +167,7 @@ def speed_up_fallback(html: str, manifest: dict[str, Any]) -> str:
         return html
     routes = _dynamic_route_files(manifest, set(_HREFS.findall(html)))
     preload = _PRELOAD_SCRIPT % json.dumps(routes, separators=(",", ":"))
-    return _STYLESHEET.sub(lambda _: preload + _LATE_STYLESHEET % stylesheet[0], html)
+    return _STYLESHEET.sub(lambda _: preload + _late_stylesheet(stylesheet[0]), html)
 
 
 class FastFallbackPlugin(Plugin):

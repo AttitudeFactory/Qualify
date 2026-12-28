@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -161,12 +162,11 @@ def test_the_fallback_paints_before_its_stylesheet() -> None:
     assert _STYLESHEET not in patched
     assert patched.count('media="print"') == 1
     # On load and on error: a blocked web font reports the whole sheet as failed.
-    assert patched.count("this.media='all'") == 2
+    assert patched.count("this.media='all';document.getElementById('q-boot-css')?.remove()") == 2
     assert "visibility:hidden" in patched
-    assert "q-boot-late 0s 10s forwards" in patched  # never hidden for good
-    # The rule that shows the app again lives in the sheet the page waits for.
-    css = (REPO_ROOT / "assets" / "qualify.css").read_text(encoding="utf-8")
-    assert '.radix-themes[data-is-root-theme="true"] { visibility: visible; }' in css
+    assert "q-boot-app 0s 10s forwards" in patched  # never hidden for good
+    for mark in re.findall(r"url\((/[^)]+)\)", patched):
+        assert (REPO_ROOT / "assets" / mark[1:]).is_file()
 
 
 def test_the_fallback_preloads_only_what_the_dynamic_screen_adds() -> None:
