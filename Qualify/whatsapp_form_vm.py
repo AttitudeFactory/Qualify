@@ -199,6 +199,15 @@ LEAVE_STAY: Final = "Seguir editando"
 LEAVE_DISCARD: Final = "Salir sin guardar"
 LEAVE_SAVE: Final = "Guardar y salir"
 
+#: The questions we proposed, over a form the owner already has (one draft, no history).
+REPLACE_TITLE: Final = "¿Reemplazar tu formulario?"
+REPLACE_BODY: Final = "Para probarlo hay que guardarlo, y reemplaza el formulario que ya tienes."
+REPLACE_SAVE: Final = "Guardar y probar"
+REPLACE_CANCEL: Final = "Cancelar"
+LEAVE_REPLACES: Final = (
+    "Todavía no guardaste estas preguntas. Si las guardas, reemplazan el formulario que ya tienes."
+)
+
 #: Opening the form of a number with another one's still being changed.
 SWITCH_TITLE: Final = "¿Abrir este formulario?"
 SWITCH_LOSES: Final = (
@@ -222,12 +231,18 @@ CHANGED_ELSEWHERE: Final = (
 )
 
 TEST_TITLE: Final = "Prueba tu formulario"
+TEST_LIVE_HELP_ID: Final = "wa-form-test-live-help"
 TEST_HELP: Final = (
-    "Te lo mandamos por WhatsApp para que lo veas como tus clientes. Probarlo no lo publica ni "
-    "crea un pedido."
+    "Te lo mandamos por WhatsApp para que lo veas en tu teléfono. Probarlo no lo publica ni crea "
+    "un pedido."
 )
 TEST_BUTTON: Final = "Probar en mi teléfono"
 TEST_AGAIN: Final = "Mandarlo otra vez"
+TEST_LIVE_BUTTON: Final = "Probar con mis precios de hoy"
+TEST_LIVE_HELP: Final = (
+    "Con tus precios de hoy, se elige de una lista con los productos de tu Galería. Esa prueba no "
+    "cambia lo que reciben tus clientes."
+)
 OPEN_WHATSAPP: Final = "Abrir WhatsApp"
 TEST_OPEN: Final = (
     "Abre WhatsApp y envía el mensaje que ya está escrito. Te respondemos con tu formulario. "
@@ -237,7 +252,8 @@ TEST_SENDING: Final = "Recibimos tu mensaje. Te estamos mandando el formulario�
 TEST_SENT: Final = "Te mandamos el formulario a tu WhatsApp para que lo pruebes."
 TEST_FAILED: Final = "No pudimos mandarte el formulario. Toca «Mandarlo otra vez»."
 TEST_EXPIRED: Final = (
-    "Pasaron los 15 minutos y no recibimos tu mensaje. Toca «Probar en mi teléfono» otra vez."
+    "Pasaron los 15 minutos y no recibimos tu mensaje. Toca otra vez el botón de la prueba que "
+    "quieres hacer."
 )
 TEST_OUTDATED: Final = (
     "Cambiaste el formulario después de probarlo. Pruébalo otra vez para ver los cambios."
@@ -267,7 +283,8 @@ PUBLISHED_NOT_LAST: Final = (
     "publícalo otra vez."
 )
 UNTESTED: Final = (
-    "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
+    "Todavía no probaste el formulario que vas a publicar. Toca «Atrás» si quieres verlo primero "
+    "en tu teléfono."
 )
 PREVIOUS_NOTICE: Final = (
     "Tu formulario anterior sigue funcionando una semana para quien ya lo tenga en su chat."

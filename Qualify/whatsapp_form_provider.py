@@ -59,14 +59,15 @@ def save_form(
 
 
 def try_form(
-    tenant_id: UUID, connection_id: UUID, *, revision: int, email: str, again: bool
+    tenant_id: UUID, connection_id: UUID, *, revision: int, email: str, again: bool, live: bool
 ) -> FormTestResult:
-    """«Probar en mi teléfono», or «Mandarlo otra vez» (`again`)."""
+    """«Probar en mi teléfono» or «Probar con mis precios de hoy» (`live`), or «Mandarlo otra
+    vez» (`again`)."""
     phone = _phone(tenant_id, connection_id)
     user = user_id_for(tenant_id, email)
     service = _service()
     run = service.resend_test if again else service.start_test
-    return run(tenant_id, phone, revision=revision, user_id=user)
+    return run(tenant_id, phone, revision=revision, user_id=user, live=live)
 
 
 def tried_state(tenant_id: UUID, connection_id: UUID) -> FormTestStatus:

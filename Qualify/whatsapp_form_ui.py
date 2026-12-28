@@ -357,13 +357,41 @@ def _field_view() -> rx.Component:
     )
 
 
+def _other_test(label: str, live: bool, icon: str) -> rx.Component:
+    """The secondary button: start a test of the other kind of form."""
+    return _button(
+        label,
+        F.try_it(False, live),
+        icon=icon,
+        variant="outline",
+        loading=F.busy == ("test_live" if live else "test"),
+        disabled=F.busy != "",
+        **({"aria_describedby": vm.TEST_LIVE_HELP_ID} if live else {}),
+    )
+
+
 def _test_view() -> rx.Component:
     busy = F.busy != ""
     start = _button(
-        vm.TEST_BUTTON, F.try_it(False), icon="smartphone", loading=F.busy == "test", disabled=busy
+        vm.TEST_BUTTON,
+        F.try_it(False, False),
+        icon="smartphone",
+        loading=F.busy == "test",
+        disabled=busy,
     )
     again = _button(
-        vm.TEST_AGAIN, F.try_it(True), icon="rotate-ccw", loading=F.busy == "test", disabled=busy
+        vm.TEST_AGAIN,
+        F.try_it(True, F.test_live),
+        icon="rotate-ccw",
+        loading=(F.busy == "test") | (F.busy == "test_live"),
+        disabled=busy,
+    )
+    live = _other_test(vm.TEST_LIVE_BUTTON, True, "tag")
+    # After a try, the button for the kind not tried; before one, the live one.
+    other = rx.cond(
+        F.test_live & (F.test_state != "none") & (F.test_state != "expired"),
+        _other_test(vm.TEST_BUTTON, False, "smartphone"),
+        live,
     )
     return rx.vstack(
         _hint(vm.TEST_HELP),
@@ -415,6 +443,10 @@ def _test_view() -> rx.Component:
                 ("failed", again),
                 start,
             ),
+        ),
+        rx.cond(
+            ~F.test_stalled & (F.test_state != "sending"),
+            rx.fragment(other, rx.box(_hint(vm.TEST_LIVE_HELP), id=vm.TEST_LIVE_HELP_ID)),
         ),
         **_COLUMN,
     )
@@ -571,6 +603,29 @@ def _switch_dialog() -> rx.Component:
     )
 
 
+def _replace_dialog() -> rx.Component:
+    """Trying the proposed questions saves them over the form the owner has: ask first."""
+    big = {"type": "button", "size": "3", "min_height": T.TAP}
+    return rx.alert_dialog.root(
+        rx.alert_dialog.content(
+            rx.alert_dialog.title(vm.REPLACE_TITLE),
+            rx.alert_dialog.description(vm.REPLACE_BODY, size="2"),
+            rx.flex(
+                rx.alert_dialog.cancel(
+                    rx.button(vm.REPLACE_CANCEL, variant="soft", **big, **T.tone_scheme("neutral"))
+                ),
+                rx.button(vm.REPLACE_SAVE, on_click=F.replace_and_test, **big),
+                spacing="3",
+                wrap="wrap",
+                justify="end",
+                margin_top="1rem",
+            ),
+        ),
+        open=F.replacing,
+        on_open_change=F.set_replacing,
+    )
+
+
 def form_editor() -> rx.Component:
     return rx.fragment(
         # Outside the drawer: the switch dialog waits for `busy` too.
@@ -616,7 +671,7 @@ def form_editor() -> rx.Component:
         ),
         unsaved_dialog(
             vm.LEAVE_TITLE,
-            rx.cond(F.busy != "", vm.WAIT, vm.LEAVE_BODY),
+            rx.cond(F.busy != "", vm.WAIT, rx.cond(F.replaces, vm.LEAVE_REPLACES, vm.LEAVE_BODY)),
             stay=vm.LEAVE_STAY,
             discard=vm.LEAVE_DISCARD,
             save=vm.LEAVE_SAVE,
@@ -628,6 +683,7 @@ def form_editor() -> rx.Component:
             discard_disabled=F.busy != "",
         ),
         _switch_dialog(),
+        _replace_dialog(),
     )
 
 

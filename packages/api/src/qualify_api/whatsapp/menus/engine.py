@@ -51,7 +51,8 @@ Rules (backlog WA-14/WA-15, plan §5.3):
   `confirm` marks `context["order_confirmed"]` and follows `confirm_next` (a handoff,
   possibly through `collect`/`text` nodes); `cancel` clears the order. Changing the
   cart afterwards (a product, a quantity, a note) drops the confirmation and the payment
-  step: nothing is recorded until «Confirmar» is pressed again.
+  step, and re-reads the live prices: nothing is recorded until «Confirmar» is pressed
+  again.
 - `collect` validates (`text` / `phone` / `yes_no`) and stores under
   `context["collected"][field]`; an invalid answer counts as unknown input.
 - Unknown input re-renders the current node prefixed with a short help line, at most
@@ -560,8 +561,10 @@ def _order_lines(order: Sequence[dict[str, Any]]) -> list[str]:
     return lines
 
 
-def _add_to_order(context: dict[str, Any], item: CatalogItem) -> None:
-    _unconfirm(context)  # not what «Confirmar» showed any more
+def _add_to_order(
+    context: dict[str, Any], item: CatalogItem, catalog: Sequence[CatalogItem]
+) -> None:
+    _reopen(context, catalog)  # not what «Confirmar» showed any more
     order: list[dict[str, Any]] = context.setdefault(CTX_ORDER, [])
     context[CTX_LAST_ADDED] = item.product_id
     for line in order:
@@ -688,6 +691,14 @@ def _unconfirm(context: dict[str, Any]) -> None:
         context.pop(key, None)
 
 
+def _reopen(context: dict[str, Any], catalog: Sequence[CatalogItem]) -> None:
+    """Unconfirm and re-read the prices the confirmation had frozen, so none is shown stale."""
+    confirmed = bool(context.get(CTX_ORDER_CONFIRMED))
+    _unconfirm(context)
+    if confirmed and _LIVE.get():
+        refresh_order(context, catalog)
+
+
 def _notice_names(raw: Any, key: str) -> list[str]:
     value = raw.get(key) if isinstance(raw, dict) else None
     return [str(n) for n in value if n] if isinstance(value, list) else []
@@ -733,8 +744,8 @@ def refresh_order(context: dict[str, Any], catalog: Sequence[CatalogItem]) -> No
     or deleted — the catalog holds only active ones) leaves the cart. When a price
     changed or a product left, the names are kept under `CTX_ORDER_NOTICE`
     (`{"dropped": [...], "repriced": [...]}`) and told once, on top of the next order
-    summary. A cart stored in an older shape is read the same way. Never called once the
-    customer pressed «Confirmar»: what they confirmed is what is recorded."""
+    summary. A cart stored in an older shape is read the same way. Not called while the
+    cart is confirmed (that is what gets recorded) unless a change reopens it."""
     order = context.get(CTX_ORDER)
     if not isinstance(order, list) or not order:
         return
@@ -1305,7 +1316,7 @@ def render_node(
         elif isinstance(node, FlowNode):
             summary = _summary_node_id(definition)
             if summary is not None and context.get(CTX_ORDER) and not adding_more:
-                _unconfirm(context)  # the summary asks for it again
+                _reopen(context, catalog)  # the summary asks for it again
                 told = bool(context.get(CTX_ORDER_NOTICE))  # the summary has its own notice
                 result = render_node(definition, summary, replace(state, context=context), catalog)
                 shown = (
@@ -1343,6 +1354,8 @@ def render_node(
 #: The methods offered during ONE `step` call, for the «Formas de pago» answer rendered
 #: deep inside `render_node` (set and reset by `step`; a preview passes them explicitly).
 _OFFERED: ContextVar[Sequence[PaymentOption]] = ContextVar("wa_payment_offered", default=())
+#: `step`'s `live_catalog`, for `_reopen`, the same way.
+_LIVE: ContextVar[bool] = ContextVar("wa_live_catalog", default=False)
 
 PAYMENT_NODE_ID: Final = "__payment__"
 PAYMENT_ROW_PREFIX: Final = "pay:"
@@ -1838,7 +1851,7 @@ def _handle_at_node(
         if item is None:
             return None
         context = copy.deepcopy(state.context)
-        _add_to_order(context, item)
+        _add_to_order(context, item, catalog)
         _clear_view(context)
         return render_node(
             definition, node.next_after_pick, replace(state, context=context), catalog
@@ -2035,6 +2048,17 @@ def _assisted(
     return RenderResult([answer], replace(state, attempts=0))
 
 
+def _typed_quantity(
+    definition: MenuDefinition, state: ThreadMenuState, inbound: Inbound
+) -> int | None:
+    """«How many» of the product just added, when that is what the typed text is."""
+    if inbound.kind != "text" or state.node_id not in _after_pick_nodes(definition):
+        return None
+    if not isinstance(state.context.get(CTX_LAST_ADDED), str):
+        return None
+    return quantity(inbound.value)
+
+
 def _set_quantity(
     definition: MenuDefinition,
     state: ThreadMenuState,
@@ -2043,13 +2067,14 @@ def _set_quantity(
 ) -> RenderResult | None:
     """m-25192038: a number typed right after a product was added («2») is how many of
     it, confirmed back on top of the same step. Bounded to `MAX_LINE_QTY`."""
-    if inbound.kind != "text" or state.node_id not in _after_pick_nodes(definition):
+    qty = _typed_quantity(definition, state, inbound)
+    if qty is None:
         return None
-    product_id = state.context.get(CTX_LAST_ADDED)
-    qty = quantity(inbound.value)
-    if qty is None or not isinstance(product_id, str):
-        return None
+    product_id = state.context[CTX_LAST_ADDED]
     context = copy.deepcopy(state.context)
+    in_range = 1 <= qty <= MAX_LINE_QTY
+    if in_range:
+        _reopen(context, catalog)  # before `line`: a refresh replaces the dicts
     line = next(
         (
             ln
@@ -2059,15 +2084,30 @@ def _set_quantity(
         None,
     )
     if line is None:
-        return None
-    if not 1 <= qty <= MAX_LINE_QTY:
+        # Withdrawn: not None, or «3» would be read as the third button («Cancelar»).
+        summary = _summary_node_id(definition)
+        if summary is None:
+            return None
+        return render_node(definition, summary, replace(state, context=context), catalog)
+    if not in_range:
         said = QTY_OUT_OF_RANGE.format(most=MAX_LINE_QTY)
     else:
-        _unconfirm(context)
         line["qty"] = qty  # sets how many (it does not add): the message says the total
         said = QTY_SET.format(qty=qty, name=line.get("name", ""))
-    result = render_node(definition, state.node_id, replace(state, context=context), catalog)
-    return _say_instead(result, said)
+    return _say_on_step(definition, replace(state, context=context), catalog, said)
+
+
+def _say_on_step(
+    definition: MenuDefinition,
+    state: ThreadMenuState,
+    catalog: Sequence[CatalogItem],
+    said: str,
+) -> RenderResult:
+    """The current step again, saying `said`; a summary keeps its lines, so no price is hidden."""
+    assert state.node_id is not None
+    if isinstance(definition.nodes.get(state.node_id), OrderSummaryNode):
+        return render_node(definition, state.node_id, state, catalog, help_line=said)
+    return _say_instead(render_node(definition, state.node_id, state, catalog), said)
 
 
 def _say_instead(result: RenderResult, said: str) -> RenderResult:
@@ -2115,21 +2155,20 @@ def _take_note(
     context = copy.deepcopy(state.context)
     previous = context.get(CTX_ORDER_NOTE)
     joined = f"{previous}; {note}" if isinstance(previous, str) and previous else note
-    context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
-    _unconfirm(context)
+    _reopen(context, catalog)
+    if context.get(CTX_ORDER):
+        context[CTX_ORDER_NOTE] = joined[:MAX_NOTE_CHARS]
+    else:  # nothing left to note: it must not join the next order
+        context.pop(CTX_ORDER_NOTE, None)
+        summary = _summary_node_id(definition)
+        if summary is not None:
+            return render_node(definition, summary, replace(state, context=context), catalog)
     assert state.node_id is not None
     said = NOTE_TAKEN.format(note=note)
     label = _add_more_label(definition, state.node_id)
     if label:
         said = f"{said} {NOTE_ADD_MORE.format(label=label)}"
-    node = definition.nodes.get(state.node_id)
-    if isinstance(node, OrderSummaryNode):
-        # The summary keeps its lines (now with «Nota: …»), the note said on top.
-        return render_node(
-            definition, state.node_id, replace(state, context=context), catalog, help_line=said
-        )
-    result = render_node(definition, state.node_id, replace(state, context=context), catalog)
-    return _say_instead(result, said)
+    return _say_on_step(definition, replace(state, context=context), catalog, said)
 
 
 def _unique_option(definition: MenuDefinition, reply_id: str) -> str | None:
@@ -2196,7 +2235,7 @@ def _stale_reply(
             if item is None:
                 return None
             context = copy.deepcopy(state.context)
-            _add_to_order(context, item)
+            _add_to_order(context, item, catalog)
             _clear_view(context)
             return render_node(
                 definition, products_node.next_after_pick, replace(state, context=context), catalog
@@ -2270,6 +2309,10 @@ def _merge_welcome(welcome: str, actions: list[OutboundAction]) -> list[Outbound
     return [SendText(welcome), *actions]
 
 
+def _picks(context: dict[str, Any]) -> set[tuple[Any, Any]]:
+    return {(ln.get("product_id"), ln.get("qty")) for ln in context.get(CTX_ORDER, [])}
+
+
 def _cart_changed_notice(definition: MenuDefinition, node_id: str | None) -> str:
     """Names the button on this step that opens the summary, when it has one."""
     node = definition.nodes.get(node_id) if node_id else None
@@ -2303,6 +2346,7 @@ def step(
     or a product no longer offered is never shown stale. Left `False` (a test, a
     preview with a partial catalog) the cart is kept as stored."""
     token = _OFFERED.set(payment_methods)
+    live_token = _LIVE.set(live_catalog)
     try:
         return _step(
             definition,
@@ -2314,6 +2358,7 @@ def step(
         )
     finally:
         _OFFERED.reset(token)
+        _LIVE.reset(live_token)
 
 
 def _confirming(definition: MenuDefinition, state: ThreadMenuState, inbound: Inbound) -> bool:
@@ -2321,6 +2366,8 @@ def _confirming(definition: MenuDefinition, state: ThreadMenuState, inbound: Inb
     presses it: what the customer saw and confirmed is what is recorded and charged."""
     if state.context.get(CTX_ORDER_CONFIRMED):
         return True
+    if _typed_quantity(definition, state, inbound) is not None:
+        return False  # «1» is how many, not the first button
     node = definition.nodes.get(state.node_id) if state.node_id else None
     if not isinstance(node, OrderSummaryNode):
         return False
@@ -2442,7 +2489,11 @@ def _step(
         before.get(CTX_ORDER_CONFIRMED)
         and not context.get(CTX_ORDER_CONFIRMED)
         and context.get(CTX_ORDER)
-        and any(context.get(k) != before.get(k) for k in (CTX_ORDER, CTX_ORDER_NOTE))
+        # The customer's change, not a reprice, rename or drop by the live catalog.
+        and (
+            context.get(CTX_ORDER_NOTE) != before.get(CTX_ORDER_NOTE)
+            or _picks(context) - _picks(before)
+        )
         and not result.state.paused
         and not any(isinstance(a, Handoff) for a in actions)
     ):

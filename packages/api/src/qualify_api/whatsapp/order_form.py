@@ -14,7 +14,9 @@ checked fresh on every write), under the RLS of `tenant_session`.
   (`FlowService.ensure_order_flow` without `publish`: an unchanged form reuses its Flow) and
   returns a `wa.me` link with a single-use code. The owner sends that message from their own
   phone and the WEBHOOK answers that chat (`handler._flow_test`), so it works with the page in
-  the background and no typed number can send a draft to a customer.
+  the background and no typed number can send a draft to a customer. With `live` the DRAFT is
+  the live form (our endpoint: today's products, prices and stock); it never takes over, and
+  `publish` never publishes a live form.
 - **Publish**: only `publish`, only the revision the owner was looking at.
 
 shortcut: each distinct form tried and never published stays at Meta (and in
@@ -27,7 +29,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import AbstractAsyncContextManager, asynccontextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -40,6 +42,7 @@ from sqlalchemy import and_, case, func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import SQLAlchemyError
 
+from qualify_api.auth.invites import signup_base_url
 from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.inbox.models import Thread
 from qualify_api.tenancy.acting import require_acting_member
@@ -50,15 +53,23 @@ from qualify_api.whatsapp.flow_builder import (
     FlowSpecError,
     FormSpec,
     build_spec,
+    draft_from_spec,
     load_default_spec,
     spec_hash,
 )
+from qualify_api.whatsapp.flow_endpoint import sells_anything
 from qualify_api.whatsapp.flow_errors import (
     DISCONNECTED_MESSAGE,
+    NOTHING_ON_SALE_MESSAGE,
     UNKNOWN_MESSAGE,
     FlowProblem,
     from_meta_errors,
     from_spec_error,
+)
+from qualify_api.whatsapp.flow_keys import (
+    FlowKeyBusy,
+    FlowKeyNotFound,
+    production_flow_key_service,
 )
 from qualify_api.whatsapp.flow_token import FlowTokenUnavailable
 from qualify_api.whatsapp.flow_trial import (
@@ -73,6 +84,7 @@ from qualify_api.whatsapp.flows import (
     FlowError,
     FlowRecord,
     FlowService,
+    LiveEndpoint,
     PostgresFlowRepository,
     list_order_flows,
 )
@@ -155,10 +167,11 @@ class FormTestResult:
 class FormTestStatus:
     """`none`: never tried. `waiting`: the owner's message has not arrived. `expired`: it did
     not arrive in time. Then the send: `sending`, `sent` or `failed`. `outdated`: the draft
-    changed since the form that was tried."""
+    changed since the form that was tried. `live`: the form tried was the live one."""
 
     state: Literal["none", "waiting", "expired", "sending", "sent", "failed"]
     outdated: bool = False
+    live: bool = False
 
 
 @dataclass(frozen=True)
@@ -225,24 +238,21 @@ def validate_draft(draft: Any) -> list[FlowProblem]:
     return list(dict.fromkeys(problems))
 
 
-def _draft_from_spec(spec: dict[str, Any]) -> dict[str, Any]:
-    """A stored spec as an editable draft: without the ids and keys `build_spec` assigns."""
-    return {
-        "screens": [
-            {
-                "title": screen["title"],
-                "fields": [{k: v for k, v in f.items() if k != "key"} for f in screen["fields"]],
-            }
-            for screen in spec["screens"]
-        ]
-    }
+def _compiled(draft: Any) -> FormSpec | None:
+    try:
+        return build_spec(draft)
+    except FlowSpecError:
+        return None
 
 
 def _hash(draft: Any) -> str | None:
-    try:
-        return spec_hash(build_spec(draft))
-    except FlowSpecError:
-        return None
+    spec = _compiled(draft)
+    return None if spec is None else spec_hash(spec)
+
+
+async def _ensure_key(**ids: UUID) -> object:
+    # Settings are read here, so only a live test needs them.
+    return await production_flow_key_service().ensure_key(**ids)
 
 
 def _deeper_than(value: Any, levels: int) -> bool:
@@ -265,9 +275,16 @@ class OrderFormService:
     """`phone_row_id` is `whatsapp_phone_numbers.id`; one the tenant does not own raises
     `NoWhatsAppNumber`. `user_id` is the tenant's `users.id` (provenance)."""
 
-    def __init__(self, open_client: ClientOpener, *, clock: Callable[[], datetime] = _utcnow):
+    def __init__(
+        self,
+        open_client: ClientOpener,
+        *,
+        clock: Callable[[], datetime] = _utcnow,
+        ensure_key: Callable[..., Awaitable[object]] = _ensure_key,
+    ):
         self._open = open_client
         self._clock = clock
+        self._ensure_key = ensure_key
 
     # --- draft ------------------------------------------------------------------------
 
@@ -290,9 +307,9 @@ class OrderFormService:
         if row is not None:
             draft = row.draft
         elif shown is not None and shown.spec is not None:
-            draft = _draft_from_spec(shown.spec)
+            draft = draft_from_spec(shown.spec)
         else:
-            draft = _draft_from_spec(load_default_spec().to_dict())
+            draft = draft_from_spec(load_default_spec().to_dict())
         return OrderForm(
             draft=draft,
             revision=row.revision if row else 0,
@@ -368,13 +385,19 @@ class OrderFormService:
     # --- try it -----------------------------------------------------------------------
 
     def start_test(
-        self, tenant_id: UUID, phone_row_id: UUID, *, revision: int, user_id: UUID | None
+        self,
+        tenant_id: UUID,
+        phone_row_id: UUID,
+        *,
+        revision: int,
+        user_id: UUID | None,
+        live: bool = False,
     ) -> FormTestResult:
         """Prepare the draft at Meta and give the link the owner opens on their phone. While
         the form is the same, a code still unused is given again (a second click or tab), so
         the link already on screen keeps working."""
         try:
-            number, _, flow = self._tried(tenant_id, phone_row_id, revision)
+            number, _, flow = self._tried(tenant_id, phone_row_id, revision, live=live)
         except _Halt as halt:
             return FormTestResult(halt.status, problems=halt.problems)
         now = self._clock()
@@ -410,21 +433,35 @@ class OrderFormService:
         return FormTestResult("ready", link=link, expires_at=expires_at)
 
     def resend_test(
-        self, tenant_id: UUID, phone_row_id: UUID, *, revision: int, user_id: UUID | None
+        self,
+        tenant_id: UUID,
+        phone_row_id: UUID,
+        *,
+        revision: int,
+        user_id: UUID | None,
+        live: bool = False,
     ) -> FormTestResult:
         """«Mandarlo otra vez»: the current draft to the chat that proved the last code.
-        Without such a chat, or past WhatsApp's 24 h, this is `start_test` (`ready`)."""
+        Without such a chat, past WhatsApp's 24 h, or asking for the other kind (`live`) than
+        the last one tried, this is `start_test` (`ready`)."""
         test, last_send, _ = self._last_test(tenant_id, phone_row_id)
-        if test is None or test.used_at is None or self._clock() >= test.used_at + WINDOW:
-            return self.start_test(tenant_id, phone_row_id, revision=revision, user_id=user_id)
+        if (
+            test is None
+            or test.used_at is None
+            or self._clock() >= test.used_at + WINDOW
+            or (self._tested_flow(tenant_id, test.flow_id).endpoint_mode == "live") != live
+        ):
+            return self.start_test(
+                tenant_id, phone_row_id, revision=revision, user_id=user_id, live=live
+            )
         try:
-            number, _, flow = self._tried(tenant_id, phone_row_id, revision)
+            number, _, flow = self._tried(tenant_id, phone_row_id, revision, live=live)
             with tenant_session(tenant_id) as session:
                 to = session.scalar(
                     select(Thread.external_thread_id).where(Thread.id == test.thread_id)
                 )
             payload, attachment = build_test_message(
-                FlowTestRef(flow.id, flow.meta_flow_id, flow.status),
+                FlowTestRef(flow.id, flow.meta_flow_id, flow.status, live),
                 tenant_id=tenant_id,
                 thread_id=test.thread_id,
                 to=to,
@@ -463,17 +500,17 @@ class OrderFormService:
         test, _, send = self._last_test(tenant_id, phone_row_id)
         if test is None:
             return FormTestStatus("none")
-        with tenant_session(tenant_id) as session:
-            tried = session.scalar(
-                select(WhatsAppFlow.spec_hash).where(WhatsAppFlow.id == test.flow_id)
-            )
-        outdated = _hash(self.load(tenant_id, phone_row_id).draft) != tried
+        tried = self._tested_flow(tenant_id, test.flow_id)
+        # The spec, not the hash: a live form's hash also carries its endpoint.
+        draft = _compiled(self.load(tenant_id, phone_row_id).draft)
+        outdated = draft is None or draft.to_dict() != tried.spec
+        live = tried.endpoint_mode == "live"
         if test.used_at is None:
             waiting = test.expires_at > self._clock()
-            return FormTestStatus("waiting" if waiting else "expired", outdated)
+            return FormTestStatus("waiting" if waiting else "expired", outdated, live)
         # Spent with no send: the webhook could not sign the form.
         states = {"pending": "sending", "sending": "sending", "sent": "sent"}
-        return FormTestStatus(states.get(send or "", "failed"), outdated)
+        return FormTestStatus(states.get(send or "", "failed"), outdated, live)
 
     # --- publish ----------------------------------------------------------------------
 
@@ -538,6 +575,25 @@ class OrderFormService:
             ).first()
         return test, *(send or (None, None))
 
+    def _tested_flow(self, tenant_id: UUID, flow_id: UUID) -> Any:
+        """`(spec, endpoint_mode)` of the Flow a test names."""
+        with tenant_session(tenant_id) as session:
+            return session.execute(
+                select(WhatsAppFlow.spec, WhatsAppFlow.endpoint_mode).where(
+                    WhatsAppFlow.id == flow_id
+                )
+            ).one()
+
+    def _live_endpoint(self, tenant_id: UUID, phone_row_id: UUID) -> LiveEndpoint:
+        """What a live test needs, checked before any call to Meta."""
+        if not sells_anything(tenant_id, phone_row_id):
+            raise _Halt(FlowProblem(NOTHING_ON_SALE_MESSAGE))
+        base_url = signup_base_url()
+        if not base_url.startswith("https://"):
+            logger.error("whatsapp.order_form.live_without_https tenant_id=%s", tenant_id)
+            raise _Halt(_NEEDS_HELP)
+        return LiveEndpoint(base_url, self._ensure_key)
+
     def _at_revision(self, tenant_id: UUID, phone_row_id: UUID, revision: int) -> OrderForm:
         form = self.load(tenant_id, phone_row_id)
         if form.revision != revision:
@@ -557,13 +613,22 @@ class OrderFormService:
         return number, build_spec(form.draft)
 
     def _tried(
-        self, tenant_id: UUID, phone_row_id: UUID, revision: int
+        self, tenant_id: UUID, phone_row_id: UUID, revision: int, *, live: bool = False
     ) -> tuple[_Number, FormSpec, FlowRecord]:
         number, spec = self._ready(tenant_id, phone_row_id, revision)
-        return number, spec, self._ensure(tenant_id, number, spec, revision, publish=False)
+        endpoint = self._live_endpoint(tenant_id, phone_row_id) if live else None
+        flow = self._ensure(tenant_id, number, spec, revision, publish=False, live=endpoint)
+        return number, spec, flow
 
     def _ensure(
-        self, tenant_id: UUID, number: _Number, spec: FormSpec, revision: int, *, publish: bool
+        self,
+        tenant_id: UUID,
+        number: _Number,
+        spec: FormSpec,
+        revision: int,
+        *,
+        publish: bool,
+        live: LiveEndpoint | None = None,
     ) -> FlowRecord:
         """`ensure_order_flow` for this number; a Flow that can be sent, or `_Halt`.
         `DraftConflict` when a newer draft was saved before this run got the lock."""
@@ -588,6 +653,7 @@ class OrderFormService:
                     templates=PostgresTemplateRepository(),
                     publish=publish,
                     recheck=lambda: self._at_revision(tenant_id, number.id, revision),
+                    live=live,
                 )
                 return result.flow
 
@@ -604,6 +670,13 @@ class OrderFormService:
             if exc.is_auth_error:
                 raise _Halt(_DISCONNECTED) from exc
             raise (_Halt() if _is_transient(exc) else _Halt(_NEEDS_HELP)) from exc
+        except FlowSpecError as exc:  # no room for the live summary
+            raise _Halt(from_spec_error(exc)) from exc
+        except FlowKeyBusy as exc:
+            raise _Halt() from exc
+        except FlowKeyNotFound as exc:
+            logger.warning("whatsapp.order_form.no_key_number tenant_id=%s", tenant_id)
+            raise _Halt(_NEEDS_HELP) from exc
         except CredentialNotFound as exc:
             logger.warning("whatsapp.order_form.no_credential tenant_id=%s", tenant_id)
             raise _Halt(_DISCONNECTED) from exc
@@ -619,6 +692,8 @@ class OrderFormService:
         if flow.status in SENDABLE_FLOW_STATUSES:
             return flow
         if flow.status == "DRAFT" and flow.validation_errors:
+            if live:  # the live JSON has other screens: Meta's positions are not the owner's
+                raise _Halt(_NEEDS_HELP)
             raise _Halt(*from_meta_errors(flow.validation_errors, spec))
         if publish or flow.status != "DRAFT":  # blocked at Meta: only a different form works
             raise _Halt(_NEEDS_HELP)

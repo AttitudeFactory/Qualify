@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -9,28 +10,40 @@ from zoneinfo import ZoneInfo
 
 from qualify_api.creative.composition import production_content_service
 from qualify_api.creative.draft_mode import draft_state, draft_summary, final_retryable
+from qualify_api.creative.failed_final_discard import failed_final_discardable
+from qualify_api.creative.final_orders import shown_blocks, with_shown_block
 from qualify_api.creative.final_review import FinalIdentity, final_confirmed, review_candidates
 from qualify_api.creative.models import ContentDraft, ImageAsset
-from qualify_api.creative.pieces import orm_top_level_piece
+from qualify_api.creative.pieces import final_failed_piece
 from qualify_api.planner.composition import tenant_timezone
 from qualify_api.planner.models import CalendarEvent
 from qualify_api.tenancy.models import TenantMember
 from qualify_shared.db.session import tenant_session
-from sqlalchemy import select
+from sqlalchemy import select, text
 
-from .creative_provider import clip_final_video
-from .creative_vm import previews_short_text, renewal_day_label
+from .creative_provider import clip_final_video, closed_final_video, dead_final_video
+from .creative_vm import (
+    VIDEO_FAILED,
+    VideoDraftVM,
+    previews_short_text,
+    renewal_day_label,
+)
+from .discard_dialog import DISCARD_DONE
 from .final_review_vm import (
+    PANEL_DISCARDED,
     FinalPanelVM,
     FinalVideoVM,
     another_version_use,
     confirmation_note,
     final_state,
+    next_label,
     other_version_pending,
 )
 from .planner_vm import time_label_12h
 from .r2_media import issue_view_path
 from .review_links import review_href
+
+logger = logging.getLogger(__name__)
 
 
 def candidate_ids(tenant_id: UUID) -> tuple[str, ...]:
@@ -43,8 +56,15 @@ def event_piece(tenant_id: UUID, event_id: UUID) -> UUID | None:
 
 
 def load_final_panel(
-    tenant_id: UUID, piece_id: UUID, user_id: UUID, *, now: datetime | None = None
+    tenant_id: UUID,
+    piece_id: UUID,
+    user_id: UUID,
+    *,
+    now: datetime | None = None,
+    failed_only: bool = False,
 ) -> tuple[FinalPanelVM, tuple[FinalIdentity, ...]]:
+    """The panel of one piece. `failed_only`: «Revisar el siguiente» walks, and counts,
+    only the pieces whose final failed (the owner came from Inicio's notice)."""
     at = now or datetime.now(UTC)
     service = production_content_service()
     with tenant_session(tenant_id) as session:
@@ -59,7 +79,13 @@ def load_final_panel(
                 .order_by(ImageAsset.position)
             )
         )
-        params = [asset.params for asset in assets]
+        # m-25418467: an approved piece's finals nobody is making, as its own page shows them
+        waiting = status == "approved" and any(
+            (draft_state(asset.params) or {}).get("status") in ("final_scheduled", "rendering")
+            for asset in assets
+        )
+        shown = shown_blocks(session, piece_id) if waiting else {}
+        params = [with_shown_block(asset.params, shown.get(asset.id)) for asset in assets]
         keys = [asset.object_key for asset in assets if draft_state(asset.params)]
         events = list(
             session.scalars(
@@ -73,7 +99,7 @@ def load_final_panel(
         member = session.scalar(select(TenantMember).where(TenantMember.user_id == user_id))
         approver = member is not None and member.role in {"owner", "admin"}
         state = draft_summary(params, approved=status == "approved")[0]
-        if status in {"drafting", "generated", "rejected"}:
+        if status in {"drafting", "generated"}:
             state = "other_version"
         elif state == "final" and any(
             not final_confirmed(asset.params, object_key=asset.object_key, revision=piece.revision)
@@ -82,6 +108,17 @@ def load_final_panel(
         ):
             state = "final_ready"
         nightly = any((draft_state(param) or {}).get("final_nightly") for param in params)
+    if status == "rejected":
+        others = _others(tenant_id, piece_id, failed_only=failed_only)
+        return FinalPanelVM(
+            title=title,
+            state=PANEL_DISCARDED,
+            note=DISCARD_DONE,
+            date_note="",
+            next_count=len(others),
+            next_label=next_label(len(others)),
+            always_next=failed_only and bool(others),
+        ), ()
     zone = ZoneInfo(tenant_timezone(tenant_id))
     local = at.astimezone(zone)
     earliest = dates[0].astimezone(zone) if dates else None
@@ -98,7 +135,10 @@ def load_final_panel(
     hour = time_label_12h(earliest) if earliest else ""
     # an approved Clip with AI children: the server's own state and words, over the
     # draft summary (which does not know that block)
-    clip = clip_final_video(tenant_id, piece_id, params, approved=status == "approved")
+    clip = clip_final_video(
+        tenant_id, piece_id, params, approved=status == "approved"
+    ) or closed_final_video(tenant_id, piece_id, params, approved=status == "approved")
+    clip = clip or dead_final_video(params, approved=status == "approved")
     if clip is not None:
         state = clip.state
     badge, tone, note = final_state(
@@ -135,8 +175,7 @@ def load_final_panel(
         and (left is None or left >= max(need, 1))
         and (previews is None or previews > 0)
     )
-    candidates = candidate_ids(tenant_id)
-    remaining = [value for value in candidates if value != str(piece_id)]
+    remaining = _others(tenant_id, piece_id, failed_only=failed_only)
     pending = other_version_pending(
         day=day,
         hour=hour,
@@ -168,6 +207,7 @@ def load_final_panel(
         ),
         failed_parts=clip.failed_parts if clip is not None else "",
         can_another=can_another,
+        can_discard=_can_discard(tenant_id, piece_id, status, params, clip),
         another_note=(
             another_version_use(
                 left,
@@ -190,9 +230,38 @@ def load_final_panel(
         reschedule_href=review_href(str(piece_id)),
         event_id=event_id,
         next_count=len(remaining),
-        next_label=f"Revisar el siguiente ({len(remaining)} más)" if remaining else "Ver Tu semana",
+        next_label=next_label(len(remaining)),
+        always_next=failed_only and bool(remaining),
         other_version_pending=pending if state == "other_version" else "",
     ), manifest
+
+
+def _others(tenant_id: UUID, piece_id: UUID, *, failed_only: bool) -> list[str]:
+    """The videos «Revisar el siguiente» walks after this one."""
+    candidates = (failed_candidate_ids if failed_only else candidate_ids)(tenant_id)
+    return [value for value in candidates if value != str(piece_id)]
+
+
+def _can_discard(
+    tenant_id: UUID,
+    piece_id: UUID,
+    status: str,
+    params: list[dict | None],
+    clip: VideoDraftVM | None,
+) -> bool:
+    """m-25406906: the card's own rule (`failed_final_discardable`), asked only when a
+    final failed. A failed read offers nothing."""
+    failed = (clip is not None and clip.state == VIDEO_FAILED) or any(
+        (draft_state(param) or {}).get("status") in ("failed", "clip_final_failed")
+        for param in params
+    )
+    if status != "approved" or not failed:
+        return False
+    try:
+        return piece_id in failed_final_discardable(tenant_id=tenant_id, draft_ids=[piece_id])
+    except Exception as exc:  # noqa: BLE001 — the panel still opens, without «Descartar»
+        logger.warning("final panel discard not read (%s)", type(exc).__name__)
+        return False
 
 
 def _another_seconds(service: Any, tenant_id: UUID, piece_id: UUID) -> int:
@@ -257,14 +326,8 @@ def failed_candidate_ids(tenant_id: UUID) -> tuple[str, ...]:
     with tenant_session(tenant_id) as session:
         values = session.scalars(
             select(ContentDraft.id)
-            .join(ImageAsset, ImageAsset.draft_id == ContentDraft.id)
-            .where(
-                ContentDraft.status == "approved",
-                # a Clip's AI part or scene is never a publication of its own
-                orm_top_level_piece(),
-                ImageAsset.params["draft"]["status"].astext == "failed",
-            )
-            .distinct()
+            # the same rule Inicio counts with, so the notice and this list cannot differ
+            .where(text(final_failed_piece(ContentDraft.__tablename__)))
             .order_by(ContentDraft.id)
         )
         return tuple(str(value) for value in values)

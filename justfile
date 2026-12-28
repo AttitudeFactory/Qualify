@@ -786,6 +786,11 @@ eval-precarga *args:
 eval-mejorar-texto *args:
     PYTHONUTF8=1 uv run --no-sync python packages/api/evals/mejorar_texto/run_experiment.py {{args}}
 
+# «Arma mi menú»: eleven fictional businesses, most not food — valid menu, the owner's
+# literal words, expected facts and gaps. Spends ≈ USD 0.25-0.40 per run; stops at `--cap-usd`.
+eval-menu-whatsapp *args:
+    PYTHONUTF8=1 uv run --no-sync python packages/api/evals/menu_whatsapp/run_experiment.py {{args}}
+
 # m-25026482: awareness levels + business perks — angles, copy and video by parts, baseline
 # vs change, Haiku 5.5 judge. `--suite identity` is free; a paid run stops at `--cap-usd`.
 eval-niveles *args:
@@ -1066,8 +1071,8 @@ migration-guard pr base="main" sha="":
       echo "just merge: migraciones de $label OK sobre $base (no agrega; lo que quita conserva cada revision)."
     fi
 
-# Guarda de arquitectura de `just merge` (m-25397998): corre las dos pruebas estáticas de
-# arquitectura sobre el PR combinado con la base de hoy, porque el CI no corre sobre main.
+# Guarda de arquitectura de `just merge` (m-25397998): corre tres pruebas estáticas (ciclos,
+# pantallas sin base y topes de deuda de las pantallas, m-25418604) sobre el PR combinado con la base de hoy, porque el CI no corre sobre main.
 # Sola: `just architecture-guard <pr> [base] [sha]`, o `just architecture-guard <base>..<head>`
 # contra el repo git local (antes de abrir el PR). No toca ramas, índice ni árbol de trabajo,
 # ni el venv del proyecto. Silenciosa y exit 0 si el PR no cambia ningún `.py`.
@@ -1082,7 +1087,7 @@ architecture-guard pr base="main" sha="":
     trap 'trap "" INT TERM; exit 143' TERM
     pr="{{pr}}"; base="{{base}}"; sha="{{sha}}"
     ours=AttitudeFactory/Qualify
-    tests="packages/api/tests/test_module_cycles.py packages/shared/tests/test_ui_database_sanctity.py"
+    tests="packages/api/tests/test_module_cycles.py packages/shared/tests/test_ui_database_sanctity.py Qualify/test_design_debt_guard.py"
     label="#$pr"
     [[ "$pr" != *..* ]] || label="$pr"
     update="Mergea main en la rama, corrige y espera a que el CI quede en verde."

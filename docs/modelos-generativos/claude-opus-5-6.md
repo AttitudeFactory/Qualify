@@ -1,8 +1,20 @@
 # Claude Opus 5.6: el copy del generador (piezas, clips y videos por partes)
 
-**Medido solo en el copy por niveles de consciencia** (2026-12-22, 14 piezas). El copy general
+**Del copy, medido solo el de niveles de consciencia** (2026-12-22, 14 piezas). El copy general
 (`eval-copy`, 27 casos) sigue **sin medir**: esas medidas son de
 [Claude Opus 5.5](claude-opus-5-5.md), el modelo anterior.
+
+## Prueba DISENOLIBRE-002 — 2026-12-26 · aprobada, publicaría 5 de 5
+
+Opus 5.6, esfuerzo `medium`, propone 4 estilos a Polette sin ninguna pieza de referencia: 4 de 4 generados. El fundador eligió
+el artesanal y con él se hicieron 5 piezas. US$3,930452 en total. Publicaría las 5 y le
+parecen de la misma marca. Detalle: [pruebas.md#disenolibre-002](pruebas.md#disenolibre-002).
+
+## Prueba DISENOLIBRE-001 — 2026-12-26 · gana el voto a ciegas, 10 de 10
+
+No es el copy: Opus 5.6, esfuerzo `medium`, diseña la pieza entera en HTML (`diseno-libre-v1`) contra el módulo de imagen de hoy,
+con 10 pedidos de Bianki. US$3,935892 en las 10 piezas (US$0,394 cada una). Detalle:
+[pruebas.md#disenolibre-001](pruebas.md#disenolibre-001).
 
 ## Prueba CLAUDE-56-001 — 2026-12-22 · sin regresión visible, sin concluir
 

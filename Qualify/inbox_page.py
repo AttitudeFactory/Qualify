@@ -101,6 +101,7 @@ from .replies_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     chat_bubble,
@@ -279,8 +280,10 @@ def _no_connections_state() -> rx.Component:
         action=rx.cond(
             ReconnectState.has_target,
             reconnect_button(ReconnectState.connection_id, ReconnectState.cause, "/inbox"),
-            rx.link(
-                rx.button(rx.icon("link", size=16), "Ir a Tus redes", size="3"),
+            button_link(
+                rx.icon("link", size=16),
+                "Ir a Tus redes",
+                size="3",
                 href="/connections",
             ),
         ),
@@ -293,8 +296,10 @@ def _empty_candidates_state() -> rx.Component:
         "Sin Reels ni publicaciones en las últimas 2 semanas",
         "Esta cuenta no subió Reels ni publicaciones a tu perfil en los últimos 14 días.",
         # N8 (m-24842961): comments come from publishing.
-        action=rx.link(
-            rx.button(rx.icon("wand-sparkles", size=16), CREATE_LABEL, size="3"),
+        action=button_link(
+            rx.icon("wand-sparkles", size=16),
+            CREATE_LABEL,
+            size="3",
             href=CREATE_ROUTE,
         ),
     )
@@ -1260,10 +1265,11 @@ def _replies_sent_block() -> rx.Component:
             size="3",
             class_name="q-inbox-tap",
         ),
-        rx.link(
-            rx.button(
-                rx.icon("wand-sparkles", size=16), CREATE_LABEL, size="3", class_name="q-inbox-tap"
-            ),
+        button_link(
+            rx.icon("wand-sparkles", size=16),
+            CREATE_LABEL,
+            size="3",
+            class_name="q-inbox-tap",
             href=CREATE_ROUTE,
         ),
     )
@@ -1342,7 +1348,7 @@ def _source_row(product: SourceProductVM) -> rx.Component:
         rx.text(product.name, size="1", weight="medium"),
         rx.cond(
             product.updated_label != "",
-            rx.text(product.updated_label, size="1", color=T.TEXT_FAINT),
+            rx.text(product.updated_label, size="1", color=T.TEXT_MUTED),
             rx.fragment(),
         ),
         spacing="1",
@@ -1380,7 +1386,7 @@ def _draft_sources(draft: DraftVM) -> rx.Component:
             ),
             rx.fragment(),
         ),
-        rx.text(SOURCES_PRICE_NOTE, size="1", color=T.TEXT_FAINT),
+        rx.text(SOURCES_PRICE_NOTE, size="1", color=T.TEXT_MUTED),
         spacing="1",
         width="100%",
         align_items="start",
@@ -1484,6 +1490,10 @@ def _draft_intents(draft: DraftVM) -> rx.Component:
     )
 
 
+#: Lets the approve button grow and wrap its label on a phone (qualify-inbox.css).
+_APPROVE_CLASS = "q-approve-reply"
+
+
 def _approve_label(draft: DraftVM) -> rx.Var:
     """N13: the button says who gets the answer — «Aprobar y responder a @ana» — and
     falls back to «Aprobar y responder» when the channel did not give the author."""
@@ -1520,6 +1530,7 @@ def _draft_view_mode(draft: DraftVM, *, private_button: bool = False) -> rx.Comp
             size="3",
             variant="soft",
             width="100%",
+            class_name=_APPROVE_CLASS,
             **T.tone_scheme("ok"),
         ),
         # ATENDER-4b: on a complaint the recommended way on is private — right under
@@ -1588,6 +1599,7 @@ def _draft_edit_mode(draft: DraftVM) -> rx.Component:
                 disabled=is_busy | _send_locked_editing(draft),
                 size="3",
                 variant="soft",
+                class_name=_APPROVE_CLASS,
                 **T.tone_scheme("ok"),
             ),
             rx.button(
@@ -1596,9 +1608,11 @@ def _draft_edit_mode(draft: DraftVM) -> rx.Component:
                 disabled=is_busy,
                 size="3",
                 variant="ghost",
+                class_name="q-cancel-edit",
             ),
             spacing="2",
             wrap="wrap",
+            width="100%",
         ),
         spacing="2",
         width="100%",

@@ -39,7 +39,13 @@ from .inbox_list_vm import (
     NumberVM,
 )
 from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
-from .ui import callout, card, empty_state, skeleton_rows
+from .ui import (
+    button_link,
+    callout,
+    card,
+    empty_state,
+    skeleton_rows,
+)
 from .ui import tokens as T
 from .whatsapp_chats_state import WhatsAppChatsState
 
@@ -210,18 +216,23 @@ def _row(row: ChatRowVM) -> rx.Component:
         row,
         is_open=(
             (row.channel == CHANNEL_INSTAGRAM)
+            & ConversationsState.has_open_thread
             & (row.thread_id == ConversationsState.open_thread_id)
         )
         | (
-            (row.channel == CHANNEL_WHATSAPP) & (row.thread_id == WhatsAppChatsState.open_thread_id)
+            (row.channel == CHANNEL_WHATSAPP)
+            & WhatsAppChatsState.has_open_thread
+            & (row.thread_id == WhatsAppChatsState.open_thread_id)
         ),
         on_open=L.open_row(row.thread_id),
     )
 
 
 def _create_link() -> rx.Component:
-    return rx.link(
-        rx.button(rx.icon("wand-sparkles", size=T.ICON_SM), CREATE_LABEL, size="3"),
+    return button_link(
+        rx.icon("wand-sparkles", size=T.ICON_SM),
+        CREATE_LABEL,
+        size="3",
         href=CREATE_ROUTE,
     )
 
@@ -229,8 +240,10 @@ def _create_link() -> rx.Component:
 def _qr_link() -> rx.Component:
     """m-25029799 (UX review): an empty WhatsApp view — a QR code is how customers start
     writing («Ajustes de chats › Códigos QR», m-25027373)."""
-    return rx.link(
-        rx.button(rx.icon("qr-code", size=T.ICON_SM), EMPTY_QR_LABEL, size="3"),
+    return button_link(
+        rx.icon("qr-code", size=T.ICON_SM),
+        EMPTY_QR_LABEL,
+        size="3",
         href=EMPTY_QR_HREF,
     )
 
@@ -264,8 +277,10 @@ def _nothing_connected() -> rx.Component:
         "messages-square",
         NOTHING_CONNECTED_TITLE,
         NOTHING_CONNECTED_BODY,
-        action=rx.link(
-            rx.button(rx.icon("link", size=T.ICON_SM), NOTHING_CONNECTED_ACTION, size="3"),
+        action=button_link(
+            rx.icon("link", size=T.ICON_SM),
+            NOTHING_CONNECTED_ACTION,
+            size="3",
             href=NOTHING_CONNECTED_HREF,
         ),
     )

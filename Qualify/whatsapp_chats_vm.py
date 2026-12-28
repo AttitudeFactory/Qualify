@@ -41,10 +41,11 @@ from qualify_api.creative.food import (  # noqa: F401 - the screens read them he
     is_food_business,
 )
 from qualify_api.creative.food import fold_text as _fold
+from qualify_shared.social.wa_shapes import is_business_user_id
 
 from .ad_message_vm import ad_origin_href, ad_origin_label
 from .catalog_vm import CHATS_RETURN_PATH, RETURN_PARAM
-from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials
+from .chat_row_vm import PAYMENT_PROOF_PILL, letter_initials, unknown_contact
 from .chat_sent_preview_vm import (
     PREVIEW_UNAVAILABLE,
     OptionVM,
@@ -55,6 +56,7 @@ from .chat_sent_preview_vm import (
     split_options,
 )
 from .chat_thread_vm import clock_12h, mark_days, window_line
+from .connection_copy import UNSENT_DISCONNECTED, WHATSAPP_RECONNECT_HINT
 from .reply_box_vm import PLUS_LABEL, WHATSAPP_BOX, plus_rows
 from .seasonal_vm import CREATE_HREF as SEASONAL_LIBRARY_CREATE_HREF
 from .seasonal_vm import PRODUCT_RECIPES, PRODUCT_SEASON_KEY, product_message
@@ -217,6 +219,7 @@ class ThreadLike(Protocol):
     window: _Window
     awaiting_reply: bool
     payment_proof: bool
+    connection_active: bool
 
 
 class MessageLike(Protocol):
@@ -364,9 +367,15 @@ def initials(name: str) -> str:
     return (words[0][0] + words[-1][0]).upper()
 
 
+NUMBER_HIDDEN = "Número no visible"
+
+
 def phone_label(wa_id: str) -> str:
-    """`573001234567` → `+573001234567` (the wa_id is E.164 without the `+`)."""
+    """`573001234567` → `+573001234567` (the wa_id is E.164 without the `+`). A customer
+    Meta sends without a number has a BSUID, which the business never sees."""
     digits = wa_id.strip()
+    if is_business_user_id(digits):
+        return NUMBER_HIDDEN
     return digits if digits.startswith("+") or not digits.isdigit() else f"+{digits}"
 
 
@@ -431,6 +440,8 @@ class ThreadRowVM:
     window_line_tone: str = "neutral"
     #: «Mandó un comprobante» while it waits for a person (m-25389784), as in the list.
     proof_label: str = ""
+    #: m-25407368: False while the chat's number is disconnected — nothing free-form goes out.
+    account_ok: bool = True
 
 
 EMPTY_THREAD = ThreadRowVM(
@@ -462,6 +473,8 @@ def build_thread_row(
 ) -> ThreadRowVM:
     number = phone_label(thread.wa_id)
     name = (thread.contact_name or "").strip()
+    hidden = is_business_user_id(thread.wa_id)
+    title = name or (unknown_contact("whatsapp") if hidden else number)
     preview = thread.last_message_preview or ""
     if not preview:
         preview = NO_MESSAGES_YET
@@ -473,6 +486,8 @@ def build_thread_row(
     line, line_tone = window_line(
         thread.window.open, thread.window.closes_at, now, zone, closed_text=WINDOW_CLOSED_LINE
     )
+    if not thread.connection_active:
+        line, line_tone = DISCONNECTED_LINE, "warn"
     mode_label, mode_tone = mode_pill(thread.automation_paused)
     agent_id = str(thread.assigned_agent_id) if thread.assigned_agent_id else ""
     agent = (agents or {}).get(agent_id) if agent_id else None
@@ -480,8 +495,8 @@ def build_thread_row(
         agent = AgentVM(user_id=agent_id, name="Otra persona", initials="?")
     return ThreadRowVM(
         thread_id=str(thread.id),
-        title=name or number,
-        subtitle=number if name else "",
+        title=title,
+        subtitle=number if title != number else "",
         preview=preview,
         time_label=relative_time(thread.last_message_at, now, zone),
         window_label=window_label,
@@ -503,6 +518,7 @@ def build_thread_row(
             if thread.payment_proof and thread.awaiting_reply and thread.status != "closed"
             else ""
         ),
+        account_ok=thread.connection_active,
     )
 
 
@@ -654,11 +670,53 @@ def _unsent_lines() -> dict[str, str]:
     }
 
 
+#: m-25407368: the chat's number is disconnected.
+DISCONNECTED_LINE = "WhatsApp desconectado: por ahora no puedes escribirle"
+PAYMENT_DISCONNECTED_NOTICE = (
+    "Este WhatsApp está desconectado: tu cliente no recibirá el aviso. Puedes marcar el pago igual."
+)
+ACCOUNT_BLOCKED_NOTICE = (
+    f"Este WhatsApp está desconectado y no puedes responder. {WHATSAPP_RECONNECT_HINT}."
+)
+ACCOUNT_DISCONNECTED_LABEL = (
+    "No se envió: la cuenta estaba desconectada y ya pasaron más de 24 horas desde su "
+    "último mensaje."
+)
+
+
+def switched_chat_toast(
+    chat: str, *, typed: bool, reason: str = "", unconfirmed: bool = False
+) -> str:
+    """A send that failed with another chat already on screen (m-25407368): the draft was
+    discarded with the switch. `typed` is False for «Pedido listo», which has no text of
+    the owner's; `reason` is why writing it again would not help."""
+    subject = "tu mensaje" if typed else "el aviso de pedido listo"
+    to = f" a {chat}" if chat else ""
+    there = "ese chat" if chat else "el chat"
+    if unconfirmed:
+        again = "escribirlo" if typed else "enviarlo"
+        return f"No pudimos confirmar {subject}{to}. Revisa {there} antes de {again} de nuevo."
+    start = f"{subject[0].upper()}{subject[1:]}{to} no se envió"
+    if reason:
+        return f"{start}: {reason}"
+    back = "Vuelve a ese chat" if chat else "Vuelve al chat"
+    if typed:
+        return f"{start} y el texto no se guardó. {back} y escríbelo de nuevo."
+    return f"{start}. {back} y envíalo de nuevo."
+
+
 def failure_label(code: str | None) -> str:
     """The `error`-tone line under a failed bubble. Neither Meta's text nor its code reach
     the owner (the code stays in the outbox row and the logs)."""
     if code == "window_closed" or code in {"131047", "131026"}:
         return "No se entregó: pasaron más de 24 horas desde su último mensaje."
+    if code == "account_disconnected":
+        return ACCOUNT_DISCONNECTED_LABEL
+    if code == "send_ambiguous":
+        return (
+            "WhatsApp no confirmó este envío a tiempo. Puede haber salido: revisa la "
+            "conversación antes de reenviarlo."
+        )
     if code == "opted_out":
         return "No se entregó: esta persona pidió no recibir más promociones."
     lines = _unsent_lines()
@@ -834,9 +892,11 @@ def build_unsent_vm(
     now: datetime,
     zone: tzinfo,
     sent_media: Mapping[str, SentMedia] | None = None,
+    account_ok: bool = True,
 ) -> MessageVM:
-    """An outbox row shown as an outbound bubble: «Por enviar» while pending/sending, the
-    `error` tone with Meta's code once failed/dead. Its body previews like a sent one."""
+    """An outbox row shown as an outbound bubble: «Por enviar» while pending/sending
+    («Sin enviar…» while the number is disconnected), the `error` tone with Meta's code once
+    failed/dead. Its body previews like a sent one."""
     failed = item.status in {"failed", "dead"}
     tick = "failed" if failed else "queued"
     vm_id = unsent_vm_id(item.id)
@@ -845,6 +905,7 @@ def build_unsent_vm(
     preview_fields: dict[str, Any] = {}
     if preview is not None:
         text, preview_fields = preview
+    waiting = UNSENT_DISCONNECTED if not failed and not account_ok else ""
     return MessageVM(
         message_id=vm_id,
         is_outbound=True,
@@ -852,8 +913,8 @@ def build_unsent_vm(
         is_media_placeholder=False,
         time_label=bubble_clock(item.created_at, zone),
         tick=tick,
-        tick_label=_TICK_LABELS[tick],
-        error_label=failure_label(item.error_code) if failed else "",
+        tick_label=UNSENT_DISCONNECTED if waiting else _TICK_LABELS[tick],
+        error_label=failure_label(item.error_code) if failed else waiting,
         **preview_fields,
     )
 
@@ -911,6 +972,7 @@ def build_conversation(
     loading: Collection[str] = (),
     carts: Mapping[str, str] | None = None,
     sent_media: Mapping[str, SentMedia] | None = None,
+    account_ok: bool = True,
 ) -> list[MessageVM]:
     """Messages and not-yet-sent outbox rows, chronological (oldest first). `media` /
     `loading` decorate the inbound media messages (see `MediaResolution`); `sent_media`
@@ -929,7 +991,9 @@ def build_conversation(
         )
         keyed.append((instant, 0, vm))
     for item in unsent:
-        unsent_vm = build_unsent_vm(item, now=now, zone=zone, sent_media=sent_media)
+        unsent_vm = build_unsent_vm(
+            item, now=now, zone=zone, sent_media=sent_media, account_ok=account_ok
+        )
         keyed.append((item.created_at, 1, unsent_vm))
     keyed.sort(key=lambda entry: (entry[0], entry[1]))
     # m-25027371: the day separators of the shared thread («Hoy», «Ayer», «12 oct»).
@@ -1136,6 +1200,10 @@ class OrderCardVM:
     pickup_label: str = ""
     lines: list[OrderLineVM] = field(default_factory=list)
     total_label: str = ""
+    #: What the folded order adds to a partial `total_label`.
+    total_suffix: str = ""
+    #: What `total_label` is the total of.
+    total_caption: str = "Total"
     items_label: str = ""
     collected: list[OrderFieldVM] = field(default_factory=list)
     confirmed_label: str = ""
@@ -1167,6 +1235,11 @@ class OrderCardVM:
 
 EMPTY_ORDER = OrderCardVM(present=False)
 
+#: `orders.PARTIAL_TOTAL_LABEL` (this module imports no backend).
+PARTIAL_TOTAL_LABEL = "Total de los productos con precio"
+#: After a partial total where there is no room for its caption.
+PARTIAL_TOTAL_SUFFIX = " + productos sin precio"
+NO_PRICE_AMOUNT = "Sin precio"
 READY_HINT_PRICED = "Envía al cliente el resumen y el total de su pedido."
 READY_HINT_UNPRICED = "Avísale a tu cliente que su pedido está listo."
 
@@ -1223,7 +1296,10 @@ def order_summary_label(order: OrderSummary) -> str:
     """«3 productos · COP 45.000» — the cart bubble and a previous order's line."""
     if not order.has_prices:
         return _items_label(order.item_count)
-    return f"{_items_label(order.item_count)} · {order_total_label(order)}"
+    total = order_total_label(order)
+    if order.partial_prices:
+        total += PARTIAL_TOTAL_SUFFIX
+    return f"{_items_label(order.item_count)} · {total}"
 
 
 def build_order_card(
@@ -1254,7 +1330,11 @@ def build_order_card(
         lines.append(
             OrderLineVM(
                 label=f"{line.qty} × {_line_name(line)}",
-                amount=format_money(total, line.currency) if total else "",
+                amount=format_money(total, line.currency)
+                if total
+                else NO_PRICE_AMOUNT
+                if order.partial_prices and line.unit_price is None
+                else "",
                 code=short_code(line.retailer_id or line.product_id) if _unlinked(line) else "",
                 price_note=_price_note(line) if mismatch else "",
             )
@@ -1312,7 +1392,12 @@ def build_order_card(
         lines=lines,
         # A Flow order carries no price: no «Total 0».
         total_label=order_total_label(order) if order.has_prices else "",
-        ready_hint=READY_HINT_PRICED if order.has_prices else READY_HINT_UNPRICED,
+        total_caption=PARTIAL_TOTAL_LABEL if order.partial_prices else "Total",
+        total_suffix=PARTIAL_TOTAL_SUFFIX if order.partial_prices else "",
+        # A partial total is not «el total»: the plain hint.
+        ready_hint=READY_HINT_PRICED
+        if order.has_prices and not order.partial_prices
+        else READY_HINT_UNPRICED,
         items_label=_items_label(order.item_count),
         collected=collected,
         confirmed_label=confirmed,
@@ -1438,10 +1523,10 @@ def validate_compose(mode: str, text: str, titles: Sequence[str]) -> str:
     return validate_text(text)
 
 
-def composer_enabled(window_open: bool, has_thread: bool) -> bool:
-    """Free-form sends need the 24 h window open; outside it the composer gives way to
-    «Enviar un mensaje aprobado» (m-24848535)."""
-    return has_thread and window_open
+def composer_enabled(window_open: bool, has_thread: bool, account_ok: bool = True) -> bool:
+    """Free-form sends need the 24 h window open (outside it the composer gives way to
+    «Enviar un mensaje aprobado», m-24848535) and the number connected (m-25407368)."""
+    return has_thread and window_open and account_ok
 
 
 # ======================================================================================
@@ -2420,6 +2505,7 @@ PAYMENT_WINDOW_CLOSED = (
 PAYMENT_MARK_SILENT = "Marcar pagado sin avisar"
 PAYMENT_PAID_TOAST = "Listo: lo marcamos pagado y le avisamos a tu cliente."
 PAYMENT_PAID_SILENT_TOAST = "Listo: lo marcamos pagado. Avísale con un mensaje aprobado."
+PAYMENT_PAID_DISCONNECTED_TOAST = "Listo: lo marcamos pagado, sin avisarle a tu cliente."
 PAYMENT_CONFIRM_FAILED = "No pudimos marcar el pago. Inténtalo otra vez en un minuto."
 PAYMENT_ALREADY = "Este pago ya estaba marcado como recibido."
 PAYMENT_MESSAGE_EMPTY = "Escribe el mensaje para tu cliente."

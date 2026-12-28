@@ -297,6 +297,22 @@ def _text_message(body: str, wamid: str, *, timestamp: str = "1791953700") -> di
     }
 
 
+async def test_a_receipt_with_both_ids_links_the_phone_chat() -> None:
+    """m-25418365."""
+    repo = MemoryWhatsAppInboxRepository()
+    handle = _menu_handler(repo)
+    await handle(_event(_value(_text_message("Hola", "wamid.1"))))
+    value = _messages_value(LIVE_STATUS)
+    value["statuses"][0].update(recipient_id=WA_ID, recipient_user_id=BSUID)
+    await handle(_event(value))
+    await handle(_event(value))
+
+    await handle(_event(_user_value(_text_message("Sigo", "wamid.2"), phone=False)))
+
+    assert list(repo.threads) == [(CONNECTION, "whatsapp", WA_ID)]
+    assert repo.messages[(CONNECTION, "wamid.2")]["author_external_id"] == WA_ID
+
+
 def _reply_message(reply_id: str, title: str, wamid: str, *, kind: str = "button_reply") -> dict:
     return {
         "from": WA_ID,
@@ -891,3 +907,92 @@ async def test_a_recorded_order_leaves_no_pending_notice_behind() -> None:
     assert CTX_ORDER_RECORD in state.context
     for key in ("order", "order_confirmed", "order_notice", "order_touched_at"):
         assert key not in state.context
+
+
+# --- a customer without a number (m-25418365) ---------------------------------------------
+
+BSUID = "CO.13491208655302741918"
+
+
+def _from_user(message: dict[str, Any], *, phone: bool) -> dict[str, Any]:
+    out = {**message, "from_user_id": BSUID}
+    if not phone:
+        del out["from"]
+    return out
+
+
+def _user_value(*messages: dict[str, Any], phone: bool) -> dict[str, Any]:
+    contact: dict[str, Any] = {"user_id": BSUID, "profile": {"username": "ana"}}
+    if phone:
+        contact["wa_id"] = WA_ID
+    return {**_value(*(_from_user(m, phone=phone) for m in messages)), "contacts": [contact]}
+
+
+def _menu_handler(repo: MemoryWhatsAppInboxRepository):
+    return _handler(repo, menu_loader=MenuCounter(PublishedMenu(BIANKI_DEMO_MENU, MENU_VERSION)))
+
+
+async def test_a_message_without_a_number_is_stored_and_answered() -> None:
+    repo = MemoryWhatsAppInboxRepository()
+
+    outcome = await _menu_handler(repo)(
+        _event(_user_value(_text_message("Hola", "wamid.1"), phone=False))
+    )
+
+    assert outcome.status == "processed"
+    assert list(repo.threads) == [(CONNECTION, "whatsapp", BSUID)]
+    row = repo.messages[(CONNECTION, "wamid.1")]
+    assert (row["author_external_id"], row["author_username"]) == (BSUID, "@ana")
+    assert repo.outbox[0]["payload"]["to"] == BSUID
+
+
+@pytest.mark.parametrize("order", [(True, False), (False, True)])
+async def test_with_and_without_a_number_is_one_chat(order: tuple[bool, bool]) -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    handle = _menu_handler(repo)
+
+    for index, phone in enumerate(order):
+        message = _text_message("Hola", f"wamid.{index}")
+        await handle(_event(_user_value(message, phone=phone)))
+
+    assert list(repo.threads) == [(CONNECTION, "whatsapp", WA_ID)]
+    thread = repo.threads[(CONNECTION, "whatsapp", WA_ID)]
+    assert thread["counterpart_user_id"] == BSUID
+    assert repo.messages[(CONNECTION, "wamid.1")]["author_external_id"] == WA_ID
+    assert repo.outbox[-1]["payload"]["to"] == WA_ID  # the phone once known
+
+
+async def test_a_sender_less_system_message_is_skipped_and_the_rest_processed() -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    system = {"id": "wamid.sys", "timestamp": "1791953700", "type": "system"}
+
+    outcome = await _handler(repo)(_event(_value(system, _text_message("Hola", "wamid.1"))))
+
+    assert outcome.status == "processed"
+    assert list(repo.messages) == [(CONNECTION, "wamid.1")]
+    assert len(repo.threads) == 1
+
+
+@pytest.mark.parametrize("kind", ["button_reply", "list_reply"])
+async def test_a_tap_without_a_number_goes_through(kind: str) -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    message = _reply_message("ver_menu", "Ver menú", "wamid.1", kind=kind)
+
+    await _menu_handler(repo)(_event(_user_value(message, phone=False)))
+
+    assert (CONNECTION, "wamid.1") in repo.messages
+    assert repo.outbox and repo.outbox[0]["payload"]["to"] == BSUID
+
+
+async def test_a_status_without_recipient_id_is_applied() -> None:
+    repo = MemoryWhatsAppInboxRepository()
+    repo.seed_outbound_message(
+        tenant_id=TENANT, thread_id=uuid4(), connection_id=CONNECTION, wamid=LIVE_WAMID
+    )
+    value = _messages_value(LIVE_STATUS)
+    del value["statuses"][0]["recipient_id"]
+    value["statuses"][0]["recipient_user_id"] = BSUID
+
+    await _handler(repo)(_event(value))
+
+    assert repo.messages[(CONNECTION, LIVE_WAMID)]["delivery_status"] == "read"

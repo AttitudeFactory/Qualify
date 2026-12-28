@@ -9,12 +9,14 @@ import json
 import shlex
 from pathlib import Path
 from types import SimpleNamespace
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from PIL import Image
 from qualify_creative.brand_system.render_gate import PieceReport
 from qualify_creative.brand_system.validator import BrandContext
+from qualify_creative.render.brand_still import asset_ids
 from qualify_creative.render.client import JobStatus, RenderServiceError
 
 from qualify_api.creative import brand_style, brand_style_load
@@ -102,7 +104,9 @@ def storage(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv(f"QUALIFY_R2_{name}", "invented")
 
 
-def _dry_run(folder: Path, render: FakeRender) -> brand_style_load.LoadResult:
+def _dry_run(
+    folder: Path, render: FakeRender, media: Any = _no_media_service
+) -> brand_style_load.LoadResult:
     return brand_style_load.load_style(
         tenant_id=uuid4(),
         brand_id=uuid4(),
@@ -111,7 +115,7 @@ def _dry_run(folder: Path, render: FakeRender) -> brand_style_load.LoadResult:
         loaded_by="pruebas",
         apply=False,
         render_client=render,
-        media_service=_no_media_service,
+        media_service=media,
         announce=lambda _: None,
     )
 
@@ -141,6 +145,28 @@ def test_an_image_with_transparency_is_not_saved_as_media(tmp_path: Path, offlin
     folder = make_folder(tmp_path, sample_doc(image="trama"), images={"trama": png((0, 0, 0, 10))})
     with pytest.raises(brand_style_load.LoadRefused, match="transparency"):
         _dry_run(folder, FakeRender())
+
+
+def test_the_brand_s_example_travels_as_a_layer_nobody_sees(
+    tmp_path: Path, offline: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """How the example of the free design is loaded: the last layer of the background, with
+    `opacity: 0`. The first medium of the style is the example (`free_order._files`)."""
+    monkeypatch.setattr(brand_style_load, "_new_images", lambda *_: 1)
+    without, seen = FakeRender(), sample_doc()
+    before = _dry_run(make_folder(tmp_path / "a", seen), without)
+    doc = json.loads(json.dumps(seen))
+    layer = {"kind": "pattern_image", "image": "asset://ejemplo", "opacity": 0}
+    doc["background"]["layers"].append(layer)
+    render = FakeRender()
+    after = _dry_run(make_folder(tmp_path / "b", doc, images={"ejemplo": png()}), render, object)
+
+    assert (after.drawn, after.warnings) == (before.drawn, before.warnings)
+    for job, plain in zip(render.jobs, without.jobs, strict=True):
+        *layers, last = job["system"]["background"]["layers"]
+        assert layers == plain["system"]["background"]["layers"]
+        assert last["kind"] == "pattern_image" and last["opacity"] == 0
+    assert asset_ids(doc)[0] == "ejemplo"
 
 
 @pytest.mark.parametrize(

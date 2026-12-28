@@ -138,7 +138,7 @@ def _stat(stat: rx.Var[ResultStatVM]) -> rx.Component:
             stat.value_label,
             size="7",
             weight="bold",
-            color=T.tone_color("accent", 10),
+            color=T.figure_color("accent"),
             class_name="q-nums",
             line_height="1.2",
         ),

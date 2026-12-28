@@ -118,9 +118,10 @@ porque cuesta.
   viene del cliente. **Construido** en m-25027372 (PR #678, fusionado el 2026-11-14):
   `inbox/dispatch.py` (`ChatDispatcher`) con enviar texto, cerrar, reabrir y asignar; ninguna
   pantalla lo usa todavía (lo usará el cuadro de respuesta único, m-25027374). Límites: solo
-  texto; comprobar la cuenta conectada y su estado sigue siendo trabajo de quien llama; sin clave
-  de idempotencia en los envíos de texto (como antes); cerrar en WhatsApp sin la comprobación de
-  pantalla vieja que tiene Instagram.
+  texto; comprobar la cuenta conectada y su estado sigue siendo trabajo de quien llama; clave de
+  idempotencia opcional en el envío de texto en los dos canales (m-25407367: repetir «Enviar» tras
+  un error no duplica el mensaje); cerrar en WhatsApp sin la comprobación de pantalla vieja que
+  tiene Instagram.
 - Costo: dos subconsultas correlacionadas por fila (pendiente y nombre) × 50 filas. Con el volumen
   de hoy (cientos de hilos por negocio) es trivial. Si el p95 de la página pasa de 300 ms, la
   salida es desnormalizar `last_outbound_at` en `threads` (migración pequeña), no otro almacén.

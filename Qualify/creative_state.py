@@ -249,6 +249,8 @@ from .creative_vm import (
     HASHTAG_LIMIT,
     HOOK_LIMIT,
     KIND_LABELS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TITLE,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
     REGENERATE_LABEL,
@@ -286,6 +288,7 @@ from .creative_vm import (
     final_pending_note,
     final_poll_step,
     finish_gallery_cost_note,
+    follow_focus_script,
     format_ctas,
     format_hashtags,
     hashtag_count_label,
@@ -659,7 +662,7 @@ _CLIP_MIDDLE_NOTE = CLIP_MIDDLE_NOTE
 _SLIDE_MEDIA_EXTRA = (
     "Una diapositiva animada usa una foto y un video: subimos el primero de cada uno."
 )
-_UPLOAD_REQUIRED = "Esta ruta trabaja sobre tu foto: súbela antes de enviar el encargo."
+_UPLOAD_REQUIRED = "Con esta opción necesitas tu foto. Súbela antes de crear."
 _TOPIC_REQUIRED = "Cuéntanos qué quieres en la publicación: es lo único obligatorio."
 _SCENE_REQUIRED = "Describe la escena de la imagen: es lo único obligatorio."
 _VOICES_DOWN = "No pudimos cargar las voces. Inténtalo de nuevo."
@@ -981,8 +984,56 @@ def _new_version_outcome(vm: DraftVM) -> str:
     return "failed" if vm.is_failed or kept else "ready"
 
 
+async def _landing_outcome(tenant_id: UUID, draft_id: UUID, vm: DraftVM) -> tuple[str, str]:
+    """How a piece that left `drafting` ended and, for a Clip whose part did not come out
+    again, the server's words («your new version» would be false): the one place."""
+    outcome = _new_version_outcome(vm)
+    says = ""
+    if outcome == "ready" and vm.kind == "clip":
+        says = await _part_failure(tenant_id, draft_id)
+        outcome = "failed" if says else outcome
+    return outcome, says
+
+
+def _first_version(vm: DraftVM) -> bool:
+    """No earlier video of this piece: nothing to call «nueva versión»."""
+    kept = (getattr(vm, "failure_detail", "") or "").startswith(KEPT_PREVIOUS_PREFIX)
+    # a failed attempt is saved as a version too: only those that were made count
+    return not kept and not any(v.available and not v.current for v in getattr(vm, "versions", ()))
+
+
+def landing_events(
+    screen: str, outcome: str, says: str, vm: DraftVM, *, detail_above: bool = False
+) -> list[rx.event.EventSpec]:
+    """What a Clip with avatars says when it lands, by the screen the owner is on:
+    "list" («Por aprobar»), "detail" or "generator". The one place for a screen's own
+    words (m-25112921)."""
+    if screen == "list":
+        if outcome == "ready":
+            says = says or clip_avatar_vm.LANDED_READY
+        elif vm.is_failed:  # a kept previous version says what the piece's page says
+            says = says or clip_avatar_vm.LANDED_FAILED
+    source = "generator" if screen == "generator" else "draft"
+    notify = ""
+    if screen == "detail" and not says and _first_version(vm):
+        if outcome == "ready":
+            says, notify = clip_avatar_vm.LANDED_READY_HERE, clip_avatar_vm.LANDED_READY
+        else:
+            notify = clip_avatar_vm.LANDED_FAILED
+            says = clip_avatar_vm.LANDED_FAILED_HERE if detail_above else notify
+            detail_above = False  # its own words, not the new version's
+    return _generation_done_events(
+        outcome, source=source, says=says, notify=notify, detail_above=detail_above
+    )
+
+
 def _generation_done_events(
-    outcome: str, source: str = "generator", says: str = "", *, detail_above: bool = False
+    outcome: str,
+    source: str = "generator",
+    says: str = "",
+    *,
+    notify: str = "",
+    detail_above: bool = False,
 ) -> list[rx.event.EventSpec]:
     """What the app says when a piece lands: `outcome` is "ready" or "failed"; `source`
     is "generator" (a piece from /create) or "draft" (a draft regenerated in Borradores,
@@ -1000,7 +1051,7 @@ def _generation_done_events(
     return [
         toast(_DRAFT_FAILED_HERE_TOAST if here else text, duration=8000),
         # the browser's notice is read from another tab: it keeps naming the place
-        rx.call_script(_notify_js("Qualify", text)),
+        rx.call_script(_notify_js("Qualify", notify or text)),
         # m-24973458: the menu's «Crear publicación» ring drops now, not on its next read
         GenerationState.refresh,
     ]
@@ -1494,10 +1545,17 @@ _POLL_TIMEOUT = (
     "Lleva más de 5 minutos sin terminar. Vuelve en un rato: en Por aprobar verás cómo quedó."
 )
 
-#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes.
+#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes (at 10 when Claude
+#: designs the whole image: three minutes is its usual).
 _POLL_DELAYS = (1.0, 2.0, 4.0)
 _POLL_CAP_SECONDS = 5.0
 _POLL_BUDGET_SECONDS = 300.0
+_LONG_DESIGN_POLL_SECONDS = 600.0
+#: m-25112921: a Clip in these states of its avatar wait is not late.
+_AVATAR_WAITS = ("waiting_blocks", "block_failed")
+#: `announce_landing`'s reads of the piece: a database blip must not lose the notice.
+_LANDING_READS = 3
+_LANDING_READ_PAUSE_SECONDS = 1.0
 #: m-24820142: a 1080p final is polled every few seconds, until it is settled or turns
 #: retryable (`creative_provider.FINAL_POLL_WINDOW_SECONDS`: past the stale threshold).
 #: A Clip's finals take longer (`CLIP_FINAL_POLL_WINDOW_SECONDS`), watched less often
@@ -2524,6 +2582,14 @@ class CreativeState(StyleGate, rx.State):
     #: Which variant the result view shows (index into `gen_draft.variants`).
     gen_variant: int = 0
     gen_timed_out: bool = False
+    #: One `poll_generator` at a time: a newer one (the wake of an avatar wait) takes over.
+    _gen_poll_token: str = ""
+    #: The piece a `poll_generator` is reading ("" = none): that poll says how it ends.
+    _gen_polling_id: str = ""
+    #: The process each poll started in: one saved by another process died with it and
+    #: must not keep the landing quiet.
+    _gen_poll_process: str = ""
+    _draft_poll_process: str = ""
     #: «Campaña» (m-24820838): the brand's campaigns, and the one the piece joins —
     #: `NO_CAMPAIGN` (an independent piece), a campaign id, or `NEW_CAMPAIGN` with the
     #: name and colour typed here. Applied to the draft once Generar created it.
@@ -3783,7 +3849,13 @@ class CreativeState(StyleGate, rx.State):
         return [[str(i), f"Opción {i + 1}"] for i in range(len(self.gen_draft.variants))]
 
     @rx.var
+    def gen_long_design(self) -> bool:
+        return self.gen_draft is not None and self.gen_draft.long_design
+
+    @rx.var
     def gen_waiting_label(self) -> str:
+        if self.gen_long_design:
+            return LONG_DESIGN_TITLE
         return _GEN_WAITING.get(self.gen_kind, "Creando…")
 
     @rx.var
@@ -12494,6 +12566,15 @@ class CreativeState(StyleGate, rx.State):
         return timeline_vm.num(total)
 
     @rx.var
+    def clip_tl_sum_line(self) -> str:
+        """m-25129402: why the blocks add up to more than the video ("" = they do not).
+        "" too while a join's panel is open: it says so itself, and choosing «Fundido»
+        must not move it under the finger."""
+        if self.clip_join_chosen:
+            return ""
+        return clip_editor_vm.overlap_sum_line(self._clip_tl_media())
+
+    @rx.var
     def clip_tl_ticks(self) -> list[dict[str, str]]:
         return timeline_vm.ticks(clip_editor_vm.media_total(self._clip_tl_media()))
 
@@ -12951,9 +13032,10 @@ class CreativeState(StyleGate, rx.State):
         return whys[-1] if whys else clip_editor_vm.FAST_NEEDS_LONGER
 
     def _clip_fast_impossible(self) -> float:
-        """With «Cámara rápida» marked: how long even the WHOLE video lasts at ×5 when that
-        is still under 3 s (0.0 otherwise) — nothing a cut can fix; it stays out of the
-        recipe while this is on screen."""
+        """With «Cámara rápida» marked: how long even the whole own video lasts at the
+        slowest speed when that is still under 3 s (0.0 otherwise) — nothing a cut can fix.
+        Only the warning reads it (`clip_fast_warning`): the recipe keeps the timeline's
+        speed, and «Crear» stops on the video's total."""
         key = self._clip_edit_key()
         if (
             editor_contract.FAST_MOTION not in self.clip_effect_ids
@@ -13065,7 +13147,9 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def clip_fast_warning(self) -> str:
         """«Cámara rápida» outside a reel's 3–60 s, by EF-04's `plan_speed`: a warning
-        ("" otherwise)."""
+        ("" otherwise). m-25129402: with more than one block, «muy poco» is judged and
+        said with the WHOLE video's length, the one «Tu video durará» reads — never the
+        sped-up video alone."""
         key = clip_editor_vm.own_video(self.clip_videos).get("key", "")
         fast = editor_contract.FAST_MOTION in self.clip_effect_ids
         if not fast or not key or key != self.clip_source_key:
@@ -13073,12 +13157,21 @@ class CreativeState(StyleGate, rx.State):
         if self.clip_cut_end <= self.clip_cut_start:
             return ""
         impossible = self._clip_fast_impossible()
-        if impossible:
-            return clip_editor_vm.fast_impossible_line(impossible)
         start, end = self._clip_span()
-        _seconds, warning = clip_editor_vm.fast_check(
+        own_seconds, warning = clip_editor_vm.fast_check(
             key=key, start=start, end=end, speed=self.clip_speed
         )
+        segments = self._clip_edit_recipe().segments if self.clip_editor_shown else ()
+        if len(segments) > 1:
+            total = clip_editor_vm.local_length(segments)  # what stops «Crear»
+            if total < clip_editor_vm.FAST_MIN_SECONDS - 1e-6:
+                if impossible:
+                    return clip_editor_vm.fast_impossible_line(total)
+                return clip_editor_vm.fast_too_short_line(total)
+            too_long = own_seconds > clip_editor_vm.FAST_MAX_SECONDS
+            return clip_editor_vm.fast_too_long_line(total) if too_long else ""
+        if impossible:
+            return clip_editor_vm.fast_impossible_line(impossible)
         return warning
 
     @rx.var
@@ -13087,6 +13180,14 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_cut_usage_text(self) -> str:
+        # m-25129402: a chosen piece of a cut video, or one off ×1, speaks for itself,
+        # as its block does
+        key, index = clip_editor_vm.piece_of(self.clip_edit_block)
+        pieces = self._clip_pieces()
+        if key == self._clip_edit_key() and 0 <= index < len(pieces):
+            first, last, speed = pieces[index]
+            if len(pieces) > 1 or speed != 1:
+                return clip_editor_vm.usage_line(max(last - first, 0.0), speed)
         start, end = self._clip_span()
         return clip_editor_vm.usage_line(max(end - start, 0.0))
 
@@ -18211,71 +18312,251 @@ class CreativeState(StyleGate, rx.State):
         yield GenerationState.refresh
         async with self:
             draft_id = self.gen_draft_id
+            self._gen_poll_token = token = str(uuid4())
         ids = await self._session_ids()
         if ids is None or not draft_id:
             return
         tenant_id = ids[0]
         started = time.monotonic()
-        while True:
-            try:
-                vm = await asyncio.to_thread(draft_detail, tenant_id, UUID(draft_id))
-            except SQLAlchemyError as exc:
-                logger.warning("generator poll failed: %s", type(exc).__name__)
-                vm = None
-            outcome = ""
-            stopped = False
-            async with self:
-                if self.gen_draft_id != draft_id:
-                    stopped = True  # another piece, or back to the form
-                elif vm is not None:
-                    self.gen_draft = vm
-                    if not vm.is_drafting:
-                        outcome = "failed" if vm.is_failed else "ready"
-                elif time.monotonic() - started > _GEN_POLL_BUDGET_SECONDS:
-                    self.gen_timed_out = True
-                    stopped = True
-                if not stopped and vm is not None and vm.queue.queued:
-                    started = time.monotonic()
-                if (
-                    not stopped
-                    and not outcome
-                    and time.monotonic() - started > _GEN_POLL_BUDGET_SECONDS
-                ):
-                    self.gen_timed_out = True
-                    stopped = True
-                # a «Precio» edit that will not reach the catalog after all says so
-                kept = self._drop_pending_price(draft_id) if stopped else ""
-            if stopped:
-                if kept:
-                    yield rx.toast.info(kept)
-                return
-            if outcome:
-                if vm is not None and vm.queue.cancelled:
-                    async with self:
-                        kept = self._drop_pending_price(draft_id)
+        awaited = False
+        previous = ""
+        async with self:
+            if self._gen_poll_token == token:
+                self._gen_polling_id = draft_id
+                self._gen_poll_process = PROCESS
+        try:
+            while True:
+                try:
+                    vm = await asyncio.to_thread(draft_detail, tenant_id, UUID(draft_id))
+                except SQLAlchemyError as exc:
+                    logger.warning("generator poll failed: %s", type(exc).__name__)
+                    vm = None
+                outcome = ""
+                stopped = False
+                handed_over = False
+                async with self:
+                    if self._gen_poll_token != token:
+                        return  # a newer poll has this piece
+                    if self.gen_draft_id != draft_id:
+                        stopped = True  # another piece, or back to the form
+                    elif vm is not None:
+                        self.gen_draft = vm
+                        if not vm.is_drafting:
+                            outcome = "failed" if vm.is_failed else "ready"
+                    waiting = await self._avatar_wait(draft_id, vm)
+                    if not awaited and getattr(vm, "clip_avatars", False) and vm.is_drafting:
+                        awaited = True
+                        await self._await_landing(draft_id, vm)
+                    # the avatars are made and the video is put together: a fresh wait
+                    if previous in _AVATAR_WAITS and waiting not in _AVATAR_WAITS:
+                        started = time.monotonic()
+                    previous = waiting
+                    # a failed avatar waits for the owner (up to 72 h): that is not the line
+                    if (
+                        not stopped
+                        and vm is not None
+                        and vm.queue.queued
+                        and waiting != "block_failed"
+                    ):
+                        started = time.monotonic()
+                    if (
+                        not stopped
+                        and not outcome
+                        and time.monotonic() - started > _GEN_POLL_BUDGET_SECONDS
+                    ):
+                        stopped = True
+                        # m-25112921: waiting for avatars is not late; their watch wakes this
+                        handed_over = waiting in _AVATAR_WAITS
+                        self.gen_timed_out = not handed_over
+                    if stopped:
+                        self._gen_polling_id = ""  # decided to go: a wake finds it free
+                    # a «Precio» edit that will not reach the catalog after all says so
+                    kept = self._drop_pending_price(draft_id) if stopped and not handed_over else ""
+                if stopped:
                     if kept:
                         yield rx.toast.info(kept)
+                    if awaited:  # it may have landed since the last read
+                        yield CreativeState.announce_landing(draft_id)
                     return
-                if vm is not None and vm.can_finish_gallery:
-                    await self._load_finish_note(tenant_id, ids[1], UUID(draft_id))
-                if outcome == "ready" and vm is not None and vm.kind == "shot_video":
-                    # UI-7: a video by parts is not «lista» when its text is — its parts
-                    # and their join still come (the parts' panel says how they go); the
-                    # menu's ring still drops now
-                    yield GenerationState.refresh
-                else:
-                    for event in _generation_done_events(outcome):
-                        yield event
-                if outcome == "ready":
-                    for event in await self._sync_catalog_price(tenant_id, draft_id):
-                        yield event
-                else:
-                    async with self:
-                        kept = self._drop_pending_price(draft_id)
-                    if kept:
-                        yield rx.toast.info(kept)
+                if outcome:
+                    if vm is not None and vm.queue.cancelled:
+                        async with self:
+                            kept = self._drop_pending_price(draft_id)
+                        if kept:
+                            yield rx.toast.info(kept)
+                        return
+                    if vm is not None and vm.can_finish_gallery:
+                        await self._load_finish_note(tenant_id, ids[1], UUID(draft_id))
+                    if outcome == "ready" and vm is not None and vm.kind == "shot_video":
+                        # UI-7: a video by parts is not «lista» when its text is — its parts
+                        # and their join still come (the parts' panel says how they go); the
+                        # menu's ring still drops now
+                        yield GenerationState.refresh
+                    elif vm is not None and await self._is_avatar_clip(draft_id, vm):
+                        ended, says = await _landing_outcome(tenant_id, UUID(draft_id), vm)
+                        async with self:  # he may be on the piece's page, or elsewhere
+                            screen = self._landing_screen(draft_id)
+                            shown = self.draft
+                            # its page reads `draft`, which this poll does not write
+                            if screen == "detail" and not (
+                                shown and shown.viewing_previous_version
+                            ):
+                                self._apply_detail(vm)
+                            above = screen == "detail" and self._shows_why_on_screen(draft_id)
+                        for event in await self._avatar_landing(
+                            draft_id, vm, screen, ended, says, detail_above=above
+                        ):
+                            yield event
+                    else:
+                        for event in _generation_done_events(outcome):
+                            yield event
+                    if outcome == "ready":
+                        for event in await self._sync_catalog_price(tenant_id, draft_id):
+                            yield event
+                    else:
+                        async with self:
+                            kept = self._drop_pending_price(draft_id)
+                        if kept:
+                            yield rx.toast.info(kept)
+                    return
+                await asyncio.sleep(_GEN_POLL_SECONDS)
+        finally:
+            async with self:
+                if self._gen_poll_token == token:
+                    self._gen_polling_id = ""
+
+    async def _avatar_wait(self, clip_id: str, vm: DraftVM | None) -> str:
+        """The avatar wait of a Clip as its watch last read it ("" for anything else;
+        caller holds the lock)."""
+        if not getattr(vm, "clip_avatars", False):
+            return ""
+        from .clip_wait_state import ClipWaitState  # noqa: PLC0415
+
+        return (await self.get_state(ClipWaitState))._state_of(clip_id)
+
+    async def _await_landing(self, clip_id: str, vm: DraftVM) -> None:
+        """This version of the Clip is being made (caller holds the lock)."""
+        from .clip_wait_state import ClipWaitState  # noqa: PLC0415
+
+        (await self.get_state(ClipWaitState))._await_landing(clip_id, vm.revision)
+
+    async def _is_avatar_clip(self, clip_id: str, vm: DraftVM) -> bool:
+        """A Clip with avatars: its brief says so, or (a rebuilt one, whose brief no
+        longer does) its wait was seen in this session."""
+        if getattr(vm, "clip_avatars", False):
+            return True
+        if getattr(vm, "kind", "") != "clip" or not any(clip_avatar_kinds().values()):
+            return False
+        from .clip_wait_state import ClipWaitState  # noqa: PLC0415
+
+        async with self:
+            return (await self.get_state(ClipWaitState))._knows(clip_id)
+
+    async def _avatar_landing(
+        self,
+        clip_id: str,
+        vm: DraftVM,
+        screen: str,
+        outcome: str,
+        says: str,
+        *,
+        detail_above: bool = False,
+    ) -> list[rx.event.EventSpec]:
+        """The notice of this version of the Clip, only for the first one to claim it."""
+        from .clip_wait_state import ClipWaitState  # noqa: PLC0415
+
+        async with self:
+            waits = await self.get_state(ClipWaitState)
+            first = waits._claim_landing(clip_id, vm.revision)
+        if not first:
+            return [GenerationState.refresh]
+        return landing_events(screen, outcome, says, vm, detail_above=detail_above)
+
+    def _live_poll(self, clip_id: str) -> bool:
+        polls = (
+            (self._polling_draft_id, self._draft_poll_process),
+            (self._gen_polling_id, self._gen_poll_process),
+        )
+        return any(clip_id == piece and process == PROCESS for piece, process in polls)
+
+    def _draft_poll_busy(self, clip_id: str) -> bool:
+        """`poll_draft`'s slot holds this piece, taken by this process: a slot saved
+        before a restart has no poll behind it."""
+        return self._polling_draft_id == clip_id and self._draft_poll_process == PROCESS
+
+    def _take_draft_poll(self, clip_id: str) -> None:
+        self._polling_draft_id = clip_id
+        self._draft_poll_process = PROCESS
+
+    def _landing_screen(self, clip_id: str) -> str:
+        """Where the owner is, for the words of a landing: the piece's page, its result
+        on «Crear publicación», or anywhere else (the caller holds the lock)."""
+        path = self.router.url.path.rstrip("/")
+        if path == f"/drafts/{clip_id}":
+            return "detail"
+        if path == self._CREATE_ROUTE and self.gen_draft_id == clip_id:
+            return "generator"
+        return "list"
+
+    @rx.event(background=True)
+    async def announce_landing(self, clip_id: str) -> AsyncIterator[rx.event.EventSpec]:
+        """Someone saw this Clip's wait end (the list's watch, a wake, `load_draft`): say
+        it once, unless the piece's own poll is alive — then that one does."""
+        draft_id = tenant_uuid(clip_id)  # UUID-or-None parse
+        if draft_id is None:
+            return
+        clip = str(draft_id)
+        ids = await self._session_ids()
+        if ids is None:
+            return
+        async with self:
+            if self._live_poll(clip):
                 return
-            await asyncio.sleep(_GEN_POLL_SECONDS)
+        for attempt in range(_LANDING_READS):
+            try:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_id)
+                break
+            except SQLAlchemyError as exc:
+                logger.warning("landed clip not read: %s", type(exc).__name__)
+                if attempt == _LANDING_READS - 1:
+                    return
+                await asyncio.sleep(_LANDING_READ_PAUSE_SECONDS)
+        if vm is None or vm.is_drafting or vm.queue.cancelled:
+            return
+        outcome, says = await _landing_outcome(ids[0], draft_id, vm)
+        async with self:
+            if self._live_poll(clip):
+                return
+            screen = self._landing_screen(clip)
+            detail_above = screen == "detail" and self._shows_why_on_screen(clip)
+        for event in await self._avatar_landing(
+            clip, vm, screen, outcome, says, detail_above=detail_above
+        ):
+            yield event
+
+    @rx.event
+    def wake_clip_poll(self, clip_id: str) -> Any:
+        """The avatar watch of the Clip on screen saw it move on: the piece's own poll,
+        if it had let go, reads it again; already read as landed, it is said (m-25112921)."""
+        if self.router.url.path.rstrip("/") != f"/drafts/{clip_id}":
+            if self.gen_draft_id != clip_id or self.generator_view != "result":
+                return None
+            if self.gen_draft is not None and not self.gen_draft.is_drafting:
+                return CreativeState.announce_landing(clip_id)
+            self.gen_timed_out = False
+            return CreativeState.poll_generator
+        draft = self.draft
+        if draft is None or draft.draft_id != clip_id:
+            return None
+        if not draft.is_drafting:
+            return CreativeState.announce_landing(clip_id)
+        if self.poll_timed_out:
+            self.poll_timed_out = False
+            self.detail_error = ""
+        if self._draft_poll_busy(clip_id):
+            return None  # still polling
+        self._take_draft_poll(clip_id)
+        return CreativeState.poll_draft
 
     def _price_edit_snapshot(self) -> dict[str, str]:
         """The catalog «Precio» as the owner left it for this piece, when it differs
@@ -20701,11 +20982,24 @@ class CreativeState(StyleGate, rx.State):
                 self.detail_error = _DRAFT_GONE
                 return
             self._apply_detail(vm)
-            should_poll = vm.is_drafting and self._polling_draft_id != str(draft_id)
+            should_poll = vm.is_drafting and not self._draft_poll_busy(str(draft_id))
             if should_poll:
-                self._polling_draft_id = str(draft_id)
+                self._take_draft_poll(str(draft_id))
             # m-24820142: a final still being made when the piece is opened
             final_poll = self._starts_final_poll(vm)
+            # m-25112921: a Clip seen being made that this read finds done (the parts'
+            # list reloads the page when it ends): its end is said
+            landed_clip = False
+            if getattr(vm, "clip_avatars", False):
+                from .clip_wait_state import ClipWaitState  # noqa: PLC0415
+
+                waits = await self.get_state(ClipWaitState)
+                if vm.is_drafting:
+                    waits._await_landing(str(draft_id), vm.revision)
+                else:
+                    landed_clip = waits._is_awaited(str(draft_id), vm.revision)
+        if landed_clip:
+            yield CreativeState.announce_landing(str(draft_id))
         await self._load_regen_creations(tenant_id, brand_id, draft_id)
         await self._load_approval_videos(tenant_id, draft_id)
         await self._load_recreate_note(tenant_id, brand_id, draft_id, vm.video_draft.expired)
@@ -20754,20 +21048,42 @@ class CreativeState(StyleGate, rx.State):
         tenant_id, _, _ = ids
         started = time.monotonic()
         attempt = 0
+        awaited = False
+        previous = ""
+        released = False  # the slot was given back early: it may be another poll's now
+        async with self:
+            self._draft_poll_process = PROCESS
+            seen = self.draft if self.draft and self.draft.draft_id == polling_id else None
         try:
             while True:
-                elapsed = time.monotonic() - started
                 async with self:
                     queued = self.draft is not None and self.draft.queue.queued
-                if queued:
+                    waiting = await self._avatar_wait(polling_id, seen)
+                # a failed avatar waits for the owner (up to 72 h): that is not the line
+                queued = queued and waiting != "block_failed"
+                # in line, or its avatars just made and the video being put together
+                if queued or (previous in _AVATAR_WAITS and waiting not in _AVATAR_WAITS):
                     started = time.monotonic()
-                if elapsed >= _POLL_BUDGET_SECONDS and not queued:
+                previous = waiting
+                long_design = seen is not None and seen.long_design
+                budget = _LONG_DESIGN_POLL_SECONDS if long_design else _POLL_BUDGET_SECONDS
+                if time.monotonic() - started >= budget and not queued:
                     async with self:
-                        if self._poll_on_screen(polling_id) and not await self._waits_for_parts(
-                            polling_id
+                        # m-25112921: waiting for avatars is not late; their watch wakes this
+                        if (
+                            self._poll_on_screen(polling_id)
+                            and waiting not in _AVATAR_WAITS
+                            and not await self._waits_for_parts(polling_id)
                         ):
                             self.poll_timed_out = True
-                            self.detail_error = _POLL_TIMEOUT
+                            self.detail_error = LATE_DESIGN_TEXT if long_design else _POLL_TIMEOUT
+                        # decided to go: a wake must not find the slot taken
+                        if self._polling_draft_id == polling_id:
+                            self._polling_draft_id = ""
+                        released = True
+                    if seen is not None and await self._is_avatar_clip(polling_id, seen):
+                        # it may have landed since the last read
+                        yield CreativeState.announce_landing(polling_id)
                     return
                 delay = _POLL_DELAYS[attempt] if attempt < len(_POLL_DELAYS) else _POLL_CAP_SECONDS
                 attempt += 1
@@ -20788,17 +21104,18 @@ class CreativeState(StyleGate, rx.State):
                     if vm is not None:
                         if current:
                             self._apply_detail(vm)
+                        seen = vm
                         if not vm.is_drafting:
                             outcome = _new_version_outcome(vm)
+                        elif not awaited and getattr(vm, "clip_avatars", False):
+                            awaited = True
+                            await self._await_landing(polling_id, vm)
                 if outcome:
                     if vm is not None and vm.queue.cancelled:
                         return
                     says = ""
-                    if outcome == "ready" and vm is not None and vm.kind == "clip":
-                        # a part that did not come out again: the Clip is put together
-                        # with the previous one, which is not «your new version»
-                        says = await _part_failure(tenant_id, draft_id)
-                        outcome = "failed" if says else outcome
+                    if vm is not None:
+                        outcome, says = await _landing_outcome(tenant_id, draft_id, vm)
                     if current and vm is not None:
                         # read while `drafting`: what approving and another version use
                         # are only true now (m-25367033)
@@ -20811,14 +21128,24 @@ class CreativeState(StyleGate, rx.State):
                         await self._load_finish_note(tenant_id, ids[1], draft_id)
                     async with self:  # after the reads: he may have left the page
                         detail_above = self._shows_why_on_screen(polling_id)
-                    for event in _generation_done_events(
-                        outcome, source="draft", says=says, detail_above=detail_above
-                    ):
+                        screen = self._landing_screen(polling_id)
+                    if vm is not None and await self._is_avatar_clip(polling_id, vm):
+                        # away from its page, a first video names where it is
+                        if screen == "list" and not _first_version(vm):
+                            screen = "detail"
+                        events = await self._avatar_landing(
+                            polling_id, vm, screen, outcome, says, detail_above=detail_above
+                        )
+                    else:
+                        events = _generation_done_events(
+                            outcome, source="draft", says=says, detail_above=detail_above
+                        )
+                    for event in events:
                         yield event
                     return
         finally:
             async with self:
-                if self._polling_draft_id == polling_id:
+                if not released and self._polling_draft_id == polling_id:
                     self._polling_draft_id = ""
 
     @rx.event
@@ -20980,6 +21307,8 @@ class CreativeState(StyleGate, rx.State):
                 self._edit_revision = None
         if not failures:
             await self._reload_detail()
+            # m-25418467: a new text may take a queued final back, or leave a paid one
+            await self._load_approval_videos(tenant_id, route_id)
 
     async def _reload_detail(self) -> None:
         async with self:
@@ -21451,9 +21780,9 @@ class CreativeState(StyleGate, rx.State):
             return
         async with self:
             self._apply_detail(vm)
-            should_poll = vm.is_drafting and self._polling_draft_id != vm.draft_id
+            should_poll = vm.is_drafting and not self._draft_poll_busy(vm.draft_id)
             if should_poll:
-                self._polling_draft_id = vm.draft_id
+                self._take_draft_poll(vm.draft_id)
         yield PendingState.refresh_now
         if should_poll:
             yield CreativeState.poll_draft
@@ -21482,10 +21811,19 @@ class CreativeState(StyleGate, rx.State):
                 vm = await asyncio.to_thread(retry_final, ids[0], draft_uuid)
         except UnknownDraft:
             error = _DRAFT_GONE
-        except InvalidTransition:
-            error = "Primero aprueba la publicación; después preparamos el video final."
-        except DraftExpired as exc:
-            error = exc.detail
+        except (InvalidTransition, DraftExpired) as exc:
+            error = (
+                exc.detail
+                if isinstance(exc, DraftExpired)
+                else "Primero aprueba la publicación; después preparamos el video final."
+            )
+            # m-25406905: the button was stale: the piece as it is now says why
+            try:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_uuid)
+            except SQLAlchemyError as read:
+                logger.error("final retry re-read failed: %s", type(read).__name__)
+            if vm is not None and vm.status == "approved":
+                error = ""
         except SQLAlchemyError as exc:
             logger.error("final retry failed: %s", type(exc).__name__)
             error = _DB_ERROR
@@ -21494,16 +21832,14 @@ class CreativeState(StyleGate, rx.State):
                 self.retrying_final = False
         rendering = False
         async with self:
-            if vm is None:
-                self.action_error = error
-            else:
+            if vm is not None:
                 self._apply_detail(vm)
                 rendering = self._starts_final_poll(vm)
+            if vm is None or error:
+                self.action_error = error
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
-        yield rx.call_script(
-            clip_refs_vm.focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID)
-        )
+        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
         if rendering:
             yield CreativeState.poll_final
 
@@ -21646,6 +21982,7 @@ class CreativeState(StyleGate, rx.State):
             return
         tenant_id, brand_id, user_id = ids
         from qualify_api.creative.local_cap import LocalDailyCapReached
+        from qualify_api.creative.parts import PartChangeRefused
         from qualify_api.creative.service import TemplatePieceLocked
 
         try:
@@ -21672,6 +22009,11 @@ class CreativeState(StyleGate, rx.State):
             # m-25042561: the button is not offered; a screen left open can still ask
             async with self:
                 self.action_error = _TEMPLATE_LOCKED
+            return
+        except PartChangeRefused as exc:
+            # m-25406928: its 1080p is being made right now — the piece stays as it was
+            async with self:
+                self.action_error = str(exc)
             return
         except InvalidTransition:
             # The draft moved on (another tab, or an already-rejected/approved draft):
@@ -21704,9 +22046,9 @@ class CreativeState(StyleGate, rx.State):
             return
         async with self:
             self._apply_detail(vm)
-            should_poll = vm.is_drafting and self._polling_draft_id != vm.draft_id
+            should_poll = vm.is_drafting and not self._draft_poll_busy(vm.draft_id)
             if should_poll:
-                self._polling_draft_id = vm.draft_id
+                self._take_draft_poll(vm.draft_id)
         if regenerate:
             await self._load_regen_creations(tenant_id, brand_id, draft_uuid)
         yield PendingState.refresh_now  # m-24842963: discarded or regenerated, recount

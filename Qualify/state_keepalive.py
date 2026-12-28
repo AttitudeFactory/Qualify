@@ -3,7 +3,7 @@
 
 Production runs Reflex's disk state manager (`deploy/docker-compose.prod.yml`, service
 `reflex`): each substate of a tab is pickled to its own file under `.states/`, written
-only when that substate changes. Every couple of seconds the manager deletes any file
+only when that substate changes. From time to time the manager deletes any file
 older than `token_expiration` (1 h) by its mtime — whether or not the tab is still in
 use. The login (`AuthState`) is written once, when the owner signs in, and rarely again,
 so one hour later it exists only in memory. When the worker then dies (the 2026-11-03
@@ -18,6 +18,16 @@ tab; how long an idle tab's files are kept is described below.
 Installed once from `Qualify.py`, before the app builds its state manager. The patch is
 on a private Reflex method: `install()` refuses (and logs) when the pinned Reflex does
 not have the shape it expects, and `test_state_keepalive.py` fails on such an upgrade.
+
+The purge itself is our own walk (`purge_expired_files`, m-25414576): Reflex's lists one
+`Path` per file of the states dir before looking at any, and thousands of them alive at
+once trigger full garbage collections that stop the whole app. Ours reads one `os.scandir`
+entry at a time, with the same rule; a test compares what the two delete.
+
+Since Reflex 0.12 the purge returns when the next one is due and Reflex does not call it
+before: up to an hour later. Ours is never due later than `REFRESH_EVERY_SECONDS`, because
+the same call marks the tabs that logged in meanwhile, refreshes the live ones and retries a
+failed protection.
 
 Reflex runs the purge in an executor thread (`run_in_thread` → `run_in_executor`, which
 does not copy contextvars), where its `RegistrationContext` is unset and
@@ -62,7 +72,7 @@ from reflex_base.registry import RegistrationContext
 
 logger = logging.getLogger(__name__)
 
-#: How often the refresh walks the live tokens; the purge itself runs every ~2 s.
+#: How often the refresh walks the live tokens, and the longest wait between two purges.
 REFRESH_EVERY_SECONDS = 60.0
 
 #: Longest exception message kept in the log line.
@@ -181,7 +191,7 @@ def keep_live_states(manager: StateManagerDisk, now: float | None = None) -> int
             setattr(manager, _LAST_REFRESH_ATTR, now)
         return refresh(paths, now, manager.token_expiration / 2)
     except Exception as exc:  # noqa: BLE001 — a failed refresh must not stop the purge
-        # A failure waits the same interval before the next try, not every purge (~2 s).
+        # A failure waits the same interval before the next try, not every purge.
         setattr(manager, _LAST_REFRESH_ATTR, now)
         _report_failure(exc)
         return 0
@@ -313,26 +323,34 @@ def _safe_state_name(name: object) -> str | None:
     return name
 
 
+def _state_file(client_token: str, cls: type) -> Path:
+    """Reflex's own path rule, on its states dir, without needing the live manager."""
+    from reflex.utils import prerequisites
+
+    disk = SimpleNamespace(states_directory=prerequisites.get_states_dir().absolute())
+    return StateManagerDisk.token_path(disk, BaseStateToken(ident=client_token, cls=cls))  # type: ignore[arg-type]
+
+
+def root_state_file(client_token: str) -> Path:
+    """Where the root state of a tab is saved, if it is."""
+    from reflex.state import State
+
+    return _state_file(client_token, State)
+
+
 def forget_tab(client_token: str) -> int:
     """Logout: delete the tab's marker and every state file it has on disk, now, so a
     crash before the debounced write of the reset state cannot restore the login. The
     reset state in memory is written again afterwards as an ordinary (1 h) tab. Never
     raises; returns how many files were deleted."""
     from reflex.state import State
-    from reflex.utils import prerequisites
 
     if not client_token:
         return 0
     try:
-        # Reflex's own path rule, on its states dir, without needing the live manager.
-        disk = SimpleNamespace(states_directory=prerequisites.get_states_dir().absolute())
-        token = BaseStateToken(ident=client_token, cls=State)
         deleted = 0
-        paths = [StateManagerDisk.token_path(disk, token).with_suffix(SESSION_MARKER_SUFFIX)]  # type: ignore[arg-type]
-        paths += [
-            StateManagerDisk.token_path(disk, token.with_cls(cls))  # type: ignore[arg-type]
-            for cls in _state_tree(State)
-        ]
+        paths = [root_state_file(client_token).with_suffix(SESSION_MARKER_SUFFIX)]
+        paths += [_state_file(client_token, cls) for cls in _state_tree(State)]
         for path in paths:
             try:
                 path.unlink()
@@ -420,7 +438,7 @@ def keep_logged_in_sessions(manager: StateManagerDisk, now: float | None = None)
             )
             setattr(manager, _SESSIONS_OK_ATTR, True)
             return True
-        # Once per failed pass (a minute), never per purge (~2 s).
+        # Once per failed pass (a minute), never per purge.
         logger.warning(
             "state keepalive: session protection failed (%s); the purge of expired "
             "states is paused (%d/%d)",
@@ -435,8 +453,31 @@ def keep_logged_in_sessions(manager: StateManagerDisk, now: float | None = None)
     return True
 
 
+def purge_expired_files(manager: StateManagerDisk) -> float:
+    """Reflex's purge without listing the states dir first (m-25414576): delete the state
+    files, and the temp files an interrupted write left, older than `token_expiration`. A
+    file that vanishes meanwhile is skipped. Returns the seconds until the next one can
+    expire, at most `token_expiration`."""
+    expiration = manager.token_expiration
+    next_in = float(expiration)
+    with os.scandir(manager.states_directory) as entries:
+        for entry in entries:
+            if not entry.name.endswith((".pkl", _TEMP_SUFFIX)):
+                continue
+            try:
+                age = time.time() - entry.stat().st_mtime
+                if age > expiration:
+                    os.unlink(entry.path)
+                else:
+                    next_in = min(next_in, expiration - age)
+            except FileNotFoundError:
+                continue  # a logout (`forget_tab`) or a write got there first
+    return next_in
+
+
 def install() -> bool:
-    """Wrap `StateManagerDisk._purge_expired_states` so live tabs are refreshed first.
+    """Wrap `StateManagerDisk._purge_expired_states` so live tabs are refreshed first,
+    then purge with `purge_expired_files`.
     Idempotent; False (and a warning) when this Reflex lacks what the patch relies on.
     Also captures the app's registration context for the purge's executor thread."""
     global _captured_registry
@@ -445,19 +486,23 @@ def install() -> bool:
     original: Callable[[Any], None] | None = getattr(
         StateManagerDisk, "_purge_expired_states", None
     )
-    if original is None:
-        logger.warning("state keepalive: Reflex has no _purge_expired_states; not installed")
+    if original is None or not hasattr(StateManagerDisk, "_maybe_purge_expired_states"):
+        logger.warning("state keepalive: Reflex purges in another way; not installed")
         return False
     if getattr(original, _INSTALLED_FLAG, False):
         return True
 
     @functools.wraps(original)
-    def _purge_expired_states(self: StateManagerDisk) -> None:
-        if hasattr(self, "_token_last_touched"):
-            keep_live_states(self)
-            if not keep_logged_in_sessions(self):
-                return  # protection failed: purge paused (bounded, MAX_PAUSED_PASSES)
-        original(self)
+    def _purge_expired_states(self: StateManagerDisk) -> tuple[int, float]:
+        expiration = self.token_expiration  # before the walk: a change during it scans again
+        next_in = REFRESH_EVERY_SECONDS
+        keep_live_states(self)
+        # Not while the protection fails: the purge is paused (bounded, MAX_PAUSED_PASSES).
+        if keep_logged_in_sessions(self):
+            next_in = min(next_in, purge_expired_files(self))
+        # Counted from now, not from the start of the walk, so the next call is never a
+        # moment too early for the once-a-minute passes above.
+        return expiration, time.monotonic() + next_in
 
     setattr(_purge_expired_states, _INSTALLED_FLAG, True)
     StateManagerDisk._purge_expired_states = _purge_expired_states  # type: ignore[method-assign]

@@ -506,7 +506,10 @@ def _scale_row(name: str, scale: str) -> rx.Component:
             *[
                 rx.box(
                     rx.text(str(step), size="1", color=rx.color(scale, 12 if step < 9 else 1)),
-                    background=rx.color(scale, step),
+                    # the teal ramp shows step 11 itself, not the text ink (§10.20-6)
+                    background="var(--q-accent-11)"
+                    if (scale, step) == ("accent", 11)
+                    else rx.color(scale, step),
                     height="2.5rem",
                     flex="1",
                     display="flex",
@@ -901,7 +904,7 @@ def _motion_demo() -> rx.Component:
                         )
                     ),
                     rx.hstack(
-                        rx.box(rx.icon("flame", size=14), class_name="q-temp q-temp--hot"),
+                        rx.box(rx.icon("flame", size=T.ICON_SM), class_name="q-temp q-temp--hot"),
                         rx.text(
                             "q-pulse — late unas veces y se queda quieto",
                             size="1",
@@ -920,7 +923,7 @@ def _motion_demo() -> rx.Component:
                 "Con «reducir movimiento» del sistema nada de esto se mueve: todo aparece en "
                 "su sitio.",
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
             spacing="3",
             width="100%",
@@ -998,7 +1001,7 @@ def _motion_section() -> rx.Component:
                         size="2",
                         margin_top="0.25rem",
                     ),
-                    rx.text("Atajo: Ctrl . (⌘ . en Mac)", size="1", color=T.TEXT_FAINT),
+                    rx.text("Atajo: Ctrl . (⌘ . en Mac)", size="1", color=T.TEXT_MUTED),
                     spacing="1",
                     align_items="start",
                 )
@@ -1023,12 +1026,12 @@ def _buttons() -> rx.Component:
         rx.vstack(
             rx.text("Botones — un solo solid por pantalla", size="2", weight="medium"),
             rx.hstack(
-                rx.button(rx.icon("plus", size=16), "Acción principal", size="2"),
+                rx.button(rx.icon("plus", size=T.ICON_MD), "Acción principal", size="2"),
                 rx.button("Secundaria", variant="soft", size="2"),
                 rx.button("Terciaria", variant="outline", size="2"),
                 rx.button("Fantasma", variant="ghost", size="2"),
                 rx.button(
-                    rx.icon("trash-2", size=16),
+                    rx.icon("trash-2", size=T.ICON_MD),
                     "Destructiva",
                     color_scheme=T.tone_scale("error"),
                     variant="soft",
@@ -1216,10 +1219,10 @@ def _card_sample() -> rx.Component:
                 align="center",
             ),
             rx.hstack(
-                rx.icon("building-2", size=14, color=T.TEXT_FAINT),
+                rx.icon("building-2", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("La Casa del Café", size="2", color=T.TEXT_MUTED),
                 rx.text("·", color=T.TEXT_FAINT),
-                rx.icon("clock", size=14, color=T.TEXT_FAINT),
+                rx.icon("clock", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("Verificada: hace 2 h", size="2", color=T.TEXT_MUTED),
                 spacing="2",
                 align="center",
@@ -1231,7 +1234,7 @@ def _card_sample() -> rx.Component:
             rx.hstack(
                 rx.spacer(),
                 rx.button(
-                    rx.icon("unplug", size=15),
+                    rx.icon("unplug", size=T.ICON_SM),
                     "Desconectar",
                     variant="soft",
                     color_scheme="gray",
@@ -1310,7 +1313,7 @@ def _states() -> rx.Component:
                     "Aún no conectas ninguna cuenta",
                     "Conecta tu primera red social para empezar a "
                     "escuchar y responder desde Qualify.",
-                    action=rx.button(rx.icon("plus", size=16), "Conectar cuenta", size="3"),
+                    action=rx.button(rx.icon("plus", size=T.ICON_MD), "Conectar cuenta", size="3"),
                 ),
                 spacing="2",
                 width="100%",
@@ -1478,8 +1481,10 @@ def _four_cards() -> list[rx.Component]:
                 ),
                 rx.hstack(
                     media_thumb("", size="72px", icon="film"),
-                    media_thumb("", size="56px", icon="image-off", icon_size=20),
-                    media_thumb("", size="2.5rem", round=True, icon="user-round", icon_size=18),
+                    media_thumb("", size="56px", icon="image-off", icon_size=T.ICON_MD),
+                    media_thumb(
+                        "", size="2.5rem", round=True, icon="user-round", icon_size=T.ICON_MD
+                    ),
                     media_thumb("/favicon.ico", size="2.5rem", round=True, alt="Qualify"),
                     spacing="3",
                     align="center",
@@ -1669,13 +1674,11 @@ def _step_frame_sample() -> rx.Component:
                 "«atrás» del navegador retrocede un paso.",
                 size="2",
             ),
-            rx.link(
-                rx.button(
-                    rx.icon("list-ordered", size=T.ICON_SM),
-                    "Abrir la muestra de 3 pasos",
-                    variant="soft",
-                ),
+            button_link(
+                rx.icon("list-ordered", size=T.ICON_MD),
+                "Abrir la muestra de 3 pasos",
                 href=f"{STEPS_DEMO_ROUTE}?{STEP_PARAM}=1",
+                variant="soft",
             ),
             spacing="3",
             width="100%",

@@ -96,6 +96,7 @@ from .seasonal_state import SeasonalState
 from .settings_page import settings_index
 from .signals_page import signals_index
 from .stale_notice import StaleNoticeState
+from .startup_gc import freeze_startup_objects
 from .state_keepalive import install as install_state_keepalive
 from .styleguide_page import StepsDemoState, styleguide_index, styleguide_steps
 from .tab_relink import install as install_tab_relink
@@ -252,6 +253,16 @@ async def runtime_metrics_lifespan():
         yield
 
 
+# m-25414577: full garbage collections stop walking what start-up loaded. Keep it the LAST
+# lifespan registered: they are entered in that order, all of them before the first request.
+# Synchronous on purpose, nothing is served yet.
+@app.register_lifespan_task
+@contextlib.asynccontextmanager
+async def startup_gc_lifespan():
+    freeze_startup_objects()
+    yield
+
+
 # Living style guide: static, no tenant data, so it needs no session. Not linked from
 # the sidebar on purpose — it is for whoever builds screens, not for the business.
 app.add_page(styleguide_index, route="/design", title="Qualify · Design system")
@@ -271,10 +282,12 @@ app.add_page(
 )
 
 # Auth screens (QUA-66). An authenticated session skips them straight to the app.
+# m-25419925: a tab opened before Reflex 0.12 ends in one of them at the deploy, and must load
+# again before the client logs in (`reload_old_page`, removable once no tab is that old).
 app.add_page(
     login_index,
     route="/login",
-    on_load=AuthState.redirect_if_authenticated,
+    on_load=[AuthState.redirect_if_authenticated, AuthState.reload_old_page],
     title="Qualify · Entrar",
 )
 # ADR 43 · S3 (m-24849190): a login with 2+ businesses chooses one here before any page
@@ -298,7 +311,7 @@ for _signup_route in (SIGNUP_ROUTE, LEGACY_SIGNUP_ROUTE):
     app.add_page(
         signup_index,
         route=_signup_route,
-        on_load=AuthState.enter_signup,
+        on_load=[AuthState.enter_signup, AuthState.reload_old_page],
         title="Qualify · Registrar negocio",
     )
 # Forgotten password (2026-10-06): /forgot mails the provider's recovery link, which
@@ -307,7 +320,7 @@ for _signup_route in (SIGNUP_ROUTE, LEGACY_SIGNUP_ROUTE):
 app.add_page(
     forgot_index,
     route="/forgot",
-    on_load=AuthState.redirect_if_authenticated,
+    on_load=[AuthState.redirect_if_authenticated, AuthState.reload_old_page],
     title="Qualify · Recuperar contraseña",
 )
 app.add_page(
@@ -322,7 +335,7 @@ app.add_page(
 app.add_page(
     brand_start_index,
     route=BRAND_START_ROUTE,
-    on_load=AuthState.enter_brand_start,
+    on_load=[AuthState.enter_brand_start, AuthState.reload_old_page],
     title="Qualify · Crea tu marca",
 )
 

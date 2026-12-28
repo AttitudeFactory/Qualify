@@ -14,7 +14,7 @@ from uuid import UUID, uuid4
 import pytest
 from qualify_api.auth import NotAMember
 from qualify_api.tenancy.acting import current_acting_login
-from qualify_api.whatsapp.flow_builder import build_spec, load_default_spec
+from qualify_api.whatsapp.flow_builder import build_spec, draft_from_spec, load_default_spec
 from qualify_api.whatsapp.flow_errors import (
     DISCONNECTED_MESSAGE,
     UNKNOWN_MESSAGE,
@@ -28,7 +28,6 @@ from qualify_api.whatsapp.order_form import (
     FormTestStatus,
     OrderForm,
     PublishResult,
-    _draft_from_spec,
     validate_draft,
 )
 
@@ -38,12 +37,13 @@ from . import whatsapp_form_vm as vm
 from .test_whatsapp_menu_publish import _Proxy
 from .whatsapp_form_provider import PublishOutcome
 from .whatsapp_form_state import WhatsAppFormState
+from .whatsapp_menu_propose_vm import FORM_EXISTS, PROPOSAL_UNSAVED, PROPOSAL_WAITS
 from .whatsapp_menu_provider import UnknownWhatsAppNumber
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_state import WhatsAppState
 
 TENANT, CONNECTION, LOGIN = uuid4(), uuid4(), uuid4()
-DEFAULT = _draft_from_spec(load_default_spec().to_dict())
+DEFAULT = draft_from_spec(load_default_spec().to_dict())
 NOW = datetime(2026, 12, 22, 12, tzinfo=UTC)
 
 # --- the words and the rules ------------------------------------------------------------
@@ -83,12 +83,15 @@ def test_a_form_with_the_whole_palette_compiles() -> None:
 def test_edits_copy_the_draft_and_refuse_positions_that_do_not_exist() -> None:
     before = copy.deepcopy(DEFAULT)
     moved = vm.move_field(DEFAULT, 0, 3, -1)
-    assert [f["label"] for f in moved["screens"][0]["fields"]][2:] == ["Notas", "¿Cómo lo recibes?"]
+    assert [f["label"] for f in moved["screens"][0]["fields"]][2:4] == [
+        "Dirección de envío",
+        "¿Cómo lo recibes?",
+    ]
     assert vm.set_required(DEFAULT, 0, 3, True)["screens"][0]["fields"][3]["required"] is True
     assert DEFAULT == before
     for refused in (
         vm.move_field(DEFAULT, 0, 0, -1),
-        vm.move_field(DEFAULT, 0, 3, 1),
+        vm.move_field(DEFAULT, 0, 4, 1),
         vm.move_field(DEFAULT, 0, 1, 2),
         vm.move_step(DEFAULT, 0, 1),
         vm.remove_step(DEFAULT, 1),
@@ -182,8 +185,10 @@ def test_another_business_number_never_reaches_the_service(
     for call in (
         lambda: provider.load_form(TENANT, other),
         lambda: provider.save_form(TENANT, other, {}, revision=0, email="a@b.c"),
-        lambda: provider.try_form(TENANT, other, revision=0, email="a@b.c", again=False),
-        lambda: provider.try_form(TENANT, other, revision=0, email="a@b.c", again=True),
+        lambda: provider.try_form(
+            TENANT, other, revision=0, email="a@b.c", again=False, live=False
+        ),
+        lambda: provider.try_form(TENANT, other, revision=0, email="a@b.c", again=True, live=True),
         lambda: provider.tried_state(TENANT, other),
         lambda: provider.publish_form(TENANT, other, revision=0, email="a@b.c"),
     ):
@@ -206,6 +211,7 @@ class Backend:
         self.during: Callable[[], None] = lambda: None
         self.tried = FormTestResult("ready", link="https://wa.me/1?text=x", expires_at=NOW)
         self.status = FormTestStatus("none")
+        self.lives: list[bool] = []
         self.outcome = PublishOutcome(PublishResult("published"), "live")
 
     def form(self) -> OrderForm:
@@ -234,9 +240,17 @@ class Backend:
         return self.form()
 
     def try_it(
-        self, tenant: UUID, connection: UUID, *, revision: int, email: str, again: bool
+        self,
+        tenant: UUID,
+        connection: UUID,
+        *,
+        revision: int,
+        email: str,
+        again: bool,
+        live: bool,
     ) -> FormTestResult:
         self._called("again" if again else "try", tenant, connection, revision)
+        self.lives.append(live)
         return self.tried
 
     def state(self, tenant: UUID, connection: UUID) -> FormTestStatus:
@@ -257,8 +271,13 @@ class Editor:
             session_tenant_id=str(TENANT), user_email="a@b.c", _auth_user_id=str(LOGIN)
         )
         self.shell = SimpleNamespace(selected_connection_id=str(CONNECTION))
+        self.proposed: dict[str, Any] | None = None  # «Cuéntanos cómo vendes»
         self.menu = SimpleNamespace(
-            flow_ready=True, _form_from={}, _flow_params=lambda: {"flujo": "menu", "paso": "4"}
+            flow_ready=True,
+            _form_from={},
+            _flow_params=lambda: {"flujo": "menu", "paso": "4"},
+            _has_form_proposal=lambda owner: self.proposed is not None,
+            _take_form_proposal=lambda owner: self.proposed,
         )
         found = {"AuthState": self.auth, "WhatsAppState": self.shell}
 
@@ -312,9 +331,61 @@ async def test_it_opens_with_the_standard_form(editor: Editor) -> None:
         "Producto",
         "Cantidad",
         "¿Cómo lo recibes?",
+        "Dirección de envío",
         "Notas",
     ]
     assert state.is_open and not state.dirty and not state.loading
+
+
+async def test_proposed_questions_arrive_unsaved_and_after_the_owners_own_changes(
+    editor: Editor,
+) -> None:
+    editor.proposed = vm.set_title(DEFAULT, 0, "Tu pedido de ropa")
+    await editor.run(WhatsAppFormState.open_editor)
+    state = editor.state
+    assert state.dirty and state.steps[0].title == "Tu pedido de ropa"
+    assert state.notice == PROPOSAL_UNSAVED
+    assert [call for call in editor.backend.calls if "save" in str(call)] == []
+    state._edit(vm.set_title(DEFAULT, 0, "Lo mío"))
+    await editor.run(WhatsAppFormState.open_editor)  # still unsaved here: it stays
+    assert state.steps[0].title == "Lo mío" and state.notice == PROPOSAL_WAITS
+
+
+@pytest.mark.parametrize("leave", [False, True])
+async def test_the_proposed_questions_never_replace_a_form_without_asking(
+    editor: Editor, leave: bool
+) -> None:
+    editor.backend.revision = 3
+    editor.proposed = vm.set_title(DEFAULT, 0, "Tu pedido de ropa")
+    await editor.run(WhatsAppFormState.open_editor)
+    state, stored = editor.state, editor.backend.stored
+    assert state.notice == FORM_EXISTS and state.replaces
+    editor.type_title("Tu pedido")  # still the proposal's
+    assert state.notice == FORM_EXISTS
+    await editor.run(WhatsAppFormState.go_test)
+    assert state.replacing and state.view == vm.VIEW_STEPS and not state.busy
+    state.set_replacing(False)  # «Cancelar»
+    assert state.replace_and_test() is None
+    await editor.run(WhatsAppFormState.try_it)
+    await editor.run(WhatsAppFormState.publish)
+    assert editor.backend.stored is stored and state.dirty and state.replaces
+    if leave:  # «Guardar y salir» says it too, in its own question
+        await editor.run(WhatsAppFormState.set_open, False)
+        assert state.leaving and state.replaces and editor.backend.stored is stored
+        return
+    await editor.run(WhatsAppFormState.go_test)
+    assert state.replace_and_test() is WhatsAppFormState.go_test
+    await editor.run(WhatsAppFormState.go_test)
+    assert state.view == vm.VIEW_TEST and editor.backend.calls.count("save") == 1
+    editor.type_title("Otro")  # from here on it is the owner's own form
+    await editor.run(WhatsAppFormState.go_test)
+    assert not state.replacing and editor.backend.calls.count("save") == 2
+
+
+async def test_a_first_form_is_tried_without_asking(editor: Editor) -> None:
+    editor.proposed = vm.set_title(DEFAULT, 0, "Tu pedido de ropa")
+    await editor.to_test()
+    assert editor.backend.calls.count("save") == 1 and not editor.state.replacing
 
 
 async def test_a_failed_load_offers_a_way_out(editor: Editor) -> None:
@@ -489,7 +560,12 @@ async def test_an_incomplete_form_is_not_tried_and_the_marks_follow_the_edits(
     shape = state.shape
     state.remove_field(shape)
     state.remove_field(shape)  # a double tap takes away one question, not two
-    assert [f.name for f in state.steps[0].fields] == ["Cantidad", "¿Cómo lo recibes?", "Notas"]
+    assert [f.name for f in state.steps[0].fields] == [
+        "Cantidad",
+        "¿Cómo lo recibes?",
+        "Dirección de envío",
+        "Notas",
+    ]
     await editor.run(WhatsAppFormState.go_test)
     assert state.problem == (
         "No pudimos preparar tu formulario: falta el dato «Producto». Agrégalo a un paso"
@@ -522,6 +598,20 @@ async def test_the_sent_text_waits_for_the_send(editor: Editor) -> None:
     editor.backend.tried = FormTestResult("sending")
     await editor.run(WhatsAppFormState.try_it, True)
     assert editor.backend.calls[-1] == "again" and state.test_state == "sending"
+
+
+async def test_each_button_tries_its_own_kind_and_a_live_try_is_not_a_tested_form(
+    editor: Editor,
+) -> None:
+    await editor.to_test()
+    state = editor.state
+    await editor.run(WhatsAppFormState.try_it, False, True)
+    assert editor.backend.lives == [True] and state.test_live
+    editor.backend.status = FormTestStatus("sent", live=True)
+    await editor.run(WhatsAppFormState.tick)
+    assert state.test_live and state.untested
+    await editor.run(WhatsAppFormState.try_it, False)
+    assert editor.backend.lives == [True, False] and not state.test_live
 
 
 @pytest.mark.parametrize("settled", ["failed", "expired"])
@@ -737,8 +827,8 @@ async def test_the_second_tap_changes_nothing(editor: Editor) -> None:
     shape = state.shape
     state.add_question("choice", shape)
     state.add_question("choice", shape)
-    assert len(state.steps[0].fields) == 5
-    state.set_option("Ajo", 0, 0, 4, state.shape)
+    assert len(state.steps[0].fields) == 6
+    state.set_option("Ajo", 0, 0, 5, state.shape)
     state.add_option(state.shape)
     shape = state.shape
     state.remove_option(1, shape)
@@ -1041,13 +1131,14 @@ def test_the_words_of_each_question() -> None:
     assert ticked.required_hint == "Tu cliente no puede enviar el pedido sin marcarla."
     assert product.required_hint == vm.REQUIRED_LOCKED
     picks = [p.kind for p in vm.palette_for(DEFAULT)]
-    assert picks[-3:] == ["product", "quantity", "delivery"] and picks[0] == "address"
+    assert picks[-4:] == ["product", "quantity", "delivery", "address"]
     assert vm.PUBLISHED_PAUSED == (
         "Publicamos tu formulario. Tu menú está en pausa: tus clientes lo verán cuando actives "
         "«Responder en tu WhatsApp»."
     )
     assert vm.UNTESTED == (
-        "Todavía no probaste esta versión. Toca «Atrás» si quieres verla primero en tu teléfono."
+        "Todavía no probaste el formulario que vas a publicar. Toca «Atrás» si quieres verlo "
+        "primero en tu teléfono."
     )
 
 

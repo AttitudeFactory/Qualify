@@ -74,7 +74,8 @@ def _load_config(
     result = subprocess.run(  # noqa: S603 — our interpreter, fixed script
         [sys.executable, "-c", script],
         cwd=root,
-        env={**base, "PYTHONPATH": str(root), **shell},
+        # The copy comes first; the repo root only serves what `rxconfig.py` imports.
+        env={**base, "PYTHONPATH": os.pathsep.join([str(root), str(REPO_ROOT)]), **shell},
         capture_output=True,
         text=True,
         timeout=120,
@@ -128,7 +129,7 @@ def test_the_path_is_relative_to_the_repo_not_to_the_cwd(repo_copy: Path) -> Non
         cwd=elsewhere,
         env={
             "PATH": os.environ["PATH"],
-            "PYTHONPATH": str(repo_copy),
+            "PYTHONPATH": os.pathsep.join([str(repo_copy), str(REPO_ROOT)]),
             "QUALIFY_LOCAL_ENV_FILE": "dev/safe.env",
         },
         capture_output=True,
@@ -225,8 +226,10 @@ def test_the_safe_file_holds_no_credential() -> None:
     values = _safe_values()
     filled = {name for name, value in values.items() if value and CREDENTIAL_NAME.match(name)}
 
-    # One exception: a throwaway Fernet key that says so when decoded.
-    assert filled == {"QUALIFY_DEV_FERNET_KEY"}
+    # Two exceptions: a throwaway Fernet key that says so when decoded, and the key of the
+    # local browser session, which says so as it is.
+    assert filled == {"QUALIFY_DEV_FERNET_KEY", "REFLEX_SECRET_KEY"}
+    assert values["REFLEX_SECRET_KEY"] == "qualify-safe-mode-session-key-not-a-secret"
     assert base64.urlsafe_b64decode(values["QUALIFY_DEV_FERNET_KEY"]) == SAFE_FERNET_LABEL
 
 

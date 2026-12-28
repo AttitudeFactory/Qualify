@@ -170,6 +170,24 @@ def _plus_rows(page) -> list[str]:  # noqa: ANN001
     return texts
 
 
+def _suggest_is_one_tap_away(page) -> None:  # noqa: ANN001
+    """m-25249767: «Sugerir respuesta» lives in «Qualify te sugiere», on a phone a sheet
+    whose folded strip is on screen; one tap shows the button, whole. Folds it again."""
+    strip = page.locator(".q-assist-peek")
+    expect(strip).to_have_attribute("aria-expanded", "false")
+    expect(strip).to_contain_text("Qualify te sugiere")
+    expect(strip).to_be_in_viewport(ratio=1)
+    strip.click()
+    suggest = page.locator(".q-assist").get_by_role("button", name="Sugerir respuesta")
+    expect(suggest).to_be_in_viewport(ratio=1)
+    expect(suggest).to_be_enabled()
+    size = suggest.bounding_box()
+    assert size is not None and size["height"] >= 44 and size["width"] >= 44
+    expect(page.get_by_role("button", name="Sugerir respuesta")).to_have_count(1)
+    strip.click()
+    expect(strip).to_have_attribute("aria-expanded", "false")
+
+
 def test_whatsapp_reply_box_on_a_phone(chats_page) -> None:  # noqa: ANN001
     page = chats_page
     ids = page._qualify_e2e_chats
@@ -222,11 +240,9 @@ def test_instagram_reply_box_on_a_phone(chats_page) -> None:  # noqa: ANN001
     # The 24 h is said once, in the header — not again over the box.
     expect(page.locator(".q-chat-head__rest .q-chat-window")).to_have_count(1)
     expect(box.get_by_text("Instagram solo permite responder")).to_have_count(0)
-    # U1: the most used first, so «Sugerir respuesta» is on screen at 360 px.
     tools = box.locator(".q-reply-tools .q-reply-tool")
     names = [(t.get_attribute("aria-label") or t.inner_text()).strip() for t in tools.all()]
     assert names == [
-        "Sugerir respuesta",
         "Botones",
         "Mensajes guardados",
         "Foto o video",
@@ -234,8 +250,8 @@ def test_instagram_reply_box_on_a_phone(chats_page) -> None:  # noqa: ANN001
         "Nota de voz",
         "Enviar un corazón",
     ]
-    suggest = box.get_by_role("button", name="Sugerir respuesta").bounding_box()
-    assert suggest is not None and suggest["x"] + suggest["width"] <= PHONE["width"]
+    expect(box.get_by_role("button", name="Sugerir respuesta")).to_have_count(0)
+    _suggest_is_one_tap_away(page)
     botones = box.get_by_role("button", name="Botones")
     assert botones.get_attribute("aria-pressed") is None  # one ARIA state: expanded
     expect(botones).to_have_attribute("aria-expanded", "false")

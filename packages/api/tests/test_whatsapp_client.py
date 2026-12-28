@@ -34,6 +34,7 @@ from qualify_api.whatsapp.client import (
     WhatsAppApiError,
     _parse_conversational_automation,
     _parse_send_response,
+    build_text_body,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures" / "whatsapp"
@@ -789,3 +790,15 @@ def test_empty_phone_number_id_rejected_at_construction() -> None:
             graph_url=GRAPH,
             phone_number_id="",
         )
+
+
+async def test_a_business_user_id_is_sent_as_recipient() -> None:
+    """m-25418365: the stored body keeps `to`; the wire one carries `recipient`."""
+    user_id = "CO.13491208655302741918"
+    rec = _Recorder("send_message_response.json")
+    payload = build_text_body(user_id, "hola", False)
+
+    await _client(rec).send_payload(payload)
+
+    assert rec.json["recipient"] == user_id and "to" not in rec.json
+    assert payload["to"] == user_id

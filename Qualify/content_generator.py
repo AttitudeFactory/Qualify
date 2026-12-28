@@ -43,6 +43,7 @@ from .campaign_provider import COLOR_LABELS, NEW_CAMPAIGN, NO_CAMPAIGN
 from .catalog_cutout_page import create_cutout_notice
 from .catalog_vm import ADD_PRODUCT_LABEL, CREATE_RETURN_PATH, new_product_href
 from .clip_editor_view import arma_tu_video
+from .clip_wait_ui import avatar_waiting, clip_wait_one_watcher, clip_wait_or
 from .create_data_notice import CreateDataNoticeState, data_notice
 from .create_style_gate_ui import style_gate_block, style_gate_hooks
 from .creative_state import (
@@ -70,6 +71,8 @@ from .creative_vm import (
     BRAND_FIX_LABEL,
     BRAND_FIX_ROUTE,
     CATEGORY_OPTIONS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TEXT,
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
     PRICE_FACT_LABEL,
@@ -1484,14 +1487,12 @@ def _products_tab(files: rx.Component | None = None) -> rx.Component:
             color=T.TEXT_MUTED,
         ),
     )
-    add = rx.link(
-        rx.button(
-            rx.icon("plus", size=T.ICON_SM),
-            ADD_PRODUCT_LABEL,
-            variant="ghost",
-            size="3",
-            min_height="44px",
-        ),
+    add = button_link(
+        rx.icon("plus", size=T.ICON_SM),
+        ADD_PRODUCT_LABEL,
+        variant="ghost",
+        size="3",
+        min_height="44px",
         href=new_product_href(CREATE_RETURN_PATH),
     )
     files = files if files is not None else rx.fragment()
@@ -2797,8 +2798,11 @@ def _replica_brand_text() -> rx.Component:
     )
     empty = rx.vstack(
         callout(REPLICA_TEXT_EMPTY, "info"),
-        rx.link(
-            rx.button(REPLICA_TEXT_ADD, variant="soft", size="3", min_height="44px"),
+        button_link(
+            REPLICA_TEXT_ADD,
+            variant="soft",
+            size="3",
+            min_height="44px",
             href=REPLICA_TEXT_ADD_HREF,
         ),
         spacing="2",
@@ -2858,8 +2862,10 @@ def _catalog_product_grid() -> rx.Component:
                             "en «Inspiración».",
                         ),
                         # N8 (m-24842961); coming back with it chosen (m-24842973, N4)
-                        action=rx.link(
-                            rx.button(rx.icon("plus", size=T.ICON_SM), ADD_PRODUCT_LABEL, size="3"),
+                        action=button_link(
+                            rx.icon("plus", size=T.ICON_SM),
+                            ADD_PRODUCT_LABEL,
+                            size="3",
                             href=new_product_href(CREATE_RETURN_PATH),
                         ),
                     ),
@@ -3106,7 +3112,7 @@ def _upload_zone(upload_id: str, label: str, handler: object, *, multiple: bool)
                         CUT_CONNECTION_HINT,
                         size="1",
                         text_align="center",
-                        color=T.TEXT_FAINT,
+                        color=T.TEXT_MUTED,
                     ),
                     align="center",
                     spacing="1",
@@ -3170,7 +3176,7 @@ def _brand_media_tile(item: rx.Var, flag: str, handler: object) -> rx.Component:
                     position="absolute",
                     top="0.25rem",
                     right="0.25rem",
-                    background=T.tone_color("accent", 9),
+                    background="var(--q-fill)",
                     border_radius="9999px",
                     padding="0.15rem",
                     display="flex",
@@ -3229,7 +3235,7 @@ def _brand_media_picker(
         items.length() > 0,
         rx.vstack(
             rx.text(title, size="1", weight="medium", color=T.TEXT_MUTED),
-            rx.text(hint, size="1", color=T.TEXT_FAINT) if hint else rx.fragment(),
+            rx.text(hint, size="1", color=T.TEXT_MUTED) if hint else rx.fragment(),
             rx.flex(
                 rx.foreach(items, lambda item: _brand_media_tile(item, flag, handler)),
                 wrap="wrap",
@@ -3614,7 +3620,7 @@ def _strip_picture(row: rx.Var) -> rx.Component:
                 ),
                 width="100%",
                 height="100%",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
         ),
     )
@@ -6763,14 +6769,12 @@ def _creations_notice() -> rx.Component:
 
 def brand_fix_link() -> rx.Component:
     """«Ir a Tu marca» under a refusal whose fix is there (UX review 2026-11-03 #4)."""
-    return rx.link(
-        rx.button(
-            rx.icon("palette", size=T.ICON_SM),
-            BRAND_FIX_LABEL,
-            variant="soft",
-            size="2",
-            min_height="44px",
-        ),
+    return button_link(
+        rx.icon("palette", size=T.ICON_SM),
+        BRAND_FIX_LABEL,
+        variant="soft",
+        size="2",
+        min_height="44px",
         href=BRAND_FIX_ROUTE,
     )
 
@@ -7359,8 +7363,12 @@ def _waiting() -> rx.Component:
     return _card(
         progress_panel(
             CreativeState.gen_waiting_label,
-            "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
-            creep_seconds=60,
+            rx.cond(
+                CreativeState.gen_long_design,
+                LONG_DESIGN_TEXT,
+                "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+            ),
+            creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
         ),
         rx.cond(
             CreativeState.gen_waiting_vendor,
@@ -7368,13 +7376,16 @@ def _waiting() -> rx.Component:
             callout(WAITING_VENDOR_TEXT, "warn"),
             rx.cond(
                 CreativeState.gen_timed_out,
-                callout(
-                    "Está tardando más de lo normal, pero sigue en preparación. Cuando "
-                    "esté lista, aparecerá en Por aprobar.",
-                    "warn",
-                ),
+                callout(LATE_DESIGN_TEXT, "warn"),
             ),
         ),
+    )
+
+
+def _clip_waiting() -> rx.Component:
+    """`_waiting`, or — a Clip whose avatars are being made — their box (m-25112921)."""
+    return clip_wait_or(
+        CreativeState.gen_draft_id, CreativeState.gen_draft.clip_mixed, _waiting(), _card
     )
 
 
@@ -7410,7 +7421,12 @@ def _result_view() -> rx.Component:
     return rx.vstack(
         rx.cond(
             CreativeState.gen_draft,
-            queue_notice(CreativeState.gen_draft.queue, CreativeState.gen_draft.draft_id),
+            rx.cond(
+                # m-25112921: «en fila» would be false beside the avatars' box
+                CreativeState.gen_is_drafting & avatar_waiting(CreativeState.gen_draft_id),
+                rx.fragment(),
+                queue_notice(CreativeState.gen_draft.queue, CreativeState.gen_draft.draft_id),
+            ),
         ),
         rx.cond(CreativeState.action_error != "", callout(CreativeState.action_error, "warn")),
         # the catalog price edited in «Datos clave»: updated with this piece, or why not
@@ -7460,8 +7476,12 @@ def _result_view() -> rx.Component:
             rx.cond(
                 CreativeState.gen_is_failed,
                 rx.cond(CreativeState.gen_draft.queue.cancelled, rx.fragment(), _failed()),
-                _waiting(),
+                _clip_waiting(),
             ),
+        ),
+        clip_wait_one_watcher(
+            CreativeState.gen_draft_id,
+            CreativeState.gen_draft.clip_avatars & CreativeState.gen_is_drafting,
         ),
         # UX review 2026-11-03: «otra» meant another publication to the owner, yet it
         # kept the last one's text, logos and products — two intentions, two buttons

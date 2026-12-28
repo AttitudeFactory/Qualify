@@ -67,6 +67,7 @@ from .chat_thread import (
     thread_frame,
     thread_header,
     thread_scroll,
+    thread_talk,
     window_text,
 )
 from .chat_thread_vm import (
@@ -79,6 +80,7 @@ from .chat_thread_vm import (
     UNASSIGNED_LABEL,
     WHATSAPP_SETTINGS_HREF,
 )
+from .connection_copy import WHATSAPP_SUPPORT_LINK
 from .r2_media import BACKEND_BASE
 from .reply_box import (
     plus_menu,
@@ -97,6 +99,7 @@ from .reply_box_vm import (
     draws,
 )
 from .ui import (
+    button_link,
     callout,
     card,
     chat_bubble,
@@ -742,7 +745,7 @@ def _order_card_body() -> rx.Component:
                 rx.cond(
                     order.total_label != "",
                     rx.hstack(
-                        rx.text("Total", size="2", weight="bold", flex="1"),
+                        rx.text(order.total_caption, size="2", weight="bold", flex="1"),
                         rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
                         width="100%",
                         align="baseline",
@@ -1332,15 +1335,31 @@ def _button_fields() -> rx.Component:
     )
 
 
+def _account_blocked() -> rx.Component:
+    """m-25407368: the number is disconnected — above the box, with where to go."""
+    return rx.cond(
+        S.account_blocked_notice != "",
+        rx.vstack(
+            callout(S.account_blocked_notice, "warn"),
+            rx.link(WHATSAPP_SUPPORT_LINK, href="/connections", size="2", min_height=T.TAP),
+            spacing="1",
+            width="100%",
+        ),
+        rx.fragment(),
+    )
+
+
 def _expired_composer() -> rx.Component:
     """m-24848535: the expired chat's way out, in place of the reply box. The header
     already says why (`window_line`, m-25027374: said once per screen)."""
     return reply_box_shell(
         WHATSAPP_BOX,
+        _account_blocked(),
         rx.button(
             rx.icon("message-square-text", size=T.ICON_SM),
             SEND_APPROVED_LABEL,
             on_click=S.open_templates,
+            disabled=S.account_blocked_notice != "",
             size="3",
             min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
@@ -1431,15 +1450,12 @@ def _no_followups() -> rx.Component:
         ~S.tpl_has_followups & ~S.tpl_no_permission,
         rx.vstack(
             callout(NO_FOLLOWUPS, "neutral"),
-            rx.link(
-                rx.button(
-                    rx.icon("plus", size=T.ICON_SM),
-                    CREATE_APPROVED_LABEL,
-                    variant="soft",
-                    size="3",
-                    min_height=T.TAP,
-                    width="100%",
-                ),
+            button_link(
+                rx.icon("plus", size=T.ICON_SM),
+                CREATE_APPROVED_LABEL,
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
                 href=CREATE_APPROVED_ROUTE,
                 width=rx.breakpoints(initial="100%", sm="auto"),
             ),
@@ -1505,6 +1521,7 @@ def _templates_body() -> rx.Component:
 
 def _templates_footer() -> rx.Component:
     return rx.vstack(
+        _account_blocked(),
         rx.cond(S.tpl_error != "", callout(S.tpl_error, "error")),
         rx.cond(S.tpl_hint != "", rx.text(S.tpl_hint, size="1", color=T.TEXT_MUTED)),
         rx.cond(
@@ -2240,12 +2257,21 @@ def _pick_footer() -> rx.Component:
         rx.cond(
             S.pick_window_closed,
             rx.vstack(
-                callout(S.pick_send_error, "warn"),
-                rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                rx.cond(
+                    (S.pick_send_error != "") & (S.pick_send_error != S.account_blocked_notice),
+                    callout(S.pick_send_error, "warn"),
+                ),
+                # m-25418735: disconnected, the approved message is no way out either.
+                _account_blocked(),
+                rx.cond(
+                    S.account_blocked_notice == "",
+                    rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                ),
                 rx.button(
                     rx.icon("message-square-text", size=T.ICON_SM),
                     SEND_APPROVED_LABEL,
                     on_click=S.pick_to_templates,
+                    disabled=S.account_blocked_notice != "",
                     size="3",
                     min_height=T.TAP,
                     width="100%",
@@ -2324,7 +2350,7 @@ def _live_composer() -> rx.Component:
     box = WHATSAPP_BOX
     return reply_box(
         box,
-        above=(_button_fields(),),
+        above=(_account_blocked(), _button_fields()),
         tools=tuple(
             [
                 reply_tool(
@@ -2339,6 +2365,7 @@ def _live_composer() -> rx.Component:
             else []
         ),
         plus=plus_menu(box, S.open_pick, disabled=~S.can_compose | S.sending),
+        to=S.open_thread.title,
         field=reply_field(
             S.draft_text,
             S.set_draft_text,
@@ -2355,13 +2382,19 @@ def _live_composer() -> rx.Component:
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
-            rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
-            if box.has_menu_handoff
-            else rx.fragment(),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
         ),
+        note=rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
+        if box.has_menu_handoff
+        else None,
     )
 
 
@@ -2375,13 +2408,17 @@ def _conversation() -> rx.Component:
         CHANNEL_WHATSAPP,
         _conversation_header(),
         _banner(S.banner, S.banner_tone),
-        thread_body(
-            error=S.conv_error,
-            on_retry=S.load_conversation,
-            ready=S.conv_ready,
-            content=rx.vstack(_order_card(), _messages(), spacing="3", width="100%"),
+        # the order only once the chat is drawn: the error and loading states show none
+        rx.cond((S.conv_error == "") & S.conv_ready, _order_card(), rx.fragment()),
+        thread_talk(
+            thread_body(
+                error=S.conv_error,
+                on_retry=S.load_conversation,
+                ready=S.conv_ready,
+                content=_messages(),
+            ),
+            _composer(),
         ),
-        _composer(),
     )
 
 

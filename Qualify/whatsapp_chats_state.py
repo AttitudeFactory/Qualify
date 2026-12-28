@@ -21,7 +21,14 @@ it lands. Nothing blocks the UI: every Postgres call runs in a background event 
 `asyncio.to_thread`.
 
 **Sends** pause the menu automation server-side (WA-10); the header pill flips to
-«Persona» immediately (`_mark_paused`), before the refresh confirms it.
+«Persona» immediately (`_mark_paused`), before the refresh confirms it. A send goes to the
+chat it was written in, even if another one is opened while it is on its way; its banner,
+composer reset and toast show only if that chat is still the open one. A refused send
+with another chat on screen says so in an error toast naming the chat (m-25407368).
+
+**Disconnected number (m-25407368).** `thread_row.account_ok` closes the composer and shows
+`account_blocked_notice`; the service refuses the send too (`AccountDisconnected`). The
+approved message of an expired chat follows the same rule (m-25418735).
 
 **Where the open chat lives (m-25029798).** In «Por responder» › «Mensajes», beside the
 single list, like an Instagram chat: `open_from_inbox` (a row of that list) and
@@ -47,9 +54,10 @@ import io
 import logging
 import os
 import tempfile
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -59,6 +67,7 @@ import reflex as rx
 from qualify_api.assisted.approval import ApprovalRequired
 from qualify_api.auth.business import NotAMember
 from qualify_api.inbox.channels import UnknownChannel as NotAnInboxChannel
+from qualify_api.inbox.dispatch import AccountDisconnected as DispatchAccountDisconnected
 from qualify_api.inbox.dispatch import ActionNotSupported, DraftNotSupported
 from qualify_api.inbox.dispatch import ThreadNotFound as DispatchThreadNotFound
 from qualify_api.inbox.dispatch import WindowClosed as DispatchWindowClosed
@@ -70,6 +79,7 @@ from qualify_api.whatsapp.attachments import (
     product_text,
 )
 from qualify_api.whatsapp.chats import (
+    AccountDisconnected,
     MediaExpired,
     MediaMessageNotFound,
     MediaNotCaptured,
@@ -96,6 +106,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
 from .catalog_vm import new_product_href
+from .chat_row_vm import unknown_contact
 from .chat_sent_preview_vm import SentMedia
 from .chat_thread_vm import order_strip_label, show_assign
 from .fresh_mark import fresh_mark, mark_field
@@ -116,12 +127,14 @@ from .ui.primitives import ORBIT_FOCUS_SCRIPT
 from .ui.steps import settle_step
 from .whatsapp_chats_provider import NoOrder, gateway
 from .whatsapp_chats_vm import (
+    ACCOUNT_BLOCKED_NOTICE,
     COMPOSE_BUTTONS,
     COMPOSE_TEXT,
     CONFIRM_ORDER_CHANGED,
     CONFIRM_ORDER_TOAST,
     CONFIRM_ORDER_TOAST_STOCK,
     DIRECTIONS_FAILED,
+    DISCONNECTED_LINE,
     EMPTY_DIRECTIONS,
     EMPTY_MENU,
     EMPTY_OFFER,
@@ -151,9 +164,11 @@ from .whatsapp_chats_vm import (
     ORDER_WAITS,
     PAYMENT_ALREADY,
     PAYMENT_CONFIRM_FAILED,
+    PAYMENT_DISCONNECTED_NOTICE,
     PAYMENT_GONE,
     PAYMENT_MESSAGE_EMPTY,
     PAYMENT_NOT_FOUND_NOTE,
+    PAYMENT_PAID_DISCONNECTED_TOAST,
     PAYMENT_PAID_SILENT_TOAST,
     PAYMENT_PAID_TOAST,
     PAYMENT_WINDOW_CLOSED,
@@ -246,6 +261,7 @@ from .whatsapp_chats_vm import (
     seasonal_pending_title,
     send_failed_message,
     strip_payment_part,
+    switched_chat_toast,
     template_fields_complete,
     validate_compose,
 )
@@ -271,6 +287,7 @@ _TEMPLATES_FAILED = (
     "No se pudieron cargar tus mensajes aprobados. Vuelve a intentarlo en un momento."
 )
 _TEMPLATE_GONE = "Ese mensaje ya no está aprobado. Elige otro."
+_DISCONNECTED_REASON = "ese WhatsApp está desconectado."
 _NEEDS_APPROVAL = SEND_FAILED_RETRY  # U3: one wording on both channels
 _TOAST_MS = 4000
 #: The «Sin asignar» item of the «Asignar» select.
@@ -429,6 +446,8 @@ def pick_send_error(exc: BaseException, plan: PickSend) -> str:
     """The owner's words for a refused or failed send (never the exception's text)."""
     if isinstance(exc, WindowClosed):
         return PICK_WINDOW_CLOSED
+    if isinstance(exc, AccountDisconnected):
+        return ACCOUNT_BLOCKED_NOTICE
     if isinstance(exc, AttachmentRefused):
         return refusal_message(exc.reason, plan.source)
     if isinstance(exc, ProductNotFound):
@@ -588,7 +607,10 @@ class WhatsAppChatsState(rx.State):
     pay_confirm_open: bool = False
     pay_message: str = ""
     pay_error: str = ""
+    #: The message cannot go out (window closed, or the number disconnected): only
+    #: «Marcar pagado sin avisar».
     pay_window_closed: bool = False
+    _pay_disconnected: bool = False
     pay_busy: bool = False
     _pay_thread: str = ""
     _pay_request_key: str = ""
@@ -646,6 +668,13 @@ class WhatsAppChatsState(rx.State):
     _pick_session: int = mark_field()
     _pick_thread: str = ""
     _pick_request_key: str = ""
+    #: m-25407367: the request key of the «Enviar» in the box, and what it was minted for.
+    #: A retry after a failure reuses it, so it queues once.
+    _send_key: str = ""
+    _send_content: str = ""
+    #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
+    #: what was being written) until the address asks for it again or it is tapped.
+    _away: bool = False
     _pick_scope_for: str = ""
     _pick_brand: str = ""
     _pick_food: bool = False
@@ -680,7 +709,7 @@ class WhatsAppChatsState(rx.State):
 
     @rx.var
     def has_open_thread(self) -> bool:
-        return self.open_thread_id != ""
+        return self.open_thread_id != "" and not self._away
 
     @rx.var
     def open_thread(self) -> ThreadRowVM:
@@ -704,14 +733,25 @@ class WhatsAppChatsState(rx.State):
         payment only when the header shows none and something waits behind the fold."""
         return order_strip_label(
             self.order.items_label,
-            self.order.total_label,
+            self.order.total_label + self.order.total_suffix,
             strip_payment_part(self.payment),
             ORDER_WAITS if self.order.confirm_key else "",
         )
 
     @rx.var
     def can_compose(self) -> bool:
-        return composer_enabled(self.open_thread.window_open, self.open_thread_id != "")
+        return composer_enabled(
+            self.open_thread.window_open,
+            self.open_thread_id != "",
+            self.open_thread.account_ok,
+        )
+
+    @rx.var
+    def account_blocked_notice(self) -> str:
+        """m-25407368: why nothing can be written when the number is disconnected."""
+        if self.open_thread_id and not self.open_thread.account_ok:
+            return ACCOUNT_BLOCKED_NOTICE
+        return ""
 
     @rx.var
     def compose_error(self) -> str:
@@ -748,7 +788,7 @@ class WhatsAppChatsState(rx.State):
 
     @rx.var
     def tpl_hint(self) -> str:
-        if self.tpl_no_permission:
+        if self.tpl_no_permission or not self.open_thread.account_ok:
             return ""
         if not self.tpl_selected or not self.tpl_reviewing:
             return TEMPLATE_PICK_HINT if self.tpl_choices else ""
@@ -760,6 +800,7 @@ class WhatsAppChatsState(rx.State):
             self.tpl_selected != ""
             and self.tpl_reviewing
             and not self.tpl_sending
+            and self.open_thread.account_ok
             and template_fields_complete(self.tpl_fields)
         )
 
@@ -782,6 +823,7 @@ class WhatsAppChatsState(rx.State):
         return datetime.now(UTC)
 
     def _reset_conversation(self) -> None:
+        self._away = False
         self.messages = []
         self.order = EMPTY_ORDER
         self.has_more = False
@@ -868,6 +910,7 @@ class WhatsAppChatsState(rx.State):
     def _reset_composer(self) -> None:
         self.draft_text = ""
         self.button_1 = self.button_2 = self.button_3 = ""
+        self._send_key = self._send_content = ""
 
     def _render_conversation(self) -> None:
         zone = _zone(self._zone_name)
@@ -882,6 +925,7 @@ class WhatsAppChatsState(rx.State):
             loading=self._media_loading,
             carts=cart_details(self._order_raw, previous, self._cart_ids or ()),
             sent_media=self._sent_media,
+            account_ok=self.open_thread.account_ok,
         )
         self.order = build_order_card(
             self._order_raw,
@@ -912,6 +956,16 @@ class WhatsAppChatsState(rx.State):
             mode_label=label,
             mode_tone=tone,
             proof_label="",  # taken or given back: no longer waiting for a person
+        )
+
+    def _mark_disconnected(self, thread_id: str) -> None:
+        """A refused send says so at once: the refresh may be skipped (one in flight) or
+        fail in silence (m-25407368)."""
+        self._change_row(
+            thread_id,
+            account_ok=False,
+            window_line=DISCONNECTED_LINE,
+            window_line_tone="warn",
         )
 
     def _set_banner(self, message: str, tone: str) -> None:
@@ -974,6 +1028,7 @@ class WhatsAppChatsState(rx.State):
         params = self.router.url.query_parameters
         connection, thread = uuid_param(params, "cuenta"), uuid_param(params, "chat")
         if thread and thread == self.open_thread_id and connection == self._connection_id:
+            self._away = False
             return [WhatsAppChatsState.restore_flow, WhatsAppChatsState.restore_picker]
         was_open = self.open_thread_id != ""
         if was_open:
@@ -998,6 +1053,25 @@ class WhatsAppChatsState(rx.State):
 
         instagram = await self.get_state(ConversationsState)
         return connection_id in {a.connection_id for a in instagram.accounts}
+
+    def follow_address(self, params: Mapping[str, object]) -> None:
+        """An entry of `/responder` (a tab change and the menu included, which unmount
+        nothing): a chat its address does not ask for leaves the screen in that same
+        response, and the one it asks for is back on it (m-25408095)."""
+        self._pending_connection = self._pending_thread = ""  # a tap still being checked
+        self._pending_writes = self._replace_url = False
+        asked = (uuid_param(params, "cuenta"), uuid_param(params, "chat"))
+        self._away = self.open_thread_id != "" and asked != (
+            self._connection_id,
+            self.open_thread_id,
+        )
+
+    def leave_screen(self) -> None:
+        """The page was left: the open chat is hidden and a tap still being checked is
+        dropped, so it never opens (or writes its address) over another page."""
+        self._away = self.open_thread_id != ""
+        self._pending_connection = self._pending_thread = ""
+        self._pending_writes = self._replace_url = False
 
     @rx.event(background=True)
     async def open_pending(self) -> AsyncIterator[rx.event.EventSpec | rx.event.EventHandler]:
@@ -1042,13 +1116,18 @@ class WhatsAppChatsState(rx.State):
     def _open_here(
         self, connection_id: str, thread_id: str
     ) -> list[rx.event.EventSpec | rx.event.EventHandler]:
-        writes, replace = self._pending_writes, self._replace_url or bool(self.open_thread_id)
+        writes, replace = self._pending_writes, self._replace_url or self.has_open_thread
+        same = thread_id == self.open_thread_id and connection_id == self._connection_id
+        again = same and self._away  # the hidden chat, tapped: its reply stays
         self._pending_writes = self._replace_url = False
         if connection_id != self._connection_id:
             self._switch_number(connection_id)
-        self.open_thread_id = thread_id
-        self._reset_conversation()
-        self.compose_mode = COMPOSE_TEXT
+        if again:
+            self._away = False
+        else:
+            self.open_thread_id = thread_id
+            self._reset_conversation()
+            self.compose_mode = COMPOSE_TEXT
         href = inbox_chat_href(connection_id, thread_id, view=self._view())
         self.chat_return_href, self.chat_account = href, connection_id
         events: list[rx.event.EventSpec | rx.event.EventHandler] = []
@@ -1377,19 +1456,32 @@ class WhatsAppChatsState(rx.State):
                 self._set_banner(self.compose_error, "warn")
                 return
             # m-25027374 (C2): taken in the same lock that checked it — two fast taps
-            # cannot both pass (a text send carries no idempotency key).
+            # cannot both pass.
             self.sending = True
             mode = self.compose_mode
             text = self.draft_text
             titles = [self.button_1, self.button_2, self.button_3]
+            # m-25407367: the same content in the same chat is the same intent.
+            sent_titles = [t.strip() for t in titles] if mode == COMPOSE_BUTTONS else []
+            content = repr((self.open_thread_id, mode, text.strip(), sent_titles))
+            if not self._send_key or content != self._send_content:
+                self._send_key, self._send_content = str(uuid4()), content
+            key = self._send_key
+            # m-25407368: the chat the text was written in, read in the same lock.
+            thread_id, connection_id = self.open_thread_id, self._connection_id
+            chat_title = self.thread_row.title
         gw = gateway()
 
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
             if mode == COMPOSE_BUTTONS:
-                return gw.send_buttons(tenant, connection, thread, user, text, titles)
-            return gw.send_text(tenant, connection, thread, user, text)
+                return gw.send_buttons(
+                    tenant, connection, thread, user, text, titles, request_key=key
+                )
+            return gw.send_text(tenant, connection, thread, user, text, request_key=key)
 
-        async for event in self._send(call, clear_composer=True):
+        async for event in self._send(
+            call, thread_id, connection_id, chat_title=chat_title, clear_composer=True
+        ):
             yield event
 
     @rx.event(background=True)
@@ -1398,6 +1490,8 @@ class WhatsAppChatsState(rx.State):
             if self.sending or not self.order.present or not self.can_compose:
                 return
             self.sending = True  # C2: in the lock that checked it
+            thread_id, connection_id = self.open_thread_id, self._connection_id
+            chat_title = self.thread_row.title
         gw = gateway()
 
         resend = self.order_ready_sent  # «Reenviar»: a deliberate second send
@@ -1405,33 +1499,62 @@ class WhatsAppChatsState(rx.State):
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
             return gw.send_order_ready(tenant, connection, thread, user, resend=resend)
 
-        async for event in self._send(call, clear_composer=False):
+        async for event in self._send(
+            call, thread_id, connection_id, chat_title=chat_title, clear_composer=False
+        ):
             yield event  # on success the refresh re-reads `order_ready_sent`
 
     async def _send(
         self,
         call: Callable[[UUID, UUID, UUID, UUID], object],
+        thread_id: str,
+        connection_id: str,
         *,
+        chat_title: str,
         clear_composer: bool,
     ) -> AsyncIterator[rx.event.EventSpec]:
         """The caller set `sending` under the lock that checked it (C2); this clears it
         on every way out, an unexpected error included (C1, m-25027374)."""
         try:
-            async for event in self._send_once(call, clear_composer=clear_composer):
+            async for event in self._send_once(
+                call,
+                thread_id,
+                connection_id,
+                chat_title=chat_title,
+                clear_composer=clear_composer,
+            ):
                 yield event
         finally:
             async with self:
                 self.sending = False
 
+    def _send_refused(
+        self, thread_id: str, message: str, tone: str, lost: str
+    ) -> rx.event.EventSpec | None:
+        """A banner on the chat it was written in ("" → none); with another chat on screen,
+        `lost` as the toast to yield, so the failure is not silent."""
+        self.sending = False
+        if self.open_thread_id != thread_id:
+            return rx.toast.error(lost, duration=_TOAST_MS)
+        if message:
+            self._set_banner(message, tone)
+        return None
+
     async def _send_once(
         self,
         call: Callable[[UUID, UUID, UUID, UUID], object],
+        thread_id: str,
+        connection_id: str,
         *,
         clear_composer: bool,
+        chat_title: str,
     ) -> AsyncIterator[rx.event.EventSpec]:
+        """Sends to the chat the caller captured; the screen changes only while that chat
+        is still the open one."""
+        lost = partial(switched_chat_toast, chat_title, typed=clear_composer)
         async with self:
-            self.banner = ""
-            thread_id, connection_id = self.open_thread_id, self._connection_id
+            if self.open_thread_id == thread_id:
+                self.banner = ""
             tenant_id = await self._tenant()
             login = await self._login()
         thread, connection = _uuid(thread_id), _uuid(connection_id)
@@ -1441,39 +1564,78 @@ class WhatsAppChatsState(rx.State):
             user = await self._acting_user(tenant_id)
             if user is None:
                 async with self:
-                    self.sending = False
-                    self._set_banner(_NO_USER, "error")
+                    toast = self._send_refused(
+                        thread_id,
+                        _NO_USER,
+                        "error",
+                        lost(reason="no encontramos tu usuario en este negocio."),
+                    )
+                if toast:
+                    yield toast
                 return
             with acting_login(login):
                 await asyncio.to_thread(call, tenant_id, connection, thread, user)
         except _NoSession:
             async with self:
-                self.sending = False
-                self._set_banner(_NO_SESSION, "error")
+                toast = self._send_refused(
+                    thread_id,
+                    _NO_SESSION,
+                    "error",
+                    lost(reason="tu sesión se cerró. Vuelve a iniciar sesión."),
+                )
+            if toast:
+                yield toast
             return
         except NotAMember as gone:
             async with self:
-                self.sending = False
-                self._set_banner(gone.message, "error")
+                toast = self._send_refused(
+                    thread_id,
+                    gone.message,
+                    "error",
+                    lost(reason=gone.message[0].lower() + gone.message[1:]),
+                )
+            if toast:
+                yield toast
             return
         except ApprovalRequired:
             # Unreachable from here (the provider always builds the approval); worded so
             # a regression shows, and never as «no session» (it is a PermissionError).
             async with self:
-                self.sending = False
-                self._set_banner(_NEEDS_APPROVAL, "error")
+                toast = self._send_refused(thread_id, _NEEDS_APPROVAL, "error", lost())
+            if toast:
+                yield toast
+            return
+        except (AccountDisconnected, DispatchAccountDisconnected):
+            # No banner: after the refresh the notice above the box says it, once.
+            async with self:
+                self._mark_disconnected(thread_id)
+                toast = self._send_refused(thread_id, "", "warn", lost(reason=_DISCONNECTED_REASON))
+            if toast:
+                yield toast
+            yield WhatsAppChatsState.refresh
+            yield _inbox_list_refresh()
             return
         except (WindowClosed, DispatchWindowClosed):
             async with self:
-                self.sending = False
-                self._set_banner(WINDOW_CLOSED_NOTICE, "warn")
+                toast = self._send_refused(
+                    thread_id,
+                    WINDOW_CLOSED_NOTICE,
+                    "warn",
+                    lost(reason="pasaron más de 24 horas desde su último mensaje."),
+                )
+            if toast:
+                yield toast
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
         except (ThreadNotFound, DispatchThreadNotFound, NoOrder) as exc:
+            gone_text = _NO_ORDER if isinstance(exc, NoOrder) else _THREAD_GONE
             async with self:
-                self.sending = False
-                self._set_banner(_NO_ORDER if isinstance(exc, NoOrder) else _THREAD_GONE, "warn")
+                toast = self._send_refused(
+                    thread_id, gone_text, "warn", lost(reason=gone_text[0].lower() + gone_text[1:])
+                )
+            if toast:
+                yield toast
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
             return
@@ -1481,29 +1643,42 @@ class WhatsAppChatsState(rx.State):
             # Before `ValueError`: an unknown channel is one, and it is not a bad text.
             logger.error("whatsapp chats send refused: %s", type(exc).__name__)
             async with self:
-                self.sending = False
-                self._set_banner(_ACTION_FAILED, "error")
+                toast = self._send_refused(thread_id, _ACTION_FAILED, "error", lost())
+            if toast:
+                yield toast
             return
         except ValueError:
             # Meta's limits (client builders) or Pydantic's shape — never echo their text.
             async with self:
-                self.sending = False
-                self._set_banner(_REJECTED, "error")
+                toast = self._send_refused(
+                    thread_id,
+                    _REJECTED,
+                    "error",
+                    lost(reason="WhatsApp no acepta ese mensaje tal como estaba."),
+                )
+            if toast:
+                yield toast
             return
         except Exception as exc:  # noqa: BLE001 — C1: worded, never a spinning «Enviar»
             logger.error("whatsapp chats send failed: %s", type(exc).__name__)
+            # It may have failed after queuing: never claim it did not go.
             async with self:
-                self.sending = False
-                self._set_banner(_ACTION_FAILED, "error")
+                toast = self._send_refused(
+                    thread_id, _ACTION_FAILED, "error", lost(unconfirmed=True)
+                )
+            if toast:
+                yield toast
             return
         async with self:
             self.sending = False
-            if clear_composer and self.open_thread_id == thread_id:
+            current = self.open_thread_id == thread_id
+            if clear_composer and current:
                 self._reset_composer()
             self._mark_paused(thread_id, True)
-        if flow_param(self.router.url.query_parameters, "mensaje-chat", 2):
-            yield rx.call_script(close_flow_script("mensaje-chat"))
-        yield rx.toast.success(_QUEUED, duration=_TOAST_MS)
+        if current:
+            if flow_param(self.router.url.query_parameters, "mensaje-chat", 2):
+                yield rx.call_script(close_flow_script("mensaje-chat"))
+            yield rx.toast.success(_QUEUED, duration=_TOAST_MS)
         yield WhatsAppChatsState.refresh
         yield _inbox_list_refresh()
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now
@@ -1543,7 +1718,7 @@ class WhatsAppChatsState(rx.State):
     def open_templates(self) -> rx.event.EventSpec | None:
         """«Enviar un mensaje aprobado»: open the picker and (re)load what this person
         may receive. Nothing is sent here."""
-        if not self.show_send_approved:
+        if not self.show_send_approved or not self.open_thread.account_ok:
             return None
         self.tpl_open = True
         self.flow_ready = True
@@ -1661,6 +1836,7 @@ class WhatsAppChatsState(rx.State):
             self.tpl_sending = True
             self.tpl_error = ""
             thread_id, connection_id = self.open_thread_id, self._connection_id
+            chat_title = self.thread_row.title
             tenant_id = await self._tenant()
             login = await self._login()
         thread, connection = _uuid(thread_id), _uuid(connection_id)
@@ -1683,6 +1859,20 @@ class WhatsAppChatsState(rx.State):
                         values,
                         request_key,
                     )
+        except AccountDisconnected:
+            # No `tpl_error`: the notice says it once, and the panel stays open.
+            async with self:
+                self.tpl_sending = False
+                self._mark_disconnected(thread_id)
+                switched = self.open_thread_id != thread_id
+            if switched:
+                yield rx.toast.error(
+                    switched_chat_toast(chat_title, typed=True, reason=_DISCONNECTED_REASON),
+                    duration=_TOAST_MS,
+                )
+            yield WhatsAppChatsState.refresh
+            yield _inbox_list_refresh()
+            return
         except _NoSession:
             error = _NO_SESSION
         except NotAMember as gone:
@@ -1798,7 +1988,9 @@ class WhatsAppChatsState(rx.State):
 
     @rx.var
     def pay_confirm_title(self) -> str:
-        return payment_confirm_title(self.open_thread.title)
+        name = self.open_thread.title
+        # «Cliente de WhatsApp» is not a name: ask without it.
+        return payment_confirm_title("" if name == unknown_contact("whatsapp") else name)
 
     @rx.var
     def pick_selected_payment(self) -> PaymentCardVM:
@@ -2326,8 +2518,9 @@ class WhatsAppChatsState(rx.State):
     @rx.event
     def pick_to_templates(self) -> list[rx.event.EventSpec | rx.event.EventHandler] | None:
         """The window closed while choosing: «Enviar un mensaje aprobado» closes the
-        drawer and opens that list (one drawer at a time)."""
-        if not self.pick_window_closed:
+        drawer and opens that list (one drawer at a time). A disconnected number keeps the
+        panel, with the reason on it (m-25418735)."""
+        if not self.pick_window_closed or not self.open_thread.account_ok:
             return None
         thread_id = self._pick_thread
         self._reset_picker()
@@ -2634,13 +2827,14 @@ class WhatsAppChatsState(rx.State):
         except NotAMember as gone:
             error = gone.message
         except Exception as exc:  # noqa: BLE001 — every refusal is worded by `pick_send_error`
-            if not isinstance(exc, (WindowClosed, AttachmentRefused, LookupError)):
+            refusals = (WindowClosed, AccountDisconnected, AttachmentRefused, LookupError)
+            if not isinstance(exc, refusals):
                 logger.error("whatsapp chats picker send failed: %s", type(exc).__name__)
             error = pick_send_error(exc, plan)
         async with self:
             current = self._finish_pick_send(plan, error)
         if error:
-            if error == PICK_WINDOW_CLOSED:
+            if error in (PICK_WINDOW_CLOSED, ACCOUNT_BLOCKED_NOTICE):
                 yield WhatsAppChatsState.refresh
                 yield _inbox_list_refresh()
             return
@@ -2660,6 +2854,7 @@ class WhatsAppChatsState(rx.State):
         self.pay_message = ""
         self.pay_error = ""
         self.pay_window_closed = False
+        self._pay_disconnected = False
         self.pay_busy = False
         self._pay_thread = ""
         self._pay_request_key = ""
@@ -2674,8 +2869,11 @@ class WhatsAppChatsState(rx.State):
         # the order's own text (pay on delivery has its own), the default otherwise
         self.pay_message = self.payment.confirm_text or CONFIRM_TEXT
         self.pay_window_closed = not self.can_compose
+        self._pay_disconnected = not self.open_thread.account_ok
         if self.pay_window_closed:
-            self.pay_error = PAYMENT_WINDOW_CLOSED
+            self.pay_error = (
+                PAYMENT_DISCONNECTED_NOTICE if self._pay_disconnected else PAYMENT_WINDOW_CLOSED
+            )
         self._pay_thread = self.open_thread_id
         self._pay_request_key = str(uuid4())
 
@@ -2733,7 +2931,7 @@ class WhatsAppChatsState(rx.State):
             tenant_id = await self._tenant()
             login = await self._login()
         thread, connection = _uuid(thread_id), _uuid(connection_id)
-        error, closed = "", False
+        error, closed, disconnected = "", False, False
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
@@ -2762,6 +2960,8 @@ class WhatsAppChatsState(rx.State):
             error = gone.message
         except WindowClosed:
             error, closed = PAYMENT_WINDOW_CLOSED, True
+        except AccountDisconnected:
+            error, disconnected = PAYMENT_DISCONNECTED_NOTICE, True
         except NoPendingPayment:
             error = PAYMENT_ALREADY
         except Exception as exc:  # noqa: BLE001 — worded, never shown
@@ -2776,18 +2976,23 @@ class WhatsAppChatsState(rx.State):
                 if closed:
                     self.pay_window_closed = True
                     self._mark_window_closed(thread_id)
-                return
-            self._reset_payment_confirm()
-            if not silent:
-                self._mark_paused(thread_id, True)
+                if disconnected:
+                    self.pay_window_closed = self._pay_disconnected = True
+                    self._mark_disconnected(thread_id)
+            else:
+                was_disconnected = self._pay_disconnected
+                self._reset_payment_confirm()
+                if not silent:
+                    self._mark_paused(thread_id, True)
         if error:
-            if closed:
+            if closed or disconnected:
                 yield WhatsAppChatsState.refresh
                 yield _inbox_list_refresh()
             return
-        yield rx.toast.success(
-            PAYMENT_PAID_SILENT_TOAST if silent else PAYMENT_PAID_TOAST, duration=_TOAST_MS
-        )
+        toast = PAYMENT_PAID_SILENT_TOAST if silent else PAYMENT_PAID_TOAST
+        if silent and was_disconnected:
+            toast = PAYMENT_PAID_DISCONNECTED_TOAST
+        yield rx.toast.success(toast, duration=_TOAST_MS)
         yield WhatsAppChatsState.refresh
         yield _inbox_list_refresh()
 

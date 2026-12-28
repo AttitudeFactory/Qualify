@@ -30,6 +30,7 @@ from .creative_state import CreativeState
 from .creative_vm import not_enough_creations_text
 from .post_card import viewable_src
 from .ui import (
+    button_link,
     callout,
     card,
     loading_spinner,
@@ -71,7 +72,7 @@ def _tile(t: rx.Var[ChosenVM]) -> rx.Component:
             height="1.75rem",
             padding_x="0.35rem",
             border_radius="999px",
-            background=T.tone_color("accent", 9),
+            background="var(--q-fill)",
             color="var(--accent-contrast)",
             class_name="q-nums",
             aria_hidden="true",
@@ -237,7 +238,12 @@ def _body() -> rx.Component:
                 # every error says what to do next, with the button to do it
                 rx.cond(
                     S.needs_brand,
-                    rx.link(_way_out("Completar mi marca"), href="/brand"),
+                    button_link(
+                        "Completar mi marca",
+                        size="3",
+                        min_height=T.TAP,
+                        href="/brand",
+                    ),
                     rx.cond(S.load_failed, _way_out("Intentar de nuevo", on_click=S.load)),
                 ),
                 spacing="3",
@@ -281,15 +287,13 @@ def create_gallery_view() -> rx.Component:
         page_header(
             TITLE,
             None,
-            kicker=rx.link(
-                rx.button(
-                    rx.icon("chevron-left", size=T.ICON_SM),
-                    BACK_LABEL,
-                    variant="ghost",
-                    color_scheme=T.tone_scale("neutral"),
-                    size="3",
-                    min_height=T.TAP,
-                ),
+            kicker=button_link(
+                rx.icon("chevron-left", size=T.ICON_SM),
+                BACK_LABEL,
+                variant="ghost",
+                color_scheme=T.tone_scale("neutral"),
+                size="3",
+                min_height=T.TAP,
                 # back to the same choice in Galería, not a blank one (UX review)
                 href=S.change_link,
             ),

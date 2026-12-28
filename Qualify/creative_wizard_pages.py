@@ -92,6 +92,7 @@ from .ui import (
     DragCard,
     app_shell,
     asset_script,
+    button_link,
     callout,
     card,
     choice_card,
@@ -1846,7 +1847,7 @@ _BRANDBOARD_COLUMN_MAX = "min(100%, 58.25rem)"
 #: The one typography tile (a preview, a name and a dropzone) in a column of its own
 #: (`_TYPOGRAPHY_COLUMN_MAX`), centred like every other step's fields.
 _TYPOGRAPHY_COLUMN_MAX = "min(100%, 26rem)"
-_FONT_GRID = {**_TILE_GRID, "grid_template_columns": "1fr"}
+_FONT_GRID = {**_TILE_GRID, "grid_template_columns": "minmax(0, 1fr)"}
 #: The frame every tile of that grid has, so an uploaded element and the "+" read as
 #: the same object as a logo version.
 _TILE_FRAME = {
@@ -1960,7 +1961,7 @@ def _logo_version_card(key: str, name: str, blurb: str) -> rx.Component:
                 rx.text(
                     rx.cond(staged, "Suelta otro para cambiarlo", f"Arrastra tu {name.lower()}"),
                     size="1",
-                    color=T.TEXT_FAINT,
+                    color=T.TEXT_MUTED,
                 ),
                 spacing="1",
                 align="center",
@@ -2032,7 +2033,7 @@ def _extra_card(extra: rx.Var[dict[str, str]]) -> rx.Component:
         rx.text(
             extra["name"],
             size="1",
-            color=T.TEXT_FAINT,
+            color=T.TEXT_MUTED,
             overflow="hidden",
             text_overflow="ellipsis",
             white_space="nowrap",
@@ -2070,7 +2071,7 @@ def _add_extra_button() -> rx.Component:
         rx.vstack(
             rx.vstack(
                 _add_extra_skeleton(),
-                rx.text("Arrastra o haz clic", size="1", color=T.TEXT_FAINT),
+                rx.text("Arrastra o haz clic", size="1", color=T.TEXT_MUTED),
                 spacing="1",
                 align="center",
                 width="100%",
@@ -2191,11 +2192,9 @@ def _font_card(key: str, name: str, blurb: str) -> rx.Component:
                         "Archivo de la fuente (opcional): .ttf, .otf, .woff",
                     ),
                     size="1",
-                    color=T.TEXT_FAINT,
-                    overflow="hidden",
-                    text_overflow="ellipsis",
-                    white_space="nowrap",
-                    min_width="0",
+                    color=T.TEXT_MUTED,
+                    # one line with «…»; on a phone the hint wraps, a file name does not
+                    class_name=rx.cond(staged, "q-font-hint", "q-font-hint q-font-hint--wrap"),
                 ),
                 spacing="2",
                 align="center",
@@ -2210,7 +2209,8 @@ def _font_card(key: str, name: str, blurb: str) -> rx.Component:
             padding="0.5rem",
             width="100%",
         ),
-        **_TILE_FRAME,
+        # 44 px field and dropzone on a phone (qualify-brand.css)
+        **{**_TILE_FRAME, "class_name": "q-card q-font-tile"},
     )
 
 
@@ -2619,7 +2619,7 @@ def _palette_editor() -> tuple[rx.Component, ...]:
                         rx.text(
                             "Toca un color para cambiarlo.",
                             size="1",
-                            color=T.TEXT_FAINT,
+                            color=T.TEXT_MUTED,
                         ),
                     ),
                     rx.text(
@@ -2640,7 +2640,7 @@ def _palette_editor() -> tuple[rx.Component, ...]:
             rx.text(
                 "Toca la rueda para añadir un color nuevo.",
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
                 text_align="center",
                 max_width="18rem",
             ),
@@ -2855,7 +2855,7 @@ def _example_pill(example: str) -> rx.Component:
         size="2",
         variant="outline",
         color_scheme="gray",
-        color=T.TEXT_FAINT,
+        color=T.TEXT_MUTED,
         border_style="dashed",
         font_style="italic",
         title="Un ejemplo: agrega los tuyos con +",
@@ -2895,7 +2895,7 @@ def _recap_row(label: str, value: rx.Var[str], fallback: str = "Sin definir") ->
         rx.cond(
             value != "",
             rx.text(value, size="2", overflow_wrap="anywhere", min_width="0", flex="1"),
-            rx.text(fallback, size="2", color=T.TEXT_FAINT),
+            rx.text(fallback, size="2", color=T.TEXT_MUTED, font_style="italic"),
         ),
         spacing="3",
         width="100%",
@@ -2926,7 +2926,7 @@ def _palette_recap_row() -> rx.Component:
                 spacing="2",
                 wrap="wrap",
             ),
-            rx.text("Sin definir", size="2", color=T.TEXT_FAINT),
+            rx.text("Sin definir", size="2", color=T.TEXT_MUTED, font_style="italic"),
         ),
         spacing="3",
         width="100%",
@@ -3045,7 +3045,7 @@ def _step_confirm() -> rx.Component:
         rx.text(
             "Toca un valor para cambiarlo. Tu forma de hablar la eliges después, en «Tu marca».",
             size="1",
-            color=T.TEXT_FAINT,
+            color=T.TEXT_MUTED,
         ),
         icon="clipboard-check",
     )
@@ -6667,16 +6667,12 @@ def _connect_step_account() -> rx.Component:
             # ADR 42 R5: the read is not possible today — the owner goes on by hand
             rx.cond(
                 BrandConnectState.profile_capped,
-                rx.link(
-                    rx.button(
-                        rx.icon("pencil", size=T.ICON_SM),
-                        MANUAL_FLOW_LABEL,
-                        type="button",
-                        variant="soft",
-                        size="3",
-                        radius=_CONTROL_RADIUS,
-                        width="100%",
-                    ),
+                button_link(
+                    rx.icon("pencil", size=T.ICON_SM),
+                    MANUAL_FLOW_LABEL,
+                    variant="soft",
+                    size="3",
+                    radius=_CONTROL_RADIUS,
                     href=MANUAL_ROUTE,
                     width="100%",
                 ),
@@ -7028,7 +7024,7 @@ def _metric_tile(item: rx.Var[dict[str, str]]) -> rx.Component:
     return rx.vstack(
         rx.text(item["label"], size="1", color=T.TEXT_MUTED),
         rx.text(item["value"], size="6", weight="bold", class_name="q-nums", line_height="1.1"),
-        rx.text(item["hint"], size="1", color=T.TEXT_FAINT, line_height="1.3"),
+        rx.text(item["hint"], size="1", color=T.TEXT_MUTED, line_height="1.3"),
         spacing="1",
         align_items="start",
         class_name="q-metric-tile",
@@ -7242,7 +7238,7 @@ def _review_line(item: rx.Var[dict[str, str]], **props: object) -> rx.Component:
             rx.text(
                 item["review"],
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
                 min_width="0",
                 overflow_wrap="anywhere",
                 **props,
@@ -7346,7 +7342,7 @@ def _discovery_list() -> rx.Component:
             rx.box(*(skeleton_card(3) for _ in range(3)), **_RESULTS_GRID),
             rx.cond(
                 BrandConnectState.results_note != "",
-                rx.text(BrandConnectState.results_note, size="2", color=T.TEXT_FAINT),
+                rx.text(BrandConnectState.results_note, size="2", color=T.TEXT_MUTED),
             ),
         ),
     )
@@ -7542,7 +7538,7 @@ def _ranking_grid(title: str, bucket: str, accounts: rx.Var[list[dict[str, str]]
         rx.vstack(
             rx.hstack(
                 _section_label(title),
-                rx.text(accounts.length(), size="1", color=T.TEXT_FAINT),
+                rx.text(accounts.length(), size="1", color=T.TEXT_MUTED),
                 spacing="2",
                 align="center",
             ),
@@ -7635,7 +7631,7 @@ def _board_column(bucket: str, title: str) -> rx.Component:
             rx.text(
                 accounts.length(),
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
                 custom_attrs={"data-rank-count": bucket},
             ),
             spacing="2",
@@ -7650,7 +7646,7 @@ def _board_column(bucket: str, title: str) -> rx.Component:
                 gap="0.75rem",
                 width="100%",
             ),
-            rx.text(EMPTY_COLUMN, size="1", color=T.TEXT_FAINT, padding="1rem 0"),
+            rx.text(EMPTY_COLUMN, size="1", color=T.TEXT_MUTED, padding="1rem 0"),
         ),
         class_name="q-rank-column",
         custom_attrs={"data-rank-column": bucket},
@@ -7672,7 +7668,7 @@ def _board_tab_list(bucket: str) -> rx.Component:
             rx.foreach(accounts, lambda item: _rank_card(item, bucket, board="tabs")),
             **_RANK_GRID,
         ),
-        rx.text(EMPTY_TAB, size="2", color=T.TEXT_FAINT),
+        rx.text(EMPTY_TAB, size="2", color=T.TEXT_MUTED),
     )
 
 
@@ -8117,13 +8113,13 @@ def _deck_face(item: rx.Var[dict[str, str]]) -> rx.Component:
             _bio_block(item, text_align="center", class_name="q-deck-blurb"),
             rx.hstack(
                 rx.icon("external-link", size=14, color=T.TEXT_FAINT),
-                rx.text("Toca para ver el perfil", size="1", color=T.TEXT_FAINT),
+                rx.text("Toca para ver el perfil", size="1", color=T.TEXT_MUTED),
                 spacing="1",
                 align="center",
             ),
             rx.hstack(
                 rx.icon("move", size=14, color=T.TEXT_FAINT),
-                rx.text("Mantén presionado para arrastrar", size="1", color=T.TEXT_FAINT),
+                rx.text("Mantén presionado para arrastrar", size="1", color=T.TEXT_MUTED),
                 spacing="1",
                 align="center",
             ),
@@ -8410,7 +8406,7 @@ def _connect_step_sort() -> rx.Component:
                 BrandConnectState.stage_remaining.to_string(),
                 " por ordenar",
                 size="1",
-                color=T.TEXT_FAINT,
+                color=T.TEXT_MUTED,
             ),
             spacing="2",
             align="center",
@@ -8456,7 +8452,7 @@ def _connect_step_sort() -> rx.Component:
                             rx.text(
                                 "Pulsa Continuar para ver tus resultados.",
                                 size="1",
-                                color=T.TEXT_FAINT,
+                                color=T.TEXT_MUTED,
                             ),
                         ),
                         spacing="2",

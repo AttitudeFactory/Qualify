@@ -104,7 +104,8 @@ def _photo_frame(source: str | os.PathLike[str], *, rotate: int, end_s: float) -
     if isinstance(rotate, bool) or rotate not in _ROTATIONS:
         raise ValueError(f"a {rotate!r}° turn; only 0, 90, 180 or 270")
     with open(source, "rb") as handle:
-        image = load_normalized(handle.read())
+        # changed bytes would need an `OPENING_FRAME_VERSION` bump: keep dropping the alpha
+        image = load_normalized(handle.read(), flatten_transparency=False)
     if rotate:
         # Pillow turns counter-clockwise; «Girar» is clockwise
         image = image.rotate(-rotate, expand=True)

@@ -11,7 +11,15 @@ from . import catalog_cutout_vm as vm
 from .catalog_cutout_state import CatalogCutoutState as S
 from .catalog_state import CatalogState
 from .r2_media import BACKEND_BASE
-from .ui import callout, drawer, media_thumb, skeleton_rows, suggestion_card, tone_badge
+from .ui import (
+    button_link,
+    callout,
+    drawer,
+    media_thumb,
+    skeleton_rows,
+    suggestion_card,
+    tone_badge,
+)
 from .ui import tokens as T
 
 #: Behind a cutout: a mid grey, where neither a dark nor a light product vanishes.
@@ -250,10 +258,10 @@ def _footer() -> rx.Component:
                 "end",
                 rx.fragment(
                     _soft(S.back_label, on_click=S.request_close),
-                    rx.link(
-                        rx.button(vm.CREATE, type="button", **_BIG),
+                    button_link(
+                        vm.CREATE,
+                        **_BIG,
                         href=S.create_href,
-                        width="100%",
                     ),
                 ),
             ),

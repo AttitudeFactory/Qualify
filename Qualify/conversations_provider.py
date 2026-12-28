@@ -654,6 +654,7 @@ class ConversationsGateway:
         text: str,
         draft_id: UUID | None = None,
         quick_replies: Sequence[str] = (),
+        request_key: str | None = None,
     ) -> list[UUID]:
         """Queue a human-approved reply — one outbox row per ≤ 1000-char part. The
         approval is THIS user, NOW, carrying the draft it came from when it did.
@@ -670,6 +671,7 @@ class ConversationsGateway:
                 thread_id=thread_id,
                 text=text,
                 approval=self._approval(user_id, draft_id),
+                request_key=request_key,
             )
         return self.service.reply_text(
             tenant_id=tenant_id,
@@ -677,6 +679,7 @@ class ConversationsGateway:
             quick_replies=[QuickReply(title=t) for t in quick_replies] or None,
             text=text,
             approval=self._approval(user_id, draft_id),
+            request_key=request_key,
         )
 
     def reply_sticker(
@@ -723,6 +726,8 @@ class ConversationsGateway:
         thread_id: UUID,
         user_id: UUID,
         attachment: AttachmentVM,
+        *,
+        request_key: str | None = None,
     ) -> UUID:
         """Queue a human-approved media reply (the attachment already staged in R2)."""
         self._owned(tenant_id, connection_id, thread_id)
@@ -732,7 +737,11 @@ class ConversationsGateway:
             content_type=attachment.content_type,
         )
         return self.service.reply_media(
-            tenant_id=tenant_id, thread_id=thread_id, media=media, approval=self._approval(user_id)
+            tenant_id=tenant_id,
+            thread_id=thread_id,
+            media=media,
+            approval=self._approval(user_id),
+            request_key=request_key,
         )
 
     def reply_buttons(
@@ -743,6 +752,8 @@ class ConversationsGateway:
         user_id: UUID,
         text: str,
         buttons: Sequence[ButtonVM],
+        *,
+        request_key: str | None = None,
     ) -> UUID:
         """Queue a human-approved message with buttons (m-24789472): ONE outbox row,
         never split. Raises `CapabilityUnavailable` while `structured_templates` is off,
@@ -754,6 +765,7 @@ class ConversationsGateway:
             text=text,
             buttons=template_buttons(buttons),
             approval=self._approval(user_id),
+            request_key=request_key,
         )
 
     # --- the «+» (m-25143229): Formas de pago, Cómo llegar ----------------------------
