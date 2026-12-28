@@ -151,7 +151,7 @@ TEXT_MUTED = rx.color("gray", 11)
 4.5:1 or more on gray 1-3 and on the solid panel, light and dark."""
 
 TEXT_FAINT = rx.color("gray", 8)
-"""Placeholders and decorative icons only — NOT for text that must be read."""
+"""Decorative icons only — NOT for text that must be read."""
 
 TEXT_STRONG = rx.color("gray", 12)
 
@@ -189,10 +189,10 @@ def tone_scheme(tone: str) -> dict[str, str]:
 def tone_color(tone: str, step: int = 9) -> rx.Var:
     """A Radix step of a tone's scale (``9`` = solid, ``11`` = text, ``2/3`` = surface).
 
-    Step 11 of ``ok``/``warn`` is the scale's ink: step 12 in light, 11 in dark and on
-    icons (``assets/qualify.css``, §10.20-6). ``accent`` gets the same from the CSS."""
+    Step 11 of ``ok``/``warn``/``info`` is the scale's ink: step 12 in light, 11 in dark and
+    on icons (``assets/qualify.css``, §10.20-6). ``accent`` gets the same from the CSS."""
     scale = tone_scale(tone)
-    if step == 11 and tone in ("ok", "warn"):
+    if step == 11 and tone in ("ok", "warn", "info"):
         return rx.Var.create(f"var(--{scale}-ink)")
     return rx.color(scale, step)
 

@@ -537,6 +537,8 @@
 }
 .q-stage-top { position: absolute; top: 0.75rem; left: 0.75rem; right: 0.75rem; z-index: 2; }
 .q-stage-bottom { position: absolute; bottom: 0.8rem; left: 0; right: 0; display: flex; justify-content: center; z-index: 2; }
+/* It sits on the picture, light or dark: its soft tint goes over an opaque ground. */
+.q-stage-bottom .q-dest-badge { background: linear-gradient(var(--dest-soft), var(--dest-soft)), var(--color-panel-solid); }
 .q-detail-media {
   position: relative; z-index: 1;
   width: 11.5rem; max-width: 100%; aspect-ratio: 9 / 16;
@@ -620,6 +622,8 @@
   width: 1.3rem; height: 1.3rem; border-radius: 999px;
   color: var(--dest-ink); background: var(--dest-soft);
 }
+/* An icon alone needs 3:1, not 4.5:1: it keeps the blue that tells it from the violet story. */
+.q-dest-dot.q-dest-post svg { color: var(--blue-ink); }  /* step 11 inside an svg */
 .q-dest-seg { display: grid; grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); gap: 0.45rem; width: 100%; }
 .q-dest-btn {
   position: relative;
@@ -823,6 +827,8 @@
 .q-tile > * { position: relative; z-index: 1; }
 .q-tile.q-chip-temp--cold,
 .q-gcard.q-chip-temp--cold { border-color: var(--sky-a8); }
+/* The glow lies under the tile's words, where gray-11 measured 4.16:1 (m-25434917). */
+.q-tile:is(.q-chip-temp--hot, .q-chip-temp--cold) .q-tile-body { --gray-11: var(--gray-12); }
 .q-tile.q-chip-temp--cold {
   box-shadow: inset 0 1px 0 var(--q-card-hi), 0 0 0 3px var(--sky-a4), 0 14px 30px -20px var(--sky-a9);
 }
