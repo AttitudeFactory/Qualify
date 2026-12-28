@@ -851,7 +851,7 @@ def _cancel_targets(definition: MenuDefinition) -> frozenset[str]:
     )
 
 
-def _cancels_order(definition: MenuDefinition, option_id: str, target: str) -> bool:
+def cancels_order(definition: MenuDefinition, option_id: str, target: str) -> bool:
     """A button/list option cancels the order when it leads where an order summary's
     «Cancelar» leads, or its id says so (`cancel`, `cancelar`, `cancelar_pedido`…)."""
     norm = normalize_keyword(option_id).replace(" ", "_")
@@ -1776,7 +1776,7 @@ def _maybe_cancel(
     """«Cancelar pedido» empties the cart on EVERY route, not only from the order
     summary: the starter's «Producto agregado» buttons lead to the same «Pedido
     cancelado» text, and menus already published keep that shape (Bianki, 2026-11-30)."""
-    if not _cancels_order(definition, option_id, target) or not _has_cart(state.context):
+    if not cancels_order(definition, option_id, target) or not _has_cart(state.context):
         return state
     context = copy.deepcopy(state.context)
     _clear_order(context)
@@ -2219,7 +2219,7 @@ def _stale_reply(
                 definition, summary.cancel_next, replace(state, context=context), catalog
             )
         target = _unique_option(definition, value)
-        if target is not None and _cancels_order(definition, value, target):
+        if target is not None and cancels_order(definition, value, target):
             return render_node(
                 definition, target, _maybe_cancel(definition, state, value, target), catalog
             )
