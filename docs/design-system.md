@@ -564,7 +564,8 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | Primitiva | Cuándo | Notas |
 |---|---|---|
 | `card(*children, padding="1.25rem", interactive=False, **props)` | cualquier bloque delimitado | **material card** (`.q-card`, §3.4): relieve translúcido dentro del panel opaco, hairline `--q-card-edge`, highlight interior, radio 20 px, `ELEV_ISLAND`, **sin blur**. `interactive=True` añade `.q-lift` (sube 2 px, borde `--q-card-edge-hover`, `ELEV_LIFT`) — sólo si al pulsarla pasa algo. Los `props` inline siguen ganando a la clase (`skeleton_card` pasa `background="transparent"`) |
-| `stat_card(label, value, tone="accent", hint=None)` | una cifra con su etiqueta | tono solo en la cifra; `q-nums`; es una `card` |
+| `stat_card(label, value, tone="accent", hint=None, …)` | una cifra con su etiqueta (§12.6) | tono solo en la cifra; `q-nums`; es una `card` salvo `nested` |
+| `summary_row(label, value, action)` · `change_button(name)` | un dato para revisar y cambiar (§12.7) | en el celular el valor va debajo, a lo ancho |
 | `kv(label, value, mono=False)` | par etiqueta/valor en un panel de detalle | `mono=True` para ids |
 | `mono(text)` | identificador inline | handles, ids, timestamps |
 
@@ -2512,24 +2513,24 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | `stat_card(label, value, tone, hint)` (`ui/primitives.py:68`), con un `href` opcional para la que abre algo |
+| **Pieza** | `stat_card(label, value, tone, hint)` (`ui/primitives.py`). `href`: toda la tarjeta es un enlace. `on_click` + `pressed` + `action`: toda la tarjeta es un botón que filtra, con `aria-pressed`. `badge`: el veredicto junto a la etiqueta. `nested=True`: la cifra dentro de una tarjeta, sin superficie propia |
 | **Medida** | Etiqueta size 2 gris 11 · cifra size 7 (28 px) negrita, `q-nums` · ayuda size 1 gris 11. Relleno 1 × 1,25 rem. Columnas: 1 en el celular, 2 desde 640 px y hasta 4 en escritorio |
 | **Color** | La cifra en **tinta** del tono. Hoy usa el paso 10: en claro da 3,46:1 en verde y 1,71:1 en ámbar |
-| **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón (`home_page.py:180`, `results_page.py:92`) |
+| **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón |
 | **Cuándo** | Un número que el dueño entiende solo, con una etiqueta en sus palabras |
 | **Cuándo no** | Para un texto o una fecha (§12.7). Si no se pudo leer, no se pinta «0»: se dice que falta el dato |
-| **Qué cambia** | La hacen a mano `home_page.py`, `results_page.py`, `components.py:120`, `clarity_page.py:73` y `creative_wizard_pages.py:7029`. Lo hace CONS-14 (m-25418616) |
+| **Qué cambia** | Construida con CONS-14 (m-25418616): Inicio, Resultados, Menciones, Clarity y las cifras de la cuenta leída en el asistente de marca. Ocupa toda su celda, así una fila tiene una sola altura |
 
 ### 12.7 Fila de resumen
 
 | | |
 |---|---|
-| **Pieza** | La fila de «Revisa y crea» (`content_generator.py`, `_summary_row`), que cubre los dos casos. `kv` (`ui/primitives.py:97`) queda para el detalle que no se cambia |
+| **Pieza** | `summary_row(label, value, action, *, icon, divider)` y `change_button(name, *, on_click, href, missing)` (`ui/primitives.py`). Con `icon` es el encabezado de una sección: icono de marca, etiqueta size 3 negrita y el valor debajo. `kv` queda para el detalle que no se cambia |
 | **Medida** | Etiqueta 10 rem gris 11 · valor gris 12 · acción a la derecha, todo size 2, con una línea entre filas. En el celular: etiqueta y acción arriba, valor debajo a lo ancho |
 | **Botón** | «Cambiar», `ghost` gris size 2, `T.TAP`, con el nombre completo para el lector de pantalla («Cambiar el horario»). Si falta el dato, «Agregar» |
 | **Cuándo** | Para revisar lo elegido antes de crear, publicar o enviar, y para leer los datos de tu negocio |
 | **Cuándo no** | Para una cifra que se compara (§12.6) o para editar ahí mismo: el cambio se hace en su paso |
-| **Qué cambia** | Hoy el botón dice «Editar» o «Cambiar» y es `ghost` (`investment_profile_page.py:262`) o `soft` (`business_info_page.py:500`). Lo hace CONS-14 (m-25418616) |
+| **Qué cambia** | Construida con CONS-14 (m-25418616): «Revisa y crea», las respuestas de «¿Cuánto te conviene pagar?», Datos de tu negocio y su tarjeta, y las secciones de Tu marca |
 
 ### 12.8 Ancho de lectura
 
