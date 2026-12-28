@@ -30,6 +30,7 @@ from .creative_state import CreativeState
 from .creative_vm import not_enough_creations_text
 from .post_card import viewable_src
 from .ui import (
+    back_link,
     button_link,
     callout,
     card,
@@ -287,16 +288,8 @@ def create_gallery_view() -> rx.Component:
         page_header(
             TITLE,
             None,
-            kicker=button_link(
-                rx.icon("chevron-left", size=T.ICON_SM),
-                BACK_LABEL,
-                variant="ghost",
-                color_scheme=T.tone_scale("neutral"),
-                size="3",
-                min_height=T.TAP,
-                # back to the same choice in Galería, not a blank one (UX review)
-                href=S.change_link,
-            ),
+            # back to the same choice in Galería, not a blank one (UX review)
+            kicker=back_link(BACK_LABEL, href=S.change_link),
         ),
         page_body(
             rx.cond(

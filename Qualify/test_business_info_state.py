@@ -213,7 +213,7 @@ async def test_the_way_back_and_the_clock_of_uruguay(fake: _Fake) -> None:
     assert state.return_to == "" and state.back_href == "/brand/kit"
     assert state.hours_text.startswith("Lunes de 17:00 a 23:00.")
     await _enter(state, "?volver=%2Fcreate")
-    assert state.back_href == "/create" and state.back_label == "Volver a tu publicación"
+    assert state.back_href == "/create" and state.back_label == "Tu publicación"
 
 
 async def test_payments_read_without_a_whatsapp_number(
@@ -342,7 +342,7 @@ def test_the_whatsapp_profile_leads_back_here_only_when_opened_from_here() -> No
 
     assert opened(vm.ROUTE) and not opened("/create") and not opened("")
     page = str(whatsapp_profile_index())
-    assert vm.BACK_TO_WHATSAPP_RETURN in page and f'to:"{vm.ROUTE}"' in page
+    assert f"Volver a {vm.TITLE}" in page and f'to:"{vm.ROUTE}"' in page
 
 
 async def test_the_business_panel_reads_and_saves_on_the_tenants_brand_not_the_numbers(

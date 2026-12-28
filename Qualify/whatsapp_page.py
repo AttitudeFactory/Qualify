@@ -46,10 +46,11 @@ from __future__ import annotations
 import reflex as rx
 
 from .business_info_state import BusinessInfoState
-from .business_info_vm import BACK_TO_WHATSAPP_RETURN
 from .business_info_vm import ROUTE as BUSINESS_ROUTE
+from .business_info_vm import TITLE as BUSINESS_TITLE
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -528,32 +529,14 @@ def _on_panel(panel: str) -> rx.Var[bool]:
     return WhatsAppState.active_tab == panel
 
 
-def _back_link(label: str, href: str) -> rx.Component:
-    """«‹ <the place this page hangs from>» (N7)."""
-    return rx.link(
-        rx.hstack(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            rx.text(label, size="2"),
-            spacing="1",
-            align="center",
-        ),
-        href=href,
-        underline="none",
-        color=T.TEXT_MUTED,
-        display="inline-flex",
-        align_items="center",
-        min_height="44px",  # N12, as `back_to_guided` (`whatsapp_tab_menu.TARGET_MIN`)
-    )
-
-
 def back_to_chat_settings() -> rx.Component:
     """«‹ Ajustes de chats» (N7): the way back to the hub this page hangs from."""
-    return _back_link(CHAT_SETTINGS_TITLE, CHAT_SETTINGS_ROUTE)
+    return back_link(CHAT_SETTINGS_TITLE, href=CHAT_SETTINGS_ROUTE)
 
 
 def back_to_connections() -> rx.Component:
     """«‹ Tus redes» (N7): Actividad hangs from the number's card there (m-25027373)."""
-    return _back_link(CONNECTIONS_TITLE, CONNECTIONS_ROUTE)
+    return back_link(CONNECTIONS_TITLE, href=CONNECTIONS_ROUTE)
 
 
 def _panel_page(
@@ -576,7 +559,7 @@ def whatsapp_profile_index() -> rx.Component:
     # m-25017300: opened from «Datos de tu negocio», the way back leads there
     back = rx.cond(
         BusinessInfoState.from_business,
-        _back_link(BACK_TO_WHATSAPP_RETURN, BUSINESS_ROUTE),
+        back_link(BUSINESS_TITLE, href=BUSINESS_ROUTE),
         back_to_chat_settings(),
     )
     return _panel_page(TAB_PROFILE, PROFILE_PAGE_TITLE, PROFILE_SUBTITLE, back)

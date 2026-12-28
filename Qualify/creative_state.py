@@ -1534,10 +1534,10 @@ _NOT_REJECTABLE = (
 _GALLERY_NOT_FAILED = (
     "Este carrusel ya se está creando o ya está listo. Actualiza la página para ver su estado."
 )
-# m-24854881: what happened and what to do next; the way back sits right above it.
+# m-24854881: what happened and where to go next; it names the place because `/create` shows it too.
 _DRAFT_GONE = (
     "No encontramos esta publicación: puede que se haya borrado o que el enlace esté "
-    "incompleto. Vuelve atrás para ver las demás."
+    "incompleto. Abre «Por aprobar» para ver las demás."
 )
 _NOT_EDITABLE = (
     "Esta publicación ya no se puede editar: se está preparando, ya salió o falló. "

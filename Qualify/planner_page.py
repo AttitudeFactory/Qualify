@@ -1601,10 +1601,10 @@ def planner_index() -> rx.Component:
             "Tus publicaciones de la semana, listas para aprobar y programar.",
             _assign_button(),
             assistant_toggle(count=PlannerState.assist_count, idle=PlannerState.assist_idle),
+            kicker=planner_back_link(),  # m-24986801: «‹ Aprobados» when opened from there
         ),
         page_body(
             week_notice(),  # m-25042561: scheduled posts that show old data
-            planner_back_link(),  # m-24986801: «‹ Aprobados» when opened from there
             rx.cond(PlannerState.load_error != "", callout(PlannerState.load_error, "error")),
             rx.cond(
                 ~PlannerState.has_connections & ~PlannerState.loading,

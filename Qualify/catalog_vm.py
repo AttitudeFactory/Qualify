@@ -694,3 +694,26 @@ def return_label_for(return_to: str) -> str:
     if parts.path == CREATE_RETURN_PATH and modes == [IDEAS_MODE]:
         return IDEAS_RETURN_LABEL
     return RETURN_LABEL
+
+
+_PLACE_BY_LABEL = {
+    STYLE_RETURN_LABEL: "Tu estilo",
+    CHATS_RETURN_LABEL: "Por responder",
+    IDEAS_RETURN_LABEL: "Ideas de videos",
+    RETURN_LABEL: "Tu publicación",
+}
+
+
+#: `data_post_vm.ROUTE` and `TITLE`, repeated because that module imports this one
+#: (`test_back_link.py` keeps them equal).
+_DATA_POST_PATH = "/create/datos"
+_DATA_POST_PLACE = "Horario, menú y más"
+
+
+def return_place_for(return_to: str) -> str:
+    """The name of the place a `?volver=` leads to, for a `ui.back_link` (§12.2): the one
+    of `return_label_for`, plus «Horario, menú y más», which it calls a publication."""
+    path = urlsplit(return_to).path
+    if path == _DATA_POST_PATH or path.startswith(f"{_DATA_POST_PATH}/"):
+        return _DATA_POST_PLACE
+    return _PLACE_BY_LABEL[return_label_for(return_to)]

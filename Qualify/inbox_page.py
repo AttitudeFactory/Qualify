@@ -101,6 +101,7 @@ from .replies_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -877,14 +878,7 @@ def _reel_summaries_list_body() -> rx.Component:
 def _reel_detail_header() -> rx.Component:
     reel = InboxState.selected_reel_summary
     return rx.vstack(
-        rx.button(
-            rx.icon("chevron-left", size=16),
-            "Comentarios",
-            on_click=InboxState.back_to_reel_list,
-            variant="ghost",
-            size="2",
-            min_height="44px",
-        ),
+        back_link("Comentarios", on_click=InboxState.back_to_reel_list),
         rx.cond(
             reel,
             rx.hstack(

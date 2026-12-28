@@ -21,6 +21,7 @@ from .business_info_state import (
 from .catalog_vm import RETURN_LABEL
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -228,39 +229,9 @@ def _website_card() -> rx.Component:
     )
 
 
-def _back_link(label: Any, **props: Any) -> rx.Component:
-    """«‹ …» as one 44 px control."""
-    return rx.button(
-        rx.icon("chevron-left", size=T.ICON_SM),
-        label,
-        variant="ghost",
-        type="button",
-        min_height=T.TAP,
-        **T.tone_scheme("neutral"),
-        **props,
-    )
-
-
-def _to_origin() -> rx.Component:
-    return rx.link(
-        rx.hstack(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            rx.text(S.back_label, size="2"),
-            spacing="1",
-            align="center",
-        ),
-        href=S.back_href,
-        underline="none",
-        color=T.TEXT_MUTED,
-        display="inline-flex",
-        align_items="center",
-        min_height=T.TAP,
-    )
-
-
 def _summary() -> rx.Component:
     return rx.fragment(
-        page_header(vm.TITLE, vm.SUBTITLE, kicker=_to_origin()),
+        page_header(vm.TITLE, vm.SUBTITLE, kicker=back_link(S.back_label, href=S.back_href)),
         page_body(
             rx.cond(
                 S.load_error != "",
@@ -679,7 +650,7 @@ def _field(
 
 def _address() -> rx.Component:
     return rx.fragment(
-        page_header(vm.ADDRESS_TITLE, kicker=_back_link(vm.TITLE, on_click=S.back)),
+        page_header(vm.ADDRESS_TITLE, kicker=back_link(vm.TITLE, on_click=S.back)),
         page_body(
             rx.vstack(
                 rx.cond(S.brought_from_whatsapp, callout(vm.BROUGHT_FROM_WHATSAPP, "info")),
@@ -754,7 +725,7 @@ def _address() -> rx.Component:
 
 def _website() -> rx.Component:
     return rx.fragment(
-        page_header(vm.WEBSITE_TITLE, kicker=_back_link(vm.TITLE, on_click=S.back)),
+        page_header(vm.WEBSITE_TITLE, kicker=back_link(vm.TITLE, on_click=S.back)),
         page_body(
             rx.vstack(
                 rx.vstack(
@@ -823,7 +794,7 @@ def _website() -> rx.Component:
 
 def _payments() -> rx.Component:
     return rx.fragment(
-        page_header(vm.PAYMENTS_TITLE, kicker=_back_link(vm.TITLE, on_click=S.back)),
+        page_header(vm.PAYMENTS_TITLE, kicker=back_link(vm.TITLE, on_click=S.back)),
         page_body(
             rx.box(
                 payments_tab(
@@ -886,7 +857,7 @@ def business_info_index() -> rx.Component:
         rx.cond(
             failed,
             rx.fragment(
-                page_header(vm.TITLE, kicker=_to_origin()),
+                page_header(vm.TITLE, kicker=back_link(S.back_label, href=S.back_href)),
                 page_body(retry_callout(S.load_error, S.retry, session_lost=S.session_lost)),
             ),
             rx.match(

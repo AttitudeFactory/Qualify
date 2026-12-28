@@ -15,6 +15,7 @@ from .ad_forms_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -537,16 +538,12 @@ def _listing_body() -> rx.Component:
 
 def ad_forms_index() -> rx.Component:
     listing = rx.fragment(
-        page_header("Formularios", "Recibe los datos de las personas interesadas en tu negocio."),
+        page_header(
+            "Formularios",
+            "Recibe los datos de las personas interesadas en tu negocio.",
+            kicker=back_link("Anuncios", href="/promotions"),
+        ),
         page_body(
-            button_link(
-                rx.icon("arrow-left", size=T.ICON_MD),
-                "Volver a Anuncios",
-                href="/promotions",
-                variant="ghost",
-                size="3",
-                min_height="44px",
-            ),
             # an action's error or notice (save, publish, answers), above what was read
             rx.cond(S.error != "", callout(S.error, "error")),
             rx.cond(

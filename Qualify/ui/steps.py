@@ -45,7 +45,7 @@ from typing import Any, Literal
 import reflex as rx
 
 from . import tokens as T
-from .primitives import loading_spinner, theme_toggle
+from .primitives import back_link, loading_spinner, theme_toggle
 from .steps_vm import (
     BACK_LABEL,
     DIR_BACK,
@@ -123,23 +123,6 @@ def step_progress(
     )
 
 
-def _exit(
-    back_label: str | rx.Var, back_href: str | rx.Var | None, on_exit: Any | None
-) -> rx.Component:
-    content = [
-        rx.icon("chevron-left", size=T.ICON_MD, aria_hidden="true"),
-        rx.text(back_label, as_="span", size="2", weight="medium"),
-    ]
-    aria = f"Volver a {back_label}"
-    if back_href is not None:
-        return rx.link(
-            *content, href=back_href, class_name="q-step-exit", aria_label=aria, underline="none"
-        )
-    return rx.el.button(
-        *content, type="button", on_click=on_exit, class_name="q-step-exit", aria_label=aria
-    )
-
-
 def step_head(
     title: str | rx.Var,
     *,
@@ -173,7 +156,7 @@ def step_head(
         # The light/dark toggle closes the row, after the counter (m-25078650): the same
         # ghost control `page_header` carries, so a step-by-step screen never loses it.
         rx.hstack(
-            _exit(back_label, back_href, on_exit),
+            back_link(back_label, href=back_href, on_click=on_exit),
             rx.hstack(
                 *([tools] if tools is not None else []),
                 count,
