@@ -7989,6 +7989,7 @@ class CreativeState(StyleGate, rx.State):
         self.clip_avatars = [*self.clip_avatars, entry]
         self._clip_edit_changed(before)
         events: list[Any] = list(self._clip_choose(block))
+        events += self._clip_ai_card_gone(clip_text_ai_vm.AVATAR_SCRIPT, block)
         placed = self._clip_tl_media()
         spot = next((n for n, m in enumerate(placed) if m["id"] == block), len(placed))
         self.clip_edit_playhead = clip_editor_vm.block_start(placed, spot)
@@ -8018,7 +8019,10 @@ class CreativeState(StyleGate, rx.State):
         self.clip_edit_notice = self._clip_with_follow(
             self._clip_with_gone(clip_avatar_vm.REMOVED_LINE.format(n=number), gone)
         )
-        return self._clip_removed(track, place)
+        return [
+            *self._clip_removed(track, place),
+            *self._clip_ai_card_gone(clip_text_ai_vm.AVATAR_SCRIPT, block_id),
+        ]
 
     def _clip_avatar_set_seconds(
         self,
@@ -8101,12 +8105,14 @@ class CreativeState(StyleGate, rx.State):
                 self.clip_edit_notice = self._clip_with_follow(" ".join([*line, *said]))
 
     @rx.event
-    def set_clip_avatar_script(self, block: str, text: str) -> None:
+    def set_clip_avatar_script(self, block: str, text: str, rev: str = "") -> None:
         """«Escribe lo que dirá tu avatar»: kept as typed, up to the server's ceiling. Until
         the owner sizes the block by hand, its seconds follow the text (`seconds_of`).
-        Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing."""
+        Said to nobody and no `_clip_edit_changed`: this runs at every pause of the typing.
+        `rev`: the field that sends it (`ai_rev`); a late send of a field already repainted
+        by a chosen version is ignored."""
         entry = self._clip_avatar_entry(block)
-        if not entry:
+        if not entry or (rev and rev != str(entry.get("ai_rev") or "0")):
             return
         words = str(text or "")[: clip_avatar_vm.MAX_SECONDS * clip_avatar_vm.CHARS_PER_SECOND * 2]
         if words == entry.get("script", ""):
@@ -8204,6 +8210,16 @@ class CreativeState(StyleGate, rx.State):
         entry["ai_rev"] = str(int(entry.get("ai_rev") or 0) + 1)
         self._clip_avatar_put(block, entry)
         return rx.call_script(clip_avatar_vm.focus_id(clip_avatar_vm.SCRIPT_FIELD_ID))
+
+    def _clip_ai_card_gone(self, target: str, element: str) -> list[Any]:
+        """The event that empties the card of a place whose text or avatar is gone or new
+        (`t1` / `a1` are reused), so it never shows another's versions ([] off the switch)."""
+        if not clip_text_on():
+            return []
+        from .clip_text_ai_state import ClipTextAiState  # noqa: PLC0415 — it imports this
+
+        slot = clip_text_ai_vm.slot_of(f"c{self.clip_edit_epoch}", target, element)
+        return [ClipTextAiState.drop(slot)]
 
     def _clip_ai_missing_rows(self) -> list[tuple[str, str]]:
         """`(label, value)` for each text of the video that came from a version and still
@@ -8725,6 +8741,7 @@ class CreativeState(StyleGate, rx.State):
             "name": clip_avatar_vm.name_of(self._clip_avatar_number(block)),
             "script": script,
             "key": f"{block}-{kind}-{entry.get('ai_rev', '0')}",
+            "ai_rev": str(entry.get("ai_rev") or "0"),
             "seconds": str(seconds),
             "seconds_text": f"{seconds} s",
             **clip_avatar_vm.panel_lines(entry),  # «fit», «used», «help»
@@ -14755,6 +14772,7 @@ class CreativeState(StyleGate, rx.State):
             before_s = self.clip_edit_playhead
             uid = self._clip_text_new()
             if uid:
+                events += self._clip_ai_card_gone(clip_text_ai_vm.ON_SCREEN, uid)
                 # m-25114465: put elsewhere than the marker, the preview goes there first
                 # (an empty text has no block yet: the timeline scrolls to it once it is
                 # written and its panel closes, `_clip_choose`)
@@ -15498,7 +15516,10 @@ class CreativeState(StyleGate, rx.State):
         self.clip_text_uses = clip_texts_vm.remove_text(self.clip_text_uses, uid)
         self._clip_edit_changed(before)
         self.clip_edit_notice = clip_texts_vm.TEXT_REMOVED_LINE
-        return self._clip_removed(track or timeline_vm.TRACK_TEXT, max(place, 0))
+        return [
+            *self._clip_removed(track or timeline_vm.TRACK_TEXT, max(place, 0)),
+            *self._clip_ai_card_gone(clip_text_ai_vm.ON_SCREEN, uid),
+        ]
 
     # -- ED-03 m-25026623: the trim handles of the own video's pieces ----------------------
 

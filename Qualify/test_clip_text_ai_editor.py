@@ -196,8 +196,11 @@ def test_the_cards_undo_takes_the_mark_away() -> None:
     state = st.ClipTextAiState()
     slot = vm.slot_of("c0", vm.ON_SCREEN, "t1")
     state.cards = {slot: vm.Card(current=VERSION, original=FACTS, used=True, facts=FACTS)}
-    event = str(st.ClipTextAiState.undo.fn(state, slot, VERSION))
-    assert "use_suggested_clip_text" in event and "false" in event.lower()
+    event = st.ClipTextAiState.undo.fn(state, slot, VERSION)
+    assert "use_suggested_clip_text" in str(event)
+    sent = {str(name): str(value) for name, value in event.args}
+    assert sent["used"] == "false"
+    assert [sent[k] for k in ("prompt_version", "model_id", "facts", "about")] == ['""'] * 4
 
 
 def test_the_versions_are_named_in_feminine() -> None:
@@ -208,3 +211,75 @@ def test_the_versions_are_named_in_feminine() -> None:
         "Más cercana",
         "Más corta",
     )
+
+
+@pytest.mark.parametrize("tap", ["use", "back"])
+def test_a_late_send_of_the_repainted_field_is_ignored(tap: str) -> None:
+    state = _state()
+    block = _avatar(state)
+    if tap == "back":
+        _use_script(state, block)
+    old = state.clip_avatar_chosen["ai_rev"]
+    if tap == "use":
+        _use_script(state, block)
+        chosen = VERSION
+    else:
+        _use_script(state, block, "Mi texto", used=False)
+        chosen = "Mi texto"
+    CreativeState.set_clip_avatar_script.fn(state, block, "lo de antes", old)
+    assert state.clip_avatar_chosen["script"] == chosen
+    now = state.clip_avatar_chosen["ai_rev"]
+    CreativeState.set_clip_avatar_script.fn(state, block, "Lo que escribo después", now)
+    assert state.clip_avatar_chosen["script"] == "Lo que escribo después"
+
+
+def test_the_field_sends_which_painting_it_is() -> None:
+    from . import clip_editor_view as view
+
+    assert str(view._avatar_panel().render()).count('?.["ai_rev"]') >= 2
+
+
+def _card(**over: Any) -> vm.Card:
+    return vm.Card(versions=[vm.Version(text=VERSION)], left_text="Te quedan 3", **over)
+
+
+def test_emptying_or_dropping_a_place_takes_its_versions_and_keeps_its_cap() -> None:
+    state = st.ClipTextAiState()
+    slot = vm.slot_of("c0", vm.ON_SCREEN, "t1")
+    state.cards = {slot: _card(current=FACTS, capped=True, error="tope")}
+    st.ClipTextAiState.sync.fn(state, slot, "")
+    card = state.cards[slot]
+    assert (card.versions, card.capped, card.left_text, card.error) == (
+        [],
+        True,
+        "Te quedan 3",
+        "tope",
+    )
+    # asked with the field empty: nothing typed tells the old text from the new one
+    state.cards = {slot: _card(capped=True)}
+    st.ClipTextAiState.drop.fn(state, slot)
+    assert state.cards[slot].versions == [] and state.cards[slot].capped
+
+
+def _drops(events: Any, target: str, element: str, state: CreativeState) -> bool:
+    slot = vm.slot_of(state.clip_text_ai_key, target, element)
+    return any("drop" in str(e) and slot in str(e) for e in events)
+
+
+def test_removing_or_adding_a_text_or_avatar_drops_its_card(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("QUALIFY_CLIP_TEXT_AI", "1")
+    state = _state()
+    added = CreativeState.open_clip_flow.fn(state, state_module.clip_editor_vm.FLOW_TEXT)
+    uid = state.clip_text_uses[0]["uid"]
+    assert _drops(added, vm.ON_SCREEN, uid, state)
+    CreativeState.set_clip_text_value.fn(state, uid, FACTS)
+    state.clip_edit_block = state_module.clip_texts_vm.text_block_id(uid)
+    removed = CreativeState.clip_block_action.fn(state, state_module.clip_editor_vm.REMOVE)
+    assert _drops(removed, vm.ON_SCREEN, uid, state)
+    added = CreativeState.open_clip_flow.fn(state, avatar_vm.KIND)
+    block = state.clip_edit_block
+    assert _drops(added, vm.AVATAR_SCRIPT, block, state)
+    removed = CreativeState.clip_block_action.fn(state, state_module.clip_editor_vm.REMOVE)
+    assert _drops(removed, vm.AVATAR_SCRIPT, block, state)

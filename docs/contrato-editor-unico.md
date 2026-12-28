@@ -627,7 +627,8 @@ Sin migración y sin pantalla (la pantalla es el carril B, después de m-2511292
 
 - `about` es «¿De qué trata tu video?» y el producto, el elegido; no hay borrador todavía.
 - `seconds`: guion = el tiempo que el dueño fijó a mano en el bloque; si no fijó ninguno, hasta 15. Texto = lo que se ve ese texto. El texto nunca pasa de 120 caracteres.
-- `subject_key` = `uuid5(sesión de la pestaña, "c{n}:{target}:{id}")`: `n` cuenta los videos que tuvo el editor, así `t1`/`a1` de otro video no comparten tope; recargar la página o quitar y volver a poner el texto en el mismo lugar no lo reinicia (tope del negocio: 30 al día).
+- `subject_key` = `uuid5(sesión de la pestaña, "c{n}:{target}:{id}")`: `n` cuenta los videos que tuvo el editor, así `t1`/`a1` de otro video no comparten tope; recargar la página o quitar y volver a poner el texto en el mismo lugar no lo reinicia. El tope de 10 es por texto **y por pestaña/sesión del editor** (una pestaña nueva o un video nuevo dan clave nueva); el límite real es el de 30 al día por negocio.
+- Las versiones son del texto que está: al quitar un texto o avatar, o al vaciar su campo, su tarjeta empieza de cero (conserva el tope). Un envío atrasado del guion no pisa la versión elegida (`ai_rev`).
 - Elegir pone el texto como si se escribiera: el bloque del avatar sigue sus reglas de duración y el campo se repinta. Nada se crea ni se cobra. El editor no tiene deshacer: vale «Volver a mi texto».
 - **Marca de procedencia:** se guarda la versión elegida junto al texto; la marca (`suggested`, `prompt_version`, `model_id`) sale solo mientras el texto sea esa versión. Si el dueño lo cambia, deja de salir (es suyo). Sin migración.
 - **Antes de «Crear»:** por cada texto que salió de una versión y aún le falta un dato, una fila en el resumen («Avatar 1» o «Texto en pantalla»), sin bloquear. Los datos guardados solo alimentan esos avisos.

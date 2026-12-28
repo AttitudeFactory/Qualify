@@ -2299,10 +2299,10 @@ def _avatar_panel() -> rx.Component:
                     default_value=row["script"],
                     key=row["key"],
                     placeholder=avatar_vm.SCRIPT_EXAMPLE,
-                    on_change=lambda value: S.set_clip_avatar_script(row["id"], value).debounce(
-                        _AI_DESCRIPTION_DEBOUNCE_MS
-                    ),
-                    on_blur=lambda value: S.set_clip_avatar_script(row["id"], value),
+                    on_change=lambda value: S.set_clip_avatar_script(
+                        row["id"], value, row["ai_rev"]
+                    ).debounce(_AI_DESCRIPTION_DEBOUNCE_MS),
+                    on_blur=lambda value: S.set_clip_avatar_script(row["id"], value, row["ai_rev"]),
                     id=avatar_vm.SCRIPT_FIELD_ID,
                     width="100%",
                     min_height="5rem",

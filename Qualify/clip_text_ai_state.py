@@ -134,8 +134,22 @@ class ClipTextAiMixin(rx.State, mixin=True):
         """The field changed: the missing data is read again, free."""
         self._new_day()
         card = self.cards.get(slot)
-        if card is not None and card.current != text:
-            self._put(slot, vm.seen(dataclasses.replace(card, before=None), text))
+        if card is None or card.current == text:
+            return
+        if not text.strip() and card.current.strip():
+            # emptied: it starts over. A request in flight stays: its answer says the text
+            # changed, and no second one is paid meanwhile.
+            fresh = dataclasses.replace(vm.restarted(card), busy=card.busy, token=card.token)
+            self._put(slot, fresh)
+            return
+        self._put(slot, vm.seen(dataclasses.replace(card, before=None), text))
+
+    @rx.event
+    def drop(self, slot: str) -> None:
+        """The text or avatar of `slot` is gone (ids are reused): its versions go with it."""
+        card = self.cards.get(slot)
+        if card is not None:
+            self._put(slot, vm.restarted(card))
 
     def _write(self, slot: str, text: str) -> Any:
         """The screen's event that puts `text` in the field of `slot`."""

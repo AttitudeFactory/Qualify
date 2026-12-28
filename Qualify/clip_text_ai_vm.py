@@ -163,6 +163,16 @@ def entry_missing(entry: Mapping[str, Any], text: str) -> list[str]:
     return missing_lines(facts, str(entry.get("ai_about") or ""), text)
 
 
+def restarted(card: Card) -> Card:
+    """The card of a place that starts over (its field emptied, its text or avatar gone):
+    only what was counted of the day's cap stays with the place."""
+    return Card(
+        capped=card.capped,
+        left_text=card.left_text,
+        error=card.error if card.capped else "",
+    )
+
+
 def slot_of(editor_key: str, target: str, element: str) -> str:
     """One text of one editing session (element ids `t1`, `a1` repeat between Clips)."""
     return f"{editor_key}:{target}:{element}"
