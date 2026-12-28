@@ -526,3 +526,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25434917 | success | model=sonnet; design=none; escalated=no; contrast of the remaining texts, then the review fixes |
 | 2026-12-28 | revisor | review-agent | m-25434917 | success | model=opus; design=none; escalated=no; found icons that turned invisible on a selected goal |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434917 | success | model=opus; design=none; escalated=no; local review before the PR |
+| 2026-12-28 | lector | qualify-context | m-25434918 | success | model=haiku; design=none; escalated=no; mapped the phone chat layout and why the reply box fell off screen |
+| 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25434918 | success | model=opus; design=open; escalated=no; chat fits the phone screen, CSS only; two regressions fixed after the UX review |
+| 2026-12-28 | revisor | review-agent | m-25434918 | success | model=opus; design=none; escalated=no; found vacuous focus assertions in the new unit test |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434918 | success | model=opus; design=none; escalated=no; found «Enviar» under the suggestions sheet at 360 px |

@@ -133,6 +133,65 @@ def _suggest(tenant_id: uuid.UUID, thread_id: str) -> None:
     )
 
 
+#: What a phone must show at rest: each part's box, and the panel's own scroll.
+_AT_REST = """
+() => {
+  const rect = (sel) => {
+    const r = document.querySelector(sel)?.getBoundingClientRect();
+    return r && r.height ? {top: r.top, bottom: r.bottom} : null;
+  };
+  const list = document.querySelector('.q-chat-thread .q-chat-scroll');
+  const bubbles = list.querySelectorAll('.q-chat-msg');
+  const last = bubbles[bubbles.length - 1]?.getBoundingClientRect();
+  const panel = document.querySelector('main.q-panel');
+  return {
+    scroll: panel.scrollTop,
+    panel: rect('main.q-panel'),
+    bar: rect('.q-bottom-bar'),
+    head: rect('.q-chat-head__top'),
+    list: rect('.q-chat-thread .q-chat-scroll'),
+    last: last ? {top: last.top, bottom: last.bottom} : null,
+    box: rect('.q-chat-thread .q-reply-box'),
+    send: rect('.q-chat-thread .q-reply-send'),
+  };
+}
+"""
+
+
+@pytest.mark.parametrize(("width", "height"), [(360, 740), (390, 844)])
+@pytest.mark.parametrize("channel", ["whatsapp", "instagram"])
+def test_the_chat_opens_with_its_reply_box_in_view(
+    chats_page,  # noqa: ANN001
+    channel: str,
+    width: int,
+    height: int,
+) -> None:
+    """m-25434918: opening a chat on a phone shows the last message and the whole reply box
+    (its note included) above the bottom bar, with no scroll; a long reply keeps both, and
+    «Enviar» stays where it was, focused or not."""
+    page = chats_page
+    page.set_viewport_size({"width": width, "height": height})
+    path = _whatsapp if channel == "whatsapp" else _instagram
+    _open(page, path(page._qualify_e2e_chats, f"{channel}_open"))
+    field = page.locator(".q-chat-thread .q-reply-row textarea")
+    opened = page.evaluate(_AT_REST)
+    _write(page, 9)
+    written = page.evaluate(_AT_REST)
+    for m in (opened, written):
+        assert m["scroll"] == 0, m
+        floor = min(m["panel"]["bottom"], m["bar"]["top"])
+        assert m["box"]["bottom"] <= floor and m["send"]["bottom"] <= floor, m
+        # the last message whole, or its end when it is taller than the list
+        assert m["last"]["bottom"] <= m["list"]["bottom"] <= m["box"]["top"] + 1, m
+        assert m["last"]["bottom"] - max(m["list"]["top"], m["head"]["bottom"]) >= 60, m
+        assert page.evaluate(_BOXES)["send_hit"], m
+    assert abs(written["send"]["top"] - opened["send"]["top"]) <= 1
+
+    field.focus()
+    page.wait_for_timeout(300)
+    assert abs(page.evaluate(_AT_REST)["send"]["top"] - written["send"]["top"]) <= 1
+
+
 def test_send_stays_in_view_with_the_suggestions_sheet(chats_page) -> None:  # noqa: ANN001
     """m-25418728: the open sheet takes the foot of the screen; the reply box sticks above
     it, with a long reply written and no field focused."""
@@ -177,7 +236,8 @@ def _wait_no_pending_draft(page, thread_id: str) -> None:  # noqa: ANN001
 @pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
 def test_send_is_in_view_after_using_a_suggestion(chats_page) -> None:  # noqa: ANN001
     """m-25418728: «Usar esta respuesta» on a phone leaves «Enviar» in view, without the
-    keyboard, with the label above the nine lines it filled."""
+    keyboard, with the label above the nine lines it filled. m-25434918: also with the text
+    shortened to one word and the sheet opened again, wherever the page was scrolled."""
     page = chats_page
     ids = page._qualify_e2e_chats
     failures: list[str] = []
@@ -188,7 +248,7 @@ def test_send_is_in_view_after_using_a_suggestion(chats_page) -> None:  # noqa: 
         if found["visible"] < 0.99 or found["hits"] != 5:
             failures.append(f"{where}: «Enviar» is not fully visible {found}")
 
-    for width, height in ((375, 553), (390, 844)):
+    for width, height in ((360, 740), (375, 553), (390, 844)):
         page.set_viewport_size({"width": width, "height": height})
         _suggest(page._qualify_e2e_tenant_id, ids["instagram_open"])
         _open(page, _instagram(ids, "instagram_closed"))
@@ -204,6 +264,15 @@ def test_send_is_in_view_after_using_a_suggestion(chats_page) -> None:  # noqa: 
         for open_ in (True, False):
             _sheet(page, open_=open_)
             check(f"{width}x{height} after «Usar», sheet {'open' if open_ else 'folded'}")
+        field.click()
+        field.fill("Hola")
+        field.blur()
+        _sheet(page, open_=True)
+        check(f"{width}x{height} shortened, sheet open")
+        if height > 553:  # shorter than that, the page must scroll
+            page.evaluate("() => { document.querySelector('main.q-panel').scrollTop = 0; }")
+            check(f"{width}x{height} shortened, sheet open, page at its top")
+        _sheet(page, open_=False)
         chip.get_by_role("button", name="Descartar").click()
         expect(chip).to_have_count(0)
         _wait_no_pending_draft(page, ids["instagram_open"])
@@ -224,31 +293,76 @@ _COUNT_SEND_CLICKS = """
 """
 
 
-def test_a_press_on_send_is_not_lost_as_the_field_blurs(chats_page) -> None:  # noqa: ANN001
+@pytest.mark.parametrize(
+    ("width", "height", "scrolls"), [(390, 844, False), (375, 553, True), (360, 400, True)]
+)
+@pytest.mark.parametrize("channel", ["instagram", "whatsapp"])
+def test_a_press_on_send_is_not_lost_as_the_field_blurs(
+    chats_page,  # noqa: ANN001
+    channel: str,
+    width: int,
+    height: int,
+    scrolls: bool,
+) -> None:
     """m-25418728: with the sheet folded, the press that takes the focus off the field must
-    find «Enviar» still there on release."""
+    find «Enviar» still there on release; also where the page scrolls (m-25434918)."""
     page = chats_page
-    ids = page._qualify_e2e_chats
-    page.set_viewport_size({"width": 390, "height": 844})
-    _open(page, _instagram(ids, "instagram_open"))
-    _sheet(page, open_=False)
+    page.set_viewport_size({"width": width, "height": height})
+    path = _instagram if channel == "instagram" else _whatsapp
+    _open(page, path(page._qualify_e2e_chats, f"{channel}_open"))
+    if channel == "instagram":
+        _sheet(page, open_=False)
     field = page.locator(".q-chat-thread .q-reply-row textarea")
     field.click()
     field.fill("\n".join(f"Línea {n}" for n in range(1, 10)))
     page.wait_for_timeout(600)
-    page.evaluate(
-        "() => { const p = document.querySelector('main.q-panel'); p.scrollTop = p.scrollHeight; }"
+    scrolled = page.evaluate(
+        "() => { const p = document.querySelector('main.q-panel');"
+        " p.scrollTop = p.scrollHeight; return p.scrollTop; }"
     )
+    assert (scrolled > 0) is scrolls, scrolled
     page.wait_for_timeout(300)
     expect(field).to_be_focused()
     page.evaluate(_COUNT_SEND_CLICKS)
-    box = page.locator(".q-chat-thread .q-reply-send").bounding_box()
+    send = page.locator(".q-chat-thread .q-reply-send")
+    box = send.bounding_box()
     assert box is not None
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.wait_for_timeout(300)  # the button lifts 2px under the pointer
+    hovered = send.bounding_box()
     page.mouse.down()
-    page.wait_for_timeout(200)
+    page.wait_for_timeout(300)
+    pressed = send.bounding_box()
     page.mouse.up()
     assert page.evaluate("window.__sendClicks") == 1
+    assert hovered is not None and pressed is not None
+    assert abs(pressed["y"] - hovered["y"]) <= 2
+
+
+@pytest.mark.parametrize("channel", ["instagram", "whatsapp"])
+def test_the_keyboard_window_has_no_empty_band(chats_page, channel: str) -> None:  # noqa: ANN001
+    """m-25434918: at the height the keyboard leaves (360 × 400) the reply box ends at the
+    foot of the page panel, so the rest is the messages'; «Enviar» does not move on the
+    blur and nothing comes back over it."""
+    page = chats_page
+    page.set_viewport_size({"width": 360, "height": 400})
+    path = _instagram if channel == "instagram" else _whatsapp
+    _open(page, path(page._qualify_e2e_chats, f"{channel}_open"))
+    field = page.locator(".q-chat-thread .q-reply-row textarea")
+    for lines in (1, 9):
+        field.click()
+        field.fill("\n".join(["Hola"] * lines))
+        page.wait_for_timeout(400)
+        focused = page.evaluate(_AT_REST)
+        assert focused["panel"]["bottom"] - focused["box"]["bottom"] <= 24, (lines, focused)
+        if lines == 1:
+            seen = focused["box"]["top"] - max(focused["head"]["bottom"], focused["list"]["top"])
+            assert seen >= 48, focused
+        field.blur()
+        page.wait_for_timeout(400)
+        left = page.evaluate(_AT_REST)
+        assert abs(left["send"]["top"] - focused["send"]["top"]) <= 1, (lines, focused, left)
+        assert page.evaluate(_BOXES)["send_hit"], (lines, left)
 
 
 @pytest.mark.parametrize("channel", ["instagram", "whatsapp"])
@@ -384,12 +498,15 @@ def test_the_reply_error_is_not_covered(chats_page, channel: str) -> None:  # no
         field.fill("")
         if channel == "whatsapp":
             box.get_by_role("button", name="Botones").click()
+            # tapped first, as a person does: `fill` alone skips the scroll of the focus
+            box.get_by_role("textbox", name="Botón 1").click()
             box.get_by_role("textbox", name="Botón 1").fill("Pedir")
             _check_error(page, channel)  # no text yet
             box.get_by_role("textbox", name="Botón 2").fill("Pedir")  # repeated
         else:
             if not _open_buttons(page):
                 pytest.skip("quick replies are off: QUALIFY_QUICK_REPLIES=on for this case")
+            box.get_by_role("textbox", name="Nuevo botón").click()
             box.get_by_role("textbox", name="Nuevo botón").fill("Quiero pedir")
             box.get_by_role("button", name="Agregar").click()
         for lines in (1, 3, 6):
