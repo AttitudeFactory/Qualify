@@ -768,6 +768,10 @@ def test_aprobados_filters_by_the_types_that_exist() -> None:
     state.approved_state_filter = "ready"  # an old `/drafts?estado=listo`
     assert [p.post_id for p in state.approved_visible] == ["new", "old"]
     assert state.approved_state_label == "Lista para programar"
+    state.approved_kind_filter = "carousel"
+    script = state.clear_approved_state()  # the chip takes off the state alone
+    assert state.approved_kind_filter == "carousel" and state.approved_state_label == ""
+    assert "tipo=carousel" in str(script) and "estado" not in str(script)
     state.clear_approved_filters()
     assert not state.approved_is_filtered and state.approved_visible_count == 4
 

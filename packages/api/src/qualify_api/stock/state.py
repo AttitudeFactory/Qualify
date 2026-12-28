@@ -3,7 +3,7 @@ fixed-window quotas, and a provider's cool-down after a 429 (plan §3.5).
 
 One `KeyValue` seam, two backends: Redis in the app, `MemoryKeyValue` in tests and as the
 fallback when Redis does not answer — degraded to a per-process limit, never to none.
-Counters follow `leads/rate_limit.py`: INCR, and EXPIRE only on the window's first hit.
+Counters follow `leads/rate_limit.py`: INCR + EXPIRE NX in one transaction.
 """
 
 from __future__ import annotations
@@ -37,10 +37,11 @@ class RedisKeyValue:
         self._client.set(key, json.dumps(value, ensure_ascii=False), ex=ttl_s)
 
     def incr(self, key: str, window_s: int) -> int:
-        count = int(self._client.incr(key))
-        if count == 1:
-            self._client.expire(key, window_s)
-        return count
+        pipe = self._client.pipeline(transaction=True)
+        pipe.incr(key)
+        pipe.expire(key, window_s, nx=True)
+        count, _ = pipe.execute()
+        return int(count)
 
     def ttl(self, key: str) -> int | None:
         value = int(self._client.ttl(key))

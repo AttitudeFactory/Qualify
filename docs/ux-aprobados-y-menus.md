@@ -301,7 +301,7 @@ con `&desde=aprobados` muestra «‹ Aprobados» en vez de «‹ Por aprobar» (
   (`/drafts`).
 - Stickers y videos: icono `sticker`, «Aún no apruebas stickers ni videos», «Apruébalos en Por
   aprobar o crea los de esta temporada.», acción «Crear para esta temporada» (`CREATE_HREF`).
-- Filtro sin resultados: «Nada de ese tipo todavía», acción «Ver todos».
+- Filtro sin resultados: «Nada de ese tipo todavía», acción «Quitar filtros».
 **Cargando:** `skeleton_rows` (publicaciones) y `skeleton_card(2)` (stickers). **Error:**
 «No pudimos traer lo que aprobaste. Vuelve a intentarlo en un momento.» + «Reintentar».
 
