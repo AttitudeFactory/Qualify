@@ -54,6 +54,8 @@ POLL_SECONDS = 3.0
 #: The longest one poll runs (it starts again on the next visit or tap).
 POLL_MAX_SECONDS = 2 * 60 * 60
 POLL_MAX_FAILURES = 5
+#: Marks the note of a quote that failed in passing: the next good read takes it away.
+_PASSING = "passing"
 #: The touches this process is sending right now.
 _SENDING: set[str] = set()
 #: Refusals with no words of their own on the exception.
@@ -196,7 +198,7 @@ class ClipPartTryMixin(rx.State, mixin=True):
         )
 
     def _clip_try_say_locked(self) -> None:
-        self._clip_say(ai_block_vm.CREATING_LOCKED)
+        self._clip_say(ai_block_vm.TRY_LOCKED_LINE)
 
     def _clip_try_state(self, block_id: str) -> str:
         """The track's `PartState` of a part being tried ("" = it is not): «En fila» while
@@ -231,11 +233,13 @@ class ClipPartTryMixin(rx.State, mixin=True):
         """The AI parts «Crear» would charge a vista previa for."""
         return max(len(self._clip_ai_tokens()) - self._clip_try_adopted(), 0)
 
+    # not cached: the lock reads `_SENDING`, which lives outside the state
     @rx.var(cache=False)
     def clip_try_any_locked(self) -> bool:
         """Some part is being tried: the video's topic waits."""
         return self._clip_try_any_locked()
 
+    # not cached: `_SENDING` lives outside the state, and the stamp reads the whole form
     @rx.var(cache=False)
     def clip_try_panel(self) -> dict[str, str]:
         """The chosen AI part's «Probar esta parte» ({} = no AI part chosen)."""
@@ -244,11 +248,13 @@ class ClipPartTryMixin(rx.State, mixin=True):
             return {}
         block, uid = chosen
         n = self._clip_ai_number(block)
-        stamp = self._clip_try_stamp()
+        quote, note = self._clip_try_quotes.get(uid), self._clip_try_notes.get(uid)
+        # the stamp is the whole form: made only when something was read for it
+        stamp = self._clip_try_stamp() if quote or note else ""
         view = clip_part_try_vm.panel(
             self._clip_ai_plan(block),
             n=n,
-            quote=self._clip_try_quotes.get(uid) if stamp == self._clip_try_read_for else None,
+            quote=quote if stamp == self._clip_try_read_for else None,
             run=self._clip_try_runs.get(uid),
             previews_left=self.previews_left,
             previews_quota=self.previews_quota if self.creations_left >= 0 else 0,
@@ -258,7 +264,6 @@ class ClipPartTryMixin(rx.State, mixin=True):
         )
         if not ai_block_vm.AI_TRY_BUILT:
             view = {**view, "off": "1", "line": ai_block_vm.TRY_OFF_LINE}
-        note = self._clip_try_notes.get(uid)
         if note and note[0] == stamp and note[1]:
             view["status"] = note[1]
         playing = self.clip_try_playing == uid and view["action"] == clip_part_try_vm.ACTION_PLAY
@@ -427,13 +432,15 @@ class ClipPartTryMixin(rx.State, mixin=True):
                     }
                 elif quote.get("previews") and uid in runs:
                     runs[uid]["other"] = True  # made from the part as it was before
+            notes = dict(self._clip_try_notes)
             for at, read in reads.items():
+                uid = uids[at]
                 if read.error is not None and _transient(read.error):
                     # the button stays on to ask again; the tap is not left unanswered
-                    self._clip_try_notes = {
-                        **self._clip_try_notes,
-                        uids[at]: [stamp, _words(read.error)],
-                    }
+                    notes[uid] = [stamp, _words(read.error), _PASSING]
+                elif notes.get(uid, [])[2:] == [_PASSING]:
+                    del notes[uid]  # read well now
+            self._clip_try_notes = notes
             self._clip_try_quotes = quotes
             self._clip_try_runs = runs
             self._clip_try_read_for = stamp
@@ -492,12 +499,16 @@ class ClipPartTryMixin(rx.State, mixin=True):
     async def _clip_try_follow(self, closes: int) -> None:
         """Poll the tries being made, until none is (or a stop rule). `closes`: how often
         the editor had been left when this began — left since, nothing is watched."""
-        ids = await self._session_ids()
-        if ids is None:
-            return
+        try:
+            ids = await self._session_ids()
+        except Exception as exc:  # noqa: BLE001 — unwatched below
+            logger.warning("clip part try not followed: %s", type(exc).__name__)
+            ids = None
         async with self:
-            if closes != self._clip_try_closes:
-                self._clip_try_unwatch()
+            if ids is None or closes != self._clip_try_closes:
+                # let go only if no other visit is polling: these are its parts too
+                if not self._clip_try_token:
+                    self._clip_try_unwatch()
                 return
             if not self._clip_try_pending():
                 return
@@ -510,6 +521,7 @@ class ClipPartTryMixin(rx.State, mixin=True):
             # took over: no part is left locked
             async with self:
                 if token == self._clip_try_token:
+                    self._clip_try_token = ""
                     self._clip_try_unwatch()
 
     async def _clip_try_poll(self, token: str, ids: tuple[UUID, UUID, UUID]) -> None:

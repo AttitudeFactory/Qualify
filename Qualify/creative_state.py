@@ -10118,6 +10118,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             return ""
         return ai_block_vm.CREATE_OFF_LINE
 
+    # not cached: what tries already paid depends on the whole form (`_clip_try_stamp`)
     @rx.var(cache=False)
     def clip_ai_review(self) -> dict[str, str]:
         """«Revisa y crea» with AI parts (design D12, 04A): the two spends apart — «Ahora,

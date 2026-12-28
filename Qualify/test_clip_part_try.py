@@ -679,3 +679,49 @@ async def test_the_avatars_go_with_the_quote_and_the_touch(
     assert sent[:2] == [placements, placements]
     placements[0]["seconds"] = 6
     assert state.clip_try_panel["label"] == ai_vm.TRY_LABEL  # the quote was for the other
+
+
+async def test_a_late_send_of_an_earlier_visit_leaves_the_new_poll_alone(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    earlier = state._clip_try_closes
+    CreativeState.stop_clip_try.fn(state)
+    await _read(state)  # the new visit finds the try and polls it
+    state._clip_try_token = "the new poll"
+    await _FOLLOW(_Proxy(state), earlier)
+    assert state.clip_try_panel["locked"] == "1"
+    state._clip_try_token = ""  # nobody polls: let go
+    await _FOLLOW(_Proxy(state), earlier)
+    assert state.clip_try_panel["locked"] == ""
+
+
+async def test_a_session_that_breaks_before_the_poll_leaves_nothing_locked(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _session(monkeypatch, 1, RuntimeError("no session"))
+    await _FOLLOW(_Proxy(state), state._clip_try_closes)
+    assert state.clip_try_panel["locked"] == ""
+
+
+async def test_a_good_read_takes_the_passing_failure_away(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    real = try_module.clip_try_reads
+
+    def down(*args: Any, **kw: Any) -> None:
+        raise OSError("no connection")
+
+    monkeypatch.setattr(try_module, "clip_try_reads", down)
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    assert state.clip_try_panel["status"]
+    monkeypatch.setattr(try_module, "clip_try_reads", real)
+    await _read(state)
+    assert state.clip_try_panel["status"] == ""

@@ -1085,6 +1085,8 @@ ALL_TRIED_FOOT: Final = "No usa más vistas previas."
 #: …and with some still to make.
 UNTRIED_ONE: Final = "1 vista previa, la de la parte que no probaste"
 UNTRIED_MANY: Final = "{n} vistas previas, una por cada parte que no probaste"
+#: What is locked while a part is being tried.
+TRY_LOCKED_LINE: Final = "Mientras se crea, no puedes cambiar esta parte ni el tema de tu video."
 #: A try that no longer matches its part.
 TRY_CHANGED_LINE: Final = (
     "Algo cambió desde que la probaste. Pruébala otra vez para ver cómo queda."

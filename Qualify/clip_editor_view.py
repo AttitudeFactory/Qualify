@@ -259,7 +259,7 @@ def _idea() -> rx.Component:
         ),
         rx.cond(
             S.clip_try_any_locked,
-            rx.text(ai_vm.CREATING_LOCKED, size="1", color=T.TEXT_MUTED),
+            rx.text(ai_vm.TRY_LOCKED_LINE, size="1", color=T.TEXT_MUTED),
         ),
         rx.text(
             vm.IDEA_HELP + " " + vm.IDEA_EXAMPLE,
@@ -2163,7 +2163,7 @@ def _ai_being_made() -> rx.Component:
         rx.text(ai_vm.CREATING_NOTE, size="2"),
         rx.hstack(
             rx.icon("info", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
-            rx.text(ai_vm.CREATING_LOCKED, size="1", color=T.TEXT_MUTED),
+            rx.text(ai_vm.TRY_LOCKED_LINE, size="1", color=T.TEXT_MUTED),
             spacing="2",
             align="start",
         ),
