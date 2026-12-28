@@ -23,7 +23,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
-from redis.exceptions import RedisError
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from qualify_api.config import MetaOAuthSettings
 from qualify_api.connections.crypto import DevEncryptor
@@ -1619,16 +1619,24 @@ def test_meta_callback_lands_on_the_public_host_it_arrived_on(
         assert response.headers["location"] == landing
 
 
-def test_callback_route_degrades_when_redis_fails(
-    client_and_harness: tuple[TestClient, Harness], monkeypatch: pytest.MonkeyPatch
+def _redis_times_out(name: str) -> str | None:
+    raise RedisTimeoutError("secret detail")
+
+
+@pytest.mark.parametrize("params", [{"code": "c"}, {}, {"error": "access_denied"}])
+def test_callback_route_reports_invalid_state_when_redis_fails(
+    params: dict[str, str], caplog: pytest.LogCaptureFixture
 ) -> None:
-    client, harness = client_and_harness
+    """Redis is only used before the code exchange: nothing got connected."""
+    harness = build_harness()
+    client = _client_for(harness)
     state = start_and_extract_state(harness)
+    harness.jti_store._redis.getdel = _redis_times_out  # type: ignore[attr-defined]
 
-    async def redis_down(**kwargs: object) -> None:
-        raise RedisError("timeout")
+    response = client.get("/api/connections/callback", params={**params, "state": state})
 
-    monkeypatch.setattr(harness.service, "complete_connect", redis_down)
-    response = client.get("/api/connections/callback", params={"code": "c", "state": state})
-
-    assert _landing(response) == (PAGE_URL, {"connect": "degraded"})
+    assert _landing(response) == (PAGE_URL, {"connect": "invalid_state"})
+    assert harness.oauth.exchange_redirects == []
+    assert harness.repo.connections == {}
+    assert "TimeoutError" in caplog.text
+    assert "secret detail" not in caplog.text

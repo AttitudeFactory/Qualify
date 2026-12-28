@@ -38,6 +38,7 @@ from qualify_api.http.connections_routes import (
     INVALID_STATE,
     drop_binding_cookie,
     get_connections_page_url,
+    log_state_store_failure,
     read_binding,
     set_binding_cookie,
     start_origin,
@@ -147,7 +148,8 @@ async def _callback_outcome(
                 # Spends the jti and the PKCE verifier; an unbound state raises here, so
                 # its `return_to` is never trusted.
                 payload = service.abandon_callback(state, binding_nonce=binding_nonce)
-            except InvalidState:
+            except (InvalidState, RedisError) as exc:
+                log_state_store_failure(exc)
                 return _back(page_url, INVALID_STATE)
             return _back(
                 page_url,
@@ -161,7 +163,9 @@ async def _callback_outcome(
     try:
         context = service.callback_context(state)  # verify-only; spends nothing
         result = await service.complete_connect(code=code, state=state, binding_nonce=binding_nonce)
-    except InvalidState:
+    except (InvalidState, RedisError) as exc:
+        # Redis errors that escape come from before the code exchange: nothing was connected.
+        log_state_store_failure(exc)
         return _back(page_url, INVALID_STATE)
     except (
         TikTokOAuthError,
@@ -169,9 +173,8 @@ async def _callback_outcome(
         SQLAlchemyError,
         ConnectionPurgeInProgress,
         PlatformAppMissing,  # TikTok's `platform_apps` row not seeded: a config gap, not a 500
-        RedisError,
     ):
-        # The jti may be spent: retrying means a new consent. Never echo a provider error.
+        # The jti is spent: retrying means a new consent. Never echo a provider error.
         return _back(
             page_url,
             "degraded",
