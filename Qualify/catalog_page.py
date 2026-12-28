@@ -124,6 +124,7 @@ from .ui import (
     asset_script,
     assistant_panel,
     assistant_toggle,
+    button_link,
     callout,
     card,
     card_grid,
@@ -487,17 +488,13 @@ def _new_product_footer() -> rx.Component:
                     # naming its destination, before the verb (§7).
                     rx.cond(
                         CatalogState.returning,
-                        rx.link(
-                            rx.button(
-                                rx.icon("arrow-left", size=T.ICON_SM),
-                                RETURN_WITHOUT_LABEL,
-                                variant="soft",
-                                color_scheme="gray",
-                                type="button",
-                                **big,
-                            ),
+                        button_link(
+                            rx.icon("arrow-left", size=T.ICON_SM),
+                            RETURN_WITHOUT_LABEL,
+                            variant="soft",
+                            color_scheme="gray",
+                            **big,
                             href=CatalogState.return_to,
-                            width="100%",
                         ),
                     ),
                     _photo_step_next(big),
@@ -541,20 +538,16 @@ def _new_product_footer() -> rx.Component:
                     # with no photo (or a failed upload) it leads straight to adding one.
                     rx.cond(
                         CatalogState.created_ready,
-                        rx.link(
-                            rx.button(
-                                rx.icon(
-                                    rx.cond(CatalogState.returning, "arrow-left", "sparkles"),
-                                    size=T.ICON_SM,
-                                ),
-                                # m-24842973 (N4): back to the publication the owner left,
-                                # with this product chosen and their step as they left it
-                                rx.cond(CatalogState.returning, RETURN_LABEL, "Crear publicación"),
-                                type="button",
-                                **big,
+                        button_link(
+                            rx.icon(
+                                rx.cond(CatalogState.returning, "arrow-left", "sparkles"),
+                                size=T.ICON_SM,
                             ),
+                            # m-24842973 (N4): back to the publication the owner left,
+                            # with this product chosen and their step as they left it
+                            rx.cond(CatalogState.returning, RETURN_LABEL, "Crear publicación"),
+                            **big,
                             href=CatalogState.created_href,
-                            width="100%",
                         ),
                         rx.cond(
                             CatalogState.created_preparing,
@@ -918,16 +911,12 @@ def _create_with_product_button(product: rx.Var[ProductVM]) -> rx.Component:
     return rx.vstack(
         rx.cond(
             can_create_with_product(product.photo_count),
-            rx.link(
-                rx.button(
-                    icon,
-                    label,
-                    variant="soft",
-                    type="button",
-                    **big,
-                ),
+            button_link(
+                icon,
+                label,
+                variant="soft",
+                **big,
                 href=CatalogState.selected_create_href,
-                width="100%",
             ),
             rx.button(
                 icon,
@@ -1610,8 +1599,10 @@ def _order_back() -> rx.Component:
     }
     return rx.cond(
         _O.returning,
-        rx.link(
-            rx.button(rx.icon("chevron-left", size=T.ICON_SM), BACK_TO_WHATSAPP, **look),
+        button_link(
+            rx.icon("chevron-left", size=T.ICON_SM),
+            BACK_TO_WHATSAPP,
+            **look,
             href=_O.return_to,
         ),
         rx.button(
@@ -1758,10 +1749,11 @@ def catalog_assistant() -> rx.Component:
                     "Tu galería está al día",
                     "Aquí te avisamos cuando a un producto le falte la foto o convenga "
                     "agrupar tus productos.",
-                    rx.link(
-                        rx.button(
-                            "Crear una publicación", size="2", variant="soft", min_height=T.TAP
-                        ),
+                    button_link(
+                        "Crear una publicación",
+                        size="2",
+                        variant="soft",
+                        min_height=T.TAP,
                         href="/create",
                     ),
                     compact=True,
@@ -1807,13 +1799,11 @@ def catalog_index() -> rx.Component:
             # No brand yet: the error names the step, this is the way to it (m-24842971).
             rx.cond(
                 CatalogState.needs_brand,
-                rx.link(
-                    rx.button(
-                        rx.icon("palette", size=T.ICON_SM),
-                        "Completar mi marca",
-                        size="2",
-                        variant="soft",
-                    ),
+                button_link(
+                    rx.icon("palette", size=T.ICON_SM),
+                    "Completar mi marca",
+                    size="2",
+                    variant="soft",
                     href="/brand",
                 ),
             ),
@@ -1832,15 +1822,13 @@ def catalog_index() -> rx.Component:
             rx.cond(
                 # (not while ordering: that view names its own way back)
                 CatalogState.returning & ~CatalogState.form_open & ~CatalogOrderState.ordering,
-                rx.link(
-                    rx.button(
-                        rx.icon("arrow-left", size=T.ICON_SM),
-                        RETURN_LABEL,
-                        variant="soft",
-                        color_scheme=T.tone_scale("neutral"),
-                        size="3",
-                        min_height=T.TAP,
-                    ),
+                button_link(
+                    rx.icon("arrow-left", size=T.ICON_SM),
+                    RETURN_LABEL,
+                    variant="soft",
+                    color_scheme=T.tone_scale("neutral"),
+                    size="3",
+                    min_height=T.TAP,
                     href=CatalogState.return_to,
                 ),
             ),

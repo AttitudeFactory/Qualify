@@ -196,8 +196,8 @@
 .q-trend-row-wrap {
   border-bottom: 1px solid var(--q-card-edge);
 }
-.radix-themes .rt-Button.q-trend-play { color: var(--gray-11); }
-.radix-themes .rt-Button.q-trend-play--on {
+.radix-themes .rt-IconButton.q-trend-play { color: var(--gray-11); }
+.radix-themes .rt-IconButton.q-trend-play--on {
   color: var(--accent-11);
   background: var(--accent-a3);
 }

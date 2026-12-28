@@ -48,11 +48,13 @@ Necesita `cloudflared` en el PATH (o `--cloudflared <ruta>`).
 
 - Solo manda de 23:00 a 05:00 (Bogotá), salvo con `--allow-daytime` (apagada por defecto).
 - **Tope US$2,30**, sin bandera para subirlo: gastado + reserva (cotización + 10 %) antes de cada
-  tarea. Cotización total US$2,01; peor caso con reservas US$2,21. En la corrida los `extend`
-  costaron un 12 % más que la cotización, por encima de la reserva, muy probablemente por el
-  mínimo de tokens que BytePlus cobra cuando la entrada incluye video (la cotización no lo
-  cuenta). El tope se comprueba antes de cada envío con esa reserva, así que no garantiza el
-  costo final de la última tarea.
+  tarea. En la corrida la cotización era US$2,01 (peor caso con reservas US$2,21) y los
+  `extend` costaron un 12 % más, por encima de la reserva: BytePlus cobra un mínimo de tokens
+  cuando la entrada incluye video y la cotización aún no lo contaba. Desde m-25419973 sí lo
+  cuenta: cotización US$2,13 y peor caso con las cuatro reservas US$2,35, más que el tope (no
+  se subió). Como cada tarea terminada cuenta por su costo real, con los costos medidos las
+  cuatro caben; si no, la corrida se detiene antes de la que no quepa. El tope se comprueba
+  antes de cada envío con esa reserva, así que no garantiza el costo final de la última tarea.
 - **El libro (`libro.json`) es de la carpeta `--out`: usa siempre la misma.** Otra carpeta es un
   libro nuevo, con el tope entero otra vez.
 - Ningún paso se envía dos veces. Si no se sabe si se aceptó, queda `en_duda`, su reserva cuenta y

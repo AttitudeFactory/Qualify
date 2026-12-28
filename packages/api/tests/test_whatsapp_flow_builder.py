@@ -43,7 +43,8 @@ def test_default_form_answers_with_the_live_verified_keys_and_ids() -> None:
     capture = json.loads(CAPTURE.read_text(encoding="utf-8"))
     reply = capture["entry"][0]["changes"][0]["value"]["messages"][0]["interactive"]["nfm_reply"]
     flow = fb.compile_spec(fb.load_default_spec())
-    assert set(_complete_payload(flow)) == set(json.loads(reply["response_json"])) - {"flow_token"}
+    captured = set(json.loads(reply["response_json"])) - {"flow_token"}
+    assert set(_complete_payload(flow)) == captured | {"direccion"}  # added after the capture
     delivery = flow["screens"][0]["layout"]["children"][2]["data-source"]
     assert [o["id"] for o in delivery] == list(FLOW_DELIVERY_LABELS)
     assert [o["title"] for o in delivery] == list(FLOW_DELIVERY_LABELS.values())

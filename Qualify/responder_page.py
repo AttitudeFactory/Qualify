@@ -53,6 +53,7 @@ from .responder_vm import (
 from .ui import (
     app_shell,
     assistant_toggle,
+    button_link,
     callout,
     card,
     empty_state,
@@ -133,13 +134,11 @@ def _all_clear() -> rx.Component:
             "circle-check",
             ALL_CLEAR_TITLE,
             ALL_CLEAR_BODY,
-            action=rx.link(
-                rx.button(
-                    rx.icon("wand-sparkles", size=T.ICON_SM),
-                    ALL_CLEAR_ACTION,
-                    size="3",
-                    min_height=_TARGET,
-                ),
+            action=button_link(
+                rx.icon("wand-sparkles", size=T.ICON_SM),
+                ALL_CLEAR_ACTION,
+                size="3",
+                min_height=_TARGET,
                 href=ALL_CLEAR_HREF,
             ),
         ),

@@ -168,9 +168,13 @@ def test_the_cap_stops_before_sending(tmp_path: Path, video: bytes) -> None:
     assert provider.posts == []
 
 
-def test_the_worst_case_of_the_four_fits_the_cap() -> None:
-    total = sum((exp.reserved(exp.quote_usd(step)) for step in exp.STEPS), Decimal(0))
-    assert total <= exp.CAP_USD == Decimal("2.30")
+def test_the_cap_stays_and_no_longer_holds_four_unsettled_reserves() -> None:
+    # m-25419973: the `extend` quotes now count the minimum tokens (US$0.553395 each, as
+    # billed), so four reserves add up to more than the cap, which was not raised: the
+    # check before each send stops the run if the real costs do not leave room
+    reserves = [exp.reserved(exp.quote_usd(step)) for step in exp.STEPS]
+    assert exp.CAP_USD == Decimal("2.30") < sum(reserves, Decimal(0))
+    assert sum(reserves[:3], Decimal(0)) <= exp.CAP_USD
 
 
 @pytest.mark.usefixtures("no_analysis")

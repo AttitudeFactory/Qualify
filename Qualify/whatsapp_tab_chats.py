@@ -99,6 +99,7 @@ from .reply_box_vm import (
     draws,
 )
 from .ui import (
+    button_link,
     callout,
     card,
     chat_bubble,
@@ -744,7 +745,7 @@ def _order_card_body() -> rx.Component:
                 rx.cond(
                     order.total_label != "",
                     rx.hstack(
-                        rx.text("Total", size="2", weight="bold", flex="1"),
+                        rx.text(order.total_caption, size="2", weight="bold", flex="1"),
                         rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
                         width="100%",
                         align="baseline",
@@ -1449,15 +1450,12 @@ def _no_followups() -> rx.Component:
         ~S.tpl_has_followups & ~S.tpl_no_permission,
         rx.vstack(
             callout(NO_FOLLOWUPS, "neutral"),
-            rx.link(
-                rx.button(
-                    rx.icon("plus", size=T.ICON_SM),
-                    CREATE_APPROVED_LABEL,
-                    variant="soft",
-                    size="3",
-                    min_height=T.TAP,
-                    width="100%",
-                ),
+            button_link(
+                rx.icon("plus", size=T.ICON_SM),
+                CREATE_APPROVED_LABEL,
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
                 href=CREATE_APPROVED_ROUTE,
                 width=rx.breakpoints(initial="100%", sm="auto"),
             ),

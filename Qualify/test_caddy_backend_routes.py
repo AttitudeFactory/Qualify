@@ -87,6 +87,14 @@ def test_every_backend_route_is_proxied_by_caddy(routes: list) -> None:
         assert f"{segment}/*" in matcher, f"{path} is not routed to reflex:8000"
 
 
+def test_reflex_own_endpoints_are_proxied_by_caddy() -> None:
+    """Without `/_reflex/session` no page gets its cookie, and no tab opens (m-25419925)."""
+    matcher = _reflex_backend_matcher()
+    assert {"/_event/*", "/_upload/*", "/_reflex/*", "/ping", "/_health"} <= matcher
+    probes = (ROOT / "deploy" / "check-static-http.mjs").read_text()
+    assert "'/_reflex/probe.js'" in probes
+
+
 def test_the_upstream_smoke_probes_the_seasonal_and_download_routes() -> None:
     probes = (ROOT / "deploy" / "check-static-http.mjs").read_text()
     assert "'/r2seasonal/probe.webp'" in probes and "'/piece-download/probe.zip'" in probes

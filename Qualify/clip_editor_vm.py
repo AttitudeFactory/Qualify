@@ -559,11 +559,39 @@ def prepare_check(
     return "", ""
 
 
-def usage_line(seconds: float) -> str:
+def usage_line(seconds: float, speed: float = 1.0) -> str:
     """«Usas {s} s de tu video.» — rounded as the chosen video's heading and the
     timeline round it (`timeline_vm.amount_tenth`, to the tenth since m-25129389): the
-    same stretch never reads «6,5 s» above and «6,6 s» below (Deivid, 2026-11-16)."""
+    same stretch never reads «6,5 s» above and «6,6 s» below (Deivid, 2026-11-16).
+    m-25129402: `seconds` are of the recording; off ×1 the line also says how long they
+    last in the video, rounded as the block is."""
+    if speed != 1:
+        return (
+            f"{timeline_vm.amount_tenth(seconds / speed)} s en tu video, "
+            f"de {timeline_vm.amount_tenth(seconds)} s de tu grabación."
+        )
     return f"Usas {timeline_vm.amount_tenth(seconds)} s de tu video."
+
+
+def overlap_sum_line(media: Sequence[Mapping[str, object]]) -> str:
+    """m-25129402: under the timeline, why its blocks (drawn whole) add up to more than
+    the video — "" without a transition that overlaps. The video's length is rounded as
+    the visible clock reads it: the preview's last `out_end` (`edit_sequence._lay_out`:
+    the blocks added in order, to the thousandth), then once to the tenth
+    (`seqPaintTimeline`, `assets/edit-preview.js`). The parts are that figure plus the
+    overlap's, so the two numbers of the line always add up."""
+    overlap = sum(clip_joins_vm.tail_of(item) for item in media)
+    if overlap <= 0:
+        return ""
+    end = 0.0
+    for item in media:  # never `sum`: its compensated float differs from the preview's
+        end += _shown_length(item)
+    total = contract.tenths(round(end, 3))
+    parts = total + contract.tenths(overlap)
+    return (
+        f"Tus partes suman {contract.seconds_text(parts / 10)} s. Las transiciones se ven "
+        f"a la vez y tu video dura {contract.seconds_text(total / 10)} s."
+    )
 
 
 def range_line(start: float, end: float) -> str:

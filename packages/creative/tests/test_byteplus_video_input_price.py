@@ -101,6 +101,70 @@ def test_the_estimate_counts_the_input_video_like_the_live_drafts() -> None:
     assert 255_000 < two_videos < 265_000  # billed 259,802
 
 
+@pytest.mark.parametrize(
+    ("resolution", "seconds", "minimum"),
+    [
+        # «Minimum Token Usage», Seedance 2.5, 16:9 and 9:16 (read 2026-12-27)
+        *(
+            ("480p", s, t)
+            for s, t in (
+                (4, 67253), (5, 86468), (6, 96075), (7, 115290), (8, 134505),
+                (9, 144113), (10, 163328), (15, 240188), (19, 307440),
+            )
+        ),
+        *(
+            ("720p", s, t)
+            for s, t in ((4, 151200), (5, 194400), (10, 367200), (15, 540000), (19, 691200))
+        ),
+        *(
+            ("1080p", s, t)
+            for s, t in ((4, 340200), (5, 437400), (10, 826200), (15, 1215000), (19, 1555200))
+        ),
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize("ratio", ["9:16", "16:9"])
+def test_a_short_input_is_billed_the_tables_minimum(
+    ratio: str, resolution: str, seconds: int, minimum: int
+) -> None:
+    # within 1 token: the table rounds halves up, `round` rounds them to even
+    tokens = estimate_video_tokens(MODEL, resolution, ratio, seconds, 2)
+    assert abs(tokens - minimum) <= 1
+
+
+def test_the_minimum_applies_only_when_it_exceeds_input_plus_output() -> None:
+    def tokens(seconds: int, input_seconds: float = 0) -> int:
+        return estimate_video_tokens(MODEL, "480p", "9:16", seconds, input_seconds)
+
+    per_second = 854 * 480 * 24 / 1024
+    assert abs(tokens(5, 3) - 86_468) <= 1  # EXT-002: billed 86,467, not 8 s
+    assert tokens(5, 5) == round(per_second * 10)
+    assert tokens(10, 3) == round(per_second * 17)
+    assert tokens(5) == round(per_second * 5)  # no input video, no minimum
+
+
+@pytest.mark.parametrize("input_seconds", [5, 10])
+def test_an_edit_with_automatic_duration_takes_no_minimum(input_seconds: int) -> None:
+    adapter = SeedanceVideoAdapter(model=MODEL)
+    params = {
+        "prompt": "x",
+        "resolution": "480p",
+        "ratio": "adaptive",
+        "duration_seconds": -1,
+        "reference_videos": [CLIP],
+        "reference_video_seconds": input_seconds,
+    }
+
+    def cost(task_type: str, billed_seconds: int) -> None:
+        tokens = round(854 * 480 * 24 * billed_seconds / 1024)
+        estimate = adapter.estimate_cost_usd(
+            request(**params, omni_reference_task_type=task_type), V7
+        )
+        assert estimate == video_cost_usd(V7, MODEL, "480p", tokens, video_input=True)
+
+    cost("edit", 30 + input_seconds)  # the longest output, as before m-25419973
+    cost("reference", 50)  # every other -1 keeps the minimum
+
+
 def test_a_task_with_a_reference_video_estimates_its_seconds_at_the_with_video_rate() -> None:
     adapter = SeedanceVideoAdapter(model=MODEL)
     params = {

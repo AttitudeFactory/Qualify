@@ -62,6 +62,7 @@ from .creative_vm import (
     SourceVM,
     ToneRowVM,
 )
+from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
 from .download_buttons import piece_download_button
 from .gallery_state import GalleryState
 from .media_carousel import media_carousel
@@ -414,8 +415,10 @@ def brand_index() -> rx.Component:
                     _kit_accordion(),
                     rx.hstack(
                         rx.spacer(),
-                        rx.link(
-                            rx.button("Perfil de voz →", variant="soft", size="2"),
+                        button_link(
+                            "Perfil de voz →",
+                            variant="soft",
+                            size="2",
                             href="/brand/voice",
                         ),
                         rx.button(
@@ -526,10 +529,13 @@ def _voice_profile_card() -> rx.Component:
         ),
         rx.hstack(
             rx.spacer(),
-            rx.link(
+            button_link(
                 # S1 distills deterministically from the kit, so editing the proposal
                 # = editing the kit and distilling again.
-                rx.button(rx.icon("pencil", size=15), "Editar el kit", variant="soft", size="2"),
+                rx.icon("pencil", size=15),
+                "Editar el kit",
+                variant="soft",
+                size="2",
                 href="/brand",
             ),
             rx.button(
@@ -1227,61 +1233,25 @@ def _pending_card(post) -> rx.Component:
 DISCARD_OWN_TEXT = "deja de aparecer en Aprobados. Lo que ya salió sigue en tu Instagram."
 
 
-#: m-25406906: discarding an approved piece whose video final failed.
-DISCARD_FAILED_FINAL_TEXT = (
-    "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
-    "usarlo gratis en vez de descartarla. Descartarla no te devuelve segundos."
-)
-
-
 #: m-25019224: the heading of an own upload's text on its page.
 OWN_MEDIA_TEXT_TITLE = "Texto que salió"
 
 
 def _gallery_reject_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Descartar esta publicación?"),
-            rx.alert_dialog.description(
-                rx.cond(
-                    GalleryState.reject_post_failed_final,
-                    "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
-                    rx.cond(
-                        GalleryState.reject_post_own,
-                        # m-25019224: an own upload — nothing is deleted from Instagram
-                        "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
-                        "«" + GalleryState.reject_post_title + "» se descarta y no se genera "
-                        "nada nuevo. No se podrá aprobar ni publicar.",
-                    ),
-                ),
-                size="2",
+    return discard_dialog(
+        open_=GalleryState.reject_post_id != "",
+        description=rx.cond(
+            GalleryState.reject_post_failed_final,
+            "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            rx.cond(
+                GalleryState.reject_post_own,
+                # m-25019224: an own upload — nothing is deleted from Instagram
+                "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
+                "«" + GalleryState.reject_post_title + "» se descarta y no se genera "
+                "nada nuevo. No se podrá aprobar ni publicar.",
             ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=15),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="2",
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("circle-x", size=15),
-                        "Sí, descartar",
-                        size="2",
-                        on_click=GalleryState.confirm_reject_post,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-            ),
-            max_width="28rem",
         ),
-        open=GalleryState.reject_post_id != "",
+        on_confirm=GalleryState.confirm_reject_post,
         on_open_change=GalleryState.set_reject_post_open,
     )
 
@@ -1677,13 +1647,11 @@ def _generation_failed_panel() -> rx.Component:
                     ),
                     rx.cond(
                         failure.action_route != "",
-                        rx.link(
-                            rx.button(
-                                failure.action_label,
-                                variant="soft",
-                                size="2",
-                                min_height="44px",
-                            ),
+                        button_link(
+                            failure.action_label,
+                            variant="soft",
+                            size="2",
+                            min_height="44px",
                             href=failure.action_route,
                         ),
                         rx.cond(
@@ -1816,6 +1784,21 @@ def _retention_notice() -> rx.Component:
     )
 
 
+def _cancelled_final_next() -> rx.Component:
+    """m-25406905: an approved video whose queued final was cancelled: the queue's words are
+    the notice (`_video_draft_notice` is hidden), and the way on goes under them, as in the
+    final review panel. `final_expired` is only set on an approved piece's video."""
+    draft = CreativeState.draft
+    return rx.cond(
+        draft.queue.cancelled
+        & ~draft.queue.kept_previous
+        & draft.video_draft.final_expired
+        & ~draft.video_draft.can_retry
+        & ~CreativeState.show_approved_next,
+        create_another_button(),
+    )
+
+
 def _video_draft_notice() -> rx.Component:
     """m-24820142: a Seedance 2.5 piece's video is a 480p draft until its approval makes
     the 1080p final — the badge says which, the note what happens, and a failed final
@@ -1869,8 +1852,11 @@ def _video_draft_notice() -> rx.Component:
                 ),
                 rx.cond(
                     video.can_review_final,
-                    rx.link(
-                        rx.button("Revisar video", variant="soft", size="2", min_height=T.TAP),
+                    button_link(
+                        "Revisar video",
+                        variant="soft",
+                        size="2",
+                        min_height=T.TAP,
                         href="/planner?revisar=videos&pieza=" + CreativeState.draft.draft_id,
                     ),
                 ),
@@ -3249,14 +3235,12 @@ def _approved_tiktok_next() -> rx.Component:
             rx.cond(
                 waiting,
                 rx.fragment(),
-                rx.link(
-                    rx.button(
-                        rx.icon("arrow-down", size=16),
-                        APPROVED_TIKTOK_GO,
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                    ),
+                button_link(
+                    rx.icon("arrow-down", size=16),
+                    APPROVED_TIKTOK_GO,
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
                     href="#tiktok-borrador",
                 ),
             ),
@@ -3828,16 +3812,17 @@ def _inspiration_card(parent_id: rx.Var[str] | str) -> rx.Component:
                     min_width="0",
                 ),
                 rx.spacer(),
-                rx.link(
-                    rx.button(
+                rx.button(
+                    rx.el.a(
                         review_vm.INSPIRATION_BUTTON,
-                        variant="soft",
-                        size="2",
-                        min_height="44px",
+                        href=F.inspiration_url,
+                        target="_blank",
+                        rel="noopener noreferrer",
                     ),
-                    href=F.inspiration_url,
-                    is_external=True,
-                    rel="noopener noreferrer",
+                    as_child=True,
+                    variant="soft",
+                    size="2",
+                    min_height="44px",
                 ),
                 align="center",
                 width="100%",
@@ -4043,6 +4028,7 @@ def _single_piece_detail() -> rx.Component:
             rx.fragment(),
             queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
         ),
+        _cancelled_final_next(),
         _video_draft_notice(),
         rx.cond(
             CreativeState.draft.other_version_pending != "",

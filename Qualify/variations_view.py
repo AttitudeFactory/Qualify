@@ -30,6 +30,7 @@ from .create_style_gate_ui import style_gate_block
 from .creative_state import CreativeState
 from .r2_media import BACKEND_BASE
 from .ui import (
+    button_link,
     callout,
     card,
     choice_card,
@@ -139,13 +140,11 @@ def _product_picker() -> rx.Component:
                     width="100%",
                 ),
                 # m-24842973 (N4): the one that is missing, added and back here chosen
-                rx.link(
-                    rx.button(
-                        rx.icon("plus", size=T.ICON_SM),
-                        ADD_PRODUCT_LABEL,
-                        variant="soft",
-                        size="3",
-                    ),
+                button_link(
+                    rx.icon("plus", size=T.ICON_SM),
+                    ADD_PRODUCT_LABEL,
+                    variant="soft",
+                    size="3",
                     href=new_product_href(VARIATIONS_RETURN_PATH),
                 ),
                 spacing="3",
@@ -157,8 +156,10 @@ def _product_picker() -> rx.Component:
                 "Variaciones parte de un producto real de tu catálogo: agrégalo con sus "
                 "fotos y vuelves aquí con él ya elegido.",
                 # m-24842973 (N4): saving the product comes back to Variaciones with it
-                rx.link(
-                    rx.button(rx.icon("plus", size=T.ICON_SM), ADD_PRODUCT_LABEL, size="3"),
+                button_link(
+                    rx.icon("plus", size=T.ICON_SM),
+                    ADD_PRODUCT_LABEL,
+                    size="3",
                     href=new_product_href(VARIATIONS_RETURN_PATH),
                 ),
             ),

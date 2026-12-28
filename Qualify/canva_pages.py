@@ -12,7 +12,13 @@ from __future__ import annotations
 import reflex as rx
 
 from .canva_state import CanvaState
-from .ui import app_shell, loading_spinner, page_body, page_header
+from .ui import (
+    app_shell,
+    button_link,
+    loading_spinner,
+    page_body,
+    page_header,
+)
 from .ui import tokens as T
 
 
@@ -32,7 +38,7 @@ def _landing(title: str) -> rx.Component:
                     size="1",
                     color=T.TEXT_MUTED,
                 ),
-                rx.link(rx.button("Volver al generador", variant="soft"), href="/create"),
+                button_link("Volver al generador", variant="soft", href="/create"),
                 spacing="3",
                 align_items="start",
             ),

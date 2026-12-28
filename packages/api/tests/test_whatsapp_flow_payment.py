@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import Decimal
+from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from packages.api.tests.test_whatsapp_flow_reply import (
@@ -30,6 +31,7 @@ from qualify_api.inbox.awaiting import (
     awaits_reply,
 )
 from qualify_api.webhooks.repository import MAX_ATTEMPTS, ClaimedEvent
+from qualify_api.whatsapp.attachments import ChatAttachmentService
 from qualify_api.whatsapp.catalog import still_payable
 from qualify_api.whatsapp.flow_token import SECRET_ENV
 from qualify_api.whatsapp.handler import (
@@ -45,7 +47,13 @@ from qualify_api.whatsapp.handler import (
 )
 from qualify_api.whatsapp.menus.engine import PAYMENT_ON_DELIVERY_CLOSING, PaymentOption
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
-from qualify_api.whatsapp.orders import CartProduct, OrderLine, OrderSummary
+from qualify_api.whatsapp.orders import (
+    SOURCE_CART,
+    SOURCE_FLOW,
+    CartProduct,
+    OrderLine,
+    OrderSummary,
+)
 from qualify_api.whatsapp.payment_status import payment_record, read_payment
 
 QR = "t/x/whatsapp/payments/b/qr.png"
@@ -484,3 +492,23 @@ def test_a_confirmed_order_already_took_its_stock() -> None:
     assert not still_payable(
         replace(confirmed, lines=(replace(LINE, linked=False),)), {"p": Sold()}
     )
+
+
+@pytest.mark.parametrize("confirmed", [None, NOW])
+def test_the_owners_card_shows_no_total_when_a_line_has_no_price(
+    confirmed: datetime | None,
+) -> None:
+    """A sum of only some lines must never look like the full total."""
+    reads = SimpleNamespace(
+        product=lambda *_: SimpleNamespace(
+            is_active=True, price_amount=Decimal("6000"), price_currency="COP"
+        )
+    )
+    service = SimpleNamespace(_reads=reads)
+    linked = replace(LINE, product_id=str(uuid4()))
+    full = replace(ORDER, lines=(linked,), source=SOURCE_FLOW, owner_confirmed_at=confirmed)
+    partial = replace(full, lines=(linked, replace(linked, unit_price=None)))
+    moved = ChatAttachmentService._price_moved
+    assert moved(service, uuid4(), full) is False
+    assert moved(service, uuid4(), partial) is True
+    assert moved(service, uuid4(), replace(partial, source=SOURCE_CART)) is False
