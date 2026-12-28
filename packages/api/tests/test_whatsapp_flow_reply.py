@@ -291,6 +291,21 @@ async def test_malformed_responses_keep_the_message_and_make_no_order(response: 
     assert world.repo.outbox == [] and world.menu_calls == 1
 
 
+@pytest.mark.parametrize(
+    "extra, shown",
+    [({"direccion": "Calle 5"}, " · Dirección de envío: Calle 5"), ({}, "")],
+)
+async def test_a_bad_token_still_shows_the_address(extra: dict[str, str], shown: str) -> None:
+    world, _ = await _world_with_thread()
+    response = {"producto": "Arepa", "cantidad": "2", "entrega": "envio", "notas": ""} | extra
+
+    await world.deliver(_value(token=PLACEHOLDER, response=response))
+
+    text = world.repo.messages[(CONN, WAMID)]["text"]
+    assert text == "Pedido: 2 × Arepa · Envío a domicilio" + shown
+    assert world.order_record() is None
+
+
 async def test_a_tampered_token_makes_no_order() -> None:
     world, thread_id = await _world_with_thread()
     token = _token(thread_id)
@@ -782,7 +797,7 @@ async def test_a_line_gone_stays_by_name_and_its_total_is_never_called_the_total
         {"cantidad_2": "dos"},
         {"producto_2": ""},
         {"producto_2": None},
-        {"producto_6": "Otro", "cantidad_6": "1"},
+        {"producto_4": "Otro", "cantidad_4": "1"},  # out of sequence
     ],
 )
 async def test_a_broken_line_leaves_the_whole_answer_for_a_person(broken: dict[str, Any]) -> None:

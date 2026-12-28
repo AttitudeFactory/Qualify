@@ -32,6 +32,7 @@ from qualify_api.whatsapp import flow_endpoint, flow_keys
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
 from qualify_api.whatsapp.flow_builder import live_screens, load_default_spec
 from qualify_api.whatsapp.flow_endpoint import (
+    ADD_FAILED,
     CONTINUE_FAILED,
     LOAD_FAILED,
     NOT_SENT,
@@ -525,8 +526,8 @@ def test_choosing_reload_in_any_row_brings_the_list_again(endpoint: Endpoint, to
         "p-arepa|1|1E999999999|COP",
         "p-arepa|1|6000.00|" + "C" * 11,
         "p-arepa|1||;p-arepa|1||",
-        ";".join(["p-jugo|1||"] * 6),
-        "p-jugo|1||" + " " * 1000,
+        ";".join(["p-jugo|1||"] * 16),
+        "p-jugo|1||" + " " * 2000,
     ],
 )
 def test_a_cart_that_is_not_ours_is_not_sent(endpoint: Endpoint, token: str, carrito: Any) -> None:
@@ -534,6 +535,25 @@ def test_a_cart_that_is_not_ours_is_not_sent(endpoint: Endpoint, token: str, car
         "screen": "PASO_A",
         "data": {"error_message": ORDER_CHANGED},
     }
+
+
+def test_a_database_failure_of_a_form_that_adds_one_at_a_time(
+    endpoint: Endpoint, token: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*_: Any) -> None:
+        raise ConnectionError("db")
+
+    monkeypatch.setattr(whatsapp_routes, "load_offer", down)
+    opened = endpoint.ask({"action": "INIT", "flow_token": token})["data"]
+    assert opened["pedido"] == flow_endpoint.NOTHING_YET and opened["carrito"] == ""
+    for action, message in (("agregar", ADD_FAILED), ("continuar", CONTINUE_FAILED)):
+        request = {
+            "action": "data_exchange",
+            "screen": "PRODUCTO",
+            "flow_token": token,
+            "data": {"accion": action, "producto": "p-arepa", "cantidad": "1", "carrito": ""},
+        }
+        assert endpoint.ask(request) == {"screen": "PRODUCTO", "data": {"error_message": message}}
 
 
 def test_a_form_made_with_0_1_0_still_walks_to_the_order(endpoint: Endpoint, token: str) -> None:

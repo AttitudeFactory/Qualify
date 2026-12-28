@@ -164,7 +164,7 @@ def test_known_meta_errors(
         _meta("FLOW 131009 <script>", "screens[99].title", LONG),
         _meta("X", f"screens[{'9' * 5000}].title", LONG),
         # The footer is not a field.
-        _meta("X", "screens[0].layout.children[4].label", LONG),
+        _meta("X", "screens[0].layout.children[5].label", LONG),
         _meta("MAX_OPT_IN_PER_SCREEN", None),
         {"error": "Meta says 190", "message": "Flow id 1234567890 is invalid"},
     ],
