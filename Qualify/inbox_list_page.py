@@ -47,6 +47,7 @@ from .ui import (
     choice_chip,
     empty_state,
     filter_row,
+    retry_callout,
     skeleton_rows,
 )
 from .ui import tokens as T
@@ -245,8 +246,14 @@ def _empty() -> rx.Component:
     empty = L.empty
     return rx.match(
         empty.action,
-        ("create", empty_state("circle-check", empty.title, empty.body, action=_create_link())),
-        (EMPTY_QR_ACTION, empty_state("circle-check", empty.title, empty.body, action=_qr_link())),
+        (
+            "create",
+            empty_state("circle-check", empty.title, empty.body, action=_create_link(), card=True),
+        ),
+        (
+            EMPTY_QR_ACTION,
+            empty_state("circle-check", empty.title, empty.body, action=_qr_link(), card=True),
+        ),
         rx.vstack(
             rx.text(empty.body, size="2", color=T.TEXT_MUTED),
             rx.button(
@@ -276,6 +283,7 @@ def _nothing_connected() -> rx.Component:
             size="3",
             href=NOTHING_CONNECTED_HREF,
         ),
+        card=True,
     )
 
 
@@ -305,20 +313,7 @@ def _more() -> rx.Component:
 def _body() -> rx.Component:
     return rx.cond(
         L.error != "",
-        rx.vstack(
-            callout(L.error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Reintentar",
-                on_click=L.load,
-                variant="soft",
-                size="2",
-                min_height=_TARGET,
-                **T.tone_scheme("neutral"),
-            ),
-            width="100%",
-            spacing="3",
-        ),
+        retry_callout(L.error, L.load),
         rx.cond(
             L.show_skeleton,
             skeleton_rows(6, height="4.75rem", radius=T.RADIUS_CARD),

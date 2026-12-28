@@ -14,7 +14,14 @@ import reflex as rx
 
 from .stories_vm import TrendAudioOptionVM, TrendingVideoVM
 from .trending_state import TrendingState
-from .ui import callout, card, media_thumb, removable_pill, section
+from .ui import (
+    callout,
+    card,
+    media_thumb,
+    refresh_button,
+    removable_pill,
+    section,
+)
 from .ui import tokens as T
 
 # ---------------------------------------------------------------------------
@@ -385,15 +392,8 @@ def _trending_platform_section(
             ),
             rx.cond(
                 items.length() > 0,
-                rx.icon_button(
-                    rx.icon("refresh-cw", size=14),
-                    variant="ghost",
-                    color_scheme=T.tone_scale("neutral"),
-                    size="2",
-                    loading=is_loading,
-                    title="Actualizar con contenido nuevo",
-                    aria_label="Actualizar con contenido nuevo",
-                    on_click=on_refresh,
+                refresh_button(
+                    on_refresh, loading=is_loading, aria_label="Actualizar con contenido nuevo"
                 ),
                 rx.fragment(),
             ),

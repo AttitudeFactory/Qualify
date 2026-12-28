@@ -62,6 +62,7 @@ from .ui import (
     page_body,
     page_header,
     platform_badge,
+    refresh_button,
     retry_callout,
     signal_pill,
     skeleton_card,
@@ -339,6 +340,7 @@ def _no_numbers_state() -> rx.Component:
             width="100%",
             max_width="440px",
         ),
+        card=True,
     )
 
 
@@ -1226,6 +1228,7 @@ def _qr_list() -> rx.Component:
                         "Aún no tienes códigos QR",
                         "Crea uno por cada lugar donde te encuentran tus clientes: el mostrador, "
                         "el empaque, la bio de Instagram.",
+                        card=True,
                     ),
                 ),
             ),
@@ -1245,15 +1248,7 @@ def qr_tab() -> rx.Component:
         rx.hstack(
             rx.heading("Tus códigos", size="3", as_="h2"),
             rx.spacer(),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Actualizar",
-                on_click=WhatsAppState.reload_qr,
-                variant="ghost",
-                size="2",
-                **_TAP,
-                **T.tone_scheme("neutral"),
-            ),
+            refresh_button(WhatsAppState.reload_qr),
             width="100%",
             align="center",
         ),

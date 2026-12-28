@@ -111,6 +111,7 @@ from .ui import (
     media_thumb,
     page_body,
     page_header,
+    refresh_button,
     section,
     sentiment_badge,
     skeleton_rows,
@@ -288,6 +289,7 @@ def _no_connections_state() -> rx.Component:
                 href="/connections",
             ),
         ),
+        card=True,
     )
 
 
@@ -303,6 +305,7 @@ def _empty_candidates_state() -> rx.Component:
             size="3",
             href=CREATE_ROUTE,
         ),
+        card=True,
     )
 
 
@@ -810,6 +813,7 @@ def _reel_summaries_empty_state() -> rx.Component:
         "Todavía no tienes comentarios",
         "Cuando te comenten, aparecerán aquí agrupados por publicación.",
         action=_sync_now_button(),
+        card=True,
     )
 
 
@@ -998,6 +1002,7 @@ def _thread_comments_empty_state() -> rx.Component:
             size="3",
             class_name="q-inbox-tap",
         ),
+        card=True,
     )
 
 
@@ -1206,25 +1211,11 @@ def _generate_drafts_button() -> rx.Component:
 
 
 def _refresh_drafts_button() -> rx.Component:
-    """A secondary page control next to «Preparar respuestas»: an icon button on the glass
-    control material (`soft`, gray — §5.5), same height as its neighbour, instead of a
-    bare `ghost` text link that read as a different kind of thing. Icon-only, so it
-    carries `aria_label` and a tooltip with the same words."""
-    return rx.tooltip(
-        rx.icon_button(
-            rx.cond(
-                RepliesState.is_loading,
-                loading_spinner("sm"),
-                rx.icon("refresh-cw", size=16),
-            ),
-            on_click=RepliesState.load_pending_drafts,
-            disabled=RepliesState.is_loading,
-            size="2",
-            variant="soft",
-            color_scheme="gray",
-            aria_label="Actualizar respuestas",
-        ),
-        content="Actualizar respuestas",
+    """A secondary page control next to «Preparar respuestas»."""
+    return refresh_button(
+        RepliesState.load_pending_drafts,
+        loading=RepliesState.is_loading,
+        aria_label="Actualizar respuestas",
     )
 
 
@@ -1328,6 +1319,7 @@ def _replies_empty_state() -> rx.Component:
         "No hay respuestas por aprobar",
         "Cuando te comenten, prepara aquí las respuestas y apruébalas una por una.",
         action=_generate_drafts_button(),
+        card=True,
     )
 
 

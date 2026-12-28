@@ -162,6 +162,7 @@ from .ui import (
     more_menu,
     platform_badge,
     removable_pill,
+    retry_callout,
     skeleton_rows,
     suggestion_card,
     tone_badge,
@@ -202,17 +203,6 @@ def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
 
 def _heartbeat() -> rx.Component:
     return rx.moment(interval=_REFRESH_MS, on_change=lambda _tick: S.refresh, display="none")
-
-
-def _retry_button(label: str, on_click: rx.event.EventHandler) -> rx.Component:
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        label,
-        on_click=on_click,
-        variant="soft",
-        size="2",
-        **T.tone_scheme("neutral"),
-    )
 
 
 # ======================================================================================
@@ -870,12 +860,7 @@ def _template_item(t: TemplateVM) -> rx.Component:
 def _templates_menu_list() -> rx.Component:
     return rx.cond(
         S.templates_error != "",
-        rx.vstack(
-            callout(S.templates_error, "error"),
-            _retry_button("Reintentar", S.load_templates),
-            spacing="2",
-            width="100%",
-        ),
+        retry_callout(S.templates_error, S.load_templates),
         rx.cond(
             S.templates_ready,
             rx.cond(
@@ -1326,12 +1311,7 @@ def templates_manager() -> rx.Component:
             ),
             rx.cond(
                 S.templates_error != "",
-                rx.vstack(
-                    callout(S.templates_error, "error"),
-                    _retry_button("Reintentar", S.load_templates),
-                    spacing="2",
-                    width="100%",
-                ),
+                retry_callout(S.templates_error, S.load_templates),
                 rx.fragment(),
             ),
             _template_form(),
@@ -1848,12 +1828,7 @@ def _accounts_error() -> rx.Component:
     Instagram row cannot open until this is retried."""
     return rx.cond(
         S.load_error != "",
-        rx.vstack(
-            callout(S.load_error, "error"),
-            _retry_button("Reintentar", S.load_accounts),
-            width="100%",
-            spacing="3",
-        ),
+        retry_callout(S.load_error, S.load_accounts),
         rx.fragment(),
     )
 

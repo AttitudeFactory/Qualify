@@ -242,6 +242,7 @@ def _ads_list() -> rx.Component:
                     action=button_link(
                         "Ver tus publicaciones", href="/drafts", size="3", min_height="44px"
                     ),
+                    card=True,
                 ),
             ),
         ),
@@ -852,6 +853,7 @@ def _detail_unread() -> rx.Component:
             "Puede que la dirección esté mal o que el anuncio no sea de tu negocio. "
             "En Anuncios están todos los tuyos.",
             action=button_link("Ir a Anuncios", href="/promotions", size="3", min_height="44px"),
+            card=True,
         ),
         retry_callout(
             rx.cond(S.error != "", S.error, LOAD_FAILED),

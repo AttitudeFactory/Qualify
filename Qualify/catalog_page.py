@@ -1411,6 +1411,7 @@ def _products_section() -> rx.Component:
                             min_height=T.TAP,
                             on_click=CatalogState.toggle_retired,
                         ),
+                        card=True,
                     ),
                 ),
             ),
@@ -1438,6 +1439,7 @@ def _empty() -> rx.Component:
             size="2",
             on_click=CatalogState.open_form,
         ),
+        card=True,
     )
 
 

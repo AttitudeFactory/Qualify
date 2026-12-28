@@ -222,19 +222,28 @@ def _format() -> rx.Component:
     )
 
 
-def _action(action: rx.Var[vm.Action]) -> rx.Component:
+def _action_button(action: rx.Var[vm.Action], variant: str) -> rx.Component:
     return rx.cond(
         action.href != "",
-        button_link(action.label, href=action.href, variant="soft", width="100%", **_BIG),
+        button_link(action.label, href=action.href, variant=variant, width="100%", **_BIG),
         rx.button(
             action.label,
             on_click=S.error_event(action.event),
-            variant="soft",
+            variant=variant,
             type="button",
             width="100%",
             **_BIG,
         ),
     )
+
+
+def _action(action: rx.Var[vm.Action]) -> rx.Component:
+    return _action_button(action, "soft")
+
+
+def _main_action(action: rx.Var[vm.Action]) -> rx.Component:
+    """The one action of an empty notice (§12.5)."""
+    return _action_button(action, "solid")
 
 
 def _error() -> rx.Component:
@@ -525,11 +534,11 @@ def _single_menu() -> rx.Component:
 
 def _missing() -> rx.Component:
     """Reached by its address without the datum: never an empty form."""
-    ways_out = rx.vstack(
-        rx.foreach(S.missing_actions, _action),
-        spacing="2",
-        width="100%",
-        align_items="stretch",
+    # «no_contact» is the one exception to one action per notice (§12.5): connecting the
+    # networks and adding the website are two equivalent ways to do the same thing.
+    alternatives, main = (
+        rx.vstack(rx.foreach(actions, draw), spacing="2", width="100%", align_items="stretch")
+        for actions, draw in ((S.missing_actions, _action), (S.missing_actions[:1], _main_action))
     )
     return _page(
         S.title,
@@ -537,8 +546,10 @@ def _missing() -> rx.Component:
         vm.ROUTE,
         rx.cond(
             S.missing == "no_contact",
-            empty_state("phone", vm.NO_CONTACT_TITLE, vm.NO_CONTACT_TEXT, action=ways_out),
-            empty_state("store", S.title, S.missing_text, action=ways_out),
+            empty_state(
+                "phone", vm.NO_CONTACT_TITLE, vm.NO_CONTACT_TEXT, action=alternatives, card=True
+            ),
+            empty_state("store", S.title, S.missing_text, action=main, card=True),
         ),
     )
 

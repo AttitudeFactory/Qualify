@@ -92,7 +92,7 @@ CAPS: dict[str, tuple[int, int, int]] = {
     "variations_view.py": (11, 0, 0),
     "whatsapp_form_ui.py": (1, 0, 0),
     "whatsapp_location_ui.py": (1, 0, 0),
-    "whatsapp_marketing_ui.py": (4, 0, 0),
+    "whatsapp_marketing_ui.py": (3, 0, 0),
     "whatsapp_menu_upgrade_ui.py": (1, 0, 0),
     "whatsapp_metrics_block.py": (9, 0, 0),
     "whatsapp_page.py": (12, 0, 0),

@@ -32,6 +32,7 @@ def signals_index() -> rx.Component:
                 action=button_link(
                     "Ir a Por responder", href=RESPOND_ROUTE, size="3", min_height=T.TAP
                 ),
+                card=True,
             ),
         ),
     )

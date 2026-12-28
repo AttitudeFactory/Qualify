@@ -38,6 +38,7 @@ from .ui import (
     empty_state,
     mono,
     platform_badge,
+    refresh_button,
     retry_callout,
     sentiment_badge,
     session_badge,
@@ -367,14 +368,9 @@ def _refresh_button() -> rx.Component:
     """This module's refresh, with its word on screen (nothing only in a tooltip, N12), in
     the panel's own header — never beside the app-wide theme toggle (founder review
     2026-10-13)."""
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        "Actualizar",
-        size="3",
-        variant="soft",
-        min_height=_TARGET,
+    return refresh_button(
+        DashboardState.refresh_now,
         loading=DashboardState.is_refreshing,
-        on_click=DashboardState.refresh_now,
         aria_label="Actualizar menciones",
     )
 
