@@ -419,3 +419,14 @@ def test_removing_while_asking_pays_once_and_shows_nothing(paid: list[Any]) -> N
     assert seen == [True]
     assert (card.versions, card.busy, card.gone) == ([], False, False)
     assert card.left_text == "Puedes pedir versiones 3 veces más hoy para este texto."
+
+
+def test_the_first_answer_after_a_restart_is_shown(paid: list[Any]) -> None:
+    state = st.ClipTextAiState()
+    slot = vm.slot_of("c0", vm.ON_SCREEN, "t1")
+    # removed while asking, then the server restarted: nobody will answer that request
+    state.cards = {slot: vm.Card(busy=True, token="lost", gone=True)}
+    st.ClipTextAiState.load.fn(state)
+    paid.append(lambda: _answer(3, subject=True))
+    _ask(state, slot, vm.ON_SCREEN)
+    assert [v.text for v in state.cards[slot].versions] == [VERSION]

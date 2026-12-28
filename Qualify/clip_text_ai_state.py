@@ -257,7 +257,12 @@ class ClipTextAiMixin(rx.State, mixin=True):
                 self._put(
                     slot,
                     dataclasses.replace(
-                        card, busy=True, token=token, error="", announcement=vm.THINKING
+                        card,
+                        busy=True,
+                        token=token,
+                        gone=False,  # a restart may have left the mark of a removed text
+                        error="",
+                        announcement=vm.THINKING,
                     ),
                 )
             if target == vm.AVATAR_SCRIPT and not seconds:
