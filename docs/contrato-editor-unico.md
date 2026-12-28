@@ -587,6 +587,7 @@ Se revisa todo antes de copiar archivos (reglas del recorte, `plan_trims`, la mi
 | `part_final_pending` | Una parte de tu video todavía se está preparando. Podrás editarlo cuando esté lista. |
 | `final_failed` | No pudimos preparar tu video final. Abre el video y toca «Intentar de nuevo»; cuando esté listo, podrás editarlo. |
 | `final_pending` | Tu video final todavía no está listo. Podrás editarlo cuando termine. |
+| `final_gone` (gana sobre los cuatro anteriores de finales, salvo `part_final_expired`): el detalle ya no ofrece «Intentar de nuevo» ni queda nada que esperar (en duda, cancelado, sin intentos o sin plazo, o pagado sin cerrar tras 24 h) | El video final de esta publicación ya no se puede preparar, así que no puedes editarlo. Crea un video nuevo para hacer cambios. |
 | `not_approved` | Este video ya no está aprobado, así que no guardamos tu recorte. Recarga la página para ver cómo quedó. |
 | `original_changed` | Este video cambió mientras guardábamos tu recorte, así que no lo guardamos. Recarga la página y vuelve a intentarlo. |
 | `copy_failed` | No pudimos guardar tu recorte. Tu video aprobado no cambió. Vuelve a intentarlo en un momento. |
@@ -594,13 +595,16 @@ Se revisa todo antes de copiar archivos (reglas del recorte, `plan_trims`, la mi
 
 Además pasan los de `trim_parts` (`trim_*`, `part_not_in_video`, `switched_off`, `queue_off`) y `LocalDailyCapReached` (`local_daily_cap_reached`).
 
-**Lo que hace la pantalla** (por construir):
+**Lo que hace la pantalla** `[CONSTRUIDO]` (el detalle de la publicación, `Qualify/clip_made_edit_*`, con `QUALIFY_CLIP_EDITOR` y `QUALIFY_CLIP_AI_PARTS` encendidos):
 
-- No mostrar «Editar» con `no_parts`, `not_local_clip`, `legacy_files`, en piezas no aprobadas, ni si ninguna parte trae `usable_s`.
-- Los demás motivos salen al tocar «Editar»; si una final falló, un botón al detalle, donde está «Intentar de nuevo».
+- El botón es «Recortar partes», con la misma lista de partes y el mismo recorte de «Por aprobar». No sale con `no_parts`, `not_local_clip`, `legacy_files`, en piezas no aprobadas, ni si ninguna parte trae `usable_s`.
+- Los demás motivos salen al tocarlo, con el texto del servidor (con «Abrir» si ya hay una copia). El detalle es la misma pantalla donde está «Intentar de nuevo».
+- El botón de guardar es «Guardar como video nuevo», y debajo: «Gratis. Usa 1 de tus {cap} cambios de hoy. Creamos un video nuevo en «Por aprobar» y tu video aprobado no cambia.»
+- `created`: se abre el video nuevo con «Creamos un video nuevo con tu recorte. Lo estamos armando.» `unchanged`: se cierra el recorte, como en «Por aprobar».
+- Si el video aprobado sigue programado (una fecha que «Tu semana» deja cancelar y que no venció), con el aviso sale además: «Tu video aprobado sigue programado. Si prefieres el nuevo, abre «Tu semana» y toca «Cancelar publicación» en el anterior.» Sigue visible mientras el video nuevo esté en «Por aprobar» en esa sesión, se vuelve a leer al cargar la página y no cancela nada solo.
 - Si al guardar vuelve `open_copy`: «Ya tenías una versión editada de este video en «Por aprobar», así que no guardamos este recorte. Ábrela para seguir con ella.» Botón «Abrir».
 - Tope del día: «Ya usaste los {cap} cambios de hoy. Mañana podrás editar este video.»
-- Un `attempt_key` nuevo en cada intento.
+- Un `attempt_key` nuevo en cada intento; si no llegó respuesta, repetir el mismo recorte usa la misma clave.
 
 **Límites conocidos** (van aparte):
 
