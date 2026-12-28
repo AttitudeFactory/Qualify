@@ -4,7 +4,7 @@ Spec: `docs/mockups/publicar-varias-imagenes.md` (ux-designer, 2026-11-12; found
 decisions of the same day). The assistant asks one question per step (N6) and the steps
 that do not apply are not counted:
 
-1. ¿Qué vas a publicar? — the files (always).
+1. ¿Qué vas a publicar? (a story: ¿Qué historia vas a publicar?) — the files (always).
 2. ¿Cómo sale? / ¿Cómo salen? — the mode (always).
 3. The order — only with 2 or more files; its title depends on the mode.
 4. ¿En qué Instagram sale? — only with 2 or more Instagram accounts that can publish.
@@ -234,7 +234,9 @@ def step_counter(step: str, steps: Sequence[str]) -> str:
 def step_title(step: str, *, file_count: int, mode: str) -> str:
     """The step's `h1`, in the owner's words (spec §1)."""
     if step == STEP_WHAT:
-        return "¿Qué historia vas a publicar?" if is_story_mode(mode) else "¿Qué vas a publicar?"
+        if mode == MODE_STORIES:
+            return "¿Qué historias vas a publicar?"
+        return "¿Qué historia vas a publicar?" if mode == MODE_STORY else "¿Qué vas a publicar?"
     if step == STEP_HOW:
         return "¿Cómo salen?" if file_count >= 2 else "¿Cómo sale?"
     if step == STEP_ORDER:
@@ -251,7 +253,8 @@ def step_title(step: str, *, file_count: int, mode: str) -> str:
 def step_help(step: str, *, mode: str) -> str:
     """The muted line at the top of the step's body, or ``""``."""
     if step == STEP_WHAT and is_story_mode(mode):
-        return "Se ve 24 horas en tu Instagram."
+        seen = "Se ven" if mode == MODE_STORIES else "Se ve"
+        return f"{seen} 24 horas en tu Instagram."
     return ""
 
 

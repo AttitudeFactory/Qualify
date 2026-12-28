@@ -299,11 +299,19 @@ def test_no_english_in_the_copy() -> None:
     assert offenders == []
 
 
-@pytest.mark.parametrize("mode", [MODE_STORY, MODE_STORIES])
-def test_a_story_is_named_as_one_in_the_first_step(mode: str) -> None:
-    title = vm.step_title(STEP_WHAT, file_count=0, mode=mode)
-    assert title == "¿Qué historia vas a publicar?"
-    assert vm.step_help(STEP_WHAT, mode=mode) == "Se ve 24 horas en tu Instagram."
+@pytest.mark.parametrize(
+    ("mode", "files", "title", "help_line"),
+    [
+        (MODE_STORY, 0, "¿Qué historia vas a publicar?", "Se ve 24 horas en tu Instagram."),
+        (MODE_STORY, 1, "¿Qué historia vas a publicar?", "Se ve 24 horas en tu Instagram."),
+        (MODE_STORIES, 2, "¿Qué historias vas a publicar?", "Se ven 24 horas en tu Instagram."),
+    ],
+)
+def test_a_story_is_named_as_one_in_the_first_step(
+    mode: str, files: int, title: str, help_line: str
+) -> None:
+    assert vm.step_title(STEP_WHAT, file_count=files, mode=mode) == title
+    assert vm.step_help(STEP_WHAT, mode=mode) == help_line
 
 
 def test_the_help_line_is_only_for_a_story_in_the_first_step() -> None:

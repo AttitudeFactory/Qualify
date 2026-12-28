@@ -345,3 +345,11 @@ def test_session_reset_discards_the_unfinished_publication_marker() -> None:
     state.leave_open = True
     state.reset()
     assert not state.resume_pending and not state.leave_open
+
+
+def test_the_first_step_names_the_story_it_arrives_with(monkeypatch: pytest.MonkeyPatch) -> None:
+    posts = _stub(monkeypatch)
+    assert (posts.step_title, posts.step_help) == ("¿Qué vas a publicar?", "")
+    posts.kind_single = MODE_STORY
+    assert posts.step_title == "¿Qué historia vas a publicar?"
+    assert posts.step_help == "Se ve 24 horas en tu Instagram."
