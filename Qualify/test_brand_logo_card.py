@@ -223,6 +223,7 @@ async def test_a_failed_save_keeps_the_card_and_can_be_retried(
     await LogoCardState.confirm.fn(world.card, True)
     await LogoCardState.use_colours.fn(world.card, True)
     assert world.card.colours == ["#be123c"] and world.wizard.photo_logo_key
+    assert "#be123c" not in world.creative.kit_palette and world.wizard.logo_colors == []
     world.save_ok = True
     assert _toasts(await LogoCardState.use_colours.fn(world.card, True)) == 1
     assert world.card.colours == []
@@ -232,6 +233,17 @@ async def test_a_failed_save_keeps_the_card_and_can_be_retried(
     world.save_ok = False
     await LogoCardState.confirm.fn(world.card, True)
     assert world.wizard.logo_versions == {} and not world.connect.logo_from_profile
+
+
+@pytest.mark.parametrize("save_ok", [True, False])
+async def test_other_colours_says_done_only_if_the_logo_was_saved(
+    world: _World, save_ok: bool
+) -> None:
+    world.save_ok = save_ok
+    await LogoCardState.confirm.fn(world.card, True)
+    events = [e async for e in LogoCardState.choose_colours.fn(world.card, True)]
+    assert _toasts(events) == int(save_ok)
+    assert "open_and_show" in str(events[-1])
 
 
 async def test_the_card_replaces_the_pages_own_saved_notice(world: _World) -> None:

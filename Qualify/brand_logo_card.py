@@ -113,12 +113,13 @@ async def _ready(state: rx.State) -> bool:
     return False
 
 
-async def _saved(state: rx.State) -> bool:
+async def _saved(state: LogoCardState) -> bool:
     """Save from the card. The card says so itself, so the page's own notice goes."""
     if not await save_brand_kit(state):
         return False
     async with state:
         (await state.get_state(CreativeState)).kit_notice = ""
+        state.logo_saved = True
     return True
 
 
@@ -135,6 +136,8 @@ class LogoCardState(rx.State):
     #: The editor's card is shown on this visit (the brand had no logo).
     offered: bool = False
     busy: bool = False
+    #: The editor stored the confirmed picture: only then does «Elegir otros» say «Listo».
+    logo_saved: bool = False
 
     @rx.var
     def colours_label(self) -> str:
@@ -176,7 +179,7 @@ class LogoCardState(rx.State):
                 if not await wizard.stage_photo_logo(data):
                     return
                 (await self.get_state(BrandConnectState)).logo_from_profile = True
-                self.problem, self.colours = "", colours
+                self.problem, self.colours, self.logo_saved = "", colours, False
             if not in_editor:
                 return
             if await _saved(self):
@@ -208,6 +211,9 @@ class LogoCardState(rx.State):
                 async with self:
                     self.colours = []  # only now does the card leave: a failed save keeps it
                 return brand_documents.notify(vm.DONE_TEXT, "info")
+            if in_editor:
+                async with self:  # not taken yet: «Elegir otros» must find them out
+                    await (await self.get_state(BrandWizardState)).retire_logo_colours()
         finally:
             async with self:
                 self.busy = False
@@ -219,7 +225,9 @@ class LogoCardState(rx.State):
             if self.busy:
                 return
             self.colours = []
-        yield brand_documents.notify(vm.DONE_TEXT, "info")
+            done = self.logo_saved or not in_editor
+        if done:
+            yield brand_documents.notify(vm.DONE_TEXT, "info")
         if in_editor:
             from .brand_kit_editor import BrandEditState
 
