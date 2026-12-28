@@ -4,7 +4,7 @@ La conexión normal de Instagram ahora conserva también el token de **usuario**
 `/me/permissions` confirma `ads_management`. No hace falta otra configuración de Meta ni
 `QUALIFY_META_ADS_CONFIG_ID`: esa variable queda como opción para instalaciones que sí
 quieran una configuración separada mediante una llamada explícita al flujo de anuncios.
-La acción «Actualizar acceso con Meta» de Tus redes usa siempre la configuración
+La acción «Volver a conectar» de Tus redes usa siempre la configuración
 principal, incluso si `QUALIFY_META_ADS_CONFIG_ID` sigue presente en el entorno.
 
 La publicación y los mensajes conservan su credencial de Página. Los anuncios utilizan

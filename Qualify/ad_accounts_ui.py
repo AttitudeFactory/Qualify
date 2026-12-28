@@ -7,6 +7,7 @@ import reflex as rx
 from .ad_accounts_state import AdAccountsState
 from .ad_accounts_vm import NO_CHARGE_NOTE, AdAccountVM, AdBrandVM
 from .ad_health_ui import health_details
+from .connection_copy import RECONNECT_ACTION
 from .connections_vm import ConnectionVM
 from .ui import callout, loading_spinner, tone_badge
 from .ui import tokens as T
@@ -101,7 +102,11 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
             rx.cond(
                 panel.enabled,
                 tone_badge("Cuenta comprobada", "ok", icon="check"),
-                tone_badge("Cuenta por revisar", "warn", icon="circle-alert"),
+                rx.cond(
+                    panel.requires_reconnect & (conn.status == "active"),
+                    tone_badge("Falta el permiso", "warn", icon="circle-alert"),
+                    tone_badge("Cuenta por revisar", "warn", icon="circle-alert"),
+                ),
             ),
             spacing="2",
             align="center",
@@ -138,22 +143,41 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
                     overflow_wrap="anywhere",
                 ),
                 rx.cond(
-                    panel.accounts.length() > 0,
-                    rx.text(
-                        "Elige la cuenta que usarás para los anuncios de este negocio.",
-                        size="2",
-                        color=T.TEXT_MUTED,
-                    ),
-                    rx.text(
-                        "Todavía no hay una cuenta publicitaria elegida para este negocio.",
-                        size="2",
-                        color=T.TEXT_MUTED,
+                    panel.requires_reconnect,
+                    rx.fragment(),
+                    rx.cond(
+                        panel.accounts.length() > 0,
+                        rx.text(
+                            "Elige la cuenta que usarás para los anuncios de este negocio.",
+                            size="2",
+                            color=T.TEXT_MUTED,
+                        ),
+                        rx.text(
+                            "Todavía no hay una cuenta publicitaria elegida para este negocio.",
+                            size="2",
+                            color=T.TEXT_MUTED,
+                        ),
                     ),
                 ),
             ),
         ),
         rx.cond(
-            panel.reason != "", rx.text(panel.reason, size="2", color=T.TEXT_MUTED), rx.fragment()
+            conn.ads_reason != "",
+            rx.text(conn.ads_reason, size="2", color=T.TEXT_MUTED),
+            rx.fragment(),
+        ),
+        rx.cond(
+            conn.ads_reconnect,
+            rx.button(
+                RECONNECT_ACTION,
+                on_click=AdAccountsState.connect(conn.id),
+                disabled=busy,
+                variant="soft",
+                min_height=T.TAP,
+                size="2",
+                **T.tone_scheme("neutral"),
+            ),
+            rx.fragment(),
         ),
         rx.text(NO_CHARGE_NOTE, size="1", color=T.TEXT_MUTED),
         rx.cond(error != "", callout(error, "warn"), rx.fragment()),
@@ -169,36 +193,24 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
             ),
             rx.fragment(),
         ),
-        rx.foreach(panel.accounts, lambda account: _account_choice(account, conn.id)),
+        # Without the permission no account can be chosen or checked, and each one would
+        # repeat the reason (m-25418629).
         rx.cond(
-            (conn.status == "active") & (panel.brand_id != ""),
-            rx.flex(
-                rx.cond(
-                    panel.requires_reconnect,
-                    rx.button(
-                        "Actualizar acceso con Meta",
-                        on_click=AdAccountsState.connect(conn.id),
-                        disabled=busy,
-                        variant="soft",
-                        min_height=T.TAP,
-                        size="2",
-                        **T.tone_scheme("neutral"),
-                    ),
-                    rx.fragment(),
-                ),
-                rx.button(
-                    rx.icon("refresh-cw", size=T.ICON_SM),
-                    "Actualizar cuentas",
-                    on_click=AdAccountsState.refresh(conn.id),
-                    disabled=busy,
-                    variant="outline",
-                    min_height=T.TAP,
-                    size="2",
-                    **T.tone_scheme("neutral"),
-                ),
-                spacing="2",
-                wrap="wrap",
-                width="100%",
+            panel.requires_reconnect,
+            rx.fragment(),
+            rx.foreach(panel.accounts, lambda account: _account_choice(account, conn.id)),
+        ),
+        rx.cond(
+            conn.ads_refresh,
+            rx.button(
+                rx.icon("refresh-cw", size=T.ICON_SM),
+                "Actualizar cuentas",
+                on_click=AdAccountsState.refresh(conn.id),
+                disabled=busy,
+                variant="outline",
+                min_height=T.TAP,
+                size="2",
+                **T.tone_scheme("neutral"),
             ),
             rx.fragment(),
         ),
