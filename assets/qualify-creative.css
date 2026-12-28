@@ -312,8 +312,8 @@
 .q-gcard-actions { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.9rem 0.9rem; }
 /* The picture opens the publication: a block link, no underline, no hover-only cue. */
 a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
-/* N12: on a phone (or any touch screen) every target on the card and the state
-   filters is at least 44 px tall. */
+/* N12: on a phone (or any touch screen) every target on the card and the toolbar's
+   link is at least 44 px tall. */
 @media (max-width: 640px), (pointer: coarse) {
   .q-gcard-actions .rt-Button,
   .q-gfilter.rt-Button { min-height: 44px; }
