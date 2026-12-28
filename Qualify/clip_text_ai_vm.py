@@ -52,12 +52,12 @@ CAPTION_EMPTY_TEXT: Final = (
 AVATAR_DEFAULT_SECONDS: Final = 15
 
 APPROACH_LABELS: Final[Mapping[str, str]] = {
-    "directo": "Directo",
-    "cercano": "Cercano",
-    "con_gancho": "Con gancho",
-    "corto": "Más corto",
-    "llamado": "Con llamado",
-    "curioso": "Curioso",
+    "directo": "Más directa",
+    "cercano": "Más cercana",
+    "con_gancho": "Más llamativa",
+    "corto": "Más corta",
+    "llamado": "Invita a comprar o escribir",
+    "curioso": "Despierta curiosidad",
     "directa": "Más directa",
     "descriptiva": "Con más detalles",
     "cercana": "Más cercana",
@@ -115,6 +115,52 @@ class Card:
     announcement: str = ""
     #: The request in flight; an answer with another token is not written.
     token: str = ""
+    #: Provenance of the versions on screen (one tap).
+    prompt_version: str = ""
+    model_id: str = ""
+
+
+#: What a text of the editor keeps of the version it came from (strings only): the version
+#: as chosen, its prompt and model, and the owner's words the «missing» lines are read from.
+#: The mark is only reported while the text IS that version; the words are only for those
+#: lines, never for the model.
+MARK_KEYS: Final = ("ai_text", "ai_prompt", "ai_model", "ai_facts", "ai_about")
+
+
+def marked(entry: Mapping[str, Any], version: str, card: Card) -> dict[str, Any]:
+    """`entry` after `version` of `card` was put in its field."""
+    return {
+        **entry,
+        "ai_text": version,
+        "ai_prompt": card.prompt_version,
+        "ai_model": card.model_id,
+        "ai_facts": card.facts,
+        "ai_about": card.about,
+    }
+
+
+def unmarked(entry: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in entry.items() if key not in MARK_KEYS}
+
+
+def provenance(entry: Mapping[str, Any], text: str) -> tuple[str, str] | None:
+    """`(prompt_version, model_id)` while `text` is the version as it came; once the owner
+    changed it, None: what is made is theirs."""
+    version = str(entry.get("ai_text") or "")
+    if not version or not same_text(text, version):
+        return None
+    return str(entry.get("ai_prompt") or ""), str(entry.get("ai_model") or "")
+
+
+def entry_missing(entry: Mapping[str, Any], text: str) -> list[str]:
+    """The «missing data» lines of a text that came from a version ([] for any other)."""
+    version = str(entry.get("ai_text") or "")
+    if not version or not text.strip():
+        return []
+    facts = str(entry.get("ai_facts") or "")
+    if not same_text(text, version):
+        facts = kept_facts(facts, text)
+    return missing_lines(facts, str(entry.get("ai_about") or ""), text)
 
 
 def slot_of(editor_key: str, target: str, element: str) -> str:

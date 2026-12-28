@@ -405,3 +405,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-28 | programador | qualify-context, qualify-ux, qualify-copy-es, qualify-dev-env | m-25367364 PR 2: «Mejorar con IA» on the avatar script and on-screen texts of the Clip editor, provenance mark, summary warnings, tests, docs | success | model=sonnet; design=none; escalated=no; plan already approved |

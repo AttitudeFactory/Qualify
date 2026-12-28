@@ -169,7 +169,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
             chosen=version,
             before=text,
             saved=saved,
-            announcement=vm.UNSAVED_LINE,
+            # only the publication is saved by hand; in the editor it is already in place
+            announcement=vm.UNSAVED_LINE if slot.split(":")[1] == vm.CAPTION else vm.USED_LABEL,
             error=card.error if card.capped else "",
         )
         self._put(slot, vm.seen(card, version))
@@ -339,7 +340,13 @@ class ClipTextAiMixin(rx.State, mixin=True):
             return
         versions = vm.versions_of(suggestion, target, card.facts, card.about)
         ready = vm.ready_line(len(versions))
-        card = dataclasses.replace(card, versions=versions, announcement=ready)
+        card = dataclasses.replace(
+            card,
+            versions=versions,
+            announcement=ready,
+            prompt_version=suggestion.prompt_version,
+            model_id=suggestion.model_id,
+        )
         self._put(slot, vm.seen(card, card.current))
 
 
@@ -347,6 +354,16 @@ class ClipTextAiState(ClipTextAiMixin, rx.State):
     """The cards of «Mejorar con IA» in this tab."""
 
     def _write(self, slot: str, text: str) -> Any:
-        # the publication's caption is the only field wired (PR 1)
-        draft_id, _, variant_id = slot.split(":", 2)
-        return CreativeState.use_suggested_caption(text, draft_id, variant_id)
+        editor_key, target, element = slot.split(":", 2)
+        if target == vm.CAPTION:
+            return CreativeState.use_suggested_caption(text, editor_key, element)
+        card = self.cards[slot]
+        # «Volver a mi texto» (`used` off) takes the mark away with the version
+        mark = (
+            [card.prompt_version, card.model_id, card.facts, card.about]
+            if card.used
+            else ["", "", "", ""]
+        )
+        if target == vm.AVATAR_SCRIPT:
+            return CreativeState.use_suggested_clip_script(element, text, card.used, *mark)
+        return CreativeState.use_suggested_clip_text(element, text, card.used, *mark)

@@ -32,6 +32,7 @@ from qualify_api.creative.voice_access import default_public_voice
 from qualify_creative.adapters.byteplus_speech import PUBLIC_SPANISH_VOICES, PUBLIC_VOICE_IDS
 from qualify_creative.schemas import LOCAL_TOTAL_MIN_S
 
+from . import clip_text_ai_vm as ai_vm
 from . import editor_preview_contract as contract
 
 # -- the block --------------------------------------------------------------------------
@@ -241,6 +242,11 @@ def request_fields(entry: Mapping[str, str]) -> dict[str, Any]:
         "script": str(entry.get("script") or "").strip(),
         "voice_id": voice or None,
     }
+    mark = ai_vm.provenance(entry, fields["script"])
+    if mark:
+        fields["script_suggested"] = True
+        fields["script_prompt_version"] = mark[0] or None
+        fields["script_model_id"] = mark[1] or None
     if kind == PRESENTER:
         fields["avatar_prompt"] = str(entry.get("prompt") or "").strip()
     else:

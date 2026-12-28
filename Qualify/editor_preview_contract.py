@@ -254,6 +254,11 @@ class VideoTextLayer:
     end_s: float | None = None
     layout_id: str | None = None
     layout_version: int | None = None
+    #: m-25367364: the text is a «Mejorar con IA» version as it came, with its prompt
+    #: version and model (written only when set).
+    suggested: bool = False
+    prompt_version: str | None = None
+    model_id: str | None = None
     fade_s: float = VIDEO_TEXT_FADE_DEFAULT_S
     motion_in: str = VIDEO_TEXT_MOTION_IN_DEFAULT
     motion_out: str = VIDEO_TEXT_MOTION_OUT_DEFAULT
@@ -962,6 +967,12 @@ def _layer_dict(layer: VideoTextLayer) -> dict[str, object]:
         "layout_id": layer.layout_id,
         "layout_version": layer.layout_version,
     }
+    if layer.suggested:
+        data["suggested"] = True
+    if layer.prompt_version is not None:
+        data["prompt_version"] = layer.prompt_version
+    if layer.model_id is not None:
+        data["model_id"] = layer.model_id
     # EF-05: the fade travels when the owner chose one; the default is left out, so a text
     # without a choice keeps v1's exact shape (as a video stretch writes no `kind`, ED-15)
     if _round(layer.fade_s) != VIDEO_TEXT_FADE_DEFAULT_S:
@@ -1117,6 +1128,9 @@ def _layer_of(raw: object) -> VideoTextLayer:
         end_s=_opt_num(raw.get("end_s")),
         layout_id=_opt_layout_id(raw.get("layout_id")),
         layout_version=_opt_layout_version(raw.get("layout_version")),
+        suggested=bool(raw.get("suggested")),
+        prompt_version=str(raw["prompt_version"]) if raw.get("prompt_version") else None,
+        model_id=str(raw["model_id"]) if raw.get("model_id") else None,
         # EF-05: a text stored before the fade was chosen reads with the default
         fade_s=_round(
             _num(raw.get("fade_s") if raw.get("fade_s") is not None else VIDEO_TEXT_FADE_DEFAULT_S)

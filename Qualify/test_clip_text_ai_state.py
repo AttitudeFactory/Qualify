@@ -57,6 +57,8 @@ class World:
             left_today=self.left,
             subject_cap_binds=self.subject,
             left_today_text=server.left_today_text(self.left, subject=self.subject),
+            prompt_version="clip-v3",
+            model_id="claude-haiku-5-5",
         )
 
 
