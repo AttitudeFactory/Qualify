@@ -862,7 +862,7 @@ class PlannerState(rx.State):
                 return ""
             if len(pending) == 1:
                 return f"«{pending[0].title}»: {pending[0].error}"
-            return f"Completa lo que falta en {len(pending)} publicaciones."
+            return f"Revisa {len(pending)} publicaciones para seguir."
         return ""
 
     @rx.var
@@ -2066,7 +2066,11 @@ class PlannerState(rx.State):
             return UPLOAD_BUSY_REASON
         if not self.own_upload_key:
             return UPLOAD_MISSING_REASON
-        if self.own_upload_caption.strip() or self.own_upload_not_listed:
+        if (
+            self.own_upload_saving  # the text cannot be written any more
+            or self.own_upload_caption.strip()
+            or self.own_upload_not_listed
+        ):
             return ""
         return UPLOAD_READY_NOTE
 

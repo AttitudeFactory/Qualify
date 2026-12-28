@@ -386,6 +386,9 @@ def test_the_upload_foot_says_why_it_cannot_save() -> None:
     state.own_upload_caption = ""
     assert not state.own_upload_blocked
     assert state.own_upload_foot_note == planner_upload_vm.UPLOAD_READY_NOTE
+    state.own_upload_saving = True
+    assert state.own_upload_foot_note == ""
+    state.own_upload_saving = False
     state.own_upload_caption = "Hoy hay arepas"
     assert state.own_upload_foot_note == ""
     state.own_upload_busy = True  # «Cambiar archivo» on the way up

@@ -643,3 +643,17 @@ def test_a_photo_that_does_not_open_asks_for_another_one() -> None:
     assert _has(reason, choice_vm.PHOTO_UNREADABLE)
     assert _has(reason, "Elige otra foto para seguir.")
     assert _has(reason, "Espera a que cargue la foto.")
+
+
+def test_back_is_disabled_while_the_primary_saves() -> None:
+    foot = steps.step_foot(
+        step=2,
+        on_primary=rx.noop(),
+        on_back=rx.noop(),
+        primary_label="Siguiente",
+        primary_loading=True,
+    )
+    back = next(
+        part for part in _walk(foot) if "q-step-back" in str(getattr(part, "class_name", ""))
+    )
+    assert str(back.disabled) == "true"

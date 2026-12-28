@@ -254,7 +254,8 @@ def step_foot(
     happening («Creando tu publicación…») — shows the kit's ring
     (`loading_spinner("sm")`) before it and cannot be pressed again; «Atrás» hides
     meanwhile, and the button keeps its accent (it is working, not invalid). Radix's own
-    ``loading`` (``primary_loading``) hides the text, so it is for short waits only.
+    ``loading`` (``primary_loading``) hides the text, so it is for short waits only;
+    «Atrás» stays in place, disabled.
 
     ``class_name="q-step-foot--even"``: on a phone, a foot without «Atrás» keeps the same
     margin on both sides of the main button.
@@ -271,6 +272,7 @@ def step_foot(
         color_scheme="gray",
         size="3",
         on_click=on_back,
+        disabled=primary_loading,
         class_name="q-step-back",
     )
     if on_back is None:
