@@ -446,3 +446,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | review-agent | m-25418617 | success | model=opus; design=none; escalated=no; no important findings, 5 nits fixed |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418617 | success | model=opus; design=none; escalated=no; 5 suggestions, 3 texts applied, contrast of the temperature chips left to the founder |
 | 2026-12-28 | lector | — | m-25418624 | success | model=haiku; design=none; escalated=no; map of card notices and counts for the next story |
+| 2026-12-28 | programador | cons-22-sin-repetidos | m-25418624 | success | model=sonnet; design=none; escalated=no; notice, count and state chips said once, with tests |
+| 2026-12-28 | revisor | cons-22-review | m-25418624 | success | model=opus; design=none; escalated=no; two rounds: 1 should-fix (focus lost) fixed, then 3 nits |
+| 2026-12-28 | ux-designer | cons-22-ux | m-25418624 | success | model=opus; design=none; escalated=no; contrast passes, 3 pre-existing suggestions left to the founder |
+| 2026-12-28 | lector | cons-18-mapa | m-25418622 | success | model=haiku; design=none; escalated=no; map of the publication sheet for the next story |

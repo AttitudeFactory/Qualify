@@ -881,6 +881,31 @@ def test_a_post_that_is_not_approved_keeps_its_approval_wording() -> None:
     ready = readiness("pending", is_publishable=ok, reason=reason)
     assert (ready.label, ready.tone) == ("En revisión", "warn")
     assert ready.note == "La publicación no está aprobada."
+    # m-25418624: only the «Por aprobar» card drops it — the calendar and drawer keep it
+    option = build_post_option(
+        post_id="p1",
+        title="Nuevo sabor: taro",
+        caption_excerpt="",
+        thumbnail_url=None,
+        category="galeria",
+        approval="pending",
+        detail_href="/drafts/p1",
+        is_publishable=ok,
+        unpublishable_reason=reason,
+    )
+    assert (option.readiness_note, option.card_note) == (ready.note, "")
+    card = build_card(
+        _item(
+            "e0",
+            datetime(2026, 9, 23, 23, 25, tzinfo=CARACAS),
+            approval="pending",
+            is_publishable=ok,
+            unpublishable_reason=reason,
+        ),
+        zone=CARACAS,
+        connections=CONNS,
+    )
+    assert card.readiness_note == ready.note
 
 
 def test_card_and_detail_share_one_function() -> None:
