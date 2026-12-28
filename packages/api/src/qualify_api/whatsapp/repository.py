@@ -496,7 +496,7 @@ _CLAIM_FLOW_TEST = text(
        AND t.code = :code AND t.used_at IS NULL AND t.expires_at > :at
        AND f.id = t.flow_id AND f.tenant_id = t.tenant_id
        AND f.status IN ('DRAFT', 'PUBLISHED', 'THROTTLED')
-    RETURNING f.id, f.meta_flow_id, f.status
+    RETURNING f.id, f.meta_flow_id, f.status, f.endpoint_mode
     """
 )
 
@@ -786,7 +786,10 @@ class PostgresWhatsAppInboxRepository:
                     "at": at,
                 },
             ).one_or_none()
-        return FlowTestRef(row.id, row.meta_flow_id, row.status) if row else None
+        if row is None:
+            return None
+        live = row.endpoint_mode == "live"
+        return FlowTestRef(row.id, row.meta_flow_id, row.status, live)
 
 
 # --- In memory -------------------------------------------------------------------------

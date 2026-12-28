@@ -94,13 +94,14 @@ from qualify_api.creative.queue_dispatch import queue_enabled
 from qualify_api.creative.queue_visibility import cancel_queued, queue_status
 from qualify_api.creative.readiness import readiness
 from qualify_api.creative.retention import Retention, retention_of
-from qualify_api.creative.service import DraftDetail
+from qualify_api.creative.service import DraftDetail, DraftRecord
 from qualify_api.creative.video_pipeline.ai_parts import AI_CHILDREN_MAX
 from qualify_api.creative.voice_service import VoiceProfileService
 from qualify_api.planner.draft_post_reader import data_template_of
 from qualify_api.stock.keys import is_stock_key
 from qualify_api.tenancy.models import Brand
 from qualify_creative.ad_destination import AdCTA
+from qualify_creative.creations import GivenBack
 from qualify_creative.enums import (
     AwarenessLevel,
     BriefIntent,
@@ -108,9 +109,11 @@ from qualify_creative.enums import (
     ContentFormat,
     ContentKind,
     ContentType,
+    FailureReason,
     ImageRoute,
     VoiceProfileStatus,
 )
+from qualify_creative.queue_errors import CANCELLED_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -133,6 +136,7 @@ from .business_time import business_zone, in_zone
 from .connections_provider import acting_user_id
 from .creative_vm import (
     VIDEO_DRAFT,
+    VIDEO_EXPIRED,
     VIDEO_FAILED,
     VIDEO_FINAL_SCHEDULED,
     CopyVariantVM,
@@ -1318,6 +1322,7 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             ).all()
             topics = {row[0]: row[1] for row in rows}
     zone = business_zone(tenant_id) if records else ZoneInfo("UTC")
+    given_back = _given_back(tenant_id, records)
     return tuple(
         build_draft_summary_vm(
             draft_id=str(record.id),
@@ -1325,9 +1330,22 @@ def list_drafts(tenant_id: UUID, brand_id: UUID) -> tuple[DraftSummaryVM, ...]:
             status=record.status,
             created_label=_format_dt(record.created_at, zone),
             failure_reason=record.failure_reason,
+            failure_detail=getattr(record, "failure_detail", None) or "",
+            given_back=given_back.get(record.id),
         )
         for record in records
     )
+
+
+def _given_back(
+    tenant_id: UUID, drafts: Sequence[DraftRecord | DraftDetail]
+) -> dict[UUID, GivenBack | None]:
+    """m-25419930: what the ledger says of the drafts the monthly limit stopped, in one
+    read; nothing is read when there is none."""
+    stopped = [d.id for d in drafts if d.failure_reason == FailureReason.BUDGET_EXCEEDED.value]
+    if not stopped:
+        return {}
+    return production_content_service().given_back(tenant_id=tenant_id, draft_ids=stopped)
 
 
 def _draft_costs(tenant_id: UUID, draft_id: UUID) -> tuple[Decimal | None, tuple[str, ...]]:
@@ -1448,9 +1466,11 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         reuse_type=getattr(detail, "reuse_type", None),
         media=media,
         failure_detail=owner_failure_detail(detail.failure_detail),
+        given_back=_given_back(tenant_id, (detail,)).get(detail.id),
         warnings=tuple(warning.detail for warning in detail.warnings),
         notes=tuple(getattr(detail, "notes", ())),
         waiting_vendor=bool(getattr(detail, "waiting_vendor", False)),
+        long_design=bool(getattr(detail, "long_design", False)),
         # m-24820837: a replica names the reel it was made from (the brief's own data).
         source_reel=getattr(detail, "source_reel", None),
     )
@@ -1508,6 +1528,7 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
     vm = dataclasses.replace(
         vm,
         video_draft=clip_final_video(tenant_id, detail.id, video_params, approved=approved)
+        or closed_final_video(tenant_id, detail.id, video_params, approved=approved)
         or _with_expiry(
             tenant_id,
             video_draft_vm(
@@ -2068,16 +2089,67 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
         return None
     status, params = state
     approved = status == "approved"
-    return clip_final_video(tenant_id, draft_id, list(params), approved=approved) or _with_expiry(
-        tenant_id,
-        video_draft_vm(
-            *_video_draft_facts(list(params), approved=approved),
-            still_rendering=draft_rendering(list(params)),
+    return (
+        clip_final_video(tenant_id, draft_id, list(params), approved=approved)
+        or closed_final_video(tenant_id, draft_id, list(params), approved=approved)
+        or _with_expiry(
+            tenant_id,
+            video_draft_vm(
+                *_video_draft_facts(list(params), approved=approved),
+                still_rendering=draft_rendering(list(params)),
+                approved=approved,
+            ),
+            list(params),
             approved=approved,
-        ),
-        list(params),
-        approved=approved,
+        )
     )
+
+
+def closed_final_video(
+    tenant_id: UUID,
+    draft_id: UUID,
+    params: Sequence[Mapping[str, object] | None],
+    *,
+    approved: bool,
+) -> VideoDraftVM | None:
+    """m-25406905: an approved video whose failed final no retry can make: no «Intentar de
+    nuevo», the server's words and «Crear otra publicación». None for every other state,
+    without asking the server unless the screen would offer the retry."""
+    if not approved:
+        return None
+    video = video_draft_vm(
+        *_video_draft_facts(list(params), approved=True),
+        still_rendering=draft_rendering(list(params)),
+        approved=True,
+    )
+    if not (video.state == VIDEO_FAILED and video.can_retry):
+        return None
+    words = production_content_service().closed_final(tenant_id=tenant_id, draft_id=draft_id)
+    if words is None:
+        return None
+    return dataclasses.replace(
+        video, note=words, tone="warn", can_retry=False, clip_final=True, final_expired=True
+    )
+
+
+def dead_final_video(
+    params: Sequence[Mapping[str, object] | None], *, approved: bool
+) -> VideoDraftVM | None:
+    """m-25406905: an approved video in doubt, cancelled or expired, in the words its own
+    page shows, for the panel that reads another state. «Crear otra publicación» for the
+    cancelled and the expired (`final_expired`). None for every other state."""
+    if not approved:
+        return None
+    video = video_draft_vm(
+        *_video_draft_facts(list(params), approved=True),
+        still_rendering=draft_rendering(list(params)),
+        approved=True,
+    )
+    if video.state == VIDEO_EXPIRED:
+        return dataclasses.replace(video, clip_final=True, final_expired=True)
+    if video.state != VIDEO_FAILED or video.can_retry:
+        return None
+    return dataclasses.replace(video, clip_final=True, final_expired=video.note == CANCELLED_TEXT)
 
 
 def clip_final_video(

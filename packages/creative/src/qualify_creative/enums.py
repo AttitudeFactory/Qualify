@@ -220,6 +220,9 @@ class FailureReason(StrEnum):
     about it, and a string cannot be branched on."""
 
     BUDGET_EXCEEDED = "budget_exceeded"
+    # m-25419930: the ask lost the race for the last of the month (creations, videos or
+    # vistas previas): nothing was charged, so nothing is ever said to have come back
+    NOT_ENOUGH_CREATIONS = "not_enough_creations"
     CREDENTIAL_INVALID = "credential_invalid"
     PROVIDER_ERROR = "provider_error"
     SUBMISSION_UNCERTAIN = "submission_uncertain"

@@ -25,6 +25,8 @@ from types import SimpleNamespace
 
 import pytest
 from qualify_api.creative import media
+from qualify_api.creative.video_pipeline import local
+from qualify_creative.creations import GivenBack
 from qualify_creative.enums import ContentType, DraftStatus, FailureReason, ImageRoute
 from qualify_creative.schemas import ImagePolicy
 
@@ -322,6 +324,63 @@ def test_specific_failure_actions() -> None:
     assert failure_vm("timeout").action_route == "/create"
 
 
+_MONTH_LIMIT = "No pudimos crear esta publicación: tu negocio llegó a su límite de este mes."
+
+
+@pytest.mark.parametrize(
+    ("given_back", "said"),
+    [
+        (GivenBack(creations=1), " Te devolvimos tus creaciones."),
+        (GivenBack(creations=3, previews=1), " Te devolvimos tus creaciones y tu vista previa."),
+        (GivenBack(creations=3, previews=2), " Te devolvimos tus creaciones y vistas previas."),
+        (GivenBack(previews=1), " Te devolvimos tu vista previa."),  # a video the cap stopped
+        (GivenBack(previews=3), " Te devolvimos tus vistas previas."),
+        (GivenBack(), " No te descontamos creaciones."),
+        (None, ""),
+    ],
+)
+def test_the_monthly_limit_says_only_what_the_ledger_shows(
+    given_back: GivenBack | None, said: str
+) -> None:
+    vm = failure_vm("budget_exceeded", given_back=given_back)
+    assert vm is not None
+    assert vm.label == _MONTH_LIMIT + said
+    came_back = given_back is not None and given_back != GivenBack()
+    assert ("devolvimos" in vm.label) is came_back
+    assert vm.action_label == "Escríbenos y lo revisamos contigo"
+    assert vm.action_route == ""
+
+
+def test_an_ask_the_month_could_not_pay_says_nothing_was_taken() -> None:
+    vm = failure_vm("not_enough_creations", given_back=GivenBack(creations=1))
+    assert vm is not None
+    assert vm.label == (
+        "Lo que te quedaba este mes no alcanzó para crear esta publicación. No te "
+        "descontamos nada. Pide más en Configuración, en «Tu plan», o créala cuando se "
+        "renueve tu plan."
+    )
+    assert vm.action_label == "Ir a pedir más"
+    assert vm.action_route == "/settings#tu-plan"
+
+
+@pytest.mark.parametrize("detail", [local.LOCAL_SOURCE_FAILED_TEXT, local.LOCAL_PART_FAILED_TEXT])
+def test_a_local_video_stored_as_the_monthly_limit_reads_as_our_failure(detail: str) -> None:
+    shown = failure_vm("budget_exceeded", detail, given_back=GivenBack())
+    assert shown == failure_vm("provider_error", detail)
+
+
+def test_the_summary_carries_what_the_ledger_shows() -> None:
+    summary = build_draft_summary_vm(
+        draft_id="d",
+        topic="t",
+        status="failed",
+        created_label="hoy",
+        failure_reason="budget_exceeded",
+        given_back=GivenBack(),
+    )
+    assert summary.failure_label == _MONTH_LIMIT + " No te descontamos creaciones."
+
+
 # ---------------------------------------------------------------------------
 # 7. Readiness gaps link to their fix
 
@@ -400,6 +459,24 @@ def _variant(variant_id: str, ordinal: int, passed: bool) -> object:
         edited_copy=None,
         fidelity={"passed": passed, "hard_failures": []},
     )
+
+
+@pytest.mark.parametrize(("status", "shown"), [("drafting", True), ("generated", False)])
+def test_draft_vm_says_a_design_is_long_only_while_it_is_made(status: str, shown: bool) -> None:
+    vm = build_draft_vm(
+        draft_id="d-1",
+        status=status,
+        failure_reason=None,
+        variants=[],
+        image_url=None,
+        total_cost_usd=Decimal("0"),
+        voice_profile_version=1,
+        model_ids=[],
+        requires_ai_disclosure=False,
+        created_label="hoy",
+        long_design=True,
+    )
+    assert vm.long_design is shown
 
 
 def test_draft_vm_generated_is_approvable_with_fidelity_summary() -> None:
@@ -887,6 +964,66 @@ def test_a_stored_failure_reaches_the_screen_in_todays_words(
     assert vm.failure is not None and vm.failure.action_route == ""
 
 
+def test_the_list_and_the_detail_ask_the_ledger_only_about_the_monthly_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """m-25419930: one read for the whole list, none for a piece that failed otherwise."""
+    from contextlib import nullcontext
+    from dataclasses import replace
+    from datetime import UTC, datetime
+    from uuid import UUID, uuid4
+    from zoneinfo import ZoneInfo
+
+    from qualify_api.creative.service import DraftDetail
+
+    from . import creative_provider
+
+    monkeypatch.setattr(creative_provider, "_draft_costs", lambda t, d: (None, ()))
+    monkeypatch.setattr(creative_provider, "_retention", lambda t, d: None)
+    monkeypatch.setattr(creative_provider, "_brand_name", lambda t: "Marca")
+    monkeypatch.setattr(
+        creative_provider, "_brief_context", lambda *a, **k: (False, "", False, False)
+    )
+    monkeypatch.setattr(creative_provider, "business_zone", lambda _t: ZoneInfo("UTC"))
+    session = SimpleNamespace(execute=lambda _q: SimpleNamespace(all=lambda: []))
+    monkeypatch.setattr(creative_provider, "tenant_session", lambda _t: nullcontext(session))
+    stopped = DraftDetail(
+        id=uuid4(),
+        brand_id=uuid4(),
+        brief_id=uuid4(),
+        status="failed",
+        failure_reason="budget_exceeded",
+        selected_variant_id=None,
+        voice_profile_version=1,
+        pipeline_version="creative-v1",
+        requires_ai_disclosure=False,
+        approved_by=None,
+        approved_at=None,
+        created_at=datetime.now(UTC),
+        variants=(),
+        image=None,
+        media=(),
+    )
+    other = replace(stopped, id=uuid4(), failure_reason="timeout")
+    asked: list[list[UUID]] = []
+
+    def given_back(*, tenant_id: UUID, draft_ids: list[UUID]) -> dict[UUID, GivenBack]:
+        asked.append(list(draft_ids))
+        return dict.fromkeys(draft_ids, GivenBack(previews=1))
+
+    service = SimpleNamespace(list_drafts=lambda **_: [stopped, other], given_back=given_back)
+    monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
+
+    summaries = creative_provider.list_drafts(uuid4(), uuid4())
+    assert summaries[0].failure_label.endswith("Te devolvimos tu vista previa.")
+    detail_vm = creative_provider._detail_to_vm(uuid4(), stopped)
+    assert detail_vm.failure is not None
+    assert detail_vm.failure.label == summaries[0].failure_label
+    assert asked == [[stopped.id], [stopped.id]]
+    creative_provider._detail_to_vm(uuid4(), other)
+    assert len(asked) == 2
+
+
 def test_a_stored_video_error_reaches_the_screen_in_todays_words(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -897,7 +1034,9 @@ def test_a_stored_video_error_reaches_the_screen_in_todays_words(
     from . import creative_provider
 
     stored = {"draft": {"status": "failed", "error": "No hay una plantilla para esta pieza."}}
-    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (stored,)))
+    service = SimpleNamespace(
+        video_drafts_state=lambda **_: ("approved", (stored,)), closed_final=lambda **_: None
+    )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
     video = creative_provider.final_video_state(uuid4(), uuid4())
     assert video is not None and video.can_retry
@@ -917,7 +1056,9 @@ def test_a_video_final_stopped_by_the_budget_says_why(
     from . import creative_provider
 
     params = {"draft": {"status": "failed", "error": stored}}
-    service = SimpleNamespace(video_drafts_state=lambda **_: ("approved", (params,)))
+    service = SimpleNamespace(
+        video_drafts_state=lambda **_: ("approved", (params,)), closed_final=lambda **_: None
+    )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
     video = creative_provider.final_video_state(uuid4(), uuid4())
     assert video is not None and video.note == media.BUDGET_TEXT
@@ -1491,6 +1632,28 @@ def test_an_image_says_the_shape_it_really_has(size: tuple, label: str) -> None:
 def test_the_review_shows_an_image_whole() -> None:
     css = (Path(__file__).parents[1] / "assets" / "qualify-creative.css").read_text("utf-8")
     assert ".q-rv-media--image { aspect-ratio: auto; height: auto; }" in css
+
+
+def test_a_clips_final_in_doubt_is_not_shown_as_being_prepared() -> None:
+    from uuid import uuid4
+
+    from qualify_api.creative import clip_final as cf
+
+    from .creative_vm import (
+        FINAL_POLL_FAILED,
+        FINAL_PREPARING_LABEL,
+        clip_final_video_vm,
+        final_poll_step,
+    )
+
+    part = {"draft": {"status": "failed", "failure_reason": "submission_uncertain"}}
+    view = cf.final_view(
+        {"finish": cf.FINISH_CLIP_FINAL, "status": cf.CLIP_FINAL_PENDING}, {uuid4(): (part,)}
+    )
+    video = clip_final_video_vm(view)
+    assert video is not None and video.badge != FINAL_PREPARING_LABEL
+    assert not video.rendering and not video.can_retry and video.final_expired
+    assert final_poll_step(video) == FINAL_POLL_FAILED
 
 
 def test_an_edited_piece_with_its_final_asked_says_to_approve_it_again() -> None:

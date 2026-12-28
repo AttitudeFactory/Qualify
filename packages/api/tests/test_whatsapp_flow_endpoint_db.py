@@ -35,9 +35,9 @@ from qualify_api.http import whatsapp_routes
 from qualify_api.http.app import create_app
 from qualify_api.tenancy.models import Brand, Tenant, User
 from qualify_api.whatsapp.config import WhatsAppWebhookSettings
-from qualify_api.whatsapp.flow_endpoint import LOAD_FAILED, sells_anything
+from qualify_api.whatsapp.flow_endpoint import LOAD_FAILED, load_offer, sells_anything
 from qualify_api.whatsapp.flow_keys import FlowKeyService, private_keys_for_number
-from qualify_api.whatsapp.flow_token import sign_flow_token
+from qualify_api.whatsapp.flow_token import sign_flow_token, verify_flow_token
 from qualify_api.whatsapp.models import WhatsAppFlow, WhatsAppPhoneNumber
 
 pytestmark = pytest.mark.db
@@ -246,6 +246,22 @@ def test_the_operator_learns_whether_the_number_sells_anything(shop: Shop) -> No
             {"id": shop.phone},
         )
     assert not sells_anything(shop.tenant, shop.phone)
+
+
+@pytest.mark.parametrize(
+    ("version", "expected"),
+    [("wa-flow-live-0.3.0", True), ("wa-flow-live-0.2.0", False), ("wa-flow-live-0.1.0", False)],
+)
+def test_the_flows_version_says_how_products_are_added(
+    shop: Shop, version: str, expected: bool
+) -> None:
+    with tenant_session(shop.tenant) as session:
+        session.execute(
+            text("UPDATE whatsapp_flows SET pipeline_version = :v WHERE id = :id"),
+            {"v": version, "id": shop.flow},
+        )
+    claims = verify_flow_token(shop.token())
+    assert load_offer(claims, shop.phone).one_at_a_time is expected
 
 
 def test_a_choice_is_checked_against_the_database_of_that_moment(phone: Phone, shop: Shop) -> None:

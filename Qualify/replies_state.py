@@ -26,7 +26,7 @@ send path; there is still exactly one way to send.
 (2026-09-04) — neither is optional, both are enforced at runtime, not just style:**
 
 1. `self.get_state(...)` must be called INSIDE `async with self:` — a background
-   task's `self` is an immutable `StateProxy` outside that block for EVERY operation,
+   task's `self` is read-only outside that block for EVERY operation,
    not only attribute writes (`ImmutableStateError` otherwise). See `_resolve_ids`.
 2. One `@rx.event(background=True)` handler cannot `await` another background
    handler directly — Reflex raises `RuntimeError` on that (`_no_chain_background_task_co`)
@@ -220,8 +220,8 @@ class RepliesState(rx.State):
         """`(tenant_id, connection_id)` — both `None`-safe; callers branch on whichever
         came back `None` to pick the right message.
 
-        `get_state` MUST be called inside `async with self:` for a background-task
-        `StateProxy` — see this module's docstring, constraint 1."""
+        `get_state` MUST be called inside `async with self:` in a background
+        task — see this module's docstring, constraint 1."""
         async with self:
             auth = await self.get_state(AuthState)
             inbox = await self.get_state(InboxState)

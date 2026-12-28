@@ -83,6 +83,7 @@ from .ui import (
     asset_script,
     assistant_panel,
     assistant_toggle,
+    button_link,
     callout,
     card,
     page_body,
@@ -1727,18 +1728,16 @@ def _to_ideas() -> rx.Var[bool]:
 def _return_link() -> rx.Component:
     """The way back, saying where it leads: «‹ Ideas de videos» or «Volver a tu
     publicación»."""
-    return rx.link(
-        rx.button(
-            rx.cond(
-                _to_ideas(),
-                rx.icon("chevron-left", size=T.ICON_SM),
-                rx.icon("arrow-left", size=T.ICON_SM),
-            ),
-            BrandEditState.return_label,
-            variant="outline",
-            size="3",
-            min_height="44px",
+    return button_link(
+        rx.cond(
+            _to_ideas(),
+            rx.icon("chevron-left", size=T.ICON_SM),
+            rx.icon("arrow-left", size=T.ICON_SM),
         ),
+        BrandEditState.return_label,
+        variant="outline",
+        size="3",
+        min_height="44px",
         href=BrandEditState.return_to,
     )
 

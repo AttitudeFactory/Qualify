@@ -71,6 +71,8 @@ from .creative_vm import (
     BRAND_FIX_LABEL,
     BRAND_FIX_ROUTE,
     CATEGORY_OPTIONS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TEXT,
     PHRASE_LIMIT,
     PHRASE_LIMIT_HINT,
     PRICE_FACT_LABEL,
@@ -1485,14 +1487,12 @@ def _products_tab(files: rx.Component | None = None) -> rx.Component:
             color=T.TEXT_MUTED,
         ),
     )
-    add = rx.link(
-        rx.button(
-            rx.icon("plus", size=T.ICON_SM),
-            ADD_PRODUCT_LABEL,
-            variant="ghost",
-            size="3",
-            min_height="44px",
-        ),
+    add = button_link(
+        rx.icon("plus", size=T.ICON_SM),
+        ADD_PRODUCT_LABEL,
+        variant="ghost",
+        size="3",
+        min_height="44px",
         href=new_product_href(CREATE_RETURN_PATH),
     )
     files = files if files is not None else rx.fragment()
@@ -2798,8 +2798,11 @@ def _replica_brand_text() -> rx.Component:
     )
     empty = rx.vstack(
         callout(REPLICA_TEXT_EMPTY, "info"),
-        rx.link(
-            rx.button(REPLICA_TEXT_ADD, variant="soft", size="3", min_height="44px"),
+        button_link(
+            REPLICA_TEXT_ADD,
+            variant="soft",
+            size="3",
+            min_height="44px",
             href=REPLICA_TEXT_ADD_HREF,
         ),
         spacing="2",
@@ -2859,8 +2862,10 @@ def _catalog_product_grid() -> rx.Component:
                             "en «Inspiración».",
                         ),
                         # N8 (m-24842961); coming back with it chosen (m-24842973, N4)
-                        action=rx.link(
-                            rx.button(rx.icon("plus", size=T.ICON_SM), ADD_PRODUCT_LABEL, size="3"),
+                        action=button_link(
+                            rx.icon("plus", size=T.ICON_SM),
+                            ADD_PRODUCT_LABEL,
+                            size="3",
                             href=new_product_href(CREATE_RETURN_PATH),
                         ),
                     ),
@@ -6764,14 +6769,12 @@ def _creations_notice() -> rx.Component:
 
 def brand_fix_link() -> rx.Component:
     """«Ir a Tu marca» under a refusal whose fix is there (UX review 2026-11-03 #4)."""
-    return rx.link(
-        rx.button(
-            rx.icon("palette", size=T.ICON_SM),
-            BRAND_FIX_LABEL,
-            variant="soft",
-            size="2",
-            min_height="44px",
-        ),
+    return button_link(
+        rx.icon("palette", size=T.ICON_SM),
+        BRAND_FIX_LABEL,
+        variant="soft",
+        size="2",
+        min_height="44px",
         href=BRAND_FIX_ROUTE,
     )
 
@@ -7360,8 +7363,12 @@ def _waiting() -> rx.Component:
     return _card(
         progress_panel(
             CreativeState.gen_waiting_label,
-            "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
-            creep_seconds=60,
+            rx.cond(
+                CreativeState.gen_long_design,
+                LONG_DESIGN_TEXT,
+                "Puedes quedarte aquí: el resultado aparece solo cuando esté listo.",
+            ),
+            creep_seconds=rx.cond(CreativeState.gen_long_design, 180, 60),
         ),
         rx.cond(
             CreativeState.gen_waiting_vendor,
@@ -7369,11 +7376,7 @@ def _waiting() -> rx.Component:
             callout(WAITING_VENDOR_TEXT, "warn"),
             rx.cond(
                 CreativeState.gen_timed_out,
-                callout(
-                    "Está tardando más de lo normal, pero sigue en preparación. Cuando "
-                    "esté lista, aparecerá en Por aprobar.",
-                    "warn",
-                ),
+                callout(LATE_DESIGN_TEXT, "warn"),
             ),
         ),
     )

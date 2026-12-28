@@ -101,10 +101,11 @@ def _product_picker() -> rx.Component:
             rx.vstack(
                 callout(NOT_SAVED, "warn"),
                 callout(NO_PRODUCTS, "info"),
-                rx.link(
-                    rx.button(
-                        rx.icon("plus", size=T.ICON_SM), NO_PRODUCTS_LINK, variant="soft", size="3"
-                    ),
+                button_link(
+                    rx.icon("plus", size=T.ICON_SM),
+                    NO_PRODUCTS_LINK,
+                    variant="soft",
+                    size="3",
                     href=NO_PRODUCTS_HREF,
                 ),
                 spacing="2",

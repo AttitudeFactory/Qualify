@@ -48,6 +48,13 @@ wizard has the same limits (`whatsapp_templates_vm.wizard_block`).
 enqueue is `INSERT … ON CONFLICT (tenant_id, request_key) DO NOTHING`, so a double tap or
 a retried request returns the row already queued instead of a second message.
 
+## Disconnected number (m-25418735)
+
+`send` refuses a thread whose connection is not `active` (`AccountDisconnected`): a
+template has no window, so the row would wait and go out whenever the number came back. A
+`request_key` already queued still answers its row. `options` does not look at the
+connection.
+
 ## Price
 
 Meta charges each delivered template by country and category, but the rate table
@@ -70,7 +77,12 @@ from typing import Any, Final, Protocol
 from uuid import UUID
 
 from qualify_api.tenancy.acting import require_acting_member
-from qualify_api.whatsapp.chats import ChatService, ThreadNotFound, ThreadSummary
+from qualify_api.whatsapp.chats import (
+    AccountDisconnected,
+    ChatService,
+    ThreadNotFound,
+    ThreadSummary,
+)
 from qualify_api.whatsapp.client import build_template_body
 from qualify_api.whatsapp.outbox import KIND_TEMPLATE_REPLY, OutboxRepository, recipient_e164
 from qualify_api.whatsapp.templates import TemplateRecord, TemplateRepository
@@ -473,7 +485,8 @@ class TemplateReplyService:
     ) -> UUID:
         """Queue the chosen template for this person; returns the `whatsapp_outbox` id
         (the SAME id for a repeated `request_key`). Every check runs before anything is
-        written: the thread, the template (this account, approved, fillable), the
+        written: the thread, its connection (`AccountDisconnected`, unless this key is
+        already queued), the template (this account, approved, fillable), the
         permission, the values. Then the menu automation is paused (a person took the
         chat, as with any reply) and the row is queued. S5 (m-24849192): the acting
         login's membership is checked fresh before any of that."""
@@ -482,6 +495,11 @@ class TemplateReplyService:
         if not key or len(key) > MAX_REQUEST_KEY_CHARS:
             raise ValueError("request_key must be 1..128 characters")
         thread = self._chats.get_thread_summary(tenant_id, thread_id)
+        if not thread.connection_active:
+            existing = self._outbox.find_by_request_key(tenant_id=tenant_id, request_key=key)
+            if existing is not None:
+                return existing
+            raise AccountDisconnected
         template = self._templates.get(tenant_id=tenant_id, template_id=template_id)
         sendable = {t.id for t in self._sendable(tenant_id, thread)}
         if template is None or template.id not in sendable:

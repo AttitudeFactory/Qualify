@@ -185,7 +185,7 @@ def tone_badge(
     too quiet (a card-level verdict, a table cell that must be scanned)."""
     children: list = []
     if icon:
-        children.append(rx.icon(icon, size=12))
+        children.append(rx.icon(icon, size=T.ICON_SM))
     children.append(label)
     return rx.badge(*children, variant="soft", size=size, **T.tone_scheme(tone))
 
@@ -231,8 +231,8 @@ def ai_mode_tag(label: str | rx.Var, icon: str, size: str = "1") -> rx.Component
     It goes in the part's panel; on the timeline the short word rides on the block
     (`.q-tl__mode`)."""
     return rx.badge(
-        rx.icon(T.AI_ICON, size=12, aria_hidden="true"),
-        rx.icon(icon, size=12, aria_hidden="true"),
+        rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+        rx.icon(icon, size=T.ICON_SM, aria_hidden="true"),
         label,
         variant="surface",
         color_scheme=T.AI_SCALE,
@@ -260,7 +260,7 @@ def removable_pill(
     ``remove_target`` (e.g. ``T.TAP``) makes the ✕ a thumb-sized square on a phone."""
     children: list = []
     if icon:
-        children.append(rx.icon(icon, size=12))
+        children.append(rx.icon(icon, size=T.ICON_SM))
     if leading is not None:
         children.append(leading)
     children.append(
@@ -268,7 +268,7 @@ def removable_pill(
     )
     children.append(
         rx.el.button(
-            rx.icon("x", size=12),
+            rx.icon("x", size=T.ICON_SM),
             on_click=on_remove,
             type="button",
             aria_label=remove_label,
@@ -895,7 +895,7 @@ def progress_panel(
     *,
     value: rx.Var[int] | int | None = None,
     steps: rx.Var[list[dict[str, str]]] | None = None,
-    creep_seconds: int = 30,
+    creep_seconds: int | rx.Var[int] = 30,
 ) -> rx.Component:
     """A blocking wait with a progress bar (§ request 2026-10-01): voice analysis,
     referentes search, hashtag suggestions. With a `value` (0-100) the bar shows real
@@ -920,7 +920,11 @@ def progress_panel(
         aria = {"aria_valuenow": value, "aria_valuemin": 0, "aria_valuemax": 100}
     return rx.vstack(
         rx.text(title, size="3", weight="medium", text_align="center"),
-        *([rx.text(detail, size="2", color=T.TEXT_MUTED, text_align="center")] if detail else []),
+        *(
+            [rx.text(detail, size="2", color=T.TEXT_MUTED, text_align="center")]
+            if isinstance(detail, rx.Var) or detail
+            else []
+        ),
         *(
             # min height = one line, so the bar does not jump between two stages
             [
@@ -1555,7 +1559,7 @@ def drawer(
         rx.hstack(
             rx.dialog.title(
                 rx.el.span(
-                    rx.el.span(rx.icon(icon, size=18), class_name="q-drawer-glyph"),
+                    rx.el.span(rx.icon(icon, size=T.ICON_MD), class_name="q-drawer-glyph"),
                     rx.text(title, as_="span", class_name="q-drawer-title-text"),
                     class_name="q-drawer-title",
                     display="flex",
@@ -1663,7 +1667,7 @@ def stepper(
             rx.cond(
                 is_done,
                 rx.icon("check", size=12, stroke_width=3),
-                rx.icon(icons[index], size=15)
+                rx.icon(icons[index], size=T.ICON_SM)
                 if icons
                 else rx.text(str(index + 1), size="1", weight="bold", line_height="1"),
             ),
@@ -1815,7 +1819,7 @@ def suggestion_card(
     the ``fills`` chain never runs while the handler would ignore the press."""
     tag = (
         rx.badge(
-            rx.icon("sparkles", size=12),
+            rx.icon("sparkles", size=T.ICON_SM),
             label,
             variant="soft",
             size="1",

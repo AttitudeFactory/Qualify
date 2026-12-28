@@ -1539,11 +1539,7 @@ def refresh_gate(
     rows = {row.id: row for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id)}
     if any(rows.get(part_id) and rows[part_id].status == "drafting" for part_id in played.values()):
         return AiPartsWait("creating")
-    swaps: dict[str, AiPartVideo] = {}
-    for key, part_id in played.items():
-        video = store.part_video(tenant_id=tenant_id, part_id=part_id)
-        if video is not None and video.object_key != key:
-            swaps[key] = video
+    swaps = _outdated(store, tenant_id, played)
     if not swaps:
         return AiPartsReady(brief, parts=len(set(played.values())), changed=False)
     before = store.file_params(tenant_id=tenant_id, clip_id=clip_id, keys=list(swaps))
@@ -1555,6 +1551,70 @@ def refresh_gate(
         dropped=refreshed.dropped,
         wishes=refreshed.wishes,
     )
+
+
+def _outdated(
+    store: AiPartsStore, tenant_id: UUID, played: Mapping[str, UUID]
+) -> dict[str, AiPartVideo]:
+    """Of the files played (file → part), those of an older version → the active video."""
+    swaps: dict[str, AiPartVideo] = {}
+    for key, part_id in played.items():
+        video = store.part_video(tenant_id=tenant_id, part_id=part_id)
+        if video is not None and video.object_key != key:
+            swaps[key] = video
+    return swaps
+
+
+def stretch_before(
+    *,
+    tenant_id: UUID,
+    clip_id: UUID,
+    brief: ContentBrief,
+    previous_id: UUID,
+    follower_id: UUID,
+    store: AiPartsStore,
+    made: bool,
+) -> tuple[float, float] | None:
+    """m-25399878: `(start_s, end_s)` of the previous part's ACTIVE file as the Clip plays it
+    last before the follower's block — what a «Sigue a la anterior» part continues. An AI
+    block not assembled yet is `part_stretch`; a stretch of its file is the recipe's, moved by
+    `refresh` (as the assembly does) when it still names an older file. None when it cannot be
+    told: either part is not on the timeline, or an older file sits beside AI blocks (the
+    assembly does not swap those). Reads only."""
+    from qualify_api.creative.clip_avatar import is_generated_file  # noqa: PLC0415
+
+    segments = brief.media.segments
+    rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    by_slot = {r.slot: r.id for r in rows}
+    slots = entry_slots(brief, rows, made=made)
+    keys = [s.key for s in segments if s.kind == "video" and is_generated_file(tenant_id, s.key)]
+    played = store.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys) if keys else {}
+    owners = [
+        played.get(s.key) if s.ai_part_at is None else by_slot.get(slots.get(s.ai_part_at, 0))
+        for s in segments
+    ]
+    if follower_id not in owners:
+        return None
+    before = [i for i in range(owners.index(follower_id)) if owners[i] == previous_id]
+    if not before:
+        return None
+    at = before[-1]
+    entry_at = segments[at].ai_part_at
+    if entry_at is not None:
+        video = store.part_video(tenant_id=tenant_id, part_id=previous_id)
+        if video is None:
+            return None
+        seconds = float(brief.media.ai_parts[entry_at].seconds)
+        stretch = part_stretch(segments[at], video, seconds)
+    else:
+        swaps = _outdated(store, tenant_id, played)
+        if swaps:
+            if has_ai_part_blocks(brief):
+                return None
+            old = store.file_params(tenant_id=tenant_id, clip_id=clip_id, keys=list(swaps))
+            segments = refresh(brief, swaps, old).brief.media.segments
+        stretch = segments[at]
+    return stretch.start_s, stretch.end_s
 
 
 @dataclass(frozen=True)

@@ -77,7 +77,7 @@ CONS-2 ya existía y se sumó a la épica. m-25389301 pide lo mismo: se cierra c
 
 ## 3. Orden
 
-1. **Ya, en paralelo:** CONS-1 (decisiones y recetas), CONS-2 (gris), CONS-6 (prueba), CONS-19 (hora) y CONS-26 (textos). No esperan nada. CONS-1 pasa a `design-system.md` las decisiones ya firmadas (§4).
+1. **Ya, en paralelo:** CONS-1 (decisiones y recetas), CONS-2 (gris), CONS-6 (prueba), CONS-19 (hora) y CONS-26 (textos). No esperan nada. CONS-1 pasa a `design-system.md` las decisiones ya firmadas (§4). Las recetas quedaron aprobadas el 2026-12-27 (`design-system.md` §12): CONS-7 y las siguientes ya pueden empezar.
 2. **Base, una sola persona y en serie:** CONS-3, 4 y 5 → CONS-7 → CONS-8, 9, 11, 12, 13 y 14 → CONS-10. Casi todas tocan `assets/qualify.css`, `Qualify/ui/layout.py`, `Qualify/ui/primitives.py`, `Qualify/ui/__init__.py` y `Qualify/styleguide_page.py`: en paralelo chocan.
 3. **Pantallas, en paralelo por zona:**
    - Atender: CONS-20 → CONS-21.
@@ -102,7 +102,7 @@ El fundador aprobó las siete recomendaciones. CONS-1 las escribe en [`design-sy
 | 4 | ¿Cómo se llama «Nueva publicación» en Tu semana? | **«Programar publicación»** | CONS-17 |
 | 5 | En el computador, ¿dónde va la columna de formularios? | **A la izquierda**, alineada con el título | CONS-12 |
 | 6 | ¿Qué tono usan los textos verdes y ámbar del tema claro? | **Paso 12.** No se agregan colores | CONS-5 |
-| 7 | ¿Cómo se escriben los precios en los chats? | **«$45.000 COP»**, como en el resto de la app, no «COP 45.000» | Historia por crear |
+| 7 | ¿Cómo se escriben los precios en los chats? | **«$45.000 COP»**, como en el resto de la app, no «COP 45.000» | m-25418785 |
 
 ## 5. Fuera de esta épica
 

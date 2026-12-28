@@ -982,15 +982,20 @@ class ChatAttachmentService:
         return method
 
     def _price_moved(self, tenant_id: UUID, order: Any) -> bool:
-        """Only an unconfirmed form order (m-25389303): a line flagged when recorded, or a
-        Galería product now gone or priced differently. A menu or cart order, and one the
-        owner confirmed, keep the price they were sold at."""
-        if not order.is_flow or order.owner_confirmed_at is not None:
+        """Only a form order. With a line without a price, its sum is not the total, confirmed
+        or not. An unconfirmed one (m-25389303): a line flagged when recorded, or a Galería
+        product now gone or priced differently. A menu or cart order, and one the owner
+        confirmed, keep the price they were sold at."""
+        if not order.is_flow:
+            return False
+        if any(line.unit_price is None for line in order.lines):
+            return True
+        if order.owner_confirmed_at is not None:
             return False
         for line in order.lines:
             if line.price_mismatch:
                 return True
-            if not line.linked or line.unit_price is None:
+            if not line.linked:
                 continue
             try:
                 product_id = UUID(line.product_id)
