@@ -63,6 +63,26 @@ sobre F3; el logo obligatorio viene de su respuesta del 2026-12-01.
 del único negocio con fotos así. El umbral de 1000 px sale de tres negocios: es un punto de partida.
 **Falta:** reconocer por código el texto encima, y las caras de clientes o menores, no está medido.
 
+### Enmienda a §2.2 y §6 para el «diseño libre» (2026-12-26)
+
+**Lo que decidió el fundador.** **Solo** en el «diseño libre» (fase 1, los negocios de la lista
+`QUALIFY_FREE_DESIGN`, Bianki primero), **Claude decide las posiciones**. Para ese camino se
+revierten la regla de §2.2 («la geometría es del equipo») y el rechazo de la opción «la IA escribe la
+geometría» de §6. Las plantillas siguen con la regla. Tope: **US$0,75** de gasto de diseño por pieza.
+F6 y F7 (rondas gratis y tope por ronda) **no cambian**.
+
+**Resguardos** *(nuestro: cómo lo hacemos, según el plan)*:
+
+- Los datos (precio, horario, dirección) los pone el sistema con claves; el modelo no los escribe.
+- El diseño se reescribe con una lista de lo permitido; el servicio de dibujo lo revisa otra vez y lo
+  dibuja en un marco sin scripts ni red.
+- Remotion sigue siendo el único que compone.
+- Si algo falla, la pieza sale con el módulo de hoy.
+- Una persona aprueba.
+
+**Por qué:** [DISENOLIBRE-001 y 002](modelos-generativos/pruebas.md#disenolibre-001) (una marca en
+cada una, un juez, fotos de estudio). Plan: [plan-diseno-libre.md](plan-diseno-libre.md).
+
 Etiquetas: **[V]** medido o leído (código, producción, prueba con id) · **[F]** decisión del
 fundador · **[H]** estimación nuestra. Una cifra calculada hereda la etiqueta más débil.
 
@@ -168,6 +188,8 @@ favoritas y activaciones son menos. Nada de esto se acerca al umbral de ADR 31.
 
 ### 2.2 Esquema v1 y de quién es la geometría
 
+- *(Enmienda del 2026-12-26: en el «diseño libre», Claude decide las posiciones; ver «Enmienda a
+  §2.2 y §6», arriba.)*
 - **La geometría es del equipo.** Las recetas (cajas en fracciones del lienzo, bloques, formatos)
   viven en una **biblioteca versionada en el repositorio**:
   `packages/creative/src/qualify_creative/brand_system/recipe_library.vN.json`, generada por
@@ -1108,7 +1130,7 @@ producción.
 | Una columna `jsonb` en el kit de la marca, sobrescrita en cada cambio | Sin versiones no hay vuelta atrás (S4 es requisito duro) ni procedencia por pieza. |
 | Versiones editables con un campo «vigente» en la misma fila | Una fila que se edita deja de probar qué se usó; dos «vigentes» por carrera. Puntero aparte + bitácora es más simple de razonar. |
 | `brand_visual_systems` con clave `(system_id, version)` (propuesta del spike, §6) | Se adapta: id `uuid` + `parent_version_id` encaja con las FK compuestas de la casa; la idea (inmutable, puntero, propuestas guardadas) se mantiene. |
-| La IA escribe la geometría (esquema libre v0) | No por calidad: en SISVIS-001 la geometría libre dio 3 de 3 válidas y ninguna se rompió en el render. Por **costo, tiempo y seguridad**: SISVIS-002 mostró rondas 68–90 % más baratas y más rápidas con el esquema restringido, y una geometría del equipo no deja que una propuesta mueva el precio fuera de su caja ni invada las zonas seguras. |
+| La IA escribe la geometría (esquema libre v0) | No por calidad: en SISVIS-001 la geometría libre dio 3 de 3 válidas y ninguna se rompió en el render. Por **costo, tiempo y seguridad**: SISVIS-002 mostró rondas 68–90 % más baratas y más rápidas con el esquema restringido, y una geometría del equipo no deja que una propuesta mueva el precio fuera de su caja ni invada las zonas seguras. **Enmendado el 2026-12-26** solo para el «diseño libre» (ver «Enmienda a §2.2 y §6», arriba). |
 | Extender `layer_still` con los tokens de la marca | Sus 7 diseños son una foto + franja: no expresan fondo de marca, disco, etiqueta ni cinta. Tocarla además arriesga lo que está en producción para todos. |
 | Recortar en cada pieza | El recorte es de la foto, no de la pieza: se pagaría y se aprobaría N veces. |
 | Fuentes de Google bajadas por red en el render | Una dependencia externa en cada imagen y píxeles que pueden cambiar sin que cambie `engine_revision`. |

@@ -127,13 +127,17 @@ def test_an_upload_lives_in_aprobados_and_its_week_links_to_instagram(
     # its own page: nothing that generates or edits
     page.goto(f"{app_server}/drafts/{draft_id}")
     expect(page.get_by_text("Subida por ti").first).to_be_visible(timeout=60_000)
-    for label in ("Editar texto", "Regenerar", "Pedir otra versión", "Crearla otra vez"):
+    for label in ("Editar texto", "Aprobar", "Pedir otra versión", "Crearla otra vez"):
         expect(page.get_by_role("button", name=label)).to_have_count(0)
     expect(page.get_by_text("Imagen hecha con IA")).to_have_count(0)
     # only the text that went out — no brand-rule claim, no empty sections
     expect(page.get_by_text("Texto que salió")).to_be_visible()
     expect(page.get_by_text(_CAPTION).first).to_be_visible()
-    for absent in ("Cumple las reglas de tu marca", "Sin gancho.", "Sin llamado a la acción."):
+    for absent in (
+        "Cumple las reglas de tu marca",
+        "Sin primera frase.",
+        "Sin invitación a comprar o escribir.",
+    ):
         expect(page.get_by_text(absent)).to_have_count(0)
     _shot(page, f"own-media-ficha-{width}")
 

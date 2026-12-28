@@ -47,7 +47,9 @@ SIDEBAR_W = "var(--q-sidebar-w)"
 SIDEBAR_ZEN_W = "var(--q-sidebar-zen-w)"
 CONTENT_MAX = "var(--q-content-max)"
 #: §11.3: a form or a wizard step never reads wider than this, however wide the panel.
-READ_MAX = "45rem"
+READ_MAX = "var(--q-read-max)"
+#: Widest a short confirmation (`rx.alert_dialog`) gets; a phone narrows it on its own.
+DIALOG_MAX = "28rem"
 
 PAD_HEADER = f"1.5rem {PAGE_X} 1rem {PAGE_X}"
 """Page header block: title row + subtitle."""
@@ -197,8 +199,11 @@ def tone_color(tone: str, step: int = 9) -> rx.Var:
 
 def figure_color(tone: str) -> rx.Var:
     """The colour of a big figure: step 10, and step 12 in light for green and amber,
-    where step 10 reads under 4.5:1 (§10.20-6)."""
+    where step 10 reads under 4.5:1 (§10.20-6). Gray is step 12: step 10 would be fainter
+    than the figure's own label."""
     scale = tone_scale(tone)
+    if scale == "gray":
+        return rx.color(scale, 12)
     if tone not in ("accent", "ok", "warn"):
         return rx.color(scale, 10)
     return rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")

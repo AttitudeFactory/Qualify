@@ -5,7 +5,9 @@ m-25026640 (delivery 2): above it, each part that can be made again with «Rehac
 parte», folded. Only one of the two is open at a time.
 
 m-25142982: between them, «Agregar parte con IA» and its panel — on a Clip without AI parts
-too. It is one more panel of the same kind: one open at a time."""
+too. It is one more panel of the same kind: one open at a time.
+
+m-25367033: on an approved Clip the same trim, saved as a new video."""
 
 from __future__ import annotations
 
@@ -23,7 +25,15 @@ from .clip_made_edit_state import (
     ADD_PANEL,
     ADD_TITLE_ID,
     ADD_WHY_ID,
+    APPROVED_STATUSES,
     CANCEL_LABEL,
+    COPY_MADE_TEXT,
+    COPY_NOTE_ID,
+    COPY_NOTICE_ID,
+    COPY_OPEN_LABEL,
+    COPY_SAVE_LABEL,
+    COPY_SCHEDULED_ID,
+    COPY_SCHEDULED_TEXT,
     EDIT_BUTTON_ID,
     EDIT_LABEL,
     ERROR_ID,
@@ -36,6 +46,7 @@ from .clip_made_edit_state import (
     TEXT_EDIT_OPEN,
     TITLE_ID,
     ClipMadeEditState,
+    focus_script,
 )
 from .clip_parts_wait_view import change_fields, description_fields, mode_option, photo_fields
 from .creative_state import CreativeState
@@ -45,6 +56,7 @@ from .ui.primitives import callout, card
 
 S = ClipMadeEditState
 _WHY_ID = "q-made-trim-save-why"
+_COPY_COST_ID = "q-made-copy-cost"
 _REDO_WHY_ID = "q-made-redo-why"
 _REDO_COST_ID = "q-made-redo-cost"
 _REDO_QUESTION_ID = "q-made-redo-question"
@@ -75,9 +87,26 @@ def _shown() -> rx.Var:
     return _current() & S.has_parts
 
 
+def _approved() -> rx.Var:
+    """An approved Clip that offers its trim as a new video, and the state read for it."""
+    draft = CreativeState.draft
+    status = draft.status
+    return (
+        (draft.kind == "clip")
+        & (
+            (status == APPROVED_STATUSES[0])
+            | (status == APPROVED_STATUSES[1])
+            | (status == APPROVED_STATUSES[2])
+        )
+        & ~draft.viewing_previous_version
+        & (S.draft_id == draft.draft_id)
+        & S.copy_offered
+    )
+
+
 def editing_open() -> rx.Var:
     """The trim is open on screen: the decision bar waits (approving would lose it)."""
-    return _shown() & S.editing
+    return (_shown() | (_approved() & S.as_copy)) & S.editing
 
 
 def redo_open() -> rx.Var:
@@ -117,10 +146,17 @@ def _part(row: rx.Var) -> rx.Component:
     )
 
 
-def _save_bar() -> rx.Component:
+def _save_bar(copy: bool = False) -> rx.Component:
+    """`copy`: an approved Clip, saved as a new video (its note goes under the buttons)."""
     reason = rx.cond(CreativeState.edit_mode, TEXT_EDIT_OPEN, rx.cond(S.changed, "", NO_CHANGES))
+    words = S.copy_save_note if copy else SAVE_NOTE
+    named = {"id": _COPY_COST_ID} if copy else {}
+    note = rx.text(words, size="2", color=T.TEXT_MUTED, **named)
+    described = rx.cond(reason != "", _WHY_ID, "")
+    if copy:  # the cost is read with the button, with why it is off
+        described = rx.cond(reason != "", _COPY_COST_ID + " " + _WHY_ID, _COPY_COST_ID)
     return rx.vstack(
-        rx.text(SAVE_NOTE, size="2", color=T.TEXT_MUTED),
+        rx.fragment() if copy else note,
         rx.flex(
             rx.button(
                 CANCEL_LABEL,
@@ -131,17 +167,18 @@ def _save_bar() -> rx.Component:
                 on_click=S.cancel,
             ),
             rx.button(
-                SAVE_LABEL,
+                COPY_SAVE_LABEL if copy else SAVE_LABEL,
                 type="button",
                 loading=S.saving,
-                on_click=S.save,
+                on_click=S.save_copy if copy else S.save,
                 aria_disabled=rx.cond(reason != "", "true", "false"),
-                aria_describedby=rx.cond(reason != "", _WHY_ID, ""),
+                aria_describedby=described,
                 class_name=rx.cond(reason != "", "q-button-off", ""),
             ),
             gap="0.75rem",
             wrap="wrap",
         ),
+        note if copy else rx.fragment(),
         rx.cond(reason != "", rx.text(reason, size="1", color=T.TEXT_MUTED, id=_WHY_ID)),
         rx.box(
             rx.cond(S.error != "", callout(S.error, "warn")),
@@ -160,7 +197,7 @@ def _editor() -> rx.Component:
     return rx.vstack(
         rx.heading(EDIT_LABEL, as_="h2", size="3", id=TITLE_ID, tab_index=-1),
         rx.foreach(S.rows, _part),
-        _save_bar(),
+        rx.cond(S.as_copy, _save_bar(copy=True), _save_bar()),
         spacing="3",
         width="100%",
         align_items="start",
@@ -168,12 +205,14 @@ def _editor() -> rx.Component:
 
 
 def _tab(kind: str, words: str) -> rx.Component:
+    # ONE button whose props change, so choosing never drops the keyboard focus
     on = S.panel_kind == kind
     return rx.button(
+        rx.cond(on, rx.icon("check", size=14, aria_hidden="true")),
         words,
         type="button",
-        variant=rx.cond(on, "solid", "soft"),
-        color_scheme="gray",
+        variant="soft",
+        color_scheme=rx.cond(on, T.tone_scale("accent"), "gray"),
         aria_pressed=rx.cond(on, "true", "false"),
         on_click=S.show_kind(kind),
     )
@@ -502,6 +541,100 @@ def _add_section() -> rx.Component:
     )
 
 
+def _copy_section() -> rx.Component:
+    """An approved Clip: its button and what is said about it."""
+    return rx.vstack(
+        rx.button(
+            rx.icon("scissors", size=15),
+            rx.cond(S.opening, BUSY_LABEL, EDIT_LABEL),
+            id=EDIT_BUTTON_ID,
+            type="button",
+            variant="soft",
+            disabled=S.opening | S.saving,
+            on_click=S.open_copy_edit,
+        ),
+        rx.cond(
+            S.copy_note != "",
+            rx.vstack(
+                rx.text(S.copy_note, size="2"),
+                rx.cond(
+                    S.copy_id != "",
+                    rx.button(
+                        COPY_OPEN_LABEL,
+                        type="button",
+                        variant="soft",
+                        on_click=S.open_made_copy,
+                    ),
+                ),
+                id=COPY_NOTE_ID,
+                tab_index=-1,
+                spacing="2",
+                width="100%",
+                align_items="start",
+            ),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _made_copy_shown() -> rx.Var:
+    draft = CreativeState.draft
+    return (S.made_copy != "") & (S.made_copy == draft.draft_id) & draft.is_drafting
+
+
+def _original_scheduled() -> rx.Var:
+    """While the new video is in «Por aprobar» and the approved one still has a date."""
+    draft = CreativeState.draft
+    return S.scheduled_hrefs.contains(draft.draft_id) & (
+        (draft.status == "drafting") | (draft.status == "generated")
+    )
+
+
+def _scheduled_line() -> rx.Component:
+    """«Tu semana» inside the words leads to the date, where «Cancelar publicación» is."""
+    before, after = COPY_SCHEDULED_TEXT.split("«Tu semana»")
+    return rx.text(
+        before,
+        rx.link(
+            "«Tu semana»",
+            href=S.scheduled_hrefs[CreativeState.draft.draft_id],
+            underline="always",
+        ),
+        after,
+        id=COPY_SCHEDULED_ID,
+        size="2",
+    )
+
+
+def made_copy_notice() -> rx.Component:
+    """The video just made from an approved one's trim: it says so while it is assembled
+    and takes the focus (which reads it: no live region), with the line of the approved
+    one's date, which stays while the new one waits in «Por aprobar». Mounted on every
+    detail, so the date is read again on each load."""
+    draft_id = CreativeState.draft.draft_id
+    return rx.box(
+        rx.cond(
+            _made_copy_shown(),
+            rx.box(
+                callout(COPY_MADE_TEXT, "info", live=False),
+                id=COPY_NOTICE_ID,
+                tab_index=-1,
+                width="100%",
+                aria_describedby=rx.cond(_original_scheduled(), COPY_SCHEDULED_ID, ""),
+                on_mount=rx.call_script(focus_script(COPY_NOTICE_ID)),
+            ),
+        ),
+        rx.cond(_original_scheduled(), _scheduled_line()),
+        key=draft_id,
+        on_mount=S.check_original(draft_id),
+        # nothing to say: no gap left in the column
+        display=rx.cond(_made_copy_shown() | _original_scheduled(), "block", "none"),
+        width="100%",
+    )
+
+
 def made_trim_section() -> rx.Component:
     """Mounted on the piece's detail; read again, and closed, for each piece."""
     draft_id = CreativeState.draft.draft_id
@@ -523,12 +656,14 @@ def made_trim_section() -> rx.Component:
                     ),
                 ),
                 rx.cond(_current() & S.add_offered, _add_section()),
+                rx.cond(_approved(), _copy_section()),
                 spacing="3",
                 width="100%",
                 align_items="start",
             ),
         ),
-        key=draft_id,
+        # its status too: approving on this screen reads it again
+        key=draft_id + ":" + CreativeState.draft.status,
         on_mount=S.load_for(draft_id),
         on_unmount=S.leave,
         class_name="q-made-trim",

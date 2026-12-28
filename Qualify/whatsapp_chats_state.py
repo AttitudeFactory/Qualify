@@ -27,7 +27,8 @@ composer reset and toast show only if that chat is still the open one. A refused
 with another chat on screen says so in an error toast naming the chat (m-25407368).
 
 **Disconnected number (m-25407368).** `thread_row.account_ok` closes the composer and shows
-`account_blocked_notice`; the service refuses the send too (`AccountDisconnected`).
+`account_blocked_notice`; the service refuses the send too (`AccountDisconnected`). The
+approved message of an expired chat follows the same rule (m-25418735).
 
 **Where the open chat lives (m-25029798).** In «Por responder» › «Mensajes», beside the
 single list, like an Instagram chat: `open_from_inbox` (a row of that list) and
@@ -108,6 +109,7 @@ from .catalog_vm import new_product_href
 from .chat_drafts import (
     SavedDraft,
     chat_key,
+    preview_lines,
     with_draft,
     with_late_text,
     without_draft,
@@ -301,6 +303,7 @@ _TEMPLATES_FAILED = (
     "No se pudieron cargar tus mensajes aprobados. Vuelve a intentarlo en un momento."
 )
 _TEMPLATE_GONE = "Ese mensaje ya no está aprobado. Elige otro."
+_DISCONNECTED_REASON = "ese WhatsApp está desconectado."
 _NEEDS_APPROVAL = SEND_FAILED_RETRY  # U3: one wording on both channels
 _TOAST_MS = 4000
 #: The «Sin asignar» item of the «Asignar» select.
@@ -767,7 +770,7 @@ class WhatsAppChatsState(rx.State):
         payment only when the header shows none and something waits behind the fold."""
         return order_strip_label(
             self.order.items_label,
-            self.order.total_label,
+            self.order.total_label + self.order.total_suffix,
             strip_payment_part(self.payment),
             ORDER_WAITS if self.order.confirm_key else "",
         )
@@ -822,7 +825,7 @@ class WhatsAppChatsState(rx.State):
 
     @rx.var
     def tpl_hint(self) -> str:
-        if self.tpl_no_permission:
+        if self.tpl_no_permission or not self.open_thread.account_ok:
             return ""
         if not self.tpl_selected or not self.tpl_reviewing:
             return TEMPLATE_PICK_HINT if self.tpl_choices else ""
@@ -834,6 +837,7 @@ class WhatsAppChatsState(rx.State):
             self.tpl_selected != ""
             and self.tpl_reviewing
             and not self.tpl_sending
+            and self.open_thread.account_ok
             and template_fields_complete(self.tpl_fields)
         )
 
@@ -1007,6 +1011,13 @@ class WhatsAppChatsState(rx.State):
     # ==================================================================================
     # Number and closing
     # ==================================================================================
+
+    @rx.var
+    def unsent_previews(self) -> dict[str, str]:
+        """m-25419953: «Sin enviar: …» of each chat's row in «Por responder». Not for a
+        send in flight or unconfirmed: that text may already have gone."""
+        sending = self._sending_chat if self.sending else ""
+        return preview_lines(self._drafts, hidden={*self._unconfirmed, sending})
 
     @rx.var
     def draft_chat(self) -> str:
@@ -1782,10 +1793,7 @@ class WhatsAppChatsState(rx.State):
             async with self:
                 self._mark_disconnected(thread_id)
                 toast = self._send_refused(
-                    thread_id,
-                    "",
-                    "warn",
-                    lost(reason="ese WhatsApp está desconectado.", kept=True),
+                    thread_id, "", "warn", lost(reason=_DISCONNECTED_REASON, kept=True)
                 )
             if toast:
                 yield toast
@@ -1923,7 +1931,7 @@ class WhatsAppChatsState(rx.State):
     def open_templates(self) -> rx.event.EventSpec | None:
         """«Enviar un mensaje aprobado»: open the picker and (re)load what this person
         may receive. Nothing is sent here."""
-        if not self.show_send_approved:
+        if not self.show_send_approved or not self.open_thread.account_ok:
             return None
         self.tpl_open = True
         self.flow_ready = True
@@ -2041,6 +2049,7 @@ class WhatsAppChatsState(rx.State):
             self.tpl_sending = True
             self.tpl_error = ""
             thread_id, connection_id = self.open_thread_id, self._connection_id
+            chat_title = self.thread_row.title
             tenant_id = await self._tenant()
             login = await self._login()
         thread, connection = _uuid(thread_id), _uuid(connection_id)
@@ -2063,6 +2072,20 @@ class WhatsAppChatsState(rx.State):
                         values,
                         request_key,
                     )
+        except AccountDisconnected:
+            # No `tpl_error`: the notice says it once, and the panel stays open.
+            async with self:
+                self.tpl_sending = False
+                self._mark_disconnected(thread_id)
+                switched = self.open_thread_id != thread_id
+            if switched:
+                yield rx.toast.error(
+                    switched_chat_toast(chat_title, typed=True, reason=_DISCONNECTED_REASON),
+                    duration=_TOAST_MS,
+                )
+            yield WhatsAppChatsState.refresh
+            yield _inbox_list_refresh()
+            return
         except _NoSession:
             error = _NO_SESSION
         except NotAMember as gone:
@@ -2708,8 +2731,9 @@ class WhatsAppChatsState(rx.State):
     @rx.event
     def pick_to_templates(self) -> list[rx.event.EventSpec | rx.event.EventHandler] | None:
         """The window closed while choosing: «Enviar un mensaje aprobado» closes the
-        drawer and opens that list (one drawer at a time)."""
-        if not self.pick_window_closed:
+        drawer and opens that list (one drawer at a time). A disconnected number keeps the
+        panel, with the reason on it (m-25418735)."""
+        if not self.pick_window_closed or not self.open_thread.account_ok:
             return None
         thread_id = self._pick_thread
         self._reset_picker()

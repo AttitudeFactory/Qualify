@@ -89,7 +89,7 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, Protocol
 from uuid import UUID, uuid5
 
 from qualify_creative.creations import CreationNotOffered, CreationPrice, load_weights, weight_for
@@ -121,6 +121,7 @@ from qualify_api.creative.clip_avatar import (
     script_seconds,
 )
 from qualify_api.creative.clip_avatar import virtual_brief as avatar_virtual_brief
+from qualify_api.creative.fsm import DRAFTING
 from qualify_api.creative.part_waiting import asked_sql, holds_removal
 from qualify_api.creative.queue_dispatch import QUEUE_OFF_TEXT, queue_on_or_off
 from qualify_api.creative.video_pipeline.ai_parts import (
@@ -131,6 +132,9 @@ from qualify_api.creative.video_pipeline.ai_parts import (
     references_for_parts,
 )
 from qualify_api.planner.publishable import video_seconds_of
+
+if TYPE_CHECKING:  # `parts` is imported where it is used: it would be a cycle here
+    from qualify_api.creative.parts import PartBefore
 
 logger = logging.getLogger(__name__)
 
@@ -1539,11 +1543,7 @@ def refresh_gate(
     rows = {row.id: row for row in store.parts_of(tenant_id=tenant_id, clip_id=clip_id)}
     if any(rows.get(part_id) and rows[part_id].status == "drafting" for part_id in played.values()):
         return AiPartsWait("creating")
-    swaps: dict[str, AiPartVideo] = {}
-    for key, part_id in played.items():
-        video = store.part_video(tenant_id=tenant_id, part_id=part_id)
-        if video is not None and video.object_key != key:
-            swaps[key] = video
+    swaps = _outdated(store, tenant_id, played)
     if not swaps:
         return AiPartsReady(brief, parts=len(set(played.values())), changed=False)
     before = store.file_params(tenant_id=tenant_id, clip_id=clip_id, keys=list(swaps))
@@ -1555,6 +1555,70 @@ def refresh_gate(
         dropped=refreshed.dropped,
         wishes=refreshed.wishes,
     )
+
+
+def _outdated(
+    store: AiPartsStore, tenant_id: UUID, played: Mapping[str, UUID]
+) -> dict[str, AiPartVideo]:
+    """Of the files played (file → part), those of an older version → the active video."""
+    swaps: dict[str, AiPartVideo] = {}
+    for key, part_id in played.items():
+        video = store.part_video(tenant_id=tenant_id, part_id=part_id)
+        if video is not None and video.object_key != key:
+            swaps[key] = video
+    return swaps
+
+
+def stretch_before(
+    *,
+    tenant_id: UUID,
+    clip_id: UUID,
+    brief: ContentBrief,
+    previous_id: UUID,
+    follower_id: UUID,
+    store: AiPartsStore,
+    made: bool,
+) -> tuple[float, float] | None:
+    """m-25399878: `(start_s, end_s)` of the previous part's ACTIVE file as the Clip plays it
+    last before the follower's block — what a «Sigue a la anterior» part continues. An AI
+    block not assembled yet is `part_stretch`; a stretch of its file is the recipe's, moved by
+    `refresh` (as the assembly does) when it still names an older file. None when it cannot be
+    told: either part is not on the timeline, or an older file sits beside AI blocks (the
+    assembly does not swap those). Reads only."""
+    from qualify_api.creative.clip_avatar import is_generated_file  # noqa: PLC0415
+
+    segments = brief.media.segments
+    rows = store.parts_of(tenant_id=tenant_id, clip_id=clip_id)
+    by_slot = {r.slot: r.id for r in rows}
+    slots = entry_slots(brief, rows, made=made)
+    keys = [s.key for s in segments if s.kind == "video" and is_generated_file(tenant_id, s.key)]
+    played = store.played(tenant_id=tenant_id, clip_id=clip_id, keys=keys) if keys else {}
+    owners = [
+        played.get(s.key) if s.ai_part_at is None else by_slot.get(slots.get(s.ai_part_at, 0))
+        for s in segments
+    ]
+    if follower_id not in owners:
+        return None
+    before = [i for i in range(owners.index(follower_id)) if owners[i] == previous_id]
+    if not before:
+        return None
+    at = before[-1]
+    entry_at = segments[at].ai_part_at
+    if entry_at is not None:
+        video = store.part_video(tenant_id=tenant_id, part_id=previous_id)
+        if video is None:
+            return None
+        seconds = float(brief.media.ai_parts[entry_at].seconds)
+        stretch = part_stretch(segments[at], video, seconds)
+    else:
+        swaps = _outdated(store, tenant_id, played)
+        if swaps:
+            if has_ai_part_blocks(brief):
+                return None
+            old = store.file_params(tenant_id=tenant_id, clip_id=clip_id, keys=list(swaps))
+            segments = refresh(brief, swaps, old).brief.media.segments
+        stretch = segments[at]
+    return stretch.start_s, stretch.end_s
 
 
 @dataclass(frozen=True)
@@ -1687,10 +1751,21 @@ class ClipAiPartsService(ClipAvatarService):
             creations = self._content.creations
             # (D11) what is charged and checked is what is NOT adopted — the dollar cap too:
             # an adopted part makes no new call to the provider
+            from qualify_api.creative.parts import PartBefore  # noqa: PLC0415
+
+            # an adopted part is not priced, yet a part after it may continue its file
+            adopted_before: dict[int, PartBefore] = {}
+            for n, (record, _) in adopting.items():
+                part = prepared[n][1].media.part
+                if part is not None:
+                    adopted_before[part.index + 1] = PartBefore(
+                        part, made=record.status != DRAFTING
+                    )
             self._refuse_over_budget(
                 tenant_id,
                 brand_id,
                 [stamped for n, (_, stamped, _, _) in enumerate(prepared) if n not in adopting],
+                before=lambda: adopted_before,
             )
             charges_needed = [
                 *(price for n, price in enumerate(prices) if n not in adopting),
@@ -1843,7 +1918,7 @@ class ClipAiPartsService(ClipAvatarService):
         )
         walk = walk_chain(prepared.fingerprints, self._live_fingerprints(tenant_id, brand_id))
         self._refuse_chain(walk, links)
-        self._refuse_over_budget(tenant_id, brand_id, [prepared.stamped(k) for k in walk.made])
+        self._refuse_try_over_budget(tenant_id, brand_id, prepared, walk)
         checked = walk.made
         outcome: list[AiPartTry] = []
 
@@ -1876,7 +1951,7 @@ class ClipAiPartsService(ClipAvatarService):
                 outcome.append(self._tried(tenant_id, found))
                 return []
             if made != checked:
-                self._refuse_over_budget(tenant_id, brand_id, [prepared.stamped(k) for k in made])
+                self._refuse_try_over_budget(tenant_id, brand_id, prepared, live)
             creations = self._content.creations
             prices = [weight_for(prepared.stamped(k)) for k in made]
             if creations is not None:
@@ -2465,16 +2540,50 @@ class ClipAiPartsService(ClipAvatarService):
             prepared.append((p, stamped, voice_version, pipeline_version))
         return PreparedAiParts(inputs, clip_brief, tuple(prepared))
 
+    def _refuse_try_over_budget(
+        self, tenant_id: UUID, brand_id: UUID, prepared: _PreparedTry, walk: ChainWalk
+    ) -> None:
+        """The dollar cap of the links a touch makes; the first may continue the live try
+        that anchors them, which is not priced."""
+        from qualify_api.creative.parts import PartBefore  # noqa: PLC0415
+
+        def anchored() -> dict[int, PartBefore]:
+            if not walk.made or walk.made[0] == 0:
+                return {}
+            part = prepared.stamped(walk.made[0] - 1).media.part
+            if part is None:
+                return {}
+            # `get_draft` locks the row: only asked when the cap needs the estimate
+            anchor = (
+                self._content.repository.get_draft(tenant_id=tenant_id, draft_id=walk.anchor)
+                if walk.anchor is not None
+                else None
+            )
+            made = anchor is None or anchor.status != DRAFTING
+            return {part.index + 1: PartBefore(part, made=made)}
+
+        self._refuse_over_budget(
+            tenant_id, brand_id, [prepared.stamped(k) for k in walk.made], before=anchored
+        )
+
     def _refuse_over_budget(
-        self, tenant_id: UUID, brand_id: UUID, briefs: Sequence[ContentBrief]
+        self,
+        tenant_id: UUID,
+        brand_id: UUID,
+        briefs: Sequence[ContentBrief],
+        *,
+        before: Callable[[], Mapping[int, PartBefore]] | None = None,
     ) -> None:
         """The dollar cap: what these parts would cost against what the brand has left.
-        `PartsOverBudget` before anything is written or paid."""
+        `PartsOverBudget` before anything is written or paid. `before`: read only under a
+        hard stop (`PartsService.estimated_usd`)."""
         from qualify_api.creative.parts import PartsOverBudget, PartsService  # noqa: PLC0415
 
         budget = self._content.repository.budget_state(tenant_id=tenant_id, brand_id=brand_id)
         if budget is not None and budget.hard_stop:
-            estimate = PartsService(self._content).estimated_usd(list(briefs))
+            estimate = PartsService(self._content).estimated_usd(
+                list(briefs), before=before() if before is not None else None
+            )
             if estimate > budget.remaining_usd:
                 raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
 

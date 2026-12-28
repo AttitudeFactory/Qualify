@@ -41,7 +41,14 @@ from .promotion_vm import (
     WEBSITE_CTA_LABELS,
     AdMediaVM,
 )
-from .ui import callout, card, choice_card, page_body, page_header
+from .ui import (
+    button_link,
+    callout,
+    card,
+    choice_card,
+    page_body,
+    page_header,
+)
 from .ui import tokens as T
 
 # Instagram covers the top ~14 % (account name) and the bottom ~20 % (the button) of a
@@ -337,17 +344,14 @@ def story_duplicate() -> rx.Component:
         rx.vstack(
             callout(STORY_DUPLICATE, "warn"),
             rx.flex(
-                rx.link(
-                    rx.button(
-                        rx.cond(
-                            S.story_existing_href == "/promotions",
-                            STORY_SEE_ALL,
-                            STORY_SEE_EXISTING,
-                        ),
-                        size="3",
-                        min_height="44px",
-                        width="100%",
+                button_link(
+                    rx.cond(
+                        S.story_existing_href == "/promotions",
+                        STORY_SEE_ALL,
+                        STORY_SEE_EXISTING,
                     ),
+                    size="3",
+                    min_height="44px",
                     href=S.story_existing_href,
                     width=["100%", "auto"],
                 ),
@@ -395,20 +399,20 @@ def story_empty() -> rx.Component:
                     ),
                     rx.cond(
                         S.story_block_href != "",
-                        rx.link(
-                            rx.button(S.story_block_action, size="3", min_height="44px"),
+                        button_link(
+                            S.story_block_action,
+                            size="3",
+                            min_height="44px",
                             href=S.story_block_href,
                         ),
                     ),
                     rx.cond(
                         S.story_block_href != STORY_POR_APROBAR[1],  # a missing piece: no way back
-                        rx.link(
-                            rx.button(
-                                STORY_BACK_TO_PIECE,
-                                size="3",
-                                min_height="44px",
-                                variant=rx.cond(S.story_block_href != "", "outline", "solid"),
-                            ),
+                        button_link(
+                            STORY_BACK_TO_PIECE,
+                            size="3",
+                            min_height="44px",
+                            variant=rx.cond(S.story_block_href != "", "outline", "solid"),
                             href=S.piece_href,
                         ),
                     ),

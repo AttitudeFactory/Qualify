@@ -87,7 +87,9 @@ def _button(button: rx.Var, row: rx.Var) -> rx.Component:
         aria_disabled=rx.cond(off, "true", "false"),
         aria_describedby=rx.cond(button.spends, cost_id, ""),
         class_name=rx.cond(off, "q-button-off", ""),
-        variant=rx.cond(button.primary, "solid", "soft"),
+        # one per row, so never filled: accent for the main one, gray for the others
+        variant="soft",
+        color_scheme=rx.cond(button.primary, T.tone_scale("accent"), "gray"),
         size="2",
         min_height="44px",
         on_click=S.tap(row.part_id, button.action),

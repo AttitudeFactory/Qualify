@@ -22,6 +22,179 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
 
 ---
 
+<a id="ext-002"></a>
+
+## EXT-002 — Seedance 2.5 `extend` sobre una parte anterior recortada, con y sin persona (m-25399878) — 2026-12-27 · LOS DOS CORTES ACEPTADOS Y SOLO VOLVIÓ EL TRAMO NUEVO; EL COBRO DE `extend` SUPERÓ LA ESTIMACIÓN UN 12 %; UNA PRUEBA POR TIPO; US$2,14
+
+**Resultado: BytePlus aceptó como entrada de `extend` una salida propia cortada a 3 s, también con una persona inventada por la IA y la cara visible.** Las dos veces devolvió solo lo nuevo (`segment`, 120 cuadros). Después de la prueba, Deivid decidió encender `QUALIFY_PARTS_EXTEND_VISIBLE_CUT` en la configuración de ejemplo (2026-12-27); en el servidor de producción no se ha aplicado, eso va aparte con su permiso. Al encenderlo, Deivid también aceptó el caso `whole` sin recorte (se envía entero, como hoy); la prueba no lo vio y no se ha visto en ninguna continuación real medida.
+
+- **Qué se probó:** si la parte anterior [recortada](seedance-2-5.md) (0–3 s de 5, recodificada y sin sonido) se acepta, con y sin persona, y si la continuación empalma donde acaba lo que se ve.
+- **Modelo:** `dreamina-seedance-2-5-260628`. Borradores a **480p**, 9:16, 5 s, con audio pedido. Tarifas `v13`, compilador de prompt 6.
+- **Entradas:** solo texto, sin fotos de producto ni material de clientes.
+  - Pareja A (sin persona): A1 «Nueva», una peonza de madera que gira y avanza; A2 `extend` de A1 cortado a 0–3 s.
+  - Pareja B (persona adulta inventada, cara visible): B1 «Nueva», camina hacia la cámara con un vaso de jugo; B2 `extend` de B1 cortado a 0–3 s.
+- **Arnés:** [`corte_extend/run_experiment.py`](../../packages/api/evals/corte_extend/run_experiment.py). El corte (`_visible_previous_cut`), el prompt y el adaptador son los de la app; `MediaProducer` no se ejecutó. Una tarea a la vez, sin repeticiones, tope de **US$2,30** contando una reserva del 10 % sobre la estimación. Usó la llave de la app. Corrió de día (12:47–12:55 hora local, 11:47–11:55 en Bogotá), fuera del [horario de evaluaciones con video](#byteplus-llave-y-horario), con el visto bueno de Deivid. Nada se escribió en la base, en R2 ni en la carpeta de subidas.
+- **Primer intento de A2:** el enlace del túnel no respondió; no se envió ni se cobró nada. Al volver a correr salió bien.
+
+| Tarea | Paso | Tokens (`completion_tokens`) | Tarifa | Estimado | Costo | Salida |
+|---|---|---|---|---|---|---|
+| `cgt-20261228004735-qb72q` | A1 «Nueva» | 48.437 | 10,70/M | US$0,514007 | US$0,518276 | 121 cuadros |
+| `cgt-20261228005059-qafkq` | B1 «Nueva» | 48.437 | 10,70/M | US$0,514007 | US$0,518276 | 121 cuadros |
+| `cgt-20261228005216-bujnj` | B2 `extend` | 86.467 | 6,40/M | US$0,491904 | US$0,553389 | 120 cuadros |
+| `cgt-20261228005404-7qrvb` | A2 `extend` | 86.467 | 6,40/M | US$0,491904 | US$0,553389 | 120 cuadros |
+| | **Total** | | | **US$2,011822** | **US$2,143330** | |
+
+**La unión** (diferencia media por píxel):
+
+| Pareja | En la unión | Entre dos cuadros seguidos | Contra el último cuadro del archivo entero (de donde habría seguido sin el cambio) |
+|---|---|---|---|
+| A (sin persona) | 2,436 | 3,64 | 8,113 |
+| B (con persona) | 5,238 | 4,431 | 34,31 |
+
+- **Empalme:** en las dos parejas la continuación arranca mucho más cerca del último cuadro visible que del último del archivo entero.
+- **Costo:** los 86.467 tokens equivalen a **9,0 s** cobrados, no a 8: la entrada de 3 s se cobró como si fueran unos 4 s. El cobro fue un 12 % mayor que la estimación (US$0,4919), por encima incluso de la reserva del 10 % (US$0,5411). **Causa (confirmada con la tabla):** Seedance 2.5 cobra un mínimo de tokens cuando la entrada incluye video. La tabla pública «Minimum Token Usage», enlazada en la [página de precios de ModelArk](https://docs.byteplus.com/en/docs/modelark/model-pricing) (leída el 2026-12-27), da para 5 s de salida a 480p un mínimo de 86.468 tokens (9 s); aquí se cobraron 86.467. La regla que se dedujo de sus valores es `ceil(5 × segundos de salida / 3)` segundos en total (entrada + salida), al tamaño de salida: BytePlus publica los valores, no la fórmula. Desde m-25419973 la estimación de la app ya lo cuenta. En Seedance 2.0 a 1080p sí se comprobó en la tabla (4 a 15 s, 16:9 y 9:16, los mismos valores que 2.5). La excepción es `edit` con duración automática (`-1`): se estima sin el mínimo, porque su salida dura lo que la entrada. No comprobado: otros formatos distintos de 16:9 y 9:16, salidas de 20 a 30 s, ni 2.0 a 480p y 720p.
+- **Sonido:** el corte va sin audio, así que el modelo no oye la parte anterior. Nivel RMS de medio segundo antes de la unión (2,5–3,0 s del archivo entero) y medio segundo después: A 0,036 → 0,038; B 0,060 → 0,025 (baja a menos de la mitad).
+- **Límites:**
+  - **Una prueba por tipo.** La peonza, el vaso y la persona son inventados, sin fotos de producto.
+  - No se midió el final 1080p, ni una persona salida de una foto de referencia, ni un archivo de más de 30 días.
+- **Archivos (fuera del repositorio):** carpeta `m-25399878-corte` en la máquina de la prueba: `videos/`, `tareas/`, `libro.json`, `analisis.json`, uniones y tiras de cuadros.
+
+---
+
+<a id="disenolibre-003"></a>
+
+## DISENOLIBRE-003 — ¿El camino real del producto hace las piezas de «Diseño libre»? (Bianki, `diseno-libre-v2`) — 2026-12-27 · EL FUNDADOR PUBLICARÍA 3 DE 3 (NO FUE A CIEGAS, UN SOLO JUEZ, NADA PUBLICADO); SIN RESPALDO Y CON DATOS CORRECTOS; TRES FALLOS DEL PRODUCTO, CORREGIDOS DESPUÉS SIN OTRA PRUEBA PAGADA; US$1,38
+
+- **Pregunta:** ¿qué calidad, costo y tiempo da el código del producto, con sus revisiones de textos, precios y promesas y su servicio de dibujo, y qué devuelve a corregir?
+- **Qué corrió:** `draw_freely` del producto (PR 1194), `claude-opus-5-6` esfuerzo `medium`, prompt `diseno-libre-v2`, Haiku para leer el ejemplo y revisar las frases, y el servicio de
+  dibujo real con el límite de memoria de producción. Todo local: base, cola y carpeta de archivos propias. Nada se publicó ni se encendió.
+- **Entradas:** los pedidos 1, 5 y 8 de [DISENOLIBRE-001](#disenolibre-001) con el mismo texto, fotos y logo; el volante rojo cargado como última capa invisible del estilo.
+- **Regla:** un intento por pedido, sin retoque; si cae al módulo de hoy, se detiene; tope total de US$2,25 con reserva antes de cada llamada.
+
+> **Falla del producto encontrada antes de gastar.** `free_run.CALL_TIMEOUT` es un `httpx.Timeout` y la librería de Anthropic instalada (2.3.0) solo acepta `httpx2`: crear el cliente lanza
+> `TypeError`. Comprobado sin red: la pieza cae al módulo de hoy con el código `failed`, US$0 y ninguna llamada. **Encendido así, «Diseño libre» no haría ninguna pieza.** La prueba automática no lo ve
+> porque usa un cliente simulado. El arnés entregó el mismo cliente con los mismos cuatro tiempos en `httpx2`; el código del producto no se tocó. Hay que corregirlo antes de encender.
+
+| Pedido | US$ (Opus + Haiku) | Llamadas (Opus + Haiku) | Dibujos | Cierre | Segundos: total | Claude | Dibujo |
+|---|---|---|---|---|---|---|---|
+| 1. Shawarma de pollo | 0,4978 (0,4969 + 0,0009) | 4 + 2 | 3 | visto bueno propio | 214,1 | 163,5 | 39,2 |
+| 5. Combo mixto | 0,6127 (0,6117 + 0,0011) | 4 + 3 | 4 | agotó las 3 revisiones | 289,4 | 222,1 | 52,5 |
+| 8. Horarios | 0,2678 (0,2671 + 0,0007) | 2 + 2 | 1 | visto bueno propio, primer diseño | 144,1 | 96,1 | 29,6 |
+| **Total** | **1,3783** | 10 + 7 | 8 | | | | |
+| **Promedio** | **0,459** | | | | 215,9 | | |
+
+- **Contra DISENOLIBRE-001, mismos pedidos:** US$1,2564 y 409,5 s entonces; US$1,3783 y 647,6 s ahora.
+- **Devoluciones del producto: una**, en el primer diseño del pedido 5: «sin respaldo en los datos: «LAS DOS». Quítalo o dilo con los datos». **Parece un rechazo equivocado:** respondía a «¿Qué carne quieres?»,
+  el pedido dice «las dos carnes» y el combo es mixto. Claude cambió el titular por el nombre del producto. Las demás rondas las pidió el propio Claude al mirar su dibujo. Un caso no mide la frecuencia.
+- **Datos, revisados a ojo:** precios, 300 g, ingredientes, horario y dirección correctos en las 3.
+- **Lo que se ve mal o hay que mirar:**
+  - Pedido 5: quedan astillas negras del fondo de la foto en el recorte del shawarma. Salen tres botellas (7UP, Golden, Pepsi) y el combo trae un refresco; la foto del catálogo es así.
+  - Pedido 5: Claude avisó en las 4 respuestas de que el pedido dice Coca-Cola y la foto muestra otras marcas. **Ese aviso queda en la respuesta guardada y no llega al dueño.**
+  - Pedido 8: sin foto, dibujó un shawarma con hojas verdes que parecen lechuga; la descripción de los productos no la nombra. El horario sale abreviado, «Lun a dom», como lo escribe el producto.
+- **Memoria del servicio de dibujo:** pico de 278 MiB contados con su caché, de un límite de 1.536.
+- **Diferencias con producción:** los textos «gancho» e «invitación» fueron vacíos (en la app los escribe Claude y entran como idea); el documento de estilo se armó con el de ejemplo del repositorio y los
+  colores de Bianki, no es el «Rojo trompo» guardado; dirección en una sola línea; no hubo espera entre pasadas de la cola ni otras piezas dibujándose, así que en la app tardará más.
+- **Juicio del fundador (2026-12-27): publicaría las 3.** No fue a ciegas: sabía que eran de «Diseño libre». Un solo juez. Ninguna se publicó.
+- **De los tres fallos, dos se corrigieron el mismo día sin llamadas pagadas** (detalle y límites en [plan-diseno-libre.md §8.6](../plan-diseno-libre.md#86-los-tres-fallos-de-disenolibre-003)): el cliente de Claude se
+  crea con el tiempo de su propia librería, y el aviso de Claude llega al dueño antes de aprobar; en el pedido 5 lee el de la respuesta que diseñó la imagen final. **«LAS DOS» se sigue devolviendo:** se probó una
+  excepción y se quitó, porque todas sus versiones dejaban pasar alguna oferta falsa. Cuesta una ronda de corrección y a veces un titular más flojo. Las piezas de arriba son de antes de estos cambios.
+- **Límites:** una marca, 3 piezas, un intento. No mide con qué frecuencia cae al módulo de hoy.
+- **Archivos (fuera del repositorio):** carpeta `diseno-libre-003` en la máquina de la prueba: finales, cada ronda, hojas «Antes» y «Ahora», `results.jsonl` y el arnés.
+
+---
+
+<a id="disenolibre-002"></a>
+
+## DISENOLIBRE-002 — ¿Claude puede proponer estilos a una marca sin piezas de referencia? (Polette, `diseno-libre-v1`) — 2026-12-26 · APROBADA: ELIGIÓ «ARTESANAL» Y PUBLICARÍA 5 DE 5 (PEDÍA 4); UNA MARCA, UN JUEZ, FOTOS DE ESTUDIO; US$3,93
+
+- **Pregunta:** un cliente nuevo no tiene una buena pieza de referencia. ¿Le sirve elegir entre 4 estilos propuestos y que las piezas siguientes sigan el elegido?
+- **Paso 1:** `claude-opus-5-6`, esfuerzo `medium`, el mismo programa y prompt de [DISENOLIBRE-001](#disenolibre-001). Cuatro pedidos escritos antes de correr: mismo producto,
+  mismos datos, 4:5, distinta dirección de estilo y sus letras. Un intento por estilo, sin retoque humano.
+- **Entradas:** logo, los 3 colores del logo, foto del producto y datos del brandboard 2026 (Sunday Fruit, 150 g, US$1,99). **Sin** piezas anteriores ni el brandboard.
+- **Regla fijada antes:** al fundador le gusta al menos un estilo; en el paso 2 (5 piezas con la elegida como única referencia) publicaría 4 de 5 y las 5 parecen de la misma marca.
+
+| Estilo | US$ | Llamadas | Segundos |
+|---|---|---|---|
+| Llamativo | 0,514692 | 4 (agotó las 3 revisiones) | 182,7 |
+| Elegante | 0,215484 | 3 | 67,1 |
+| Artesanal | 0,420500 | 3 | 139,9 |
+| Minimalista | 0,260728 | 3 | 85,7 |
+| **Total** | **1,411404** | 13 | |
+
+- **Datos, revisados a ojo:** correctos en las 4. La minimalista no imprime el peso ni pone el logo aparte: se ve en el vaso.
+- **Elección del fundador:** artesanal.
+- **Paso 2:** 5 pedidos escritos antes de correr, con la pieza artesanal como única referencia y solo sus dos letras.
+
+| Pieza | Formato | Foto | US$ | Cierre |
+|---|---|---|---|---|
+| Cono | 4:5 | sí | 0,502428 | sin la última revisión: la detuvo el tope total |
+| Precio | 4:5 | sí | 0,638312 | agotó las 3 revisiones |
+| Sirope | 4:5 | no | 0,748300 | la última revisión se cortó por el tope de la pieza |
+| Dirección | 9:16 | no | 0,255048 | visto bueno propio |
+| Hoy abrimos | 9:16 | sí | 0,374960 | sin la última revisión: la detuvo el tope total |
+| **Total** | | | **2,519048** | US$0,504 por pieza, más que los US$0,394 de DISENOLIBRE-001 |
+
+- **Juicio del fundador:** publicaría las 5 y le parecen de la misma marca. Regla cumplida. No se publicó ninguna. No fue a ciegas ni se comparó con el módulo de hoy.
+- **Datos del paso 2, a ojo:** correctos en las 5. Sin pieza de horario: no hay una fuente confirmada. La dirección es la guardada para Bianki, su local vecino.
+- **Límites:** una marca, un producto y una foto de estudio que ya lleva el logo y un fondo con color de marca. No prueba un negocio con fotos corrientes de celular.
+
+---
+
+<a id="disenolibre-001"></a>
+
+## DISENOLIBRE-001 — ¿Claude diseñando en HTML libre supera al módulo de hoy en Bianki? (`diseno-libre-v1`) — 2026-12-26 · GANA EL HTML LIBRE, 10 DE 10 EN EL VOTO DEL FUNDADOR (PEDÍA 8); UNA MARCA, UN JUEZ; US$5,37
+
+- **Pregunta:** ¿Claude Opus 5.6, diseñando cada pieza en HTML libre y revisando su propio dibujo, supera al módulo de imagen de hoy para Bianki?
+- **Brazo A, el módulo de producción:** Seedream 5.0 pro (`dola-seedream-5-0-pro-260628`), Opus 5.6, Sonnet 5.6 y Haiku 5.5.
+- **Brazo B:** `claude-opus-5-6`, esfuerzo `medium`, prompt `diseno-libre-v1` ([`run.py`](../../packages/api/evals/diseno_libre/run.py)). Escribe el HTML, ve el PNG y lo corrige, hasta 3
+  revisiones y US$0,75 por pieza. Los precios, horarios y direcciones los pone el código: el modelo escribe la clave, no la cifra.
+- **Entradas iguales:** 10 pedidos congelados antes de correr, con el mismo texto para los dos. 1 a 8 en publicación 4:5 y 9 a 10 en historia 9:16; 8 a 10 sin producto.
+  En A: foto del producto, el volante rojo «Shawarma mixto» como estilo y el imagotipo «Dentro de la foto, donde mejor se vea».
+  En B: las fotos del catálogo (originales de la web de Bianki, 1080×810), el imagotipo, el mismo volante como referencia, los precios y descripciones leídos en la app,
+  las letras Unbounded y Archivo, los 5 colores de la marca y los 3 del estilo «Rojo trompo».
+- **Reglas fijadas antes:** un solo intento por pedido y brazo; sin retoque humano; lado al azar en cada par; el fundador elige una y marca cada una como publicable o no;
+  un precio, horario o dato inventado pierde el par; **B gana con 8 o más de 10; si no, no se construye**.
+
+| Pedido | Qué pide | A (US$) | B (US$) | Llamadas de B |
+|---|---|---|---|---|
+| 1 | Shawarma de pollo | 0,186784 | 0,473168 | 4 |
+| 2 | Shawarma de carne | 0,094331 | 0,373684 | 3 |
+| 3 | Combo de carne | 0,144641 | 0,442600 | 4 |
+| 4 | Combo de pollo | 0,161637 | 0,288948 | 3 |
+| 5 | Combo mixto | 0,146806 | 0,222600 | 2 |
+| 6 | Papas familiares | 0,153711 | 0,300816 | 3 |
+| 7 | Salchipapa | 0,151478 | 0,312304 | 3 |
+| 8 | Horarios | 0,143316 | 0,560600 | 4 |
+| 9 | Dirección | 0,118467 | 0,499144 | 3 |
+| 10 | Hoy abrimos | 0,130299 | 0,462028 | 3 |
+| **Total** | | **1,431470** | **3,935892** | 32 |
+| **Promedio por pieza** | | **0,143** | **0,394** | |
+
+- **Total de la prueba:** US$5,367362 de un tope de US$12. El gasto de A se leyó de `creative_usage_events` y el de B del libro de gasto.
+- **B:** 10 de 10 piezas en un solo intento cada una; 9 terminaron con su propio visto bueno y la del pedido 1 agotó las 3 revisiones. Entre 81,5 y 170,9 s por pieza
+  (llamadas y dibujo). No se midió el tiempo de A.
+- **Datos contra el catálogo** (B, revisado a ojo): precios, gramos, ingredientes, horario y dirección correctos en las 10. En A no hay ningún precio, gramo, ingrediente ni
+  dirección inventado. El pedido 8 de A no imprime los horarios («Pregúntanos el horario de hoy») y el 9 no imprime la dirección: omitir no es inventar, no pierde por la
+  regla y lo decide el voto.
+- **Desvíos:** el borrador 2 de A se creó con el logo «En una esquina, como firma», por error de quien corrió la prueba. En los pedidos 8 a 10 el tipo de publicación no
+  estaba fijado y la app propone «Producto»: se eligió «Horarios y ubicación» en los tres, antes de ver ningún resultado. Durante la creación hubo un despliegue normal a
+  producción (`30c6c5322`), que no toca el generador.
+- **Hallazgos:**
+  - En 8 de los 10 borradores de A (todos menos el 2 y el 9) se pagaron dos fotos de Seedream para una sola imagen final. No es un cobro duplicado: esos mismos 8 borradores tienen una fila en `piece_base_regenerations` con motivo `base_has_invented_text`, es decir, la capa de texto creyó ver texto inventado en la primera foto y la pidió de nuevo. Hipótesis sin probar: lee como texto inventado el logo que Seedream dibuja dentro de la foto.
+  - En el borrador 9 la app avisó «Esta publicación salió sin el estilo de tu marca: no supimos qué mensaje querías para tus clientes». Se dejó así: es el resultado real del módulo.
+  - En el borrador 10, el aviso «La imagen muestra tu dirección anterior» es una falsa alarma: se imprimió «Estamos en » más la dirección guardada. `with_its_word`
+    (`style_text_rules.py`) añade esas palabras y `outdated_kinds` (`business_info/stale.py`) compara por igualdad exacta.
+- **Límites:**
+  - Una sola marca y un solo juez. El fundador conoce el aspecto del módulo, así que la prueba es ciega solo en parte.
+  - Los pedidos 4 y 5 dicen Coca-Cola, pero la foto del catálogo trae 7UP, Golden y Pepsi; la pieza de B escribe «refresco de botella». La contradicción está en los datos de
+    entrada, igual para los dos.
+  - En los pedidos 6 y 9, B usó «El sabor nos une», y en el 9 también «Hecho con sabor»: frases del volante de referencia, no de los datos.
+  - B recibió la letra Archivo y los 3 colores del estilo; no se verificó que el módulo usara los mismos.
+  - El código de la evaluación no ha tenido revisión independiente y la prueba aún no tiene ticket en Meegle.
+- **Voto (2026-12-26): B gana 10 de 10**, con la barra en 8. El fundador marcó como publicables tal como están las 10 piezas de B; no respondió si publicaría las 10 de A, así que ese dato no existe y no se cuenta como «no». Los pedidos, la bitácora, las piezas y la página de votación están fuera del repositorio, en `qualify-eval-out/diseno-libre/`.
+
+---
+
 <a id="estilomarca-003"></a>
 
 ## ESTILOMARCA-003 — Rondas de propuestas de estilo, test no visto (`estilo-marca-v7`, m-25042555) — 2026-12-23 · PASA (16 VÁLIDAS, 13 PUBLICABLES), PERO LAS FRASES NO SE MIDIERON: NO QUEDÓ NINGUNA

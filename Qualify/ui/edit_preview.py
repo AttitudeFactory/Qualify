@@ -188,9 +188,13 @@ def edit_preview(
         ),
         rx.el.button(
             rx.box(
-                rx.icon("volume-x", size=14, aria_hidden="true"), class_name="q-clip__sound-off"
+                rx.icon("volume-x", size=T.ICON_SM, aria_hidden="true"),
+                class_name="q-clip__sound-off",
             ),
-            rx.box(rx.icon("volume-2", size=14, aria_hidden="true"), class_name="q-clip__sound-on"),
+            rx.box(
+                rx.icon("volume-2", size=T.ICON_SM, aria_hidden="true"),
+                class_name="q-clip__sound-on",
+            ),
             type="button",
             aria_label=sound_label,
             title=sound_label,
@@ -567,9 +571,13 @@ def edit_sequence_preview(
         ),
         rx.el.button(
             rx.box(
-                rx.icon("volume-x", size=14, aria_hidden="true"), class_name="q-clip__sound-off"
+                rx.icon("volume-x", size=T.ICON_SM, aria_hidden="true"),
+                class_name="q-clip__sound-off",
             ),
-            rx.box(rx.icon("volume-2", size=14, aria_hidden="true"), class_name="q-clip__sound-on"),
+            rx.box(
+                rx.icon("volume-2", size=T.ICON_SM, aria_hidden="true"),
+                class_name="q-clip__sound-on",
+            ),
             type="button",
             aria_label=sound_label,
             title=sound_label,

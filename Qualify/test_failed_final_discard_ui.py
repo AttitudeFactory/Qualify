@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 
-from . import creative_pages, gallery_state, planner_provider
+from . import content_generator, creative_pages, creative_vm, gallery_state, planner_provider
 from .gallery_state import GalleryState
 from .test_campaigns_ui import _PostVar
 from .test_gallery import _post
@@ -64,6 +64,28 @@ def test_only_the_failed_final_discard_has_its_own_dialog() -> None:
     assert condition < dialog.index(failed) < own
     assert own < dialog.index(creative_pages.DISCARD_OWN_TEXT)
     assert own < dialog.index("se descarta y no se genera nada nuevo. No se podrá aprobar")
+
+
+def test_another_version_says_the_one_you_have_is_kept_unless_its_files_are_gone() -> None:
+    dialog = re.sub(
+        r"\\u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), str(creative_pages._reject_dialog())
+    )
+    short = "Haremos otra versión con lo mismo que pediste."
+    kept = f"{short} La actual queda guardada para que puedas volver a ella."
+    assert dialog.index("media_purged") < dialog.index(f'"{short}"') < dialog.index(kept)
+
+
+def test_the_wait_of_a_free_design_says_and_moves_like_three_minutes() -> None:
+    wait = re.sub(
+        r"\\u([0-9a-f]{4})", lambda m: chr(int(m[1], 16)), str(content_generator._waiting())
+    )
+    assert creative_vm.LONG_DESIGN_TITLE == "Estamos diseñando tu publicación…"
+    assert creative_vm.LONG_DESIGN_TEXT == (
+        "Tarda unos 3 minutos. Puedes salir de esta pantalla: cuando esté lista, la verás en "
+        "«Por aprobar»."
+    )
+    assert creative_vm.LONG_DESIGN_TEXT in wait
+    assert re.search(r"gen_long_design\w* *\? *180 *: *60", wait)
 
 
 async def _confirm(
@@ -138,3 +160,8 @@ async def test_any_other_error_keeps_the_usual_message(
     _calls, events = await _confirm(monkeypatch, failed_final=failed_final, error="down")
     assert len(events) == 1
     assert "No se pudo completar. Abre la publicación y vuelve a intentarlo." in events[0]
+
+
+def test_the_gallery_dialog_buttons_are_a_thumb_high() -> None:
+    dialog = str(creative_pages._gallery_reject_dialog())
+    assert dialog.count('["minHeight"] : "var(--q-tap)"') == 2

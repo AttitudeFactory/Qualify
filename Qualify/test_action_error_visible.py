@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import inspect
 from pathlib import Path
+from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
@@ -15,6 +16,8 @@ from qualify_api.creative.clip_avatar import ClipAvatarRefused
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.versions import VersionRefused
+from reflex.istate.manager.memory import StateManagerMemory
+from reflex_base.event.context import EventContext
 from reflex_base.event.processor import base_state_processor
 
 from . import creative_pages
@@ -46,7 +49,15 @@ async def _as_reflex_calls_it(monkeypatch, handler, state, payload: dict) -> lis
             chained.extend(events if isinstance(events, list) else [events])
 
     monkeypatch.setattr(base_state_processor, "chain_updates", chain)
-    await base_state_processor.process_event(handler, payload, state, None)
+    # Reflex runs every handler inside the context of its event.
+    event = EventContext(
+        token="", state_manager=StateManagerMemory(), enqueue_impl=AsyncMock(), emit_delta_impl=None
+    )
+    reset = EventContext.set(event)
+    try:
+        await base_state_processor.process_event(handler, payload, state, None)
+    finally:
+        EventContext.reset(reset)
     return chained
 
 

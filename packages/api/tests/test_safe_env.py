@@ -226,8 +226,10 @@ def test_the_safe_file_holds_no_credential() -> None:
     values = _safe_values()
     filled = {name for name, value in values.items() if value and CREDENTIAL_NAME.match(name)}
 
-    # One exception: a throwaway Fernet key that says so when decoded.
-    assert filled == {"QUALIFY_DEV_FERNET_KEY"}
+    # Two exceptions: a throwaway Fernet key that says so when decoded, and the key of the
+    # local browser session, which says so as it is.
+    assert filled == {"QUALIFY_DEV_FERNET_KEY", "REFLEX_SECRET_KEY"}
+    assert values["REFLEX_SECRET_KEY"] == "qualify-safe-mode-session-key-not-a-secret"
     assert base64.urlsafe_b64decode(values["QUALIFY_DEV_FERNET_KEY"]) == SAFE_FERNET_LABEL
 
 

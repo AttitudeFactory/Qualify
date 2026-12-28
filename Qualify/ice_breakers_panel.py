@@ -23,7 +23,15 @@ from .ice_breakers_vm import (
     UNAVAILABLE_NOTE,
     QuestionRowVM,
 )
-from .ui import callout, card, drawer, signal_pill, skeleton_rows, tone_badge
+from .ui import (
+    callout,
+    card,
+    drawer,
+    retry_callout,
+    signal_pill,
+    skeleton_rows,
+    tone_badge,
+)
 from .ui import tokens as T
 
 S = IceBreakersState
@@ -228,20 +236,7 @@ def _body() -> rx.Component:
         _explanation(),
         rx.cond(
             S.load_error != "",
-            rx.vstack(
-                callout(S.load_error, "error"),
-                rx.button(
-                    rx.icon("refresh-cw", size=T.ICON_SM),
-                    "Reintentar",
-                    on_click=S.load,
-                    variant="soft",
-                    size="2",
-                    type="button",
-                    **T.tone_scheme("neutral"),
-                ),
-                spacing="2",
-                width="100%",
-            ),
+            retry_callout(S.load_error, S.load),
             rx.cond(
                 S.ready,
                 rx.vstack(

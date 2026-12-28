@@ -14,7 +14,7 @@ from __future__ import annotations
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.creations import CreationPrice
+from qualify_creative.creations import CreationPrice, GivenBack
 from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text, update
@@ -182,6 +182,10 @@ def test_a_failed_final_gives_back_its_seconds_once() -> None:
     )
     balance = ledger.balance(tenant_id=TENANT_A, brand_id=brand)
     assert (balance.left, balance.videos_left) == (29, 30)  # 20 s charged, 10 s back
+    # m-25406905: what the screen reads before it says the seconds went back
+    assert ledger.final_given_back(tenant_id=TENANT_A, draft_id=draft, revision=1) == {first}
+    assert not ledger.final_given_back(tenant_id=TENANT_A, draft_id=draft, revision=2)
+    assert not ledger.final_given_back(tenant_id=TENANT_B, draft_id=draft, revision=1)
     assert ledger.refund_final(
         tenant_id=TENANT_A, draft_id=draft, revision=1, reason="x", asset_ids=(second, uuid4())
     )
@@ -283,3 +287,35 @@ def test_seconds_need_videos_on_the_row() -> None:
         session.execute(
             update(CreationCharge).where(CreationCharge.draft_id == draft).values(video_seconds=5)
         )
+
+
+def test_the_ledger_says_what_the_latest_charge_gave_back() -> None:
+    ledger = PostgresCreationsLedger()
+    brand = _brand(TENANT_A)
+    image, own = CreationPrice("image", 1), CreationPrice("own_photo", 0)
+    piece, clip, charged, charged_clip, free = (
+        _charge(ledger, brand, p) for p in (image, CLIP, image, CLIP, own)
+    )
+    unknown = uuid4()
+    for draft in (piece, clip, free):
+        assert ledger.refund(
+            tenant_id=TENANT_A, draft_id=draft, revision=1, reason="budget_exceeded"
+        )
+    asked = [piece, clip, charged, charged_clip, free, unknown]
+    assert ledger.given_back(tenant_id=TENANT_A, draft_ids=asked) == {
+        piece: GivenBack(creations=1),
+        clip: GivenBack(previews=1),
+        charged: None,
+        charged_clip: None,
+        free: GivenBack(),
+        unknown: GivenBack(),
+    }
+    # the latest revision speaks: another version of the refunded piece, still charged
+    assert ledger.charge(
+        tenant_id=TENANT_A, brand_id=brand, draft_id=piece, revision=2, price=image
+    )
+    assert ledger.given_back(tenant_id=TENANT_A, draft_ids=[piece]) == {piece: None}
+    # another business reads none of these charges
+    _brand(TENANT_B)
+    assert ledger.given_back(tenant_id=TENANT_B, draft_ids=[clip]) == {clip: GivenBack()}
+    assert ledger.given_back(tenant_id=TENANT_A, draft_ids=[]) == {}

@@ -990,14 +990,9 @@ def proposal_review() -> rx.Component:
             _correction_drawer(),
             spacing="4",
             width="100%",
-            max_width="34rem",
-            align_self="center",
         ),
         padding=rx.breakpoints(initial="1rem", sm="1.75rem"),
         width="100%",
-        display="flex",
-        flex_direction="column",
-        align_items="center",
     )
 
 

@@ -31,8 +31,8 @@ from qualify_api.whatsapp.order_confirm import (
     check_stock,
     confirm_order,
 )
+from qualify_api.whatsapp.orders import FlowLine, read_order, record_flow_order
 from qualify_api.whatsapp.orders import FlowOrder as Answer
-from qualify_api.whatsapp.orders import read_order, record_flow_order
 from qualify_api.whatsapp.repository import PostgresWhatsAppInboxRepository
 
 pytestmark = pytest.mark.db
@@ -331,6 +331,33 @@ def test_a_confirmation_waits_for_the_webhook_and_is_refused_if_it_replaced_the_
         with pytest.raises(OrderChanged):
             tap.result(timeout=20)
     assert shop.stock(arepa) == 5
+
+
+def test_every_line_of_a_form_order_takes_its_stock(shop: Shop) -> None:
+    arepa, jugo = shop.product("Arepa", 5), shop.product("Jugo", 4)
+    context: dict[str, Any] = {}
+    record_flow_order(
+        context,
+        Answer(
+            product="Arepa",
+            qty=2,
+            product_id=UUID(arepa),
+            more=(FlowLine("Jugo", 3, UUID(jugo)),),
+        ),
+        confirmed_at=NOW,
+        source_message_id="wamid.1",
+        archived_at=NOW,
+        flow_id=uuid4(),
+        products=load_cart_products_for_phone(shop.phone, [UUID(arepa), UUID(jugo)]),
+    )
+    with tenant_session(shop.tenant) as session:
+        session.merge(
+            WhatsAppThreadState(thread_id=shop.thread, tenant_id=shop.tenant, context=context)
+        )
+
+    assert shop.confirm() is True
+
+    assert (shop.stock(arepa), shop.stock(jugo)) == (3, 1)
 
 
 def test_nothing_tracked_only_marks_the_order(shop: Shop) -> None:

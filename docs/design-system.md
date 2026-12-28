@@ -83,7 +83,7 @@ Fuente de verdad: `Qualify/ui/tokens.py` (Python) + `assets/qualify.css` (CSS: t
 | 1-2 | Fondos de app / de superficie | panel de página = `--color-panel-solid` (opaco); el suelo (`T.GROUND`) y la tarjeta ya no son pasos planos sino material (§3.4) |
 | 3-5 | Superficies interactivas (hover/activo) | lavado de zona del sidebar = `accent-a3`/`iris-a3`; hover de fila de tabla = `gray-a2`; fallback plano del nav activo = `accent-a4` (decidido el 2026-12-27: el color de la opción activa cambia, §10.20-2) |
 | 6-8 | Bordes y separadores | borde = gray-5 (`BORDER`), fuerte = gray-7, foco = accent-8, línea de zona = `accent-a6` |
-| 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10, y en claro paso 12 si es verde o ámbar (`T.figure_color`); tinte del material = `accent-9` |
+| 9-10 | Sólidos (punto de estado, cifra; lo relleno con letra usa 11 en claro y 8 en oscuro, §10.20-1) | `status_dot` = tono-9; cifra de stat = tono-10, gris en paso 12, y en claro paso 12 si es verde o ámbar (`T.figure_color`); tinte del material = `accent-9` |
 | 11-12 | Texto | texto normal = gray-12; secundario = gray-11 (`TEXT_MUTED`); nav activo = gray-12 (§10.20-2); verde y ámbar como texto en el tema claro = paso 12 (§10.20-6) |
 
 **Tonos semánticos** (`T.TONE_SCALE`, se piden por rol):
@@ -139,6 +139,7 @@ Valores vigentes en `assets/qualify.css` (los de v2 que cambiaron se indican):
 | `T.SIDEBAR_W` / `T.SIDEBAR_ZEN_W` | 232px / 72px | sidebar expandida · rail zen |
 | `T.GAP` | 10px (6px < 900px) | aire entre islas, panel y borde de pantalla |
 | `T.CONTENT_MAX` | 1440px | tope del cuerpo en pantallas muy anchas |
+| `T.DIALOG_MAX` | 28rem (448px) | ancho máximo de una confirmación corta (`rx.alert_dialog`) |
 | Espaciado interno | escala Radix `spacing` 1-9 (4/8/12/16/24/32…) | `spacing="3"` dentro de tarjetas, `"4"` entre bloques |
 | `T.RADIUS_ISLAND` = `--q-lab-radius` | **32px** (antes 0.875rem; en zen también 32px) | islas del sidebar, panel de página |
 | `T.RADIUS_CARD` = `--lq-radius` | **20px** (antes 0.75rem) | `card`, overlays (popover, dropdown) |
@@ -153,7 +154,7 @@ Valores vigentes en `assets/qualify.css` (los de v2 que cambiaron se indican):
 
 Las sombras ya **no** salen de la rampa Radix (`--shadow-1..6`) sino de las dos del kit (`--lq-shadow-soft` reposo, `--lq-shadow` elevado) más una de overlay propia, cada una con su fuerza por tema en el puente. El par fondo/panel sigue siendo el de Radix (`--color-background` / `--color-panel-solid`): el panel de página es **opaco** a propósito (§10.12). Radios y curvas se leen de los tokens del kit: cambiar un dial o un `--lq-*` mueve todo el sistema.
 
-Iconos: lucide, tres tamaños (`ICON_SM`=14 dentro de badges/botones size 1, `ICON_MD`=18 en nav y botones size 2, `ICON_LG`=40 en empty states). Nada intermedio. En un botón size 3 también va `ICON_MD`. Es la regla que manda (la misma de `Qualify/ui/tokens.py`); los iconos de 11, 12, 13, 15, 16 y 22 px que todavía hay en las pantallas son deuda y los pasa CONS-7 (m-25418610).
+Iconos: lucide, tres tamaños (`ICON_SM`=14 dentro de badges y de botones size 1, `ICON_MD`=18 en nav y en botones, `ICON_LG`=40 en empty states). Nada intermedio. Es la regla que manda (la misma de `Qualify/ui/tokens.py`). Dentro de un botón la impone el CSS, pida lo que pida la pantalla (§5.5, CONS-7, m-25418610). Fuera de los botones quedan tamaños a mano: en las pantallas, y en `Qualify/ui/` los de piezas pequeñas o sobre el video (marcas de 12 px en discos de menos de 20 px y en los puntos de unión, 11 px en los bloques de la línea de tiempo, 22 px en reproducir y pausar).
 
 ### 3.3.1 Movimiento: el mismo de la landing (m-24840374, 2026-11-16)
 
@@ -195,7 +196,6 @@ bloque anidado nunca toma la distancia de su padre.
 | `q-cr-slide-land` | una diapositiva soltada (Generador) | `q-pop` desde 1,07 | `sc-pop` |
 | `q-spin` (anillo del kit) | `loading_spinner` en toda la app, también dentro de botones ocupados | `q-trace` + `q-pulse` sobre la marca Q (`MARK_Q`/`MARK_WAVES`); en `sm` (botones ocupados) `q-trace-run`, 1,6 s sin pausa, para que se lea «trabajando» | `LiquidLoading` «trace» |
 | `q-conv-breathe` (infinito) | punto de no leído (Chats) · punto de grabación | `q-pulse`: el de no leído late 4 veces y para; el de grabación late mientras graba (dice «grabando») | `sc-pulse` |
-| `q-flicker` (infinito) | llama de «Por probar» (Planificador, tarjetas) | `q-pulse` 6 veces y para | `sc-pulse` |
 | `q-pulse` del Planificador (anillo) · `q-clip-wait` | punto «en vivo» · botón de un clip que carga | `q-ping` (con `--q-ping-color`) | ping del cargador |
 | `q-cr-sheen` · `q-progress-sweep` | tarjeta fantasma del Generador · barra de progreso | `q-shimmer` (eran el mismo barrido, duplicado) | — (barrido del kit) |
 | — (nuevo) | icono de `empty_state` | `q-pop` con muelle (sólo escala: nunca parte de invisible) | `sc-pop` del final de cada escena |
@@ -324,14 +324,14 @@ from .ui import app_shell, page_header, page_body
 
 def leads_index() -> rx.Component:
     return app_shell(
-        page_header("Clientes interesados", "Personas que te dejaron sus datos para que las contactes", badge=rx.badge("12", ...)),
+        page_header("Clientes interesados", "Personas que te dejaron sus datos para que las contactes.", badge=rx.badge("12", ...)),
         page_body(_body()),
     )
 ```
 
 - `app_shell(*children, rail=True)`: el **suelo** de la app (`.q-ground`, la escena Noir de §3.4) con dos cosas flotando encima — el sidebar (`nav` sticky, islas de vidrio) y el panel de página (`main`, **opaco**, `--color-panel-solid`, radio 32 px, `T.ELEV_ISLAND`). Renderiza una vez el filtro SVG `#q-refraction` del que todas las islas refractan. **El panel es el contenedor de scroll, no el documento**: mide exactamente `calc(100vh - 2 * gap)` y una página lo llena con `flex`/`height`, nunca con su propio `100vh`. `rail=False` deja el panel solo (el wizard del Brand Kit). El ítem activo se deriva de la ruta.
-- `page_header(title, subtitle=None, *actions, badge=None, kicker=None, title_size="6")`: h1 + subtítulo; a la derecha, `actions` y el toggle de modo. Desde v3 es **una lámina de vidrio pegada arriba del panel** (`.q-page-header`: `position: sticky`, `--q-header-fill`, blur 18 px): el título y las acciones siguen al alcance mientras el cuerpo pasa por debajo. `badge` va **junto al título** y describe la página ("demo", un conteo), nunca es una acción.
-  - **Encabezado de página en el teléfono (≤ 640 px, m-25142793): se recoge al bajar.** Arriba de la página se ve todo: «Estás en {negocio}», el `kicker` si lo hay, el título y el subtítulo. Al bajar, el chip, el `kicker` y el subtítulo se van con el contenido y **solo queda fija la barra**: título (+ `badge`), las `actions` y el toggle de modo **en la esquina superior derecha**, con el mismo vidrio del header y su línea inferior. Alto fijo medido a 360 px: **60 px con un título corto y sin acciones** (antes ≈ 210 px); 76 px si el título necesita dos líneas (el título **nunca se corta**: se parte en dos líneas y el toggle sigue en su esquina); **con acciones, una fila más por cada fila de acciones**: ≈ 96 px cuando la acción no cabe junto al título («Aprobados», «Tu marca»), ≈ 124 px con el selector de número de WhatsApp (ocupa su fila entera) y ≈ 136–140 px con dos acciones («Tu semana»). Cómo: en el teléfono la lámina `.q-page-header` pasa a `display: contents` y la que es `sticky` es `.q-page-head-bar` (un `sticky` sólo se pega dentro de su padre: la barra tiene que ser hija de la columna del panel, no de un envoltorio que se va). Por eso el chip, el `kicker` y el subtítulo tienen una **copia fuera de la barra** (`.q-page-head-top`, `.q-page-head-sub`) y otra dentro de la columna del título (`.q-page-head-wide`); cada copia es `display: none` en el otro ancho, así se lee y se recorre con Tab una sola. El `h1` lleva `aria-describedby` hacia el subtítulo (`SUBTITLE_ID`), así un lector de pantalla oye la descripción con el título aunque en el teléfono el subtítulo quede después de los botones. Sigue habiendo **una** superficie con `backdrop-filter` en el header (la barra). La barra respeta `env(safe-area-inset-top)`. `--q-sticky-header-height` (`glass-nav.js`) mide lo que de verdad queda fijo y quien necesite el borde del header desde JS usa `T.pinned_header_js(...)`, no `.q-page-header` a secas. **Desde 641 px el header es exactamente la fila de antes** (columna del título, separador, cada acción y el toggle, que bajan debajo de la columna cuando no caben), fijo entero como siempre. Fuera de alcance: la cabeza del asistente (`step_head`).
+- `page_header(title, subtitle=None, *actions, badge=None, kicker=None)`: h1 (size 6; size 5 en el celular, §11.9) + subtítulo; a la derecha, `actions` y el toggle de modo. Desde v3 es **una lámina de vidrio pegada arriba del panel** (`.q-page-header`: `position: sticky`, `--q-header-fill`, blur 18 px): el título y las acciones siguen al alcance mientras el cuerpo pasa por debajo. `badge` va **junto al título** y describe la página ("demo", un conteo), nunca es una acción.
+  - **Encabezado de página en el teléfono (≤ 640 px, m-25142793): se recoge al bajar.** Arriba de la página se ve todo: «Estás en {negocio}», el `kicker` si lo hay, el título y el subtítulo. Al bajar, el chip, el `kicker` y el subtítulo se van con el contenido y **solo queda fija la barra**: título (+ `badge`), las `actions` y el toggle de modo **en la esquina superior derecha**, con el mismo vidrio del header y su línea inferior. Alto fijo medido a 360 px: **60 px con un título corto y sin acciones** (antes ≈ 210 px); 76 px si el título necesita dos líneas (el título **nunca se corta**: se parte en dos líneas y el toggle sigue en su esquina); **con acciones, una fila más por cada fila de acciones**, siempre debajo del título y a lo ancho (m-25418612): 108 px con una acción y 48 px más por cada fila siguiente (el selector de número de WhatsApp ocupa la suya). Cómo: en el teléfono la lámina `.q-page-header` pasa a `display: contents` y la que es `sticky` es `.q-page-head-bar` (un `sticky` sólo se pega dentro de su padre: la barra tiene que ser hija de la columna del panel, no de un envoltorio que se va). Por eso el chip, el `kicker` y el subtítulo tienen una **copia fuera de la barra** (`.q-page-head-top`, `.q-page-head-sub`) y otra dentro de la columna del título (`.q-page-head-wide`); cada copia es `display: none` en el otro ancho, así se lee y se recorre con Tab una sola. El `h1` lleva `aria-describedby` hacia el subtítulo (`SUBTITLE_ID`), así un lector de pantalla oye la descripción con el título aunque en el teléfono el subtítulo quede después de los botones. Sigue habiendo **una** superficie con `backdrop-filter` en el header (la barra). La barra respeta `env(safe-area-inset-top)`. `--q-sticky-header-height` (`glass-nav.js`) mide lo que de verdad queda fijo y quien necesite el borde del header desde JS usa `T.pinned_header_js(...)`, no `.q-page-header` a secas. **Desde 641 px la fila se alinea arriba** (columna del título y cada acción, que bajan debajo de la columna, a la izquierda, cuando no caben) y el header queda fijo entero. El toggle no está en el flujo: siempre en la esquina superior derecha, centrado en la primera línea de 44 px (el título o, si hay «Volver», el enlace), a la misma altura en toda pantalla (m-25418612). Fuera de alcance: la cabeza del asistente (`step_head`).
 - `page_body(*children, spacing="4", align_items="start")`: aplica el gutter y el tope de ancho, y hace **entrar los bloques escalonados** al cargar (`.q-settle`, 40 ms entre hijos, tope a partir del quinto; sólo `transform`, nunca opacidad — una entrada no puede ser el único camino al contenido). Los hijos **no** llevan padding horizontal propio.
 - `section(title, *children, description=None, actions=())`: h2 con descripción y acciones para dividir un cuerpo largo.
 
@@ -348,7 +348,7 @@ El menú sigue el mapa de `docs/ux-guia-navegacion.md` §3 (NAV-1, m-24842957): 
 | Resultados | Resultados · Creadores «Pronto» · Oportunidades «Pronto» | neutra |
 | **Tu negocio** (pie) | Tu marca · Tus redes · Configuración · Salir | neutra |
 
-**Entradas «Pronto» (N10):** llevan la palabra «Pronto» en texto (`tone_badge("Pronto", "neutral")`, que el modo zen oculta junto con la etiqueta) y **siempre son un enlace**: abren su propia pantalla, que dice qué viene y ofrece un botón a algo que funciona hoy (`empty_state(action=)`). Nunca una fila muerta ni una pantalla vacía. Ninguna demo ni herramienta del equipo (`/design`) entra al menú del cliente.
+**Entradas «Pronto» (N10):** llevan la palabra «Pronto» en texto (`soon_badge()` de `ui/primitives.py`, el único «Pronto» de la app, que el modo zen oculta junto con la etiqueta) y **siempre son un enlace**: abren su propia pantalla, que dice qué viene y ofrece un botón a algo que funciona hoy (`empty_state(action=)`). Nunca una fila muerta ni una pantalla vacía. Ninguna demo ni herramienta del equipo (`/design`) entra al menú del cliente.
 
 **El menú es vidrio líquido** (`assets/qualify.css` «Liquid glass menu» + `assets/glass-nav.js`; adaptado de `real-liquid-glass-os-effect.html`, un dock horizontal, a nuestras islas verticales):
 
@@ -425,7 +425,7 @@ Tres reglas que sostienen esto:
 | Celdas | cinco del **mismo ancho** (`flex: 1`), icono arriba y texto debajo, centrados. A 360 px: (360 − 2 × 6) / 5 ≈ **69 px de ancho**; alto mínimo **56 px** (60 px si algún texto parte en dos líneas). Toda la celda es el objetivo, nunca solo el icono: **≥ 44 × 44 px siempre** (N12) |
 | Texto | `rx.text` size 1, peso 500, `gray-11`; **puede partir en dos líneas** («Por / responder», «Tu / semana»), interlineado 1.1, **nunca** puntos suspensivos ni recorte |
 | Icono | `ICON_MD` (18 px), `gray-11` |
-| Activo | la celda de la página actual: icono y texto `accent-11`, peso 600, y una cápsula `accent-a4` detrás del icono, radio `T.RADIUS_CONTROL` (el mismo resalte plano del menú sin script, §4.2). Tres señales a la vez — color, peso y forma — nunca solo el color (P1). Se deriva de la ruta igual que en el sidebar: `/planner/…` marca «Tu semana». Si la página actual no es ninguna de las cuatro (Tu marca, WhatsApp, Por aprobar…), el resalte va a **«Más»**: siempre hay una celda que dice «estás por aquí» |
+| Activo | la celda de la página actual: icono y texto `gray-12` (§12.9-4; hoy el código sigue en `accent-11`), peso 600, y una cápsula `accent-a4` detrás del icono, radio `T.RADIUS_CONTROL` (el mismo resalte plano del menú sin script, §4.2). Tres señales a la vez — color, peso y forma — nunca solo el color (P1). Se deriva de la ruta igual que en el sidebar: `/planner/…` marca «Tu semana». Si la página actual no es ninguna de las cuatro (Tu marca, WhatsApp, Por aprobar…), el resalte va a **«Más»**: siempre hay una celda que dice «estás por aquí» |
 | Contador | `tone_badge(texto, tono)` en la esquina superior derecha del icono (`position: absolute`, como `.q-menu-count` de hoy): no agranda la celda ni empuja el texto. Nada se dibuja en 0 |
 | Capas | `z-index: 50`: por encima del panel; por debajo del fondo del cajón (55), del cajón (60), de los diálogos, `drawer` y toasts de Radix. Un diálogo o un `drawer` abierto tapa la barra; la barra nunca tapa un diálogo |
 | Movimiento | solo cambio de color/peso con `T.DUR_FAST` y `T.EASE`; la cápsula de vidrio del sidebar **no** se porta a la barra. Nada se mueve con `prefers-reduced-motion` |
@@ -517,6 +517,14 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
    (regla de §5.8). En escritorio el motivo va **en su propia fila**, encima de los botones y a
    todo el ancho del pie (m-24993023): en una sola fila, un panel estrecho dejaba su columna en
    nada y el texto tapaba «Atrás». Sin motivo, el pie sigue siendo una sola fila.
+   **El motivo se anuncia** (CONS-15, m-25418619): con un motivo que cambia, el elemento está
+   siempre montado como región viva (`role="status"`, `aria-live="polite"`), vacío cuando el paso
+   ya es válido y sin ocupar lugar, y el botón principal lo señala con `aria-describedby`. Los
+   **cajones usan el mismo pie** (`step_foot(..., in_drawer=True)`), sin «Cancelar»: se sale con
+   la ✕. Mientras guarda (`primary_loading`), el botón gira y queda apagado. Un botón principal
+   apagado sin motivo hace fallar la prueba (`Qualify/test_step_frame.py`), salvo las excepciones
+   anotadas ahí. Queda aparte la tarjeta de Seguimientos (`followups_page.py`): son pasos dentro
+   de una tarjeta de la lista, con sus propios botones.
 3. Debajo, **«Seguir después»** (ghost): guarda lo que lleva el dueño y lleva a **Inicio** en todos
    los asistentes (N2, decisión del fundador 2026-10-25). Inicio muestra lo que quedó a medias con
    «Seguir».
@@ -544,6 +552,19 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
   avanza con `--q-dur` y `--q-ease`. Con `prefers-reduced-motion` no hay desplazamiento, solo el
   cambio.
 
+**Pie de decisión** (`decision_foot(principal, *otras, reason=…)`, `Qualify/ui/steps.py`,
+m-25418622). Para una pantalla que pide **una decisión**, no un paso: la misma isla y la misma
+región del motivo que el pie de arriba, sin «Atrás» ni «Seguir después». En el celular, el botón
+principal relleno a todo el ancho y debajo las otras dos, en gris y lado a lado (44 px, sin partir
+el texto a 360 px); en el computador, una sola fila con las grises primero y la principal al final,
+a la derecha. El orden del DOM y del teclado es siempre principal y luego las otras. En el celular
+ocupa el lugar de la barra inferior y `--q-bottom-bar-h` sigue su alto (116 px; 140 px con motivo).
+Se monta después de `page_body`, para que en el computador se pegue al borde inferior del panel.
+`reason` es una sola línea: por qué el botón principal está apagado o, si está encendido, qué va a
+usar al aprobar («Usa 10 de tus 40 segundos de video.»; sobre una versión guardada, «Versión
+anterior.»).
+`in_flow=True` es solo la muestra de `/design`. Primer uso: Revisar publicación (§11.12-h).
+
 **Implementación sugerida (PASOS-2).**
 
 - `step_frame(head, *body, foot)` en `Qualify/ui/layout.py`, junto a `app_shell`; `step_head(...)` y
@@ -563,7 +584,8 @@ Todo en `Qualify/ui/primitives.py` salvo lo indicado. Radix (`rx.button`, `rx.in
 | Primitiva | Cuándo | Notas |
 |---|---|---|
 | `card(*children, padding="1.25rem", interactive=False, **props)` | cualquier bloque delimitado | **material card** (`.q-card`, §3.4): relieve translúcido dentro del panel opaco, hairline `--q-card-edge`, highlight interior, radio 20 px, `ELEV_ISLAND`, **sin blur**. `interactive=True` añade `.q-lift` (sube 2 px, borde `--q-card-edge-hover`, `ELEV_LIFT`) — sólo si al pulsarla pasa algo. Los `props` inline siguen ganando a la clase (`skeleton_card` pasa `background="transparent"`) |
-| `stat_card(label, value, tone="accent", hint=None)` | una cifra con su etiqueta | tono solo en la cifra; `q-nums`; es una `card` |
+| `stat_card(label, value, tone="accent", hint=None, …)` | una cifra con su etiqueta (§12.6) | tono solo en la cifra; `q-nums`; es una `card` salvo `nested` |
+| `summary_row(label, value, action)` · `change_button(name)` | un dato para revisar y cambiar (§12.7) | en el celular el valor va debajo, a lo ancho |
 | `kv(label, value, mono=False)` | par etiqueta/valor en un panel de detalle | `mono=True` para ids |
 | `mono(text)` | identificador inline | handles, ids, timestamps |
 
@@ -616,7 +638,9 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 | `demo_notice(message)` | contenido de demo/temporal (banda punteada `warn`) | errores |
 | `rx.alert_dialog` | confirmar acciones destructivas o irreversibles (desconectar, borrar). Lámina `lq-dialog` (§5.8) | acciones reversibles |
 | `rx.tooltip` | aclarar un marcador ("por verificar"). Vidrio **oscuro en los dos temas**, como lo dibuja el kit (`--q-tooltip-fill`) | contenido esencial |
-| `empty_state(icon, title, description, action=None)` | lista vacía / sin configuración | como error |
+| `empty_state(icon, title, description, action=None, *, compact=False, card=False)` | lista vacía / sin configuración; `card=True` si el aviso está suelto en la página (§12.5) | como error |
+| `retry_callout(message, on_retry, *, session_lost=None, loading=False)` | falló una lectura (§12.5.1) | listas vacías; errores que repetir no arregla |
+| `refresh_button(on_click, *, label="Actualizar", loading=False, aria_label=None)` | volver a leer lo que ya está en pantalla (§12.5.2) | la acción principal; traer algo nuevo o pagado |
 | `skeleton_card(lines=3)` / `skeleton_rows(n, height, width, radius)` | **carga de contenido, SIEMPRE**: una lista, un detalle, un catálogo, un calendario, una vista previa. Shimmer del kit (`.lq-skeleton` → `.rt-Skeleton`: bloque `gray-a3` con una banda de luz que lo cruza cada 1,7 s, radio control) | trabajo en curso → spinner; `rx.skeleton` directo desde una página (guard) |
 | `loading_spinner(size="sm"\|"md"\|"lg")` | **trabajo en curso**, junto a la frase que dice qué pasa. También dentro de un botón ocupado (`rx.cond(busy, loading_spinner("sm"), rx.icon(…))`) | contenido que solo está cargando → skeleton; `rx.spinner` crudo (guard) |
 | `progress_panel(title, detail, value=None, steps=None, creep_seconds=30)` | espera que **bloquea** el paso (no se puede seguir hasta que termine): análisis de voz, búsqueda de referentes, sugerencia de hashtags. Con `value` (0-100) muestra progreso real; sin él, avanza con el tiempo hasta ~90 % y desaparece al terminar. `steps` son las etapas: la que está en curso es el comentario **encima** de la barra, sin spinner al lado (`progress_step_row`, 2026-10-02). Barra con el skin `lq-progress`: pista hundida `--q-field-fill`, relleno degradado del acento con resplandor. **Es el único loader del Brand Kit** (2026-10-02) | fuera del Brand Kit, una espera corta sin etapas → `loading_spinner`; carga de una lista → skeleton; dentro de un botón o una línea de estado → `loading_spinner("sm")` |
@@ -629,7 +653,7 @@ Iconos por defecto del callout: `error`/`warn` → `triangle-alert`, `ok` → `c
 
 ### 5.5 Botones (Radix directo, con el skin del kit)
 
-El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 px (10 px en size 1), peso 700, y:
+El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 px (10 px en size 1), peso 700 (la medida del icono y el radio los fija el skin, en `assets/qualify.css`, y los vigila `Qualify/test_button_icon_guard.py`), y:
 
 - `solid` (por defecto, acento) = `lq-button--primary`: **degradado del relleno** (`--q-fill` → `--q-fill-hover` a 135°, §10.20-1), highlight interior y sombra teñida `accent-a5`; al hover queda plano en `--q-fill-hover` (solo oscurece), sube 2 px y la sombra crece. **Una** por pantalla — la acción que responde "¿qué hago ahora?".
   - **Letra blanca sobre relleno:** `--q-fill` es el paso 11 en claro y el 8 en oscuro (`assets/qualify.css`), por cada escala de acento. Mínimos medidos con blanco en verde y rojo: 4,56:1 en claro y 4,89:1 en oscuro; al hover sube. Vale para todo lo relleno con texto o visto (chips, días, pasos, casillas, etiquetas `solid`, opción resaltada de listas y menús), nunca el paso 9 o 10. Ámbar, amarillo, lima, menta y celeste, de letra oscura, siguen en el paso 9. Lo vigila `Qualify/test_fill_contrast_guard.py`.
@@ -637,10 +661,25 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 - `ghost` = `lq-button--ghost`: sin relieve; dentro de tablas/filas y para el toggle de modo.
 - Pulsado: `scale(0.975)`. Deshabilitado: sin sombra ni movimiento.
 - No disponible pero enfocable: `q-button-off`. Es un `soft`/`outline`/`surface` con `aria-disabled` (nunca el `disabled` nativo, para que el lector de pantalla llegue a su motivo). Lleva los mismos grises que el principal deshabilitado: fondo `gray-a3`, texto `gray-a8`, borde `gray-a5`, sin elevarse al pasar el ratón y con `cursor: not-allowed`. Nunca un acento atenuado con opacidad, que parece activo (m-24993023, «Probar solo la parte 1»).
-- Destructiva: nunca `solid` en la pantalla. Abre un `rx.alert_dialog`, y ahí el verbo sí es `solid` tomato (el degradado toma la escala del `color_scheme`). El color del botón que abre el diálogo, gris o tomato, está **sin decidir**: §12.9, pregunta 1.
+- Destructiva: nunca `solid` en la pantalla. Abre un `rx.alert_dialog`, y ahí el verbo sí es `solid` tomato (el degradado toma la escala del `color_scheme`). El botón que abre el diálogo va en gris; el rojo sale solo en la confirmación (§12.9-1).
 - Tamaños: `2` por defecto; `1` dentro de badges de sesión/filas; `3` para la acción principal y para volver, «Reintentar» y los botones de un diálogo o de un estado vacío. El tamaño no reemplaza el alto de toque (`min_height=T.TAP`, §8).
-- Icono + texto: icono a la izquierda, `T.ICON_MD` en size 2 y 3 y `T.ICON_SM` en size 1 (§3.3). Nunca icono solo sin `aria-label`.
+- Icono: el CSS lo mide, no la pantalla (`rx.icon_button` reescribe el `size` según el tamaño del botón: 12, 24, 36 o 48). Vale para el icono de lucide que es hijo directo del botón, también ocupado (`loading`) y en un enlace con aspecto de botón (`as_child`).
+  - Botón de solo icono (`rx.icon_button`): 18 px en todos los tamaños, también size 1.
+  - Icono + texto: icono a la izquierda, 18 px (`T.ICON_MD`) en size 2 y 3 y 14 px (`T.ICON_SM`) en size 1.
+  - Excepción: el visto (`check`) de una opción elegida con `aria-pressed` va en 14 (§12.3).
+  - No toca iconos anidados más adentro (miniaturas, tarjetas dentro de un botón), badges, el spinner ni los glifos de marca.
+  - Nunca icono solo sin `aria-label`.
+- Radio: `radius="full"` en un botón no hace nada, manda el skin (también en flechas de carrusel y en cerrar sobre una foto). Excepciones: el «+» redondo de `orbit_menu` (`.q-orbit-trigger`) y la fila plana de la lista de audios en tendencia (`.q-trend-row`, radio 0).
 - Estados: `loading=Var` en cualquier botón que dispare I/O; `disabled` cuando la precondición no se cumple **y** el motivo está visible cerca.
+
+| Primitiva | Para qué | Regla |
+|---|---|---|
+| `choice_chip(label, selected=, on_click=, count=None)` | una opción de una palabra que se elige o no (filtros de §12.3, «Sí»/«No») | **un solo botón** que cambia de aspecto (así no se pierde el foco): `soft` gris; elegida, `soft` de acento con visto y `aria-pressed`. Nunca `solid`. La cuenta solo se ve si es mayor que 0 |
+| `filter_row(*chips, label=)` | el grupo de `choice_chip` | baja de línea, `role="group"` con nombre |
+| `tab_strip(pestañas, value=, on_change=, label=, select_id=)` | listas hermanas de una pantalla (§12.4) | `segmented_control` size 3 si su columna mide 800 px o más; si no, selector a lo ancho con «Estás viendo» |
+| `filter_select(label, *opciones, select_id=, value=, on_change=)` | un filtro de seis opciones o más | etiqueta visible en la misma línea que el selector |
+| `clear_filters_button(on_click)` | «Quitar filtros» | `ghost` gris; la pantalla decide cuándo se ve |
+| `filters_button(count, on_click)` | «Filtros», con varios grupos en un panel | con filtros activos, `soft` de acento y la cuenta |
 
 ### 5.6 Formularios (Radix directo, con el skin del kit)
 
@@ -694,7 +733,7 @@ Cuatro recetas que los lotes de la migración Liquid Glass repetían en dos o m�
 | `media_thumb(src, size="72px", width=, height=, round=False, icon="image", icon_size=, alt="", fit="cover", has=…)` | la foto de un Reel, un producto, un video trending, un referente; el avatar de una cuenta | la imagen en el marco del sistema (`.q-thumb`: material control, hairline, radio control) o, si no hay, el mismo marco con `icon` — una lista nunca muestra un hueco ni el glifo de imagen rota. `round=True` es el avatar (`lq-avatar`). `size` cuadra; `width`/`height` lo sobreescriben (`height` solo + `width="100%"` = la foto arriba de una tarjeta). `has` sustituye la prueba `src != ""` cuando el VM ya lo sabe. `alt=""` por defecto (decorativa junto a su propio título) |
 | `chat_bubble(*children, direction="out"\|"in", meta=None)` | un mensaje de una conversación: el borrador de respuesta del inbox hoy; los DMs de 4-B mañana | la burbuja del kit: `out` = lo que decimos (lavado del acento, cola abajo a la izquierda), `in` = lo que dijeron (material control, cola abajo a la derecha); `meta` (hora, estado) va dentro, debajo del texto |
 | `sort_handle(label, on_key, *, key=, lifted=False)` (+ `DragCard`) — fundador 2026-11-06 | el asa de una fila que el dueño ordena: categorías y productos en «Ordenar tu menú» (m-24955643), las respuestas del menú de WhatsApp (m-24955644) | la fila es un `DragCard` (`class_name="q-rank-card"`, `data-rank-key`, `data-rank-group` = lo que intercambia lugares) movido por `assets/rank-drag.js`; el asa (`.q-sort-handle`, `grip-vertical` 44 × 44, `SortHandle`: un `<button>` con `on_key_down`) levanta la fila al instante con el dedo o el ratón, y desde el teclado: **Espacio** levanta y suelta, **↑/↓** mueven, **Escape** la deja donde estaba (`aria-pressed` mientras está levantada; un `aria-live` dice la posición). `label` = «Mover «Shawarmas», posición 3 de 5»; `key` (`data-sort-key`) devuelve el foco al asa tras cada movimiento. **Nunca solo el asa:** la fila lleva también el «⋯» con «Primero · Subir uno · Bajar uno · Último · Mover a la posición…» (§8) |
-| `orbit_menu(label, items, *, disabled=False, icon="plus", direction="up", described_by="")` con `OrbitItem(key, icon, text, on_select, disabled=False)` — fundador 2026-11-06 (m-24955785) | el «+» del cuadro de respuesta de Chats de WhatsApp: «Enviar algo al cliente» → Tus productos · Tu menú · Formas de pago · Tus piezas · Foto del celular | el gesto Orbit del kit **redibujado** sobre nuestros tokens (`liquidos.css` no se carga): botón redondo de 44 px cuyo «+» gira 45° a «×» (`T.SPRING`, `--q-dur`; pulsado `scale(0.92)`) y una **columna** de píldoras (círculo de icono de 44 px + texto, 8 px de separación) con el material flotante, que suben 12 px una tras otra cada 30 ms. `rx.menu` (Radix DropdownMenu): `side="top"`, `align="start"`, sin dar vuelta, a 8 px del botón — nunca tapa lo de abajo; teclado y `aria-*` de Radix. `prefers-reduced-motion`: el «×» sin giro y las píldoras solo aparecen. **Reglas:** (1) en el cuadro de respuesta de Chats de WhatsApp y en «Agregar» de la línea de tiempo del editor (Deivid, 2026-11-14, ED-00b; otra pantalla, visto bueno del fundador); (2) 2 a 7 opciones (m-25112921: «Agregar» suma «Avatar»; `ORBIT_MAX_ITEMS`); una opción puede llevar una nota corta tras su texto (`OrbitItem(..., note=...)`, p. ej. «Avatar · Próximamente» con los interruptores apagados; entra en el nombre accesible); (3) icono **y** texto de 16 caracteres como máximo (la primitiva lo exige); (4) una opción abre un flujo, nunca envía ni publica; (5) fuera de sus condiciones no se dibuja (no se deshabilita); dos excepciones: (a) «Avatar · Próximamente» de «Agregar» mientras los interruptores del avatar están apagados (m-25112921, Deivid P1=B): se ve apagada y su nombre accesible lo dice completo (`OrbitItem(..., note="Próximamente")`); (b) «Foto o video» de «Agregar» con 8 fotos o videos en la línea de tiempo (ED-12, m-25029107): se ve apagada (`OrbitItem(..., disabled=...)`: píldora de fondo sólido `--gray-3`, borde `--gray-a6`, texto `--gray-11`, sin transparencia, cursor «no permitido») y el motivo, «Tu video ya tiene 8 fotos o videos. Quita una para agregar otra.», va en su propia línea encima del «+», nunca al lado (las opciones se abren encima), con un `id` que el «+» nombra en `aria-describedby` mientras lo dice (`described_by=`, opcional). `data-orbit-key` en cada opción; al cerrar el flujo, el foco vuelve al «+» (`ORBIT_FOCUS_SCRIPT`) |
+| `orbit_menu(label, items, *, disabled=False, icon="plus", direction="up", described_by="")` con `OrbitItem(key, icon, text, on_select, disabled=False)` — fundador 2026-11-06 (m-24955785) | el «+» del cuadro de respuesta de Chats de WhatsApp: «Enviar algo al cliente» → Tus productos · Tu menú · Formas de pago · Tus piezas · Foto del celular | el gesto Orbit del kit **redibujado** sobre nuestros tokens (`liquidos.css` no se carga): botón redondo de 44 px cuyo «+» gira 45° a «×» (`T.SPRING`, `--q-dur`; pulsado `scale(0.92)`) y una **columna** de píldoras (círculo de icono de 44 px + texto, 8 px de separación) con el material flotante, que suben 12 px una tras otra cada 30 ms. `rx.menu` (Radix DropdownMenu): `side="top"`, `align="start"`, sin dar vuelta, a 8 px del botón — nunca tapa lo de abajo; teclado y `aria-*` de Radix. `prefers-reduced-motion`: el «×» sin giro y las píldoras solo aparecen. **Reglas:** (1) en el cuadro de respuesta de Chats de WhatsApp y en «Agregar» de la línea de tiempo del editor (Deivid, 2026-11-14, ED-00b; otra pantalla, visto bueno del fundador); (2) 2 a 7 opciones (m-25112921: «Agregar» suma «Avatar»; `ORBIT_MAX_ITEMS`); una opción puede llevar una nota corta tras su texto (`OrbitItem(..., note=...)`, p. ej. «Avatar · Pronto» con los interruptores apagados; entra en el nombre accesible); (3) icono **y** texto de 16 caracteres como máximo (la primitiva lo exige); (4) una opción abre un flujo, nunca envía ni publica; (5) fuera de sus condiciones no se dibuja (no se deshabilita); dos excepciones: (a) «Avatar · Pronto» de «Agregar» mientras los interruptores del avatar están apagados (m-25112921, Deivid P1=B): se ve apagada y su nombre accesible lo dice completo (`OrbitItem(..., note="Pronto")`); (b) «Foto o video» de «Agregar» con 8 fotos o videos en la línea de tiempo (ED-12, m-25029107): se ve apagada (`OrbitItem(..., disabled=...)`: píldora de fondo sólido `--gray-3`, borde `--gray-a6`, texto `--gray-11`, sin transparencia, cursor «no permitido») y el motivo, «Tu video ya tiene 8 fotos o videos. Quita una para agregar otra.», va en su propia línea encima del «+», nunca al lado (las opciones se abren encima), con un `id` que el «+» nombra en `aria-describedby` mientras lo dice (`described_by=`, opcional). `data-orbit-key` en cada opción; al cerrar el flujo, el foco vuelve al «+» (`ORBIT_FOCUS_SCRIPT`) |
 | `expandable_text(text, *, expanded, on_toggle, lines=2, min_chars=60, id=None, size="1", color=T.TEXT_STRONG)` — Deivid 2026-11-10 (m-24921079) | un texto que se corta a `lines` líneas y el dueño despliega cuando quiere: la descripción de cada parte en «Orden del clip» | `Qualify/ui/expandable_text.py`; recorte CSS `.q-expandable--cut`; «Ver más»/«Ver menos» es un `<button>` de ≥ 44 px con `aria-expanded` (+ `aria-controls` con `id`), sin hover ni `title`, y su toque no inicia un arrastre; el botón solo aparece si el texto pasa de `min_chars` caracteres (Reflex no mide el recorte); el estado lo guarda quien lo usa, por una clave estable del ítem, nunca su posición |
 | `clip_player(poster, *, src=, label=, pause_label=, start="", end="", broken_text="", key=None, framed=False, small=False, renew=False, sound_on=False)` + `clip_player_script()`, `clip_player_notice()`, `clip_player_renew(evento)` (`Qualify/ui/clip_player.py`, `assets/clip-player.js`) — m-24992893 / m-24992894, 2026-11-10 | ver un pedazo de video **en el mismo cuadro** de su imagen, sin salir del paso: la escena de cada parte del reel en «Orden del clip» (paso 2) y la vista previa de las partes «Para revisar» / «Lista» en «Creando tus partes» | la imagen (componente o URL; sin URL, el glifo de película) con un ▶ redondo al centro (3rem; `small` = 2rem con blanco de 44 px). Tocar ▶ reproduce **mudo** en el mismo marco, que nunca crece ni se mueve; mientras carga, la imagen sigue y el ▶ se atenúa y late (otro toque cancela): el video solo la tapa cuando de verdad reproduce. Video e imagen llenan el marco igual (`object-fit: cover`), así el video aparece donde estaba la escena; la marca de pausa se ve el primer segundo (en el teléfono no hay puntero); abajo a la derecha, el sonido (`aria-pressed`, «Activar sonido»); tocar el video lo pausa y vuelve la imagen con ▶. Con `start`/`end` (y `#t=start,end` en `src`) reproduce solo ese tramo y se detiene al final, sin bucle: **un solo archivo**, saltos por tramo. El `<video>` no descarga nada hasta ▶ (`preload="none"`, la dirección viaja en `data-clip-src`): un sondeo del servidor que vuelve a pintar la fila no reinicia lo que se ve; `key` = el id estable de la fila. Un solo video sonando en la página (también «Tu video completo»); se detiene si su imagen se oculta (filas plegadas) o empieza un arrastre (`slide-drag.js` nunca levanta una tarjeta desde un botón); ←/→ sobre sus botones no mueven la tarjeta. Si el archivo ya no está: vuelve la imagen **sin** ▶ en todos los cuadros de ese archivo y, con `broken_text`, se escribe una vez por archivo en el `clip_player_notice()` más cercano (texto visible bajo la lista, `role="status"`); sin aviso en la pantalla, solo lo oye el lector de pantalla. Con `renew` (rutas `/r2media` de vida corta) el primer error no rompe: pulsa el `clip_player_renew(evento)` más cercano, la pantalla relee sus rutas y el clip vuelve a reproducir cuando cambia su `data-clip-src`; un segundo error sí lo rompe. Nada solo-hover: ▶ y el sonido siempre visibles cuando aplican; la marca de pausa aparece con el puntero o el foco. Monta `clip_player_script()` una vez por pantalla. `framed` = el marco `.q-thumb`. `sound_on=True` (m-25143472, «Escuchar» el sonido de una publicación en «Mostrar a la IA» › «Audio») dibuja el botón de sonido ya encendido (`aria-pressed="true"`): ▶ reproduce **con sonido**; esa pantalla esconde el botón de sonido por CSS. **Demo en `/design`: pendiente** (necesita un video de muestra servido por la app) |
 | `edit_preview(*, src, video_key, poster, start, end, speed, rate, rotate, text, place, text_long, text_layout, effect_srcs, focus, play_nonce, known, remote, pending, on_duration, on_resolve, undo, undo_on, …)` + `edit_preview_script()` (`Qualify/ui/edit_preview.py`, `assets/edit-preview.js`) — ED-01 m-25026605, 2026-11-14. **Patrón nuevo, pendiente de firma (ED-00)**; la línea de tiempo que va debajo y comparte su reloj: §5.10 (ED-00b), y la secuencia de varios tramos y fotos: ED-01b | la vista previa en vivo y gratis del editor «Arma tu video» (paso 1 del Clip): cómo va quedando el video antes de crear | un cuadro 9:16 con el `<video>` del dueño que repite **solo su tramo** (vuelve al inicio, en bucle), girado con `rotate()` (a 90/270 el video se acomoda con los lados cambiados para seguir llenando el 9:16), recortado con `object-fit: cover` centrado y a `playbackRate` = velocidad (tope ×16; más arriba la pantalla dice que se ve más lento). Encima, el texto del dueño con el diseño `scrim` del catálogo de #674 (`layer_spec/catalog_v1.json`: blanco, sin contorno ni sombra de letra, sobre degradado negro, dentro de la zona segura 9:16 y 270–1536) y los efectos como `<video>` mudos en bucle con `mix-blend-mode: screen` (solo si su archivo existe). Un solo sonido; ▶/❚❚ y el sonido (`aria-pressed`) del kit del `clip_player`. Debajo, en la zona fija, «{t} de {total} · Así va quedando» (el tiempo lo escribe el script) o, mientras hay un cambio, la línea con «Deshacer» (sin temporizador, WCAG 2.2.1); un video de R2 se reproduce por `/r2media/{token}`, que la pantalla emite cuando el script pulsa un botón oculto (`pending` → `on_resolve`); si no se puede, lo dice con su texto, y «No pudimos mostrar…» queda solo para un error real (`role="status"`). El script informa largo y tamaño en cada `loadedmetadata` por un botón oculto, y un error (o 15 s sin largo) como largo negativo: es lo único que el servidor sabe del navegador. Nada se decodifica en Reflex ni en el servidor. Dónde va en la pantalla lo decide quien lo monta («Arma tu video», ED-02, detrás de `QUALIFY_CLIP_EDITOR`). **Demo en `/design`: pendiente** |
@@ -1307,7 +1346,11 @@ is_working            → loading_spinner("sm") + la frase        (sync/scraping
 La distinción `load_error` (tomato, reemplaza) vs `action_error` (amber, encima) es de producto: si la lista en pantalla sigue siendo verdad, no se la quita. Y la de `is_loading` (skeleton) vs `is_working` (spinner) es la regla de espera de §5.4.
 
 ### 6.2 Acción destructiva
-Botón `soft` con icono (gris o tomato: sin decidir, §12.9, pregunta 1) → `rx.alert_dialog` con título en infinitivo ("Desconectar cuenta"), descripción con la entidad en negrita y la consecuencia, `Cancelar` (soft) + verbo (solid tomato). El verbo del botón, del título del diálogo y del toast posterior es **el mismo** (§7.3).
+Botón `soft` gris con icono (§12.9-1) → `rx.alert_dialog` con título en infinitivo ("Desconectar cuenta"), descripción con la entidad en negrita y la consecuencia, `Cancelar` (soft) + verbo (solid tomato). El verbo del botón, del título del diálogo y del toast posterior es **el mismo** (§7.3).
+
+Orden fijo de las acciones, igual en el celular y en el computador: la principal, después las
+secundarias en gris y «Descartar» al final, también en gris. Así están las tarjetas de Por aprobar y
+Aprobados y la decisión de «Revisar publicación» (CONS-16).
 
 ### 6.3 Estado degradado accionable
 Un estado que el usuario puede arreglar lleva **el botón que lo arregla dentro del mismo callout** (`degraded_banner`: "Volver a conectar"). Un icono de alerta sin acción es decoración.
@@ -1385,7 +1428,7 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 - **Foco visible:** `:focus-visible` outline 2px accent-8 en todo (`assets/qualify.css`); los campos cambian el outline por el anillo del acento (§5.6), igual de visible.
 - **Teclado:** todo lo interactivo es un botón/link/control Radix nativo (los diálogos atrapan foco y cierran con Esc). Un `rx.box` con `on_click` está prohibido: usa `rx.button variant="ghost"`. La cápsula del menú sigue al foco igual que al puntero (§4.2).
 - **Semántica:** un solo `h1` por página (`page_header`); `section`/`empty_state` emiten `h2`, títulos de entidad en tarjeta `h3`; las cifras y el wordmark son `rx.text`, no headings (Radix `Heading` es `h1` por defecto — pasar siempre `as_=`). El sidebar es `<nav aria-label="Secciones">` con `aria-current="page"` (que además es lo que la cápsula lee para reposar), el cuerpo es `<main>`; callouts de error `role="alert"`; skeletons `aria-busy`; el spinner `role="status"` con `aria-label="Cargando"`; la cápsula, la etiqueta zen y el filtro SVG son `aria-hidden`. Verificado en `/design`: 1 h1, `nav` y `main` presentes.
-- **Tamaño de toque:** `T.TAP` (44 px) de alto para todo lo que el dueño toca, en el celular y en cualquier pantalla táctil (N12). Se pone con `min_height=T.TAP`, que vale en todos los anchos: así están hoy los botones, selectores y campos pasados al estilo nuevo (§11.12). Las filas del menú de escritorio miden 32 px a propósito, y 44 en el cajón (§11.12-b); un bloque corto de la línea de tiempo tiene su propia excepción (§5.10.1). Reemplaza el «≥ 32 px» que decía aquí. Falta decidir si con ratón se acepta algún otro control de 32 px (§12.9, pregunta 2). El kit pide 46 px (`--lq-control-height`); se registra pero **no** se adopta.
+- **Tamaño de toque:** `T.TAP` (44 px) de alto para todo lo que el dueño toca, en el celular y en cualquier pantalla táctil (N12). Se pone con `min_height=T.TAP`, que vale en todos los anchos: así están hoy los botones, selectores y campos pasados al estilo nuevo (§11.12). Las filas del menú de escritorio miden 32 px a propósito, y 44 en el cajón (§11.12-b); un bloque corto de la línea de tiempo tiene su propia excepción (§5.10.1). Reemplaza el «≥ 32 px» que decía aquí. Ningún otro control mide 32 px, tampoco con ratón (§12.9-2). El kit pide 46 px (`--lq-control-height`); se registra pero **no** se adopta.
 - **Movimiento:** `prefers-reduced-motion` cubre, pieza a pieza, lo que el vidrio añadió: la **cápsula** no viaja ni se deforma (el script la coloca en seco), la **luz del puntero** se apaga, el **brillo** de cápsula y etiqueta zen (`::after`) no barre, el **shimmer** del skeleton y el **sweep** de la barra de progreso se detienen, el drawer no desliza y el panel de progreso no funde. Y desde m-24840374 hay **apagado global**, el de la landing (§3.3.1): toda animación a 0,01 ms y sin retardo, toda transición a 0 s, y ni `.q-lift`, ni los botones, ni `choice_card` suben o se hunden. La única excepción es el aviso `.q-slow-hint`, que conserva sus 12 s porque no es movimiento.
 - **Táctil:** la etiqueta zen y la luz del puntero no existen con puntero grueso — bajo un dedo no dicen nada.
 - **Celular (N12):** en ≤ 640 px todo objetivo mide ≥ 44 × 44 px (filas del menú, botón del cajón, celdas de la barra inferior) y nada depende de `:hover`. La barra inferior (§4.4) es un segundo `<nav>` («Accesos rápidos») con texto siempre visible, `aria-current` en la celda activa y «Más» como botón con `aria-expanded`.
@@ -1397,7 +1440,7 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 
 ### 9.1 Checklist para una pantalla nueva (o para migrar una)
 
-1. `app_shell(page_header(...), page_body(...))`, con las recetas de §12 cuando el fundador las apruebe. Sin `sidebar()` ni padding propio.
+1. `app_shell(page_header(...), page_body(...))`, con las recetas de §12. Sin `sidebar()` ni padding propio.
 2. Ciclo de vida §6.1 con `callout`/`skeleton_*`/`empty_state`; espera según §5.4 (skeleton = carga, `loading_spinner` = trabajo).
 3. Colores solo vía `T.*` y tonos. Si necesitas un color que no existe, primero pregúntate si es un tono nuevo (raro) o un uso nuevo de uno existente (casi siempre). **Cero hex, cero `rx.color(` en la página.**
 4. Estados con `signal_pill`/`tone_badge`; identidad con `platform_badge`; etiquetas con `tag`.
@@ -1409,6 +1452,22 @@ Qué pasó (en términos del operador) + qué hacer. Nunca el stack trace, nunca
 10. **Pasa el guard.** `Qualify/test_design_system_guard.py` (AST puro, corre en el gate offline de `just test`) recorre todo módulo `Qualify/*.py` fuera de `ui/` y de `styleguide_page.py` (la guía renderiza las escalas crudas a propósito; es el único archivo con permiso para `rx.color`) y falla ante: un literal hex como valor de un prop o dentro de `style={…}` (los hex que son *datos* — una paleta leída de un logo, el color de una campaña — no son estilo y pasan); `rx.color(` fuera de `ui/`; `rx.skeleton(`/`rx.spinner(`; `box_shadow=`/`backdrop_filter=`/`text_shadow=`. Los módulos que los lotes A–E aún no migraron están en `_PENDING`: **un lote saca sus archivos de la lista como parte de su definición de hecho, nunca se vuelve a añadir uno**, y `test_pending_list_is_honest` expulsa de la lista a cualquier archivo que ya esté limpio (y rechaza nombres que no existen). Un módulo nuevo nace fuera de `_PENDING` — es decir, nace limpio.
 11. Ábrela en `/design` mentalmente: si tuviste que tocar una primitiva, muéstrala en `styleguide_page.py` y documéntala en §5.
 12. `just lint` + `just test` (los tests puros no importan páginas; el compilador de Reflex es la prueba de que renderiza). Capturas claro / oscuro / 375 px en el PR.
+
+#### 9.1.1 La deuda hecha a mano solo baja (CONS-6, m-25418604)
+
+`Qualify/test_design_debt_guard.py` cuenta, en los mismos módulos de página, tres cosas que ya existen y que no deben crecer. El tope de cada archivo está en `Qualify/design_debt_caps.py`, una línea por archivo: `"catalog_page.py": (medidas, títulos, enlaces),`.
+
+| Qué cuenta | Detalle | Qué usar |
+|---|---|---|
+| Medidas a mano | `width`, `height`, `min_*` y `max_*` con un número o con un texto en `px`, `rem`, `em`, `ch`, `vh`, `vw`, `dvh`, `dvw`, `svh`, `vmin`, `vmax` o `pt` (también dentro de `calc()`, `min()`, `clamp()`, de `style={…}` y `_hover={…}`, de `rx.cond`, de valores por tamaño de pantalla y de las dos ramas de una condición). No cuentan los porcentajes sueltos, `auto`, `fit-content`, `0` ni los tokens (`T.TAP`) | Un token de `Qualify/ui/tokens.py` o una pieza de `Qualify/ui/` |
+| Títulos | `title_size=` en una llamada | `ui.page_header` sin `title_size` |
+| Enlaces con botón | `rx.link` o `rx.el.a` con un botón como hijo directo | `ui.button_link` |
+
+- **El tope es exacto.** Si la cuenta sube, la prueba falla y dice en qué líneas. Si baja, también falla y pide «lower the cap to N»: se corrige el número en la misma línea, y la línea se borra cuando el archivo queda en cero.
+- **Un tope nunca sube.** Se compara con el de `main`. Un archivo nuevo (una pantalla partida o renombrada) puede traer deuda si el total de esa regla no crece.
+- **Una medida que de verdad hace falta** se define en `Qualify/ui/` (un token o una pieza) y la página la usa; no se escribe en la página.
+- **Lo que no detecta:** copias de una pieza compartida, un enlace armado con otra función o con el botón más adentro, medidas en `assets/*.css`, valores guardados en una variable, lo que se pasa con `**{…}`, medidas armadas en un f-string (`f"{n}px"`) y porcentajes.
+- **Dos PR en verde pueden romperla juntos** (los dos bajan el mismo tope): `just architecture-guard`, que `just merge` corre, ejecuta esta prueba sobre el PR combinado con el `main` del momento.
 
 ### 9.2 Cómo cambiar el sistema
 - **Acento/gris/radio Radix/modo por defecto:** `rxconfig.py`. Un cambio. El tinte del material sigue al acento solo.
@@ -1521,18 +1580,19 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 - **Por qué no es un componente inventado:** reusa la anatomía del `drawer` (cabeza y pie fijos), la isla opaca de la barra inferior y `.q-page-header`. No trae colores, curvas ni materiales nuevos.
 - **Por qué el pie reemplaza la barra inferior en el celular, en vez de apilarse:** dos islas abajo le quitan alto al contenido justo en el celular y ponen dos botones grandes al alcance del pulgar que hacen cosas distintas. Mientras dura un asistente, lo que importa es seguir o salir, y la salida está en la cabeza.
 - **Por qué «Seguir después» lleva a Inicio:** una sola regla en todos los asistentes (N2). Inicio es donde aparece lo que quedó a medias.
+- **Columnas según el espacio, no la ventana (m-25418625):** una pantalla de paso a paso que pone dos columnas las decide por el ancho de su contenedor (`@container`), porque el panel de sugerencias le quita 360 px. En «Crear publicación» son dos desde 50 rem (`.q-cr-host`); por debajo, una. El aviso con botón (`.q-cr-flag`) sigue la misma idea con su propia caja. Cada paso dice su título una vez: la tarjeta no repite el `h1`.
 
 ### 10.20 Siete decisiones de consistencia (fundador, 2026-12-27)
 
-> **Decididas; construidas la 1, la 2 y la 6.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
+> **Decididas; construidas de la 1 a la 6.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
 
 | # | Decisión | Qué regla reemplaza | Quién la construye |
 |---|---|---|---|
 | 1 | **El botón relleno conserva la letra blanca sobre un verde más oscuro:** paso 11 en claro (4,56:1) y paso 8 en oscuro (4,89:1) | El degradado accent-9 → 10 → 8 que tenía §5.5, donde el blanco queda entre 2,36 y 3,46:1 en claro y entre 2,64 y 4,89:1 en oscuro | **Construida:** CONS-4 (m-25418608) |
 | 2 | **La opción activa del menú va en gris 12**, no en verde: la cápsula ya marca cuál es | «acento + peso 600» de §11.2 y «accent-11 para nav activo» de §3.1 | **Construida:** CONS-3 (m-25418607) |
-| 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | CONS-16 (m-25418620) |
-| 4 | **«Nueva publicación» en Tu semana se llama «Programar publicación»** | El texto del botón de la cabecera de Tu semana; este documento no lo fijaba | CONS-17 (m-25418617) |
-| 5 | **En el computador, la columna de un formulario va a la izquierda**, alineada con el título | La costumbre de centrar la columna, que este documento no fijaba: Tu marca (`brand_minimal.py:1218`) y Crear (`content_generator.py:7005`) | CONS-12 (m-25418614) |
+| 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | **Construida:** CONS-16 (m-25418620) |
+| 4 | **«Nueva publicación» en Tu semana se llama «Programar publicación»** | El texto del botón de la cabecera de Tu semana; este documento no lo fijaba | **Construida:** CONS-17 (m-25418617) |
+| 5 | **En el computador, la columna de un formulario va a la izquierda**, alineada con el título | La costumbre de centrar la columna, que este documento no fijaba: Tu marca (`brand_minimal.py:1218`) y Crear (`content_generator.py:7005`) | **Construida:** CONS-12 (m-25418614); lo que sigue a todo el ancho, en §12.8 |
 | 6 | **En el tema claro, el texto verde y el ámbar usan el paso 12.** Sin colores nuevos | El paso 11 como texto de esos tonos en claro (§3.1). En oscuro el paso 11 se queda | **Construida:** CONS-5 (m-25418609) |
 | 7 | **Los precios en los chats se escriben «$45.000 COP»**, como en el resto de la app | «COP 45.000», que hoy sale en los chats; este documento no lo fijaba | m-25418785 |
 
@@ -1645,7 +1705,7 @@ sugerencias nunca flota encima del trabajo en escritorio, lo empuja.
 |---|---|
 | `app_shell`, `page_header`, `page_body`, `section`, `card`, `choice_card`, `stat_card` | existentes |
 | `card_grid(*cards, min_col="18rem")` | **NUEVO** (`primitives.py`): la cuadrícula que hoy cada pantalla arma con `rx.grid` + `rx.breakpoints` a mano |
-| `page_body(..., width="read")` | **NO EXISTE todavía**: `page_body` solo recibe `spacing` y `align_items` (`Qualify/ui/layout.py`). Existe el token `T.READ_MAX` (45 rem). La opción la construye CONS-12 (m-25418614), §12.8 |
+| `page_body(..., width="read")`, `step_frame(..., width="read")` | **existentes** (CONS-12, m-25418614): columna de 45 rem a la izquierda (`--q-read-max`, `T.READ_MAX`), §12.8. Por defecto, `full` |
 
 ### 11.4 Panel de sugerencias («Qualify te sugiere»)
 
@@ -1727,6 +1787,8 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 | `chat_bubble(direction="out")` | existente: el cuerpo de una respuesta sugerida |
 | `skeleton_card`, `loading_spinner`, `empty_state`, `callout` | existentes |
 
+> **Excepción (m-25367364, decisión de Deivid, 2026-12-26):** «Mejorar con IA» de los textos de un Clip no va en este panel: es una tarjeta bajo el campo que mejora (`Qualify/clip_text_ai_view.py`).
+
 ### 11.5 Formularios
 
 - **Una decisión por paso** (`qualify-ux` §4): un formulario de más de ~3 campos o de dominios
@@ -1761,13 +1823,13 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 ### 11.7 Estados vacíos
 
 - `empty_state` de siempre (§7.4): título = el hecho, cuerpo ≤ 2 frases, y **el** botón `solid`
-  que lo resuelve (`soft` solo si la cabecera ya tiene el `solid`, §12.5). Vive en una tarjeta del área de trabajo, no suelto.
+  que lo resuelve (`soft` solo si la cabecera ya tiene el `solid`, §12.5). Vive en una tarjeta del área de trabajo, no suelto (`card=True`).
 - **En el panel de sugerencias**, versión compacta (icono `ICON_MD`, título size 3, sin botón
   `solid`): «Elige una conversación y aquí verás una respuesta sugerida.» Nunca un panel en blanco.
 
 | Componente | Estado |
 |---|---|
-| `empty_state(..., compact=False)` | existente; **cambia**: variante `compact` para el panel |
+| `empty_state(..., compact=False, card=False)` | existente; `compact` para el panel, `card` para el aviso suelto |
 
 ### 11.8 Color
 
@@ -1795,7 +1857,7 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 
 | Componente | Estado |
 |---|---|
-| `page_header` | existente; **cambia**: h1 size 5 en ≤ 640 px |
+| `page_header` | existente: h1 size 5 en ≤ 640 px (m-25418612) |
 | `--q-text-read` (CSS) | **NUEVO token**: 14 px escritorio / 16 px celular, lo leen `chat_bubble`, `suggestion_card` y los campos |
 
 ### 11.10 Espaciado
@@ -1829,7 +1891,7 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 - **Componentes existentes que cambian:** `app_shell` (slot `assistant`, contracción automática
   del menú entre 900 y 1279 px), `sidebar` + `glass-nav.js` (isla única, si se aprueba),
   `page_header` (h1 size 5 en el celular; sitio para `assistant_toggle`), `page_body` (ancho de
-  lectura: pendiente, no se construyó aquí, §12.8), `empty_state` (`compact`).
+  lectura: no se construyó aquí; llegó con CONS-12, §12.8), `empty_state` (`compact`).
 - **Componentes NUEVOS:** `assistant_panel`, `assistant_toggle`, `suggestion_card`,
   `AssistantState`, `card_grid`, `form_field`, `more_options`.
 - `/design` muestra cada uno; `test_design_system_guard.py` gana una regla: ninguna página arma a
@@ -1924,6 +1986,7 @@ Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y
     `ask_more_block` bajo el aviso del resumen y del motivo de las partes: así el celular no
     queda sin salida (N4). En escritorio, con el panel a la vista, queda solo la tarjeta.
     Configuración conserva su `ask_more_block`.
+- **Arranca cerrado donde no hay nada que sugerir (m-25418625):** en un paso sin el campo de texto y sin contadores en 0, la columna empieza cerrada (`idle`); si el dueño la abre, se queda abierta.
 - **Lo que se quedó en el trabajo:** «Volver a mi texto» (edita el trabajo, no es una
   sugerencia), el aviso de creaciones del mes y «Usar el video de 15 segundos».
 - **Celular, cabeza y pie del paso:** la cabeza del paso es opaca (como el pie) para que el
@@ -2166,6 +2229,18 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
   buscan las etiquetas, la respuesta se descarta (`_ai_hashtags_call`, que `_fill_edit_fields`
   mueve) y el botón queda libre; abrir la publicación de nuevo también cura un aviso de «buscando»
   que dejó un reinicio del servidor.
+- **El orden es el de la decisión** (CONS-18, m-25418622): los avisos que hay que leer primero,
+  la publicación (lo que se ve y su texto), cómo se ve el video (hoja de contactos y «Recortar
+  partes»), la decisión, la campaña y después las marcas y la tarjeta de TikTok. La tarjeta de la
+  decisión dice qué pasa al aprobar, sin botones.
+- **«Aprobar» siempre a la vista:** «Aprobar», «Pedir otra versión» y «Descartar» van en el pie de
+  decisión (§4.5). Solo está mientras hay algo que decidir y **no se está editando** (texto,
+  «Recortar partes», «Rehacer esta parte»), ni mientras carga, se hace o falló la pieza, ni en el
+  video por partes. **Nunca hay dos barras fijas abajo: gana la de edición.** Si «Aprobar» está
+  apagado, el motivo se lee en el pie cuando un dato conocido lo explica. Con el formulario de las
+  palabras de la imagen abierto, en el celular el pie se aparta (`.q-rv-editbar`).
+- **Palabras:** «Primera frase» (no «Gancho»), «Versión N» para las versiones guardadas y
+  «Texto N» para las opciones de texto.
 - **Columnas por el espacio del trabajo** (`.q-rv-review`, consulta de contenedor, no el ancho de la ventana: el panel le quita 360 px): una columna bajo 42 rem; medios 20 rem + 2 rem de separación desde 42 rem y 24 rem + 2,5 rem desde 60 rem. En el celular «Cancelar» y «Guardar cambios» comparten fila (44 px de alto, sin íconos bajo 480 px).
 - **Celular:** la hoja de siempre (§11.4); el botón principal la pliega, «Sugerir etiquetas» no.
   La barra de «Cancelar» y «Guardar cambios» queda encima del menú de abajo (antes la tapaba), y el
@@ -2209,26 +2284,35 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 `/drafts` ya usa los botones, las tarjetas y los estados del estilo nuevo.
 
 - **Sin panel ni botón «Sugerencias».** La lista no tiene ayuda de IA.
+- **Cada cosa se dice una vez** (CONS-22, m-25418624): el total solo va en la pestaña («Publicaciones (4)»; la línea «2 de 5 publicaciones» y «Quitar filtros», solo con un filtro: la línea, si deja publicaciones por fuera), «Todas» no lleva número, los filtros de estado salen solo con dos estados o más (o si se usó uno en esa visita) y la tarjeta no dice «La publicación no está aprobada.».
 - **Si la carga falla, lo dice** con «Reintentar» (`load_error`, el mismo aviso de «Aprobados»):
   nunca «¡Al día!» encima de un error. Si falla una recarga, las tarjetas siguen a la vista.
 - **Los filtros solo aparecen si hay algo por aprobar** (`pending_count > 0`); «Nada con esos
   filtros» también. Su «Crear publicación» es `soft` y no sale en el celular: la barra de abajo
   ya tiene «Crear». Aquí decía que «Revisar», que se repite en cada tarjeta, es la `solid`: lo
-  reemplaza la decisión del 2026-12-27 (§10.20-3). Hoy el código la sigue pintando rellena, hasta
-  CONS-16.
+  reemplaza la decisión del 2026-12-27 (§10.20-3): el botón principal de cada tarjeta es `soft` en
+  el color de acento; debajo van las secundarias en gris y «Descartar» de último (§6.2).
 - **«Aprobar los listos (n)»** va junto al avance de la temporada, antes de las tarjetas.
-- **`button_link` es la pieza de la casa** para un enlace que parece botón; en esta lista ya no hay
-  `rx.link` envolviendo `rx.button` (en otras pantallas todavía, se cambian al pasarlas).
+- **`button_link` es la pieza de la casa** para un enlace que parece botón: desde CONS-7
+  (m-25418610) ninguna pantalla envuelve un botón en un enlace y el tope de esa deuda es 0. Si abre
+  otra pestaña: `rx.button(rx.el.a(..., target="_blank", rel="noopener noreferrer"), as_child=True)`.
 - **Las etiquetas de la tarjeta conservan su ancho** (no se estiran por la columna), y el
   resplandor «caliente/frío» solo sale junto a su palabra («Por probar» / «Ya probada»).
 
 ### 11.12-l Historia 4: Aprobados (m-25249767)
 
 - Sin panel ni botón «Sugerencias»: esta pantalla no tiene ayuda de IA.
+- El total solo va en la pestaña: la línea «2 de 5 publicaciones» sale solo si un filtro deja publicaciones por fuera, y el aviso de por qué no puede salir una publicación se muestra siempre (CONS-22, m-25418624).
 - Si falla una recarga, las tarjetas que ya estaban siguen a la vista; arriba dice «No pudimos actualizar
   la lista» con «Reintentar» (también en «Por aprobar»).
 - En «Stickers y videos», cómo mandarlos va antes de las temporadas.
 - «Por probar» / «Ya probada» va abajo a la derecha de la foto y el estado arriba a la izquierda, para que no choquen.
+  Un icono cada una (`planner_vm.TEMPERATURE_ICONS`): `badge-check` para «Ya probada» y
+  `flask-conical` para «Por probar»; `sparkles` queda para la IA. La ayuda dice cuántas veces salió
+  y lo mismo en todas partes (`planner_vm.history_help`): «Todavía no ha salido en tus redes: aún no
+  sabemos si funciona.», «Salió 1 vez en tus redes: aún no sabemos si funciona.» o «Ya salió {n}
+  veces en tus redes: puedes repetirla.». La leyenda del Planificador: «Ha salido una vez o ninguna:
+  aún no sabemos si funciona.» y «Ya salió varias veces: puedes repetirla.». Nada afirma que funcionó.
 - No se repite lo que la pantalla ya dice: sin «Aprobado» en los stickers y sin «En calendario» junto a «Programada».
 - Los enlaces que parecen botón usan `button_link` con altura táctil de 44 px.
 
@@ -2295,7 +2379,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Cuánto pagar por cliente: si falla la lectura, no aparecen las cinco preguntas como si nunca las hubieras respondido, ni la oferta antes del primer anuncio, ni un resultado viejo como si fuera el actual. Si la lectura falla con las preguntas abiertas, el aviso con «Reintentar» va arriba del paso. Si se cerró la sesión, el botón del pie del paso se oculta y solo queda «Iniciar sesión». En la oferta antes del primer anuncio, una lectura fallida nunca bloquea: junto a «Reintentar» está «Seguir con tu anuncio» (`soft`).
 - Sin sesión, «Iniciar sesión» aparece de inmediato, sin esqueleto de carga antes.
 - Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
-- Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
+- Ningún enlace envuelve un botón (`button_link`, 44 px); «‹ Anuncios» es un `back_link` (§12.2) en la cabecera. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
 ### 11.12-s Historia 4: Referentes, Menciones, Clientes interesados y Señales (m-25249767)
 
@@ -2303,7 +2387,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 
 - Sin panel ni botón «Sugerencias»: estas pantallas no tienen ayuda de IA.
 - Si falla la lectura de la lista, la ficha o la comparación, la pantalla muestra su aviso con «Reintentar» (o un único «Iniciar sesión» si la sesión se cerró), con `retry_callout`; nunca «Todavía no revisaste a ningún creador» ni una tabla vacía. Si falla la consulta de la sesión o del negocio antes de leer, también es un error con «Reintentar», nunca un esqueleto de carga que no termina.
-- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Volver a Creadores», nunca «Reintentar».
+- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Ver tus creadores», nunca «Reintentar».
 - Con la lista en error, el encabezado no ofrece «Revisar un creador» ni «Comparar creadores».
 - Un solo botón sólido por pantalla: «Revisar un creador» en la lista (o en su estado vacío); en la ficha, «Compararlo con otro creador» o «Revisar otro creador» al pie, que pasa a `soft` en un creador sin revisar porque ahí el sólido es «Revisar ahora»; en Comparar, «Agregar otro a la comparación». «Actualizar» aparece una sola vez: dentro del aviso de datos viejos cuando lo hay; si no, en el encabezado.
 - Las tarjetas de la lista usan `card_grid`. Ningún enlace envuelve un botón (`button_link`, 44 px), tampoco la ✕ que quita un creador de la comparación ni «Ir a Por responder» en Oportunidades. «Pronto» es el mismo estado vacío en las tres pantallas de Creadores.
@@ -2345,7 +2429,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 - **Ningún enlace envuelve un botón:** «Crear mi marca», «Volver a iniciar sesión», «Pedir un enlace nuevo» y «Continuar» (negocio agregado) son `button_link` de 44 px; «¿Olvidaste tu contraseña?» y «Crear cuenta en Instagram/TikTok» tienen zona táctil de 44 px.
 - **Un solo botón sólido en cada estado:** «Entrar», «Enviarme el enlace», «Guardar y entrar» o «Pedir un enlace nuevo», «Empezar mi marca» o «Seguir», «Quiero que me contacten», «Crear mi cuenta» / «Registrar y entrar», «Ya la creé, continuar». Donde la cara tiene una sola acción, esa es la sólida: «Volver a iniciar sesión» tras pedir el enlace y «Ya tengo mi código» tras dejar los datos (antes eran `soft` y la cara no tenía acción principal).
 - **Leer la marca y fallar no es «no tienes marca»:** si no se puede leer lo guardado (`CreativeState.kit_load_failed`, o la entrada de `/brand` en `BrandMinimalState.entry_failed`), la página muestra «No pudimos leer tu marca. Revisa tu conexión y toca «Reintentar»: lo que ya guardaste sigue ahí.» con `retry_callout` en lugar de los pasos vacíos, «Tus redes» como si empezara de cero o «Tu marca está lista». Antes, una lectura fallida abría los pasos vacíos y el guardado de cada paso podía escribir encima de la marca real. «Reintentar» vuelve a cargar la página, así que corre otra vez toda la lectura; la cabeza con «‹ Inicio» sigue arriba y el pie se oculta.
-- **«Primero, tu red social» (`/brand/connect/setup`):** no se llama «Crea tu cuenta», porque ese es el registro de Qualify; las dos tarjetas de Instagram y TikTok van directo en la columna de lectura (34 rem), sin tarjeta dentro de otra tarjeta; «Atrás» y «Ya la creé, continuar» miden 44 px y el texto largo baja de línea en el teléfono. Textos sin raya ni «vídeo»: «sube tu primer video».
+- **«Primero, tu red social» (`/brand/connect/setup`):** no se llama «Crea tu cuenta», porque ese es el registro de Qualify; las dos tarjetas de Instagram y TikTok van directo en la columna de lectura (45 rem, §12.8), sin tarjeta dentro de otra tarjeta; «Atrás» y «Ya la creé, continuar» miden 44 px y el texto largo baja de línea en el teléfono. Textos sin raya ni «vídeo»: «sube tu primer video».
 - **`/elegir-negocio`:** conserva el marco de las pantallas de acceso. Si la lista de negocios llega vacía, no se dice «no tienes negocios»: sale «No pudimos leer tus negocios. Revisa tu conexión y toca «Reintentar»: tus negocios siguen ahí.» con `retry_callout` (recarga la página, que decide de nuevo y manda a `/login` si ya no hay acceso en espera). Cada negocio es un botón `soft` de 44 px y «Salir» es `ghost`; los manejadores de `AuthState` no cambian.
 - **`/404`:** «Ir al inicio» es un `button_link` de 44 px (antes un botón dentro de un enlace) y, como única acción de la página, es el botón sólido.
 
@@ -2367,11 +2451,12 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 ---
 
-## 12. Recetas únicas (PROPUESTA)
+## 12. Recetas únicas
 
-> **PROPUESTA del 2026-12-27, pendiente de que el fundador la apruebe** (CONS-1, m-25418603). Nada
-> de esta sección está construido como pieza única. Maqueta: [`maquetas/recetas-consistencia.html`](maquetas/recetas-consistencia.html),
-> en claro, oscuro y a 360 px.
+> **Aprobadas por el fundador el 2026-12-27** (CONS-1, m-25418603). Falta construirlas: cada receta
+> dice qué historia la hace, y hasta que esté en `main` la app sigue como antes. Es la excepción a
+> «gana el código» de la cabecera: quien toque esa parte sigue la receta. Maqueta:
+> [`maquetas/recetas-consistencia.html`](maquetas/recetas-consistencia.html), en claro, oscuro y a 360 px.
 >
 > Cada receta parte de lo que la app ya hace más veces, no de una idea nueva: mismas primitivas,
 > mismos colores, mismo vidrio. Las líneas citadas son de `Qualify/` el 2026-12-27.
@@ -2392,104 +2477,137 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Orden** | Volver (§12.2) arriba · título con su etiqueta de estado · subtítulo · acciones · cambio de tema |
 | **Cuándo** | En toda pantalla del menú y en toda pantalla que se abre desde otra |
 | **Cuándo no** | En los pasos de un asistente: ahí va `step_head` (§4.5). La acción de **una** tarjeta no sube a la cabecera |
-| **Qué cambia** | Hoy se salen del tamaño: size 8 en `brand_minimal.py:1347`, `brand_answers.py:788`, `creative_wizard_pages.py:3445`; size 7 en `brand_kit_editor.py:1935`. Lo hace CONS-10 (m-25418612) |
+| **Qué cambia** | Hecho en CONS-10 (m-25418612): un solo tamaño de título (`page_header` ya no lo recibe), size 5 en el celular, el cambio de tema en el mismo sitio en el computador, la acción principal de Tu semana, Galería, Aprobados y Promociones por WhatsApp (la de cada pestaña) en la cabecera a 44 px, y los subtítulos con punto final |
 
 ### 12.2 Volver
 
 | | |
 |---|---|
-| **Pieza** | El `back_link` de Creadores (`creators_page.py:93`), movido a `Qualify/ui/`: un solo elemento (`button_link`), no un enlace con un botón adentro |
+| **Pieza** | `back_link` (`Qualify/ui/primitives.py`): `href` o `on_click`, uno de los dos; un solo elemento (`button_link` o `rx.button`), no un enlace con un botón adentro. Mide `T.TAP` justo, con la flecha alineada al borde del título, y un nombre largo termina en «…» (`.q-back`). El nombre accesible es «Volver a <lugar>». `step_head` la usa para su salida |
 | **Medida** | Flecha `chevron-left` `ICON_MD` + el nombre del lugar, size 3, `T.TAP` |
 | **Botón** | `ghost`, tinta de acento |
 | **Texto** | «‹ Creadores»: el nombre del lugar al que lleva, igual que en el menú (N7). Nunca «Volver» solo |
 | **Dónde** | Arriba del título, en el `kicker` de la cabecera; en el celular también. Nunca dentro del cuerpo |
 | **Cuándo** | En toda pantalla que se abre desde otra y no está en el menú |
 | **Cuándo no** | En una pantalla del menú. «Atrás», entre los pasos de un asistente, es otra cosa: `soft` gris en el pie (§4.5) |
-| **Qué cambia** | Hoy hay más de diez versiones: enlace que envuelve un botón (`planner_back.py:48`, `followups_page.py:289`), gris (`chat_thread.py:120`, `business_info_page.py:231`), flecha larga y «Volver a …» (`ad_results_page.py:867`, `creator_sheet_page.py:661`), otras medidas (`inbox_page.py:876`). Lo hace CONS-11 (m-25418613) |
+| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios», la revisión final de Tu semana y la salida de `step_head`. Faltan `chat_thread.py`, `conversations_*`, `whatsapp_tab_chats.py`, `inbox_list_page.py`, `responder_*`, `reply_box*`, `whatsapp_chats_*`, `whatsapp_location_ui.back_to_chat_link`, `brand_kit_editor._return_link`, `account_compare_view`, `discover_accounts_view` y `catalog_*` |
 
 ### 12.3 Fila de filtros
 
 | | |
 |---|---|
-| **Pieza** | Una fila de opciones de una palabra que baja de línea: la de los estados de Por aprobar (`creative_pages.py:1287`) con el alto de Mensajes (`inbox_list_page.py:61`) |
+| **Pieza** | Las primitivas de §5.5: `filter_row` de `choice_chip`, `filter_select`, `clear_filters_button` y `filters_button` (`ui/primitives.py`). Una fila de opciones de una palabra que baja de línea |
 | **Medida** | Botones size 2, `T.TAP`, redondos, separación 0,5 rem. La cuenta va dentro, en una etiqueta gris |
 | **Botón** | Sin elegir: `soft` gris. Elegida: `soft` de acento con un visto (`check`, `ICON_SM`) y `aria-pressed`. **Nunca `solid`:** una opción elegida es un estado, no la acción de la pantalla (P3). El visto va porque el color solo no basta (P1) |
-| **Con muchas opciones** | De seis en adelante, un selector con etiqueta visible, como «Tipo» en Aprobados (`approved_page.py:48`). Si hay varios grupos, un botón «Filtros» con la cuenta de los activos, como en Tu semana (`planner_page.py:1115`) |
-| **Salida** | Con un filtro puesto se ve «Quitar filtros», `ghost` gris. Si no queda nada, el aviso de vacío ofrece lo mismo (`creative_pages.py:1396`) |
+| **Con muchas opciones** | De seis en adelante, un selector con etiqueta visible, como «Tipo» en Aprobados (`filter_select`). Si hay varios grupos, un botón «Filtros» con la cuenta de los activos, como en Tu semana (`filters_button`) |
+| **Salida** | Con un filtro puesto se ve «Quitar filtros», `ghost` gris. Si no queda nada, el aviso de vacío ofrece lo mismo y nunca dice que está libre o al día. No va en una fila de un solo grupo donde siempre hay una opción puesta (Mensajes, el cajón de Tu semana): ahí se sale tocando otra opción |
 | **Cuándo** | Para ver menos cosas **de la misma lista** |
 | **Cuándo no** | Para pasar a otra lista: eso son pestañas (§12.4). Si la lista está vacía, no hay filtros |
-| **Qué cambia** | En Mensajes la opción elegida es hoy `solid` gris. Lo hace CONS-8 (m-25418618) |
+| **Estado** | **Construida:** CONS-8 (m-25418618) |
 
 ### 12.4 Pestañas
 
 | | |
 |---|---|
-| **Pieza** | La de Por responder y Resultados, que ya son iguales (`responder_page.py:192`, `results_page.py:82`), movida a `Qualify/ui/` |
-| **Medida** | Desde 768 px, `segmented_control` size 3. Por debajo, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»): cinco pestañas no caben en 360 px |
+| **Pieza** | `tab_strip` (§5.5, `ui/primitives.py`): la usan Por responder, Resultados y Promociones por WhatsApp |
+| **Medida** | Si la columna mide 800 px o más, `segmented_control` size 3, alto `T.TAP`. Si no, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»). Se mide la columna y no la pantalla: con el menú abierto, en una tableta los segmentos no caben y el último queda cortado |
 | **Botón** | Ninguno: es un control de lugar, no una acción. La pestaña activa va en gris 12 con el vidrio, como la opción del menú |
 | **Cuándo** | De dos a cinco listas hermanas en la misma pantalla. La cuenta va en el texto: «Quieren comprar · 3» |
 | **Cuándo no** | Para filtrar una lista (§12.3), para pasos (§4.5) o para ir a otra pantalla del menú |
-| **Qué cambia** | WhatsApp usa en el celular una cuadrícula de botones (`whatsapp_page.py:210`). Lo hace CONS-9 (m-25418611) |
+| **Estado** | **Construida:** CONS-9 (m-25418611) |
 
 ### 12.5 Aviso de vacío
 
 | | |
 |---|---|
-| **Pieza** | `empty_state` (`ui/primitives.py:470`), la que ya usa casi toda la app, dentro de una `card` |
+| **Pieza** | `empty_state` (`ui/primitives.py`), la que ya usa casi toda la app, dentro de una tarjeta: `card=True` si está suelto en la página. Sin `card` dentro de una tarjeta, cajón, diálogo o panel: nunca una tarjeta dentro de otra |
 | **Medida** | Icono `ICON_LG`, título size 5, texto size 2 gris 11 de hasta 440 px, relleno `T.PAD_EMPTY` |
 | **Texto** | Título: el hecho («Aún no tienes publicaciones por aprobar»). Cuerpo: qué gana y qué hacer, hasta dos frases (§7.4) |
 | **Botón** | Uno, `solid` size 3, `T.TAP`: es la acción de la pantalla |
-| **Excepción** | `soft` **solo si la cabecera de esa pantalla ya muestra el botón `solid`**, como en WhatsApp (§11.12-o). También es `soft` «Quitar filtros», porque no crea nada |
+| **Excepción** | `soft` **solo si la cabecera de esa pantalla ya muestra el botón `solid`**, como en WhatsApp (§11.12-o). También es `soft` «Quitar filtros» o volver, porque no crean nada |
+| **Dos acciones** | Solo en dos casos, porque una no reemplaza a la otra. Cuando falta una forma de contacto en la publicación de datos (`no_contact`): «conectar tus redes» y «agregar tu página web» son dos maneras de resolver lo mismo. Cuando no se pudo leer el logo: «subir otro» y, en `soft`, «Reintentar» |
 | **Compacto** | Dentro del panel de sugerencias: `compact=True`, sin botón `solid` (§11.7) |
 | **Cuándo** | Se leyó bien y no hay nada |
-| **Cuándo no** | Si falló la lectura: `retry_callout` con «Reintentar» (`ui/primitives.py:440`). Mientras carga: skeleton. Un error nunca se dibuja como vacío |
-| **Quién** | CONS-13 (m-25418615), junto con «Actualizar» |
+| **Cuándo no** | Si falló la lectura: `retry_callout` (§12.5.1). Mientras carga: skeleton. Un error nunca se dibuja como vacío |
+| **Estado** | **Construida:** CONS-13 (m-25418615) |
+
+#### 12.5.1 Aviso de error con «Reintentar»
+
+| | |
+|---|---|
+| **Pieza** | `retry_callout(message, on_retry, *, session_lost=None, loading=False)` (`ui/primitives.py`) |
+| **Medida** | El `callout` de error y, debajo, el botón size 3, `T.TAP` |
+| **Texto** | Qué pasó, en palabras del dueño (§7.5). El botón dice «Reintentar» |
+| **Botón** | Uno, `soft`. `loading` lo deja ocupado mientras se vuelve a leer. Si la sesión se cerró (`session_lost`), dice «Iniciar sesión» y lleva a `/login` |
+| **Cuándo** | Falló una lectura, en el lugar donde iría el contenido |
+| **Cuándo no** | Repetir no lo arregla (no hay nada que leer, o falta un permiso): se dice qué hacer y se ofrece esa salida |
+| **Estado** | **Construida:** CONS-13 (m-25418615) |
+
+#### 12.5.2 «Actualizar»
+
+| | |
+|---|---|
+| **Pieza** | `refresh_button(on_click, *, label="Actualizar", loading=False, aria_label=None)` (`ui/primitives.py`) |
+| **Medida** | Icono `refresh-cw` `ICON_SM` y la palabra, size 2, `T.TAP` |
+| **Color** | `ghost`, tono neutro: nunca compite con la acción principal |
+| **Texto** | «Actualizar», siempre visible; `aria_label` cuando hace falta decir qué («Actualizar menciones») |
+| **Cuándo** | Volver a leer lo que ya está en pantalla |
+| **Cuándo no** | Si hace otra cosa (una lectura que se paga, salir de una espera, traer datos de Meta o Pinterest): sus propias palabras |
+| **Estado** | **Construida:** CONS-13 (m-25418615) |
 
 ### 12.6 Tarjeta de cifra
 
 | | |
 |---|---|
-| **Pieza** | `stat_card(label, value, tone, hint)` (`ui/primitives.py:68`), con un `href` opcional para la que abre algo |
+| **Pieza** | `stat_card(label, value, tone, hint)` (`ui/primitives.py`). `href`: toda la tarjeta es un enlace. `on_click` + `pressed` + `action`: toda la tarjeta es un botón que filtra, con `aria-pressed`. `badge`: el veredicto junto a la etiqueta. `nested=True`: la cifra dentro de una tarjeta, sin superficie propia |
 | **Medida** | Etiqueta size 2 gris 11 · cifra size 7 (28 px) negrita, `q-nums` · ayuda size 1 gris 11. Relleno 1 × 1,25 rem. Columnas: 1 en el celular, 2 desde 640 px y hasta 4 en escritorio |
-| **Color** | La cifra en **tinta** del tono. Hoy usa el paso 10: en claro da 3,46:1 en verde y 1,71:1 en ámbar |
-| **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón (`home_page.py:180`, `results_page.py:127`) |
+| **Color** | La cifra en **tinta** del tono; la neutra, en gris 12. En claro, el verde y el ámbar usan el paso 12: con el 10 daban 3,46:1 y 1,71:1 |
+| **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón |
 | **Cuándo** | Un número que el dueño entiende solo, con una etiqueta en sus palabras |
 | **Cuándo no** | Para un texto o una fecha (§12.7). Si no se pudo leer, no se pinta «0»: se dice que falta el dato |
-| **Qué cambia** | La hacen a mano `home_page.py`, `results_page.py`, `components.py:120`, `clarity_page.py:73` y `creative_wizard_pages.py:7029`. Lo hace CONS-14 (m-25418616) |
+| **Qué cambia** | Construida con CONS-14 (m-25418616): Inicio, Resultados, Menciones, Clarity y las cifras de la cuenta leída en el asistente de marca. Ocupa toda su celda, así una fila tiene una sola altura |
 
 ### 12.7 Fila de resumen
 
 | | |
 |---|---|
-| **Pieza** | La fila de «Revisa y crea» (`content_generator.py`, `_summary_row`), que cubre los dos casos. `kv` (`ui/primitives.py:97`) queda para el detalle que no se cambia |
+| **Pieza** | `summary_row(label, value, action, *, icon, divider)` y `change_button(name, *, on_click, href, missing)` (`ui/primitives.py`). Con `icon` es el encabezado de una sección: icono de marca, etiqueta size 3 negrita y el valor debajo. `kv` queda para el detalle que no se cambia |
 | **Medida** | Etiqueta 10 rem gris 11 · valor gris 12 · acción a la derecha, todo size 2, con una línea entre filas. En el celular: etiqueta y acción arriba, valor debajo a lo ancho |
-| **Botón** | «Cambiar», `ghost` gris size 2, `T.TAP`, con el nombre completo para el lector de pantalla («Cambiar el horario»). Si falta el dato, «Agregar» |
+| **Botón** | «Cambiar», `ghost` gris size 2, `T.TAP`, con el nombre completo para el lector de pantalla («Cambiar el horario»). Si falta el dato, «Agregar» (en Tu marca, salvo Logo y las secciones cuyo resumen es un texto fijo) |
 | **Cuándo** | Para revisar lo elegido antes de crear, publicar o enviar, y para leer los datos de tu negocio |
 | **Cuándo no** | Para una cifra que se compara (§12.6) o para editar ahí mismo: el cambio se hace en su paso |
-| **Qué cambia** | Hoy el botón dice «Editar» o «Cambiar» y es `ghost` (`investment_profile_page.py:262`) o `soft` (`business_info_page.py:500`). Lo hace CONS-14 (m-25418616) |
+| **Qué cambia** | Construida con CONS-14 (m-25418616): «Revisa y crea», las respuestas de «¿Cuánto te conviene pagar?», Datos de tu negocio y su tarjeta, y las secciones de Tu marca |
 
 ### 12.8 Ancho de lectura
 
 | | |
 |---|---|
-| **Pieza** | Una opción de `page_body` que **todavía no existe**, sobre el token `T.READ_MAX`, que sí existe (`ui/tokens.py:50`) |
+| **Pieza** | `width="read"` en `page_body` y en `step_frame` (`"full"` por defecto; admite una Var), sobre `T.READ_MAX` (`--q-read-max` en `assets/qualify.css`). Pone `q-body-read` en el cuerpo y limita cada hijo directo; ninguna pantalla escribe su ancho |
 | **Medida** | 45 rem (720 px). En el celular, todo el ancho |
 | **Lugar** | A la izquierda, alineada con el título (§10.20-5) |
-| **Botón** | El principal va al final de la columna: ancho automático en el computador y a lo ancho en el celular |
+| **Botón** | El principal va al final de la columna: ancho automático en el computador y a lo ancho en el celular. En un paso, el pie termina en el borde derecho de la columna |
 | **Cuándo** | Formularios, ajustes, pasos y textos que se leen de corrido |
 | **Cuándo no** | Listas, cuadrículas de tarjetas, cifras, calendario, conversaciones y el editor de video: usan todo el ancho |
-| **Qué cambia** | La mayoría de los formularios mide hoy 34 rem escritos a mano (19 lugares, por ejemplo `business_info_page.py:286`, `brand_minimal.py:1217`); 45 rem solo en Crear (`content_generator.py:7003`). Lo hace CONS-12 (m-25418614) |
+| **Qué cambia** | Construido con CONS-12 (m-25418614): Tu marca, datos del negocio, publicar un dato, Configuración, el asistente de marca, el editor de formularios, crear desde la Galería, «¿Cuánto te conviene pagar?», el estilo de tus publicaciones, el perfil de WhatsApp y los pasos de Publicar ahora y de Anuncios que son una sola columna |
 
-### 12.9 Preguntas abiertas para el fundador
+**Sigue a todo el ancho, y por qué:**
 
-1. **El botón que abre una acción destructiva, ¿gris o rojo?** §5.5 decía rojo y §6.2 gris, y el
-   código tampoco decide: unos 16 botones grises («Desconectar» en `connections_page.py:276`, «Eliminar»
-   en `whatsapp_page.py:1155`) y unos 14 en rojo («Eliminar producto» en `catalog_page.py:1042`,
-   «Detener promoción» en `whatsapp_tab_campaigns.py:905`). Propuesta: gris en la pantalla y rojo
-   solo en la confirmación, para que el rojo signifique «aquí ya se borra».
-2. **En el computador, con ratón, ¿algún control puede medir 32 px,** además de las filas del menú?
-   Propuesta: no; 44 px en todas partes, que ya es lo que hacen las pantallas pasadas al estilo nuevo.
-3. **Ancho de lectura: ¿45 o 34 rem?** La regla escrita (§11.3) y el token dicen 45; la app usa más
-   34, y §11.12-v llama así a su columna de lectura. Propuesta: 45, una sola medida.
-4. **En la barra de abajo del celular, ¿el lugar activo también pasa a gris 12?** La decisión 2
-   habla del menú; la barra (§4.4) hoy lo pinta en verde. Propuesta: sí, para que digan lo mismo.
+- **Pasos con una cuadrícula o dos columnas:** las versiones del logo, «Ordena tus referentes» y Resultados del asistente de marca (su columna interna conserva su propio máximo, a la izquierda; la tarjeta de las versiones del logo termina donde acaban ellas); en Anuncios, elegir imágenes, productos o videos y la revisión a dos columnas (la del carrusel es una sola: lectura); en Publicar ahora, la galería; el menú de WhatsApp (vista previa al lado).
+- **El editor de video de Crear:** 72 rem.
+- **Las dos fotos de «¿Se ve bien tu producto?»:** el paso lee a 45 rem, pero el par conserva 32 rem; más ancho deja franjas vacías junto a cada foto.
+- **Avisos de un paso ancho** del asistente de marca: se quedan en `T.READ_MAX`.
+- **Crear:** el cuerpo del paso lleva al lado el panel «¿Qué creamos?», así que el marco sigue en `full` y solo los campos se limitan a `T.READ_MAX`. Su pie termina en el borde del panel, donde termina ese conjunto.
+- **No son formularios de página:** listas y cuadrículas (formas de pago en los ajustes de chats, códigos QR, promociones por WhatsApp, la lista de formularios), cajones y diálogos.
+
+### 12.9 Cuatro respuestas del fundador (2026-12-27)
+
+1. **El botón que abre una acción destructiva va en gris** (`soft`). El rojo sale solo en la
+   confirmación, para que signifique «aquí ya se borra». Hoy algunos botones siguen en rojo
+   (por ejemplo «Detener promoción» en `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
+2. **Ningún otro control mide 32 px en el computador,** además de las filas del menú: 44 px en todas
+   partes.
+3. **El ancho de lectura es de 45 rem,** una sola medida. Reemplaza los 34 rem que usan hoy la
+   mayoría de los formularios y §11.12-v. **Construida:** CONS-12 (m-25418614), §12.8.
+4. **En la barra de abajo del celular, el lugar activo también va en gris 12,** igual que en el menú
+   (§10.20-2). Hoy sigue en verde (`.q-bottom-cell` en `assets/qualify.css`). Ninguna historia lo
+   cambia todavía.

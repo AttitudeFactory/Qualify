@@ -1,4 +1,4 @@
-"""m-25040496 — «Es una historia» for a video uploaded in «Nueva publicación», step 1.
+"""m-25040496 — «Es una historia» for a video uploaded in «Programar publicación», step 1.
 
 - The switch's default: on for a 9:16 video, off for another shape or an unknown size,
   off and disabled (the piece page's reason) for one known to last over 60 s.

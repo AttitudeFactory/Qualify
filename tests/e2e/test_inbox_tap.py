@@ -115,6 +115,29 @@ def _settled(page: Any) -> None:
     expect(_pane_loading(page)).to_have_count(0)
 
 
+@pytest.fixture(autouse=True)
+def _no_uncaught_errors(page: Any):  # noqa: ANN202
+    """A script of the tap that throws opens no chat: no test here may leave one behind."""
+    errors: list[str] = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    yield
+    assert errors == []
+
+
+@pytest.mark.parametrize("size", [PHONE, WIDE], ids=["phone", "desk"])
+def test_opening_messages_and_tapping_logs_no_error(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    page.set_viewport_size(size)
+    _list(page, "&filtro=todos")
+    # From here on: loading a screen logs React's development warnings, as on `main`.
+    errors: list[str] = []
+    page.on("console", lambda m: errors.append(m.text) if m.type == "error" else None)
+    _row(page, "Laura Gómez").click()
+    _thread_ready(page)
+    _settled(page)
+    assert errors == []
+
+
 def _take_away(tenant_id: uuid.UUID, thread_id: str, elsewhere: str) -> None:
     """The chat leaves its account while its row is still on screen: from then on reading
     it finds nothing, as a deleted one (the app may not delete messages)."""

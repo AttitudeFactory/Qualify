@@ -52,6 +52,7 @@ from .brand_logo_card import (
 from .brand_proposal import BrandProposalState, approved_notice, proposal_review, read_notice
 from .creative_state import CreativeState
 from .creative_wizard_pages import (  # the wizards' own controls, shared on purpose
+    _BRANDBOARD_CARD_MAX,
     _BRANDBOARD_COLUMN_MAX,
     _CONTROL_RADIUS,
     _FINISH_DRAFT_LABEL,
@@ -1177,13 +1178,12 @@ def _foot() -> rx.Component:
     )
 
 
-def _column_width() -> rx.Var[str]:
-    return rx.cond(
+def _wide_step() -> rx.Var[bool]:
+    """The logo versions need more than the reading column: the frame goes full."""
+    return (
         (BrandMinimalState.step == vm.STEP_LOGO)
         & (BrandWizardState.has_logo == "si")
-        & BrandMinimalState.more_logo_versions,
-        _BRANDBOARD_COLUMN_MAX,
-        "34rem",
+        & BrandMinimalState.more_logo_versions
     )
 
 
@@ -1214,8 +1214,7 @@ def _notices() -> rx.Component:
         read_notice(BrandMinimalState.step == vm.FIRST_STEP),
         spacing="3",
         width="100%",
-        max_width="34rem",
-        align_self="center",
+        max_width=T.READ_MAX,  # also on a wide step (§12.8)
         align_items="center",
     )
 
@@ -1227,16 +1226,13 @@ def _step_card() -> rx.Component:
             # a guest's other way out on the first step, as before: another email
             rx.cond(BrandMinimalState.step == vm.FIRST_STEP, _change_email_button()),
             width="100%",
-            max_width=_column_width(),
-            align_self="center",
+            max_width=rx.cond(_wide_step(), _BRANDBOARD_COLUMN_MAX, "100%"),
             align_items="center",
             spacing="4",
         ),
         padding=rx.breakpoints(initial="1rem", sm="1.75rem"),
         width="100%",
-        # a flex column, so the step's column centres in the card
-        display="flex",
-        flex_direction="column",
+        max_width=rx.cond(_wide_step(), _BRANDBOARD_CARD_MAX, "100%"),
     )
 
 
@@ -1313,6 +1309,7 @@ def _frame(loading: rx.Var[bool]) -> rx.Component:
         direction=BrandMinimalState.direction,
         on_pop=BrandMinimalState.pop_step,
         on_leave=BrandMinimalState.leave_frame,
+        width=rx.cond(_wide_step(), "full", "read"),
     )
 
 
@@ -1344,7 +1341,7 @@ def _preparing_face() -> rx.Component:
     """m-24973636: the Alta is still reading the account. Says what is happening, that
     the page updates itself, and offers to start without waiting."""
     return rx.fragment(
-        page_header("Tu marca", title_size="8"),
+        page_header("Tu marca"),
         page_body(
             rx.vstack(
                 _notices(),
@@ -1390,16 +1387,14 @@ def _preparing_face() -> rx.Component:
                         ),
                         spacing="4",
                         width="100%",
-                        max_width="34rem",
                     ),
                     padding="1.75rem",
                     width="100%",
-                    display="flex",
-                    justify_content="center",
                 ),
                 spacing="4",
                 width="100%",
-            )
+            ),
+            width="read",
         ),
     )
 
@@ -1432,13 +1427,14 @@ def brand_minimal_index() -> rx.Component:
         rx.cond(
             faces["failed"],
             rx.fragment(
-                page_header("Tu marca", title_size="8"),
-                page_body(kit_load_failed_card()),
+                page_header("Tu marca"),
+                page_body(kit_load_failed_card(), width="read"),
             ),
             rx.cond(
                 faces["ready"],
                 rx.fragment(
-                    page_header("Tu marca", title_size="8"), page_body(_brand_ready_card())
+                    page_header("Tu marca"),
+                    page_body(_brand_ready_card(), width="read"),
                 ),
                 rx.cond(
                     faces["answers"],
@@ -1446,9 +1442,10 @@ def brand_minimal_index() -> rx.Component:
                     rx.cond(
                         faces["review"],
                         rx.fragment(
-                            page_header(BrandProposalState.review_title, title_size="8"),
+                            page_header(BrandProposalState.review_title),
                             page_body(
-                                rx.vstack(_notices(), proposal_review(), spacing="4", width="100%")
+                                rx.vstack(_notices(), proposal_review(), spacing="4", width="100%"),
+                                width="read",
                             ),
                         ),
                         rx.cond(faces["preparing"], _preparing_face()),

@@ -1,5 +1,5 @@
 /*
- * Qualify — Planificador (lote C): the calendar, the «Nueva publicación» drawer steps, the
+ * Qualify — Planificador (lote C): the calendar, the «Programar publicación» drawer steps, the
  * event panel, the calendar chips and the phone widths. Owned by that batch.
  *
  * Loaded after qualify.css (rx.App(stylesheets=…) in Qualify/Qualify.py); the tokens
@@ -194,31 +194,7 @@
 }
 
 
-/* «Contenido»: filters and the grid of tiles */
-.q-filter {
-  display: inline-flex; align-items: center; gap: 0.35rem;
-  padding: 0.3rem 0.7rem;
-  border-radius: 999px;
-  border: 1px solid var(--q-control-edge);
-  background: var(--q-control-fill);
-  box-shadow: inset 0 1px 0 var(--q-control-hi);
-  color: var(--gray-11);
-  font-size: 0.8rem; font-weight: 500;
-  cursor: pointer;
-  transition: all var(--q-dur-fast) var(--q-ease);
-}
-.q-filter:hover { background: var(--q-control-fill-hover); border-color: var(--q-control-edge-hover); }
-.q-filter--on {
-  color: var(--kind-ink, var(--accent-11));
-  background: var(--kind-soft, var(--accent-a3));
-  border-color: var(--kind-line, var(--accent-a7));
-}
-.q-filter-count {
-  min-width: 1.2rem; padding: 0 0.3rem;
-  border-radius: 999px;
-  background: var(--gray-a4);
-  font-size: 0.68rem; font-weight: 700; text-align: center;
-}
+/* «Contenido»: the grid of tiles */
 /* The tile grid: card material per tile, never blur (D5). */
 .q-tile-grid {
   display: grid;
@@ -537,16 +513,6 @@
 .q-goal--on .q-goal-glyph { background: var(--tint-fill); color: white; }
 .q-goal--on .q-goal-check { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
 
-/* Footer bits */
-.q-selection-pill {
-  display: inline-flex; align-items: center; gap: 0.35rem;
-  padding: 0.25rem 0.7rem; border-radius: 999px;
-  background: var(--accent-a3); color: var(--accent-11);
-  box-shadow: inset 0 0 0 1px var(--accent-a5);
-  font-size: 0.8rem; font-weight: 600;
-}
-.q-cta { box-shadow: 0 6px 16px -8px var(--accent-9); }
-
 /* The event panel */
 /* The stage: the piece as it will look, on a soft wash of its destination's colour
    and a blurred echo of its own image. */
@@ -633,7 +599,7 @@
   border: 1px solid var(--red-a6);
 }
 @media (prefers-reduced-motion: reduce) {
-  .q-temp--hot svg, .q-live-dot { animation: none; }
+  .q-live-dot { animation: none; }
   .q-tile, .q-goal { transition: none; }
 }
 
@@ -852,7 +818,7 @@
 .q-goal-chip--on:hover { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
 .q-goal-chip--on:hover { box-shadow: 0 0 0 2px var(--tint-line); }
 
-/* «Nueva publicación» tiles: the same Cold/Hot treatment as the /drafts cards — the
+/* «Programar publicación» tiles: the same Cold/Hot treatment as the /drafts cards — the
    picture covers the top, so frost and embers show from the bottom, with a tinted frame. */
 .q-tile > * { position: relative; z-index: 1; }
 .q-tile.q-chip-temp--cold,
@@ -927,20 +893,10 @@
 /* The destination picker keeps its three buttons on one line in a narrow card. */
 .q-dest-seg { grid-template-columns: repeat(auto-fit, minmax(5.5rem, 1fr)); }
 @media (max-width: 640px) {
-  /* «Nueva publicación» foot: what is chosen on top, then Cancelar | Atrás · Continuar. */
-  .q-assign-foot { flex-wrap: wrap; row-gap: 0.6rem; }
-  .q-assign-foot-status { order: -1; flex: 1 0 100% !important; }
-  /* m-25397511: the nav's buttons join «Cancelar» in the foot's own wrapping row; the main
-     one grows and, when it does not fit, goes whole to the next line. A hidden nav stays
-     hidden (its `display: none` is !important). */
-  .q-assign-foot .q-assign-foot-nav { display: contents; }
-  .q-assign-foot .rt-Button { padding-inline: 0.85rem; min-height: var(--q-tap); }
-  .q-assign-foot .q-cta { flex: 1 0 auto; }
   /* Event panel foot: the two actions stacked, full width — easy to tap. */
   .q-panel-actions { grid-template-columns: 1fr; }
-  /* Draft review: the sticky save bar and the decision cards breathe less. */
+  /* Draft review: the sticky save bar breathes less. */
   .q-rv-savebar--editing { bottom: 0.5rem; }
-  .q-decide-card { padding: 0.85rem; }
   /* Gallery and drawer tiles: two per row is the most a phone holds. */
   .q-tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
   .q-hero { padding: 0.9rem 1rem; }
@@ -1052,5 +1008,7 @@
   background: var(--gray-a3);
   overflow: hidden;
 }
+/* On a phone the optional text has to show under it. */
+@media (max-width: 640px) { .q-own-upload-preview { height: min(16rem, 32vh); } }
 .q-own-upload-preview video { display: block; object-fit: contain; }
 @media (prefers-reduced-motion: reduce) { .q-tile-add { transition: none; } }

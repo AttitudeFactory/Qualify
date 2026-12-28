@@ -32,6 +32,8 @@ from .ui import (
     button_link,
     callout,
     card,
+    choice_chip,
+    filter_row,
     kv,
     page_body,
     page_header,
@@ -83,7 +85,7 @@ def _locale_card() -> rx.Component:
                 skeleton_rows(5, height="2.75rem"),
             ),
         ),
-        width="min(420px, 100%)",
+        width="100%",
         on_mount=SettingsState.load_locale,
     )
 
@@ -168,8 +170,7 @@ def _plan_card() -> rx.Component:
             align_items="start",
             width="100%",
         ),
-        width="min(420px, 100%)",
-        id="tu-plan",
+        width="100%",
         on_mount=SettingsState.load_plan,
     )
 
@@ -227,7 +228,7 @@ def _password_card() -> rx.Component:
             on_submit=AuthState.submit_password_change,
             width="100%",
         ),
-        width="min(420px, 100%)",
+        width="100%",
     )
 
 
@@ -322,26 +323,20 @@ def _ask_team() -> rx.Component:
 def _website_question() -> rx.Component:
     return rx.vstack(
         rx.text(W.QUESTION, size="2", weight="medium"),
-        rx.hstack(
-            rx.button(
+        filter_row(
+            choice_chip(
                 "Sí",
+                selected=ClarityState.website_view == "ask_team",
                 on_click=ClarityState.answer_has_website,
-                aria_pressed=ClarityState.website_view == "ask_team",
-                variant=rx.cond(ClarityState.website_view == "ask_team", "solid", "soft"),
-                size="3",
-                min_height=T.TAP,
                 min_width="5rem",
             ),
-            rx.button(
+            choice_chip(
                 "No",
+                selected=ClarityState.website_view == "no_site",
                 on_click=ClarityState.answer_no_website,
-                aria_pressed=ClarityState.website_view == "no_site",
-                variant=rx.cond(ClarityState.website_view == "no_site", "solid", "soft"),
-                size="3",
-                min_height=T.TAP,
                 min_width="5rem",
             ),
-            spacing="2",
+            label=W.QUESTION,
         ),
         spacing="2",
         align_items="start",
@@ -369,7 +364,7 @@ def _website_card() -> rx.Component:
             align_items="start",
             width="100%",
         ),
-        width="min(420px, 100%)",
+        width="100%",
         on_mount=ClarityState.load_config,
     )
 
@@ -427,7 +422,7 @@ def _website_content() -> rx.Component:
 
 def settings_index() -> rx.Component:
     return app_shell(
-        page_header("Configuración", "Tus avisos, tu cuenta, tu plan y tu página web"),
+        page_header("Configuración", "Tus avisos, tu cuenta, tu plan y tu página web."),
         page_body(
             section(
                 "Tus correos",
@@ -484,7 +479,7 @@ def settings_index() -> rx.Component:
                         ),
                         spacing="2",
                     ),
-                    width="min(420px, 100%)",
+                    width="100%",
                     on_mount=SettingsState.load_morning_mail,
                 ),
             ),
@@ -505,13 +500,19 @@ def settings_index() -> rx.Component:
                         ),
                         spacing="2",
                     ),
-                    width="min(420px, 100%)",
+                    width="100%",
                 ),
             ),
-            section(
-                "Tu plan",
-                _plan_card(),
-                description="Lo que puedes crear cada mes.",
+            # anchored like «Tu página web» below (`/settings#tu-plan`, m-25419930)
+            rx.box(
+                section(
+                    "Tu plan",
+                    _plan_card(),
+                    description="Lo que puedes crear cada mes.",
+                ),
+                id="tu-plan",
+                scroll_margin_top=T.SCROLL_MARGIN_TOP,
+                width="100%",
             ),
             section(
                 "País y moneda",
@@ -534,5 +535,6 @@ def settings_index() -> rx.Component:
                 scroll_margin_top=T.SCROLL_MARGIN_TOP,
                 width="100%",
             ),
+            width="read",
         ),
     )

@@ -53,13 +53,13 @@ const out = path.join(here, 'smoke-out');
 let failed = false;
 
 /** One still of `recipe` with `data`: its PNG and the warnings of its report. */
-const draw = async (recipe, data) => {
+const draw = async (recipe, data, style = system) => {
   const port = PORTS[system.recipes[recipe].format];
   const jobId = crypto.randomUUID();
   await call('/render', {
     method: 'POST',
     headers: {'content-type': 'application/json'},
-    body: JSON.stringify({jobId, templateId: 'brand_still', version: 1, outputs: [port], props: {system, recipe, content: data}}),
+    body: JSON.stringify({jobId, templateId: 'brand_still', version: 1, outputs: [port], props: {system: style, recipe, content: data}}),
   });
   let job;
   do {
@@ -100,4 +100,14 @@ if (warnings.length !== 1 || !warnings[0].startsWith("character '→' (U+2192) i
   failed = true;
   console.error(`missing character: expected the report to name '→', got ${JSON.stringify(warnings)}`);
 }
+
+// The example piece of a brand, for the free design, travels in its style as a layer nobody sees:
+// the last one, `opacity: 0`. It moves no pixel of what this template draws.
+const example = {kind: 'pattern_image', image: `asset://${ids.invernadero}`, opacity: 0};
+const hidden = {...system, background: {...system.background, layers: [...system.background.layers, example]}};
+const [seen, same] = [await draw('product_hero', content.product_hero), await draw('product_hero', content.product_hero, hidden)];
+if (!decodePng(seen.png).pixels.equals(decodePng(same.png).pixels) || same.warnings.length) {
+  failed = true;
+  console.error(`the hidden example changed the drawing: ${JSON.stringify(same.warnings)}`);
+} else console.log('a hidden example in the style: the same pixels');
 process.exit(failed ? 1 : 0);

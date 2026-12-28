@@ -215,6 +215,7 @@ class _Piece:
     failure_detail: str = ""
     can_finish_gallery: bool = False
     viewing_previous_version: bool = False
+    long_design: bool = False
     failure: str = "se explica en la ficha"
     queue: Any = None
 

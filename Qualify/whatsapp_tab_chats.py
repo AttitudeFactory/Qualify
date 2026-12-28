@@ -100,6 +100,7 @@ from .reply_box_vm import (
     draws,
 )
 from .ui import (
+    button_link,
     callout,
     card,
     chat_bubble,
@@ -573,7 +574,9 @@ def _payment_block() -> rx.Component:
                     pay.help_line != "",
                     _payment_received_button(variant="soft", **T.tone_scheme("neutral")),
                     rx.hstack(
-                        _payment_received_button(),
+                        # Soft: «Enviar», in the reply box below, is the screen's one filled
+                        # button (§10.20-3, m-25418620).
+                        _payment_received_button(variant="soft"),
                         rx.button(
                             PAYMENT_NOT_FOUND_BUTTON,
                             on_click=S.payment_not_found,
@@ -691,6 +694,7 @@ def _confirm_order_block() -> rx.Component:
                 CONFIRM_ORDER_LABEL,
                 on_click=S.confirm_order(order.confirm_key),
                 loading=S.acting == "confirm_order",
+                variant="soft",
                 size="3",
                 min_height=T.TAP,
             ),
@@ -745,7 +749,7 @@ def _order_card_body() -> rx.Component:
                 rx.cond(
                     order.total_label != "",
                     rx.hstack(
-                        rx.text("Total", size="2", weight="bold", flex="1"),
+                        rx.text(order.total_caption, size="2", weight="bold", flex="1"),
                         rx.text(order.total_label, size="3", weight="bold", class_name="q-nums"),
                         width="100%",
                         align="baseline",
@@ -1359,6 +1363,7 @@ def _expired_composer() -> rx.Component:
             rx.icon("message-square-text", size=T.ICON_SM),
             SEND_APPROVED_LABEL,
             on_click=S.open_templates,
+            disabled=S.account_blocked_notice != "",
             size="3",
             min_height=T.TAP,
             width=rx.breakpoints(initial="100%", sm="auto"),
@@ -1449,15 +1454,12 @@ def _no_followups() -> rx.Component:
         ~S.tpl_has_followups & ~S.tpl_no_permission,
         rx.vstack(
             callout(NO_FOLLOWUPS, "neutral"),
-            rx.link(
-                rx.button(
-                    rx.icon("plus", size=T.ICON_SM),
-                    CREATE_APPROVED_LABEL,
-                    variant="soft",
-                    size="3",
-                    min_height=T.TAP,
-                    width="100%",
-                ),
+            button_link(
+                rx.icon("plus", size=T.ICON_SM),
+                CREATE_APPROVED_LABEL,
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
                 href=CREATE_APPROVED_ROUTE,
                 width=rx.breakpoints(initial="100%", sm="auto"),
             ),
@@ -1523,6 +1525,7 @@ def _templates_body() -> rx.Component:
 
 def _templates_footer() -> rx.Component:
     return rx.vstack(
+        _account_blocked(),
         rx.cond(S.tpl_error != "", callout(S.tpl_error, "error")),
         rx.cond(S.tpl_hint != "", rx.text(S.tpl_hint, size="1", color=T.TEXT_MUTED)),
         rx.cond(
@@ -2258,12 +2261,21 @@ def _pick_footer() -> rx.Component:
         rx.cond(
             S.pick_window_closed,
             rx.vstack(
-                callout(S.pick_send_error, "warn"),
-                rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                rx.cond(
+                    (S.pick_send_error != "") & (S.pick_send_error != S.account_blocked_notice),
+                    callout(S.pick_send_error, "warn"),
+                ),
+                # m-25418735: disconnected, the approved message is no way out either.
+                _account_blocked(),
+                rx.cond(
+                    S.account_blocked_notice == "",
+                    rx.text(WINDOW_CLOSED_NOTICE, size="2", color=T.TEXT_MUTED),
+                ),
                 rx.button(
                     rx.icon("message-square-text", size=T.ICON_SM),
                     SEND_APPROVED_LABEL,
                     on_click=S.pick_to_templates,
+                    disabled=S.account_blocked_notice != "",
                     size="3",
                     min_height=T.TAP,
                     width="100%",
@@ -2357,6 +2369,7 @@ def _live_composer() -> rx.Component:
             else []
         ),
         plus=plus_menu(box, S.open_pick, disabled=~S.can_compose | S.sending),
+        to=S.open_thread.title,
         field=reply_field(
             S.draft_text,
             lambda value: S.set_draft_text(value, S.draft_chat),
@@ -2374,13 +2387,19 @@ def _live_composer() -> rx.Component:
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
-            rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
-            if box.has_menu_handoff
-            else rx.fragment(),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
         ),
+        note=rx.text(MENU_PAUSE_NOTE, size="1", color=T.TEXT_MUTED)
+        if box.has_menu_handoff
+        else None,
     )
 
 

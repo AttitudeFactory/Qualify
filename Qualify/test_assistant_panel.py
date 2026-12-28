@@ -203,8 +203,9 @@ def test_crear_hands_its_help_to_the_panel() -> None:
     assert "gen_mode" in shown and "create_gallery_state" in shown and "gen_exhausted" in shown
     source = (Path(cg.__file__)).read_text(encoding="utf-8")
     assert "assistant=rx.cond(_assist_shown(), _create_assistant())" in source
-    assert source.count("rx.cond(_assist_shown(), assistant_toggle())") == 2  # page header + head
-    assert "tools=rx.cond(_assist_shown(), assistant_toggle())" in source
+    toggle = "rx.cond(_assist_shown(), assistant_toggle(idle=_assist_idle()))"
+    assert source.count(toggle) == 2  # page header + head
+    assert f"tools={toggle}" in source
     panel = str(cg._create_assistant())
     # the same handlers as before: no new model call
     assert "enhance_context" in panel and "choose_context_version" in panel
@@ -215,12 +216,28 @@ def test_crear_hands_its_help_to_the_panel() -> None:
     assert ".enhance_context" not in topic and "undo_enhance_context" in topic
 
 
+def test_crear_starts_closed_on_a_step_with_nothing_to_suggest() -> None:
+    """m-25418625: no context field and no counter at 0 = idle, for the panel and both
+    toggles."""
+    from Qualify import content_generator as cg
+
+    idle = str(cg._assist_idle())
+    assert "gen_step_key" in idle and "gen_exhausted" in idle and "reel_exhausted" in idle
+    assert "assist_opened" in str(cg._create_assistant())
+    page = str(cg.generator_page())
+    assert "toggle_assist_shown" in page and "toggle_assist()" not in page
+
+
 def test_phone_css_gaps_of_the_step_frame() -> None:
     css = (Path(__file__).parent.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
     css = " ".join(css.split())
     # the keyboard hides the step's foot AND its reserve; the head is opaque like the foot
     assert ") .q-sidebar ~ .q-work { padding-bottom: calc(var(--q-gap)" in css
     assert ".q-step-head.q-page-header" in css and ".q-filled-flash" in css
+    # m-25418625: `.q-work` already ends above the foot; the step body does not repeat it
+    assert (
+        ".q-sidebar ~ .q-work .q-step-frame .q-step-body { padding-bottom: var(--q-gap); }" in css
+    )
 
 
 def test_enhance_card_is_locked_while_versions_load() -> None:
