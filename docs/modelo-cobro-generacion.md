@@ -46,7 +46,7 @@ duplican y cuadruplican cada cupo (D15):
 |---|---:|---|---|
 | **Creaciones** | 30 | Imágenes, carruseles, plantillas, guiones y el presentador (5/9/13/25 creaciones para 5/10/15/30 s) | Al crear; se devuelve si la generación falla |
 | **Videos** | 4 | Cada video generado con Seedance (clip, avatar de Seedance, cada diapositiva animada de un carrusel), de 5 o 10 s | **Al aprobar**, que es cuando se encarga el video final en alta calidad |
-| **Vistas previas** | 20 | Cada versión en calidad baja de un video, para decidir antes de aprobar | Al crear; no se devuelve salvo que el proveedor no haya entregado nada, o que un Clip termine fallido (con los límites de D7) |
+| **Vistas previas** | 20 | Cada versión en calidad baja de un video, para decidir antes de aprobar, y cada avatar pagado dentro de un Clip (presentador o personaje animado) | Al crear; no se devuelve salvo que el proveedor no haya entregado nada, o que un Clip termine fallido (con los límites de D7) |
 
 **La devolución va junto con el fallo.** Marcar fallida una creación (o el video final) y devolver
 lo que costó se guardan juntos o no se guardan. Así nunca queda algo fallido y cobrado, aunque el
@@ -292,6 +292,12 @@ qué evidencia.
 - **Lo que no está medido:** no hay ningún presentador en producción (`template_runs` = 0 y cero
   presentadores, medición §2); los pesos salen solo de la tabla de precios.
 - **Estado:** PR #299.
+- **Reemplazada solo para el avatar DENTRO de un Clip (2026-12-27, decidió Herwin, m-25420979):**
+  cada avatar pagado dentro de un Clip (presentador o personaje animado) gasta **1 vista previa del
+  mes y 0 creaciones** al crearse, y sus segundos de video se cuentan al aprobar el Clip (ADR 50
+  §9). Cada «Intentar de nuevo» gasta otra; se devuelve según D7. Es la condición para poder
+  encender `QUALIFY_CLIP_AVATAR_PRESENTER` y `QUALIFY_CLIP_AVATAR_ANIMATED`, que siguen apagados.
+  El «Video con avatar» suelto sigue en creaciones, con los pesos de esta decisión.
 
 ### D5 — Los videos de Seedance tienen cupo propio: 4 al mes, de hasta 10 s; un carrusel con N diapositivas animadas usa N videos (2026-10-24)
 
@@ -354,6 +360,13 @@ qué evidencia.
 - **Límites de la excepción (m-25389799):** un Clip que ya había entregado una versión conserva el
   cobro de lo que entregó (solo vuelve la vista previa de un intento que falló sin entregar video),
   y cancelar un video que está en la cola deja cobradas las vistas previas de las escenas.
+- **Avatares de un Clip (2026-12-27, decidió Herwin, m-25420979):** cada avatar pagado cuenta 1
+  vista previa al crearse (D4) y sigue las mismas reglas que las partes con IA: la devuelve el
+  intento que no entrega video; si el Clip termina fallido sin haber entregado nunca una versión,
+  vuelven las de todos sus avatares; si ya había entregado una, solo la del intento que falló sin
+  entregar. Un avatar que el Clip rechazó por largo (`clip_too_long`) sí se entregó: su vista
+  previa queda gastada mientras el Clip no falle. Sin vistas previas para todo lo que pide un
+  «Crear» (avatares y partes), se rechaza antes de escribir o pagar nada.
 - **Quién:** fundador, 2026-10-24.
 - **Por qué hace falta:** D6 hace gratis probar desde el punto de vista del dueño; alguien tiene
   que poner el límite. Una vista previa sí le cuesta al equipo: USD 0,60 (5 s) a 1,12 (10 s)

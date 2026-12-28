@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.creations import weight_for
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.schemas import ContentBrief, MediaInputs, SourceSegment
 from qualify_shared.db.session import tenant_session
@@ -774,3 +775,150 @@ def test_attention_counts_what_clip_wait_says(monkeypatch: pytest.MonkeyPatch) -
     wait = service.clip_wait(tenant_id=tenant, clip_id=made.clip_id)
     assert wait is not None and wait.needs_attention
     assert service.clips_needing_attention(tenant_id=tenant) == 1
+
+
+# -- m-25420979: one vista previa per avatar ----------------------------------------------
+
+
+def _previews(world: dict[str, Any]) -> int:
+    ledger = world["content"].creations
+    return ledger.balance(tenant_id=world["tenant"], brand_id=world["brand"]).previews_used
+
+
+def test_the_first_create_takes_one_preview_per_avatar_all_or_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_creative.creations import CreationPrice
+
+    from qualify_api.creative.creations import NotEnoughCreations
+
+    world = _first_create(monkeypatch)
+    tenant, brand = world["tenant"], world["brand"]
+    key = uuid4()
+    made = _create_b(world, request_key=key)
+    assert _create_b(world, request_key=key) == made
+    assert _previews(world) == 1
+    ledger = world["content"].creations
+    left = ledger.balance(tenant_id=tenant, brand_id=brand).previews_left
+    ledger.charge(
+        tenant_id=tenant,
+        brand_id=brand,
+        draft_id=made.clip_id,
+        revision=2,
+        price=CreationPrice("generated_video", 0, videos=left),
+    )
+    drafts = _count(tenant, "SELECT count(*) FROM content_drafts")
+    jobs = _count(tenant, "SELECT count(*) FROM creative_jobs")
+    with pytest.raises(NotEnoughCreations) as short:
+        _create_b(world)
+    assert (short.value.previews, short.value.previews_left) == (1, 0)
+    assert _count(tenant, "SELECT count(*) FROM content_drafts") == drafts
+    assert _count(tenant, "SELECT count(*) FROM creative_jobs") == jobs
+
+
+def test_a_block_that_fails_gives_its_preview_back_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _first_create(monkeypatch)
+    tenant, content = world["tenant"], world["content"]
+    (block,) = _create_b(world).block_ids
+    assert _previews(world) == 1
+    _fail_block(tenant, block)
+    for _ in range(2):
+        content._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=1)
+    assert _previews(world) == 0
+
+
+def test_a_block_that_kept_its_version_pays_its_seconds_on_that_versions_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The new attempt did not come out: it gave its vista previa back, and the block shows
+    the version before. Its seconds are charged on THAT revision's row, never skipped on
+    the refunded one (no video for free)."""
+    from decimal import Decimal
+
+    from qualify_api.creative.media import MediaWrite
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, VariantWrite
+
+    world = _first_create(monkeypatch)
+    tenant, brand, content = world["tenant"], world["brand"], world["content"]
+    made = _create_b(world)
+    (block,) = made.block_ids
+    repo, ledger = content.repository, content.creations
+    key = f"t/{tenant}/generated/{block}/r1/video.mp4"
+    variant = VariantWrite(
+        ordinal=0,
+        copy={"hook": "", "caption": "Hola", "script": ""},
+        fidelity={"passed": True, "hard_failures": []},
+        model_id="none",
+        model_revision=None,
+    )
+    media = MediaWrite(
+        position=0,
+        media_type="video",
+        media_url=key,
+        object_key=key,
+        width=480,
+        height=854,
+        aspect_ratio="9:16",
+        model_id="omnihuman-1.5",
+        provider="omnihuman",
+        ai_generated=True,
+        params={"duration_seconds": 4.2},
+    )
+
+    def finish(**kw: Any) -> None:
+        repo.finish_generation(
+            tenant_id=tenant,
+            draft_id=block,
+            brand_id=brand,
+            new_status="generated",
+            failure_reason=None,
+            usage=(),
+            spent_usd=Decimal(0),
+            **kw,
+        )
+
+    finish(variants=(variant,), media=(media,))
+    repo.bump_revision(tenant_id=tenant, draft_id=block)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET status = 'drafting' WHERE id = :b"), {"b": block}
+        )
+    ledger.charge(
+        tenant_id=tenant,
+        brand_id=brand,
+        draft_id=block,
+        revision=2,
+        price=weight_for(
+            repo.get_brief(
+                tenant_id=tenant,
+                brief_id=repo.get_draft(tenant_id=tenant, draft_id=block).brief_id,
+            )
+        ),
+    )
+    finish(variants=(), failure_detail=f"{KEPT_PREVIOUS_PREFIX} no salió.")
+    content._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=2)
+    assert _previews(world) == 1  # the delivered version's; the failed attempt's is back
+
+    clip_brief = _clip(brand, tenant)
+    segment = SourceSegment(key=key, start_s=0, end_s=4.2, speed=1)
+    clip_brief = clip_brief.model_copy(
+        update={"media": clip_brief.media.model_copy(update={"segments": (segment,)})}
+    )
+    store = ca.PostgresClipAvatarStore()
+
+    def charges() -> tuple[Any, ...]:
+        return ca.clip_block_charges(
+            tenant_id=tenant,
+            clip_id=made.clip_id,
+            brief=clip_brief,
+            sources=lambda keys: store.generated_sources(tenant_id=tenant, keys=keys),
+        )
+
+    (charge,) = charges()
+    assert (charge.revision, charge.seconds) == (1, 5)
+    assert ledger.charged_videos_many(tenant_id=tenant, brand_id=brand, charges=(charge,)) == [
+        charge
+    ]
+    assert charges() == ()  # once

@@ -15,7 +15,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.creations import REQUEST_CLIP_AVATAR_BLOCK, weight_for
+from qualify_creative.creations import REQUEST_CLIP_AVATAR_BLOCK, CreationPrice, weight_for
 from qualify_creative.enums import (
     AvatarSource,
     ContentFormat,
@@ -504,8 +504,10 @@ def test_a_block_is_a_child_of_its_clip_on_omnihuman_in_its_slot(
     assert brief.media.own_script == SCRIPT and brief.media.part is None
     assert brief.format is ContentFormat.REELS_9_16 and brief.media.subtitles is False
     assert dispatcher.calls == [(TENANT_ID, block)]
-    # nothing is charged when it is made: its seconds go with the Clip's approval
-    assert ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID) == before
+    # one vista previa and nothing else: its seconds go with the Clip's approval
+    after = ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID)
+    assert after.previews_used == before.previews_used + 1
+    assert (after.used, after.videos_used) == (before.used, before.videos_used)
     assert weight_for(brief).request_kind == REQUEST_CLIP_AVATAR_BLOCK
     assert (weight_for(brief).weight, weight_for(brief).video_seconds) == (0, 0)
     # a second block takes the next slot
@@ -1046,9 +1048,9 @@ def test_an_asset_is_ai_by_its_own_record_then_its_vendor_then_its_draft(
 # blocks; Deivid 2026-11-24: 3 blocks a day per business
 
 
-def test_a_block_is_born_with_its_charge_row_of_weight_0() -> None:
-    """As `create_draft` writes for every piece: the queue reads the generation's
-    reservation from it (`PipelineExecutor._validate_reservation`); nothing is taken."""
+def test_a_block_is_born_with_its_charge_row_of_one_preview() -> None:
+    """m-25420979: one vista previa and no creation, on the block's own row (where the
+    queue reads the generation's reservation); no second of video until the approval."""
     ledger = InMemoryCreationsLedger()
     service, _, _, _, _, clip_id = _wired(env=PRESENTER_ON, ledger=ledger)
     before = ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID)
@@ -1057,7 +1059,67 @@ def test_a_block_is_born_with_its_charge_row_of_weight_0() -> None:
     )
     row = ledger.rows[(block, 1)]
     assert row.price.request_kind == REQUEST_CLIP_AVATAR_BLOCK and row.price.weight == 0
-    assert ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID) == before
+    after = ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID)
+    assert after.previews_used == before.previews_used + 1
+    assert (after.used, after.videos_used) == (before.used, before.videos_used)
+
+
+def _drain_previews(ledger: InMemoryCreationsLedger, left: int) -> None:
+    now = ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_left
+    price = CreationPrice("generated_video", 0, videos=now - left)
+    ledger.charge(tenant_id=TENANT_ID, brand_id=BRAND_ID, draft_id=uuid4(), revision=1, price=price)
+
+
+def test_a_block_without_a_preview_left_is_refused_before_anything() -> None:
+    ledger = InMemoryCreationsLedger()
+    service, _, repo, _, dispatcher, clip_id = _wired(env=PRESENTER_ON, ledger=ledger)
+    _drain_previews(ledger, 0)
+    rows = dict(ledger.rows)
+    with pytest.raises(NotEnoughCreations) as short:
+        service.create_block(
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=clip_id, request=_presenter()
+        )
+    assert (short.value.previews, short.value.previews_left) == (1, 0)
+    assert repo.inserts == 0 and dispatcher.calls == [] and ledger.rows == rows
+
+
+def test_the_same_request_key_takes_one_preview() -> None:
+    ledger = InMemoryCreationsLedger()
+    service, _, _, _, _, clip_id = _wired(env=PRESENTER_ON, ledger=ledger)
+    key = uuid4()
+    blocks = {
+        service.create_block(
+            tenant_id=TENANT_ID,
+            user_id=USER_ID,
+            clip_id=clip_id,
+            request=_presenter(),
+            request_key=key,
+        )
+        for _ in range(2)
+    }
+    assert len(blocks) == 1
+    assert ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 1
+
+
+def test_approving_a_block_alone_is_never_quoted_as_video() -> None:
+    """Its price's video is the vista previa of its creation: its seconds go with its Clip."""
+    ledger = InMemoryCreationsLedger()
+    service, content, repo, _, _, clip_id = _wired(env=PRESENTER_ON, ledger=ledger)
+    block = service.create_block(
+        tenant_id=TENANT_ID, user_id=USER_ID, clip_id=clip_id, request=_presenter()
+    )
+    repo.drafts[block] = replace(repo.drafts[block], status=GENERATED)
+    assert content.approval_videos(tenant_id=TENANT_ID, draft_id=block) is None
+
+
+def test_the_screen_reads_what_a_create_uses_in_previews() -> None:
+    ledger = InMemoryCreationsLedger()
+    service, *_ = _wired(env=PRESENTER_ON, ledger=ledger)
+    _drain_previews(ledger, 2)
+    use = service.create_preview_use(tenant_id=TENANT_ID, brand_id=BRAND_ID, avatars=1, parts=1)
+    assert use is not None and (use.uses, use.left, use.quota, use.short) == (2, 2, 20, False)
+    use = service.create_preview_use(tenant_id=TENANT_ID, brand_id=BRAND_ID, avatars=2, parts=1)
+    assert use is not None and use.uses == 3 and use.short
 
 
 def _approvable(
@@ -1099,6 +1161,7 @@ def test_a_block_is_charged_once_whatever_clip_version_is_approved() -> None:
     start = ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).videos_left
     content.approve(tenant_id=TENANT_ID, draft_id=clip_id, variant_id=variant, user_id=USER_ID)
     assert start - ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).videos_left == 5
+    assert ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 1
     # another version of the Clip, approved again
     repo.drafts[clip_id] = replace(
         repo.drafts[clip_id], status=GENERATED, revision=repo.drafts[clip_id].revision + 1
@@ -1106,6 +1169,7 @@ def test_a_block_is_charged_once_whatever_clip_version_is_approved() -> None:
     assert content.approval_videos(tenant_id=TENANT_ID, draft_id=clip_id) is None
     content.approve(tenant_id=TENANT_ID, draft_id=clip_id, variant_id=variant, user_id=USER_ID)
     assert start - ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).videos_left == 5
+    assert ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 1
 
 
 def test_a_new_block_owes_with_the_brands_blocks_in_other_clips() -> None:
