@@ -36,6 +36,32 @@ def button_link(*children: rx.Component | str, href: Any, **button_props: Any) -
     return rx.button(ReactRouterLink.create(*children, to=href), as_child=True, **button_props)
 
 
+def back_link(
+    label: str | rx.Var,
+    *,
+    href: str | rx.Var | None = None,
+    on_click: Any | None = None,
+    **props: Any,
+) -> rx.Component:
+    """«‹ <place>»: the way back of every screen (docs/design-system.md §12.2). ``label``
+    is the name of the place it leads to, never «Volver …»: the accessible name says that
+    («Volver a <place>»; override it with ``aria_label``). Exactly one of ``href`` (a
+    link) or ``on_click`` (a button, when leaving needs a handler). One element, ``T.TAP``
+    tall; a long place ends in «…» (`.q-back`, assets/qualify.css)."""
+    if (href is None) == (on_click is None):
+        raise ValueError("back_link needs exactly one of href or on_click")
+    content = (
+        rx.icon("chevron-left", size=T.ICON_MD, aria_hidden="true"),
+        rx.el.span(label),
+    )
+    props.setdefault("aria_label", f"Volver a {label}")
+    class_name = f"q-back {props.pop('class_name', '')}".strip()
+    style: dict = {"variant": "ghost", "size": "3", "min_height": T.TAP, **props}
+    if href is not None:
+        return button_link(*content, href=href, class_name=class_name, **style)
+    return rx.button(*content, type="button", on_click=on_click, class_name=class_name, **style)
+
+
 # ---------------------------------------------------------------------------------------
 # Surfaces
 # ---------------------------------------------------------------------------------------

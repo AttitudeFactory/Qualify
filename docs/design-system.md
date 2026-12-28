@@ -1759,6 +1759,8 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 | `chat_bubble(direction="out")` | existente: el cuerpo de una respuesta sugerida |
 | `skeleton_card`, `loading_spinner`, `empty_state`, `callout` | existentes |
 
+> **Excepción (m-25367364, decisión de Deivid, 2026-12-26):** «Mejorar con IA» de los textos de un Clip no va en este panel: es una tarjeta bajo el campo que mejora (`Qualify/clip_text_ai_view.py`).
+
 ### 11.5 Formularios
 
 - **Una decisión por paso** (`qualify-ux` §4): un formulario de más de ~3 campos o de dominios
@@ -2328,7 +2330,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Cuánto pagar por cliente: si falla la lectura, no aparecen las cinco preguntas como si nunca las hubieras respondido, ni la oferta antes del primer anuncio, ni un resultado viejo como si fuera el actual. Si la lectura falla con las preguntas abiertas, el aviso con «Reintentar» va arriba del paso. Si se cerró la sesión, el botón del pie del paso se oculta y solo queda «Iniciar sesión». En la oferta antes del primer anuncio, una lectura fallida nunca bloquea: junto a «Reintentar» está «Seguir con tu anuncio» (`soft`).
 - Sin sesión, «Iniciar sesión» aparece de inmediato, sin esqueleto de carga antes.
 - Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
-- Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
+- Ningún enlace envuelve un botón (`button_link`, 44 px); «‹ Anuncios» es un `back_link` (§12.2) en la cabecera. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
 ### 11.12-s Historia 4: Referentes, Menciones, Clientes interesados y Señales (m-25249767)
 
@@ -2336,7 +2338,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 
 - Sin panel ni botón «Sugerencias»: estas pantallas no tienen ayuda de IA.
 - Si falla la lectura de la lista, la ficha o la comparación, la pantalla muestra su aviso con «Reintentar» (o un único «Iniciar sesión» si la sesión se cerró), con `retry_callout`; nunca «Todavía no revisaste a ningún creador» ni una tabla vacía. Si falla la consulta de la sesión o del negocio antes de leer, también es un error con «Reintentar», nunca un esqueleto de carga que no termina.
-- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Volver a Creadores», nunca «Reintentar».
+- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Ver tus creadores», nunca «Reintentar».
 - Con la lista en error, el encabezado no ofrece «Revisar un creador» ni «Comparar creadores».
 - Un solo botón sólido por pantalla: «Revisar un creador» en la lista (o en su estado vacío); en la ficha, «Compararlo con otro creador» o «Revisar otro creador» al pie, que pasa a `soft` en un creador sin revisar porque ahí el sólido es «Revisar ahora»; en Comparar, «Agregar otro a la comparación». «Actualizar» aparece una sola vez: dentro del aviso de datos viejos cuando lo hay; si no, en el encabezado.
 - Las tarjetas de la lista usan `card_grid`. Ningún enlace envuelve un botón (`button_link`, 44 px), tampoco la ✕ que quita un creador de la comparación ni «Ir a Por responder» en Oportunidades. «Pronto» es el mismo estado vacío en las tres pantallas de Creadores.
@@ -2432,14 +2434,14 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | El `back_link` de Creadores (`creators_page.py:93`), movido a `Qualify/ui/`: un solo elemento (`button_link`), no un enlace con un botón adentro |
+| **Pieza** | `back_link` (`Qualify/ui/primitives.py`): `href` o `on_click`, uno de los dos; un solo elemento (`button_link` o `rx.button`), no un enlace con un botón adentro. Mide `T.TAP` justo, con la flecha alineada al borde del título, y un nombre largo termina en «…» (`.q-back`). El nombre accesible es «Volver a <lugar>». `step_head` la usa para su salida |
 | **Medida** | Flecha `chevron-left` `ICON_MD` + el nombre del lugar, size 3, `T.TAP` |
 | **Botón** | `ghost`, tinta de acento |
 | **Texto** | «‹ Creadores»: el nombre del lugar al que lleva, igual que en el menú (N7). Nunca «Volver» solo |
 | **Dónde** | Arriba del título, en el `kicker` de la cabecera; en el celular también. Nunca dentro del cuerpo |
 | **Cuándo** | En toda pantalla que se abre desde otra y no está en el menú |
 | **Cuándo no** | En una pantalla del menú. «Atrás», entre los pasos de un asistente, es otra cosa: `soft` gris en el pie (§4.5) |
-| **Qué cambia** | Hoy hay más de diez versiones: gris (`chat_thread.py:120`, `business_info_page.py:231`), flecha larga y «Volver a …» (`ad_results_page.py:867`, `creator_sheet_page.py:661`), otras medidas (`inbox_page.py:876`). Lo hace CONS-11 (m-25418613) |
+| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios», la revisión final de Tu semana y la salida de `step_head`. Faltan `chat_thread.py`, `conversations_*`, `whatsapp_tab_chats.py`, `inbox_list_page.py`, `responder_*`, `reply_box*`, `whatsapp_chats_*`, `whatsapp_location_ui.back_to_chat_link`, `brand_kit_editor._return_link`, `account_compare_view`, `discover_accounts_view` y `catalog_*` |
 
 ### 12.3 Fila de filtros
 
@@ -2517,9 +2519,8 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 ### 12.9 Cuatro respuestas del fundador (2026-12-27)
 
 1. **El botón que abre una acción destructiva va en gris** (`soft`). El rojo sale solo en la
-   confirmación, para que signifique «aquí ya se borra». Hoy unos 14 botones siguen en rojo
-   («Eliminar producto» en `catalog_page.py:1042`, «Detener promoción» en
-   `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
+   confirmación, para que signifique «aquí ya se borra». Hoy unos 13 botones siguen en rojo
+   (por ejemplo «Detener promoción» en `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
 2. **Ningún otro control mide 32 px en el computador,** además de las filas del menú: 44 px en todas
    partes.
 3. **El ancho de lectura es de 45 rem,** una sola medida. Reemplaza los 34 rem que usan hoy la

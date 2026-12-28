@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+from redis.exceptions import TimeoutError as RedisTimeoutError
 
 from qualify_api.config import TikTokSettings
 from qualify_api.connections.crypto import DevEncryptor
@@ -677,3 +678,27 @@ def test_in_process_start_from_app_host_signs_that_redirect_uri() -> None:
         tenant_id=TENANT, brand_id=BRAND, user_id=USER, browser_origin="https://evil.example"
     )
     assert other.callback_url == SETTINGS.redirect_uri
+
+
+def _redis_times_out(name: str) -> str | None:
+    raise RedisTimeoutError("secret detail")
+
+
+@pytest.mark.parametrize("params", [{"code": "c"}, {}, {"error": "access_denied"}])
+def test_callback_reports_invalid_state_when_redis_fails(
+    params: dict[str, str], caplog: pytest.LogCaptureFixture
+) -> None:
+    """Redis is only used before the code exchange: nothing got connected."""
+    service, repo, redis, calls = build()
+    state = _state_of(service.start_connect(tenant_id=TENANT, brand_id=BRAND, user_id=USER))
+    redis.getdel = _redis_times_out  # type: ignore[method-assign]
+
+    response = _client(service).get(
+        "/api/connections/tiktok/callback", params={**params, "state": state}
+    )
+
+    assert _landing(response) == {"connect": "invalid_state", "platform": "tiktok"}
+    assert response.headers["location"].startswith(PAGE_URL + "?")
+    assert calls == []
+    assert "TimeoutError" in caplog.text
+    assert "secret detail" not in caplog.text

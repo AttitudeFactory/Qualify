@@ -939,36 +939,35 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
 }
 
+/* ── «‹ <place>» (ui.back_link, docs/design-system.md §12.2, m-25418613) ────────
+   One 44 px control whose arrow starts where the title under it starts. Radix draws a
+   ghost button content-box, its padding outside `min-height` (56 px at size 3), with
+   negative margins on the four sides: here it is exactly T.TAP and only the left
+   margin stays, so the hover fill spills into the gutter. It shrinks, and the name
+   ends in «…», rather than overflow a 360 px screen. Colours, hover and focus are
+   Radix's. */
+.radix-themes .rt-Button.q-back {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(100% + var(--space-3));
+  height: var(--q-tap);
+  padding: 0 var(--space-3);
+  margin: 0 0 0 calc(-1 * var(--space-3));
+  white-space: nowrap;
+}
+.q-back svg { flex-shrink: 0; }
+.q-back > span { overflow: hidden; text-overflow: ellipsis; }
+
 /* ── Step frame (ui.steps, PASOS-2 m-24852241, docs/design-system.md §4.5) ──────
    A wizard's head (the `.q-page-header` sheet it replaces: no new glass), its body,
    and its foot: the bottom bar's opaque island (material shared above). Nothing
    here adds a colour, a curve or a backdrop-filter. */
 .q-step-head { gap: var(--space-2); }
 .q-step-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.q-step-exit {
-  display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  align-items: center;
-  gap: 2px;
-  /* N12: the way out is a thumb target. */
-  min-height: 44px;
-  padding: 0 var(--space-2) 0 0;
-  border: none;
-  background: transparent;
-  color: var(--accent-11);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: none;
-  border-radius: var(--q-radius-control);
-}
-.q-step-exit svg { flex-shrink: 0; }
-.q-step-exit:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
-@media (hover: hover) { .q-step-exit:hover { color: var(--accent-12); } }
-/* m-25078650: «Paso N de M» and the light/dark toggle close the exit's row and never
-   shrink; a long destination ends in «…» instead of pushing them off a 375 px screen. */
-.q-step-exit > span { overflow: hidden; text-overflow: ellipsis; }
+/* m-25078650: «Paso N de M» and the light/dark toggle close the way back's row and never
+   shrink; a long destination ends in «…» (`.q-back`) instead of pushing them off a 375 px
+   screen. */
 .q-step-head-end { flex-shrink: 0; margin-left: auto; }
 /* Focused by script on a step change (for the screen reader), never a control: no ring. */
 .radix-themes .q-step-title:is(:focus, :focus-visible) { outline: none; }
@@ -1115,6 +1114,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-later { justify-self: center; min-height: 40px; }
   .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
   .q-step-head-below { display: none; }
+  /* The way back shares its row with «Paso N de M»: at 14 px the longest place
+     («Horario, menú y más») fits whole in 360 px. */
+  .radix-themes .q-step-head .q-back { font-size: var(--font-size-2); }
   /* The step's head is as opaque as its foot: the page scrolls under it and the words
      that pass there must not show through the glass (UX review m-25249767). */
   .q-step-head.q-page-header {
@@ -2764,8 +2766,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   min-width: 0;
   max-width: 100%;
 }
-/* a flex box, as the kicker was in the old column: no line box around it */
-.q-page-head-kicker { display: flex; }
+/* a flex box, as the kicker was in the old column: no line box around it; never wider
+   than the column, so a long way back ends in «…» */
+.q-page-head-kicker { display: flex; max-width: 100%; }
+.q-page-head-kicker:empty { display: none; }
 .q-page-head-title > :not(h1) { flex-shrink: 0; }
 .q-page-head-spacer {
   flex: 1;

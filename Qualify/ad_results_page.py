@@ -23,6 +23,7 @@ from .investment_profile_page import investment_profile_card
 from .promotion_vm import STORY_AD_LABEL, STORY_SEE_PIECE
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -862,16 +863,12 @@ def _detail_unread() -> rx.Component:
 
 def ad_result_detail_index() -> rx.Component:
     return app_shell(
-        page_header("Anuncios", "Estado y resultados de esta promoción."),
+        page_header(
+            "Anuncios",
+            "Estado y resultados de esta promoción.",
+            kicker=back_link("Anuncios", href="/promotions"),
+        ),
         page_body(
-            button_link(
-                rx.icon("arrow-left", size=T.ICON_MD),
-                "Volver a Anuncios",
-                href="/promotions",
-                variant="ghost",
-                size="3",
-                min_height="44px",
-            ),
             rx.cond(
                 S.loading,
                 skeleton_card(5),

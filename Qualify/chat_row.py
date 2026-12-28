@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import reflex as rx
 from reflex.vars.base import Var
+from reflex.vars.function import FunctionVar
 
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, ChatRowVM
 from .ui import media_thumb, signal_pill, tag
@@ -160,9 +161,16 @@ def _agent_chip(row: ChatRowVM) -> rx.Component:
     )
 
 
-def chat_row(row: ChatRowVM, *, is_open: rx.Var[bool], on_open: rx.event.EventSpec) -> rx.Component:
-    """One chat in a list. `is_open` marks the chat on screen; `on_open` opens it (by
-    click, tap, Enter or Space)."""
+def chat_row(
+    row: ChatRowVM,
+    *,
+    is_open: rx.Var[bool],
+    on_open: rx.event.EventSpec | list[FunctionVar | rx.event.EventSpec],
+    is_opening: rx.Var[bool] | bool = False,
+) -> rx.Component:
+    """One chat in a list. `is_open` marks the chat on screen, `is_opening` the one just
+    tapped and not on screen yet (`aria-busy`: only the first is `aria-current`);
+    `on_open` opens it (by click, tap, Enter or Space)."""
     return rx.box(
         rx.hstack(
             _avatar(row),
@@ -225,24 +233,16 @@ def chat_row(row: ChatRowVM, *, is_open: rx.Var[bool], on_open: rx.event.EventSp
             width="100%",
         ),
         on_click=on_open,
-        class_name=rx.cond(
-            is_open,
-            rx.cond(
-                row.fresh,
-                "q-card q-lift q-wa-row q-conv-row q-wa-row--active q-conv-row--fresh",
-                "q-card q-lift q-wa-row q-conv-row q-wa-row--active",
-            ),
-            rx.cond(
-                row.fresh,
-                "q-card q-lift q-wa-row q-conv-row q-conv-row--fresh",
-                "q-card q-lift q-wa-row q-conv-row",
-            ),
-        ),
+        class_name=rx.Var.create("q-card q-lift q-wa-row q-conv-row")
+        + rx.cond(is_open | is_opening, " q-wa-row--active", "")
+        + rx.cond(is_opening, " q-wa-row--opening", "")
+        + rx.cond(row.fresh, " q-conv-row--fresh", ""),
         role="button",
         tab_index=0,
         aria_label=row.aria_label,
         custom_attrs={
             "aria-current": rx.cond(is_open, "true", "false"),
+            "aria-busy": rx.cond(is_opening, "true", "false"),
             "onKeyDown": ROW_KEY_HANDLER,
         },
         cursor="pointer",

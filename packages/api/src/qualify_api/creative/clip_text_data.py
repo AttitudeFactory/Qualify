@@ -671,14 +671,19 @@ def owner_words(text: str, about: str) -> str:
     return text if text.strip() else about
 
 
-def missing_owner_data(owner_text: str, version: str) -> tuple[OwnerDatum, ...]:
+def missing_owner_data(owner_text: str, version: str, about: str = "") -> tuple[OwnerDatum, ...]:
     """What the owner wrote that `version` does not say: prices, deals, dates and hours, as
-    the owner wrote them."""
+    the owner wrote them. `about` (what they say the video is about) adds the data that
+    `owner_text` does not already say: the field's text is often not the owner's own."""
     owner_text = unicodedata.normalize("NFC", owner_text)
+    about = unicodedata.normalize("NFC", about)
     said = read_data(version)
     missing: dict[tuple[OwnerDatumKind, tuple[Any, ...]], OwnerDatum] = {}
-    for datum in read_data(owner_text):
-        if not says(datum, said):
-            text = owner_text[datum.start : datum.end].strip()
-            missing.setdefault((datum.kind, datum.key), OwnerDatum(datum.kind, text))
+    written = read_data(owner_text)
+    added = [datum for datum in read_data(about) if not says(datum, written)]
+    for source, data in ((owner_text, written), (about, added)):
+        for datum in data:
+            if not says(datum, said):
+                text = source[datum.start : datum.end].strip()
+                missing.setdefault((datum.kind, datum.key), OwnerDatum(datum.kind, text))
     return tuple(missing.values())

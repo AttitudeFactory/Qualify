@@ -44,6 +44,7 @@ from .responder_vm import (
     ALL_CLEAR_TITLE,
     TAB_BUYERS,
     TAB_COMMENTS,
+    TAB_HREF_PREFIX,
     TAB_LEADS,
     TAB_MESSAGES,
     CountRowVM,
@@ -179,13 +180,27 @@ def _counts() -> rx.Component:
 # ======================================================================================
 
 
+def _go_to_tab(tab: rx.Var) -> rx.event.EventSpec:
+    """`on_change` of the tab strip (segments or, where they do not fit, a select): the
+    browser goes to the tab's address by itself, with no round trip first. Each tab keeps
+    its own step in the history; `ResponderState.enter_page` (on_load) decides which tab
+    the address opens. A second tap before that lands adds no second step."""
+    href = rx.Var.create(TAB_HREF_PREFIX) + tab.to(str)
+    here = rx.Var(
+        _js_expr=f"((window.location.pathname + window.location.search) === {href!s})",
+        _var_type=bool,
+        _var_data=href._get_all_var_data(),
+    )
+    return rx.redirect(href, replace=here)
+
+
 def _tab_strip() -> rx.Component:
     """Each label carries its figure («Quieren comprar · 1») so what waits in another
     list shows without opening it."""
     return tab_strip(
         R.tabs,
         value=R.active_tab,
-        on_change=R.select_tab,
+        on_change=_go_to_tab,
         label="Qué ver",
         select_id="responder-tab",
     )

@@ -53,6 +53,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     FREE_AGAIN_TEXT,
     FREE_CAUSE,
     FREE_FALLBACK_PARAM,
+    FREE_NOTE_PARAM,
     FREE_PATH_PARAM,
     KEPT_AGAIN_STEP,
     free_design_notice,
@@ -270,6 +271,57 @@ def test_the_piece_is_the_page_claude_designed(monkeypatch, queue: bool) -> None
     # what was drawn has the price whole, and it was asked to be measured
     [drawn] = piece.drawer.requests
     assert "$22.000" in drawn.html and drawn.price == "$22.000" and set(drawn.images) == {"foto"}
+
+
+WARNS = "\n\n**Por confirmar con el cliente:** el pedido dice roble, pero la foto muestra nogal."
+
+
+@pytest.mark.parametrize("queue", [True, False])
+@pytest.mark.parametrize(
+    "script", [(_html(GOOD) + WARNS, YES), (_html(GOOD), WARNS + "\n\n" + YES)]
+)
+def test_what_claude_left_to_confirm_goes_with_the_piece(monkeypatch, queue: bool, script) -> None:
+    piece, rows = Piece(monkeypatch, *script), JsonCheckpoints()
+    [write] = (piece.passes(rows) if queue else piece.make()).media
+    said = "el pedido dice roble, pero la foto muestra nogal."
+    assert write.params["composer"] == FREE_DESIGN and write.params[FREE_NOTE_PARAM] == said
+    if queue:  # read again from the saved answers, with nobody to ask
+        [again] = piece.passes(rows).media
+        assert again.params == write.params and len(piece.designer.asked) == 2
+
+
+@pytest.mark.parametrize("queue", [True, False])
+@pytest.mark.parametrize(
+    ("script", "final"),
+    [
+        # of a later design that was discarded
+        ((_html(GOOD), _html(BAD) + WARNS, _html(BAD), _html(BAD)), 0),
+        # of an earlier one, before the design that was kept
+        ((_html(GOOD) + WARNS, _html(GOOD + "<p>Ven hoy</p>"), YES), 1),
+        # of a yes to a page with problems, which is not the piece
+        ((_html(GOOD), _html(BAD), WARNS + "\n\n" + YES), 0),
+    ],
+)
+def test_a_warning_about_another_design_is_not_of_this_piece(
+    monkeypatch, queue: bool, script, final: int
+) -> None:
+    piece = Piece(monkeypatch, *script)
+    [write] = (piece.passes(JsonCheckpoints()) if queue else piece.make()).media
+    assert write.params["composer"] == FREE_DESIGN and write.layer.spec["round"] == final
+    assert FREE_NOTE_PARAM not in write.params
+
+
+def test_a_warning_that_cannot_be_shown_is_told(monkeypatch) -> None:
+    warns = "\n\n**Por confirmar con el cliente:** envíame otra foto."
+    [write] = Piece(monkeypatch, _html(GOOD) + warns, YES).make().media
+    assert write.params[FREE_NOTE_PARAM] is True
+
+
+def test_with_nothing_to_confirm_there_is_no_note(monkeypatch) -> None:
+    [write] = (
+        Piece(monkeypatch, "Qué falla:\n- **Precio:** chico.\n" + _html(GOOD), YES).make().media
+    )
+    assert write.params["composer"] == FREE_DESIGN and FREE_NOTE_PARAM not in write.params
 
 
 def test_the_model_sees_the_drawing_and_its_problems_and_fixes_them(monkeypatch) -> None:
@@ -638,21 +690,82 @@ def test_a_call_and_its_save_fit_in_the_stop_of_the_worker() -> None:
     compose_file = Path(__file__).parents[3] / "deploy/docker-compose.prod.yml"
     worker = compose_file.read_text().split("\n  creative-worker:\n    <<:")[1]
     grace = int(re.search(r"stop_grace_period: (\d+)s", worker)[1])  # type: ignore[index]
-    waits = free_run.CALL_TIMEOUT
+    waits = free_run.call_timeout()
     call = waits.connect + waits.write + waits.read + waits.pool  # type: ignore[operator]
     assert call <= grace - 20  # what is left saves the answer
     # a worst answer held whole, and then the reading of the page, are still of the cap
     assert worst_turn_usd(MODEL.model_id, 20_000, MAX_TOKENS) + CHECK_USD <= PIECE_USD
 
 
-def test_the_client_is_made_with_that_time(monkeypatch) -> None:
-    made: list[dict[str, Any]] = []
-    client = SimpleNamespace(with_options=lambda **kw: made.append(kw))
-    monkeypatch.setattr(free_run, "default_client", lambda key: client)
-    monkeypatch.setattr(free_run, "api_key_from_env", lambda: "test")
-    free_run._Piece(SimpleNamespace(), None, None, None, None).client  # type: ignore[arg-type]  # noqa: B018
-    assert made == [{"max_retries": 0, "timeout": free_run.CALL_TIMEOUT}]
-    assert free_run.CALL_TIMEOUT.read == 240
+def _real_client(monkeypatch, answer: Callable[[Any], Any]) -> Any:
+    """The client the product makes for itself, over a network that is not there."""
+    import anthropic
+    import httpx2  # the SDK's own HTTP stack
+
+    made = anthropic.Anthropic
+
+    def offline(**kwargs: Any) -> Any:
+        transport = httpx2.MockTransport(answer)
+        return made(**kwargs, http_client=anthropic.DefaultHttpxClient(transport=transport))
+
+    monkeypatch.setattr(anthropic, "Anthropic", offline)
+    monkeypatch.setenv("QUALIFY_ANTHROPIC_API_KEY", "test")
+    piece = free_run._Piece(SimpleNamespace(), None, None, None, None)  # type: ignore[arg-type]
+    return piece.client
+
+
+def test_the_real_client_takes_that_time_and_sends_a_call(monkeypatch) -> None:
+    """A fake client takes any timeout; the SDK refuses one that is not of its own HTTP stack."""
+    import httpx2
+
+    sent: list[Any] = []
+
+    def answer(request: Any) -> Any:
+        sent.append(request)
+        if request.url.path.endswith("/count_tokens"):
+            return httpx2.Response(200, json={"input_tokens": 7})
+        block = {"type": "text", "text": "hola"}
+        usage = {"input_tokens": 7, "output_tokens": 1}
+        return httpx2.Response(
+            200,
+            json={
+                "id": "m",
+                "type": "message",
+                "role": "assistant",
+                "model": MODEL.model_id,
+                "content": [block],
+                "stop_reason": "end_turn",
+                "stop_sequence": None,
+                "usage": usage,
+            },
+        )
+
+    client = _real_client(monkeypatch, answer)
+    asked = {"model": MODEL.model_id, "messages": [{"role": "user", "content": "hola"}]}
+    counted = client.messages.count_tokens(**asked, timeout=free_run.COUNT_SECONDS)
+    said = client.messages.create(**asked, max_tokens=MAX_TOKENS)
+    assert (counted.input_tokens, said.content[0].text) == (7, "hola")
+    assert client.max_retries == 0
+    waits = [request.extensions["timeout"] for request in sent]
+    assert waits[1] == {"connect": 10, "read": 240, "write": 20, "pool": 10}
+    assert set(waits[0].values()) == {free_run.COUNT_SECONDS}
+
+
+@pytest.mark.parametrize(
+    ("error", "said"),
+    [("ReadTimeout", "APITimeoutError"), ("ConnectError", "APIConnectionError")],
+)
+def test_an_error_of_the_network_is_a_call_nobody_can_account_for(monkeypatch, error, said) -> None:
+    import httpx2
+
+    def answer(request: Any) -> Any:
+        raise getattr(httpx2, error)("no", request=request)
+
+    client = _real_client(monkeypatch, answer)
+    with pytest.raises(Exception) as caught:  # noqa: PT011 - its name is what is checked
+        client.messages.create(model=MODEL.model_id, max_tokens=9, messages=[])
+    steps = free_run.Steps(clock=lambda: datetime.now(UTC), book=lambda _: None)
+    assert steps._failure(caught.value) == {"status": "unknown", "detail": said}
 
 
 def test_a_month_with_no_room_goes_straight_to_today_s_piece(monkeypatch) -> None:

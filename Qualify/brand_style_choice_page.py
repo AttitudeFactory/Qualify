@@ -19,6 +19,7 @@ from .photo_upload_vm import CUT_CONNECTION_HINT, PHOTO_ACCEPT
 from .r2_media import BACKEND_BASE
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card_grid,
@@ -1013,15 +1014,7 @@ def _page() -> rx.Component:
     return rx.fragment(
         page_header(
             rx.cond(S.done, vm.DONE_TITLE, vm.TITLE),
-            kicker=button_link(
-                rx.icon("chevron-left", size=T.ICON_SM),
-                S.back_label,
-                href=S.back_href,
-                variant="ghost",
-                size="3",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
+            kicker=back_link(S.back_label, href=S.back_href),
         ),
         page_body(
             rx.el.span(id=FOCUS_NODE_ID, custom_attrs={"data-target": S.focus_id}, hidden=True),
