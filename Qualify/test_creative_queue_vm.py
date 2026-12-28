@@ -26,7 +26,8 @@ def test_singular_and_under_a_minute() -> None:
 
 
 def test_cancelled_and_sent() -> None:
-    assert queue_vm(cancelled=True).note == "Cancelamos tu video. Te devolvimos la creación."
+    # not read from the rows: nothing is said to have come back
+    assert queue_vm(cancelled=True).note == "Cancelamos tu video."
     kept = queue_vm(cancelled=True, kept_previous=True, refunded_previews=1)
     assert kept.note == (
         "Cancelamos el cambio. Tu video sigue como estaba y te devolvimos la vista previa."
@@ -222,23 +223,31 @@ def test_the_page_offers_another_publication_under_a_cancelled_finals_words() ->
     ],
 )
 @pytest.mark.parametrize(
-    ("previews", "back"),
+    ("previews", "creations", "back"),
     [
-        (0, ""),
-        (1, " Te devolvimos la vista previa."),
-        (3, " Te devolvimos 3 vistas previas."),
-        (None, " Te devolvimos la creación."),
+        (None, 0, ""),
+        (0, 0, ""),
+        (0, 1, " Te devolvimos la creación."),
+        (0, 3, " Te devolvimos 3 creaciones."),
+        (1, 0, " Te devolvimos la vista previa."),
+        (3, 0, " Te devolvimos 3 vistas previas."),
+        (2, 1, " Te devolvimos 2 vistas previas y 1 creación."),
     ],
 )
 def test_the_queue_words_name_each_kind_of_piece(
-    monkeypatch: pytest.MonkeyPatch, kind: str, video: bool, previews: int | None, back: str
+    monkeypatch: pytest.MonkeyPatch,
+    kind: str,
+    video: bool,
+    previews: int | None,
+    creations: int,
+    back: str,
 ) -> None:
     from qualify_api.creative.queue_visibility import QueueStatus
 
     from Qualify import creative_provider
 
     # the server leaves `video` True outside a change, whatever the piece is
-    status = QueueStatus(cancelled=True, refunded_previews=previews)
+    status = QueueStatus(cancelled=True, refunded_previews=previews, refunded_creations=creations)
     monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "queue")
     monkeypatch.setattr(creative_provider, "queue_status", lambda **_kw: status)
     what = "tu video" if video else "tu publicación"
@@ -260,3 +269,12 @@ def test_the_video_kinds_are_the_servers() -> None:
     from Qualify.creative_vm import QUEUE_VIDEO_KINDS
 
     assert QUEUE_VIDEO_KINDS == _VIDEO_KINDS
+
+
+@pytest.mark.parametrize("video", [False, True])
+def test_the_cancelled_panel_title_follows_the_kind_of_piece(video: bool) -> None:
+    from Qualify.creative_pages import _cancelled_title
+
+    assert queue_vm(cancelled=True, video=video).video is video
+    shown = str(_cancelled_title())
+    assert "Video cancelado" in shown and "Publicación cancelada" in shown

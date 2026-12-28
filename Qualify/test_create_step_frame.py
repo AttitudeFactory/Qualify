@@ -182,7 +182,7 @@ def test_cancelled_generation_cannot_be_opened_from_the_sticky_review_action() -
         queue=queue_vm(cancelled=True),
     )
     assert state.create_primary_disabled
-    assert state.create_reason == "Cancelamos tu video. Te devolvimos la creación."
+    assert state.create_reason == "Cancelamos tu video."
     assert state.create_continue() is None
 
 

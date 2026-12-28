@@ -329,6 +329,9 @@ def test_cancelling_a_first_creation_cancels_every_part(monkeypatch: pytest.Monk
         assert _charges(tenant, draft, 1) == [("refunded",)]
     status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
     assert status.cancelled and not status.kept_previous and status.refunded_previews == 2
+    given = "SELECT COALESCE(sum(weight), 0) FROM creation_charges WHERE draft_id = ANY(:ids)"
+    ids = [made.clip_id, *made.part_ids]
+    assert status.refunded_creations == _rows(tenant, given, ids=ids)[0][0]
     assert not cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
     jobs = _rows(tenant, "SELECT id, vendor_model FROM creative_jobs")
     _due(*(job for job, _ in jobs))

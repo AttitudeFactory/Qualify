@@ -12,7 +12,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.enums import ContentFormat, ContentKind
+from qualify_creative.enums import AdImageMode, ContentFormat, ContentKind
 from qualify_creative.schemas import CarouselSlide, ContentBrief
 from qualify_shared.db.creative_worker import creative_worker_session
 from qualify_shared.db.session import tenant_session
@@ -250,10 +250,95 @@ def test_a_first_creation_still_fails_as_a_whole(
     before = _status(tenant, draft)
     assert before.can_cancel and not before.cancels_change
     assert before.first_video is (kind in ("clip", "avatar_video"))
+    given = _given(tenant, draft)
     assert cancel_queued(tenant_id=tenant, draft_id=draft)
     assert _state(tenant, draft)[0][0] == "failed"
     after = _status(tenant, draft)
-    assert after.cancelled and not after.kept_previous and after.refunded_previews is None
+    assert after.cancelled and not after.kept_previous
+    assert (after.refunded_previews, after.refunded_creations) == given
+    assert after.video is (kind in ("clip", "avatar_video"))
+    # another business reads nothing of it
+    assert _status(uuid4(), draft) == QueueStatus()
+
+
+def _given(tenant: UUID, draft: UUID) -> tuple[Any, ...]:
+    sql = "SELECT previews, weight FROM creation_charges WHERE draft_id=:d AND revision=1"
+    return _rows(tenant, sql, d=draft)[0]
+
+
+@pytest.mark.parametrize(
+    ("kind", "slides", "creations"),
+    [("static_flyer", 0, 1), ("carousel", 4, 2), ("carousel", 8, 3)],
+)
+def test_a_first_image_cancel_reads_what_its_size_cost(
+    monkeypatch: pytest.MonkeyPatch, kind: str, slides: int, creations: int
+) -> None:
+    world = _world(monkeypatch)
+    tenant = world["tenant"]
+    brief = _brief(world, kind)
+    if slides:
+        generated = tuple(CarouselSlide(source="generated") for _ in range(slides))
+        media = type(brief.media)(slides=generated)
+        brief = ContentBrief.model_validate({**brief.model_dump(), "media": media})
+    draft = world["service"]._content.create_draft(  # noqa: SLF001
+        tenant_id=tenant, brand_id=world["brand"], user_id=world["user"], brief=brief
+    )
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    after = _status(tenant, draft)
+    assert (after.refunded_previews, after.refunded_creations) == (0, creations)
+
+
+@pytest.mark.parametrize("case", ["own_photo", "unlimited", "no_charge"])
+def test_a_first_cancel_that_gave_nothing_back_claims_nothing(
+    monkeypatch: pytest.MonkeyPatch, case: str
+) -> None:
+    world = _world(monkeypatch)
+    tenant = world["tenant"]
+    brief = _brief(world, "static_flyer")
+    if case == "own_photo":
+        media = brief.media.model_copy(
+            update={
+                "ad_mode": AdImageMode.OWN_PHOTO,
+                "product_keys": (f"t/{tenant}/uploads/1.jpg",),
+            }
+        )
+        brief = ContentBrief.model_validate({**brief.model_dump(), "media": media.model_dump()})
+    draft = world["service"]._content.create_draft(  # noqa: SLF001
+        tenant_id=tenant, brand_id=world["brand"], user_id=world["user"], brief=brief
+    )
+    if case == "unlimited":
+        balance = PostgresCreationsLedger().balance(tenant_id=tenant, brand_id=world["brand"])
+        monkeypatch.setattr(
+            PostgresCreationsLedger,
+            "balance",
+            lambda *_a, **_kw: replace(balance, unlimited=True),
+        )
+    assert cancel_queued(tenant_id=tenant, draft_id=draft)
+    if case == "no_charge":  # an old record
+        with tenant_session(tenant) as session:
+            session.execute(
+                text(
+                    "DELETE FROM creation_allocations WHERE charge_id IN "
+                    "(SELECT id FROM creation_charges WHERE draft_id=:d)"
+                ),
+                {"d": draft},
+            )
+            session.execute(text("DELETE FROM creation_charges WHERE draft_id=:d"), {"d": draft})
+    after = _status(tenant, draft)
+    assert after.cancelled
+    assert (after.refunded_previews, after.refunded_creations) == (0, 0)
+
+
+def test_only_the_last_cancel_of_a_piece_is_counted(monkeypatch: pytest.MonkeyPatch) -> None:
+    world, draft, _ = _piece(monkeypatch, "static_flyer")
+    tenant = world["tenant"]
+    for revision in (2, 3):
+        _another(world, draft)
+        assert cancel_queued(tenant_id=tenant, draft_id=draft)
+        status = _status(tenant, draft)
+        sql = "SELECT previews, weight FROM creation_charges WHERE draft_id=:d AND revision=:r"
+        (given,) = _rows(tenant, sql, d=draft, r=revision)
+        assert (status.refunded_previews, status.refunded_creations) == given
 
 
 def test_a_loose_try_is_not_given_a_version_back(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1284,6 +1284,8 @@ class QueueVM:
     #: What «Cancelar» says, and the line under it, before it is pressed.
     button: str = "Cancelar"
     button_line: str = ""
+    #: Whether the words about the piece say «video».
+    video: bool = True
 
 
 #: The kinds whose queue words say «video». Mirrors `_VIDEO_KINDS` of
@@ -1294,7 +1296,7 @@ QUEUE_VIDEO_KINDS: frozenset[str] = frozenset(
 
 
 def _given_back(previews: int, creations: int) -> str:
-    """The end of a kept version's notice: only what really came back (m-25406928)."""
+    """What really came back, named (m-25406928); "" for nothing."""
     if not (previews or creations):
         return ""
     if previews == 1 and creations == 1:
@@ -1308,7 +1310,7 @@ def _given_back(previews: int, creations: int) -> str:
         said = "la vista previa" if previews == 1 else f"{previews} vistas previas"
     else:
         said = "la creación" if creations == 1 else f"{creations} creaciones"
-    return f" y te devolvimos {said}"
+    return said
 
 
 def _cancelled_note(
@@ -1322,20 +1324,17 @@ def _cancelled_note(
     if kept_previous:
         subject = "Tu video" if video else "Tu publicación"
         given = _given_back(refunded_previews or 0, refunded_creations)
-        note = f"Cancelamos el cambio. {subject} sigue como estaba{given}."
+        end = f" y te devolvimos {given}" if given else ""
+        note = f"Cancelamos el cambio. {subject} sigue como estaba{end}."
         if not was_approved:
             return note
         if video:
             return f"{note} Apruébalo de nuevo para poder programarlo."
         return f"{note} Apruébala de nuevo para poder programarla."
     note = "Cancelamos tu video." if video else "Cancelamos tu publicación."
-    if refunded_previews == 1:
-        return f"{note} Te devolvimos la vista previa."
-    if refunded_previews:
-        return f"{note} Te devolvimos {refunded_previews} vistas previas."
-    if refunded_previews == 0:
-        return note
-    return f"{note} Te devolvimos la creación."
+    # not read from the rows: nothing is said to have come back
+    given = _given_back(refunded_previews or 0, refunded_creations)
+    return f"{note} Te devolvimos {given}." if given else note
 
 
 def queue_vm(
@@ -1373,7 +1372,9 @@ def queue_vm(
     elif first_video:
         button = "Cancelar este video"
     label = "En fila" if queued and note else ""
-    return QueueVM(queued, can_cancel, cancelled, note, label, kept_previous, button, button_line)
+    return QueueVM(
+        queued, can_cancel, cancelled, note, label, kept_previous, button, button_line, video
+    )
 
 
 @dataclass(frozen=True)

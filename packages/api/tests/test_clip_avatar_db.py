@@ -1071,6 +1071,22 @@ def test_cancelling_after_a_failed_avatar_was_removed_reads_nothing_more_back(
     assert (status.cancelled, status.refunded_previews) == (True, 0)
 
 
+def test_a_preview_given_back_before_the_cancel_is_not_counted_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.creations import refund_in_session
+    from qualify_api.creative.queue_visibility import cancel_queued, queue_status
+
+    world, made = _removed_unsent(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    with tenant_session(tenant) as session:  # given back when it was taken out
+        assert refund_in_session(session, ((block, 1),), "removed_before_sent") == 1
+    assert cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert _rows(tenant, block) == [("refunded", "removed_before_sent")]
+    status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    assert (status.cancelled, status.refunded_previews) == (True, 0)
+
+
 def _at_once(*calls: Any) -> list[Any]:
     barrier = threading.Barrier(len(calls))
 

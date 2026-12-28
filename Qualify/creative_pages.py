@@ -1583,11 +1583,15 @@ def _drafting_panel() -> rx.Component:
     )
 
 
+def _cancelled_title() -> rx.Var[str]:
+    return rx.cond(CreativeState.draft.queue.video, "Video cancelado", "Publicación cancelada")
+
+
 def _failed_panel() -> rx.Component:
     return rx.cond(
         CreativeState.draft.queue.cancelled,
         _card(
-            rx.heading("Video cancelado", size="4", as_="h2"),
+            rx.heading(_cancelled_title(), size="4", as_="h2"),
             # a new publication starts clean, as the approved card's (UX review 2026-11-03)
             rx.button(
                 "Crear otra publicación",
@@ -1609,7 +1613,7 @@ def _generation_failed_panel() -> rx.Component:
             rx.heading(
                 rx.cond(
                     CreativeState.draft.queue.cancelled,
-                    "Video cancelado",
+                    _cancelled_title(),
                     "No pudimos crear tu publicación",
                 ),
                 size="4",
