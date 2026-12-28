@@ -4450,9 +4450,17 @@ class CreativeState(StyleGate, rx.State):
         self.edit_caption = value
 
     @rx.event
-    def use_suggested_caption(self, value: str):
+    def use_suggested_caption(self, value: str, draft_id: str, variant_id: str):
         """m-25367364: a «Mejorar con IA» version (or the owner's text back) goes into the
-        field exactly as if typed; its words bring their catalog tags."""
+        field exactly as if typed; its words bring their catalog tags. Nothing is written
+        when that piece and variant are no longer the ones being edited."""
+        if (
+            not self.edit_mode
+            or self.draft is None
+            or self.draft.draft_id != draft_id
+            or self.selected_variant_id != variant_id
+        ):
+            return None
         self.edit_caption = value
         return CreativeState.load_catalog_hashtags
 

@@ -4,6 +4,7 @@ vendor, no database — the server's real service is replaced by one that fails 
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -12,6 +13,7 @@ from uuid import UUID
 import pytest
 import reflex as rx
 from qualify_api.creative import clip_text_ai as server
+from qualify_api.creative.clip_text_data import read_data
 
 from . import clip_text_ai_state as st
 from . import clip_text_ai_vm as vm
@@ -499,3 +501,148 @@ def test_a_request_nobody_will_answer_does_not_lock_the_button(world: World) -> 
     state.cards = {SLOT: vm.Card(busy=True, token="from-another-process")}
     Harness.load.fn(state)
     assert not state.cards[SLOT].busy
+
+
+@pytest.mark.parametrize(
+    ("first", "datum"),
+    [
+        ("Arepas a $5", "$5"),
+        ("Arepas en promo 2x1", "2x1"),
+        ("Arepas el 15 de agosto", "15 de agosto"),
+        ("Abrimos a las seis y media", "seis y media"),
+    ],
+)
+def test_retouching_a_version_keeps_the_data_it_says_nothing_about(
+    world: World, first: str, datum: str
+) -> None:
+    world.texts = ("Ven por tus arepas.", "Las arepas de la casa.")
+    state = Harness()
+    _ask(state, text=first)
+    _choose(state, 0)
+    retouched = "Ven por tus arepas. Hoy"
+    Harness.sync.fn(state, SLOT, retouched)
+    assert any(datum in line for line in state.cards[SLOT].missing)
+
+    _ask(state, text=retouched)
+
+    sent = world.calls[1][1]["text"]
+    assert sent.startswith(retouched + "\n") and sent.endswith(datum)
+    assert any(sent[d.start : d.end] == datum for d in read_data(sent))  # read by the server
+    assert any(datum in line for line in state.cards[SLOT].versions[0].missing)
+
+
+def test_a_new_value_of_the_same_kind_replaces_the_old_one(world: World) -> None:
+    state = Harness()
+    _ask(state, text="Arepas a $5 el 15 de agosto")
+    _choose(state, 0)
+    retouched = "Arepas ricas a $6."
+    Harness.sync.fn(state, SLOT, retouched)
+    assert not any("$5" in line for line in state.cards[SLOT].missing)
+    assert any("15 de agosto" in line for line in state.cards[SLOT].missing)
+    _ask(state, text=retouched)
+    sent = world.calls[1][1]["text"]
+    assert "$5" not in sent and "$6" in sent and "15 de agosto" in sent
+
+
+def test_the_kept_data_fits_in_what_the_server_sends() -> None:
+    merged = vm.kept_facts("Arepas a $5", "x" * 5000)
+    assert len(merged) <= server.OWNER_TEXT_SENT_MAX and merged.endswith("$5")
+
+
+@pytest.mark.parametrize("how", ["typing", "asking"])
+def test_an_emptied_field_starts_from_nothing(world: World, how: str) -> None:
+    state = Harness()
+    _ask(state)
+    _choose(state, 0)
+    if how == "typing":
+        Harness.sync.fn(state, SLOT, "")
+        card = state.cards[SLOT]
+        assert not card.used and card.chosen == "" and card.missing == []
+    else:  # the tap arrives before the state heard the field was emptied
+        _ask(state, text="")
+        assert not state.cards[SLOT].used and state.cards[SLOT].chosen == ""
+    typed = "Jugos a $2"
+    Harness.sync.fn(state, SLOT, typed)
+    _ask(state, text=typed)
+    assert world.calls[-1][1]["text"] == typed
+    _choose(state, 0)
+    _undo(state)
+    assert state.cards[SLOT].current == typed
+
+
+@pytest.mark.parametrize("tap", ["use", "back"])
+def test_a_second_tap_before_the_write_lands_is_silent(world: World, tap: str) -> None:
+    state = Harness()
+    _ask(state)
+    if tap == "back":
+        _choose(state, 0)
+    live = state.cards[SLOT].current  # the field, not written yet
+
+    def press() -> Any:
+        return _choose(state, 0, live) if tap == "use" else _undo(state, live)
+
+    assert press() is not None
+    written = state.cards[SLOT]
+    assert press() is None
+    assert state.cards[SLOT] == written and written.error == ""
+    # typing of the owner's own still warns
+    assert _choose(state, 1, "otra cosa") is None
+    assert state.cards[SLOT].error != ""
+
+
+@pytest.mark.parametrize("tap", ["choose", "undo"])
+def test_the_real_state_writes_the_publications_text(tap: str) -> None:
+    variant = "variant-1"
+    slot = vm.slot_of(str(_DRAFT), vm.CAPTION, variant)
+    state = st.ClipTextAiState()
+    state.cards = {
+        slot: vm.Card(
+            versions=[vm.Version(text="Versión nueva")],
+            current="Lo mío",
+            original="Lo mío",
+            used=tap == "undo",
+        )
+    }
+    if tap == "choose":
+        spec = st.ClipTextAiState.choose.fn(state, slot, 0, "Lo mío")
+        expected = "Versión nueva"
+    else:
+        spec = st.ClipTextAiState.undo.fn(state, slot, "Lo mío")
+        expected = "Lo mío"
+    args = {str(name): json.loads(str(value)) for name, value in spec.args}
+    review = SimpleNamespace(
+        edit_mode=True,
+        draft=SimpleNamespace(draft_id=str(_DRAFT)),
+        selected_variant_id=variant,
+        edit_caption="antes",
+    )
+    assert spec.handler.fn.__name__ == "use_suggested_caption"
+    spec.handler.fn(review, **args)
+    assert review.edit_caption == expected
+
+
+@pytest.mark.parametrize("where", [1, 2, 3])
+def test_a_cancelled_request_never_stays_running(
+    world: World, monkeypatch: pytest.MonkeyPatch, where: int
+) -> None:
+    """Cancelled leaving the first lock, or waiting for a later one."""
+    enter, leave = Harness.__aenter__, Harness.__aexit__
+    seen: list[int] = []
+    before = set(st._RUNNING)
+
+    async def entered(self: Harness) -> Any:
+        seen.append(1)
+        if where > 1 and len(seen) == where:
+            raise asyncio.CancelledError
+        return await enter(self)
+
+    async def left(self: Harness, *exc: Any) -> Any:
+        if where == 1:
+            raise asyncio.CancelledError
+        return await leave(self, *exc)
+
+    monkeypatch.setattr(Harness, "__aenter__", entered)
+    monkeypatch.setattr(Harness, "__aexit__", left)
+    with pytest.raises(asyncio.CancelledError):
+        _ask(Harness())
+    assert st._RUNNING == before

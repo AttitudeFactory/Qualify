@@ -30,11 +30,38 @@ def test_the_card_hangs_under_the_caption_field_only_when_offered() -> None:
     assert drawn.index("____clip_text_ai_state") < drawn.index("q-rv-publication-text-ai")
 
 
+def _editing(**changed: object) -> SimpleNamespace:
+    return SimpleNamespace(
+        **{
+            "edit_mode": True,
+            "draft": SimpleNamespace(draft_id="d"),
+            "selected_variant_id": "v",
+            "edit_caption": "antes",
+            **changed,
+        }
+    )
+
+
 def test_a_version_goes_into_the_field_as_if_typed_and_reads_its_tags() -> None:
-    state = SimpleNamespace(edit_caption="antes")
-    after = CreativeState.use_suggested_caption.fn(state, "Arepas ricas.")
+    state = _editing()
+    after = CreativeState.use_suggested_caption.fn(state, "Arepas ricas.", "d", "v")
     assert state.edit_caption == "Arepas ricas."
     assert after is CreativeState.load_catalog_hashtags
+
+
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {"edit_mode": False},
+        {"draft": None},
+        {"draft": SimpleNamespace(draft_id="other")},
+        {"selected_variant_id": "other"},
+    ],
+)
+def test_nothing_is_written_once_that_text_is_not_being_edited(changed: dict) -> None:
+    state = _editing(**changed)
+    assert CreativeState.use_suggested_caption.fn(state, "tarde", "d", "v") is None
+    assert state.edit_caption == "antes"
 
 
 def _detail(monkeypatch: pytest.MonkeyPatch, *, kind: str, on: bool) -> DraftVM:

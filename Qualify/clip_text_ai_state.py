@@ -135,17 +135,20 @@ class ClipTextAiMixin(rx.State, mixin=True):
         self._new_day()
         card = self.cards.get(slot)
         if card is not None and card.current != text:
-            self._put(slot, vm.seen(card, text))
+            self._put(slot, vm.seen(dataclasses.replace(card, before=None), text))
 
     def _write(self, slot: str, text: str) -> Any:
         """The screen's event that puts `text` in the field of `slot`."""
         raise NotImplementedError
 
     def _typed_unseen(self, slot: str, card: vm.Card, text: str, button: str) -> bool:
-        """Whether the field holds something typed just before the tap: then nothing is
-        written over it, the card reads it and the owner taps again."""
+        """Whether the tap must write nothing: the field holds something typed just before
+        it (the card reads it and the owner taps again), or it is a second tap that left
+        before the card's own write reached the field (ignored)."""
         if vm.same_text(card.current, text):
             return False
+        if text == card.before:
+            return True
         stale = vm.STALE_TEXT.format(button=button)
         card = dataclasses.replace(card, error=stale, announcement=stale)
         self._put(slot, vm.seen(card, text))
@@ -164,6 +167,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
             card,
             used=True,
             chosen=version,
+            before=text,
             saved=saved,
             announcement=vm.UNSAVED_LINE,
             error=card.error if card.capped else "",
@@ -177,7 +181,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
         card = self.cards.get(slot)
         if card is None or card.busy or self._typed_unseen(slot, card, text, vm.RESTORE_LABEL):
             return None
-        card = dataclasses.replace(card, used=False, error=card.error if card.capped else "")
+        error = card.error if card.capped else ""
+        card = dataclasses.replace(card, used=False, before=text, error=error)
         self._put(slot, vm.seen(card, card.original))
         return self._write(slot, card.original)
 
@@ -216,99 +221,99 @@ class ClipTextAiMixin(rx.State, mixin=True):
         seconds: float | None = None,
     ) -> AsyncIterator[Any]:
         """«Mejorar con IA» / «Escribir con IA» / «Otras versiones»."""
-        async with self:
-            self._new_day()
-            if not clip_text_on() or self.business_block:
-                return
-            card = self.cards.get(slot) or vm.Card()
-            if card.busy and card.token in _RUNNING:  # a double tap
-                return
-            if target == vm.CAPTION and draft_id in self.capped_videos:
-                return
-            token = uuid4().hex
-            _RUNNING.add(token)
-            self._session = self._session or str(uuid4())
-            if target == vm.CAPTION and _uuid_or_none(draft_id):
-                # one a Clip, whatever the tab or the variant: a reload never restarts its cap
-                subject = vm.subject_key(draft_id, vm.CAPTION)
-            else:
-                subject = vm.subject_key(self._session, slot)
-            card = vm.rebased(card, text, about)
-            base = card.facts if vm.holds_ai(card, text) else text
-            self._put(
-                slot,
-                dataclasses.replace(
-                    card, busy=True, token=token, error="", announcement=vm.THINKING
-                ),
-            )
-        if target == vm.AVATAR_SCRIPT and not seconds:
-            seconds = vm.AVATAR_DEFAULT_SECONDS
-        suggestion: Any = None
-        code, message = "", ""
-        day_ends = 0.0
+        token = uuid4().hex
         try:
-            ids = await self._ids()
-            if ids is None:
-                message = NO_SESSION_TEXT
-            else:
-                call = partial(
-                    suggest_clip_text,
-                    *ids,
-                    subject_key=subject,
-                    request_key=token,  # one key a tap: the server never pays twice for it
-                    target=target,
-                    text=base,
-                    about=about,
-                    product_id=_uuid_or_none(product_id),
-                    draft_id=_uuid_or_none(draft_id),
-                    seconds=seconds,
-                )
-                zone = await asyncio.to_thread(inbox_provider.tenant_zone, ids[0])
-                day_ends = vm.next_midnight(datetime.now(UTC), zone)
-                suggestion = await asyncio.wait_for(
-                    asyncio.to_thread(call), timeout=SUGGEST_TIMEOUT_SECONDS
-                )
-        except ClipTextRefused as exc:
-            logger.info("clip text suggestion refused: %s", exc.code)
-            code, message = exc.code, exc.owner_message
-        except Exception as exc:  # noqa: BLE001 — a timeout, the network, the database
-            logger.warning("clip text suggestion failed: %s", type(exc).__name__)
-            message = REFUSAL_TEXT[TEXT_SUGGESTION_UNAVAILABLE]
-        except BaseException:  # cancelled: nobody will answer
-            _RUNNING.discard(token)
-            raise
-        async with self:
-            # inside the lock: a `load` in between would take the request for a lost one
-            _RUNNING.discard(token)
-            card = self.cards.get(slot)
-            if card is None or card.token != token:  # logged out or another Clip
-                return
-            card = dataclasses.replace(card, busy=False, token="")
-            self._day_ends = day_ends or self._day_ends
-            if suggestion is None:
-                if code in (TEXT_BUSINESS_DAILY_CAP, TEXT_BUDGET_CAP):
-                    self.business_block = message
-                error = message
-                if target == vm.CAPTION and code == TEXT_NOTHING_TO_USE:
-                    message = error = vm.CAPTION_EMPTY_TEXT
-                elif target == vm.CAPTION and code == TEXT_DAILY_CAP:
-                    # said once, for every variant of the Clip
-                    message, error = vm.CAPTION_CAP_TEXT, ""
-                    self._close_video(slot)
+            async with self:
+                self._new_day()
+                if not clip_text_on() or self.business_block:
+                    return
+                card = self.cards.get(slot) or vm.Card()
+                if card.busy and card.token in _RUNNING:  # a double tap
+                    return
+                if target == vm.CAPTION and draft_id in self.capped_videos:
+                    return
+                _RUNNING.add(token)
+                self._session = self._session or str(uuid4())
+                if target == vm.CAPTION and _uuid_or_none(draft_id):
+                    # one a Clip, whatever the tab or the variant: a reload never restarts its cap
+                    subject = vm.subject_key(draft_id, vm.CAPTION)
+                else:
+                    subject = vm.subject_key(self._session, slot)
+                card = vm.rebased(card, text, about)
+                base = card.facts
                 self._put(
                     slot,
                     dataclasses.replace(
-                        card,
-                        capped=card.capped or (code == TEXT_DAILY_CAP and target != vm.CAPTION),
-                        # the failed tap may have been counted: an old number would lie
-                        left_text="",
-                        error=error,
-                        announcement=message,
+                        card, busy=True, token=token, error="", announcement=vm.THINKING
                     ),
                 )
-            else:
-                self._answered(slot, card, suggestion, target, text)
-        yield rx.call_script(_focus_answer_script(field_id))
+            if target == vm.AVATAR_SCRIPT and not seconds:
+                seconds = vm.AVATAR_DEFAULT_SECONDS
+            suggestion: Any = None
+            code, message = "", ""
+            day_ends = 0.0
+            try:
+                ids = await self._ids()
+                if ids is None:
+                    message = NO_SESSION_TEXT
+                else:
+                    call = partial(
+                        suggest_clip_text,
+                        *ids,
+                        subject_key=subject,
+                        request_key=token,  # one key a tap: the server never pays twice for it
+                        target=target,
+                        text=base,
+                        about=about,
+                        product_id=_uuid_or_none(product_id),
+                        draft_id=_uuid_or_none(draft_id),
+                        seconds=seconds,
+                    )
+                    zone = await asyncio.to_thread(inbox_provider.tenant_zone, ids[0])
+                    day_ends = vm.next_midnight(datetime.now(UTC), zone)
+                    suggestion = await asyncio.wait_for(
+                        asyncio.to_thread(call), timeout=SUGGEST_TIMEOUT_SECONDS
+                    )
+            except ClipTextRefused as exc:
+                logger.info("clip text suggestion refused: %s", exc.code)
+                code, message = exc.code, exc.owner_message
+            except Exception as exc:  # noqa: BLE001 — a timeout, the network, the database
+                logger.warning("clip text suggestion failed: %s", type(exc).__name__)
+                message = REFUSAL_TEXT[TEXT_SUGGESTION_UNAVAILABLE]
+            async with self:
+                # inside the lock: a `load` in between would take the request for a lost one
+                _RUNNING.discard(token)
+                card = self.cards.get(slot)
+                if card is None or card.token != token:  # logged out or another Clip
+                    return
+                card = dataclasses.replace(card, busy=False, token="")
+                self._day_ends = day_ends or self._day_ends
+                if suggestion is None:
+                    if code in (TEXT_BUSINESS_DAILY_CAP, TEXT_BUDGET_CAP):
+                        self.business_block = message
+                    error = message
+                    if target == vm.CAPTION and code == TEXT_NOTHING_TO_USE:
+                        message = error = vm.CAPTION_EMPTY_TEXT
+                    elif target == vm.CAPTION and code == TEXT_DAILY_CAP:
+                        # said once, for every variant of the Clip
+                        message, error = vm.CAPTION_CAP_TEXT, ""
+                        self._close_video(slot)
+                    self._put(
+                        slot,
+                        dataclasses.replace(
+                            card,
+                            capped=card.capped or (code == TEXT_DAILY_CAP and target != vm.CAPTION),
+                            # the failed tap may have been counted: an old number would lie
+                            left_text="",
+                            error=error,
+                            announcement=message,
+                        ),
+                    )
+                else:
+                    self._answered(slot, card, suggestion, target, text)
+            yield rx.call_script(_focus_answer_script(field_id))
+        finally:  # cancelled anywhere, the lock's wait included
+            _RUNNING.discard(token)
 
     def _close_video(self, slot: str) -> None:
         video = slot.split(":", 1)[0]  # a caption card's `editor_key` is its Clip
@@ -343,4 +348,5 @@ class ClipTextAiState(ClipTextAiMixin, rx.State):
 
     def _write(self, slot: str, text: str) -> Any:
         # the publication's caption is the only field wired (PR 1)
-        return CreativeState.use_suggested_caption(text)
+        draft_id, _, variant_id = slot.split(":", 2)
+        return CreativeState.use_suggested_caption(text, draft_id, variant_id)

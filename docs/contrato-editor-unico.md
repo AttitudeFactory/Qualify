@@ -672,6 +672,7 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
   - Nombres: «Más directa», «Con más detalles», «Más cercana»; sin nombre, «Versión 1», «Versión 2»…
   - Quedan: «Puedes pedir versiones N veces más hoy para este video.» / «… 1 vez más …».
   - Límite del video (todas sus variantes): «Ya usaste las 10 sugerencias de hoy para este video. Escríbelo tú o pide más mañana.»
+  - Se avisa de más a propósito: los datos de `about` se siguen pidiendo aunque el dueño haya cambiado ese valor en el campo.
   - Sin nada de qué partir: «Escribe arriba, en una frase, de qué trata tu video y te proponemos el texto.»
   - Si cambió el texto mientras tanto: «Cambiaste el texto mientras tanto. Toca «…» de nuevo.», con el nombre del botón.
 

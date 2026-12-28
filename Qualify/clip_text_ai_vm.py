@@ -5,6 +5,7 @@ model call. The server contract is `qualify_api.creative.clip_text_ai`."""
 from __future__ import annotations
 
 import dataclasses
+import unicodedata
 from collections.abc import Mapping, Sequence
 from datetime import datetime, time, timedelta
 from typing import Any, Final
@@ -12,10 +13,13 @@ from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from qualify_api.creative.clip_avatar import script_seconds
-from qualify_api.creative.clip_text_ai import SUBJECT_DAILY_SUGGESTIONS
+from qualify_api.creative.clip_text_ai import OWNER_TEXT_SENT_MAX, SUBJECT_DAILY_SUGGESTIONS
 from qualify_api.creative.clip_text_data import (
+    Found,
     OwnerDatumKind,
     missing_owner_data,
+    read_data,
+    says,
 )
 
 AVATAR_SCRIPT: Final = "avatar_script"
@@ -96,6 +100,8 @@ class Card:
     used: bool = False
     #: The last version chosen: still not the owner's text after other versions arrive.
     chosen: str = ""
+    #: What the field held right before the card last wrote it (a second tap sends it).
+    before: str | None = None
     #: The saved text when it was chosen: a save moves it and the «not saved» line goes.
     saved: str = ""
     missing: list[str] = dataclasses.field(default_factory=list)
@@ -172,6 +178,46 @@ def holds_ai(card: Card, text: str) -> bool:
     return holds(text, card.versions) or bool(card.chosen) and same_text(text, card.chosen)
 
 
+def _as_written(text: str, datum: Found) -> str:
+    """The owner's own characters that write `datum`, with as many of their words before it
+    as it takes to be read the same alone («a las 6», not just «6»)."""
+    start = datum.start
+    while True:
+        fragment = text[start : datum.end].strip()
+        if says(datum, read_data(fragment)) or start == 0:
+            return fragment
+        head = text[:start].rstrip()
+        start = max(head.rfind(" "), head.rfind("\n")) + 1
+
+
+def kept_facts(facts: str, text: str) -> str:
+    """The owner's words after retouching a version: `text`, and from the earlier `facts` the
+    data of each kind (price, deal, date, hour) that `text` says nothing about, as they wrote
+    them. Never longer than what the server sends."""
+    facts = unicodedata.normalize("NFC", facts)
+    said = {datum.kind for datum in read_data(unicodedata.normalize("NFC", text))}
+    kept = [_as_written(facts, datum) for datum in read_data(facts) if datum.kind not in said]
+    tail = "\n".join(dict.fromkeys(kept))
+    if not tail:
+        return text
+    head = text[: max(OWNER_TEXT_SENT_MAX - len(tail) - 1, 0)].strip()
+    return f"{head}\n{tail}"
+
+
+def _emptied(card: Card, text: str) -> Card:
+    """A field emptied after a version starts from nothing: what is typed next is theirs."""
+    if card.used and not text.strip():
+        return dataclasses.replace(card, used=False, chosen="")
+    return card
+
+
+def _facts_of(card: Card, text: str) -> str:
+    """The owner's words behind `text`, the field's content."""
+    if holds_ai(card, text):
+        return card.facts
+    return kept_facts(card.facts, text) if card.used else text
+
+
 def versions_of(suggestion: Any, target: str, facts: str, about: str) -> list[Version]:
     """The cards of a `ClipTextSuggestion`, in the order the server gave them."""
     approaches = tuple(suggestion.approaches)
@@ -191,20 +237,23 @@ def versions_of(suggestion: Any, target: str, facts: str, about: str) -> list[Ve
 
 def seen(card: Card, text: str) -> Card:
     """The field now holds `text` (typed, chosen or restored)."""
-    missing = missing_lines(card.facts, card.about, text) if card.used and text.strip() else []
+    card = _emptied(card, text)
+    missing = missing_lines(_facts_of(card, text), card.about, text) if card.used else []
     return dataclasses.replace(card, current=text, missing=missing)
 
 
 def rebased(card: Card, text: str, about: str) -> Card:
     """`text` is what the field holds now. When it is not a version as it came, it is what
-    the owner wrote: the facts are read from it again. The text to go back to is the one
-    before any version was used: retouching a version never replaces it."""
+    the owner wrote: the facts are read from it again (a retouched version keeps the data it
+    says nothing about). The text to go back to is the one before any version was used:
+    retouching a version never replaces it."""
+    card = _emptied(card, text)
     if holds_ai(card, text):
         return dataclasses.replace(card, current=text, about=about)
     return dataclasses.replace(
         card,
         current=text,
         original=card.original if card.used else text,
-        facts=text,
+        facts=_facts_of(card, text),
         about=about,
     )
