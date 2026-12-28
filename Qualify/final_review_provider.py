@@ -154,11 +154,14 @@ def load_final_panel(
         overdue=overdue,
         expired=expired,
         hour=hour,
+        lost=clip is not None and clip.lost,
     )
     clip_note = ""
     if clip is not None:
         if expired or overdue:  # that the publication missed its time is said first
-            clip_note = clip.note
+            # a final being made is already said by those words
+            if state not in ("rendering", "final_scheduled"):
+                clip_note = clip.note
         else:
             badge, tone, note = clip.badge, clip.tone, clip.note
     manifest: tuple[FinalIdentity, ...] = ()

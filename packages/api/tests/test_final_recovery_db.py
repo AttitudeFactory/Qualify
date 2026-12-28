@@ -29,12 +29,14 @@ from qualify_api.creative import job_queue as q
 from qualify_api.creative import media as media_module
 from qualify_api.creative import service as service_module
 from qualify_api.creative.composition import PRICING_VERSION
+from qualify_api.creative.draft_mode import FINAL_LOST, FINAL_LOST_TEXT, lost_part_text
 from qualify_api.creative.failed_final_discard import (
     FailedFinalNotDiscardable,
     discard_failed_final,
 )
 from qualify_api.creative.final_retries import (
     MAX_FINAL_ATTEMPTS,
+    closed_final_text,
     final_phase,
     retry_final_asset,
 )
@@ -1228,3 +1230,43 @@ def test_one_final_that_breaks_never_stops_the_others(
 
     monkeypatch.setattr(recovery, "_one", one)
     assert _recover(world) == 1 and calls == [world["job"]]
+
+
+@pytest.mark.parametrize("ending", ["lost", "lost_not_given_back", "closed"])
+def test_a_video_by_parts_that_can_never_have_its_final_offers_no_retry(
+    ending: str, monkeypatch: pytest.MonkeyPatch, request: Any
+) -> None:
+    """m-25419928: one part ends the whole video. It says so, in the words of what
+    happened, and a tap from an older screen moves nothing."""
+    from Qualify import creative_provider as provider
+
+    world = _ordered("parts", monkeypatch, request)
+    content, tenant, parent = world["content"], world["tenant"], world["piece"]
+    monkeypatch.setattr(provider, "production_content_service", lambda: content)
+    _owner("UPDATE creative_jobs SET status='failed' WHERE id=:j", j=world["job"])
+    lost = ending != "closed"
+    changes: dict[str, Any] = {"status": "failed", "error": "boom"}
+    if lost:
+        changes.update(error=FINAL_LOST_TEXT, **{FINAL_LOST: True})
+    else:
+        _owner("UPDATE creative_jobs SET last_error='other' WHERE id=:j", j=world["job"])
+    _set_block(world, world["asset"], **changes)
+    if ending == "lost_not_given_back":  # the ledger records no refund: none is claimed
+        monkeypatch.setattr(content, "_finals_given_back", lambda *_a: False)
+
+    words = content.closed_final(tenant_id=tenant, draft_id=parent)
+    if lost:
+        assert words == lost_part_text(given_back=ending == "lost")
+    else:
+        assert words == closed_final_text(given_back=True)
+    video = provider.final_video_state(tenant, parent)
+    assert (video.note, video.can_retry, video.final_expired, video.lost) == (
+        words,
+        False,
+        True,
+        lost,
+    )
+    money = _used(world)
+    content.retry_final(tenant_id=tenant, draft_id=parent)
+    assert _used(world) == money
+    assert provider.final_video_state(tenant, parent).note == words

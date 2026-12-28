@@ -1203,7 +1203,7 @@ def test_a_lost_final_past_its_preview_days_still_says_it_was_given_back(
 def test_a_clips_lost_part_says_the_same_after_its_preview_days(
     monkeypatch: pytest.MonkeyPatch, old: bool
 ) -> None:
-    from qualify_api.creative.draft_mode import FINAL_LOST, FINAL_LOST_TEXT
+    from qualify_api.creative.draft_mode import FINAL_LOST, FINAL_LOST_TEXT, lost_part_text
 
     world = _failed_clip(monkeypatch)
     content, tenant, clip = world["content"], world["tenant"], world["clip"]
@@ -1214,4 +1214,5 @@ def test_a_clips_lost_part_says_the_same_after_its_preview_days(
         changes={"error": FINAL_LOST_TEXT, FINAL_LOST: True, "created_at": created},
     )
     view = content.clip_final_view(tenant_id=tenant, clip_id=clip)
-    assert (view.state, view.can_retry, view.owner_text) == ("expired", False, _CLIP)
+    assert (view.state, view.can_retry) == ("expired", False)
+    assert view.owner_text == lost_part_text(given_back=True)

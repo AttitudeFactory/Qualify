@@ -491,3 +491,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418621 | success | model=sonnet; design=none; escalated=no; Inicio order, one figure once, money label and notices with tests |
 | 2026-12-28 | revisor | review-agent | m-25418621 | success | model=opus; design=none; escalated=no; found the disconnected sentence twice on the QR tab |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418621 | success | model=opus; design=none; escalated=no; six suggestions, five applied |
+| 2026-12-28 | revisor | review-agent | m-25419928 | success | model=opus; design=none; escalated=no; screen commit: changes asked, lost final read as expired, the watch outliving the tab, one read per part |
+| 2026-12-28 | ux-designer | qualify-ux | m-25419928 | success | model=opus; design=none; escalated=no; screen commit: seven points, five approved by the founder, two pending |
+| 2026-12-28 | programador | qualify-ux, qualify-copy-es | m-25419928 review fixes and founder texts: a lost part ends the video with no retry, late finals say where the video is, a blocked tap says later | success | model=sonnet; design=none; escalated=no; no billing or worker change |

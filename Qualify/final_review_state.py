@@ -55,6 +55,7 @@ def _retry_events(
         panel.tone,
         panel.clip_note or panel.note,
         rendering=panel.state in ("rendering", "final_scheduled"),
+        can_retry=panel.can_retry,
     )
     if said := retry_response(video, outcome):
         events.append(getattr(rx.toast, said[0])(said[1]))

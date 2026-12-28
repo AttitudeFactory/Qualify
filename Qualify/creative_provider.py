@@ -68,6 +68,7 @@ from qualify_api.creative.draft_mode import (
     draft_rendering,
     draft_state,
     draft_summary,
+    says_lost,
 )
 from qualify_api.creative.final_recovery import FILE_LIVES
 from qualify_api.creative.final_video import PreviewUse
@@ -2205,7 +2206,13 @@ def closed_final_video(
     if words is None:
         return None
     return dataclasses.replace(
-        video, note=words, tone="warn", can_retry=False, clip_final=True, final_expired=True
+        video,
+        note=words,
+        tone="warn",
+        can_retry=False,
+        clip_final=True,
+        final_expired=True,
+        lost=says_lost(words),
     )
 
 

@@ -1522,6 +1522,8 @@ VIDEO_FINAL_READY = "final_ready"
 VIDEO_FINAL = "final"
 VIDEO_FAILED = "failed"
 VIDEO_EXPIRED = "expired"
+#: How the server's words for a lost paid final start (`draft_mode.says_lost`).
+LOST_WORDS_START = "No pudimos recuperar "
 #: `draft_mode.FINAL_RECOVERING_TEXT` (founder's words): on its way, nothing to tap.
 FINAL_RECOVERING_TEXT = "Tu video final sigue en camino. No tienes que hacer nada."
 APPROVE_VERSION_LABEL = "Aprobar esta versión"
@@ -1561,6 +1563,8 @@ class VideoDraftVM:
     final_expired: bool = False
     #: m-25419928: a final on its way that no tap moves: `note` says so, no retry.
     recovering: bool = False
+    #: m-25419928: the server's words say a paid final was lost.
+    lost: bool = False
 
     @property
     def expired(self) -> bool:
@@ -1612,6 +1616,7 @@ def clip_final_video_vm(view: ClipFinal) -> VideoDraftVM | None:
         can_retry=view.can_retry,
         clip_final=True,
         final_expired=view.state == "expired",
+        lost=view.owner_text.startswith(LOST_WORDS_START),
     )
 
 
@@ -1758,10 +1763,16 @@ def follow_focus_script(element_id: str) -> str:
     )
 
 
+#: m-25419928 (founder's text): a tap the server cannot act on for now.
+RETRY_BLOCKED_TEXT = "Ahora no podemos preparar tu video final. Inténtalo más tarde."
+
+
 def retry_response(video: VideoDraftVM, outcome: str) -> tuple[str, str] | None:
     """m-25419928: the (toast kind, words) that answer a tap on «Intentar de nuevo», from
     what the server did (`DraftDetail.final_retry`) and the video as it reads afterwards;
     None when there is nothing to say."""
+    if outcome == "blocked" and video.can_retry:
+        return "warning", RETRY_BLOCKED_TEXT
     if outcome == "uncertain":
         return "warning", UNCERTAIN_VIDEO_TEXT
     if outcome == "inflight" and not video.rendering:

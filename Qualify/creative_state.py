@@ -7391,6 +7391,13 @@ class CreativeState(StyleGate, rx.State):
         )
 
     @rx.var
+    def lost_final_note(self) -> str:
+        """m-25419928: the server's words for a paid final of the piece that was lost
+        ("" = none): what a video by parts' page says above its card."""
+        video = self.draft.video_draft if self.draft is not None else None
+        return video.note if video is not None and video.lost else ""
+
+    @rx.var
     def clip_notes_line(self) -> str:
         """What the categories could not add, in one line under the grid."""
         return clip_gallery_vm.notes_line(self.clip_notes)

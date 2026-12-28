@@ -131,6 +131,7 @@ from qualify_api.creative.draft_mode import (
     final_retryable,
     final_stale,
     lost_final_text,
+    lost_part_text,
     preview_expired,
     raw_final_task_id,
 )
@@ -7096,15 +7097,16 @@ class ContentService:
     def closed_final(self, *, tenant_id: UUID, draft_id: UUID) -> str | None:
         """What the owner of an approved video reads when no retry can give it its final
         (m-25406905); None while «Intentar de nuevo» can still do something. A Clip with AI
-        children says it in `clip_final_view`; a video by parts has no such rule. Reads
-        only."""
+        children says it in `clip_final_view`. Reads only."""
         from qualify_api.creative.final_retries import closed_final_text  # noqa: PLC0415
 
         record = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft_id)
         if record is None or record.status != APPROVED or not has_queue(self):
             return None
         kind = self._repo.brief_kind(tenant_id=tenant_id, brief_id=record.brief_id)
-        if kind == ContentKind.SHOT_VIDEO.value or self._clip_ai_children(tenant_id, record):
+        if kind == ContentKind.SHOT_VIDEO.value:
+            return self._closed_parts_final(tenant_id, draft_id)
+        if self._clip_ai_children(tenant_id, record):
             return None
         closed, settle = self._closed_videos(tenant_id, draft_id)
         if not closed or settle:
@@ -7119,6 +7121,42 @@ class ContentService:
                 given_back=self._finals_given_back(tenant_id, draft_id, closed), seconds=seconds
             )
         return closed_final_text(given_back=self._finals_given_back(tenant_id, draft_id, closed))
+
+    def _closed_parts_final(self, tenant_id: UUID, parent_id: UUID) -> str | None:
+        """`closed_final` of a video by parts (m-25419928): one part that will never have its
+        final ends the whole video, whatever the others do. A lost one first. Reads only."""
+        parts = [
+            child.id
+            for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
+            if child.status == APPROVED
+        ]
+        lost = {
+            part: videos
+            for part in parts
+            if (
+                videos := [
+                    (asset.id, block)
+                    for asset in self._screen_videos(tenant_id, part)
+                    if (block := draft_state(asset.params) or {}).get(FINAL_LOST)
+                ]
+            )
+        }
+        if lost:
+            return lost_part_text(
+                given_back=all(
+                    self._finals_given_back(tenant_id, part, videos)
+                    for part, videos in lost.items()
+                )
+            )
+        for part in parts:
+            closed, settle = self._closed_videos(tenant_id, part)
+            if closed and not settle:
+                from qualify_api.creative.final_retries import closed_final_text  # noqa: PLC0415
+
+                return closed_final_text(
+                    given_back=self._finals_given_back(tenant_id, part, closed)
+                )
+        return None
 
     def _finals_given_back(
         self, tenant_id: UUID, draft_id: UUID, videos: Sequence[tuple[UUID, Mapping[str, Any]]]

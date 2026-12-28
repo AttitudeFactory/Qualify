@@ -95,6 +95,24 @@ def lost_final_text(*, given_back: bool, seconds: int) -> str:
     )
 
 
+_UNRECOVERED = "No pudimos recuperar "
+
+
+def lost_part_text(*, given_back: bool) -> str:
+    """`lost_final_text` for a video made of parts (a Clip, a video by parts) one of whose
+    paid finals was lost (founder's words): the video can no longer be made."""
+    refund = " y te devolvimos sus segundos" if given_back else ""
+    return (
+        f"{_UNRECOVERED}una parte de tu video final{refund}. "
+        "Para tenerlo, crea la publicación otra vez."
+    )
+
+
+def says_lost(words: str) -> bool:
+    """Whether `words` (the server's) say a paid final was lost."""
+    return words.startswith(_UNRECOVERED)
+
+
 def final_failure_due(block: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
     """The failure still owed by the order this final is at; a new order owes nothing."""
     due = (block or {}).get(FINAL_FAILURE_DUE)

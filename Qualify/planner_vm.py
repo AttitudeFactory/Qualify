@@ -1308,6 +1308,8 @@ class PostOptionVM:
     # expired, the card offers «Crearla otra vez».
     expiry_note: str = ""
     preview_expired: bool = False
+    #: m-25419928: its paid final was lost: only another publication gets the video.
+    final_lost: bool = False
     #: m-25406906: approved, its final failed and nothing holds it: «Descartar».
     can_discard_failed: bool = False
     # …and what «Crearla otra vez» uses, before it is pressed («Usa 1 de tus vistas
@@ -1496,6 +1498,7 @@ class CardInput:
     final_badge: str = ""
     final_tone: str = ""
     final_note: str = ""
+    final_lost: bool = False
     expired: bool = False  # QUA-115: `PlannedEvent.expired` — past the execution window
     output_port: str | None = None  # MP-11: `EventRecord.output_port`
     destination: str | None = None  # QUA-118 v2: `EventRecord.destination`
@@ -1579,11 +1582,17 @@ def build_card(
         from .final_review_vm import final_state
 
         badge, tone, note = final_state(
-            item.final_state, overdue=item.overdue, expired=item.expired, hour=time_label_12h(local)
+            item.final_state,
+            overdue=item.overdue,
+            expired=item.expired,
+            hour=time_label_12h(local),
+            lost=item.final_lost,
         )
         # «No salió a las…» and «Vencido» are said first
         if item.final_note and not (item.overdue or item.expired):
             badge, tone, note = item.final_badge, item.final_tone, item.final_note
+        elif item.final_lost:  # under «No salió a las…», what happened to the video
+            note = f"{note} {item.final_note}"
         ready = Readiness(badge, badge, tone, note)
     s_label, s_tone = status_label(item.status, pending=pending, expired=item.expired)
     return EventCardVM(

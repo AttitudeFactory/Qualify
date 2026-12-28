@@ -384,6 +384,7 @@ def _post_option(
             card_action_label="Revisar video" if ready else "Ver video",
             detail_href=review_href(str(post.post_id)),
             readiness_note=video.note,
+            final_lost=video.lost,
         )
     return vm
 
@@ -620,6 +621,7 @@ def _card_input(
         final_badge=video.badge if own_words else "",
         final_tone=video.tone if own_words else "",
         final_note=video.note if own_words else "",
+        final_lost=video is not None and video.lost,
         overdue=planned.overdue_unapproved
         or (
             bool(final_status)

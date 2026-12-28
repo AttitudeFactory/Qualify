@@ -4,9 +4,11 @@ no retry, the watch that goes on — and that every tap on «Intentar de nuevo»
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.creative import clip_final as cf
@@ -14,14 +16,14 @@ from qualify_api.creative import draft_mode
 from qualify_api.creative.part_final import JOIN_FINAL_PENDING
 from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 
+from Qualify import creative_pages, planner_vm, tiktok_vm
 from Qualify import creative_provider as provider
 from Qualify import creative_state as creative_state_module
 from Qualify import creative_vm as vm
 from Qualify import test_creative_state as screen
-from Qualify import tiktok_vm
 from Qualify.creative_state import CreativeState
 from Qualify.final_review_state import _retry_events
-from Qualify.final_review_vm import FINAL_SCHEDULED_NOTE, FinalPanelVM
+from Qualify.final_review_vm import FINAL_SCHEDULED_NOTE, FinalPanelVM, final_state
 
 _WORDS = "Tu video final sigue en camino. No tienes que hacer nada."
 _ID = UUID(int=50)
@@ -88,7 +90,6 @@ def test_an_approved_video_by_parts_reads_its_parts_finals(
         (vm.video_draft_vm("rendering", None, approved=True), "resumed", "info"),
         (vm.video_draft_vm("rendering", None, approved=True), "initial", "info"),
         (_recovering(), "inflight", "info"),
-        (vm.video_draft_vm("failed", None, "no salio", approved=True), "blocked", "error"),
         (vm.video_draft_vm("failed", None, "no salio", approved=True), "exhausted", "error"),
         (vm.video_draft_vm("final", None, approved=True), "", "success"),
     ],
@@ -247,3 +248,138 @@ def test_the_heartbeat_restarts_a_watch_only_when_none_runs(
     assert CreativeState.final_wait_heartbeat.fn(state) == [CreativeState.poll_final]
     assert state._final_seen_at > 0
     assert CreativeState.final_wait_heartbeat.fn(state) == []
+
+
+# -- the founder's texts for a lost or late final --------------------------------------------
+
+_PART_LOST = draft_mode.lost_part_text(given_back=True)
+_PREPARING_LATE = (
+    "No salió a las 3:00 p. m. porque tu video final sigue en camino. Cuando esté listo, "
+    "confírmalo para que salga."
+)
+
+
+def test_the_lost_texts_and_how_the_screen_knows_them() -> None:
+    assert _PART_LOST == (
+        "No pudimos recuperar una parte de tu video final y te devolvimos sus segundos. "
+        "Para tenerlo, crea la publicación otra vez."
+    )
+    assert draft_mode.lost_part_text(given_back=False) == (
+        "No pudimos recuperar una parte de tu video final. "
+        "Para tenerlo, crea la publicación otra vez."
+    )
+    for words in (
+        _PART_LOST,
+        draft_mode.lost_final_text(given_back=False, seconds=0),
+        draft_mode.lost_final_text(given_back=True, seconds=8),
+    ):
+        assert draft_mode.says_lost(words) and words.startswith(vm.LOST_WORDS_START)
+    lost_clip = vm.clip_final_video_vm(cf.ClipFinalView("expired", _PART_LOST))
+    assert lost_clip.lost and not lost_clip.can_retry and lost_clip.final_expired
+    assert not vm.clip_final_video_vm(cf.ClipFinalView("expired", cf.CHILD_EXPIRED_TEXT)).lost
+
+
+@pytest.mark.parametrize("given_back", [True, False])
+def test_a_clip_with_a_lost_part_says_it_and_never_offers_the_retry(given_back: bool) -> None:
+    child, other = uuid4(), uuid4()
+    view = cf.final_view(
+        {"finish": cf.FINISH_CLIP_FINAL, "status": cf.CLIP_FINAL_PENDING},
+        {
+            child: (_block("failed", **{draft_mode.FINAL_LOST: True}),),
+            other: (_block("failed", error="boom"),),
+        },
+        given_back={child} if given_back else set(),
+        closed={child},
+    )
+    assert view.owner_text == draft_mode.lost_part_text(given_back=given_back)
+    assert (view.state, view.can_retry) == ("expired", False)
+
+
+@pytest.mark.parametrize("state", ["rendering", "final_scheduled"])
+def test_past_its_time_a_final_on_its_way_says_so(state: str) -> None:
+    hour = "3:00 p. m."
+    assert final_state(state, overdue=True, hour=hour) == (
+        "Preparando el video final",
+        "info",
+        _PREPARING_LATE,
+    )
+    assert final_state(state, expired=True, hour=hour) == (
+        "Vencido",
+        "warn",
+        "La hora de esta publicación ya pasó y tu video final sigue en camino. "
+        "Cuando esté listo, elige otra hora.",
+    )
+
+
+@pytest.mark.parametrize("when", ["overdue", "expired"])
+def test_past_its_time_a_lost_final_says_the_video_is_missing(when: str) -> None:
+    assert final_state("failed", lost=True, hour="3:00 p. m.", **{when: True}) == (
+        "Falta el video final",
+        "error",
+        "No salió a las 3:00 p. m. porque falta el video final.",
+    )
+
+
+def test_past_its_time_a_final_ready_still_asks_for_the_confirmation() -> None:
+    assert final_state("final_ready", overdue=True, hour="3:00 p. m.")[2] == (
+        "No salió a las 3:00 p. m. porque falta que confirmes el video."
+    )
+
+
+def test_a_blocked_tap_says_later_only_while_the_button_is_still_there() -> None:
+    held = vm.VideoDraftVM("failed", "Falta", "error", "viejo error", can_retry=True)
+    assert vm.retry_response(held, "blocked") == (
+        "warning",
+        "Ahora no podemos preparar tu video final. Inténtalo más tarde.",
+    )
+    closed = vm.VideoDraftVM("failed", "Falta", "warn", "Texto de cierre.")
+    assert vm.retry_response(closed, "blocked") == ("warning", "Texto de cierre.")
+
+
+@pytest.mark.parametrize("missed", ["overdue", "expired"])
+def test_the_weeks_card_says_one_thing_about_a_late_final(missed: str) -> None:
+    item = planner_vm.CardInput(
+        event_id="e",
+        post_id="p",
+        scheduled_at=datetime(2026, 12, 30, 20, tzinfo=UTC),
+        status="scheduled",
+        connection_id="c",
+        approval=None,
+        is_publishable=False,
+        unpublishable_reason="",
+        post_title="Video",
+        caption_excerpt="",
+        thumbnail_url=None,
+        category="",
+        item_count=1,
+        content_type="",
+        detail_href="",
+        final_state="rendering",
+        overdue=missed == "overdue",
+        expired=missed == "expired",
+        final_badge="Preparando el video final",
+        final_tone="info",
+        final_note=_WORDS,
+    )
+    zone = ZoneInfo("America/Bogota")
+    card = planner_vm.build_card(item, zone=zone, connections={})
+    assert card.readiness_note == final_state("rendering", hour="3:00 p. m.", **{missed: True})[2]
+    lost = replace(item, final_state="failed", final_note=_PART_LOST, final_lost=True)
+    assert planner_vm.build_card(lost, zone=zone, connections={}).readiness_note == (
+        f"No salió a las 3:00 p. m. porque falta el video final. {_PART_LOST}"
+    )
+
+
+def test_the_review_panel_says_a_blocked_tap_cannot_be_done_yet() -> None:
+    panel = FinalPanelVM(state="failed", note="viejo error", can_retry=True)
+    events = str(_retry_events(panel, "blocked"))
+    assert "Ahora no podemos preparar tu video final" in events
+
+
+def test_a_video_by_parts_page_says_a_lost_final_above_its_card() -> None:
+    assert "lost_final_note" in str(creative_pages._parts_parent_made().render())
+    state = SimpleNamespace(draft=SimpleNamespace(video_draft=_recovering()))
+    read = CreativeState.computed_vars["lost_final_note"]._fget
+    assert read(state) == ""
+    state.draft.video_draft = vm.VideoDraftVM("failed", "", "warn", _PART_LOST, lost=True)
+    assert read(state) == _PART_LOST

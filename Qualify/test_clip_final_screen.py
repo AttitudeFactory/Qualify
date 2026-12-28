@@ -1091,3 +1091,14 @@ def test_a_part_that_failed_without_a_refund_on_record_does_not_promise_one(
     note = clip.seen().note
     assert "Te devolvimos" not in note and "segundos." not in note
     assert note.startswith("Ya no podemos" if expired else "No pudimos preparar")
+
+
+@pytest.mark.parametrize("hours", [-2, -48])
+def test_a_late_clip_still_on_its_way_adds_no_second_note(
+    monkeypatch: pytest.MonkeyPatch, hours: int
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    event = SimpleNamespace(id=uuid4(), scheduled_at=datetime.now(UTC) + timedelta(hours=hours))
+    panel = _panel(monkeypatch, clip, [event])
+    assert "sigue en camino" in panel.note and panel.clip_note == ""
