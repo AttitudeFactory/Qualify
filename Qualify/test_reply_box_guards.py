@@ -34,6 +34,7 @@ from reflex_base.utils.format import format_event_handler
 from . import conversations_page, whatsapp_tab_chats
 from . import conversations_state as ig_module
 from . import whatsapp_chats_state as wa_module
+from .chat_drafts import chat_key
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_ACCOUNT, EMPTY_THREAD
 from .conversations_vm import WINDOW_CLOSED_NOTICE as IG_WINDOW_CLOSED
@@ -46,6 +47,7 @@ USER = UUID("10000000-0000-4000-8000-000000000002")
 LOGIN = UUID("10000000-0000-4000-8000-000000000003")
 CONN = "20000000-0000-4000-8000-000000000001"
 THREAD = "20000000-0000-4000-8000-000000000002"
+OTHER_THREAD = "20000000-0000-4000-8000-000000000003"
 
 
 class Recorder:
@@ -388,6 +390,20 @@ class _BusyTab(rx.State):
     async def slow(self) -> None:
         await asyncio.sleep(0.05)
 
+    @rx.event
+    async def open_other(self, instagram: bool) -> None:
+        """Another chat, ready to send, opens in the tab's queue."""
+        cls = ConversationsState if instagram else WhatsAppChatsState
+        state = await self.get_state(cls)
+        state._change_chat(CONN, OTHER_THREAD)
+        if instagram:
+            state.rows = [dataclasses.replace(state.rows[0], thread_id=OTHER_THREAD)]
+        else:
+            state.thread_row = dataclasses.replace(
+                WA_EMPTY_THREAD, thread_id=OTHER_THREAD, window_open=True
+            )
+        state.draft_text = "A medias"
+
 
 def _send_press(composer: rx.Component) -> str:
     """The event «Enviar» of this composer sends to the backend on a click."""
@@ -409,16 +425,20 @@ def _send_press(composer: rx.Component) -> str:
     ],
     ids=["instagram", "whatsapp"],
 )
+@pytest.mark.parametrize("switched", [False, True], ids=["same-chat", "another-chat-opens"])
 def test_send_reads_the_text_queued_before_it(
     monkeypatch: pytest.MonkeyPatch,
     recorder: Recorder,
     composer: Any,
     cls: type[rx.State],
     seed: Any,
+    switched: bool,
 ) -> None:
     """Reflex's own processor: with the tab's queue busy, what the field hands over and then
     «Enviar» arrive together. A background event runs outside that queue and would read the
-    old draft."""
+    old draft. If another chat opens before that send runs, nothing is sent (m-25419953)."""
+    chat = chat_key(CONN, THREAD)
+    other: list[tuple[str, str, str, bool]] = []
     sent: list[str] = []
 
     async def reply_once(self: object, plan: Any, *args: Any) -> Any:
@@ -462,9 +482,25 @@ def test_send_reads_the_text_queued_before_it(
             async with app.modify_state(state_token) as root:
                 seed(await root.get_state(cls))
             await enqueue(busy)
-            await enqueue(f"{cls.get_full_name()}.set_draft_text", value="hola, para las 5")
-            await enqueue(press)
+            await enqueue(
+                f"{cls.get_full_name()}.set_draft_text", value="hola, para las 5", chat=chat
+            )
+            await enqueue(press, chat=chat)
+            if switched:
+                instagram = cls is ConversationsState
+                await enqueue(f"{_BusyTab.get_full_name()}.open_other", instagram=instagram)
             await asyncio.sleep(0.5)
+            async with app.modify_state(state_token) as root:
+                state = await root.get_state(cls)
+                saved = state._drafts.get(chat)
+                other.append(
+                    (
+                        state.draft_chat,
+                        state.draft_text,
+                        saved.text if saved else "",
+                        state.can_compose,
+                    )
+                )
 
     # One App per registration context; the fork keeps the registered states.
     context = RegistrationContext.set(RegistrationContext.get().fork())
@@ -473,4 +509,8 @@ def test_send_reads_the_text_queued_before_it(
     finally:
         RegistrationContext.reset(context)
 
-    assert sent == ["hola, para las 5"]
+    if switched:
+        assert sent == []
+        assert other == [(chat_key(CONN, OTHER_THREAD), "A medias", "hola, para las 5", True)]
+    else:
+        assert sent == ["hola, para las 5"]
