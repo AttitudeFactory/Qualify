@@ -45,8 +45,7 @@ TAB_KEYS: frozenset[str] = frozenset(key for key, _label in TABS)
 DEFAULT_TAB = TAB_SOCIAL
 
 TITLE = "Resultados"
-SUBTITLE = "Cómo te va en tus redes, tu WhatsApp y tu página web"
-TAB_SELECT_LABEL = "Estás viendo"
+SUBTITLE = "Cómo te va en tus redes, tu WhatsApp y tu página web."
 
 #: The browser tab's title per tab (N1): the hub's name on its first tab, the place's own
 #: name on the two that used to be screens of their own («Tu página web», and Menciones,
@@ -130,15 +129,6 @@ def tab_switch_script(tab: str) -> str:
 def tab_title_script(tab: str) -> str:
     """JS that only names the browser tab (entering the page, or «atrás»)."""
     return f"document.title = {json.dumps(tab_title(tab), ensure_ascii=False)};"
-
-
-@dataclass(frozen=True)
-class TabVM:
-    key: str
-    label: str
-
-
-TAB_VMS: list[TabVM] = [TabVM(key, label) for key, label in TABS]
 
 
 @dataclass(frozen=True)
@@ -257,10 +247,8 @@ __all__ = [
     "TABS",
     "TAB_KEYS",
     "TAB_MENTIONS",
-    "TAB_SELECT_LABEL",
     "TAB_SOCIAL",
     "TAB_TITLES",
-    "TAB_VMS",
     "TAB_WEB",
     "TAB_WHATSAPP",
     "TITLE",
@@ -271,7 +259,6 @@ __all__ = [
     "WHATSAPP_QR_URL",
     "ResultStatVM",
     "ResultsVM",
-    "TabVM",
     "build_results_vm",
     "legacy_clarity_url",
     "legacy_mentions_url",

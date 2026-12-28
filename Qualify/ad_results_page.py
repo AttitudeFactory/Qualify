@@ -23,6 +23,7 @@ from .investment_profile_page import investment_profile_card
 from .promotion_vm import STORY_AD_LABEL, STORY_SEE_PIECE
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -236,11 +237,12 @@ def _ads_list() -> rx.Component:
                 empty_state(
                     "megaphone",
                     "Todavía no tienes anuncios aquí",
-                    "Promociona una publicación de Instagram y aquí verás su estado y en qué "
+                    "Anuncia una publicación de Instagram y aquí verás su estado y en qué "
                     "se fue tu dinero.",
                     action=button_link(
                         "Ver tus publicaciones", href="/drafts", size="3", min_height="44px"
                     ),
+                    card=True,
                 ),
             ),
         ),
@@ -249,7 +251,7 @@ def _ads_list() -> rx.Component:
 
 def ad_results_index() -> rx.Component:
     return app_shell(
-        page_header("Anuncios", "Revisa el estado de tus promociones y en qué se fue tu dinero."),
+        page_header("Anuncios", "Revisa el estado de tus anuncios y en qué se fue tu dinero."),
         page_body(
             _ads_list(),
             rx.cond(S.loading, rx.fragment(), _alerts()),
@@ -752,7 +754,7 @@ def _detail() -> rx.Component:
                     rx.vstack(
                         rx.text(
                             "Este anuncio no se puede volver a enviar. Cambia la imagen o el "
-                            "texto de la publicación y prepara una promoción nueva.",
+                            "texto de la publicación y prepara un anuncio nuevo.",
                             size="2",
                         ),
                         button_link(
@@ -851,6 +853,7 @@ def _detail_unread() -> rx.Component:
             "Puede que la dirección esté mal o que el anuncio no sea de tu negocio. "
             "En Anuncios están todos los tuyos.",
             action=button_link("Ir a Anuncios", href="/promotions", size="3", min_height="44px"),
+            card=True,
         ),
         retry_callout(
             rx.cond(S.error != "", S.error, LOAD_FAILED),
@@ -862,16 +865,12 @@ def _detail_unread() -> rx.Component:
 
 def ad_result_detail_index() -> rx.Component:
     return app_shell(
-        page_header("Anuncios", "Estado y resultados de esta promoción."),
+        page_header(
+            "Anuncios",
+            "Estado y resultados de este anuncio.",
+            kicker=back_link("Anuncios", href="/promotions"),
+        ),
         page_body(
-            button_link(
-                rx.icon("arrow-left", size=T.ICON_MD),
-                "Volver a Anuncios",
-                href="/promotions",
-                variant="ghost",
-                size="3",
-                min_height="44px",
-            ),
             rx.cond(
                 S.loading,
                 skeleton_card(5),

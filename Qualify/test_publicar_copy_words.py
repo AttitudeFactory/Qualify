@@ -89,11 +89,15 @@ def test_no_team_words_reach_the_owner(name: str) -> None:
 def test_cold_and_hot_read_ya_probada_and_por_probar() -> None:
     from .planner_vm import temperature
 
-    assert temperature(0) == ("hot", "Por probar", "Por probar: todavía no ha salido en tus redes.")
+    assert temperature(0) == (
+        "hot",
+        "Por probar",
+        "Por probar. Todavía no ha salido en tus redes: aún no sabemos si funciona.",
+    )
     assert temperature(1)[1] == "Por probar"
     key, label, hint = temperature(3)
     assert (key, label) == ("cold", "Ya probada")
-    assert hint == "Ya probada: salió 3 veces y funcionó. Puedes repetirla."
+    assert hint == "Ya probada. Ya salió 3 veces en tus redes: puedes repetirla."
 
 
 def test_the_goals_use_the_owner_words() -> None:

@@ -11,7 +11,7 @@ catalog page places (`ux-galeria-catalogo-whatsapp.md`):
   closing summary, or the way to ask the team (no catalog, lost permission).
 - `problems_filter()`: «Ver los {m} con problemas» beside the other filters.
 - `confirm_dialog()`: the counts above zero, «Volver» first and on Esc, the verb last.
-- `delete_note()`: the sentence the «¿Eliminar este producto?» dialog adds for a product
+- `delete_note()`: the sentence the «¿Dejar de ofrecer este producto?» dialog adds for a product
   that is in WhatsApp.
 
 Design-system primitives only (`callout`, `tone_badge`, `card`, `progress_panel`,
@@ -185,11 +185,12 @@ def editor_block() -> rx.Component:
 
 
 def delete_note() -> rx.Component:
-    """Decision 3 (2026-11-12): deleting does not touch WhatsApp by itself."""
+    """Decision 3 (2026-11-12): retiring a product does not touch WhatsApp by itself."""
     return rx.cond(
-        W.shows_products & W.live_ids.contains(CatalogState.selected_id),
+        # only while connected: the button it names is there
+        W.connected & W.live_ids.contains(CatalogState.selected_id),
         rx.text(
-            "Se quitará de WhatsApp la próxima vez que actualices tu catálogo.",
+            f"En tu catálogo de WhatsApp se seguirá viendo hasta que toques «{vm.UPDATE_ALL}».",
             size="2",
             weight="medium",
             margin_top="0.5rem",
@@ -255,6 +256,7 @@ def _connected_block() -> rx.Component:
                         rx.icon("upload", size=T.ICON_SM),
                         W.bulk_button,
                         type="button",
+                        variant="soft",
                         on_click=W.open_dialog,
                         loading=W.planning,
                         width=rx.breakpoints(initial="100%", sm="auto"),

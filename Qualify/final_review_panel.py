@@ -15,6 +15,7 @@ from .final_review_vm import (
 )
 from .r2_media import BACKEND_BASE
 from .ui import (
+    back_link,
     button_link,
     callout,
     drawer,
@@ -41,14 +42,7 @@ def final_review_panel() -> rx.Component:
 
     p = S.panel
     body = rx.vstack(
-        rx.button(
-            rx.icon("chevron-left", size=16),
-            "Volver a Tu semana",
-            variant="ghost",
-            min_height="44px",
-            on_click=S.close,
-            id="q-final-review-close",
-        ),
+        back_link("Tu semana", on_click=S.close, id="q-final-review-close"),
         rx.cond(S.error != "", callout(S.error, "error")),
         rx.cond(
             S.success != "",

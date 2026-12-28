@@ -14,7 +14,14 @@ import reflex as rx
 
 from .stories_vm import TrendAudioOptionVM, TrendingVideoVM
 from .trending_state import TrendingState
-from .ui import callout, card, media_thumb, removable_pill, section
+from .ui import (
+    callout,
+    card,
+    media_thumb,
+    refresh_button,
+    removable_pill,
+    section,
+)
 from .ui import tokens as T
 
 # ---------------------------------------------------------------------------
@@ -347,7 +354,7 @@ def _trending_video_card(candidate: TrendingVideoVM) -> rx.Component:
 
 def _trending_platform_section(
     *,
-    label: str,
+    platform: str,
     icon: str,
     items: rx.Var[list[TrendingVideoVM]],
     expanded: rx.Var[bool],
@@ -372,7 +379,7 @@ def _trending_platform_section(
         rx.hstack(
             rx.button(
                 rx.icon(icon, size=14),
-                label,
+                f"Tendencia en {platform}",
                 rx.cond(
                     items.length() > 0,
                     rx.icon(rx.cond(expanded, "chevron-up", "chevron-down"), size=14),
@@ -385,15 +392,12 @@ def _trending_platform_section(
             ),
             rx.cond(
                 items.length() > 0,
-                rx.icon_button(
-                    rx.icon("refresh-cw", size=14),
-                    variant="ghost",
-                    color_scheme=T.tone_scale("neutral"),
-                    size="2",
+                # its own words: it brings new content, it does not read the list again (§12.5.2)
+                refresh_button(
+                    on_refresh,
+                    label="Buscar videos nuevos",
                     loading=is_loading,
-                    title="Actualizar con contenido nuevo",
-                    aria_label="Actualizar con contenido nuevo",
-                    on_click=on_refresh,
+                    aria_label=f"Buscar videos nuevos en {platform}",
                 ),
                 rx.fragment(),
             ),
@@ -423,7 +427,7 @@ def _trending_discovery_section() -> rx.Component:
             color=T.TEXT_MUTED,
         ),
         _trending_platform_section(
-            label="Tendencia en TikTok",
+            platform="TikTok",
             icon="music",
             items=TrendingState.tiktok_trending,
             expanded=TrendingState.tiktok_trending_expanded,
@@ -434,7 +438,7 @@ def _trending_discovery_section() -> rx.Component:
         ),
         rx.divider(),
         _trending_platform_section(
-            label="Tendencia en Instagram",
+            platform="Instagram",
             icon="film",
             items=TrendingState.instagram_trending,
             expanded=TrendingState.instagram_trending_expanded,

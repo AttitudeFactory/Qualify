@@ -57,7 +57,7 @@ TOPIC_QUESTION = clip_editor_vm.FLOW_QUESTIONS[clip_editor_vm.FLOW_IDEA]
 #: Its help and its example (ticket: «Esto guía el texto de todo el video.»).
 TOPIC_HELP = clip_editor_vm.IDEA_HELP
 TOPIC_EXAMPLE = clip_editor_vm.IDEA_EXAMPLE
-#: The field's id: «Cambiar» and «Editar» of «Revisa y crea» bring the focus here. The
+#: The field's id: «Cambiar» of «Revisa y crea» brings the focus here. The
 #: same as step 2's field (`creative_state.CONTEXT_FIELD_ID`: «Mejorar mi texto» scrolls
 #: to it); both are never on one screen — the video has no «Qué decir».
 TOPIC_FIELD_ID = "q-context-field"
@@ -104,7 +104,7 @@ GENERAL_SLUG = "de-que-trata"
 
 
 #: m-25026638 (live test): frames the field keeps the focus a step change took from it.
-#: «Editar» on «Revisa y crea» moves to step 1 AND opens the panel; the step's own settle
+#: «Cambiar» on «Revisa y crea» moves to step 1 AND opens the panel; the step's own settle
 #: (`ui.steps.step_settle_script`, run by `go_to_step` and again by `step_sync`, ~2–4
 #: frames later) scrolls the panel to the top and focuses the step's title — after the
 #: field already had the focus. ~0.5 s covers both settles.

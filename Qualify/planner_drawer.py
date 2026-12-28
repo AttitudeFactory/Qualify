@@ -1,9 +1,9 @@
-"""The Planificador's side panels (QUA-118 v2, founder review 2026-10-06): «Nueva
+"""The Planificador's side panels (QUA-118 v2, founder review 2026-10-06): «Programar
 publicación» — several POSTs planned in one go — and the event's own panel, which also
 shows the POST. No modal anywhere on the screen: both are right-edge panels (`ui.drawer`)
 and every confirmation is asked inside the panel, never in a dialog on top of it.
 
-«Nueva publicación» walks three steps named by a glyph and a word, never a number:
+«Programar publicación» walks three steps named by a glyph and a word, never a number:
 
 1. **Contenido** — the POSTs as a grid of tiles in their real shape. A ready one is a
    solid tile you can pick (several); one that is not ready is drawn with a dashed frame
@@ -30,6 +30,8 @@ material and every chip on its control material — `assets/qualify-planner.css`
 """
 
 from __future__ import annotations
+
+from typing import Any
 
 import reflex as rx
 from qualify_api.planner.publishable import STORY_CAPTION_NOTE
@@ -81,6 +83,7 @@ from .planner_vm import (
     PANEL_HINT_PLANNED,
     PANEL_TITLE_PLANNED,
     PLAN_GOALS,
+    PROVEN_LEGEND,
     RESCHEDULE_AGAIN,
     REVIEW_EDIT_LINK,
     REVIEW_ERROR_ID,
@@ -91,6 +94,10 @@ from .planner_vm import (
     STEP_WHEN,
     STORY_TOO_LONG_TAG,
     TAG_COLORS,
+    TEMPERATURE_COLD,
+    TEMPERATURE_HOT,
+    TEMPERATURE_ICONS,
+    UNPROVEN_LEGEND,
     VIEW_ON_INSTAGRAM,
     WEEKDAY_INITIALS,
     WEEKDAY_NAMES,
@@ -132,7 +139,8 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
+from .ui.steps_vm import NEXT_LABEL
 
 #: m-24842985 (N6): what is not the day and the hour waits behind this fold.
 MORE_OPTIONS = "Más opciones"
@@ -390,14 +398,20 @@ def _legend() -> rx.Component:
             "Marco punteado: falta aprobación, texto o media.",
         ),
         _legend_item(
-            rx.box(rx.icon("snowflake", size=12), class_name="q-temp q-temp--cold q-temp--mini"),
+            rx.box(
+                rx.icon(TEMPERATURE_ICONS[TEMPERATURE_COLD], size=12),
+                class_name="q-temp q-temp--cold q-temp--mini",
+            ),
             "Ya probada",
-            "Ya salió antes y funcionó: puedes repetirla.",
+            PROVEN_LEGEND,
         ),
         _legend_item(
-            rx.box(rx.icon("flame", size=12), class_name="q-temp q-temp--hot q-temp--mini"),
+            rx.box(
+                rx.icon(TEMPERATURE_ICONS[TEMPERATURE_HOT], size=12),
+                class_name="q-temp q-temp--hot q-temp--mini",
+            ),
             "Por probar",
-            "Todavía no ha salido en tus redes.",
+            UNPROVEN_LEGEND,
         ),
         class_name="q-legend-box",
     )
@@ -613,8 +627,8 @@ def _own_upload_story_switch() -> rx.Component:
 
 def _own_upload_view() -> rx.Component:
     """«Sube tu foto o video» — step 1's body while the owner uploads ONE file: the
-    zone (or the stored file's preview and «Cambiar archivo»), the optional text and
-    «Guardar y continuar», which creates the piece, selects it and opens «Cuándo sale».
+    zone (or the stored file's preview and «Cambiar archivo») and the optional text; the
+    foot's «Guardar y continuar» creates the piece, selects it and opens «Cuándo sale».
     Same panel, no second drawer and no dialog (§9.1). No format is asked here: step 2
     asks «¿Dónde quieres publicarlo?»."""
     has_file = PlannerState.own_upload_key != ""
@@ -670,37 +684,8 @@ def _own_upload_view() -> rx.Component:
             PlannerState.own_upload_error != "",
             callout(PlannerState.own_upload_error, "error"),
         ),
-        # saved, but the reload did not list it yet: read again (same file, same piece)
-        rx.cond(
-            PlannerState.own_upload_not_listed,
-            rx.vstack(
-                callout(NOT_LISTED_TEXT, "info"),
-                rx.button(
-                    rx.icon("refresh-cw", size=16),
-                    SHOW_AGAIN,
-                    variant="soft",
-                    size="3",
-                    loading=PlannerState.own_upload_saving,
-                    on_click=PlannerState.save_own_upload,
-                    width="100%",
-                ),
-                spacing="2",
-                width="100%",
-            ),
-        ),
-        rx.cond(
-            has_file & ~PlannerState.own_upload_not_listed,
-            rx.button(
-                OWN_UPLOAD_SAVE,
-                rx.icon("chevron-right", size=16),
-                size="3",
-                loading=PlannerState.own_upload_saving,
-                disabled=PlannerState.own_upload_busy | PlannerState.own_upload_saving,
-                on_click=PlannerState.save_own_upload,
-                class_name="q-cta",
-                width="100%",
-            ),
-        ),
+        # saved, but the reload did not list it yet: the foot reads again (same file, same piece)
+        rx.cond(PlannerState.own_upload_not_listed, callout(NOT_LISTED_TEXT, "info")),
         spacing="4",
         width="100%",
     )
@@ -1860,97 +1845,48 @@ def _step_confirm() -> rx.Component:
 
 
 def _assign_footer() -> rx.Component:
-    """The drawer's foot: «Cancelar» on the left, what is chosen (or what is missing)
-    in the middle, «Atrás» / «Continuar» (or «Programar») on the right — every button
-    the same size, each with its glyph, a clear gap between them."""
-    return rx.flex(
-        rx.button(
-            rx.icon("x", size=16),
-            "Cancelar",
-            variant="soft",
-            color_scheme="gray",
-            size="3",
-            on_click=PlannerState.close_form,
+    """The drawer's foot (`step_foot`): «Atrás» and «Siguiente» with what is chosen or
+    missing, the submit on the last step, and the upload view's own save. The way out is
+    the drawer's ✕."""
+    common: dict[str, Any] = {
+        "step": PlannerState.form_flow_step,
+        "in_drawer": True,
+        "class_name": "q-step-foot--even",
+    }
+    return rx.cond(
+        PlannerState.own_upload_view & (PlannerState.form_step == STEP_POST),
+        # no «Atrás»: the view's body has its own way back to the grid
+        step_foot(
+            rx.cond(PlannerState.own_upload_not_listed, SHOW_AGAIN, OWN_UPLOAD_SAVE),
+            on_primary=PlannerState.save_own_upload,
+            primary_loading=PlannerState.own_upload_saving,
+            primary_disabled=PlannerState.own_upload_blocked,
+            reason=PlannerState.own_upload_foot_note,
+            **common,
         ),
-        rx.box(
-            rx.cond(
-                PlannerState.form_step == STEP_POST,
-                rx.cond(
-                    PlannerState.form_count > 0,
-                    rx.box(
-                        rx.icon("circle-check", size=13),
-                        rx.text(PlannerState.form_selection_label, as_="span"),
-                        class_name="q-selection-pill",
-                    ),
-                    rx.text(PlannerState.form_selection_label, size="1", color=T.TEXT_MUTED),
-                ),
-                rx.cond(
-                    PlannerState.form_step_error != "",
-                    rx.text(
-                        PlannerState.form_step_error,
-                        size="1",
-                        color=T.tone_color("warn", 11),
-                        style=T.CLAMP_2,
-                    ),
-                ),
+        rx.cond(
+            PlannerState.form_is_last_step,
+            step_foot(
+                PlannerState.form_submit_label,
+                on_primary=PlannerState.submit_form,
+                on_back=PlannerState.prev_step,
+                primary_loading=PlannerState.saving,
+                **common,
             ),
-            flex="1",
-            min_width="0",
-            text_align="center",
-            class_name="q-assign-foot-status",
+            step_foot(
+                NEXT_LABEL,
+                on_primary=PlannerState.next_step,
+                on_back=PlannerState.prev_step,
+                primary_disabled=~PlannerState.form_can_advance,
+                reason=PlannerState.form_foot_note,
+                **common,
+            ),
         ),
-        rx.flex(
-            rx.cond(
-                (PlannerState.form_step > STEP_POST)
-                & ~(PlannerState.form_is_reschedule & (PlannerState.form_step == STEP_WHEN)),
-                rx.button(
-                    rx.icon("chevron-left", size=16),
-                    "Atrás",
-                    variant="soft",
-                    color_scheme="gray",
-                    size="3",
-                    on_click=PlannerState.prev_step,
-                ),
-            ),
-            rx.cond(
-                PlannerState.form_is_last_step,
-                rx.button(
-                    rx.icon("calendar-check", size=16),
-                    PlannerState.form_submit_label,
-                    loading=PlannerState.saving,
-                    size="3",
-                    on_click=PlannerState.submit_form,
-                    class_name="q-cta",
-                ),
-                rx.button(
-                    "Continuar",
-                    rx.icon("chevron-right", size=16),
-                    size="3",
-                    disabled=~PlannerState.form_can_advance,
-                    title=PlannerState.form_step_error,
-                    on_click=PlannerState.next_step,
-                    class_name="q-cta",
-                ),
-            ),
-            gap="0.75rem",
-            flex_shrink="0",
-            # m-25026384: the upload view has its own «Guardar y continuar»
-            display=rx.cond(
-                PlannerState.own_upload_view & (PlannerState.form_step == STEP_POST),
-                "none !important",  # over the phone's `display: contents`
-                "flex",
-            ),
-            class_name="q-assign-foot-nav",
-        ),
-        align="center",
-        gap="0.75rem",
-        width="100%",
-        class_name="q-assign-foot",
     )
 
 
 def assign_drawer() -> rx.Component:
-    """«Nueva publicación» / «Reprogramar publicación» (QUA-118 v2): Contenido →
+    """«Programar publicación» / «Reprogramar publicación» (QUA-118 v2): Contenido →
     Programación → Confirmar. A step must be valid to leave it; a completed step is one
     click away to fix; «Confirmar» is where the service's answer lands."""
     return drawer(
@@ -2084,7 +2020,7 @@ def _panel_section(icon: str, title: str, *children: rx.Component, action=None) 
 
 
 def _detail_goal(goal) -> rx.Component:
-    """One goal on the event's panel, in its own colour and glyph (as in «Nueva
+    """One goal on the event's panel, in its own colour and glyph (as in «Programar
     publicación»); a click turns it on or off, saved right away."""
     on = PlannerState.detail.goal_keys.contains(goal.key)
     return rx.el.button(
@@ -2551,7 +2487,7 @@ def _detail_footer() -> rx.Component:
 
 
 def event_panel() -> rx.Component:
-    """The planned publication, in a side panel like «Nueva publicación» (never a
+    """The planned publication, in a side panel like «Programar publicación» (never a
     modal): the POST itself — media, text, format, Cold/Hot — when and where it goes
     out, its tags, and what can be done with it. Confirmations happen in the footer."""
     return drawer(

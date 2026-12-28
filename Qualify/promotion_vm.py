@@ -268,7 +268,7 @@ CHAT_GOAL_FROM_PIECE = "Puedes usarla para que te escriban."
 CONNECTIONS_RETURN_HINT = " (luego vuelve con el botón Atrás)"
 GREETING_RELOAD = (
     "Otra persona de tu negocio cambió el saludo y no pudimos traer su versión. "
-    "Vuelve a abrir la promoción para verla."
+    "Vuelve a abrir el anuncio para verla."
 )
 # The button Meta shows on a chat ad, per chat (CTA WHATSAPP_MESSAGE / INSTAGRAM_MESSAGE).
 CHAT_BUTTON_LABELS = {

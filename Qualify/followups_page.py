@@ -724,6 +724,7 @@ def _list_or_empty() -> rx.Component:
                     min_height="44px",
                     href=COMMENTS_HREF,
                 ),
+                card=True,
             ),
         ),
     )

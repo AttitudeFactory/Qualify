@@ -24,8 +24,9 @@ import pytest
 import reflex as rx
 from reflex.istate.data import ReflexURL, RouterData
 
-from . import whatsapp_page, whatsapp_tab_chats, whatsapp_tab_menu
+from . import ui, whatsapp_page, whatsapp_tab_chats, whatsapp_tab_menu
 from .connections_vm import WHATSAPP_RECONNECT_HINT
+from .ui import tokens as T
 from .ui.layout import NAV_ITEMS, NAV_ZONES
 from .whatsapp_state import WhatsAppState
 from .whatsapp_templates_vm import NEXT_STEP_CHATS
@@ -675,11 +676,13 @@ def test_no_number_state_has_a_next_step() -> None:
 
 
 def test_the_strips_fit_a_phone() -> None:
-    """N12: at 360 px the tabs are a grid of 44 px buttons, never a sliding strip."""
+    """N12: at 360 px the tabs are one full-width 44 px select, never a sliding strip."""
+    strip = str(whatsapp_page.sub_strip().render())
+    assert 'id:"promotions-tab"' in strip and 'htmlFor:"promotions-tab"' in strip
+    assert f'["minHeight"] : "{T.TAP}"' in strip and '["width"] : "100%"' in strip
+    assert "RadixThemesSegmentedControl.Root" in strip and "RadixThemesSelect.Root" in strip
+    assert "RadixThemesButton" not in strip
     source = (_HERE / "whatsapp_page.py").read_text()
-    start = source.index("def _choice_strip(")
-    block = source[start : source.index("\n\n\n", start)]
-    assert "_PHONE_ONLY" in block and "_DESKTOP_ONLY" in block
     assert "def tab_strip(" not in source  # m-25029799: one section, no section strip
     assert '_TAP = {"min_height": T.TAP}' in source
 
@@ -814,7 +817,7 @@ def test_tabs_exist_behind_the_agreed_hooks() -> None:
     assert isinstance(whatsapp_tab_menu.menu_tab(), rx.Component)
     # m-25029799: the Chats tab is gone; only the chat «Por responder» mounts is left.
     assert not hasattr(whatsapp_tab_chats, "chats_tab")
-    assert not hasattr(whatsapp_page, "tab_strip")
+    assert whatsapp_page.tab_strip is ui.tab_strip  # no strip of sections of its own
 
 
 def _present(rendered: str, text: str) -> bool:

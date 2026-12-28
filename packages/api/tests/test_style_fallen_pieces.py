@@ -164,7 +164,7 @@ def test_in_crear_it_says_where_to_add_the_rest() -> None:
         (MIXED, "Si falta algo para tus clientes"),
     ):
         [_first, note] = _notices(_left(topic, APART, [PRINTED]))
-        said = before_the_review(note, "Revisar", "Otra versión", "Pedir", "Por aprobar")
+        said = before_the_review(note, "Revisar", "Pedir", "Por aprobar")
         assert said.endswith(
             f"{start}, toca «Revisar» y agrégalo al texto de la publicación con «Editar texto»."
         )

@@ -20,7 +20,7 @@ Cada paso hace **una sola pregunta**. M es real: los pasos que no aplican no se 
 
 | # | Título del paso (el `h1`) | La única decisión | Cuándo aparece |
 |---|---|---|---|
-| 1 | ¿Qué vas a publicar? | qué fotos o videos | siempre |
+| 1 | ¿Qué vas a publicar? (historia: «¿Qué historia vas a publicar?» y «Se ve 24 horas en tu Instagram.»; con varias, en plural) | qué fotos o videos | siempre |
 | 2 | ¿Cómo sale? (1 archivo) · ¿Cómo salen? (2 o más) | publicación o historia · carrusel, una por una o historias | siempre |
 | 3 | Elige el orden del carrusel · Así se verá tu perfil · ¿En qué orden se ven? | el orden | solo con 2 o más archivos |
 | 4 | ¿En qué Instagram sale? | la cuenta | solo con 2 o más cuentas de Instagram activas |

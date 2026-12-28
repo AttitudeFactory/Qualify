@@ -16,7 +16,13 @@ from typing import Any
 
 import reflex as rx
 
-from .planner_vm import DESTINATION_ICONS, KIND_ICONS
+from .planner_vm import (
+    DESTINATION_ICONS,
+    KIND_ICONS,
+    TEMPERATURE_COLD,
+    TEMPERATURE_HOT,
+    TEMPERATURE_ICONS,
+)
 from .promotion_entry import card_promotion_link
 from .r2_media import BACKEND_BASE
 from .ui import card, signal_pill, tag
@@ -160,6 +166,15 @@ def kind_chip(kind: rx.Var[str], label: rx.Var[str], *, glass: bool = False) -> 
     )
 
 
+def temperature_icon(is_proven: rx.Var[bool], size: int) -> rx.Component:
+    """The glyph of «Ya probada» or «Por probar» (`planner_vm.TEMPERATURE_ICONS`)."""
+    return rx.cond(
+        is_proven,
+        rx.icon(TEMPERATURE_ICONS[TEMPERATURE_COLD], size=size),
+        rx.icon(TEMPERATURE_ICONS[TEMPERATURE_HOT], size=size),
+    )
+
+
 def temperature_badge(
     temperature: rx.Var[str],
     label: rx.Var[str],
@@ -167,17 +182,13 @@ def temperature_badge(
     *,
     compact: bool = False,
 ):
-    """Cold (snowflake, ice gradient) or Hot (flame, fire gradient); nothing when the
+    """Cold (ice gradient) or Hot (fire gradient); nothing when the
     POST's history is unknown. `compact` keeps the glyph and drops the word (a calendar
     chip); the word stays in the tooltip and the accessible name."""
     return rx.cond(
         temperature != "",
         rx.box(
-            rx.cond(
-                temperature == "cold",
-                rx.icon("snowflake", size=11 if compact else 12),
-                rx.icon("flame", size=11 if compact else 12),
-            ),
+            temperature_icon(temperature == TEMPERATURE_COLD, 11 if compact else 12),
             *([] if compact else [rx.text(label, as_="span")]),
             class_name="q-temp q-temp--" + temperature + (" q-temp--mini" if compact else ""),
             title=hint,

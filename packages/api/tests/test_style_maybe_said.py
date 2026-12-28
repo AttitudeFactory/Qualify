@@ -190,7 +190,7 @@ def test_an_instruction_that_the_image_may_follow_is_not_told_as_missing() -> No
         "tus clientes y la imagen no la dice, agrégala al texto de la publicación con «Editar "
         "texto»."
     )
-    said = before_the_review(note, "Revisar", "Otra versión", "Pedir", "Por aprobar")
+    said = before_the_review(note, "Revisar", "Pedir", "Por aprobar")
     assert "no la dice, toca «Revisar» y agrégala al texto" in said
 
 
@@ -223,7 +223,7 @@ def test_with_the_scene_beside_it_only_the_part_for_the_customer_is_asked_for() 
         "No pusimos en la imagen esto que escribiste: «Una silla en el patio, a 25 pesos». Agrega "
         "la parte para tus clientes al texto de la publicación con «Editar texto»."
     )
-    said = before_the_review(note, "Ver publicación", "Otra versión", "Pedir", "Por aprobar")
+    said = before_the_review(note, "Ver publicación", "Pedir", "Por aprobar")
     assert "». Toca «Ver publicación» y agrega la parte para tus clientes al texto" in said
 
 
@@ -234,7 +234,7 @@ def test_each_check_says_in_other_screens_where_the_button_is() -> None:
         ({**asked, "maybe": True}, "Si falta, toca «Ver publicación» y agrégalo al texto"),
     ):
         [note] = _notes(entry)
-        assert step in before_the_review(note, "Ver publicación", "Otra", "Pedir", "Por aprobar")
+        assert step in before_the_review(note, "Ver publicación", "Pedir", "Por aprobar")
 
 
 def test_an_offer_left_out_goes_on_missing_until_the_owner_adds_it(monkeypatch) -> None:

@@ -17,6 +17,7 @@ from .ui import (
     empty_state,
     form_field,
     mono,
+    refresh_button,
     retry_callout,
     signal_pill,
     skeleton_rows,
@@ -29,7 +30,6 @@ from .whatsapp_contacts_vm import FILTERS, IMPORT_CONDITION, OptInVM
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    ghost_refresh,
     section_head,
     table_or_cards,
     tone_banner,
@@ -192,6 +192,7 @@ def _list() -> rx.Component:
                             size="3",
                             min_height="44px",
                         ),
+                        card=True,
                     ),
                 ),
             ),
@@ -307,20 +308,24 @@ def _add_drawer() -> rx.Component:
     )
 
 
+def add_contact_button() -> rx.Component:
+    """The header's solid action on the tab «Clientes que aceptaron» (§12.1)."""
+    return rx.button(
+        rx.icon("user-plus", size=T.ICON_MD),
+        "Agregar cliente",
+        on_click=S.open_add,
+        size="3",
+        min_height=T.TAP,
+    )
+
+
 def contacts_tab() -> rx.Component:
     return rx.vstack(
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Clientes que aceptaron",
-            ghost_refresh("Actualizar", S.reload, loading=S.loading),
+            refresh_button(S.reload, loading=S.loading),
             _import_action(),
-            rx.button(
-                rx.icon("user-plus", size=16),
-                "Agregar cliente",
-                on_click=S.open_add,
-                size="3",
-                min_height="44px",
-            ),
         ),
         rx.text(
             "Solo estos números pueden recibir tus promociones. Si alguien responde BAJA, "

@@ -6,8 +6,8 @@ backend's memory repositories, tenant/user stubbed on the class.
 
 Pins:
 1. A refresh or a page re-load (same account) that loses the open chat while the
-   composer holds text or an attachment says so (neutral cause: «… ya no está
-   disponible. Lo que escribiste no se envió.»).
+   composer holds text or an attachment says so (neutral cause: «Este chat ya no
+   aparece en tu lista…»; with only an attachment, without promising it back).
 2. An empty composer stays silent, as before.
 3. An account switch or a filter change never raises that banner.
 4. A send refused for a closed window names the cause from a FRESH read: no inbound
@@ -27,7 +27,8 @@ from qualify_api.conversations.service import ThreadNotFound, WindowClosed
 
 from . import conversations_state as state_module
 from .conversations_state import (
-    _THREAD_GONE_DRAFT_LOST,
+    _THREAD_GONE_FILE_LOST,
+    _THREAD_GONE_TEXT_KEPT,
     WINDOW_CLOSED_NEUTRAL,
     ConversationsState,
 )
@@ -47,7 +48,11 @@ from .test_conversations_provider import (
 )
 from .test_conversations_templates_state import _install
 
-GONE = "Esta conversación ya no está disponible. Lo que escribiste no se envió."
+GONE = (
+    "Este chat ya no aparece en tu lista y tu mensaje no se envió. "
+    "Si el chat vuelve, tu texto estará ahí."
+)
+FILE_GONE = "Este chat ya no aparece en tu lista. Lo que ibas a enviar no salió."
 
 
 @pytest.fixture
@@ -67,7 +72,7 @@ def _state_with_vanished_chat(world: World) -> ConversationsState:
 
 
 def test_the_banner_copy_is_neutral_about_the_cause() -> None:
-    assert _THREAD_GONE_DRAFT_LOST == GONE
+    assert (_THREAD_GONE_TEXT_KEPT, _THREAD_GONE_FILE_LOST) == (GONE, FILE_GONE)
 
 
 async def test_a_refresh_that_loses_the_chat_with_text_in_the_box_says_so(world: World) -> None:
@@ -84,7 +89,7 @@ async def test_a_pending_attachment_counts_as_something_written(world: World) ->
         object_key="t/x/a.jpg", media_type="image", content_type="image/jpeg", name="a.jpg"
     )
     await state._read_list(silent=True)
-    assert state.banner == GONE
+    assert state.banner == FILE_GONE
 
 
 async def test_an_empty_composer_stays_silent(world: World) -> None:

@@ -48,7 +48,7 @@ def test_menu_entry_is_oportunidades_marked_pronto() -> None:
 def test_h1_and_tab_title_say_oportunidades() -> None:
     page = (_HERE / "signals_page.py").read_text(encoding="utf-8")
     assert f'page_header(\n            "{_NAME}",' in page
-    assert 'tone_badge("Pronto", "neutral")' in page
+    assert "soon_badge()" in page
     app = (_HERE / "Qualify.py").read_text(encoding="utf-8")
     assert f'route="{_ROUTE}"' in app
     assert f'title="Qualify · {_NAME}"' in app

@@ -12,6 +12,7 @@ from .create_style_gate import TITLE as STYLE_TITLE
 from .data_post_state import DataPostState
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -32,28 +33,10 @@ from .ui.route_history import route_history
 S = DataPostState
 
 _BIG = {"size": "3", "min_height": T.TAP}
-_WIDTH = "34rem"
 
 
 def _muted(text: Any, **props: Any) -> rx.Component:
     return rx.text(text, size="2", color=T.TEXT_MUTED, **props)
-
-
-def _back(label: str, href: str) -> rx.Component:
-    return rx.link(
-        rx.hstack(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            rx.text(label, size="2"),
-            spacing="1",
-            align="center",
-        ),
-        href=href,
-        underline="none",
-        color=T.TEXT_MUTED,
-        display="inline-flex",
-        align_items="center",
-        min_height=T.TAP,
-    )
 
 
 def _column(*children: Any, **props: Any) -> rx.Component:
@@ -61,7 +44,6 @@ def _column(*children: Any, **props: Any) -> rx.Component:
         *children,
         spacing="3",
         width="100%",
-        max_width=_WIDTH,
         align_items="stretch",
         **props,
     )
@@ -69,8 +51,8 @@ def _column(*children: Any, **props: Any) -> rx.Component:
 
 def _page(title: Any, back_label: str, back_href: str, *body: Any) -> rx.Component:
     return rx.fragment(
-        page_header(title, kicker=_back(back_label, back_href)),
-        page_body(_column(*body)),
+        page_header(title, kicker=back_link(back_label, href=back_href)),
+        page_body(_column(*body), width="read"),
     )
 
 
@@ -240,19 +222,28 @@ def _format() -> rx.Component:
     )
 
 
-def _action(action: rx.Var[vm.Action]) -> rx.Component:
+def _action_button(action: rx.Var[vm.Action], variant: str) -> rx.Component:
     return rx.cond(
         action.href != "",
-        button_link(action.label, href=action.href, variant="soft", width="100%", **_BIG),
+        button_link(action.label, href=action.href, variant=variant, width="100%", **_BIG),
         rx.button(
             action.label,
             on_click=S.error_event(action.event),
-            variant="soft",
+            variant=variant,
             type="button",
             width="100%",
             **_BIG,
         ),
     )
+
+
+def _action(action: rx.Var[vm.Action]) -> rx.Component:
+    return _action_button(action, "soft")
+
+
+def _main_action(action: rx.Var[vm.Action]) -> rx.Component:
+    """The one action of an empty notice (§12.5)."""
+    return _action_button(action, "solid")
 
 
 def _error() -> rx.Component:
@@ -510,6 +501,7 @@ def _two_steps() -> rx.Component:
             reason=S.reason,
         ),
         step=S.step,
+        width="read",
     )
 
 
@@ -542,11 +534,11 @@ def _single_menu() -> rx.Component:
 
 def _missing() -> rx.Component:
     """Reached by its address without the datum: never an empty form."""
-    ways_out = rx.vstack(
-        rx.foreach(S.missing_actions, _action),
-        spacing="2",
-        width="100%",
-        align_items="stretch",
+    # «no_contact» is the one exception to one action per notice (§12.5): connecting the
+    # networks and adding the website are two equivalent ways to do the same thing.
+    alternatives, main = (
+        rx.vstack(rx.foreach(actions, draw), spacing="2", width="100%", align_items="stretch")
+        for actions, draw in ((S.missing_actions, _action), (S.missing_actions[:1], _main_action))
     )
     return _page(
         S.title,
@@ -554,8 +546,10 @@ def _missing() -> rx.Component:
         vm.ROUTE,
         rx.cond(
             S.missing == "no_contact",
-            empty_state("phone", vm.NO_CONTACT_TITLE, vm.NO_CONTACT_TEXT, action=ways_out),
-            empty_state("store", S.title, S.missing_text, action=ways_out),
+            empty_state(
+                "phone", vm.NO_CONTACT_TITLE, vm.NO_CONTACT_TEXT, action=alternatives, card=True
+            ),
+            empty_state("store", S.title, S.missing_text, action=main, card=True),
         ),
     )
 
@@ -607,11 +601,14 @@ def data_post_index() -> rx.Component:
         route_history(S.enter_history, ack=S.history_ack, on_leave=S.leave_page),
         rx.cond(
             S.load_error != "",
-            page_body(retry_callout(S.load_error, S.retry_load, session_lost=S.session_lost)),
+            page_body(
+                retry_callout(S.load_error, S.retry_load, session_lost=S.session_lost),
+                width="read",
+            ),
             rx.cond(
                 S.allowed & S.loaded,
                 _screen(),
-                page_body(skeleton_rows(rows=5, height="4rem")),
+                page_body(skeleton_rows(rows=5, height="4rem"), width="read"),
             ),
         ),
     )

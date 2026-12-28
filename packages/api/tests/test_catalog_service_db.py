@@ -148,6 +148,40 @@ def test_catalog_roundtrip_and_isolation(seeded, tmp_path: Path) -> None:
         service.create_product(tenant_id=tenant_a, brand_id=brand_a, user_id=user_a, name="  ")
 
 
+def test_a_retired_product_comes_back_as_it_was_and_only_for_its_tenant(
+    seeded, tmp_path: Path
+) -> None:
+    tenant_a, brand_a, user_a, tenant_b, brand_b = seeded
+    service = CatalogService(store=LocalMediaStore(tmp_path))
+    product_id = service.create_product(
+        tenant_id=tenant_a,
+        brand_id=brand_a,
+        user_id=user_a,
+        name=f"Retired {uuid4().hex[:8]}",
+        category="combos",
+        price_amount=Decimal("7"),
+        price_currency="USD",
+    )
+    service.add_media(tenant_id=tenant_a, product_id=product_id, data=_jpeg(), filename="a.jpg")
+    service.update_product(tenant_id=tenant_a, product_id=product_id, stock_change=(None, 3))
+    before = service.get_product(tenant_id=tenant_a, product_id=product_id)
+
+    service.update_product(tenant_id=tenant_a, product_id=product_id, is_active=False)
+    offered = service.list_products(tenant_id=tenant_a, brand_id=brand_a)
+    assert product_id not in {p.id for p in offered}
+    everything = service.list_products(tenant_id=tenant_a, brand_id=brand_a, include_inactive=True)
+    assert product_id in {p.id for p in everything}
+
+    foreign = service.list_products(tenant_id=tenant_b, brand_id=brand_a, include_inactive=True)
+    assert foreign == ()
+    with pytest.raises(UnknownProduct):
+        service.update_product(tenant_id=tenant_b, product_id=product_id, is_active=True)
+    assert not service.get_product(tenant_id=tenant_a, product_id=product_id).is_active
+
+    service.update_product(tenant_id=tenant_a, product_id=product_id, is_active=True)
+    assert service.get_product(tenant_id=tenant_a, product_id=product_id) == before
+
+
 def test_stock_is_optional_survives_other_edits_and_stays_with_its_tenant(
     seeded, tmp_path: Path
 ) -> None:

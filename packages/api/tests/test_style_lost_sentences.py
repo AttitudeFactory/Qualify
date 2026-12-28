@@ -424,7 +424,7 @@ def test_in_doubt_the_notice_never_orders_to_publish_it(
         f"No pusimos en la imagen esta frase tuya: «{NOTE[:-1]}». Si es una advertencia para tus "
         "clientes, agrégala al texto de la publicación con «Editar texto»; si no, déjalo así."
     )
-    here = before_the_review(note, "Revisar y aprobar", "", "", "")
+    here = before_the_review(note, "Revisar y aprobar", "", "")
     assert here.endswith(
         "Si es una advertencia para tus clientes, toca «Revisar y aprobar» y agrégala al texto de "
         "la publicación con «Editar texto»; si no, déjalo así."
@@ -957,9 +957,7 @@ def test_an_instruction_goes_last_and_out_of_the_queue(monkeypatch) -> None:
         f"Tomamos estas frases como indicaciones para nosotros: «{NO_PEOPLE}», «{NO_CLOTH}». Si "
         "alguna es para tus clientes, agrégala al texto de la publicación con «Editar texto»."
     )
-    crear = before_the_review(
-        ours, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
-    )
+    crear = before_the_review(ours, "Revisar y aprobar", "Pedir otra versión", "Por aprobar")
     assert crear.endswith(
         "Si alguna es para tus clientes, toca «Revisar y aprobar» y agrégala al texto de la "
         "publicación con «Editar texto»."
