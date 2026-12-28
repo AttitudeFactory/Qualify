@@ -221,7 +221,12 @@ def permissions_sentence(cannot_do: str, hints: list[ConnectionHintVM], *, needs
     Empty without hints: the card shows no permissions callout then."""
     if not hints:
         return ""
-    missing = cannot_do.split(ABILITY_SEPARATOR) if cannot_do else []
+    # Qualify does not ask Meta for the insights permission yet, so reconnecting cannot
+    # bring «ver tus resultados» back: the callout must not promise it.
+    unasked = OWNER_ABILITIES[Capability.READ_INSIGHTS]
+    missing = [
+        phrase for phrase in cannot_do.split(ABILITY_SEPARATOR) if phrase not in ("", unasked)
+    ]
     if any(hint.key == "page" for hint in hints) and "ver mensajes" not in missing:
         missing.append("recibir tus mensajes al momento")
     if needs_ads:

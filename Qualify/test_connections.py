@@ -789,8 +789,8 @@ def test_missing_publish_and_comments_are_named_in_one_hint() -> None:
     (hint,) = vm.hints
     assert hint.key == "permissions" and hint.step_number == 3
     assert vm.hints_sentence == (
-        "A esta cuenta le faltan permisos para publicar, ver comentarios, responder "
-        "comentarios y ver tus resultados. Lo que ya tenías guardado sigue aquí."
+        "A esta cuenta le faltan permisos para publicar, ver comentarios y "
+        "responder comentarios. Lo que ya tenías guardado sigue aquí."
     )
 
 
@@ -838,8 +838,7 @@ def test_publish_only_grant_says_what_and_what_to_do_once() -> None:
     without = [s for s in _FB_LOGIN_SCOPES if s != "instagram_content_publish"]
     vm = _to_vm(_row(granted_scopes=without, linked_page_id="1029"), "Polet")
     assert vm.hints_sentence == (
-        "A esta cuenta le faltan permisos para publicar y ver tus resultados. "
-        "Lo que ya tenías guardado sigue aquí."
+        "A esta cuenta le faltan permisos para publicar. Lo que ya tenías guardado sigue aquí."
     )
     assert vm.hints_instruction == ("Pulsa «Volver a conectar» y deja todas las casillas marcadas.")
     assert (vm.hints_step_key, vm.hints_step_number) == ("permissions", 3)
@@ -863,8 +862,8 @@ def test_page_permission_only_names_the_instant_messages() -> None:
     without = [s for s in _FB_LOGIN_SCOPES if s != "pages_manage_metadata"]
     vm = _to_vm(_row(granted_scopes=without, linked_page_id="1029"), "Polet")
     assert vm.hints_sentence == (
-        "A esta cuenta le faltan permisos para ver tus resultados y recibir tus mensajes "
-        "al momento. Lo que ya tenías guardado sigue aquí."
+        "A esta cuenta le faltan permisos para recibir tus mensajes al momento. "
+        "Lo que ya tenías guardado sigue aquí."
     )
     assert vm.hints_step_key == "reconnect"
 
@@ -881,6 +880,10 @@ def test_sentence_adds_ads_without_repeating_messages() -> None:
     assert sentence.startswith("A esta cuenta le faltan permisos para publicar, ver mensajes y ")
     assert "anunciar." in sentence
     assert "al momento" not in sentence
+    # Meta is never asked for insights, so reconnecting cannot promise them.
+    assert "resultados" not in permissions_sentence(
+        "publicar · ver tus resultados", hints, needs_ads=False
+    )
     assert permissions_sentence("publicar", [], needs_ads=True) == ""
 
 

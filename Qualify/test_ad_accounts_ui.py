@@ -427,7 +427,8 @@ async def test_verified_revocation_exposes_recovery_but_network_failure_does_not
     assert panel.requires_reconnect is revoked
     assert panel.enabled is not revoked
     if revoked:
-        assert panel.reason == context.errors[str(CONNECTION)]
+        assert panel.reason == "Vuelve a conectar."
+        assert context.errors[str(CONNECTION)] == ""  # said once, by the card
     assert not context.busy_ids
 
 
