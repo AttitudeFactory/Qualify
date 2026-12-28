@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 import reflex as rx
 
-from . import data_post_vm
+from . import data_post_vm, investment_profile_page
 from .ad_forms_page import ad_forms_index
 from .ad_results_page import ad_result_detail_index
 from .catalog_vm import (
@@ -72,7 +72,10 @@ def test_every_investment_header_outside_the_steps_has_it() -> None:
     source = (_APP / "investment_profile_page.py").read_text(encoding="utf-8")
     assert source.count("page_header(") == source.count("kicker=_way_back()") == 3
     rendered = str(investment_profile_index().render())
-    assert "back_label" in rendered and "/promotions" in rendered
+    assert "Volver a Tu anuncio" in rendered and "Volver a Anuncios" in rendered
+    # a plain link would meet `offer_gate` and come back to the offer
+    way_back = inspect.getsource(investment_profile_page._way_back)
+    assert 'back_link("Tu anuncio", on_click=S.leave)' in way_back
 
 
 def test_tu_semana_has_it_in_the_header() -> None:
@@ -90,6 +93,7 @@ _TOUCHED = (
     "creator_sheet_page.py",
     "creators_page.py",
     "data_post_page.py",
+    "final_review_panel.py",
     "investment_profile_page.py",
     "planner_back.py",
     "ui/steps.py",

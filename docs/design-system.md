@@ -2438,7 +2438,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Dónde** | Arriba del título, en el `kicker` de la cabecera; en el celular también. Nunca dentro del cuerpo |
 | **Cuándo** | En toda pantalla que se abre desde otra y no está en el menú |
 | **Cuándo no** | En una pantalla del menú. «Atrás», entre los pasos de un asistente, es otra cosa: `soft` gris en el pie (§4.5) |
-| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios» y la salida de `step_head`. Faltan `chat_thread.py` (espera el PR 1135), `conversations_*`, `whatsapp_tab_chats.py`, `inbox_list_page.py`, `responder_*`, `reply_box*`, `whatsapp_chats_*`, `whatsapp_location_ui.back_to_chat_link`, `brand_kit_editor._return_link`, `account_compare_view`, `discover_accounts_view` y `catalog_*` |
+| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios», la revisión final de Tu semana y la salida de `step_head`. Faltan `chat_thread.py`, `conversations_*`, `whatsapp_tab_chats.py`, `inbox_list_page.py`, `responder_*`, `reply_box*`, `whatsapp_chats_*`, `whatsapp_location_ui.back_to_chat_link`, `brand_kit_editor._return_link`, `account_compare_view`, `discover_accounts_view` y `catalog_*` |
 
 ### 12.3 Fila de filtros
 

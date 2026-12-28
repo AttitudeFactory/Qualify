@@ -55,7 +55,7 @@ CAPS: dict[str, tuple[int, int, int]] = {
     "data_post_page.py": (3, 0, 0),
     "discover_accounts_view.py": (1, 0, 0),
     "discover_reels.py": (5, 0, 0),
-    "final_review_panel.py": (9, 0, 0),
+    "final_review_panel.py": (8, 0, 0),
     "final_video_card.py": (6, 0, 0),
     "followups_page.py": (2, 0, 0),
     "gen_gallery_pick_page.py": (1, 0, 0),

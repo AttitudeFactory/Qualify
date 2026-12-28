@@ -1534,7 +1534,7 @@ _GALLERY_NOT_FAILED = (
 # m-24854881: what happened and what to do next; the way back sits right above it.
 _DRAFT_GONE = (
     "No encontramos esta publicación: puede que se haya borrado o que el enlace esté "
-    "incompleto. Vuelve atrás para ver las demás."
+    "incompleto. Usa el enlace de arriba para ver las demás."
 )
 _NOT_EDITABLE = (
     "Esta publicación ya no se puede editar: se está preparando, ya salió o falló. "

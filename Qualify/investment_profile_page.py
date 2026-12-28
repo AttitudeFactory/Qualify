@@ -281,8 +281,13 @@ def _load_failed() -> rx.Component:
 
 def _way_back() -> rx.Component:
     """«‹ Tu anuncio» to the wizard that sent the owner here, else «‹ Anuncios»: the same
-    place the steps between these screens name (`S.back_label`)."""
-    return back_link(S.back_label, href=rx.cond(S.return_to != "", S.return_to, "/promotions"))
+    place the steps between these screens name (`S.back_label`). To the wizard it leaves
+    through `S.leave`: a plain link would meet `offer_gate` and land on the offer again."""
+    return rx.cond(
+        S.return_to != "",
+        back_link("Tu anuncio", on_click=S.leave),
+        back_link("Anuncios", href="/promotions"),
+    )
 
 
 def _next() -> rx.Component:

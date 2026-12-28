@@ -704,6 +704,7 @@ _DATA_POST_PLACE = "Horario, menú y más"
 def return_place_for(return_to: str) -> str:
     """The name of the place a `?volver=` leads to, for a `ui.back_link` (§12.2): the one
     of `return_label_for`, plus «Horario, menú y más», which it calls a publication."""
-    if urlsplit(return_to).path.startswith(_DATA_POST_PATH):
+    path = urlsplit(return_to).path
+    if path == _DATA_POST_PATH or path.startswith(f"{_DATA_POST_PATH}/"):
         return _DATA_POST_PLACE
     return _PLACE_BY_LABEL[return_label_for(return_to)]

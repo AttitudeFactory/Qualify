@@ -2769,6 +2769,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 /* a flex box, as the kicker was in the old column: no line box around it; never wider
    than the column, so a long way back ends in «…» */
 .q-page-head-kicker { display: flex; max-width: 100%; }
+.q-page-head-kicker:empty { display: none; }
 .q-page-head-title > :not(h1) { flex-shrink: 0; }
 .q-page-head-spacer {
   flex: 1;
