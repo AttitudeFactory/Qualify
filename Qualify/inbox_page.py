@@ -638,7 +638,7 @@ def _global_summary_stats() -> rx.Component:
             stat_card("Positivos", InboxState.global_summary.positive, "ok"),
             stat_card("Neutros", InboxState.global_summary.neutral, "neutral"),
             stat_card("Negativos", InboxState.global_summary.negative, "error"),
-            stat_card("En revisión", InboxState.global_summary.not_analyzed, "neutral"),
+            stat_card("Sin analizar", InboxState.global_summary.not_analyzed, "neutral"),
             columns=rx.breakpoints(initial="2", md="5"),
             spacing="3",
             width="100%",
@@ -743,7 +743,7 @@ def _reel_sentiment_chips(reel: ReelSummaryVM) -> rx.Component:
         tone_badge("Positivos " + reel.positive.to_string(), "ok"),
         tone_badge("Neutros " + reel.neutral.to_string(), "neutral"),
         tone_badge("Negativos " + reel.negative.to_string(), "error"),
-        tone_badge("En revisión " + reel.not_analyzed.to_string(), "neutral"),
+        tone_badge("Sin analizar " + reel.not_analyzed.to_string(), "neutral"),
         spacing="2",
         wrap="wrap",
     )
@@ -774,7 +774,15 @@ def _reel_summary_card(reel: ReelSummaryVM) -> rx.Component:
                     _reel_monitoring_badge(reel),
                     rx.icon("clock", size=13, color=T.TEXT_FAINT),
                     rx.text(reel.last_message_at, size="1", color=T.TEXT_MUTED),
-                    rx.text(reel.total.to_string() + " comentarios", size="1", color=T.TEXT_MUTED),
+                    rx.text(
+                        rx.cond(
+                            reel.total == 1,
+                            "1 comentario",
+                            reel.total.to_string() + " comentarios",
+                        ),
+                        size="1",
+                        color=T.TEXT_MUTED,
+                    ),
                     rx.cond(
                         reel.permalink != "",
                         rx.link("Ver en Instagram", href=reel.permalink, target="_blank", size="1"),
@@ -928,7 +936,7 @@ _SENTIMENT_FILTER_OPTIONS = [
     ("POS", "Positivos"),
     ("NEU", "Neutros"),
     ("NEG", "Negativos"),
-    ("PENDING", "En revisión"),
+    ("PENDING", "Sin analizar"),
 ]
 
 
