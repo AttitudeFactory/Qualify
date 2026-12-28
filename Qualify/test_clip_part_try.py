@@ -29,6 +29,7 @@ from . import creative_state as state_module
 from .creative_state import CreativeState
 from .test_generator_campaign import _Proxy
 
+_FOLLOW = CreativeState._clip_try_follow
 _ONE = f"uploads/{TENANT_ID}/clip/uno.jpg"
 _TWO = f"uploads/{TENANT_ID}/clip/dos.jpg"
 
@@ -49,9 +50,13 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
         "clip_try_status",
         lambda tenant, draft: (made.repo.drafts[draft].status, ""),
     )
-    # the poll ends at once unless a test lets it run
-    monkeypatch.setattr(try_module, "POLL_MAX_SECONDS", 0)
     monkeypatch.setattr(try_module, "POLL_SECONDS", 0)
+
+    async def no_poll(self: CreativeState) -> None:
+        return None
+
+    # the poll is its own test (`_FOLLOW`): here a try stays as the last read left it
+    monkeypatch.setattr(CreativeState, "_clip_try_follow", no_poll)
 
     async def session_ids(self: CreativeState) -> tuple[UUID, UUID, UUID]:
         return TENANT_ID, BRAND_ID, USER_ID
@@ -292,7 +297,7 @@ async def test_no_previews_left_and_queue_off(
 async def test_the_poll_ends_when_the_try_is_made(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(try_module, "POLL_MAX_SECONDS", 60)
+    monkeypatch.setattr(CreativeState, "_clip_try_follow", _FOLLOW)
     state = _state()
     _add(state, "Una arepa en la plancha")
 
@@ -305,6 +310,78 @@ async def test_the_poll_ends_when_the_try_is_made(
     await _tap(state)
     assert state.clip_try_panel["label"] == "Ver la prueba"
     assert state._clip_try_pending() == []
+
+
+# -- the lock and the track (design 04B) ---------------------------------------------------
+
+
+def _track(state: CreativeState) -> list[dict[str, str]]:
+    return [r for r in state.clip_tl_media_rows if r["kind"] == "ai"]
+
+
+async def test_a_part_being_tried_is_locked_and_the_track_says_so(world: World) -> None:
+    state = _state()
+    block = _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    assert state.clip_try_panel["locked"] == "1"
+    (row,) = _track(state)
+    assert row["ai_state"] == "creating" and row["handles"] == ""
+    assert row["name"].endswith(", creando")
+    CreativeState.set_clip_ai_description.fn(state, block, "Otra cosa")
+    CreativeState.step_clip_ai_seconds.fn(state, 1)
+    assert state.clip_ai_parts[0]["plan"]["description"] == "Una arepa en la plancha"
+    assert state.clip_ai_parts[0]["plan"]["seconds"] == 5
+    # made: unlocked, the block as before, and a change now leaves the try behind
+    _settle(world, GENERATED)
+    await _read(state)
+    assert state.clip_try_panel["locked"] == ""
+    assert _track(state)[0]["ai_state"] == "plan"
+    _describe(state, block, "Otra cosa")
+    assert state.clip_ai_parts[0]["plan"]["description"] == "Otra cosa"
+
+
+async def test_the_second_of_a_chain_waits_in_line(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    second = _add(state, "La arepa sale lista")
+    _follow(state, second)
+    await _read(state)
+    await _tap(state)
+    assert [r["ai_state"] for r in _track(state)] == ["creating", "queued"]
+
+
+@pytest.mark.parametrize("how", ["left", "time", "failures"])
+async def test_a_part_is_never_left_locked(
+    world: World, monkeypatch: pytest.MonkeyPatch, how: str
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    assert state.clip_try_panel["locked"] == "1"
+    if how == "left":
+        CreativeState.stop_clip_try.fn(state)
+    else:
+
+        def unreadable(tenant: UUID, draft: UUID) -> tuple[str, str]:
+            raise OSError("no connection")
+
+        monkeypatch.setattr(try_module, "clip_try_status", unreadable)
+        monkeypatch.setattr(try_module, "POLL_MAX_SECONDS", 0 if how == "time" else 60)
+        await _FOLLOW(_Proxy(state))
+    assert state.clip_try_panel["locked"] == ""
+
+
+async def test_a_month_short_of_the_chain_never_turns_off_in_silence(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    second = _add(state, "La arepa sale lista")
+    _follow(state, second)
+    await _read(state)
+    state.previews_left = 1
+    panel = state.clip_try_panel
+    assert panel["off"] == "1" and panel["line"] == "Te queda 1."
 
 
 # -- coming back, another business, the switches -----------------------------------------

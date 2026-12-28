@@ -1075,7 +1075,7 @@ LATER_HEAD = "Después, al aprobar"
 NOT_COUNTED_LINE = "Si una parte no sale, no se descuenta su vista previa."
 
 
-def _left_sentence(previews_left: int) -> str:
+def left_sentence(previews_left: int) -> str:
     return "Te queda 1." if previews_left == 1 else f"Te quedan {previews_left}."
 
 
@@ -1100,7 +1100,7 @@ def try_line(
     if previews_left <= 0:
         text = no_previews_text(renews)
         return text, reason or text
-    return TRY_COST.format(left=_left_sentence(previews_left)), reason
+    return TRY_COST.format(left=left_sentence(previews_left)), reason
 
 
 def redo_line(*, previews_left: int, previews_quota: int, renews: str = "") -> tuple[str, bool]:
@@ -1180,7 +1180,7 @@ def review_cost_lines(
     else:
         spend = f"{new} vistas previas, una por cada parte con IA"
         use = f"Usa {new} vistas previas."
-    left = f" {_left_sentence(previews_left)}" if previews_quota > 0 and previews_left > 0 else ""
+    left = f" {left_sentence(previews_left)}" if previews_quota > 0 and previews_left > 0 else ""
     own, many = _own_words(*_own_counts(segments))
     free = f" {own[0].upper()}{own[1:]} no {'gastan' if many else 'gasta'} nada." if own else ""
     used = ai_seconds_used(entries)

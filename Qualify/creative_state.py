@@ -8936,7 +8936,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         tú.» goes."""
         block = self.clip_edit_block
         option = next((o for o in self.clip_ai_options if o["mode"] == mode), None)
-        if option is None or option["reason"] or option["chosen"]:
+        if option is None or option["reason"] or option["chosen"] or self._clip_try_locked(block):
             return
         number = self._clip_ai_number(block)
         self._clip_notice_done()
@@ -8964,7 +8964,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         while typing and when the field is left, as typed, and sent trimmed
         (`ai_block_vm.plans`); the live line speaks once the words really changed."""
         plan = self._clip_ai_plan(block)
-        if not plan:
+        if not plan or self._clip_try_locked(block):
             return
         words = str(text or "")[:PART_DESCRIPTION_MAX]
         if words == str(plan.get("description") or ""):
@@ -8983,7 +8983,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         why one is off); the texts and effects past the new end come in."""
         block = self.clip_edit_block
         row = self.clip_ai_chosen
-        if not row:
+        if not row or self._clip_try_locked(block):
             return
         step = 1 if int(delta) > 0 else -1
         if (step > 0 and row["plus_reason"]) or (step < 0 and row["minus_reason"]):
@@ -9034,9 +9034,11 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
 
     def _clip_ai_state(self, block_id: str) -> str:
         """The creation state of the AI part `block_id` names ("" = not created). A part of
-        a made Clip carries its `PartState` here (`load_clip_ai_made`)."""
+        a made Clip carries its `PartState` here (`load_clip_ai_made`); one being tried
+        before the Clip exists says «En fila» / «Creando» (`_clip_try_state`)."""
         at = self._clip_ai_index(block_id)
-        return str(self.clip_ai_parts[at].get("state") or "") if at >= 0 else ""
+        made = str(self.clip_ai_parts[at].get("state") or "") if at >= 0 else ""
+        return made or self._clip_try_state(block_id)
 
     # -- m-25205615 (D9, PR 2): the trim of a part already created -------------------------
     #
@@ -9692,6 +9694,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             if not row or not row.get("merge_shown") or row.get("merge_reason"):
                 return
             following_id = self._clip_ai_next_id(block)
+            if self._clip_try_locked(block) or self._clip_try_locked(following_id or ""):
+                return  # m-25026640: a part being tried does not change
             current = {"plan": self._clip_ai_plan(block)}
             following = {"plan": self._clip_ai_plan(following_id)} if following_id else None
             auth = await self.get_state(AuthState)
@@ -9937,6 +9941,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         list is asked again anyway, so the tap never does nothing in silence. Nothing paid."""
         async with self:
             target = self._clip_left_out_aim()
+            if self._clip_try_locked(target or ""):
+                return  # m-25026640: a part being tried does not change
             span = next(
                 (
                     s
@@ -10579,7 +10585,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
     def open_clip_ref_for_part(self) -> list[Any]:
         """The chosen AI part's «Agregar una referencia»: the tab, aimed at that part."""
         block = self.clip_edit_block
-        if not ai_block_vm.is_token(block):
+        if not ai_block_vm.is_token(block) or self._clip_try_locked(block):
             return []
         return self._clip_open_refs(block)
 

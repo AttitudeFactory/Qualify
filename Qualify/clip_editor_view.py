@@ -1896,7 +1896,7 @@ def _ai_actions() -> rx.Component:
     row = S.clip_ai_chosen
     return rx.vstack(
         rx.cond(
-            S.clip_left_out_shortcut,
+            S.clip_left_out_shortcut & (S.clip_try_panel["locked"] != "1"),
             rx.button(
                 rx.icon("replace", size=T.ICON_SM, aria_hidden="true"),
                 left_out_vm.SHORTCUT_LABEL,
@@ -1914,7 +1914,7 @@ def _ai_actions() -> rx.Component:
         _ai_try(),
         rx.flex(
             rx.cond(
-                row["merge_shown"] == "1",
+                (row["merge_shown"] == "1") & (S.clip_try_panel["locked"] != "1"),
                 rx.button(
                     ai_vm.MERGE_LABEL,
                     type="button",
@@ -2129,6 +2129,25 @@ def _ai_trim(
     )
 
 
+def _ai_being_made() -> rx.Component:
+    """Design 04B: while its try is made, the part's fields give way to what happens and
+    that they cannot change for now."""
+    return rx.vstack(
+        rx.text(S.clip_try_panel["state_word"], size="2", weight="bold"),
+        rx.text(ai_vm.CREATING_NOTE, size="2"),
+        rx.hstack(
+            rx.icon("info", size=T.ICON_SM, aria_hidden="true", flex_shrink="0"),
+            rx.text(ai_vm.CREATING_LOCKED, size="1", color=T.TEXT_MUTED),
+            spacing="2",
+            align="start",
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+        custom_attrs={"data-ai-locked": ""},
+    )
+
+
 def _ai_part() -> rx.Component:
     """ED-07 (m-25026638): the chosen «parte con IA»'s panel (design 02): «Sin crear ·
     gratis hasta «Crear»», «¿Qué pasa en esta parte?», m-25142725's «Lo que la IA mira
@@ -2138,18 +2157,28 @@ def _ai_part() -> rx.Component:
     ×1 (contract §2)."""
     row = S.clip_ai_chosen
     made = S.clip_ai_trim_panel["label"] != ""
+    locked = S.clip_try_panel["locked"] == "1"  # m-25026640: being tried
     return rx.cond(
         row["id"] != "",
         rx.vstack(
             # ED-06 (design D6): the whole video's context first, folded to its line
             _whole_video(),
-            rx.cond(~made, rx.text(row["not_created"], size="1", color=T.TEXT_MUTED)),
-            # ux review: what happens first, then what it looks at and its seconds; once it
-            # is created (m-25205615, PR 2) its stretch is trimmed instead
-            _ai_description(),
-            _ai_refs_box(),
-            rx.cond(made, _ai_trim(), _ai_seconds()),
-            _ai_mode(),
+            rx.cond(
+                locked,
+                _ai_being_made(),
+                rx.vstack(
+                    rx.cond(~made, rx.text(row["not_created"], size="1", color=T.TEXT_MUTED)),
+                    # ux review: what happens first, then what it looks at and its seconds;
+                    # once it is created (m-25205615, PR 2) its stretch is trimmed instead
+                    _ai_description(),
+                    _ai_refs_box(),
+                    rx.cond(made, _ai_trim(), _ai_seconds()),
+                    _ai_mode(),
+                    spacing="4",
+                    width="100%",
+                    align_items="start",
+                ),
+            ),
             _ai_actions(),
             spacing="4",
             width="100%",

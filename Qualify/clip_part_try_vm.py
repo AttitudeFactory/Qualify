@@ -7,8 +7,7 @@ The screen never works out a cost or a chain: what a touch would do is the serve
 the one button of the panel, its line and its status.
 
 Words: the contract (`docs/contrato-editor-unico.md`, «Probar esta parte»), the server's own
-texts and the signed design m-25026602. Where none of them says something, the line is left
-empty and named `MISSING_*` — never invented here.
+texts and the signed design m-25026602. Nothing is invented here.
 """
 
 from __future__ import annotations
@@ -28,8 +27,6 @@ from . import ai_block_vm, part_progress_vm
 
 #: The try no longer matches its part (the contract's words for a changed part).
 STALE_LINE: Final = "Esta prueba ya no coincide."
-#: The month reaches some of the chain, not all of it: no approved words yet.
-MISSING_SHORT_LINE: Final = ""
 
 #: What the button does when tapped.
 ACTION_SEND: Final = "send"
@@ -109,7 +106,13 @@ def panel(
         said = expired_line(n) if run.get("expired") else STALE_LINE
     out = {**out, "label": try_button_text(previews), "action": ACTION_SEND, "status": said}
     if previews_quota > 0 and previews > previews_left:
-        short = ai_block_vm.no_previews_text(renews) if previews_left <= 0 else MISSING_SHORT_LINE
+        # some left but not the whole chain: no sentence is approved for it, so the line
+        # says what is left (signed «Te quedan {n}.») beside the button's own cost
+        short = (
+            ai_block_vm.no_previews_text(renews)
+            if previews_left <= 0
+            else ai_block_vm.left_sentence(previews_left)
+        )
         return {**out, "off": "1", "line": short}
     if previews > 1:
         return {**out, "line": TRY_CHAIN_HINT}
