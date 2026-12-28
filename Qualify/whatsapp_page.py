@@ -23,9 +23,8 @@ every state is a TONE (`ok`/`warn`/`error`/`info`/`neutral`) through `signal_pil
 
 **The shell** (m-24842998). Header + number selector (only when the tenant has more than
 one number) + the page's strip of panels, if it has one (only «Promociones por
-WhatsApp» does) + the active panel's body. From `md` up the strip is a segmented control;
-on a phone it is a grid of 44 px buttons, so it fits at 360 px without sliding sideways
-(N12).
+WhatsApp» does) + the active panel's body. The strip is `ui.tab_strip` (§12.4), which
+fits at 360 px without sliding sideways (N12).
 
 **No chats here (m-25029799, BU-A11).** WhatsApp's chats are attended only in «Por
 responder», beside Instagram's (`whatsapp_tab_chats` keeps the open chat that pane
@@ -67,6 +66,7 @@ from .ui import (
     signal_pill,
     skeleton_card,
     skeleton_rows,
+    tab_strip,
     tag,
 )
 from .ui import tokens as T
@@ -107,7 +107,6 @@ from .whatsapp_vm import (
     PROFILE_SUBTITLE,
     PROMOTION_SUBS,
     PROMOTIONS_SUBTITLE,
-    PROMOTIONS_TITLE,
     QR_CHANNELS,
     QR_SUBTITLE,
     QR_TITLE,
@@ -127,10 +126,8 @@ from .whatsapp_vm import (
 )
 
 _TONES = ("ok", "warn", "error", "info", "neutral")
-# N12: every target of the strips and the no-number state is at least 44 px tall.
+# N12: every target of the no-number state is at least 44 px tall.
 _TAP = {"min_height": T.TAP}
-_DESKTOP_ONLY = rx.breakpoints(initial="none", md="flex")
-_PHONE_ONLY = rx.breakpoints(initial="grid", md="none")
 _PHOTO_UPLOAD_ID = "whatsapp_profile_photo"
 _PHOTO_ACCEPT = {"image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"]}
 
@@ -185,72 +182,17 @@ def number_selector() -> rx.Component:
     )
 
 
-def _phone_choice(
-    key: str, label: str, value: rx.Var[str], on_pick: rx.event.EventHandler
-) -> rx.Component:
-    """One tab as a button, for the phone grid. `aria-pressed` says which one is on."""
-    active = value == key
-    return rx.button(
-        label,
-        on_click=on_pick(key),
-        variant=rx.cond(active, "soft", "ghost"),
-        size="2",
-        width="100%",
-        height="auto",
-        white_space="normal",
-        padding_y="0.5rem",
-        custom_attrs={"aria-pressed": rx.cond(active, "true", "false")},
-        **_TAP,
-        **T.tone_scheme("neutral"),
-    )
-
-
-def _choice_strip(
-    options: tuple[tuple[str, str], ...],
-    value: rx.Var[str],
-    on_pick: rx.event.EventHandler,
-    *,
-    label: str,
-    phone_columns: str,
-    size: str,
-) -> rx.Component:
-    """N12: the same choices as a `segmented_control` from `md` up and, on a phone, as a
-    grid of buttons that all fit at 360 px without sliding sideways."""
-    return rx.fragment(
-        rx.flex(
-            rx.segmented_control.root(
-                *[rx.segmented_control.item(text, value=key) for key, text in options],
-                value=value,
-                on_change=on_pick,
-                size=size,
-            ),
-            display=_DESKTOP_ONLY,
-            width="100%",
-        ),
-        rx.grid(
-            *[_phone_choice(key, text, value, on_pick) for key, text in options],
-            columns=phone_columns,
-            spacing="2",
-            display=_PHONE_ONLY,
-            width="100%",
-            role="group",
-            aria_label=label,
-        ),
-    )
-
-
 def sub_strip() -> rx.Component:
     """Promociones por WhatsApp › Enviadas · Mensajes aprobados · Clientes que aceptaron
     — the one strip left: «Tu número»'s sub-tabs are pages of their own (m-25027373)."""
     return rx.cond(
         WhatsAppState.active_section == SECTION_PROMOTIONS,
-        _choice_strip(
+        tab_strip(
             PROMOTION_SUBS,
-            WhatsAppState.active_sub,
-            WhatsAppState.select_sub,
-            label=PROMOTIONS_TITLE,
-            phone_columns="3",
-            size="2",
+            value=WhatsAppState.active_sub,
+            on_change=WhatsAppState.select_sub,
+            label="Promociones que estás viendo",
+            select_id="promotions-tab",
         ),
         rx.fragment(),
     )
