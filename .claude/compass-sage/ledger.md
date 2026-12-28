@@ -450,3 +450,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | cons-22-review | m-25418624 | success | model=opus; design=none; escalated=no; two rounds: 1 should-fix (focus lost) fixed, then 3 nits |
 | 2026-12-28 | ux-designer | cons-22-ux | m-25418624 | success | model=opus; design=none; escalated=no; contrast passes, 3 pre-existing suggestions left to the founder |
 | 2026-12-28 | lector | cons-18-mapa | m-25418622 | success | model=haiku; design=none; escalated=no; map of the publication sheet for the next story |
+| 2026-12-28 | programador | reflex/design-system | CONS-18 m-25418622: decision foot in Revisar publicación | success | model=sonnet; design=none; escalated=no; code, tests and docs in one pass, plus a second pass with the review fixes |
+| 2026-12-28 | revisor | review-agent | CONS-18 m-25418622: final diff | success | model=opus; design=none; escalated=no; found a cascade defect on phones the tests could not see |
+| 2026-12-28 | ux-designer | qualify-ux | CONS-18 m-25418622: local review with captures | success | model=opus; design=none; escalated=no; three important suggestions, all applied |
+| 2026-12-28 | lector | none | CONS-23 m-25418625: map of the wizard columns and help panel | success | model=haiku; design=none; escalated=no; map used for the CONS-23 brief |
