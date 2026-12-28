@@ -4401,6 +4401,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
 
     @rx.event
     def set_brief_topic(self, value: str) -> None:
+        if self._clip_try_any_locked():
+            return  # m-25026640: the topic is part of what is being tried
         self.brief_topic = value
         # ED-06: typing takes «Pedir una idea»'s last error away
         self.clip_idea_epoch = fresh_mark()
@@ -7925,6 +7927,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         at = self._clip_ai_index(block_id)
         if at < 0:
             return []
+        if self._clip_try_locked(block_id):
+            self._clip_try_say_locked()  # m-25026640
+            return []
         track, place = self._clip_track_place(block_id)
         number = self._clip_ai_number(block_id)
         before = self._clip_edit_snapshot()
@@ -10113,7 +10118,7 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             return ""
         return ai_block_vm.CREATE_OFF_LINE
 
-    @rx.var
+    @rx.var(cache=False)
     def clip_ai_review(self) -> dict[str, str]:
         """«Revisa y crea» with AI parts (design D12, 04A): the two spends apart — «Ahora,
         al crear» and «Después, al aprobar» —, «Si una parte no sale…» and why «Crear» is
@@ -10622,6 +10627,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             self._clip_ai_spans(), self.clip_edit_playhead, self._clip_ref_target
         )
         if span is None or kind not in clip_refs_vm.KINDS:
+            return None
+        if self._clip_try_locked(str(span["id"])):
+            self._clip_try_say_locked()  # m-25026640: what a part being tried looks at
             return None
         held = sum(len(i.get("keys") or ()) for i in self.clip_refs)
         if held + count > clip_refs_vm.REFERENCES_MAX:
@@ -11454,6 +11462,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         «De tu producto» (`origin="product"`), replacing the last product's."""
         if not self._clip_ai_on() or self.brief_kind != "clip":
             return
+        if self._clip_try_any_locked():
+            self._clip_try_say_locked()  # m-25026640: it lies under every part
+            return
         # code review: within the brief's 40 references — what does not fit is said
         others = sum(
             len(i.get("keys") or ()) for i in self.clip_refs if i.get("origin") != "product"
@@ -11474,6 +11485,10 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         item = self._clip_ref_item(block_id)
         if not item:
             return
+        was = (float(item.get("start") or 0), float(item.get("end") or 0))
+        if self._clip_try_refs_held(was, (start, end)):
+            self._clip_try_say_locked()  # m-25026640
+            return
         edges = clip_refs_vm.edges_of(self._clip_ai_spans())
         self._clip_notice_done()
         self._clip_refs_store(
@@ -11486,6 +11501,10 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
     def _clip_ref_shift(self, block_id: str, start: float, row: int | None = None) -> None:
         item = self._clip_ref_item(block_id)
         if not item:
+            return
+        old = (float(item.get("start") or 0), float(item.get("end") or 0))
+        if self._clip_try_refs_held(old, (start, start + old[1] - old[0])):
+            self._clip_try_say_locked()  # m-25026640
             return
         edges = clip_refs_vm.edges_of(self._clip_ai_spans())
         total = self._clip_refs_total()
@@ -11581,6 +11600,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         item = self._clip_ref_item(block_id)
         if not item:
             return []
+        if self._clip_try_refs_held((float(item.get("start") or 0), float(item.get("end") or 0))):
+            self._clip_try_say_locked()  # m-25026640
+            return []
         track, place = self._clip_track_place(block_id)
         numbers = clip_refs_vm.numbers_of(self.clip_refs, self._clip_refs_total())
         self._clip_notice_done()
@@ -11594,6 +11616,9 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
         block = self.clip_edit_block
         item = self._clip_ref_item(block)
         if not item or key not in (item.get("keys") or ()):
+            return []
+        if self._clip_try_refs_held((float(item.get("start") or 0), float(item.get("end") or 0))):
+            self._clip_try_say_locked()  # m-25026640
             return []
         self._clip_notice_done()
         product = str(item.get("name") or "").strip() or "tu producto"
@@ -20561,6 +20586,8 @@ class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
             # The piece shows below the form, on the same page (§ request 2026-10-08).
             async with self:
                 self.generator_view = "result"
+                if blocks_call:
+                    self._clip_try_reset()  # m-25026640: its tries belong to that Clip now
                 self.gen_draft_id = str(draft_id)
                 self.gen_price_note = ""
                 self.gen_price_ok = False

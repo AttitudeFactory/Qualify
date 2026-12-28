@@ -1074,6 +1074,27 @@ NOW_HEAD = "Ahora, al crear"
 LATER_HEAD = "Después, al aprobar"
 NOT_COUNTED_LINE = "Si una parte no sale, no se descuenta su vista previa."
 
+# -- m-25026640: texts PENDING APPROVAL, all of them here --------------------------------
+#: The month reaches some of a chain, not all of it (`renews` "" = no date).
+TRY_SHORT_MONTH: Final = "{left} y estas {n} partes usan {n}. Vuelven el {day}."
+TRY_NEXT_MONTH: Final = "próximo mes"
+#: «Revisa y crea» with every part already tried: after «Ahora, al crear: », and by «Crear».
+ALL_TRIED_ONE: Final = "no usas vistas previas. Ya la usaste al probar tu parte."
+ALL_TRIED_MANY: Final = "no usas vistas previas. Ya las usaste al probar tus partes."
+ALL_TRIED_FOOT: Final = "No usa más vistas previas."
+#: …and with some still to make.
+UNTRIED_ONE: Final = "1 vista previa, la de la parte que no probaste"
+UNTRIED_MANY: Final = "{n} vistas previas, una por cada parte que no probaste"
+#: A try that no longer matches its part.
+TRY_CHANGED_LINE: Final = (
+    "Algo cambió desde que la probaste. Pruébala otra vez para ver cómo queda."
+)
+
+
+def try_short_month(left: int, previews: int, renews: str = "") -> str:
+    have = "Te queda 1 vista previa" if left == 1 else f"Te quedan {left} vistas previas"
+    return TRY_SHORT_MONTH.format(left=have, n=previews, day=renews or TRY_NEXT_MONTH)
+
 
 def left_sentence(previews_left: int) -> str:
     return "Te queda 1." if previews_left == 1 else f"Te quedan {previews_left}."
@@ -1169,13 +1190,16 @@ def review_cost_lines(
     wired) leaves its count out, never blocks.
 
     `adopted` (m-25026640): parts «Crear» takes from a try already paid — they use no vista
-    previa now (their seconds are still charged at approval). With every part tried there
-    is no approved sentence yet: `now`, `foot` and `not_counted` are ""."""
+    previa now (their seconds are still charged at approval); the lines say which ones
+    are still to pay."""
     count = len(entries)
     if count <= 0:
         return {"now": "", "later": "", "not_counted": "", "foot": ""}
     new = max(count - adopted, 0)
-    if new == 1:
+    if adopted > 0 and new:
+        spend = UNTRIED_ONE if new == 1 else UNTRIED_MANY.format(n=new)
+        use = "Usa 1 vista previa." if new == 1 else f"Usa {new} vistas previas."
+    elif new == 1:
         spend, use = "1 vista previa, la de tu parte con IA", "Usa 1 vista previa."
     else:
         spend = f"{new} vistas previas, una por cada parte con IA"
@@ -1192,11 +1216,15 @@ def review_cost_lines(
             if seconds_left == 1
             else f" Este mes te quedan {max(seconds_left, 0)} s."
         )
+    now, foot = f"{NOW_HEAD}: {spend}.{left}{free}", f"{use}{left}"
+    if not new:
+        tried = ALL_TRIED_ONE if count == 1 else ALL_TRIED_MANY
+        now, foot = f"{NOW_HEAD}: {tried}{free}", ALL_TRIED_FOOT
     return {
-        "now": f"{NOW_HEAD}: {spend}.{left}{free}" if new else "",
+        "now": now,
         "later": f"{LATER_HEAD}: {used} s de video, solo {which}{_short_note(entries)}.{month}",
         "not_counted": NOT_COUNTED_LINE if new else "",
-        "foot": f"{use}{left}" if new else "",
+        "foot": foot,
     }
 
 

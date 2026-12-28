@@ -255,6 +255,11 @@ def _idea() -> rx.Component:
             aria_describedby="clip-edit-idea-help",
             rows="4",
             width="100%",
+            read_only=S.clip_try_any_locked,  # m-25026640: being tried
+        ),
+        rx.cond(
+            S.clip_try_any_locked,
+            rx.text(ai_vm.CREATING_LOCKED, size="1", color=T.TEXT_MUTED),
         ),
         rx.text(
             vm.IDEA_HELP + " " + vm.IDEA_EXAMPLE,
@@ -1953,7 +1958,11 @@ def _ai_try() -> rx.Component:
         rx.cond(
             view["hidden"] == "",
             rx.button(
-                rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                rx.cond(
+                    view["busy"] == "1",
+                    rx.spinner(size="1"),
+                    rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                ),
                 view["label"],
                 type="button",
                 variant="soft",
@@ -1964,10 +1973,27 @@ def _ai_try() -> rx.Component:
                 aria_disabled=rx.cond(off, "true", "false"),
                 aria_describedby=_AI_TRY_ID + " " + _AI_TRY_STATUS_ID,
                 class_name=rx.cond(off, "q-button-off", ""),
+                custom_attrs={
+                    "aria-busy": rx.cond(view["busy"] == "1", "true", "false"),
+                    "aria-expanded": rx.cond(
+                        view["expanded"] != "", view["expanded"], rx.Var.create(None)
+                    ),
+                },
             ),
         ),
         rx.text(view["line"], size="1", color=T.TEXT_MUTED, id=_AI_TRY_ID),
-        rx.text(view["status"], size="2", id=_AI_TRY_STATUS_ID, role="status"),
+        # one live region that stays; while it is made the words are for a screen reader
+        # (the panel above already shows them)
+        rx.box(
+            rx.text(view["status"], size="2"),
+            id=_AI_TRY_STATUS_ID,
+            role="status",
+            position=rx.cond(view["quiet"] == "1", "absolute", "static"),
+            width=rx.cond(view["quiet"] == "1", "1px", "100%"),
+            height=rx.cond(view["quiet"] == "1", "1px", "auto"),
+            overflow="hidden",
+            clip_path=rx.cond(view["quiet"] == "1", "inset(50%)", "none"),
+        ),
         rx.cond(
             view["video"] != "",
             rx.box(
@@ -1978,7 +2004,7 @@ def _ai_try() -> rx.Component:
                         height="100%",
                     ),
                     src=BACKEND_BASE + view["video"],
-                    label=view["label"],
+                    label=view["play_label"],
                     pause_label=view["pause"],
                     key=view["video"],
                     framed=True,
@@ -2167,7 +2193,10 @@ def _ai_part() -> rx.Component:
                 locked,
                 _ai_being_made(),
                 rx.vstack(
-                    rx.cond(~made, rx.text(row["not_created"], size="1", color=T.TEXT_MUTED)),
+                    rx.cond(
+                        ~made & (S.clip_try_panel["tried"] != "1"),
+                        rx.text(row["not_created"], size="1", color=T.TEXT_MUTED),
+                    ),
                     # ux review: what happens first, then what it looks at and its seconds;
                     # once it is created (m-25205615, PR 2) its stretch is trimmed instead
                     _ai_description(),

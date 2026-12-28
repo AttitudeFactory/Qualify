@@ -23,10 +23,10 @@ from qualify_api.creative.clip_ai_parts import (
 from qualify_api.creative.part_extend import PREVIOUS_TRY_FAILED_TEXT
 from qualify_api.creative.part_progress import PartState
 
-from . import ai_block_vm, part_progress_vm
+from . import ai_block_vm, part_progress_vm, part_review_vm
 
-#: The try no longer matches its part (the contract's words for a changed part).
-STALE_LINE: Final = "Esta prueba ya no coincide."
+#: «Ver la prueba» found no video to show.
+OPEN_FAILED_LINE: Final = part_review_vm.REVIEW_FAILED_TEXT
 
 #: What the button does when tapped.
 ACTION_SEND: Final = "send"
@@ -56,6 +56,15 @@ def pause_label(n: int) -> str:
     return ai_block_vm.with_ai_name(part_progress_vm.PAUSE_PREVIEW_TEXT.format(n=n))
 
 
+def made_line(n: int) -> str:
+    """«La parte con IA 1 está para revisar.»: said when its try is ready."""
+    return ai_block_vm.announcement(n, PartState.TO_REVIEW)
+
+
+def play_label(n: int) -> str:
+    return ai_block_vm.with_ai_name(part_progress_vm.PLAY_PREVIEW_TEXT.format(n=n))
+
+
 def panel(
     plan: Mapping[str, Any],
     *,
@@ -66,10 +75,12 @@ def panel(
     previews_quota: int,
     renews: str = "",
     sending: bool = False,
+    reading: bool = False,
 ) -> dict[str, str]:
     """The panel of one part, in strings: `label` (the one button), `off` ("1"), `hidden`
     ("1": no button at all, the queue is off), `line` (under the button, its description),
-    `status` (the live region) and `action` (what a tap does).
+    `status` (the live region; `quiet` "1": only for a screen reader), `action` (what a
+    tap does), `busy` ("1": the cost is being read) and `tried` ("1": a live try exists).
 
     `quote`: what the server answered for this part as it is now (None = not read yet);
     `run`: the try this screen knows was made for the part (`status`, `draft_id`,
@@ -82,40 +93,53 @@ def panel(
         "line": "",
         "status": "",
         "action": ACTION_READ,
+        "quiet": "",
+        "busy": "",
+        "tried": "",
     }
     if not description:
         return {**out, "off": "1", "line": ai_block_vm.TRY_NEEDS_DESCRIPTION}
+    making = {**out, "off": "1", "quiet": "1", "tried": "1"}
+    making["status"] = ai_block_vm.TRY_STARTED_LINE.format(n=n)
     if sending:
-        return {**out, "off": "1", "status": ai_block_vm.TRY_STARTED_LINE.format(n=n)}
+        return making
     run = run or {}
     ran = str(run.get("status") or "")
     said = ""
     if ran == FAILED:
         said = failed_line(n, str(run.get("detail") or ""))
     if quote is None:
-        return {**out, "status": said}
+        return {**out, "status": said, "busy": "1" if reading else ""}
     if quote.get("error"):
         hidden = "1" if quote.get("code") == QUEUE_OFF_CODE else ""
         return {**out, "off": "1", "hidden": hidden, "line": str(quote["error"]), "status": said}
     previews = int(quote.get("previews") or 0)
     if previews == 0:
         if quote.get("status") == MADE:
-            return {**out, "label": try_button_text(0), "action": ACTION_PLAY}
-        return {**out, "off": "1", "status": ai_block_vm.TRY_STARTED_LINE.format(n=n)}
+            return {
+                **out,
+                "label": try_button_text(0),
+                "action": ACTION_PLAY,
+                "status": made_line(n),
+                "tried": "1",
+            }
+        return making
     if not said and run.get("draft_id"):
-        said = expired_line(n) if run.get("expired") else STALE_LINE
+        if run.get("expired"):
+            said = expired_line(n)
+        elif ran in (MAKING, MADE):
+            said = ai_block_vm.TRY_CHANGED_LINE
     out = {**out, "label": try_button_text(previews), "action": ACTION_SEND, "status": said}
     if previews_quota > 0 and previews > previews_left:
-        # some left but not the whole chain: no sentence is approved for it, so the line
-        # says what is left (signed «Te quedan {n}.») beside the button's own cost
         short = (
             ai_block_vm.no_previews_text(renews)
             if previews_left <= 0
-            else ai_block_vm.left_sentence(previews_left)
+            else ai_block_vm.try_short_month(previews_left, previews, renews)
         )
         return {**out, "off": "1", "line": short}
     if previews > 1:
-        return {**out, "line": TRY_CHAIN_HINT}
+        left = f" {ai_block_vm.left_sentence(previews_left)}" if previews_quota > 0 else ""
+        return {**out, "line": TRY_CHAIN_HINT + left}
     line, _reason = ai_block_vm.try_line(
         plan, previews_left=previews_left, previews_quota=previews_quota, renews=renews
     )

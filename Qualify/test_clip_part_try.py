@@ -5,8 +5,11 @@ panel. Offline: no database, no network, no paid call."""
 
 from __future__ import annotations
 
+import asyncio
+import time
 from dataclasses import replace
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -21,7 +24,7 @@ from packages.api.tests.test_clip_ai_parts import World, _world
 from packages.api.tests.test_content_service import BRAND_ID, TENANT_ID, USER_ID
 
 from . import ai_block_vm as ai_vm
-from . import clip_editor_vm
+from . import clip_editor_vm, part_review_provider
 from . import clip_part_try_state as try_module
 from . import clip_part_try_vm as try_vm
 from . import creative_provider as provider
@@ -52,7 +55,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
     )
     monkeypatch.setattr(try_module, "POLL_SECONDS", 0)
 
-    async def no_poll(self: CreativeState) -> None:
+    async def no_poll(self: CreativeState, closes: int) -> None:
         return None
 
     # the poll is its own test (`_FOLLOW`): here a try stays as the last read left it
@@ -157,13 +160,23 @@ async def test_the_cost_shown_is_the_cost_charged_and_a_second_tap_charges_nothi
     assert _previews_charged(world) == 1 and len(world.repo.drafts) == 1
 
 
-async def test_two_touches_at_once_charge_once(world: World) -> None:
+async def test_two_touches_at_once_charge_once(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[UUID] = []
+    real = try_module.submit_clip_try
+
+    def slow(*args: Any, **kw: Any) -> Any:
+        calls.append(kw["try_key"])
+        time.sleep(0.05)
+        return real(*args, **kw)
+
+    monkeypatch.setattr(try_module, "submit_clip_try", slow)
     state = _state()
     _add(state, "Una arepa en la plancha")
     await _read(state)
-    state._clip_try_sending = state.clip_ai_parts[0]["uid"]  # the first is on its way
-    await _tap(state)
-    assert world.repo.drafts == {}
+    await asyncio.gather(_tap(state), _tap(state))
+    assert len(calls) == 1 and _previews_charged(world) == 1
 
 
 async def test_the_same_attempt_keeps_its_key_and_a_changed_part_takes_another(
@@ -243,7 +256,7 @@ async def test_a_made_try_is_seen_in_the_panel_and_a_changed_part_no_longer_matc
     assert state.clip_try_panel["label"] == ai_vm.TRY_LABEL  # the old quote is not kept
     await _read(state)
     panel = state.clip_try_panel
-    assert panel["status"] == try_vm.STALE_LINE
+    assert panel["status"] == ai_vm.TRY_CHANGED_LINE
     assert panel["label"] == "Probar esta parte · 1 vista previa"
 
 
@@ -369,7 +382,7 @@ async def test_a_part_is_never_left_locked(
 
         monkeypatch.setattr(try_module, "clip_try_status", unreadable)
         monkeypatch.setattr(try_module, "POLL_MAX_SECONDS", 0 if how == "time" else 60)
-        await _FOLLOW(_Proxy(state))
+        await _FOLLOW(_Proxy(state), state._clip_try_closes)
     assert state.clip_try_panel["locked"] == ""
 
 
@@ -381,7 +394,9 @@ async def test_a_month_short_of_the_chain_never_turns_off_in_silence(world: Worl
     await _read(state)
     state.previews_left = 1
     panel = state.clip_try_panel
-    assert panel["off"] == "1" and panel["line"] == "Te queda 1."
+    assert panel["off"] == "1" and panel["line"] == (
+        "Te queda 1 vista previa y estas 2 partes usan 2. Vuelven el próximo mes."
+    )
 
 
 # -- coming back, another business, the switches -----------------------------------------
@@ -433,8 +448,10 @@ async def test_the_review_counts_what_crear_charges(world: World, tried: int) ->
     paid = _previews_charged(world)
     assert paid == tried and state._clip_new_ai_parts() == 2 - tried
     review = state.clip_ai_review
-    expected = {0: "Usa 2 vistas previas.", 1: "Usa 1 vista previa.", 2: ""}[tried]
-    assert review["foot"].startswith(expected) and (expected or review["foot"] == "")
+    expected = {0: "Usa 2 vistas previas.", 1: "Usa 1 vista previa.", 2: ai_vm.ALL_TRIED_FOOT}[
+        tried
+    ]
+    assert review["foot"].startswith(expected)
     await _create(state)
     assert state.create_error == ""
     # «Crear» charged exactly the parts the screen counted: the tried ones are adopted
@@ -464,3 +481,201 @@ async def test_a_month_that_only_pays_thanks_to_the_try(world: World) -> None:
     assert (body, foot) == ("", "")
     await _create(state)
     assert state.create_error == ""
+
+
+# -- what can go wrong on the way ----------------------------------------------------------
+
+
+def _session(monkeypatch: pytest.MonkeyPatch, odd_call: int, answer: Any) -> None:
+    """`_session_ids` answers `answer` (or raises it) on its call number `odd_call`."""
+    calls = [0]
+
+    async def session_ids(self: CreativeState) -> Any:
+        calls[0] += 1
+        if calls[0] != odd_call:
+            return TENANT_ID, BRAND_ID, USER_ID
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session_ids)
+
+
+async def test_a_send_that_breaks_never_stays_on_its_way(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    _session(monkeypatch, 2, RuntimeError("no session"))
+    with pytest.raises(RuntimeError):
+        await _tap(state)
+    assert state._clip_try_sending == "" and _previews_charged(world) == 1
+    assert state.clip_try_panel["status"] == ai_vm.TRY_STARTED_LINE.format(n=1)
+
+
+async def test_a_touch_left_by_a_restart_is_dropped(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    state._clip_try_sending = state.clip_ai_parts[0]["uid"]
+    state._clip_try_sending_token = "of another process"
+    assert state.clip_try_panel["locked"] == ""
+    await _read(state)
+    assert state._clip_try_sending == ""
+
+
+async def test_a_session_that_changes_while_reading_keeps_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    _session(monkeypatch, 2, (uuid4(), uuid4(), uuid4()))
+    await _read(state)
+    assert state._clip_try_quotes == {}
+
+
+async def test_a_try_that_failed_while_away_is_said_and_gets_a_new_key(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    uid = state.clip_ai_parts[0]["uid"]
+    first = state._clip_try_keys[uid][1]
+    CreativeState.stop_clip_try.fn(state)
+    _settle(world, FAILED)
+    await _read(state)
+    assert state.clip_try_panel["status"] == try_vm.failed_line(1)
+    await _tap(state)
+    assert state._clip_try_keys[uid][1] != first and len(world.repo.drafts) == 2
+
+
+async def test_after_crear_nothing_of_its_tries_is_kept(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _settle(world, GENERATED)
+    await _create(state)
+    assert state.create_error == ""
+    assert state._clip_try_keys == {} and state._clip_try_runs == {}
+
+
+async def test_an_adopted_try_spends_its_key(world: World, monkeypatch: pytest.MonkeyPatch) -> None:
+    class Adopted(Exception):
+        code = "ai_part_try_adopted"
+        owner_message = "Esta prueba ya está en tu video."
+
+    def adopted(*args: Any, **kw: Any) -> None:
+        raise Adopted
+
+    monkeypatch.setattr(try_module, "submit_clip_try", adopted)
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    assert state._clip_try_keys == {}
+    assert state.clip_try_panel["status"] == Adopted.owner_message
+
+
+@pytest.mark.parametrize("field", ["brief_must_mention", "brief_product_ref", "reference"])
+async def test_what_changes_the_part_drops_the_quote(world: World, field: str) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _settle(world, GENERATED)
+    await _read(state)
+    assert state._clip_try_adopted() == 1
+    if field == "reference":
+        state._clip_refs_put_product("p1", "Arepa", [_ONE])
+    else:
+        setattr(state, field, "otra cosa")
+    assert state._clip_try_adopted() == 0
+
+
+async def test_while_it_is_made_its_references_topic_and_quitar_wait(world: World) -> None:
+    state = _state()
+    block = _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    CreativeState.set_brief_topic.fn(state, "Otro tema")
+    assert state.brief_topic == "Promoción de 2×1 los martes"
+    state._clip_refs_put_product("p1", "Arepa", [_ONE])
+    assert state.clip_refs == []
+    assert state._clip_remove_ai_part(block) == []
+    assert len(state.clip_ai_parts) == 1
+
+
+async def test_a_quote_that_fails_in_passing_leaves_the_button_on(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def down(*args: Any, **kw: Any) -> None:
+        raise OSError("no connection")
+
+    monkeypatch.setattr(try_module, "clip_try_reads", down)
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    panel = state.clip_try_panel
+    assert panel["off"] == "" and panel["busy"] == "" and panel["status"]
+
+
+async def test_no_video_to_show_is_said_and_can_be_asked_again(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(try_module, "clip_try_video", lambda tenant, draft: "")
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _settle(world, GENERATED)
+    await _read(state)
+    await _tap(state)
+    panel = state.clip_try_panel
+    assert panel["status"] == try_vm.OPEN_FAILED_LINE and panel["off"] == ""
+
+
+async def test_status_and_video_are_read_of_this_business_only(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    ((draft_id, draft),) = world.repo.drafts.items()
+    read = provider.clip_try_status(TENANT_ID, draft_id, content=world.content)
+    assert read == (str(draft.status), "")
+    assert provider.clip_try_status(uuid4(), draft_id, content=world.content) == ("", "")
+    monkeypatch.setattr(part_review_provider, "_view", lambda tenant, key, kind: f"/r2media/{key}")
+    video = SimpleNamespace(object_key="k", params={})
+    store = SimpleNamespace(
+        part_video=lambda *, tenant_id, part_id: video if tenant_id == TENANT_ID else None
+    )
+    assert provider.clip_try_video(TENANT_ID, draft_id, parts_store=store) == "/r2media/k"
+    assert provider.clip_try_video(uuid4(), draft_id, parts_store=store) == ""
+
+
+async def test_the_avatars_go_with_the_quote_and_the_touch(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    placements: list[dict[str, Any]] = [{"avatar_id": "a1", "seconds": 4}]
+    monkeypatch.setattr(CreativeState, "_clip_avatar_placements", lambda self: list(placements))
+    sent: list[Any] = []
+
+    def reads(*args: Any, **kw: Any) -> dict[int, Any]:
+        sent.append(kw["avatar_blocks"])
+        return {at: provider.ClipTryRead(previews=1) for at in kw["entries"]}
+
+    def submit(*args: Any, **kw: Any) -> None:
+        sent.append(kw["avatar_blocks"])
+        raise OSError("stop here")
+
+    monkeypatch.setattr(try_module, "clip_try_reads", reads)
+    monkeypatch.setattr(try_module, "submit_clip_try", submit)
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    assert sent[:2] == [placements, placements]
+    placements[0]["seconds"] = 6
+    assert state.clip_try_panel["label"] == ai_vm.TRY_LABEL  # the quote was for the other

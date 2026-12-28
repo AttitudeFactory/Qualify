@@ -17,8 +17,11 @@
 - While its try is being made a part is locked (design 04B) and its block on the track says
   «En fila» / «Creando». Never for good: only a try the server last said is being made and a
   live poll watches locks it (`_clip_try_unwatch`), and every read asks the server again.
-- «Crear» adopts a live try instead of charging its part again: `_clip_new_ai_parts` is what
-  the screen counts.
+- A touch on its way is held by a mark only this process knows (`_SENDING`): one left by a
+  restart is dropped at the next read.
+- «Crear» adopts a live try instead of charging its part again: «Revisa y crea» takes them
+  out of what it says (`_clip_try_adopted`). `_clip_new_ai_parts` is for the «Crear» counts
+  of the avatar previews, not in this code yet.
 """
 
 from __future__ import annotations
@@ -36,7 +39,7 @@ from qualify_api.creative.clip_ai_parts import QUEUE_OFF_CODE
 from qualify_api.creative.part_progress import PartState
 from sqlalchemy.exc import SQLAlchemyError
 
-from . import ai_block_vm, clip_part_try_vm, part_progress_vm
+from . import ai_block_vm, clip_part_try_vm, clip_refs_vm, part_progress_vm
 from .creative_provider import (
     ClipTryRead,
     clip_try_reads,
@@ -51,6 +54,19 @@ POLL_SECONDS = 3.0
 #: The longest one poll runs (it starts again on the next visit or tap).
 POLL_MAX_SECONDS = 2 * 60 * 60
 POLL_MAX_FAILURES = 5
+#: The touches this process is sending right now.
+_SENDING: set[str] = set()
+#: Refusals with no words of their own on the exception.
+_REFUSALS = ("BrandNotReady", "RouteBlockedByPolicy", "RecipeRefused", "NotEnoughCreations")
+#: The key's try already is part of a Clip: the key is spent.
+_ADOPTED_CODE = "ai_part_try_adopted"
+
+
+def _transient(exc: BaseException) -> bool:
+    """A quote that failed for a passing reason: not a refusal of the part."""
+    if isinstance(exc, ValueError) or type(exc).__name__ in _REFUSALS:
+        return False
+    return not (getattr(exc, "owner_message", "") or getattr(exc, "text", ""))
 
 
 def _words(exc: BaseException) -> str:
@@ -113,6 +129,10 @@ class ClipPartTryMixin(rx.State, mixin=True):
     _clip_try_notes: dict[str, list[str]] = {}
     #: The part whose touch is on its way ("" = none).
     _clip_try_sending: str = ""
+    _clip_try_sending_token: str = ""
+    #: The read under way (0 = none), and how many times the editor was left.
+    _clip_try_reading: int = 0
+    _clip_try_closes: int = 0
     #: «business:brand» everything above belongs to.
     _clip_try_owner: str = ""
     _clip_try_token: str = ""
@@ -121,13 +141,15 @@ class ClipPartTryMixin(rx.State, mixin=True):
     # -- what the screen reads -------------------------------------------------------
 
     def _clip_try_stamp(self) -> str:
-        """What of the Clip a quote was read for: any change to it drops the quote."""
+        """Everything a part's fingerprint is made from, as «Crear» would send it (the form,
+        with its parts, references, product and own stretches, and the avatars): any change
+        drops the quote."""
         return json.dumps(
             [
                 self.clip_edit_epoch,
-                list(self.clip_sequence),
-                [[p.get("uid"), p.get("plan")] for p in self.clip_ai_parts],
-                self.brief_topic,
+                self._generator_form(),
+                self._clip_avatar_placements(),
+                [p.get("uid") for p in self.clip_ai_parts],
             ],
             sort_keys=True,
             default=str,
@@ -148,7 +170,33 @@ class ClipPartTryMixin(rx.State, mixin=True):
             return False
         uid = str(self.clip_ai_parts[at].get("uid"))
         run = self._clip_try_runs.get(uid) or {}
-        return self._clip_try_sending == uid or run.get("status") == clip_part_try_vm.MAKING
+        making = run.get("status") == clip_part_try_vm.MAKING and not run.get("other")
+        return self._clip_try_sending_uid() == uid or making
+
+    def _clip_try_sending_uid(self) -> str:
+        return self._clip_try_sending if self._clip_try_sending_token in _SENDING else ""
+
+    def _clip_try_drop_orphan(self) -> None:
+        if self._clip_try_sending and not self._clip_try_sending_uid():
+            self._clip_try_sending = self._clip_try_sending_token = ""
+
+    def _clip_try_any_locked(self) -> bool:
+        if not self._clip_try_runs and not self._clip_try_sending:
+            return False
+        return any(self._clip_try_locked(block) for block in self._clip_ai_tokens())
+
+    def _clip_try_refs_held(self, *spans: tuple[float, float]) -> bool:
+        """A reference over any of `spans` is what a part being tried looks at."""
+        if not self._clip_try_any_locked():
+            return False
+        return any(
+            self._clip_try_locked(block) and clip_refs_vm.applies(start, end, lo, hi)
+            for block, (lo, hi) in self._clip_ai_span_map().items()
+            for start, end in spans
+        )
+
+    def _clip_try_say_locked(self) -> None:
+        self._clip_say(ai_block_vm.CREATING_LOCKED)
 
     def _clip_try_state(self, block_id: str) -> str:
         """The track's `PartState` of a part being tried ("" = it is not): «En fila» while
@@ -157,7 +205,7 @@ class ClipPartTryMixin(rx.State, mixin=True):
         if not self._clip_try_locked(block_id):
             return ""
         at = self._clip_ai_index(block_id)
-        if self._clip_try_sending == str(self.clip_ai_parts[at].get("uid")):
+        if self._clip_try_sending_uid() == str(self.clip_ai_parts[at].get("uid")):
             return PartState.QUEUED.value
         if self._clip_ai_plan(block_id).get("mode") == "extend":
             order = [str(m["id"]) for m in self._clip_tl_media() if m.get("kind") == "ai"]
@@ -183,7 +231,12 @@ class ClipPartTryMixin(rx.State, mixin=True):
         """The AI parts «Crear» would charge a vista previa for."""
         return max(len(self._clip_ai_tokens()) - self._clip_try_adopted(), 0)
 
-    @rx.var
+    @rx.var(cache=False)
+    def clip_try_any_locked(self) -> bool:
+        """Some part is being tried: the video's topic waits."""
+        return self._clip_try_any_locked()
+
+    @rx.var(cache=False)
     def clip_try_panel(self) -> dict[str, str]:
         """The chosen AI part's «Probar esta parte» ({} = no AI part chosen)."""
         chosen = self._clip_try_chosen()
@@ -200,7 +253,8 @@ class ClipPartTryMixin(rx.State, mixin=True):
             previews_left=self.previews_left,
             previews_quota=self.previews_quota if self.creations_left >= 0 else 0,
             renews=self.creations_renews,
-            sending=self._clip_try_sending == uid,
+            sending=self._clip_try_sending_uid() == uid,
+            reading=self._clip_try_reading != 0,
         )
         if not ai_block_vm.AI_TRY_BUILT:
             view = {**view, "off": "1", "line": ai_block_vm.TRY_OFF_LINE}
@@ -213,6 +267,9 @@ class ClipPartTryMixin(rx.State, mixin=True):
         view["state_word"] = part_progress_vm.STATE_WORDS[PartState(state)] if state else ""
         view["video"] = self.clip_try_video_url if playing else ""
         view["pause"] = clip_part_try_vm.pause_label(n)
+        view["play_label"] = clip_part_try_vm.play_label(n)
+        play = view["action"] == clip_part_try_vm.ACTION_PLAY
+        view["expanded"] = ("true" if playing else "false") if play else ""
         return view
 
     @rx.var
@@ -237,7 +294,8 @@ class ClipPartTryMixin(rx.State, mixin=True):
         self._clip_try_runs = {}
         self._clip_try_keys = {}
         self._clip_try_notes = {}
-        self._clip_try_sending = ""
+        self._clip_try_sending = self._clip_try_sending_token = ""
+        self._clip_try_reading = 0
         self.clip_try_playing = ""
         self.clip_try_video_url = ""
 
@@ -251,7 +309,9 @@ class ClipPartTryMixin(rx.State, mixin=True):
     @rx.event
     def stop_clip_try(self) -> None:
         """The editor is left: the poll ends at its next tick."""
+        self._clip_try_closes += 1
         self._clip_try_token = ""
+        self._clip_try_drop_orphan()
         self._clip_try_unwatch()
         self.clip_try_playing = ""
         self.clip_try_video_url = ""
@@ -278,9 +338,25 @@ class ClipPartTryMixin(rx.State, mixin=True):
             return
         tenant_id, brand_id, _user = ids
         async with self:
+            self._clip_try_drop_orphan()
             if not (ai_block_vm.AI_TRY_BUILT and self._clip_ai_on() and self._clip_ai_tokens()):
                 return
             self._clip_try_own(tenant_id, brand_id)
+            self._clip_try_reads_made += 1
+            mine = self._clip_try_reads_made
+            self._clip_try_reading = mine
+        try:
+            await self._clip_try_quote(ids, mine)
+        finally:
+            async with self:
+                if self._clip_try_reading == mine:
+                    self._clip_try_reading = 0
+
+    async def _clip_try_quote(self, ids: tuple[UUID, UUID, UUID], mine: int) -> None:
+        tenant_id, brand_id, _user = ids
+        # the month first: reading it may refit a value of the form the stamp is made of
+        await self._refresh_creations(tenant_id, brand_id)
+        async with self:
             self._flush_phrase_drafts()
             form = self._generator_form()
             placements = self._clip_avatar_placements()
@@ -291,11 +367,13 @@ class ClipPartTryMixin(rx.State, mixin=True):
                 if str((part.get("plan") or {}).get("description") or "").strip()
             ]
             stamp = self._clip_try_stamp()
-            self._clip_try_reads_made += 1
-            mine = self._clip_try_reads_made
             if stamp != self._clip_try_read_for:
                 self._clip_try_quotes = {}
-            making = self._clip_try_pending()
+            known = [
+                (uid, str(run["draft_id"]))
+                for uid, run in self._clip_try_runs.items()
+                if run.get("status") != clip_part_try_vm.FAILED
+            ]
         try:
             reads = await asyncio.to_thread(
                 lambda: clip_try_reads(
@@ -308,9 +386,11 @@ class ClipPartTryMixin(rx.State, mixin=True):
             )
         except Exception as exc:  # noqa: BLE001 — said in the panel, never breaks the editor
             reads = {at: ClipTryRead(error=exc) for at in entries}
-        # what the server says of each try believed to be in the making
+        # every known try the answers do not return as live: what became of it
+        live = {r.reused for r in reads.values() if r.previews == 0 and r.reused}
+        asked = [(uid, draft) for uid, draft in known if draft not in live]
         statuses: dict[str, tuple[str, str]] = {}
-        for _uid, draft_id in making:
+        for _uid, draft_id in asked:
             try:
                 statuses[draft_id] = await asyncio.to_thread(
                     clip_try_status, tenant_id, UUID(draft_id)
@@ -318,52 +398,89 @@ class ClipPartTryMixin(rx.State, mixin=True):
             except Exception as exc:  # noqa: BLE001 — unknown: never keeps a part locked
                 logger.warning("clip part try unreadable: %s", type(exc).__name__)
                 statuses[draft_id] = ("", "")
-        await self._refresh_creations(tenant_id, brand_id)
         if await self._session_ids() != ids:
             return
         async with self:
             if mine != self._clip_try_reads_made:
                 return
-            self._clip_try_apply(making, statuses)
+            self._clip_try_apply(asked, statuses)
             if stamp != self._clip_try_stamp():
                 return
-            quotes = {uids[at]: _quote_of(read) for at, read in reads.items()}
-            runs = {
-                uid: {**run, "expired": _expired(run)} for uid, run in self._clip_try_runs.items()
+            quotes = {
+                uids[at]: _quote_of(read)
+                for at, read in reads.items()
+                if read.error is None or not _transient(read.error)
             }
+            before = self._clip_try_runs
+            runs = {uid: {**run, "expired": _expired(run)} for uid, run in before.items()}
             for uid, quote in quotes.items():
                 if quote.get("previews") == 0 and quote.get("reused"):
-                    known = runs.get(uid, {})
-                    same = known.get("draft_id") == quote["reused"]
+                    old = runs.get(uid, {})
+                    same = old.get("draft_id") == quote["reused"]
                     runs[uid] = {
-                        **(known if same else {}),
+                        **(old if same else {}),
                         "draft_id": quote["reused"],
                         "status": quote["status"],
                         "expires": quote["expires"],
                         "expired": False,
+                        "other": False,
+                    }
+                elif quote.get("previews") and uid in runs:
+                    runs[uid]["other"] = True  # made from the part as it was before
+            for at, read in reads.items():
+                if read.error is not None and _transient(read.error):
+                    # the button stays on to ask again; the tap is not left unanswered
+                    self._clip_try_notes = {
+                        **self._clip_try_notes,
+                        uids[at]: [stamp, _words(read.error)],
                     }
             self._clip_try_quotes = quotes
             self._clip_try_runs = runs
             self._clip_try_read_for = stamp
+            self._clip_try_announce(before)
 
     def _clip_try_apply(
         self, asked: list[tuple[str, str]], statuses: dict[str, tuple[str, str]]
     ) -> bool:
         """Put what the server says of the tries `asked`; whether one is no longer being
         made."""
-        runs = dict(self._clip_try_runs)
-        ended = False
+        before = self._clip_try_runs
+        runs = dict(before)
+        changed = ended = False
         for uid, draft_id in asked:
             status, detail = statuses[draft_id]
             run = runs.get(uid)
-            if run is None or run.get("draft_id") != draft_id:
+            if run is None or run.get("draft_id") != draft_id or status == run.get("status"):
                 continue
-            if status != clip_part_try_vm.MAKING:
-                runs[uid] = {**run, "status": status, "detail": detail}
-                ended = True
-        if ended:
+            runs[uid] = {**run, "status": status, "detail": detail}
+            changed = True
+            ended = ended or status != clip_part_try_vm.MAKING
+        if changed:
             self._clip_try_runs = runs
+            self._clip_try_announce(before)
         return ended
+
+    def _clip_try_announce(self, before: dict[str, dict[str, Any]]) -> None:
+        """A try that just came out is said on the editor's live line (the chosen part's
+        panel says its own)."""
+        chosen = self._clip_try_chosen()
+        for uid, run in self._clip_try_runs.items():
+            if (
+                run.get("status") != clip_part_try_vm.MADE
+                or (before.get(uid) or {}).get("status") != clip_part_try_vm.MAKING
+                or (chosen is not None and chosen[1] == uid)
+            ):
+                continue
+            block = next(
+                (
+                    ai_block_vm.token(str(p["uid"]))
+                    for p in self.clip_ai_parts
+                    if str(p.get("uid")) == uid
+                ),
+                "",
+            )
+            if block:
+                self._clip_say(clip_part_try_vm.made_line(self._clip_ai_number(block)))
 
     def _clip_try_pending(self) -> list[tuple[str, str]]:
         return [
@@ -372,12 +489,16 @@ class ClipPartTryMixin(rx.State, mixin=True):
             if run.get("status") == clip_part_try_vm.MAKING
         ]
 
-    async def _clip_try_follow(self) -> None:
-        """Poll the tries being made, until none is (or a stop rule)."""
+    async def _clip_try_follow(self, closes: int) -> None:
+        """Poll the tries being made, until none is (or a stop rule). `closes`: how often
+        the editor had been left when this began — left since, nothing is watched."""
         ids = await self._session_ids()
         if ids is None:
             return
         async with self:
+            if closes != self._clip_try_closes:
+                self._clip_try_unwatch()
+                return
             if not self._clip_try_pending():
                 return
             token = uuid4().hex
@@ -426,11 +547,20 @@ class ClipPartTryMixin(rx.State, mixin=True):
             if ended:
                 await self._clip_try_read()
 
+    async def _clip_try_read_and_follow(self, closes: int) -> None:
+        """A read that fails never keeps the tries being made from being watched."""
+        try:
+            await self._clip_try_read()
+        except Exception as exc:  # noqa: BLE001 — the next read says it
+            logger.warning("clip part try not read: %s", type(exc).__name__)
+        await self._clip_try_follow(closes)
+
     @rx.event(background=True)
     async def refresh_clip_try(self) -> None:
         """The editor, a part's panel or «Revisa y crea» mounted, or a field was left."""
-        await self._clip_try_read()
-        await self._clip_try_follow()
+        async with self:
+            closes = self._clip_try_closes
+        await self._clip_try_read_and_follow(closes)
 
     # -- the tap -------------------------------------------------------------------------
 
@@ -441,15 +571,19 @@ class ClipPartTryMixin(rx.State, mixin=True):
         ids = await self._session_ids()
         if ids is None:
             return
-        tenant_id, brand_id, user_id = ids
+        tenant_id, brand_id, _user = ids
         async with self:
             self._clip_try_own(tenant_id, brand_id)
+            self._clip_try_drop_orphan()
+            closes = self._clip_try_closes
             chosen = self._clip_try_chosen()
             view = self.clip_try_panel
             if chosen is None or view["off"] or view["hidden"] or self._clip_try_sending:
                 return
-            _block, uid = chosen
+            block, uid = chosen
             action = view["action"]
+            stamp = self._clip_try_stamp()
+            self._clip_try_notes = {k: v for k, v in self._clip_try_notes.items() if k != uid}
             if action == clip_part_try_vm.ACTION_PLAY:
                 if self.clip_try_playing == uid:
                     self.clip_try_playing = self.clip_try_video_url = ""
@@ -459,7 +593,7 @@ class ClipPartTryMixin(rx.State, mixin=True):
                 self._flush_phrase_drafts()
                 form = self._generator_form()
                 placements = self._clip_avatar_placements()
-                entry_at = self._clip_ai_index(chosen[0])
+                entry_at = self._clip_ai_index(block)
                 expected = int(self._clip_try_quotes[uid]["previews"])
                 asked = json.dumps([form, placements, entry_at], sort_keys=True, default=str)
                 run = self._clip_try_runs.get(uid) or {}
@@ -467,63 +601,101 @@ class ClipPartTryMixin(rx.State, mixin=True):
                 spent = run.get("status") == clip_part_try_vm.FAILED or bool(run.get("expired"))
                 key = kept[1] if kept and kept[0] == asked and not spent else str(uuid4())
                 self._clip_try_keys = {**self._clip_try_keys, uid: [asked, key]}
-                self._clip_try_notes = {k: v for k, v in self._clip_try_notes.items() if k != uid}
-                self._clip_try_sending = uid
+                mark = uuid4().hex
+                _SENDING.add(mark)
+                self._clip_try_sending, self._clip_try_sending_token = uid, mark
                 stamp = self._clip_try_stamp()
-        if action == clip_part_try_vm.ACTION_READ:
-            await self._clip_try_read()
-        elif action == clip_part_try_vm.ACTION_PLAY:
-            url = await asyncio.to_thread(clip_try_video, tenant_id, UUID(draft_id))
-            if await self._session_ids() != ids:
-                return
-            async with self:
-                self.clip_try_playing, self.clip_try_video_url = uid, url
-            return
-        else:
-            made, refused = None, None
+        if action == clip_part_try_vm.ACTION_PLAY:
+            await self._clip_try_open(ids, uid, draft_id, stamp)
+        elif action == clip_part_try_vm.ACTION_SEND:
             try:
-                made = await asyncio.to_thread(
-                    lambda: submit_clip_try(
-                        tenant_id,
-                        brand_id,
-                        user_id,
-                        entry_at=entry_at,
-                        try_key=UUID(key),
-                        expected_previews=expected,
-                        avatar_blocks=placements,
-                        **form,
-                    )
+                await self._clip_try_send(
+                    ids,
+                    uid,
+                    mark,
+                    stamp,
+                    entry_at=entry_at,
+                    try_key=UUID(key),
+                    expected_previews=expected,
+                    avatar_blocks=placements,
+                    **form,
                 )
-            except Exception as exc:  # noqa: BLE001 — said in the panel
-                refused = exc
-            same = await self._session_ids() == ids
-            async with self:
-                self._clip_try_sending = ""
-                if not same or self._clip_try_owner != f"{tenant_id}:{brand_id}":
-                    return
-                if made is None:
-                    assert refused is not None
-                    self._clip_try_notes = {
-                        **self._clip_try_notes,
-                        uid: [stamp, _words(refused)],
-                    }
-                    if getattr(refused, "code", "") != QUEUE_OFF_CODE:
-                        self._clip_try_quotes = {}
-                else:
-                    draft = str(made.draft_id)
-                    self._clip_try_runs = {
-                        **self._clip_try_runs,
-                        uid: {
-                            "draft_id": draft,
-                            "status": made.status,
-                            "expires": made.expires_at.isoformat(),
-                        },
-                    }
-                    if stamp == self._clip_try_stamp():
-                        self._clip_try_quotes = {
-                            **self._clip_try_quotes,
-                            uid: {"previews": 0, "reused": draft, "status": made.status},
-                        }
-                        self._clip_try_read_for = stamp
-            await self._clip_try_read()
-        await self._clip_try_follow()
+            finally:
+                # whatever happened, nothing stays «on its way»
+                _SENDING.discard(mark)
+                async with self:
+                    if self._clip_try_sending_token == mark:
+                        self._clip_try_sending = self._clip_try_sending_token = ""
+                await self._clip_try_read_and_follow(closes)
+        else:
+            await self._clip_try_read_and_follow(closes)
+
+    async def _clip_try_open(
+        self, ids: tuple[UUID, UUID, UUID], uid: str, draft_id: str, stamp: str
+    ) -> None:
+        try:
+            url = await asyncio.to_thread(clip_try_video, ids[0], UUID(draft_id))
+        except Exception as exc:  # noqa: BLE001 — said in the panel; another tap tries again
+            logger.warning("clip part try video unreadable: %s", type(exc).__name__)
+            url = ""
+        if await self._session_ids() != ids:
+            return
+        async with self:
+            if url:
+                self.clip_try_playing, self.clip_try_video_url = uid, url
+            else:
+                self._clip_try_notes = {
+                    **self._clip_try_notes,
+                    uid: [stamp, clip_part_try_vm.OPEN_FAILED_LINE],
+                }
+
+    async def _clip_try_send(
+        self,
+        ids: tuple[UUID, UUID, UUID],
+        uid: str,
+        mark: str,
+        stamp: str,
+        **asked: Any,
+    ) -> None:
+        tenant_id, brand_id, user_id = ids
+        made, refused = None, None
+        try:
+            made = await asyncio.to_thread(
+                lambda: submit_clip_try(tenant_id, brand_id, user_id, **asked)
+            )
+        except Exception as exc:  # noqa: BLE001 — said in the panel
+            refused = exc
+        if await self._session_ids() != ids:
+            return
+        async with self:
+            if (
+                self._clip_try_owner != f"{tenant_id}:{brand_id}"
+                or self._clip_try_sending_token != mark
+            ):
+                return
+            if made is None:
+                assert refused is not None
+                code = getattr(refused, "code", "")
+                self._clip_try_notes = {**self._clip_try_notes, uid: [stamp, _words(refused)]}
+                if code == _ADOPTED_CODE:
+                    self._clip_try_keys.pop(uid, None)
+                    self._clip_try_keys = dict(self._clip_try_keys)
+                    self._clip_try_runs = {k: v for k, v in self._clip_try_runs.items() if k != uid}
+                if code != QUEUE_OFF_CODE:
+                    self._clip_try_quotes = {}
+                return
+            draft = str(made.draft_id)
+            self._clip_try_runs = {
+                **self._clip_try_runs,
+                uid: {
+                    "draft_id": draft,
+                    "status": made.status,
+                    "expires": made.expires_at.isoformat(),
+                },
+            }
+            if stamp == self._clip_try_stamp():
+                self._clip_try_quotes = {
+                    **self._clip_try_quotes,
+                    uid: {"previews": 0, "reused": draft, "status": made.status},
+                }
+                self._clip_try_read_for = stamp
