@@ -18,6 +18,7 @@ from qualify_api.creative.service import DraftExpired
 from .auth_state import AuthState
 from .clip_refs_vm import focus_script
 from .connections_provider import acting_user_id
+from .creative_vm import VideoDraftVM, retry_response
 from .discard_dialog import DISCARD_CHANGED, DISCARD_DONE, REVIEW_FAILED
 from .final_review_provider import (
     candidate_ids,
@@ -39,6 +40,26 @@ from .final_review_vm import (
 from .fresh_mark import fresh_mark, mark_field
 from .pending_state import PendingState
 from .tenant import tenant_uuid
+
+
+def _retry_events(
+    panel: FinalPanelVM, outcome: str, *, stale: bool = False
+) -> list[rx.event.EventSpec]:
+    """m-25419928: what a tap on «Intentar de nuevo» says, from the panel read after it.
+    The button may be gone: the focus stays in the panel, on the notice after a `stale` tap."""
+    target = PANEL_RETRY_ID if panel.can_retry and not stale else PANEL_NOTICE_ID
+    events = [rx.call_script(focus_script(target))]
+    video = VideoDraftVM(
+        panel.state,
+        panel.badge,
+        panel.tone,
+        panel.clip_note or panel.note,
+        rendering=panel.state in ("rendering", "final_scheduled"),
+        can_retry=panel.can_retry,
+    )
+    if said := retry_response(video, outcome):
+        events.append(getattr(rx.toast, said[0])(said[1]))
+    return events
 
 
 class FinalReviewState(rx.State):
@@ -290,7 +311,7 @@ class FinalReviewState(rx.State):
                     self.busy = False
 
     @rx.event(background=True)
-    async def retry(self) -> rx.event.EventSpec | None:
+    async def retry(self) -> list[rx.event.EventSpec] | None:
         ids = await self._identity()
         async with self:
             piece = tenant_uuid(self.panel.piece_id)
@@ -299,17 +320,15 @@ class FinalReviewState(rx.State):
             self.busy = True
             token = self._load_token
         try:
-            await asyncio.to_thread(retry_review, ids[0], piece)
+            outcome = await asyncio.to_thread(retry_review, ids[0], piece)
             if await self._write_if_current(ids, token):
                 await self._read(piece)
-                async with self:  # the button may be gone: the focus stays in the panel
-                    target = PANEL_RETRY_ID if self.panel.can_retry else PANEL_NOTICE_ID
-                return rx.call_script(focus_script(target))
+                return _retry_events(self.panel, outcome)
         except (InvalidTransition, DraftExpired):
             # m-25406905: the button was stale: the panel as it is now says why
             if await self._write_if_current(ids, token):
                 await self._read(piece)
-                return rx.call_script(focus_script(PANEL_NOTICE_ID))
+                return _retry_events(self.panel, "", stale=True)
         except Exception:
             await self._write_if_current(
                 ids,
