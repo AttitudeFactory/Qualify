@@ -29,8 +29,8 @@ from qualify_shared.objects.gate import (
 # being silently reinterpreted as a missing object.
 _NOT_FOUND_CODES = frozenset({"NoSuchKey", "404", "NotFound"})
 
-# Unbounded callers are background work that rides out a short R2 blip; botocore 1.45's own
-# default would cut that to 3 quick tries.
+# Every caller that sets no bounds keeps the 5 tries it always had, enough for a short R2
+# blip; botocore 1.45's own default would cut that to 3 quick ones.
 _DEFAULT_RETRIES = {"total_max_attempts": 5, "mode": "legacy"}
 
 
