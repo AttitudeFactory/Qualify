@@ -538,3 +538,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25434921 | success | model=opus; design=open; escalated=no; one history entry owned by the drawer; second round fixed the review findings |
 | 2026-12-28 | revisor | review-agent | m-25434921 | success | model=opus; design=none; escalated=no; found the business switch leaving the old screen one back |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434921 | success | model=opus; design=none; escalated=no; no blocking findings; four things that were already there |
+| 2026-12-28 | lector | graphify | m-25434926 | success | model=haiku; design=none; escalated=no; mapped the schedule drawer and the zone names |
+| 2026-12-28 | programador | qualify-reflex | m-25434923 | success | model=sonnet; design=none; escalated=no; measured the cause first; the review found a long pill still wider than its row |
+| 2026-12-28 | revisor | review-agent | m-25434923 | success | model=opus; design=none; escalated=no; found the pill that did not shrink and the test that could not see it |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434923 | success | model=opus; design=none; escalated=no; no blocking findings; tablet overlaps that were already there |
