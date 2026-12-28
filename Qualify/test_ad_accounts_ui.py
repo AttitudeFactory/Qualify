@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from dataclasses import replace
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -19,7 +20,13 @@ from qualify_api.tenancy.acting import current_acting_login
 from . import ad_accounts_provider as provider
 from . import ad_accounts_state as state_module
 from .ad_accounts_state import AdAccountsState
-from .ad_accounts_vm import AdAccountsVM, account_status
+from .ad_accounts_vm import (
+    CHOOSE_AFTER_RECONNECT,
+    RECONNECT_FOR_ADS,
+    USE_AFTER_RECONNECT,
+    AdAccountsVM,
+    account_status,
+)
 from .ad_health_vm import AccountHealthVM
 from .auth_state import AuthState
 from .capabilities import Capability, ScopeKey, assess_capabilities
@@ -128,7 +135,8 @@ _RECONNECT = AdAccountsVM(reason="Falta el permiso.", requires_reconnect=True, b
 
 def test_card_with_hints_leaves_the_reconnection_to_the_callout() -> None:
     card = provider.with_ad_accounts(_card(hints=True), _RECONNECT)
-    assert (card.ads_reason, card.ads_reconnect, card.ads_refresh) == ("", False, False)
+    assert card.ads_reason == CHOOSE_AFTER_RECONNECT
+    assert not card.ads_reconnect and not card.ads_refresh
     assert "y anunciar." in card.hints_sentence
     # Once the access is back, the sentence stops naming ads and the panel its button.
     ready = provider.with_ad_accounts(card, AdAccountsVM(brand_id=str(TENANT)))
@@ -138,15 +146,17 @@ def test_card_with_hints_leaves_the_reconnection_to_the_callout() -> None:
 
 def test_card_without_hints_offers_the_reconnection_in_the_ads_panel() -> None:
     card = provider.with_ad_accounts(_card(), _RECONNECT)
-    assert card.ads_reason == _RECONNECT.reason
+    assert card.ads_reason == RECONNECT_FOR_ADS
     assert card.ads_reconnect and not card.ads_refresh
     assert card.hints_sentence == ""
 
 
 @pytest.mark.parametrize("status", ["degraded", "revoked"])
 def test_disconnected_card_keeps_only_its_banner(status: str) -> None:
-    card = provider.with_ad_accounts(_card(status=status), _RECONNECT)
-    assert (card.ads_reason, card.ads_reconnect, card.ads_refresh) == ("", False, False)
+    chosen = replace(_RECONNECT, selected_name="Cuenta del café")
+    card = provider.with_ad_accounts(_card(status=status), chosen)
+    assert card.ads_reason == USE_AFTER_RECONNECT
+    assert not card.ads_reconnect and not card.ads_refresh
 
 
 def test_optional_consent_uses_actual_actor_and_specific_connection(

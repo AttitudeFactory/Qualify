@@ -19,7 +19,15 @@ from qualify_api.connections.ad_accounts import (
 from qualify_api.connections.state_token import StartedConnect
 from qualify_api.tenancy.acting import require_acting_member
 
-from .ad_accounts_vm import AdAccountsVM, AdAccountVM, AdBrandVM, account_status
+from .ad_accounts_vm import (
+    CHOOSE_AFTER_RECONNECT,
+    RECONNECT_FOR_ADS,
+    USE_AFTER_RECONNECT,
+    AdAccountsVM,
+    AdAccountVM,
+    AdBrandVM,
+    account_status,
+)
 from .ad_health_provider import account_health_for, daily_health_for
 from .capabilities import Capability
 from .connections_vm import CapabilityVM, ConnectionVM, permissions_sentence
@@ -93,11 +101,16 @@ def with_ad_accounts(connection: ConnectionVM, panel: AdAccountsVM) -> Connectio
     )
     (enabled if panel.enabled else disabled).append(verdict)
     active = connection.status == "active"
-    explained_above = panel.requires_reconnect and (bool(connection.hints) or not active)
+    reason = panel.reason
+    if panel.requires_reconnect:
+        if active and not connection.hints:
+            reason = RECONNECT_FOR_ADS
+        else:
+            reason = USE_AFTER_RECONNECT if panel.selected_name else CHOOSE_AFTER_RECONNECT
     return replace(
         connection,
         ad_accounts=panel,
-        ads_reason="" if explained_above else panel.reason,
+        ads_reason=reason,
         ads_reconnect=panel.requires_reconnect and active and not connection.hints,
         ads_refresh=active and panel.brand_id != "" and not panel.requires_reconnect,
         hints_sentence=permissions_sentence(

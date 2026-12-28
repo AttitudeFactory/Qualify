@@ -222,15 +222,32 @@ def _reconnect_banner(button_icon: str, icon: str | None = None) -> rx.Component
     )
 
 
+def _hint_step_button(conn: ConnectionVM) -> rx.Component:
+    return rx.button(
+        rx.icon("list-checks", size=T.ICON_SM),
+        "Ver cómo se hace (paso ",
+        conn.hints_step_number,
+        ")",
+        on_click=ConnectionsState.show_guide_step(conn.hints_step_key),
+        variant="ghost",
+        size="2",
+        min_height=T.TAP,
+        color_scheme="gray",
+    )
+
+
 def _hints_callout(conn: ConnectionVM) -> rx.Component:
     """The one explanation of what an active Instagram card is missing (m-25418629): what,
-    what to do, the button, «Ver el paso N» (opens the guide on that step) and the way to
-    ask for help. Reconnects with `rerequest` so what was unticked comes back. `soft`,
-    never the page's solid."""
+    what to do, the button, «Ver cómo se hace (paso N)» (opens the guide on that step) and
+    the way to ask for help. The messages step comes before the button: it has to be done
+    first. Reconnects with `rerequest` so what was unticked comes back. `soft`, never the
+    page's solid."""
+    step_first = conn.hints_step_key == "messages"
     return callout(
         rx.vstack(
             rx.text(conn.hints_sentence, size="2"),
             rx.text(conn.hints_instruction, size="2"),
+            rx.cond(step_first, _hint_step_button(conn), rx.fragment()),
             rx.button(
                 rx.icon("refresh-cw", size=15),
                 RECONNECT_ACTION,
@@ -240,16 +257,7 @@ def _hints_callout(conn: ConnectionVM) -> rx.Component:
                 min_height=T.TAP,
                 **T.tone_scheme("warn"),
             ),
-            rx.button(
-                rx.icon("list-checks", size=T.ICON_SM),
-                "Ver el paso ",
-                conn.hints_step_number,
-                on_click=ConnectionsState.show_guide_step(conn.hints_step_key),
-                variant="ghost",
-                size="2",
-                min_height=T.TAP,
-                color_scheme="gray",
-            ),
+            rx.cond(step_first, rx.fragment(), _hint_step_button(conn)),
             _access_help_button(),
             spacing="3",
             align_items="start",
@@ -863,7 +871,7 @@ def connect_requirements_card() -> rx.Component:
     pretends to; the card hints cover what the stored permissions do show.
 
     m-24945912: shown on its own only for a business whose Instagram is already
-    connected, when a card hint («Ver el paso N», «Cómo activarlo») asks for a step.
+    connected, when a card hint («Ver cómo se hace (paso N)», «Cómo activarlo») asks for a step.
     Without Instagram the same steps live folded inside the Instagram card."""
     return card(
         rx.vstack(

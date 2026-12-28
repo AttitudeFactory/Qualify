@@ -191,6 +191,19 @@ def _permission_reason(connection: AdConnection, now: datetime | None = None) ->
     return ""
 
 
+def _needs_reconnect(connection: AdConnection, now: datetime | None = None) -> bool:
+    """Whether only a new Meta authorization fixes it (a missing brand does not need one)."""
+    return bool(
+        connection.status != "active"
+        or not connection.has_grant
+        or "ads_management" not in connection.scopes
+        or (
+            connection.expires_at is not None
+            and connection.expires_at <= (now or datetime.now(UTC))
+        )
+    )
+
+
 def account_block_reason(account: AdAccountSummary, now: datetime | None = None) -> str:
     if account.last_checked_at < (now or datetime.now(UTC)) - MAX_SNAPSHOT_AGE:
         return "Actualiza las cuentas publicitarias para comprobar su estado."
@@ -241,14 +254,7 @@ def ad_account_availability(*, tenant_id: UUID, connection_id: UUID) -> AdAccoun
             False,
             reason,
             brand_id=connection.brand_id,
-            requires_reconnect=bool(
-                connection.status != "active"
-                or not connection.has_grant
-                or "ads_management" not in connection.scopes
-                or (
-                    connection.expires_at is not None and connection.expires_at <= datetime.now(UTC)
-                )
-            ),
+            requires_reconnect=_needs_reconnect(connection),
         )
     accounts = list_ad_accounts(tenant_id=tenant_id, connection_id=connection_id)
     if not accounts:
@@ -512,7 +518,7 @@ async def refresh_ad_accounts(
         connection = _connection(session, connection_id)
     reason = _permission_reason(connection)
     if reason:
-        raise AdAccountUnavailable(reason)
+        raise AdAccountUnavailable(reason, requires_reconnect=_needs_reconnect(connection))
     client = await _authenticated_client(
         tenant_id, connection_id, expected_version=connection.version
     )
@@ -546,7 +552,10 @@ def select_ad_account(*, tenant_id: UUID, connection_id: UUID, ad_account_id: UU
         connection = _connection(session, connection_id, lock=True)
         reason = _permission_reason(connection)
         if reason or connection.brand_id != initial.brand_id:
-            raise AdAccountUnavailable(reason or "La conexión cambió. Actualiza las cuentas.")
+            raise AdAccountUnavailable(
+                reason or "La conexión cambió. Actualiza las cuentas.",
+                requires_reconnect=_needs_reconnect(connection),
+            )
         account = session.execute(
             text(
                 f"SELECT {_SUMMARY_COLUMNS} FROM ad_accounts a "

@@ -125,7 +125,7 @@ class ConnectionVM:
     # Derived from the stored scope NAMES (never the token) — see `connection_hints`.
     hints: list[ConnectionHintVM] = field(default_factory=list)
     # m-25418629: the one explanation of those hints — what is missing, what to do, and
-    # the guide step «Ver el paso N» opens. All empty without hints.
+    # the guide step «Ver cómo se hace (paso N)» opens. All empty without hints.
     hints_sentence: str = ""
     hints_instruction: str = ""
     hints_step_key: str = ""
@@ -231,10 +231,8 @@ def permissions_sentence(cannot_do: str, hints: list[ConnectionHintVM], *, needs
         missing.append("recibir tus mensajes al momento")
     if needs_ads:
         missing.append("anunciar")
-    return (
-        f"A esta cuenta le faltan permisos para {join_es(list(dict.fromkeys(missing)))}. "
-        "Lo que ya tenías guardado sigue aquí."
-    )
+    purpose = f" para {join_es(list(dict.fromkeys(missing)))}" if missing else ""
+    return f"A esta cuenta le faltan permisos{purpose}. Lo que ya tenías guardado sigue aquí."
 
 
 def _permissions_fix(hints: list[ConnectionHintVM]) -> tuple[str, str, int]:
@@ -489,7 +487,7 @@ CONNECT_REQUIREMENTS: list[ConnectRequirementVM] = [
             "depende de él no estará disponible."
         ),
         steps=[
-            "Pulsa «Conectar cuenta» en esta pantalla.",
+            "Pulsa «Conectar cuenta» o, si ya la conectaste, «Volver a conectar».",
             "Cuando Facebook te pregunte qué compartir, marca la Página "
             "y el Instagram de tu negocio.",
             "Deja todos los permisos marcados y continúa hasta el final.",

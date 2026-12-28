@@ -102,7 +102,11 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
             rx.cond(
                 panel.enabled,
                 tone_badge("Cuenta comprobada", "ok", icon="check"),
-                tone_badge("Cuenta por revisar", "warn", icon="circle-alert"),
+                rx.cond(
+                    panel.requires_reconnect & (conn.status == "active"),
+                    tone_badge("Falta el permiso", "warn", icon="circle-alert"),
+                    tone_badge("Cuenta por revisar", "warn", icon="circle-alert"),
+                ),
             ),
             spacing="2",
             align="center",
@@ -139,16 +143,20 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
                     overflow_wrap="anywhere",
                 ),
                 rx.cond(
-                    panel.accounts.length() > 0,
-                    rx.text(
-                        "Elige la cuenta que usarás para los anuncios de este negocio.",
-                        size="2",
-                        color=T.TEXT_MUTED,
-                    ),
-                    rx.text(
-                        "Todavía no hay una cuenta publicitaria elegida para este negocio.",
-                        size="2",
-                        color=T.TEXT_MUTED,
+                    panel.requires_reconnect,
+                    rx.fragment(),
+                    rx.cond(
+                        panel.accounts.length() > 0,
+                        rx.text(
+                            "Elige la cuenta que usarás para los anuncios de este negocio.",
+                            size="2",
+                            color=T.TEXT_MUTED,
+                        ),
+                        rx.text(
+                            "Todavía no hay una cuenta publicitaria elegida para este negocio.",
+                            size="2",
+                            color=T.TEXT_MUTED,
+                        ),
                     ),
                 ),
             ),
@@ -185,7 +193,13 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
             ),
             rx.fragment(),
         ),
-        rx.foreach(panel.accounts, lambda account: _account_choice(account, conn.id)),
+        # Without the permission no account can be chosen or checked, and each one would
+        # repeat the reason (m-25418629).
+        rx.cond(
+            panel.requires_reconnect,
+            rx.fragment(),
+            rx.foreach(panel.accounts, lambda account: _account_choice(account, conn.id)),
+        ),
         rx.cond(
             conn.ads_refresh,
             rx.button(

@@ -168,7 +168,7 @@ class AdAccountsState(rx.State):
                         str(exc) if isinstance(exc, AdAccountUnavailable | NotAMember) else failed
                     )
                     if isinstance(exc, AdAccountUnavailable) and exc.requires_reconnect is True:
-                        # The card itself says it, with «Volver a conectar» beside it.
+                        # The panel itself says what to do next (`with_ad_accounts`).
                         self.errors[connection_id] = ""
                         connections = await self.get_state(ConnectionsState)
                         connections.connections = [
