@@ -1943,7 +1943,7 @@ def edit_variant(
 
 
 _FIELD_LABELS = {
-    "hook": "El gancho",
+    "hook": "La primera frase",
     "caption": "El caption",
     "cta": "El CTA",
     "script": "El guion",
@@ -1953,7 +1953,7 @@ _FIELD_LABELS = {
 
 
 def _field_error(err: Mapping[str, object]) -> str:
-    """A malformed edit in the operator's words: "El gancho admite como máximo 60
+    """A malformed edit in the operator's words: "La primera frase admite como máximo 60
     caracteres." rather than pydantic's "hook: String should have at most 60 characters"."""
     loc = err.get("loc") or ()
     field = str(loc[0]) if loc else ""
@@ -1968,7 +1968,8 @@ def _field_error(err: Mapping[str, object]) -> str:
         return f"{label} admite como máximo {ctx.get('max_length')} caracteres."
     if kind == "string_too_short" and isinstance(ctx, Mapping):
         return f"{label} necesita al menos {ctx.get('min_length')} caracteres."
-    return f"{label} no es válido: {err.get('msg', '')}"
+    valid = "válida" if field == "hook" else "válido"
+    return f"{label} no es {valid}: {err.get('msg', '')}"
 
 
 def approve_draft(

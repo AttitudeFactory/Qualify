@@ -334,11 +334,26 @@ class Counts:
     ever_sent: bool = False
 
 
+def may_show(product_id: str, state: str, reason: str | None, live: Collection[str]) -> bool:
+    """An `error` item WhatsApp may be showing: it got there once, or Meta never said.
+    A first upload that was refused left nothing there."""
+    return state == "error" and (product_id in live or reason == "meta_unconfirmed")
+
+
+def _still_there(product_id: str, state: str, reason: str | None, live: Collection[str]) -> bool:
+    """A product no longer offered that WhatsApp still shows."""
+    # `meta_unconfirmed` is not certain: «todavía se ve en WhatsApp» stays, updating is safe
+    return state == "out_of_date" or may_show(product_id, state, reason, live)
+
+
 def count_states(
-    states: Mapping[str, tuple[str, str | None]], active_ids: Collection[str]
+    states: Mapping[str, tuple[str, str | None]],
+    active_ids: Collection[str],
+    live: Collection[str] = (),
 ) -> Counts:
-    """`states` is product id → (state, reason) for every product of the brand (deleted
-    ones too); `active_ids` the products the grid lists."""
+    """`states` is product id → (state, reason) for every product of the brand (retired
+    ones too); `active_ids` the products the grid lists; `live` the ones WhatsApp holds
+    a version of."""
     active = set(active_ids)
     new = changed = failed = synced = blocked = flying = removals = 0
     ever = False
@@ -348,8 +363,8 @@ def count_states(
             ever = True
             continue
         if product_id not in active:
-            # deleted here: a live item is removed by the next «Actualizar mi catálogo»
-            if state == "out_of_date":
+            # retired here: a live item is removed by the next «Actualizar mi catálogo»
+            if _still_there(product_id, state, reason, live):
                 removals += 1
                 ever = True
             continue
@@ -403,6 +418,8 @@ def bulk_view(counts: Counts) -> Bulk:
     """§3's table. Errors are retried by the bulk action, so they count as pending."""
     pending = counts.new + counts.changed + counts.failed
     if not counts.ever_sent:
+        if counts.total == 0:
+            return Bulk()  # nothing offered and nothing sent: nothing to ask for
         if counts.new == 0:
             return Bulk(
                 "Para que tus clientes vean tus productos en WhatsApp, cada uno necesita "
@@ -442,9 +459,9 @@ def bulk_view(counts: Counts) -> Bulk:
         sentences.append(f"{_join(parts)} todavía {verb} en WhatsApp.")
     if counts.removals:
         sentences.append(
-            "1 que borraste aquí todavía se ve en WhatsApp."
+            "1 que ya no ofreces todavía se ve en WhatsApp."
             if counts.removals == 1
-            else f"{counts.removals} que borraste aquí todavía se ven en WhatsApp."
+            else f"{counts.removals} que ya no ofreces todavía se ven en WhatsApp."
         )
     sentence = " ".join(sentences)
     return Bulk(sentence[:1].upper() + sentence[1:], "warn", UPDATE_ALL)
@@ -527,13 +544,13 @@ def dialog_view(
     named = bool(removal_names) and len(removal_names) == deletes and deletes <= 5
     if deletes == 1:
         removal = (
-            f"Se quita de WhatsApp «{removal_names[0]}», que borraste aquí."
+            f"Se quita de WhatsApp «{removal_names[0]}», que ya no ofreces."
             if named
-            else "Se quita de WhatsApp 1 que borraste aquí."
+            else "Se quita de WhatsApp 1 que ya no ofreces."
         )
         removal += " Tus clientes ya no lo verán."
     elif deletes:
-        removal = f"Se quitan de WhatsApp {deletes} que borraste aquí"
+        removal = f"Se quitan de WhatsApp {deletes} que ya no ofreces"
         removal += (": " + _join([f"«{n}»" for n in removal_names]) + ".") if named else "."
         removal += " Tus clientes ya no los verán."
     blocked_line = ""
@@ -596,7 +613,11 @@ def run_summary(
     if status == "failed" and (error_code in LOST_ACCESS or error_code == "no_permission"):
         return Summary(LOST_ACCESS_TEXT, "error", problems)
     went = max(sent - failed, 0)
-    removed = "se quitó 1 que borraste" if deletes == 1 else f"se quitaron {deletes} que borraste"
+    removed = (
+        "se quitó 1 que ya no ofreces"
+        if deletes == 1
+        else f"se quitaron {deletes} que ya no ofreces"
+    )
     if went and deletes:
         head = f"Listo: {_n(went, 'ya está', 'ya están')} en WhatsApp y {removed}."
     elif went:
@@ -637,6 +658,7 @@ def screen_view(
     connection: str,
     states: Mapping[str, tuple[str, str | None]],
     photo_counts: Mapping[str, int],
+    live: Collection[str] = (),
 ) -> ScreenWa:
     """`photo_counts` is the active products (id → photos), in the grid's order."""
     if connection != CONNECTED and connection not in LOST_ACCESS:
@@ -653,7 +675,7 @@ def screen_view(
         editor[product_id] = editor_view(state, reason)
         if is_problem(state, reason):
             problems.append(product_id)
-    counts = count_states(states, list(photo_counts))
+    counts = count_states(states, list(photo_counts), live)
     return ScreenWa(
         connection=connection,
         card_kind=kind,
@@ -666,12 +688,16 @@ def screen_view(
 
 
 def removed_ids(
-    states: Mapping[str, tuple[str, str | None]], active_ids: Collection[str]
+    states: Mapping[str, tuple[str, str | None]],
+    active_ids: Collection[str],
+    live: Collection[str] = (),
 ) -> list[str]:
-    """The deleted products still in WhatsApp (named in the dialog when they are few)."""
+    """The retired products still in WhatsApp (named in the dialog when they are few)."""
     active = set(active_ids)
     return [
-        pid for pid, (state, _) in states.items() if pid not in active and state == "out_of_date"
+        pid
+        for pid, (state, reason) in states.items()
+        if pid not in active and _still_there(pid, state, reason, live)
     ]
 
 

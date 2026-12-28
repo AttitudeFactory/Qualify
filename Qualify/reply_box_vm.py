@@ -27,6 +27,7 @@ Strings here are client-facing Spanish (`qualify-copy-es`).
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
 from typing import Final
 
@@ -57,6 +58,29 @@ TO_LABEL: Final = "Para"
 FIELD_PLACEHOLDER: Final = "Escribe aquí…"
 #: U2: Instagram's closed window — no box; this line where the box was.
 REPLY_LATER_LINE: Final = "Cuando vuelva a escribir, podrás responderle aquí."
+#: The two text boxes, for the states that scroll to them (m-25419953).
+IG_REPLY_FIELD_ID = "ig-reply-field"
+WA_REPLY_FIELD_ID = "wa-reply-field"
+#: m-25419953: the last send from this chat carried more than text and was not confirmed.
+#: Those parts are not restored, so sending again is a new message.
+UNCONFIRMED_NOTICE = (
+    "No pudimos confirmar tu último mensaje. Revisa el chat antes de enviarlo de nuevo."
+)
+#: m-25419953: «Enviar» was tapped for a chat that is no longer the one on screen.
+ENVIAR_OTHER_CHAT = "Tu mensaje no se envió: el chat cambió."
+
+
+def enviar_refused(text_kept: bool) -> str:
+    kept = " Tu texto sigue en el chat donde lo escribiste." if text_kept else ""
+    return ENVIAR_OTHER_CHAT + kept
+
+
+#: m-25419953: the open chat no longer exists and something written was not sent.
+CHAT_GONE_UNSENT = "Este chat ya no está disponible. Lo que escribiste no se envió."
+#: The same, said while another chat is opening.
+CHAT_GONE_ELSEWHERE = (
+    "El chat donde escribías ya no está disponible. Lo que escribiste no se envió."
+)
 #: U3: one wording for a send that did not go, on both channels.
 SEND_FAILED_RETRY: Final = "El mensaje no salió. Toca «Enviar» otra vez."
 #: Decision (vi), 2026-11-14: the menu bot is «Tu menú de bienvenida»; the note under
@@ -249,3 +273,27 @@ def plus_rows(box: ReplyBoxVM) -> tuple[PlusRow, ...]:
 
 WHATSAPP_BOX: Final = box_for(CHANNEL_WHATSAPP)
 INSTAGRAM_BOX: Final = box_for(CHANNEL_INSTAGRAM_DM)
+
+
+def show_restored_script(field_id: str) -> str:
+    """m-25419953: brings the reply box with its restored text into view (caret at the
+    end with a mouse), without focusing it (no phone keyboard). Waits until the messages are drawn;
+    does nothing if the owner is already in the box or the box is gone."""
+    return (
+        "(() => { let tries = 0; const go = (seen) => {"
+        f" const el = document.getElementById({json.dumps(field_id)});"
+        " const drawn = el && el.value && el.offsetParent"
+        " && el.closest('.q-chat-thread')?.querySelector('.q-chat-scroll');"
+        " if (!drawn || el !== seen) {"
+        " if (tries++ < 120) requestAnimationFrame(() => go(drawn ? el : null)); return; }"
+        " if (document.activeElement === el) return;"
+        # A phone's browser may focus a field on a selection change (its keyboard).
+        " if (matchMedia('(pointer: fine)').matches) {"
+        " const had = document.activeElement;"
+        " el.setSelectionRange(el.value.length, el.value.length);"
+        " if (document.activeElement === el) {"
+        " el.blur(); if (had && had !== document.body) had.focus({preventScroll: true}); } }"
+        " el.scrollTop = el.scrollHeight;"
+        " el.closest('.q-reply-box').scrollIntoView({block: 'end'}); };"
+        " requestAnimationFrame(() => go(null)); })()"
+    )

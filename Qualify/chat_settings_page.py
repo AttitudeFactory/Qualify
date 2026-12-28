@@ -47,6 +47,7 @@ from .ice_breakers_state import IceBreakersState
 from .message_sound_ui import message_sound_settings
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     card,
     card_grid,
@@ -213,29 +214,15 @@ def _channels() -> rx.Component:
     )
 
 
-def _back_to_chats() -> rx.Component:
-    """N7: the way back to the chats, the place this one hangs from."""
-    return rx.link(
-        rx.hstack(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            rx.text(BACK_TO_CHATS, size="2"),
-            spacing="1",
-            align="center",
-        ),
-        href=CHATS_HREF,
-        underline="none",
-        color=T.TEXT_MUTED,
-        display="inline-flex",
-        align_items="center",
-        min_height=TARGET_MIN,
-    )
-
-
 def chat_settings_index() -> rx.Component:
     """`/chats/ajustes` and `/chats/ajustes/instagram`."""
     return app_shell(
         # The menu's own word (N1); `test_nav_one_name` reads it here, as a literal.
-        page_header("Ajustes de chats", CHAT_SETTINGS_SUBTITLE, kicker=_back_to_chats()),
+        page_header(
+            "Ajustes de chats",
+            CHAT_SETTINGS_SUBTITLE,
+            kicker=back_link(BACK_TO_CHATS, href=CHATS_HREF),
+        ),
         page_body(
             # m-25249767: with the session gone, only «Iniciar sesión» — no rows that
             # would lead to screens that cannot read anything either.

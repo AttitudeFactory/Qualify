@@ -24,7 +24,7 @@ def test_versions_are_buttons_in_the_variant_editor_without_a_dropdown() -> None
     assert "use_viewed_version" not in buttons
     assert '"aria-pressed"' in buttons and "44px" in buttons
     editor = str(_variant_editor())
-    assert "Variantes" in editor and "view_version" in editor
+    assert "Versiones" in editor and "view_version" in editor
     assert "select_variant" in editor
 
 

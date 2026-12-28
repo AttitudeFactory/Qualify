@@ -237,7 +237,6 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
-    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -277,6 +276,7 @@ from .creative_vm import (
     VoiceProposalVM,
     add_phrase,
     approval_notice,
+    approval_videos_line,
     approval_videos_notice,
     audience_hides_price,
     audience_options,
@@ -392,6 +392,12 @@ logger = logging.getLogger(__name__)
 _Events = list[rx.event.EventHandler | rx.event.EventSpec] | rx.event.EventSpec | None
 
 
+#: m-25418625: opens the `if` of the scripts below — true when the options are stacked over
+#: the work (their «Cambiar» row is drawn), which depends on the room, not the window.
+_IF_OPTIONS_STACKED_JS = (
+    "if (document.querySelector('.q-cr-options-toggle')?.getClientRects().length) {"
+)
+
 #: CREAR-6: aligns `#q-cr-view` just under the sticky page header as it is drawn at that
 #: moment (R7, UX review 6: with `scroll-margin-top` alone the option's title stayed under
 #: the header on a phone) — in whichever box scrolls; `smooth` false only corrects a top
@@ -428,8 +434,7 @@ def _scroll_to_view() -> rx.event.EventSpec:
     (`#q-cr-view`) into sight, its title clear of the sticky header (`_ALIGN_VIEW_JS`).
     On a wide screen the centre is beside the panel: no-op."""
     return rx.call_script(
-        "if (window.matchMedia('(max-width: 899px)').matches) {"
-        f" {_ALIGN_VIEW_JS}"
+        _IF_OPTIONS_STACKED_JS + f" {_ALIGN_VIEW_JS}"
         " setTimeout(() => align(true), 120); setTimeout(() => align(false), 700); }"
     )
 
@@ -443,7 +448,17 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
     header, smoothly, then correct once after the new text re-rendered. No focus: on a
     phone that would open the keyboard over the field."""
     return rx.call_script(
-        "(() => { const align = (smooth) => {"
+        "(() => { "
+        + _align_below_head_js(element_id)
+        + " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
+    )
+
+
+def _align_below_head_js(element_id: str) -> str:
+    """JS `const align = (smooth) => …` that puts `element_id` just under the pinned
+    header of whatever box scrolls."""
+    return (
+        "const align = (smooth) => {"
         f" const field = document.getElementById({json.dumps(element_id)});"
         " if (!field) return;"
         " let box = field.parentElement;"
@@ -458,7 +473,24 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
         " if (smooth || Math.abs(delta) > 4) {"
         " scroller.scrollBy({top: delta, behavior: smooth && !calm ? 'smooth' : 'auto'}); }"
         " };"
-        " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
+    )
+
+
+#: The «Aprobada» card of «Revisar publicación».
+APPROVED_NEXT_ID = "approved-next"
+
+
+def _reveal_approved_next() -> rx.event.EventSpec:
+    """m-25418622: approving unmounts the foot and the «Aprobada» card may be far below:
+    once it is drawn, bring it into view and put the keyboard on it."""
+    return rx.call_script(
+        "(() => { "
+        + _align_below_head_js(APPROVED_NEXT_ID)
+        + " let tries = 0; const wait = () => {"
+        f" const card = document.getElementById({json.dumps(APPROVED_NEXT_ID)});"
+        " if (!card) { if (++tries < 40) setTimeout(wait, 50); return; }"
+        " card.focus({preventScroll: true}); align(true); setTimeout(() => align(false), 600);"
+        " }; setTimeout(wait, 60); })()"
     )
 
 
@@ -1536,16 +1568,16 @@ _NOT_REJECTABLE = (
 _GALLERY_NOT_FAILED = (
     "Este carrusel ya se está creando o ya está listo. Actualiza la página para ver su estado."
 )
-# m-24854881: what happened and what to do next; the way back sits right above it.
+# m-24854881: what happened and where to go next; it names the place because `/create` shows it too.
 _DRAFT_GONE = (
     "No encontramos esta publicación: puede que se haya borrado o que el enlace esté "
-    "incompleto. Vuelve atrás para ver las demás."
+    "incompleto. Abre «Por aprobar» para ver las demás."
 )
 _NOT_EDITABLE = (
     "Esta publicación ya no se puede editar: se está preparando, ya salió o falló. "
     "No se guardó ningún cambio."
 )
-_VARIANT_REQUIRED = "Elige una variante antes de aprobar."
+_VARIANT_REQUIRED = "Elige un texto antes de aprobar."
 _POLL_TIMEOUT = (
     "Lleva más de 5 minutos sin terminar. Vuelve en un rato: en Por aprobar verás cómo quedó."
 )
@@ -1660,9 +1692,8 @@ REVIEW_LABEL = "Revisar y aprobar"
 
 def _on_create(notice: str) -> str:
     """A notice of the piece, in the words of the last step of «Crear»."""
-    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
-    end = FREE_NOTE_ON_CREATE
-    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE, end)
+    button, end = REGENERATE_LABEL, FREE_NOTE_ON_CREATE
+    return before_the_review(notice, REVIEW_LABEL, button, TO_APPROVE_TITLE, end)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -2416,7 +2447,7 @@ class CreativeState(StyleGate, rx.State):
     #: ED-06: «atrás» just closed the general panel — the focus goes back to its row.
     _clip_general_left: bool = False
     #: ED-06 (final review): the open general panel pushed its own `?bloque=` entry (on
-    #: the editor's step); opened from «Editar» it did not, and «Listo» never walks back.
+    #: the editor's step); opened from «Cambiar» it did not, and «Listo» never walks back.
     _clip_general_addressed: bool = False
     #: ED-06: who proposed the last idea added to the track (`PartsProvenance` as JSON;
     #: None = none). Kept here: the Clip's brief cannot carry it until PR 2 (m-25129406)
@@ -3013,17 +3044,19 @@ class CreativeState(StyleGate, rx.State):
             ),
             "",
         )
-        choice = self.selected_variant.label
-        return (
-            f"Aprobar\u00e1s {version} \u00b7 {choice}" if version else f"Aprobar\u00e1s {choice}"
-        )
+        # «Texto N» only tells something apart when there is more than one
+        choice = self.selected_variant.label if len(self.draft.variants) > 1 else ""
+        named = " \u00b7 ".join(part for part in (version, choice) if part)
+        return f"Aprobar\u00e1s {named}" if named else ""
 
     @rx.var
     def approve_label(self) -> str:
         """«Aprobar esta versión» over a Seedance 2.5 draft (m-24820142): approving it
-        also orders its 1080p final."""
+        also orders its 1080p final. Also over a saved version."""
         draft = self.draft
-        if draft is not None and draft.video_draft.state == VIDEO_DRAFT:
+        if draft is not None and (
+            draft.viewing_previous_version or draft.video_draft.state == VIDEO_DRAFT
+        ):
             return APPROVE_VERSION_LABEL
         return "Aprobar"
 
@@ -4958,8 +4991,8 @@ class CreativeState(StyleGate, rx.State):
         self.gen_mode = "create"
         self.create_options_open = True
         return rx.call_script(
-            "if (window.matchMedia('(max-width: 899px)').matches) {"
-            " setTimeout(() => document.getElementById('create-kind-options')"
+            _IF_OPTIONS_STACKED_JS
+            + " setTimeout(() => document.getElementById('create-kind-options')"
             "?.scrollIntoView({behavior: 'smooth', block: 'center'}), 120); }"
         )
 
@@ -8534,7 +8567,7 @@ class CreativeState(StyleGate, rx.State):
         """The general panel opened as the thing chosen (design D21): nothing else chosen,
         «Más opciones» unfolded when `more`, the focus on `field_ids`' first one drawn.
         `address` (on the editor's own step): its `?bloque=de-que-trata` replaces the
-        chosen block's. «Editar» from another step passes False: it touches no block
+        chosen block's. «Cambiar» from another step passes False: it touches no block
         history at all (review) — the step's own entry is the way back."""
         was_open = self.clip_general_open
         # `_clip_choose`'s first event is the block's address: never emitted here (its
@@ -8577,7 +8610,7 @@ class CreativeState(StyleGate, rx.State):
             return []
         self.clip_general_open = False
         # final review: only an address this panel pushed is walked back; opened from
-        # «Editar» (no address of its own) the word is just dropped — never a
+        # «Cambiar» (no address of its own) the word is just dropped — never a
         # `history.back()` that would leave the step
         addressed = self._clip_general_addressed
         self._clip_general_addressed = False
@@ -8599,7 +8632,7 @@ class CreativeState(StyleGate, rx.State):
           «Atrás» from there walks back to step 1's own entry: no duplicate, no dead one.
         - Opened with its own address and the step does not change («Atrás» on step 1):
           its entry is walked back, as «Listo» does; no step script (nothing moves).
-        - Opened without one («Editar», a reload): its word is dropped (`replaceState`)
+        - Opened without one («Cambiar», a reload): its word is dropped (`replaceState`)
           before the step's own entry is written, which then never inherits `qBloque`.
 
         Nothing open: `step` as it was.
@@ -8651,7 +8684,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_avatar_add_off(self) -> bool:
-        """«Agregar → Avatar» off: both kinds «Próximamente», or what `clip_tl_add_note` says
+        """«Agregar → Avatar» off: both kinds «Pronto», or what `clip_tl_add_note` says
         (3 on this video, today's cap, 6 children of IA, 8 blocks, 60 s)."""
         if not self.clip_editor_shown or not any(clip_avatar_kinds().values()):
             return True
@@ -8659,7 +8692,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_avatar_soon(self) -> str:
-        """«Próximamente», beside «Avatar», while no kind of avatar is switched on."""
+        """«Pronto», beside «Avatar», while no kind of avatar is switched on."""
         if self.clip_editor_shown and not any(clip_avatar_kinds().values()):
             return clip_avatar_vm.SOON
         return ""
@@ -16623,7 +16656,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.event
     def edit_view(self, view: str) -> rx.event.EventSpec | list[Any] | None:
-        """A summary row's «Editar»: the step that holds `view`, with that step's «Más
+        """A summary row's «Cambiar»: the step that holds `view`, with that step's «Más
         opciones» unfolded when the row lives behind it."""
         base, more, _ = view.partition(SHOW_MORE_SUFFIX)
         editor = self._clip_idea_in_editor()
@@ -16837,8 +16870,8 @@ class CreativeState(StyleGate, rx.State):
         if not slug and self.clip_general_open and (self._clip_general_addressed or not same_step):
             # ED-06 (UX review P1): «atrás» closes the general panel; the focus goes back
             # to its row's «Cambiar» / «Escribir» (`reconcile_reel_editor_route`).
-            # m-25026638 (live test): opened by «Editar» (no address of its own) it stays
-            # open when the address of its own step comes back — «Editar»'s own step
+            # m-25026638 (live test): opened by «Cambiar» (no address of its own) it stays
+            # open when the address of its own step comes back — «Cambiar»'s own step
             # change walks back through the history (`__qStepGo`) and that `popstate` is
             # not the owner's «atrás»
             self.clip_general_open = False
@@ -19899,7 +19932,7 @@ class CreativeState(StyleGate, rx.State):
     @rx.var(cache=False)
     def gen_summary(self) -> list[dict[str, str]]:
         """The summary's rows: `{label, value, index, view, href}` — `index` the view that
-        edits it («Editar»), "" when it is not one of this option's views; `href` a link
+        edits it («Cambiar»), "" when it is not one of this option's views; `href` a link
         the value opens ("" = plain text). Empty off the summary view, like
         `gen_problem`."""
         if not self._on_summary():
@@ -19910,7 +19943,7 @@ class CreativeState(StyleGate, rx.State):
         rows: list[dict[str, str]] = []
 
         def row(label: str, value: str, view: str = "", href: str = "", thumb: str = "") -> None:
-            # CREAR-2: «Editar» goes to the step that holds the view
+            # CREAR-2: «Cambiar» goes to the step that holds the view
             base = view.partition(SHOW_MORE_SUFFIX)[0]
             step = (
                 generator_step_of(self.gen_category, kind, base, editor=self._clip_idea_in_editor())
@@ -19937,7 +19970,7 @@ class CreativeState(StyleGate, rx.State):
         )
         row("Producto", self.brief_product_ref if self.selected_product_id else "Sin producto")
         if parts:
-            # «Editar» goes back to «Qué mostrar», where the parts are
+            # «Cambiar» goes back to «Qué mostrar», where the parts are
             row("Partes", self.reel_parts_summary, "reference")
         if kind == "avatar_video":
             mode = self.human_avatar_mode
@@ -20062,7 +20095,7 @@ class CreativeState(StyleGate, rx.State):
             "channel",
         )
         if kind == "clip" and not local:
-            # its own row: «Editar» opens step 3's «Más opciones», where the switch is
+            # its own row: «Cambiar» opens step 3's «Más opciones», where the switch is
             # (UX review 2026-10-24, N2/N6). B6: the editor's video is silent — no row
             row(
                 "Sonido",
@@ -20091,7 +20124,7 @@ class CreativeState(StyleGate, rx.State):
             row(
                 AUDIENCE_SUMMARY_LABEL,
                 dict(audience_options()).get(self.clip_audience_level(), ""),
-                # ED-06: in the editor its «Editar» goes to its own selector
+                # ED-06: in the editor its «Cambiar» goes to its own selector
                 "topic" + SHOW_MORE_SUFFIX if self._clip_idea_in_editor() else "topic",
             )
         replica = kind == "clip" and has_reel_video(self.clip_videos)
@@ -21090,6 +21123,9 @@ class CreativeState(StyleGate, rx.State):
             self.edit_mode = False
             self.just_approved = False
             self.retrying_final = False  # a restart mid-retry left it on
+            # what approving uses belongs to the piece that was on screen
+            self.approve_videos_text = self.approve_videos_line = ""
+            self.approve_videos_short = False
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
         if draft_id is None:
@@ -21581,6 +21617,7 @@ class CreativeState(StyleGate, rx.State):
         # is offered — the card says why (`approved_hold_note`).
         notice = approval_notice(vm.video_draft, ready=ready)
         yield getattr(rx.toast, notice.kind)(notice.text)
+        yield _reveal_approved_next()
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now
         yield _tiktok_check_final()  # m-24945954: no «Enviar a TikTok» before the final
         if start_poll:
@@ -21589,6 +21626,8 @@ class CreativeState(StyleGate, rx.State):
     #: Before approving a piece with videos (founder, 2026-10-24; in seconds, ADR 44 F1 =
     #: (b)): «Al aprobar usas 10 de tus 40 segundos de video del mes. Te quedarían 30.»
     approve_videos_text: str = ""
+    #: The same, short, for the decision foot; "" when there is nothing to use.
+    approve_videos_line: str = ""
     approve_videos_short: bool = False
     #: A Clip that can be approved: it plays AI parts whose finals approving starts, and a
     #: trimmed AI part is still charged whole (`clip_approval_facts`).
@@ -21628,6 +21667,7 @@ class CreativeState(StyleGate, rx.State):
             self.approve_ai_parts, self.approve_trimmed = facts.ai_parts, facts.trimmed
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
+                self.approve_videos_line = ""
                 return
             videos, left, quota, renews = quote
             self.approve_videos_short = quota > 0 and videos > left
@@ -21638,6 +21678,7 @@ class CreativeState(StyleGate, rx.State):
                 if quota > 0
                 else ""
             )
+            self.approve_videos_line = approval_videos_line(videos, left, quota)
 
     #: Under «Crearla otra vez», before it is pressed (founder, 2026-10-24): «Usa 1 de
     #: tus vistas previas. Te quedan {p}.»

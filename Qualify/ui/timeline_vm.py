@@ -103,7 +103,7 @@ ADD_OPTIONS: tuple[tuple[str, str, str], ...] = (
     ("idea", "lightbulb", "Pedir una idea"),
 )
 #: m-25112921: «Agregar → Avatar», put by «Arma tu video» (`clip_editor_view`) after these —
-#: «Próximamente» beside it while its switches are off.
+#: «Pronto» beside it while its switches are off.
 AVATAR_ADD: tuple[str, str, str] = ("avatar", "user-round", "Avatar")
 
 #: The chosen block's action bar (§4): label and lucide icon, at most 4, by its kind.

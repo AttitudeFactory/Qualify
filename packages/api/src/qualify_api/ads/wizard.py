@@ -19,7 +19,7 @@ from qualify_api.ads.money import CURRENCY_UNSUPPORTED, META_CURRENCY_OFFSETS
 from qualify_api.tenancy.acting import require_acting_member
 
 LIVE_UNAVAILABLE = (
-    "Puedes preparar la promoción. Crear la vista previa y activar anuncios aún no está "
+    "Puedes preparar el anuncio. Crear la vista previa y activar anuncios aún no está "
     "habilitado: falta verificar los permisos, el público y los pagos con Meta."
 )
 # Buttons a website (link) promotion may carry (m-24828976). Each is a link-type value of
@@ -199,7 +199,7 @@ class WizardForm:
             ):
                 raise WizardUnavailable("Revisa las opciones del público antes de continuar.")
         if self.audience is None and not self.city_name.strip():
-            raise WizardUnavailable("Indica la ciudad donde quieres mostrar la promoción.")
+            raise WizardUnavailable("Indica la ciudad donde quieres mostrar el anuncio.")
         if self.audience is None and for_execution and not self.city_key:
             raise WizardUnavailable("Falta verificar la ciudad con Meta antes de crear el anuncio.")
         if self.audience is None and (
@@ -222,7 +222,7 @@ class WizardForm:
             any(t.tzinfo is None or t.utcoffset() is None for t in (self.start_time, self.end_time))
             or self.end_time <= self.start_time
         ):
-            raise WizardUnavailable("Revisa las fechas y la zona horaria de la promoción.")
+            raise WizardUnavailable("Revisa las fechas y la zona horaria del anuncio.")
 
 
 @dataclass(frozen=True)

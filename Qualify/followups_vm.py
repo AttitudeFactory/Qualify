@@ -47,6 +47,7 @@ from qualify_api.followups.service import RouteOption
 from qualify_api.followups.workspace import FollowupCard, surface_label
 
 from .nav_url import with_query
+from .publish_wizard_vm import account_handle
 
 VIEW_MESSAGES: Final = "messages"
 VIEW_QUERIES: Final = "queries"
@@ -280,8 +281,8 @@ def _blocked(option: RouteOption) -> str:
 
 def build_card_vm(card: FollowupCard, *, now: datetime, zone: ZoneInfo) -> FollowupCardVM:
     origin, followup, options = card.origin, card.followup, card.options
-    username = (origin.author_username or "").strip()
-    author = f"@{username}" if username else "Cliente"
+    username = (origin.author_username or "").strip().lstrip("@")
+    author = account_handle(username) or "Cliente"
     story = origin.is_story_reply
     caption = "" if story else (origin.media_caption or "").strip()
     if len(caption) > CAPTION_CHARS:

@@ -15,6 +15,7 @@ from .ad_forms_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -279,6 +280,16 @@ def _review() -> rx.Component:
     )
 
 
+def _publish_reason() -> rx.Var[str]:
+    """Why «Crear formulario en Meta» is off once saved: what `can_publish` waits from
+    the owner (busy and loading show on their own)."""
+    return rx.cond(
+        ~S.publish_consent & ~S.busy & ~S.loading,
+        "Marca la casilla de arriba para crear el formulario.",
+        "",
+    )
+
+
 def _editor() -> rx.Component:
     locked = (S.selected.id != "") & ~S.selected.editable
     footer = rx.cond(
@@ -300,7 +311,8 @@ def _editor() -> rx.Component:
                     on_primary=S.publish,
                     on_back=S.back_step,
                     primary_disabled=~S.can_publish,
-                    primary_busy=S.busy,
+                    primary_busy=S.busy | S.loading,
+                    reason=_publish_reason(),
                 ),
                 step_foot(
                     "Guardar borrador",
@@ -316,7 +328,7 @@ def _editor() -> rx.Component:
                 step=S.step,
                 on_primary=S.next_step,
                 on_back=S.back_step,
-                primary_disabled=S.busy,
+                primary_loading=S.busy,
             ),
         ),
     )
@@ -339,6 +351,7 @@ def _editor() -> rx.Component:
         step=S.step,
         direction=S.direction,
         on_pop=S.read_step,
+        width="read",
     )
 
 
@@ -506,6 +519,7 @@ def _listing_body() -> rx.Component:
                             "Con un formulario, quien ve tu anuncio te deja su nombre y su "
                             "teléfono o correo para que lo contactes.",
                             action=rx.cond(~S.has_unfinished, _prepare(), rx.fragment()),
+                            card=True,
                         ),
                         empty_state(
                             "clipboard-list",
@@ -517,6 +531,7 @@ def _listing_body() -> rx.Component:
                                 size="3",
                                 min_height="44px",
                             ),
+                            card=True,
                         ),
                     ),
                 ),
@@ -537,16 +552,12 @@ def _listing_body() -> rx.Component:
 
 def ad_forms_index() -> rx.Component:
     listing = rx.fragment(
-        page_header("Formularios", "Recibe los datos de las personas interesadas en tu negocio."),
+        page_header(
+            "Formularios",
+            "Recibe los datos de las personas interesadas en tu negocio.",
+            kicker=back_link("Anuncios", href="/promotions"),
+        ),
         page_body(
-            button_link(
-                rx.icon("arrow-left", size=T.ICON_MD),
-                "Volver a Anuncios",
-                href="/promotions",
-                variant="ghost",
-                size="3",
-                min_height="44px",
-            ),
             # an action's error or notice (save, publish, answers), above what was read
             rx.cond(S.error != "", callout(S.error, "error")),
             rx.cond(

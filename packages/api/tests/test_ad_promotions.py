@@ -308,7 +308,7 @@ async def test_refusal_before_the_post_leaves_no_claim_and_sends_nothing():
 
     async def guard():
         if expired:
-            raise WizardUnavailable("La comprobación venció. Vuelve a revisar la promoción.")
+            raise WizardUnavailable("La comprobación venció. Vuelve a revisar el anuncio.")
 
     with pytest.raises(WizardUnavailable, match="venció"):
         await service.start(req, before_write=guard)

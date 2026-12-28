@@ -395,3 +395,19 @@ def test_list_total_now_counts_the_filtered_list_without_a_snapshot(
     # list of negatives.
     assert seen["query"] == query
     assert (datetime.now(UTC) - seen["as_of"]).total_seconds() < 5
+
+
+@pytest.mark.parametrize("stored", ["qualifymkt.co", "@qualifymkt.co"])
+def test_a_username_stored_with_or_without_at_shows_one(
+    monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    monkeypatch.setattr(
+        mentions_provider,
+        "connections_for",
+        lambda tenant_id: [
+            _Connection(id=str(CONNECTION), platform="instagram", external_username=stored)
+        ],
+    )
+
+    assert mentions_provider.account_labels(TENANT) == {CONNECTION: "@qualifymkt.co"}
+    assert _vm(replace(_record(), author_username=stored)).author == "@qualifymkt.co"

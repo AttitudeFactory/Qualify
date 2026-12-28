@@ -463,7 +463,7 @@ async def test_tus_productos_reads_the_backends_rule_with_the_list(monkeypatch) 
         return (_TENANT_ID, _BRAND_ID, _USER_ID)
 
     monkeypatch.setattr(CatalogState, "_session_ids", ids)
-    monkeypatch.setattr(module, "list_products", lambda t, b: tuple(_BIANKI))
+    monkeypatch.setattr(module, "list_products", lambda *_: tuple(_BIANKI))
     monkeypatch.setattr(module, "business_currency", lambda t: "USD")
     monkeypatch.setattr(module, "uncategorized_notice", lambda t, b: (7, True))
     state = CatalogState()

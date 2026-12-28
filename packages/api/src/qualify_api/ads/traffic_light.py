@@ -84,7 +84,7 @@ META_TEXT = {
     ),
 }
 STALE = "Actualiza los resultados para ver la recomendación de hoy."
-NO_RAISE = "Esta promoción no tiene una subida recomendada ahora."
+NO_RAISE = "Este anuncio no tiene una subida recomendada ahora."
 
 
 def traffic_light_on() -> bool:

@@ -85,7 +85,7 @@ def _closed_line(select_id: str) -> rx.Component:
             flex_shrink="0",
             on_click=CreativeState.edit_audience,
             aria_label=f"{AUDIENCE_CHANGE_LABEL} a quién le habla este video",
-            # ED-06: «Editar» on «Revisa y crea» focuses it while the answer is closed
+            # ED-06: «Cambiar» on «Revisa y crea» focuses it while the answer is closed
             id=f"{select_id}-change",
         ),
         spacing="3",

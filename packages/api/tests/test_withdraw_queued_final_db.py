@@ -754,8 +754,12 @@ def test_retrying_an_expired_final_gives_back_only_what_nobody_is_making(
             )
     _set_block(world, _asset(world, draft), status="rendering", rendering_at=1.0, created_at=1.0)
     for _ in range(2):
-        with pytest.raises(DraftExpired):
-            world["content"].retry_final(tenant_id=world["tenant"], draft_id=draft)
+        if sent:  # m-25419928: the vendor has it, so nothing expired
+            detail = world["content"].retry_final(tenant_id=world["tenant"], draft_id=draft)
+            assert detail.final_retry == "inflight"
+        else:
+            with pytest.raises(DraftExpired):
+                world["content"].retry_final(tenant_id=world["tenant"], draft_id=draft)
         block = _block(world, draft)
         if sent:
             assert (_used(world), block["status"]) == (SECONDS, "rendering")

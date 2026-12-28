@@ -22,6 +22,7 @@ from .ui import (
     empty_state,
     fold,
     form_field,
+    refresh_button,
     retry_callout,
     signal_pill,
     skeleton_rows,
@@ -34,7 +35,6 @@ from .ui.steps import step_progress
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    ghost_refresh,
     order_form_help,
     section_head,
     table_or_cards,
@@ -248,6 +248,7 @@ def _list() -> rx.Component:
                             size="3",
                             **_TAP,
                         ),
+                        card=True,
                     ),
                 ),
             ),
@@ -830,13 +831,19 @@ def template_form() -> rx.Component:
 # ======================================================================================
 
 
+def create_message_button() -> rx.Component:
+    """The header's solid action on the tab «Mensajes aprobados» (§12.1)."""
+    return rx.button(
+        rx.icon("plus", size=T.ICON_MD), FORM_TITLE, on_click=S.open_form, size="3", **_TAP
+    )
+
+
 def templates_tab() -> rx.Component:
     return rx.vstack(
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Mensajes aprobados",
-            ghost_refresh("Ver si ya los aprobaron", S.sync, loading=S.syncing),
-            rx.button(rx.icon("plus", size=16), FORM_TITLE, on_click=S.open_form, size="3", **_TAP),
+            refresh_button(S.sync, label="Ver si ya los aprobaron", loading=S.syncing),
         ),
         rx.text(
             "Son los mensajes que Meta aprueba para escribirle a un cliente que no te ha "

@@ -226,6 +226,15 @@ def test_change_opens_one_step_and_a_new_price_reviews_the_range() -> None:
     assert context.mode == ""
 
 
+def test_leaving_the_offer_for_the_wizard_does_not_offer_again() -> None:
+    """The header's «‹ Tu anuncio» (`_way_back`): `offer_gate` then lets the wizard open."""
+    context = Context()
+    context.return_to = "/drafts/00000000-0000-0000-0000-000000000001/promote"
+    context._offer_skipped = False
+    InvestmentProfileState.leave.fn(context)
+    assert context._offer_skipped is True
+
+
 @pytest.mark.asyncio
 async def test_save_runs_as_the_login_and_shows_the_backend_reason(
     monkeypatch: pytest.MonkeyPatch,

@@ -6,6 +6,8 @@ the highlights and `price_line`."""
 
 from __future__ import annotations
 
+from collections.abc import Callable, Mapping
+from typing import Any
 from uuid import uuid4
 
 import pytest
@@ -173,12 +175,17 @@ def _unsupported(node: object, path: str = "") -> list[str]:
 
 
 @pytest.mark.parametrize("count", [MIN_ANGLE_COUNT, DEFAULT_ANGLE_COUNT, MAX_ANGLE_COUNT])
-def test_the_tool_schema_carries_nothing_structured_outputs_reject(count: int) -> None:
+def test_the_tool_schema_carries_nothing_structured_outputs_reject(
+    count: int,
+    without_enum_types: Callable[[Mapping[str, Any]], dict[str, Any]],
+) -> None:
     schema = angles_tool(count)["input_schema"]
     assert _unsupported(schema) == []
-    # the shape the SDK's own transform produces: sending it as is changes nothing
+    angle = schema["properties"]["angles"]["items"]
+    assert angle["properties"]["awareness_level"]["type"] == "string"
+    # the shape the SDK's own transform produces: sending ours changes nothing but that
     anthropic = pytest.importorskip("anthropic")
-    assert anthropic.transform_schema(schema) == schema
+    assert anthropic.transform_schema(schema) == without_enum_types(schema)
 
 
 # -- parsing ----------------------------------------------------------------------------------

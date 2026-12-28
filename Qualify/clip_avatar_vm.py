@@ -59,8 +59,8 @@ KIND_HELP = {
 }
 KIND_ICONS = {PRESENTER: "user-round", ANIMATED: "smile"}
 #: A kind the server does not take yet (its switch is off).
-SOON = "Próximamente"
-#: Both switches off: «Avatar» itself is «Próximamente».
+SOON = "Pronto"
+#: Both switches off: «Avatar» itself is «Pronto».
 ALL_SOON_NOTE = "Pronto podrás poner un avatar que hable en tu video."
 ADD_LABEL = "Avatar"
 ADD_LABEL_SOON = f"Avatar · {SOON}"
@@ -108,7 +108,7 @@ DRAFT_KEPT_LINE = "Guardamos lo que escribiste de tu avatar. Toca «Avatar» par
 
 def add_option(presenter_on: bool, animated_on: bool) -> dict[str, object]:
     """«Agregar»'s «Avatar» option (Deivid, P1): with both switches off it reads «Avatar ·
-    Próximamente» — label and accessible name alike, never «Próximamente» alone — and is
+    Pronto» — label and accessible name alike, never «Pronto» alone — and is
     disabled; with either on it is «Avatar» and works."""
     off = not (presenter_on or animated_on)
     label = ADD_LABEL_SOON if off else ADD_LABEL
@@ -363,7 +363,7 @@ def focus_script(step: int) -> str:
 
 def kind_rows(enabled: Mapping[str, bool], chosen: str) -> list[dict[str, str]]:
     """The two kinds as the panel offers them: a kind whose switch is off is shown
-    «Próximamente» and cannot be chosen."""
+    «Pronto» and cannot be chosen."""
     return [
         {
             "kind": kind,
@@ -403,11 +403,11 @@ def daily_left_line(used: int, cap: int, planned: int = 0) -> str:
 def add_reason(
     enabled: Mapping[str, bool], *, count: int, used: int, cap: int, read: bool = True
 ) -> str:
-    """Why «+ Avatar» is off ("" = on): both kinds «Próximamente», 3 on this video, or
+    """Why «+ Avatar» is off ("" = on): both kinds «Pronto», 3 on this video, or
     today's cap reached (with the ones already on the video). Unread numbers never stop it
     (`read` False): the server still checks at «Crear»."""
     if not any(enabled.get(kind) for kind in KINDS):
-        return f"{SOON}. {ALL_SOON_NOTE}"
+        return ALL_SOON_NOTE
     if count >= MAX_PER_VIDEO:
         return MAX_LINE
     if read and count >= max(int(cap) - int(used), 0):
@@ -1241,7 +1241,7 @@ def add_off_reason(
     cap: int,
     read: bool = True,
 ) -> str:
-    """Why «Agregar → Avatar» is off ("" = on): both kinds «Próximamente», 3 on this video,
+    """Why «Agregar → Avatar» is off ("" = on): both kinds «Pronto», 3 on this video,
     today's cap, 6 children of IA (parts and avatars together), 8 blocks, no second left
     under 60 s. `read` False: the day's count could not be read — it never stops the avatar
     (the server checks again at «Crear»)."""

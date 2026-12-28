@@ -26,8 +26,8 @@ from .catalog_vm import (
     BRAND_STYLE_PATH,
     CREATE_RETURN_PATH,
     RETURN_PARAM,
-    return_label_for,
     return_path_from_query,
+    return_place_for,
 )
 from .nav_url import with_query
 from .photo_upload_vm import TOO_MANY_TEXT
@@ -636,7 +636,7 @@ def back_label(return_to: str) -> str:
         return "Tu marca"
     if return_to == WEEK_ROUTE:
         return WEEK_LABEL
-    return "Inicio" if return_to == HOME_ROUTE else return_label_for(return_to)
+    return "Inicio" if return_to == HOME_ROUTE else return_place_for(return_to)
 
 
 def keeps_creating(return_to: str) -> bool:
