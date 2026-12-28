@@ -2414,7 +2414,7 @@ class CreativeState(StyleGate, rx.State):
     #: ED-06: «atrás» just closed the general panel — the focus goes back to its row.
     _clip_general_left: bool = False
     #: ED-06 (final review): the open general panel pushed its own `?bloque=` entry (on
-    #: the editor's step); opened from «Editar» it did not, and «Listo» never walks back.
+    #: the editor's step); opened from «Cambiar» it did not, and «Listo» never walks back.
     _clip_general_addressed: bool = False
     #: ED-06: who proposed the last idea added to the track (`PartsProvenance` as JSON;
     #: None = none). Kept here: the Clip's brief cannot carry it until PR 2 (m-25129406)
@@ -8420,7 +8420,7 @@ class CreativeState(StyleGate, rx.State):
         """The general panel opened as the thing chosen (design D21): nothing else chosen,
         «Más opciones» unfolded when `more`, the focus on `field_ids`' first one drawn.
         `address` (on the editor's own step): its `?bloque=de-que-trata` replaces the
-        chosen block's. «Editar» from another step passes False: it touches no block
+        chosen block's. «Cambiar» from another step passes False: it touches no block
         history at all (review) — the step's own entry is the way back."""
         was_open = self.clip_general_open
         # `_clip_choose`'s first event is the block's address: never emitted here (its
@@ -8463,7 +8463,7 @@ class CreativeState(StyleGate, rx.State):
             return []
         self.clip_general_open = False
         # final review: only an address this panel pushed is walked back; opened from
-        # «Editar» (no address of its own) the word is just dropped — never a
+        # «Cambiar» (no address of its own) the word is just dropped — never a
         # `history.back()` that would leave the step
         addressed = self._clip_general_addressed
         self._clip_general_addressed = False
@@ -8485,7 +8485,7 @@ class CreativeState(StyleGate, rx.State):
           «Atrás» from there walks back to step 1's own entry: no duplicate, no dead one.
         - Opened with its own address and the step does not change («Atrás» on step 1):
           its entry is walked back, as «Listo» does; no step script (nothing moves).
-        - Opened without one («Editar», a reload): its word is dropped (`replaceState`)
+        - Opened without one («Cambiar», a reload): its word is dropped (`replaceState`)
           before the step's own entry is written, which then never inherits `qBloque`.
 
         Nothing open: `step` as it was.
@@ -16506,7 +16506,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.event
     def edit_view(self, view: str) -> rx.event.EventSpec | list[Any] | None:
-        """A summary row's «Editar»: the step that holds `view`, with that step's «Más
+        """A summary row's «Cambiar»: the step that holds `view`, with that step's «Más
         opciones» unfolded when the row lives behind it."""
         base, more, _ = view.partition(SHOW_MORE_SUFFIX)
         editor = self._clip_idea_in_editor()
@@ -16720,8 +16720,8 @@ class CreativeState(StyleGate, rx.State):
         if not slug and self.clip_general_open and (self._clip_general_addressed or not same_step):
             # ED-06 (UX review P1): «atrás» closes the general panel; the focus goes back
             # to its row's «Cambiar» / «Escribir» (`reconcile_reel_editor_route`).
-            # m-25026638 (live test): opened by «Editar» (no address of its own) it stays
-            # open when the address of its own step comes back — «Editar»'s own step
+            # m-25026638 (live test): opened by «Cambiar» (no address of its own) it stays
+            # open when the address of its own step comes back — «Cambiar»'s own step
             # change walks back through the history (`__qStepGo`) and that `popstate` is
             # not the owner's «atrás»
             self.clip_general_open = False
@@ -19782,7 +19782,7 @@ class CreativeState(StyleGate, rx.State):
     @rx.var(cache=False)
     def gen_summary(self) -> list[dict[str, str]]:
         """The summary's rows: `{label, value, index, view, href}` — `index` the view that
-        edits it («Editar»), "" when it is not one of this option's views; `href` a link
+        edits it («Cambiar»), "" when it is not one of this option's views; `href` a link
         the value opens ("" = plain text). Empty off the summary view, like
         `gen_problem`."""
         if not self._on_summary():
@@ -19793,7 +19793,7 @@ class CreativeState(StyleGate, rx.State):
         rows: list[dict[str, str]] = []
 
         def row(label: str, value: str, view: str = "", href: str = "", thumb: str = "") -> None:
-            # CREAR-2: «Editar» goes to the step that holds the view
+            # CREAR-2: «Cambiar» goes to the step that holds the view
             base = view.partition(SHOW_MORE_SUFFIX)[0]
             step = (
                 generator_step_of(self.gen_category, kind, base, editor=self._clip_idea_in_editor())
@@ -19820,7 +19820,7 @@ class CreativeState(StyleGate, rx.State):
         )
         row("Producto", self.brief_product_ref if self.selected_product_id else "Sin producto")
         if parts:
-            # «Editar» goes back to «Qué mostrar», where the parts are
+            # «Cambiar» goes back to «Qué mostrar», where the parts are
             row("Partes", self.reel_parts_summary, "reference")
         if kind == "avatar_video":
             mode = self.human_avatar_mode
@@ -19945,7 +19945,7 @@ class CreativeState(StyleGate, rx.State):
             "channel",
         )
         if kind == "clip" and not local:
-            # its own row: «Editar» opens step 3's «Más opciones», where the switch is
+            # its own row: «Cambiar» opens step 3's «Más opciones», where the switch is
             # (UX review 2026-10-24, N2/N6). B6: the editor's video is silent — no row
             row(
                 "Sonido",
@@ -19970,7 +19970,7 @@ class CreativeState(StyleGate, rx.State):
             row(
                 AUDIENCE_SUMMARY_LABEL,
                 dict(audience_options()).get(self.clip_audience_level(), ""),
-                # ED-06: in the editor its «Editar» goes to its own selector
+                # ED-06: in the editor its «Cambiar» goes to its own selector
                 "topic" + SHOW_MORE_SUFFIX if self._clip_idea_in_editor() else "topic",
             )
         replica = kind == "clip" and has_reel_video(self.clip_videos)

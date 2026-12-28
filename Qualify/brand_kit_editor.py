@@ -86,6 +86,7 @@ from .ui import (
     button_link,
     callout,
     card,
+    change_button,
     page_body,
     page_header,
     progress_panel,
@@ -93,6 +94,7 @@ from .ui import (
     skeleton_card,
     sort_handle,
     suggestion_card,
+    summary_row,
     tag,
     tone_badge,
     unsaved_dialog,
@@ -1443,31 +1445,18 @@ def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
     is_open = BrandEditState.open_section == key
     return card(
         rx.vstack(
-            rx.hstack(
-                _section_icon(icon),
-                rx.vstack(
-                    rx.text(title, size="3", weight="bold"),
-                    rx.cond(is_open, rx.text(blurb, size="2", color=T.TEXT_MUTED), _summary(key)),
-                    spacing="1",
-                    align_items="start",
-                    min_width="0",
-                    flex="1",
+            summary_row(
+                title,
+                rx.box(
+                    rx.cond(is_open, rx.text(blurb, size="2", color=T.TEXT_MUTED), _summary(key))
                 ),
                 rx.cond(
                     is_open,
                     tone_badge("Editando", "info"),
-                    rx.button(
-                        rx.icon("pencil", size=T.ICON_SM),
-                        "Cambiar",
-                        variant="soft",
-                        size="3",  # ≥ 44 px on a phone (N12)
-                        on_click=BrandEditState.open(key),
-                        flex_shrink="0",
-                    ),
+                    change_button(title.lower(), on_click=BrandEditState.open(key)),
                 ),
-                spacing="3",
-                align="center",
-                width="100%",
+                icon=icon,
+                divider=False,
             ),
             rx.cond(
                 is_open,

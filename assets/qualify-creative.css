@@ -997,18 +997,6 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-cr-cat-dot.is-on { background: var(--accent-9); }
 @media (prefers-reduced-motion: reduce) { .q-cr-cat-photo { transition: none; } }
 
-/* «Resumen» (m-24820845): label · value · Editar in a row; on a phone the label and
-   «Editar» share the top line and the value takes the full width below, so no word is
-   ever cut in half. A value only breaks inside a word when that word alone is wider
-   than the line (a long link). */
-.q-cr-summary-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; grid-template-areas: "label value edit"; column-gap: var(--space-3); row-gap: 0.15rem; align-items: start; padding-block: 0.55rem; }
-.q-cr-summary-label { grid-area: label; }
-.q-cr-summary-value { grid-area: value; min-width: 0; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; hyphens: none; }
-.q-cr-summary-edit { grid-area: edit; justify-self: end; }
-@media (max-width: 640px) {
-  .q-cr-summary-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label edit" "value value"; align-items: center; }
-}
-
 /* Replication: disabled only while preparing the reference or generating. */
 .radix-themes .rt-Button.q-dr-replicate:disabled,
 .radix-themes .rt-Button.q-dr-replicate[data-disabled],
