@@ -654,12 +654,15 @@ def _messages() -> rx.Component:
 
 
 #: m-25434955: «Nuevo botón» hands its text to the state 300 ms after the last key, or on blur.
-#: Blurring in the click's capture queues that text ahead of the submit. Not on the click Enter
-#: makes on its own (`detail` 0): the field has handed its text over and keeps the focus.
+#: Blurring in the click's capture queues that text ahead of the submit; the focus goes straight
+#: back, to write the next one. Not on the click Enter makes on its own (`detail` 0): the field
+#: has handed its text over and keeps the focus.
 _FLUSH_NEW_BUTTON = """(event) => {
   const field = document.activeElement;
-  if (event.detail && field?.matches("input") && event.currentTarget.form?.contains(field))
+  if (event.detail && field?.matches("input") && event.currentTarget.form?.contains(field)) {
     field.blur();
+    field.focus();
+  }
 }"""
 
 
@@ -783,6 +786,7 @@ def _attachment_chip() -> rx.Component:
             rx.icon_button(
                 rx.icon("x", size=T.ICON_SM),
                 on_click=S.clear_attachment,
+                on_mouse_down=rx.prevent_default,  # m-25434955
                 variant="ghost",
                 size="1",
                 aria_label="Quitar el adjunto",

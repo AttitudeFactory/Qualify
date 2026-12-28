@@ -14,10 +14,12 @@ def test_a_press_on_an_instagram_tool_keeps_the_focus_in_the_field() -> None:
         page._heart_button(),
         page._templates_picker(),
         page._quick_replies_editor(),
+        page._attachment_chip(),
     ):
         assert "preventDefault" in str(component.render())
 
 
 def test_agregar_hands_the_typed_text_over_before_the_submit() -> None:
     rendered = str(rx.box(page._quick_replies_editor()).render())
-    assert "onClickCapture" in rendered and "field.blur()" in rendered
+    assert "onClickCapture" in rendered
+    assert rendered.index("field.blur()") < rendered.index("field.focus()")
