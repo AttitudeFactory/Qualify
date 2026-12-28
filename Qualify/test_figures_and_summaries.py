@@ -176,6 +176,8 @@ def test_a_brand_section_says_add_while_it_is_empty() -> None:
     for key, spec in specs.items():
         page = _js(brand_kit_editor._section(*spec))
         missing = brand_kit_editor._missing(key)
+        if key == "voz":  # a saved tone without a clone is something to change
+            missing = missing & ~brand_kit_editor.CreativeState.tone_saved_custom
         if key in empty:
             assert str(rx.cond(missing, "Agregar", "Cambiar")) in page, key
         else:
@@ -188,7 +190,7 @@ def test_a_neutral_figure_is_darker_than_its_label() -> None:
     assert str(T.figure_color("neutral")) == str(rx.color("gray", 12))
 
 
-def test_the_change_button_is_exactly_one_tap_target_tall():
+def test_the_change_button_is_exactly_one_tap_target_tall() -> None:
     """Ghost padding on top of 44 px made it 52 px, over the next row's button."""
     style = str(change_button("el horario", on_click=rx.console_log("x")).style)
     assert "border-box" in style

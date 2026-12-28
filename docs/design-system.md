@@ -2515,7 +2515,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 |---|---|
 | **Pieza** | `stat_card(label, value, tone, hint)` (`ui/primitives.py`). `href`: toda la tarjeta es un enlace. `on_click` + `pressed` + `action`: toda la tarjeta es un botón que filtra, con `aria-pressed`. `badge`: el veredicto junto a la etiqueta. `nested=True`: la cifra dentro de una tarjeta, sin superficie propia |
 | **Medida** | Etiqueta size 2 gris 11 · cifra size 7 (28 px) negrita, `q-nums` · ayuda size 1 gris 11. Relleno 1 × 1,25 rem. Columnas: 1 en el celular, 2 desde 640 px y hasta 4 en escritorio |
-| **Color** | La cifra en **tinta** del tono; la neutra, en gris 12. Hoy usa el paso 10: en claro da 3,46:1 en verde y 1,71:1 en ámbar |
+| **Color** | La cifra en **tinta** del tono; la neutra, en gris 12. En claro, el verde y el ámbar usan el paso 12: con el 10 daban 3,46:1 y 1,71:1 |
 | **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón |
 | **Cuándo** | Un número que el dueño entiende solo, con una etiqueta en sus palabras |
 | **Cuándo no** | Para un texto o una fecha (§12.7). Si no se pudo leer, no se pinta «0»: se dice que falta el dato |

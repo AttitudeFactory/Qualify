@@ -1467,6 +1467,9 @@ def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
     """One section: closed, its summary and «Cambiar» («Agregar» while empty); open, the
     wizard's controls and its own Cancelar / Guardar."""
     is_open = BrandEditState.open_section == key
+    missing = _missing(key)
+    if key == VOICE_SECTION:  # the clone is optional: a saved tone is already something to change
+        missing = missing & ~CreativeState.tone_saved_custom
     return card(
         rx.vstack(
             summary_row(
@@ -1478,7 +1481,7 @@ def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
                     is_open,
                     tone_badge("Editando", "info"),
                     change_button(
-                        title.lower(), on_click=BrandEditState.open(key), missing=_missing(key)
+                        title.lower(), on_click=BrandEditState.open(key), missing=missing
                     ),
                 ),
                 icon=icon,
