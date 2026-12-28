@@ -5,9 +5,8 @@ N1, N5, N8, N11, N12).
 
 1. The header «Resultados» — the menu entry, the `h1` and the browser tab say the same (N1).
 2. The tab strip — Redes · WhatsApp · Tu página web · Quién habla de ti, each with its own
-   address (`?tab=`, N5). From `md` up a segmented control; on a phone a full-width select
-   under the visible label «Estás viendo» (the pattern of «Por responder», m-24842990):
-   four long labels do not fit 360 px and N12 allows no sideways scroll.
+   address (`?tab=`, N5). It is `ui.tab_strip` (§12.4): segments where they fit, else a
+   full-width select under «Estás viendo», since N12 allows no sideways scroll.
 3. The open tab — only that one is in the tree, so only its data loads (and the mentions
    heartbeat stops when another tab opens):
    - «Redes» / «WhatsApp»: the week's figures, each a whole card linking to its list

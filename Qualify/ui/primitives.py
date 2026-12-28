@@ -1292,9 +1292,9 @@ CLEAR_FILTERS_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"
 _TAB_SELECT_LABEL = "Estás viendo"
 #: The strip's own column, not the window: the menu may be open or folded. Four segments as
-#: wide as «Quieren comprar · 12» take about 750 px.
-_TABS_FIT = "@container (min-width: 760px)"
-_TABS_TIGHT = "@container not (min-width: 760px)"
+#: wide as «Quieren comprar · 100» take about 790 px.
+_TABS_FIT = "@container (min-width: 800px)"
+_TABS_TIGHT = "@container not (min-width: 800px)"
 
 
 def _count_badge(count: int | rx.Var[int]) -> rx.Component:
@@ -1401,6 +1401,7 @@ def tab_strip(
                 value=value,
                 on_change=on_change,
                 size="3",
+                height=T.TAP,
                 aria_label=label,
             ),
             style={_TABS_TIGHT: {"display": "none"}},

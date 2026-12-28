@@ -57,6 +57,7 @@ def test_the_visible_label_is_tied_to_a_44_px_select() -> None:
     assert 'htmlFor:"sample-tabs"' in rendered and 'id:"sample-tabs"' in rendered
     assert "viendo" in rendered
     assert f'["minHeight"] : "{T.TAP}"' in rendered
+    assert f'["height"] : "{T.TAP}"' in rendered  # the segments too
     # Only the segmented control takes the name: on the trigger it would hide the label.
     assert rendered.count('"aria-label":"Listas"') == 1
 
@@ -66,7 +67,7 @@ def test_the_segments_show_only_where_their_column_has_room() -> None:
     rendered = _render((("a", "Primera"),))
     assert '["containerType"] : "inline-size"' in rendered
     segments, select = rendered.split("RadixThemesSegmentedControl.Root")
-    hidden = '["@container %s(min-width: 760px)"] : ({ ["display"] : "none" })'
+    hidden = '["@container %s(min-width: 800px)"] : ({ ["display"] : "none" })'
     assert hidden % "not " in segments and hidden % "" not in segments
     assert hidden % "" in select and hidden % "not " not in select
 

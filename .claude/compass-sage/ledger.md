@@ -397,3 +397,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-28 | programador | qualify-reflex | m-25418611 one `tab_strip` for three screens | success | model=sonnet; design=none; escalated=no; caps could not drop: the copies held no counted sizes |
+| 2026-12-28 | revisor | review-agent | m-25418611 pre-PR review, first pass | success | model=opus; design=none; escalated=no; its question uncovered tabs cut off at 768–884 px |
+| 2026-12-28 | revisor | review-agent | m-25418611 re-review of the column-width fix | success | model=opus; design=none; escalated=no; 2 minor fixed |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418611 pre-PR UX review | success | model=opus; design=none; escalated=no; 6 suggestions, 2 applied |

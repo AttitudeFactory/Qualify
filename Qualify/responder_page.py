@@ -8,8 +8,8 @@ Layout (docs/design-system.md §9.1): `app_shell(page_header(...), page_body(...
    filtered (N11). With nobody waiting, one empty state with the next step: create the
    next publication (N8). Loading is a skeleton; a failed count says so with «Reintentar».
 2. **The tabs** Mensajes · Quieren comprar · Comentarios · Interesados, each at `?tab=`
-   (N5). From the `md` breakpoint up a segmented control; on a phone a select — the
-   segments do not fit 360 px and N12 allows no sideways scroll for tabs.
+   (N5). `ui.tab_strip`: segments where they fit, else a select, since N12 allows no
+   sideways scroll for tabs.
 3. **The open tab's list** — only that tab is in the tree, so only its state loads.
    «Mensajes» is the single list of every chat channel with the open chat of either
    channel beside it (`conversations_page.messages_tab`, m-25017859, m-25029798); the
