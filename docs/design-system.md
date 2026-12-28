@@ -1580,6 +1580,7 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 - **Por qué no es un componente inventado:** reusa la anatomía del `drawer` (cabeza y pie fijos), la isla opaca de la barra inferior y `.q-page-header`. No trae colores, curvas ni materiales nuevos.
 - **Por qué el pie reemplaza la barra inferior en el celular, en vez de apilarse:** dos islas abajo le quitan alto al contenido justo en el celular y ponen dos botones grandes al alcance del pulgar que hacen cosas distintas. Mientras dura un asistente, lo que importa es seguir o salir, y la salida está en la cabeza.
 - **Por qué «Seguir después» lleva a Inicio:** una sola regla en todos los asistentes (N2). Inicio es donde aparece lo que quedó a medias.
+- **Columnas según el espacio, no la ventana (m-25418625):** una pantalla de paso a paso que pone dos columnas las decide por el ancho de su contenedor (`@container`), porque el panel de sugerencias le quita 360 px. En «Crear publicación» son dos desde 50 rem (`.q-cr-host`); por debajo, una. El aviso con botón (`.q-cr-flag`) sigue la misma idea con su propia caja. Cada paso dice su título una vez: la tarjeta no repite el `h1`.
 
 ### 10.20 Siete decisiones de consistencia (fundador, 2026-12-27)
 
@@ -1985,6 +1986,7 @@ Primera pantalla de clientes que pasa su ayuda con IA al panel. Capturas antes y
     `ask_more_block` bajo el aviso del resumen y del motivo de las partes: así el celular no
     queda sin salida (N4). En escritorio, con el panel a la vista, queda solo la tarjeta.
     Configuración conserva su `ask_more_block`.
+- **Arranca cerrado donde no hay nada que sugerir (m-25418625):** en un paso sin el campo de texto y sin contadores en 0, la columna empieza cerrada (`idle`); si el dueño la abre, se queda abierta.
 - **Lo que se quedó en el trabajo:** «Volver a mi texto» (edita el trabajo, no es una
   sugerencia), el aviso de creaciones del mes y «Usar el video de 15 segundos».
 - **Celular, cabeza y pie del paso:** la cabeza del paso es opaca (como el pie) para que el
