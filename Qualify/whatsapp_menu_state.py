@@ -414,6 +414,10 @@ _LEFT_PARTIAL = (
 _LEFT_TOAST_MS = 600_000
 _PAUSE_FAILED = "No se pudo cambiar la pausa del menú. Vuelve a intentarlo en un momento."
 _MENU_GONE = "Ese menú ya no está en este número. Actualizamos la lista."
+_MENU_GONE_UNSAVED = (  # the list is not re-read there: it would replace the draft
+    "Ese menú ya no está en este número y no se pudo guardar. Lo que escribiste sigue aquí: "
+    "cópialo antes de salir."
+)
 _CANT_OPEN = "No pudimos abrir lo que se guardó. Lo que escribiste sigue aquí. Inténtalo de nuevo."
 _NOW_SEEING = "Listo. Ahora ves la versión {n}, la que se guardó."
 _NAME_TAKEN = "Ya hay un menú con ese nombre en este número."
@@ -2933,7 +2937,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self.saving = False
                 if mark == self._editor_mark:
                     gone = isinstance(exc, MenuNotFound)  # «try again» could never work
-                    self.banner = _MENU_GONE if gone else _SAVE_FAILED
+                    self.banner = _MENU_GONE_UNSAVED if gone else _SAVE_FAILED
                     self.banner_tone = "warn" if gone else "error"
             return None
         async with self:

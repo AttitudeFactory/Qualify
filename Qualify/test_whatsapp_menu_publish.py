@@ -671,7 +671,7 @@ async def test_a_new_menu_waits_for_the_pending_choice(monkeypatch: pytest.Monke
 
 @pytest.mark.parametrize(
     ("failure", "banner"),
-    [(MenuNotFound(), module._MENU_GONE), (SQLAlchemyError(), module._SAVE_FAILED)],
+    [(MenuNotFound(), module._MENU_GONE_UNSAVED), (SQLAlchemyError(), module._SAVE_FAILED)],
 )
 async def test_quedarme_con_lo_mio_that_cannot_write_keeps_the_draft(
     monkeypatch: pytest.MonkeyPatch, failure: Exception, banner: str
