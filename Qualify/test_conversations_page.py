@@ -312,7 +312,8 @@ def test_picking_a_template_cannot_send() -> None:
         if isinstance(node, ast.Attribute) and isinstance(node.ctx, ast.Load)
     }
     assert "render_template" in called
-    assert not called & {"reply", "reply_media", "reply_sticker", "send_reply", "press_send", "send_heart"}
+    sends = {"reply", "reply_media", "reply_sticker", "send_reply", "press_send", "send_heart"}
+    assert not called & sends
 
 
 def test_the_dm_send_button_says_enviar_like_whatsapp() -> None:
