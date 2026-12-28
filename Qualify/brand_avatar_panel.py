@@ -32,10 +32,7 @@ from .ui import tokens as T
 
 logger = logging.getLogger(__name__)
 
-PLACEHOLDER_OFF = (
-    "Todavía no está disponible. Será una mascota para tu marca, dibujada a partir de "
-    "tu logo, tus colores y tu tono."
-)
+PLACEHOLDER_OFF = "Todavía no está disponible."
 PLACEHOLDER_EMPTY = "Aún no tienes avatar. Pulsa «Regenerar» para crearlo."
 FAILED_TEXT = "No pudimos crear tu avatar. Inténtalo de nuevo más tarde."
 
