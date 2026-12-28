@@ -25,6 +25,7 @@ from .ui import (
     button_link,
     callout,
     card,
+    change_button,
     choice_card,
     drawer,
     page_body,
@@ -34,6 +35,7 @@ from .ui import (
     step_foot,
     step_frame,
     step_head,
+    summary_row,
     unsaved_dialog,
 )
 from .ui import tokens as T
@@ -63,40 +65,30 @@ def _live(text: rx.Var[str]) -> rx.Component:
 # -- the summary ---------------------------------------------------------------------------
 
 
-def _head(icon: str, title: str) -> rx.Component:
-    return rx.hstack(
-        rx.center(
-            rx.icon(icon, size=18, aria_hidden="true"),
-            class_name="q-brand-glyph",
-            width="2.25rem",
-            height="2.25rem",
-        ),
-        rx.heading(title, size="3", as_="h2"),
-        spacing="3",
-        align="center",
-    )
-
-
-def _action(label: Any, view: str) -> rx.Component:
-    return rx.button(
-        label, variant="soft", on_click=S.open(view), type="button", width="100%", **_BIG
-    )
-
-
 def _summary_card(
-    icon: str, title: str, view: str, body: rx.Component, button: Any
+    icon: str,
+    title: str,
+    view: str,
+    body: rx.Component,
+    name: str | rx.Var,
+    missing: rx.Var[bool],
+    **button_props: Any,
 ) -> rx.Component:
     return card(
-        rx.vstack(
-            _head(icon, title),
+        summary_row(
+            rx.heading(title, size="3", as_="h2"),
+            rx.box(rx.cond(S.loading, skeleton_rows(rows=2, height="1.25rem"), body)),
             rx.cond(
-                S.loading,
-                skeleton_rows(rows=2, height="1.25rem"),
-                rx.vstack(body, _action(button, view), spacing="3", width="100%"),
+                ~S.loading,
+                change_button(
+                    name,
+                    on_click=S.open(view),
+                    missing=missing,
+                    **button_props,
+                ),
             ),
-            spacing="3",
-            width="100%",
-            align_items="stretch",
+            icon=icon,
+            divider=False,
         ),
     )
 
@@ -148,7 +140,8 @@ def _hours_card() -> rx.Component:
             rx.text(S.hours_text, size="2"),
             _muted("Todavía no has puesto tu horario. Tus imágenes no lo muestran."),
         ),
-        rx.cond(S.has_hours, "Cambiar mi horario", "Agregar mi horario"),
+        "mi horario",
+        ~S.has_hours,
     )
 
 
@@ -193,11 +186,8 @@ def _address_card() -> rx.Component:
                 _muted("Todavía no has puesto tu dirección. Tus imágenes no la muestran."),
             ),
         ),
-        rx.cond(
-            S.has_address,
-            "Cambiar mi dirección",
-            rx.cond(S.whatsapp_address != "", "Revisar mi dirección", "Agregar mi dirección"),
-        ),
+        "mi dirección",
+        ~S.has_address & (S.whatsapp_address == ""),
     )
 
 
@@ -211,7 +201,8 @@ def _payments_card() -> rx.Component:
             rx.text(S.payments_text, size="2", overflow_wrap="anywhere"),
             _muted(S.payments_text),
         ),
-        rx.cond(S.has_payments, "Cambiar formas de pago", "Agregar forma de pago"),
+        rx.cond(S.has_payments, "formas de pago", "forma de pago"),
+        ~S.has_payments,
     )
 
 
@@ -225,7 +216,9 @@ def _website_card() -> rx.Component:
             rx.text(S.website, size="2", overflow_wrap="anywhere"),
             _muted(vm.NO_WEBSITE),
         ),
-        rx.cond(S.website != "", vm.CHANGE_WEBSITE, vm.ADD_WEBSITE),
+        "mi página web",
+        S.website == "",
+        aria_label=rx.cond(S.website != "", vm.CHANGE_WEBSITE, vm.ADD_WEBSITE),
     )
 
 
@@ -456,38 +449,28 @@ def _step_times() -> rx.Component:
 
 
 def _week_row(row: rx.Var[vm.DayVM]) -> rx.Component:
-    return rx.hstack(
-        rx.vstack(
-            rx.text(row.name, size="2", weight="bold"),
-            rx.text(row.text, size="2", color=T.TEXT_MUTED),
+    return summary_row(
+        row.name,
+        rx.box(
+            rx.text(row.text, size="2"),
             rx.cond(
                 row.marked,
                 rx.text("Revisa este día", size="1", weight="medium", color_scheme="red"),
             ),
-            spacing="0",
-            min_width="0",
-            flex="1",
         ),
-        rx.button(
-            "Cambiar",
-            variant="soft",
-            type="button",
+        change_button(
+            row.name,
+            on_click=S.open_day(row.weekday),
             id=row.button_id,
             aria_label=row.button_name,
-            on_click=S.open_day(row.weekday),
-            flex_shrink="0",
-            **_BIG,
         ),
-        align="center",
-        width="100%",
-        spacing="3",
     )
 
 
 def _step_review() -> rx.Component:
     return rx.vstack(
         card(
-            rx.vstack(rx.foreach(S.week_rows, _week_row), spacing="3", width="100%"),
+            rx.vstack(rx.foreach(S.week_rows, _week_row), spacing="0", width="100%"),
             padding="1rem",
         ),
         rx.cond(
@@ -603,8 +586,7 @@ def _hours() -> rx.Component:
                 step=S.step,
                 on_primary=S.next_step,
                 on_back=S.back_step,
-                # Radix: an explicit `disabled` wins over `loading`, so saving disables too
-                primary_disabled=S.saving | ((S.step == 1) & (S.open_days.length() == 0)),
+                primary_disabled=(S.step == 1) & (S.open_days.length() == 0),
                 primary_loading=S.saving,
                 reason=rx.cond((S.step == 1) & (S.open_days.length() == 0), vm.NO_DAYS, ""),
             ),
@@ -913,57 +895,36 @@ def business_info_card() -> rx.Component:
     """After «Tu rubro y tus etiquetas», with the look of a kit section; it is not one of
     them (saving the kit must not touch this data)."""
     filled = S.has_hours | S.has_address
-    return card(
-        rx.vstack(
-            rx.hstack(
-                rx.center(
-                    rx.icon("store", size=18, aria_hidden="true"),
-                    class_name="q-brand-glyph",
-                    width="2.25rem",
-                    height="2.25rem",
-                ),
-                rx.text(vm.TITLE, size="3", weight="bold"),
-                spacing="3",
-                align="center",
-            ),
+    body = rx.cond(
+        S.load_error != "",
+        retry_callout(S.load_error, S.load_card, session_lost=S.session_lost),
+        rx.cond(
+            S.loaded,
             rx.cond(
-                S.load_error != "",
-                retry_callout(S.load_error, S.load_card, session_lost=S.session_lost),
-                rx.cond(
-                    S.loaded,
-                    rx.vstack(
-                        rx.cond(
-                            filled,
-                            rx.vstack(
-                                rx.cond(S.has_hours, _muted(S.hours_text)),
-                                rx.cond(
-                                    S.has_address,
-                                    _muted(S.address, overflow_wrap="anywhere"),
-                                ),
-                                spacing="1",
-                                width="100%",
-                            ),
-                            _muted(
-                                "Escribe tu horario y tu dirección una vez, y tus imágenes "
-                                "los muestran bien."
-                            ),
-                        ),
-                        button_link(
-                            rx.cond(filled, "Cambiar", "Agregar"),
-                            href=vm.ROUTE,
-                            variant="soft",
-                            **_BIG,
-                        ),
-                        spacing="3",
-                        width="100%",
-                        align_items="start",
-                    ),
-                    skeleton_rows(rows=2, height="1.25rem"),
+                filled,
+                rx.vstack(
+                    rx.cond(S.has_hours, _muted(S.hours_text)),
+                    rx.cond(S.has_address, _muted(S.address, overflow_wrap="anywhere")),
+                    spacing="1",
+                    width="100%",
+                ),
+                _muted(
+                    "Escribe tu horario y tu dirección una vez, y tus imágenes los muestran bien."
                 ),
             ),
-            spacing="3",
-            width="100%",
-            align_items="stretch",
+            skeleton_rows(rows=2, height="1.25rem"),
+        ),
+    )
+    return card(
+        summary_row(
+            vm.TITLE,
+            rx.box(body),
+            rx.cond(
+                S.loaded & (S.load_error == ""),
+                change_button("datos de tu negocio", href=vm.ROUTE, missing=~filled),
+            ),
+            icon="store",
+            divider=False,
         ),
         id="seccion-negocio",
     )

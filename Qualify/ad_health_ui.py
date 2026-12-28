@@ -73,7 +73,7 @@ def health_details(health: AccountHealthVM) -> rx.Component:
                     ),
                     rx.text(
                         "Estos importes corresponden a la cuenta, "
-                        "no al presupuesto de esta promoción.",
+                        "no al presupuesto de este anuncio.",
                         size="1",
                         color=T.TEXT_MUTED,
                     ),

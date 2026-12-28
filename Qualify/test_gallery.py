@@ -5,9 +5,11 @@ runtime beyond state objects, no database."""
 from __future__ import annotations
 
 import ast
+import inspect
 import textwrap
 
 from qualify_api.planner.gallery import GalleryState as DerivedState
+from qualify_api.planner.publishable import REASON_TEXT, UnpublishableReason
 
 from .gallery_state import GalleryState
 from .pending_state import PendingState
@@ -242,15 +244,15 @@ def test_on_the_calendar_but_never_out_is_programada_not_ya_salio() -> None:
 def test_history_word_and_its_visible_help() -> None:
     assert (history_word(0), history_help(0)) == (
         "Por probar",
-        "Todavía no ha salido en tus redes.",
+        "Todavía no ha salido en tus redes: aún no sabemos si funciona.",
     )
     assert (history_word(1), history_help(1)) == (
         "Por probar",
-        "Salió 1 vez en tus redes: todavía no sabemos si funciona.",
+        "Salió 1 vez en tus redes: aún no sabemos si funciona.",
     )
     assert (history_word(3), history_help(3)) == (
         "Ya probada",
-        "Ya salió 3 veces en tus redes: se puede repetir sin problema.",
+        "Ya salió 3 veces en tus redes: puedes repetirla.",
     )
     post = _post("a", state="schedulable", times_published=3)
     assert (post.history_word, post.history_help) == (history_word(3), history_help(3))
@@ -1009,3 +1011,60 @@ async def test_quick_approve_sends_the_picture_on_that_card_and_shows_the_new_on
     assert len(events) == 1 and SEEN_CHANGED_TEXT in str(events[0])
     _ = [e async for e in GalleryState.quick_approve.fn(state, _QA_POST_ID)]
     assert sent == ["old", "new"]
+
+
+# --- m-25418624: each thing is said once ---------------------------------------------
+
+
+def test_the_pending_card_note_drops_only_not_approved() -> None:
+    not_approved = REASON_TEXT[UnpublishableReason.NOT_APPROVED]
+    plain = _post("a", state="needs_action", unpublishable_reason=not_approved)
+    assert plain.readiness_note == not_approved and plain.card_note == ""
+    edited = REASON_TEXT[UnpublishableReason.REVISION_NOT_APPROVED]
+    other = _post("b", state="needs_action", unpublishable_reason=edited)
+    assert other.card_note == other.readiness_note == edited
+
+
+def test_only_the_pending_card_hides_the_not_approved_notice() -> None:
+    from . import creative_pages as cp
+    from .test_campaigns_ui import _PostVar
+
+    pending = str(cp._gallery_card(_PostVar))
+    approved = str(cp._gallery_card(_PostVar, approved=True))
+    assert "card_note" in pending and "readiness_note" not in pending
+    assert "readiness_note" in approved and "card_note" not in approved
+
+
+def test_the_state_chips_need_two_states_or_one_chosen() -> None:
+    waiting = _post("a", state="needs_action", lifecycle_status="generated")
+    making = _post("b", state="draft", content_kind="clip")
+    state = GalleryState()
+    state.posts = [waiting]
+    assert not state.show_state_chips
+    state.set_state_filter("drafting")  # chosen: the row stays, to take it off
+    assert state.show_state_chips
+    state.set_state_filter("all")  # «Todas»: the pressed button keeps the focus
+    assert state.show_state_chips
+    state = GalleryState()
+    state.posts = [waiting, making]
+    assert state.show_state_chips
+    state.set_content_kind_filter("clip")  # «Tipo» leaves one state: the row stays
+    assert [p.post_id for p in state.visible] == ["b"] and state.show_state_chips
+
+
+def test_the_total_is_only_in_the_tab() -> None:
+    from . import approved_page
+    from . import creative_pages as cp
+
+    for function, flag, line in (
+        (cp._pending_posts, "visible_count<GalleryState.pending_count", "pending_count_line"),
+        (
+            approved_page._posts,
+            "approved_visible_count<GalleryState.approved_count",
+            "approved_count_line",
+        ),
+    ):
+        source = "".join(inspect.getsource(function).split())
+        assert f"rx.cond(GalleryState.{flag},rx.text(GalleryState.{line}," in source
+    assert "count=None if value == GALLERY_FILTER_ALL" in inspect.getsource(cp._state_chip)
+    assert "GalleryState.show_state_chips" in inspect.getsource(cp._gallery_toolbar)

@@ -79,11 +79,11 @@ from .whatsapp_metrics_block import metrics_block
 from .whatsapp_payments_vm import HELP as PAYMENTS_HELP
 from .whatsapp_payments_vm import TITLE as PAYMENTS_TITLE
 from .whatsapp_state import _NO_SESSION, WhatsAppState
-from .whatsapp_tab_campaigns import campaigns_tab
-from .whatsapp_tab_contacts import contacts_tab
+from .whatsapp_tab_campaigns import campaigns_tab, send_promotion_button
+from .whatsapp_tab_contacts import add_contact_button, contacts_tab
 from .whatsapp_tab_menu import back_to_guided, menu_step_frame, menu_tab
 from .whatsapp_tab_payments import payments_tab
-from .whatsapp_tab_templates import templates_tab
+from .whatsapp_tab_templates import create_message_button, templates_tab
 from .whatsapp_vm import (
     ACCOUNT_PARAM,
     ACTIVITY_ANCHOR,
@@ -166,14 +166,11 @@ def number_selector() -> rx.Component:
     return rx.cond(
         WhatsAppState.has_many_numbers,
         rx.select.root(
-            # m-25029799 (UX review): on a phone the column's width, leaving room for
-            # the theme button on the same row; 280 px from `sm` up. 44 px tall (N12).
-            # m-25142793: at ≤ 640 px the header's pinned bar already keeps the toggle's
-            # corner, and `.q-page-head-actions > .rt-SelectTrigger` (qualify.css) gives
-            # the trigger its whole row; the calc below holds from 641 to 767 px.
+            # The whole row below `sm`, 280 px from there up; 44 px tall (N12). The
+            # header bar keeps the theme button's corner at every width (m-25418612).
             rx.select.trigger(
                 placeholder="Elige un número",
-                width=rx.breakpoints(initial="calc(100% - 4.5rem)", sm="280px"),
+                width=rx.breakpoints(initial="100%", sm="280px"),
                 min_height="44px",
             ),
             rx.select.content(rx.foreach(WhatsAppState.numbers, _number_item)),
@@ -447,6 +444,22 @@ def _whatsapp_body(
     )
 
 
+def _promotions_action() -> rx.Component:
+    """The open tab's main action in the header, only while `_whatsapp_body` draws its
+    panel: read without error and with a number."""
+    return rx.cond(
+        (WhatsAppState.load_error == "") & WhatsAppState.has_numbers,
+        rx.match(
+            WhatsAppState.active_tab,
+            (TAB_CAMPAIGNS, send_promotion_button()),
+            (TAB_TEMPLATES, create_message_button()),
+            (TAB_CONTACTS, add_contact_button()),
+            rx.fragment(),
+        ),
+        rx.fragment(),
+    )
+
+
 def _history() -> rx.Component:
     return route_history(
         WhatsAppState.enter_history,
@@ -579,7 +592,12 @@ def whatsapp_promotions_index() -> rx.Component:
     return app_shell(
         _history(),
         # The menu's own word (N1); `test_nav_one_name` reads it here, as a literal.
-        page_header("Promociones por WhatsApp", PROMOTIONS_SUBTITLE, number_selector()),
+        page_header(
+            "Promociones por WhatsApp",
+            PROMOTIONS_SUBTITLE,
+            _promotions_action(),
+            number_selector(),
+        ),
         _whatsapp_body(sub_strip(), mine=_on_promotions_page()),
     )
 

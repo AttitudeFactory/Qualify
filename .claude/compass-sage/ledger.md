@@ -433,3 +433,37 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25418615 | success | model=opus; design=none; escalated=no; 8 suggestions, 5 applied |
 | 2026-12-28 | revisor | review-agent | m-25419953 re-review of the row fix | success | model=opus; design=none; escalated=no; no blockers, 2 nits left as known limits |
 | 2026-12-28 | general-purpose | qualify-dev-env | m-25419953 layout failure compared with main, browser and offline suites | success | model=sonnet; design=none; escalated=no; same failure on main |
+| 2026-12-28 | lector | read | m-25418616 | success | model=haiku; design=none; escalated=no; mapped every figure and «datum + Cambiar» row before the change |
+| 2026-12-28 | programador | qualify-reflex | m-25418616 | success | model=sonnet; design=none; escalated=no; pieces, migration and review fixes in two briefs; the lead fixed a 7 px hit-area overlap found by measuring |
+| 2026-12-28 | revisor | review-agent | m-25418616 | success | model=opus; design=none; escalated=no; 2 should-fix (stale e2e locators, faint neutral figures), 3 nits |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418616 | success | model=opus; design=none; escalated=no; 8 suggestions, 4 applied |
+| 2026-12-28 | lector | read | m-25418612 | success | model=haiku; design=none; escalated=no; mapped every page_header call, title size and subtitle before the change |
+| 2026-12-28 | programador | qualify-reflex | m-25418612 | success | model=sonnet; design=none; escalated=no; headers in one brief; the lead added the full-width phone row and the review fixes |
+| 2026-12-28 | revisor | review-agent | m-25418612 | success | model=opus; design=none; escalated=no; 2 should-fix (a test that resolved constants by bare name, stale docs), 5 nits |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418612 | success | model=opus; design=none; escalated=no; 7 suggestions, 3 applied |
+| 2026-12-28 | revisor | review-agent | m-25418612 | success | model=opus; design=none; escalated=no; re-review of the fixes: 2 nits, both applied by the lead |
+| 2026-12-28 | programador | qualify-reflex | m-25418619 | success | model=sonnet; design=none; escalated=no; one step foot in Tu semana's drawer and a spoken reason for every disabled primary |
+| 2026-12-28 | lector | — | m-25418619 | success | model=haiku; design=none; escalated=no; map of every step foot and its gate |
+| 2026-12-28 | revisor | review-agent | m-25418619 | success | model=opus; design=none; escalated=no; 3 should-fix (a saving primary could be pressed again), 2 nits, all fixed by the lead |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418619 | success | model=opus; design=none; escalated=no; 7 suggestions, 6 applied |
+| 2026-12-28 | revisor | review-agent | m-25418619 | success | model=opus; design=none; escalated=no; two re-reviews: 1 should-fix (a false reason when the time is past) and 2 nits, all applied; last pass clean |
+| 2026-12-28 | lector | — | m-25418620 | success | model=haiku; design=none; escalated=no; map of every filled button on the named screens |
+| 2026-12-28 | lector | — | m-25418620 | success | model=haiku; design=none; escalated=no; filled buttons of the inbox chat, missed by the first map |
+| 2026-12-28 | programador | qualify-reflex | m-25418620 | success | model=sonnet; design=none; escalated=no; one filled button per screen, fixed order with «Descartar» last, guard test |
+| 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; 3 important (solid row buttons, chosen by colour alone, empty tab with no main) and minors, all fixed |
+| 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; two re-reviews: focus lost on a split button and thin guard, fixed; last pass clean |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418620 | success | model=opus; design=none; escalated=no; 6 suggestions, 3 applied (focus lost on the version chips, two buttons off with no reason, 32 px card buttons) |
+| 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; review of the UX fixes: 1 should-fix (missing tests, added by the lead) and 1 nit |
+| 2026-12-28 | lector | — | m-25418617 | success | model=haiku; design=none; escalated=no; map of the words and icons to unify |
+| 2026-12-28 | programador | qualify-reflex | m-25418617 | success | model=sonnet; design=none; escalated=no; words, icons and badge in 61 files, with a guard |
+| 2026-12-28 | revisor | review-agent | m-25418617 | success | model=opus; design=none; escalated=no; no important findings, 5 nits fixed |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418617 | success | model=opus; design=none; escalated=no; 5 suggestions, 3 texts applied, contrast of the temperature chips left to the founder |
+| 2026-12-28 | lector | — | m-25418624 | success | model=haiku; design=none; escalated=no; map of card notices and counts for the next story |
+| 2026-12-28 | programador | cons-22-sin-repetidos | m-25418624 | success | model=sonnet; design=none; escalated=no; notice, count and state chips said once, with tests |
+| 2026-12-28 | revisor | cons-22-review | m-25418624 | success | model=opus; design=none; escalated=no; two rounds: 1 should-fix (focus lost) fixed, then 3 nits |
+| 2026-12-28 | ux-designer | cons-22-ux | m-25418624 | success | model=opus; design=none; escalated=no; contrast passes, 3 pre-existing suggestions left to the founder |
+| 2026-12-28 | lector | cons-18-mapa | m-25418622 | success | model=haiku; design=none; escalated=no; map of the publication sheet for the next story |
+| 2026-12-28 | programador | reflex/design-system | CONS-18 m-25418622: decision foot in Revisar publicación | success | model=sonnet; design=none; escalated=no; code, tests and docs in one pass, plus a second pass with the review fixes |
+| 2026-12-28 | revisor | review-agent | CONS-18 m-25418622: final diff | success | model=opus; design=none; escalated=no; found a cascade defect on phones the tests could not see |
+| 2026-12-28 | ux-designer | qualify-ux | CONS-18 m-25418622: local review with captures | success | model=opus; design=none; escalated=no; three important suggestions, all applied |
+| 2026-12-28 | lector | none | CONS-23 m-25418625: map of the wizard columns and help panel | success | model=haiku; design=none; escalated=no; map used for the CONS-23 brief |

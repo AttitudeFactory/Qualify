@@ -313,7 +313,7 @@ def _calendar_chip(event) -> rx.Component:
             ),
             class_name="q-chip-line",
         ),
-        # stop_propagation: the cell behind the chip opens "Nueva publicación" on click.
+        # stop_propagation: the cell behind the chip opens "Programar publicación" on click.
         on_click=PlannerState.open_detail(event.event_id).stop_propagation,
         cursor="pointer",
         role="button",
@@ -401,7 +401,7 @@ def _more_pill(cell) -> rx.Component:
     # Reflex wraps the trigger's child in a Flex that IS the trigger, so a stop on the
     # button itself kept the list from ever opening. The stop lives out here instead:
     # the trigger handles the click first, then the slot under it never sees it (it
-    # would open «Nueva publicación»).
+    # would open «Programar publicación»).
     return rx.box(
         rx.popover.root(
             rx.popover.trigger(
@@ -539,7 +539,7 @@ def _day_header(day) -> rx.Component:
 
 
 def _hour_cell(cell) -> rx.Component:
-    """A clickable slot: a click on its empty area opens "Nueva publicación" for this
+    """A clickable slot: a click on its empty area opens "Programar publicación" for this
     day and hour. A not-past slot shows a "+" on hover (`q-planner-slot*` in
     `assets/qualify-planner.css`) so it reads as "you can add here": in the corner when
     the slot is empty, under the chips when it has posts. Past days get neither."""
@@ -559,7 +559,7 @@ def _hour_cell(cell) -> rx.Component:
             ),
         ),
         on_click=PlannerState.open_assign_for_slot(cell.day_iso, cell.hour),
-        title=rx.cond(cell.is_past, "", "Nueva publicación a esta hora"),
+        title=rx.cond(cell.is_past, "", "Programar una publicación a esta hora"),
         cursor=rx.cond(cell.is_past, "default", "pointer"),
         class_name=rx.cond(
             cell.is_today,
@@ -1093,9 +1093,11 @@ def _view_toggle() -> rx.Component:
 def _assign_button() -> rx.Component:
     return rx.button(
         rx.icon("plus", size=T.ICON_MD),
-        "Nueva publicación",
+        "Programar publicación",
         on_click=PlannerState.open_assign_blank,
         disabled=~PlannerState.has_connections,
+        size="3",
+        min_height=T.TAP,
     )
 
 

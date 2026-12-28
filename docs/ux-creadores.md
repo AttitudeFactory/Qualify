@@ -157,7 +157,7 @@ CELULAR (360 px)                          ESCRITORIO (≥ 1024 px)
 ```
 
 - **Cada tarjeta** es un enlace a la ficha: `rx.link(card(..., interactive=True), href=/creadores/<id>)`
-  (como `results_page._card_link`). Dentro: `media_thumb(foto, size="48px", round=True,
+  (como `home_page._card_link`). Dentro: `media_thumb(foto, size="48px", round=True,
   icon="user")`, nombre (`rx.text weight=bold`, h3 semántico), `mono("@usuario")`, dos cifras
   (seguidores y **vistas típicas por reel**, la cifra que más dice) y la línea de frescura.
 - **Orden:** el último revisado primero. Con más de 8 creadores aparece un buscador

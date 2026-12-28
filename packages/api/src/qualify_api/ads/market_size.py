@@ -49,7 +49,7 @@ _DATA = Path(__file__).parent / "data"
 CLASSES = ("pequeno", "mediano", "grande")
 
 LOGIN_NEEDED = "Vuelve a iniciar sesión para ver a cuántas personas podrías llegar."
-PROMOTION_GONE = "Esta promoción ya no está disponible en tu negocio."
+PROMOTION_GONE = "Este anuncio ya no está disponible en tu negocio."
 
 
 class MarketEstimateUnavailable(ValueError):

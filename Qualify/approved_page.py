@@ -110,7 +110,9 @@ def _empty() -> rx.Component:
             "list-checks",
             EMPTY_TITLE,
             EMPTY_TEXT,
-            action=button_link(EMPTY_ACTION, href="/drafts", size="3", min_height=T.TAP),
+            action=button_link(
+                EMPTY_ACTION, href="/drafts", variant="soft", size="3", min_height=T.TAP
+            ),
             card=True,
         ),
     )
@@ -137,7 +139,11 @@ def _posts() -> rx.Component:
             rx.cond(
                 GalleryState.approved_visible_count > 0,
                 rx.vstack(
-                    rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    # m-25418624: the tab says the total; this only what a filter leaves
+                    rx.cond(
+                        GalleryState.approved_visible_count < GalleryState.approved_count,
+                        rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    ),
                     rx.box(
                         rx.foreach(GalleryState.approved_visible, _approved_card),
                         class_name="q-gallery q-gallery--cards",
@@ -214,10 +220,9 @@ def approved_index() -> rx.Component:
             "Lo que ya aprobaste, listo para programar o mandar por WhatsApp.",
             # founder 2026-11-17: his own stories, saved straight into «Historias»
             rx.button(
-                rx.icon("circle-fading-plus", size=16),
+                rx.icon("circle-fading-plus", size=T.ICON_MD),
                 UPLOAD_STORY_ENTRY,
-                variant="soft",
-                size="2",
+                size="3",
                 min_height=T.TAP,
                 on_click=PlannerState.open_story_upload,
             ),

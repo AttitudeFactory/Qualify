@@ -40,9 +40,16 @@ from .ui import tokens as T
 
 
 def _stat_card(stat: list[str]) -> rx.Component:
-    # `stat_card` casts a Var value with `to_string()`, which JSON-encodes a string
-    # Var (quotes included); the figure is already text, so it goes in as an element.
-    return rx.box(stat_card(stat[0], rx.el.span(stat[1]), "accent"), flex="1", min_width="9rem")
+    return stat_card(stat[0], rx.el.span(stat[1]))
+
+
+def _stat_grid(*children: rx.Component, md: str) -> rx.Component:
+    return rx.grid(
+        *children,
+        columns=rx.breakpoints(initial="1", sm="2", md=md),
+        spacing="3",
+        width="100%",
+    )
 
 
 def _friction_badge(card_vm: FrictionCardVM) -> rx.Component:
@@ -59,34 +66,26 @@ def _friction_badge(card_vm: FrictionCardVM) -> rx.Component:
 
 
 def _friction_card(card_vm: FrictionCardVM) -> rx.Component:
-    return card(
-        rx.vstack(
-            rx.hstack(
-                rx.text(card_vm.label, size="2", weight="medium"),
-                rx.spacer(),
-                _friction_badge(card_vm),
-                width="100%",
-                align="center",
-                spacing="2",
-            ),
-            rx.hstack(
-                rx.text(card_vm.total, size="6", weight="bold", class_name="q-nums"),
-                rx.cond(
-                    card_vm.affected != "",
-                    rx.text(card_vm.affected, size="1", color=T.TEXT_MUTED),
-                    rx.fragment(),
+    return stat_card(
+        card_vm.label,
+        rx.el.span(
+            card_vm.total,
+            rx.cond(
+                card_vm.affected != "",
+                rx.text(
+                    card_vm.affected,
+                    as_="span",
+                    size="1",
+                    weight="regular",
+                    color=T.TEXT_MUTED,
+                    margin_left="0.5rem",
                 ),
-                spacing="2",
-                align="baseline",
+                rx.fragment(),
             ),
-            rx.text(card_vm.hint, size="1", color=T.TEXT_MUTED),
-            spacing="1",
-            align_items="start",
-            width="100%",
         ),
-        min_width="13rem",
-        flex="1",
-        width="auto",
+        "neutral",
+        card_vm.hint,
+        badge=_friction_badge(card_vm),
     )
 
 
@@ -151,12 +150,7 @@ def _visits_section() -> rx.Component:
     """«Últimos 3 días»: visits and people — the two numbers the owner asked for."""
     return section(
         ClarityState.snapshot.window,
-        rx.hstack(
-            rx.foreach(ClarityState.snapshot.headline, _stat_card),
-            spacing="3",
-            wrap="wrap",
-            width="100%",
-        ),
+        _stat_grid(rx.foreach(ClarityState.snapshot.headline, _stat_card), md="2"),
         rx.cond(
             ClarityState.snapshot.traffic_note != "",
             callout(ClarityState.snapshot.traffic_note, "info"),
@@ -168,18 +162,8 @@ def _visits_section() -> rx.Component:
 def _detail_numbers() -> rx.Component:
     """Everything beyond the two headline numbers, for whoever wants to dig."""
     return rx.vstack(
-        rx.hstack(
-            rx.foreach(ClarityState.snapshot.stats, _stat_card),
-            spacing="3",
-            wrap="wrap",
-            width="100%",
-        ),
-        rx.hstack(
-            rx.foreach(ClarityState.snapshot.friction, _friction_card),
-            spacing="3",
-            wrap="wrap",
-            width="100%",
-        ),
+        _stat_grid(rx.foreach(ClarityState.snapshot.stats, _stat_card), md="4"),
+        _stat_grid(rx.foreach(ClarityState.snapshot.friction, _friction_card), md="3"),
         rx.foreach(ClarityState.snapshot.tables, _metric_table),
         rx.cond(
             ClarityState.clarity_dashboard_url != "",

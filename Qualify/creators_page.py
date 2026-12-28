@@ -67,6 +67,7 @@ from .ui import (
     progress_panel,
     retry_callout,
     skeleton_grid,
+    soon_badge,
     tone_badge,
 )
 from .ui import tokens as T
@@ -79,7 +80,7 @@ _FIELD_ID = "q-creator-handle"
 # business off the switch.
 SOON_SUBTITLE = (
     "Te mostraremos personas de tu ciudad que recomiendan negocios como el tuyo, "
-    "para que trabajen juntos"
+    "para que trabajen juntos."
 )
 SOON_TITLE = "Esto viene pronto"
 SOON_BODY = (
@@ -659,7 +660,7 @@ def creators_index() -> rx.Component:
             "Creadores",
             rx.cond(off, SOON_SUBTITLE, SUBTITLE),
             _header_actions(),
-            badge=rx.cond(off, tone_badge("Pronto", "neutral")),
+            badge=rx.cond(off, soon_badge()),
         ),
         page_body(rx.cond(off, soon_body(), _module_body())),
     )

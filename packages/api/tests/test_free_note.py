@@ -262,7 +262,7 @@ def test_each_screen_says_it_once_with_its_own_button(note, said: str) -> None:
     files = [SimpleNamespace(params={FREE_NOTE_PARAM: note}) for _ in range(2)]
     [on_the_page] = free_design_notes([*files, SimpleNamespace(params=None)])
     assert on_the_page == f"{said} {FREE_NOTE_ON_THE_PAGE}"
-    names = ("Revisar", "Otra versión", "Pedir", "Por aprobar")
+    names = ("Revisar", "Pedir", "Por aprobar")
     for end in (FREE_NOTE_ON_CREATE, FREE_NOTE_ON_THE_PLAN):
         assert before_the_review(on_the_page, *names, end) == f"{said} {end}"
     assert free_design_notes([SimpleNamespace(params={})]) == ()

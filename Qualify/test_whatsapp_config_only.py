@@ -315,7 +315,8 @@ def test_the_header_number_select_fits_a_phone_row_with_the_theme_button() -> No
     from . import whatsapp_page
 
     rendered = str(whatsapp_page.number_selector())
-    assert "calc(100% - 4.5rem)" in rendered and "280px" in rendered and "44px" in rendered
+    assert "100%" in rendered and "280px" in rendered and "44px" in rendered
+    assert "calc(" not in rendered  # the bar reserves the toggle's corner, not the trigger
 
 
 def test_an_empty_whatsapp_view_offers_a_qr_code() -> None:

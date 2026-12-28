@@ -89,7 +89,7 @@ def _actor(scope: ResultScope) -> UUID:
             {"login": current_acting_login()},
         )
     if actor is None:
-        raise ResultsUnavailable("Vuelve a entrar para revisar esta promoción.")
+        raise ResultsUnavailable("Vuelve a entrar para revisar este anuncio.")
     authorize_actor(scope.tenant_id, actor)
     return actor
 
@@ -118,7 +118,7 @@ def _context(scope: ResultScope) -> tuple[Promotion, str, LiveWizardGateway, Any
         or set(original.ids) != {"campaigns", "adsets", "adcreatives", "ads"}
     ):
         raise ResultsUnavailable(
-            "Esta promoción necesita una comprobación inicial antes de editarla."
+            "Este anuncio necesita una comprobación inicial antes de editarlo."
         )
     promotion, ledger = effective(scope.tenant_id, original)
     gateway = LiveWizardGateway(
@@ -218,16 +218,16 @@ def _intent(
         request["end_time"] = end_time.isoformat()
         payload, summary = (
             {"end_time": end_time.isoformat()},
-            "Cambiar la fecha de fin de la promoción.",
+            "Cambiar la fecha de fin del anuncio.",
         )
     elif action == "resume" and budget_minor is None and end_time is None:
         if datetime.fromisoformat(request["end_time"]) <= datetime.now(UTC):
             raise ResultsUnavailable(
-                "La promoción terminó. Revisa la fecha de fin antes de reanudarla."
+                "El anuncio terminó. Revisa la fecha de fin antes de reanudarlo."
             )
         payload, summary = (
             {"status": "ACTIVE"},
-            "Reanudar la promoción con el presupuesto y las fechas mostrados.",
+            "Reanudar el anuncio con el presupuesto y las fechas mostrados.",
         )
     else:
         raise ResultsUnavailable("Revisa el cambio antes de confirmarlo.")
@@ -410,7 +410,7 @@ async def prepare_promotion_edit(
         else ["adsets"]
     )
     if not targets:
-        raise ResultsUnavailable("La promoción ya está activa. Actualiza su estado.")
+        raise ResultsUnavailable("El anuncio ya está activo. Actualiza su estado.")
     floor = (
         await _decrease_floor(gateway, source, promotion, changed.request["budget_minor"])
         if _decrease(action, promotion, changed)

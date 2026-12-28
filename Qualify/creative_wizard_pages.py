@@ -108,6 +108,7 @@ from .ui import (
     removable_pill,
     retry_callout,
     skeleton_card,
+    stat_card,
     step_foot,
     step_frame,
     step_head,
@@ -3143,6 +3144,29 @@ def _manual_requirement() -> rx.Var[bool]:
     )
 
 
+#: Why the foot's primary is off (m-25418619). `_manual_reason`/`_connect_reason` follow
+#: `_manual_requirement`/`_connect_requirement` step by step: change them together.
+_CHOOSE_REASON = "Elige una opción para seguir."
+_PALETTE_REASON = "Elige al menos un color para seguir."
+_BRIEF_BUSY_REASON = "Espera a que terminemos de leer tu documento."
+_HASHTAGS_BUSY_REASON = "Espera a que terminemos de buscar tus etiquetas."
+
+
+def _manual_reason() -> rx.Var[str]:
+    return rx.cond(
+        _manual_busy(),
+        _BRIEF_BUSY_REASON,
+        rx.match(
+            BrandWizardState.step,
+            (_M_IDENTITY_STEP, _identity_reason()),
+            (_M_HAS_LOGO_STEP, rx.cond(BrandWizardState.has_logo != "", "", _CHOOSE_REASON)),
+            (_M_LOGO_STEP, _logo_step_reason()),
+            (_M_PALETTE_STEP, _palette_reason()),
+            "",
+        ),
+    )
+
+
 def _wizard_shell(*children: rx.Component) -> rx.Component:
     """The Brand Kit's frame: the panel alone, no sidebar (§ request 2026-10-02: "solo
     las views, más nada"). Every wizard page — the question, the connect flow and its
@@ -3164,6 +3188,7 @@ def _controls() -> rx.Component:
         on_later=BrandWizardState.save_for_later,
         primary_disabled=~_manual_can_continue(),
         primary_loading=BrandWizardState.is_last & CreativeState.kit_saving,
+        reason=_manual_reason(),
     )
 
 
@@ -3280,7 +3305,7 @@ def _or_ready_frame(frame: rx.Component) -> rx.Component:
     return rx.cond(
         shown,
         rx.fragment(
-            page_header("Tu marca", title_size="8"),
+            page_header("Tu marca"),
             page_body(_brand_ready_card(), width="read"),
         ),
         frame,
@@ -3434,7 +3459,7 @@ def brand_choice_index() -> rx.Component:
     vstack so there is room to grow into) instead of stopping short and leaving bare
     panel background below it."""
     return _wizard_shell(
-        page_header("Crea tu marca", "¿Tienes redes sociales para tu marca?", title_size="8"),
+        page_header("Crea tu marca", "¿Tienes redes sociales para tu marca?"),
         page_body(
             rx.vstack(
                 card(
@@ -3551,7 +3576,6 @@ def brand_connect_setup_index() -> rx.Component:
         page_header(
             "Primero, tu red social",
             "Crea una cuenta en Instagram o TikTok. Con una basta para empezar a armar tu marca.",
-            title_size="8",
         ),
         page_body(
             # m-25249767: the two account cards straight on the page, in the readable
@@ -7007,19 +7031,9 @@ def _rubro_hashtags_editor() -> rx.Component:
 
 
 def _metric_tile(item: rx.Var[dict[str, str]]) -> rx.Component:
-    """One metric of the read account, compact enough to sit three in a row beside the
-    profile (§ request 2026-10-05, the results screen's header). Same figure, label and
-    hint as the `stat_card` it replaces."""
-    return rx.vstack(
-        rx.text(item["label"], size="1", color=T.TEXT_MUTED),
-        rx.text(item["value"], size="6", weight="bold", class_name="q-nums", line_height="1.1"),
-        rx.text(item["hint"], size="1", color=T.TEXT_MUTED, line_height="1.3"),
-        spacing="1",
-        align_items="start",
-        class_name="q-metric-tile",
-        width="100%",
-        min_width="0",
-    )
+    """One metric of the read account, three in a row beside the profile (§ request
+    2026-10-05, the results screen's header), inside its card."""
+    return stat_card(item["label"], item["value"], "neutral", item["hint"], nested=True)
 
 
 def _metric_grid() -> rx.Component:
@@ -7027,7 +7041,7 @@ def _metric_grid() -> rx.Component:
     formatted server-side (see that computed var), up to three in a row."""
     return rx.grid(
         rx.foreach(BrandConnectState.metric_cards, _metric_tile),
-        columns=rx.breakpoints(initial="1", xs="3"),
+        columns=rx.breakpoints(initial="1", sm="3"),
         spacing="2",
         width="100%",
     )
@@ -7818,6 +7832,7 @@ def _sorting_task() -> rx.Component:
                         rx.button(
                             rx.icon("layers", size=T.ICON_SM),
                             SORT_NOW,
+                            variant="soft",
                             size="3",
                             on_click=BrandConnectState.open_sorting,
                             flex_shrink="0",
@@ -8790,6 +8805,35 @@ def _logo_step_complete() -> rx.Var[bool]:
     )
 
 
+def _identity_reason() -> rx.Var[str]:
+    """Names the answer that is missing, or both while neither is there."""
+    return rx.cond(
+        CreativeState.kit_positioning != "",
+        rx.cond(CreativeState.kit_audience != "", "", "Cuéntanos quién te compra para seguir."),
+        rx.cond(
+            CreativeState.kit_audience != "",
+            "Cuéntanos qué te hace distinto para seguir.",
+            "Responde las dos preguntas para seguir.",
+        ),
+    )
+
+
+def _logo_step_reason() -> rx.Var[str]:
+    return rx.cond(
+        _logo_step_complete(),
+        "",
+        rx.cond(
+            BrandWizardState.has_logo == "si",
+            "Sube tu logo para seguir.",
+            "Cuéntanos qué estilo buscas para seguir.",
+        ),
+    )
+
+
+def _palette_reason() -> rx.Var[str]:
+    return rx.cond(CreativeState.kit_palette != "", "", _PALETTE_REASON)
+
+
 def _connect_can_continue() -> rx.Var[bool]:
     """Whether the CURRENT step's requirement is satisfied (§ request 2026-09-09) —
     gates `_connect_controls`'s forward button (Continuar) so a choice step
@@ -8828,6 +8872,46 @@ def _connect_requirement() -> rx.Var[bool]:
     )
 
 
+def _connect_reason() -> rx.Var[str]:
+    return rx.cond(
+        _connect_busy(),
+        rx.cond(BrandConnectState.suggesting_hashtags, _HASHTAGS_BUSY_REASON, _BRIEF_BUSY_REASON),
+        rx.match(
+            BrandConnectState.step,
+            (_ACCOUNT_KIND_STEP, rx.cond(BrandConnectState.account_kind != "", "", _CHOOSE_REASON)),
+            (_RUBRO_STEP, _rubro_reason()),
+            (_LOGO_QUESTION_STEP, rx.cond(BrandWizardState.has_logo != "", "", _CHOOSE_REASON)),
+            (_LOGO_UPLOAD_STEP, _logo_step_reason()),
+            (_IDENTITY_STEP, _identity_reason()),
+            (_PALETTE_STEP, _palette_reason()),
+            "",
+        ),
+    )
+
+
+def _rubro_reason() -> rx.Var[str]:
+    """Tu rubro y ubicación, one missing answer at a time, in the screen's order. A creator
+    only picks a «Categoría» (`rubro_complete`)."""
+    no_rubro = (BrandConnectState.sector == "") & (BrandConnectState.rubro_text.strip() == "")
+    return rx.cond(
+        BrandConnectState.rubro_complete,
+        "",
+        rx.cond(
+            BrandConnectState.is_influencer,
+            "Elige tu categoría para seguir.",
+            rx.cond(
+                no_rubro,
+                "Cuéntanos cuál es tu rubro para seguir.",
+                rx.cond(
+                    BrandConnectState.country_code == "",
+                    "Elige tu país para seguir.",
+                    "Escribe tu ciudad para seguir.",
+                ),
+            ),
+        ),
+    )
+
+
 def _connect_controls() -> rx.Component:
     """The connect flow's foot in the step frame (PASOS-4). «Atrás» walks back over
     exactly the steps «Siguiente» walks over (`_is_skipped`) and is never on step 1.
@@ -8850,6 +8934,7 @@ def _connect_controls() -> rx.Component:
             on_primary=BrandConnectState.primary,
             primary_disabled=~_connect_can_continue(),
             primary_loading=BrandConnectState.is_last & CreativeState.kit_saving,
+            reason=_connect_reason(),
             **common,
         ),
     )

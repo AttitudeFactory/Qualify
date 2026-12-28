@@ -1,4 +1,4 @@
-"""«Subir foto o video» in «Nueva publicación», step 1 (m-25026384). Pure: no Reflex, no
+"""«Subir foto o video» in «Programar publicación», step 1 (m-25026384). Pure: no Reflex, no
 I/O — what the planner's upload view takes, refuses and says.
 
 The owner picks ONE file the planner can publish as it is: a photo (JPEG, PNG, HEIC,
@@ -95,6 +95,11 @@ SAVE_FAILED_TEXT = "No pudimos guardar tu publicación. Toca «Guardar y continu
 NOT_LISTED_TEXT = "Guardamos tu publicación, pero todavía no aparece en la lista."
 #: Reads the candidates again (same file, same piece — never a second one).
 SHOW_AGAIN = "Mostrarla otra vez"
+#: Why the foot's «Guardar y continuar» is off (m-25418619).
+UPLOAD_BUSY_REASON = "Espera a que termine de subir tu archivo."
+UPLOAD_MISSING_REASON = "Sube una foto o un video para seguir."
+#: …and once it is on: the optional text sits under the preview, out of sight on a phone.
+UPLOAD_READY_NOTE = "Tu archivo está listo. Si quieres, escribe el texto más abajo."
 #: A file picked while «Guardar y continuar» runs (the zone is disabled then; a browser
 #: can still send one).
 SAVING_WAIT_TEXT = "Espera a que terminemos de guardar tu publicación."

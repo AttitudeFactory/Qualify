@@ -131,6 +131,7 @@ def _add_button() -> rx.Component:
         rx.button(
             rx.cond(G.uploading, loading_spinner("sm"), rx.icon("image-plus", size=T.ICON_SM)),
             ADD_LABEL,
+            variant="soft",  # the page header already shows the filled one (§12.5)
             size="3",
             type="button",
             min_height=T.TAP,
@@ -293,6 +294,7 @@ def _cut_card(cut: rx.Var[CutCardVM]) -> rx.Component:
                     rx.icon("rotate-ccw", size=T.ICON_SM),
                 ),
                 CUT_RETRY,
+                variant="soft",
                 size="2",
                 type="button",
                 min_height=T.TAP,

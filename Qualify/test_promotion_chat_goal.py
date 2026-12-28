@@ -326,7 +326,7 @@ async def test_a_conflict_whose_latest_cannot_be_read_asks_to_reopen(
     monkeypatch.setattr(state_module, "latest_greeting", unreadable)
     assert await _drain(context) == []
     assert context.error == GREETING_RELOAD
-    assert "Vuelve a abrir la promoción" in context.error
+    assert "Vuelve a abrir el anuncio" in context.error
 
 
 def test_review_lists_the_chat_buttons_and_new_boxes_open_one_by_one() -> None:

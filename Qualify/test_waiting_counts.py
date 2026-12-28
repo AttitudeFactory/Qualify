@@ -189,7 +189,7 @@ def test_the_owner_can_still_repeat_it_by_choosing_it(monkeypatch) -> None:
     first = world.schedule(0)
     state = world.assert_waiting(0)
     assert state.waiting_body == ALL_DATED_REPEAT_BODY  # and the empty week says where
-    # «Nueva publicación»: listed, choosable, and said to have its date already
+    # «Programar publicación»: listed, choosable, and said to have its date already
     [tile] = state.form_tiles
     assert (tile.post_id, tile.schedulable, tile.repeat_note) == (post_id, True, HAS_DATE_NOTE)
     # «Aprobados» («Elegir día y hora») and «Volver a programar» offer it

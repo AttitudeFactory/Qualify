@@ -132,7 +132,7 @@ def chat_target(tenant_id: UUID, connection_id: UUID, channel: str) -> Messaging
     return row.target
 
 
-LEAD_FORMS_FAILED = "No pudimos consultar tus formularios. Vuelve a abrir la promoción."
+LEAD_FORMS_FAILED = "No pudimos consultar tus formularios. Vuelve a abrir el anuncio."
 
 
 def last_used_lead_form(tenant_id: UUID) -> str:
@@ -171,9 +171,7 @@ def recheck_messaging_destinations(
         row.publish_attempt_id == publish_attempt_id and row.connection_id == connection_id
         for row in candidates
     ):
-        raise WizardUnavailable(
-            "La publicación o sus cuentas cambiaron. Abre la promoción de nuevo."
-        )
+        raise WizardUnavailable("La publicación o sus cuentas cambiaron. Abre el anuncio de nuevo.")
     return messaging_destinations(tenant_id, connection_id)
 
 
@@ -187,7 +185,7 @@ def recheck_enhancement_permissions(
         if row.publish_attempt_id == publish_attempt_id and row.brand_id == brand_id
     ]
     if len(matches) != 1:
-        raise WizardUnavailable("La publicación o su marca cambiaron. Abre la promoción de nuevo.")
+        raise WizardUnavailable("La publicación o su marca cambiaron. Abre el anuncio de nuevo.")
     return load_policy(tenant_id, brand_id)
 
 
