@@ -36,7 +36,7 @@ def test_the_card_has_its_words_and_hands_the_text_to_the_screen() -> None:
         vm.WRITE_LABEL,
         vm.USE_LABEL,
         vm.AGAIN_LABEL,
-        vm.DISCARD_LABEL,
+        vm.CLOSE_LABEL,
         vm.RESTORE_LABEL,
         vm.PICK_TITLE,
     ):
@@ -44,7 +44,7 @@ def test_the_card_has_its_words_and_hands_the_text_to_the_screen() -> None:
     assert "the-field-ai" in drawn
     # every button sends the field's live value, and the state decides what to write
     live = 'document.getElementById("the-field")?.value'
-    for event in ("ask", "choose", "undo", "discard"):
+    for event in ("ask", "choose", "undo"):
         calls = drawn.split(f'.{event}", ')
         assert len(calls) > 1, event
         assert all(live in call.split("})")[0] for call in calls[1:]), event
@@ -75,3 +75,65 @@ def test_the_watcher_tells_the_state_when_the_field_changes() -> None:
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip() == "a=1,a=2,b=2"
+
+
+def _drawn(target: str = vm.CAPTION) -> str:
+    return str(
+        view.clip_text_ai(
+            Harness,
+            target=target,
+            editor_key=Harness.field,
+            element="caption",
+            text=Harness.field,
+            field_id="the-field",
+            saved=Harness.field,
+        )
+    )
+
+
+def _said(text: str) -> str:
+    return json.dumps(text)[1:-1]
+
+
+def _position(drawn: str, *texts: str) -> int:
+    found = [drawn.find(t) for text in texts for t in (text, _said(text)) if t in drawn]
+    assert found, texts
+    return min(found)
+
+
+def test_the_order_is_field_not_saved_missing_way_back_versions() -> None:
+    drawn = _drawn()
+    body = drawn[drawn.index(view.WATCH_TAG) :]
+    order = [
+        _position(body, vm.UNSAVED_LINE),
+        _position(body, "triangle-alert", "TriangleAlert"),
+        _position(body, vm.RESTORE_LABEL),
+        _position(body, vm.PICK_TITLE),
+    ]
+    assert order == sorted(order)
+
+
+def test_not_saved_is_said_only_for_a_chosen_version_not_stored_yet() -> None:
+    drawn = _drawn()
+    before = drawn[: _position(drawn, vm.UNSAVED_LINE)].rsplit("pyAnd(", 3)
+    condition = "".join(before[1:])
+    assert '"used"' in condition and '"saved"' in condition and "!==" in drawn
+
+
+def test_choosing_takes_the_view_to_the_field() -> None:
+    drawn = _drawn()
+    tap = drawn[drawn.index('.choose", ') :]
+    assert "scrollBy" in tap.split("size:")[0]
+    assert "getElementById" in tap.split("scrollBy")[0]
+
+
+def test_the_videos_cap_hides_the_button_only_for_the_publication() -> None:
+    caption, on_screen = _drawn(), _drawn(vm.ON_SCREEN)
+    assert "capped_videos" in caption and _said(vm.CAPTION_CAP_TEXT) in caption
+    assert "capped_videos" not in on_screen
+
+
+def test_the_way_back_is_offered_even_to_an_empty_field() -> None:
+    drawn = _drawn()
+    condition = drawn[: _position(drawn, vm.RESTORE_LABEL)].rsplit("pyAnd(", 2)
+    assert "original" in "".join(condition[1:]) and ".trim()" not in "".join(condition[1:])

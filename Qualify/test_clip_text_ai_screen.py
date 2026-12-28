@@ -55,7 +55,8 @@ def _detail(monkeypatch: pytest.MonkeyPatch, *, kind: str, on: bool) -> DraftVM:
 
 @pytest.fixture(autouse=True)
 def _no_cached_context() -> None:
-    creative_provider._read_clip_text_context.cache_clear()
+    creative_provider._clip_brief_context.cache_clear()
+    creative_provider._catalog_names.cache_clear()
 
 
 def _brief(monkeypatch: pytest.MonkeyPatch, *, references: tuple[UUID, ...] = ()) -> list[int]:
@@ -129,3 +130,40 @@ def test_each_poll_does_not_read_the_brief_again(monkeypatch: pytest.MonkeyPatch
     for _ in range(3):
         assert _detail(monkeypatch, kind="clip", on=True).clip_about == "Arepas de la casa"
     assert len(reads) == 1
+
+
+def test_the_card_compares_the_field_with_the_saved_caption() -> None:
+    drawn = str(creative_pages._generated_editor())
+    assert '["saved"] : ' in drawn and '?.["caption"]' in drawn
+
+
+def test_a_renamed_product_is_seen_within_a_minute(monkeypatch: pytest.MonkeyPatch) -> None:
+    reads = _brief(monkeypatch)
+    now = [600.0]
+    monkeypatch.setattr(creative_provider, "monotonic", lambda: now[0])
+    name = ["Arepa"]
+    product = SimpleNamespace(product_id=str(_PRODUCT))
+
+    def listed(_t: UUID, _b: UUID) -> tuple[object, ...]:
+        product.name = name[0]
+        return (product,)
+
+    monkeypatch.setattr(catalog_provider, "list_products", listed)
+
+    def found() -> str:
+        return _detail(monkeypatch, kind="clip", on=True).clip_product_id
+
+    assert found() == str(_PRODUCT)
+    name[0] = "Arepa de queso"
+    assert found() == str(_PRODUCT)  # still the same minute
+    now[0] += 61
+    assert found() == ""
+    assert len(reads) == 1
+
+
+def test_the_catalog_is_kept_per_business_and_brand(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked: list[tuple[UUID, UUID]] = []
+    monkeypatch.setattr(catalog_provider, "list_products", lambda t, b: asked.append((t, b)) or ())
+    for tenant, brand in ((_TENANT, _BRAND), (_TENANT, _DRAFT), (_DRAFT, _BRAND)):
+        creative_provider._catalog_names(tenant, brand, 1)
+    assert len(asked) == 3

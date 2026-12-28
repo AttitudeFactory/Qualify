@@ -103,9 +103,8 @@ def _undo(state: Harness, text: str | None = None) -> Any:
     return Harness.undo.fn(state, SLOT, state.cards[SLOT].current if text is None else text)
 
 
-def _discard(state: Harness, text: str | None = None) -> Any:
-    live = state.cards[SLOT].current if text is None else text
-    return Harness.discard.fn(state, SLOT, "f", live)
+def _close(state: Harness) -> Any:
+    return Harness.close.fn(state, SLOT, "f")
 
 
 def test_the_versions_arrive_and_nothing_fills_the_field(world: World) -> None:
@@ -114,8 +113,8 @@ def test_the_versions_arrive_and_nothing_fills_the_field(world: World) -> None:
     card = state.cards[SLOT]
     assert [v.text for v in card.versions] == list(world.texts)
     assert card.current == TEXT and not card.used and not card.busy
-    assert card.left_text == "Te quedan 9 sugerencias hoy."
-    assert card.announcement == vm.PICK_TITLE
+    assert card.left_text == "Puedes pedir versiones 9 veces más hoy para este video."
+    assert card.announcement == vm.ready_line(2)
     ids, asked = world.calls[0]
     assert ids == (_TENANT, _BRAND, _USER)
     assert asked["target"] == "caption" and asked["draft_id"] == _DRAFT
@@ -195,7 +194,7 @@ def test_what_the_video_is_about_is_checked_beside_the_fields_text(world: World)
 
 @pytest.mark.parametrize(
     ("tap", "button"),
-    [(_choose, vm.USE_LABEL), (_undo, vm.RESTORE_LABEL), (_discard, vm.DISCARD_LABEL)],
+    [(_choose, vm.USE_LABEL), (_undo, vm.RESTORE_LABEL)],
 )
 def test_a_tap_never_writes_over_what_was_just_typed(
     world: World, tap: Callable[..., Any], button: str
@@ -227,9 +226,6 @@ def test_each_tap_hands_its_text_to_the_field(world: World) -> None:
     _ask(state)
     assert f'"{world.texts[1]}"' in str(_choose(state, 1))
     assert f'"{TEXT}"' in str(_undo(state))
-    _choose(state, 0)
-    events = str(_discard(state))
-    assert "set_field" in events and f'"{TEXT}"' in events
 
 
 def test_a_failed_tap_leaves_no_old_number(world: World) -> None:
@@ -245,7 +241,9 @@ def test_a_late_answer_beside_versions_names_their_button(world: World) -> None:
     _ask(state)
     world.meanwhile = lambda: Harness.sync.fn(state, SLOT, "Lo que escribí mientras")
     _ask(state)
-    assert state.cards[SLOT].error == vm.STALE_TEXT.format(button=vm.AGAIN_LABEL)
+    assert state.cards[SLOT].error == (
+        "Cambiaste el texto mientras tanto. Toca «Otras versiones» de nuevo."
+    )
 
 
 def test_a_load_while_the_answer_lands_does_not_drop_it(
@@ -265,14 +263,22 @@ def test_a_load_while_the_answer_lands_does_not_drop_it(
 
 
 @pytest.mark.parametrize("chosen", [True, False])
-def test_discard_leaves_the_owners_text(world: World, chosen: bool) -> None:
+@pytest.mark.parametrize("first", [TEXT, ""])
+def test_closing_the_versions_never_touches_the_field(
+    world: World, chosen: bool, first: str
+) -> None:
     state = Harness()
-    _ask(state)
+    _ask(state, text=first)
     if chosen:
         _choose(state, 0)
-    _discard(state)
+    before = state.cards[SLOT]
+
+    events = str(_close(state))
+
     card = state.cards[SLOT]
-    assert card.versions == [] and card.current == TEXT and card.missing == []
+    assert card.versions == [] and card.current == before.current and card.used == chosen
+    assert card.missing == before.missing
+    assert "set_field" not in events
 
 
 def test_a_late_answer_never_wins_over_what_was_typed(world: World) -> None:
@@ -329,25 +335,16 @@ def test_a_new_day_lifts_the_caps(world: World, cap: str, monkeypatch: pytest.Mo
     state = Harness()
     _ask(state)
     Harness.load.fn(state)  # same day: still closed
-    assert state.business_block or state.cards[SLOT].capped
+    assert state.business_block or state.capped_videos
 
     now[0] += 61
     Harness.load.fn(state)
 
     assert state.business_block == ""
-    assert not state.cards[SLOT].capped and state.cards[SLOT].error == ""
+    assert state.capped_videos == [] and state.cards[SLOT].error == ""
     world.raises = None
     _ask(state)
     assert state.cards[SLOT].versions
-
-
-def test_the_texts_cap_closes_only_that_text(world: World) -> None:
-    state = Harness()
-    world.raises = server.ClipTextRefused(server.TEXT_DAILY_CAP)
-    _ask(state)
-    card = state.cards[SLOT]
-    assert card.capped and card.error == server.REFUSAL_TEXT[server.TEXT_DAILY_CAP]
-    assert state.business_block == ""
 
 
 @pytest.mark.parametrize("code", [server.TEXT_BUSINESS_DAILY_CAP, server.TEXT_BUDGET_CAP])
@@ -359,13 +356,6 @@ def test_the_business_cap_closes_every_text(world: World, code: str) -> None:
     world.raises = None
     _ask(state, slot=vm.slot_of("c", vm.ON_SCREEN, "t1"), target=vm.ON_SCREEN)
     assert len(world.calls) == 1
-
-
-def test_the_last_suggestion_closes_the_button(world: World) -> None:
-    state = Harness()
-    world.left, world.subject = 0, True
-    _ask(state)
-    assert state.cards[SLOT].capped and state.cards[SLOT].versions
 
 
 def test_a_failure_says_what_to_do_and_keeps_the_versions(world: World) -> None:
@@ -395,15 +385,113 @@ def test_switched_off_nothing_is_asked(world: World, monkeypatch: pytest.MonkeyP
     assert not state.enabled and world.calls == [] and state.cards == {}
 
 
-def test_discard_after_more_versions_still_gives_the_owners_text_back(world: World) -> None:
+def test_the_first_text_comes_back_after_trying_and_editing_several(world: World) -> None:
     state = Harness()
     _ask(state)
     _choose(state, 0)
-    chosen = world.texts[0]
-    world.texts = ("Otra a $5.", "Una más a $5.")
-    _ask(state, text=chosen)
-    _discard(state)
-    assert state.cards[SLOT].current == TEXT
+    Harness.sync.fn(state, SLOT, "Retocada a $5")
+    _ask(state, text="Retocada a $5")
+    _choose(state, 1)
+    _close(state)
+    _ask(state, text=world.texts[1])
+    _choose(state, 0)
+    assert f'"{TEXT}"' in str(_undo(state))
+    # back on their own text, what they edit now is their text
+    Harness.sync.fn(state, SLOT, "Mi texto nuevo")
+    _ask(state, text="Mi texto nuevo")
+    _choose(state, 0)
+    _undo(state)
+    assert state.cards[SLOT].current == "Mi texto nuevo"
+
+
+def test_from_an_empty_field_the_way_back_is_empty(world: World) -> None:
+    state = Harness()
+    _ask(state, text="", about="Promo 2x1")
+    _choose(state, 0)
+    _undo(state)
+    assert state.cards[SLOT].current == ""
+
+
+def test_choosing_says_it_is_not_saved_yet(world: World) -> None:
+    state = Harness()
+    _ask(state)
+    Harness.choose.fn(state, SLOT, 0, TEXT, "lo guardado")
+    card = state.cards[SLOT]
+    assert card.saved == "lo guardado"
+    assert card.announcement == vm.UNSAVED_LINE
+
+
+@pytest.mark.parametrize(
+    ("count", "line"),
+    [(1, "Lista: 1 versión para elegir"), (2, "Listo: 2 versiones para elegir")],
+)
+def test_the_arrival_is_announced_with_its_number(world: World, count: int, line: str) -> None:
+    world.texts = world.texts[:count]
+    state = Harness()
+    _ask(state)
+    assert state.cards[SLOT].announcement == line
+
+
+@pytest.mark.parametrize(
+    ("left", "line"),
+    [
+        (1, "Puedes pedir versiones 1 vez más hoy para este video."),
+        (7, "Puedes pedir versiones 7 veces más hoy para este video."),
+    ],
+)
+def test_the_publication_counts_the_times_left(world: World, left: int, line: str) -> None:
+    world.left = left
+    state = Harness()
+    _ask(state)
+    assert state.cards[SLOT].left_text == line
+
+
+@pytest.mark.parametrize("refused", [True, False])
+def test_the_videos_cap_closes_every_variant(world: World, refused: bool) -> None:
+    state = Harness()
+    if refused:
+        world.raises = server.ClipTextRefused(server.TEXT_DAILY_CAP)
+    else:
+        world.left, world.subject = 0, True
+    _ask(state)
+
+    card = state.cards[SLOT]
+    assert state.capped_videos == [str(_DRAFT)] and state.business_block == ""
+    assert card.error == "" and card.left_text == ""
+    if refused:
+        assert card.announcement == (
+            "Ya usaste las 10 sugerencias de hoy para este video. Escríbelo tú o pide más mañana."
+        )
+    other = vm.slot_of(str(_DRAFT), vm.CAPTION, "another-variant")
+    _ask(state, slot=other)
+    assert len(world.calls) == 1 and other not in state.cards
+    Harness.forget.fn(state)
+    assert state.capped_videos == []
+
+
+def test_an_editor_text_keeps_its_own_cap_and_words(world: World) -> None:
+    world.left, world.subject = 0, True
+    state = Harness()
+    slot = vm.slot_of("c", vm.ON_SCREEN, "t1")
+    _ask(state, slot=slot, target=vm.ON_SCREEN)
+    card = state.cards[slot]
+    assert card.capped and state.capped_videos == []
+    assert card.left_text == server.left_today_text(0, subject=True)
+
+
+@pytest.mark.parametrize(("target", "own"), [(vm.CAPTION, True), (vm.ON_SCREEN, False)])
+def test_with_nothing_to_use_the_publication_points_above(
+    world: World, target: str, own: bool
+) -> None:
+    world.raises = server.ClipTextRefused(server.TEXT_NOTHING_TO_USE)
+    state = Harness()
+    _ask(state, text="", target=target)
+    said = state.cards[SLOT].error
+    assert said == (
+        "Escribe arriba, en una frase, de qué trata tu video y te proponemos el texto."
+        if own
+        else server.REFUSAL_TEXT[server.TEXT_NOTHING_TO_USE]
+    )
 
 
 def test_a_request_nobody_will_answer_does_not_lock_the_button(world: World) -> None:

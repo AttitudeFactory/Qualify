@@ -15,6 +15,7 @@ from reflex.event import passthrough_event_spec
 
 from . import clip_text_ai_state as st
 from . import clip_text_ai_vm as vm
+from .creative_state import _scroll_field_into_view
 from .ui import tokens as T
 from .ui.primitives import callout, focus_field_script, loading_spinner, suggestion_card
 
@@ -96,6 +97,7 @@ def clip_text_ai(
     element: rx.Var | str,
     text: rx.Var[str],
     field_id: str,
+    saved: rx.Var | None = None,
     about: rx.Var | str = "",
     draft_id: rx.Var | str = "",
     product_id: rx.Var | str = "",
@@ -103,12 +105,17 @@ def clip_text_ai(
 ) -> rx.Component:
     """`target`: `avatar_script`, `on_screen` or `caption`. `editor_key`: the editing
     session or the Clip; `element`: the text's id inside it (`t1`, `a1`, `caption`).
-    `text`: what the field holds now. `field_id`: the field's HTML id. `seconds`: the block's fixed
-    time (avatar) or how long the text shows (on screen)."""
+    `text`: what the field holds now. `field_id`: the field's HTML id. `saved`: the stored
+    text, when the screen saves by hand (says a chosen version is not saved yet).
+    `seconds`: the block's fixed time (avatar) or how long the text shows (on screen)."""
     slot = rx.Var.create(f"{editor_key}:{target}:{element}").to(str)
     card = state.cards[slot]
     known = state.cards.contains(slot)
     blocked = state.business_block != ""
+    video_capped = (
+        state.capped_videos.contains(editor_key) if target == vm.CAPTION else rx.Var.create(False)
+    )
+    closed = blocked | card.capped | video_capped
     text = rx.Var.create(text).to(str)
     field_focus = rx.call_script(focus_field_script(field_id))
     live = _live_text(field_id)
@@ -135,7 +142,11 @@ def clip_text_ai(
                     ),
                 ),
                 use_label=rx.cond(chosen, vm.USED_LABEL, vm.USE_LABEL),
-                on_use=[state.choose(slot, index, live), field_focus],
+                on_use=[
+                    state.choose(slot, index, live, "" if saved is None else saved),
+                    _scroll_field_into_view(field_id),
+                    field_focus,
+                ],
                 disabled=card.busy,
             ),
             role="group",
@@ -145,7 +156,7 @@ def clip_text_ai(
 
     def restore() -> rx.Component:
         return rx.cond(
-            card.used & (card.original.strip() != "") & (card.current != card.original),
+            card.used & (card.current != card.original),
             _quiet_button(
                 vm.RESTORE_LABEL,
                 "undo-2",
@@ -154,12 +165,9 @@ def clip_text_ai(
             ),
         )
 
-    def discard() -> rx.Component:
+    def close() -> rx.Component:
         return _quiet_button(
-            vm.DISCARD_LABEL,
-            "x",
-            on_click=state.discard(slot, field_id, live),
-            disabled=card.busy,
+            vm.CLOSE_LABEL, "x", on_click=state.close(slot, field_id), disabled=card.busy
         )
 
     def trigger(loading: Any) -> rx.Component:
@@ -186,25 +194,34 @@ def clip_text_ai(
             ),
             rx.foreach(card.versions, version_card),
             rx.cond(
-                ~card.capped & ~blocked,
+                ~closed,
                 _quiet_button(vm.AGAIN_LABEL, "refresh-cw", on_click=ask, disabled=card.busy),
             ),
-            discard(),
+            close(),
             spacing="3",
             width="100%",
             align_items="start",
         )
 
+    def not_saved() -> rx.Component:
+        if saved is None:
+            return rx.fragment()
+        return rx.cond(
+            card.used & (card.saved == saved) & (text != saved),
+            rx.text(vm.UNSAVED_LINE, size="2", weight="medium"),
+        )
+
     body = rx.cond(
         known,
         rx.vstack(
+            not_saved(),
+            rx.cond(card.missing.length() > 0, _missing(card.missing)),
+            restore(),
             rx.cond(
                 card.versions.length() > 0,
                 versions(),
-                rx.cond(~card.capped & ~blocked, trigger(card.busy)),
+                rx.cond(~closed, trigger(card.busy)),
             ),
-            restore(),
-            rx.cond(card.missing.length() > 0, _missing(card.missing)),
             rx.cond(
                 card.busy,
                 rx.hstack(
@@ -220,14 +237,14 @@ def clip_text_ai(
                 callout(card.error, "warn", live=False),
             ),
             rx.cond(
-                (card.left_text != "") & ~blocked,
+                (card.left_text != "") & ~blocked & ~video_capped,
                 rx.text(card.left_text, size="1", color=T.TEXT_MUTED),
             ),
             spacing="2",
             width="100%",
             align_items="start",
         ),
-        rx.cond(~blocked, trigger(False)),
+        rx.cond(~closed, trigger(False)),
     )
     return rx.el.div(
         rx.cond(
@@ -236,6 +253,10 @@ def clip_text_ai(
                 TextWatch.create(slot=slot, text=text, on_text=state.sync),
                 body,
                 rx.cond(blocked, callout(state.business_block, "warn", live=False)),
+                rx.cond(
+                    video_capped & ~blocked,
+                    callout(vm.CAPTION_CAP_TEXT, "warn", live=False),
+                ),
                 # always in the page, so what it says later is read
                 rx.el.span(
                     rx.cond(known, card.announcement, ""),

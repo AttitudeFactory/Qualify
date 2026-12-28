@@ -661,10 +661,19 @@ ClipTextService.suggest(tenant_id, brand_id, user_id, subject_key, request_key, 
   - `schedule`: «No dice el horario: «{dato}».»
   - Varios: «No incluye: {dato} · {dato}.»
 - Botón de cada versión: «Usar esta versión», con la ayuda «Se pone en tu video y puedes cambiarla».
-- «Otras versiones» (pide tres nuevas) y «Descartar y quedarme con mi texto».
+- «Otras versiones» (pide tres nuevas) y «Cerrar las versiones» (guarda la lista; nunca toca el campo). Solo «Volver a mi texto» cambia el campo, y devuelve lo que había antes de cualquier versión.
 - Contador debajo de la tarjeta, también después de un fallo: `left_today_text` («Te quedan N sugerencias hoy.»).
 - Aviso antes de usar un caption en un Clip aprobado: «Si la usas, tu video vuelve a «Por aprobar» para que lo revises otra vez.»
 - Los botones siguen siendo «Mejorar con IA» y «Escribir con IA» (aprobados por Deivid). La pantalla los esconde si `clip_text_on()` es falso.
+- **Texto de publicación, como quedó en pantalla** (PR 1; Deivid aprobó las sugerencias de UX el 2026-12-27; donde difiera de lo anterior, manda esto):
+  - Orden: campo, aviso de guardar, datos que faltan, «Volver a mi texto», versiones. Al usar una versión la vista va al campo.
+  - Con una versión elegida y sin guardar: «Todavía no está guardada. Toca «Guardar cambios».»
+  - Mientras llega: «Preparando tus versiones…»; al llegar se anuncia «Listo: N versiones para elegir» o «Lista: 1 versión para elegir».
+  - Nombres: «Más directa», «Con más detalles», «Más cercana»; sin nombre, «Versión 1», «Versión 2»…
+  - Quedan: «Puedes pedir versiones N veces más hoy para este video.» / «… 1 vez más …».
+  - Límite del video (todas sus variantes): «Ya usaste las 10 sugerencias de hoy para este video. Escríbelo tú o pide más mañana.»
+  - Sin nada de qué partir: «Escribe arriba, en una frase, de qué trata tu video y te proponemos el texto.»
+  - Si cambió el texto mientras tanto: «Cambiaste el texto mientras tanto. Toca «…» de nuevo.», con el nombre del botón.
 
 **Rechazos** (`ClipTextRefused.code` y `.owner_message`; la pantalla lee el código y muestra el texto):
 

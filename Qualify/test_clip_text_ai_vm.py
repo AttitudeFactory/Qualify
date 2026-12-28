@@ -63,3 +63,13 @@ def test_the_day_ends_at_the_businesss_midnight() -> None:
     now = datetime(2026, 12, 27, 3, 0, tzinfo=UTC)  # still the 26th in Caracas
     ends = vm.next_midnight(now, ZoneInfo("America/Caracas"))
     assert datetime.fromtimestamp(ends, UTC) == datetime(2026, 12, 27, 4, 0, tzinfo=UTC)
+
+
+def test_the_approved_names_of_the_versions() -> None:
+    suggestion = SimpleNamespace(
+        texts=("uno", "dos", "tres"), approaches=("descriptiva", "", "nuevo")
+    )
+    labels = [v.label for v in vm.versions_of(suggestion, vm.CAPTION, "", "")]
+    assert labels == ["Con más detalles", "Versión 2", "Versión 3"]
+    assert vm.THINKING == "Preparando tus versiones…"
+    assert vm.CLOSE_LABEL == "Cerrar las versiones"

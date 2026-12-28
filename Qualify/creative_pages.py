@@ -2817,6 +2817,7 @@ def _caption_ai() -> rx.Component:
         element=CreativeState.selected_variant_id,
         text=CreativeState.edit_caption,
         field_id=CAPTION_FIELD_ID,
+        saved=CreativeState.selected_variant.caption,
         about=CreativeState.draft.clip_about,
         draft_id=CreativeState.draft.draft_id,
         product_id=CreativeState.draft.clip_product_id,

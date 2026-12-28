@@ -29,6 +29,7 @@ from qualify_api.creative.clip_text_ai import (
     TEXT_BUDGET_CAP,
     TEXT_BUSINESS_DAILY_CAP,
     TEXT_DAILY_CAP,
+    TEXT_NOTHING_TO_USE,
     TEXT_SUGGESTION_UNAVAILABLE,
     ClipTextRefused,
 )
@@ -86,6 +87,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
     cards: dict[str, vm.Card] = {}
     #: The business's daily or money cap: no text may be asked until the next session.
     business_block: str = ""
+    #: The Clips whose publication text used today's suggestions, in every variant.
+    capped_videos: list[str] = []
     #: Random per editing session; with the slot it names the text for the server's cap.
     _session: str = ""
     #: When what was counted today stops being true (the business's next midnight).
@@ -97,6 +100,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
             return
         self._day_ends = 0.0
         self.business_block = ""
+        self.capped_videos = []
         self.cards = {
             slot: dataclasses.replace(card, capped=False, left_text="", error="", announcement="")
             for slot, card in self.cards.items()
@@ -119,6 +123,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
         """Another Clip is opened in the editor: its texts start from nothing."""
         self.cards = {}
         self.business_block = ""
+        self.capped_videos = []
         self._session = ""
 
     def _put(self, slot: str, card: vm.Card) -> None:
@@ -147,7 +152,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
         return True
 
     @rx.event
-    def choose(self, slot: str, index: int, text: str) -> Any:
+    def choose(self, slot: str, index: int, text: str, saved: str = "") -> Any:
         card = self.cards.get(slot)
         if card is None or card.busy or not 0 <= index < len(card.versions):
             return None
@@ -156,7 +161,12 @@ class ClipTextAiMixin(rx.State, mixin=True):
         card = vm.rebased(card, text, card.about)
         version = card.versions[index].text
         card = dataclasses.replace(
-            card, used=True, chosen=version, error=card.error if card.capped else ""
+            card,
+            used=True,
+            chosen=version,
+            saved=saved,
+            announcement=vm.UNSAVED_LINE,
+            error=card.error if card.capped else "",
         )
         self._put(slot, vm.seen(card, version))
         return self._write(slot, version)
@@ -172,24 +182,14 @@ class ClipTextAiMixin(rx.State, mixin=True):
         return self._write(slot, card.original)
 
     @rx.event
-    def discard(self, slot: str, field_id: str, text: str) -> Any:
-        """The versions go. A field still holding one of them gets the owner's text back."""
+    def close(self, slot: str, field_id: str) -> Any:
+        """«Cerrar las versiones»: the list goes; the field is never touched."""
         card = self.cards.get(slot)
-        if card is None or card.busy or self._typed_unseen(slot, card, text, vm.DISCARD_LABEL):
+        if card is None or card.busy:
             return None
-        restore = vm.holds_ai(card, text)
-        kept = card.original if restore else text
-        card = dataclasses.replace(
-            card,
-            versions=[],
-            chosen="" if restore else card.chosen,
-            used=card.used and not restore,
-            error=card.error if card.capped else "",
-            announcement="",
-        )
-        self._put(slot, vm.seen(card, kept))
-        focus = rx.call_script(focus_script(trigger_id(field_id)))
-        return [self._write(slot, kept), focus] if restore else focus
+        error = card.error if card.capped else ""
+        self._put(slot, dataclasses.replace(card, versions=[], error=error, announcement=""))
+        return rx.call_script(focus_script(trigger_id(field_id)))
 
     async def _ids(self) -> tuple[UUID, UUID, UUID] | None:
         async with self:
@@ -222,6 +222,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
                 return
             card = self.cards.get(slot) or vm.Card()
             if card.busy and card.token in _RUNNING:  # a double tap
+                return
+            if target == vm.CAPTION and draft_id in self.capped_videos:
                 return
             token = uuid4().hex
             _RUNNING.add(token)
@@ -286,14 +288,21 @@ class ClipTextAiMixin(rx.State, mixin=True):
             if suggestion is None:
                 if code in (TEXT_BUSINESS_DAILY_CAP, TEXT_BUDGET_CAP):
                     self.business_block = message
+                error = message
+                if target == vm.CAPTION and code == TEXT_NOTHING_TO_USE:
+                    message = error = vm.CAPTION_EMPTY_TEXT
+                elif target == vm.CAPTION and code == TEXT_DAILY_CAP:
+                    # said once, for every variant of the Clip
+                    message, error = vm.CAPTION_CAP_TEXT, ""
+                    self._close_video(slot)
                 self._put(
                     slot,
                     dataclasses.replace(
                         card,
-                        capped=card.capped or code == TEXT_DAILY_CAP,
+                        capped=card.capped or (code == TEXT_DAILY_CAP and target != vm.CAPTION),
                         # the failed tap may have been counted: an old number would lie
                         left_text="",
-                        error=message,
+                        error=error,
                         announcement=message,
                     ),
                 )
@@ -301,14 +310,22 @@ class ClipTextAiMixin(rx.State, mixin=True):
                 self._answered(slot, card, suggestion, target, text)
         yield rx.call_script(_focus_answer_script(field_id))
 
+    def _close_video(self, slot: str) -> None:
+        video = slot.split(":", 1)[0]  # a caption card's `editor_key` is its Clip
+        if video not in self.capped_videos:
+            self.capped_videos = [*self.capped_videos, video]
+
     def _answered(self, slot: str, card: vm.Card, suggestion: Any, target: str, text: str) -> None:
         """Write an answer on its card. `text`: what the field held at the tap."""
-        left = suggestion.left_today_text
+        caption = target == vm.CAPTION
+        left = vm.left_line(suggestion.left_today) if caption else suggestion.left_today_text
         if suggestion.left_today <= 0:
-            if suggestion.subject_cap_binds:
-                card = dataclasses.replace(card, capped=True)
+            if not suggestion.subject_cap_binds:
+                self.business_block = suggestion.left_today_text
+            elif caption:
+                self._close_video(slot)
             else:
-                self.business_block = left
+                card = dataclasses.replace(card, capped=True)
         card = dataclasses.replace(card, left_text=left)
         if not vm.same_text(card.current, text):  # typed meanwhile: their words win
             button = vm.AGAIN_LABEL if card.versions else vm.button_label(card.current)
@@ -316,7 +333,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
             self._put(slot, dataclasses.replace(card, error=stale, announcement=stale))
             return
         versions = vm.versions_of(suggestion, target, card.facts, card.about)
-        card = dataclasses.replace(card, versions=versions, announcement=vm.PICK_TITLE)
+        ready = vm.ready_line(len(versions))
+        card = dataclasses.replace(card, versions=versions, announcement=ready)
         self._put(slot, vm.seen(card, card.current))
 
 

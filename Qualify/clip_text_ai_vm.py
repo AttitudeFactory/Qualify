@@ -12,6 +12,7 @@ from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from qualify_api.creative.clip_avatar import script_seconds
+from qualify_api.creative.clip_text_ai import SUBJECT_DAILY_SUGGESTIONS
 from qualify_api.creative.clip_text_data import (
     OwnerDatumKind,
     missing_owner_data,
@@ -26,12 +27,22 @@ WRITE_LABEL: Final = "Escribir con IA"
 USE_LABEL: Final = "Usar esta versión"
 USED_LABEL: Final = "Ya está en tu texto"
 AGAIN_LABEL: Final = "Otras versiones"
-DISCARD_LABEL: Final = "Descartar y quedarme con mi texto"
+CLOSE_LABEL: Final = "Cerrar las versiones"
 RESTORE_LABEL: Final = "Volver a mi texto"
-THINKING: Final = "Pensando otras formas de decirlo…"
+THINKING: Final = "Preparando tus versiones…"
 PICK_TITLE: Final = "Elige una versión"
 CHECK_LINE: Final = "Revísala antes de usarla: puede faltar algo que escribiste."
-STALE_TEXT: Final = "Cambiaste el texto mientras tanto. Vuelve a pulsar «{button}»."
+STALE_TEXT: Final = "Cambiaste el texto mientras tanto. Toca «{button}» de nuevo."
+#: Under the field while a chosen version waits for «Guardar cambios».
+UNSAVED_LINE: Final = "Todavía no está guardada. Toca «Guardar cambios»."
+#: The publication's own words: its cap is the video's, and its field is above the card.
+CAPTION_CAP_TEXT: Final = (
+    f"Ya usaste las {SUBJECT_DAILY_SUGGESTIONS} sugerencias de hoy para este video. "
+    "Escríbelo tú o pide más mañana."
+)
+CAPTION_EMPTY_TEXT: Final = (
+    "Escribe arriba, en una frase, de qué trata tu video y te proponemos el texto."
+)
 
 #: How long a suggested avatar script may last when the owner fixed no time (decision 1).
 AVATAR_DEFAULT_SECONDS: Final = 15
@@ -44,7 +55,7 @@ APPROACH_LABELS: Final[Mapping[str, str]] = {
     "llamado": "Con llamado",
     "curioso": "Curioso",
     "directa": "Más directa",
-    "descriptiva": "Más descriptiva",
+    "descriptiva": "Con más detalles",
     "cercana": "Más cercana",
 }
 VERSION_FALLBACK: Final = "Versión"
@@ -85,6 +96,8 @@ class Card:
     used: bool = False
     #: The last version chosen: still not the owner's text after other versions arrive.
     chosen: str = ""
+    #: The saved text when it was chosen: a save moves it and the «not saved» line goes.
+    saved: str = ""
     missing: list[str] = dataclasses.field(default_factory=list)
     left_text: str = ""
     capped: bool = False
@@ -109,6 +122,22 @@ def next_midnight(now: datetime, zone: ZoneInfo) -> float:
     """When the business's day ends (epoch seconds): the server counts its caps by it."""
     tomorrow = now.astimezone(zone).date() + timedelta(days=1)
     return datetime.combine(tomorrow, time.min, zone).timestamp()
+
+
+def left_line(left: int) -> str:
+    """How many times the owner may still ask today, for the publication's text."""
+    if left <= 0:
+        return ""
+    return (
+        f"Puedes pedir versiones {left} {'vez' if left == 1 else 'veces'} más hoy para este video."
+    )
+
+
+def ready_line(count: int) -> str:
+    """What a screen reader hears when the versions arrive."""
+    if count == 1:
+        return "Lista: 1 versión para elegir"
+    return f"Listo: {count} versiones para elegir"
 
 
 def button_label(text: str) -> str:
@@ -152,7 +181,7 @@ def versions_of(suggestion: Any, target: str, facts: str, about: str) -> list[Ve
         out.append(
             Version(
                 text=text,
-                label=APPROACH_LABELS.get(approach, VERSION_FALLBACK),
+                label=APPROACH_LABELS.get(approach, f"{VERSION_FALLBACK} {index + 1}"),
                 missing=missing_lines(facts, about, text),
                 seconds=duration_line(text) if target == AVATAR_SCRIPT else "",
             )
