@@ -32,6 +32,11 @@ async function get(path, headers = {}) {
   })
 }
 
+function decode({ headers, body }) {
+  const encoding = headers['content-encoding']
+  return encoding === 'br' ? brotliDecompressSync(body) : encoding === 'gzip' ? gunzipSync(body) : body
+}
+
 function revalidates(response) {
   assert.equal(response.headers['cache-control'], 'no-cache')
 }
@@ -45,13 +50,13 @@ for (const path of ['/', '/login', '/login/', '/brand/kit', '/brand/kit/',
 }
 
 // The export patches the page behind every dynamic route (Qualify/export_plugin.py), and only
-// that one; its gzip sidecar must be the patched page too.
+// that one; its compressed sidecars must be the patched page too.
 for (const [path, patched] of [['/drafts/abc', true], ['/login', false]]) {
-  for (const accept of ['identity', 'gzip']) {
+  for (const accept of ['identity', 'gzip', 'br']) {
     const response = await get(path, { 'Accept-Encoding': accept })
     const encoding = response.headers['content-encoding']
-    assert.equal(encoding, accept === 'gzip' ? 'gzip' : undefined, path)
-    const html = (encoding ? gunzipSync(response.body) : response.body).toString()
+    assert.equal(encoding, accept === 'identity' ? undefined : accept, path)
+    const html = decode(response).toString()
     assert.equal(html.includes('id="q-boot-css"'), patched, `${path} ${accept}`)
     checks++
   }
@@ -80,9 +85,20 @@ for (const [accept, expected] of [
   assert.match(response.headers['content-type'], /^text\/css/)
   assert.match(response.headers.vary, /accept-encoding/i)
   assert.equal(response.headers['cache-control'], 'public, max-age=31536000, immutable')
-  const decoded = expected === 'br' ? brotliDecompressSync(response.body)
-    : expected === 'gzip' ? gunzipSync(response.body) : response.body
-  assert.deepEqual(decoded, identity.body, accept)
+  assert.deepEqual(decode(response), identity.body, accept)
+  checks++
+}
+
+const script = /<link\b[^>]*\bhref=["'](\/assets\/[^"']+-[A-Za-z0-9_-]{8}\.js)["']/.exec(root.body.toString())?.[1]
+assert.ok(script, 'Export must preload a Vite-fingerprinted JS asset')
+const plainScript = await get(script)
+assert.equal(plainScript.headers['content-encoding'], undefined)
+for (const [accept, expected] of [['gzip, deflate, br, zstd', 'br'], ['gzip', 'gzip']]) {
+  const response = await get(script, { 'Accept-Encoding': accept })
+  assert.equal(response.status, 200, accept)
+  assert.equal(response.headers['content-encoding'], expected, accept)
+  assert.match(response.headers['content-type'], /javascript/)
+  assert.deepEqual(decode(response), plainScript.body, accept)
   checks++
 }
 

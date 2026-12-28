@@ -44,6 +44,8 @@ config = rx.Config(
     show_built_with_reflex=False,
     # What the HTML of a dynamic route shows until the JavaScript arrives (m-25421989).
     hydrate_fallback="Qualify.ui.boot_loader.boot_loader",
+    # The sidecars Caddy serves (`precompressed br gzip`): written last, from the patched files.
+    frontend_compression_formats=["gzip", "brotli"],
     # Local dev secrets (Meta OAuth, R2) live in .env, gitignored, never committed — see
     # its own header comment. Reflex only loads a dotenv file when told to; without this,
     # every setting that reads os.environ (MetaOAuthSettings.from_env, R2Settings.from_env)
