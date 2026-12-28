@@ -590,3 +590,85 @@ def test_the_reply_box_names_who_the_reply_goes_to(page) -> None:  # noqa: ANN00
     assert at < box.index("q-reply-tools") < box.index("q-reply-row")
     assert "open_thread" in box[at : box.index("q-reply-tools")]
     assert 'aria-hidden":"true"' in box or 'ariaHidden:"true"' in box
+
+
+# --- m-25418630: the short head on a phone, the tools in order, the tap sizes ----------------
+
+
+def _rules(sheet: Path, start: str) -> str:
+    text = sheet.read_text()
+    return re.sub(r"/\*.*?\*/", "", text[text.index(start) :], flags=re.S)
+
+
+def _rule(css: str, selector: str) -> str:
+    return css[css.index(selector) :].split("}", 1)[0]
+
+
+def test_the_phone_menu_offers_what_the_short_head_hides() -> None:
+    wa = str(whatsapp_tab_chats._more_menu())
+    ig = str(conversations_page._more_menu())
+    for menu in (wa, ig):
+        assert chat_thread.PHONE_ONLY_CLASS in menu and "q-chat-menu__sub" in menu
+    for text in ("Tomar el control", "take_over", "resume_menu"):
+        assert text in wa, text
+    assert "open_thread" in ig and "handle" in ig
+    # the entry comes first and keeps the button's disabled rule
+    assert wa.index("take_over") < wa.index("assign_to")
+    entry = str(
+        whatsapp_tab_chats._mode_menu_item("x", "hand", whatsapp_tab_chats.S.take_over, "takeover")
+    )
+    assert "acting" in entry and chat_thread.PHONE_ONLY_CLASS in entry
+
+
+def test_the_phone_only_rows_and_the_actions_never_show_together() -> None:
+    css = _rules(_CSS, "/* The «⋯» menu's entries")
+    assert "display: none" in _rule(css, ".q-chat-menu .q-chat-phone-only {")
+    phone = _rules(_CSS, "The open chat on a phone (m-25027374)")
+    hidden = _rule(phone, ".q-wa-chats--open .q-chat-head__sub,")
+    assert ".q-chat-head__actions" in hidden and "display: none" in hidden
+    top = _rule(phone, ".q-wa-chats--open .q-chat-head__top {\n    position: sticky")
+    assert "display: grid" in top and "grid-template-rows: 44px auto" in top
+    word = _rule(phone, ".q-wa-chats--open .q-chat-channel-word {")
+    assert "clip: rect(0 0 0 0)" in word and "display: none" not in word
+    assert "4.875rem" in phone and "+ 8rem +" not in phone
+
+
+def test_the_instagram_tools_keep_the_signed_order() -> None:
+    rendered = str(conversations_page._live_composer())
+    marks = (
+        "conversations_media",
+        "toggle_quick_replies",
+        "set_templates_menu_open",
+        "conversations_file",
+        "start_recording",
+        "send_heart",
+    )
+    toolbar = rendered[rendered.index("Herramientas de la respuesta") :]
+    found = [toolbar.index(mark) for mark in marks]
+    assert found == sorted(found), dict(zip(marks, found, strict=True))
+
+
+def test_the_heart_is_neutral_like_the_other_tools() -> None:
+    rendered = str(conversations_page._heart_button())
+    assert "tomato" not in rendered and "red" not in re.findall(r"color:\"(\w+)\"", rendered)
+
+
+def test_the_chats_small_controls_are_thumb_sized() -> None:
+    css = _rules(_CSS, "@media (max-width: 767px), (hover: none)")
+    hide = _rule(css, ".q-wa-msg .rt-IconButton.q-conv-hide {")
+    assert "width: 44px;" in hide and "height: 44px;" in hide
+    # one tap hides the message: the target grows down, never up over its text
+    assert "padding: 0 0 14px;" in hide and "margin: -7px -4px -21px -16px" in hide
+    chip = str(conversations_page._attachment_chip())
+    assert '["minWidth"] : "var(--q-tap)", ["minHeight"] : "var(--q-tap)"' in chip
+    media = str(whatsapp_tab_chats._media_block(whatsapp_tab_chats.S.messages[0]))
+    assert '["minHeight"] : "var(--q-tap)"' in media
+
+
+def test_the_closed_drawer_is_neither_focusable_nor_read() -> None:
+    sheet = _CSS.with_name("qualify.css")
+    css = _rules(sheet, "Mobile drawer")
+    closed = _rule(css, "  .q-sidebar {\n")
+    assert "visibility: hidden;" in closed and "visibility 0s linear var(--q-dur)" in closed
+    opened = _rule(css, "  .q-sidebar.q-mobile-open {")
+    assert "visibility: visible;" in opened and "visibility 0s;" in opened
