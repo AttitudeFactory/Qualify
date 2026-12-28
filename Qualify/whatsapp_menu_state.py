@@ -326,6 +326,7 @@ CARD_PUBLISH = "publish"
 MENU_PICK_ID = "whatsapp-menu-pick"
 #: The card's heading, focused instead when no menu is left.
 MENUS_HEADING_ID = "whatsapp-menus-heading"
+BANNER_ID = "whatsapp-menu-banner"
 CONFLICT_ID = "whatsapp-menu-save-conflict"
 
 
@@ -531,6 +532,17 @@ def _catalog_items(rows: list[dict[str, Any]]) -> tuple[CatalogItem, ...]:
 def _newest_number(versions: list[MenuVersionVM]) -> int:
     """The highest version number of a newest-first history («Versión 3» → 3)."""
     return int(versions[0].label.rsplit(" ", 1)[-1]) if versions else 0
+
+
+def _focus_outcome() -> rx.event.EventSpec:
+    """Focus the banner with the outcome, else the menus heading. `focus()` does not scroll
+    what is on screen but under the sticky header, so `scrollIntoView` does."""
+    return rx.call_script(
+        "window.requestAnimationFrame(() => window.requestAnimationFrame(() => {"
+        f"const el=document.getElementById('{BANNER_ID}')"
+        f"||document.getElementById('{MENUS_HEADING_ID}');"
+        "if(el){el.focus();el.scrollIntoView({block:'nearest'});}}));"
+    )
 
 
 class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
@@ -2971,13 +2983,17 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 return
             if self.card_busy:
                 return
-            if self.error_count > 0:
+            invalid = self.error_count > 0
+            if invalid:
                 self.banner, self.banner_tone = SAVE_NEEDS_FIX, "warn"
-                return
-            self.seen_version, self.conflict_latest = self.conflict_latest, 0
+            else:
+                self.seen_version, self.conflict_latest = self.conflict_latest, 0
+        if invalid:
+            yield _focus_outcome()
+            return
         saved = await self._save_now()
         # The notice is gone (or is back, with an even newer version): never lose the focus.
-        yield _focus(MENUS_HEADING_ID) if isinstance(saved, bool) else saved
+        yield _focus_outcome() if isinstance(saved, bool) else saved
 
     @rx.event(background=True)
     async def use_theirs(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -2996,6 +3012,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
             async with self:
                 self.opening = False
                 self.banner, self.banner_tone = _NO_SESSION, "error"
+            yield _focus_outcome()
             return
         detail, gone = None, False
         try:
@@ -3016,12 +3033,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
                 self.banner, self.banner_tone = _NOW_SEEING.format(n=number), "ok"
             elif not gone:  # what is typed and the notice stay
                 self.banner, self.banner_tone = _CANT_OPEN, "warn"
-        if opened:
-            yield _focus(MENUS_HEADING_ID)
-        elif gone:
+        if gone:
             # A toast: the re-read opens another menu, which clears the banner.
             yield rx.toast.warning(_MENU_GONE, duration=_CARD_TOAST_MS)
             yield WhatsAppMenuState.reload
+        else:
+            yield _focus_outcome()
 
     @rx.event(background=True)
     async def save_and_open_catalog(self) -> AsyncIterator[rx.event.EventSpec]:

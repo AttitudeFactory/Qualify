@@ -19,7 +19,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_state as module
 from .whatsapp_menu_provider import MenuDetail, PublishOutcome
-from .whatsapp_menu_state import CONFLICT_ID, MENUS_HEADING_ID, WhatsAppMenuState
+from .whatsapp_menu_state import BANNER_ID, CONFLICT_ID, MENUS_HEADING_ID, WhatsAppMenuState
 from .whatsapp_menu_vm import (
     NEXT_STEP_QR,
     PUBLISH_BUTTON,
@@ -535,7 +535,7 @@ async def test_a_menu_saved_elsewhere_stops_until_the_owner_chooses(
     assert seen == [1] and calls == []
 
     events = await _run(WhatsAppMenuState.keep_mine, state)
-    assert MENUS_HEADING_ID in str(events[0])
+    assert BANNER_ID in str(events[0]) and MENUS_HEADING_ID in str(events[0])
 
     # compared against the version the notice was about, saved, and never published
     assert seen == [1, 2] and calls == []
@@ -552,7 +552,7 @@ async def test_usar_lo_que_se_guardo_drops_the_typing(monkeypatch: pytest.Monkey
 
     events = await _run(WhatsAppMenuState.use_theirs, state)
 
-    assert MENUS_HEADING_ID in str(events[0])
+    assert BANNER_ID in str(events[0]) and MENUS_HEADING_ID in str(events[0])
     assert state.banner == "Listo. Ahora ves la versión 2, la que se guardó."
     assert state.banner_tone == "ok"
     assert state.conflict_latest == 0 and not state.dirty and state.welcome != "Lo mío"
@@ -625,8 +625,8 @@ async def test_usar_lo_que_se_guardo_that_fails_says_which_way(
     assert state.banner == banner and not state.opening
     if isinstance(failure, MenuNotFound):  # said, and the list is really read again
         assert module._MENU_GONE in str(events[0].args) and "reload" in str(events[1])
-    else:
-        assert events == []
+    else:  # the focus goes to what it says
+        assert [BANNER_ID in str(e) for e in events] == [True]
 
 
 async def test_a_menu_that_left_the_list_takes_its_pending_choice_with_it(

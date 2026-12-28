@@ -86,6 +86,7 @@ from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
 from .whatsapp_menu_state import (
     _NO_SESSION,
     ANSWER_TEXT_ID,
+    BANNER_ID,
     CARD_PUBLISH,
     CONFLICT_ID,
     IMPORT_REVIEW_HEADING_ID,
@@ -259,13 +260,17 @@ _UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
 
+#: Where «keep mine» and «use theirs» leave the focus: below the sticky header.
+_BANNER_TARGET = {"id": BANNER_ID, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
+
+
 def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     return rx.cond(
         message != "",
         rx.match(
             tone,
-            *[(t, callout(message, t)) for t in _TONES[:-1]],
-            callout(message, "neutral"),
+            *[(t, callout(message, t, **_BANNER_TARGET)) for t in _TONES[:-1]],
+            callout(message, "neutral", **_BANNER_TARGET),
         ),
         rx.fragment(),
     )
@@ -422,12 +427,16 @@ def _template_choice(value: str, title: str, description: str) -> rx.Component:
     )
 
 
+_NEW_MENU_ID = "whatsapp-menu-new"
+
+
 def _new_menu_dialog() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.trigger(
             rx.button(
                 rx.icon("plus", size=T.ICON_SM),
                 "Nuevo menú",
+                id=_NEW_MENU_ID,
                 variant="soft",
                 size="3",
                 min_height=TARGET_MIN,
@@ -490,6 +499,11 @@ def _new_menu_dialog() -> rx.Component:
                 width="100%",
                 margin_top="1rem",
             ),
+            # Radix returns the focus to the trigger ~150 ms after closing: not off the notice.
+            on_close_auto_focus=rx.call_script(
+                f"(document.getElementById('{CONFLICT_ID}')"
+                f"||document.getElementById('{_NEW_MENU_ID}'))?.focus()"
+            ).prevent_default,
             max_width="30rem",
         ),
         open=S.new_open,
