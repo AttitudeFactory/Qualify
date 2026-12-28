@@ -94,7 +94,8 @@ maqueta todavía muestra el nombre anterior.
   le puede escribir; a la derecha, «⋯» con lo que se usa poco (Asignar, Cerrar chat, Ajustes de este
   canal). Si hay pedido, una franja «Pedido · 3 productos · $ 45.000 · Pago por revisar» que se
   abre con un toque y muestra el resumen, «Pago recibido» y «Pedido listo».
-  En el celular la cabeza es corta (m-25418630, máximo 120 px): «‹ Por responder» y
+  En el celular la cabeza es corta (m-25418630, máximo 120 px desde 360 px de ancho; a 320 las
+  píldoras saltan de renglón y mide más): «‹ Por responder» y
   «⋯» en un renglón; debajo, foto pequeña y nombre, las píldoras y la línea de hasta cuándo. El
   número o @usuario y «Tomar el control» / «Devolver al menú» pasan a ser lo primero de «⋯».
 - **Quién responde** (solo WhatsApp con respuesta automática): una franja justo encima del cuadro de

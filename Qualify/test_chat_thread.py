@@ -656,7 +656,9 @@ def test_the_heart_is_neutral_like_the_other_tools() -> None:
 def test_the_chats_small_controls_are_thumb_sized() -> None:
     css = _rules(_CSS, "@media (max-width: 767px), (hover: none)")
     hide = _rule(css, ".q-wa-msg .rt-IconButton.q-conv-hide {")
-    assert "width: 44px;" in hide and "height: 44px;" in hide and "margin: -14px" in hide
+    assert "width: 44px;" in hide and "height: 44px;" in hide
+    # one tap hides the message: the target grows down, never up over its text
+    assert "padding: 0 0 14px;" in hide and "margin: -7px -4px -21px -16px" in hide
     chip = str(conversations_page._attachment_chip())
     assert '["minWidth"] : "var(--q-tap)", ["minHeight"] : "var(--q-tap)"' in chip
     media = str(whatsapp_tab_chats._media_block(whatsapp_tab_chats.S.messages[0]))

@@ -329,7 +329,8 @@
   .q-conv-hide { opacity: 0.7; }
 }
 /* m-25418630: a 44 px target on a phone or a touch screen; the negative margins keep the
-   bubble as small as before (the box overlaps its padding, not the time). */
+   bubble as small as before. One tap hides the message, so the target grows DOWN, past
+   the bubble's foot, and never up over its text or its photo. */
 @media (max-width: 767px), (hover: none) {
   .q-wa-msg .rt-IconButton.q-conv-hide {
     box-sizing: border-box;
@@ -337,8 +338,8 @@
     height: 44px;
     min-width: 44px;
     min-height: 44px;
-    padding: 0;
-    margin: -14px -4px -14px -16px !important;
+    padding: 0 0 14px;
+    margin: -7px -4px -21px -16px !important;
   }
 }
 /* Voice note: the recording dot and the timer. */
