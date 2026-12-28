@@ -28,13 +28,16 @@ from qualify_api.creative import final_recovery as recovery
 from qualify_api.creative import job_queue as q
 from qualify_api.creative import media as media_module
 from qualify_api.creative import service as service_module
+from qualify_api.creative.clip_final import CHILD_EXPIRED_TEXT, CHILD_EXPIRED_UNSETTLED_TEXT
 from qualify_api.creative.composition import PRICING_VERSION
+from qualify_api.creative.draft_mode import FINAL_LOST, FINAL_LOST_TEXT, lost_part_text
 from qualify_api.creative.failed_final_discard import (
     FailedFinalNotDiscardable,
     discard_failed_final,
 )
 from qualify_api.creative.final_retries import (
     MAX_FINAL_ATTEMPTS,
+    closed_final_text,
     final_phase,
     retry_final_asset,
 )
@@ -1228,3 +1231,127 @@ def test_one_final_that_breaks_never_stops_the_others(
 
     monkeypatch.setattr(recovery, "_one", one)
     assert _recover(world) == 1 and calls == [world["job"]]
+
+
+_OLD_PREVIEW = 1_000_000.0
+_PART_WORDS = {
+    "lost": lost_part_text(given_back=True),
+    "lost_not_given_back": lost_part_text(given_back=False),
+    "exhausted": closed_final_text(given_back=True),
+    "blocked": closed_final_text(given_back=True),
+    "cancelled": closed_final_text(given_back=True),
+    "uncertain": UNCERTAIN_VIDEO_TEXT,
+    "expired": CHILD_EXPIRED_TEXT,
+    "expired_unsettled": CHILD_EXPIRED_UNSETTLED_TEXT,
+    "lost_and_expired_unsettled": CHILD_EXPIRED_UNSETTLED_TEXT,
+}
+#: state of one part -> whether the video offers «Intentar de nuevo»
+_PART_BUTTON = {
+    "coming": False,
+    "lost": False,
+    "lost_not_given_back": False,
+    "retryable": True,
+    "exhausted": False,
+    "uncertain": False,
+    "cancelled": False,
+    "expired": False,
+    "expired_unsettled": True,
+    "lost_and_expired_unsettled": True,
+    "blocked": False,
+}
+
+
+def _part_is(world: World, case: str) -> None:
+    """Put the first part of the video by parts in the state `case` names."""
+    job, tenant = world["job"], world["tenant"]
+    if case == "coming":
+        return
+    _owner(
+        "UPDATE creative_jobs SET status='failed', last_error='failed', vendor_task_id='cgt-t' "
+        "WHERE id=:j",
+        j=job,
+    )
+    changes: dict[str, Any] = {"status": "failed", "error": "boom"}
+    if case.startswith("lost"):
+        changes.update(error=FINAL_LOST_TEXT, **{FINAL_LOST: True})
+    elif case == "exhausted":
+        _owner(
+            "UPDATE creative_jobs SET final_attempt=:a WHERE id=:j",
+            a=MAX_FINAL_ATTEMPTS - 1,
+            j=job,
+        )
+    elif case == "uncertain":
+        changes.update(error=UNCERTAIN_VIDEO_TEXT)
+    elif case == "cancelled":
+        changes.update(failure_reason="cancelled")
+    elif case == "expired":
+        changes.update(created_at=_OLD_PREVIEW)
+    elif case == "blocked":
+        _owner("UPDATE creative_jobs SET last_error='other' WHERE id=:j", j=job)
+    if case == "expired_unsettled":  # never ordered again, still charged
+        changes = {"status": "draft", "error": None, "created_at": _OLD_PREVIEW}
+    _set_block(world, world["asset"], **changes)
+    if case == "lost_and_expired_unsettled":
+        other = _rows(
+            tenant,
+            "SELECT a.id FROM image_assets a JOIN content_drafts d ON d.id=a.draft_id "
+            "WHERE d.parent_draft_id=:p AND d.id<>:d AND a.params ? 'draft' "
+            "ORDER BY d.part_index LIMIT 1",
+            p=world["piece"],
+            d=world["draft"],
+        )[0][0]
+        world["other"] = other
+        _set_block(world, other, status="draft", error=None, created_at=_OLD_PREVIEW)
+
+
+def _parts_facts(world: World) -> tuple[Any, ...]:
+    return (
+        _used(world),
+        _rows(
+            world["tenant"],
+            "SELECT count(*), count(*) FILTER (WHERE status IN ('queued','claimed')) "
+            "FROM creative_jobs WHERE kind='final'",
+        )[0],
+    )
+
+
+@pytest.mark.parametrize("case", list(_PART_BUTTON))
+def test_a_video_by_parts_offers_the_retry_only_when_the_tap_does_something(
+    case: str, monkeypatch: pytest.MonkeyPatch, request: Any
+) -> None:
+    """m-25419928: one row per state of a part: button or not, the words, and the tap."""
+    from Qualify import creative_provider as provider
+
+    world = _ordered("parts", monkeypatch, request)
+    content, tenant, parent = world["content"], world["tenant"], world["piece"]
+    monkeypatch.setattr(provider, "production_content_service", lambda: content)
+    _part_is(world, case)
+    if case == "lost_not_given_back":  # the ledger records no refund: none is claimed
+        monkeypatch.setattr(content, "_finals_given_back", lambda *_a: False)
+    elif case in ("lost", "lost_and_expired_unsettled", "cancelled", "blocked", "exhausted"):
+        content._refund_final_part(tenant, world["draft"], "lost", (world["asset"],))  # noqa: SLF001
+
+    before = provider.final_video_state(tenant, parent)
+    assert before.can_retry is _PART_BUTTON[case]
+    if case in _PART_WORDS:
+        assert before.note == _PART_WORDS[case]
+    assert ("se llegó a pedir" in before.note) is (case == "retryable")
+    facts = _parts_facts(world)
+    content.retry_final(tenant_id=tenant, draft_id=parent)  # never raises, also a stale tap
+    after = provider.final_video_state(tenant, parent)
+    if before.can_retry:  # a button whose tap moves and shows nothing is the bug
+        assert _parts_facts(world) != facts and (after.note, after.can_retry) != (
+            before.note,
+            before.can_retry,
+        )
+    else:
+        assert _parts_facts(world) == facts
+        assert (after.note, after.can_retry) == (before.note, False)
+    if case == "expired_unsettled":
+        assert (after.note, after.can_retry) == (CHILD_EXPIRED_TEXT, False)
+    if case == "lost_and_expired_unsettled":
+        assert (after.note, after.can_retry) == (lost_part_text(given_back=True), False)
+    if case.endswith("expired_unsettled"):  # what was due is given back once
+        once = _used(world)
+        content.retry_final(tenant_id=tenant, draft_id=parent)
+        assert once < facts[0] and _used(world) == once

@@ -384,7 +384,8 @@ def test_a_reason_gets_its_own_row_on_a_desktop() -> None:
 def test_a_narrow_panel_stacks_the_foot_like_a_phone() -> None:
     assert ".q-step-slot { container: q-step-slot / inline-size; }" in _CSS
     narrow = _CSS.split("@container q-step-slot (max-width: 480px) {", 1)[1].split("\n}", 1)[0]
-    areas = _rule(".q-step-foot,\n  .q-step-foot:has(> .q-step-reason:not(:empty))", narrow)
+    foot = ".q-step-foot:where(:not(.q-decision-foot))"
+    areas = _rule(f"{foot},\n  {foot}:has(> .q-step-reason:not(:empty))", narrow)
     assert '"reason reason"' in areas and '"back primary"' in areas and '"later later"' in areas
     assert "min-width: 0; width: 100%" in _rule(".q-step-primary", narrow)
     assert "min-height: 44px" in _rule(".q-step-later")

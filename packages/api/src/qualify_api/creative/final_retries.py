@@ -22,9 +22,9 @@ from qualify_api.creative.draft_mode import (
     DRAFT_READY,
     DRAFT_RENDERING,
     FINAL_LOST,
-    draft_expired,
     draft_state,
     final_retryable,
+    preview_expired,
 )
 from qualify_api.creative.versions import visible_version
 
@@ -314,7 +314,7 @@ def unfixable_videos(
             continue
         if asset.id in shown:
             settle = settle or asset.id in refundable
-        elif draft_expired(block, moment.timestamp()):
+        elif preview_expired(block, moment.timestamp()):
             # `retry_final` marks it; a final that failed gave its seconds back already (D9)
             settle = settle or block.get("status") != DRAFT_FAILED
         elif retry_outlook(session, draft, asset, moment=moment, approving=approving) == "closed":

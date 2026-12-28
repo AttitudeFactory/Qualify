@@ -17,8 +17,9 @@ from .brand_kit_editor import _summary_view
 def test_the_card_renders_with_its_placeholder_and_a_switch_gated_button() -> None:
     out = str(panel.brand_avatar_card().render())
     assert "Tu avatar animado" in out
-    # the render escapes non-ASCII (á), so an ASCII stretch of the placeholder
-    assert "una mascota para tu marca, dibujada" in out
+    # the card's own line says what it is, so the switched-off placeholder need not
+    assert "La mascota de tu marca, creada a partir de tu logo" in out
+    assert "disponible." in out
     assert "Regenerar" in out  # present in the tree, behind `BrandAvatarState.enabled`
     assert "brand_avatar_state" in out and "enabled" in out
 

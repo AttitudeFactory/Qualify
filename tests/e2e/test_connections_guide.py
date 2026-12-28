@@ -3,7 +3,7 @@
 A brand-new business has no connected account, so the Instagram card invites to connect
 it, with the guide folded inside (m-24945912): «¿Cómo preparo mi Instagram?» unfolds four
 numbered steps, each with its instructions behind «¿Cómo lo hago?». The card hints
-(«Ver el paso N») need a connected account and are covered by the view-model tests in
+(«Ver cómo se hace (paso N)») need a connected account and are covered by the view-model tests in
 `Qualify/test_connections.py`.
 """
 
@@ -92,8 +92,8 @@ def test_card_hint_names_whats_missing_and_opens_that_step(
     pre_fase_c_page,  # noqa: ANN001 — a Playwright Page
     app_server: str,
 ) -> None:
-    """An account connected before Fase C: its card says the messages and the Page
-    permission are missing; «Ver el paso 2» unfolds the guide on the messages step."""
+    """An account connected before Fase C: its card says once what is missing;
+    «Ver cómo se hace (paso 2)» unfolds the guide on the messages step."""
     page = pre_fase_c_page
     page.goto(f"{app_server}/connections")
     expect(page.get_by_role("heading", name="@arepera.e2e")).to_be_visible(timeout=60_000)
@@ -104,21 +104,21 @@ def test_card_hint_names_whats_missing_and_opens_that_step(
     expect(guide).to_have_count(0)
     expect(page.get_by_text("¿Vas a conectar otra cuenta?")).to_have_count(0)
 
-    expect(page.get_by_text("Los mensajes directos no están activos")).to_be_visible()
-    expect(page.get_by_text("Falta un permiso nuevo de tu Página")).to_be_visible()
+    expect(page.get_by_text(_phrase("A esta cuenta le faltan permisos para"))).to_have_count(1)
+    expect(
+        page.get_by_text(_phrase("Primero permite el acceso a los mensajes en Instagram (paso 2)"))
+    ).to_be_visible()
+    expect(page.get_by_text("Todavía no puedes:")).to_have_count(0)
     expect(page.get_by_role("button", name="Volver a conectar")).to_have_count(1)
     _shot(page, "tarjeta-con-pistas")
 
-    page.get_by_role("button", name="Ver el paso 2").click()
+    page.get_by_role("button", name="Ver cómo se hace (paso 2)").click()
     expect(guide).to_be_visible()
     expect(guide.get_by_text(_phrase("Permitir acceso a los mensajes"))).to_be_visible()
     # Only that step is open.
     expect(guide.get_by_role("button", name="¿Cómo lo hago?")).to_have_count(3)
     _shot(page, "tarjeta-ver-paso-2")
 
-    page.get_by_role("button", name="Ver el paso 4").click()
-    expect(guide.get_by_text(_phrase("Acepta los permisos nuevos"))).to_be_visible()
-    expect(guide.get_by_text(_phrase("Permitir acceso a los mensajes"))).to_have_count(0)
     # Instagram on screen: the guide can be folded again, and offers «Volver a conectar».
     expect(guide.get_by_role("button", name="Volver a conectar")).to_be_visible()
     guide.get_by_role("button", name="Ocultar", exact=True).first.click()

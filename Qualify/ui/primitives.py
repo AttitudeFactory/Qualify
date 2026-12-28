@@ -1085,13 +1085,14 @@ def _loader_layer(class_name: str) -> rx.Component:
     )
 
 
-def loading_spinner(size: str = "md") -> rx.Component:
+def loading_spinner(size: str = "md", *, decorative: bool = False) -> rx.Component:
     """Work in progress — scraping, generating, syncing, publishing. The landing's
     loader (LiquidLoading «trace», `.q-spinner`): the Qualify mark whose strokes fill
     with the accent one after another. Never Radix's own `rx.spinner`, and never for
     content that is merely loading (that is a skeleton, see the rule above). Inside a
     button's busy state too: `rx.cond(busy, loading_spinner("sm"), rx.icon(...))`
-    keeps the icon slot."""
+    keeps the icon slot. `decorative` hides it from screen readers when its container
+    already says what is happening."""
     diameter = _SPINNER_SIZES.get(size, _SPINNER_SIZES["md"])
     return rx.el.svg(
         _loader_layer("q-loader-faint"),
@@ -1099,8 +1100,7 @@ def loading_spinner(size: str = "md") -> rx.Component:
         class_name="q-spinner q-spinner--sm" if size == "sm" else "q-spinner",
         view_box="0 0 24 24",
         style={"width": diameter, "height": diameter, "flex_shrink": "0"},
-        role="status",
-        aria_label="Cargando",
+        **({"aria_hidden": "true"} if decorative else {"role": "status", "aria_label": "Cargando"}),
     )
 
 
@@ -1721,27 +1721,44 @@ def filters_button(count: int | rx.Var[int], on_click: Any) -> rx.Component:
 MORE_ACTIONS_LABEL = "Más acciones"
 
 
-def more_menu(*items: rx.Component, label: str | rx.Var[str] = MORE_ACTIONS_LABEL) -> rx.Component:
+def more_menu(
+    *items: rx.Component,
+    label: str | rx.Var[str] = MORE_ACTIONS_LABEL,
+    words: bool = False,
+) -> rx.Component:
     """«⋯»: what is used seldom. A 44 px ghost icon button named ``label`` for the
     keyboard and the screen reader; Radix's dropdown brings the arrows, Esc and the
     focus return. Opens aligned to its end and does not lock the page (``modal=False``).
     Entries are `menu_item`s. Moved from `chat_thread.py` (m-25249765): the
-    `.q-chat-more`/`.q-chat-menu` classes stay so the chat's own rules keep applying."""
+    `.q-chat-more`/`.q-chat-menu` classes stay so the chat's own rules keep applying.
+    ``words`` (m-25418627): the trigger shows ``label`` beside the icon, soft."""
+    if words:
+        trigger = rx.button(
+            rx.icon("ellipsis", size=T.ICON_SM),
+            label,
+            variant="soft",
+            size="2",
+            type="button",
+            min_height=T.TAP,
+            flex_shrink="0",
+            white_space="nowrap",
+            **T.tone_scheme("neutral"),
+        )
+    else:
+        trigger = rx.icon_button(
+            rx.icon("ellipsis", size=T.ICON_MD),
+            variant="ghost",
+            size="3",
+            type="button",
+            aria_label=label,
+            title=label,
+            min_width=T.TAP,
+            min_height=T.TAP,
+            class_name="q-chat-more",
+            **T.tone_scheme("neutral"),
+        )
     return rx.menu.root(
-        rx.menu.trigger(
-            rx.icon_button(
-                rx.icon("ellipsis", size=T.ICON_MD),
-                variant="ghost",
-                size="3",
-                type="button",
-                aria_label=label,
-                title=label,
-                min_width=T.TAP,
-                min_height=T.TAP,
-                class_name="q-chat-more",
-                **T.tone_scheme("neutral"),
-            ),
-        ),
+        rx.menu.trigger(trigger),
         rx.menu.content(*items, align="end", class_name="q-chat-menu"),
         modal=False,
     )

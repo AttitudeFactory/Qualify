@@ -34,6 +34,7 @@ from .creative_state import (
     ACTION_ERROR_ID,
     APPROVED_NEXT_ID,
     GENERATION_STAGES,
+    REEL_WAIT_HEARTBEAT_MS,
     CreativeState,
     _scroll_field_into_view,
 )
@@ -1103,7 +1104,11 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 spacing="1",
                 width="100%",
             ),
-            _card_main_button(post, approved=approved),
+            rx.cond(
+                post.final_lost,
+                create_another_button(),
+                _card_main_button(post, approved=approved),
+            ),
         ),
         # founder 2026-11-16 (UX review): right under the main button
         _story_share(post),
@@ -3929,6 +3934,16 @@ def _parts_parent_made() -> rx.Component:
         # m-25016656 (Deivid, «Sí, opción A»): the whole video on top, then the parts'
         # one status line and the parts that wait for a decision (the generator keeps
         # the panel above the card: `content_generator._parts_video_result`)
+        # m-25419928: the card below says nothing of a paid final that was lost
+        rx.cond(
+            CreativeState.lost_final_note != "",
+            rx.vstack(
+                callout(CreativeState.lost_final_note, "warn"),
+                create_another_button(),
+                spacing="2",
+                width="100%",
+            ),
+        ),
         final_video_card(draft.draft_id, layout=COLUMNS),
         # founder 2026-11-26: the same phone actions as a single piece, under the video
         story_page_phone_actions(draft.draft_id),
@@ -4026,7 +4041,9 @@ def draft_detail_index() -> rx.Component:
                 callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
             ),
             rx.cond(
-                CreativeState.detail_loading,
+                # no piece and no error: the server has not answered, or `load_draft` not begun
+                CreativeState.detail_loading
+                | (~CreativeState.draft & (CreativeState.detail_error == "")),
                 skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD),
                 rx.cond(
                     CreativeState.draft,
@@ -4036,6 +4053,15 @@ def draft_detail_index() -> rx.Component:
                         _single_piece_detail(),
                     ),
                     rx.fragment(),
+                ),
+            ),
+            # m-25419928: the watch of a final lasts while the page says it is on screen
+            rx.cond(
+                CreativeState.draft.video_draft.rendering,
+                rx.moment(
+                    interval=REEL_WAIT_HEARTBEAT_MS,
+                    on_change=lambda _tick: CreativeState.final_wait_heartbeat,
+                    display="none",
                 ),
             ),
         ),

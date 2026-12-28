@@ -55,15 +55,19 @@ from . import clip_editor_vm as vm
 from . import clip_joins_vm as joins_vm
 from . import clip_photos_vm as photos_vm
 from . import clip_refs_vm as refs_vm
+from . import clip_text_ai_vm as ai_text_vm
 from . import clip_texts_vm, left_out_vm
 from . import editor_idea_vm as idea_vm
 from . import parts_start_vm as start_vm
 from .catalog_vm import BRAND_KIT_PATH
+from .clip_text_ai_state import ClipTextAiState
+from .clip_text_ai_view import clip_text_ai
 from .creative_provider import public_voices
 from .creative_state import CreativeState
 from .parts_start_state import PartsStartState
 from .parts_start_view import parts_start_card
 from .r2_media import BACKEND_BASE
+from .ui import text_panel as text_panel_vm
 from .ui import timeline_vm as tl_vm
 from .ui import tokens as T
 from .ui.clip_player import (
@@ -382,6 +386,20 @@ def _text_panel() -> rx.Component:
         on_text_color=S.set_clip_text_text_color,
         on_size=S.set_clip_text_size,
         on_use_placement=S.use_clip_text_placement,
+        under_field=rx.cond(
+            S.clip_text_ai_on,
+            clip_text_ai(
+                ClipTextAiState,
+                target=ai_text_vm.ON_SCREEN,
+                editor_key=S.clip_text_ai_key,
+                element=row["uid"],
+                text=row["text"],
+                field_id=text_panel_vm.FIELD_ID,
+                about=S.brief_topic,
+                product_id=S.selected_product_id,
+                seconds=S.clip_text_ai_seconds,
+            ),
+        ),
     )
     # EF-20 phase 2: the Clip's placement advice is read when a text's panel opens, another
     # text is chosen or the Clip's videos change (its React key), only when due — once
@@ -2281,10 +2299,10 @@ def _avatar_panel() -> rx.Component:
                     default_value=row["script"],
                     key=row["key"],
                     placeholder=avatar_vm.SCRIPT_EXAMPLE,
-                    on_change=lambda value: S.set_clip_avatar_script(row["id"], value).debounce(
-                        _AI_DESCRIPTION_DEBOUNCE_MS
-                    ),
-                    on_blur=lambda value: S.set_clip_avatar_script(row["id"], value),
+                    on_change=lambda value: S.set_clip_avatar_script(
+                        row["id"], value, row["ai_rev"]
+                    ).debounce(_AI_DESCRIPTION_DEBOUNCE_MS),
+                    on_blur=lambda value: S.set_clip_avatar_script(row["id"], value, row["ai_rev"]),
                     id=avatar_vm.SCRIPT_FIELD_ID,
                     width="100%",
                     min_height="5rem",
@@ -2313,6 +2331,20 @@ def _avatar_panel() -> rx.Component:
                         spacing="2",
                         align_items="start",
                         width="100%",
+                    ),
+                ),
+                rx.cond(
+                    S.clip_text_ai_on,
+                    clip_text_ai(
+                        ClipTextAiState,
+                        target=ai_text_vm.AVATAR_SCRIPT,
+                        editor_key=S.clip_text_ai_key,
+                        element=row["id"],
+                        text=row["script"],
+                        field_id=avatar_vm.SCRIPT_FIELD_ID,
+                        about=S.brief_topic,
+                        product_id=S.selected_product_id,
+                        seconds=S.clip_avatar_ai_seconds,
                     ),
                 ),
                 spacing="1",

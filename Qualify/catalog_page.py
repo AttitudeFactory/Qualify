@@ -27,8 +27,9 @@ from __future__ import annotations
 import reflex as rx
 from qualify_api.catalog.service import MAX_VIDEO_BYTES
 
-from .catalog_choose_page import choose_button, choose_view
+from .catalog_choose_page import can_choose, choose_button, choose_view
 from .catalog_choose_state import CatalogChooseState
+from .catalog_choose_vm import CHOOSE_BUTTON
 from .catalog_cut_state import CatalogCutState
 from .catalog_cutout_page import (
     card_cutout_badge,
@@ -46,6 +47,7 @@ from .catalog_gallery_page import (
     style_images_group,
 )
 from .catalog_gallery_state import CatalogGalleryState
+from .catalog_gallery_vm import GALLERY_TITLE
 from .catalog_group_page import group_drawer
 from .catalog_group_state import CatalogGroupState
 from .catalog_group_vm import GROUP_BUTTON, ONLY_OTROS_BUTTON, ONLY_OTROS_TEXT
@@ -77,6 +79,9 @@ from .catalog_order_vm import (
 from .catalog_state import MEDIA_UPLOAD_ID, NEW_MEDIA_UPLOAD_ID, CatalogState
 from .catalog_vm import (
     ADD_PRODUCT_LABEL,
+    GALLERY_SECTION_ID,
+    GO_TO_MEDIA,
+    GO_TO_WHATSAPP,
     LEAVE_DISCARD,
     LEAVE_SAVE,
     LEAVE_STAY,
@@ -85,6 +90,7 @@ from .catalog_vm import (
     MAKE_PRIMARY,
     MEDIA_ACCEPT,
     MISSING_PHOTO,
+    MORE_OPTIONS,
     NEEDS_PHOTO_REASON,
     NEW_PRODUCT_STEP_ICONS,
     NEW_PRODUCT_STEPS,
@@ -103,18 +109,25 @@ from .catalog_vm import (
     STEP_DONE,
     STEP_NAME,
     STEP_PHOTO,
+    WHATSAPP_BLOCK_ID,
+    WHATSAPP_REGION_LABEL,
     ProductMediaVM,
     ProductVM,
     can_create_with_product,
+    scroll_to,
 )
 from .catalog_whatsapp_page import (
+    attention_block,
     bulk_block,
+    bulk_shown,
     card_badge,
     card_label,
     confirm_dialog,
     delete_note,
     editor_block,
+    lost_access_block,
     problems_filter,
+    problems_shown,
 )
 from .catalog_whatsapp_state import CatalogWhatsAppState
 from .media_in_use import discard_dialog, in_use_panel
@@ -135,6 +148,8 @@ from .ui import (
     empty_state,
     form_field,
     media_thumb,
+    menu_item,
+    more_menu,
     more_options,
     page_body,
     page_header,
@@ -1355,15 +1370,12 @@ def _retired_card(product: rx.Var[ProductVM]) -> rx.Component:
 
 
 def _retired_filter() -> rx.Component:
-    """«Ya no se ofrecen (N)», only while there is one; on that view it is the way back."""
+    """«Ver todos los productos», the way back from «Ya no se ofrecen»; the way in is in
+    «Más opciones» (m-25418627)."""
     return rx.cond(
-        CatalogState.has_retired,
+        CatalogState.retired_on,
         rx.button(
-            rx.cond(
-                CatalogState.retired_on,
-                rx.icon("list", size=T.ICON_SM),
-                rx.icon("eye-off", size=T.ICON_SM),
-            ),
+            rx.icon("list", size=T.ICON_SM),
             CatalogState.retired_filter_label,
             id=RETIRED_FILTER_ID,
             variant="soft",
@@ -1377,19 +1389,73 @@ def _retired_filter() -> rx.Component:
     )
 
 
+def _media_shown() -> rx.Var[bool]:
+    """«Fotos y videos de tu negocio» is drawn and read."""
+    return CatalogGalleryState.loaded & CatalogGalleryState.available
+
+
+def _more_options() -> rx.Component:
+    """«Más opciones» of «Productos» (m-25418627): what is used seldom, so the first row
+    of products stays on the phone's first screen. Never drawn empty."""
+    order = ~CatalogState.retired_on & CatalogState.has_products
+    retired = CatalogState.has_retired & ~CatalogState.retired_on
+    return rx.cond(
+        can_choose() | order | retired | _media_shown() | bulk_shown(),
+        more_menu(
+            rx.cond(
+                can_choose(),
+                menu_item(CHOOSE_BUTTON, "list-checks", on_click=CatalogChooseState.start),
+            ),
+            rx.cond(order, menu_item(ORDER_BUTTON, "arrow-up-down", on_click=_O.open_order)),
+            rx.cond(
+                retired,
+                menu_item(
+                    CatalogState.retired_filter_label,
+                    "eye-off",
+                    on_click=CatalogState.toggle_retired,
+                ),
+            ),
+            rx.cond(
+                _media_shown(),
+                menu_item(
+                    GO_TO_MEDIA,
+                    "images",
+                    on_click=rx.call_script(scroll_to(GALLERY_SECTION_ID, focus=True)),
+                ),
+            ),
+            rx.cond(
+                bulk_shown(),
+                menu_item(
+                    GO_TO_WHATSAPP,
+                    "message-circle",
+                    on_click=rx.call_script(scroll_to(WHATSAPP_BLOCK_ID, focus=True)),
+                ),
+            ),
+            label=MORE_OPTIONS,
+            words=True,
+        ),
+    )
+
+
 def _products_section() -> rx.Component:
     return rx.box(
         section(
             "Productos",
-            bulk_block(),
-            rx.flex(
-                _missing_photo_filter(),
-                rx.cond(~CatalogState.retired_on, problems_filter()),
-                _retired_filter(),
-                rx.cond(~CatalogState.retired_on & CatalogState.has_products, _order_button()),
-                spacing="2",
-                wrap="wrap",
-                width="100%",
+            lost_access_block(),
+            attention_block(),
+            # only while one of them shows: an empty row would leave a gap
+            rx.cond(
+                CatalogState.missing_filter_on
+                | (~CatalogState.retired_on & problems_shown())
+                | CatalogState.retired_on,
+                rx.flex(
+                    _missing_photo_filter(),
+                    rx.cond(~CatalogState.retired_on, problems_filter()),
+                    _retired_filter(),
+                    spacing="2",
+                    wrap="wrap",
+                    width="100%",
+                ),
             ),
             rx.cond(
                 CatalogState.retired_on,
@@ -1416,6 +1482,18 @@ def _products_section() -> rx.Component:
                     ),
                 ),
             ),
+            rx.cond(
+                bulk_shown(),
+                rx.box(
+                    bulk_block(),
+                    id=WHATSAPP_BLOCK_ID,
+                    role="region",
+                    aria_label=WHATSAPP_REGION_LABEL,
+                    width="100%",
+                    scroll_margin_top=_UNDER_HEADER,
+                ),
+            ),
+            actions=[_more_options()],
             description=rx.cond(
                 CatalogState.retired_on,
                 "Ya no se ofrecen. Guardamos sus fotos y sus datos.",
@@ -1807,26 +1885,11 @@ def _order_panel() -> rx.Component:
     )
 
 
-def _order_button() -> rx.Component:
-    return rx.button(
-        rx.icon("arrow-up-down", size=T.ICON_SM),
-        ORDER_BUTTON,
-        variant="soft",
-        size="2",
-        type="button",
-        min_height=T.TAP,
-        width=rx.breakpoints(initial="100%", sm="auto"),
-        on_click=_O.open_order,
-    )
-
-
 #: «Qualify te sugiere» (m-25249767, docs/design-system.md §11.12-f).
 _UNDER_HEADER = "calc(var(--q-sticky-header-height, 0px) + 1rem)"
-_SCROLL_TO_PRODUCTS = (
-    f"(() => {{ const el = document.getElementById('{PRODUCTS_ID}'); if (!el) return;"
-    " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
-    " el.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'}); })()"
-)
+
+
+_SCROLL_TO_PRODUCTS = scroll_to(PRODUCTS_ID)
 _ASSIST = {"count": CatalogState.assist_count, "idle": CatalogState.assist_idle}
 
 
@@ -2016,20 +2079,31 @@ def catalog_index() -> rx.Component:
                     CatalogChooseState.choosing,
                     choose_view(),
                     rx.fragment(
-                        choose_button(),
-                        # CM-2 (m-24955919): the business's own photos and videos, above
-                        # the products («una sección junto a tus productos (arriba)»)
-                        gallery_section(),
-                        style_images_group(),
+                        # m-25418627: the products first
                         rx.cond(
                             CatalogState.loading,
                             _loading(),
                             rx.cond(
                                 CatalogState.has_products | CatalogState.has_retired,
                                 _products_section(),
-                                _empty(),
+                                # no products, so no «Más opciones» to hold «Elegir»
+                                rx.fragment(_empty(), choose_button()),
                             ),
                         ),
+                        # CM-2 (m-24955919): the business's own photos and videos, below
+                        # the products since m-25418627
+                        rx.cond(
+                            ~CatalogGalleryState.loaded | CatalogGalleryState.available,
+                            rx.box(
+                                gallery_section(),
+                                id=GALLERY_SECTION_ID,
+                                role="region",
+                                aria_label=GALLERY_TITLE,
+                                width="100%",
+                                scroll_margin_top=_UNDER_HEADER,
+                            ),
+                        ),
+                        style_images_group(),
                         pinterest_section(),
                     ),
                 ),

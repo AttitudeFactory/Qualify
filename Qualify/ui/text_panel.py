@@ -588,6 +588,7 @@ def text_panel(
     on_text_color: Callable[[Any, Any], Any] | None = None,
     on_size: Callable[[Any, str], Any] | None = None,
     on_use_placement: Callable[[Any], Any] | None = None,
+    under_field: rx.Component | None = None,
 ) -> rx.Component:
     """The chosen text's panel. ``row`` is `clip_texts_vm.text_panel_row` (as a Var);
     ``on_text(value)`` while typing, ``on_text_commit(value)`` when the field is left,
@@ -602,6 +603,7 @@ def text_panel(
     ``on_size(uid, size)`` shows «Tamaño de las letras» (round 4);
     ``on_use_placement(uid)`` shows, when the row has one, the warning that the place may
     cover the product and its button (EF-20 phase 2).
+    ``under_field`` sits right under the text's field (the «Mejorar con IA» card).
     Escape inside lets the text go, as the timeline panel (`data-tl-panel`)."""
     sections: list[rx.Component] = [
         _place_section(row, on_place),
@@ -659,6 +661,7 @@ def text_panel(
             rx.text(vm.EXAMPLE, size="1", color=T.TEXT_MUTED),
             class_name="q-tl-panel__field",
         ),
+        *([under_field] if under_field is not None else []),
         # A1: when it shows, and where to change that (the timeline, below)
         rx.text(row["time_line"], size="1", color=T.TEXT_MUTED, class_name="q-nums"),
         # m-25114465: where «+ Texto» put it, said INSIDE the panel — the timeline's own

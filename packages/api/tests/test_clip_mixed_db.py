@@ -1,10 +1,10 @@
 """m-25354788 (ADR 50 §14, step 4) against Postgres: the money and the approval of a Clip
 with avatar blocks AND «parte con IA» blocks.
 
-One «Crear» charges once (the Clip's price and one vista previa per AI part; the avatars at
-weight 0); a part that fails gives back only its own preview; a Clip that fails gives back
-the previews of ALL its parts and character scenes (m-25389799, the reaper included) and
-never touches an avatar (charged only on approval) nor an approval charge;
+One «Crear» charges once (the Clip's price and one vista previa per AI part and per avatar,
+m-25420979); a part that fails gives back only its own preview; a Clip that fails gives back
+the previews of ALL its parts, character scenes and avatars it never delivered (m-25389799,
+the reaper included) and never an approval charge (seconds, only on approval);
 approving charges the avatars' seconds and the parts' together, all or nothing; the finals
 are ordered for the AI parts only and the assembly with them keeps the track order and the
 joins; and the joint wait writes one mail row per Clip and pass. No vendor, no render."""
@@ -184,7 +184,7 @@ def _previews_per_part() -> int:
 # -- 1. one «Crear» charges once ---------------------------------------------------------
 
 
-def test_a_mixed_create_charges_the_clip_and_one_preview_per_part_and_the_avatar_nothing(
+def test_a_mixed_create_charges_the_clip_and_one_preview_per_part_and_per_avatar(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     world = _made(monkeypatch)
@@ -206,14 +206,17 @@ def test_a_mixed_create_charges_the_clip_and_one_preview_per_part_and_the_avatar
             0,
         )
     (block,) = made.block_ids
-    row = _rows_of(tenant, block)  # the avatar: weight 0, its seconds wait for the approval
+    # the avatar: no creation, one vista previa; its seconds wait for the approval
+    row = _rows_of(tenant, block)
     assert (row.status, row.weight, row.previews, row.videos, row.video_seconds) == (
         "charged",
         0,
-        0,
+        previews,
         0,
         0,
     )
+    balance = world["content"].creations.balance(tenant_id=tenant, brand_id=world["brand"])
+    assert balance.previews_used == 3 * previews
     assert _count(tenant, "SELECT count(*) FROM creation_charges") == 4  # one row per draft
     assert ca.PostgresClipAvatarStore().blocks_made_today(tenant_id=tenant) == 1
 
@@ -294,9 +297,11 @@ def test_a_clip_failed_by_an_expired_avatar_gives_back_all_its_parts(
     assert (clip.status, clip.failure_reason) == ("failed", ca.AVATAR_BLOCK_FAILED)
     # ALL its parts' previews are back (the made one and the one still being made) ...
     assert _statuses(world)["parts"] == ["refunded", "refunded"]
-    # ... and the avatar's row is as it was: nothing was ever charged for its seconds
+    # ... and so is the avatar's (m-25420979); nothing was ever charged for its seconds
     row = _rows_of(tenant, block)
-    assert (row.videos, row.video_seconds, row.weight) == (0, 0, 0)
+    assert (row.status, row.videos, row.video_seconds, row.weight) == ("refunded", 0, 0, 0)
+    balance = content.creations.balance(tenant_id=tenant, brand_id=world["brand"])
+    assert balance.previews_used == 0
 
 
 def test_a_clip_failing_for_any_reason_gives_back_every_parts_preview(
@@ -317,7 +322,7 @@ def test_a_clip_failing_for_any_reason_gives_back_every_parts_preview(
         )
     clip = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id)
     content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
-    assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["charged"]}
+    assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["refunded"]}
     assert _rows_of(tenant, made.block_ids[0]).videos == 0
     content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert _statuses(world)["parts"] == ["refunded", "refunded"]  # never twice
@@ -359,7 +364,7 @@ def test_a_retry_charged_before_the_failure_write_comes_back_too(
             {"d": part},
         ).all()
     assert [(r.revision, r.status) for r in states] == [(1, "refunded"), (2, "refunded")]
-    assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["charged"]}
+    assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["refunded"]}
     content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
     assert _statuses(world)["parts"] == ["refunded", "refunded"]  # never twice
 
@@ -468,7 +473,7 @@ def _reason_of(tenant: UUID, draft: UUID) -> str | None:
 def test_scenes_expiring_gives_back_the_made_scene_too(monkeypatch: pytest.MonkeyPatch) -> None:
     """m-25389799: `ScenesExpired` fails the Clip with `stop_children` — every scene's vista
     previa comes back in that write, the made one's too (the owner got no video), and so do
-    the AI parts'; never an approval charge, and never the avatar."""
+    the AI parts'; never an approval charge, and the avatar's vista previa (m-25420979)."""
     from qualify_api.creative import character_scene as cs
 
     world = _made(monkeypatch)
@@ -489,7 +494,7 @@ def test_scenes_expiring_gives_back_the_made_scene_too(monkeypatch: pytest.Monke
     assert _rows_of(tenant, failed).status == "refunded"  # never delivered: back
     assert _rows_of(tenant, made.part_ids[0]).status == "refunded"  # an AI part: back
     assert _rows_of(tenant, made.part_ids[1]).status == "charged"  # an approval charge: kept
-    assert _rows_of(tenant, made.block_ids[0]).status == "charged"  # the avatar: untouched
+    assert _rows_of(tenant, made.block_ids[0]).status == "refunded"  # the avatar: back too
 
 
 def test_a_failed_clips_scenes_come_back_even_when_its_children_are_not_stopped(
@@ -507,7 +512,7 @@ def test_a_failed_clips_scenes_come_back_even_when_its_children_are_not_stopped(
     )
     assert [_rows_of(tenant, s).status for s in (done, making)] == ["refunded", "refunded"]
     assert _rows_of(tenant, approved).status == "charged"
-    assert _statuses(world) == {"parts": ["charged", "charged"], "avatar": ["charged"]}
+    assert _statuses(world) == {"parts": ["charged", "charged"], "avatar": ["refunded"]}
 
 
 def test_an_ai_part_failure_gives_back_the_scenes_and_the_parts(
@@ -527,7 +532,7 @@ def test_an_ai_part_failure_gives_back_the_scenes_and_the_parts(
         parts=cap.PostgresAiPartsStore().parts_of(tenant_id=tenant, clip_id=made.clip_id),
     )
     assert [_rows_of(tenant, s).status for s in (done, making)] == ["refunded", "refunded"]
-    assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["charged"]}
+    assert _statuses(world) == {"parts": ["refunded", "refunded"], "avatar": ["refunded"]}
 
 
 def test_a_clip_whose_assembly_broke_gives_back_every_scenes_preview(
@@ -599,7 +604,7 @@ def test_a_reaped_clip_gives_back_its_scenes_and_parts_and_never_an_approval_cha
     assert [_rows_of(tenant, s).status for s in (done, making)] == ["refunded", "refunded"]
     assert _reason_of(tenant, done) == REAP_FAILURE_REASON
     assert _rows_of(tenant, approved).status == "charged"
-    assert _statuses(world) == {"parts": ["refunded", "charged"], "avatar": ["charged"]}
+    assert _statuses(world) == {"parts": ["refunded", "charged"], "avatar": ["refunded"]}
 
     before = _ledger_of(tenant)
     assert reap_stale_drafts(tenant_id=tenant) == 0
@@ -997,7 +1002,7 @@ def test_the_tail_of_a_run_never_turns_an_approval_charge(
 
     assert _rows_of(tenant, approved).status == "charged"
     assert _rows_of(tenant, other).status == "refunded"
-    assert _statuses(world) == {"parts": ["charged", "refunded"], "avatar": ["charged"]}
+    assert _statuses(world) == {"parts": ["charged", "refunded"], "avatar": ["refunded"]}
 
 
 def test_a_reaped_video_by_parts_keeps_its_parts_charged(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1082,7 +1087,10 @@ def test_approving_charges_the_avatar_and_the_parts_together_or_not_at_all(
     # the month grows back: the same approval charges all of it, once
     assert ledger.uncharge_videos(tenant_id=tenant, draft_id=made.clip_id, revision=1)
     before = ledger.balance(tenant_id=tenant, brand_id=world["brand"]).videos_left
+    previews = ledger.balance(tenant_id=tenant, brand_id=world["brand"]).previews_used
     content.approve(tenant_id=tenant, draft_id=made.clip_id, variant_id=variant.id, user_id=user)
+    # m-25420979: approving takes seconds, never another vista previa
+    assert ledger.balance(tenant_id=tenant, brand_id=world["brand"]).previews_used == previews
     assert world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id).status == "approved"
     rows = {d: _rows_of(tenant, d) for d in charged_rows}
     assert all(row.videos == 1 and row.video_seconds > 0 for row in rows.values())
@@ -1238,3 +1246,37 @@ def test_both_kinds_failing_in_one_pass_are_one_wait_and_one_mail_row_per_pass(
     _fail_block(tenant, block)
     one_pass()
     assert [r.failed_at for r in _rows(tenant)] == [t0, t1]
+
+
+# -- m-25420979: the avatar's vista previa of a Clip that fails after it delivered -------
+
+
+@pytest.mark.parametrize(
+    ("child_status", "row_status"),
+    [("generated", "charged"), ("failed", "refunded")],
+)
+def test_a_delivered_clip_failing_keeps_the_avatar_it_got(
+    monkeypatch: pytest.MonkeyPatch, child_status: str, row_status: str
+) -> None:
+    """A delivered avatar stays charged (the Clip can be restored and approved); only the
+    attempt that did not come out returns."""
+    world = _made(monkeypatch)
+    tenant, made, content = world["tenant"], world["made"], world["content"]
+    (block,) = made.block_ids
+    _assembled(world)
+    if child_status == "failed":
+        with tenant_session(tenant) as session:
+            session.execute(
+                text(
+                    "UPDATE piece_versions SET status = 'failed' WHERE draft_id = :b "
+                    "AND revision = 1"
+                ),
+                {"b": block},
+            )
+            session.execute(
+                text("UPDATE content_drafts SET status = 'failed' WHERE id = :b"), {"b": block}
+            )
+    _set_failed(tenant, made.clip_id)
+    clip = world["repo"].get_draft(tenant_id=tenant, draft_id=made.clip_id)
+    content._give_back_previews_of_failed_clip(tenant, clip)  # noqa: SLF001
+    assert _rows_of(tenant, block).status == row_status

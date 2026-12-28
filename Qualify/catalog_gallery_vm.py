@@ -183,7 +183,7 @@ CUT_RETRY = "Intentar de nuevo"
 DROP_HINT = "Suelta aquí tus fotos y videos"
 DRAG_HINT = "También puedes arrastrar tus fotos y videos aquí."
 GALLERY_TITLE = "Fotos y videos de tu negocio"
-GALLERY_DESCRIPTION = "Muestra tu local, tu equipo y cómo trabajas. Úsalas en tus publicaciones."
+GALLERY_DESCRIPTION = "Muestra tu local, tu equipo y cómo trabajas. Úsalos en tus publicaciones."
 ADD_LABEL = "Agregar fotos o videos"
 GALLERY_EMPTY = (
     "Todavía no tienes fotos ni videos de tu negocio. "

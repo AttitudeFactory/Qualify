@@ -335,12 +335,14 @@ async def test_alerts_need_confirmation_and_show_the_result(
     assert context.alerts_notice == ALERTS_ON and context.alert_target.id == ""
 
     def refused(tenant: UUID, account: UUID) -> str:
-        raise ResultsUnavailable("Autoriza los anuncios de nuevo para activar los avisos.")
+        raise ResultsUnavailable(
+            "Vuelve a conectar tu Instagram en Tus redes para activar los avisos."
+        )
 
     monkeypatch.setattr(results_state, "activate_alerts", refused)
     AdResultsState.ask_alerts.fn(context, ACCOUNT)
     await AdResultsState.confirm_alerts.fn(context)
-    assert context.alerts_error.startswith("Autoriza") and context.alerts_notice == ""
+    assert context.alerts_error.startswith("Vuelve a conectar") and context.alerts_notice == ""
 
 
 def test_activate_alerts_reports_already_active(monkeypatch: pytest.MonkeyPatch) -> None:

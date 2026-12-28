@@ -1,4 +1,4 @@
-"""«Fotos y videos de tu negocio» — the section of Galería (/catalog) above the products
+"""«Fotos y videos de tu negocio» — the section of Galería (/catalog) below the products
 (CM-2, m-24955919; contract `docs/epica-galeria-medios-negocio.md` §5 CM-2).
 
 Built only from the design system (`Qualify/ui`, design-system §9.1): `section` for the

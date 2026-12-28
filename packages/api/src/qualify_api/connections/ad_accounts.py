@@ -183,12 +183,25 @@ def _permission_reason(connection: AdConnection, now: datetime | None = None) ->
     if connection.status != "active":
         return "Vuelve a conectar Instagram para anunciar con este negocio."
     if not connection.has_grant or "ads_management" not in connection.scopes:
-        return "Falta el permiso para anunciar. Autoriza los anuncios para continuar."
+        return "Falta el permiso para anunciar. Vuelve a conectar tu Instagram en Tus redes."
     if connection.expires_at is not None and connection.expires_at <= (now or datetime.now(UTC)):
-        return "El permiso para anunciar venció. Autoriza los anuncios de nuevo."
+        return "El permiso para anunciar venció. Vuelve a conectar tu Instagram en Tus redes."
     if connection.brand_id is None:
         return "Asocia esta conexión a una marca antes de elegir una cuenta publicitaria."
     return ""
+
+
+def _needs_reconnect(connection: AdConnection, now: datetime | None = None) -> bool:
+    """Whether only a new Meta authorization fixes it (a missing brand does not need one)."""
+    return bool(
+        connection.status != "active"
+        or not connection.has_grant
+        or "ads_management" not in connection.scopes
+        or (
+            connection.expires_at is not None
+            and connection.expires_at <= (now or datetime.now(UTC))
+        )
+    )
 
 
 def account_block_reason(account: AdAccountSummary, now: datetime | None = None) -> str:
@@ -241,14 +254,7 @@ def ad_account_availability(*, tenant_id: UUID, connection_id: UUID) -> AdAccoun
             False,
             reason,
             brand_id=connection.brand_id,
-            requires_reconnect=bool(
-                connection.status != "active"
-                or not connection.has_grant
-                or "ads_management" not in connection.scopes
-                or (
-                    connection.expires_at is not None and connection.expires_at <= datetime.now(UTC)
-                )
-            ),
+            requires_reconnect=_needs_reconnect(connection),
         )
     accounts = list_ad_accounts(tenant_id=tenant_id, connection_id=connection_id)
     if not accounts:
@@ -293,7 +299,9 @@ class PostgresAdsGrantRecorder:
             # Match the grant just committed by OAuth, not a newer concurrent reconnect.
             connection = _connection(session, connection_id, lock=True)
             if connection.version != version:
-                raise AdAccountUnavailable("La conexión cambió. Autoriza los anuncios de nuevo.")
+                raise AdAccountUnavailable(
+                    "La conexión cambió. Vuelve a conectar tu Instagram en Tus redes."
+                )
             session.execute(
                 text("""INSERT INTO ad_oauth_credentials
                 (tenant_id,connection_id,version,ciphertext,key_id,granted_scopes,expires_at)
@@ -347,7 +355,7 @@ class GraphAdAccountReader:
             failed = True
         if failed:
             raise AdAccountUnavailable(
-                "Actualiza el acceso con Meta para volver a consultar tus cuentas."
+                "Para consultar tus cuentas, vuelve a conectar tu Instagram en Tus redes."
                 if requires_reconnect
                 else UNAVAILABLE,
                 requires_reconnect=requires_reconnect,
@@ -383,7 +391,7 @@ class GraphAdAccountReader:
         management = [row for row in permissions if row.get("permission") == "ads_management"]
         if len(management) != 1 or management[0].get("status") != "granted":
             raise AdAccountUnavailable(
-                "Falta el permiso para anunciar. Actualiza el acceso con Meta.",
+                "Falta el permiso para anunciar. Vuelve a conectar tu Instagram en Tus redes.",
                 requires_reconnect=True,
             )
         rows = await self._all(
@@ -440,7 +448,9 @@ def _persist_observations(
     with tenant_session(tenant_id) as session:
         current = _connection(session, original.connection_id, lock=True)
         if current != original or _permission_reason(current):
-            raise AdAccountUnavailable("La conexión cambió. Autoriza los anuncios de nuevo.")
+            raise AdAccountUnavailable(
+                "La conexión cambió. Vuelve a conectar tu Instagram en Tus redes."
+            )
         session.execute(
             text(
                 "UPDATE ad_accounts SET available=false,selected=false "
@@ -495,7 +505,8 @@ async def _authenticated_client(
         ).client_for(connection_id, scheme=MetaOAuthSettings.from_env().graph_auth_scheme)
     except CredentialNotFound:
         raise AdAccountUnavailable(
-            "Actualiza el acceso con Meta para continuar.", requires_reconnect=True
+            "Vuelve a conectar tu Instagram en Tus redes para continuar.",
+            requires_reconnect=True,
         ) from None
 
 
@@ -507,7 +518,7 @@ async def refresh_ad_accounts(
         connection = _connection(session, connection_id)
     reason = _permission_reason(connection)
     if reason:
-        raise AdAccountUnavailable(reason)
+        raise AdAccountUnavailable(reason, requires_reconnect=_needs_reconnect(connection))
     client = await _authenticated_client(
         tenant_id, connection_id, expected_version=connection.version
     )
@@ -541,7 +552,10 @@ def select_ad_account(*, tenant_id: UUID, connection_id: UUID, ad_account_id: UU
         connection = _connection(session, connection_id, lock=True)
         reason = _permission_reason(connection)
         if reason or connection.brand_id != initial.brand_id:
-            raise AdAccountUnavailable(reason or "La conexión cambió. Actualiza las cuentas.")
+            raise AdAccountUnavailable(
+                reason or "La conexión cambió. Actualiza las cuentas.",
+                requires_reconnect=_needs_reconnect(connection),
+            )
         account = session.execute(
             text(
                 f"SELECT {_SUMMARY_COLUMNS} FROM ad_accounts a "
@@ -637,7 +651,9 @@ class PostgresAccountBinding:
         if current != connection or not still_selected:
             if hasattr(client, "aclose"):
                 await client.aclose()
-            raise AdAccountUnavailable("La conexión cambió. Autoriza los anuncios de nuevo.")
+            raise AdAccountUnavailable(
+                "La conexión cambió. Vuelve a conectar tu Instagram en Tus redes."
+            )
         return AccountAccess(
             tenant_id,
             brand_id,
