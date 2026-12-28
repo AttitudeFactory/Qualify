@@ -81,7 +81,7 @@ from .next_steps_vm import (
 from .post_card import viewable_src
 from .reconnect_panel import reconnect_button, reconnect_result_panel
 from .reconnect_state import ReconnectState
-from .replies_state import REPLIES_SENT_ID, RepliesState
+from .replies_state import REPLIES_NO_SESSION, REPLIES_SENT_ID, RepliesState
 from .replies_vm import (
     COMMERCIAL_BADGE,
     PUBLICATION_ALT_FALLBACK,
@@ -1311,6 +1311,7 @@ def _replies_load_error_block() -> rx.Component:
         retry_callout(
             RepliesState.load_error,
             RepliesState.load_pending_drafts,
+            session_lost=RepliesState.load_error == REPLIES_NO_SESSION,
             loading=RepliesState.is_loading,
         ),
         rx.fragment(),

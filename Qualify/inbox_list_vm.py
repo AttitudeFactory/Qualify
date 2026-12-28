@@ -194,9 +194,9 @@ NOTICE_MANY: Final = "{n} chats de Instagram ya no se pueden responder aquí"
 NOTICE_ACTION: Final = "Ver"
 NOTICE_DISMISS: Final = "Ocultar este aviso"
 
-EMPTY_AWAITING_TITLE: Final = "Ya respondiste a todos."
+EMPTY_AWAITING_TITLE: Final = "Ya respondiste a todos"
 EMPTY_AWAITING_BODY: Final = "Aquí verás a quien te escriba por {channels}."
-EMPTY_ALL_TITLE: Final = "Todavía no tienes chats"
+EMPTY_ALL_TITLE: Final = "No tienes chats abiertos"
 EMPTY_CLOSED_TITLE: Final = "No tienes chats cerrados"
 EMPTY_CLOSED: Final = "Cuando cierres un chat, lo encuentras aquí."
 #: m-24971198's own words for an empty «Pago por revisar» (moved here from WhatsApp's
