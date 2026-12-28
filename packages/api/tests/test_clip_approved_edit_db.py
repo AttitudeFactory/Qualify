@@ -6,9 +6,11 @@ trimmed. The original is compared row by row and byte by byte."""
 from __future__ import annotations
 
 import io
+import json
+import os
 import threading
 from collections.abc import Iterator
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -19,7 +21,7 @@ from qualify_shared.db.admin import admin_session
 from qualify_shared.db.session import tenant_session
 from qualify_shared.objects.gate import ObjectGate
 from qualify_shared.objects.memory import MemoryObjectStore
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from qualify_api.connections.models import PlatformApp, SocialConnection
 from qualify_api.creative import clip_ai_part_actions as act
@@ -459,6 +461,8 @@ def test_the_copy_is_made_trimmed_assembled_and_approved_for_free(
         for source in (world.clip, world.part):
             assert f"generated/{source}/" not in stored
 
+    # still being assembled when its detail opens: that is when its notice shows
+    assert world.draft(copy).status == "drafting"
     assert world.generate(copy).status == "generated"
     (variant,) = repo.variants_for(tenant_id=tenant, draft_id=copy)
     assert (variant.edited_copy or variant.copy)["caption"] == "Texto del dueño"
@@ -809,6 +813,156 @@ def test_what_is_known_beforehand_is_said_by_the_read(
     world.sql("UPDATE content_drafts SET media_purged_at = NULL WHERE id = :d", d=world.part)
     world.sql("UPDATE content_drafts SET status = 'generated' WHERE id = :d", d=world.clip)
     assert world.view() == edit.ApprovedEditView(False)
+
+
+def _failed_job(world: _Approved, **job: Any) -> None:
+    """The part's last final job, as the worker left it (only its role writes it)."""
+    fields = {"status": "failed", "final_attempt": 0, "finished_at": datetime.now(UTC), **job}
+    sets = ", ".join(f"{name} = :{name}" for name in fields)
+    owner = create_engine(os.environ["QUALIFY_MIGRATION_DSN"])
+    with owner.begin() as conn:
+        conn.execute(
+            text(f"UPDATE creative_jobs SET {sets} WHERE draft_id = :d AND kind = 'final'"),
+            {"d": world.part, **fields},
+        )
+    owner.dispose()
+
+
+def _part_block(world: _Approved, **changes: Any) -> None:
+    """The approved part's final as `changes` says, not kept any more; the Clip waits."""
+    world.sql(
+        "UPDATE image_assets SET params = jsonb_set(params, '{draft}', "
+        "((params->'draft') - 'raw_final' - 'part_final_key') || CAST(:c AS jsonb)) "
+        "WHERE draft_id = :d AND params ? 'draft'",
+        c=json.dumps(changes),
+        d=world.part,
+    )
+    world.sql(
+        "UPDATE image_assets SET params = jsonb_set(params, '{draft,status}', "
+        "'\"clip_final_pending\"') WHERE draft_id = :d AND params ? 'draft'",
+        d=world.clip,
+    )
+
+
+_OLD = 1_000_000_000  # a `rendering` this old was left by a dead process
+_FINALS = {
+    "in doubt": ({"status": "failed", "failure_reason": "submission_uncertain"}, {}, "final_gone"),
+    "cancelled": ({"status": "failed", "failure_reason": "cancelled"}, {}, "final_gone"),
+    "no attempts left": (
+        {"status": "failed"},
+        {"vendor_task_id": "t", "last_error": "failed", "final_attempt": 2},
+        "final_gone",
+    ),
+    "no time left": (
+        {"status": "failed", "final_deadline": "2020-01-01T00:00:00+00:00"},
+        {},
+        "final_gone",
+    ),
+    "paid, unclosed past its link": (
+        {"status": "rendering", "rendering_at": _OLD},
+        {"vendor_task_id": "t", "last_error": "finish_failed", "hours": 25},
+        "final_gone",
+    ),
+    "paid, unclosed still recoverable": (
+        {"status": "rendering", "rendering_at": _OLD},
+        {"vendor_task_id": "t", "last_error": "finish_failed", "hours": 23},
+        "part_final_pending",
+    ),
+    "failed with a retry left": (
+        {"status": "failed"},
+        {"vendor_task_id": "t", "last_error": "failed"},
+        "part_final_failed",
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_FINALS))
+def test_a_final_nothing_can_bring_is_not_told_to_be_retried_or_awaited(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    case: str,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    world = _Approved(monkeypatch, footage)
+    block, job, code = _FINALS[case]
+    job = dict(job)
+    if hours := job.pop("hours", 0):
+        job["finished_at"] = datetime.now(UTC) - timedelta(hours=hours)
+    jobs = "SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND kind = 'final'"
+    assert _count(world.tenant, jobs, d=world.part) == 1
+    _failed_job(world, **job)
+    _part_block(world, **block)
+    before, count, files = world.original(), world.pieces(), len(world.objects.objects)
+
+    view = world.view()
+    assert (view.can_edit, view.code) == (False, code), view
+    if code == "final_gone":
+        assert view.owner_message == edit.FINAL_GONE_TEXT
+    with pytest.raises(cap.ClipAiPartsRefused) as raised:
+        world.trim()
+    assert raised.value.code == code
+    assert (world.original(), world.pieces(), len(world.objects.objects)) == (before, count, files)
+
+
+def test_the_screen_reads_the_parts_of_an_approved_clip_only_when_asked_to(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    from Qualify.creative_provider import clip_ai_parts_read
+
+    world = _Approved(monkeypatch, footage)
+    before = world.original()
+    (plain,) = clip_ai_parts_read(world.tenant, world.clip)
+    (asked,) = clip_ai_parts_read(world.tenant, world.clip, approved=True)
+    assert (plain.state, plain.made_s) == ("ready", 0.0)
+    assert asked.state == "to_review" and asked.made_s > 1 and asked.places == plain.places
+    assert clip_ai_parts_read(uuid4(), world.clip, approved=True) == ()  # another business
+    assert world.original() == before
+
+
+@pytest.mark.parametrize("status", ["scheduled", "publishing", "published"])
+def test_only_a_date_that_can_still_be_cancelled_is_said_of_the_approved_one(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    status: str,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    from Qualify.planner_provider import cancellable_date_href
+
+    world = _Approved(monkeypatch, footage)
+    assert cancellable_date_href(world.tenant, world.clip) == ""  # no date
+    _calendar(world, status)
+    before = world.original()
+    href = cancellable_date_href(world.tenant, world.clip)
+    assert world.original() == before  # nothing is cancelled nor changed
+    if status != "scheduled":
+        assert href == ""
+        return
+    # its final is ready but not confirmed: the event would open the review, with no cancel
+    assert href.startswith("/planner?semana=") and "ficha" not in href
+    world.sql(  # with no preview/final step left there is nothing to confirm
+        "UPDATE image_assets SET params = params - 'draft' WHERE draft_id IN (:c, :p)",
+        c=world.clip,
+        p=world.part,
+    )
+    href = cancellable_date_href(world.tenant, world.clip)
+    ((event,),) = world.rows("SELECT id FROM calendar_events WHERE post_id = :d", d=world.clip)
+    assert href.startswith("/planner?semana=") and href.endswith(f"&ficha={event}")
+    assert cancellable_date_href(uuid4(), world.clip) == ""  # another business
+    when = "UPDATE calendar_events SET scheduled_at = now() + :s * interval '1 day'"
+    world.sql(when, s=-3)  # «Venció»
+    assert cancellable_date_href(world.tenant, world.clip) == ""
+    world.sql(when, s=3)
+    assert cancellable_date_href(world.tenant, world.clip) != ""
+    world.sql("UPDATE calendar_events SET status = 'cancelled'")
+    assert cancellable_date_href(world.tenant, world.clip) == ""
 
 
 # -- two connections at once -------------------------------------------------------------------

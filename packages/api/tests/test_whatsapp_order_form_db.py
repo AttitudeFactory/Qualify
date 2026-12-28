@@ -197,7 +197,7 @@ def _titled(draft: dict, title: str) -> dict:
 def test_starts_with_the_standard_form_and_saves_without_touching_meta(world: World) -> None:
     form = world.load()
     fields = form.draft["screens"][0]["fields"]
-    assert [f["kind"] for f in fields] == ["product", "quantity", "delivery", "text"]
+    assert [f["kind"] for f in fields] == ["product", "quantity", "delivery", "address", "text"]
     assert (form.revision, form.published_status, form.same_as_published) == (0, None, False)
 
     unfinished = {"screens": [{"title": "", "fields": []}]}

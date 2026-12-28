@@ -16,7 +16,12 @@ from uuid import UUID, uuid4
 
 import pytest
 
-from qualify_api.whatsapp.chats import ChatService, MemoryChatRepository, ThreadNotFound
+from qualify_api.whatsapp.chats import (
+    AccountDisconnected,
+    ChatService,
+    MemoryChatRepository,
+    ThreadNotFound,
+)
 from qualify_api.whatsapp.optins import MemoryOptInRepository, OptInService
 from qualify_api.whatsapp.outbox import (
     ERROR_OPTED_OUT,
@@ -364,6 +369,36 @@ def test_outbox_refuses_a_template_reply_without_its_columns() -> None:
         outbox.enqueue(
             **base, request_key="k", template_id=uuid4(), template_category="authentication"
         )
+
+
+# --- a disconnected number (m-25418735) ----------------------------------------------
+
+
+def test_send_refuses_a_disconnected_number_and_writes_nothing(world: World) -> None:
+    thread = world.thread()
+    followup = world.template("seguimiento_pedido", "utility")
+    world.chats_repo.inactive_connections.add(CONN)
+
+    with pytest.raises(AccountDisconnected):
+        world.service.send(TENANT, thread, USER, template_id=followup, values={}, request_key="k-1")
+
+    assert world.outbox.rows == {}
+    assert world.chats.get_thread_summary(TENANT, thread).automation_paused is False
+
+
+def test_a_repeated_key_answers_the_queued_row_after_a_disconnect(world: World) -> None:
+    thread = world.thread()
+    followup = world.template("seguimiento_pedido", "utility")
+    first = world.service.send(
+        TENANT, thread, USER, template_id=followup, values={}, request_key="tap-1"
+    )
+    world.chats_repo.inactive_connections.add(CONN)
+
+    again = world.service.send(
+        TENANT, thread, USER, template_id=followup, values={}, request_key="tap-1"
+    )
+
+    assert again == first and len(world.outbox.rows) == 1
 
 
 # --- the sender ----------------------------------------------------------------------

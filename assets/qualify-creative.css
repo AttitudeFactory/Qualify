@@ -217,25 +217,6 @@
 }
 .q-rv-group-head { color: var(--gray-11); }
 
-/* Review decision: three cards, each with its sentence above its button. */
-.q-decide-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.85rem; width: 100%; }
-@media (max-width: 760px) { .q-decide-grid { grid-template-columns: 1fr; } }
-.q-decide-card {
-  display: flex; flex-direction: column; gap: 0.6rem;
-  padding: 0.95rem 1rem 1rem;
-  border-radius: var(--q-radius-card);
-  border: 1px solid var(--q-card-edge);
-  background: var(--q-card-fill);
-  box-shadow: inset 0 1px 0 var(--q-card-hi);
-}
-.q-decide-card--red   { border-top: 3px solid var(--tomato-8); }
-.q-decide-card--amber { border-top: 3px solid var(--amber-8); }
-.q-decide-card--green { border-top: 3px solid var(--accent-9); background: linear-gradient(180deg, var(--accent-a2), transparent 60%), var(--q-card-fill); }
-.q-decide-glyph { width: 1.9rem; height: 1.9rem; flex-shrink: 0; border-radius: 0.6rem; }
-.q-decide-red   { background: var(--tomato-a3); color: var(--tomato-11); }
-.q-decide-amber { background: var(--amber-a3);  color: var(--amber-ink); }
-.q-decide-green { background: var(--accent-a3); color: var(--accent-11); }
-
 /* ── /drafts gallery cards (QUA-118 v2 polish) ─────────────────────────────── */
 .q-gallery--cards { grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: 1rem; }
 .q-gcard {
@@ -312,8 +293,8 @@
 .q-gcard-actions { display: flex; flex-direction: column; gap: 0.35rem; padding: 0.6rem 0.9rem 0.9rem; }
 /* The picture opens the publication: a block link, no underline, no hover-only cue. */
 a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
-/* N12: on a phone (or any touch screen) every target on the card and the state
-   filters is at least 44 px tall. */
+/* N12: on a phone (or any touch screen) every target on the card and the toolbar's
+   link is at least 44 px tall. */
 @media (max-width: 640px), (pointer: coarse) {
   .q-gcard-actions .rt-Button,
   .q-gfilter.rt-Button { min-height: 44px; }
@@ -446,21 +427,36 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
    screen, and the chosen option in the centre, one view at a time — the view's card
    fills the rest of the screen. One column on a narrow screen, the panel on top. The
    panel's list stays in reach (sticky, clearing the page header) when a view is taller
-   than the screen, and so does the view's footer. */
+   than the screen, and so does the view's footer.
+   m-25418625: what counts is the room the work has, not the window (the help column
+   takes 360 px of it) — two columns from 50rem of `.q-cr-host`, below that one. Every
+   rule of the two layouts follows this same container. */
+.rt-Box.q-cr-host {
+  container: q-cr / inline-size;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+}
 .q-cr-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
-@media (min-width: 900px) {
+@container q-cr (min-width: 50rem) {
   .q-cr-layout { grid-template-columns: 15.5rem minmax(0, 1fr); gap: 1.25rem; align-items: stretch; }
   .q-cr-options-inner { position: sticky; top: 7.5rem; }
+  .q-cr-options .q-cr-options-toggle { display: none; }
 }
 /* CREAR-6 (m-24842980): on a phone the options are one column and every option shows
    its blurb — no row that slides sideways hiding «Variaciones» and «Descubrir ideas de
    videos» off screen, no explanation that only a mouse could reveal (N12). The «?»
    beside an option is for the wide, compact panel, where the blurb is hidden. */
 .q-cr-option-blurb { display: none; }
-@media (max-width: 899px) {
+@container q-cr not (min-width: 50rem) {
   .q-cr-options-label { display: none; }
   .q-cr-option-blurb { display: block; }
   .q-cr-option-help { display: none; }
+  .q-cr-options .q-cr-options-head,
+  .q-cr-options .q-cr-product-wide,
+  .q-cr-options .q-cr-kinds:not(.q-cr-kinds--open) { display: none; }
 }
 /* CREAR-6: «Datos clave» — each fact's two labelled fields side by side, one under the
    other on a phone; every control of the section a ≥ 44 px target. */
@@ -628,7 +624,43 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
   .radix-themes .q-cr-product-btn.rt-Button { width: 44px; padding: 0; justify-content: center; }
 }
 .q-cr-product-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; word-break: break-word; }
-@media (max-width: 899px) { .q-cr-options-rule { display: none; } }
+@container q-cr not (min-width: 50rem) { .q-cr-options-rule { display: none; } }
+
+/* «Elige tu estilo» (create_style_gate_ui.py): the icon and the air around it only beside
+   the options; stacked, its button has to fit above the foot. */
+.q-cr-gate-icon { display: none; }
+@container q-cr (min-width: 50rem) {
+  .q-cr-gate-icon { display: block; }
+  .q-cr-gate { padding-block: 3rem; }
+}
+
+/* A warning with its one button (`_flag`): below the text unless ITS box has room for
+   both side by side (m-25418625). */
+.q-cr-flag { container: q-cr-flag / inline-size; width: 100%; }
+.q-cr-flag .q-cr-flag-row { flex-direction: column; align-items: flex-start; }
+@container q-cr-flag (min-width: 32rem) {
+  .q-cr-flag .q-cr-flag-row { flex-direction: row; align-items: center; }
+}
+/* The duration controls in a narrow work area (a side column open): `.q-seg-fit`'s phone
+   rules (qualify.css) by container, so «60 s» is never cut (m-25418625). Phones keep their own. */
+@media (min-width: 641px) {
+  @container q-cr (max-width: 40rem) {
+    .radix-themes .rt-SegmentedControlRoot.q-seg-fit--nowrap {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      grid-auto-columns: minmax(0, 1fr);
+    }
+    .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItem,
+    .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItemLabelActive { min-width: 0; }
+    .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItemLabel {
+      min-width: 0;
+      padding-left: var(--space-1);
+      padding-right: var(--space-1);
+      white-space: nowrap;
+    }
+  }
+}
 
 /* The gallery's thumbnails (2026-10-14) are dragged onto one another to reorder them,
    with `assets/slide-drag.js` driving the motion (the influence ranking's, `.q-rank-card`):
@@ -996,18 +1028,6 @@ body[data-slide-dragging] { cursor: grabbing; -webkit-user-select: none; user-se
 .q-cr-cat-dot { width: 14px; height: 3px; border-radius: 2px; background: var(--gray-a6); transition: background var(--q-dur-fast) var(--q-ease); }
 .q-cr-cat-dot.is-on { background: var(--accent-9); }
 @media (prefers-reduced-motion: reduce) { .q-cr-cat-photo { transition: none; } }
-
-/* «Resumen» (m-24820845): label · value · Editar in a row; on a phone the label and
-   «Editar» share the top line and the value takes the full width below, so no word is
-   ever cut in half. A value only breaks inside a word when that word alone is wider
-   than the line (a long link). */
-.q-cr-summary-row { display: grid; grid-template-columns: 10rem minmax(0, 1fr) auto; grid-template-areas: "label value edit"; column-gap: var(--space-3); row-gap: 0.15rem; align-items: start; padding-block: 0.55rem; }
-.q-cr-summary-label { grid-area: label; }
-.q-cr-summary-value { grid-area: value; min-width: 0; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; hyphens: none; }
-.q-cr-summary-edit { grid-area: edit; justify-self: end; }
-@media (max-width: 640px) {
-  .q-cr-summary-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label edit" "value value"; align-items: center; }
-}
 
 /* Replication: disabled only while preparing the reference or generating. */
 .radix-themes .rt-Button.q-dr-replicate:disabled,

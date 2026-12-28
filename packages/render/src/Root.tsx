@@ -34,6 +34,8 @@ import seasonalVideoManifest from '../templates/seasonal_video/manifest.json';
 import brandStillManifest from '../templates/brand_still/manifest.json';
 import {BrandStill} from './templates/brand_still/BrandStill';
 import type {BrandStillProps, Format as BrandStillFormat} from './templates/brand_still/types';
+import freeStillManifest from '../templates/free_still/manifest.json';
+import {FreeStill, type FreeStillProps} from './templates/free_still/FreeStill';
 import {
   FPS as SEASONAL_VIDEO_FPS,
   SeasonalVideo,
@@ -171,6 +173,24 @@ const brandStillCompositions = (): React.ReactNode[] =>
     />
   ));
 
+// `free_still` v1 (docs/plan-diseno-libre.md): one HTML design by Claude, in a sandboxed frame.
+const freeStillDefaults: FreeStillProps = {
+  html: '<!doctype html><html><head><style>body{margin:0;background:#1F3A5F;color:#FFF8E7;font:700 120px Poppins;padding:80px}</style></head><body><p>Pan recién horneado</p></body></html>',
+  images: {},
+  fonts: ['Poppins'],
+};
+const freeStillCompositions = (): React.ReactNode[] =>
+  Object.entries(freeStillManifest.outputs).map(([port, spec]) => (
+    <Still
+      key={spec.composition}
+      id={spec.composition}
+      component={FreeStill}
+      width={spec.width}
+      height={spec.height}
+      defaultProps={{...freeStillDefaults, meta: {templateId: 'free_still', version: freeStillManifest.version, port}}}
+    />
+  ));
+
 // ED-13 (m-25029108): `video_text` v2 — the same text block on four backgrounds, the brand's
 // own font file, and the `backdrop`/`letters` ports «Letra por letra» lays apart. v1 stays.
 const videoTextV2Compositions = (): React.ReactNode[] =>
@@ -264,6 +284,7 @@ export const RemotionRoot: React.FC = () => {
       />
       {layerStillCompositions()}
       {brandStillCompositions()}
+      {freeStillCompositions()}
       <Still
         id={VIDEO_TEXT_OVERLAY.composition}
         component={VideoText}

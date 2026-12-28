@@ -45,6 +45,7 @@ from .promotion_vm import (
 )
 from .ui import (
     app_shell,
+    button_link,
     callout,
     card,
     chat_bubble,
@@ -134,7 +135,7 @@ def _checks() -> rx.Component:
                     & S.checks_block_confirmation
                     & ~S.paid_operation_locked,
                     rx.button(
-                        "Volver a comprobar esta promoción",
+                        "Volver a comprobar este anuncio",
                         on_click=S.create_preview,
                         disabled=S.busy | (S.success != ""),
                         min_height="44px",
@@ -577,8 +578,10 @@ def _lead_destination() -> rx.Component:
                         size="2",
                         color=T.TEXT_MUTED,
                     ),
-                    rx.link(
-                        rx.button("Crear formulario", min_height="44px", size="3"),
+                    button_link(
+                        "Crear formulario",
+                        min_height="44px",
+                        size="3",
                         href="/promotions/forms",
                     ),
                     spacing="3",
@@ -1010,7 +1013,7 @@ def _review() -> rx.Component:
                     "Revisión válida hasta: " + S.review.expires_label, size="2", color=T.TEXT_MUTED
                 ),
                 rx.text(
-                    "Si vence, vuelve a la publicación y prepara otra promoción.",
+                    "Si vence, vuelve a la publicación y prepara otro anuncio.",
                     size="2",
                     color=T.TEXT_MUTED,
                 ),
@@ -1085,6 +1088,19 @@ def _blocked_preparation() -> rx.Component:
         ),
         spacing="0",
         width="100%",
+    )
+
+
+def _next_reason() -> rx.Var[str]:
+    """Why «Siguiente» is off with nothing to promote; loading and busy spin instead."""
+    return rx.cond(
+        ~S.loading & (S.sources.length() == 0),
+        rx.cond(
+            S.error != "",
+            "Vuelve a consultar tus publicaciones para seguir.",
+            "Todavía no hay una publicación para promocionar.",
+        ),
+        "",
     )
 
 
@@ -1172,6 +1188,8 @@ def promotion_index() -> rx.Component:
             on_primary=S.next_step,
             on_back=S.back_step,
             primary_disabled=S.loading | S.busy | (S.sources.length() == 0),
+            primary_loading=S.loading | S.busy,
+            reason=_next_reason(),
         ),
     )
     return app_shell(
@@ -1185,6 +1203,20 @@ def promotion_index() -> rx.Component:
             ),
         ),
     )
+
+
+def _wide_step() -> rx.Var[bool]:
+    """A grid of media to choose from, or the two-column review (the carousel's is one
+    column): not the reading column."""
+    media = (
+        (S.step_key == "story_media")
+        | (S.step_key == "images")
+        | (S.step_key == "products")
+        | (S.step_key == "feed_video")
+        | (S.step_key == "vertical_video")
+    )
+    two_columns = ~S.form.story & S.is_unpublished & (S.form.media_kind != "carousel")
+    return rx.cond(S.reviewed, two_columns, media)
 
 
 def _wizard(body: rx.Component, foot: rx.Component) -> rx.Component:
@@ -1222,16 +1254,15 @@ def _wizard(body: rx.Component, foot: rx.Component) -> rx.Component:
         ),
         foot=rx.cond(
             S.paid_operation_locked,
-            rx.link(
-                rx.button(
-                    rx.cond(
-                        S.back_label == "Tu semana",
-                        "Volver a Tu semana",
-                        rx.cond(S.is_unpublished, "Ver pieza", "Ver publicación"),
-                    ),
-                    min_height="44px",
-                    size="3",
+            button_link(
+                rx.cond(
+                    S.back_label == "Tu semana",
+                    "Volver a Tu semana",
+                    rx.cond(S.is_unpublished, "Ver pieza", "Ver publicación"),
                 ),
+                min_height="44px",
+                size="3",
+                align_self="flex-start",
                 href=S.back_href,
             ),
             foot,
@@ -1239,4 +1270,5 @@ def _wizard(body: rx.Component, foot: rx.Component) -> rx.Component:
         step=S.step,
         direction=S.direction,
         on_pop=S.read_step,
+        width=rx.cond(_wide_step(), "full", "read"),
     )

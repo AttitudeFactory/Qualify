@@ -52,6 +52,9 @@ AWAITING_PILL: Final = "Por responder"
 WAITING_LABEL: Final = "por responder"
 #: A closed chat is muted on the row; the accessible name says it in words too.
 CLOSED_LABEL: Final = "cerrado"
+#: m-25419953: opens the row's preview, and ends its accessible name, when the chat
+#: holds a reply typed and not sent.
+UNSENT_LABEL: Final = "Sin enviar:"
 #: m-25017859 (N7): the button that leaves an open chat names the single list it returns
 #: to, on both channels — «‹ Por responder».
 INBOX_BACK_LABEL: Final = "Por responder"
@@ -172,6 +175,9 @@ class ChatRowVM:
     connection_id: str = ""
     #: m-25017859: the row's place in the single list's order (`inbox_list_vm.sort_key`).
     sort_key: str = ""
+    #: m-25419953: the 24 h reply window as of when the row was built. While closed, an
+    #: unsent reply cannot be reached, so the row does not show it.
+    window_open: bool = True
 
 
 def build_chat_row(
@@ -198,6 +204,7 @@ def build_chat_row(
     closed: bool = False,
     connection_id: str = "",
     sort_key: str = "",
+    window_open: bool = True,
 ) -> ChatRowVM:
     """The one place the pill is chosen, the initials are taken and the accessible name
     is worded. `initials_from` is the person's name or handle ("" when only a number or
@@ -230,4 +237,5 @@ def build_chat_row(
         closed=closed,
         connection_id=connection_id,
         sort_key=sort_key,
+        window_open=window_open,
     )

@@ -50,6 +50,7 @@ the corresponding /responder tab.
 
 from __future__ import annotations
 
+import logging
 import os
 from urllib.parse import urlencode, urlsplit, urlunsplit
 from uuid import UUID
@@ -58,6 +59,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import RedirectResponse
 from pydantic import BaseModel
+from redis.exceptions import RedisError
 from sqlalchemy.exc import SQLAlchemyError
 
 from qualify_api.connections.ad_accounts import AdAccountUnavailable
@@ -73,6 +75,8 @@ from qualify_api.connections.state_token import (
     safe_return_path,
 )
 from qualify_api.http.deps import Principal, current_principal
+
+_LOGGER = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/connections", tags=["connections"])
 
@@ -181,6 +185,12 @@ def read_binding(request: Request, cookie_name: str | None) -> str | None:
     return request.cookies.get(cookie_name) if cookie_name else None
 
 
+def log_state_store_failure(exc: Exception) -> None:
+    """Type only: the message could carry request material. An invalid state is not logged."""
+    if isinstance(exc, RedisError):
+        _LOGGER.warning("oauth callback state store failed: %s", type(exc).__name__)
+
+
 def drop_binding_cookie(response: Response, cookie_name: str | None) -> Response:
     """Every callback outcome spends the flow, so its cookie goes too."""
     if cookie_name:
@@ -268,7 +278,8 @@ async def _callback_outcome(
                 # Spends the jti; an unbound state (m-24921205) raises here, so its
                 # `return_to` is never trusted.
                 payload = service.consume_callback_state(state, binding_nonce=binding_nonce)
-            except InvalidState:
+            except (InvalidState, RedisError) as exc:
+                log_state_store_failure(exc)
                 return _back_to_connections(page_url, INVALID_STATE)
             return _back_to_connections(
                 page_url,
@@ -287,7 +298,9 @@ async def _callback_outcome(
         # which is reachable only after complete_connect accepted the binding.
         context = service.callback_context(state)
         result = await service.complete_connect(code=code, state=state, binding_nonce=binding_nonce)
-    except InvalidState:
+    except (InvalidState, RedisError) as exc:
+        # Redis is only used before the code exchange: nothing was connected.
+        log_state_store_failure(exc)
         return _back_to_connections(page_url, INVALID_STATE)
     except (
         MetaOAuthError,

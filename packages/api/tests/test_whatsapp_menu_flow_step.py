@@ -26,6 +26,8 @@ from qualify_api.whatsapp.handler import (
     FLOW_HANDOFF_REASON,
     FLOW_UNAVAILABLE_MESSAGE,
     FLOW_UNAVAILABLE_REASON,
+    LIVE_CHOICE_BODY,
+    LIVE_FORM_BODY,
     PublishedMenu,
     whatsapp_messages_handler,
 )
@@ -39,6 +41,7 @@ from qualify_api.whatsapp.menus.engine import (
     render_node,
     step,
 )
+from qualify_api.whatsapp.menus.order_form_upgrade import CHOICE_BODY, FORM_BODY
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from qualify_api.whatsapp.orders import CTX_ORDER_RECORD
 from qualify_api.whatsapp.repository import MemoryWhatsAppInboxRepository
@@ -155,7 +158,7 @@ def _secret(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class _World:
-    def __init__(self, flow: OrderFlowRef | None) -> None:
+    def __init__(self, flow: OrderFlowRef | None, menu: MenuDefinition = MENU) -> None:
         self.repo = MemoryWhatsAppInboxRepository()
         self.flow_calls = 0
 
@@ -166,7 +169,7 @@ class _World:
         self.handle = whatsapp_messages_handler(
             resolve=lambda pn: RESOLVED,
             repo=self.repo,
-            menu_loader=lambda _: PublishedMenu(MENU, version_id=None),
+            menu_loader=lambda _: PublishedMenu(menu, version_id=None),
             flow_loader=flow_loader,
             clock=lambda: NOW,
         )
@@ -263,6 +266,37 @@ async def test_a_live_form_opens_through_its_endpoint(live: bool, action: str) -
     row = await _at_the_form(world)
     params = row["payload"]["interactive"]["action"]["parameters"]
     assert params["flow_action"] == action and "flow_action_payload" not in params
+
+
+def _ours(choice: str, form: str) -> MenuDefinition:
+    data = _definition(body=form)
+    data["nodes"]["inicio"]["body"] = choice
+    return MenuDefinition.model_validate(data)
+
+
+@pytest.mark.parametrize("live", [False, True])
+async def test_only_a_live_form_changes_our_own_texts(live: bool) -> None:
+    flow = OrderFlowRef(FLOW_ROW, TENANT, META_FLOW_ID, live=live)
+    world = _World(flow, _ours(CHOICE_BODY, FORM_BODY))
+    await world.deliver(_text("hola", "wamid.1"))
+    await world.deliver(_tap("pedir", "wamid.2"))
+    await world.deliver(_text("dos arepas", "wamid.3"))  # the form again, behind a help line
+
+    choice, form, again = (r["payload"]["interactive"]["body"]["text"] for r in world.repo.outbox)
+    assert choice == (LIVE_CHOICE_BODY if live else CHOICE_BODY)
+    assert form == (LIVE_FORM_BODY if live else FORM_BODY)
+    assert again == f"{FLOW_HELP_LINE}\n\n{form}"
+
+
+async def test_an_owners_own_texts_are_left_alone_and_read_no_flow() -> None:
+    flow = OrderFlowRef(FLOW_ROW, TENANT, META_FLOW_ID, live=True)
+    world = _World(flow, _ours("¿Qué se te antoja?", "Llena tu pedido aquí."))
+    await world.deliver(_text("hola", "wamid.1"))
+    assert world.flow_calls == 0
+    await world.deliver(_tap("pedir", "wamid.2"))
+
+    bodies = [r["payload"]["interactive"]["body"]["text"] for r in world.repo.outbox]
+    assert bodies == ["¿Qué se te antoja?", "Llena tu pedido aquí."]
 
 
 async def test_no_sendable_flow_hands_the_chat_to_a_person() -> None:

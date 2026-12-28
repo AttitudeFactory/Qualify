@@ -38,20 +38,21 @@ from .publish_hub_state import PublishHubState
 from .ui import (
     app_shell,
     button_link,
-    callout,
     card,
     empty_state,
     page_body,
     page_header,
+    retry_callout,
     section,
     skeleton_card,
+    stat_card,
     tone_badge,
 )
 from .ui import tokens as T
 from .whatsapp_menu_state import WhatsAppMenuState
 
 TITLE = "Inicio"
-SUBTITLE = "Lo que te toca hoy y cómo te fue esta semana"
+SUBTITLE = "Lo que te toca hoy y cómo te fue esta semana."
 
 _MIN_TARGET = "44px"
 
@@ -177,26 +178,7 @@ def _all_clear() -> rx.Component:
 
 
 def _week_stat(stat: rx.Var[WeekStatVM]) -> rx.Component:
-    # The figure in the accent, the words in text tokens (same anatomy as `stat_card`).
-    return _card_link(
-        stat.href,
-        rx.hstack(
-            rx.text(stat.label, size="2", color=T.TEXT_MUTED),
-            rx.icon("chevron-right", size=T.ICON_MD, color=T.TEXT_MUTED),
-            justify="between",
-            align="center",
-            width="100%",
-        ),
-        rx.text(
-            stat.value_label,
-            size="7",
-            weight="bold",
-            color=T.figure_color("accent"),
-            class_name="q-nums",
-            line_height="1.2",
-        ),
-        rx.text(stat.hint, size="1", color=T.TEXT_MUTED),
-    )
+    return stat_card(stat.label, stat.value_label, hint=stat.hint, href=stat.href)
 
 
 def _week() -> rx.Component:
@@ -248,24 +230,7 @@ def _loading() -> rx.Component:
 
 
 def _error() -> rx.Component:
-    return rx.vstack(
-        callout(HomeState.error, "error"),
-        rx.cond(
-            HomeState.session_lost,
-            _full_width_button("Iniciar sesión", "log-in", "/login"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_MD),
-                "Reintentar",
-                on_click=HomeState.load,
-                variant="soft",
-                size="3",
-                min_height=_MIN_TARGET,
-            ),
-        ),
-        spacing="3",
-        align_items="start",
-        width="100%",
-    )
+    return retry_callout(HomeState.error, HomeState.load, session_lost=HomeState.session_lost)
 
 
 def _invite_button(label: rx.Var[str] | str, **props: object) -> rx.Component:

@@ -51,6 +51,8 @@ from .creative_vm import (  # noqa: F401
     previews_short_text,
     videos_short_text,
 )
+from .discard_dialog import DISCARD_CHANGED, DISCARD_DONE
+from .discard_dialog import REVIEW_FAILED as _REVIEW_FAILED
 from .nav_url import replace_url_script, with_query
 from .pending_state import PendingState
 from .planner_provider import load_gallery
@@ -98,9 +100,6 @@ RELOAD_FAILED = "No pudimos actualizar la lista. Lo que ves puede no estar al d�
 _LOAD_FAILED = "No pudimos cargar tus publicaciones. Inténtalo de nuevo."
 #: m-24986801 (spec §3): «Aprobados» says what it could not bring, and offers «Reintentar».
 APPROVED_LOAD_FAILED = "No pudimos traer lo que aprobaste. Vuelve a intentarlo en un momento."
-_REVIEW_FAILED = "No se pudo completar. Abre la publicación y vuelve a intentarlo."
-#: m-25406906: the server refused the discard because the piece changed since its card was drawn.
-_DISCARD_CHANGED = "Esta publicación cambió y no se descartó. Mira cómo está ahora."
 _NO_PASSING_VARIANT = (
     "Ninguna versión cumple las reglas de tu marca: abre la publicación para editarla o crear otra."
 )
@@ -197,6 +196,9 @@ class GalleryState(rx.State):
     posts: list[PostOptionVM] = []
     categories: list[CategoryOptionVM] = []
     state_filter: str = GALLERY_FILTER_ALL
+    #: a state chip was pressed in this visit: the row stays, so «Todas» never takes the
+    #: focused button off the screen (m-25418624)
+    state_chips_used: bool = False
     category_filter: str = GALLERY_FILTER_ALL
     content_kind_filter: str = GALLERY_FILTER_ALL
     # Quick review from a card: the POST being approved/rejected (its buttons spin), and
@@ -296,6 +298,13 @@ class GalleryState(rx.State):
         for post in posts:  # by the card's state (m-24842981), as the filters
             counts[post.card_state] = counts.get(post.card_state, 0) + 1
         return counts
+
+    @rx.var
+    def show_state_chips(self) -> bool:
+        """The state chips help only with two states to choose from, or one chosen
+        (m-25418624). Read from the unfiltered list, so «Tipo» never makes them jump."""
+        states = {post.card_state for post in self.pending} & PENDING_CARD_STATES
+        return len(states) > 1 or self.state_filter != GALLERY_FILTER_ALL or self.state_chips_used
 
     @rx.var
     def is_filtered(self) -> bool:
@@ -427,6 +436,13 @@ class GalleryState(rx.State):
         return rx.call_script(replace_url_script(self._address()))
 
     @rx.event
+    def clear_approved_state(self):
+        """The state chip taken off: «Tipo» stays as chosen."""
+        self.approved_state_filter = GALLERY_FILTER_ALL
+        self.approved_state_slug = ""
+        return rx.call_script(replace_url_script(self._address()))
+
+    @rx.event
     def clear_approved_filters(self):
         self.approved_kind_filter = GALLERY_FILTER_ALL
         self.approved_state_filter = GALLERY_FILTER_ALL
@@ -457,6 +473,7 @@ class GalleryState(rx.State):
 
     @rx.event
     def set_state_filter(self, value: str) -> None:
+        self.state_chips_used = True
         known = {value for value, _label in PENDING_STATE_FILTERS} | {GALLERY_FILTER_ALL}
         self.state_filter = value if value in known else GALLERY_FILTER_ALL
 
@@ -490,6 +507,7 @@ class GalleryState(rx.State):
         """`/drafts` on_load: `?ver=`, `?estado=`, `?orden=vence`, then the read."""
         async with self:
             self.route = DRAFTS_ROUTE
+            self.state_chips_used = False
             slug = self._query(GALLERY_FILTER_PARAM)
             # m-24986801: «listo» / «usado» live in «Aprobados» now — an old link follows
             moved = approved_redirect(slug)
@@ -805,13 +823,13 @@ class GalleryState(rx.State):
             async with self:
                 self.busy_post_id = ""
             if isinstance(exc, FailedFinalNotDiscardable):
-                yield rx.toast.error(_DISCARD_CHANGED)
+                yield rx.toast.error(DISCARD_CHANGED)
                 yield GalleryState.reload
             else:
                 yield rx.toast.error(_REVIEW_FAILED)
             return
         async with self:
             self.busy_post_id = ""
-        yield rx.toast.success("Publicación descartada.")
+        yield rx.toast.success(DISCARD_DONE)
         yield GalleryState.reload
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now

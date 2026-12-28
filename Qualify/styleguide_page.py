@@ -26,20 +26,28 @@ from .ui import (
     asset_script,
     assistant_panel,
     assistant_toggle,
+    back_link,
     brand_mark,
     button_link,
     callout,
     card,
     card_grid,
+    change_button,
     chat_bubble,
     choice_card,
     choice_card_check,
     choice_card_number,
+    choice_chip,
+    clear_filters_button,
+    decision_foot,
     demo_notice,
     drawer,
     dropzone,
     empty_state,
     expandable_text,
+    filter_row,
+    filter_select,
+    filters_button,
     fold,
     form_field,
     go_to_step,
@@ -60,6 +68,7 @@ from .ui import (
     progress_panel,
     progress_step_row,
     qualify_mark,
+    refresh_button,
     removable_pill,
     retry_callout,
     section,
@@ -69,6 +78,7 @@ from .ui import (
     skeleton_card,
     skeleton_grid,
     skeleton_rows,
+    soon_badge,
     sort_handle,
     stat_card,
     status_dot,
@@ -78,6 +88,8 @@ from .ui import (
     step_progress,
     stepper,
     suggestion_card,
+    summary_row,
+    tab_strip,
     tag,
     tone_badge,
 )
@@ -91,7 +103,9 @@ from .ui.layout import (
     bottom_bar_more,
     nav_entry_sample,
 )
+from .ui.primitives import body_class
 from .ui.state import NavState
+from .ui.steps import REASON_ID_PAGE
 from .ui.steps_vm import (
     DIR_NEXT,
     NEXT_LABEL,
@@ -576,6 +590,12 @@ def _colour_section() -> rx.Component:
             rx.vstack(
                 rx.text("Tonos semánticos", size="2", weight="medium"),
                 *[_tone_row(t) for t in _TONES],
+                rx.hstack(
+                    soon_badge(),
+                    rx.text("Lo anunciado que todavía no funciona (soon_badge).", size="2"),
+                    spacing="2",
+                    align="center",
+                ),
                 spacing="2",
                 width="100%",
             )
@@ -904,7 +924,12 @@ def _motion_demo() -> rx.Component:
                         )
                     ),
                     rx.hstack(
-                        rx.box(rx.icon("flame", size=14), class_name="q-temp q-temp--hot"),
+                        rx.box(
+                            rx.box(class_name="q-conv-unread"),
+                            position="relative",
+                            width="0.7rem",
+                            height="0.7rem",
+                        ),
                         rx.text(
                             "q-pulse — late unas veces y se queda quieto",
                             size="1",
@@ -1026,12 +1051,12 @@ def _buttons() -> rx.Component:
         rx.vstack(
             rx.text("Botones — un solo solid por pantalla", size="2", weight="medium"),
             rx.hstack(
-                rx.button(rx.icon("plus", size=16), "Acción principal", size="2"),
+                rx.button(rx.icon("plus", size=T.ICON_MD), "Acción principal", size="2"),
                 rx.button("Secundaria", variant="soft", size="2"),
                 rx.button("Terciaria", variant="outline", size="2"),
                 rx.button("Fantasma", variant="ghost", size="2"),
                 rx.button(
-                    rx.icon("trash-2", size=16),
+                    rx.icon("trash-2", size=T.ICON_MD),
                     "Destructiva",
                     color_scheme=T.tone_scale("error"),
                     variant="soft",
@@ -1125,6 +1150,13 @@ def _feedback() -> rx.Component:
             "No pudimos traer tus menciones. Toca «Reintentar» en un momento.",
             rx.toast.info("Reintentando…"),
         ),
+        rx.text("Volver a leer lo que está en pantalla", size="2", weight="medium"),
+        rx.hstack(
+            refresh_button(rx.toast.info("Actualizando…")),
+            refresh_button(rx.toast.info("Actualizando…"), loading=True),
+            spacing="4",
+            align="center",
+        ),
         demo_notice("Datos de demostración: los números son ilustrativos."),
         spacing="2",
         width="100%",
@@ -1139,6 +1171,65 @@ def _stats() -> rx.Component:
         stat_card("Neutras", "354", "neutral"),
         stat_card("Negativas", "38", "error", hint="3 sin responder"),
         columns=rx.breakpoints(initial="2", md="4"),
+        spacing="3",
+        width="100%",
+    )
+
+
+def _stat_variants() -> rx.Component:
+    """`stat_card`'s other forms: a link, a toggle, a verdict, and inside a card."""
+    return rx.vstack(
+        rx.grid(
+            stat_card("Te escribieron", "24", hint="Abre «Por responder»", href="/design"),
+            stat_card(
+                "Negativas",
+                "38",
+                "error",
+                on_click=rx.toast.info("Muestra: aquí se filtra."),
+                pressed=rx.Var.create(True),
+                action="Viendo solo estas",
+            ),
+            stat_card("Toques sin respuesta", "12", "neutral", badge=tone_badge("Bien", "ok")),
+            columns=rx.breakpoints(initial="1", sm="3"),
+            spacing="3",
+            width="100%",
+        ),
+        card(
+            rx.grid(
+                stat_card("Vistas", "8.400", "neutral", "por publicación", nested=True),
+                stat_card("Seguidores", "1.204", "neutral", nested=True),
+                columns=rx.breakpoints(initial="1", sm="2"),
+                spacing="2",
+                width="100%",
+            ),
+        ),
+        spacing="3",
+        width="100%",
+    )
+
+
+def _summary_rows_sample() -> rx.Component:
+    """`summary_row` in its two forms, with «Cambiar» and «Agregar»."""
+    tap = rx.toast.info("Muestra: aquí se cambia.")
+    return rx.vstack(
+        card(
+            summary_row("Producto", "Shawarma mixto", change_button("el producto", on_click=tap)),
+            summary_row(
+                "Horario",
+                "Sin definir",
+                change_button("el horario", on_click=tap, missing=True),
+            ),
+            summary_row("Formato", "Imagen cuadrada"),
+        ),
+        card(
+            summary_row(
+                "Datos de tu negocio",
+                "Lunes a sábado, 11 a. m. a 11 p. m.",
+                change_button("datos de tu negocio", href="/design"),
+                icon="store",
+                divider=False,
+            ),
+        ),
         spacing="3",
         width="100%",
     )
@@ -1219,10 +1310,10 @@ def _card_sample() -> rx.Component:
                 align="center",
             ),
             rx.hstack(
-                rx.icon("building-2", size=14, color=T.TEXT_FAINT),
+                rx.icon("building-2", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("La Casa del Café", size="2", color=T.TEXT_MUTED),
                 rx.text("·", color=T.TEXT_FAINT),
-                rx.icon("clock", size=14, color=T.TEXT_FAINT),
+                rx.icon("clock", size=T.ICON_SM, color=T.TEXT_FAINT),
                 rx.text("Verificada: hace 2 h", size="2", color=T.TEXT_MUTED),
                 spacing="2",
                 align="center",
@@ -1234,7 +1325,7 @@ def _card_sample() -> rx.Component:
             rx.hstack(
                 rx.spacer(),
                 rx.button(
-                    rx.icon("unplug", size=15),
+                    rx.icon("unplug", size=T.ICON_SM),
                     "Desconectar",
                     variant="soft",
                     color_scheme="gray",
@@ -1313,13 +1404,20 @@ def _states() -> rx.Component:
                     "Aún no conectas ninguna cuenta",
                     "Conecta tu primera red social para empezar a "
                     "escuchar y responder desde Qualify.",
-                    action=rx.button(rx.icon("plus", size=16), "Conectar cuenta", size="3"),
+                    action=rx.button(rx.icon("plus", size=T.ICON_MD), "Conectar cuenta", size="3"),
                 ),
                 spacing="2",
                 width="100%",
                 align_items="start",
             ),
             padding="1.25rem 1.25rem 0",
+        ),
+        empty_state(
+            "inbox",
+            "Todavía no tienes clientes interesados",
+            "Suelto en la página, el aviso trae su propia tarjeta (card=True).",
+            action=rx.button("Ver tus redes", size="3"),
+            card=True,
         ),
         columns=rx.breakpoints(initial="1", lg="2"),
         spacing="3",
@@ -1416,9 +1514,7 @@ def _four_cards() -> list[rx.Component]:
                 ),
                 choice_card(
                     rx.text("Con plantilla", size="2", weight="bold"),
-                    rx.text(
-                        "Próximamente: necesita fotos en el catálogo.", size="1", color=T.TEXT_MUTED
-                    ),
+                    rx.text("Pronto: necesita fotos en el catálogo.", size="1", color=T.TEXT_MUTED),
                     selected=False,
                     disabled=True,
                 ),
@@ -1481,8 +1577,10 @@ def _four_cards() -> list[rx.Component]:
                 ),
                 rx.hstack(
                     media_thumb("", size="72px", icon="film"),
-                    media_thumb("", size="56px", icon="image-off", icon_size=20),
-                    media_thumb("", size="2.5rem", round=True, icon="user-round", icon_size=18),
+                    media_thumb("", size="56px", icon="image-off", icon_size=T.ICON_MD),
+                    media_thumb(
+                        "", size="2.5rem", round=True, icon="user-round", icon_size=T.ICON_MD
+                    ),
                     media_thumb("/favicon.ico", size="2.5rem", round=True, alt="Qualify"),
                     spacing="3",
                     align="center",
@@ -1672,13 +1770,11 @@ def _step_frame_sample() -> rx.Component:
                 "«atrás» del navegador retrocede un paso.",
                 size="2",
             ),
-            rx.link(
-                rx.button(
-                    rx.icon("list-ordered", size=T.ICON_SM),
-                    "Abrir la muestra de 3 pasos",
-                    variant="soft",
-                ),
+            button_link(
+                rx.icon("list-ordered", size=T.ICON_MD),
+                "Abrir la muestra de 3 pasos",
                 href=f"{STEPS_DEMO_ROUTE}?{STEP_PARAM}=1",
+                variant="soft",
             ),
             spacing="3",
             width="100%",
@@ -1947,6 +2043,16 @@ def _marks_sample() -> rx.Component:
     )
 
 
+def _back_link_sample() -> rx.Component:
+    return _sample(
+        "back_link",
+        "El camino de regreso, arriba del título (§12.2): el nombre del lugar, como enlace "
+        "(href) o como botón cuando salir necesita guardar algo (on_click).",
+        back_link("Anuncios", href="/design"),
+        back_link("Tus grupos", on_click=rx.console_log("back_link")),
+    )
+
+
 def _expandable_sample() -> rx.Component:
     return _sample(
         "expandable_text",
@@ -2049,6 +2155,19 @@ def _form_field_sample() -> rx.Component:
     )
 
 
+def _read_width_sample() -> rx.Component:
+    return _sample(
+        'width="read"',
+        "Columna de lectura (§12.8) para formularios, ajustes y pasos: 45 rem, a la izquierda. "
+        "Se pide con page_body o step_frame; la pantalla no escribe su ancho.",
+        rx.box(
+            form_field("Dirección", rx.input(size="3", width="100%"), "Por ejemplo: Calle 5"),
+            class_name=body_class("", "read").strip(),
+            width="100%",
+        ),
+    )
+
+
 def _fold_sample() -> rx.Component:
     return _sample(
         "fold",
@@ -2121,6 +2240,54 @@ def _grid_sample() -> rx.Component:
     )
 
 
+def _filters_sample() -> rx.Component:
+    return _plain_sample(
+        "filter_select · filter_row · choice_chip · clear_filters_button · filters_button",
+        "La fila de filtros (§12.3): la elegida va en acento con su visto, nunca sólida.",
+        rx.vstack(
+            filter_select(
+                "Tipo",
+                rx.select.item("Todos los tipos", value="all"),
+                rx.select.item("Videos", value="video"),
+                select_id="design-kind-filter",
+                value="all",
+                on_change=rx.noop(),
+            ),
+            filter_row(
+                choice_chip("Todas", selected=True, count=5, on_click=rx.noop()),
+                choice_chip("Por revisar", selected=False, count=3, on_click=rx.noop()),
+                choice_chip("Sin cuenta", selected=False, on_click=rx.noop()),
+                label="Estado de ejemplo",
+            ),
+            clear_filters_button(rx.noop()),
+            rx.flex(
+                filters_button(0, rx.noop()),
+                filters_button(2, rx.noop()),
+                gap="0.75rem",
+                align="center",
+                wrap="wrap",
+            ),
+            spacing="3",
+            width="100%",
+            align_items="start",
+        ),
+    )
+
+
+def _tabs_sample() -> rx.Component:
+    return _plain_sample(
+        "tab_strip",
+        "Las pestañas (§12.4): segmentos si caben; si no, un selector a lo ancho.",
+        tab_strip(
+            (("messages", "Mensajes"), ("buyers", "Quieren comprar · 3"), ("done", "Atendidos")),
+            value="messages",
+            on_change=rx.noop(),
+            label="Pestañas de ejemplo",
+            select_id="design-tabs",
+        ),
+    )
+
+
 def _group_fundamentos() -> list[rx.Component]:
     return [
         _colour_section(),
@@ -2134,6 +2301,8 @@ def _group_fundamentos() -> list[rx.Component]:
 def _group_botones() -> list[rx.Component]:
     return [
         _buttons(),
+        _filters_sample(),
+        _tabs_sample(),
         _signals_sample(),
         _plain_sample(
             "sentiment_badge",
@@ -2147,6 +2316,7 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
     return [
         _forms(),
         _form_field_sample(),
+        _read_width_sample(),
         _fold_sample(),
         _sample(
             "more_options",
@@ -2175,6 +2345,17 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
     return [
         _plain_sample("stat_card", "Una cifra con su rol: total, positivas, negativas.", _stats()),
         _plain_sample(
+            "stat_card · href · on_click · badge · nested",
+            "La cifra que abre algo, la que filtra, la que trae un veredicto y la de adentro "
+            "de una tarjeta.",
+            _stat_variants(),
+        ),
+        _plain_sample(
+            "summary_row · change_button",
+            "Un dato para revisar y cambiar, y el encabezado de una sección.",
+            _summary_rows_sample(),
+        ),
+        _plain_sample(
             "card · platform_badge · tone_badge · tag · kv",
             "La tarjeta de una entidad: lo que es, su estado y sus datos.",
             _card_sample(),
@@ -2186,6 +2367,7 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
         _grid_sample(),
         _tiles_sample(),
         _expandable_sample(),
+        _back_link_sample(),
         _timeline_section(),
         _ai_part_section(),
     ]
@@ -2220,6 +2402,25 @@ def _group_navegacion() -> list[rx.Component]:
             "step_frame · step_head · step_foot",
             "Flujo por pasos a página completa (PASOS-2, §4.5).",
             _step_frame_sample(),
+        ),
+        _plain_sample(
+            "decision_foot",
+            "El pie de una pantalla que pide una decisión (§11.12-h): el botón principal "
+            "arriba en el celular y a la derecha en el computador; debajo o antes, las otras "
+            "dos en gris. El motivo de estar apagado va encima.",
+            decision_foot(
+                rx.button(
+                    "Aprobar",
+                    size="3",
+                    class_name="q-step-primary",
+                    disabled=True,
+                    aria_describedby=REASON_ID_PAGE,
+                ),
+                rx.button("Pedir otra versión", variant="soft", color_scheme="gray"),
+                rx.button("Descartar", variant="soft", color_scheme="gray"),
+                reason="Este mes no te alcanzan los segundos de video.",
+                in_flow=True,
+            ),
         ),
         _plain_sample(
             "stepper · drawer",
@@ -2786,7 +2987,7 @@ def styleguide_index() -> rx.Component:
         page_header(
             "Design system",
             "Todos los componentes de Qualify/ui, renderizados con el tema real. "
-            "Reglas escritas: docs/design-system.md",
+            "Reglas escritas: docs/design-system.md.",
             assistant_toggle(count=_SAMPLE_COUNT),
             badge=rx.badge("interno", variant="soft", color_scheme="gray", size="1"),
         ),

@@ -3,6 +3,7 @@ the tap itself over a fake gateway (nothing is sent)."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID
@@ -10,7 +11,8 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.whatsapp.order_confirm import OrderChanged, StockCheck
-from qualify_api.whatsapp.orders import PreviousOrder, read_order
+from qualify_api.whatsapp.orders import PARTIAL_TOTAL_LABEL as ORDERS_PARTIAL_TOTAL_LABEL
+from qualify_api.whatsapp.orders import PreviousOrder, order_ready_text, read_order
 
 from . import whatsapp_chats_state as state_module
 from .whatsapp_chats_state import WhatsAppChatsState
@@ -19,9 +21,11 @@ from .whatsapp_chats_vm import (
     ORDER_TITLE_CART,
     ORDER_TITLE_FLOW,
     ORDER_TITLE_MENU,
+    PARTIAL_TOTAL_LABEL,
     OrderCardVM,
     build_order_card,
     build_previous_order,
+    order_summary_label,
 )
 from .whatsapp_tab_chats import _confirm_order_block
 
@@ -278,3 +282,19 @@ async def test_the_refusal_goes_with_its_order(gw: FakeGateway, after: dict[str,
     state._stock_checks = {"wamid.new": TRACKED}
     state._render_conversation()
     assert state.confirm_error == ""
+
+
+def test_a_total_that_leaves_a_line_out_says_so() -> None:
+    order = _order()
+    unpriced = replace(order.lines[0], unit_price=None, linked=False)
+    partial = replace(order, lines=(*order.lines, unpriced))
+    assert _card(order).total_caption == "Total"
+    assert _card(partial).total_caption == PARTIAL_TOTAL_LABEL == ORDERS_PARTIAL_TOTAL_LABEL
+    assert order_summary_label(partial).endswith(" + productos sin precio")
+    card = _card(partial)
+    assert (card.total_suffix, card.lines[-1].amount) == (" + productos sin precio", "Sin precio")
+    assert "total" not in card.ready_hint
+    assert "Falta sumar los productos sin precio." in order_ready_text(partial)
+    assert "Falta sumar" not in order_ready_text(order)
+    cart = _card(replace(partial, source="cart", confirmable=False))
+    assert cart.lines[-1].amount == "" and cart.total_suffix == ""

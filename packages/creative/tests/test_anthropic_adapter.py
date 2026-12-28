@@ -1,6 +1,7 @@
 """Anthropic copy adapter, exercised entirely offline with a fake client."""
 
 import json
+from collections.abc import Callable, Mapping
 from decimal import Decimal
 from types import SimpleNamespace
 from typing import Any
@@ -272,13 +273,17 @@ def test_the_output_schema_is_strict_for_structured_outputs() -> None:
     assert "maxLength" not in hook and "maxLength: 60" in hook["description"]
 
 
-def test_the_strict_schema_matches_the_sdks_own_transform() -> None:
+def test_the_strict_schema_matches_the_sdks_own_transform(
+    without_enum_types: Callable[[Mapping[str, Any]], dict[str, Any]],
+) -> None:
     anthropic = pytest.importorskip("anthropic")
     from qualify_creative.adapters.anthropic_copy import strict_schema
     from qualify_creative.schemas import CopyPayload
 
     raw = CopyPayload.model_json_schema()
-    assert strict_schema(raw) == anthropic.transform_schema(raw)
+    ours = strict_schema(raw)
+    assert ours["$defs"]["AdCTA"]["type"] == "string"
+    assert without_enum_types(ours) == anthropic.transform_schema(raw)
 
 
 # -- character limits held, not only asked for (2026-10-13) ----------------------------

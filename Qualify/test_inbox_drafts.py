@@ -18,7 +18,14 @@ from qualify_api.whatsapp.chats import ThreadNotFound as WhatsAppThreadNotFound
 
 from . import conversations_state as ig_module
 from . import whatsapp_chats_state as wa_module
-from .chat_drafts import SavedDraft, chat_key, with_draft, without_sent
+from .chat_drafts import (
+    PREVIEW_MAX,
+    SavedDraft,
+    chat_key,
+    preview_lines,
+    with_draft,
+    without_sent,
+)
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_DRAFT, EMPTY_THREAD, AttachmentVM
 from .reply_box_vm import (
@@ -1095,3 +1102,115 @@ def test_instagram_reset_forgets_the_files_left_behind() -> None:
     assert state._left_files
     state.reset()
     assert state._left_files == {}
+
+
+# -- «Sin enviar: …» on the rows of «Por responder» -------------------------------------
+
+
+def test_the_preview_is_one_short_line_per_thread() -> None:
+    long = SavedDraft(text="palabra " * 40)
+    lines = preview_lines(
+        {
+            chat_key(MINE, A): SavedDraft(text="  Sí,\n\n tenemos \t hoy "),
+            chat_key(SECOND, B): long,
+        }
+    )
+    assert lines[A] == "Sí, tenemos hoy"
+    assert lines[B].endswith("…") and len(lines[B]) <= PREVIEW_MAX
+    assert preview_lines({}) == {}
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_the_rows_preview_follows_the_saved_texts(make: Any) -> None:
+    """A cached var over a backend-only dict: it must be recomputed, never stale."""
+    state = make()
+    computed = type(state).computed_vars["unsent_previews"]
+    assert computed._cache
+    assert "_drafts" in computed._deps(objclass=type(state))[state.get_full_name()]
+    assert state.unsent_previews == {}
+    state.draft_text = "Sí, tenemos"
+    assert state.unsent_previews == {}  # the open chat's text is in the box
+
+    state._change_chat(state.draft_chat.partition(":")[0], B)
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+    state._change_chat(state.draft_chat.partition(":")[0], A)  # reopened: in the box
+    assert state.unsent_previews == {}
+
+    state._change_chat(state.draft_chat.partition(":")[0], B)
+    key = chat_key(state.draft_chat.partition(":")[0], A)
+    state.set_draft_text("Otra cosa", key)
+    assert state.unsent_previews == {A: "Otra cosa"}
+    state.set_draft_text("", key)  # erased
+    assert state.unsent_previews == {}
+
+    state.set_draft_text("Por enviar", key)
+    assert state.unsent_previews == {A: "Por enviar"}
+    state._drafts = without_sent(state._drafts, key, "Por enviar")  # sent
+    assert state.unsent_previews == {}
+
+    state.set_draft_text("De un chat que ya no existe", key)
+    assert state.unsent_previews
+    state._forget_chat(key)
+    assert state.unsent_previews == {}
+
+    state.draft_text = "Antes de salir"
+    state._change_chat(state.draft_chat.partition(":")[0], A)
+    assert state.unsent_previews
+    state.reset()  # logout, business switch
+    assert state.unsent_previews == {}
+
+
+def _left_unsent(make: Any, text: str = "Sí, tenemos") -> tuple[Any, str]:
+    """A chat A holding `text` with B on screen; returns the state and A's key."""
+    state = make()
+    account = state.draft_chat.partition(":")[0]
+    state.draft_text = text
+    state._change_chat(account, B)
+    return state, chat_key(account, A)
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_an_unconfirmed_or_in_flight_reply_is_not_called_unsent(make: Any) -> None:
+    """Both are backend vars: the cached value must follow each of them."""
+    state, key = _left_unsent(make)
+    computed = type(state).computed_vars["unsent_previews"]
+    deps = computed._deps(objclass=type(state))[state.get_full_name()]
+    assert {"_drafts", "_unconfirmed", "sending", "_sending_chat"} <= deps
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+
+    state.sending = True
+    assert state.unsent_previews == {A: "Sí, tenemos"}  # another send, not this chat's
+    state._sending_chat = key
+    assert state.unsent_previews == {}
+    state.sending = False
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+    state.sending = True
+    assert state.unsent_previews == {}
+    state._sending_chat = ""
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+
+    if make is _ig:
+        state._mark_unconfirmed(key, "Sí, tenemos")
+    else:
+        state._mark_unconfirmed(key)
+    assert state.unsent_previews == {}
+    state._forget_chat(key)  # the mark goes with the chat
+    assert not state._unconfirmed
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_the_text_of_a_closed_window_is_kept_for_when_it_reopens(make: Any) -> None:
+    """The closed composer neither shows nor erases it: only the row hides it."""
+    state, _ = _left_unsent(make)
+    account = state.draft_chat.partition(":")[0]
+    for window_open in (False, True):
+        state._change_chat(account, A)
+        if make is _ig:
+            state.rows = [dataclasses.replace(r, window_open=window_open) for r in state.rows]
+        else:
+            state.thread_row = dataclasses.replace(EMPTY_THREAD, thread_id=A)
+            state.thread_row = dataclasses.replace(state.thread_row, window_open=window_open)
+        assert state.open_thread.window_open is window_open
+        assert state.draft_text == "Sí, tenemos"
+        state._change_chat(account, B)
+        assert state.unsent_previews == {A: "Sí, tenemos"}

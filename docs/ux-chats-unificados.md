@@ -87,6 +87,9 @@ maqueta todavía muestra el nombre anterior.
   cambiado por el fundador el 2026-11-13, antes «Responde en N min»; el orden construido es otro,
   ver `epica-bandeja-unica.md` §6 (vii) 9) y, si hay equipo, las
   iniciales de quien atiende. «Cerrado» no hace falta en la fila: ya lo dice el filtro.
+  Si el chat tiene una respuesta escrita y sin enviar, «Sin enviar: …» ocupa el lugar de la vista
+  previa, salvo con la ventana de respuesta cerrada o mientras un envío está en curso o sin
+  confirmar.
 - **Un chat**: arriba, volver con destino («‹ Por responder», N7), nombre, canal y hasta cuándo se
   le puede escribir; a la derecha, «⋯» con lo que se usa poco (Asignar, Cerrar chat, Ajustes de este
   canal). Si hay pedido, una franja «Pedido · 3 productos · $ 45.000 · Pago por revisar» que se

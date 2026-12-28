@@ -52,7 +52,10 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
-from qualify_api.creative.image_pipeline.style_notices import before_the_review
+from qualify_api.creative.image_pipeline.style_notices import (
+    FREE_NOTE_ON_CREATE,
+    before_the_review,
+)
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen, lost_warning_field
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
@@ -232,7 +235,6 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
-    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -249,6 +251,8 @@ from .creative_vm import (
     HASHTAG_LIMIT,
     HOOK_LIMIT,
     KIND_LABELS,
+    LATE_DESIGN_TEXT,
+    LONG_DESIGN_TITLE,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
     REGENERATE_LABEL,
@@ -270,6 +274,7 @@ from .creative_vm import (
     VoiceProposalVM,
     add_phrase,
     approval_notice,
+    approval_videos_line,
     approval_videos_notice,
     audience_hides_price,
     audience_options,
@@ -286,6 +291,7 @@ from .creative_vm import (
     final_pending_note,
     final_poll_step,
     finish_gallery_cost_note,
+    follow_focus_script,
     format_ctas,
     format_hashtags,
     hashtag_count_label,
@@ -384,6 +390,12 @@ logger = logging.getLogger(__name__)
 _Events = list[rx.event.EventHandler | rx.event.EventSpec] | rx.event.EventSpec | None
 
 
+#: m-25418625: opens the `if` of the scripts below — true when the options are stacked over
+#: the work (their «Cambiar» row is drawn), which depends on the room, not the window.
+_IF_OPTIONS_STACKED_JS = (
+    "if (document.querySelector('.q-cr-options-toggle')?.getClientRects().length) {"
+)
+
 #: CREAR-6: aligns `#q-cr-view` just under the sticky page header as it is drawn at that
 #: moment (R7, UX review 6: with `scroll-margin-top` alone the option's title stayed under
 #: the header on a phone) — in whichever box scrolls; `smooth` false only corrects a top
@@ -420,8 +432,7 @@ def _scroll_to_view() -> rx.event.EventSpec:
     (`#q-cr-view`) into sight, its title clear of the sticky header (`_ALIGN_VIEW_JS`).
     On a wide screen the centre is beside the panel: no-op."""
     return rx.call_script(
-        "if (window.matchMedia('(max-width: 899px)').matches) {"
-        f" {_ALIGN_VIEW_JS}"
+        _IF_OPTIONS_STACKED_JS + f" {_ALIGN_VIEW_JS}"
         " setTimeout(() => align(true), 120); setTimeout(() => align(false), 700); }"
     )
 
@@ -435,7 +446,17 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
     header, smoothly, then correct once after the new text re-rendered. No focus: on a
     phone that would open the keyboard over the field."""
     return rx.call_script(
-        "(() => { const align = (smooth) => {"
+        "(() => { "
+        + _align_below_head_js(element_id)
+        + " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
+    )
+
+
+def _align_below_head_js(element_id: str) -> str:
+    """JS `const align = (smooth) => …` that puts `element_id` just under the pinned
+    header of whatever box scrolls."""
+    return (
+        "const align = (smooth) => {"
         f" const field = document.getElementById({json.dumps(element_id)});"
         " if (!field) return;"
         " let box = field.parentElement;"
@@ -450,7 +471,24 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
         " if (smooth || Math.abs(delta) > 4) {"
         " scroller.scrollBy({top: delta, behavior: smooth && !calm ? 'smooth' : 'auto'}); }"
         " };"
-        " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
+    )
+
+
+#: The «Aprobada» card of «Revisar publicación».
+APPROVED_NEXT_ID = "approved-next"
+
+
+def _reveal_approved_next() -> rx.event.EventSpec:
+    """m-25418622: approving unmounts the foot and the «Aprobada» card may be far below:
+    once it is drawn, bring it into view and put the keyboard on it."""
+    return rx.call_script(
+        "(() => { "
+        + _align_below_head_js(APPROVED_NEXT_ID)
+        + " let tries = 0; const wait = () => {"
+        f" const card = document.getElementById({json.dumps(APPROVED_NEXT_ID)});"
+        " if (!card) { if (++tries < 40) setTimeout(wait, 50); return; }"
+        " card.focus({preventScroll: true}); align(true); setTimeout(() => align(false), 600);"
+        " }; setTimeout(wait, 60); })()"
     )
 
 
@@ -1528,24 +1566,26 @@ _NOT_REJECTABLE = (
 _GALLERY_NOT_FAILED = (
     "Este carrusel ya se está creando o ya está listo. Actualiza la página para ver su estado."
 )
-# m-24854881: what happened and what to do next; the way back sits right above it.
+# m-24854881: what happened and where to go next; it names the place because `/create` shows it too.
 _DRAFT_GONE = (
     "No encontramos esta publicación: puede que se haya borrado o que el enlace esté "
-    "incompleto. Vuelve atrás para ver las demás."
+    "incompleto. Abre «Por aprobar» para ver las demás."
 )
 _NOT_EDITABLE = (
     "Esta publicación ya no se puede editar: se está preparando, ya salió o falló. "
     "No se guardó ningún cambio."
 )
-_VARIANT_REQUIRED = "Elige una variante antes de aprobar."
+_VARIANT_REQUIRED = "Elige un texto antes de aprobar."
 _POLL_TIMEOUT = (
     "Lleva más de 5 minutos sin terminar. Vuelve en un rato: en Por aprobar verás cómo quedó."
 )
 
-#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes.
+#: §6.6 polling schedule: backoff 1s → 2s → 4s, cap 5s, give up at 5 minutes (at 10 when Claude
+#: designs the whole image: three minutes is its usual).
 _POLL_DELAYS = (1.0, 2.0, 4.0)
 _POLL_CAP_SECONDS = 5.0
 _POLL_BUDGET_SECONDS = 300.0
+_LONG_DESIGN_POLL_SECONDS = 600.0
 #: m-25112921: a Clip in these states of its avatar wait is not late.
 _AVATAR_WAITS = ("waiting_blocks", "block_failed")
 #: `announce_landing`'s reads of the piece: a database blip must not lose the notice.
@@ -1650,8 +1690,8 @@ REVIEW_LABEL = "Revisar y aprobar"
 
 def _on_create(notice: str) -> str:
     """A notice of the piece, in the words of the last step of «Crear»."""
-    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
-    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE)
+    button, end = REGENERATE_LABEL, FREE_NOTE_ON_CREATE
+    return before_the_review(notice, REVIEW_LABEL, button, TO_APPROVE_TITLE, end)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -2405,7 +2445,7 @@ class CreativeState(StyleGate, rx.State):
     #: ED-06: «atrás» just closed the general panel — the focus goes back to its row.
     _clip_general_left: bool = False
     #: ED-06 (final review): the open general panel pushed its own `?bloque=` entry (on
-    #: the editor's step); opened from «Editar» it did not, and «Listo» never walks back.
+    #: the editor's step); opened from «Cambiar» it did not, and «Listo» never walks back.
     _clip_general_addressed: bool = False
     #: ED-06: who proposed the last idea added to the track (`PartsProvenance` as JSON;
     #: None = none). Kept here: the Clip's brief cannot carry it until PR 2 (m-25129406)
@@ -2999,17 +3039,19 @@ class CreativeState(StyleGate, rx.State):
             ),
             "",
         )
-        choice = self.selected_variant.label
-        return (
-            f"Aprobar\u00e1s {version} \u00b7 {choice}" if version else f"Aprobar\u00e1s {choice}"
-        )
+        # «Texto N» only tells something apart when there is more than one
+        choice = self.selected_variant.label if len(self.draft.variants) > 1 else ""
+        named = " \u00b7 ".join(part for part in (version, choice) if part)
+        return f"Aprobar\u00e1s {named}" if named else ""
 
     @rx.var
     def approve_label(self) -> str:
         """«Aprobar esta versión» over a Seedance 2.5 draft (m-24820142): approving it
-        also orders its 1080p final."""
+        also orders its 1080p final. Also over a saved version."""
         draft = self.draft
-        if draft is not None and draft.video_draft.state == VIDEO_DRAFT:
+        if draft is not None and (
+            draft.viewing_previous_version or draft.video_draft.state == VIDEO_DRAFT
+        ):
             return APPROVE_VERSION_LABEL
         return "Aprobar"
 
@@ -3844,7 +3886,13 @@ class CreativeState(StyleGate, rx.State):
         return [[str(i), f"Opción {i + 1}"] for i in range(len(self.gen_draft.variants))]
 
     @rx.var
+    def gen_long_design(self) -> bool:
+        return self.gen_draft is not None and self.gen_draft.long_design
+
+    @rx.var
     def gen_waiting_label(self) -> str:
+        if self.gen_long_design:
+            return LONG_DESIGN_TITLE
         return _GEN_WAITING.get(self.gen_kind, "Creando…")
 
     @rx.var
@@ -4439,6 +4487,21 @@ class CreativeState(StyleGate, rx.State):
         self.edit_caption = value
 
     @rx.event
+    def use_suggested_caption(self, value: str, draft_id: str, variant_id: str):
+        """m-25367364: a «Mejorar con IA» version (or the owner's text back) goes into the
+        field exactly as if typed; its words bring their catalog tags. Nothing is written
+        when that piece and variant are no longer the ones being edited."""
+        if (
+            not self.edit_mode
+            or self.draft is None
+            or self.draft.draft_id != draft_id
+            or self.selected_variant_id != variant_id
+        ):
+            return None
+        self.edit_caption = value
+        return CreativeState.load_catalog_hashtags
+
+    @rx.event
     def set_edit_hashtags(self, value: str) -> None:
         self.edit_hashtags = value
 
@@ -4923,8 +4986,8 @@ class CreativeState(StyleGate, rx.State):
         self.gen_mode = "create"
         self.create_options_open = True
         return rx.call_script(
-            "if (window.matchMedia('(max-width: 899px)').matches) {"
-            " setTimeout(() => document.getElementById('create-kind-options')"
+            _IF_OPTIONS_STACKED_JS
+            + " setTimeout(() => document.getElementById('create-kind-options')"
             "?.scrollIntoView({behavior: 'smooth', block: 'center'}), 120); }"
         )
 
@@ -8390,7 +8453,7 @@ class CreativeState(StyleGate, rx.State):
         """The general panel opened as the thing chosen (design D21): nothing else chosen,
         «Más opciones» unfolded when `more`, the focus on `field_ids`' first one drawn.
         `address` (on the editor's own step): its `?bloque=de-que-trata` replaces the
-        chosen block's. «Editar» from another step passes False: it touches no block
+        chosen block's. «Cambiar» from another step passes False: it touches no block
         history at all (review) — the step's own entry is the way back."""
         was_open = self.clip_general_open
         # `_clip_choose`'s first event is the block's address: never emitted here (its
@@ -8433,7 +8496,7 @@ class CreativeState(StyleGate, rx.State):
             return []
         self.clip_general_open = False
         # final review: only an address this panel pushed is walked back; opened from
-        # «Editar» (no address of its own) the word is just dropped — never a
+        # «Cambiar» (no address of its own) the word is just dropped — never a
         # `history.back()` that would leave the step
         addressed = self._clip_general_addressed
         self._clip_general_addressed = False
@@ -8455,7 +8518,7 @@ class CreativeState(StyleGate, rx.State):
           «Atrás» from there walks back to step 1's own entry: no duplicate, no dead one.
         - Opened with its own address and the step does not change («Atrás» on step 1):
           its entry is walked back, as «Listo» does; no step script (nothing moves).
-        - Opened without one («Editar», a reload): its word is dropped (`replaceState`)
+        - Opened without one («Cambiar», a reload): its word is dropped (`replaceState`)
           before the step's own entry is written, which then never inherits `qBloque`.
 
         Nothing open: `step` as it was.
@@ -8507,7 +8570,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_avatar_add_off(self) -> bool:
-        """«Agregar → Avatar» off: both kinds «Próximamente», or what `clip_tl_add_note` says
+        """«Agregar → Avatar» off: both kinds «Pronto», or what `clip_tl_add_note` says
         (3 on this video, today's cap, 6 children of IA, 8 blocks, 60 s)."""
         if not self.clip_editor_shown or not any(clip_avatar_kinds().values()):
             return True
@@ -8515,7 +8578,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_avatar_soon(self) -> str:
-        """«Próximamente», beside «Avatar», while no kind of avatar is switched on."""
+        """«Pronto», beside «Avatar», while no kind of avatar is switched on."""
         if self.clip_editor_shown and not any(clip_avatar_kinds().values()):
             return clip_avatar_vm.SOON
         return ""
@@ -12555,6 +12618,15 @@ class CreativeState(StyleGate, rx.State):
         return timeline_vm.num(total)
 
     @rx.var
+    def clip_tl_sum_line(self) -> str:
+        """m-25129402: why the blocks add up to more than the video ("" = they do not).
+        "" too while a join's panel is open: it says so itself, and choosing «Fundido»
+        must not move it under the finger."""
+        if self.clip_join_chosen:
+            return ""
+        return clip_editor_vm.overlap_sum_line(self._clip_tl_media())
+
+    @rx.var
     def clip_tl_ticks(self) -> list[dict[str, str]]:
         return timeline_vm.ticks(clip_editor_vm.media_total(self._clip_tl_media()))
 
@@ -13012,9 +13084,10 @@ class CreativeState(StyleGate, rx.State):
         return whys[-1] if whys else clip_editor_vm.FAST_NEEDS_LONGER
 
     def _clip_fast_impossible(self) -> float:
-        """With «Cámara rápida» marked: how long even the WHOLE video lasts at ×5 when that
-        is still under 3 s (0.0 otherwise) — nothing a cut can fix; it stays out of the
-        recipe while this is on screen."""
+        """With «Cámara rápida» marked: how long even the whole own video lasts at the
+        slowest speed when that is still under 3 s (0.0 otherwise) — nothing a cut can fix.
+        Only the warning reads it (`clip_fast_warning`): the recipe keeps the timeline's
+        speed, and «Crear» stops on the video's total."""
         key = self._clip_edit_key()
         if (
             editor_contract.FAST_MOTION not in self.clip_effect_ids
@@ -13126,7 +13199,9 @@ class CreativeState(StyleGate, rx.State):
     @rx.var
     def clip_fast_warning(self) -> str:
         """«Cámara rápida» outside a reel's 3–60 s, by EF-04's `plan_speed`: a warning
-        ("" otherwise)."""
+        ("" otherwise). m-25129402: with more than one block, «muy poco» is judged and
+        said with the WHOLE video's length, the one «Tu video durará» reads — never the
+        sped-up video alone."""
         key = clip_editor_vm.own_video(self.clip_videos).get("key", "")
         fast = editor_contract.FAST_MOTION in self.clip_effect_ids
         if not fast or not key or key != self.clip_source_key:
@@ -13134,12 +13209,21 @@ class CreativeState(StyleGate, rx.State):
         if self.clip_cut_end <= self.clip_cut_start:
             return ""
         impossible = self._clip_fast_impossible()
-        if impossible:
-            return clip_editor_vm.fast_impossible_line(impossible)
         start, end = self._clip_span()
-        _seconds, warning = clip_editor_vm.fast_check(
+        own_seconds, warning = clip_editor_vm.fast_check(
             key=key, start=start, end=end, speed=self.clip_speed
         )
+        segments = self._clip_edit_recipe().segments if self.clip_editor_shown else ()
+        if len(segments) > 1:
+            total = clip_editor_vm.local_length(segments)  # what stops «Crear»
+            if total < clip_editor_vm.FAST_MIN_SECONDS - 1e-6:
+                if impossible:
+                    return clip_editor_vm.fast_impossible_line(total)
+                return clip_editor_vm.fast_too_short_line(total)
+            too_long = own_seconds > clip_editor_vm.FAST_MAX_SECONDS
+            return clip_editor_vm.fast_too_long_line(total) if too_long else ""
+        if impossible:
+            return clip_editor_vm.fast_impossible_line(impossible)
         return warning
 
     @rx.var
@@ -13148,6 +13232,14 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_cut_usage_text(self) -> str:
+        # m-25129402: a chosen piece of a cut video, or one off ×1, speaks for itself,
+        # as its block does
+        key, index = clip_editor_vm.piece_of(self.clip_edit_block)
+        pieces = self._clip_pieces()
+        if key == self._clip_edit_key() and 0 <= index < len(pieces):
+            first, last, speed = pieces[index]
+            if len(pieces) > 1 or speed != 1:
+                return clip_editor_vm.usage_line(max(last - first, 0.0), speed)
         start, end = self._clip_span()
         return clip_editor_vm.usage_line(max(end - start, 0.0))
 
@@ -16447,7 +16539,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.event
     def edit_view(self, view: str) -> rx.event.EventSpec | list[Any] | None:
-        """A summary row's «Editar»: the step that holds `view`, with that step's «Más
+        """A summary row's «Cambiar»: the step that holds `view`, with that step's «Más
         opciones» unfolded when the row lives behind it."""
         base, more, _ = view.partition(SHOW_MORE_SUFFIX)
         editor = self._clip_idea_in_editor()
@@ -16661,8 +16753,8 @@ class CreativeState(StyleGate, rx.State):
         if not slug and self.clip_general_open and (self._clip_general_addressed or not same_step):
             # ED-06 (UX review P1): «atrás» closes the general panel; the focus goes back
             # to its row's «Cambiar» / «Escribir» (`reconcile_reel_editor_route`).
-            # m-25026638 (live test): opened by «Editar» (no address of its own) it stays
-            # open when the address of its own step comes back — «Editar»'s own step
+            # m-25026638 (live test): opened by «Cambiar» (no address of its own) it stays
+            # open when the address of its own step comes back — «Cambiar»'s own step
             # change walks back through the history (`__qStepGo`) and that `popstate` is
             # not the owner's «atrás»
             self.clip_general_open = False
@@ -19723,7 +19815,7 @@ class CreativeState(StyleGate, rx.State):
     @rx.var(cache=False)
     def gen_summary(self) -> list[dict[str, str]]:
         """The summary's rows: `{label, value, index, view, href}` — `index` the view that
-        edits it («Editar»), "" when it is not one of this option's views; `href` a link
+        edits it («Cambiar»), "" when it is not one of this option's views; `href` a link
         the value opens ("" = plain text). Empty off the summary view, like
         `gen_problem`."""
         if not self._on_summary():
@@ -19734,7 +19826,7 @@ class CreativeState(StyleGate, rx.State):
         rows: list[dict[str, str]] = []
 
         def row(label: str, value: str, view: str = "", href: str = "", thumb: str = "") -> None:
-            # CREAR-2: «Editar» goes to the step that holds the view
+            # CREAR-2: «Cambiar» goes to the step that holds the view
             base = view.partition(SHOW_MORE_SUFFIX)[0]
             step = (
                 generator_step_of(self.gen_category, kind, base, editor=self._clip_idea_in_editor())
@@ -19761,7 +19853,7 @@ class CreativeState(StyleGate, rx.State):
         )
         row("Producto", self.brief_product_ref if self.selected_product_id else "Sin producto")
         if parts:
-            # «Editar» goes back to «Qué mostrar», where the parts are
+            # «Cambiar» goes back to «Qué mostrar», where the parts are
             row("Partes", self.reel_parts_summary, "reference")
         if kind == "avatar_video":
             mode = self.human_avatar_mode
@@ -19886,7 +19978,7 @@ class CreativeState(StyleGate, rx.State):
             "channel",
         )
         if kind == "clip" and not local:
-            # its own row: «Editar» opens step 3's «Más opciones», where the switch is
+            # its own row: «Cambiar» opens step 3's «Más opciones», where the switch is
             # (UX review 2026-10-24, N2/N6). B6: the editor's video is silent — no row
             row(
                 "Sonido",
@@ -19911,7 +20003,7 @@ class CreativeState(StyleGate, rx.State):
             row(
                 AUDIENCE_SUMMARY_LABEL,
                 dict(audience_options()).get(self.clip_audience_level(), ""),
-                # ED-06: in the editor its «Editar» goes to its own selector
+                # ED-06: in the editor its «Cambiar» goes to its own selector
                 "topic" + SHOW_MORE_SUFFIX if self._clip_idea_in_editor() else "topic",
             )
         replica = kind == "clip" and has_reel_video(self.clip_videos)
@@ -20910,6 +21002,9 @@ class CreativeState(StyleGate, rx.State):
             self.edit_mode = False
             self.just_approved = False
             self.retrying_final = False  # a restart mid-retry left it on
+            # what approving uses belongs to the piece that was on screen
+            self.approve_videos_text = self.approve_videos_line = ""
+            self.approve_videos_short = False
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
         if draft_id is None:
@@ -21025,7 +21120,9 @@ class CreativeState(StyleGate, rx.State):
                 if queued or (previous in _AVATAR_WAITS and waiting not in _AVATAR_WAITS):
                     started = time.monotonic()
                 previous = waiting
-                if time.monotonic() - started >= _POLL_BUDGET_SECONDS and not queued:
+                long_design = seen is not None and seen.long_design
+                budget = _LONG_DESIGN_POLL_SECONDS if long_design else _POLL_BUDGET_SECONDS
+                if time.monotonic() - started >= budget and not queued:
                     async with self:
                         # m-25112921: waiting for avatars is not late; their watch wakes this
                         if (
@@ -21034,7 +21131,7 @@ class CreativeState(StyleGate, rx.State):
                             and not await self._waits_for_parts(polling_id)
                         ):
                             self.poll_timed_out = True
-                            self.detail_error = _POLL_TIMEOUT
+                            self.detail_error = LATE_DESIGN_TEXT if long_design else _POLL_TIMEOUT
                         # decided to go: a wake must not find the slot taken
                         if self._polling_draft_id == polling_id:
                             self._polling_draft_id = ""
@@ -21399,6 +21496,7 @@ class CreativeState(StyleGate, rx.State):
         # is offered — the card says why (`approved_hold_note`).
         notice = approval_notice(vm.video_draft, ready=ready)
         yield getattr(rx.toast, notice.kind)(notice.text)
+        yield _reveal_approved_next()
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now
         yield _tiktok_check_final()  # m-24945954: no «Enviar a TikTok» before the final
         if start_poll:
@@ -21407,6 +21505,8 @@ class CreativeState(StyleGate, rx.State):
     #: Before approving a piece with videos (founder, 2026-10-24; in seconds, ADR 44 F1 =
     #: (b)): «Al aprobar usas 10 de tus 40 segundos de video del mes. Te quedarían 30.»
     approve_videos_text: str = ""
+    #: The same, short, for the decision foot; "" when there is nothing to use.
+    approve_videos_line: str = ""
     approve_videos_short: bool = False
     #: A Clip that can be approved: it plays AI parts whose finals approving starts, and a
     #: trimmed AI part is still charged whole (`clip_approval_facts`).
@@ -21446,6 +21546,7 @@ class CreativeState(StyleGate, rx.State):
             self.approve_ai_parts, self.approve_trimmed = facts.ai_parts, facts.trimmed
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
+                self.approve_videos_line = ""
                 return
             videos, left, quota, renews = quote
             self.approve_videos_short = quota > 0 and videos > left
@@ -21456,6 +21557,7 @@ class CreativeState(StyleGate, rx.State):
                 if quota > 0
                 else ""
             )
+            self.approve_videos_line = approval_videos_line(videos, left, quota)
 
     #: Under «Crearla otra vez», before it is pressed (founder, 2026-10-24): «Usa 1 de
     #: tus vistas previas. Te quedan {p}.»
@@ -21769,10 +21871,19 @@ class CreativeState(StyleGate, rx.State):
                 vm = await asyncio.to_thread(retry_final, ids[0], draft_uuid)
         except UnknownDraft:
             error = _DRAFT_GONE
-        except InvalidTransition:
-            error = "Primero aprueba la publicación; después preparamos el video final."
-        except DraftExpired as exc:
-            error = exc.detail
+        except (InvalidTransition, DraftExpired) as exc:
+            error = (
+                exc.detail
+                if isinstance(exc, DraftExpired)
+                else "Primero aprueba la publicación; después preparamos el video final."
+            )
+            # m-25406905: the button was stale: the piece as it is now says why
+            try:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_uuid)
+            except SQLAlchemyError as read:
+                logger.error("final retry re-read failed: %s", type(read).__name__)
+            if vm is not None and vm.status == "approved":
+                error = ""
         except SQLAlchemyError as exc:
             logger.error("final retry failed: %s", type(exc).__name__)
             error = _DB_ERROR
@@ -21781,16 +21892,14 @@ class CreativeState(StyleGate, rx.State):
                 self.retrying_final = False
         rendering = False
         async with self:
-            if vm is None:
-                self.action_error = error
-            else:
+            if vm is not None:
                 self._apply_detail(vm)
                 rendering = self._starts_final_poll(vm)
+            if vm is None or error:
+                self.action_error = error
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
-        yield rx.call_script(
-            clip_refs_vm.focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID)
-        )
+        yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
         if rendering:
             yield CreativeState.poll_final
 

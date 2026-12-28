@@ -91,6 +91,7 @@ from .business_switch import (
     issue_switch_pass,
     pass_from_fragment,
     redeem_switch_pass,
+    reload_old_page_script,
     switch_script,
 )
 from .business_vm import (
@@ -302,6 +303,7 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
     from .clarity_state import ClarityState
     from .clip_made_edit_state import ClipMadeEditState
     from .clip_parts_wait_state import ClipPartsWaitState
+    from .clip_text_ai_state import ClipTextAiState
     from .clip_wait_state import ClipWaitState
     from .connections_state import ConnectionsState
     from .contact_sheet_panel import ContactSheetState
@@ -406,6 +408,8 @@ def business_state_classes() -> tuple[type[rx.State], ...]:
         ClipMadeEditState,
         # m-25026640: a Clip waiting for its AI parts, on its detail
         ClipPartsWaitState,
+        # m-25367364: the business's texts and their suggestions
+        ClipTextAiState,
         # m-24921082 UI-7: the rows of a video by parts
         PartProgressState,
         # m-25026643 ED-09: the editor's video whose 480p copy failed (a tenant key)
@@ -902,6 +906,11 @@ class AuthState(rx.State):
         if self.awaiting_business_choice:
             self._forget_business_choice()
         return None
+
+    @rx.event
+    def reload_old_page(self) -> rx.event.EventSpec:
+        """Last `on_load` of the screens before a login: see `reload_old_page_script`."""
+        return rx.call_script(reload_old_page_script(self.router.session.client_token))
 
     def _forget_business_choice(self) -> None:
         self.awaiting_business_choice = False

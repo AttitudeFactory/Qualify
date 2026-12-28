@@ -24,6 +24,7 @@ from qualify_api.creative.brand_style import (
     active_style,
     style_version,
 )
+from qualify_api.creative.free_design_switch import FREE_DESIGN
 from qualify_api.creative.image_pipeline.style_notices import STYLE_FALLBACK_PARAM
 from qualify_api.creative.product_cutouts import Cutout, ProductCutoutService
 
@@ -51,7 +52,8 @@ class DbStyleContext:
 
         «Pedir otra versión» keeps the look the owner is seeing: the version that piece pinned,
         in use or not; no style when it was made without one. A piece that missed its style
-        (`STYLE_FALLBACK_PARAM`) and a new piece take the brand's active style."""
+        (`STYLE_FALLBACK_PARAM`), one that was a free design and a new piece take the brand's
+        active style."""
         with tenant_session(tenant_id) as session:
             shown = session.scalar(
                 select(orm.ContentDraft.active_version_id).where(orm.ContentDraft.id == draft_id)
@@ -67,9 +69,28 @@ class DbStyleContext:
             pinned = self._pinned(session, draft_id) if shown is not None else None
         if pinned is not None:
             return self.version(tenant_id, brand_id, pinned)
-        if params is not None and not params.get(STYLE_FALLBACK_PARAM):
+        free = (params or {}).get("composer") == FREE_DESIGN
+        if params is not None and not free and not params.get(STYLE_FALLBACK_PARAM):
             return None
+        return self.style_in_use(tenant_id, brand_id)
+
+    def style_in_use(self, tenant_id: UUID, brand_id: UUID) -> StyleVersion | None:
         return active_style(tenant_id=tenant_id, brand_id=brand_id)
+
+    def shows_free_design(self, tenant_id: UUID, draft_id: UUID) -> bool:
+        """Whether the version of the piece the owner sees was designed freely (`free_run`)."""
+        with tenant_session(tenant_id) as session:
+            shown = select(orm.PieceLayer.id).join(
+                orm.ContentDraft, orm.ContentDraft.active_version_id == orm.PieceLayer.version_id
+            )
+            return (
+                session.scalar(
+                    shown.where(
+                        orm.ContentDraft.id == draft_id, orm.PieceLayer.layout_id == FREE_DESIGN
+                    ).limit(1)
+                )
+                is not None
+            )
 
     def shows_style(self, tenant_id: UUID, draft_id: UUID) -> bool:
         """Whether the version of the piece the owner sees is drawn with the brand's style."""

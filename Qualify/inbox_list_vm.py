@@ -10,7 +10,7 @@ Tree (docs/ux-chats-unificados.md §2):
     Por responder › Mensajes
       [Todos] [Instagram] [WhatsApp]          only with chats on 2+ channels; no TikTok
       [Todos los números ▾]                   one select, only with 2+ WhatsApp numbers
-      [Por responder · N] [Abiertos · N] [Cerrados · N] (+ [Pago por revisar · N] if N ≥ 1)
+      [Por responder N] [Abiertos N] [Cerrados N] (+ [Pago por revisar N] if N ≥ 1)
       «N chats de Instagram ya no se pueden responder aquí · Ver»   (in «Por responder»)
       the rows · «Ver más»
 
@@ -194,17 +194,19 @@ NOTICE_MANY: Final = "{n} chats de Instagram ya no se pueden responder aquí"
 NOTICE_ACTION: Final = "Ver"
 NOTICE_DISMISS: Final = "Ocultar este aviso"
 
-EMPTY_AWAITING_TITLE: Final = "Ya respondiste a todos."
+EMPTY_AWAITING_TITLE: Final = "Ya respondiste a todos"
 EMPTY_AWAITING_BODY: Final = "Aquí verás a quien te escriba por {channels}."
-EMPTY_ALL: Final = "Todavía no tienes chats. Aquí verás a quien te escriba por {channels}."
-EMPTY_CLOSED: Final = "No tienes chats cerrados."
+EMPTY_ALL_TITLE: Final = "No tienes chats abiertos"
+EMPTY_CLOSED_TITLE: Final = "No tienes chats cerrados"
+EMPTY_CLOSED: Final = "Cuando cierres un chat, lo encuentras aquí."
 #: m-24971198's own words for an empty «Pago por revisar» (moved here from WhatsApp's
 #: retired list, m-25029799); a receipt with no order
 #: is not listed here (m-25389784).
+EMPTY_PAYMENT_TITLE: Final = "No hay pagos por revisar"
 EMPTY_PAYMENT: Final = (
-    "No hay pagos por revisar. Cuando un cliente te mande el comprobante de un pedido, "
-    "su chat aparece aquí."
+    "Cuando un cliente te mande el comprobante de un pedido, su chat aparece aquí."
 )
+EMPTY_EXPIRED_TITLE: Final = "No se te pasó ningún chat"
 EMPTY_EXPIRED: Final = (
     "Ningún chat de Instagram se quedó sin responder a tiempo en la última semana."
 )
@@ -307,6 +309,7 @@ class ChipVM:
     key: str
     label: str
     pressed: bool
+    count: int = 0
 
 
 def count_of(
@@ -327,12 +330,6 @@ def count_of(
     return sum(max(0, int(counts.by_channel.get(c, {}).get(filter_key, 0))) for c in backend)
 
 
-def chip_label(filter_key: str, count: int) -> str:
-    """«Por responder · 3»; the bare name at 0."""
-    label = FILTER_LABELS.get(filter_key, filter_key)
-    return f"{label} · {count}" if count > 0 else label
-
-
 def filter_chips(
     counts: CountsLike | None, active: str, channel: str, number: str = ALL_NUMBERS
 ) -> list[ChipVM]:
@@ -346,7 +343,10 @@ def filter_chips(
         keys.append(FILTER_EXPIRED)
     return [
         ChipVM(
-            key=k, label=chip_label(k, count_of(counts, k, channel, number)), pressed=k == active
+            key=k,
+            label=FILTER_LABELS.get(k, k),
+            pressed=k == active,
+            count=count_of(counts, k, channel, number),
         )
         for k in keys
     ]
@@ -468,12 +468,12 @@ def empty_for(filter_key: str, connected: Sequence[str], channel: str = ALL_CHAN
     if filter_key == FILTER_AWAITING:
         return EmptyVM(EMPTY_AWAITING_TITLE, EMPTY_AWAITING_BODY.format(channels=words), first)
     if filter_key == FILTER_ALL:
-        return EmptyVM("", EMPTY_ALL.format(channels=words), first)
+        return EmptyVM(EMPTY_ALL_TITLE, EMPTY_AWAITING_BODY.format(channels=words), first)
     if filter_key == FILTER_CLOSED:
-        return EmptyVM("", EMPTY_CLOSED, "awaiting")
+        return EmptyVM(EMPTY_CLOSED_TITLE, EMPTY_CLOSED, "awaiting")
     if filter_key == FILTER_PAYMENT:
-        return EmptyVM("", EMPTY_PAYMENT, "awaiting")
-    return EmptyVM("", EMPTY_EXPIRED, "awaiting")
+        return EmptyVM(EMPTY_PAYMENT_TITLE, EMPTY_PAYMENT, "awaiting")
+    return EmptyVM(EMPTY_EXPIRED_TITLE, EMPTY_EXPIRED, "awaiting")
 
 
 # ======================================================================================
@@ -589,6 +589,7 @@ def as_chat_row(
         closed=row.is_closed,
         connection_id=str(row.connection_id),
         sort_key=sort_key(row.last_message_at, str(row.thread_id)),
+        window_open=row.window_open,
     )
 
 

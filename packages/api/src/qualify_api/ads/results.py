@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 PIPELINE_VERSION = "ad-results-v1"
 MANAGEMENT_REASON = (
     "Reanudar o cambiar el presupuesto y la fecha requiere comprobar primero "
-    "los permisos, los pagos y las condiciones de la promoción."
+    "los permisos, los pagos y las condiciones del anuncio."
 )
 NOTICE = (
     "Los resultados corresponden a la zona horaria de la cuenta publicitaria. "

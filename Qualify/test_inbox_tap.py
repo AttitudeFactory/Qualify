@@ -4,12 +4,14 @@ looks like on screen, and that it always goes away: `tests/e2e/test_inbox_tap.py
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
 
 import pytest
 import reflex as rx
+import reflex_base
 
 from . import conversations_page, inbox_list_page, inbox_tap
 from .chat_row_vm import ChatRowVM
@@ -29,7 +31,7 @@ def test_one_event_carries_the_row_the_tap_and_the_scroll() -> None:
     assert "_call_script" not in rendered  # no round trip to ask for the scroll
     assert f'["scroll"] : {SCROLL_JS}' in rendered
     assert "main.q-panel" in SCROLL_JS and "scrollY" not in SCROLL_JS
-    assert '["tap"] : refs[' in rendered
+    assert '["tap"] : getClientState("inbox_tap").seq' in rendered
 
 
 def test_the_mark_comes_first_and_ends_by_itself() -> None:
@@ -40,12 +42,18 @@ def test_the_mark_comes_first_and_ends_by_itself() -> None:
     assert "?.seq === seq" in rendered
 
 
-def test_the_names_the_browser_reads_are_the_ones_reflex_declares() -> None:
-    """`_NOW_JS` is written by hand (Reflex has no public name for it): if an upgrade
-    renames it, this fails instead of the taps."""
-    hooks = " ".join(inbox_tap._TAP._get_all_var_data().hooks)
-    assert f"{inbox_tap._NOW_JS} ??=" in hooks
-    assert str(inbox_tap._TAP.set) in hooks
+def test_the_scripts_go_through_the_store_and_import_what_they_call() -> None:
+    """A script reads nothing that only a render defines: the value and its setter come
+    from Reflex's client state store, imported where the script is compiled."""
+    row = rx.Var(_js_expr="theRow", _var_type=str)
+    scripts = [inbox_tap._mark(row), inbox_tap._forget_late(), inbox_tap._reveal_late()]
+    scripts.append(inbox_tap.open_row_events(row)[1].args[1][1])
+    for script in scripts:
+        data = script._get_all_var_data()
+        imported = {v.tag for _, imports in data.imports for v in imports}
+        assert {"getClientState", "setClientState"} <= imported
+        assert data.app_wraps  # the store's provider
+        assert "refs" not in str(script)
 
 
 #: Reflex's own `&` and `|` (`.web/utils/state.js`): Python's truth, second side lazy.
@@ -133,10 +141,24 @@ def test_the_mark_needs_a_tap_not_answered_or_still_fetched_and_not_on_screen(
     )
 
 
-#: A browser for the two scripts: the value, its setter, timers and `popstate` by hand.
-_FAKE_BROWSER = """
-const refs = { _client_state_inbox_tap: { id: "", seq: 0, late: false } };
-refs._client_state_setInbox_tap = (v) => { refs._client_state_inbox_tap = v; };
+#: Reflex's own client state store, as the installed version ships it to the browser
+#: (without its React imports): the scripts run against its real read and write.
+_STORE_JS = re.sub(
+    r"^import \{.*?\} from \"react\";$|^export (?=const |function )",
+    "",
+    (Path(reflex_base.__file__).parent / ".templates/web/utils/client_state.js").read_text("utf-8"),
+    flags=re.MULTILINE | re.DOTALL,
+)
+
+#: A browser for the scripts: that store with the tap declared, timers and `popstate` by hand.
+_FAKE_BROWSER = (
+    """
+const document = {};
+const createContext = () => ({});
+"""
+    + _STORE_JS
+    + """
+getClientStore().root.own("inbox_tap", { id: "", seq: 0, late: false });
 const timers = [];
 const setTimeout = (fn, ms) => timers.push({ fn, ms });
 let listeners = [];
@@ -153,11 +175,12 @@ const back = () => {
   heard.forEach((l) => l.fn());
 };
 const now = () => {
-  const { id, late } = refs._client_state_inbox_tap;
+  const { id, late } = getClientState("inbox_tap");
   return [id, late];
 };
 const seen = [];
 """
+)
 
 
 def _browser(steps: str) -> list[list[object]]:
@@ -256,7 +279,7 @@ def test_the_status_region_is_always_in_the_list_pane() -> None:
 
 
 def test_the_list_and_the_pane_read_the_same_mark() -> None:
-    dict_ref = f"_client_state_dict_{inbox_tap._NAME}"
-    assert dict_ref in str(inbox_list_page.inbox_list_pane())
+    value = str(inbox_tap._TAP.value)
+    assert value in str(inbox_list_page.inbox_list_pane())
     pane = str(conversations_page._conversation_pane())
-    assert dict_ref in pane and "RadixThemesSkeleton" in pane
+    assert value in pane and "RadixThemesSkeleton" in pane

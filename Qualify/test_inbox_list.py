@@ -262,13 +262,13 @@ def test_the_chips_and_their_counts() -> None:
         whatsapp={"por_responder": 1, "todos": 4, "cerrados": 2},
     )
     chips = filter_chips(tally, FILTER_AWAITING, ALL_CHANNELS)
-    assert [(c.key, c.label, c.pressed) for c in chips] == [
-        (FILTER_AWAITING, "Por responder · 3", True),
-        (FILTER_ALL, "Abiertos · 7", False),
-        (FILTER_CLOSED, "Cerrados · 3", False),
+    assert [(c.key, c.label, c.count, c.pressed) for c in chips] == [
+        (FILTER_AWAITING, "Por responder", 3, True),
+        (FILTER_ALL, "Abiertos", 7, False),
+        (FILTER_CLOSED, "Cerrados", 3, False),
     ]
     on_whatsapp = filter_chips(tally, FILTER_ALL, CHANNEL_WHATSAPP)
-    assert [c.label for c in on_whatsapp] == ["Por responder · 1", "Abiertos · 4", "Cerrados · 2"]
+    assert [c.count for c in on_whatsapp] == [1, 4, 2]
     assert count_of(tally, FILTER_AWAITING, CHANNEL_INSTAGRAM) == 2
 
 
@@ -276,12 +276,16 @@ def test_pago_por_revisar_only_with_one_or_more() -> None:
     none = counts(whatsapp={"todos": 2})
     assert FILTER_PAYMENT not in [c.key for c in filter_chips(none, FILTER_AWAITING, "")]
     some = counts(whatsapp={"todos": 2, "pago_por_revisar": 1})
-    assert filter_chips(some, FILTER_AWAITING, "")[-1].label == "Pago por revisar · 1"
+    assert filter_chips(some, FILTER_AWAITING, "")[-1].count == 1
     # While it is the chip on screen it stays, even once it reaches 0 (no dead end).
     assert filter_chips(none, FILTER_PAYMENT, "")[-1].key == FILTER_PAYMENT
     # The expired filter is a chip only while it is on screen (opened from the notice).
     expired = filter_chips(counts(dm={"ventana_vencida": 2}), FILTER_EXPIRED, "")
-    assert expired[-1].label == "Sin responder a tiempo · 2" and expired[-1].pressed
+    assert (expired[-1].label, expired[-1].count, expired[-1].pressed) == (
+        "Sin responder a tiempo",
+        2,
+        True,
+    )
 
 
 def test_the_channel_filter_needs_chats_on_two_channels_and_has_no_tiktok() -> None:
@@ -298,7 +302,7 @@ def test_a_closed_chat_with_a_payment_to_check_reads_right() -> None:
     chip shows with N ≥ 1 and the closed row is muted, says «cerrado» and keeps the
     payment pill, without the waiting dot."""
     tally = counts(whatsapp={"pago_por_revisar": 1, "cerrados": 1})
-    assert filter_chips(tally, FILTER_AWAITING, "")[-1].label == "Pago por revisar · 1"
+    assert filter_chips(tally, FILTER_AWAITING, "")[-1].count == 1
     row = build(inbox_row(status="closed", awaiting_reply=False, payment_status="review"))
     assert row.closed and not row.waiting
     assert (row.pill_label, row.pill_tone) == (PAYMENT_REVIEW_PILL, "warn")
@@ -420,7 +424,7 @@ async def test_the_dismissal_lasts_until_it_grows_and_a_business_switch_forgets_
 def test_the_empty_por_responder_names_only_the_connected_channels() -> None:
     both = empty_for(FILTER_AWAITING, [CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP])
     assert (both.title, both.body) == (
-        "Ya respondiste a todos.",
+        "Ya respondiste a todos",
         "Aquí verás a quien te escriba por WhatsApp o Instagram.",
     )
     only_wa = empty_for(FILTER_AWAITING, [CHANNEL_WHATSAPP])

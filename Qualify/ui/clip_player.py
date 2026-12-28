@@ -159,8 +159,8 @@ def clip_player(
             class_name="q-clip__pause",
         ),
         rx.el.button(
-            rx.box(_glyph("volume-x", 14), class_name="q-clip__sound-off"),
-            rx.box(_glyph("volume-2", 14), class_name="q-clip__sound-on"),
+            rx.box(_glyph("volume-x", T.ICON_SM), class_name="q-clip__sound-off"),
+            rx.box(_glyph("volume-2", T.ICON_SM), class_name="q-clip__sound-on"),
             type="button",
             aria_label=SOUND_LABEL,
             title=SOUND_LABEL,

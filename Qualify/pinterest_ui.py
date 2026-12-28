@@ -25,7 +25,8 @@ CONNECT_HINT = (
 )
 
 
-def _connect_hint() -> rx.Component:
+def _connect_hint(*, quiet: bool) -> rx.Component:
+    """`quiet`: in Galería, whose header already shows the page's filled button (§10.20-3)."""
     return rx.vstack(
         rx.text("Conecta Pinterest para ver las ideas de tus tableros.", size="2"),
         rx.button(
@@ -36,6 +37,7 @@ def _connect_hint() -> rx.Component:
             min_height="44px",
             display="inline-flex",
             align_items="center",
+            **({"variant": "soft"} if quiet else {}),
         ),
         rx.text(CONNECT_HINT, size="1", color=T.TEXT_MUTED),
         rx.text(
@@ -284,7 +286,7 @@ def pinterest_picker(target: str) -> rx.Component:
                         ),
                         rx.cond(
                             P.available,
-                            _connect_hint(),
+                            _connect_hint(quiet=target == "gallery"),
                             callout(
                                 "La conexión con Pinterest no está disponible en este momento. "
                                 "Inténtalo más tarde.",

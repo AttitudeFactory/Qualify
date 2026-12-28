@@ -8,8 +8,8 @@ Layout (docs/design-system.md §9.1): `app_shell(page_header(...), page_body(...
    filtered (N11). With nobody waiting, one empty state with the next step: create the
    next publication (N8). Loading is a skeleton; a failed count says so with «Reintentar».
 2. **The tabs** Mensajes · Quieren comprar · Comentarios · Interesados, each at `?tab=`
-   (N5). From the `md` breakpoint up a segmented control; on a phone a select — the
-   segments do not fit 360 px and N12 allows no sideways scroll for tabs.
+   (N5). `ui.tab_strip`: segments where they fit, else a select, since N12 allows no
+   sideways scroll for tabs.
 3. **The open tab's list** — only that tab is in the tree, so only its state loads.
    «Mensajes» is the single list of every chat channel with the open chat of either
    channel beside it (`conversations_page.messages_tab`, m-25017859, m-25029798); the
@@ -47,20 +47,20 @@ from .responder_vm import (
     TAB_HREF_PREFIX,
     TAB_LEADS,
     TAB_MESSAGES,
-    TAB_SELECT_LABEL,
     CountRowVM,
-    TabVM,
 )
 from .ui import (
     app_shell,
     assistant_toggle,
-    callout,
+    button_link,
     card,
     empty_state,
     page_body,
     page_header,
+    retry_callout,
     section,
     skeleton_rows,
+    tab_strip,
     tone_badge,
 )
 from .ui import tokens as T
@@ -134,13 +134,11 @@ def _all_clear() -> rx.Component:
             "circle-check",
             ALL_CLEAR_TITLE,
             ALL_CLEAR_BODY,
-            action=rx.link(
-                rx.button(
-                    rx.icon("wand-sparkles", size=T.ICON_SM),
-                    ALL_CLEAR_ACTION,
-                    size="3",
-                    min_height=_TARGET,
-                ),
+            action=button_link(
+                rx.icon("wand-sparkles", size=T.ICON_SM),
+                ALL_CLEAR_ACTION,
+                size="3",
+                min_height=_TARGET,
                 href=ALL_CLEAR_HREF,
             ),
         ),
@@ -150,21 +148,7 @@ def _all_clear() -> rx.Component:
 def _counts() -> rx.Component:
     return rx.cond(
         R.counts_error != "",
-        rx.vstack(
-            callout(R.counts_error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Reintentar",
-                on_click=R.load_counts,
-                loading=R.counts_loading,
-                variant="soft",
-                size="3",
-                min_height=_TARGET,
-            ),
-            spacing="3",
-            width="100%",
-            align_items="start",
-        ),
+        retry_callout(R.counts_error, R.load_counts, loading=R.counts_loading),
         rx.cond(
             R.show_counts_skeleton,
             skeleton_rows(4, height="4.5rem"),
@@ -182,16 +166,8 @@ def _counts() -> rx.Component:
 # ======================================================================================
 
 
-def _segment(tab: TabVM) -> rx.Component:
-    return rx.segmented_control.item(tab.label, value=tab.key)
-
-
-def _option(tab: TabVM) -> rx.Component:
-    return rx.select.item(tab.label, value=tab.key)
-
-
 def _go_to_tab(tab: rx.Var) -> rx.event.EventSpec:
-    """`on_change` of the tab strip (segmented control or, on a phone, the select): the
+    """`on_change` of the tab strip (segments or, where they do not fit, a select): the
     browser goes to the tab's address by itself, with no round trip first. Each tab keeps
     its own step in the history; `ResponderState.enter_page` (on_load) decides which tab
     the address opens. A second tap before that lands adds no second step."""
@@ -207,39 +183,12 @@ def _go_to_tab(tab: rx.Var) -> rx.event.EventSpec:
 def _tab_strip() -> rx.Component:
     """Each label carries its figure («Quieren comprar · 1») so what waits in another
     list shows without opening it."""
-    return rx.box(
-        # md and up: the segmented control every tabbed screen of the app uses.
-        rx.box(
-            rx.segmented_control.root(
-                rx.foreach(R.tabs, _segment),
-                value=R.active_tab,
-                on_change=_go_to_tab,
-                size="3",
-                aria_label="Qué ver",
-            ),
-            display=["none", "none", "block"],
-        ),
-        # Phones: one select, full width — five segments would need a sideways scroll.
-        # A visible label says it is the way to the other lists, not a form field.
-        rx.vstack(
-            rx.text(
-                TAB_SELECT_LABEL,
-                size="2",
-                color=T.TEXT_MUTED,
-                as_="label",
-            ),
-            rx.select.root(
-                rx.select.trigger(width="100%", min_height=_TARGET, aria_label="Qué ver"),
-                rx.select.content(rx.foreach(R.tabs, _option)),
-                value=R.active_tab,
-                on_change=_go_to_tab,
-                size="3",
-            ),
-            spacing="1",
-            display=["flex", "flex", "none"],
-            width="100%",
-        ),
-        width="100%",
+    return tab_strip(
+        R.tabs,
+        value=R.active_tab,
+        on_change=_go_to_tab,
+        label="Qué ver",
+        select_id="responder-tab",
     )
 
 

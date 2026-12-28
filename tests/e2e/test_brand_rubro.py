@@ -9,6 +9,7 @@ harness app has no vendor keys, and nothing here could reach one.
 from __future__ import annotations
 
 import os
+import re
 from pathlib import Path
 from typing import Any
 
@@ -23,6 +24,10 @@ def _shot(page, name: str) -> None:  # noqa: ANN001 — a Playwright Page
     if _SHOTS:
         Path(_SHOTS).mkdir(parents=True, exist_ok=True)
         page.screenshot(path=str(Path(_SHOTS) / f"{name}.png"), full_page=False)
+
+
+# «Agregar» while the business has no rubro, «Cambiar» once saved
+_OPEN = re.compile("^(Cambiar|Agregar) tu rubro y tus etiquetas$")
 
 
 def _connect(page) -> dict[str, Any]:  # noqa: ANN001
@@ -53,13 +58,13 @@ def test_the_owner_sees_and_changes_the_rubro_and_its_tags(
     _shot(page, f"rubro-vacio-{width}")
 
     # «Cancelar» keeps nothing
-    section.get_by_role("button", name="Cambiar", exact=True).click()
+    section.get_by_role("button", name=_OPEN).click()
     section.locator("#brand-rubro-text").fill("algo que no se guarda")
     section.get_by_role("button", name="Cancelar", exact=True).click()
-    expect(section.get_by_role("button", name="Cambiar", exact=True)).to_be_visible()
+    expect(section.get_by_role("button", name=_OPEN)).to_be_visible()
     assert _connect(page) == before
 
-    section.get_by_role("button", name="Cambiar", exact=True).click()
+    section.get_by_role("button", name=_OPEN).click()
     section.locator("#brand-rubro-text").fill("arepera de barrio")
     section.get_by_role("button", name="Agregar etiqueta").click()
     tag_input = section.get_by_label("Nueva etiqueta")
@@ -165,7 +170,7 @@ def test_a_fifty_letter_tag_fits_a_phone(signed_up_page, app_server: str) -> Non
     page.goto(f"{app_server}/brand/kit")
     section = page.locator("#seccion-rubro")
     expect(section).to_be_visible(timeout=60_000)
-    section.get_by_role("button", name="Cambiar", exact=True).click()
+    section.get_by_role("button", name=_OPEN).click()
     section.locator("#brand-rubro-text").fill("arepera")
     long_tag = ("comidatipicavenezolanayarepasrellenas" + "x" * 50)[:50]
     section.get_by_role("button", name="Agregar etiqueta").click()

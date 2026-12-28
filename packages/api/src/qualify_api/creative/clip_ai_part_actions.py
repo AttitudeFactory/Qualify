@@ -1188,6 +1188,7 @@ class ClipAiPartActions(ClipAiPartsService):
         from qualify_api.creative.local_cap import check_local_daily_cap  # noqa: PLC0415
         from qualify_api.creative.part_extend import extend_available  # noqa: PLC0415
         from qualify_api.creative.parts import (  # noqa: PLC0415
+            PartBefore,
             PartsExtendUnavailable,
             PartsOverBudget,
             PartsService,
@@ -1281,6 +1282,7 @@ class ClipAiPartActions(ClipAiPartsService):
         # the recipe as the owner sees it: the 8 blocks, the 60 s, the joins
         refuse_unbuilt_recipe(virtual_brief(fresh, tenant_id), tenant_id=tenant_id)
         split = [entry]
+        previous: VideoPartPlan | None = None
         if entry.mode == "extend":
             if not extend_available():
                 raise PartsExtendUnavailable()
@@ -1334,7 +1336,10 @@ class ClipAiPartActions(ClipAiPartsService):
         # 3. money and limits, all before any write
         budget = repo.budget_state(tenant_id=tenant_id, brand_id=clip.brand_id)
         if budget is not None and budget.hard_stop:
-            estimate = PartsService(self._content).estimated_usd([stamped])
+            estimate = PartsService(self._content).estimated_usd(
+                [stamped],
+                before={slot: PartBefore(previous, made=True)} if previous else None,
+            )
             if estimate > budget.remaining_usd:
                 raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
         check_local_daily_cap(repo, tenant_id=tenant_id)
@@ -1636,6 +1641,7 @@ class ClipAiPartActions(ClipAiPartsService):
         from qualify_api.creative.local_cap import check_local_daily_cap  # noqa: PLC0415
         from qualify_api.creative.part_extend import extend_available  # noqa: PLC0415
         from qualify_api.creative.parts import (  # noqa: PLC0415
+            PartBefore,
             PartsExtendUnavailable,
             PartsOverBudget,
             PartsService,
@@ -1685,7 +1691,21 @@ class ClipAiPartActions(ClipAiPartsService):
         repo = self._content.repository
         budget = repo.budget_state(tenant_id=tenant_id, brand_id=seen.clip.brand_id)
         if budget is not None and budget.hard_stop:
-            estimate = PartsService(self._content).estimated_usd([priced])
+            continued: dict[int, PartBefore] = {}
+            if part.mode == "extend" and part.extend_own is None:
+                # the kept AI part right before it: its file is the one continued
+                kept = [r for r in seen.rows if not r.removed and r.slot < seen.row.slot]
+                if kept:
+                    previous_row = max(kept, key=lambda r: r.slot)
+                    record = repo.get_draft(tenant_id=tenant_id, draft_id=previous_row.id)
+                    previous_brief = (
+                        None
+                        if record is None
+                        else repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+                    )
+                    if previous_brief is not None and previous_brief.media.part is not None:
+                        continued[part.index] = PartBefore(previous_brief.media.part, made=True)
+            estimate = PartsService(self._content).estimated_usd([priced], before=continued)
             if estimate > budget.remaining_usd:
                 raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
         if made:

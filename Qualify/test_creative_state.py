@@ -68,15 +68,18 @@ _tiktok_checks: list[int] = [0]
 
 
 def _no_tiktok(events: list) -> list:
-    """The events without `TikTokDraftState.check_final` (m-24945954), which rides along
+    """The events without the reveal of the «Aprobada» card (`test_decision_foot.py` pins
+    it) nor `TikTokDraftState.check_final` (m-24945954), which rides along
     after approving and when a final settles; these tests read the rest. The count is
     kept in `_tiktok_checks` for the tests that pin it. The menu ring's
     `GenerationState.refresh` (m-24973458), which a poll yields when it starts, is
     dropped too: `test_generation_ring.py` pins it."""
+    from .creative_state import APPROVED_NEXT_ID
     from .generation_state import GenerationState
     from .tiktok_state import TikTokDraftState
 
     events = [event for event in events if event is not GenerationState.refresh]
+    events = [event for event in events if APPROVED_NEXT_ID not in str(event)]
     kept = [event for event in events if event is not TikTokDraftState.check_final]
     _tiktok_checks[0] = len(events) - len(kept)
     return kept
@@ -594,7 +597,7 @@ def test_the_review_screen_swaps_the_decision_for_the_approved_card() -> None:
     ):
         # the compiled JSX escapes non-ASCII («í» → «í»)
         assert json.dumps(text)[1:-1] in rendered, text
-    # N12: ≥ 44 px tap targets on a phone — both card buttons and the three decisions
+    # N12: ≥ 44 px tap targets on a phone — the buttons of both «Aprobada» cards
     assert rendered.count("var(--q-tap)") >= 5
 
 
@@ -852,7 +855,8 @@ def test_the_final_polls_light_read_is_the_screens_own_state(monkeypatch) -> Non
         UUID(int=21): ("approved", ({"draft": {"status": "draft"}},)),
     }
     service = SimpleNamespace(
-        video_drafts_state=lambda *, tenant_id, draft_id: answers.get(draft_id)
+        video_drafts_state=lambda *, tenant_id, draft_id: answers.get(draft_id),
+        closed_final=lambda **_kw: None,
     )
     monkeypatch.setattr(creative_provider, "production_content_service", lambda: service)
 

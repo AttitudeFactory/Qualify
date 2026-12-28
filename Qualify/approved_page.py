@@ -30,7 +30,18 @@ from .story_mark_vm import (
     UPLOAD_STORY_SAVE,
     UPLOAD_STORY_TITLE,
 )
-from .ui import app_shell, button_link, callout, empty_state, page_body, page_header, skeleton_rows
+from .ui import (
+    app_shell,
+    button_link,
+    callout,
+    choice_chip,
+    clear_filters_button,
+    empty_state,
+    filter_select,
+    page_body,
+    page_header,
+    skeleton_rows,
+)
 from .ui import tokens as T
 
 KIND_LABEL = "Tipo"
@@ -39,7 +50,7 @@ EMPTY_TITLE = "Todavía no apruebas ninguna publicación"
 EMPTY_TEXT = "Cuando apruebes una, aparece aquí lista para elegir día y hora."
 EMPTY_ACTION = "Ver lo que espera tu aprobación"
 FILTER_EMPTY_TITLE = "Nada de ese tipo todavía"
-FILTER_EMPTY_ACTION = "Ver todos"
+FILTER_EMPTY_ACTION = "Quitar filtros"
 RETRY = "Reintentar"
 
 _KIND_ID = "approved-posts-kind"
@@ -50,35 +61,28 @@ def _kind_filter() -> rx.Component:
     approved (never an invented category). An old `?estado=listo|usado` shows as a chip
     that can be taken off."""
     return rx.flex(
-        rx.el.label(
-            rx.text(KIND_LABEL, size="2", weight="medium", as_="span"),
-            html_for=_KIND_ID,
-        ),
-        rx.select.root(
-            rx.select.trigger(id=_KIND_ID, min_height=T.TAP, min_width="12rem"),
-            rx.select.content(
-                rx.select.item(ALL_KINDS, value=GALLERY_FILTER_ALL),
-                rx.foreach(
-                    GalleryState.approved_kind_options,
-                    lambda option: rx.select.item(option.label, value=option.value),
-                ),
+        filter_select(
+            KIND_LABEL,
+            rx.select.item(ALL_KINDS, value=GALLERY_FILTER_ALL),
+            rx.foreach(
+                GalleryState.approved_kind_options,
+                lambda option: rx.select.item(option.label, value=option.value),
             ),
+            select_id=_KIND_ID,
             value=GalleryState.approved_kind_filter,
             on_change=GalleryState.set_approved_kind_filter,
-            size="2",
         ),
         rx.cond(
             GalleryState.approved_state_label != "",
-            rx.button(
+            choice_chip(
                 GalleryState.approved_state_label,
-                rx.icon("x", size=14),
-                size="1",
-                variant="soft",
-                radius="full",
-                on_click=GalleryState.clear_approved_filters,
-                aria_label="Quitar el filtro " + GalleryState.approved_state_label,
-                class_name="q-gfilter",
+                selected=True,
+                on_click=GalleryState.clear_approved_state,
             ),
+        ),
+        rx.cond(
+            GalleryState.approved_is_filtered,
+            clear_filters_button(GalleryState.clear_approved_filters),
         ),
         gap="0.5rem",
         align="center",
@@ -100,12 +104,16 @@ def _empty() -> rx.Component:
                 min_height=T.TAP,
                 on_click=GalleryState.clear_approved_filters,
             ),
+            card=True,
         ),
         empty_state(
             "list-checks",
             EMPTY_TITLE,
             EMPTY_TEXT,
-            action=button_link(EMPTY_ACTION, href="/drafts", size="3", min_height=T.TAP),
+            action=button_link(
+                EMPTY_ACTION, href="/drafts", variant="soft", size="3", min_height=T.TAP
+            ),
+            card=True,
         ),
     )
 
@@ -131,7 +139,11 @@ def _posts() -> rx.Component:
             rx.cond(
                 GalleryState.approved_visible_count > 0,
                 rx.vstack(
-                    rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    # m-25418624: the tab says the total; this only what a filter leaves
+                    rx.cond(
+                        GalleryState.approved_visible_count < GalleryState.approved_count,
+                        rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    ),
                     rx.box(
                         rx.foreach(GalleryState.approved_visible, _approved_card),
                         class_name="q-gallery q-gallery--cards",
@@ -208,10 +220,9 @@ def approved_index() -> rx.Component:
             "Lo que ya aprobaste, listo para programar o mandar por WhatsApp.",
             # founder 2026-11-17: his own stories, saved straight into «Historias»
             rx.button(
-                rx.icon("circle-fading-plus", size=16),
+                rx.icon("circle-fading-plus", size=T.ICON_MD),
                 UPLOAD_STORY_ENTRY,
-                variant="soft",
-                size="2",
+                size="3",
                 min_height=T.TAP,
                 on_click=PlannerState.open_story_upload,
             ),

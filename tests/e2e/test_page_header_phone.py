@@ -119,7 +119,7 @@ def test_the_whole_sheet_stays_pinned_on_a_desk(chats_page) -> None:  # noqa: AN
     header = page.locator(".q-page-header")
     expect(header.get_by_role("heading", level=1)).to_be_visible()
     assert header.evaluate("el => getComputedStyle(el).position") == "sticky"
-    # the old row: the actions and the toggle are items of the bar, which wraps
+    # the old row: the actions are items of the bar, which wraps
     assert (
         page.locator(".q-page-head-bar").evaluate("el => getComputedStyle(el).flexWrap") == "wrap"
     )

@@ -342,6 +342,19 @@ async def test_a_long_text_with_buttons_offers_to_send_without_them(monkeypatch)
     assert state.can_send and not state.buttons_will_send
 
 
+async def test_the_error_over_the_box_is_apart_from_the_parts_line(monkeypatch) -> None:
+    world = _with_features(monkeypatch, "quick_replies")
+    state, _thread = _open_state(world)
+    _features_from(state, world)
+    assert state.compose_hint == "" and state.parts_hint == ""  # untouched: no scolding
+
+    state.quick_replies = ["Quiero pedir"]
+    assert state.compose_hint == state.compose_error != "" and state.parts_hint == ""
+
+    state.set_draft_text("x" * 1500)
+    assert state.compose_hint == "" and "2 mensajes" in state.parts_hint
+
+
 async def test_with_buttons_off_the_text_goes_alone_after_a_warning(world: World) -> None:
     from qualify_api.conversations.interactive import is_structured_template
 

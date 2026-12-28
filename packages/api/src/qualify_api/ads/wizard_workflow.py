@@ -132,7 +132,7 @@ def _guard_checks(
     ):
         raise WizardUnavailable("Falta verificar las reglas de este público antes de anunciar.")
     if form.start_time <= now:
-        raise WizardUnavailable("El inicio de la promoción debe ser posterior al momento actual.")
+        raise WizardUnavailable("El inicio del anuncio debe ser posterior al momento actual.")
 
 
 def _request(
@@ -385,7 +385,7 @@ class PromotionWizard:
         old = self.activations.for_promotion(tenant_id, promotion.id)
         if old:
             if old.expires_at <= now or old.prepared_by != approved_by:
-                raise WizardUnavailable("La vista previa venció. Prepara una promoción nueva.")
+                raise WizardUnavailable("La vista previa venció. Prepara un anuncio nuevo.")
             self._enhancement_guard(promotion, old, source, approved_by)
             return self._preview(promotion, old)
         access = await self.creation._access(promotion)
@@ -450,7 +450,7 @@ class PromotionWizard:
         confirm_charge: bool,
     ) -> PromotionResult:
         if confirm_charge is not True:
-            raise WizardUnavailable("Confirma el presupuesto total antes de activar la promoción.")
+            raise WizardUnavailable("Confirma el presupuesto total antes de activar el anuncio.")
         self.authorize(tenant_id, approved_by)
         review = self.activations.get(tenant_id, review_id)
         promotion = self.creation.repository.get(tenant_id, promotion_id)
@@ -461,7 +461,7 @@ class PromotionWizard:
             or review.prepared_by != approved_by
             or review.request_hash != fingerprint(promotion.request)
         ):
-            raise WizardUnavailable("Esta confirmación no corresponde a tu promoción.")
+            raise WizardUnavailable("Esta confirmación no corresponde a tu anuncio.")
         if review.state == "active":
             return PromotionResult(
                 promotion_id, "active", "La activación ya fue solicitada a Meta."
@@ -478,9 +478,7 @@ class PromotionWizard:
             currency_offset=promotion.request.get("meta_currency_offset"),
         )
         if fingerprint(expected.snapshot()) != review.request_hash:
-            raise WizardUnavailable(
-                "La publicación o la cuenta cambió. Prepara una nueva promoción."
-            )
+            raise WizardUnavailable("La publicación o la cuenta cambió. Prepara un anuncio nuevo.")
         access = await self.creation._access(promotion)
         if review.state != "ready":
             # Read-only reconciliation; never reactivate an operator-paused object.
@@ -490,12 +488,12 @@ class PromotionWizard:
         now = self.clock()
         _guard_checks(source, form, checks, now, actor=approved_by)
         if review.expires_at <= now:
-            raise WizardUnavailable("La vista previa venció. Prepara una nueva promoción.")
+            raise WizardUnavailable("La vista previa venció. Prepara un anuncio nuevo.")
         live = bool(checks.exact_validation)
         if live:
             if promotion.request.get("meta_currency_offset") != checks.currency_offset:
                 raise WizardUnavailable(
-                    "El importe aprobado usa otra unidad. Prepara una promoción nueva."
+                    "El importe aprobado usa otra unidad. Prepara un anuncio nuevo."
                 )
             await self.gateway.remote_guard(promotion)
         remote_proof = None
@@ -524,9 +522,7 @@ class PromotionWizard:
                 currency_offset=promotion.request.get("meta_currency_offset"),
             )
             if fingerprint(current_request.snapshot()) != fingerprint(promotion.request):
-                raise WizardUnavailable(
-                    "La publicación o la cuenta cambió. Prepara otra promoción."
-                )
+                raise WizardUnavailable("La publicación o la cuenta cambió. Prepara otro anuncio.")
             self._enhancement_guard(promotion, review, current_source, approved_by)
             if form.enhancements is not None:
                 verify_compatibility(
@@ -542,7 +538,7 @@ class PromotionWizard:
                 )
             if current >= form.start_time:
                 raise WizardUnavailable(
-                    "La fecha de inicio ya pasó. Revisa la cuenta antes de repetir la promoción."
+                    "La fecha de inicio ya pasó. Revisa la cuenta antes de repetir el anuncio."
                 )
 
         try:
@@ -610,20 +606,20 @@ class PromotionWizard:
             )
         except (KeyError, TypeError, ValueError):
             raise WizardUnavailable(
-                "Vuelve a preparar una vista previa para esta promoción."
+                "Vuelve a preparar una vista previa para este anuncio."
             ) from None
         receipt = preview_receipt(
             promotion, source, actor, review.preview_hash, review.expires_at, observed_at
         )
         if not valid_age:
-            raise WizardUnavailable("La vista previa venció. Prepara una nueva promoción.")
+            raise WizardUnavailable("La vista previa venció. Prepara un anuncio nuevo.")
         if (
             current != policy.snapshot()
             or review.checks_snapshot.get("enhancements_preview") != receipt
             or review.preview_hash != hashlib.sha256(review.preview_html.encode()).hexdigest()
         ):
             raise WizardUnavailable(
-                "Los permisos, la cuenta o la vista previa cambiaron. Prepara otra promoción."
+                "Los permisos, la cuenta o la vista previa cambiaron. Prepara otro anuncio."
             )
         if policy.enabled:
             verify_remote_preview(
