@@ -61,7 +61,7 @@ from .planner_vm import time_label_12h
 REVIEW_BADGE: Final = "Requiere revisión"
 REVIEW_CONFIRM_LABEL: Final = "Ya revisé estos puntos"
 REVIEW_CONFIRM_REQUIRED: Final = "Antes de enviar, marca «Ya revisé estos puntos»."
-_REFRESH_HINT: Final = "Toca «Actualizar respuestas» (↻) y vuelve a intentarlo."
+_REFRESH_HINT: Final = "Toca «Actualizar» y vuelve a intentarlo."
 STALE_DRAFT: Final = "Esta respuesta cambió mientras la mirabas. " + _REFRESH_HINT
 SOURCES_TITLE: Final = "Productos de tu catálogo que usamos"
 SOURCES_EMPTY: Final = "Ningún producto."
@@ -179,8 +179,7 @@ _SEND_MESSAGES: Final[Mapping[str, str]] = {
 }
 # No _REFRESH_HINT here: «vuelve a intentarlo» would invite a second public reply.
 _RETRY_ALREADY: Final = (
-    "Esta respuesta ya se está volviendo a enviar. "
-    "Toca «Actualizar respuestas» (↻) para ver cómo quedó."
+    "Esta respuesta ya se está volviendo a enviar. Toca «Actualizar» para ver cómo quedó."
 )
 
 _MONTHS: Final = (

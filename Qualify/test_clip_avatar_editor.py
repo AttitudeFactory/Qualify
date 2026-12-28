@@ -1,5 +1,5 @@
 """m-25112921 «+ Avatar» rescued onto main: the pure rules and words of an avatar block, the
-«Agregar» option («Avatar · Próximamente» while both switches are off), the Clip's wait in
+«Agregar» option («Avatar · Pronto» while both switches are off), the Clip's wait in
 «Por aprobar» (`clip_wait` in its 5 states, «Intentar de nuevo» behind its question,
 «Quitar avatar»), the provider's wrappers and `FAILURE_INFO`.
 
@@ -51,11 +51,11 @@ def presenter_on(monkeypatch: pytest.MonkeyPatch) -> None:
 def test_add_option_says_both_words_and_is_off_while_both_switches_are_off() -> None:
     option = vm.add_option(False, False)
     assert option == {
-        "label": "Avatar · Próximamente",
-        "aria": "Avatar · Próximamente",
+        "label": "Avatar · Pronto",
+        "aria": "Avatar · Pronto",
         "disabled": True,
     }
-    assert option["label"] != vm.SOON  # never «Próximamente» alone
+    assert option["label"] != vm.SOON  # never «Pronto» alone
 
 
 @pytest.mark.parametrize(("presenter", "animated"), [(True, False), (False, True), (True, True)])
@@ -73,9 +73,9 @@ def test_each_kind_off_is_proximamente_and_both_off_is_the_whole_avatar() -> Non
     rows = vm.kind_rows({"presenter": True, "animated": False}, "presenter")
     assert [(r["label"], r["off"], r["soon"]) for r in rows] == [
         ("Presentador", "", ""),
-        ("Avatar animado", "1", "Próximamente"),
+        ("Avatar animado", "1", "Pronto"),
     ]
-    assert vm.add_reason({}, count=0, used=0, cap=3).startswith("Próximamente")
+    assert vm.add_reason({}, count=0, used=0, cap=3) == vm.ALL_SOON_NOTE
     assert vm.first_enabled({"presenter": False, "animated": True}) == "animated"
 
 

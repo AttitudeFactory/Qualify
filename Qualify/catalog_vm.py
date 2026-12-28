@@ -287,6 +287,12 @@ class _ProductLike(Protocol):
     def video_count(self) -> int: ...
 
 
+#: «Productos» and its «Ya no se ofrecen» button: the page draws them, the state moves
+#: the focus there once the card or editor that had it is gone.
+PRODUCTS_ID = "q-catalog-products"
+RETIRED_FILTER_ID = "q-catalog-retired"
+
+
 @dataclass(frozen=True)
 class ProductMediaVM:
     media_id: str
@@ -327,6 +333,8 @@ class ProductVM:
     media: tuple[ProductMediaVM, ...] = ()
     #: «Disponibles» for the edit form ("12"); "" when the business does not track it.
     stock_qty: str = ""
+    #: False = «Ya no se ofrece» (m-25420210).
+    is_active: bool = True
 
 
 def counts_label(photo_count: int, video_count: int) -> str:
@@ -384,6 +392,7 @@ def build_product_vm(product: _ProductLike) -> ProductVM:
         photo_count=product.photo_count,
         video_count=product.video_count,
         counts_label=counts_label(product.photo_count, product.video_count),
+        is_active=product.is_active,
         media=tuple(build_media_vm(m) for m in sorted(product.media, key=lambda m: m.position)),
     )
 
@@ -685,3 +694,26 @@ def return_label_for(return_to: str) -> str:
     if parts.path == CREATE_RETURN_PATH and modes == [IDEAS_MODE]:
         return IDEAS_RETURN_LABEL
     return RETURN_LABEL
+
+
+_PLACE_BY_LABEL = {
+    STYLE_RETURN_LABEL: "Tu estilo",
+    CHATS_RETURN_LABEL: "Por responder",
+    IDEAS_RETURN_LABEL: "Ideas de videos",
+    RETURN_LABEL: "Tu publicación",
+}
+
+
+#: `data_post_vm.ROUTE` and `TITLE`, repeated because that module imports this one
+#: (`test_back_link.py` keeps them equal).
+_DATA_POST_PATH = "/create/datos"
+_DATA_POST_PLACE = "Horario, menú y más"
+
+
+def return_place_for(return_to: str) -> str:
+    """The name of the place a `?volver=` leads to, for a `ui.back_link` (§12.2): the one
+    of `return_label_for`, plus «Horario, menú y más», which it calls a publication."""
+    path = urlsplit(return_to).path
+    if path == _DATA_POST_PATH or path.startswith(f"{_DATA_POST_PATH}/"):
+        return _DATA_POST_PLACE
+    return _PLACE_BY_LABEL[return_label_for(return_to)]

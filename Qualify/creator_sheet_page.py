@@ -26,7 +26,6 @@ import reflex as rx
 from .creators_access import CreatorsAccessState
 from .creators_page import (
     action_callout,
-    back_link,
     creator_avatar,
     help_popover,
     session_lost,
@@ -69,6 +68,7 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     drawer,
@@ -627,6 +627,7 @@ def _not_read_yet() -> rx.Component:
                 loading=S.refreshing,
                 on_click=S.refresh,
             ),
+            card=True,
         ),
         _rate_section(),
         _foot(solid=False),
@@ -658,12 +659,12 @@ def _sheet_unread() -> rx.Component:
             "Ya no está en tu lista o el enlace está incompleto. Vuelve a Creadores para "
             "ver a los que tienes.",
             action=button_link(
-                rx.icon("chevron-left", size=T.ICON_MD),
-                "Volver a " + BACK_TO_LIST,
+                "Ver tus creadores",
                 href="/creadores",
                 size="3",
                 min_height=T.TAP,
             ),
+            card=True,
         ),
         retry_callout(S.load_error, S.load, session_lost=session_lost(S.load_error)),
     )
@@ -697,7 +698,7 @@ def creator_sheet_index() -> rx.Component:
                 _update_button(),
             ),
             # N7: the way back is on top in every state, loaded or not.
-            kicker=back_link(),
+            kicker=back_link(BACK_TO_LIST, href="/creadores"),
         ),
         page_body(
             rx.cond(

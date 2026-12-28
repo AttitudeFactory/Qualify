@@ -106,6 +106,15 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
 from .catalog_vm import new_product_href
+from .chat_drafts import (
+    SavedDraft,
+    chat_key,
+    preview_lines,
+    with_draft,
+    with_late_text,
+    without_draft,
+    without_sent,
+)
 from .chat_row_vm import unknown_contact
 from .chat_sent_preview_vm import SentMedia
 from .chat_thread_vm import order_strip_label, show_assign
@@ -121,7 +130,14 @@ from .nav_url import (
     uuid_param,
 )
 from .pending_state import PendingState
-from .reply_box_vm import SEND_FAILED_RETRY
+from .reply_box_vm import (
+    CHAT_GONE_UNSENT,
+    SEND_FAILED_RETRY,
+    UNCONFIRMED_NOTICE,
+    WA_REPLY_FIELD_ID,
+    enviar_refused,
+    show_restored_script,
+)
 from .tenant import tenant_uuid
 from .ui.primitives import ORBIT_FOCUS_SCRIPT
 from .ui.steps import settle_step
@@ -672,6 +688,19 @@ class WhatsAppChatsState(rx.State):
     #: A retry after a failure reuses it, so it queues once.
     _send_key: str = ""
     _send_content: str = ""
+    #: m-25419953: the unsent text of every chat that is not on screen (`chat_drafts`),
+    #: the chats this tab has had open (a late keystroke may only name one of them) and
+    #: what was last sent from each, until it is opened again.
+    _drafts: dict[str, SavedDraft] = {}
+    _opened_chats: set[str] = set()
+    _sent_texts: dict[str, str] = {}
+    #: m-25419953: chats whose unconfirmed send carried buttons; the chat whose restored
+    #: text is still to be brought into view; a toast a read leaves for its caller.
+    _unconfirmed: set[str] = set()
+    _restored: str = ""
+    _toast_due: str = ""
+    #: The chat of the send that has `sending` taken.
+    _sending_chat: str = ""
     #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
     #: what was being written) until the address asks for it again or it is tapped.
     _away: bool = False
@@ -982,17 +1011,68 @@ class WhatsAppChatsState(rx.State):
     # Number and closing
     # ==================================================================================
 
-    def _switch_number(self, connection_id: str) -> None:
-        """Everything tied to another number goes (its open chat)."""
+    @rx.var
+    def unsent_previews(self) -> dict[str, str]:
+        """m-25419953: «Sin enviar: …» of each chat's row in «Por responder». Not for a
+        send in flight or unconfirmed: that text may already have gone."""
+        sending = self._sending_chat if self.sending else ""
+        return preview_lines(self._drafts, hidden={*self._unconfirmed, sending})
+
+    @rx.var
+    def draft_chat(self) -> str:
+        """The chat the reply box is typing in (m-25419953)."""
+        return chat_key(self._connection_id, self.open_thread_id)
+
+    def _change_chat(self, connection_id: str, thread_id: str) -> None:
+        """The one place the open chat (or number) changes (m-25419953): what is in the
+        box is saved under the chat it was typed in BEFORE the ids move, and the new
+        chat gets its own back."""
+        old = chat_key(self._connection_id, self.open_thread_id)
+        self._drafts = with_draft(
+            self._drafts,
+            old,
+            SavedDraft(
+                text=self.draft_text,
+                send_key=self._send_key,
+                send_content=self._send_content,
+            ),
+        )
         self._connection_id = connection_id
-        self.open_thread_id = ""
+        self.open_thread_id = thread_id
         self._reset_conversation()
+        key = chat_key(connection_id, thread_id)
+        self._opened_chats = self._opened_chats | ({old, key} - {""})
+        self._sent_texts = {k: v for k, v in self._sent_texts.items() if k != key}
+        saved = self._drafts.get(key)
+        self._restored = key if saved else ""
+        if saved is None:
+            return
+        self._drafts = without_draft(self._drafts, key)
+        self.draft_text = saved.text
+        self._send_key, self._send_content = saved.send_key, saved.send_content
+
+    def _forget_chat(self, key: str) -> None:
+        """A chat that no longer exists (m-25419953): its text goes with it."""
+        self._drafts = without_draft(self._drafts, key)
+        self._opened_chats = self._opened_chats - {key}
+        self._unconfirmed = self._unconfirmed - {key}
+
+    def _knows(self, key: str) -> bool:
+        """m-25419953: a chat this tab still has (not one from before a logout)."""
+        return key in self._opened_chats or key == self.draft_chat
+
+    def _mark_unconfirmed(self, key: str) -> None:
+        if self._knows(key):
+            self._unconfirmed = self._unconfirmed | {key}
+
+    def _take_toast(self) -> rx.event.EventSpec | None:
+        message, self._toast_due = self._toast_due, ""
+        return rx.toast.warning(message, duration=_TOAST_MS) if message else None
 
     def _close_here(self) -> None:
         """The open chat closes, no address written (the caller says where to go)."""
-        self.open_thread_id = ""
+        self._change_chat(self._connection_id, "")
         self.chat_return_href = self.chat_account = ""
-        self._reset_conversation()
 
     # ==================================================================================
     # Conversation
@@ -1149,13 +1229,10 @@ class WhatsAppChatsState(rx.State):
         same = thread_id == self.open_thread_id and connection_id == self._connection_id
         again = same and self._away  # the hidden chat, tapped: its reply stays
         self._pending_writes = self._replace_url = False
-        if connection_id != self._connection_id:
-            self._switch_number(connection_id)
         if again:
             self._away = False
         else:
-            self.open_thread_id = thread_id
-            self._reset_conversation()
+            self._change_chat(connection_id, thread_id)
             self.compose_mode = COMPOSE_TEXT
         href = inbox_chat_href(connection_id, thread_id, view=self._view())
         self.chat_return_href, self.chat_account = href, connection_id
@@ -1193,7 +1270,20 @@ class WhatsAppChatsState(rx.State):
     @rx.event(background=True)
     async def load_conversation(self) -> AsyncIterator[rx.event.EventSpec]:
         await self._read_conversation(silent=False)
+        async with self:
+            gone = self._take_toast()
+            restored = False
+            if self.conv_ready:  # m-25419953: once the chat is on screen
+                busy = self.sending and self._sending_chat == self.draft_chat
+                if self.draft_chat in self._unconfirmed and not busy:
+                    self._set_banner(UNCONFIRMED_NOTICE, "warn")
+                restored = self._restored == self.draft_chat
+                self._restored = ""
+        if gone:
+            yield gone
         yield WhatsAppChatsState.restore_flow
+        if restored:
+            yield rx.call_script(show_restored_script(WA_REPLY_FIELD_ID))
 
     async def _read_conversation(self, *, silent: bool) -> None:
         async with self:
@@ -1236,9 +1326,13 @@ class WhatsAppChatsState(rx.State):
                     and self._connection_id == connection_id
                     and await self._tenant() == tenant_id
                 ):
-                    self.open_thread_id = ""
-                    self._reset_conversation()
-                    self._set_banner(_THREAD_GONE, "warn")
+                    key = chat_key(connection_id, thread_id)
+                    unsent = bool(self.draft_text.strip()) or key in self._drafts
+                    self._change_chat(connection_id, "")
+                    self._forget_chat(key)
+                    self._set_banner(CHAT_GONE_UNSENT if unsent else _THREAD_GONE, "warn")
+                    if unsent:
+                        self._toast_due = CHAT_GONE_UNSENT
             return
         except _DB_ERRORS as exc:
             logger.error("whatsapp chats conversation failed: %s", type(exc).__name__)
@@ -1427,7 +1521,7 @@ class WhatsAppChatsState(rx.State):
     # ==================================================================================
 
     @rx.event(background=True)
-    async def refresh(self) -> None:
+    async def refresh(self) -> AsyncIterator[rx.event.EventSpec]:
         """The open chat's 15 s heartbeat and the re-read after every act: the
         conversation and its row, without a skeleton."""
         async with self:
@@ -1439,6 +1533,9 @@ class WhatsAppChatsState(rx.State):
         finally:
             async with self:
                 self._refreshing = False
+                gone = self._take_toast()
+        if gone:
+            yield gone
 
     # ==================================================================================
     # Composer
@@ -1452,8 +1549,21 @@ class WhatsAppChatsState(rx.State):
         self.compose_mode = COMPOSE_TEXT if buttons else COMPOSE_BUTTONS
 
     @rx.event
-    def set_draft_text(self, value: str) -> None:
-        self.draft_text = value if isinstance(value, str) else ""
+    def set_draft_text(self, value: str, chat: str = "") -> None:
+        """`chat`: the one the text was typed in (`draft_chat`). The box debounces, so
+        this can arrive after another chat is on screen (m-25419953): the text is then
+        filed under its own chat, and only under one this tab has had open."""
+        text = value if isinstance(value, str) else ""
+        if chat and chat != self.draft_chat:
+            self._drafts = with_late_text(
+                self._drafts, self._opened_chats, self._sent_texts, chat, text
+            )
+            return
+        self.draft_text = text
+        if not text.strip() and self.draft_chat in self._unconfirmed:
+            self._unconfirmed = self._unconfirmed - {self.draft_chat}
+            if self.banner == UNCONFIRMED_NOTICE:
+                self.banner = ""
 
     @rx.event
     def set_button(self, index: int, value: str) -> None:
@@ -1479,28 +1589,42 @@ class WhatsAppChatsState(rx.State):
         return user_id
 
     @rx.event(background=True)
-    async def send_message(self) -> AsyncIterator[rx.event.EventSpec]:
+    async def send_message(self, chat: str = "") -> AsyncIterator[rx.event.EventSpec]:
+        """`chat`: the one «Enviar» was drawn for (`draft_chat`). A tap made while
+        another chat was on its way sends nothing (m-25419953)."""
+        refused: str | None = None  # not None: nothing is sent
         async with self:
-            if self.sending or not self.open_thread_id or not self.can_compose:
+            if chat and chat != self.draft_chat:
+                # Silent if that message is going out or already went.
+                went = chat in self._sent_texts and chat not in self._drafts
+                quiet = went or self._sending_chat == chat
+                refused = "" if quiet else enviar_refused(chat in self._drafts)
+            elif self.sending or not self.open_thread_id or not self.can_compose:
                 return
-            if self.compose_error:
-                self._set_banner(self.compose_error, "warn")
-                return
-            # m-25027374 (C2): taken in the same lock that checked it — two fast taps
-            # cannot both pass.
-            self.sending = True
-            mode = self.compose_mode
-            text = self.draft_text
-            titles = [self.button_1, self.button_2, self.button_3]
-            # m-25407367: the same content in the same chat is the same intent.
-            sent_titles = [t.strip() for t in titles] if mode == COMPOSE_BUTTONS else []
-            content = repr((self.open_thread_id, mode, text.strip(), sent_titles))
-            if not self._send_key or content != self._send_content:
-                self._send_key, self._send_content = str(uuid4()), content
-            key = self._send_key
-            # m-25407368: the chat the text was written in, read in the same lock.
-            thread_id, connection_id = self.open_thread_id, self._connection_id
-            chat_title = self.thread_row.title
+            else:
+                if self.compose_error:
+                    self._set_banner(self.compose_error, "warn")
+                    return
+                # m-25027374 (C2): taken in the same lock that checked it — two fast taps
+                # cannot both pass.
+                self.sending = True
+                self._sending_chat = self.draft_chat
+                mode = self.compose_mode
+                text = self.draft_text
+                titles = [self.button_1, self.button_2, self.button_3]
+                # m-25407367: the same content in the same chat is the same intent.
+                sent_titles = [t.strip() for t in titles] if mode == COMPOSE_BUTTONS else []
+                content = repr((self.open_thread_id, mode, text.strip(), sent_titles))
+                if not self._send_key or content != self._send_content:
+                    self._send_key, self._send_content = str(uuid4()), content
+                key = self._send_key
+                # m-25407368: the chat the text was written in, read in the same lock.
+                thread_id, connection_id = self.open_thread_id, self._connection_id
+                chat_title = self.thread_row.title
+        if refused is not None:
+            if refused:
+                yield rx.toast.warning(refused, duration=_TOAST_MS)
+            return
         gw = gateway()
 
         def call(tenant: UUID, connection: UUID, thread: UUID, user: UUID) -> object:
@@ -1511,7 +1635,13 @@ class WhatsAppChatsState(rx.State):
             return gw.send_text(tenant, connection, thread, user, text, request_key=key)
 
         async for event in self._send(
-            call, thread_id, connection_id, chat_title=chat_title, clear_composer=True
+            call,
+            thread_id,
+            connection_id,
+            chat_title=chat_title,
+            clear_composer=True,
+            sent_text=text.strip(),
+            parts=mode == COMPOSE_BUTTONS,
         ):
             yield event
 
@@ -1543,6 +1673,8 @@ class WhatsAppChatsState(rx.State):
         *,
         chat_title: str,
         clear_composer: bool,
+        sent_text: str = "",
+        parts: bool = False,
     ) -> AsyncIterator[rx.event.EventSpec]:
         """The caller set `sending` under the lock that checked it (C2); this clears it
         on every way out, an unexpected error included (C1, m-25027374)."""
@@ -1553,11 +1685,14 @@ class WhatsAppChatsState(rx.State):
                 connection_id,
                 chat_title=chat_title,
                 clear_composer=clear_composer,
+                sent_text=sent_text,
+                parts=parts,
             ):
                 yield event
         finally:
             async with self:
                 self.sending = False
+                self._sending_chat = ""
 
     def _send_refused(
         self, thread_id: str, message: str, tone: str, lost: str
@@ -1579,6 +1714,8 @@ class WhatsAppChatsState(rx.State):
         *,
         clear_composer: bool,
         chat_title: str,
+        sent_text: str = "",
+        parts: bool = False,
     ) -> AsyncIterator[rx.event.EventSpec]:
         """Sends to the chat the caller captured; the screen changes only while that chat
         is still the open one."""
@@ -1640,7 +1777,9 @@ class WhatsAppChatsState(rx.State):
             # No banner: after the refresh the notice above the box says it, once.
             async with self:
                 self._mark_disconnected(thread_id)
-                toast = self._send_refused(thread_id, "", "warn", lost(reason=_DISCONNECTED_REASON))
+                toast = self._send_refused(
+                    thread_id, "", "warn", lost(reason=_DISCONNECTED_REASON, kept=True)
+                )
             if toast:
                 yield toast
             yield WhatsAppChatsState.refresh
@@ -1685,7 +1824,7 @@ class WhatsAppChatsState(rx.State):
                     thread_id,
                     _REJECTED,
                     "error",
-                    lost(reason="WhatsApp no acepta ese mensaje tal como estaba."),
+                    lost(reason="WhatsApp no acepta ese mensaje tal como estaba.", kept=True),
                 )
             if toast:
                 yield toast
@@ -1694,17 +1833,39 @@ class WhatsAppChatsState(rx.State):
             logger.error("whatsapp chats send failed: %s", type(exc).__name__)
             # It may have failed after queuing: never claim it did not go.
             async with self:
+                chat = chat_key(connection_id, thread_id)
+                unsure = parts or (clear_composer and chat in self._unconfirmed)
+                if parts:  # m-25419953: the buttons are not restored with the chat
+                    self._mark_unconfirmed(chat)
                 toast = self._send_refused(
-                    thread_id, _ACTION_FAILED, "error", lost(unconfirmed=True)
+                    thread_id,
+                    UNCONFIRMED_NOTICE if unsure else _ACTION_FAILED,
+                    "warn" if unsure else "error",
+                    lost(unconfirmed=True),
                 )
             if toast:
                 yield toast
             return
         async with self:
             self.sending = False
-            current = self.open_thread_id == thread_id
+            current = self.open_thread_id == thread_id and self._connection_id == connection_id
+            sent_key = chat_key(connection_id, thread_id)
+            if clear_composer:
+                self._unconfirmed = self._unconfirmed - {sent_key}
+                if current and self.banner == UNCONFIRMED_NOTICE:
+                    self.banner = ""
+            elif current and sent_key in self._unconfirmed:
+                # «Pedido listo» does not confirm the earlier message: warn again.
+                self._set_banner(UNCONFIRMED_NOTICE, "warn")
+            if sent_text and self._knows(sent_key):
+                self._sent_texts = {**self._sent_texts, sent_key: sent_text}
             if clear_composer and current:
+                # m-25419953: a text written after «Enviar» stays in the box.
+                newer = self.draft_text if self.draft_text.strip() != sent_text else ""
                 self._reset_composer()
+                self.draft_text = newer
+            elif clear_composer:
+                self._drafts = without_sent(self._drafts, sent_key, sent_text)
             self._mark_paused(thread_id, True)
         if current:
             if flow_param(self.router.url.query_parameters, "mensaje-chat", 2):

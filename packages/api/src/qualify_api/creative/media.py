@@ -1533,7 +1533,7 @@ def ark_failure_text(raw: str) -> str:
 
 #: What a template port is called in the operator's words.
 _PORT_NAMES: dict[str, str] = {
-    "hook": "gancho",
+    "hook": "primera frase",
     "cta": "llamado a la acción",
     "price_line": "precio",
     "caption": "texto",
@@ -1544,8 +1544,10 @@ def _props_problem_text(problem: PropsProblem) -> str:
     """One `PropsProblem` in the operator's words (the manifest's English message is
     for the log and the run row)."""
     name = _PORT_NAMES.get(problem.port, "texto")
+    feminine = problem.port == "hook"  # «la primera frase»
     if problem.code == "too_long":
-        return f"El {name} es demasiado largo para la plantilla."
+        article, long = ("La", "larga") if feminine else ("El", "largo")
+        return f"{article} {name} es demasiado {long} para la plantilla."
     if problem.code == "too_few" and problem.port == "photos":
         return "Faltan fotos para la plantilla."
     if problem.code == "too_many" and problem.port == "photos":
@@ -1553,7 +1555,7 @@ def _props_problem_text(problem: PropsProblem) -> str:
     if problem.code == "missing":
         if problem.port == "photos":
             return "Faltan fotos para la plantilla."
-        return f"Falta {name} para la plantilla."
+        return f"Falta {'la ' if feminine else ''}{name} para la plantilla."
     return "La pieza no encaja en la plantilla."
 
 

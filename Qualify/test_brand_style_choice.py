@@ -259,7 +259,7 @@ def test_the_way_back() -> None:
         assert vm.return_path({"volver": refused}) == ""
     assert vm.back_label("") == vm.back_label("/brand/kit") == "Tu marca"
     assert vm.back_label("/") == "Inicio"
-    assert vm.back_label("/create") == "Volver a tu publicación"
+    assert vm.back_label("/create") == "Tu publicación"
     assert vm.keeps_creating("/create?modo=foto") and not vm.keeps_creating("/drafts")
     assert return_label_for("/brand/kit/estilo?volver=/create") == STYLE_RETURN_LABEL
     assert vm.logo_href() == "/brand/kit?seccion=brandboard&volver=%2Fbrand%2Fkit%2Festilo"

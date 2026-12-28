@@ -54,9 +54,10 @@ def _state_badge(card: Any) -> rx.Component:
 
 
 def _retry_button(row: Any, busy: Any) -> rx.Component:
-    """«Intentar de nuevo»: solid while it can be tapped, soft and gray when it is off (cap
-    spent / queue off) or running. Off it is `aria-disabled`, never `disabled`, so its reason
-    stays reachable (`aria-describedby`); the tap does nothing and never calls the server."""
+    """«Intentar de nuevo»: soft accent while it can be tapped (it repeats per row, §10.20-3),
+    soft and gray when it is off (cap spent / queue off) or running. Off it is
+    `aria-disabled`, never `disabled`, so its reason stays reachable (`aria-describedby`);
+    the tap does nothing and never calls the server."""
     off = (S.retry_off != "") | (S.busy_block != "")
 
     def button(**look: Any) -> rx.Component:
@@ -75,7 +76,7 @@ def _retry_button(row: Any, busy: Any) -> rx.Component:
             **look,
         )
 
-    return rx.cond(off, button(variant="soft", color_scheme="gray"), button())
+    return rx.cond(off, button(variant="soft", color_scheme="gray"), button(variant="soft"))
 
 
 def _avatar_row(row: Any) -> rx.Component:

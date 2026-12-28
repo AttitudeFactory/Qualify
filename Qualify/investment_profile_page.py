@@ -17,9 +17,11 @@ from .investment_profile_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
+    change_button,
     choice_card,
     form_field,
     page_body,
@@ -31,6 +33,7 @@ from .ui import (
     step_frame,
     step_head,
     step_sync,
+    summary_row,
     tone_badge,
 )
 from .ui import tokens as T
@@ -246,31 +249,15 @@ def _steps() -> rx.Component:
         step=S.step,
         direction=S.direction,
         on_pop=S.read_step,
+        width="read",
     )
 
 
 def _answer_row(row: rx.Var[tuple[int, str, str]]) -> rx.Component:
-    return rx.hstack(
-        rx.vstack(
-            rx.text(row[1], size="2", color=T.TEXT_MUTED),
-            rx.text(row[2], weight="medium", overflow_wrap="anywhere"),
-            spacing="0",
-            align_items="start",
-            flex="1",
-            min_width="0",
-        ),
-        rx.button(
-            "Cambiar",
-            on_click=S.change(row[0]),
-            variant="ghost",
-            min_height="44px",
-            disabled=S.busy,
-            aria_label="Cambiar " + row[1].to(str).lower(),
-        ),
-        align="center",
-        justify="between",
-        spacing="3",
-        width="100%",
+    return summary_row(
+        row[1],
+        row[2],
+        change_button(row[1].to(str).lower(), on_click=S.change(row[0]), disabled=S.busy),
     )
 
 
@@ -278,14 +265,14 @@ def _load_failed() -> rx.Component:
     return retry_callout(S.load_error, S.load, session_lost=S.load_error == NO_SESSION)
 
 
-def _back_to_ads() -> rx.Component:
-    return button_link(
-        rx.icon("arrow-left", size=T.ICON_MD),
-        "Volver a Anuncios",
-        href="/promotions",
-        variant="ghost",
-        size="3",
-        min_height="44px",
+def _way_back() -> rx.Component:
+    """«‹ Tu anuncio» to the wizard that sent the owner here, else «‹ Anuncios»: the same
+    place the steps between these screens name (`S.back_label`). To the wizard it leaves
+    through `S.leave`: a plain link would meet `offer_gate` and land on the offer again."""
+    return rx.cond(
+        S.return_to != "",
+        back_link("Tu anuncio", on_click=S.leave),
+        back_link("Anuncios", href="/promotions"),
     )
 
 
@@ -293,18 +280,17 @@ def _next() -> rx.Component:
     return rx.cond(
         S.return_to != "",
         button_link("Seguir con tu anuncio", href=S.return_to, size="3", min_height="44px"),
-        rx.vstack(
-            button_link("Promocionar una publicación", href="/drafts", size="3", min_height="44px"),
-            _back_to_ads(),
-            spacing="2",
-            align_items="start",
-        ),
+        button_link("Promocionar una publicación", href="/drafts", size="3", min_height="44px"),
     )
 
 
 def _result() -> rx.Component:
     return rx.fragment(
-        page_header("Anuncios", "Lo que te conviene pagar por cada cliente nuevo."),
+        page_header(
+            "Anuncios",
+            "Lo que te conviene pagar por cada cliente nuevo.",
+            kicker=_way_back(),
+        ),
         page_body(
             rx.cond(S.notice != "", callout(S.notice, "ok")),
             rx.cond(S.error != "", callout(S.error, "error")),
@@ -328,19 +314,20 @@ def _result() -> rx.Component:
                 rx.vstack(
                     rx.heading("Tus respuestas", size="3", as_="h2"),
                     rx.foreach(S.answer_rows, _answer_row),
-                    spacing="2",
+                    spacing="0",
                     width="100%",
                 ),
                 width="100%",
             ),
             _next(),
+            width="read",
         ),
     )
 
 
 def _offer() -> rx.Component:
     return rx.fragment(
-        page_header("Antes de tu primer anuncio"),
+        page_header("Antes de tu primer anuncio", kicker=_way_back()),
         page_body(
             rx.text(
                 "Con 5 preguntas sobre tu negocio te decimos cuánto te conviene pagar por "
@@ -360,13 +347,18 @@ def _offer() -> rx.Component:
                 wrap="wrap",
                 gap="0.75rem",
             ),
+            width="read",
         ),
     )
 
 
 def _waiting() -> rx.Component:
     return rx.fragment(
-        page_header("Anuncios", "Lo que te conviene pagar por cada cliente nuevo."),
+        page_header(
+            "Anuncios",
+            "Lo que te conviene pagar por cada cliente nuevo.",
+            kicker=_way_back(),
+        ),
         page_body(
             rx.cond(
                 S.loading,
@@ -395,13 +387,13 @@ def _waiting() -> rx.Component:
                         button_link(
                             "Revisar Tus redes", href="/connections", size="3", min_height="44px"
                         ),
-                        _back_to_ads(),
                         spacing="3",
                         align_items="start",
                         width="100%",
                     ),
                 ),
             ),
+            width="read",
         ),
     )
 

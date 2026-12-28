@@ -12,9 +12,16 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .ui import callout, card, skeleton_rows, stat_card, tag
+from .ui import (
+    callout,
+    card,
+    refresh_button,
+    skeleton_rows,
+    stat_card,
+    tag,
+)
 from .ui import tokens as T
-from .whatsapp_marketing_ui import ghost_refresh, table_or_cards, tone_banner
+from .whatsapp_marketing_ui import table_or_cards, tone_banner
 from .whatsapp_metrics_state import WhatsAppMetricsState as S
 from .whatsapp_metrics_vm import PERIODS, BarVM, CostLineVM, EntryVM
 
@@ -277,7 +284,7 @@ def metrics_block(selector: rx.Component | None = None) -> rx.Component:
                     size="2",
                     class_name="q-list-tabs",
                 ),
-                ghost_refresh("Actualizar", S.reload),
+                refresh_button(S.reload),
                 width="100%",
                 align="center",
                 spacing="2",

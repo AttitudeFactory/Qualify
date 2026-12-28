@@ -587,7 +587,7 @@ Hoy, lo único que distingue una imagen del estilo de una foto propia es su tít
 
 - **Agotado no es «ya no se vende».** Descontar existencias nunca apaga una ficha `[V]` (`A/whatsapp/order_confirm.py:140`), y eso no cambia. Vender un apartamento no es pasar de 1 a 0.
 - Hoy `is_active = false` significa dos cosas: quitada por el dueño, o creada a medias al elegir el estilo `[V]` (`Qualify/catalog_provider.py:181`, `Qualify/brand_style_choice_provider.py:254`). El motivo las separa. En lo anterior queda vacío: no se adivina.
-- **No desaparece.** Hoy el botón dice «Eliminar producto», pero la fila queda `[V]`. Galería suma un filtro «Ya no se ofrecen», con el motivo y «Volver a ofrecer». Un arriendo que termina vuelve así.
+- **No desaparece.** Hoy el botón dice «Dejar de ofrecer» y la fila queda `[V]`; Galería ya tiene «Ya no se ofrecen» con «Volver a ofrecer» (m-25420210). Falta el motivo (m-25414889). Un arriendo que termina vuelve así.
 - «Vendido» y «Arrendado» se muestran si la ficha no se pide por WhatsApp (D10) o si el negocio los usó antes. Una heladería, cuyas fichas se piden, ve solo «Ya no se vende».
 - «Reservado» queda fuera hasta que el fundador diga si detiene lo programado.
 

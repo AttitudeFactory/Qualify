@@ -205,12 +205,14 @@ def _editor() -> rx.Component:
 
 
 def _tab(kind: str, words: str) -> rx.Component:
+    # ONE button whose props change, so choosing never drops the keyboard focus
     on = S.panel_kind == kind
     return rx.button(
+        rx.cond(on, rx.icon("check", size=14, aria_hidden="true")),
         words,
         type="button",
-        variant=rx.cond(on, "solid", "soft"),
-        color_scheme="gray",
+        variant="soft",
+        color_scheme=rx.cond(on, T.tone_scale("accent"), "gray"),
         aria_pressed=rx.cond(on, "true", "false"),
         on_click=S.show_kind(kind),
     )
@@ -557,7 +559,12 @@ def _copy_section() -> rx.Component:
                 rx.text(S.copy_note, size="2"),
                 rx.cond(
                     S.copy_id != "",
-                    rx.button(COPY_OPEN_LABEL, type="button", on_click=S.open_made_copy),
+                    rx.button(
+                        COPY_OPEN_LABEL,
+                        type="button",
+                        variant="soft",
+                        on_click=S.open_made_copy,
+                    ),
                 ),
                 id=COPY_NOTE_ID,
                 tab_index=-1,

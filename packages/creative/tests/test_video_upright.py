@@ -221,10 +221,11 @@ def test_upright_filters_turn_like_upright_frame(rotation: int) -> None:
 
 def test_a_turned_frame_without_a_time_base_is_still_turned() -> None:
     frame = av.VideoFrame.from_ndarray(np.zeros((4, 6, 3), dtype=np.uint8), format="rgb24")
-    assert frame.time_base is None
+    # unset is None up to PyAV 19.0 and a falsy 0/1 from 19.1
+    assert not frame.time_base
     turned = upright_frame(frame, rotation=90)
     assert (turned.width, turned.height) == (4, 6)
-    assert turned.time_base is None
+    assert not turned.time_base
 
 
 def test_upright_size_swaps_on_a_quarter_turn() -> None:

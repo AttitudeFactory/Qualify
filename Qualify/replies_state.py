@@ -109,6 +109,8 @@ REPLIES_SENT_ID = "q-replies-sent"
 logger = logging.getLogger(__name__)
 
 _NO_TENANT = "No hay una sesión activa. Vuelve a iniciar sesión."
+REPLIES_NO_SESSION = _NO_TENANT
+_REPLIES_LOAD_FAILED = "No pudimos cargar tus respuestas. Toca «Reintentar» en un momento."
 _UNKNOWN_CONNECTION = "Esa cuenta ya no está disponible. Actualiza la página e intenta de nuevo."
 _NO_ACTING_USER = (
     "No encontramos tu usuario en este negocio, así que no podemos firmar la respuesta. "
@@ -276,7 +278,7 @@ class RepliesState(rx.State):
         except Exception as exc:
             logger.error("pending_drafts failed: %s", type(exc).__name__)
             async with self:
-                self.load_error = _UNKNOWN_CONNECTION
+                self.load_error = _REPLIES_LOAD_FAILED
                 self.drafts = []
                 self.retry_drafts = []
         else:

@@ -206,7 +206,7 @@ class CatalogWhatsAppState(rx.State):
         """Paint one read. Returns the toasts for the products the owner sent from this
         tab that just arrived (only when `announce`: the watch loop's own reads)."""
         photo_counts = {p.product_id: p.photo_count for p in products}
-        screen = vm.screen_view(view.connection, view.states, photo_counts)
+        screen = vm.screen_view(view.connection, view.states, photo_counts, view.live)
         if self.connection and view.connection != self.connection:
             # a new situation (connected, lost the permission): its own way to ask the team
             self.team_sent = False
@@ -229,6 +229,8 @@ class CatalogWhatsAppState(rx.State):
             k
             for k, kind in screen.card_kind.items()
             if kind in (vm.CARD_SYNCED, vm.CARD_OUT_OF_DATE)
+            or k in view.live
+            or vm.may_show(k, *view.states.get(k, ("", None)), view.live)
         ]
         self.bulk_text = screen.bulk.text
         self.bulk_tone = screen.bulk.tone
@@ -481,7 +483,7 @@ class CatalogWhatsAppState(rx.State):
         async with self:
             catalog = await self.get_state(CatalogState)
             active = [p.product_id for p in catalog.products]
-        removed = vm.removed_ids(view.states, active)
+        removed = vm.removed_ids(view.states, active, view.live)
         names: dict[str, str] = {}
         if 0 < len(removed) <= 5:
             try:
@@ -607,6 +609,7 @@ class CatalogWhatsAppState(rx.State):
         catalog.only_wa_problems = not catalog.only_wa_problems
         if catalog.only_wa_problems:
             catalog.only_missing_photo = False
+            catalog.only_retired = False
 
     # -- the team --------------------------------------------------------------------------
 

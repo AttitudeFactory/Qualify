@@ -310,7 +310,7 @@ def _connect_notice(*, solid: rx.Var[bool] | bool, compact: bool) -> rx.Componen
     stays in the session while the owner connects (only the step goes back to 1)."""
     if not compact:
         return empty_state(
-            "link", _CONNECT_TITLE, _CONNECT_BODY, action=_connect_button(solid=solid)
+            "link", _CONNECT_TITLE, _CONNECT_BODY, action=_connect_button(solid=solid), card=True
         )
     return callout(
         rx.flex(
@@ -413,6 +413,7 @@ def _leftover_callout() -> rx.Component:
 def _what_step() -> rx.Component:
     return _step_panel(
         STEP_WHAT,
+        rx.cond(P.step_help != "", _muted(P.step_help), rx.fragment()),
         _leftover_callout(),
         _accounts_notice(solid=P.file_count == 0, compact=True),
         _gallery_zone(),
@@ -1192,6 +1193,8 @@ def _assistant_frame() -> rx.Component:
         direction=H.direction,
         on_pop=H.read_step,
         on_leave=H.leave_frame,
+        # the gallery is a grid: the rest are plain columns (§12.8)
+        width=rx.cond(P.step_id == STEP_WHAT, "full", "read"),
     )
 
 

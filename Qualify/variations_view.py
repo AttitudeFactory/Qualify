@@ -39,12 +39,13 @@ from .ui import (
     loading_spinner,
     media_thumb,
     product_tile,
+    retry_callout,
     skeleton_card,
     tag,
     tone_badge,
 )
 from .ui import tokens as T
-from .variations_state import VARIATIONS_ERROR_ID, VariationsState
+from .variations_state import _NO_SESSION, VARIATIONS_ERROR_ID, VariationsState
 
 _INTRO = (
     "Cada idea pone el mismo producto en otro escenario, con otra composición y otro "
@@ -162,10 +163,22 @@ def _product_picker() -> rx.Component:
                     size="3",
                     href=new_product_href(VARIATIONS_RETURN_PATH),
                 ),
+                card=True,
             ),
         ),
         spacing="3",
         width="100%",
+    )
+
+
+def _products_unread() -> rx.Var[bool]:
+    """The product step is on screen with a failed read: it says why, beside «Reintentar»."""
+    return (
+        ~VariationsState.has_set
+        & (CreativeState.style_gate_view != "reading")
+        & (CreativeState.style_gate_view != "blocked")
+        & ~VariationsState.products_loading
+        & ~VariationsState.products_loaded
     )
 
 
@@ -188,11 +201,10 @@ def _product_step() -> rx.Component:
             rx.cond(
                 VariationsState.products_loaded,
                 _product_picker(),
-                rx.button(
-                    "Reintentar",
-                    on_click=VariationsState.load,
-                    variant="soft",
-                    size="3",
+                retry_callout(
+                    VariationsState.error,
+                    VariationsState.load,
+                    session_lost=VariationsState.error == _NO_SESSION,
                 ),
             ),
         ),
@@ -1009,7 +1021,7 @@ def variations_view() -> rx.Component:
     """What `/create` shows while the «Variaciones» option is the chosen one."""
     return rx.vstack(
         rx.cond(
-            VariationsState.error != "",
+            (VariationsState.error != "") & ~_products_unread(),
             callout(VariationsState.error, "error", id=VARIATIONS_ERROR_ID, tab_index=-1),
         ),
         _archive_dialog(),
