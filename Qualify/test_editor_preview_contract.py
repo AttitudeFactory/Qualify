@@ -46,6 +46,9 @@ def test_field_names_are_ef02s() -> None:
         "end_s",
         "layout_id",
         "layout_version",
+        "suggested",  # m-25367364
+        "prompt_version",
+        "model_id",
         "fade_s",  # EF-05
         "motion_in",  # ED-13
         "motion_out",  # ED-13

@@ -16,6 +16,7 @@ from qualify_api.creative.clip_avatar import script_seconds
 from qualify_api.creative.clip_text_ai import SUBJECT_DAILY_SUGGESTIONS
 from qualify_api.creative.clip_text_data import (
     Found,
+    OwnerDatum,
     OwnerDatumKind,
     missing_owner_data,
     read_data,
@@ -48,16 +49,21 @@ CAPTION_EMPTY_TEXT: Final = (
     "Escribe arriba, en una frase, de qué trata tu video y te proponemos el texto."
 )
 
+#: «Escribir con IA» with nothing to write from, on the editor's two texts.
+EDITOR_EMPTY_TEXT: Final = (
+    "Escribe arriba, en una frase, qué quieres decir y te proponemos el texto."
+)
+
 #: How long a suggested avatar script may last when the owner fixed no time (decision 1).
 AVATAR_DEFAULT_SECONDS: Final = 15
 
 APPROACH_LABELS: Final[Mapping[str, str]] = {
-    "directo": "Directo",
-    "cercano": "Cercano",
-    "con_gancho": "Con gancho",
-    "corto": "Más corto",
-    "llamado": "Con llamado",
-    "curioso": "Curioso",
+    "directo": "Más directa",
+    "cercano": "Más cercana",
+    "con_gancho": "Más llamativa",
+    "corto": "Más corta",
+    "llamado": "Invita a comprar o escribir",
+    "curioso": "Despierta curiosidad",
     "directa": "Más directa",
     "descriptiva": "Con más detalles",
     "cercana": "Más cercana",
@@ -115,6 +121,102 @@ class Card:
     announcement: str = ""
     #: The request in flight; an answer with another token is not written.
     token: str = ""
+    #: Its text was removed while a request was in flight: the answer is not shown.
+    gone: bool = False
+    #: Provenance of the versions on screen (one tap).
+    prompt_version: str = ""
+    model_id: str = ""
+
+
+#: What a text of the editor keeps of the version it came from (strings only): the version
+#: as chosen, its prompt and model, and the owner's words the «missing» lines are read from.
+#: The mark is only reported while the text IS that version; the words are only for those
+#: lines, never for the model.
+MARK_KEYS: Final = ("ai_text", "ai_prompt", "ai_model", "ai_facts", "ai_about")
+
+
+def marked(entry: Mapping[str, Any], version: str, card: Card) -> dict[str, Any]:
+    """`entry` after `version` of `card` was put in its field."""
+    return {
+        **entry,
+        "ai_text": version,
+        "ai_prompt": card.prompt_version,
+        "ai_model": card.model_id,
+        "ai_facts": card.facts,
+        "ai_about": card.about,
+    }
+
+
+def unmarked(entry: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: value for key, value in entry.items() if key not in MARK_KEYS}
+
+
+def provenance(entry: Mapping[str, Any], text: str) -> tuple[str, str] | None:
+    """`(prompt_version, model_id)` while `text` is the version as it came; once the owner
+    changed it, None: what is made is theirs."""
+    version = str(entry.get("ai_text") or "")
+    if not version or not same_text(text, version):
+        return None
+    return str(entry.get("ai_prompt") or ""), str(entry.get("ai_model") or "")
+
+
+def _lost(entry: Mapping[str, Any], text: str, said: Sequence[str]) -> list[OwnerDatum]:
+    """The owner's data behind a text that came from a version which neither it nor any of
+    `said` (the other words of the video) says."""
+    version = str(entry.get("ai_text") or "")
+    if not version or not text.strip():
+        return []
+    facts = str(entry.get("ai_facts") or "")
+    if not same_text(text, version):
+        facts = kept_facts(facts, text)
+    about = str(entry.get("ai_about") or "")
+    lost = list(missing_owner_data(facts, text, about=about))
+    for other in said:
+        elsewhere = set(missing_owner_data(facts, other, about=about))
+        lost = [datum for datum in lost if datum in elsewhere]
+    return lost
+
+
+def summary_missing(
+    made: Sequence[tuple[Mapping[str, Any], str]], said: Sequence[str]
+) -> list[list[str]]:
+    """For each `(entry, text)` of the video, its «missing» lines before «Crear»: only the
+    data no script nor on-screen text says (`said`), each once, on the first that lost it."""
+    told: list[Found] = []
+    seen: set[OwnerDatum] = set()
+    out: list[list[str]] = []
+    for entry, text in made:
+        lines: list[str] = []
+        for datum in _lost(entry, text, said):
+            read = read_data(datum.text)
+            if datum in seen or read and all(says(found, told) for found in read):
+                continue
+            seen.add(datum)
+            told.extend(read)
+            lines.append(_MISSING_LINES[datum.kind].format(dato=datum.text))
+        out.append(lines)
+    return out
+
+
+def summary_value(lines: Sequence[str], text: str = "") -> str:
+    """A summary row: the missing data and what the owner may do. `text`: the on-screen
+    text it is about (a script is named by its row)."""
+    said = f"Dice «{text}». " if text else ""
+    pronoun = "lo" if len(lines) == 1 else "los"
+    return (
+        f"{said}{' '.join(lines)} "
+        f"Puedes crear tu video así o tocar «Cambiar» para agregar{pronoun}."
+    )
+
+
+def restarted(card: Card) -> Card:
+    """The card of a place whose text or avatar is gone or new: only what was counted of
+    the day's cap stays with the place."""
+    return Card(
+        capped=card.capped,
+        left_text=card.left_text,
+        error=card.error if card.capped else "",
+    )
 
 
 def slot_of(editor_key: str, target: str, element: str) -> str:
@@ -132,13 +234,12 @@ def next_midnight(now: datetime, zone: ZoneInfo) -> float:
     return datetime.combine(tomorrow, time.min, zone).timestamp()
 
 
-def left_line(left: int) -> str:
-    """How many times the owner may still ask today, for the publication's text."""
+def left_line(left: int, where: str = " para este video") -> str:
+    """How many times the owner may still ask today: for the publication's text, for one
+    text of the editor (`where` " para este texto") or for the business (`where` "")."""
     if left <= 0:
         return ""
-    return (
-        f"Puedes pedir versiones {left} {'vez' if left == 1 else 'veces'} más hoy para este video."
-    )
+    return f"Puedes pedir versiones {left} {'vez' if left == 1 else 'veces'} más hoy{where}."
 
 
 def ready_line(count: int) -> str:

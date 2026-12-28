@@ -137,6 +137,18 @@ class ClipTextAiMixin(rx.State, mixin=True):
         if card is not None and card.current != text:
             self._put(slot, vm.seen(dataclasses.replace(card, before=None), text))
 
+    @rx.event
+    def drop(self, slot: str) -> None:
+        """The text or avatar of `slot` is gone (ids are reused): its versions go with it."""
+        card = self.cards.get(slot)
+        if card is None:
+            return
+        fresh = vm.restarted(card)
+        if card.busy:
+            # still paid for: no second one meanwhile, and its answer is not shown
+            fresh = dataclasses.replace(fresh, busy=True, token=card.token, gone=True)
+        self._put(slot, fresh)
+
     def _write(self, slot: str, text: str) -> Any:
         """The screen's event that puts `text` in the field of `slot`."""
         raise NotImplementedError
@@ -169,7 +181,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
             chosen=version,
             before=text,
             saved=saved,
-            announcement=vm.UNSAVED_LINE,
+            # only the publication is saved by hand; in the editor it is already in place
+            announcement=vm.UNSAVED_LINE if slot.split(":")[1] == vm.CAPTION else vm.USED_LABEL,
             error=card.error if card.capped else "",
         )
         self._put(slot, vm.seen(card, version))
@@ -244,7 +257,12 @@ class ClipTextAiMixin(rx.State, mixin=True):
                 self._put(
                     slot,
                     dataclasses.replace(
-                        card, busy=True, token=token, error="", announcement=vm.THINKING
+                        card,
+                        busy=True,
+                        token=token,
+                        gone=False,  # a restart may have left the mark of a removed text
+                        error="",
+                        announcement=vm.THINKING,
                     ),
                 )
             if target == vm.AVATAR_SCRIPT and not seconds:
@@ -294,6 +312,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
                     error = message
                     if target == vm.CAPTION and code == TEXT_NOTHING_TO_USE:
                         message = error = vm.CAPTION_EMPTY_TEXT
+                    elif code == TEXT_NOTHING_TO_USE:
+                        message = error = vm.EDITOR_EMPTY_TEXT
                     elif target == vm.CAPTION and code == TEXT_DAILY_CAP:
                         # said once, for every variant of the Clip
                         message, error = vm.CAPTION_CAP_TEXT, ""
@@ -311,6 +331,9 @@ class ClipTextAiMixin(rx.State, mixin=True):
                     )
                 else:
                     self._answered(slot, card, suggestion, target, text)
+                if card.gone:  # its text was removed meanwhile: only the count stays
+                    self._put(slot, vm.restarted(self.cards[slot]))
+                    return
             yield rx.call_script(_focus_answer_script(field_id))
         finally:  # cancelled anywhere, the lock's wait included
             _RUNNING.discard(token)
@@ -323,7 +346,11 @@ class ClipTextAiMixin(rx.State, mixin=True):
     def _answered(self, slot: str, card: vm.Card, suggestion: Any, target: str, text: str) -> None:
         """Write an answer on its card. `text`: what the field held at the tap."""
         caption = target == vm.CAPTION
-        left = vm.left_line(suggestion.left_today) if caption else suggestion.left_today_text
+        where = " para este texto" if suggestion.subject_cap_binds else ""
+        if caption:
+            left = vm.left_line(suggestion.left_today)
+        else:  # nothing left: the server's own words
+            left = vm.left_line(suggestion.left_today, where) or suggestion.left_today_text
         if suggestion.left_today <= 0:
             if not suggestion.subject_cap_binds:
                 self.business_block = suggestion.left_today_text
@@ -339,7 +366,13 @@ class ClipTextAiMixin(rx.State, mixin=True):
             return
         versions = vm.versions_of(suggestion, target, card.facts, card.about)
         ready = vm.ready_line(len(versions))
-        card = dataclasses.replace(card, versions=versions, announcement=ready)
+        card = dataclasses.replace(
+            card,
+            versions=versions,
+            announcement=ready,
+            prompt_version=suggestion.prompt_version,
+            model_id=suggestion.model_id,
+        )
         self._put(slot, vm.seen(card, card.current))
 
 
@@ -347,6 +380,16 @@ class ClipTextAiState(ClipTextAiMixin, rx.State):
     """The cards of «Mejorar con IA» in this tab."""
 
     def _write(self, slot: str, text: str) -> Any:
-        # the publication's caption is the only field wired (PR 1)
-        draft_id, _, variant_id = slot.split(":", 2)
-        return CreativeState.use_suggested_caption(text, draft_id, variant_id)
+        editor_key, target, element = slot.split(":", 2)
+        if target == vm.CAPTION:
+            return CreativeState.use_suggested_caption(text, editor_key, element)
+        card = self.cards[slot]
+        # «Volver a mi texto» (`used` off) takes the mark away with the version
+        mark = (
+            [card.prompt_version, card.model_id, card.facts, card.about]
+            if card.used
+            else ["", "", "", ""]
+        )
+        if target == vm.AVATAR_SCRIPT:
+            return CreativeState.use_suggested_clip_script(element, text, card.used, *mark)
+        return CreativeState.use_suggested_clip_text(element, text, card.used, *mark)
