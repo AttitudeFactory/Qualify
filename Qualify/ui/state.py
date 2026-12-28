@@ -19,10 +19,13 @@ from __future__ import annotations
 
 import reflex as rx
 
-#: Where focus goes when the phone's «Más» drawer opens: its own «Cerrar el menú».
+#: Where focus goes when the phone's «Más» drawer opens: its own «Cerrar el menú». The
+#: closed drawer is `visibility: hidden` and a hidden button takes no focus, so on a slow
+#: phone it tries again (up to 20 times, 1.2 s) until the open class has landed.
 FOCUS_DRAWER_CLOSE = (
-    "setTimeout(function(){var b=document.querySelector('#q-sidebar .q-rail-close');"
-    "if(b)b.focus();},60)"
+    "(function go(n){setTimeout(function(){"
+    "var b=document.querySelector('#q-sidebar .q-rail-close');if(!b)return;b.focus();"
+    "if(document.activeElement!==b&&n>1)go(n-1);},60)})(20)"
 )
 #: Where focus goes back when the drawer closes from its ×: the «Más» that opened it.
 MORE_ID = "q-more"

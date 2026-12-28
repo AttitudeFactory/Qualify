@@ -3933,7 +3933,7 @@ def _parts_parent_made() -> rx.Component:
         final_video_card(draft.draft_id, layout=COLUMNS),
         # founder 2026-11-26: the same phone actions as a single piece, under the video
         story_page_phone_actions(draft.draft_id),
-        part_progress_panel(draft.draft_id),
+        part_progress_panel(draft.draft_id, with_card=True),
         _parts_post_text(),
         # m-24921083 (Deivid, 2026-11-13): the reel it is inspired by, above «Campaña»
         _inspiration_card(draft.draft_id),

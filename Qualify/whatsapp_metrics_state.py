@@ -4,8 +4,9 @@ Two independent reads, each with its own outcome, so a Meta failure on the analy
 never hides the conversation metrics (which come from our own tables):
 
 - `metrics` — Postgres (+ the number's QR codes from Meta, which degrade to «no QR»);
-- `analytics` — Meta. `ReconnectRequired` → `WHATSAPP_RECONNECT_HINT`; any other Graph
-  error → its Meta code only.
+- `analytics` — Meta. A dead token (`ReconnectRequired`, a missing credential, an auth
+  error) → `WHATSAPP_ANALYTICS_DISCONNECTED` and the link to «Tus redes»; any other Graph
+  error → a plain sentence, never Meta's text.
 
 Loaded on the block's `on_mount` (the Conexión tab is keyed by the number, so a switch
 remounts it) and on the 7/30 días selector; keyed by `"<connection>:<days>"` so a
@@ -27,7 +28,7 @@ from qualify_api.whatsapp.metrics import ConnectionNotFound, InvalidRange
 from sqlalchemy.exc import SQLAlchemyError
 
 from .auth_state import AuthState
-from .connections_vm import WHATSAPP_RECONNECT_HINT
+from .connection_copy import WHATSAPP_ANALYTICS_DISCONNECTED
 from .tenant import tenant_uuid
 from .whatsapp_metrics_provider import conversation_metrics, waba_analytics
 from .whatsapp_metrics_vm import (
@@ -39,12 +40,16 @@ from .whatsapp_metrics_vm import (
     WabaAnalyticsVM,
 )
 from .whatsapp_state import WhatsAppState
-from .whatsapp_vm import graph_error_notice
+from .whatsapp_vm import GRAPH_TRANSPORT_ERROR
 
 logger = logging.getLogger(__name__)
 
 _METRICS_FAILED = "No se pudieron calcular las métricas. Vuelve a intentarlo en un momento."
-_NOT_FOUND = "Este número ya no está conectado."
+_NOT_FOUND = "Este número ya no está conectado. Ve a Tus redes para avisar al equipo de Qualify."
+# Under the notice above, for Meta's figures of the same missing number.
+_NOT_FOUND_ANALYTICS = "Sin ese número no podemos mostrar las entregas ni los costos."
+# Not `graph_error_notice`'s text: a read has no data for the owner to check.
+_GRAPH_REFUSED = "WhatsApp no nos dio estos datos. Vuelve a intentarlo en un momento."
 
 
 class WhatsAppMetricsState(rx.State):
@@ -61,6 +66,7 @@ class WhatsAppMetricsState(rx.State):
     analytics_loading: bool = False
     analytics_notice: str = ""
     analytics_notice_tone: str = "warn"
+    analytics_disconnected: bool = False
 
     async def _scope(self) -> tuple[str, UUID | None]:
         shell = await self.get_state(WhatsAppState)
@@ -105,6 +111,7 @@ class WhatsAppMetricsState(rx.State):
             self.analytics_loading = True
             self.metrics_error = ""
             self.analytics_notice = ""
+            self.analytics_disconnected = False
             days = int(self.period)
         if tenant_id is None:
             async with self:
@@ -138,17 +145,22 @@ class WhatsAppMetricsState(rx.State):
     async def _load_analytics(
         self, tenant_id: UUID, connection_id: str, days: int, key: str
     ) -> None:
+        disconnected = False
         try:
             vm = await waba_analytics(tenant_id, UUID(connection_id), days)
         except (ReconnectRequired, CredentialNotFound) as exc:
             logger.warning("whatsapp analytics: %s", type(exc).__name__)
-            notice, tone = WHATSAPP_RECONNECT_HINT, "warn"
+            notice, tone, disconnected = WHATSAPP_ANALYTICS_DISCONNECTED, "warn", True
         except WhatsAppApiError as exc:
             logger.warning("whatsapp analytics: Graph error code=%s", exc.code)
-            notice, tone = graph_error_notice(
-                code=exc.code, is_auth_error=exc.is_auth_error, is_transport=exc.is_transport
-            )
-        except (ConnectionNotFound, InvalidRange, httpx.HTTPError, SQLAlchemyError) as exc:
+            disconnected, tone = exc.is_auth_error, "warn"
+            if disconnected:
+                notice = WHATSAPP_ANALYTICS_DISCONNECTED
+            else:
+                notice = GRAPH_TRANSPORT_ERROR if exc.is_transport else _GRAPH_REFUSED
+        except ConnectionNotFound:
+            notice, tone, disconnected = _NOT_FOUND_ANALYTICS, "warn", True
+        except (InvalidRange, httpx.HTTPError, SQLAlchemyError) as exc:
             logger.error("whatsapp analytics failed: %s", type(exc).__name__)
             notice, tone = _METRICS_FAILED, "error"
         else:
@@ -163,4 +175,5 @@ class WhatsAppMetricsState(rx.State):
             if self.loaded_key == key:
                 self.analytics_loading = False
                 self.analytics_ready = False
+                self.analytics_disconnected = disconnected
                 self.analytics_notice, self.analytics_notice_tone = notice, tone

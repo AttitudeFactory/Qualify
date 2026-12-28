@@ -446,7 +446,7 @@ class _Fake:
         #: m-25029799: the number each page was read for, and the business's numbers.
         self.asked_numbers: list[str] = []
         self.numbers: list[Any] = []
-        self.numbers_reads = 0
+        self.context_reads = 0
         #: Set to hold the NEXT page read until `release` is set (a read in flight).
         self.hold_next = False
         self.entered = threading.Event()
@@ -499,11 +499,8 @@ class _Fake:
             connection_channels={a: "whatsapp" for a in per},
         )
 
-    def read_numbers(self, tenant_id: UUID) -> tuple[Any, ...]:
-        self.numbers_reads += 1
-        return tuple(self.numbers)
-
     def context(self, tenant_id: UUID) -> InboxContext:
+        self.context_reads += 1
         return InboxContext(
             zone_name="America/Bogota",
             agents=(),
@@ -522,7 +519,6 @@ def fake(monkeypatch: pytest.MonkeyPatch) -> _Fake:
     monkeypatch.setattr(state_module, "page", fake.page)
     monkeypatch.setattr(state_module, "counts", fake.counts)
     monkeypatch.setattr(state_module, "context", fake.context)
-    monkeypatch.setattr(state_module, "numbers", fake.read_numbers)
 
     async def session(self: InboxListState) -> tuple[str, UUID]:
         return "tenant-a", UUID(int=1)
@@ -874,6 +870,76 @@ async def test_the_cards_take_the_chips_figures_with_no_read_of_their_own(fake: 
     events = await _drain(InboxListState.refresh.fn(state))  # type: ignore[attr-defined]
     assert events == []  # no `load_counts` yielded: no second statement
     assert {r.key: r.count for r in fake.responder.rows}["whatsapp"] == 3
+
+
+async def test_the_heartbeat_re_reads_the_check_only_while_unchecked(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25418623: the screen changes by itself after Instagram's first check."""
+    from qualify_api.attention import PendingCounts
+
+    reads: list[str] = []
+    answer = ["unchecked"]
+    original = fake.context
+    monkeypatch.setattr(
+        state_module, "context", lambda t: dataclasses.replace(original(t), check="unchecked")
+    )
+    monkeypatch.setattr(state_module, "check_state", lambda _t: reads.append("x") or answer[0])
+    fake.rows = []
+    fake.responder.apply_counts(PendingCounts())
+    state = InboxListState()
+    await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
+    assert state.check == "unchecked" and state.unchecked_empty
+    assert fake.responder.rows[0].count_label == "Sin revisar"
+    await _drain(InboxListState.refresh.fn(state))  # type: ignore[attr-defined]
+    assert len(reads) == 1 and state.check == "unchecked"
+    answer[0] = "checked"
+    await _drain(InboxListState.refresh.fn(state))  # type: ignore[attr-defined]
+    assert state.check == "checked" and not state.unchecked_empty
+    assert fake.responder.rows[0].count_label == "Al día"
+    await _drain(InboxListState.refresh.fn(state))  # type: ignore[attr-defined]
+    assert len(reads) == 2
+
+
+async def test_a_new_entry_does_not_keep_a_stale_unchecked(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = fake.context
+    monkeypatch.setattr(
+        state_module, "context", lambda t: dataclasses.replace(original(t), check="unchecked")
+    )
+    state = InboxListState()
+    await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
+    assert state.check == "unchecked" and state.context_loaded
+    monkeypatch.setattr(state_module, "context", original)
+    state._context_fresh = False  # what `enter` does
+    await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
+    assert state.check == "checked"
+
+
+@pytest.mark.parametrize("after", ["unchecked", "none"])
+async def test_every_new_entry_reads_the_context_again(
+    fake: _Fake, monkeypatch: pytest.MonkeyPatch, after: str
+) -> None:
+    """m-25418623: CHECKED is not kept either (Instagram connected or everything
+    disconnected meanwhile); a tap on a filter and the tick read nothing of it."""
+    state = InboxListState()
+    await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
+    assert state.check == "checked" and not state.nothing_connected
+    await _drain(InboxListState.refresh.fn(state))  # type: ignore[attr-defined]
+    state._clear_list()  # a filter tap
+    await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
+    assert fake.context_reads == 1
+    original = fake.context
+    connected = () if after == "none" else original(UUID(int=1)).connected
+    monkeypatch.setattr(
+        state_module,
+        "context",
+        lambda t: dataclasses.replace(original(t), check=after, connected=connected),
+    )
+    state._context_fresh = False  # what `enter` does
+    await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
+    assert state.check == after and state.nothing_connected == (after == "none")
 
 
 async def test_a_tick_reads_at_most_two_pages_after_five_ver_mas(

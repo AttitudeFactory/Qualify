@@ -213,7 +213,7 @@ def test_home_counts_union_avoids_under_count_and_duplicates() -> None:
     assert review.label == "1 video listo para revisar"
     failed = next(card for card in cards if card.key == "final-failed")
     assert failed.count == 1
-    assert failed.label == "1 video final no se pudo preparar"
+    assert failed.label == "Revisa 1 video final que no se pudo preparar"
     cards = build_home_vm(HomeCounts(videos_to_confirm=2, videos_late=1, videos_ready_late=1)).today
     assert next(card for card in cards if card.key == "final-review").count == 2
 

@@ -159,7 +159,7 @@ Una sola línea, **solo cuando hay algo que hacer** (C, E o G), con el patrón d
 |---|---|---|
 | Hay finales listos (C) | «1 video listo para revisar» / «{n} videos listos para revisar» | `/planner?revisar=videos` (abre el panel del primero; §5) |
 | Alguno ya debía salir (E) — reemplaza a la anterior, no se suma | «1 video no salió: falta tu confirmación» / «{n} videos esperan tu confirmación; {m} ya debía salir» | igual, los atrasados primero |
-| Falló el final (G) — línea aparte, rara | «1 video final no se pudo preparar» / «{n} videos finales no se pudieron preparar» | `/drafts?estado=por-completar` |
+| Falló el final (G) — línea aparte, rara | «Revisa 1 video final que no se pudo preparar» / «Revisa {n} videos finales que no se pudieron preparar» | `/drafts?estado=por-completar` |
 
 A y B **no** aparecen en Inicio: no hay nada que hacer.
 
@@ -374,7 +374,7 @@ usa (`creative_vm.py:1110`, `1169`). {día} y {hora} en la zona del negocio, for
 | `OTHER_VERSION_PENDING_NO_DATE` | ídem, sin fecha | Estamos creando otra versión. Cuando esté, la revisas y la apruebas. |
 | `HOME_TO_REVIEW` | Inicio | 1 video listo para revisar / {n} videos listos para revisar |
 | `HOME_LATE` | Inicio (reemplaza la anterior) | 1 video no salió: falta tu confirmación / {n} videos esperan tu confirmación; {m} ya debía salir |
-| `HOME_FAILED` | Inicio | 1 video final no se pudo preparar / {n} videos finales no se pudieron preparar |
+| `HOME_FAILED` | Inicio | Revisa 1 video final que no se pudo preparar / Revisa {n} videos finales que no se pudieron preparar |
 | `NO_PREVIEWS_LEFT` | encima de «Pedir otra versión» desactivado (el de hoy) | Ya usaste tus 20 vistas previas de este mes. Vuelven el {fecha}. |
 | `NO_VIDEOS_LEFT` | ídem, sin videos en el mes (el de hoy) | Ya usaste tus 4 videos de este mes. Vuelven el {fecha}. |
 

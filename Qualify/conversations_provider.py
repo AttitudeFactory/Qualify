@@ -96,6 +96,7 @@ from qualify_api.conversations.outbox import (
 from qualify_api.conversations.repository import (
     ConversationRepository,
     MessageRecord,
+    SyncCheck,
     SyncStateRecord,
 )
 from qualify_api.conversations.service import ConversationService, ThreadNotFound, ThreadView
@@ -517,6 +518,10 @@ class ConversationsGateway:
         return self.repository.get_sync_state(
             tenant_id=tenant_id, connection_id=connection_id, channel=CHANNEL_DM
         )
+
+    def sync_checks(self, tenant_id: UUID) -> dict[UUID, SyncCheck]:
+        """What every connection's sync row says, all in one read (m-25418623)."""
+        return self.repository.sync_checks(tenant_id=tenant_id, channel=CHANNEL_DM)
 
     # --- reads -------------------------------------------------------------------------
 

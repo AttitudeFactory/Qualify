@@ -39,8 +39,8 @@ EMPTY_WITH_LINK: Final = (
     "Comparte este enlace en tu perfil o en tus historias para que te dejen sus datos."
 )
 EMPTY_NO_LINK: Final = (
-    "Cuando alguien deje sus datos en tu formulario y acepte que lo contactes, aparecerá "
-    "aquí. Pídenos el enlace de tu formulario para compartirlo en tu perfil o en tus "
+    "Cuando alguien deje sus datos en un formulario de tus anuncios y acepte que lo "
+    "contactes, aparecerá aquí. También puedes pedirnos un enlace para tu perfil o tus "
     "historias."
 )
 COPY_LINK_LABEL: Final = "Copiar enlace"
