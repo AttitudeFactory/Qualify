@@ -171,6 +171,7 @@ from .whatsapp_chats_vm import (
     MEDIA_SOURCES,
     MEDIA_UNAVAILABLE,
     MEDIA_VIDEO,
+    MENU_EMPTY,
     MENU_FAILED,
     MENU_NOT_ACTIVE_VM,
     NO_PERMISSION_NOTICE,
@@ -185,6 +186,7 @@ from .whatsapp_chats_vm import (
     PAYMENT_PAID_DISCONNECTED_TOAST,
     PAYMENT_PAID_SILENT_TOAST,
     PAYMENT_PAID_TOAST,
+    PAYMENT_UNCONFIRMED,
     PAYMENT_WINDOW_CLOSED,
     PAYMENTS_FAILED,
     PHOTO_REJECTED,
@@ -278,6 +280,7 @@ from .whatsapp_chats_vm import (
     strip_payment_part,
     switched_chat_toast,
     template_fields_complete,
+    unsent_payment_toast,
     validate_compose,
 )
 from .whatsapp_provider import numbers_for
@@ -481,30 +484,43 @@ def pick_send_error(exc: BaseException, plan: PickSend) -> str:
 #: A drawer's error as the reason said away from it (m-25422579).
 _AWAY_REASONS = {
     _NO_SESSION: "tu sesión se cerró. Vuelve a iniciar sesión.",
-    _NO_USER: "no encontramos tu usuario en este negocio.",
+    _NO_USER: (
+        "no encontramos tu usuario en este negocio. Pide al equipo de Qualify que lo revise."
+    ),
     _REJECTED: "WhatsApp no acepta ese mensaje tal como estaba.",
-    PICK_WINDOW_CLOSED: "pasaron más de 24 horas desde su último mensaje.",
+    PICK_WINDOW_CLOSED: (
+        "pasaron más de 24 horas desde su último mensaje. "
+        "Envíale un mensaje aprobado desde su chat."
+    ),
     PAYMENT_WINDOW_CLOSED: "pasaron más de 24 horas desde su último mensaje.",
-    ACCOUNT_BLOCKED_NOTICE: "ese WhatsApp está desconectado.",
+    ACCOUNT_BLOCKED_NOTICE: (
+        "ese WhatsApp está desconectado. Avisa al equipo de Qualify desde Tus redes."
+    ),
+    MENU_EMPTY: "tu menú está vacío. Agrega productos para poder enviarlo.",
     PAYMENT_DISCONNECTED_NOTICE: "ese WhatsApp está desconectado.",
     NO_PERMISSION_NOTICE: ("esa persona todavía no te ha escrito ni aceptó recibir tus mensajes."),
     PROMOTIONS_NEED_CONSENT: (
         "para enviarle promociones, esa persona tiene que aceptar recibirlas."
     ),
-    TEMPLATE_FILL_HINT: "faltan datos del mensaje.",
+    TEMPLATE_FILL_HINT: "faltan datos del mensaje. Complétalos desde su chat.",
 }
+
+
+def _away_reason(error: str) -> str:
+    """A drawer's error as the reason inside an off-screen toast."""
+    reason = _AWAY_REASONS.get(error, "")
+    if not reason:
+        reason = f"Ese {error[5:]}" if error.startswith("Este ") else error
+        if not reason.startswith("WhatsApp"):
+            reason = reason[:1].lower() + reason[1:]
+    return reason
 
 
 def drawer_lost_toast(chat: str, subject: str, error: str, *, unknown: bool) -> str:
     """What did not go from a drawer whose chat is off screen, or which is gone."""
     if unknown:
         return switched_chat_toast(chat, typed=False, subject=subject, unconfirmed=True)
-    reason = _AWAY_REASONS.get(error, "")
-    if not reason:
-        reason = f"Ese {error[5:]}" if error.startswith("Este ") else error
-        if not reason.startswith("WhatsApp"):
-            reason = reason[:1].lower() + reason[1:]
-    return switched_chat_toast(chat, typed=False, subject=subject, reason=reason)
+    return switched_chat_toast(chat, typed=False, subject=subject, reason=_away_reason(error))
 
 
 #: The phone photo's preview: a small JPEG in a data URL, so the browser never needs a
@@ -2111,6 +2127,8 @@ class WhatsAppChatsState(rx.State):
             return
         if self.banner not in ("", UNCONFIRMED_NOTICE):
             return  # another notice is up: next time
+        if self.pay_confirm_open and self.pay_error == PAYMENT_UNCONFIRMED:
+            return  # the open payment sheet says it itself: said here once it closes
         self._unconfirmed_drawers = self._unconfirmed_drawers - {key}
         self._set_banner(UNCONFIRMED_NOTICE, "warn")
 
@@ -3205,6 +3223,7 @@ class WhatsAppChatsState(rx.State):
     def set_payment_confirm_open(self, is_open: bool) -> None:
         if not is_open and not self.pay_busy:
             self._reset_payment_confirm()
+            self._warn_drawer_doubt()
 
     @rx.event
     def set_pay_message(self, value: str) -> None:
@@ -3301,11 +3320,14 @@ class WhatsAppChatsState(rx.State):
             )
             if error:
                 # «Already paid» does not prove the notice did not go (an earlier try).
-                lost = (
-                    silent_payment_toast(chat_title, already=error == PAYMENT_ALREADY)
-                    if silent or error == PAYMENT_ALREADY
-                    else drawer_lost_toast(chat_title, "el aviso de pago", error, unknown=unknown)
-                )
+                if silent or error == PAYMENT_ALREADY:
+                    lost = silent_payment_toast(chat_title, already=error == PAYMENT_ALREADY)
+                elif unknown:
+                    lost = drawer_lost_toast(chat_title, "el aviso de pago", error, unknown=True)
+                else:
+                    lost = unsent_payment_toast(
+                        chat_title, _away_reason(error), mark_hint=closed or disconnected
+                    )
                 toast = self._drawer_refused(
                     thread_id,
                     connection_id,
@@ -3316,7 +3338,7 @@ class WhatsAppChatsState(rx.State):
                 )
                 if ours:
                     self.pay_busy = False
-                    self.pay_error = UNCONFIRMED_NOTICE if toast and unknown else error
+                    self.pay_error = PAYMENT_UNCONFIRMED if toast and unknown else error
                     self.pay_window_closed = self.pay_window_closed or closed or disconnected
                     self._pay_disconnected = self._pay_disconnected or disconnected
                 if closed:

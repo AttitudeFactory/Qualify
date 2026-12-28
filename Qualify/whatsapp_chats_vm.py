@@ -726,6 +726,21 @@ def silent_payment_toast(chat: str, *, already: bool) -> str:
     return f"No pudimos marcar el pago{of}. Revisa {there}."
 
 
+def unsent_payment_toast(chat: str, reason: str, *, mark_hint: bool) -> str:
+    """A payment notice known not to have gone, off screen: the payment was not marked
+    either. `mark_hint`: the notice cannot go, so say where to mark it."""
+    to = f" a {chat}" if chat else ""
+    said = f"El aviso de pago{to} no se envió y el pago sigue sin marcar: {reason}"
+    return f"{said} Márcalo desde su chat." if mark_hint else said
+
+
+#: A payment notice in doubt, said inside its open sheet (the chat says it once it closes).
+PAYMENT_UNCONFIRMED = (
+    "No pudimos confirmar si salió el aviso de pago. Toca «Todavía no» y revisa el chat "
+    "antes de enviarlo de nuevo."
+)
+
+
 def failure_label(code: str | None) -> str:
     """The `error`-tone line under a failed bubble. Neither Meta's text nor its code reach
     the owner (the code stays in the outbox row and the logs)."""

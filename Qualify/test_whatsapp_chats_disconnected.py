@@ -19,6 +19,7 @@ from qualify_api.whatsapp.attachments import AttachmentRefused
 from qualify_api.whatsapp.chats import AccountDisconnected, WindowClosed
 from qualify_api.whatsapp.payment_status import NoPendingPayment
 from qualify_api.whatsapp.template_reply import (
+    MissingValues,
     NoPermission,
     PromotionNeedsConsent,
     TemplateNotAvailable,
@@ -58,6 +59,7 @@ from .whatsapp_chats_vm import (
     EMPTY_THREAD,
     PAYMENT_DISCONNECTED_NOTICE,
     PAYMENT_PAID_DISCONNECTED_TOAST,
+    PAYMENT_UNCONFIRMED,
     PAYMENT_WINDOW_CLOSED,
     UNSENT_DISCONNECTED,
     WINDOW_CLOSED_NOTICE,
@@ -65,6 +67,7 @@ from .whatsapp_chats_vm import (
     build_thread_row,
     failure_label,
     switched_chat_toast,
+    unsent_payment_toast,
 )
 
 
@@ -582,6 +585,7 @@ async def test_an_unconfirmed_drawer_send_warns_once_when_its_chat_is_back(
     await _drain(handler(state))
 
     await _tap_again(state, thread)
+    state.set_payment_confirm_open(False)  # an open payment sheet says it instead of the chat
     assert state.banner == UNCONFIRMED_NOTICE and not state._unconfirmed_drawers
 
     _switch(state, second)
@@ -599,10 +603,11 @@ async def test_the_drawer_warning_comes_back_by_address_and_is_not_kept(
     method, handler, raised = await _ready_drawer(world, state, "payment", "unknown")
     _refused_after(monkeypatch, world, method, raised, state.leave_screen)
     await _drain(handler(state))
-    assert state.pay_error == UNCONFIRMED_NOTICE
+    assert state.pay_error == PAYMENT_UNCONFIRMED
     state.banner = banner  # the hidden chat may already hold it
 
     await _back_by_address(monkeypatch, state, "follow_address")
+    state.set_payment_confirm_open(False)
 
     assert state.banner == UNCONFIRMED_NOTICE and not state._unconfirmed_drawers
 
@@ -614,7 +619,8 @@ async def test_the_drawer_warning_comes_back_by_address_and_is_not_kept(
         (
             "pick",
             WindowClosed(None),
-            "Tu mensaje a Ana no se envió: pasaron más de 24 horas desde su último mensaje.",
+            "Tu mensaje a Ana no se envió: pasaron más de 24 horas desde su último mensaje. "
+            "Envíale un mensaje aprobado desde su chat.",
         ),
         (
             "template",
@@ -747,7 +753,8 @@ async def test_a_retry_that_goes_through_clears_the_drawer_doubt(
     if not shown:
         state.banner = "otro aviso"  # it holds the warning back
     await _back_by_address(monkeypatch, state, "follow_address")
-    assert state.banner == (UNCONFIRMED_NOTICE if shown else "otro aviso")
+    in_sheet = kind == "payment"  # its sheet is still open and says it itself
+    assert state.banner == ("otro aviso" if not shown else "" if in_sheet else UNCONFIRMED_NOTICE)
 
     await _drain(handler(state))  # the drawer is still there: the same request key
 
@@ -773,20 +780,46 @@ async def test_the_doubt_stays_after_another_send_or_with_the_composers_own(
     method, handler, _ = await _ready_drawer(world, state, kind, "unknown")
     _fail_once(monkeypatch, world, method, state.leave_screen)
     await _drain(handler(state))
-    await _back_by_address(monkeypatch, state, "follow_address")
     if composer_doubt:
         state._unconfirmed = {state.draft_chat}
-    else:  # a new intent of the same drawer: another key
+    await _back_by_address(monkeypatch, state, "follow_address")
+    if not composer_doubt:  # a new intent of the same drawer: another key
         setattr(state, f"_{_KEY[kind]}_request_key", "another")
 
     await _drain(handler(state))
+    state.set_payment_confirm_open(False)
 
     assert state.banner == UNCONFIRMED_NOTICE
     assert bool(state._drawer_doubts) is not composer_doubt
 
 
-_WINDOW = "no se envió: pasaron más de 24 horas desde su último mensaje."
-_DOWN = "no se envió: ese WhatsApp está desconectado."
+async def test_an_open_payment_sheet_says_the_doubt_instead_of_the_chat(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, second = chats
+    _numbers(monkeypatch)
+    method, handler, raised = await _ready_drawer(world, state, "payment", "unknown")
+    thread = state.open_thread_id
+    _refused_after(monkeypatch, world, method, raised, state.leave_screen)
+    await _drain(handler(state))
+
+    await _back_by_address(monkeypatch, state, "follow_address")
+    assert state.pay_confirm_open and state.pay_error == PAYMENT_UNCONFIRMED
+    assert state.banner == ""
+
+    state.set_payment_confirm_open(False)
+    assert state.banner == UNCONFIRMED_NOTICE and not state._unconfirmed_drawers
+
+    _switch(state, second)
+    await _tap_again(state, thread)
+    assert state.banner == ""
+
+
+_LAPSED = "pasaron más de 24 horas desde su último mensaje."
+_DOWN = "ese WhatsApp está desconectado."
+_WINDOW = f"no se envió: {_LAPSED} Envíale un mensaje aprobado desde su chat."
+_PICK_DOWN = f"no se envió: {_DOWN} Avisa al equipo de Qualify desde Tus redes."
+_UNPAID = "El aviso de pago a Ana no se envió y el pago sigue sin marcar:"
 
 
 @pytest.mark.parametrize(
@@ -810,15 +843,27 @@ _DOWN = "no se envió: ese WhatsApp está desconectado."
             "El mensaje aprobado a Ana no se envió: ese mensaje ya no está aprobado. Elige otro.",
         ),
         ("pick", WindowClosed(None), f"Tu mensaje a Ana {_WINDOW}"),
-        ("pick", AccountDisconnected(), f"Tu mensaje a Ana {_DOWN}"),
+        ("pick", AccountDisconnected(), f"Tu mensaje a Ana {_PICK_DOWN}"),
+        (
+            "pick",
+            AttachmentRefused("empty_menu"),
+            "Tu mensaje a Ana no se envió: tu menú está vacío. Agrega productos para "
+            "poder enviarlo.",
+        ),
+        (
+            "template",
+            MissingValues(["body_1"]),
+            "El mensaje aprobado a Ana no se envió: faltan datos del mensaje. Complétalos "
+            "desde su chat.",
+        ),
         (
             "pick",
             AttachmentRefused("no_brand"),
             "Tu mensaje a Ana no se envió: ese número no tiene una marca con productos. "
             "Agrégalos en la Galería.",
         ),
-        ("payment", WindowClosed(None), f"El aviso de pago a Ana {_WINDOW}"),
-        ("payment", AccountDisconnected(), f"El aviso de pago a Ana {_DOWN}"),
+        ("payment", WindowClosed(None), f"{_UNPAID} {_LAPSED} Márcalo desde su chat."),
+        ("payment", AccountDisconnected(), f"{_UNPAID} {_DOWN} Márcalo desde su chat."),
         (
             "payment",
             NoPendingPayment("x"),
@@ -846,6 +891,42 @@ async def test_a_drawer_send_says_why_when_its_chat_is_hidden(
     events = await _drain(handler(state))
 
     assert any(expected in line for line in _toasts(events)), _toasts(events)
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+async def test_a_hidden_drawer_send_with_no_user_says_who_can_fix_it(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+) -> None:
+    world, state, _first, _ = chats
+    _, handler, _ = await _ready_drawer(world, state, kind, "known")
+
+    async def nobody(self: WhatsAppChatsState, tenant_id: UUID) -> None:
+        state.leave_screen()
+
+    monkeypatch.setattr(WhatsAppChatsState, "_acting_user", nobody)
+
+    events = await _drain(handler(state))
+
+    reason = "no encontramos tu usuario en este negocio. Pide al equipo de Qualify que lo revise."
+    assert any(reason in line for line in _toasts(events)), _toasts(events)
+
+
+@pytest.mark.parametrize(
+    ("chat", "mark_hint", "expected"),
+    [
+        ("Ana", False, "El aviso de pago a Ana no se envió y el pago sigue sin marcar: x."),
+        ("", False, "El aviso de pago no se envió y el pago sigue sin marcar: x."),
+        (
+            "",
+            True,
+            "El aviso de pago no se envió y el pago sigue sin marcar: x. Márcalo desde su chat.",
+        ),
+    ],
+)
+def test_the_unsent_payment_words(chat: str, mark_hint: bool, expected: str) -> None:
+    assert unsent_payment_toast(chat, "x.", mark_hint=mark_hint) == expected
 
 
 @pytest.mark.parametrize(
