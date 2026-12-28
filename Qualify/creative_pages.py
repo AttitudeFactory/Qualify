@@ -34,6 +34,7 @@ from .creative_state import (
     ACTION_ERROR_ID,
     APPROVED_NEXT_ID,
     GENERATION_STAGES,
+    REEL_WAIT_HEARTBEAT_MS,
     CreativeState,
     _scroll_field_into_view,
 )
@@ -4036,6 +4037,15 @@ def draft_detail_index() -> rx.Component:
                         _single_piece_detail(),
                     ),
                     rx.fragment(),
+                ),
+            ),
+            # m-25419928: the watch of a final lasts while the page says it is on screen
+            rx.cond(
+                CreativeState.draft.video_draft.rendering,
+                rx.moment(
+                    interval=REEL_WAIT_HEARTBEAT_MS,
+                    on_change=lambda _tick: CreativeState.final_wait_heartbeat,
+                    display="none",
                 ),
             ),
         ),

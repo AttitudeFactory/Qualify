@@ -131,6 +131,7 @@ from qualify_api.creative.draft_mode import (
     final_retryable,
     final_stale,
     lost_final_text,
+    preview_expired,
     raw_final_task_id,
 )
 from qualify_api.creative.final_orders import (
@@ -7057,13 +7058,20 @@ class ContentService:
         self, *, tenant_id: UUID, parent_id: UUID
     ) -> list[Mapping[str, object] | None]:
         """The videos of the approved parts of a video by parts, as `_screen_videos` reads
-        them: what its screen says while its final is made (m-25419928). Reads only."""
-        return [
-            asset.params
-            for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
-            if child.status == APPROVED
-            for asset in self._screen_videos(tenant_id, child.id)
-        ]
+        them: what its screen says while its final is made (m-25419928). Reads only, in one
+        transaction: a card asks it on every look."""
+        unit = (
+            tenant_unit_of_work(tenant_id)
+            if isinstance(self._repo, PostgresContentRepository)
+            else nullcontext()
+        )
+        with unit:
+            return [
+                asset.params
+                for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
+                if child.status == APPROVED
+                for asset in self._screen_videos(tenant_id, child.id)
+            ]
 
     def _clip_is_dead(self, tenant_id: UUID, children: Sequence[Any]) -> bool:
         """Whether a part of the Clip approved before will never have its final: in doubt,
@@ -7570,7 +7578,7 @@ class ContentService:
             for asset in all_assets
             if final_retryable(draft_state(asset.params), now, approved=True)
         )
-        expired = tuple(a for a in assets if draft_expired(draft_state(a.params) or {}))
+        expired = tuple(a for a in assets if preview_expired(draft_state(a.params) or {}))
         for asset in expired:
             self._repo.set_video_draft(
                 tenant_id=tenant_id,

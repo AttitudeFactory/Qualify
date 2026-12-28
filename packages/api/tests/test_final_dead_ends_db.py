@@ -1153,3 +1153,65 @@ def test_a_recovered_clip_never_asks_the_part_it_approved_without_charging(
     money = _clip_money(world)
     _tap(world, clip)
     assert not _jobs(world, second) and _clip_money(world) == money
+
+
+def test_a_lost_final_past_its_preview_days_still_says_it_was_given_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Neither the screen, a tap from an older one nor the night turns it into an expired
+    preview."""
+    from qualify_api.creative.draft_mode import FINAL_LOST, FINAL_LOST_TEXT
+
+    world, draft, variant = _piece(monkeypatch)
+    _approve(world, draft, variant)
+    asset = _asset(world, draft)
+    _job(draft, status="failed", vendor_task_id="t", last_error="finish_failed")
+    _set_block(
+        world,
+        asset,
+        status="failed",
+        error=FINAL_LOST_TEXT,
+        created_at=_OLD_STAMP,
+        **{FINAL_LOST: True},
+    )
+    world["content"]._refund_final_part(world["tenant"], draft, FINAL_LOST, (asset,))  # noqa: SLF001
+    seen = _screen(world, draft, monkeypatch)
+    words = world["content"].closed_final(tenant_id=world["tenant"], draft_id=draft)
+    assert words is not None and "te devolvimos" in words
+    assert (seen.note, seen.can_retry, seen.final_expired) == (words, False, True)
+    money = _money(world, draft)
+    _tap(world, draft)
+    nightly_maintenance((world["tenant"],), now=datetime.now(UTC))
+    assert _block(world, draft)["error"] == FINAL_LOST_TEXT and _money(world, draft) == money
+    assert _screen(world, draft, monkeypatch).note == words
+    from Qualify import tiktok_vm
+
+    wait = tiktok_vm.final_wait_vm(
+        tiktok_vm.REASON_DRAFT_PENDING,
+        seen.state,
+        seen.note,
+        clip_final=seen.clip_final,
+        expired=seen.final_expired,
+    )
+    assert wait.note == words
+    discard_failed_final(
+        tenant_id=world["tenant"], draft_id=draft, user_id=world["user"], reason="no"
+    )
+
+
+@pytest.mark.parametrize("old", [False, True])
+def test_a_clips_lost_part_says_the_same_after_its_preview_days(
+    monkeypatch: pytest.MonkeyPatch, old: bool
+) -> None:
+    from qualify_api.creative.draft_mode import FINAL_LOST, FINAL_LOST_TEXT
+
+    world = _failed_clip(monkeypatch)
+    content, tenant, clip = world["content"], world["tenant"], world["clip"]
+    created = _OLD_STAMP if old else datetime.now(UTC).timestamp()
+    world["repo"].set_video_draft(
+        tenant_id=tenant,
+        asset_id=world["scene_asset"],
+        changes={"error": FINAL_LOST_TEXT, FINAL_LOST: True, "created_at": created},
+    )
+    view = content.clip_final_view(tenant_id=tenant, clip_id=clip)
+    assert (view.state, view.can_retry, view.owner_text) == ("expired", False, _CLIP)

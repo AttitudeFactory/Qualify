@@ -153,3 +153,97 @@ async def test_a_failure_with_no_retry_never_tells_to_retry(
     state, _, _ = screen._polling(monkeypatch, str(_ID), [lost])
     events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
     assert "Perdido." in str(events[0]) and "reintentarlo" not in str(events[0])
+
+
+# -- a lost final stays lost once its vista previa is past its days ---------------------------
+
+_OLD = 1_000_000.0
+
+
+def _lost(**more: Any) -> dict[str, Any]:
+    return _block(
+        "failed",
+        error=draft_mode.FINAL_LOST_TEXT,
+        created_at=_OLD,
+        **{draft_mode.FINAL_LOST: True},
+        **more,
+    )
+
+
+def test_a_lost_final_is_not_an_expired_preview() -> None:
+    lost = [_lost()]
+    state, _, error = draft_mode.draft_summary(lost, approved=True)
+    assert (state, error) == ("failed", draft_mode.FINAL_LOST_TEXT)
+    assert cf.child_final_state(lost[0]) == "failed"
+    assert not draft_mode.preview_expired(lost[0]["draft"])
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_a_preview_that_expired_without_being_lost_still_says_so(approved: bool) -> None:
+    old = [_block("draft", created_at=_OLD)]
+    assert draft_mode.draft_summary(old, approved=approved)[0] == "expired"
+    assert draft_mode.preview_expired(old[0]["draft"])
+    if approved:
+        assert cf.child_final_state(old[0]) == "expired"
+
+
+# -- the watch ends with the tab --------------------------------------------------------------
+
+
+def _watching(
+    monkeypatch: pytest.MonkeyPatch, states: list[vm.VideoDraftVM]
+) -> tuple[CreativeState, list]:
+    monkeypatch.delenv("QUALIFY_CREATIVE_DISPATCHER", raising=False)
+    piece = str(_ID)
+    state, light, _full = screen._polling(monkeypatch, piece, states)
+    state.draft.video_draft = states[0]
+    monkeypatch.setattr(creative_state_module, "_CLIP_FINAL_POLL_SLOW_SECONDS", 0)
+    monkeypatch.setattr(
+        CreativeState,
+        "router",
+        property(lambda _s: SimpleNamespace(url=SimpleNamespace(path=f"/drafts/{piece}"))),
+    )
+    return state, light
+
+
+async def test_the_watch_stops_once_the_page_stops_saying_it_is_there(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state, light = _watching(monkeypatch, [_recovering()])
+    real_sleep = creative_state_module.asyncio.sleep
+
+    async def sleep(_seconds: float) -> None:
+        if light:  # the tab closed: no heartbeat for longer than it may be silent
+            state._final_seen_at -= creative_state_module._REEL_CLIENT_GONE_SECONDS
+        await real_sleep(0)
+
+    monkeypatch.setattr(creative_state_module.asyncio, "sleep", sleep)
+    events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
+    assert events == [] and len(light) == 1 and state._final_polling_id == ""
+
+
+async def test_a_newer_watch_of_the_same_piece_retires_the_older_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state, light = _watching(monkeypatch, [_recovering()])
+    real_sleep = creative_state_module.asyncio.sleep
+
+    async def sleep(_seconds: float) -> None:
+        if light:  # the owner left and came back: a second watch claimed the piece
+            state._final_poll_token += 1
+        await real_sleep(0)
+
+    monkeypatch.setattr(creative_state_module.asyncio, "sleep", sleep)
+    events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
+    assert events == [] and len(light) == 1
+    assert state._final_polling_id == str(_ID)  # the slot is the newer watch's
+
+
+def test_the_heartbeat_restarts_a_watch_only_when_none_runs(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = screen._state(monkeypatch)
+    state.draft = SimpleNamespace(draft_id=str(_ID), video_draft=_recovering())
+    assert CreativeState.final_wait_heartbeat.fn(state) == [CreativeState.poll_final]
+    assert state._final_seen_at > 0
+    assert CreativeState.final_wait_heartbeat.fn(state) == []

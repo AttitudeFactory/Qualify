@@ -2701,6 +2701,10 @@ class CreativeState(StyleGate, rx.State):
     finishing_gallery: bool = False
     #: m-24820142: the draft whose 1080p final is being polled ("" = none).
     _final_polling_id: str = ""
+    #: m-25419928: one loop per watch (`poll_final`), and when the mounted page last said it
+    #: is on screen (`final_wait_heartbeat`).
+    _final_poll_token: int = mark_field()
+    _final_seen_at: float = 0.0
 
     # -- computed -----------------------------------------------------------
 
@@ -21910,6 +21914,16 @@ class CreativeState(StyleGate, rx.State):
         if rendering:
             yield CreativeState.poll_final
 
+    @rx.event
+    def final_wait_heartbeat(self) -> list[rx.event.EventSpec]:
+        """The piece's page, its final being made, is still on screen (every
+        `REEL_WAIT_HEARTBEAT_MS`): keeps the watch alive, and restarts one that stopped
+        while the connection was lost."""
+        self._final_seen_at = time.time()
+        if self.draft is None or not self._starts_final_poll(self.draft):
+            return []
+        return [CreativeState.poll_final]
+
     @rx.event(background=True)
     async def poll_final(self) -> AsyncIterator[rx.event.EventSpec]:
         """Watch the piece on screen every few seconds while its 1080p final is made
@@ -21930,6 +21944,10 @@ class CreativeState(StyleGate, rx.State):
         yield GenerationState.refresh
         async with self:
             polling_id = self._final_polling_id
+            if polling_id:  # this loop takes over: an older one of the same piece stops
+                self._final_poll_token = fresh_mark()
+                self._final_seen_at = time.time()
+            token = self._final_poll_token
             shown = (
                 self.draft.video_draft
                 if self.draft is not None and self.draft.draft_id == polling_id
@@ -21944,6 +21962,11 @@ class CreativeState(StyleGate, rx.State):
                 self._final_polling_id = ""
             return
         tenant_id, _, _ = ids
+
+        def mine() -> bool:
+            # caller holds the lock
+            return self._final_poll_token == token and self._final_poll_on_screen(polling_id)
+
         started = time.monotonic()
         recovered = False
         try:
@@ -21959,17 +21982,22 @@ class CreativeState(StyleGate, rx.State):
                     budget = _FINAL_RECOVERY_POLL_BUDGET_SECONDS
                 last_tick = time.monotonic() - started >= budget
                 async with self:
-                    if not self._final_poll_on_screen(polling_id):
+                    if not mine():
                         return  # another piece is on screen, or another poll took over
-                    # a Clip's long watch also stops when the owner goes elsewhere (the
-                    # piece stays loaded there); opening it again starts it again
-                    if long and self.router.url.path.rstrip("/") != f"/drafts/{polling_id}":
+                    on_page = self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
+                    # a long watch also stops when the owner goes elsewhere (the piece
+                    # stays loaded there); opening it again starts it again
+                    if long and not on_page:
+                        return
+                    # the tab is gone (closed, offline) and the path still says the piece:
+                    # its page stopped saying it is there
+                    if on_page and time.time() - self._final_seen_at >= _REEL_CLIENT_GONE_SECONDS:
                         return
                 try:
                     if os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "inline") == "queue":
                         queue = await asyncio.to_thread(draft_queue, tenant_id, draft_id)
                         async with self:
-                            if self._final_poll_on_screen(polling_id):
+                            if mine():
                                 import dataclasses
 
                                 self.draft = dataclasses.replace(self.draft, queue=queue)
@@ -21989,7 +22017,7 @@ class CreativeState(StyleGate, rx.State):
                         logger.error("final poll reload failed: %s", type(exc).__name__)
                         vm = None
                     async with self:
-                        if not self._final_poll_on_screen(polling_id):
+                        if not mine():
                             return
                         if vm is not None:
                             self._refresh_video(vm)
@@ -22008,7 +22036,7 @@ class CreativeState(StyleGate, rx.State):
                     # (m-24842978), and offers «Elegir día y hora» only then
                     ready, note = await self._schedule_readiness(tenant_id, polling_id)
                     async with self:
-                        if not self._final_poll_on_screen(polling_id):
+                        if not mine():
                             return
                         self.approved_ready = ready
                         self.approved_note = note
@@ -22022,7 +22050,7 @@ class CreativeState(StyleGate, rx.State):
                 return
         finally:
             async with self:
-                if self._final_polling_id == polling_id:
+                if self._final_polling_id == polling_id and self._final_poll_token == token:
                     self._final_polling_id = ""
 
     @rx.event

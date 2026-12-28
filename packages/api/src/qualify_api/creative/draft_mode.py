@@ -132,6 +132,12 @@ def draft_expired(block: Mapping[str, Any], now: float | None = None) -> bool:
     return (time.time() if now is None else now) - created >= DRAFT_TTL_SECONDS
 
 
+def preview_expired(block: Mapping[str, Any], now: float | None = None) -> bool:
+    """`draft_expired` as a piece's final reads it: a lost final stays lost, with what was
+    given back, also once its vista previa is past its days (m-25419928)."""
+    return not block.get(FINAL_LOST) and draft_expired(block, now)
+
+
 def draft_expires_at(params: list[Mapping[str, object] | None]) -> float | None:
     """When the first of a piece's vistas previas stops being able to give its video
     final (Unix seconds: its `created_at` + 7 days) — for «Apruébala antes del …»
@@ -250,7 +256,7 @@ def draft_summary(
             errors.append(FINAL_NOT_ORDERED_TEXT)
         elif block.get("error"):
             errors.append(str(block["error"]))
-        if status in (DRAFT_READY, DRAFT_FAILED) and draft_expired(block, now):
+        if status in (DRAFT_READY, DRAFT_FAILED) and preview_expired(block, now):
             status = DRAFT_EXPIRED
         states.append(status)
     uncertain = next((error for error in errors if uncertain_error(error)), None)

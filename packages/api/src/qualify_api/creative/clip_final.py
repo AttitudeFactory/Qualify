@@ -63,6 +63,7 @@ from qualify_api.creative.draft_mode import (
     draft_expired,
     draft_state,
     final_retryable,
+    preview_expired,
 )
 from qualify_api.creative.pieces import TOP_LEVEL_PIECE, top_level_piece
 from qualify_api.planner.publishable import video_seconds_of
@@ -210,7 +211,7 @@ def child_final_state(
         if reason == "cancelled":
             return "cancelled"
     if final_retryable(block, now, approved=True):
-        return "expired" if draft_expired(block, now) else "failed"
+        return "expired" if preview_expired(block, now) else "failed"
     return "waiting"
 
 
