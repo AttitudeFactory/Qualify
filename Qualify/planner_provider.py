@@ -21,7 +21,10 @@ from zoneinfo import ZoneInfo
 from qualify_api.ads.unpublished_repository import story_ads
 from qualify_api.creative.failed_final_discard import failed_final_discardable
 from qualify_api.creative.fsm import InvalidTransition as CreativeInvalidTransition
-from qualify_api.creative.image_pipeline.style_notices import before_the_review
+from qualify_api.creative.image_pipeline.style_notices import (
+    FREE_NOTE_ON_THE_PLAN,
+    before_the_review,
+)
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen
 from qualify_api.creative.own_upload import OwnUpload, UploadedPiece, record_planner_upload
 from qualify_api.creative.service import ApprovalBlocked
@@ -1111,7 +1114,8 @@ def _video_url(tenant_id: UUID, key: str | None) -> str:
 def _on_the_panel(notice: str) -> str:
     """A notice of the piece as the panel says it: the buttons it names are on the publication's
     own page (m-25042550)."""
-    return before_the_review(notice, SEE_PIECE, ANOTHER_VERSION_TITLE, REGENERATE_LABEL, SEE_PIECE)
+    another, button, end = ANOTHER_VERSION_TITLE, REGENERATE_LABEL, FREE_NOTE_ON_THE_PLAN
+    return before_the_review(notice, SEE_PIECE, another, button, SEE_PIECE, end)
 
 
 def cancellable_date_href(tenant_id: UUID, draft_id: UUID) -> str:
