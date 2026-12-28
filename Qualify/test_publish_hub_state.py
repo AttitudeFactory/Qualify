@@ -20,6 +20,7 @@ from .publish_hub_state import FLOW_POSTS, FLOW_STORIES, PublishHubState, resolv
 from .publish_wizard_vm import (
     MODE_CAROUSEL,
     MODE_ONE_BY_ONE,
+    MODE_POST,
     MODE_STORIES,
     MODE_STORY,
     STATUS_PUBLISHED,
@@ -353,3 +354,26 @@ def test_the_first_step_names_the_story_it_arrives_with(monkeypatch: pytest.Monk
     posts.kind_single = MODE_STORY
     assert posts.step_title == "¿Qué historia vas a publicar?"
     assert posts.step_help == "Se ve 24 horas en tu Instagram."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("files", "mode", "title"),
+    [
+        ([], MODE_POST, "¿Qué vas a publicar?"),
+        (["a.jpg"], MODE_STORY, "¿Qué historia vas a publicar?"),
+        (["a.jpg", "b.jpg"], MODE_STORIES, "¿Qué historias vas a publicar?"),
+    ],
+)
+async def test_the_menu_after_a_story_goes_back_to_a_publication_unless_files_are_chosen(
+    monkeypatch: pytest.MonkeyPatch, files: list[str], mode: str, title: str
+) -> None:
+    posts = _stub(monkeypatch, *files)
+    monkeypatch.setattr(PublishHubState, "_requested_flow", lambda self: "stories")
+    await PublishHubState.enter_publish_page.fn(PublishHubState())
+    monkeypatch.setattr(PublishHubState, "_requested_flow", lambda self: None)
+    await PublishHubState.enter_publish_page.fn(PublishHubState())
+    assert posts.mode == mode and posts.step_title == title
+    if not files:
+        _sync(posts.add_files([_Upload("a.jpg"), _Upload("b.jpg")]))
+        assert posts.mode == MODE_CAROUSEL
