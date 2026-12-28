@@ -562,6 +562,27 @@ def _short_video(avatars: int, seconds: int, free: int, renews: str) -> str:
     return f"{subject} unos {seconds} s de video y este mes {have}. {way} para crear tu video."
 
 
+def _held_video(avatars: int, seconds: int, free: int, left: int, held: int) -> str:
+    """The month's balance covers more than what is free: other videos' avatars, not
+    approved yet, hold the rest. `left` is the balance the side panel says."""
+    one = avatars == 1
+    have = "te queda 1 s" if left == 1 else f"te quedan {left} s"
+    if free <= 0 or held >= left:
+        kept = "está apartado" if left == 1 else "están apartados"
+        who = "el avatar" if one else "los avatares"
+        return (
+            f"Este mes {have} de video, pero {kept} para otros videos que aún no apruebas. "
+            f"Quita {who} para crear tu video ahora."
+        )
+    subject = "Tu avatar usa" if one else "Tus avatares usan"
+    kept = "1 s está apartado" if held == 1 else f"{held} s están apartados"
+    way = "Acorta lo que dice o quítalo" if one else "Acorta lo que dicen o quita uno"
+    return (
+        f"{subject} unos {seconds} s de video. Este mes {have}, pero {kept} para otros videos "
+        f"que aún no apruebas. {way} para crear tu video."
+    )
+
+
 def approval_warning(quota: Any, seconds: int, avatars: int) -> str:
     """A Clip with avatars and AI parts that «Crear» accepts but could not be approved
     today: `seconds` (its parts' and avatars') pass `AvatarQuota.left`, what approval
@@ -624,7 +645,7 @@ class Previews:
 
 
 #: Under the cost, before «Crear».
-AVATAR_NOT_COUNTED_LINE = "Si un avatar no sale, te devolvemos su vista previa."
+AVATAR_NOT_COUNTED_LINE = "Si un avatar no se puede crear, te devolvemos su vista previa."
 
 
 def create_uses(avatars: int, parts: int = 0) -> int:
@@ -664,18 +685,26 @@ def create_block(
     return body, reel_parts_vm.FOOT_NO_PREVIEWS
 
 
-def seconds_block(quota: Any, avatars: int, seconds: int, renews: str = "") -> tuple[str, str]:
+def seconds_block(
+    quota: Any, avatars: int, seconds: int, renews: str = "", left: int | None = None
+) -> tuple[str, str]:
     """Why «Crear» is off for the month's video — (body, beside the button). The server's
     own count at «Crear» (`_refuse_without_quota`): the avatars' seconds against
     `AvatarQuota.free`, what is left minus what other avatars not approved yet hold. AI
     parts are not checked at «Crear», so they are not here: the screen is never stricter
     than the server. `quota` None or `free` None (unread, no limit) never blocks, nor does
-    a plan that counts videos (no words for it: the server checks at «Crear»)."""
+    a plan that counts videos (no words for it: the server checks at «Crear»). `left` is
+    the balance to name when something is held (default: `quota.left`)."""
     if avatars <= 0 or quota is None or quota.free is None or not quota.video_in_seconds:
         return "", ""
     if seconds <= quota.free:
         return "", ""
-    return _short_video(avatars, seconds, quota.free, renews), FOOT_NO_VIDEO_SECONDS
+    balance = quota.left if left is None else left
+    if quota.pending_seconds > 0 and balance > 0:
+        body = _held_video(avatars, seconds, quota.free, balance, quota.pending_seconds)
+    else:
+        body = _short_video(avatars, seconds, quota.free, renews)
+    return body, FOOT_NO_VIDEO_SECONDS
 
 
 # -- «Crear» ----------------------------------------------------------------------------
@@ -704,6 +733,11 @@ RETRY = "Intentar de nuevo"
 REMOVE = "Quitar avatar"
 #: Beside «Quitar avatar», on its row, as the cost is beside «Intentar de nuevo».
 REMOVE_NOTE = "Gratis. Armamos tu video con lo demás."
+#: In its place when the avatar came out too long (`clip_too_long`): it was made, so its
+#: vista previa stays used.
+REMOVE_TOO_LONG_NOTE = (
+    "Quitarlo es gratis, pero su vista previa ya se usó. Armamos tu video con lo demás."
+)
 #: Accessible names (the visible words are the same, `aria-label` adds which avatar).
 RETRY_ARIA = "Intentar de nuevo: {name}"
 REMOVE_ARIA = "Quitar avatar: {name}"
@@ -826,6 +860,7 @@ def block_row(block: Any, clip_id: str, n: int) -> dict[str, str]:
     words = str(getattr(block, "owner_text", "") or "") if state == "failed" else ""
     if words == server.BLOCK_FAILED_TEXT:
         words = ""
+    too_long = getattr(block, "failure_code", None) == "clip_too_long"
     return {
         "clip_id": clip_id,
         "block_id": str(getattr(block, "block_id", "") or ""),
@@ -834,6 +869,7 @@ def block_row(block: Any, clip_id: str, n: int) -> dict[str, str]:
         "text": words,
         "retry": "1" if "retry" in actions else "",
         "remove": "1" if "remove" in actions else "",
+        "remove_note": REMOVE_TOO_LONG_NOTE if too_long else REMOVE_NOTE,
     }
 
 

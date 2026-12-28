@@ -8393,6 +8393,8 @@ class CreativeState(StyleGate, rx.State):
             # the server's own sum (`plan_seconds`)
             sum(clip_avatar_vm.script_seconds(str(e.get("script") or "")) for e in entries),
             previews.renews if previews else self.creations_renews,
+            # the balance the side panel says (`creations_left_text`)
+            self.videos_left if self.creations_left >= 0 else None,
         )
 
     def _clip_approval_overrun(self) -> str:
@@ -10190,15 +10192,14 @@ class CreativeState(StyleGate, rx.State):
         wired = self.creations_left >= 0
         plans = ai_block_vm.plans(self.clip_ai_parts) if parts else []
         quota = self._clip_avatar_quota
-        # one balance on screen: with other videos' avatars held, the free one; none when
-        # this video's seconds pass it (then «Crear» is off, the approval warning says its
-        # own, or only what is held keeps them out: approval would still take them)
+        # one balance on screen, the side panel's: none here when other videos' avatars
+        # hold part of it, or when this video's seconds pass it (then «Crear» is off or
+        # the approval warning says its own)
         avatar_seconds = sum(clip_avatar_vm.block_seconds(e) for e in self._clip_avatar_entries())
         seconds_left, seconds_quota = self.videos_left, self.videos_quota if wired else 0
         if avatars and quota is not None and quota.free is not None and quota.video_in_seconds:
-            seconds_left = quota.free
             parts_seconds = ai_block_vm.ai_seconds_used(plans)
-            if parts_seconds + avatar_seconds > quota.free:
+            if quota.free != seconds_left or parts_seconds + avatar_seconds > quota.free:
                 seconds_quota = 0
         lines = ai_block_vm.review_cost_lines(
             self._clip_ai_segments(),

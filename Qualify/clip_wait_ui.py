@@ -128,7 +128,7 @@ def _avatar_row(row: Any) -> rx.Component:
                             on_click=S.remove(row["clip_id"], row["block_id"]),
                         ),
                         rx.text(
-                            vm.REMOVE_NOTE,
+                            row["remove_note"],
                             id=REMOVE_NOTE_ID_PREFIX + row["block_id"],
                             size="1",
                             color=T.TEXT_MUTED,

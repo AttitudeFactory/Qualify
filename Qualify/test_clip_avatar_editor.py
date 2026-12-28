@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from datetime import UTC, datetime
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
@@ -758,3 +759,22 @@ def test_avatar_block_failed_has_its_words_and_a_way_out() -> None:
     assert failure is not None and failure.label == label
     shown = f"{failure.label} {failure.action_label}"
     assert server.AVATAR_BLOCK_FAILED not in shown  # the code never reaches the screen
+
+
+@pytest.mark.parametrize(
+    "code", [None, "clip_too_long", "block_not_ready", "switched_off", "timeout"]
+)
+def test_only_a_too_long_avatar_says_its_vista_previa_is_used(code: str | None) -> None:
+    block = SimpleNamespace(state="failed", actions=("retry", "remove"), failure_code=code)
+    expected = (
+        "Quitarlo es gratis, pero su vista previa ya se usó. Armamos tu video con lo demás."
+        if code == "clip_too_long"
+        else "Gratis. Armamos tu video con lo demás."
+    )
+    assert vm.block_row(block, "c", 1)["remove_note"] == expected
+
+
+def test_no_screen_keeps_the_previous_promise() -> None:
+    for path in Path(__file__).parent.rglob("*.py"):
+        if not path.name.startswith("test_"):
+            assert "Si un avatar no sale" not in path.read_text(encoding="utf-8"), path.name

@@ -33,7 +33,7 @@ from .test_generator_campaign import _Proxy
 
 _MONTH = vm.Previews(left=12, quota=20, renews="1 de enero")
 _NONE_LEFT = vm.Previews(left=0, quota=20, renews="1 de enero")
-_NOT_OUT = "Si un avatar no sale, te devolvemos su vista previa."
+_NOT_OUT = "Si un avatar no se puede crear, te devolvemos su vista previa."
 
 
 @pytest.fixture(autouse=True)
@@ -531,6 +531,7 @@ def test_the_summary_warns_and_says_one_balance(monkeypatch: pytest.MonkeyPatch)
     assert state._clip_avatar_quota_block() == ("", "")  # «Crear» stays on
     assert "Este mes" not in state.clip_ai_review["later"]
     state._clip_avatar_quota = _held_quota(30)
+    state.videos_left = 30
     assert state.gen_creations_notice == ""
     assert state.clip_ai_review["later"].endswith("Este mes te quedan 30 s.")
     # something else keeps «Crear» off: no warning beside it
@@ -548,11 +549,11 @@ def test_with_seconds_held_the_summary_says_the_free_ones_only(
     _write(state, block, "a" * 150)  # 10 s; 40 left, 35 held: 5 free
     state.videos_left, state.videos_quota, state.creations_left = 40, 80, 5
     state._clip_avatar_quota = _held_quota(40, 35)
-    assert "te quedan 5 s libres" in state._clip_avatar_quota_block()[0]
+    assert "35 s están apartados" in state._clip_avatar_quota_block()[0]
     assert "Este mes" not in state.clip_ai_review["later"]
     _write(state, block, "a" * 45)  # 3 s: fits
     assert state._clip_avatar_quota_block() == ("", "")
-    assert state.clip_ai_review["later"].endswith("Este mes te quedan 5 s.")
+    assert state.clip_ai_review["later"].endswith("de tu avatar.")  # held: no balance
 
 
 def test_a_plan_of_one_preview_is_said_in_singular() -> None:
@@ -586,6 +587,64 @@ def test_with_only_the_held_seconds_in_the_way_no_balance_and_no_warning(
     assert state.gen_creations_notice == ""
     assert state._clip_avatar_quota_block() == ("", "")
     assert state.clip_ai_review["later"].endswith("de tu avatar.")
-    # all of it fits the free seconds: the figure is said
+    # even with all of it in the free seconds, what is held leaves the balance out
     state._clip_avatar_quota = _held_quota(40, 10)
-    assert state.clip_ai_review["later"].endswith("Este mes te quedan 30 s.")
+    assert state.clip_ai_review["later"].endswith("de tu avatar.")
+    state._clip_avatar_quota = _held_quota(40)
+    assert state.clip_ai_review["later"].endswith("Este mes te quedan 40 s.")
+
+
+_PANEL = "Este mes te quedan 40 s de video, pero están apartados para otros videos que "
+_SHORT = (
+    "Tu avatar usa unos 10 s de video. Este mes te quedan 40 s, pero 35 s están apartados "
+    "para otros videos que aún no apruebas. Acorta lo que dice o quítalo para crear tu video."
+)
+_ALL_HELD = _PANEL + "aún no apruebas. Quita el avatar para crear tu video ahora."
+
+
+@pytest.mark.parametrize(
+    ("left", "held", "body"),
+    [
+        (40, 20, ""),
+        (40, 35, _SHORT),
+        (40, 40, _ALL_HELD),
+        (40, 45, _ALL_HELD),
+        (
+            0,
+            20,
+            "Este mes no te quedan segundos de video libres. Vuelven el 1 de enero. Quita "
+            "el avatar para crear tu video ahora.",
+        ),
+        (
+            5,
+            0,
+            "Tu avatar usa unos 10 s de video y este mes te quedan 5 s libres. Acorta lo que "
+            "dice o quítalo para crear tu video.",
+        ),
+    ],
+)
+def test_why_crear_is_off_with_seconds_held(left: int, held: int, body: str) -> None:
+    assert vm.seconds_block(_held_quota(left, held), 1, 10, "1 de enero")[0] == body
+
+
+def test_held_seconds_in_singular_and_plural() -> None:
+    assert vm.seconds_block(_held_quota(40, 1), 2, 40)[0] == (
+        "Tus avatares usan unos 40 s de video. Este mes te quedan 40 s, pero 1 s está "
+        "apartado para otros videos que aún no apruebas. Acorta lo que dicen o quita uno "
+        "para crear tu video."
+    )
+    assert vm.seconds_block(_held_quota(1, 1), 2, 10)[0] == (
+        "Este mes te queda 1 s de video, pero está apartado para otros videos que aún no "
+        "apruebas. Quita los avatares para crear tu video ahora."
+    )
+
+
+@pytest.mark.usefixtures("avatars_on")
+@pytest.mark.parametrize("held", [0, 20])
+def test_the_review_names_no_second_balance_with_seconds_held(held: int) -> None:
+    state = _state()
+    _write(state, _add_avatar(state), "a" * 150)  # 10 s
+    state.videos_left, state.videos_quota, state.creations_left = 40, 80, 5
+    state._clip_avatar_quota = _held_quota(40, held)
+    assert state._clip_avatar_quota_block() == ("", "")
+    assert ("Este mes" in state.clip_ai_review["later"]) is (held == 0)
