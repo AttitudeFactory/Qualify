@@ -2200,15 +2200,18 @@ class WhatsAppChatsState(rx.State):
             async with self:
                 same_chat = self.open_thread_id == thread_id
                 off_screen = not same_chat or self._away
+                ours = same_chat and self._tpl_request_key == request_key and self.tpl_open
                 if same_chat:
                     self.tpl_sending = False
                 # The key is looked up before this refusal: nothing was queued with it.
                 self._drawer_settled(thread_id, connection_id, request_key)
                 self._mark_disconnected(thread_id)
-            if off_screen:
                 lost = drawer_lost_toast(
                     chat_title, "el mensaje aprobado", ACCOUNT_BLOCKED_NOTICE, unknown=False
                 )
+                if not off_screen and not ours:
+                    self._set_banner(lost, "warn")  # its drawer is gone: the chat says it
+            if off_screen:
                 yield rx.toast.error(lost, duration=_TOAST_MS * 2)
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()

@@ -1419,6 +1419,35 @@ async def test_an_approved_message_refused_as_disconnected_in_a_hidden_chat(
     assert state.banner == "" and state.tpl_error == "" and not state.tpl_sending
 
 
+@pytest.mark.parametrize("gone", ["closed", "reopened"])
+async def test_an_approved_message_refused_as_disconnected_after_its_drawer_is_gone(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    gone: str,
+) -> None:
+    world, state, _first, second = chats
+    method, handler, _ = await _ready_drawer(world, state, "template", "known")
+    chat = UUID(state.open_thread_id)
+
+    def meanwhile() -> None:
+        if gone == "closed":
+            state.tpl_open = False
+            return
+        _switch(state, second)
+        _switch(state, chat)
+
+    _refused_after(monkeypatch, world, method, AccountDisconnected(), meanwhile)
+
+    events = await _drain(handler(state))
+
+    assert not _toasts(events)
+    assert state.banner == (
+        "El mensaje aprobado a Ana no se envió: ese WhatsApp está desconectado. "
+        "Avisa al equipo de Qualify desde Tus redes."
+    )
+    assert state.banner_tone == "warn" and state.tpl_error == "" and not state.tpl_sending
+
+
 async def test_a_disconnected_refusal_leaves_the_other_chats_send_alone(
     monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
 ) -> None:
