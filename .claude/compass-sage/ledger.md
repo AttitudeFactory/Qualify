@@ -376,6 +376,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | programador | qualify-reflex | m-25418608 CONS-4 white text on filled buttons, with three fix rounds | success | model=sonnet; design=none; escalated=no; PR 1197; the first version missed Radix surfaces |
 | 2026-12-27 | revisor | review-agent | m-25418608 CONS-4 review (three passes) | fit in the third | model=opus; design=none; escalated=no; caught menu items unreadable when highlighted |
 | 2026-12-27 | ux-designer | qualify-ux | m-25418608 CONS-4 UX review | success | model=opus; design=none; escalated=no |
+| 2026-12-28 | programador | qualify-reflex | m-25434572 «Botones», its X and the added buttons keep the first press with the suggestions sheet open, with browser tests | success | model=sonnet; design=none; escalated=no; two rounds, the second because the first fix moved the lost press to the panel's X |
+| 2026-12-28 | revisor | review-agent | m-25434572 review, two passes | success | model=opus; design=none; escalated=no; its question uncovered the lost press on the panel's X |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434572 pre-PR UX review on three phone sizes | success | model=opus; design=none; escalated=no; no defect of the change, 6 suggestions left pending |
 | 2026-12-27 | programador | qualify-reflex | m-25418609 CONS-5 green and amber text in light, with one fix round | success | model=sonnet; design=none; escalated=no; PR 1199 |
 | 2026-12-27 | revisor | review-agent | m-25418609 CONS-5 review and re-review | 0 blocker, 1 should-fix, 4 nit | model=opus; design=none; escalated=no; four mutations survived the first guard |
 | 2026-12-27 | ux-designer | qualify-ux | m-25418609 CONS-5 UX review | 4 suggestions, all applied | model=opus; design=none; escalated=no; links stopped reading as links once darker |

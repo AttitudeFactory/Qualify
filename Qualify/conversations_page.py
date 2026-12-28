@@ -1406,6 +1406,9 @@ def _quick_replies_toggle() -> rx.Component:
         on_click=S.toggle_quick_replies,
         disabled=~S.can_compose | S.busy | S.recording,
         aria_expanded=S.quick_replies_open,
+        # m-25434572: a press that blurred the reply field would unfold the page under an
+        # open «Qualify te sugiere» and move this button away before the release
+        on_mouse_down=rx.prevent_default,
     )
 
 
@@ -1424,6 +1427,8 @@ def _quick_replies_editor() -> rx.Component:
                 wrap="wrap",
                 gap="0.4rem",
                 width="100%",
+                # m-25434572: the reply field may still have the focus (see «Botones»)
+                on_mouse_down=rx.prevent_default,
             ),
             rx.fragment(),
         ),
@@ -1494,6 +1499,8 @@ def _quick_replies_panel() -> rx.Component:
                         size="1",
                         type="button",
                         aria_label="Cerrar los botones",
+                        # m-25434572: the reply field may still have the focus
+                        on_mouse_down=rx.prevent_default,
                         min_width=T.TAP,
                         min_height=T.TAP,
                         **T.tone_scheme("neutral"),
