@@ -226,13 +226,13 @@ _THREAD_GONE_TEXT_KEPT = (
     "Si el chat vuelve, tu texto estará ahí."
 )
 _THREAD_GONE_FILE_LOST = "Este chat ya no aparece en tu lista. Lo que ibas a enviar no salió."
-#: The same, in a toast said with another chat on screen.
-_NO_USER_REASON = (
-    "no encontramos tu usuario en este negocio. Pide al equipo de Qualify que lo revise."
-)
 _NO_USER = (
     "No encontramos tu usuario en este negocio, así que no podemos firmar la respuesta. "
     "Pide al equipo de Qualify que lo revise."
+)
+#: The same, in a toast said with another chat on screen.
+_NO_USER_REASON = (
+    "no encontramos tu usuario en este negocio. Pide al equipo de Qualify que lo revise."
 )
 _NO_SENDER = (
     "Todavía no podemos enviar mensajes por este canal desde Qualify. "
@@ -262,10 +262,10 @@ _TEMPLATE_CREATED = "Plantilla creada."
 _TEMPLATE_SAVED = "Cambios guardados."
 _TEMPLATE_DELETED = "Plantilla borrada."
 _TOAST_MS = 4000
-#: A late ❤️ tap this soon after that chat's heart was (or may have been) queued says nothing.
-_HEART_QUIET_S = 10.0
 #: m-25026457: what the header's one status button may ask for.
 CHAT_STATUS_ACTIONS = frozenset({"close", "reopen"})
+#: A late ❤️ tap this soon after that chat's heart was (or may have been) queued says nothing.
+_HEART_QUIET_S = 10.0
 
 
 @dataclasses.dataclass(frozen=True)
