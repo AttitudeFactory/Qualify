@@ -288,6 +288,7 @@ async def test_not_a_member_is_worded_on_every_send_and_action(
     # The approved message (expired chat).
     wa = _wa()
     wa.tpl_selected, wa.tpl_reviewing, wa.tpl_fields = "tpl", True, []
+    wa.tpl_open = True
     monkeypatch.setattr(
         WhatsAppChatsState, "_tpl_option", lambda self, _id: SimpleNamespace(template_id="tpl")
     )
