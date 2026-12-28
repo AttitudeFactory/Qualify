@@ -1,4 +1,5 @@
-"""Green and amber text reaches 4.5:1 in the light theme (m-25418609, design-system §10.20-6).
+"""Text reaches 4.5:1 (m-25418609, m-25434917, design-system §10.20-6): the light inks,
+placeholders, the soft red ground and the «Por probar» / «Ya probada» gradients.
 
 Pure text and arithmetic, like `test_fill_contrast_guard`, whose CSS reader it reuses. Only
 Radix's own light colours are written here (@radix-ui/themes 3.3.0 `tokens/colors/`, sRGB).
@@ -16,13 +17,39 @@ from Qualify.test_fill_contrast_guard import _ASSETS, _DARK, _rules
 from Qualify.ui import tokens as T
 
 _APP_ROOT = Path(__file__).resolve().parent
-_SCALES = ("teal", "grass", "green", "amber")
+#: the inks a component takes as its accent, and the identity-only ones (`q-kind-*`, `q-tint-*`)
+_SCALES = ("teal", "grass", "green", "amber", "blue")
+_IDENTITY = ("cyan", "orange")
 #: step 3, step a3 (RRGGBBAA, over white) and step 12, light.
 _LIGHT = {
     "teal": ("e0f8f3", "00c69d1f", "0d3d38"),
     "grass": ("e9f6e9", "00970016", "203c25"),
     "green": ("e6f6eb", "00a43319", "193b2d"),
     "amber": ("fff7c2", "ffde003d", "4f3422"),
+    "blue": ("e6f4fe", "008ff519", "113264"),
+    "cyan": ("def7f9", "00c2d121", "0d3c48"),
+    "orange": ("ffefd6", "ff9c0029", "582d1d"),
+}
+#: step 11 and alpha step 2, light: the red that stays as text on its lighter soft ground.
+_RED = {"tomato": ("d13415", "ff200008"), "red": ("ce2c31", "ff000008")}
+#: slate (the app's gray) alpha step 11, light and dark.
+_PLACEHOLDER = {"light": "0007149f", "dark": "f1f7feb5"}
+#: steps 8 (dark) and 11 (light) of the gradients under white text.
+_TEMPERATURE = {
+    "light": {
+        "orange-11": "cc4e00",
+        "red-11": "ce2c31",
+        "crimson-11": "cb1d63",
+        "sky-11": "00749e",
+        "indigo-11": "3a5bc7",
+    },
+    "dark": {
+        "orange-8": "a35829",
+        "red-8": "b54548",
+        "crimson-8": "b0436e",
+        "sky-8": "197cae",
+        "indigo-8": "435db1",
+    },
 }
 
 
@@ -65,6 +92,14 @@ def _ink_blocks() -> tuple[str, str]:
     return light, dark
 
 
+def _over(colour: str, ground: str) -> str:
+    """The alpha `colour` (RRGGBBAA) painted on the opaque `ground`, as RRGGBB."""
+    top = [int(colour[i : i + 2], 16) for i in range(0, 8, 2)]
+    under = [int(ground[i : i + 2], 16) for i in range(0, 6, 2)]
+    alpha = top[3] / 255
+    return "".join(f"{round(t * alpha + u * (1 - alpha)):02x}" for t, u in zip(top, under))
+
+
 @pytest.mark.parametrize("scale", _SCALES)
 def test_the_light_ink_reads_on_white_and_on_the_soft_grounds(scale: str) -> None:
     light = next(body for s, body in _rules("qualify.css") if "--teal-ink:" in body)
@@ -73,6 +108,17 @@ def test_the_light_ink_reads_on_white_and_on_the_soft_grounds(scale: str) -> Non
     soft, alpha, ink = _LIGHT[scale]
     for ground in ("ffffff", soft, alpha):
         assert _contrast(ink, ground) >= 4.5, f"{scale} on {ground}"
+
+
+@pytest.mark.parametrize("scale", _IDENTITY)
+def test_identity_inks_are_step_12_in_light_and_11_in_dark(scale: str) -> None:
+    light, dark = _ink_blocks()
+    assert _value(light, f"--{scale}-ink") == f"var(--{scale}-12)"
+    assert _value(dark, f"--{scale}-ink") == f"var(--{scale}-11)"
+    soft, alpha, ink = _LIGHT[scale]
+    for ground in ("ffffff", soft, alpha):
+        assert _contrast(ink, ground) >= 4.5, f"{scale} on {ground}"
+    assert _value(_body(".radix-themes svg"), f"--{scale}-ink") == f"var(--{scale}-11)"
 
 
 @pytest.mark.parametrize("scale", _SCALES)
@@ -104,7 +150,8 @@ def test_icons_stay_on_step_11() -> None:
 
 def test_no_rule_writes_text_in_a_raw_step_11() -> None:
     raw = re.compile(
-        r"(?<![-\w])(?:color|--tint-ink|--kind-ink):\s*var\(--(?:teal|grass|green|amber)-a?11\b"
+        r"(?<![-\w])(?:color|--tint-ink|--kind-ink|--dest-ink):\s*"
+        r"var\(--(?:teal|grass|green|amber|blue|cyan|orange)-a?11\b"
     )
     offenders = [
         f"{path.name}: {selector}"
@@ -129,7 +176,7 @@ def test_nothing_else_redefines_the_text_step_of_a_component() -> None:
 
 
 def test_python_text_tones_and_figures_use_the_ink() -> None:
-    for tone, scale in (("ok", "grass"), ("warn", "amber")):
+    for tone, scale in (("ok", "grass"), ("warn", "amber"), ("info", "blue")):
         assert str(T.tone_color(tone, 11)) == str(rx.Var.create(f"var(--{scale}-ink)")), tone
     for tone, scale in (("accent", "accent"), ("ok", "grass"), ("warn", "amber")):
         expected = rx.Var.create(f"var(--q-figure-{scale}, var(--{scale}-10))")
@@ -176,3 +223,68 @@ def test_a_hovered_text_link_keeps_the_ink_in_light() -> None:
         if selector.startswith(".radix-themes .rt-Link.rt-underline-auto:hover:not(")
     ]
     assert hovered and _value(hovered[0], "color") == "var(--accent-11)"
+
+
+def test_placeholders_take_the_alpha_step_11() -> None:
+    bodies = [body for s, body in _rules("qualify.css") if "::placeholder" in s]
+    assert [_value(body, "color") for body in bodies] == ["var(--gray-a11)"]
+    selector = next(s for s, _ in _rules("qualify.css") if "::placeholder" in s)
+    assert ":not(:disabled, :read-only)" in selector
+    assert ".rt-SelectTriggerInner" in selector
+    # white, and the grounds measured under a placeholder (the auth card's in dark)
+    for theme, grounds in (("light", ("ffffff", "faf9f9")), ("dark", ("2b2d42", "2a2b2f"))):
+        for ground in grounds:
+            ink = _over(_PLACEHOLDER[theme], ground)
+            assert _contrast(ink, ground) >= 4.5, f"{theme} on {ground}"
+
+
+@pytest.mark.parametrize("scale", sorted(_RED))
+def test_soft_red_lightens_its_ground_in_light_and_keeps_step_11(scale: str) -> None:
+    soft = [
+        (s, body)
+        for s, body in _rules("qualify.css")
+        if f'[data-accent-color="{scale}"]' in s and ".rt-variant-soft" in s
+    ]
+    grounds = [body for s, body in soft if "background-color" in body]
+    assert [_value(body, "background-color") for body in grounds] == ["var(--accent-a2)"]
+    assert all(":not(:where(:is(.dark, .dark-theme)" in s for s, _ in soft)
+    assert not any(re.search(r"(?<![-\w])color:", body) for _, body in soft)
+    ink, a2 = _RED[scale]
+    for under in ("ffffff", "fbfbfb"):
+        assert _contrast(ink, _over(a2, under)) >= 4.5, f"{scale} on {under}"
+
+
+@pytest.mark.parametrize("theme", ("light", "dark"))
+@pytest.mark.parametrize("token", ("--q-temp-hot", "--q-temp-cold"))
+def test_white_reads_on_every_stop_of_the_temperature_gradients(theme: str, token: str) -> None:
+    # the dark block outranks the light one, so it is not wrapped in `:where` as `_DARK` is
+    dark = _DARK.removeprefix(":where(").removesuffix(")")
+    wanted = ".radix-themes" if theme == "light" else dark
+    gradient = next(
+        _value(body, token) for s, body in _rules("qualify.css") if s == wanted and token in body
+    )
+    stops = re.findall(r"var\(--([a-z]+-\d+)\)", gradient)
+    assert len(stops) == 3, gradient
+    for stop in stops:
+        assert _contrast("ffffff", _TEMPERATURE[theme][stop]) >= 4.5, f"{theme} {stop}"
+
+
+def test_no_rule_colours_the_icons_of_a_selected_chip() -> None:
+    """Their icon is painted over the fill: it must follow the label."""
+    chip = re.compile(r"q-goal-chip|q-goal--on|q-choice--tag|aria-pressed")
+    offenders = [
+        f"{path.name}: {selector}"
+        for path in sorted(_ASSETS.glob("*.css"))
+        for selector, body in _rules(path.name)
+        if "svg" in selector and chip.search(selector) and re.search(r"(?<![-\w])color:", body)
+    ]
+    assert not offenders, offenders
+
+
+def test_the_blocking_list_lightens_its_red_ground_in_light() -> None:
+    rules = [(s, b) for s, b in _rules("qualify-creative.css") if ".q-rv-blocking" in s]
+    light = [_value(b, "background") for s, b in rules if s == ".q-rv-blocking"]
+    assert light == ["var(--tomato-a2)"]
+    assert all(".dark" in s for s, _ in rules if s != ".q-rv-blocking")
+    ink, a2 = _RED["tomato"]
+    assert _contrast(ink, _over(a2, "ffffff")) >= 4.5
