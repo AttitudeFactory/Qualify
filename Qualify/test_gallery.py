@@ -242,15 +242,15 @@ def test_on_the_calendar_but_never_out_is_programada_not_ya_salio() -> None:
 def test_history_word_and_its_visible_help() -> None:
     assert (history_word(0), history_help(0)) == (
         "Por probar",
-        "Todavía no ha salido en tus redes.",
+        "Todavía no ha salido en tus redes: aún no sabemos si funciona.",
     )
     assert (history_word(1), history_help(1)) == (
         "Por probar",
-        "Salió 1 vez en tus redes: todavía no sabemos si funciona.",
+        "Salió 1 vez en tus redes: aún no sabemos si funciona.",
     )
     assert (history_word(3), history_help(3)) == (
         "Ya probada",
-        "Ya salió 3 veces en tus redes: se puede repetir sin problema.",
+        "Ya salió 3 veces en tus redes: puedes repetirla.",
     )
     post = _post("a", state="schedulable", times_published=3)
     assert (post.history_word, post.history_help) == (history_word(3), history_help(3))

@@ -77,6 +77,9 @@ from .planner_vm import (
     CARD_ACTION_WAIT,
     GALLERY_FILTER_ALL,
     PENDING_STATE_FILTERS,
+    TEMPERATURE_COLD,
+    TEMPERATURE_HOT,
+    TEMPERATURE_ICONS,
     VIEW_POSTS,
     VIEW_STICKERS,
 )
@@ -87,6 +90,7 @@ from .post_card import (
     kind_chip,
     media_fill,
     readiness_note,
+    temperature_icon,
     viewable_src,
 )
 from .promotion_entry import card_promotion_link, promotion_link
@@ -122,6 +126,7 @@ from .ui import (
     progress_panel,
     signal_pill,
     skeleton_rows,
+    soon_badge,
     suggestion_card,
     tone_badge,
 )
@@ -804,18 +809,13 @@ def _create_form() -> rx.Component:
             rx.text("Plataforma y formato", size="2", weight="medium"),
             rx.hstack(
                 tone_badge("Instagram · Post de feed 4:5", "ok"),
-                rx.tooltip(
-                    rx.badge(
-                        "Anuncio en Reels 9:16 — pronto",
-                        color_scheme="gray",
-                        variant="soft",
-                        opacity="0.7",
-                    ),
-                    content=(
-                        "El 9:16 es un render aparte con las zonas seguras de Meta "
-                        "aplicadas, nunca un recorte del 4:5. Llega en un corte "
-                        "posterior (D8)."
-                    ),
+                # D8: the 9:16 is its own render inside Meta's safe zones, never a crop of
+                # the 4:5; it comes in a later cut.
+                rx.hstack(
+                    rx.text("Anuncio en Reels 9:16", size="2", color=T.TEXT_MUTED),
+                    soon_badge(),
+                    spacing="2",
+                    align="center",
                 ),
                 spacing="2",
                 wrap="wrap",
@@ -1147,11 +1147,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             rx.cond(
                 (post.temperature != "") & (post.history_word != ""),
                 rx.box(
-                    rx.cond(
-                        post.temperature == "cold",
-                        rx.icon("badge-check", size=15),
-                        rx.icon("sparkles", size=15),
-                    ),
+                    temperature_icon(post.temperature == TEMPERATURE_COLD, 15),
                     rx.text(post.history_word, as_="span"),
                     class_name="q-temp q-temp--big q-temp--" + post.temperature,
                 ),
@@ -3623,7 +3619,7 @@ def _campaign_field() -> rx.Component:
 
 def _history_line() -> rx.Component:
     """m-24842981: «Ya probada» / «Por probar» on the publication's own page, with its
-    help in sight: «Ya salió 3 veces en tus redes: se puede repetir sin problema.»
+    help in sight: «Ya salió 3 veces en tus redes: puedes repetirla.»
     Only once the publication is approved (the state fills it then, `_history_texts`) —
     before that it does not help any decision; nothing either if the count is unknown."""
     return rx.cond(
@@ -3635,8 +3631,16 @@ def _history_line() -> rx.Component:
         rx.hstack(
             rx.cond(
                 CreativeState.draft_history_word == "Ya probada",
-                tone_badge(CreativeState.draft_history_word, "info", icon="badge-check"),
-                tone_badge(CreativeState.draft_history_word, "neutral", icon="sparkles"),
+                tone_badge(
+                    CreativeState.draft_history_word,
+                    "info",
+                    icon=TEMPERATURE_ICONS[TEMPERATURE_COLD],
+                ),
+                tone_badge(
+                    CreativeState.draft_history_word,
+                    "neutral",
+                    icon=TEMPERATURE_ICONS[TEMPERATURE_HOT],
+                ),
             ),
             rx.text(CreativeState.draft_history_help, size="2", color=T.TEXT_MUTED),
             align="center",

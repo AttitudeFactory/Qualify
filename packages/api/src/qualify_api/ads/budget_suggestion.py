@@ -79,7 +79,7 @@ MAX_DAYS = 30  # the cap is monthly: a suggestion never spans more than a month 
 _STEP_MINOR = {"COP": 100_000, "UYU": 1_000}
 
 LOGIN_NEEDED = "Vuelve a iniciar sesión para ver cuánto te sugerimos invertir."
-PROMOTION_GONE = "Esta promoción ya no está disponible en tu negocio."
+PROMOTION_GONE = "Este anuncio ya no está disponible en tu negocio."
 CURRENCY_UNSUPPORTED = "Todavía no tenemos una sugerencia de presupuesto para esta moneda."
 MINIMUM_UNAVAILABLE = "No pudimos preparar una sugerencia. Escribe el monto que quieras."
 DATES_INVALID = "Revisa las fechas: el final debe ser después del inicio."

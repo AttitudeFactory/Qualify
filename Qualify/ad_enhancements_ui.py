@@ -76,8 +76,8 @@ def ad_enhancement_permissions() -> rx.Component:
                             callout(AVAILABILITY_NOTICE, "warn"),
                             rx.text(
                                 "Los anuncios que ya están en circulación no cambian. "
-                                "Si tienes una promoción pendiente de activar, "
-                                "tendrás que revisarla de nuevo.",
+                                "Si tienes un anuncio pendiente de activar, "
+                                "tendrás que revisarlo de nuevo.",
                                 size="2",
                                 color=T.TEXT_MUTED,
                             ),

@@ -77,7 +77,7 @@ def _scope(
         ).first()
         if row is None:
             raise AudienceUnavailable(
-                "La publicación o la cuenta cambió. Vuelve a abrir la promoción."
+                "La publicación o la cuenta cambió. Vuelve a abrir el anuncio."
             )
         connection = _connection(session, row.connection_id)
         reason = _permission_reason(connection)

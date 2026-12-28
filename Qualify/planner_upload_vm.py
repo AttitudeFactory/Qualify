@@ -1,4 +1,4 @@
-"""«Subir foto o video» in «Nueva publicación», step 1 (m-25026384). Pure: no Reflex, no
+"""«Subir foto o video» in «Programar publicación», step 1 (m-25026384). Pure: no Reflex, no
 I/O — what the planner's upload view takes, refuses and says.
 
 The owner picks ONE file the planner can publish as it is: a photo (JPEG, PNG, HEIC,

@@ -57,6 +57,7 @@ from .primitives import (
     body_class,
     loading_spinner,
     media_thumb,
+    soon_badge,
     theme_toggle,
     tone_badge,
 )
@@ -525,11 +526,7 @@ def _nav_item(
     active = route_is_current(route, routes)
     count = _count_badge(label) if enabled else None
     busy = NAV_BUSY.get(label) if enabled else None
-    soon = (
-        None
-        if enabled
-        else rx.box(tone_badge("Pronto", "neutral"), class_name="q-soon", line_height="1")
-    )
+    soon = None if enabled else rx.box(soon_badge(), class_name="q-soon", line_height="1")
     return rx.link(
         _nav_row(
             icon,

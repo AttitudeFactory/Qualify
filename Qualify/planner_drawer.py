@@ -1,9 +1,9 @@
-"""The Planificador's side panels (QUA-118 v2, founder review 2026-10-06): «Nueva
+"""The Planificador's side panels (QUA-118 v2, founder review 2026-10-06): «Programar
 publicación» — several POSTs planned in one go — and the event's own panel, which also
 shows the POST. No modal anywhere on the screen: both are right-edge panels (`ui.drawer`)
 and every confirmation is asked inside the panel, never in a dialog on top of it.
 
-«Nueva publicación» walks three steps named by a glyph and a word, never a number:
+«Programar publicación» walks three steps named by a glyph and a word, never a number:
 
 1. **Contenido** — the POSTs as a grid of tiles in their real shape. A ready one is a
    solid tile you can pick (several); one that is not ready is drawn with a dashed frame
@@ -83,6 +83,7 @@ from .planner_vm import (
     PANEL_HINT_PLANNED,
     PANEL_TITLE_PLANNED,
     PLAN_GOALS,
+    PROVEN_LEGEND,
     RESCHEDULE_AGAIN,
     REVIEW_EDIT_LINK,
     REVIEW_ERROR_ID,
@@ -93,6 +94,10 @@ from .planner_vm import (
     STEP_WHEN,
     STORY_TOO_LONG_TAG,
     TAG_COLORS,
+    TEMPERATURE_COLD,
+    TEMPERATURE_HOT,
+    TEMPERATURE_ICONS,
+    UNPROVEN_LEGEND,
     VIEW_ON_INSTAGRAM,
     WEEKDAY_INITIALS,
     WEEKDAY_NAMES,
@@ -393,14 +398,20 @@ def _legend() -> rx.Component:
             "Marco punteado: falta aprobación, texto o media.",
         ),
         _legend_item(
-            rx.box(rx.icon("snowflake", size=12), class_name="q-temp q-temp--cold q-temp--mini"),
+            rx.box(
+                rx.icon(TEMPERATURE_ICONS[TEMPERATURE_COLD], size=12),
+                class_name="q-temp q-temp--cold q-temp--mini",
+            ),
             "Ya probada",
-            "Ya salió antes y funcionó: puedes repetirla.",
+            PROVEN_LEGEND,
         ),
         _legend_item(
-            rx.box(rx.icon("flame", size=12), class_name="q-temp q-temp--hot q-temp--mini"),
+            rx.box(
+                rx.icon(TEMPERATURE_ICONS[TEMPERATURE_HOT], size=12),
+                class_name="q-temp q-temp--hot q-temp--mini",
+            ),
             "Por probar",
-            "Todavía no ha salido en tus redes.",
+            UNPROVEN_LEGEND,
         ),
         class_name="q-legend-box",
     )
@@ -1875,7 +1886,7 @@ def _assign_footer() -> rx.Component:
 
 
 def assign_drawer() -> rx.Component:
-    """«Nueva publicación» / «Reprogramar publicación» (QUA-118 v2): Contenido →
+    """«Programar publicación» / «Reprogramar publicación» (QUA-118 v2): Contenido →
     Programación → Confirmar. A step must be valid to leave it; a completed step is one
     click away to fix; «Confirmar» is where the service's answer lands."""
     return drawer(
@@ -2009,7 +2020,7 @@ def _panel_section(icon: str, title: str, *children: rx.Component, action=None) 
 
 
 def _detail_goal(goal) -> rx.Component:
-    """One goal on the event's panel, in its own colour and glyph (as in «Nueva
+    """One goal on the event's panel, in its own colour and glyph (as in «Programar
     publicación»); a click turns it on or off, saved right away."""
     on = PlannerState.detail.goal_keys.contains(goal.key)
     return rx.el.button(
@@ -2476,7 +2487,7 @@ def _detail_footer() -> rx.Component:
 
 
 def event_panel() -> rx.Component:
-    """The planned publication, in a side panel like «Nueva publicación» (never a
+    """The planned publication, in a side panel like «Programar publicación» (never a
     modal): the POST itself — media, text, format, Cold/Hot — when and where it goes
     out, its tags, and what can be done with it. Confirmations happen in the footer."""
     return drawer(

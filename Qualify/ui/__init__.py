@@ -76,6 +76,7 @@ from .primitives import (
     skeleton_card,
     skeleton_grid,
     skeleton_rows,
+    soon_badge,
     sort_handle,
     stat_card,
     status_dot,
@@ -183,4 +184,5 @@ __all__ = [
     "tenant_block",
     "tokens",
     "tone_badge",
+    "soon_badge",
 ]

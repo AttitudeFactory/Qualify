@@ -77,6 +77,7 @@ from .ui import (
     skeleton_card,
     skeleton_grid,
     skeleton_rows,
+    soon_badge,
     sort_handle,
     stat_card,
     status_dot,
@@ -587,6 +588,12 @@ def _colour_section() -> rx.Component:
             rx.vstack(
                 rx.text("Tonos semánticos", size="2", weight="medium"),
                 *[_tone_row(t) for t in _TONES],
+                rx.hstack(
+                    soon_badge(),
+                    rx.text("Lo anunciado que todavía no funciona (soon_badge).", size="2"),
+                    spacing="2",
+                    align="center",
+                ),
                 spacing="2",
                 width="100%",
             )
@@ -915,7 +922,12 @@ def _motion_demo() -> rx.Component:
                         )
                     ),
                     rx.hstack(
-                        rx.box(rx.icon("flame", size=T.ICON_SM), class_name="q-temp q-temp--hot"),
+                        rx.box(
+                            rx.box(class_name="q-conv-unread"),
+                            position="relative",
+                            width="0.7rem",
+                            height="0.7rem",
+                        ),
                         rx.text(
                             "q-pulse — late unas veces y se queda quieto",
                             size="1",
@@ -1500,9 +1512,7 @@ def _four_cards() -> list[rx.Component]:
                 ),
                 choice_card(
                     rx.text("Con plantilla", size="2", weight="bold"),
-                    rx.text(
-                        "Próximamente: necesita fotos en el catálogo.", size="1", color=T.TEXT_MUTED
-                    ),
+                    rx.text("Pronto: necesita fotos en el catálogo.", size="1", color=T.TEXT_MUTED),
                     selected=False,
                     disabled=True,
                 ),

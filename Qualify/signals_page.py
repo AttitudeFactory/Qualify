@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .ui import app_shell, button_link, empty_state, page_body, page_header, tone_badge
+from .ui import app_shell, button_link, empty_state, page_body, page_header, soon_badge
 from .ui import tokens as T
 from .ui.layout import RESPOND_ROUTE
 
@@ -22,7 +22,7 @@ def signals_index() -> rx.Component:
         page_header(
             "Oportunidades",
             "Te avisaremos cuando alguien pregunte por precios o quiera trabajar contigo.",
-            badge=tone_badge("Pronto", "neutral"),
+            badge=soon_badge(),
         ),
         page_body(
             empty_state(

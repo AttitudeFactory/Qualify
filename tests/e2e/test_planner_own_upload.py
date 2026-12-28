@@ -1,4 +1,4 @@
-"""«Tu semana» → «Nueva publicación» → «Subir foto o video», in a browser (m-25026384).
+"""«Tu semana» → «Programar publicación» → «Subir foto o video», in a browser (m-25026384).
 
 Never touches the real bucket: the harness's app runs on the fake one (`OBJECTS_DIR`,
 `QUALIFY_OBJECT_STORE_DIR`), and nothing here publishes — the piece is only selected on
@@ -86,7 +86,7 @@ def _seed_ready_piece(tenant_id: uuid.UUID, user_id: uuid.UUID) -> None:
 
 def _open_step_one(page, app_server: str) -> None:  # noqa: ANN001 — a Playwright Page
     page.goto(f"{app_server}/planner")
-    page.get_by_role("button", name="Nueva publicación").first.click()
+    page.get_by_role("button", name="Programar publicación").first.click()
     expect(page.get_by_text("¿Qué vas a publicar?")).to_be_visible(timeout=60_000)
 
 

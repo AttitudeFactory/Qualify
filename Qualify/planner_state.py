@@ -559,7 +559,7 @@ class PlannerState(rx.State):
     #: «Subir historia» in «Aprobados» (founder 2026-11-17): the same upload, in a
     #: dialog, saved as a historia and never scheduled (`save_story_upload`).
     story_upload_open: bool = False
-    #: A file the owner left pending in «Nueva publicación» while the dialog borrows the
+    #: A file the owner left pending in «Programar publicación» while the dialog borrows the
     #: same upload fields: put back as it was when the dialog closes (backend-only).
     _planner_upload_stash: dict[str, Any] = {}
     #: A photo the backend will save as a historia (`own_upload.shape_for`, from the
@@ -739,7 +739,9 @@ class PlannerState(rx.State):
     @rx.var
     def form_title(self) -> str:
         return (
-            "Reprogramar publicación" if self.form_mode == MODE_RESCHEDULE else "Nueva publicación"
+            "Reprogramar publicación"
+            if self.form_mode == MODE_RESCHEDULE
+            else "Programar publicación"
         )
 
     # -- the plan: several POSTs, each with its own date, time, accounts and tags ----
@@ -1543,7 +1545,7 @@ class PlannerState(rx.State):
 
     @rx.event(background=True)
     async def toggle_detail_goal(self, key: str):
-        """A goal on or off for the open event (0042) — the same goals as «Nueva
+        """A goal on or off for the open event (0042) — the same goals as «Programar
         publicación», editable afterwards for the later analysis."""
         if key not in PLAN_GOAL_KEYS:
             return
@@ -1697,7 +1699,7 @@ class PlannerState(rx.State):
     def _open_assign(
         self, post_id: str = "", day_iso: str = "", hour: int | None = None, now: bool = False
     ) -> None:
-        """Open «Nueva publicación», optionally with a POST (the card's «Asignar», a drag)
+        """Open «Programar publicación», optionally with a POST (the card's «Asignar», a drag)
         and/or a day and hour (a calendar cell) already chosen — or, with `now`, that
         POST on «Ahora» (m-24842985)."""
         self._reset_form()

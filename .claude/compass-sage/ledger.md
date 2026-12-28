@@ -441,3 +441,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; two re-reviews: focus lost on a split button and thin guard, fixed; last pass clean |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418620 | success | model=opus; design=none; escalated=no; 6 suggestions, 3 applied (focus lost on the version chips, two buttons off with no reason, 32 px card buttons) |
 | 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; review of the UX fixes: 1 should-fix (missing tests, added by the lead) and 1 nit |
+| 2026-12-28 | lector | — | m-25418617 | success | model=haiku; design=none; escalated=no; map of the words and icons to unify |
+| 2026-12-28 | programador | qualify-reflex | m-25418617 | success | model=sonnet; design=none; escalated=no; words, icons and badge in 61 files, with a guard |
+| 2026-12-28 | revisor | review-agent | m-25418617 | success | model=opus; design=none; escalated=no; no important findings, 5 nits fixed |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418617 | success | model=opus; design=none; escalated=no; 5 suggestions, 3 texts applied, contrast of the temperature chips left to the founder |
+| 2026-12-28 | lector | — | m-25418624 | success | model=haiku; design=none; escalated=no; map of card notices and counts for the next story |

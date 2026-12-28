@@ -66,7 +66,7 @@ def _header(**kwargs: Any) -> dict[str, Any]:
     return page_header(
         "Tu semana",
         "Tus publicaciones de la semana.",
-        rx.button("Nueva publicación"),
+        rx.button("Programar publicación"),
         **kwargs,
     ).render()
 
