@@ -535,5 +535,6 @@ def settings_index() -> rx.Component:
                 scroll_margin_top=T.SCROLL_MARGIN_TOP,
                 width="100%",
             ),
+            width="read",
         ),
     )

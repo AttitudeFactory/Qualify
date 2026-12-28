@@ -425,14 +425,9 @@ def _missing_view() -> rx.Component:
             ),
             spacing="4",
             width="100%",
-            max_width="34rem",
-            align_self="center",
         ),
         padding=rx.breakpoints(initial="1rem", sm="1.75rem"),
         width="100%",
-        display="flex",
-        flex_direction="column",
-        align_items="center",
     )
 
 
@@ -643,8 +638,6 @@ def _question_view() -> rx.Component:
                 rx.fragment(),
             ),
             width="100%",
-            max_width="34rem",
-            align_self="center",
             flex="1",
         ),
         _controls(),
@@ -740,14 +733,9 @@ def _ready_view() -> rx.Component:
             ),
             spacing="4",
             width="100%",
-            max_width="34rem",
-            align_self="center",
         ),
         padding=rx.breakpoints(initial="1rem", sm="1.75rem"),
         width="100%",
-        display="flex",
-        flex_direction="column",
-        align_items="center",
     )
 
 
@@ -807,8 +795,6 @@ def answers_body() -> rx.Component:
                 ),
                 spacing="3",
                 width="100%",
-                max_width="34rem",
-                align_self="center",
             ),
             rx.match(
                 BrandAnswersState.step,
@@ -821,4 +807,5 @@ def answers_body() -> rx.Component:
             flex="1",
             min_height="0",
         ),
+        width="read",
     )

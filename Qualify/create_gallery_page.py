@@ -279,7 +279,6 @@ def _body() -> rx.Component:
         ),
         spacing="4",
         width="100%",
-        max_width="40rem",
     )
 
 
@@ -297,5 +296,6 @@ def create_gallery_view() -> rx.Component:
                 rx.box(skeleton_rows(4), width="100%", aria_busy="true"),
                 _body(),
             ),
+            width="read",
         ),
     )

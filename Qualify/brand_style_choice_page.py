@@ -741,7 +741,7 @@ def _check_body(
         # the notice's box is always there (it is read when it changes), without a gap of its own
         _step_note(S.photo_error, margin_top=rx.cond(S.photo_error != "", "0", "-0.75rem")),
         # without a picture to look at, «usar otra» is what the owner has to find
-        rx.cond(opened, rx.box(picture, width="100%", max_width="32rem")),
+        rx.cond(opened, rx.box(picture, width="100%")),
         under,
         rx.cond(
             opened,
@@ -810,7 +810,6 @@ def _pick_body() -> rx.Component:
             flex_direction="column",
             gap="0.75rem",
             width="100%",
-            max_width="32rem",
             color=T.TEXT_STRONG,
         ),
         rx.cond(
@@ -901,7 +900,6 @@ def _product_body() -> rx.Component:
         ),
         spacing="4",
         width="100%",
-        max_width="32rem",
         align_items="start",
     )
 
@@ -1000,6 +998,7 @@ def _steps() -> rx.Component:
             foot(None),
         ),
         step=S.photo_step,
+        width="read",
     )
 
 

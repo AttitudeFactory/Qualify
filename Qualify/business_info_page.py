@@ -254,9 +254,9 @@ def _summary() -> rx.Component:
                     _changed(vm.VIEW_WEBSITE),
                     spacing="3",
                     width="100%",
-                    max_width="34rem",
                 ),
             ),
+            width="read",
         ),
     )
 
@@ -516,7 +516,6 @@ def _step_review() -> rx.Component:
         ),
         spacing="3",
         width="100%",
-        max_width="34rem",
         align_items="start",
     )
 
@@ -576,7 +575,6 @@ def _hours() -> rx.Component:
                     id=HOURS_ERROR_ID,
                     tab_index=-1,
                     width="100%",
-                    max_width="34rem",
                 ),
             ),
             rx.box(
@@ -587,7 +585,6 @@ def _hours() -> rx.Component:
                     _step_review(),
                 ),
                 width="100%",
-                max_width="34rem",
             ),
             head=step_head(
                 S.step_title,
@@ -612,6 +609,7 @@ def _hours() -> rx.Component:
                 reason=rx.cond((S.step == 1) & (S.open_days.length() == 0), vm.NO_DAYS, ""),
             ),
             step=S.step,
+            width="read",
         ),
         _day_sheet(),
     )
@@ -713,9 +711,9 @@ def _address() -> rx.Component:
                 ),
                 spacing="3",
                 width="100%",
-                max_width="34rem",
                 align_items="stretch",
             ),
+            width="read",
         ),
     )
 
@@ -782,9 +780,9 @@ def _website() -> rx.Component:
                 ),
                 spacing="3",
                 width="100%",
-                max_width="34rem",
                 align_items="stretch",
             ),
+            width="read",
         ),
     )
 
@@ -817,8 +815,8 @@ def _payments() -> rx.Component:
                     ),
                 ),
                 width="100%",
-                max_width="34rem",
             ),
+            width="read",
         ),
     )
 
@@ -858,7 +856,9 @@ def business_info_index() -> rx.Component:
             failed,
             rx.fragment(
                 page_header(vm.TITLE, kicker=back_link(S.back_label, href=S.back_href)),
-                page_body(retry_callout(S.load_error, S.retry, session_lost=S.session_lost)),
+                page_body(
+                    retry_callout(S.load_error, S.retry, session_lost=S.session_lost), width="read"
+                ),
             ),
             rx.match(
                 S.view,

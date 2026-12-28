@@ -1585,8 +1585,6 @@ def _brand_ready_card() -> rx.Component:
         ),
         padding="1.75rem",
         width="100%",
-        max_width="34rem",
-        align_self="center",
         display="flex",
         justify_content="center",
     )
@@ -3171,31 +3169,29 @@ def _controls() -> rx.Component:
 
 def _step_column_width(
     on_logo_step: rx.Var[bool],
-    on_confirm: rx.Var[bool],
     *,
     on_typography: rx.Var[bool] | bool = False,
 ) -> rx.Var[str]:
-    """The step column's width, shared by both flows (§ request 2026-09-30): Tu
+    """The step's column inside its card, shared by both flows (§ request 2026-09-30): Tu
     brandboard's tiles get a wide column once there is a brandboard to upload — as wide
-    as one row of the four logo versions and centred in the card (`_BRANDBOARD_COLUMN_
-    MAX`, § request 2026-10-05; the brief form keeps the narrow column), Tipografía gets
-    room for its two tiles side by side (`_TYPOGRAPHY_COLUMN_MAX`), ¿Todo correcto? for
-    its lists, and every other step keeps 34rem."""
+    as one row of the four logo versions (`_BRANDBOARD_COLUMN_MAX`, § request 2026-10-05;
+    the frame goes full for it, `_manual_wide`), Tipografía keeps its narrower tiles
+    (`_TYPOGRAPHY_COLUMN_MAX`), and every other step fills the card, which takes the
+    reading column (§12.8)."""
     return rx.cond(
         on_logo_step & (BrandWizardState.has_logo == "si"),
         _BRANDBOARD_COLUMN_MAX,
-        rx.cond(
-            on_typography,
-            _TYPOGRAPHY_COLUMN_MAX,
-            rx.cond(on_confirm, "46rem", "34rem"),
-        ),
+        rx.cond(on_typography, _TYPOGRAPHY_COLUMN_MAX, "100%"),
     )
+
+
+def _manual_wide() -> rx.Var[bool]:
+    return (BrandWizardState.step == _M_LOGO_STEP) & (BrandWizardState.has_logo == "si")
 
 
 def _manual_column_width() -> rx.Var[str]:
     return _step_column_width(
         BrandWizardState.step == _M_LOGO_STEP,
-        BrandWizardState.step == _CONFIRM_STEP,
         on_typography=BrandWizardState.step == _M_TYPOGRAPHY_STEP,
     )
 
@@ -3231,8 +3227,6 @@ def _kit_notices() -> rx.Component:
         ),
         spacing="3",
         width="100%",
-        max_width="34rem",
-        align_self="center",
         align_items="center",
     )
 
@@ -3258,8 +3252,8 @@ def _frame_step(
     first_step: rx.Var[bool],
     padding: rx.Var[str] | str = "1.75rem",
 ) -> rx.Component:
-    """A step in the frame's body: its subtitle, then the step in its centred column
-    on a card. A guest keeps «Usar otro correo» on the first step."""
+    """A step in the frame's body: its subtitle, then the step in its column on a card.
+    A guest keeps «Usar otro correo» on the first step."""
     return rx.fragment(
         rx.text(subtitle, size="3", color=T.TEXT_MUTED, width="100%"),
         card(
@@ -3268,15 +3262,11 @@ def _frame_step(
                 rx.cond(first_step, _change_email_button()),
                 width="100%",
                 max_width=column,
-                align_self="center",
                 align_items="center",
                 spacing="4",
             ),
             padding=rx.breakpoints(initial="1rem", sm=padding),
             width="100%",
-            # a flex column, so the step's column centres in the card
-            display="flex",
-            flex_direction="column",
             class_name="q-card q-content-ready",
         ),
     )
@@ -3292,7 +3282,10 @@ def _or_ready_frame(frame: rx.Component) -> rx.Component:
     )
     return rx.cond(
         shown,
-        rx.fragment(page_header("Tu marca", title_size="8"), page_body(_brand_ready_card())),
+        rx.fragment(
+            page_header("Tu marca", title_size="8"),
+            page_body(_brand_ready_card(), width="read"),
+        ),
         frame,
     )
 
@@ -3339,6 +3332,7 @@ def brand_manual_index() -> rx.Component:
                         ),
                     ),
                 ),
+                width=rx.cond(_manual_wide(), "full", "read"),
                 head=step_head(
                     rx.cond(loading | failed, "Tu marca", _heading_for(0)),
                     step=BrandWizardState.step_n,
@@ -3601,9 +3595,8 @@ def brand_connect_setup_index() -> rx.Component:
                 ),
                 spacing="4",
                 width="100%",
-                max_width="34rem",
-                margin_x="auto",
             ),
+            width="read",
         ),
     )
 
@@ -8886,7 +8879,7 @@ def _not_my_account() -> rx.Component:
 
 def _connect_column() -> rx.Var[str]:
     # The deck (three panels around a card) needs more room than a field list, and so
-    # does Resultados with its lateral ranking; every other step keeps the 34rem.
+    # does Resultados with its lateral ranking; every other step reads at §12.8's width.
     return rx.cond(
         BrandConnectState.step == _SORT_STEP,
         _SORT_COLUMN_MAX,
@@ -8895,10 +8888,18 @@ def _connect_column() -> rx.Var[str]:
             _RESULTS_COLUMN_MAX,
             _step_column_width(
                 BrandConnectState.step == _LOGO_UPLOAD_STEP,
-                BrandConnectState.step == _CONNECT_CONFIRM_STEP,
                 on_typography=BrandConnectState.step == _TYPOGRAPHY_STEP,
             ),
         ),
+    )
+
+
+def _connect_wide() -> rx.Var[bool]:
+    """The steps whose column is wider than the reading one: the frame goes full."""
+    return (
+        (BrandConnectState.step == _SORT_STEP)
+        | (BrandConnectState.step == CONNECT_LAST)
+        | ((BrandConnectState.step == _LOGO_UPLOAD_STEP) & (BrandWizardState.has_logo == "si"))
     )
 
 
@@ -8971,6 +8972,7 @@ def brand_connect_index() -> rx.Component:
                         ),
                     ),
                 ),
+                width=rx.cond(_connect_wide(), "full", "read"),
                 head=step_head(
                     rx.cond(
                         CreativeState.kit_loading | ~BrandConnectState.steps_ready | failed,

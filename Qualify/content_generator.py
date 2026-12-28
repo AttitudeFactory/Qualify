@@ -7006,7 +7006,6 @@ def _create_view() -> rx.Component:
                     "72rem",
                     T.READ_MAX,
                 ),
-                margin_x="auto",
                 class_name="q-settle",
                 key=CreativeState.gen_step_key,
             ),

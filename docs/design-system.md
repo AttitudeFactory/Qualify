@@ -1564,7 +1564,7 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 | 2 | **La opción activa del menú va en gris 12**, no en verde: la cápsula ya marca cuál es | «acento + peso 600» de §11.2 y «accent-11 para nav activo» de §3.1 | **Construida:** CONS-3 (m-25418607) |
 | 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | CONS-16 (m-25418620) |
 | 4 | **«Nueva publicación» en Tu semana se llama «Programar publicación»** | El texto del botón de la cabecera de Tu semana; este documento no lo fijaba | CONS-17 (m-25418617) |
-| 5 | **En el computador, la columna de un formulario va a la izquierda**, alineada con el título | La costumbre de centrar la columna, que este documento no fijaba: Tu marca (`brand_minimal.py:1218`) y Crear (`content_generator.py:7005`) | CONS-12 (m-25418614) |
+| 5 | **En el computador, la columna de un formulario va a la izquierda**, alineada con el título | La costumbre de centrar la columna, que este documento no fijaba: Tu marca (`brand_minimal.py:1218`) y Crear (`content_generator.py:7005`) | **Construida:** CONS-12 (m-25418614); lo que sigue a todo el ancho, en §12.8 |
 | 6 | **En el tema claro, el texto verde y el ámbar usan el paso 12.** Sin colores nuevos | El paso 11 como texto de esos tonos en claro (§3.1). En oscuro el paso 11 se queda | **Construida:** CONS-5 (m-25418609) |
 | 7 | **Los precios en los chats se escriben «$45.000 COP»**, como en el resto de la app | «COP 45.000», que hoy sale en los chats; este documento no lo fijaba | m-25418785 |
 
@@ -1677,7 +1677,7 @@ sugerencias nunca flota encima del trabajo en escritorio, lo empuja.
 |---|---|
 | `app_shell`, `page_header`, `page_body`, `section`, `card`, `choice_card`, `stat_card` | existentes |
 | `card_grid(*cards, min_col="18rem")` | **NUEVO** (`primitives.py`): la cuadrícula que hoy cada pantalla arma con `rx.grid` + `rx.breakpoints` a mano |
-| `page_body(..., width="read")` | **NO EXISTE todavía**: `page_body` solo recibe `spacing` y `align_items` (`Qualify/ui/layout.py`). Existe el token `T.READ_MAX` (45 rem). La opción la construye CONS-12 (m-25418614), §12.8 |
+| `page_body(..., width="read")`, `step_frame(..., width="read")` | **existentes** (CONS-12, m-25418614): columna de 45 rem a la izquierda (`--q-read-max`, `T.READ_MAX`), §12.8. Por defecto, `full` |
 
 ### 11.4 Panel de sugerencias («Qualify te sugiere»)
 
@@ -1863,7 +1863,7 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 - **Componentes existentes que cambian:** `app_shell` (slot `assistant`, contracción automática
   del menú entre 900 y 1279 px), `sidebar` + `glass-nav.js` (isla única, si se aprueba),
   `page_header` (h1 size 5 en el celular; sitio para `assistant_toggle`), `page_body` (ancho de
-  lectura: pendiente, no se construyó aquí, §12.8), `empty_state` (`compact`).
+  lectura: no se construyó aquí; llegó con CONS-12, §12.8), `empty_state` (`compact`).
 - **Componentes NUEVOS:** `assistant_panel`, `assistant_toggle`, `suggestion_card`,
   `AssistantState`, `card_grid`, `form_field`, `more_options`.
 - `/design` muestra cada uno; `test_design_system_guard.py` gana una regla: ninguna página arma a
@@ -2380,7 +2380,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 - **Ningún enlace envuelve un botón:** «Crear mi marca», «Volver a iniciar sesión», «Pedir un enlace nuevo» y «Continuar» (negocio agregado) son `button_link` de 44 px; «¿Olvidaste tu contraseña?» y «Crear cuenta en Instagram/TikTok» tienen zona táctil de 44 px.
 - **Un solo botón sólido en cada estado:** «Entrar», «Enviarme el enlace», «Guardar y entrar» o «Pedir un enlace nuevo», «Empezar mi marca» o «Seguir», «Quiero que me contacten», «Crear mi cuenta» / «Registrar y entrar», «Ya la creé, continuar». Donde la cara tiene una sola acción, esa es la sólida: «Volver a iniciar sesión» tras pedir el enlace y «Ya tengo mi código» tras dejar los datos (antes eran `soft` y la cara no tenía acción principal).
 - **Leer la marca y fallar no es «no tienes marca»:** si no se puede leer lo guardado (`CreativeState.kit_load_failed`, o la entrada de `/brand` en `BrandMinimalState.entry_failed`), la página muestra «No pudimos leer tu marca. Revisa tu conexión y toca «Reintentar»: lo que ya guardaste sigue ahí.» con `retry_callout` en lugar de los pasos vacíos, «Tus redes» como si empezara de cero o «Tu marca está lista». Antes, una lectura fallida abría los pasos vacíos y el guardado de cada paso podía escribir encima de la marca real. «Reintentar» vuelve a cargar la página, así que corre otra vez toda la lectura; la cabeza con «‹ Inicio» sigue arriba y el pie se oculta.
-- **«Primero, tu red social» (`/brand/connect/setup`):** no se llama «Crea tu cuenta», porque ese es el registro de Qualify; las dos tarjetas de Instagram y TikTok van directo en la columna de lectura (hoy 34 rem; pasa a 45, §12.9-3), sin tarjeta dentro de otra tarjeta; «Atrás» y «Ya la creé, continuar» miden 44 px y el texto largo baja de línea en el teléfono. Textos sin raya ni «vídeo»: «sube tu primer video».
+- **«Primero, tu red social» (`/brand/connect/setup`):** no se llama «Crea tu cuenta», porque ese es el registro de Qualify; las dos tarjetas de Instagram y TikTok van directo en la columna de lectura (45 rem, §12.8), sin tarjeta dentro de otra tarjeta; «Atrás» y «Ya la creé, continuar» miden 44 px y el texto largo baja de línea en el teléfono. Textos sin raya ni «vídeo»: «sube tu primer video».
 - **`/elegir-negocio`:** conserva el marco de las pantallas de acceso. Si la lista de negocios llega vacía, no se dice «no tienes negocios»: sale «No pudimos leer tus negocios. Revisa tu conexión y toca «Reintentar»: tus negocios siguen ahí.» con `retry_callout` (recarga la página, que decide de nuevo y manda a `/login` si ya no hay acceso en espera). Cada negocio es un botón `soft` de 44 px y «Salir» es `ghost`; los manejadores de `AuthState` no cambian.
 - **`/404`:** «Ir al inicio» es un `button_link` de 44 px (antes un botón dentro de un enlace) y, como única acción de la página, es el botón sólido.
 
@@ -2508,13 +2508,20 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | Una opción de `page_body` que **todavía no existe**, sobre el token `T.READ_MAX`, que sí existe (`ui/tokens.py:50`) |
+| **Pieza** | `width="read"` en `page_body` y en `step_frame` (`"full"` por defecto; admite una Var), sobre `T.READ_MAX` (`--q-read-max` en `assets/qualify.css`). Pone `q-body-read` en el cuerpo y limita cada hijo directo; ninguna pantalla escribe su ancho |
 | **Medida** | 45 rem (720 px). En el celular, todo el ancho |
 | **Lugar** | A la izquierda, alineada con el título (§10.20-5) |
-| **Botón** | El principal va al final de la columna: ancho automático en el computador y a lo ancho en el celular |
+| **Botón** | El principal va al final de la columna: ancho automático en el computador y a lo ancho en el celular. En un paso, el pie termina en el borde derecho de la columna |
 | **Cuándo** | Formularios, ajustes, pasos y textos que se leen de corrido |
 | **Cuándo no** | Listas, cuadrículas de tarjetas, cifras, calendario, conversaciones y el editor de video: usan todo el ancho |
-| **Qué cambia** | La mayoría de los formularios mide hoy 34 rem escritos a mano (19 lugares, por ejemplo `business_info_page.py:286`, `brand_minimal.py:1217`); 45 rem solo en Crear (`content_generator.py:7003`). Lo hace CONS-12 (m-25418614) |
+| **Qué cambia** | Construido con CONS-12 (m-25418614): datos del negocio, publicar un dato, Configuración, el asistente de marca, el editor de formularios, crear desde la Galería, «¿Cuánto te conviene pagar?», el estilo de tus publicaciones, el perfil de WhatsApp y los pasos de Publicar ahora y de Anuncios que son una sola columna |
+
+**Sigue a todo el ancho, y por qué:**
+
+- **Pasos con una cuadrícula o dos columnas:** las versiones del logo, «Ordena tus referentes» y Resultados del asistente de marca (su columna interna conserva su propio máximo, a la izquierda); en Anuncios, elegir imágenes, productos o videos y la revisión a dos columnas; en Publicar ahora, la galería y el mural del perfil; el menú de WhatsApp (vista previa al lado).
+- **El editor de video de Crear:** 72 rem.
+- **Crear:** el cuerpo del paso lleva al lado el panel «¿Qué creamos?», así que el marco sigue en `full` y solo los campos se limitan a `T.READ_MAX`. Su pie todavía termina en el borde del panel: falta decidirlo.
+- **No son formularios de página:** listas y cuadrículas (formas de pago en los ajustes de chats, códigos QR, promociones por WhatsApp, la lista de formularios), cajones y diálogos.
 
 ### 12.9 Cuatro respuestas del fundador (2026-12-27)
 
@@ -2524,7 +2531,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 2. **Ningún otro control mide 32 px en el computador,** además de las filas del menú: 44 px en todas
    partes.
 3. **El ancho de lectura es de 45 rem,** una sola medida. Reemplaza los 34 rem que usan hoy la
-   mayoría de los formularios y §11.12-v. Lo hace CONS-12 (m-25418614).
+   mayoría de los formularios y §11.12-v. **Construida:** CONS-12 (m-25418614), §12.8.
 4. **En la barra de abajo del celular, el lugar activo también va en gris 12,** igual que en el menú
    (§10.20-2). Hoy sigue en verde (`.q-bottom-cell` en `assets/qualify.css`). Ninguna historia lo
    cambia todavía.
