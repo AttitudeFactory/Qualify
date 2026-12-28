@@ -29,7 +29,7 @@ _RETRY_SCREENS = (
 )
 
 #: Files this change did not touch (other open PRs own them).
-_NOT_WALKED = {"content_generator", "creative_pages", "whatsapp_tab_chats"}
+_NOT_WALKED = {"content_generator", "whatsapp_tab_chats"}
 
 
 class _Probe(rx.State):
@@ -154,3 +154,11 @@ def test_the_walk_sees_the_notices_it_is_asked_about() -> None:
     }
     print("not reached:", sorted(set(_modules_with_empty_notices()) - reached))
     assert len(reached) > 25
+
+
+def test_a_failed_replies_read_is_never_an_empty_queue() -> None:
+    """The error offers «Reintentar» and the «No hay respuestas» notice waits."""
+    from . import inbox_page
+
+    assert "retry_callout(" in inspect.getsource(inbox_page._replies_load_error_block)
+    assert "load_error" in inspect.getsource(inbox_page._replies_list)

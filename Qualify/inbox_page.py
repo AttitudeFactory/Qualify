@@ -112,6 +112,7 @@ from .ui import (
     page_body,
     page_header,
     refresh_button,
+    retry_callout,
     section,
     sentiment_badge,
     skeleton_rows,
@@ -1307,7 +1308,11 @@ def _replies_sent_block() -> rx.Component:
 def _replies_load_error_block() -> rx.Component:
     return rx.cond(
         RepliesState.load_error != "",
-        callout(RepliesState.load_error, "error"),
+        retry_callout(
+            RepliesState.load_error,
+            RepliesState.load_pending_drafts,
+            loading=RepliesState.is_loading,
+        ),
         rx.fragment(),
     )
 
@@ -1828,8 +1833,13 @@ def _replies_list() -> rx.Component:
                 id=_REPLIES_LIST_ID,
             ),
             # Right after the last reply the confirmation already says «¡Al día!» with
-            # its button; the empty state below it would repeat it.
-            rx.cond(RepliesState.sent_notice != "", rx.fragment(), _replies_empty_state()),
+            # its button; the empty state below it would repeat it. A failed read is not an
+            # empty queue either: the notice above has the way out.
+            rx.cond(
+                (RepliesState.sent_notice != "") | (RepliesState.load_error != ""),
+                rx.fragment(),
+                _replies_empty_state(),
+            ),
         ),
     )
 
@@ -1858,6 +1868,8 @@ def _replies_section() -> rx.Component:
                 spacing="2",
                 wrap="wrap",
             ),
+            # a reply being sent again is followed with «Actualizar» (`_RETRY_ALREADY`)
+            rx.cond(RepliesState.has_retry_drafts, _refresh_drafts_button()),
         ),
         _replies_load_error_block(),
         _replies_generate_error_block(),

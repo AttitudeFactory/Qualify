@@ -392,9 +392,8 @@ def _trending_platform_section(
             ),
             rx.cond(
                 items.length() > 0,
-                refresh_button(
-                    on_refresh, loading=is_loading, aria_label="Actualizar con contenido nuevo"
-                ),
+                # its own words: it brings new content, it does not read the list again (§12.5.2)
+                refresh_button(on_refresh, label="Buscar nuevos", loading=is_loading),
                 rx.fragment(),
             ),
             align="center",
