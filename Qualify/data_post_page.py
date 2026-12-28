@@ -12,6 +12,7 @@ from .create_style_gate import TITLE as STYLE_TITLE
 from .data_post_state import DataPostState
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -39,23 +40,6 @@ def _muted(text: Any, **props: Any) -> rx.Component:
     return rx.text(text, size="2", color=T.TEXT_MUTED, **props)
 
 
-def _back(label: str, href: str) -> rx.Component:
-    return rx.link(
-        rx.hstack(
-            rx.icon("chevron-left", size=T.ICON_SM),
-            rx.text(label, size="2"),
-            spacing="1",
-            align="center",
-        ),
-        href=href,
-        underline="none",
-        color=T.TEXT_MUTED,
-        display="inline-flex",
-        align_items="center",
-        min_height=T.TAP,
-    )
-
-
 def _column(*children: Any, **props: Any) -> rx.Component:
     return rx.vstack(
         *children,
@@ -69,7 +53,7 @@ def _column(*children: Any, **props: Any) -> rx.Component:
 
 def _page(title: Any, back_label: str, back_href: str, *body: Any) -> rx.Component:
     return rx.fragment(
-        page_header(title, kicker=_back(back_label, back_href)),
+        page_header(title, kicker=back_link(back_label, href=back_href)),
         page_body(_column(*body)),
     )
 

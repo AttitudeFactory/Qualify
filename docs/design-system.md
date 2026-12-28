@@ -2327,7 +2327,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Cuánto pagar por cliente: si falla la lectura, no aparecen las cinco preguntas como si nunca las hubieras respondido, ni la oferta antes del primer anuncio, ni un resultado viejo como si fuera el actual. Si la lectura falla con las preguntas abiertas, el aviso con «Reintentar» va arriba del paso. Si se cerró la sesión, el botón del pie del paso se oculta y solo queda «Iniciar sesión». En la oferta antes del primer anuncio, una lectura fallida nunca bloquea: junto a «Reintentar» está «Seguir con tu anuncio» (`soft`).
 - Sin sesión, «Iniciar sesión» aparece de inmediato, sin esqueleto de carga antes.
 - Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
-- Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
+- Ningún enlace envuelve un botón (`button_link`, 44 px); «‹ Anuncios» es un `back_link` (§12.2) en la cabecera. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
 ### 11.12-s Historia 4: Referentes, Menciones, Clientes interesados y Señales (m-25249767)
 
@@ -2431,14 +2431,14 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | El `back_link` de Creadores (`creators_page.py:93`), movido a `Qualify/ui/`: un solo elemento (`button_link`), no un enlace con un botón adentro |
+| **Pieza** | `back_link` (`Qualify/ui/primitives.py`): `href` o `on_click`, uno de los dos; un solo elemento (`button_link` o `rx.button`), no un enlace con un botón adentro. Mide `T.TAP` justo, con la flecha alineada al borde del título, y un nombre largo termina en «…» (`.q-back`). El nombre accesible es «Volver a <lugar>». `step_head` la usa para su salida |
 | **Medida** | Flecha `chevron-left` `ICON_MD` + el nombre del lugar, size 3, `T.TAP` |
 | **Botón** | `ghost`, tinta de acento |
 | **Texto** | «‹ Creadores»: el nombre del lugar al que lleva, igual que en el menú (N7). Nunca «Volver» solo |
 | **Dónde** | Arriba del título, en el `kicker` de la cabecera; en el celular también. Nunca dentro del cuerpo |
 | **Cuándo** | En toda pantalla que se abre desde otra y no está en el menú |
 | **Cuándo no** | En una pantalla del menú. «Atrás», entre los pasos de un asistente, es otra cosa: `soft` gris en el pie (§4.5) |
-| **Qué cambia** | Hoy hay más de diez versiones: gris (`chat_thread.py:120`, `business_info_page.py:231`), flecha larga y «Volver a …» (`ad_results_page.py:867`, `creator_sheet_page.py:661`), otras medidas (`inbox_page.py:876`). Lo hace CONS-11 (m-25418613) |
+| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios» y la salida de `step_head`. Faltan `chat_thread.py` (espera el PR 1135), `conversations_*`, `whatsapp_tab_chats.py`, `inbox_list_page.py`, `responder_*`, `reply_box*`, `whatsapp_chats_*`, `whatsapp_location_ui.back_to_chat_link`, `brand_kit_editor._return_link`, `account_compare_view`, `discover_accounts_view` y `catalog_*` |
 
 ### 12.3 Fila de filtros
 

@@ -23,8 +23,7 @@ from .planner_vm import (
     URL_FROM,
     back_to_week_href,
 )
-from .ui import button_link
-from .ui import tokens as T
+from .ui import back_link
 from .ui.nav_vm import DRAFTS_ROUTE
 
 
@@ -46,21 +45,9 @@ class WeekBackState(rx.State):
         self.from_approved = str(params.get(URL_FROM, "") or "") == FROM_APPROVED
 
 
-def _back_link(label: str, href: rx.Var | str) -> rx.Component:
-    """«‹ <place>»: a way back a thumb can hit (N7 names the place, N12 the size)."""
-    return button_link(
-        rx.icon("chevron-left", size=T.ICON_MD),
-        label,
-        variant="ghost",
-        size="3",
-        min_height=T.TAP,
-        href=href,
-    )
-
-
 def back_to_week_link() -> rx.Component:
     """«‹ Tu semana»: the ficha's way back to the week and view it was opened from."""
-    return _back_link(BACK_TO_WEEK, WeekBackState.href)
+    return back_link(BACK_TO_WEEK, href=WeekBackState.href)
 
 
 def ficha_back_link() -> rx.Component:
@@ -74,14 +61,14 @@ def ficha_back_link() -> rx.Component:
         rx.cond(
             WeekBackState.from_approved,
             back_to_approved_link(),
-            _back_link(BACK_TO_DRAFTS, DRAFTS_ROUTE),
+            back_link(BACK_TO_DRAFTS, href=DRAFTS_ROUTE),
         ),
     )
 
 
 def back_to_approved_link() -> rx.Component:
     """«‹ Aprobados» (N7): back to the list the owner came from."""
-    return _back_link(BACK_TO_APPROVED, APPROVED_ROUTE)
+    return back_link(BACK_TO_APPROVED, href=APPROVED_ROUTE)
 
 
 def planner_back_link() -> rx.Component:

@@ -1,0 +1,111 @@
+"""The one «‹ <place>» (`ui.back_link`, docs/design-system.md §12.2, m-25418613)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+import reflex as rx
+
+from .ad_forms_page import ad_forms_index
+from .ad_results_page import ad_result_detail_index
+from .catalog_vm import (
+    CHATS_RETURN_PATH,
+    CREATE_RETURN_PATH,
+    IDEAS_MODE,
+    return_place_for,
+)
+from .investment_profile_page import investment_profile_index
+from .ui import back_link
+
+_APP = Path(__file__).resolve().parent
+_CSS = (_APP.parent / "assets" / "qualify.css").read_text(encoding="utf-8")
+
+
+def test_it_takes_exactly_one_way_out() -> None:
+    with pytest.raises(ValueError):
+        back_link("Anuncios")
+    with pytest.raises(ValueError):
+        back_link("Anuncios", href="/promotions", on_click=rx.console_log("x"))
+
+
+@pytest.mark.parametrize("way", [{"href": "/promotions"}, {"on_click": rx.console_log("x")}])
+def test_it_is_one_44px_element_named_after_the_place(way: dict) -> None:
+    rendered = str(back_link("Anuncios", **way).render())
+    assert rendered.count('"ghost"') == 1
+    assert "q-back" in rendered and "var(--q-tap)" in rendered
+    assert "LucideChevronLeft" in rendered
+    assert '"Anuncios"' in rendered  # the visible text is only the place
+    assert "Volver a Anuncios" in rendered and '"ghost"' in rendered
+    assert "color" not in rendered.lower()  # accent ink: Radix's own
+
+
+def test_the_accessible_name_can_be_overridden() -> None:
+    rendered = str(back_link("Los 4 pasos", href="/x", aria_label="Volver a los 4 pasos").render())
+    assert "Volver a los 4 pasos" in rendered and "Volver a Los 4 pasos" not in rendered
+
+
+def test_the_css_keeps_it_44px_tall_and_cuts_a_long_name() -> None:
+    rule = re.search(r"\.radix-themes \.rt-Button\.q-back \{(.*?)\}", _CSS, re.DOTALL)
+    assert rule, "no .q-back rule"
+    for line in ("box-sizing: border-box;", "height: var(--q-tap);", "min-width: 0;"):
+        assert line in rule.group(1)
+    assert ".q-back > span { overflow: hidden; text-overflow: ellipsis; }" in _CSS
+
+
+@pytest.mark.parametrize("page", [ad_result_detail_index, ad_forms_index, investment_profile_index])
+def test_anuncios_is_in_the_header_in_every_state(page) -> None:  # noqa: ANN001
+    """The header is outside the body's loading / failed conditions: the way back is
+    drawn with each title, never inside a branch of the body."""
+    rendered = str(page().render())
+    assert "Volver a Anuncios" in rendered
+    source = (_APP / f"{page.__module__.rsplit('.', 1)[-1]}.py").read_text(encoding="utf-8")
+    assert 'kicker=back_link("Anuncios", href="/promotions")' in source
+    assert 'button_link(\n                rx.icon("arrow-left"' not in source
+
+
+def test_every_investment_header_outside_the_steps_has_it() -> None:
+    source = (_APP / "investment_profile_page.py").read_text(encoding="utf-8")
+    assert source.count('kicker=back_link("Anuncios", href="/promotions")') == 3
+
+
+_TOUCHED = (
+    "ad_forms_page.py",
+    "ad_results_page.py",
+    "brand_style_choice_page.py",
+    "business_info_page.py",
+    "chat_settings_page.py",
+    "create_gallery_page.py",
+    "creator_sheet_page.py",
+    "creators_page.py",
+    "data_post_page.py",
+    "investment_profile_page.py",
+    "planner_back.py",
+    "ui/steps.py",
+    "whatsapp_page.py",
+)
+
+
+@pytest.mark.parametrize("name", _TOUCHED)
+def test_no_hand_made_way_back_is_left(name: str) -> None:
+    source = (_APP / name).read_text(encoding="utf-8")
+    # `"chevron-left", ` as an argument list: a carousel's «anterior» picks its arrow with `if`
+    assert not re.search(r'rx\.icon\("(chevron|arrow)-left",', source)
+    assert not re.search(
+        r"def _?(back_link|back|to_origin|back_to_ads|back_to_chats|exit)\(", source
+    )
+
+
+@pytest.mark.parametrize(
+    ("return_to", "place"),
+    [
+        (CREATE_RETURN_PATH, "Tu publicación"),
+        (f"{CREATE_RETURN_PATH}?modo={IDEAS_MODE}", "Ideas de videos"),
+        (CHATS_RETURN_PATH, "Por responder"),
+        ("/whatsapp?tab=chats", "Por responder"),
+        ("/brand/kit/estilo?volver=/create", "Tu estilo"),
+    ],
+)
+def test_the_place_of_a_way_back(return_to: str, place: str) -> None:
+    assert return_place_for(return_to) == place

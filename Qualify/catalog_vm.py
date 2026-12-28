@@ -685,3 +685,16 @@ def return_label_for(return_to: str) -> str:
     if parts.path == CREATE_RETURN_PATH and modes == [IDEAS_MODE]:
         return IDEAS_RETURN_LABEL
     return RETURN_LABEL
+
+
+_PLACE_BY_LABEL = {
+    STYLE_RETURN_LABEL: "Tu estilo",
+    CHATS_RETURN_LABEL: "Por responder",
+    IDEAS_RETURN_LABEL: "Ideas de videos",
+    RETURN_LABEL: "Tu publicación",
+}
+
+
+def return_place_for(return_to: str) -> str:
+    """The name of the place `return_label_for` leads to, for a `ui.back_link` (§12.2)."""
+    return _PLACE_BY_LABEL[return_label_for(return_to)]
