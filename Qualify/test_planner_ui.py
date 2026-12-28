@@ -64,6 +64,8 @@ from .planner_vm import (
     EMPTY_WEEK_TITLE,
     EXPIRED_LABEL,
     EXPIRED_NOTE,
+    FILTERED_WEEK_BODY,
+    FILTERED_WEEK_TITLE,
     HOUR_ROW_KEYS,
     KIND_ICONS,
     NO_APPROVED_BODY,
@@ -451,6 +453,27 @@ def test_the_empty_week_never_says_post() -> None:
     empty = source[source.index("def _empty_week") : source.index("def _list(")]
     assert "POST" not in empty
     assert "Nada planificado" not in source
+
+
+def test_a_week_the_filters_emptied_offers_the_way_out() -> None:
+    from .planner_page import _filtered_week, _list
+
+    drawn = str(_list().render())
+    assert "filters_active_count" in drawn
+    assert FILTERED_WEEK_TITLE in drawn and "Tu semana" in drawn
+    filtered = str(_filtered_week().render())
+    assert "clear_week_filters" in filtered
+    assert "libre" not in FILTERED_WEEK_TITLE + FILTERED_WEEK_BODY
+
+
+def test_clearing_the_week_filters_reloads_once() -> None:
+    state = PlannerState()
+    state.connection_filter, state.tag_filter, state.tag_query = "c1", ["t1"], "pro"
+    assert state.filters_active_count == 2
+    state.loading = False
+    assert state.clear_week_filters() == PlannerState.load  # one reload, never two
+    assert state.filters_active_count == 0 and state.tag_query == ""
+    assert state.loading  # «Tu semana está libre» waits for the read
 
 
 def test_the_week_page_names_the_action_and_keeps_waiting_posts_in_sight() -> None:

@@ -1601,6 +1601,16 @@ class PlannerState(rx.State):
         self.connection_filter = value or ALL_CONNECTIONS
         return PlannerState.load
 
+    @rx.event
+    def clear_week_filters(self):
+        """«Quitar filtros»: account and tags together, with one reload — two would race,
+        and the older one could land last with the tags still on."""
+        self.connection_filter = ALL_CONNECTIONS
+        self.tag_filter = []
+        self.tag_query = ""
+        self.loading = True  # an emptied week is not said to be free before the read lands
+        return PlannerState.load
+
     # -- assign / reschedule --------------------------------------------------
 
     def _reset_form(self) -> None:
