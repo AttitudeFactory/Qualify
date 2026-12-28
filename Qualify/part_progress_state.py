@@ -298,6 +298,8 @@ class PartProgressState(rx.State):
     #: (`FinalVideoState.wants_refresh`), not this flag.
     parts_pending: bool = True
     rows: list[PartRowView] = []
+    #: the video `rows` belong to (they outlive a page change until the next mount)
+    rows_parent_id: str = ""
     #: a read that keeps failing, or a session that is gone ("" for none) — shown even
     #: without rows
     top_error: str = ""
@@ -420,6 +422,7 @@ class PartProgressState(rx.State):
         self.complete = False
         self.parts_pending = True
         self.rows = []
+        self.rows_parent_id = ""
         self.top_error = ""
         self._raw_rows = []
         self._busy = []
@@ -478,6 +481,7 @@ class PartProgressState(rx.State):
         # a mark whose write ended: the read is the truth now
         self._like_pending = {i: v for i, v in self._like_pending.items() if i in self._liking}
         self._rebuild_rows()
+        self.rows_parent_id = self._parent_id
         return changed
 
     def _in_progress(self) -> bool:
