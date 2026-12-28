@@ -834,13 +834,14 @@ def _loader_layer(class_name: str) -> rx.Component:
     )
 
 
-def loading_spinner(size: str = "md") -> rx.Component:
+def loading_spinner(size: str = "md", *, decorative: bool = False) -> rx.Component:
     """Work in progress — scraping, generating, syncing, publishing. The landing's
     loader (LiquidLoading «trace», `.q-spinner`): the Qualify mark whose strokes fill
     with the accent one after another. Never Radix's own `rx.spinner`, and never for
     content that is merely loading (that is a skeleton, see the rule above). Inside a
     button's busy state too: `rx.cond(busy, loading_spinner("sm"), rx.icon(...))`
-    keeps the icon slot."""
+    keeps the icon slot. `decorative` hides it from screen readers when its container
+    already says what is happening."""
     diameter = _SPINNER_SIZES.get(size, _SPINNER_SIZES["md"])
     return rx.el.svg(
         _loader_layer("q-loader-faint"),
@@ -848,8 +849,7 @@ def loading_spinner(size: str = "md") -> rx.Component:
         class_name="q-spinner q-spinner--sm" if size == "sm" else "q-spinner",
         view_box="0 0 24 24",
         style={"width": diameter, "height": diameter, "flex_shrink": "0"},
-        role="status",
-        aria_label="Cargando",
+        **({"aria_hidden": "true"} if decorative else {"role": "status", "aria_label": "Cargando"}),
     )
 
 
