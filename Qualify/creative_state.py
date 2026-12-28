@@ -119,6 +119,7 @@ from qualify_creative.schemas import (
     PRICE_LINE_MAX,
     VideoPartPlan,
 )
+from reflex_base.constants.route import ROUTER_PAGE
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import (
@@ -2654,6 +2655,7 @@ class CreativeState(StyleGate, rx.State):
     detail_loading: bool = False
     detail_error: str = ""
     _detail_load: int = 0  # m-25434909: the latest `load_draft`; an older one writes nothing
+    _detail_for: str = ""  # m-25434909: the address the latest `load_draft` read
     # m-24842981: «Ya probada» / «Por probar» and its help on the publication's page
     # ("" while unknown — the page then shows nothing rather than a guess).
     draft_history_word: str = ""
@@ -20883,6 +20885,15 @@ class CreativeState(StyleGate, rx.State):
         except (ValueError, AttributeError):
             return None
 
+    # the route arg is read through `getattr`, which registers no dependency: named here
+    @rx.var(deps=[ROUTER_PAGE])
+    def detail_behind(self) -> bool:
+        """m-25434909: what the piece page's vars hold was not read for this address yet —
+        another piece's `draft` and error are never drawn there. It flips with the address
+        itself (also on a reload's first snapshot), and `self.draft` stays for whoever is
+        still acting on it."""
+        return self._detail_for != str(self._route_draft_id())
+
     def _moved_on(self, draft_id: UUID) -> bool:
         """The screen is on another piece's page: what was read for `draft_id` (its cost)
         arrived late and is not written over it (m-25026640)."""
@@ -21180,6 +21191,7 @@ class CreativeState(StyleGate, rx.State):
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
             self._detail_load = mark = fresh_mark()
+            self._detail_for = str(draft_id)
             # m-25434909: the page never draws a piece that is not its address's
             if self.draft is not None and self.draft.draft_id != str(draft_id):
                 self.draft = None

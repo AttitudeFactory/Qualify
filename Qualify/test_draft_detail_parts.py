@@ -190,7 +190,7 @@ def test_the_page_branches_on_the_parents_kind(monkeypatch: pytest.MonkeyPatch) 
     assert cp.PARTS_PARENT_KIND == "shot_video"
     _stub(monkeypatch, _parts_parent_detail="BRANCH-PARTS", _single_piece_detail="BRANCH-SINGLE")
     page = str(cp.draft_detail_index())
-    body = page[page.index(".detail_loading_rx_state_?(") :]
+    body = page[page.rindex(".detail_loading_rx_state_", 0, page.index("BRANCH-PARTS")) :]
     has_draft = body.index("isTrue(" + _CREATIVE + ".draft_rx_state_)?")
     kind = body.index('=== "shot_video"', has_draft)
     parts, single = body.index("BRANCH-PARTS"), body.index("BRANCH-SINGLE")

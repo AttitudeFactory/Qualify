@@ -2554,13 +2554,18 @@ def draft_assistant() -> rx.Component:
     )
 
 
+def _detail_reading() -> rx.Var[bool]:
+    """m-25434909: the page has nothing of its own address to draw yet."""
+    return CreativeState.detail_loading | CreativeState.detail_behind
+
+
 def _assist_shown() -> rx.Var[bool]:
     """Panel and toggle only while the owner edits a generated piece; elsewhere there is no
     help to give (§11.12-h)."""
     return (
         CreativeState.edit_mode
         & CreativeState.draft
-        & ~CreativeState.detail_loading
+        & ~_detail_reading()
         & ~CreativeState.draft.is_own_media
         & ~_is_parts_parent()
         # no editor on screen while it is made, or when it failed with nothing to review
@@ -3517,7 +3522,7 @@ def _decision_foot() -> rx.Component:
     draft = CreativeState.draft
     read_failed = (CreativeState.detail_error != "") & ~CreativeState.poll_timed_out
     return rx.cond(
-        ~CreativeState.detail_loading & ~read_failed,
+        ~_detail_reading() & ~read_failed,
         rx.cond(
             CreativeState.draft & ~_is_parts_parent(),
             rx.cond(
@@ -4010,7 +4015,7 @@ def draft_detail_index() -> rx.Component:
         _padded(
             rx.hstack(
                 rx.cond(
-                    ~CreativeState.detail_loading,
+                    ~_detail_reading(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
                         rx.badge(
@@ -4023,7 +4028,7 @@ def draft_detail_index() -> rx.Component:
                 ),
                 rx.spacer(),
                 rx.cond(
-                    CreativeState.detail_loading,
+                    _detail_reading(),
                     rx.fragment(),
                     rx.cond(
                         CreativeState.draft & ~_parts_parent_stale(),
@@ -4033,17 +4038,19 @@ def draft_detail_index() -> rx.Component:
                 width="100%",
                 align="center",
             ),
-            rx.cond(CreativeState.detail_error != "", _error_callout(CreativeState.detail_error)),
             rx.cond(
-                CreativeState.action_error != "",
+                (CreativeState.detail_error != "") & ~CreativeState.detail_behind,
+                _error_callout(CreativeState.detail_error),
+            ),
+            rx.cond(
+                (CreativeState.action_error != "") & ~CreativeState.detail_behind,
                 # m-25381945: a failed action moves the focus here; `role="alert"` stays
                 # for when the focus is left in a field
                 callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),
             ),
             rx.cond(
                 # no piece and no error: the server has not answered, or `load_draft` not begun
-                CreativeState.detail_loading
-                | (~CreativeState.draft & (CreativeState.detail_error == "")),
+                _detail_reading() | (~CreativeState.draft & (CreativeState.detail_error == "")),
                 skeleton_rows(1, height="18rem", radius=T.RADIUS_CARD),
                 rx.cond(
                     CreativeState.draft,
