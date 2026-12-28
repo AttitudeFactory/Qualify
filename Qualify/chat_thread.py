@@ -61,6 +61,11 @@ def thread_frame(channel: str, *children: rx.Component, **props: Any) -> rx.Comp
     )
 
 
+def _loading_bubbles() -> rx.Component:
+    """The skeleton of the bubbles to come."""
+    return skeleton_rows(4, height="3rem")
+
+
 def thread_body(
     *,
     error: rx.Var[str],
@@ -86,7 +91,23 @@ def thread_body(
             width="100%",
             spacing="3",
         ),
-        rx.cond(ready, content, skeleton_rows(4, height="3rem")),
+        rx.cond(ready, content, _loading_bubbles()),
+    )
+
+
+def chat_opening() -> rx.Component:
+    """The right pane from the tap on a row until its chat is on screen (desktop): the
+    shape that is coming — the header, then `thread_body`'s own loading rows. Of no
+    channel yet, so without `thread_frame`'s colour."""
+    return card(
+        rx.vstack(
+            skeleton_rows(1, width="60%"),
+            _loading_bubbles(),
+            spacing="4",
+            width="100%",
+        ),
+        padding="1rem",
+        width="100%",
     )
 
 
