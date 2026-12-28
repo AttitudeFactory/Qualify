@@ -499,6 +499,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418621 | success | model=sonnet; design=none; escalated=no; Inicio order, one figure once, money label and notices with tests |
 | 2026-12-28 | revisor | review-agent | m-25418621 | success | model=opus; design=none; escalated=no; found the disconnected sentence twice on the QR tab |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418621 | success | model=opus; design=none; escalated=no; six suggestions, five applied |
+| 2026-12-28 | programador | qualify-reflex | m-25418622 | success | model=sonnet; design=none; escalated=no; phone decision bar: minifier :is() merge and quiet buttons padding |
+| 2026-12-28 | ux-designer | qualify-ux, review-agent | m-25418622 review of the phone decision bar fix | success | model=opus; design=none; escalated=no; no findings to fix, two suggestions left in the PR |
 | 2026-12-27 | revisor | review-agent | m-25420979 | success | model=opus; design=none; escalated=no; charge review 1: not fit, an avatar-only Clip could be cancelled with a made avatar still charged |
 | 2026-12-28 | revisor | review-agent | m-25420979 | success | model=opus; design=none; escalated=no; charge review 2: fit with one minor, a delivered take still charged behind a failed retry, fixed |
 | 2026-12-28 | lector | qualify-context | m-25418629 | success | model=haiku; design=none; escalated=no; map of the permission texts in Tus redes |
