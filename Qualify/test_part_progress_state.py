@@ -182,6 +182,13 @@ def test_mounting_starts_the_poll_and_refreshes_the_whole_video(backend) -> None
     assert ("refresh", str(PARENT)) in events
 
 
+def test_the_rows_say_which_video_they_are_of(backend) -> None:
+    state = shown(DONE)
+    assert state.rows_parent_id == str(PARENT)
+    state.watch(str(uuid4()))  # another video: its rows are gone, and whose they were
+    assert state.rows == [] and state.rows_parent_id == ""
+
+
 # -- the stop rule ----------------------------------------------------------------------
 
 

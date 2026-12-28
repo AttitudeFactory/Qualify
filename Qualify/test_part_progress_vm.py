@@ -22,6 +22,7 @@ from .part_progress_vm import (
     REMOVE_CONFIRM_YES,
     STATE_TONES,
     STATE_WORDS,
+    PartProgressVM,
     announcement,
     as_state,
     part_progress_vm,
@@ -365,6 +366,76 @@ def test_an_expired_part_next_to_a_ready_one_waits_for_the_owner() -> None:
     assert announcement({1: "ready", 2: "to_review"}, vm, was_complete=False) == (
         "La vista previa de la parte 2 venció."
     )
+
+
+_GONE_ALL = (
+    "Las vistas previas de tus 3 partes vencieron. Créalas otra vez para tener el video final."
+)
+_GONE_TWO = (
+    "Las vistas previas de las partes 1 y 3 vencieron. Créalas otra vez para tener el video final."
+)
+
+
+def _vm(*states: PartState, approved: tuple[int, ...] = (), **kw: object) -> PartProgressVM:
+    """An expired part offers «Crearla otra vez» unless it was approved before."""
+    parts = tuple(
+        row(
+            i,
+            s,
+            total=len(states),
+            actions=(PartAction.RECREATE,) if s is PartState.EXPIRED and i not in approved else (),
+            **kw,
+        )
+        for i, s in enumerate(states, start=1)
+    )
+    return part_progress_vm(PartProgress(parent_id=PARENT, parts=parts))
+
+
+def test_an_approved_expired_part_is_not_counted_in_the_notice() -> None:
+    gone = PartState.EXPIRED
+    before = {1: "expired", 2: "to_review", 3: "to_review"}
+    said = announcement(before, _vm(gone, gone, gone, approved=(1,)), was_complete=True)
+    assert said == (
+        "Las vistas previas de las partes 2 y 3 vencieron. "
+        "Créalas otra vez para tener el video final."
+    )
+
+
+def test_approved_expired_parts_never_ask_to_be_made_again() -> None:
+    gone = PartState.EXPIRED
+    before = {1: "ready", 2: "ready"}
+    said = announcement(before, _vm(gone, gone, approved=(1, 2)), was_complete=True)
+    assert said == "La vista previa de la parte 2 venció."
+
+
+def test_several_parts_expiring_in_one_read_are_said_once() -> None:
+    gone = PartState.EXPIRED
+    before = {1: "to_review", 2: "to_review", 3: "to_review"}
+    assert announcement(before, _vm(gone, gone, gone), was_complete=True) == _GONE_ALL
+    assert announcement(before, _vm(gone, PartState.TO_REVIEW, gone), was_complete=True) == (
+        _GONE_TWO
+    )
+    # another part changed in the same read: its own sentence too
+    before = {1: "to_review", 2: "creating", 3: "to_review"}
+    assert announcement(before, _vm(gone, PartState.FAILED, gone), was_complete=False) == (
+        f"{_GONE_TWO} {ANNOUNCE[PartState.FAILED].format(n=2)}"
+    )
+    assert announcement({}, _vm(gone, gone, gone), was_complete=False) == ""
+
+
+def test_one_part_expiring_keeps_its_sentence_even_next_to_an_old_one() -> None:
+    gone = PartState.EXPIRED
+    before = {1: "expired", 2: "to_review"}
+    assert announcement(before, _vm(gone, gone), was_complete=True) == (
+        "La vista previa de la parte 2 venció."
+    )
+
+
+def test_purged_files_are_never_said_as_expired_notices() -> None:
+    before = {1: "to_review", 2: "to_review"}
+    vm = _vm(PartState.EXPIRED, PartState.EXPIRED, purged=True)
+    assert announcement(before, vm, was_complete=True) == "La vista previa de la parte 2 venció."
+    assert [r.detail for r in vm.rows] == ["", ""]
 
 
 # -- Deivid's review of UI-7 in the browser (2026-11-09) --------------------------------
