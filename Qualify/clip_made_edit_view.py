@@ -580,10 +580,8 @@ def _made_copy_shown() -> rx.Var:
 def _original_scheduled() -> rx.Var:
     """While the new video is in «Por aprobar» and the approved one still has a date."""
     draft = CreativeState.draft
-    return (
-        (S.scheduled_href != "")
-        & (S.scheduled_copy == draft.draft_id)
-        & ((draft.status == "drafting") | (draft.status == "generated"))
+    return S.scheduled_hrefs.contains(draft.draft_id) & (
+        (draft.status == "drafting") | (draft.status == "generated")
     )
 
 
@@ -592,7 +590,11 @@ def _scheduled_line() -> rx.Component:
     before, after = COPY_SCHEDULED_TEXT.split("«Tu semana»")
     return rx.text(
         before,
-        rx.link("«Tu semana»", href=S.scheduled_href, underline="always"),
+        rx.link(
+            "«Tu semana»",
+            href=S.scheduled_hrefs[CreativeState.draft.draft_id],
+            underline="always",
+        ),
         after,
         id=COPY_SCHEDULED_ID,
         size="2",

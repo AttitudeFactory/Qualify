@@ -290,9 +290,9 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
     copy_id: str = ""
     #: The video just made from a trim: its detail says so.
     made_copy: str = ""
-    #: The new video whose original still has a date, and «Tu semana» on that date.
-    scheduled_copy: str = ""
-    scheduled_href: str = ""
+    #: New video -> «Tu semana» on the date its original still has (by video: a late read
+    #: of one never lands on another).
+    scheduled_hrefs: dict[str, str] = {}
     #: The videos made from a trim in this session: new one -> approved one.
     _made_from: dict[str, str] = {}
     #: The last save without an answer and its key: repeating it gives the same video.
@@ -709,6 +709,10 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         if target == DETAIL_TITLE_ID:
             yield CreativeState.load_draft
 
+    def _keep_scheduled(self, draft_id: str, href: str) -> None:
+        kept = {key: value for key, value in self.scheduled_hrefs.items() if key != draft_id}
+        self.scheduled_hrefs = {**kept, draft_id: href} if href else kept
+
     @rx.event(background=True)
     async def check_original(self, draft_id: str) -> None:
         """A video's detail loaded: if it was made from a trim in this session, read again
@@ -723,7 +727,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         href = await asyncio.to_thread(_scheduled_href, tenant_id, original)
         async with self:
             if await self._tenant() == tenant_id:
-                self.scheduled_copy, self.scheduled_href = draft_id, href
+                self._keep_scheduled(draft_id, href)
 
     @rx.event
     def open_made_copy(self) -> rx.event.EventSpec | None:
@@ -803,7 +807,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                         if saved.outcome == "created":
                             self.made_copy = saved.draft_id
                             self._made_from = {**self._made_from, saved.draft_id: piece}
-                            self.scheduled_copy, self.scheduled_href = saved.draft_id, href
+                            self._keep_scheduled(saved.draft_id, href)
                         elif saved.outcome == "open_copy":
                             self.copy_note = COPY_WAITING_TEXT
                             self.copy_id = saved.draft_id
@@ -1194,6 +1198,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             if lost:
                 self.error = NO_SESSION_TEXT
             if not lost:
+                self.saving = True
                 self.error = ""
                 self._in_flight = [*self._in_flight, piece]
             generation = self._generation

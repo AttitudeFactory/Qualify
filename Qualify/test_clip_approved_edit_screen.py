@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
@@ -22,11 +23,11 @@ from qualify_api.creative.clip_approved_edit import (
 from qualify_api.creative.local_cap import LocalDailyCapReached
 from qualify_api.creative.video_pipeline import ai_parts as contract_ai
 
-from . import clip_editor_vm, creative_provider
+from . import clip_editor_vm, creative_provider, planner_provider
 from . import clip_made_edit_state as made
 from . import clip_made_edit_view as view
 from .clip_made_edit_state import ClipMadeEditState
-from .creative_provider import ApprovedSave, ClipAiPartRead
+from .creative_provider import ApprovedSave, ClipAiPartRead, TrimOutcome
 from .creative_state import CreativeState
 from .pending_state import PendingState
 from .test_draft_detail_parts import _evaluate
@@ -465,25 +466,25 @@ def _checked(state: ClipMadeEditState, draft: UUID = _COPY) -> None:
 
 def test_the_new_video_says_the_approved_one_is_still_scheduled(world: _World) -> None:
     state = _saved_with(world, _HREF)
-    assert (state.scheduled_copy, state.scheduled_href) == (str(_COPY), _HREF)
+    assert state.scheduled_hrefs == {str(_COPY): _HREF}
     assert world.dates == [(_TENANT, _CLIP)]  # the ORIGINAL's dates
     # once the video is made its section mounts: the line stays
     asyncio.run(ClipMadeEditState.load_for.fn(state, str(_COPY)))
     _checked(state)
-    assert state.made_copy == "" and state.scheduled_href == _HREF
+    assert state.made_copy == "" and state.scheduled_hrefs == {str(_COPY): _HREF}
 
 
 @pytest.mark.parametrize("href", ["", "broken"])
 def test_without_a_date_or_unread_there_is_no_line(world: _World, href: str) -> None:
     state = _saved_with(world, href)
-    assert state.scheduled_href == "" and state.made_copy == str(_COPY)
+    assert state.scheduled_hrefs == {} and state.made_copy == str(_COPY)
 
 
 def test_it_is_read_again_on_each_load(world: _World) -> None:
     state = _saved_with(world, _HREF)
     world.href = ""  # he cancelled it
     _checked(state)
-    assert state.scheduled_href == ""
+    assert state.scheduled_hrefs == {}
 
 
 def test_a_video_not_made_here_reads_no_dates(world: _World) -> None:
@@ -506,19 +507,87 @@ def test_a_video_not_made_here_reads_no_dates(world: _World) -> None:
 )
 def test_the_line_shows_while_the_new_video_waits(change: dict[str, Any], shown: bool) -> None:
     var = view._original_scheduled()
+    full = f"{ClipMadeEditState.get_full_name().replace('.', '__')}.scheduled_hrefs_rx_state_"
     expr = str(var)
-    for name, value in (("scheduled_href", _HREF), ("scheduled_copy", str(_COPY))):
-        full = f"{ClipMadeEditState.get_full_name().replace('.', '__')}.{name}_rx_state_"
-        assert full in expr
-        expr = expr.replace(full, f'"{value}"')
+    assert full in expr
+    replaced = var._replace(_js_expr=expr.replace(full, f'({{"{_COPY}": "{_HREF}"}})'))
     draft = {"draft_id": str(_COPY), "status": "drafting", **change}
-    assert _evaluate(var._replace(_js_expr=expr), {"draft": draft}) is shown
+    assert _evaluate(replaced, {"draft": draft}) is shown
 
 
 def test_the_line_is_drawn_with_its_link_and_read_with_the_notice() -> None:
-    drawn = str(view.made_copy_notice())
+    box = view.made_copy_notice()
+    drawn = str(box)
     assert made.COPY_SCHEDULED_ID in drawn and "Tu semana" in drawn
-    assert "Cancelar publicaci" in drawn and "check_original" in drawn
+    assert "Cancelar publicaci" in drawn
+    # an event is a hook of the component, not part of what it draws
+    (mounted,) = box.event_triggers["on_mount"].events
+    assert mounted.handler.fn.__name__ == "check_original"
+
+
+def test_a_late_read_of_one_copy_never_lands_on_another(world: _World) -> None:
+    state = _saved_with(world, _HREF)
+    state._made_from = {**state._made_from, str(_OTHER): str(_CLIP)}
+    world.href = ""
+    _checked(state, _OTHER)
+    assert state.scheduled_hrefs == {str(_COPY): _HREF}
+
+
+@pytest.mark.parametrize("review", [False, True])
+def test_a_final_still_to_be_confirmed_links_to_the_week_alone(
+    monkeypatch: pytest.MonkeyPatch, review: bool
+) -> None:
+    post = SimpleNamespace(
+        approval=SimpleNamespace(value="approved"),
+        lifecycle_status="approved",
+        unpublishable_reason=(
+            planner_provider.REASON_TEXT[
+                planner_provider.UnpublishableReason.MEDIA_FINAL_UNCONFIRMED
+            ]
+            if review
+            else ""
+        ),
+        outputs=(),
+    )
+    planned = SimpleNamespace(
+        event=SimpleNamespace(
+            id=UUID(int=5), status="scheduled", scheduled_at=datetime(2026, 12, 30, 15, tzinfo=UTC)
+        ),
+        post=post,
+        expired=False,
+    )
+    service = SimpleNamespace(events_of_post=lambda **_kw: [planned])
+    monkeypatch.setattr(planner_provider, "production_planner_service", lambda: service)
+    monkeypatch.setattr(planner_provider, "view_zone", lambda *_a: "America/Bogota")
+    week = "/planner?semana=2026-12-28"
+    expected = week if review else f"{week}&ficha={UUID(int=5)}"
+    assert planner_provider.cancellable_date_href(_TENANT, _CLIP) == expected
+
+
+@pytest.mark.parametrize("approved", [True, False])
+def test_saving_is_on_while_the_call_runs(
+    world: _World, monkeypatch: pytest.MonkeyPatch, approved: bool
+) -> None:
+    seen: list[bool] = []
+    if approved:
+        state = _opened()
+        world.on_save = lambda: seen.append(state.saving)
+        _changed_and_saved(state)
+    else:
+        world.status = "generated"
+        reads = (ClipAiPartRead(_A, 0, "to_review", 6.0, 0.0, 5.0, (0,)),)
+        monkeypatch.setattr(made, "clip_ai_parts_read", lambda *_a: reads)
+        state = _loaded()
+
+        def trim(*_a: Any) -> TrimOutcome:
+            seen.append(state.saving)
+            return TrimOutcome()
+
+        monkeypatch.setattr(made, "trim_clip_ai_parts", trim)
+        ClipMadeEditState.open_edit.fn(state)
+        ClipMadeEditState.nudge.fn(state, "end_less")
+        _events(ClipMadeEditState.save, state)
+    assert seen == [True] and not state.saving
 
 
 # -- the provider's words ---------------------------------------------------------------------

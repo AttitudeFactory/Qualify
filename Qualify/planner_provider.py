@@ -1116,8 +1116,11 @@ def _on_the_panel(notice: str) -> str:
 
 def cancellable_date_href(tenant_id: UUID, draft_id: UUID) -> str:
     """«Tu semana» on the piece's first date still ahead that «Cancelar publicación» takes
-    (`event_actions`, the dialog's own rule; a «Venció» one is not ahead), "" when none."""
+    (`event_actions`, the dialog's own rule; a «Venció» one is not ahead), "" when none.
+    A final still to be confirmed opens «Revisa el video final» instead of the event's panel,
+    which has no cancel: then the link is to that week alone."""
     found = []
+    review = False
     for planned in production_planner_service().events_of_post(
         tenant_id=tenant_id, post_id=draft_id
     ):
@@ -1129,11 +1132,13 @@ def cancellable_date_href(tenant_id: UUID, draft_id: UUID) -> str:
         )
         if actions.can_modify and not planned.expired:
             found.append((str(planned.event.id), planned.event.scheduled_at))
+            review = post is not None and _draft_pending(post)  # as `event_detail`
     first = next_live_event(found)
     if first is None:
         return ""
     zone = ZoneInfo(view_zone(tenant_id, ""))
-    return scheduled_event_href(first[0], first[1].astimezone(zone).date())
+    href = scheduled_event_href(first[0], first[1].astimezone(zone).date())
+    return href.partition("&")[0] if review else href
 
 
 def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> EventDetailVM:
