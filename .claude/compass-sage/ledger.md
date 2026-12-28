@@ -413,3 +413,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | revisor | review-agent | m-25418613 pre-PR review, first pass | success | model=opus; design=none; escalated=no; no blockers |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418613 pre-PR UX review | success | model=opus; design=none; escalated=no; 3 suggestions, 2 applied |
 | 2026-12-28 | revisor | review-agent | m-25418613 re-review of the fixes, two rounds | success | model=opus; design=none; escalated=no; found the ad offer loop, then no findings |
+| 2026-12-28 | revisor | review-agent | m-25418611 re-review after merging main (PR 1135, PR 1228) | success | model=opus; design=none; escalated=no; no findings |
