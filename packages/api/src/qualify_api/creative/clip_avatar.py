@@ -609,8 +609,8 @@ class GeneratedSource:
     #: False: no asset row says what made this file (`ai_stretches`' fail-safe): its
     #: `provider` says why it counts as AI (`unknown_generated`, `brand_avatar`).
     recorded: bool = True
-    #: A block whose seconds a Clip's approval already took (its own charge row, at its
-    #: revision, has videos): never charged again, whatever Clip version is approved.
+    #: A block whose seconds a Clip's approval already took (a charge row of its own, of
+    #: any revision, has videos): never charged again, whatever Clip version is approved.
     charged: bool = False
     #: m-25129406 (ADR 50 §13): the file is a «parte con IA» of a Clip — its child's
     #: `media.part` as stored (mode, seconds, reel, `mode_reason`…); None otherwise.
@@ -936,10 +936,9 @@ class PostgresClipAvatarStore:
                             ELSE d.revision END AS revision,
                        d.requires_ai_disclosure, b.kind,
                        COALESCE((b.media->>'clip_avatar_block')::boolean, false) AS block,
+                       -- any revision's row, as `pending_block_seconds`
                        EXISTS (SELECT 1 FROM creation_charges c
-                               WHERE c.draft_id = d.id
-                                 AND c.revision = COALESCE(v.revision, d.revision)
-                                 AND c.videos > 0) AS charged,
+                               WHERE c.draft_id = d.id AND c.videos > 0) AS charged,
                        -- m-25129406: a «parte con IA» of a Clip (a part under a CLIP)
                        CASE WHEN pb.kind = 'clip' AND jsonb_typeof(b.media->'part') = 'object'
                             THEN b.media->'part' END AS ai_part,

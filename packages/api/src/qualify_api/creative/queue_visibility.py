@@ -186,8 +186,9 @@ class _Scope:
 
     #: It has a version to go back to; otherwise it fails as a whole.
     made: bool
-    #: The part drafts of a Clip cancelled with it: those the change in the queue made (every
-    #: one of them on a first creation).
+    #: The child drafts of a Clip cancelled with it: the parts the change in the queue made
+    #: (every one of them on a first creation), and the avatar blocks taken out before the
+    #: provider was asked for them (m-25420979).
     parts: tuple[UUID, ...] = ()
 
 
@@ -230,7 +231,8 @@ def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[boo
     `(True, None)`: the piece fails as a whole (or it is a 1080p final). A child of a Clip is
     cancelled from the Clip; a Clip waiting for avatars or character scenes is not
     cancellable; a Clip with AI parts is only while neither it nor any part the change made
-    was asked of a provider."""
+    was asked of a provider. A first creation with an avatar made or being paid, removed
+    ones included, is not cancellable (m-25420979): each took a vista previa."""
     if draft.parent_draft_id is not None:
         return (not _is_clip(session, draft.parent_draft_id), None)
     if draft.status != DRAFTING or not _is_clip(session, draft.id):
@@ -245,6 +247,7 @@ def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[boo
         text(f"""
         SELECT c.id, c.status, c.part_removed_at IS NOT NULL AS removed,
                COALESCE(jsonb_typeof(b.media->'part') = 'object', false) AS is_part,
+               COALESCE((b.media->>'clip_avatar_block')::boolean, false) AS is_avatar,
                {asked_sql("c")} AS asked,
                EXISTS (SELECT 1 FROM creative_pipeline_runs r
                    WHERE r.draft_id = c.id AND r.revision = c.revision
@@ -264,9 +267,22 @@ def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[boo
     blocks = [c for c in live if not c.is_part]
     if plan or any(c.status in (DRAFTING, FAILED) for c in blocks):
         return (False, None)
-    if not any(c.is_part for c in children):
-        return (True, _own_version(session, draft))
     made = draft.active_version_id is not None
+    # m-25420979: an avatar taken out before the provider was asked for it (its kind was
+    # switched off) goes with the Clip and gets its vista previa back; any other one that
+    # did not fail was made or is being paid
+    unsent = [
+        c
+        for c in children
+        if c.is_avatar and c.removed and c.status == DRAFTING and not (c.asked or c.preparing)
+    ]
+    if not made and any(c.is_avatar and c.status != FAILED and c not in unsent for c in children):
+        return (False, None)
+    unsent_ids = () if made else tuple(c.id for c in unsent)
+    if not any(c.is_part for c in children):
+        if unsent_ids:
+            return (True, _Scope(False, unsent_ids))
+        return (True, _own_version(session, draft))
     parts = [c for c in live if c.is_part and (not made or c.status == DRAFTING or c.changed)]
     asked_clip = session.execute(
         text(f"SELECT {asked_sql('d')} FROM content_drafts d WHERE d.id = :d"), {"d": draft.id}
@@ -278,7 +294,7 @@ def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[boo
         or any(c.status != DRAFTING or c.asked or c.preparing for c in parts)
     ):
         return (False, None)
-    return (True, _Scope(made, tuple(c.id for c in parts)))
+    return (True, _Scope(made, (*(c.id for c in parts), *unsent_ids)))
 
 
 @dataclass(frozen=True)
@@ -298,9 +314,9 @@ def _asked_over_an_approval(draft: ContentDraft) -> bool:
 
 
 def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
-    """For a cancelled revision that kept the piece's version, or of a Clip with AI parts:
-    what was given back. None for anything else. Read from the rows, so the screen says the
-    same after a reload."""
+    """For a cancelled revision that kept the piece's version, or of a Clip with AI parts
+    or avatars: what was given back. None for anything else. Read from the rows, so the screen
+    says the same after a reload."""
     kept = draft.status == GENERATED and draft.failure_reason is None
     failed = draft.status == FAILED and draft.failure_reason == "cancelled"
     if not (kept or failed) or draft.parent_draft_id is not None:
@@ -318,7 +334,9 @@ def _cancelled(session: Any, draft: ContentDraft) -> _Cancelled | None:
         )
         SELECT EXISTS (SELECT 1 FROM content_drafts c JOIN content_briefs b ON b.id = c.brief_id
                    WHERE c.parent_draft_id = :d
-                     AND jsonb_typeof(b.media->'part') = 'object') AS has_parts,
+                     AND (jsonb_typeof(b.media->'part') = 'object'
+                       OR COALESCE((b.media->>'clip_avatar_block')::boolean, false))
+                   ) AS has_parts,
                (SELECT bool_and(j.status = 'cancelled') FROM creative_jobs j
                    WHERE j.draft_id = :d AND j.revision = :r AND j.kind <> 'final') AS jobs,
                (SELECT COALESCE(sum(previews), 0) FROM given) AS previews,

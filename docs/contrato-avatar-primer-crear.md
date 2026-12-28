@@ -157,7 +157,7 @@ Se lanzan **antes de escribir nada y antes de cualquier llamada de pago**. Todos
 | `avatar_join_cut_only` | `ClipAvatarRefused` | «Al lado de un avatar, la unión tiene que ser «Corte», para que su voz se escuche completa. Cambia la unión de esa foto o video a «Corte» y vuelve a crear tu video.» | **Nuevo** (§1.7). |
 | `local_length_out_of_range`, `texts_overlap`… | `RecipeRefused` | Los textos que la pantalla ya usa para esos códigos (`Qualify/clip_editor_vm.py`). | Ya existen. El largo cuenta los avatares por su largo estimado. |
 | `local_daily_cap_reached` | el de EF-15 | El de hoy. | Ya existe. |
-| — | `NotEnoughCreations` | Los textos de cupo que la pantalla ya usa. | Ya existe. Se revisan juntos los segundos de todos los avatares nuevos y los de todos los bloques de la marca que todavía no se cobraron (§9). |
+| — | `NotEnoughCreations` | Los textos de cupo que la pantalla ya usa. | Ya existe. Se revisan juntos los segundos de todos los avatares nuevos y los de todos los bloques de la marca que todavía no se cobraron (§9). También la vista previa de cada avatar (m-25420979): sin las de todo el pedido, no se crea nada. |
 | — | `BrandNotReady`, `RouteBlockedByPolicy` | Los de hoy. | Ya existen. |
 
 Textos del estado de un bloque (`BlockWait.owner_text`) cuando el bloque no trae `failure_detail` propio:
@@ -190,7 +190,7 @@ Botones (verbos, `qualify-copy-es`): «Intentar de nuevo», «Quitar avatar».
                                 request: AvatarBlockRequest | None = None) -> UUID
   ```
 
-  Sin `request`, el mismo bloque se hace otra vez tal como estaba. Con `request`, se cambia antes lo que dice, la voz o quién lo dice, pero no el tipo. El bloque pasa a una revisión nueva en `drafting` (borde `PART_RETRY`, como `part_actions.retry_part`) y su fila de cobro de esa revisión se escribe en cero. Antes de escribir nada se revisan el interruptor, los 30 s, el tope diario (pregunta P1) y el cupo de §9. Devuelve el `block_id`. El Clip vuelve a `waiting_blocks`.
+  Sin `request`, el mismo bloque se hace otra vez tal como estaba. Con `request`, se cambia antes lo que dice, la voz o quién lo dice, pero no el tipo. El bloque pasa a una revisión nueva en `drafting` (borde `PART_RETRY`, como `part_actions.retry_part`) y su fila de cobro de esa revisión gasta 1 vista previa y 0 creaciones (desde m-25420979). Antes de escribir nada se revisan el interruptor, los 30 s, el tope diario (pregunta P1) y el cupo de §9. Devuelve el `block_id`. El Clip vuelve a `waiting_blocks`.
 - **«Quitar avatar» (PR 2):**
 
   ```python
@@ -205,7 +205,7 @@ Botones (verbos, `qualify-copy-es`): «Intentar de nuevo», «Quitar avatar».
 
 - **«Intentar de nuevo»:** `ClipAvatarService.retry_block(tenant_id, user_id, clip_id, block_id, request=None) -> UUID`.
   - Sirve con un bloque fallido o con uno que el Clip rechazó como salió (`clip_too_long`, `block_not_ready`). El fallido pasa por `PART_RETRY`; el rechazado, que está `generated`, pasa por `reject` y `regenerate`.
-  - Crea una revisión nueva del bloque con su fila de cobro en cero, y se despacha después del commit. La entrada del plan queda sin `refused` ni `failed_at` y con la estimación nueva.
+  - Crea una revisión nueva del bloque con su fila de cobro de 1 vista previa (m-25420979), y se despacha después del commit. La entrada del plan queda sin `refused` ni `failed_at` y con la estimación nueva.
   - Antes de escribir nada y antes de pagar revisa, en este orden: que el Clip siga esperando, que el bloque haya fallado, que no cambie el tipo (`kind_change`), el interruptor, los 30 s, las uniones, los efectos y la receta con la estimación nueva. Después, ya con el candado del negocio, revisa el tope diario y el cupo.
   - **P1:** cada reintento cuenta para el tope de 3 al día. `blocks_made_today` cuenta **intentos**: la creación del bloque y cada revisión por su fila de cobro. No cuenta un intento que falló sin pagar nada entre su inicio y el siguiente.
   - **Idempotente:** con el bloque ya en `drafting`, devuelve su id sin escribir.
@@ -319,7 +319,7 @@ Todo lo que puede rechazar va antes de escribir. Todo lo que escribe va en **una
    4. el cupo de §9: los segundos de los N bloques más los de todos los bloques de la marca sin cobrar (`pending_block_seconds`), o N + los pendientes cuando el plan cuenta videos y no segundos;
    5. el cupo del propio Clip (`balance.shortfall(weight_for(clip))`, como `create_draft`);
    6. se inserta el Clip en `drafting` con `media.clip_avatar_plan` y su fila de cobro de la revisión 1;
-   7. se insertan los N bloques bajo el Clip (`parent_draft_id`, `part_index` = slot 1..N), cada uno con su fila de cobro en cero (`weight_for` → 0).
+   7. se insertan los N bloques bajo el Clip (`parent_draft_id`, `part_index` = slot 1..N), cada uno con su fila de cobro de 1 vista previa y 0 creaciones (`weight_for`, m-25420979).
 4. **Después del commit** (`after_tenant_commit`): se despachan los bloques y después el Clip. El Clip entra a la cola con su trabajo `queued`. Su primera pasada ve los bloques en `creating` y espera (§2.3).
 
 Por qué no se reusa `create_block` N veces: ese método exige un Clip ya `generated` (`_CLIP_READY`), cobra el tope por bloque en transacciones separadas y no crea el Clip. Lo que sí se reusa son sus piezas: `block_brief`, `_insert`, `_refuse_without_quota`, `check_avatar_daily_cap`, `_lock` y `_savepoint`. `create_draft` no cambia. Su única novedad es rechazar un brief que traiga `clip_avatar_plan`.

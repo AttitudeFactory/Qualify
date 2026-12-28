@@ -367,6 +367,10 @@ qué evidencia.
   entregar. Un avatar que el Clip rechazó por largo (`clip_too_long`) sí se entregó: su vista
   previa queda gastada mientras el Clip no falle. Sin vistas previas para todo lo que pide un
   «Crear» (avatares y partes), se rechaza antes de escribir o pagar nada.
+- **Cancelar un Clip con avatares (m-25420979):** si en la primera creación algún avatar ya está
+  hecho o pagándose (aunque después se haya quitado), no se puede cancelar y la pantalla no ofrece
+  «Cancelar». Si ninguno se hizo ni se envió al proveedor, se puede cancelar y vuelven las vistas
+  previas de todos los avatares, una sola vez. La regla de las escenas con personaje no cambia.
 - **Quién:** fundador, 2026-10-24.
 - **Por qué hace falta:** D6 hace gratis probar desde el punto de vista del dueño; alguien tiene
   que poner el límite. Una vista previa sí le cuesta al equipo: USD 0,60 (5 s) a 1,12 (10 s)
