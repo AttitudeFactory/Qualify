@@ -21,7 +21,10 @@ from .test_inbox_drafts import (
     CHATS,
     DESKTOP,
     PHONE,
+    _box,
+    _open,
     _row,
+    _section,
     _show_row,
     _start,
     _type,
@@ -37,6 +40,9 @@ NAMES_A = re.compile("Camila|camirios")
 NOTICES = "[data-sonner-toast], .rt-CalloutRoot"
 #: The banners a failed send or ❤ raises today.
 ERROR_BANNERS = re.compile("No se pudo completar la acción|No pudimos confirmar tu último mensaje")
+UNCONFIRMED_NOTICE = (
+    "No pudimos confirmar tu último mensaje. Revisa el chat antes de enviarlo de nuevo."
+)
 SEND_FAILS_AFTER_S = 6
 
 #: The row of chat B and the ❤ of chat A, tapped before the server answers the first.
@@ -180,3 +186,42 @@ def test_a_send_that_fails_later_is_not_blamed_on_the_chat_on_screen(
     said = notice.first.inner_text()
     assert re.search(r"\b[Nn]o\b", said) and "sale en" not in said, said
     assert _outbox(tenant_id).keys() == before.keys()
+
+
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_reply_that_fails_with_its_chat_hidden_warns_there(chats_page, size) -> None:  # noqa: ANN001
+    """Hidden, not changed: «atrás» on a phone, another section on a desktop."""
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    phone = size == PHONE
+    _start(page, size, "instagram")
+    before = _outbox(tenant_id)
+    _type(page, "Claro, te lo llevamos")
+    page.wait_for_timeout(1_000)
+
+    with _slow_failing_outbox(tenant_id) as held:
+        page.get_by_role("button", name="Enviar", exact=True).click()
+        _wait(page, held, "the message to reach the outbox")
+        if phone:
+            page.go_back()  # «‹ Por responder» closes the chat instead of hiding it
+        else:
+            _section(page, "Comentarios", phone=False)
+        expect(page.get_by_role("heading", name=CHAT_A).first).to_be_hidden()
+        assert held(), "the send failed before the chat was hidden: the test proves nothing"
+        _wait(page, lambda: not held(), "the send to fail")
+
+    notice = page.locator("[data-sonner-toast]").filter(has_text=CHAT_A)
+    expect(notice.first).to_be_visible()
+    said = notice.first.inner_text()
+    assert re.search(r"\b[Nn]o\b", said) and "sale en" not in said, said
+    assert _outbox(tenant_id).keys() == before.keys()
+
+    if not phone:
+        _section(page, "Mensajes", phone=False)
+    _open(page, CHAT_A)
+    banners = page.locator(".rt-CalloutRoot").filter(has_text=ERROR_BANNERS)
+    expect(banners).to_have_text([UNCONFIRMED_NOTICE])
+    expect(_box(page)).to_have_value("Claro, te lo llevamos")
+
+    _open(page, CHAT_B)
+    expect(banners).to_have_count(0)

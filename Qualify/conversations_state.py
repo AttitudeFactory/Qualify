@@ -476,9 +476,9 @@ class ConversationsState(rx.State):
     _drafts: dict[str, SavedDraft] = {}
     _opened_chats: set[str] = set()
     _sent_texts: dict[str, str] = {}
-    #: m-25419953: chats whose unconfirmed send carried more than text; the chat whose
-    #: restored text is still to be brought into view; a toast a list read leaves for
-    #: its caller.
+    #: m-25419953: chats to warn about when opened again, because their unconfirmed send
+    #: carried more than text or failed with the chat off screen; the chat whose restored
+    #: text is still to be brought into view; a toast a list read leaves for its caller.
     #: chat → whether that send had text (emptying the box then drops the warning).
     _unconfirmed: dict[str, bool] = {}
     _restored: str = ""
@@ -912,25 +912,41 @@ class ConversationsState(rx.State):
         return "" if who == UNKNOWN_PERSON else who
 
     def _send_refused(
-        self, sent_key: str, forgotten: str, message: str, tone: str, lost: str
+        self,
+        sent_key: str,
+        forgotten: str,
+        message: str,
+        tone: str,
+        lost: str,
+        hidden: str = "",
     ) -> rx.event.EventSpec | None:
         """A banner on the chat it was written in; with that chat off screen, `lost` as
-        the toast to yield, so the failure is not silent nor shown on the wrong chat.
+        the toast to yield, so the failure is not silent nor shown on the wrong chat. A
+        chat that is only hidden gets both: the banner waits there for the return.
         `forgotten` replaces it when this tab no longer has the chat (logout, another
-        business): no name, no claim about what is kept."""
+        business): no name, no claim about what is kept. `hidden`: the warning that waits
+        in a hidden chat instead of `message`, when it may have gone."""
         self.sending = False
         if not self._knows(sent_key):
             return rx.toast.error(forgotten, duration=_TOAST_MS * 2)
-        if self.draft_chat != sent_key or self._away:
+        if self.draft_chat != sent_key:
             return rx.toast.error(lost, duration=_TOAST_MS * 2)
+        if self._away and hidden:
+            message, tone = hidden, "warn"
         self._set_banner(message, tone)
-        return None
+        return rx.toast.error(lost, duration=_TOAST_MS * 2) if self._away else None
 
     async def _refuse(
-        self, sent_key: str, forgotten: str, message: str, tone: str, lost: str
+        self,
+        sent_key: str,
+        forgotten: str,
+        message: str,
+        tone: str,
+        lost: str,
+        hidden: str = "",
     ) -> rx.event.EventSpec | None:
         async with self:
-            return self._send_refused(sent_key, forgotten, message, tone, lost)
+            return self._send_refused(sent_key, forgotten, message, tone, lost, hidden)
 
     def _take_toast(self) -> rx.event.EventSpec | None:
         message, self._toast_due = self._toast_due, ""
@@ -2249,7 +2265,9 @@ class ConversationsState(rx.State):
             # It may have failed after queuing: never claim it did not go.
             async with self:
                 self._hearts = {**self._hearts, sent_key: time.monotonic()}
-            toast = await refuse(_ACTION_FAILED, "error", _heart_in_doubt(who))
+            toast = await refuse(
+                _ACTION_FAILED, "error", _heart_in_doubt(who), hidden=_heart_in_doubt("")
+            )
             if toast:
                 yield toast
             return
@@ -2500,9 +2518,10 @@ class ConversationsState(rx.State):
             logger.error("conversations reply failed: %s", type(exc).__name__)
             # It may have failed after queuing: unconfirmed.
             async with self:
-                unsure = parts or sent_key in self._unconfirmed
-                if parts:
+                # Off screen no banner survives: the mark warns on the next opening.
+                if parts or self.draft_chat != sent_key or self._away:
                     self._mark_unconfirmed(sent_key, text)
+                unsure = sent_key in self._unconfirmed
                 if self._knows(sent_key):
                     self._doubted = {**self._doubted, sent_key: plan.request_key}
                 toast = self._send_refused(

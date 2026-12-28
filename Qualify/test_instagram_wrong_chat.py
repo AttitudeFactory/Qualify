@@ -69,6 +69,18 @@ def _fail(
     setattr(recorder, door, refuse)
 
 
+def _fail_hidden(
+    recorder: Recorder, state: ConversationsState, error: type[Exception] = ValueError
+) -> None:
+    """The reply or ❤️ fails after the owner left the page."""
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        state.leave_screen()
+        raise error("x")
+
+    recorder.reply = refuse  # type: ignore[method-assign]
+
+
 def _one_toast(events: list[Any]) -> str:
     said = [str(event) for event in events if "toast" in str(event)]
     assert len(said) == 1, said
@@ -278,16 +290,87 @@ def test_the_late_heart_words_fit_the_list_alone() -> None:
     )
 
 
-async def test_a_failure_with_the_chat_hidden_is_a_toast(recorder: Recorder) -> None:
+@pytest.mark.parametrize("back", ["address", "row"])
+@pytest.mark.parametrize(
+    ("handler", "banner", "words"),
+    [
+        (send, lambda: ig_module._REJECTED, "Tu mensaje a Ana no se envió"),
+        (heart, lambda: ig_module._ACTION_FAILED, "Tu corazón a Ana no se envió"),
+    ],
+)
+async def test_a_failure_with_the_chat_hidden_is_a_toast_and_waits_there(
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[..., Any],
+    banner: Callable[[], str],
+    words: str,
+    back: str,
+) -> None:
+    async def read(self: object, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationsState, "_read_conversation", read)
     state = _open_a()
+    _fail_hidden(recorder, state)
+    events = await _drain(handler(state, A))
+    assert words in _one_toast(events)
 
-    def refuse(*args: Any, **kwargs: Any) -> None:
-        state.leave_screen()
-        raise ValueError("x")
+    if back == "address":
+        state.follow_address({"chat": THREAD})
+    else:
+        state._open(THREAD)
+        state.conv_loaded_for = THREAD
+        await _drain(ConversationsState.load_conversation.fn(state))
+    assert state.has_open_thread and state.banner == banner()
 
-    recorder.reply = refuse  # type: ignore[method-assign]
-    events = await _drain(send(state, A))
-    assert state.banner == "" and "Tu mensaje a Ana no se envió" in _one_toast(events)
+
+@pytest.mark.parametrize("back", ["address", "row"])
+@pytest.mark.parametrize(
+    ("handler", "banner", "words"),
+    [
+        (send, lambda: UNCONFIRMED_NOTICE, "No pudimos confirmar tu mensaje a Ana"),
+        (heart, lambda: ig_module._heart_in_doubt(""), "No sabemos si tu corazón le llegó a Ana"),
+    ],
+)
+async def test_an_unknown_failure_with_the_chat_hidden_warns_not_to_repeat(
+    recorder: Recorder,
+    monkeypatch: pytest.MonkeyPatch,
+    handler: Callable[..., Any],
+    banner: Callable[[], str],
+    words: str,
+    back: str,
+) -> None:
+    async def read(self: object, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationsState, "_read_conversation", read)
+    state = _open_a()
+    _fail_hidden(recorder, state, RuntimeError)
+    assert words in _one_toast(await _drain(handler(state, A)))
+
+    if back == "address":
+        state.follow_address({"chat": THREAD})
+    else:
+        state._open(THREAD)
+        state.conv_loaded_for = THREAD
+        await _drain(ConversationsState.load_conversation.fn(state))
+    assert state.has_open_thread
+    assert (state.banner, state.banner_tone) == (banner(), "warn")
+
+    # On screen, the banner is the usual one.
+    state = _open_a()
+    recorder.reply = Recorder.reply.__get__(recorder)  # type: ignore[method-assign]
+    recorder.error = RuntimeError("x")
+    await _drain(handler(state, A))
+    assert (state.banner, state.banner_tone) == (ig_module._ACTION_FAILED, "error")
+
+
+async def test_the_banner_of_a_hidden_chat_stays_out_of_the_next_one(recorder: Recorder) -> None:
+    state = _open_a()
+    _fail_hidden(recorder, state)
+    await _drain(send(state, A))
+    state._open(OTHER)
+    assert state.open_thread_id == OTHER and state.banner == ""
 
 
 async def test_an_earlier_unconfirmed_attempt_is_never_called_not_sent(
@@ -549,3 +632,76 @@ async def test_the_late_heart_notice_stays_longer(recorder: Recorder) -> None:
     state = _open_a()
     state._change_chat(CONN, OTHER)
     assert str(2 * ig_module._TOAST_MS) in _one_toast(await _drain(heart(state, A)))
+
+
+def _close(state: ConversationsState) -> None:
+    """«Atrás» or a menu section, then an address that asks for no chat."""
+    state.leave_screen()
+    state.follow_address({})
+    state.restore_address()
+    assert state.open_thread_id == ""
+
+
+async def _reopen(state: ConversationsState, thread_id: str = THREAD) -> None:
+    state._open(thread_id)
+    state.conv_loaded_for = thread_id
+    await _drain(ConversationsState.load_conversation.fn(state))
+
+
+@pytest.fixture
+def no_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def read(self: object, **kwargs: Any) -> None:
+        return None
+
+    monkeypatch.setattr(ConversationsState, "_read_conversation", read)
+
+
+async def _fail_off_screen(recorder: Recorder, state: ConversationsState, closed: str) -> None:
+    """A text reply fails for an unknown reason; the chat closes before or after it."""
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        state.leave_screen()
+        if closed == "before":
+            _close(state)
+        raise RuntimeError("x")
+
+    recorder.reply = refuse  # type: ignore[method-assign]
+    await _drain(send(state, A))
+    if closed == "after":
+        _close(state)
+
+
+@pytest.mark.parametrize("closed", ["before", "after"])
+@pytest.mark.parametrize("between", [False, True])
+async def test_a_text_in_doubt_warns_when_its_closed_chat_is_opened_again(
+    recorder: Recorder, no_read: None, closed: str, between: bool
+) -> None:
+    state = _open_a()
+    await _fail_off_screen(recorder, state, closed)
+    if between:
+        await _reopen(state, OTHER)
+        assert state.banner == ""
+    await _reopen(state)
+    assert (state.banner, state.banner_tone) == (UNCONFIRMED_NOTICE, "warn")
+    assert state.draft_text == "hola"
+
+
+@pytest.mark.parametrize("cleared_by", ["send", "empty box", "forgotten"])
+async def test_the_doubt_warning_is_cleared(
+    recorder: Recorder, no_read: None, cleared_by: str
+) -> None:
+    state = _open_a()
+    await _fail_off_screen(recorder, state, "after")
+    await _reopen(state)
+    assert state.banner == UNCONFIRMED_NOTICE
+
+    if cleared_by == "send":
+        recorder.reply = Recorder.reply.__get__(recorder)  # type: ignore[method-assign]
+        await _drain(send(state, A))
+    elif cleared_by == "empty box":
+        state.set_draft_text("", A)
+    else:
+        state._forget_chat(A)
+    _close(state)
+    await _reopen(state)
+    assert state.banner == ""
