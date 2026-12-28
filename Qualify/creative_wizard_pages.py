@@ -1829,10 +1829,9 @@ _FONT_FACE_FAMILY = {"heading": "q-brand-heading", "body": "q-brand-body"}
 _REFERENCE_HEIGHT = "5.5rem"
 #: Tu brandboard's tiles (logo versions, other elements, the "+") share one responsive
 #: grid shape (§ request 2026-09-30): as many ~14rem columns as the column's width fits,
-#: stretched to fill it. The step's column is capped at `_BRANDBOARD_COLUMN_MAX` and
-#: centred (§ request 2026-10-05, "la view Tu brandboard no está centrada"): with the
-#: card's whole width, a wide screen fitted six tracks and the four versions sat in the
-#: first four, leaving a void on the right — the block read as left-aligned.
+#: stretched to fill it. The step's column is capped at `_BRANDBOARD_COLUMN_MAX` and its
+#: card at `_BRANDBOARD_CARD_MAX`: with the whole width, a wide screen fitted six tracks
+#: and the four versions sat in the first four, leaving a void on the right.
 _TILE_GRID = {
     "display": "grid",
     "grid_template_columns": "repeat(auto-fill, minmax(min(100%, 14rem), 1fr))",
@@ -8185,8 +8184,8 @@ _DECK_ZONES: tuple[tuple[str, str, str, str, str], ...] = (
     ("detractor", "No va contigo", "No se parece a tu marca", "arrow-down", "down"),
 )
 #: The sort step is not a field list: its three panels reach the card's own edges
-#: (§ request 2026-09-14, "que ocupen hasta los bordes"), so `brand_connect_index`
-#: lifts the 34rem column cap and tightens the card's padding for this one step.
+#: (§ request 2026-09-14, "que ocupen hasta los bordes"), so its frame goes
+#: full (`_connect_wide`) and the card's padding is tighter for this one step.
 _SORT_COLUMN_MAX = "100%"
 _SORT_CARD_PADDING = "1rem"
 #: Resultados e insights (§ request 2026-10-05, the redesign): the whole screen takes this

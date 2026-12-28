@@ -123,6 +123,49 @@ def _frame_width(monkeypatch: pytest.MonkeyPatch, module: object, build: str, *a
     return seen[0]
 
 
+def _card_max(monkeypatch: pytest.MonkeyPatch, module: object, build: str, **kwargs) -> rx.Var:
+    """The ``max_width`` the screen really hands the card around a step."""
+    seen: list[rx.Var] = []
+
+    def fake(*_children: object, **props: object) -> rx.Component:
+        seen.append(props["max_width"])
+        return rx.fragment()
+
+    monkeypatch.setattr(module, "card", fake)
+    getattr(module, build)(**kwargs)
+    return seen[-1]
+
+
+@needs_node
+def test_the_card_of_the_logo_versions_ends_where_they_do(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    card_max = creative_wizard_pages._BRANDBOARD_CARD_MAX
+    short = _card_max(monkeypatch, brand_minimal, "_step_card")
+    base = {
+        "brand_minimal_state__step": "logo",
+        "brand_wizard_state__has_logo": "si",
+        "brand_minimal_state__more_logo_versions": True,
+    }
+    assert _evaluate(short, **base) == card_max
+    assert _evaluate(short, **base | {"brand_wizard_state__has_logo": "no"}) == "100%"
+    for column, expected in (
+        (creative_wizard_pages._BRANDBOARD_COLUMN_MAX, card_max),
+        ("100%", "100%"),
+        (creative_wizard_pages._RESULTS_COLUMN_MAX, "100%"),
+    ):
+        manual = _card_max(
+            monkeypatch,
+            creative_wizard_pages,
+            "_frame_step",
+            window=rx.fragment(),
+            subtitle=rx.Var.create(""),
+            column=rx.Var.create(column),
+            first_step=rx.Var.create(False),
+        )
+        assert _evaluate(manual) == expected
+
+
 @needs_node
 def test_only_the_logo_versions_are_wide_in_the_short_wizard(
     monkeypatch: pytest.MonkeyPatch,
