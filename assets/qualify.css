@@ -1114,6 +1114,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-step-later { justify-self: center; min-height: 40px; }
   .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
   .q-step-head-below { display: none; }
+  /* The way back shares its row with «Paso N de M»: at 14 px the longest place
+     («Horario, menú y más») fits whole in 360 px. */
+  .radix-themes .q-step-head .q-back { font-size: var(--font-size-2); }
   /* The step's head is as opaque as its foot: the page scrolls under it and the words
      that pass there must not show through the glass (UX review m-25249767). */
   .q-step-head.q-page-header {

@@ -121,3 +121,8 @@ def test_no_hand_made_way_back_is_left(name: str) -> None:
 )
 def test_the_place_of_a_way_back(return_to: str, place: str) -> None:
     assert return_place_for(return_to) == place
+
+
+def test_in_a_step_head_a_phone_shows_it_at_14px() -> None:
+    """At 16 px «Horario, menú y más» was cut beside «Paso N de M» in 360 px."""
+    assert ".radix-themes .q-step-head .q-back { font-size: var(--font-size-2); }" in _CSS
