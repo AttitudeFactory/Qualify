@@ -1050,7 +1050,7 @@ def page_header(
     per page (`as_="h1"` below, §8).
     """
     # m-25142793: laid out by `assets/qualify.css` («Encabezado de página»).
-    # · > 640 px — the title column (kicker, title, subtitle), a spacer and each action,
+    # · > 640 px — the title column (kicker, title, subtitle) and each action,
     #   top-aligned flex items that wrap below the column when they do not fit; the toggle
     #   keeps the bar's top-right corner; the sheet `.q-page-header` is the sticky glass.
     # · ≤ 640 px — the sheet gives up its box (`display: contents`) and only the bar is
@@ -1092,7 +1092,6 @@ def page_header(
     )
     bar = rx.box(
         column,
-        rx.box(class_name="q-page-head-spacer"),
         *([rx.box(*actions, class_name="q-page-head-actions")] if actions else []),
         # Ghost: the toggle is a page control, never the page's one solid action (P3).
         rx.box(theme_toggle(), class_name="q-page-head-toggle"),

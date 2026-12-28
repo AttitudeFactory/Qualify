@@ -2782,10 +2782,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-page-head-kicker { display: flex; max-width: 100%; }
 .q-page-head-kicker:empty { display: none; }
 .q-page-head-title > :not(h1) { flex-shrink: 0; }
-.q-page-head-spacer {
-  flex: 1;
-  align-self: stretch;
-}
 .q-page-head-actions,
 .q-page-head-toggle { display: contents; }
 
@@ -2801,7 +2797,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
   /* the column takes the room left, so actions that wrap always start at the left */
   .q-page-head-main { flex: 1 1 auto; }
-  .q-page-head-spacer { display: none; }
   .q-page-head-title { min-height: 44px; }
   /* under a way back the first line is already taken */
   .q-page-head-kicker:not(:empty) ~ .q-page-head-title { min-height: 0; }
@@ -2831,8 +2826,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     display: contents;
     position: static;
   }
-  .q-page-head-wide,
-  .q-page-head-spacer { display: none; }
+  .q-page-head-wide { display: none; }
   .q-page-head-top,
   .q-page-head-bar,
   .q-page-head-sub {
@@ -3391,7 +3385,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: flex-end;
     gap: var(--space-2);
   }
-  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
 }
 
 /* ── «Qualify te sugiere» (m-25249766, docs/design-system.md §11.4) ───────────

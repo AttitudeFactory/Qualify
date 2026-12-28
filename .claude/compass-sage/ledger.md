@@ -428,3 +428,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418612 | success | model=sonnet; design=none; escalated=no; headers in one brief; the lead added the full-width phone row and the review fixes |
 | 2026-12-28 | revisor | review-agent | m-25418612 | success | model=opus; design=none; escalated=no; 2 should-fix (a test that resolved constants by bare name, stale docs), 5 nits |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418612 | success | model=opus; design=none; escalated=no; 7 suggestions, 3 applied |
+| 2026-12-28 | revisor | review-agent | m-25418612 | success | model=opus; design=none; escalated=no; re-review of the fixes: 2 nits, both applied by the lead |

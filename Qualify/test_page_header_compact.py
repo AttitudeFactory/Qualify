@@ -78,11 +78,10 @@ def test_the_bar_is_the_old_row_and_the_phone_copies_sit_outside_it() -> None:
     assert order == ["q-page-head-top", "q-page-head-bar", "q-page-head-sub"]
     bar = _find(head, "q-page-head-bar")
     assert bar is not None
-    # the old row, item for item: title column, spacer, actions, toggle
+    # item for item: title column, actions, toggle
     items = [_classes(child).split()[0] for child in bar["children"]]
     assert items == [
         "q-page-head-main",
-        "q-page-head-spacer",
         "q-page-head-actions",
         "q-page-head-toggle",
     ]
@@ -124,6 +123,8 @@ def test_a_var_subtitle_still_describes_the_title() -> None:
 
 def test_phone_pins_only_the_bar_as_the_one_glass_surface() -> None:
     phone = _phone_block()
+    # the bar's copy of the kicker and the subtitle belongs to the wide layout only
+    assert "display: none" in _rule(phone, ".q-page-head-wide")
     sheet = _rule(phone, ".q-page-head")
     assert "display: contents" in sheet and "position: static" in sheet
     bar = _rule(phone, "  .q-page-head-bar")
@@ -146,8 +147,6 @@ def test_phone_pins_only_the_bar_as_the_one_glass_surface() -> None:
     assert "width: 100%" in _rule(phone, ".q-page-head-actions > .rt-SelectTrigger")
     # §12.1: on a phone the actions take a row of their own, edge to edge
     assert "flex: 0 0 calc(100% + 44px + var(--space-2))" in _rule(phone, ".q-page-head-actions")
-    # the wide copies are not drawn on a phone
-    assert "display: none" in _rule(phone, ".q-page-head-spacer")
     # one blurred surface for the header: nothing else in the phone rules blurs
     blurred = [
         sel.strip()
