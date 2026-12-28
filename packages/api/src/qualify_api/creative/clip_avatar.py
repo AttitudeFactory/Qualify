@@ -941,8 +941,15 @@ class PostgresClipAvatarStore:
                        d.requires_ai_disclosure, b.kind,
                        COALESCE((b.media->>'clip_avatar_block')::boolean, false) AS block,
                        -- any revision's row, as `pending_block_seconds`
+                       -- m-25434896: a row given back because the video could not be
+                       -- completed is not paid (`creations.owed_again`)
                        EXISTS (SELECT 1 FROM creation_charges c
-                               WHERE c.draft_id = d.id AND c.videos > 0) AS charged,
+                               WHERE c.draft_id = d.id AND c.videos > 0
+                                 AND NOT (c.status = 'charged'
+                                     AND c.final_refund_reason
+                                         IS NOT DISTINCT FROM 'video_incomplete'
+                                     AND cardinality(c.final_refunded_assets) >= c.videos)
+                       ) AS charged,
                        -- m-25129406: a «parte con IA» of a Clip (a part under a CLIP)
                        CASE WHEN pb.kind = 'clip' AND jsonb_typeof(b.media->'part') = 'object'
                             THEN b.media->'part' END AS ai_part,

@@ -447,6 +447,12 @@ qué evidencia.
   hipótesis: cruzar la primera factura tarea por tarea (§7).
 - **Estado:** reutilización de `raw_final` y reintentos en `main` (#304); devolución del video
   en el PR #299.
+- **Volver a cobrar lo devuelto (m-25434896, 2026-12-28).** Cuando lo devuelto es porque el video
+  completo ya no se puede terminar (motivo `video_incomplete`), aprobarlo otra vez cobra de nuevo
+  la misma fila, en el mes de esa aprobación; el mes anterior queda en cero para esa fila. Los
+  finales ya hechos se reutilizan sin pedirlos al proveedor y, si el mes no alcanza, no se escribe
+  nada. Las demás devoluciones siguen como arriba. Todavía nada escribe ese motivo: el cierre
+  automático es un cambio posterior.
 
 ### D10 — Decisiones anteriores reemplazadas
 
