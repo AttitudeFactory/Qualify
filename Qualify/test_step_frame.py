@@ -297,7 +297,7 @@ def test_bar_has_its_own_line_under_the_exit_row() -> None:
         "T", step=1, total=3, back_label="Tus publicaciones", back_href="/publicaciones"
     )
     row, bar, *_ = head.children
-    assert "q-step-exit" in str(row.render()) and "q-step-count" in str(row.render())
+    assert "q-back" in str(row.render()) and "q-step-count" in str(row.render())
     assert "q-step-bar" not in str(row.render())
     assert "q-step-bar" in str(bar.render())
 
@@ -431,7 +431,7 @@ def test_step_head_carries_the_theme_toggle_at_the_end_of_the_exit_row() -> None
     rendered_row = str(row.render())
     assert "q-theme-toggle" in rendered_row and _has(rendered_row, THEME_TOGGLE_LABEL)
     # After «‹ destino» and after «Paso N de M», in the group that never shrinks.
-    assert rendered_row.index("q-step-exit") < rendered_row.index("q-step-count")
+    assert rendered_row.index("q-back") < rendered_row.index("q-step-count")
     assert rendered_row.index("q-step-count") < rendered_row.index("q-theme-toggle")
     end = row.children[-1]
     assert "q-step-head-end" in str(end.render()) and "q-theme-toggle" in str(end.render())
@@ -462,4 +462,4 @@ def test_page_header_and_step_head_share_the_same_named_toggle() -> None:
 def test_theme_toggle_is_a_thumb_target_and_never_squeezed_on_a_phone() -> None:
     assert ".rt-IconButton.q-theme-toggle { min-width: 44px; min-height: 44px; margin: 0; }" in _CSS
     assert ".q-step-head-end { flex-shrink: 0; margin-left: auto; }" in _CSS
-    assert ".q-step-exit > span { overflow: hidden; text-overflow: ellipsis; }" in _CSS
+    assert ".q-back > span { overflow: hidden; text-overflow: ellipsis; }" in _CSS

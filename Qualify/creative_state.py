@@ -1534,10 +1534,10 @@ _NOT_REJECTABLE = (
 _GALLERY_NOT_FAILED = (
     "Este carrusel ya se está creando o ya está listo. Actualiza la página para ver su estado."
 )
-# m-24854881: what happened and what to do next; the way back sits right above it.
+# m-24854881: what happened and where to go next; it names the place because `/create` shows it too.
 _DRAFT_GONE = (
     "No encontramos esta publicación: puede que se haya borrado o que el enlace esté "
-    "incompleto. Vuelve atrás para ver las demás."
+    "incompleto. Abre «Por aprobar» para ver las demás."
 )
 _NOT_EDITABLE = (
     "Esta publicación ya no se puede editar: se está preparando, ya salió o falló. "
@@ -4452,6 +4452,21 @@ class CreativeState(StyleGate, rx.State):
     @rx.event
     def set_edit_caption(self, value: str) -> None:
         self.edit_caption = value
+
+    @rx.event
+    def use_suggested_caption(self, value: str, draft_id: str, variant_id: str):
+        """m-25367364: a «Mejorar con IA» version (or the owner's text back) goes into the
+        field exactly as if typed; its words bring their catalog tags. Nothing is written
+        when that piece and variant are no longer the ones being edited."""
+        if (
+            not self.edit_mode
+            or self.draft is None
+            or self.draft.draft_id != draft_id
+            or self.selected_variant_id != variant_id
+        ):
+            return None
+        self.edit_caption = value
+        return CreativeState.load_catalog_hashtags
 
     @rx.event
     def set_edit_hashtags(self, value: str) -> None:

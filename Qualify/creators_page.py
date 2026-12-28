@@ -51,6 +51,7 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -88,18 +89,6 @@ SOON_BODY = (
 
 
 # --- pieces shared by the three Creadores screens ---------------------------------
-
-
-def back_link(label: str = BACK_TO_LIST, href: str | rx.Var = "/creadores") -> rx.Component:
-    """«‹ Creadores»: a way back a thumb can hit (N7 names the place, N12 the size)."""
-    return button_link(
-        rx.icon("chevron-left", size=T.ICON_MD),
-        label,
-        href=href,
-        variant="ghost",
-        size="3",
-        min_height=T.TAP,
-    )
 
 
 def soon_body() -> rx.Component:
@@ -393,14 +382,7 @@ def _list_view() -> rx.Component:
         rx.cond(
             CreatorsState.picking,
             rx.hstack(
-                rx.button(
-                    rx.icon("chevron-left", size=T.ICON_MD),
-                    BACK_TO_LIST,
-                    variant="ghost",
-                    size="3",
-                    min_height=T.TAP,
-                    on_click=CreatorsState.cancel_pick,
-                ),
+                back_link(BACK_TO_LIST, on_click=CreatorsState.cancel_pick),
                 rx.text(PICK_HEAD, size="3", weight="medium"),
                 align="center",
                 spacing="3",
@@ -683,7 +665,6 @@ def creators_index() -> rx.Component:
 
 __all__ = [
     "action_callout",
-    "back_link",
     "creator_avatar",
     "creators_index",
     "help_popover",

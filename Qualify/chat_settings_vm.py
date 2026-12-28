@@ -69,7 +69,7 @@ DIRECTIONS_HREF: Final = SETTINGS_PROFILE_ROUTE
 CONNECTIONS_HREF: Final = "/connections"
 #: The chats, for the way back (N7) and the header line.
 CHATS_HREF: Final = "/responder"
-BACK_TO_CHATS: Final = "Ir a Por responder"
+BACK_TO_CHATS: Final = "Por responder"
 
 ACCOUNT_PARAM: Final = "cuenta"
 

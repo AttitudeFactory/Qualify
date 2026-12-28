@@ -66,9 +66,6 @@ ALL_CLEAR_BODY: Final = (
 ALL_CLEAR_ACTION: Final = "Crear publicación"
 ALL_CLEAR_HREF: Final = "/create"
 
-#: The visible label over the phone's tab select.
-TAB_SELECT_LABEL: Final = "Estás viendo"
-
 COUNTS_FAILED: Final = (
     "No pudimos contar quién espera tu respuesta. Revisa tu conexión y toca «Reintentar»."
 )

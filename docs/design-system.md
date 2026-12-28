@@ -653,6 +653,7 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 |---|---|---|
 | `choice_chip(label, selected=, on_click=, count=None)` | una opción de una palabra que se elige o no (filtros de §12.3, «Sí»/«No») | **un solo botón** que cambia de aspecto (así no se pierde el foco): `soft` gris; elegida, `soft` de acento con visto y `aria-pressed`. Nunca `solid`. La cuenta solo se ve si es mayor que 0 |
 | `filter_row(*chips, label=)` | el grupo de `choice_chip` | baja de línea, `role="group"` con nombre |
+| `tab_strip(pestañas, value=, on_change=, label=, select_id=)` | listas hermanas de una pantalla (§12.4) | `segmented_control` size 3 si su columna mide 800 px o más; si no, selector a lo ancho con «Estás viendo» |
 | `filter_select(label, *opciones, select_id=, value=, on_change=)` | un filtro de seis opciones o más | etiqueta visible en la misma línea que el selector |
 | `clear_filters_button(on_click)` | «Quitar filtros» | `ghost` gris; la pantalla decide cuándo se ve |
 | `filters_button(count, on_click)` | «Filtros», con varios grupos en un panel | con filtros activos, `soft` de acento y la cuenta |
@@ -1758,6 +1759,8 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 | `chat_bubble(direction="out")` | existente: el cuerpo de una respuesta sugerida |
 | `skeleton_card`, `loading_spinner`, `empty_state`, `callout` | existentes |
 
+> **Excepción (m-25367364, decisión de Deivid, 2026-12-26):** «Mejorar con IA» de los textos de un Clip no va en este panel: es una tarjeta bajo el campo que mejora (`Qualify/clip_text_ai_view.py`).
+
 ### 11.5 Formularios
 
 - **Una decisión por paso** (`qualify-ux` §4): un formulario de más de ~3 campos o de dominios
@@ -2327,7 +2330,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 - Cuánto pagar por cliente: si falla la lectura, no aparecen las cinco preguntas como si nunca las hubieras respondido, ni la oferta antes del primer anuncio, ni un resultado viejo como si fuera el actual. Si la lectura falla con las preguntas abiertas, el aviso con «Reintentar» va arriba del paso. Si se cerró la sesión, el botón del pie del paso se oculta y solo queda «Iniciar sesión». En la oferta antes del primer anuncio, una lectura fallida nunca bloquea: junto a «Reintentar» está «Seguir con tu anuncio» (`soft`).
 - Sin sesión, «Iniciar sesión» aparece de inmediato, sin esqueleto de carga antes.
 - Un solo botón sólido por pantalla: «Preparar formulario» o «Continuar borrador» en la lista, el del pie en cada paso, «Promocionar una publicación» (o «Seguir con tu anuncio») en el resultado. «Recibir sus datos aquí», «Preparar otro formulario», «Ahora no, seguir con el anuncio» y «Ver clientes interesados» son `soft`.
-- Ningún enlace envuelve un botón (`button_link`, 44 px); «Volver a Anuncios» es un `button_link` `ghost` con flecha. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
+- Ningún enlace envuelve un botón (`button_link`, 44 px); «‹ Anuncios» es un `back_link` (§12.2) en la cabecera. Los botones de una tarjeta bajan de línea en el teléfono de 375 px.
 
 ### 11.12-s Historia 4: Referentes, Menciones, Clientes interesados y Señales (m-25249767)
 
@@ -2335,7 +2338,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 
 - Sin panel ni botón «Sugerencias»: estas pantallas no tienen ayuda de IA.
 - Si falla la lectura de la lista, la ficha o la comparación, la pantalla muestra su aviso con «Reintentar» (o un único «Iniciar sesión» si la sesión se cerró), con `retry_callout`; nunca «Todavía no revisaste a ningún creador» ni una tabla vacía. Si falla la consulta de la sesión o del negocio antes de leer, también es un error con «Reintentar», nunca un esqueleto de carga que no termina.
-- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Volver a Creadores», nunca «Reintentar».
+- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Ver tus creadores», nunca «Reintentar».
 - Con la lista en error, el encabezado no ofrece «Revisar un creador» ni «Comparar creadores».
 - Un solo botón sólido por pantalla: «Revisar un creador» en la lista (o en su estado vacío); en la ficha, «Compararlo con otro creador» o «Revisar otro creador» al pie, que pasa a `soft` en un creador sin revisar porque ahí el sólido es «Revisar ahora»; en Comparar, «Agregar otro a la comparación». «Actualizar» aparece una sola vez: dentro del aviso de datos viejos cuando lo hay; si no, en el encabezado.
 - Las tarjetas de la lista usan `card_grid`. Ningún enlace envuelve un botón (`button_link`, 44 px), tampoco la ✕ que quita un creador de la comparación ni «Ir a Por responder» en Oportunidades. «Pronto» es el mismo estado vacío en las tres pantallas de Creadores.
@@ -2431,14 +2434,14 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | El `back_link` de Creadores (`creators_page.py:93`), movido a `Qualify/ui/`: un solo elemento (`button_link`), no un enlace con un botón adentro |
+| **Pieza** | `back_link` (`Qualify/ui/primitives.py`): `href` o `on_click`, uno de los dos; un solo elemento (`button_link` o `rx.button`), no un enlace con un botón adentro. Mide `T.TAP` justo, con la flecha alineada al borde del título, y un nombre largo termina en «…» (`.q-back`). El nombre accesible es «Volver a <lugar>». `step_head` la usa para su salida |
 | **Medida** | Flecha `chevron-left` `ICON_MD` + el nombre del lugar, size 3, `T.TAP` |
 | **Botón** | `ghost`, tinta de acento |
 | **Texto** | «‹ Creadores»: el nombre del lugar al que lleva, igual que en el menú (N7). Nunca «Volver» solo |
 | **Dónde** | Arriba del título, en el `kicker` de la cabecera; en el celular también. Nunca dentro del cuerpo |
 | **Cuándo** | En toda pantalla que se abre desde otra y no está en el menú |
 | **Cuándo no** | En una pantalla del menú. «Atrás», entre los pasos de un asistente, es otra cosa: `soft` gris en el pie (§4.5) |
-| **Qué cambia** | Hoy hay más de diez versiones: gris (`chat_thread.py:120`, `business_info_page.py:231`), flecha larga y «Volver a …» (`ad_results_page.py:867`, `creator_sheet_page.py:661`), otras medidas (`inbox_page.py:876`). Lo hace CONS-11 (m-25418613) |
+| **Qué cambia** | Hecho en CONS-11 (m-25418613): Datos de tu negocio, Ajustes de chats, Creadores, estilo de tu marca, Galería, las páginas de WhatsApp, Anuncios (resultados, formularios, «cuánto te conviene pagar»), las fichas y Tu semana, «Horario, menú y más», «Tus grupos», «Comentarios», la revisión final de Tu semana y la salida de `step_head`. Faltan `chat_thread.py`, `conversations_*`, `whatsapp_tab_chats.py`, `inbox_list_page.py`, `responder_*`, `reply_box*`, `whatsapp_chats_*`, `whatsapp_location_ui.back_to_chat_link`, `brand_kit_editor._return_link`, `account_compare_view`, `discover_accounts_view` y `catalog_*` |
 
 ### 12.3 Fila de filtros
 
@@ -2457,12 +2460,12 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | La de Por responder y Resultados, que ya son iguales (`responder_page.py:192`, `results_page.py:82`), movida a `Qualify/ui/` |
-| **Medida** | Desde 768 px, `segmented_control` size 3. Por debajo, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»): cinco pestañas no caben en 360 px |
+| **Pieza** | `tab_strip` (§5.5, `ui/primitives.py`): la usan Por responder, Resultados y Promociones por WhatsApp |
+| **Medida** | Si la columna mide 800 px o más, `segmented_control` size 3, alto `T.TAP`. Si no, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»). Se mide la columna y no la pantalla: con el menú abierto, en una tableta los segmentos no caben y el último queda cortado |
 | **Botón** | Ninguno: es un control de lugar, no una acción. La pestaña activa va en gris 12 con el vidrio, como la opción del menú |
 | **Cuándo** | De dos a cinco listas hermanas en la misma pantalla. La cuenta va en el texto: «Quieren comprar · 3» |
 | **Cuándo no** | Para filtrar una lista (§12.3), para pasos (§4.5) o para ir a otra pantalla del menú |
-| **Qué cambia** | WhatsApp usa en el celular una cuadrícula de botones (`whatsapp_page.py:210`). Lo hace CONS-9 (m-25418611) |
+| **Estado** | **Construida:** CONS-9 (m-25418611) |
 
 ### 12.5 Aviso de vacío
 
@@ -2485,7 +2488,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Pieza** | `stat_card(label, value, tone, hint)` (`ui/primitives.py:68`), con un `href` opcional para la que abre algo |
 | **Medida** | Etiqueta size 2 gris 11 · cifra size 7 (28 px) negrita, `q-nums` · ayuda size 1 gris 11. Relleno 1 × 1,25 rem. Columnas: 1 en el celular, 2 desde 640 px y hasta 4 en escritorio |
 | **Color** | La cifra en **tinta** del tono. Hoy usa el paso 10: en claro da 3,46:1 en verde y 1,71:1 en ámbar |
-| **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón (`home_page.py:180`, `results_page.py:127`) |
+| **Botón** | Ninguno adentro. Si abre algo, toda la tarjeta es el enlace: `chevron-right` `ICON_MD` junto a la etiqueta y sube al pasar el ratón (`home_page.py:180`, `results_page.py:92`) |
 | **Cuándo** | Un número que el dueño entiende solo, con una etiqueta en sus palabras |
 | **Cuándo no** | Para un texto o una fecha (§12.7). Si no se pudo leer, no se pinta «0»: se dice que falta el dato |
 | **Qué cambia** | La hacen a mano `home_page.py`, `results_page.py`, `components.py:120`, `clarity_page.py:73` y `creative_wizard_pages.py:7029`. Lo hace CONS-14 (m-25418616) |
@@ -2516,9 +2519,8 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 ### 12.9 Cuatro respuestas del fundador (2026-12-27)
 
 1. **El botón que abre una acción destructiva va en gris** (`soft`). El rojo sale solo en la
-   confirmación, para que signifique «aquí ya se borra». Hoy unos 14 botones siguen en rojo
-   («Eliminar producto» en `catalog_page.py:1042`, «Detener promoción» en
-   `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
+   confirmación, para que signifique «aquí ya se borra». Hoy unos 13 botones siguen en rojo
+   (por ejemplo «Detener promoción» en `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
 2. **Ningún otro control mide 32 px en el computador,** además de las filas del menú: 44 px en todas
    partes.
 3. **El ancho de lectura es de 45 rem,** una sola medida. Reemplaza los 34 rem que usan hoy la

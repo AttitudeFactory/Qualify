@@ -26,6 +26,7 @@ from .ui import (
     asset_script,
     assistant_panel,
     assistant_toggle,
+    back_link,
     brand_mark,
     button_link,
     callout,
@@ -83,6 +84,7 @@ from .ui import (
     step_progress,
     stepper,
     suggestion_card,
+    tab_strip,
     tag,
     tone_badge,
 )
@@ -1952,6 +1954,16 @@ def _marks_sample() -> rx.Component:
     )
 
 
+def _back_link_sample() -> rx.Component:
+    return _sample(
+        "back_link",
+        "El camino de regreso, arriba del título (§12.2): el nombre del lugar, como enlace "
+        "(href) o como botón cuando salir necesita guardar algo (on_click).",
+        back_link("Anuncios", href="/design"),
+        back_link("Tus grupos", on_click=rx.console_log("back_link")),
+    )
+
+
 def _expandable_sample() -> rx.Component:
     return _sample(
         "expandable_text",
@@ -2160,6 +2172,20 @@ def _filters_sample() -> rx.Component:
     )
 
 
+def _tabs_sample() -> rx.Component:
+    return _plain_sample(
+        "tab_strip",
+        "Las pestañas (§12.4): segmentos si caben; si no, un selector a lo ancho.",
+        tab_strip(
+            (("messages", "Mensajes"), ("buyers", "Quieren comprar · 3"), ("done", "Atendidos")),
+            value="messages",
+            on_change=rx.noop(),
+            label="Pestañas de ejemplo",
+            select_id="design-tabs",
+        ),
+    )
+
+
 def _group_fundamentos() -> list[rx.Component]:
     return [
         _colour_section(),
@@ -2174,6 +2200,7 @@ def _group_botones() -> list[rx.Component]:
     return [
         _buttons(),
         _filters_sample(),
+        _tabs_sample(),
         _signals_sample(),
         _plain_sample(
             "sentiment_badge",
@@ -2226,6 +2253,7 @@ def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
         _grid_sample(),
         _tiles_sample(),
         _expandable_sample(),
+        _back_link_sample(),
         _timeline_section(),
         _ai_part_section(),
     ]

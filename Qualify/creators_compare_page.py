@@ -27,7 +27,6 @@ import reflex as rx
 from .creators_access import CreatorsAccessState
 from .creators_page import (
     action_callout,
-    back_link,
     creator_avatar,
     help_popover,
     session_lost,
@@ -36,6 +35,7 @@ from .creators_page import (
 )
 from .creators_state import CreatorsCompareState
 from .creators_vm import (
+    BACK_TO_LIST,
     BEST,
     COMPARE_ADD,
     COMPARE_NEXT,
@@ -51,6 +51,7 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -431,7 +432,7 @@ def _compare_unread() -> rx.Component:
 def creators_compare_index() -> rx.Component:
     off = CreatorsAccessState.access == "off"
     return app_shell(
-        page_header(COMPARE_TITLE, None, kicker=back_link()),
+        page_header(COMPARE_TITLE, None, kicker=back_link(BACK_TO_LIST, href="/creadores")),
         page_body(
             rx.cond(
                 off,

@@ -36,7 +36,6 @@ ROUTE = "/brand/negocio"
 TITLE = "Datos de tu negocio"
 SUBTITLE = "Escríbelos una vez y tus imágenes los muestran bien."
 BACK_TO_BRAND = "Tu marca"
-BACK_TO_WHATSAPP_RETURN = "Volver a Datos de tu negocio"
 PROFILE_HREF = with_query("/chats/ajustes/whatsapp/perfil", volver=ROUTE)
 
 VIEW_SUMMARY = ""

@@ -91,9 +91,11 @@ from .catalog_vm import (
     NO_CURRENCY,
     OTHER_CURRENCIES,
     OTHER_CURRENCY_GROUP,
+    PRODUCTS_ID,
     REMOVE_CONFIRM,
     REMOVE_MEDIA,
     REMOVE_STAY,
+    RETIRED_FILTER_ID,
     RETURN_HINT,
     RETURN_LABEL,
     RETURN_WITHOUT_LABEL,
@@ -1019,23 +1021,22 @@ def _editor_body() -> rx.Component:
 
 def _editor_footer() -> rx.Component:
     """«Crear publicación con este producto» across the top (m-24842972), then
-    «Eliminar» first and the verb last (§7); one full-width column on a phone (N12)."""
+    «Dejar de ofrecer» first and the verb last (§7); one full-width column on a phone (N12)."""
     big = {"size": "3", "min_height": T.TAP, "width": "100%"}
     return rx.box(
         rx.cond(
             CatalogState.editor_open,
             _create_with_product_button(CatalogState.selected),
         ),
-        # request 2026-10-22: a product can be deleted from here (a dialog first: it
-        # leaves every list; the pieces already made keep their provenance)
+        # m-25420210: retiring deletes nothing (a dialog first: it leaves every list)
         rx.button(
-            rx.icon("trash-2", size=T.ICON_SM),
-            "Eliminar producto",
+            rx.icon("eye-off", size=T.ICON_SM),
+            "Dejar de ofrecer",
             variant="soft",
             type="button",
-            on_click=CatalogState.ask_delete_product,
+            on_click=CatalogState.ask_retire_product,
             disabled=CatalogState.edit_saving,
-            **T.tone_scheme("error"),
+            color_scheme=T.tone_scale("neutral"),
             **big,
         ),
         rx.button(
@@ -1086,46 +1087,65 @@ def _leave_dialog() -> rx.Component:
     )
 
 
-def _delete_product_dialog() -> rx.Component:
+def _retire_product_dialog() -> rx.Component:
     return rx.alert_dialog.root(
         rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Eliminar este producto?"),
+            rx.alert_dialog.title("¿Dejar de ofrecer este producto?"),
             rx.alert_dialog.description(
-                "«" + CatalogState.delete_product_name + "» ya no aparecerá para crear "
-                "publicaciones. Las publicaciones que ya hiciste con él no cambian.",
+                "«" + CatalogState.retire_product_name + "» ya no saldrá en tu Galería, al "
+                "crear publicaciones ni en el menú que responde en tus chats de WhatsApp. "
+                "Guardamos sus fotos y sus datos: puedes volver a ofrecerlo cuando quieras "
+                "desde «Ya no se ofrecen», en Galería. Las publicaciones que ya hiciste con "
+                "él no cambian.",
                 size="2",
             ),
+            rx.cond(
+                CatalogState.edit_dirty,
+                rx.text(
+                    "Tienes cambios sin guardar en este producto: se van a perder. Para "
+                    "conservarlos, toca «Volver» y guárdalos primero.",
+                    size="2",
+                    weight="medium",
+                    margin_top="0.5rem",
+                ),
+            ),
             delete_note(),
-            rx.flex(
+            rx.box(
                 rx.alert_dialog.cancel(
                     rx.button(
-                        rx.icon("arrow-left", size=15),
+                        rx.icon("arrow-left", size=T.ICON_SM),
                         "Volver",
                         variant="soft",
                         color_scheme="gray",
+                        type="button",
                         size="3",
                         min_height=T.TAP,
+                        width="100%",
                     ),
                 ),
                 rx.alert_dialog.action(
                     rx.button(
-                        rx.icon("trash-2", size=15),
-                        "Sí, eliminar",
+                        rx.icon("eye-off", size=T.ICON_SM),
+                        "Sí, dejar de ofrecer",
+                        type="button",
                         size="3",
                         min_height=T.TAP,
-                        on_click=CatalogState.confirm_delete_product,
-                        **T.tone_scheme("error"),
+                        width="100%",
+                        on_click=CatalogState.confirm_retire_product,
                     ),
                 ),
-                justify="end",
+                display="grid",
+                grid_template_columns=rx.breakpoints(
+                    initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
+                ),
                 gap="0.75rem",
                 margin_top="1.25rem",
-                wrap="wrap",
+                width="100%",
             ),
             max_width="28rem",
         ),
-        open=CatalogState.delete_product_name != "",
-        on_open_change=CatalogState.set_delete_product_open,
+        open=CatalogState.retire_product_name != "",
+        on_open_change=CatalogState.set_retire_product_open,
     )
 
 
@@ -1288,6 +1308,121 @@ def _missing_photo_filter() -> rx.Component:
             on_click=CatalogState.toggle_missing_photo,
             color_scheme=T.tone_scale("neutral"),
         ),
+    )
+
+
+def _retired_card(product: rx.Var[ProductVM]) -> rx.Component:
+    """A product no longer offered: it does not open the editor, it only comes back."""
+    return card(
+        rx.vstack(
+            _thumb(product),
+            rx.text(product.name, size="3", weight="medium", width="100%"),
+            rx.hstack(
+                rx.cond(product.category != "", tag(product.category)),
+                rx.cond(
+                    product.price_label != "",
+                    tone_badge(product.price_label, "ok", icon="tag"),
+                ),
+                wrap="wrap",
+                width="100%",
+                min_width="0",
+                row_gap="0.35rem",
+            ),
+            rx.button(
+                rx.icon("eye", size=T.ICON_SM),
+                "Volver a ofrecer",
+                type="button",
+                variant="soft",
+                size="3",
+                min_height=T.TAP,
+                width="100%",
+                margin_top="auto",
+                aria_label="Volver a ofrecer " + product.name,
+                loading=CatalogState.restoring_id == product.product_id,
+                disabled=CatalogState.restoring_id != "",
+                on_click=CatalogState.offer_again(product.product_id),
+            ),
+            spacing="2",
+            width="100%",
+            height="100%",
+            min_width="0",
+            align_items="start",
+        ),
+        padding="0.75rem",
+        min_width="0",
+        key=product.product_id,
+    )
+
+
+def _retired_filter() -> rx.Component:
+    """«Ya no se ofrecen (N)», only while there is one; on that view it is the way back."""
+    return rx.cond(
+        CatalogState.has_retired,
+        rx.button(
+            rx.cond(
+                CatalogState.retired_on,
+                rx.icon("list", size=T.ICON_SM),
+                rx.icon("eye-off", size=T.ICON_SM),
+            ),
+            CatalogState.retired_filter_label,
+            id=RETIRED_FILTER_ID,
+            variant="soft",
+            size="2",
+            type="button",
+            min_height=T.TAP,
+            width=rx.breakpoints(initial="100%", sm="auto"),
+            on_click=CatalogState.toggle_retired,
+            color_scheme=T.tone_scale("neutral"),
+        ),
+    )
+
+
+def _products_section() -> rx.Component:
+    return rx.box(
+        section(
+            "Productos",
+            bulk_block(),
+            rx.flex(
+                _missing_photo_filter(),
+                rx.cond(~CatalogState.retired_on, problems_filter()),
+                _retired_filter(),
+                rx.cond(~CatalogState.retired_on & CatalogState.has_products, _order_button()),
+                spacing="2",
+                wrap="wrap",
+                width="100%",
+            ),
+            rx.cond(
+                CatalogState.retired_on,
+                card_grid(
+                    rx.foreach(CatalogState.retired_products, _retired_card), min_col="12rem"
+                ),
+                rx.cond(
+                    CatalogState.has_products,
+                    _grid(),
+                    empty_state(
+                        "eye-off",
+                        "Ahora no estás ofreciendo ningún producto",
+                        "Vuelve a ofrecer uno de los que guardamos o agrega uno nuevo.",
+                        rx.button(
+                            rx.icon("eye-off", size=T.ICON_SM),
+                            "Ver los que ya no se ofrecen",
+                            type="button",
+                            size="2",
+                            min_height=T.TAP,
+                            on_click=CatalogState.toggle_retired,
+                        ),
+                    ),
+                ),
+            ),
+            description=rx.cond(
+                CatalogState.retired_on,
+                "Ya no se ofrecen. Guardamos sus fotos y sus datos.",
+                rx.cond(CatalogState.has_products, "Toca uno para editarlo y subirle fotos.", ""),
+            ),
+        ),
+        id=PRODUCTS_ID,
+        width="100%",
+        scroll_margin_top=_UNDER_HEADER,
     )
 
 
@@ -1678,7 +1813,6 @@ def _order_button() -> rx.Component:
 
 
 #: «Qualify te sugiere» (m-25249767, docs/design-system.md §11.12-f).
-PRODUCTS_ID = "q-catalog-products"
 _UNDER_HEADER = "calc(var(--q-sticky-header-height, 0px) + 1rem)"
 _SCROLL_TO_PRODUCTS = (
     f"(() => {{ const el = document.getElementById('{PRODUCTS_ID}'); if (!el) return;"
@@ -1725,7 +1859,11 @@ def catalog_assistant() -> rx.Component:
                     suggestion_card(
                         *missing,
                         use_label="Ir a mis productos",
-                        on_use=[NavState.fold_assist_sheet, rx.call_script(_SCROLL_TO_PRODUCTS)],
+                        on_use=[
+                            NavState.fold_assist_sheet,
+                            CatalogState.show_offered,
+                            rx.call_script(_SCROLL_TO_PRODUCTS),
+                        ],
                         ai=False,
                     ),
                 ),
@@ -1837,7 +1975,7 @@ def catalog_index() -> rx.Component:
             cutout_drawer(),
             group_drawer(),
             _leave_dialog(),
-            _delete_product_dialog(),
+            _retire_product_dialog(),
             _remove_media_dialog(),
             confirm_dialog(),
             # `?ordenar=1` (WhatsApp step 3's «Cambiar el orden») opens the ordering;
@@ -1879,26 +2017,8 @@ def catalog_index() -> rx.Component:
                             CatalogState.loading,
                             _loading(),
                             rx.cond(
-                                CatalogState.has_products,
-                                rx.box(
-                                    section(
-                                        "Productos",
-                                        bulk_block(),
-                                        rx.flex(
-                                            _missing_photo_filter(),
-                                            problems_filter(),
-                                            _order_button(),
-                                            spacing="2",
-                                            wrap="wrap",
-                                            width="100%",
-                                        ),
-                                        _grid(),
-                                        description="Toca uno para editarlo y subirle fotos.",
-                                    ),
-                                    id=PRODUCTS_ID,
-                                    width="100%",
-                                    scroll_margin_top=_UNDER_HEADER,
-                                ),
+                                CatalogState.has_products | CatalogState.has_retired,
+                                _products_section(),
                                 _empty(),
                             ),
                         ),
