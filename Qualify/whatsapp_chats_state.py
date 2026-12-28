@@ -1058,6 +1058,16 @@ class WhatsAppChatsState(rx.State):
         message, self._toast_due = self._toast_due, ""
         return rx.toast.warning(message, duration=_TOAST_MS) if message else None
 
+    def _unhide(self) -> None:
+        """The hidden chat is back on screen: its unconfirmed warning too, as
+        `load_conversation` shows it."""
+        if not self._away:
+            return
+        self._away = False
+        busy = self.sending and self._sending_chat == self.draft_chat
+        if self.draft_chat in self._unconfirmed and not busy and not self.banner:
+            self._set_banner(UNCONFIRMED_NOTICE, "warn")
+
     def _close_here(self) -> None:
         """The open chat closes, no address written (the caller says where to go)."""
         self._change_chat(self._connection_id, "")
@@ -1123,7 +1133,7 @@ class WhatsAppChatsState(rx.State):
         params = self.router.url.query_parameters
         connection, thread = uuid_param(params, "cuenta"), uuid_param(params, "chat")
         if thread and thread == self.open_thread_id and connection == self._connection_id:
-            self._away = False
+            self._unhide()
             return [WhatsAppChatsState.restore_flow, WhatsAppChatsState.restore_picker]
         was_open = self.open_thread_id != ""
         if was_open:
@@ -1157,10 +1167,10 @@ class WhatsAppChatsState(rx.State):
         self._pending_connection = self._pending_thread = ""  # a tap still being checked
         self._pending_writes = self._replace_url = False
         asked = (uuid_param(params, "cuenta"), uuid_param(params, "chat"))
-        self._away = self.open_thread_id != "" and asked != (
-            self._connection_id,
-            self.open_thread_id,
-        )
+        if self.open_thread_id != "" and asked != (self._connection_id, self.open_thread_id):
+            self._away = True
+        else:
+            self._unhide()
 
     def leave_screen(self) -> None:
         """The page was left: the open chat is hidden and a tap still being checked is
@@ -1686,11 +1696,11 @@ class WhatsAppChatsState(rx.State):
     def _send_refused(
         self, thread_id: str, message: str, tone: str, lost: str
     ) -> rx.event.EventSpec | None:
-        """A banner on the chat it was written in ("" → none); with another chat on screen,
+        """A banner on the chat it was written in ("" → none); with that chat off screen,
         `lost` as the toast to yield, so the failure is not silent."""
         self.sending = False
-        if self.open_thread_id != thread_id:
-            return rx.toast.error(lost, duration=_TOAST_MS)
+        if self.open_thread_id != thread_id or self._away:
+            return rx.toast.error(lost, duration=_TOAST_MS * 2)
         if message:
             self._set_banner(message, tone)
         return None

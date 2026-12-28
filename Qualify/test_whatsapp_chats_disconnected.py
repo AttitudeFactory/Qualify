@@ -23,6 +23,7 @@ from .conversations_vm import EMPTY_ACCOUNT
 from .conversations_vm import EMPTY_THREAD as IG_THREAD
 from .conversations_vm import UnsentItem as IgUnsentItem
 from .conversations_vm import build_conversation as build_instagram_conversation
+from .reply_box_vm import UNCONFIRMED_NOTICE
 from .test_conversations_templates_state import _drain
 from .test_whatsapp_chats_provider import NOW, NUMBER, TENANT, USER, World
 from .whatsapp_chats_state import WhatsAppChatsState, pick_send_error
@@ -35,6 +36,7 @@ from .whatsapp_chats_vm import (
     PAYMENT_PAID_DISCONNECTED_TOAST,
     PAYMENT_WINDOW_CLOSED,
     UNSENT_DISCONNECTED,
+    WINDOW_CLOSED_NOTICE,
     UnsentItem,
     build_thread_row,
     failure_label,
@@ -160,6 +162,113 @@ async def test_a_send_that_fails_after_a_chat_switch_says_so_in_a_toast(
     assert any(expected in str(event) for event in events)
     assert state.banner == "" and not state.sending
     assert not world.outbox.rows
+
+
+# --- the chat hidden while a send is on its way (m-25421892) ----------------------------
+
+_HIDE = {
+    "section": lambda state: state.leave_screen(),
+    "tab": lambda state: state.follow_address({"tab": "comentarios"}),
+}
+
+
+def _refused_after(
+    monkeypatch: pytest.MonkeyPatch, world: World, method: str, error: Exception, meanwhile: Any
+) -> None:
+    def refuse(*args: object, **kwargs: object) -> None:
+        meanwhile()
+        raise error
+
+    monkeypatch.setattr(world.gateway, method, refuse)
+
+
+@pytest.mark.parametrize("hide", _HIDE)
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        (AccountDisconnected(), "Tu mensaje a Ana no se envió: ese WhatsApp está desconectado."),
+        (
+            WindowClosed(None),
+            "Tu mensaje a Ana no se envió: pasaron más de 24 horas desde su último mensaje.",
+        ),
+        (ApprovalRequired("x"), f"Tu mensaje a Ana{_KEPT}ese chat: puedes enviarlo desde ahí."),
+        (
+            RuntimeError("x"),
+            "No pudimos confirmar tu mensaje a Ana. Revisa ese chat antes de enviarlo de nuevo.",
+        ),
+    ],
+    ids=["disconnected", "window", "approval", "unknown"],
+)
+async def test_a_send_that_fails_with_its_chat_hidden_says_so_in_a_toast(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    hide: str,
+    error: Exception,
+    expected: str,
+) -> None:
+    world, state, _first, _ = chats
+    _refused_after(monkeypatch, world, "send_text", error, lambda: _HIDE[hide](state))
+    state.thread_row = dataclasses.replace(state.thread_row, title="Ana")
+    state.draft_text = "Ya va"
+
+    events = await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    said = [str(event) for event in events if "sonner" in str(event) or "toast" in str(event)]
+    assert any(expected in line for line in said)
+    if isinstance(error, RuntimeError):
+        assert not any("no se envió" in line for line in said)
+    assert state.banner == "" and not state.sending
+    assert state.draft_text == "Ya va"
+    assert not world.outbox.rows
+
+
+async def test_a_send_that_fails_with_its_chat_on_screen_keeps_the_banner(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    _refused_after(monkeypatch, world, "send_text", WindowClosed(None), lambda: None)
+    state.draft_text = "Ya va"
+
+    events = await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    assert state.banner == WINDOW_CLOSED_NOTICE
+    assert not any("no se envió" in str(event) for event in events)
+
+
+async def _back_by_address(
+    monkeypatch: pytest.MonkeyPatch, state: WhatsAppChatsState, way: str
+) -> None:
+    params = {"cuenta": str(NUMBER), "chat": state.open_thread_id}
+    if way == "follow_address":
+        state.follow_address(params)
+        return
+    url = type("Url", (), {"query_parameters": params})()
+    router = type("Router", (), {"url": url})()
+    monkeypatch.setattr(WhatsAppChatsState, "router", property(lambda self: router))
+    state._acted = False
+    await WhatsAppChatsState.restore_inbox_address.fn(state)
+
+
+@pytest.mark.parametrize("still_sending", [False, True])
+@pytest.mark.parametrize("way", ["follow_address", "restore_inbox_address"])
+async def test_a_hidden_unconfirmed_send_warns_when_its_chat_is_back(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    way: str,
+    still_sending: bool,
+) -> None:
+    world, state, _first, _ = chats
+    _refused_after(monkeypatch, world, "send_buttons", RuntimeError("x"), state.leave_screen)
+    state.draft_text, state.compose_mode, state.button_1 = "Elige", "buttons", "Sí"
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+    assert state.banner == ""
+    if still_sending:  # another try of the same chat is on its way
+        state.sending, state._sending_chat = True, state.draft_chat
+
+    await _back_by_address(monkeypatch, state, way)
+
+    assert state.has_open_thread
+    assert state.banner == ("" if still_sending else UNCONFIRMED_NOTICE)
 
 
 # --- a disconnected number ------------------------------------------------------------

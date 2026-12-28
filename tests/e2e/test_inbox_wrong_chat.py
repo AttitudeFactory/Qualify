@@ -1,6 +1,7 @@
-"""What is done in one Instagram chat of «Por responder» stays with that chat, in a real
-browser, at phone and desktop widths: a ❤ that reaches the server after the chat changed,
-and a send that fails after the owner moved on.
+"""What is done in one chat of «Por responder» stays with that chat, in a real browser, at
+phone and desktop widths: an Instagram ❤ that reaches the server after the chat changed, a
+send that fails after the owner moved on, and a WhatsApp send that fails once its chat is
+off screen (m-25421892).
 
 Nothing is sent: no worker runs here, and the failing sends never reach the outbox.
 """
@@ -21,6 +22,7 @@ from .test_inbox_drafts import (
     CHATS,
     DESKTOP,
     PHONE,
+    _back_link,
     _box,
     _open,
     _row,
@@ -69,6 +71,16 @@ def _outbox(tenant_id: uuid.UUID) -> dict[uuid.UUID, tuple[uuid.UUID, dict]]:
         return {row.id: (row.thread_id, row.payload) for row in rows}
 
 
+def _whatsapp_outbox(tenant_id: uuid.UUID) -> set[uuid.UUID]:
+    """The WhatsApp messages queued for this business (the seeded ones included)."""
+    from qualify_api.whatsapp.models import WhatsAppOutboxItem as Item
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import select
+
+    with tenant_session(tenant_id) as session:
+        return set(session.scalars(select(Item.id)))
+
+
 def _wait(page, ready: Callable[[], bool], what: str, seconds: float = 20) -> None:  # noqa: ANN001
     deadline = time.monotonic() + seconds
     while not ready():
@@ -77,7 +89,9 @@ def _wait(page, ready: Callable[[], bool], what: str, seconds: float = 20) -> No
 
 
 @contextmanager
-def _slow_failing_outbox(tenant_id: uuid.UUID) -> Iterator[Callable[[], bool]]:
+def _slow_failing_outbox(
+    tenant_id: uuid.UUID, table: str = "conversation_outbox"
+) -> Iterator[Callable[[], bool]]:
     """TEST database only: queuing a message of this business takes a few seconds and
     then fails. Yields «is an insert being held right now?»."""
     from sqlalchemy import create_engine, text
@@ -111,7 +125,7 @@ def _slow_failing_outbox(tenant_id: uuid.UUID) -> Iterator[Callable[[], bool]]:
             )
             db.execute(
                 text(
-                    f"CREATE TRIGGER {name} BEFORE INSERT ON conversation_outbox FOR EACH ROW "
+                    f"CREATE TRIGGER {name} BEFORE INSERT ON {table} FOR EACH ROW "
                     f"WHEN (NEW.tenant_id = '{uuid.UUID(str(tenant_id))}') "
                     f"EXECUTE FUNCTION {name}()"
                 )
@@ -119,7 +133,7 @@ def _slow_failing_outbox(tenant_id: uuid.UUID) -> Iterator[Callable[[], bool]]:
         yield held
     finally:
         with engine.connect() as db:
-            db.execute(text(f"DROP TRIGGER IF EXISTS {name} ON conversation_outbox"))
+            db.execute(text(f"DROP TRIGGER IF EXISTS {name} ON {table}"))
             db.execute(text(f"DROP FUNCTION IF EXISTS {name}()"))
         engine.dispose()
 
@@ -225,3 +239,59 @@ def test_a_reply_that_fails_with_its_chat_hidden_warns_there(chats_page, size) -
 
     _open(page, CHAT_B)
     expect(banners).to_have_count(0)
+
+
+#: The nearest earlier history entry whose address has `part`, reached in one jump.
+_JUMP_BACK_TO = """
+(part) => {
+  const now = navigation.currentEntry.index;
+  const at = navigation.entries().slice(0, now).map((e) => e.url.includes(part)).lastIndexOf(true);
+  history.go(at - now);
+}
+"""
+
+
+@pytest.mark.parametrize("leave", ["tab", "section"])
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_whatsapp_send_that_fails_off_screen_names_the_contact(
+    chats_page,
+    size,
+    leave,  # noqa: ANN001
+) -> None:
+    page = chats_page
+    phone = size == PHONE
+    tenant_id = page._qualify_e2e_tenant_id
+    name = CHATS["whatsapp"][0]
+    _start(page, size, "whatsapp")
+    if phone and leave == "tab":
+        # The tab switcher is not drawn with a chat open on a phone: the way there is the
+        # browser's history, jumping back several steps (a long press on «atrás»).
+        _back_link(page).first.click()
+        page.wait_for_timeout(1_000)
+        _section(page, "Comentarios", phone=True)
+        _section(page, "Mensajes", phone=True)
+        _open(page, name)
+    before = _whatsapp_outbox(tenant_id)
+    _type(page, "Claro, te lo llevamos")
+    page.wait_for_timeout(1_000)
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        page.get_by_role("button", name="Enviar", exact=True).click()
+        _wait(page, held, "the message to reach the outbox")
+        if leave == "section":
+            menu = page.get_by_role("navigation", name="Accesos rápidos" if phone else "Secciones")
+            menu.get_by_role("link", name="Inicio").click()
+            expect(page).not_to_have_url(re.compile("/responder"))
+        else:
+            if phone:
+                page.evaluate(_JUMP_BACK_TO, "tab=comentarios")
+            else:
+                _section(page, "Comentarios", phone=False)
+            expect(page).to_have_url(re.compile("tab=comentarios"))
+        expect(page.get_by_role("heading", name=name)).not_to_be_visible()
+        assert held(), "the send failed before the chat was left: the test proves nothing"
+        _wait(page, lambda: not held(), "the send to fail")
+
+    toast = page.locator("[data-sonner-toast]").filter(has_text=name)
+    expect(toast).to_contain_text(f"No pudimos confirmar tu mensaje a {name}.")
+    assert _whatsapp_outbox(tenant_id) == before
