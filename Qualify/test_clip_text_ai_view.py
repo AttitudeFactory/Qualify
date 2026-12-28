@@ -8,6 +8,7 @@ import shutil
 import subprocess
 
 import pytest
+import reflex as rx
 
 from . import clip_text_ai_view as view
 from . import clip_text_ai_vm as vm
@@ -113,11 +114,16 @@ def test_the_order_is_field_not_saved_missing_way_back_versions() -> None:
     assert order == sorted(order)
 
 
+_BUTTON = "?(jsx(Fragment,{},jsx(RadixThemesButton"
+
+
 def test_not_saved_is_said_only_for_a_chosen_version_not_stored_yet() -> None:
     drawn = _drawn()
-    before = drawn[: _position(drawn, vm.UNSAVED_LINE)].rsplit("pyAnd(", 3)
-    condition = "".join(before[1:])
-    assert '"used"' in condition and '"saved"' in condition and "!==" in drawn
+    before = drawn[: _position(drawn, vm.UNSAVED_LINE)]
+    condition = before.rsplit('direction:"column"', 1)[1]
+    assert '["used"]' in condition and '["saved"]' in condition
+    # the saved text has not moved (===), and the field is not it (!(===))
+    assert condition.count("===") == 2 and "(!((" in condition
 
 
 def test_choosing_takes_the_view_to_the_field() -> None:
@@ -129,11 +135,18 @@ def test_choosing_takes_the_view_to_the_field() -> None:
 
 def test_the_videos_cap_hides_the_button_only_for_the_publication() -> None:
     caption, on_screen = _drawn(), _drawn(vm.ON_SCREEN)
-    assert "capped_videos" in caption and _said(vm.CAPTION_CAP_TEXT) in caption
+    parts = caption.split(_BUTTON)
+    asking = [at for at in range(1, len(parts)) if '.ask", ' in parts[at]]
+    assert len(asking) == 3  # «Otras versiones» and the button, with and without a card
+    for at in asking:
+        assert "capped_videos" in parts[at - 1][-300:]
+    assert _said(vm.CAPTION_CAP_TEXT) in caption
     assert "capped_videos" not in on_screen
 
 
 def test_the_way_back_is_offered_even_to_an_empty_field() -> None:
-    drawn = _drawn()
-    condition = drawn[: _position(drawn, vm.RESTORE_LABEL)].rsplit("pyAnd(", 2)
-    assert "original" in "".join(condition[1:]) and ".trim()" not in "".join(condition[1:])
+    slot = rx.Var.create(f"{Harness.field}:{vm.CAPTION}:caption").to(str)
+    card = Harness.cards[slot]
+    # exactly this and nothing about the first text being empty
+    condition = str(card.used & (card.current != card.original))
+    assert f"({condition}?{_BUTTON[1:]}" in _drawn()
