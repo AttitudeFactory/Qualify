@@ -206,7 +206,21 @@ def _preview(row: rx.Var) -> rx.Component:
     )
 
 
-def _row_body(row: rx.Var) -> rx.Component:
+def _said_by_card(row: rx.Var, parent_id: rx.Var[str] | str) -> rx.Var[bool]:
+    """This expired row is named by the notice «Tu video completo» shows on screen right
+    now, so the row does not repeat it. A part the card does not count (approved before)
+    keeps its own sentence."""
+    final = FinalVideoState
+    return (
+        (row.state == "expired")
+        & final.loaded
+        & ~final.missing
+        & (final.parent_id == parent_id)
+        & final.card.expired_numbers.contains(row.shown)
+    )
+
+
+def _row_body(row: rx.Var, said: rx.Var[bool] | bool) -> rx.Component:
     return rx.vstack(
         rx.flex(
             rx.text(row.label, size="3", weight="medium"),
@@ -218,7 +232,7 @@ def _row_body(row: rx.Var) -> rx.Component:
             width="100%",
         ),
         rx.cond(
-            row.detail != "",
+            (row.detail != "") & ~rx.Var.create(said),
             rx.text(row.detail, size="2", color=T.TEXT_MUTED, overflow_wrap="anywhere"),
         ),
         rx.cond(row.error != "", callout(row.error, "error")),
@@ -238,18 +252,18 @@ def _row_body(row: rx.Var) -> rx.Component:
     )
 
 
-def _row(row: rx.Var) -> rx.Component:
+def _row(row: rx.Var, said: rx.Var[bool] | bool) -> rx.Component:
     return card(
         rx.cond(
             row.preview_url != "",
             rx.flex(
                 _preview(row),
-                _row_body(row),
+                _row_body(row, said),
                 gap="3",
                 align="start",
                 width="100%",
             ),
-            _row_body(row),
+            _row_body(row, said),
         ),
         padding="0.875rem 1rem",
         role="listitem",
@@ -262,7 +276,7 @@ def _row(row: rx.Var) -> rx.Component:
 ROWS_LABEL = "Partes por decidir"
 
 
-def _content(parent_id: rx.Var[str] | str) -> rx.Component:
+def _content(parent_id: rx.Var[str] | str, with_card: bool = False) -> rx.Component:
     return rx.vstack(
         rx.cond(S.notice != "", _notice()),
         rx.cond(S.removed_text != "", _removed()),
@@ -271,7 +285,10 @@ def _content(parent_id: rx.Var[str] | str) -> rx.Component:
         rx.cond(
             _shows_decisions(parent_id),
             rx.vstack(
-                rx.foreach(S.decision_rows, _row),
+                rx.foreach(
+                    S.decision_rows,
+                    lambda row: _row(row, with_card and _said_by_card(row, parent_id)),
+                ),
                 role="list",
                 aria_label=ROWS_LABEL,
                 spacing="2",
@@ -284,15 +301,17 @@ def _content(parent_id: rx.Var[str] | str) -> rx.Component:
     )
 
 
-def part_progress_panel(parent_id: rx.Var[str] | str) -> rx.Component:
-    """The parts of the video `parent_id` and their state; nothing while there are none."""
+def part_progress_panel(parent_id: rx.Var[str] | str, *, with_card: bool = False) -> rx.Component:
+    """The parts of the video `parent_id` and their state; nothing while there are none.
+    `with_card`: «Tu video completo» is mounted on the same screen and says which vistas
+    previas expired; without it each expired row says so itself."""
     return rx.box(
         # a session that closed or reads that keep failing: said even without rows
         rx.cond(S.top_error != "", callout(S.top_error, "error")),
         # Deivid, 2026-11-13: while THIS video's parts are joined, «Tu video completo»
         # is only its wait — nothing under it either. The panel stays mounted (it owns
         # the poll that brings everything back), only its words hide.
-        rx.cond(S.has_progress & ~_joining_here(parent_id), _content(parent_id)),
+        rx.cond(S.has_progress & ~_joining_here(parent_id), _content(parent_id, with_card)),
         # the vista previa players' script and their «renew» button: also for the one
         # the tiles of «Tus partes» in «Tu video completo» play theirs (`part_tiles`)
         clip_player_script(),

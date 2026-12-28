@@ -31,6 +31,8 @@ from qualify_api.creative.part_progress import (
     PartState,
 )
 
+from .final_video_vm import expired_text
+
 #: Nothing is being made and k parts wait for the owner's decision (UX review of UI-7).
 DECIDE_TITLE_ONE = "Falta que decidas qué hacer con una parte"
 DECIDE_TITLE_MANY = "Falta que decidas qué hacer con {k} partes"
@@ -159,7 +161,6 @@ WINDOW_TEXTS: dict[str, str] = {
 REDO_TEXT = (
     "La parte {n} cambió y esta empieza donde terminaba. Créala otra vez para que siga bien."
 )
-EXPIRED_TEXT = "La vista previa de la parte {n} venció. Créala otra vez para tener el video final."
 #: Proposed (pending UX): the retention purge removed the video's files — said ONCE, on
 #: top of the screen (`PartProgressVM.notice`), never on each row.
 PURGED_TEXT = (
@@ -291,7 +292,7 @@ def _detail(
     if state is PartState.REDO:
         return REDO_TEXT.format(n=row.changed_part or row.shown - 1)
     if state is PartState.EXPIRED:
-        return "" if row.purged else EXPIRED_TEXT.format(n=row.shown)
+        return "" if row.purged else expired_text((row.shown,), row.total)
     return ""
 
 
@@ -448,8 +449,10 @@ def part_progress_vm(
 def announcement(previous: dict[int, str], vm: PartProgressVM, *, was_complete: bool) -> str:
     """What the live region says after a read: the last part whose state changed
     («La parte 3 está lista.»), or «Las 4 partes están creadas.» when the last one
-    arrives. `previous`: each part's state (`PartState` value) on the read before — empty
-    on the first read, which announces nothing."""
+    arrives. Two or more that expire in the same read are said ONCE, in the card's words
+    (`expired_text`), plus the last other change. `previous`: each part's state
+    (`PartState` value) on the read before — empty on the first read, which announces
+    nothing."""
     if not previous:
         return ""
     deciding = any(PartState(r.state) in DECISION_STATES for r in vm.rows)
@@ -458,9 +461,17 @@ def announcement(previous: dict[int, str], vm: PartProgressVM, *, was_complete: 
     changed = [r for r in vm.rows if previous.get(r.index) not in (None, r.state)]
     if not changed:
         return ""
-    last = changed[-1]
+    gone = [r for r in changed if r.state == PartState.EXPIRED.value and not r.purged]
+    if len(gone) < 2:
+        return _said(changed[-1])
+    expired = [r.shown for r in vm.rows if r.state == PartState.EXPIRED.value and not r.purged]
+    others = [_said(r) for r in changed if r not in gone]
+    return " ".join([expired_text(expired, len(vm.rows)), *others[-1:]])
+
+
+def _said(row: PartRowVM) -> str:
     # the number on screen (no gap where a part was removed), as the row says it
-    return ANNOUNCE[PartState(last.state)].format(n=last.shown or last.index)
+    return ANNOUNCE[PartState(row.state)].format(n=row.shown or row.index)
 
 
 def as_state(vm: PartProgressVM) -> dict[str, Any]:

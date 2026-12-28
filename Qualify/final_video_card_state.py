@@ -683,6 +683,8 @@ class FinalVideoState(rx.State):
         async with self:
             self.busy = ""
             self.announce = DONE_TEXT[RECREATE]
+        # the button just went: the keyboard waits on the parts' status line
+        yield _focus_script(PARTS_STATUS_ID)
         yield _restart_progress()
 
     @rx.event(background=True)

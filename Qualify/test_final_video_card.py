@@ -404,11 +404,56 @@ async def test_recreate_only_the_expired_parts(backend: Backend) -> None:
     assert state.card.recreate_text == (
         "Crea otra vez la parte 2. Usa 1 vista previa. Te quedan 9 vistas previas."
     )
-    await _drain(FinalVideoState.recreate.fn(state))
+    events = await _drain(FinalVideoState.recreate.fn(state))
     assert backend.calls == [("recreate", (TENANT, PARENT, USER))]
+    assert module.PARTS_STATUS_ID in str(events[0])  # the keyboard: the parts' status line
     backend.fail["recreate"] = NotEnoughCreations(previews=1, previews_left=0)
-    await _drain(FinalVideoState.recreate.fn(state))
+    events = await _drain(FinalVideoState.recreate.fn(state))
     assert state.error.startswith("Ya usaste tus 20 vistas previas de este mes.")
+    assert module.PARTS_STATUS_ID not in str(events)  # refused: the focus stays
+
+
+@pytest.mark.parametrize(
+    ("parts", "numbers", "text"),
+    [
+        (
+            (_part(1, expired=True), _part(2, failed=True)),
+            (1,),
+            "La vista previa de la parte 1 venció.",
+        ),
+        (
+            (_part(1, expired=True), _part(2, expired=True), _part(3, creating=True)),
+            (1, 2),
+            "Las vistas previas de las partes 1 y 2 vencieron.",
+        ),
+        (
+            (_part(1, approved=True), _part(2, expired=True), _part(3, expired=True)),
+            (2, 3),
+            "Las vistas previas de las partes 2 y 3 vencieron.",
+        ),
+        # part 2 of the plan was removed: the numbers shown have no gap
+        (
+            (_part(1, expired=True, number=1), _part(3, expired=True, number=2)),
+            (1, 2),
+            "Las vistas previas de tus 2 partes vencieron.",
+        ),
+    ],
+)
+async def test_the_cards_one_notice_counts_every_kept_part(
+    backend: Backend, parts: tuple, numbers: tuple[int, ...], text: str
+) -> None:
+    backend.final = _final(
+        JoinState.WAITING, parts=parts, can_approve=False, blocker=Blocker.EXPIRED
+    )
+    state = await _loaded()
+    assert state.card.expired_numbers == numbers
+    assert state.card.expired_text.startswith(text)
+
+
+def test_the_notice_is_one_note_and_the_recreate_button_wraps() -> None:
+    rendered = str(final_video_card(FinalVideoState.parent_id).render())
+    assert "expired_text" in rendered and "expired_parts" not in rendered
+    assert '["whiteSpace"] : "normal"' in rendered and '["height"] : "auto"' in rendered
 
 
 async def test_change_a_part(backend: Backend) -> None:

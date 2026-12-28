@@ -42,7 +42,6 @@ from .final_video_card_state import (
     FinalVideoState,
     PhotoChoiceView,
 )
-from .final_video_vm import ExpiredPartVM
 from .part_progress_state import PartProgressState
 from .post_card import readiness_note
 from .r2_media import BACKEND_BASE
@@ -742,20 +741,21 @@ def _change_panel() -> rx.Component:
     )
 
 
-def _expired(item: ExpiredPartVM) -> rx.Component:
-    return _note(item.text, "warn", icon="clock")
-
-
 def _recreate() -> rx.Component:
     """The ONE button for the expired parts, and what it uses of the month."""
     return rx.vstack(
-        rx.foreach(S.card.expired_parts, _expired),
+        rx.cond(S.card.expired_text != "", _note(S.card.expired_text, "warn", icon="clock")),
         rx.button(
-            rx.icon("rotate-ccw", size=16),
+            rx.icon("rotate-ccw", size=16, flex_shrink="0"),
             S.card.recreate_label,
             variant="soft",
             size="3",
             min_height=T.TAP,
+            # «Crear las partes 1, 2, 3 y 4 otra vez» wraps on a phone, never overflows
+            height="auto",
+            max_width="100%",
+            white_space="normal",
+            padding_block="var(--space-2)",
             disabled=S.working,
             loading=S.busy == RECREATE,
             on_click=S.recreate,

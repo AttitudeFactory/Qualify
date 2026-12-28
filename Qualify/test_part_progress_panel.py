@@ -4,6 +4,7 @@ hooks — and the provider runs a service only when a FRESH read still offers th
 
 from __future__ import annotations
 
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -82,6 +83,23 @@ def test_the_panel_stays_mounted_without_rows() -> None:
     assert any("aria-live" in c and "has_progress" not in c for c in top)
     assert any("renew_previews" in c and "has_progress" not in c for c in top)
     assert "watch" in str(panel.event_triggers["on_mount"])
+
+
+def test_an_expired_row_leaves_the_sentence_to_the_card_only_when_it_is_there(js: str) -> None:
+    """m-25420003: without «Tu video completo» (a failed video) the row says it itself."""
+    assert "expired_numbers" not in js
+    with_card = str(part_progress_panel("parent", with_card=True).render())
+    assert "expired_numbers" in with_card
+    assert "loaded" in with_card and "missing" in with_card
+
+
+def test_every_screen_with_the_card_says_so() -> None:
+    here = Path(__file__).parent
+    pages = (here / "creative_pages.py").read_text(encoding="utf-8")
+    assert "part_progress_panel(draft.draft_id, with_card=True)" in pages
+    assert "part_progress_panel(CreativeState.draft.draft_id)," in pages  # failed: no card
+    generator = (here / "content_generator.py").read_text(encoding="utf-8")
+    assert "part_progress_panel(CreativeState.gen_draft_id, with_card=True)" in generator
 
 
 # -- the provider -----------------------------------------------------------------------
