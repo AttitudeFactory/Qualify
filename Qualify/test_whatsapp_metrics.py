@@ -333,7 +333,7 @@ def test_sales_use_the_same_money() -> None:
         qr_codes_available=False,
     )
     assert vm.orders_total == "$41.000 COP \u00b7 $12,50 USD"
-    assert vm.qr_note.endswith("No tienes que hacer nada.")
+    assert vm.qr_note.endswith("no falta ningún mensaje.")
 
 
 def test_the_summary_says_no_figure_twice() -> None:
