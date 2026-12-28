@@ -184,7 +184,7 @@ class PromotionState(rx.State):
     step: int = 1
     direction: str = "next"
     timezone_name: str = ""
-    loading: bool = False
+    loading: bool = True  # until `load` answers: «no encontramos» is never said before asking
     busy: bool = False
     error: str = ""
     success: str = ""

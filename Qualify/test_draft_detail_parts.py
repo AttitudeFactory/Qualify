@@ -199,6 +199,17 @@ def test_the_page_branches_on_the_parents_kind(monkeypatch: pytest.MonkeyPatch) 
     assert re.match(r'BRANCH-SINGLE"\)+:\(jsx\(Fragment,\{\},\)\)', body[single:])
 
 
+def test_nothing_read_yet_shows_the_skeleton_not_a_gap(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25421989: until the server answers there is no piece, no error and no loading."""
+    _stub(monkeypatch, _parts_parent_detail="BRANCH-PARTS", _single_piece_detail="BRANCH-SINGLE")
+    monkeypatch.setattr(cp, "skeleton_rows", lambda *_, **__: rx.text("SKELETON"))
+    page = str(cp.draft_detail_index())
+    condition = page[: page.index("SKELETON")].rsplit("(pyOr(", 1)[1]
+    assert condition.startswith(f"{_CREATIVE}.detail_loading_rx_state_,")
+    assert f"!(isTrue({_CREATIVE}.draft_rx_state_))" in condition
+    assert f'{_CREATIVE}.detail_error_rx_state_?.valueOf?.() === ""' in condition
+
+
 def test_every_other_kind_keeps_its_own_review() -> None:
     # the body and the decision foot under it (m-25418622)
     single = _js(cp._single_piece_detail()) + _js(cp._decision_foot())
