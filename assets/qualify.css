@@ -1944,7 +1944,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 
 
-/* ── Planificador v2: «Nueva publicación» and the event panel (QUA-118 v2) ─────
+/* ── Planificador v2: «Programar publicación» and the event panel (QUA-118 v2) ─────
    Colour here is IDENTITY, never state: a format has its scale (q-kind-*), a tag or a
    goal its own (q-tint-*), Cold/Hot their gradient. States stay on signal_pill tones.
    Every colour is a Radix variable, so light and dark mode need no rules of their own. */
@@ -2103,8 +2103,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background: var(--q-temp-cold);
   box-shadow: var(--q-temp-cold-glow);
 }
-/* the flame beats a few times and rests (landing sc-pulse; stops within 5 s, WCAG 2.2.2) */
-.q-temp--hot svg { animation: q-pulse 0.6s ease-in-out 6 alternate; }
 
 /* ══ Liquid Glass: token bridge ═══════════════════════════════════════════════
    The kit's tokens (reference/liquid-glass/LiquidOS-Studio-v3.0/assets/css/

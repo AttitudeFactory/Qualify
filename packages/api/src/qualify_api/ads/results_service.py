@@ -45,7 +45,7 @@ if TYPE_CHECKING:
     from qualify_api.ads.edit_review import PreparedPromotionEdit, PromotionEditResult
 
 UNAVAILABLE = (
-    "No pudimos consultar esta promoción. Revisa la cuenta publicitaria e inténtalo de nuevo."
+    "No pudimos consultar este anuncio. Revisa la cuenta publicitaria e inténtalo de nuevo."
 )
 UNCERTAIN = "No pudimos confirmar la pausa. Actualiza el estado antes de intentar otro cambio."
 PAUSING = "Ya estamos pausando este anuncio. Actualiza el estado en unos segundos para confirmarlo."
@@ -144,7 +144,7 @@ def _scope(tenant: UUID, promotion: UUID, *, system: bool = False) -> ResultScop
             isinstance(row[k], str) and row[k].isdigit()
             for k in ("meta_ad_id", "meta_adset_id", "meta_campaign_id", "meta_ad_account_id")
         ):
-            raise ResultsUnavailable("Esta promoción todavía no tiene un anuncio creado en Meta.")
+            raise ResultsUnavailable("Este anuncio todavía no está creado en Meta.")
         connection = _connection(s, row["connection_id"])
         if _permission_reason(connection):
             raise ResultsUnavailable(UNAVAILABLE)
@@ -342,7 +342,7 @@ def _load(tenant_id: UUID, promotion_id: UUID) -> PromotionResults:
             .first()
         )
         if row is None:
-            raise PromotionNotFound("Esta promoción no está disponible en tu negocio.")
+            raise PromotionNotFound("Este anuncio no está disponible en tu negocio.")
         summary = _summary(row)
         daily = []
         if row["cache_current"]:
@@ -484,7 +484,7 @@ def _save_observation(
             },
         ).scalar()
         if saved is None:
-            raise ResultsUnavailable("Hay una consulta más reciente. Actualiza la promoción.")
+            raise ResultsUnavailable("Hay una consulta más reciente. Actualiza el anuncio.")
         if feedback is not None:
             s.execute(
                 text(
@@ -837,7 +837,7 @@ def _claim_pause(
     payload = payload or {"status": "PAUSED"}
     evidence = evidence or {}
     if not isinstance(request_key, str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,100}", request_key):
-        raise ResultsUnavailable("Vuelve a confirmar la pausa de la promoción.")
+        raise ResultsUnavailable("Vuelve a confirmar la pausa del anuncio.")
     with tenant_session(scope.tenant_id, independent=True) as s:
         s.execute(
             text("SELECT id FROM ad_promotions WHERE id=:id FOR UPDATE"), {"id": scope.promotion_id}
@@ -847,7 +847,7 @@ def _claim_pause(
             {"login": current_acting_login()},
         )
         if actor is None:
-            raise ResultsUnavailable("Vuelve a entrar para pausar la promoción.")
+            raise ResultsUnavailable("Vuelve a entrar para pausar el anuncio.")
         existing = (
             s.execute(
                 text("SELECT * FROM ad_promotion_operations WHERE request_key=:key"),
@@ -972,9 +972,9 @@ def _dispatch(scope: ResultScope, operation: UUID) -> None:
             ).scalar()
     # Outside the transaction: the superseded edit stays marked failed.
     if superseded is not None:
-        raise ResultsUnavailable("La promoción se pausó. Actualiza el estado.")
+        raise ResultsUnavailable("El anuncio se pausó. Actualiza el estado.")
     if claimed is None:
-        raise ResultsUnavailable("La confirmación venció o cambió. Actualiza la promoción.")
+        raise ResultsUnavailable("La confirmación venció o cambió. Actualiza el anuncio.")
 
 
 async def _pause(

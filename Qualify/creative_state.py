@@ -8537,7 +8537,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_avatar_add_off(self) -> bool:
-        """«Agregar → Avatar» off: both kinds «Próximamente», or what `clip_tl_add_note` says
+        """«Agregar → Avatar» off: both kinds «Pronto», or what `clip_tl_add_note` says
         (3 on this video, today's cap, 6 children of IA, 8 blocks, 60 s)."""
         if not self.clip_editor_shown or not any(clip_avatar_kinds().values()):
             return True
@@ -8545,7 +8545,7 @@ class CreativeState(StyleGate, rx.State):
 
     @rx.var
     def clip_avatar_soon(self) -> str:
-        """«Próximamente», beside «Avatar», while no kind of avatar is switched on."""
+        """«Pronto», beside «Avatar», while no kind of avatar is switched on."""
         if self.clip_editor_shown and not any(clip_avatar_kinds().values()):
             return clip_avatar_vm.SOON
         return ""

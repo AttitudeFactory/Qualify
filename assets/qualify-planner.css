@@ -1,5 +1,5 @@
 /*
- * Qualify — Planificador (lote C): the calendar, the «Nueva publicación» drawer steps, the
+ * Qualify — Planificador (lote C): the calendar, the «Programar publicación» drawer steps, the
  * event panel, the calendar chips and the phone widths. Owned by that batch.
  *
  * Loaded after qualify.css (rx.App(stylesheets=…) in Qualify/Qualify.py); the tokens
@@ -599,7 +599,7 @@
   border: 1px solid var(--red-a6);
 }
 @media (prefers-reduced-motion: reduce) {
-  .q-temp--hot svg, .q-live-dot { animation: none; }
+  .q-live-dot { animation: none; }
   .q-tile, .q-goal { transition: none; }
 }
 
@@ -818,7 +818,7 @@
 .q-goal-chip--on:hover { background: var(--tint-fill); border-color: var(--tint-fill); color: white; }
 .q-goal-chip--on:hover { box-shadow: 0 0 0 2px var(--tint-line); }
 
-/* «Nueva publicación» tiles: the same Cold/Hot treatment as the /drafts cards — the
+/* «Programar publicación» tiles: the same Cold/Hot treatment as the /drafts cards — the
    picture covers the top, so frost and embers show from the bottom, with a tinted frame. */
 .q-tile > * { position: relative; z-index: 1; }
 .q-tile.q-chip-temp--cold,

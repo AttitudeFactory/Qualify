@@ -436,7 +436,7 @@ def test_waiting_copy_counts_the_approved_publications_without_a_date() -> None:
     repeat = waiting_copy(0, has_approved=True, can_repeat=True)
     assert repeat.body == (
         "No tienes publicaciones por programar. "
-        "Para repetir una, toca «Nueva publicación» y elígela."
+        "Para repetir una, toca «Programar publicación» y elígela."
     )
     assert waiting_copy(3, has_approved=True, can_repeat=True) == three
     assert EMPTY_WEEK_TITLE == "Tu semana está libre"

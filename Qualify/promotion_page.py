@@ -135,7 +135,7 @@ def _checks() -> rx.Component:
                     & S.checks_block_confirmation
                     & ~S.paid_operation_locked,
                     rx.button(
-                        "Volver a comprobar esta promoción",
+                        "Volver a comprobar este anuncio",
                         on_click=S.create_preview,
                         disabled=S.busy | (S.success != ""),
                         min_height="44px",
@@ -1013,7 +1013,7 @@ def _review() -> rx.Component:
                     "Revisión válida hasta: " + S.review.expires_label, size="2", color=T.TEXT_MUTED
                 ),
                 rx.text(
-                    "Si vence, vuelve a la publicación y prepara otra promoción.",
+                    "Si vence, vuelve a la publicación y prepara otro anuncio.",
                     size="2",
                     color=T.TEXT_MUTED,
                 ),

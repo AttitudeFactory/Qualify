@@ -1,4 +1,4 @@
-"""m-25026384: «Subir foto o video» in «Nueva publicación», step 1.
+"""m-25026384: «Subir foto o video» in «Programar publicación», step 1.
 
 - The «+» card is the grid's first card, with zero and with N ready publications.
 - Picking a file stores it (a photo converted to a JPEG of at most 8 MB, a video

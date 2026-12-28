@@ -456,7 +456,9 @@ NO_APPROVED_BODY = "Todavía no tienes publicaciones aprobadas."
 # m-25398265: some are approved, and none waits for its first date; the second when one of
 # them can be repeated.
 ALL_DATED_BODY = "No tienes publicaciones por programar."
-ALL_DATED_REPEAT_BODY = ALL_DATED_BODY + " Para repetir una, toca «Nueva publicación» y elígela."
+ALL_DATED_REPEAT_BODY = (
+    ALL_DATED_BODY + " Para repetir una, toca «Programar publicación» y elígela."
+)
 CREATE_ACTION = "Crear una publicación"
 BLOCKED_ONE_BODY = (
     "Tienes una publicación aprobada que no se puede programar. Mira el motivo en «Por programar»."
@@ -913,7 +915,7 @@ def can_schedule_again(post: PostOptionVM) -> bool:
 
 
 HAS_DATE_NOTE = "Ya tiene fecha: le sumas otra"
-WENT_OUT_NOTE = "Ya salió: la repites"
+WENT_OUT_NOTE = "Ya salió antes: puedes repetirla"
 OTHER_DATE_NOTE = "Ya está programada, y eso no cambia."
 
 
@@ -1031,6 +1033,10 @@ def card_state(
 #: repeat it. Everywhere else the line is noise on a phone (UX review, m-24842981).
 HISTORY_CARD_STATES: frozenset[str] = frozenset({"ready", "used"})
 
+#: One line per word for the «Contenido» step's legend, which speaks of no single count.
+UNPROVEN_LEGEND = "Ha salido una vez o ninguna: aún no sabemos si funciona."
+PROVEN_LEGEND = "Ya salió varias veces: puedes repetirla."
+
 
 def history_help(times_published: int) -> str:
     """The visible help under «Ya probada» / «Por probar» (m-24842981): how many times
@@ -1038,10 +1044,10 @@ def history_help(times_published: int) -> str:
     a tooltip (N12). The threshold is the temperature's (`COLD_MIN_USES`)."""
     n = max(times_published, 0)
     if n >= COLD_MIN_USES:
-        return f"Ya salió {n} veces en tus redes: se puede repetir sin problema."
+        return f"Ya salió {n} veces en tus redes: puedes repetirla."
     if n == 1:
-        return "Salió 1 vez en tus redes: todavía no sabemos si funciona."
-    return "Todavía no ha salido en tus redes."
+        return "Salió 1 vez en tus redes: aún no sabemos si funciona."
+    return "Todavía no ha salido en tus redes: aún no sabemos si funciona."
 
 
 def history_word(times_published: int) -> str:
@@ -2505,20 +2511,15 @@ def default_destination(choices: list[DestinationChoiceVM], preferred: str | Non
 TEMPERATURE_COLD = "cold"
 TEMPERATURE_HOT = "hot"
 COLD_MIN_USES = 2
+#: One glyph per temperature, everywhere it is drawn.
+TEMPERATURE_ICONS = {TEMPERATURE_COLD: "badge-check", TEMPERATURE_HOT: "flask-conical"}
 
 
 def temperature(times_published: int) -> tuple[str, str, str]:
     """(key, word, hint) for a POST published `times_published` times."""
-    n = max(times_published, 0)
-    if n >= COLD_MIN_USES:
-        return (
-            TEMPERATURE_COLD,
-            "Ya probada",
-            f"Ya probada: salió {n} veces y funcionó. Puedes repetirla.",
-        )
-    if n == 1:
-        return TEMPERATURE_HOT, "Por probar", "Por probar: salió 1 vez, aún sin historial."
-    return TEMPERATURE_HOT, "Por probar", "Por probar: todavía no ha salido en tus redes."
+    key = TEMPERATURE_COLD if times_published >= COLD_MIN_USES else TEMPERATURE_HOT
+    word = history_word(times_published)
+    return key, word, f"{word}. {history_help(times_published)}"
 
 
 def _temperature_fields(times_published: int) -> dict[str, str]:

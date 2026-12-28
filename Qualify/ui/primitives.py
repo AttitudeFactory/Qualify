@@ -400,6 +400,11 @@ def tone_badge(
     return rx.badge(*children, variant="soft", size=size, **T.tone_scheme(tone))
 
 
+def soon_badge() -> rx.Component:
+    """The one «Pronto»: what is announced and does not work yet (N10)."""
+    return tone_badge("Pronto", "neutral")
+
+
 def platform_badge(platform: rx.Var[str] | str) -> rx.Component:
     """Identity badge for a social platform — always ``outline`` so it can never be
     mistaken for a state. Static strings resolve at build time; Vars via ``rx.match``."""
@@ -912,8 +917,8 @@ class OrbitItem:
     on_select: Any
     disabled: Any = False
     shown: Any = True
-    #: m-25112921: a word after the text («Próximamente»), a `str` or a `Var[str]` that may
-    #: be "" — drawn muted and part of the option's accessible name («Avatar · Próximamente»).
+    #: m-25112921: a word after the text («Pronto»), a `str` or a `Var[str]` that may
+    #: be "" — drawn muted and part of the option's accessible name («Avatar · Pronto»).
     #: "" (the default) draws nothing: the pill is exactly as before.
     note: Any = ""
 
@@ -1018,7 +1023,7 @@ def _orbit_pills(items: Sequence[OrbitItem], right: bool) -> list[rx.Component]:
             class_name="q-orbit-pill",
             custom_attrs={
                 "data-orbit-key": item.key,
-                # «Avatar · Próximamente»: the word is part of the accessible name too
+                # «Avatar · Pronto»: the word is part of the accessible name too
                 **(
                     {
                         "aria-label": rx.cond(

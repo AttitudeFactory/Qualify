@@ -177,7 +177,7 @@ async def check_messaging_destinations(
             await client.aclose()
     # A late successful HTTP response cannot validate another account/credential/number.
     if _context(tenant_id, connection_id) != context:
-        raise AdAccountUnavailable("Las cuentas cambiaron. Abre la promoción y comprueba de nuevo.")
+        raise AdAccountUnavailable("Las cuentas cambiaron. Abre el anuncio y comprueba de nuevo.")
     target = None
     if linked is True:
         try:
@@ -231,7 +231,7 @@ async def resolve_messaging_target(
     if row is None or row.target is None:
         raise WizardUnavailable(row.reason if row else "Elige a qué chat llevará el anuncio.")
     if not row.target.matches(source):
-        raise WizardUnavailable("Las cuentas cambiaron. Abre la promoción y comprueba de nuevo.")
+        raise WizardUnavailable("Las cuentas cambiaron. Abre el anuncio y comprueba de nuevo.")
     return row.target
 
 
