@@ -8222,25 +8222,34 @@ class CreativeState(StyleGate, rx.State):
         return [ClipTextAiState.drop(slot)]
 
     def _clip_ai_missing_rows(self) -> list[tuple[str, str]]:
-        """`(label, value)` for each text of the video that came from a version and still
-        lacks one of the owner's data: said before «Crear», never blocking it."""
-        rows: list[tuple[str, str]] = []
+        """`(label, value)` for each text of the video that came from a version and lacks
+        one of the owner's data nothing else in the video says: said before «Crear», never
+        blocking it."""
         numbers = {
             str(m["avatar"]): int(m.get("avatar_n") or 0)  # type: ignore[call-overload]
             for m in self._clip_tl_media()
             if m.get("kind") == clip_avatar_vm.KIND
         }
-        for entry in self._clip_avatar_entries():
-            lines = clip_text_ai_vm.entry_missing(entry, str(entry.get("script") or ""))
-            if lines:
-                number = numbers.get(str(entry["uid"]), 1)
-                rows.append((clip_avatar_vm.name_of(number), " ".join(lines)))
+        # `(label, entry, words, words quoted in the row)` of what will be in the video
+        made: list[tuple[str, Mapping[str, Any], str, str]] = []
+        for entry in sorted(
+            self._clip_avatar_entries(), key=lambda e: numbers.get(str(e["uid"]), 0)
+        ):
+            script = str(entry.get("script") or "").strip()
+            name = clip_avatar_vm.name_of(numbers.get(str(entry["uid"]), 1))
+            made.append((name, entry, script, ""))
         for use in self._clip_text_resolved():
             text = str(use["text"]).strip()
-            lines = clip_text_ai_vm.entry_missing(use, text)
-            if lines:
-                rows.append((clip_texts_vm.TITLE, f"«{text}» {' '.join(lines)}"))
-        return rows
+            made.append((clip_texts_vm.TITLE, use, text, text))
+        lines = clip_text_ai_vm.summary_missing(
+            [(entry, words) for _label, entry, words, _quoted in made],
+            [words for _label, _entry, words, _quoted in made if words],
+        )
+        return [
+            (label, clip_text_ai_vm.summary_value(missing, quoted))
+            for (label, _entry, _words, quoted), missing in zip(made, lines, strict=True)
+            if missing
+        ]
 
     @rx.event
     def set_clip_avatar_field(self, block: str, field: str, value: str) -> None:

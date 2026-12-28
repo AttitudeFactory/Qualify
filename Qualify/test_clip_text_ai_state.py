@@ -503,7 +503,7 @@ def test_with_nothing_to_use_the_publication_points_above(
     assert said == (
         "Escribe arriba, en una frase, de qué trata tu video y te proponemos el texto."
         if own
-        else server.REFUSAL_TEXT[server.TEXT_NOTHING_TO_USE]
+        else vm.EDITOR_EMPTY_TEXT
     )
 
 

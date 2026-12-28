@@ -16,6 +16,7 @@ from qualify_api.creative.clip_avatar import script_seconds
 from qualify_api.creative.clip_text_ai import SUBJECT_DAILY_SUGGESTIONS
 from qualify_api.creative.clip_text_data import (
     Found,
+    OwnerDatum,
     OwnerDatumKind,
     missing_owner_data,
     read_data,
@@ -46,6 +47,11 @@ CAPTION_CAP_TEXT: Final = (
 )
 CAPTION_EMPTY_TEXT: Final = (
     "Escribe arriba, en una frase, de qué trata tu video y te proponemos el texto."
+)
+
+#: «Escribir con IA» with nothing to write from, on the editor's two texts.
+EDITOR_EMPTY_TEXT: Final = (
+    "Escribe arriba, en una frase, qué quieres decir y te proponemos el texto."
 )
 
 #: How long a suggested avatar script may last when the owner fixed no time (decision 1).
@@ -115,6 +121,8 @@ class Card:
     announcement: str = ""
     #: The request in flight; an answer with another token is not written.
     token: str = ""
+    #: Its text was removed while a request was in flight: the answer is not shown.
+    gone: bool = False
     #: Provenance of the versions on screen (one tap).
     prompt_version: str = ""
     model_id: str = ""
@@ -152,20 +160,57 @@ def provenance(entry: Mapping[str, Any], text: str) -> tuple[str, str] | None:
     return str(entry.get("ai_prompt") or ""), str(entry.get("ai_model") or "")
 
 
-def entry_missing(entry: Mapping[str, Any], text: str) -> list[str]:
-    """The «missing data» lines of a text that came from a version ([] for any other)."""
+def _lost(entry: Mapping[str, Any], text: str, said: Sequence[str]) -> list[OwnerDatum]:
+    """The owner's data behind a text that came from a version which neither it nor any of
+    `said` (the other words of the video) says."""
     version = str(entry.get("ai_text") or "")
     if not version or not text.strip():
         return []
     facts = str(entry.get("ai_facts") or "")
     if not same_text(text, version):
         facts = kept_facts(facts, text)
-    return missing_lines(facts, str(entry.get("ai_about") or ""), text)
+    about = str(entry.get("ai_about") or "")
+    lost = list(missing_owner_data(facts, text, about=about))
+    for other in said:
+        elsewhere = set(missing_owner_data(facts, other, about=about))
+        lost = [datum for datum in lost if datum in elsewhere]
+    return lost
+
+
+def summary_missing(
+    made: Sequence[tuple[Mapping[str, Any], str]], said: Sequence[str]
+) -> list[list[str]]:
+    """For each `(entry, text)` of the video, its «missing» lines before «Crear»: only the
+    data no script nor on-screen text says (`said`), each once, on the first that lost it."""
+    told: list[Found] = []
+    seen: set[OwnerDatum] = set()
+    out: list[list[str]] = []
+    for entry, text in made:
+        lines: list[str] = []
+        for datum in _lost(entry, text, said):
+            read = read_data(datum.text)
+            if datum in seen or read and all(says(found, told) for found in read):
+                continue
+            seen.add(datum)
+            told.extend(read)
+            lines.append(_MISSING_LINES[datum.kind].format(dato=datum.text))
+        out.append(lines)
+    return out
+
+
+def summary_value(lines: Sequence[str], text: str = "") -> str:
+    """A summary row: the missing data and what the owner may do. `text`: the on-screen
+    text it is about (a script is named by its row)."""
+    said = f"Dice «{text}». " if text else ""
+    pronoun = "lo" if len(lines) == 1 else "los"
+    return (
+        f"{said}{' '.join(lines)} Puedes crear tu video así o tocar «Editar» para agregar{pronoun}."
+    )
 
 
 def restarted(card: Card) -> Card:
-    """The card of a place that starts over (its field emptied, its text or avatar gone):
-    only what was counted of the day's cap stays with the place."""
+    """The card of a place whose text or avatar is gone or new: only what was counted of
+    the day's cap stays with the place."""
     return Card(
         capped=card.capped,
         left_text=card.left_text,
@@ -188,13 +233,12 @@ def next_midnight(now: datetime, zone: ZoneInfo) -> float:
     return datetime.combine(tomorrow, time.min, zone).timestamp()
 
 
-def left_line(left: int) -> str:
-    """How many times the owner may still ask today, for the publication's text."""
+def left_line(left: int, where: str = " para este video") -> str:
+    """How many times the owner may still ask today: for the publication's text, for one
+    text of the editor (`where` " para este texto") or for the business (`where` "")."""
     if left <= 0:
         return ""
-    return (
-        f"Puedes pedir versiones {left} {'vez' if left == 1 else 'veces'} más hoy para este video."
-    )
+    return f"Puedes pedir versiones {left} {'vez' if left == 1 else 'veces'} más hoy{where}."
 
 
 def ready_line(count: int) -> str:

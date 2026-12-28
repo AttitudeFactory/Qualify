@@ -134,22 +134,20 @@ class ClipTextAiMixin(rx.State, mixin=True):
         """The field changed: the missing data is read again, free."""
         self._new_day()
         card = self.cards.get(slot)
-        if card is None or card.current == text:
-            return
-        if not text.strip() and card.current.strip():
-            # emptied: it starts over. A request in flight stays: its answer says the text
-            # changed, and no second one is paid meanwhile.
-            fresh = dataclasses.replace(vm.restarted(card), busy=card.busy, token=card.token)
-            self._put(slot, fresh)
-            return
-        self._put(slot, vm.seen(dataclasses.replace(card, before=None), text))
+        if card is not None and card.current != text:
+            self._put(slot, vm.seen(dataclasses.replace(card, before=None), text))
 
     @rx.event
     def drop(self, slot: str) -> None:
         """The text or avatar of `slot` is gone (ids are reused): its versions go with it."""
         card = self.cards.get(slot)
-        if card is not None:
-            self._put(slot, vm.restarted(card))
+        if card is None:
+            return
+        fresh = vm.restarted(card)
+        if card.busy:
+            # still paid for: no second one meanwhile, and its answer is not shown
+            fresh = dataclasses.replace(fresh, busy=True, token=card.token, gone=True)
+        self._put(slot, fresh)
 
     def _write(self, slot: str, text: str) -> Any:
         """The screen's event that puts `text` in the field of `slot`."""
@@ -309,6 +307,8 @@ class ClipTextAiMixin(rx.State, mixin=True):
                     error = message
                     if target == vm.CAPTION and code == TEXT_NOTHING_TO_USE:
                         message = error = vm.CAPTION_EMPTY_TEXT
+                    elif code == TEXT_NOTHING_TO_USE:
+                        message = error = vm.EDITOR_EMPTY_TEXT
                     elif target == vm.CAPTION and code == TEXT_DAILY_CAP:
                         # said once, for every variant of the Clip
                         message, error = vm.CAPTION_CAP_TEXT, ""
@@ -326,6 +326,9 @@ class ClipTextAiMixin(rx.State, mixin=True):
                     )
                 else:
                     self._answered(slot, card, suggestion, target, text)
+                if card.gone:  # its text was removed meanwhile: only the count stays
+                    self._put(slot, vm.restarted(self.cards[slot]))
+                    return
             yield rx.call_script(_focus_answer_script(field_id))
         finally:  # cancelled anywhere, the lock's wait included
             _RUNNING.discard(token)
@@ -338,7 +341,11 @@ class ClipTextAiMixin(rx.State, mixin=True):
     def _answered(self, slot: str, card: vm.Card, suggestion: Any, target: str, text: str) -> None:
         """Write an answer on its card. `text`: what the field held at the tap."""
         caption = target == vm.CAPTION
-        left = vm.left_line(suggestion.left_today) if caption else suggestion.left_today_text
+        where = " para este texto" if suggestion.subject_cap_binds else ""
+        if caption:
+            left = vm.left_line(suggestion.left_today)
+        else:  # nothing left: the server's own words
+            left = vm.left_line(suggestion.left_today, where) or suggestion.left_today_text
         if suggestion.left_today <= 0:
             if not suggestion.subject_cap_binds:
                 self.business_block = suggestion.left_today_text

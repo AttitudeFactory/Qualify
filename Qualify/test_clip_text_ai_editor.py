@@ -5,10 +5,15 @@ never called."""
 
 from __future__ import annotations
 
+import asyncio
+from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
+from zoneinfo import ZoneInfo
 
 import pytest
 from qualify_api.creative import clip_avatar as server
+from qualify_api.creative import clip_text_ai as text_server
 from qualify_creative import schemas
 
 from . import clip_avatar_vm as avatar_vm
@@ -243,11 +248,14 @@ def _card(**over: Any) -> vm.Card:
     return vm.Card(versions=[vm.Version(text=VERSION)], left_text="Te quedan 3", **over)
 
 
-def test_emptying_or_dropping_a_place_takes_its_versions_and_keeps_its_cap() -> None:
+def test_emptying_keeps_the_versions_and_dropping_keeps_only_the_cap() -> None:
     state = st.ClipTextAiState()
     slot = vm.slot_of("c0", vm.ON_SCREEN, "t1")
-    state.cards = {slot: _card(current=FACTS, capped=True, error="tope")}
+    state.cards = {slot: _card(current=FACTS, used=True, capped=True, error="tope")}
     st.ClipTextAiState.sync.fn(state, slot, "")
+    card = state.cards[slot]
+    assert card.versions and not card.used
+    st.ClipTextAiState.drop.fn(state, slot)
     card = state.cards[slot]
     assert (card.versions, card.capped, card.left_text, card.error) == (
         [],
@@ -255,10 +263,6 @@ def test_emptying_or_dropping_a_place_takes_its_versions_and_keeps_its_cap() -> 
         "Te quedan 3",
         "tope",
     )
-    # asked with the field empty: nothing typed tells the old text from the new one
-    state.cards = {slot: _card(capped=True)}
-    st.ClipTextAiState.drop.fn(state, slot)
-    assert state.cards[slot].versions == [] and state.cards[slot].capped
 
 
 def _drops(events: Any, target: str, element: str, state: CreativeState) -> bool:
@@ -283,3 +287,135 @@ def test_removing_or_adding_a_text_or_avatar_drops_its_card(
     assert _drops(added, vm.AVATAR_SCRIPT, block, state)
     removed = CreativeState.clip_block_action.fn(state, state_module.clip_editor_vm.REMOVE)
     assert _drops(removed, vm.AVATAR_SCRIPT, block, state)
+
+
+def test_one_row_says_the_data_the_text_and_what_to_do() -> None:
+    state = _state()
+    uid = _text(state)
+    _use_text(state, uid, "Ven hoy")
+    assert state._clip_ai_missing_rows() == [
+        (
+            "Texto en pantalla",
+            "Dice «Ven hoy». No incluye tu precio: $5. No dice el día o la fecha: «martes». "
+            "Puedes crear tu video así o tocar «Editar» para agregarlos.",
+        )
+    ]
+
+
+def test_an_avatars_row_with_one_missing_datum() -> None:
+    state = _state()
+    block = _avatar(state)
+    mark = ["v3", "claude-x", "Arepas a $20", ""]
+    CreativeState.use_suggested_clip_script.fn(state, block, VERSION, True, *mark)
+    assert state._clip_ai_missing_rows() == [
+        (
+            "Avatar 1",
+            "No incluye tu precio: $20. Puedes crear tu video así o tocar «Editar» para agregarlo.",
+        )
+    ]
+
+
+def test_what_another_text_of_the_video_says_is_not_missing() -> None:
+    state = _state()
+    block = _avatar(state, "Los martes a 5 pesos")
+    uid = _text(state)
+    _use_text(state, uid, "Ven hoy")
+    assert state._clip_ai_missing_rows() == []
+    CreativeState.set_clip_avatar_script.fn(state, block, "")
+    assert [label for label, _ in state._clip_ai_missing_rows()] == ["Texto en pantalla"]
+
+
+def test_a_datum_two_versions_lost_is_said_once_on_the_first() -> None:
+    state = _state()
+    block = _avatar(state)
+    _use_script(state, block)
+    uid = _text(state)
+    _use_text(state, uid, "Ven hoy")
+    assert [label for label, _ in state._clip_ai_missing_rows()] == ["Avatar 1"]
+
+
+def _answer(left: int, *, subject: bool) -> Any:
+    return SimpleNamespace(
+        texts=(VERSION,),
+        approaches=("directo",),
+        left_today=left,
+        subject_cap_binds=subject,
+        left_today_text=text_server.left_today_text(left, subject=subject),
+        prompt_version="v3",
+        model_id="claude-x",
+    )
+
+
+@pytest.mark.parametrize(
+    ("target", "left", "subject", "line"),
+    [
+        (vm.ON_SCREEN, 3, True, "Puedes pedir versiones 3 veces más hoy para este texto."),
+        (vm.AVATAR_SCRIPT, 1, True, "Puedes pedir versiones 1 vez más hoy para este texto."),
+        (vm.ON_SCREEN, 2, False, "Puedes pedir versiones 2 veces más hoy."),
+        (vm.AVATAR_SCRIPT, 1, False, "Puedes pedir versiones 1 vez más hoy."),
+        (vm.ON_SCREEN, 0, True, text_server.left_today_text(0, subject=True)),
+        (vm.CAPTION, 2, False, "Puedes pedir versiones 2 veces más hoy para este video."),
+    ],
+)
+def test_the_counter_in_the_editor(target: str, left: int, subject: bool, line: str) -> None:
+    state = st.ClipTextAiState()
+    slot = vm.slot_of("c0", target, "t1")
+    state._answered(slot, vm.Card(), _answer(left, subject=subject), target, "")
+    assert state.cards[slot].left_text == line
+
+
+@pytest.fixture
+def paid(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
+    """A fake model: each call runs the next of the returned list's hooks."""
+    hooks: list[Any] = []
+
+    async def ids(_self: Any) -> tuple[UUID, UUID, UUID]:
+        return UUID(int=1), UUID(int=2), UUID(int=3)
+
+    def suggest(*_ids: Any, **_asked: Any) -> Any:
+        return hooks.pop(0)()
+
+    monkeypatch.setattr(st.ClipTextAiMixin, "_ids", ids)
+    monkeypatch.setattr(st, "suggest_clip_text", suggest)
+    monkeypatch.setattr(st, "clip_text_on", lambda: True)
+    monkeypatch.setattr(st.inbox_provider, "tenant_zone", lambda _t: ZoneInfo("UTC"))
+    return hooks
+
+
+def _ask(state: Any, slot: str, target: str) -> list[Any]:
+    async def run() -> list[Any]:
+        return [e async for e in st.ClipTextAiState.ask.fn(state, slot, "f", target, "")]
+
+    return asyncio.run(run())
+
+
+@pytest.mark.parametrize("target", [vm.AVATAR_SCRIPT, vm.ON_SCREEN])
+def test_nothing_to_write_from_says_what_to_write(paid: list[Any], target: str) -> None:
+    def refuse() -> Any:
+        raise text_server.ClipTextRefused(text_server.TEXT_NOTHING_TO_USE)
+
+    paid.append(refuse)
+    state = st.ClipTextAiState()
+    slot = vm.slot_of("c0", target, "t1")
+    _ask(state, slot, target)
+    assert state.cards[slot].error == (
+        "Escribe arriba, en una frase, qué quieres decir y te proponemos el texto."
+    )
+
+
+def test_removing_while_asking_pays_once_and_shows_nothing(paid: list[Any]) -> None:
+    state = st.ClipTextAiState()
+    slot = vm.slot_of("c0", vm.ON_SCREEN, "t1")
+    seen: list[bool] = []
+
+    def removed_meanwhile() -> Any:
+        st.ClipTextAiState.drop.fn(state, slot)
+        seen.append(state.cards[slot].busy)  # the new text's button stays busy
+        return _answer(3, subject=True)
+
+    paid.append(removed_meanwhile)
+    assert _ask(state, slot, vm.ON_SCREEN) == []
+    card = state.cards[slot]
+    assert seen == [True]
+    assert (card.versions, card.busy, card.gone) == ([], False, False)
+    assert card.left_text == "Puedes pedir versiones 3 veces más hoy para este texto."
