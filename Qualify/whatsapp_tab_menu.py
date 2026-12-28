@@ -54,6 +54,7 @@ from .catalog_group_vm import NAME_PLACEHOLDER as CATEGORY_NAME_PLACEHOLDER
 from .ui import (
     DragCard,
     asset_script,
+    back_link,
     callout,
     card,
     chat_bubble,
@@ -4035,14 +4036,8 @@ def _import_link() -> rx.Component:
 
 def back_to_guided() -> rx.Component:
     """Mounted in the module's existing sticky header while the long editor is open."""
-    return rx.button(
-        rx.icon("arrow-left", size=T.ICON_SM),
-        "Volver a los 4 pasos",
-        on_click=S.set_advanced(False),
-        variant="ghost",
-        size="3",
-        min_height=TARGET_MIN,
-        **T.tone_scheme("neutral"),
+    return back_link(
+        "Los 4 pasos", on_click=S.set_advanced(False), aria_label="Volver a los 4 pasos"
     )
 
 

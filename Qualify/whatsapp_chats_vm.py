@@ -1238,6 +1238,10 @@ class OrderCardVM:
     pickup_label: str = ""
     lines: list[OrderLineVM] = field(default_factory=list)
     total_label: str = ""
+    #: What the folded order adds to a partial `total_label`.
+    total_suffix: str = ""
+    #: What `total_label` is the total of.
+    total_caption: str = "Total"
     items_label: str = ""
     collected: list[OrderFieldVM] = field(default_factory=list)
     confirmed_label: str = ""
@@ -1269,6 +1273,11 @@ class OrderCardVM:
 
 EMPTY_ORDER = OrderCardVM(present=False)
 
+#: `orders.PARTIAL_TOTAL_LABEL` (this module imports no backend).
+PARTIAL_TOTAL_LABEL = "Total de los productos con precio"
+#: After a partial total where there is no room for its caption.
+PARTIAL_TOTAL_SUFFIX = " + productos sin precio"
+NO_PRICE_AMOUNT = "Sin precio"
 READY_HINT_PRICED = "Envía al cliente el resumen y el total de su pedido."
 READY_HINT_UNPRICED = "Avísale a tu cliente que su pedido está listo."
 
@@ -1325,7 +1334,10 @@ def order_summary_label(order: OrderSummary) -> str:
     """«3 productos · COP 45.000» — the cart bubble and a previous order's line."""
     if not order.has_prices:
         return _items_label(order.item_count)
-    return f"{_items_label(order.item_count)} · {order_total_label(order)}"
+    total = order_total_label(order)
+    if order.partial_prices:
+        total += PARTIAL_TOTAL_SUFFIX
+    return f"{_items_label(order.item_count)} · {total}"
 
 
 def build_order_card(
@@ -1356,7 +1368,11 @@ def build_order_card(
         lines.append(
             OrderLineVM(
                 label=f"{line.qty} × {_line_name(line)}",
-                amount=format_money(total, line.currency) if total else "",
+                amount=format_money(total, line.currency)
+                if total
+                else NO_PRICE_AMOUNT
+                if order.partial_prices and line.unit_price is None
+                else "",
                 code=short_code(line.retailer_id or line.product_id) if _unlinked(line) else "",
                 price_note=_price_note(line) if mismatch else "",
             )
@@ -1414,7 +1430,12 @@ def build_order_card(
         lines=lines,
         # A Flow order carries no price: no «Total 0».
         total_label=order_total_label(order) if order.has_prices else "",
-        ready_hint=READY_HINT_PRICED if order.has_prices else READY_HINT_UNPRICED,
+        total_caption=PARTIAL_TOTAL_LABEL if order.partial_prices else "Total",
+        total_suffix=PARTIAL_TOTAL_SUFFIX if order.partial_prices else "",
+        # A partial total is not «el total»: the plain hint.
+        ready_hint=READY_HINT_PRICED
+        if order.has_prices and not order.partial_prices
+        else READY_HINT_UNPRICED,
         items_label=_items_label(order.item_count),
         collected=collected,
         confirmed_label=confirmed,

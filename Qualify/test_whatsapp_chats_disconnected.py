@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
+import re
 from datetime import UTC, timedelta
 from types import SimpleNamespace
 from typing import Any
@@ -43,6 +44,7 @@ from .test_whatsapp_chats_provider import (
     World,
     _template_world,
 )
+from .test_whatsapp_chats_templates_state import FOLLOWUP, _options
 from .whatsapp_chats_state import (
     _ACTION_FAILED,
     _NEEDS_APPROVAL,
@@ -1313,3 +1315,87 @@ async def test_a_refusal_shows_the_notice_even_if_the_refresh_is_skipped(
         DISCONNECTED_LINE,
         "warn",
     )
+
+
+# --- the approved message of an expired chat (m-25418735) -----------------------------
+
+
+def _expired_with_choice(state: WhatsAppChatsState) -> None:
+    """An expired chat with the panel open on step 2, everything filled."""
+    state.thread_row = dataclasses.replace(state.thread_row, window_open=False)
+    state._apply_template_options(_options(with_ask=False))
+    state._choose(str(FOLLOWUP))
+    state.tpl_open = True
+
+
+def test_a_disconnected_number_turns_the_approved_message_off_and_back_on(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    _world, state, first, _ = chats
+    _expired_with_choice(state)
+    assert state.can_send_template
+
+    state._mark_disconnected(str(first))
+    state.tpl_open = False
+
+    assert not state.can_send_template and state.tpl_hint == ""
+    assert state.open_templates() is None and not state.tpl_open
+    state.back_to_templates()
+    assert state.tpl_hint == ""  # the notice alone says why, on step 1 too
+
+    state.thread_row = dataclasses.replace(state.thread_row, account_ok=True)
+    state._choose(str(FOLLOWUP))
+    assert state.can_send_template
+    assert state.open_templates() is not None and state.tpl_open
+
+
+def test_the_expired_chat_button_and_the_panel_show_the_disconnection() -> None:
+    button = str(whatsapp_tab_chats._expired_composer())
+    assert re.search(r"disabled:[^,}]*account_blocked_notice", button)
+    footer = str(whatsapp_tab_chats._templates_footer())
+    assert "account_blocked_notice" in footer and "/connections" in footer
+
+
+@pytest.mark.parametrize("switched", [False, True])
+async def test_an_approved_message_refused_as_disconnected(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    switched: bool,
+) -> None:
+    world, state, first, second = chats
+    _expired_with_choice(state)
+    state.thread_row = dataclasses.replace(state.thread_row, title="Ana")
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        if switched:
+            _open(state, second)
+        raise AccountDisconnected()
+
+    monkeypatch.setattr(world.gateway, "send_template", refuse)
+
+    events = await _drain(WhatsAppChatsState.send_template.fn(state))
+
+    assert WhatsAppChatsState.refresh in events
+    assert state.tpl_error == "" and not state.tpl_sending
+    toast = "Tu mensaje a Ana no se envió: ese WhatsApp está desconectado."
+    assert any(toast in str(event) for event in events) is switched
+    if switched:
+        assert state.thread_row.account_ok  # the other chat is left as it was
+    else:
+        assert state.tpl_open and state.account_blocked_notice == ACCOUNT_BLOCKED_NOTICE
+        assert not state.can_send_template
+
+
+def test_the_send_panel_cannot_lead_to_the_approved_message_while_disconnected(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    _world, state, first, _ = chats
+    state.pick_open = True
+    state.pick_window_closed = True
+    state._mark_disconnected(str(first))
+
+    assert state.pick_to_templates() is None
+    assert state.pick_open and state.pick_window_closed  # the reason stays on screen
+    footer = str(whatsapp_tab_chats._pick_footer())
+    assert re.search(r"disabled:[^,}]*account_blocked_notice", footer)
+    assert "/connections" in footer

@@ -129,11 +129,13 @@ def test_a_video_at_x2_reads_its_length_to_the_tenth() -> None:
     media = [_video("v1", 0.0, 4.7, 4.7, speed=2)]
     (row,) = vm.media_blocks(media)
     length = contract.seconds_text(vm.total_seconds(media))  # 2,35 s, as the total rounds
-    assert row["name"] == f"Video 1 de 1, usas de 0:00 a 0:04,7, dura {length} s"
+    assert row["name"] == (
+        f"Video 1 de 1, usas de 0:00 a 0:04,7, dura {length} s en tu video, 2 veces más rápido"
+    )
     assert row["secs"] == f"{length} s"
     assert row["speed_tag"] == "×2"
     two = vm.media_blocks([_video("v1", 0.0, 6.6, 10.0, speed=2)])[0]
-    assert two["name"] == "Video 1 de 1, usas de 0:00 a 0:06,6, dura 3,3 s"
+    assert two["name"].endswith("dura 3,3 s en tu video, 2 veces más rápido")
 
 
 def test_the_tenth_helpers_match_the_preview_contract() -> None:

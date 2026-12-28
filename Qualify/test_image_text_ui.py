@@ -236,8 +236,7 @@ def test_crear_names_its_own_button_before_the_ones_of_the_review(monkeypatch) -
         ),
     )
     assert state.gen_notices == [
-        "Sube tu logo. Después abre esta publicación en «Por aprobar» y, en «Pedir otra versión», "
-        "toca «Regenerar»."
+        "Sube tu logo. Después abre esta publicación en «Por aprobar» y toca «Pedir otra versión»."
     ]
     assert state.gen_notes == [
         "Lleva maní. Toca «Revisar y aprobar»: ahí puedes agregarla al texto de la publicación con "

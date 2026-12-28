@@ -240,9 +240,6 @@
 .q-conv-chats {
   grid-template-columns: minmax(280px, 360px) minmax(0, 1fr);
 }
-.q-conv-filters .q-conv-filter {
-  flex: 0 0 auto;
-}
 .q-conv-list {
   padding: 2px 2px 0.5rem;
 }
@@ -694,6 +691,10 @@ textarea.q-reply-field::placeholder,
 .q-reply-send {
   flex-shrink: 0;
 }
+/* m-25418729: «Para {name}», drawn only on a phone while writing (below). */
+.q-reply-to {
+  display: none;
+}
 
 /* m-25029798: the header's «✕» exists only on a desk (below, the back row does it). */
 .q-chat-head .q-chat-close {
@@ -732,6 +733,15 @@ textarea.q-reply-field::placeholder,
     flex-direction: column;
     min-height: calc(100vh - var(--q-chat-pane-top));
     min-height: calc(100dvh - var(--q-chat-pane-top));
+  }
+  /* m-25418730: the open «Qualify te sugiere» column can wrap the page header's subtitle
+     (18px more), so the pane starts lower. Same condition as §11.12-d (the list hides):
+     only where the panel is a column, under 1440px. */
+  @media (min-width: 900px) and (max-width: 1439px) and (hover: hover),
+         (min-width: 1280px) and (max-width: 1439px) {
+    .q-ground:has(.q-assist[data-open="true"]) .q-wa-chats--open .q-chat-thread {
+      --q-chat-pane-top: 14.875rem;
+    }
   }
   .q-wa-chats--open .q-chat-thread > .rx-Stack {
     flex: 1 1 auto;
@@ -904,6 +914,35 @@ textarea.q-reply-field::placeholder,
     min-height: 8rem;
     max-height: none;
   }
+  /* m-25418729: with the keyboard open the chat head is off screen: the box says who the
+     reply goes to, first of all. The messages give up the line and its gap, so nothing
+     below it in the box moves on focus or blur (a button that moves on blur loses the
+     tap). */
+  .q-reply-box:has(:is(textarea, input:not([type="file"])):focus) .q-reply-to {
+    display: block;
+    flex-shrink: 0;
+    line-height: 1.25rem;
+  }
+  .q-wa-chats--open
+    .q-chat-talk:has(.q-reply-box :is(textarea, input:not([type="file"])):focus)
+    > .q-chat-scroll.q-wa-scroll--messages {
+    min-height: calc(8rem - 1.25rem - var(--space-2));
+  }
+  /* m-25418727: the error over the text takes its height from the messages, so «Enviar»
+     stays where it was (two lines of small text and the box's gap). */
+  .q-wa-chats--open .q-chat-talk:has(.q-reply-error) > .q-chat-scroll.q-wa-scroll--messages {
+    min-height: 5.5rem;
+  }
+  /* m-25418729 + m-25418727: error AND focus. The focus rule above outweighs the error's,
+     so without this one the messages would keep 2.5rem too much and «Enviar» would jump on
+     focus and blur: they give up both heights. */
+  .q-wa-chats--open
+    .q-chat-talk:has(.q-reply-box :is(textarea, input:not([type="file"])):focus):has(
+      .q-reply-error
+    )
+    > .q-chat-scroll.q-wa-scroll--messages {
+    min-height: calc(5.5rem - 1.25rem - var(--space-2));
+  }
   .q-reply-tools {
     flex-wrap: nowrap;
     overflow-x: auto;
@@ -928,6 +967,40 @@ textarea.q-reply-field::placeholder,
   textarea.q-reply-field,
   .q-reply-field .rt-TextAreaInput {
     max-height: 7.5rem;
+  }
+  /* m-25418728: «Qualify te sugiere» (Instagram) open takes 45dvh from the page panel, which
+     clipped «Enviar». With something written, the reply box then sticks to the foot of what is
+     left, under the pinned top line. Only with the sheet open: folded, the box would jump on
+     the blur of the very press on «Enviar» and lose the tap. Never with a text field focused
+     (the keyboard is up and the sheet folds). The tools come back when the sheet folds. */
+  .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
+      .q-assist[data-sheet="true"]
+    )
+    .q-chat-thread--instagram
+    .q-chat-talk:has(.q-reply-field textarea:not(:placeholder-shown))
+    > .q-wa-composer {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    background: var(--color-panel-solid);
+  }
+  .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
+      .q-assist[data-sheet="true"]
+    )
+    .q-chat-thread--instagram
+    .q-chat-talk:has(.q-reply-field textarea:not(:placeholder-shown))
+    > .q-wa-composer
+    .q-reply-tools {
+    display: none;
+  }
+  .q-work:not(:has(.q-panel :is(input, textarea, [contenteditable="true"]):focus)):has(
+      .q-assist[data-sheet="true"]
+    )
+    .q-chat-thread--instagram
+    .q-chat-talk:has(.q-reply-field textarea:not(:placeholder-shown))
+    > .q-wa-composer
+    .q-reply-field textarea {
+    max-height: 4.5rem;
   }
 }
 /* m-24984052 kept: no entrance and no breathing under «reducir movimiento». */

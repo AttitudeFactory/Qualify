@@ -25,6 +25,7 @@
   --q-sidebar-zen-w: 72px;    /* sidebar, zen (icons only) */
   --q-gap: 10px;              /* air between the floating blocks */
   --q-content-max: 1440px;
+  --q-read-max: 45rem;        /* the reading column (§12.8) */
   --q-tap: 44px;              /* smallest thumb target (N12), T.TAP */
   --q-text-read: var(--font-size-2); /* text read through: 14px desktop, 16px phone (§11.9) */
   --q-assist-w: 360px;        /* «Qualify te sugiere» column, wide desktop (§11.1), T.ASSIST_W */
@@ -939,36 +940,35 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   }
 }
 
+/* ── «‹ <place>» (ui.back_link, docs/design-system.md §12.2, m-25418613) ────────
+   One 44 px control whose arrow starts where the title under it starts. Radix draws a
+   ghost button content-box, its padding outside `min-height` (56 px at size 3), with
+   negative margins on the four sides: here it is exactly T.TAP and only the left
+   margin stays, so the hover fill spills into the gutter. It shrinks, and the name
+   ends in «…», rather than overflow a 360 px screen. Colours, hover and focus are
+   Radix's. */
+.radix-themes .rt-Button.q-back {
+  box-sizing: border-box;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: calc(100% + var(--space-3));
+  height: var(--q-tap);
+  padding: 0 var(--space-3);
+  margin: 0 0 0 calc(-1 * var(--space-3));
+  white-space: nowrap;
+}
+.q-back svg { flex-shrink: 0; }
+.q-back > span { overflow: hidden; text-overflow: ellipsis; }
+
 /* ── Step frame (ui.steps, PASOS-2 m-24852241, docs/design-system.md §4.5) ──────
    A wizard's head (the `.q-page-header` sheet it replaces: no new glass), its body,
    and its foot: the bottom bar's opaque island (material shared above). Nothing
    here adds a colour, a curve or a backdrop-filter. */
 .q-step-head { gap: var(--space-2); }
 .q-step-count { font-variant-numeric: tabular-nums; white-space: nowrap; }
-.q-step-exit {
-  display: inline-flex;
-  flex: 0 1 auto;
-  min-width: 0;
-  white-space: nowrap;
-  align-items: center;
-  gap: 2px;
-  /* N12: the way out is a thumb target. */
-  min-height: 44px;
-  padding: 0 var(--space-2) 0 0;
-  border: none;
-  background: transparent;
-  color: var(--accent-11);
-  font: inherit;
-  cursor: pointer;
-  text-decoration: none;
-  border-radius: var(--q-radius-control);
-}
-.q-step-exit svg { flex-shrink: 0; }
-.q-step-exit:focus-visible { outline: 2px solid var(--accent-8); outline-offset: 2px; }
-@media (hover: hover) { .q-step-exit:hover { color: var(--accent-12); } }
-/* m-25078650: «Paso N de M» and the light/dark toggle close the exit's row and never
-   shrink; a long destination ends in «…» instead of pushing them off a 375 px screen. */
-.q-step-exit > span { overflow: hidden; text-overflow: ellipsis; }
+/* m-25078650: «Paso N de M» and the light/dark toggle close the way back's row and never
+   shrink; a long destination ends in «…» (`.q-back`) instead of pushing them off a 375 px
+   screen. */
 .q-step-head-end { flex-shrink: 0; margin-left: auto; }
 /* Focused by script on a step change (for the screen reader), never a control: no ring. */
 .radix-themes .q-step-title:is(:focus, :focus-visible) { outline: none; }
@@ -1012,17 +1012,29 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   max-width: 100%;
   overflow-wrap: anywhere;
 }
+/* The reason is a live region, mounted even with nothing to say (m-25418619): empty, it
+   leaves the flow and takes no room. Not `display: none`, which would unmount it for a
+   screen reader. */
+.q-step-reason:empty {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 /* m-24993023: a reason gets its own row, above the buttons and as wide as the foot. In
    the old one-row layout a narrow panel squeezed its column to nothing and the text
    spilled over «Atrás». Desktop only: the phone layout below already stacks it. */
 @media (min-width: 641px) {
-  .q-step-foot:has(> .q-step-reason) {
+  .q-step-foot:has(> .q-step-reason:not(:empty)) {
     grid-template-areas:
       "reason reason reason reason"
       "back . later primary";
   }
 }
-.q-step-later { grid-area: later; }
+/* 44 px in all: Radix pads a ghost button outside its height. */
+.q-step-later { grid-area: later; box-sizing: border-box; min-height: 44px; }
 /* What a step leaves for the end on a very low phone (360 × 640), where the rest would not
    fit above the foot. */
 @media (max-width: 640px) and (max-height: 660px) {
@@ -1062,6 +1074,16 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   padding: 0 var(--q-page-x) var(--q-gap);
 }
 
+/* The reading column (docs/design-system.md §12.8): `page_body` / `step_frame` with
+   `width="read"` cap every direct child, on the left, under the page title. The class is
+   doubled so a child's own `max_width` prop neither widens nor narrows it: a narrower
+   piece goes inside the child. */
+.q-body-read.q-body-read > * { max-width: var(--q-read-max); }
+/* A desktop: the foot ends where the column ends (the slot keeps its own gutters). */
+@media (min-width: 641px) {
+  .q-body-read ~ .q-step-slot { max-width: calc(var(--q-read-max) + 2 * var(--q-page-x)); }
+}
+
 /* Entrance: the step's blocks slide in from the side the owner moves to — the
    landing's sc-from-right / sc-from-left (`q-enter`, transform only like `q-settle`:
    a frozen animation never hides content). */
@@ -1088,7 +1110,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-step-slot { container: q-step-slot / inline-size; }
 @container q-step-slot (max-width: 480px) {
   .q-step-foot,
-  .q-step-foot:has(> .q-step-reason) {
+  .q-step-foot:has(> .q-step-reason:not(:empty)) {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       "reason reason"
@@ -1096,8 +1118,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       "later later";
   }
   .q-step-reason { justify-self: stretch; text-align: center; }
+  .q-step-reason:not(:empty) { margin-bottom: 4px; }
   .q-step-primary { min-width: 0; width: 100%; }
-  .q-step-later { justify-self: center; min-height: 40px; }
+  .q-step-later { justify-self: center; }
   .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
 }
 
@@ -1111,10 +1134,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       "later later";
   }
   .q-step-reason { justify-self: stretch; text-align: center; }
+  .q-step-reason:not(:empty) { margin-bottom: 4px; }
   .q-step-primary { min-width: 0; width: 100%; }
-  .q-step-later { justify-self: center; min-height: 40px; }
+  .q-step-later { justify-self: center; }
   .q-step-foot--even:not(:has(> .q-step-back)) { column-gap: 0; }
   .q-step-head-below { display: none; }
+  /* The way back shares its row with «Paso N de M»: at 14 px the longest place
+     («Horario, menú y más») fits whole in 360 px. */
+  .radix-themes .q-step-head .q-back { font-size: var(--font-size-2); }
   /* The step's head is as opaque as its foot: the page scrolls under it and the words
      that pass there must not show through the glass (UX review m-25249767). */
   .q-step-head.q-page-header {
@@ -1127,8 +1154,13 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   /* m-24973636: a frame kept mounted but hidden under another face (`.q-step-frame-off`)
      is not a wizard on screen: the bottom bar stays. */
   .q-ground:has(.q-step-frame):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 114px; }
-  .q-ground:has(.q-step-frame .q-step-reason):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 132px; }
+  .q-ground:has(.q-step-frame .q-step-reason:not(:empty)):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 132px; }
   .q-ground:has(.q-step-frame):not(:has(.q-step-frame-off)) .q-bottom-bar { display: none; }
+  /* The decision foot takes the same place: main button, then the quiet ones (and the
+     reason over them), so `--q-bottom-bar-h` follows those rows. */
+  .q-ground:has(.q-step-slot > .q-decision-foot) .q-bottom-bar { display: none; }
+  .q-ground:has(.q-step-slot > .q-decision-foot) { --q-bottom-bar-h: 116px; }
+  .q-ground:has(.q-step-slot > .q-decision-foot > .q-step-reason:not(:empty)) { --q-bottom-bar-h: 140px; }
   .q-step-slot {
     position: fixed;
     left: var(--q-gap);
@@ -1146,6 +1178,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
       var(--q-bottom-bar-h) + 2 * var(--q-gap) + env(safe-area-inset-bottom, 0px)
     );
   }
+  /* m-25418625: inside `.q-work` (a screen with a suggestions panel) that box already
+     ends above the foot — reserving it again here left an empty gap. */
+  .q-sidebar ~ .q-work .q-step-frame .q-step-body { padding-bottom: var(--q-gap); }
   /* Crear publicación: its panel keeps the VISIBLE viewport height (100dvh) instead of
      `100vh`, so the step bar and the fixed foot never sit behind Chrome's address bar as
      it hides and shows. The `100vh` inline heights from `app_shell` stay as the fallback
@@ -1157,6 +1192,45 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     height: calc(100dvh - 2 * var(--q-gap)) !important;
   }
 }
+
+/* ── Decision foot (ui.decision_foot, m-25418622) ───────────────────────────────
+   The step foot's island and reason with its own layout. After the step foot's rules,
+   and doubled classes, so it wins over them. Desktop: the quiet actions, then the main
+   button at the right end. Stacked (phone or narrow panel): main button over them. */
+.q-step-foot.q-decision-foot {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 8px; /* «Aprobar» and «Descartar» apart, so a thumb never takes the wrong one */
+  grid-template-areas: "actions primary";
+}
+.q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 8px;
+  grid-template-areas:
+    "reason reason"
+    "actions primary";
+}
+.q-decision-actions {
+  grid-area: actions;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.q-decision-foot .rt-Button { min-height: 44px; white-space: nowrap; }
+@container q-step-slot (max-width: 480px) {
+  .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
+  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
+  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
+}
+@media (max-width: 640px) {
+  .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
+  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
+  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
+}
+
+/* The «Aprobada» card is focused by script after approving (m-25418622), like a step title:
+   for the screen reader and the keyboard, no ring. */
+.radix-themes [id="approved-next"]:is(:focus, :focus-visible) { outline: none; }
 
 /* `viewport-fit=cover` (Qualify.py) lets the page reach under a notch; in landscape
    the side insets keep the shell clear of it. 0 everywhere else. */
@@ -1917,7 +1991,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 
 
-/* ── Planificador v2: «Nueva publicación» and the event panel (QUA-118 v2) ─────
+/* ── Planificador v2: «Programar publicación» and the event panel (QUA-118 v2) ─────
    Colour here is IDENTITY, never state: a format has its scale (q-kind-*), a tag or a
    goal its own (q-tint-*), Cold/Hot their gradient. States stay on signal_pill tones.
    Every colour is a Radix variable, so light and dark mode need no rules of their own. */
@@ -2076,8 +2150,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   background: var(--q-temp-cold);
   box-shadow: var(--q-temp-cold-glow);
 }
-/* the flame beats a few times and rests (landing sc-pulse; stops within 5 s, WCAG 2.2.2) */
-.q-temp--hot svg { animation: q-pulse 0.6s ease-in-out 6 alternate; }
 
 /* ══ Liquid Glass: token bridge ═══════════════════════════════════════════════
    The kit's tokens (reference/liquid-glass/LiquidOS-Studio-v3.0/assets/css/
@@ -2321,6 +2393,24 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     box-shadow 220ms ease;
 }
 .radix-themes :is(.rt-Button, .rt-IconButton).rt-r-size-1 { border-radius: 10px; }
+/* CONS-7 (m-25418610): the glyph of a button is sized here, whatever the screen asked —
+   `rx.icon_button` rewrites it by Radix size (12/24/36/48) and lucide's width/height are
+   attributes, so CSS wins. Direct glyph only; a `loading` Radix button wraps its children
+   in a `display: contents` span. Icon-only: 18 at every size. With text: 18, or 14 in size 1
+   and for the check of a chosen chip (design-system §12.3). */
+.radix-themes :is(.rt-Button, .rt-IconButton) > svg.lucide,
+.radix-themes :is(.rt-Button, .rt-IconButton) > span[style*="display: contents"] > svg.lucide {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+}
+.radix-themes .rt-Button.rt-r-size-1 > svg.lucide,
+.radix-themes .rt-Button.rt-r-size-1 > span[style*="display: contents"] > svg.lucide,
+.radix-themes .rt-Button[aria-pressed] > svg.lucide-check,
+.radix-themes .rt-Button[aria-pressed] > span[style*="display: contents"] > svg.lucide-check {
+  width: 14px;
+  height: 14px;
+}
 .radix-themes :is(.rt-Button, .rt-IconButton).rt-variant-solid {
   background: linear-gradient(135deg, var(--q-fill) 48%, var(--q-fill-hover));
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32), 0 14px 34px var(--accent-a5);
@@ -2720,10 +2810,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    docs/design-system.md «Encabezado de página»). `.q-page-head` scopes it: the
    wizard's `step_head` shares `.q-page-header` (the sheet) but not this structure.
 
-   Above 640 px the bar IS the old row, item for item: the title column (kicker, title,
-   subtitle, 4 px apart), a spacer, each action and the toggle, 12 px apart, wrapping
-   below the column when they do not fit. The phone-only copies (`.q-page-head-top`,
-   `.q-page-head-sub`) are not drawn. */
+   Above 640 px the bar is one row: the title column (kicker, title, subtitle)
+   and each action, 12 px apart, wrapping below the column when they do not fit; the
+   toggle keeps the top-right corner (m-25418612). The phone-only copies
+   (`.q-page-head-top`, `.q-page-head-sub`) are not drawn. */
 .q-page-head {
   width: 100%;
   box-sizing: border-box;
@@ -2746,31 +2836,56 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   min-width: 0;
   max-width: 100%;
 }
-/* a flex box, as the kicker was in the old column: no line box around it */
-.q-page-head-kicker { display: flex; }
+/* a flex box, as the kicker was in the old column: no line box around it; never wider
+   than the column, so a long way back ends in «…» */
+.q-page-head-kicker { display: flex; max-width: 100%; }
+.q-page-head-kicker:empty { display: none; }
 .q-page-head-title > :not(h1) { flex-shrink: 0; }
-.q-page-head-spacer {
-  flex: 1;
-  align-self: stretch;
-}
 .q-page-head-actions,
 .q-page-head-toggle { display: contents; }
+
+/* m-25418612: the toggle sits in the same place on every screen. The bar is top-aligned
+   and its first line is 44 px tall: the title's row, or the way back above it. */
+@media (min-width: 641px) {
+  .q-page-head-bar {
+    position: relative;
+    align-items: flex-start;
+    min-height: 44px;
+    /* the toggle's corner: actions that wrap never carry it along */
+    padding-right: calc(56px + var(--space-3));
+  }
+  /* the column takes the room left, so actions that wrap always start at the left */
+  .q-page-head-main { flex: 1 1 auto; }
+  .q-page-head-title { min-height: 44px; }
+  /* under a way back the first line is already taken */
+  .q-page-head-kicker:not(:empty) ~ .q-page-head-title { min-height: 0; }
+  /* the 44 px row already leaves air under the title */
+  .q-page-head-desc { margin-top: calc(-1 * var(--space-1)); }
+  .q-page-head-kicker:not(:empty) ~ .q-page-head-desc { margin-top: 0; }
+  .q-page-head-toggle {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  /* ghost: 44 px + 6 px of padding a side, centred on that first line */
+  .q-page-head-toggle .rt-IconButton.q-theme-toggle { margin-block: -6px; }
+}
 
 /* A phone (≤ 640 px): only the bar stays pinned. The sheet gives up its box
    (`display: contents`), so its pieces are children of the panel's column and the bar
    sticks for the whole page, not just inside the header. The bar is the one glass
    surface (same fill, same blur as the sheet); the chip/kicker above it and the
    subtitle below it wear the same fill without blur and scroll away under it. In the
-   bar: the title (wraps, never cut), the actions (on the title's line when they fit,
-   else on a row of their own, filling it), and the toggle in the top-right corner —
+   bar: the title (wraps, never cut), the actions (always on a row of their own, filling
+   it, m-25418612), and the toggle in the top-right corner —
    out of the flow, so it never wraps. */
 @media (max-width: 640px) {
   .q-page-head {
     display: contents;
     position: static;
   }
-  .q-page-head-wide,
-  .q-page-head-spacer { display: none; }
+  .q-page-head-wide { display: none; }
   .q-page-head-top,
   .q-page-head-bar,
   .q-page-head-sub {
@@ -2792,7 +2907,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     position: sticky;
     top: 0;
     z-index: 5;
-    gap: var(--space-1) var(--space-2);
+    /* the actions' row brings its own 4 px, so an empty one adds nothing */
+    gap: 0 var(--space-2);
     /* `viewport-fit=cover` (Qualify.py): clear of a notch in a home-screen app */
     padding:
       calc(0.5rem + env(safe-area-inset-top, 0px))
@@ -2809,23 +2925,33 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: center;
     min-height: 44px;
   }
-  .q-page-head-title h1 { min-width: 0; overflow-wrap: break-word; }
-  /* Beside the title they end at the toggle; on a row of their own they take the row,
-     so a selector sized `100%` gets the row's width, not its own label's. */
+  .q-page-head-title h1 {
+    min-width: 0;
+    overflow-wrap: break-word;
+    /* §11.9: size 5 on a phone; two classes' worth beats Radix's `.rt-r-size-6` */
+    font-size: var(--font-size-5);
+    line-height: var(--line-height-5);
+    letter-spacing: var(--letter-spacing-5);
+  }
+  /* §12.1 (m-25418612): a row of their own, edge to edge — the bar's right padding is
+     the toggle's corner, which this row passes under. The buttons share its width. */
   .q-page-head-actions {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 0 calc(100% + 44px + var(--space-2));
     flex-wrap: wrap;
-    justify-content: flex-end;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
+    margin-right: calc(-44px - var(--space-2));
   }
+  .q-page-head-actions > * { margin-top: var(--space-1); }
+  .q-page-head-actions > *,
+  .q-page-head-actions > .rt-Flex > .rt-Button { flex: 1 1 auto; }
   /* an actions box that renders nothing (a false `rx.cond` leaves no node) takes no row */
   .q-page-head-actions:empty { display: none; }
   /* A selector in the header (WhatsApp's number, Instagram's account) takes the row:
      its own width props are sized against the old row, which also held the toggle. */
-  .q-page-head-actions > .rt-SelectTrigger { width: 100%; }
+  .q-page-head-actions > .rt-SelectTrigger { width: 100%; max-width: none; }
   .q-page-head-toggle {
     display: block;
     position: absolute;
@@ -3318,7 +3444,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: flex-end;
     gap: var(--space-2);
   }
-  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
 }
 
 /* ── «Qualify te sugiere» (m-25249766, docs/design-system.md §11.4) ───────────
@@ -3543,4 +3668,25 @@ label.rt-Text > .rt-Flex:has(> .q-check-tall) { align-items: center; }
   .q-assist,
   .q-assist[data-sheet="true"],
   .q-assist-chev { transition: none; }
+}
+
+/* One datum to check and change (`summary_row`, design-system §12.7): label · value ·
+   action in a row; on a phone label and action share the top line and the value takes the
+   full width below, so no word is ever cut in half (m-24820845). A value only breaks
+   inside a word when that word alone is wider than the line (a long link). The action is
+   as tall as one line of text, so its 44 px button centres on the label and overflows
+   into the row's padding without reaching the next row's. `--title` is a section's
+   header: glyph, bold label and the value under it, aligned to the top on a desktop. */
+.q-summary-row { display: grid; width: 100%; grid-template-columns: 10rem minmax(0, 1fr) auto; grid-template-areas: "label value action"; column-gap: var(--space-3); row-gap: 0.15rem; align-items: start; padding-block: 0.75rem; }
+.q-summary-row.is-divided:not(:last-child) { border-bottom: 1px solid var(--gray-5); }
+.q-summary-label { grid-area: label; min-width: 0; }
+.q-summary-value { grid-area: value; min-width: 0; white-space: pre-wrap; word-break: normal; overflow-wrap: break-word; hyphens: none; }
+.q-summary-action { grid-area: action; justify-self: end; align-self: start; display: flex; align-items: center; height: var(--line-height-2); }
+.q-summary-icon { grid-area: icon; }
+.q-summary-row--title { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label action" "icon value action"; align-items: start; padding-block: 0; }
+.q-summary-row--title > .q-summary-action { height: var(--line-height-3); }
+@media (max-width: 640px) {
+  .q-summary-row { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "label action" "value value"; align-items: center; }
+  .q-summary-row--title { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-areas: "icon label action" "value value value"; }
+  .q-summary-row--title > .q-summary-action { align-self: center; display: block; height: auto; }
 }

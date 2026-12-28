@@ -124,6 +124,8 @@ def test_numbered_words() -> None:
     assert vm.usage_line(6.6) == "Usas 6,6 s de tu video."
     assert vm.usage_line(3.22) == "Usas 3,2 s de tu video."
     assert vm.usage_line(12.04) == "Usas 12 s de tu video."
+    assert vm.usage_line(6.6, 1.0) == "Usas 6,6 s de tu video."
+    assert vm.usage_line(12, 3) == "4 s en tu video, de 12 s de tu grabación."
     assert vm.range_line(4, 12) == "Desde 0:04 · Hasta 0:12"
     assert not hasattr(vm, "card_title")  # ED-10: the card «Tu video» is gone
     assert vm.time_of_total(3, 8) == "0:03 de 0:08"

@@ -200,7 +200,9 @@ def test_saved_piece_link_default_and_stale_edit(app_server: str, context: Any, 
     page.goto(f"{app_server}/brand/kit")
     section = page.locator("#seccion-anuncios")
     expect(section).to_be_visible()
-    section.get_by_role("button", name="Cambiar", exact=True).click()
+    section.get_by_role(
+        "button", name=re.compile("^(Cambiar|Agregar) enlace para anuncios$")
+    ).click()
     brand_link = page.locator("#brand-ad-destination-url")
     brand_link.fill("http://cafe.example")
     section.get_by_role("button", name="Guardar", exact=True).click()

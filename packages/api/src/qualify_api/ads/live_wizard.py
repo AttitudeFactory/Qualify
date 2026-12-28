@@ -245,12 +245,12 @@ class LiveWizardGateway:
         if form.audience is None:
             self.fail(
                 "validation",
-                "Vuelve a elegir el lugar del público antes de comprobar la promoción.",
+                "Vuelve a elegir el lugar del público antes de comprobar el anuncio.",
             )
         if form.audience is not None and form.audience.custom_audiences:
             self.fail(
                 "validation",
-                "Puedes preparar este público, pero falta comprobar su uso en promociones reales. "
+                "Puedes preparar este público, pero falta comprobar su uso en anuncios reales. "
                 "No se creará ni activará el anuncio.",
             )
         audience = form.audience
@@ -430,7 +430,7 @@ class LiveWizardGateway:
     ) -> None:
         self.local_guard(source)
         if not valid_receipt(checks.exact_validation, source, form, self.clock(), self.actor):
-            self.fail("validation", "La comprobación venció. Vuelve a revisar la promoción.")
+            self.fail("validation", "La comprobación venció. Vuelve a revisar el anuncio.")
         async with self.client(source) as client:
             account = await self.observations(source, client)
             # Spend against the cap may have grown since preflight: check it right before
@@ -450,7 +450,7 @@ class LiveWizardGateway:
             self.fail("validation", "La validación del anuncio venció. Vuelve a comprobarla.")
         await self.validate_step(promotion, resource, payload)
         if not valid_receipt(checks.exact_validation, source, form, self.clock(), self.actor):
-            self.fail("validation", "La comprobación venció. Vuelve a revisar la promoción.")
+            self.fail("validation", "La comprobación venció. Vuelve a revisar el anuncio.")
         self.local_guard(source)
 
     async def remote_guard(
@@ -601,7 +601,7 @@ class PersistedWizardSources:
         ]
         if len(rows) != 1:
             raise WizardUnavailable(
-                "La publicación o sus cuentas cambiaron. Abre la promoción de nuevo."
+                "La publicación o sus cuentas cambiaron. Abre el anuncio de nuevo."
             )
         return rows[0]
 
@@ -648,7 +648,7 @@ def authorize_actor(tenant_id: UUID, actor: UUID) -> None:
 
     login = current_acting_login()
     if login is None:
-        raise WizardUnavailable("Vuelve a entrar para comprobar y aprobar la promoción.")
+        raise WizardUnavailable("Vuelve a entrar para comprobar y aprobar el anuncio.")
     require_acting_member(tenant_id)
     with tenant_session(tenant_id) as session:
         matches = session.scalar(
@@ -702,8 +702,7 @@ async def production_wizard(tenant_id: UUID, actor: UUID):
     except MarketingError:
         gateway.fail(
             "remote",
-            "No pudimos terminar las comprobaciones de Meta. "
-            "Revisa la promoción antes de repetirla.",
+            "No pudimos terminar las comprobaciones de Meta. Revisa el anuncio antes de repetirlo.",
             unavailable=True,
         )
     finally:

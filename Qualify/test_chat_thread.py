@@ -262,7 +262,7 @@ def test_no_payment_no_payment_part() -> None:
 def test_the_order_card_opens_inside_the_strip_unchanged() -> None:
     rendered = str(whatsapp_tab_chats._order_card())
     assert "q-chat-order" in rendered and "order_strip_label" in rendered
-    for text in ("Pedido listo", "Total", "send_order_ready", "LucideShoppingBag"):
+    for text in ("Pedido listo", "total_caption", "send_order_ready", "LucideShoppingBag"):
         assert text in rendered, text
 
 
@@ -578,3 +578,15 @@ async def test_a_business_with_no_members_is_not_read_on_every_refresh(
     for _ in range(3):
         await state._read_conversation(silent=True)  # the heartbeat
     assert reads == ["zone"] and state.agents == []
+
+
+@pytest.mark.parametrize("page", [whatsapp_tab_chats, conversations_page])
+def test_the_reply_box_names_who_the_reply_goes_to(page) -> None:  # noqa: ANN001
+    """m-25418729: one line with the open thread's title, first in the box, so that what
+    appears on focus moves neither the tools nor the row."""
+    box = str(page._live_composer())
+    at = box.index('"Para "')
+    assert "q-reply-to" in box
+    assert at < box.index("q-reply-tools") < box.index("q-reply-row")
+    assert "open_thread" in box[at : box.index("q-reply-tools")]
+    assert 'aria-hidden":"true"' in box or 'ariaHidden:"true"' in box

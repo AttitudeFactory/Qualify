@@ -336,11 +336,26 @@ def logo_card_body(*, in_editor: bool) -> rx.Component:
     )
 
 
+def _editor_card_shown(closed: rx.Var[bool]) -> rx.Var[bool]:
+    missing = (BrandWizardState.logo_key == "") & (BrandWizardState.logo_versions.length() == 0)
+    return LogoCardState.offered & closed & (missing | (BrandWizardState.photo_logo_key != ""))
+
+
+def editor_card_fills(closed: rx.Var[bool]) -> rx.Var[bool]:
+    """Whether the card on «Tu marca» is showing a filled button («Usar estos colores» or
+    «Subir logo»): no other card of the page may show one then (§10.20-3)."""
+    filled = rx.cond(
+        BrandWizardState.photo_logo_key != "",
+        LogoCardState.colours.length() > 0,
+        LogoCardState.problem != "",
+    )
+    return _editor_card_shown(closed) & filled.bool()
+
+
 def editor_logo_card(*, closed: rx.Var[bool]) -> rx.Component:
     """The same card on «Tu marca», for a brand that has no logo yet. `closed`: no
     section is open (its unsaved changes must not ride on the card's save)."""
-    missing = (BrandWizardState.logo_key == "") & (BrandWizardState.logo_versions.length() == 0)
-    shown = LogoCardState.offered & closed & (missing | (BrandWizardState.photo_logo_key != ""))
+    shown = _editor_card_shown(closed)
     return rx.fragment(
         rx.box(display="none", on_mount=LogoCardState.check_editor),
         rx.cond(

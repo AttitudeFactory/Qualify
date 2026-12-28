@@ -31,6 +31,8 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
 from qualify_api.planner.publishable import (
+    REASON_TEXT,
+    UnpublishableReason,
     destination_options,
     format_video_duration,
     story_video_too_long,
@@ -334,6 +336,12 @@ def readiness(approval: str | None, *, is_publishable: bool, reason: str) -> Rea
     return Readiness(label, short, tone, note)
 
 
+def pending_card_note(note: str) -> str:
+    """A «Por aprobar» card's notice (m-25418624): every reason but «not approved», which
+    the screen's name already says."""
+    return "" if note == REASON_TEXT[UnpublishableReason.NOT_APPROVED] else note
+
+
 @dataclass(frozen=True)
 class EventActions:
     """What the event dialog (and the card menu) may offer — one rule for both.
@@ -449,11 +457,16 @@ def day_title(day: date, today: date) -> str:
 # and offers the one button that plans them all.
 
 EMPTY_WEEK_TITLE = "Tu semana está libre"
+#: The week is not free, the filters hide it: never say «libre» here.
+FILTERED_WEEK_TITLE = "Nada con esos filtros esta semana"
+FILTERED_WEEK_BODY = "Quita los filtros para ver todo lo que tienes programado."
 NO_APPROVED_BODY = "Todavía no tienes publicaciones aprobadas."
 # m-25398265: some are approved, and none waits for its first date; the second when one of
 # them can be repeated.
 ALL_DATED_BODY = "No tienes publicaciones por programar."
-ALL_DATED_REPEAT_BODY = ALL_DATED_BODY + " Para repetir una, toca «Nueva publicación» y elígela."
+ALL_DATED_REPEAT_BODY = (
+    ALL_DATED_BODY + " Para repetir una, toca «Programar publicación» y elígela."
+)
 CREATE_ACTION = "Crear una publicación"
 BLOCKED_ONE_BODY = (
     "Tienes una publicación aprobada que no se puede programar. Mira el motivo en «Por programar»."
@@ -910,7 +923,7 @@ def can_schedule_again(post: PostOptionVM) -> bool:
 
 
 HAS_DATE_NOTE = "Ya tiene fecha: le sumas otra"
-WENT_OUT_NOTE = "Ya salió: la repites"
+WENT_OUT_NOTE = "Ya salió antes: puedes repetirla"
 OTHER_DATE_NOTE = "Ya está programada, y eso no cambia."
 
 
@@ -1028,6 +1041,10 @@ def card_state(
 #: repeat it. Everywhere else the line is noise on a phone (UX review, m-24842981).
 HISTORY_CARD_STATES: frozenset[str] = frozenset({"ready", "used"})
 
+#: One line per word for the «Contenido» step's legend, which speaks of no single count.
+UNPROVEN_LEGEND = "Ha salido una vez o ninguna: aún no sabemos si funciona."
+PROVEN_LEGEND = "Ya salió varias veces: puedes repetirla."
+
 
 def history_help(times_published: int) -> str:
     """The visible help under «Ya probada» / «Por probar» (m-24842981): how many times
@@ -1035,10 +1052,10 @@ def history_help(times_published: int) -> str:
     a tooltip (N12). The threshold is the temperature's (`COLD_MIN_USES`)."""
     n = max(times_published, 0)
     if n >= COLD_MIN_USES:
-        return f"Ya salió {n} veces en tus redes: se puede repetir sin problema."
+        return f"Ya salió {n} veces en tus redes: puedes repetirla."
     if n == 1:
-        return "Salió 1 vez en tus redes: todavía no sabemos si funciona."
-    return "Todavía no ha salido en tus redes."
+        return "Salió 1 vez en tus redes: aún no sabemos si funciona."
+    return "Todavía no ha salido en tus redes: aún no sabemos si funciona."
 
 
 def history_word(times_published: int) -> str:
@@ -1225,6 +1242,9 @@ class PostOptionVM:
     detail_href: str
     approval_short: str = ""
     readiness_note: str = ""  # why the POST cannot be published yet ("" when it can)
+    # m-25418624: the same, as a «Por aprobar» card says it — "" for «not approved»,
+    # which the screen's name already says
+    card_note: str = ""
     # MP-11: the POST's template outputs with their planning state; empty for a POST
     # planned whole. `next_port` is the first output without a live event — what the
     # «Salida» control preselects.
@@ -1956,6 +1976,7 @@ def build_post_option(
         detail_href=detail_href,
         approval_short=ready.short,
         readiness_note=ready.note,
+        card_note=pending_card_note(ready.note),
         outputs=chips,
         has_outputs=bool(chips),
         next_port=next((chip.port for chip in chips if not chip.scheduled), ""),
@@ -2502,20 +2523,15 @@ def default_destination(choices: list[DestinationChoiceVM], preferred: str | Non
 TEMPERATURE_COLD = "cold"
 TEMPERATURE_HOT = "hot"
 COLD_MIN_USES = 2
+#: One glyph per temperature, everywhere it is drawn.
+TEMPERATURE_ICONS = {TEMPERATURE_COLD: "badge-check", TEMPERATURE_HOT: "flask-conical"}
 
 
 def temperature(times_published: int) -> tuple[str, str, str]:
     """(key, word, hint) for a POST published `times_published` times."""
-    n = max(times_published, 0)
-    if n >= COLD_MIN_USES:
-        return (
-            TEMPERATURE_COLD,
-            "Ya probada",
-            f"Ya probada: salió {n} veces y funcionó. Puedes repetirla.",
-        )
-    if n == 1:
-        return TEMPERATURE_HOT, "Por probar", "Por probar: salió 1 vez, aún sin historial."
-    return TEMPERATURE_HOT, "Por probar", "Por probar: todavía no ha salido en tus redes."
+    key = TEMPERATURE_COLD if times_published >= COLD_MIN_USES else TEMPERATURE_HOT
+    word = history_word(times_published)
+    return key, word, f"{word}. {history_help(times_published)}"
 
 
 def _temperature_fields(times_published: int) -> dict[str, str]:

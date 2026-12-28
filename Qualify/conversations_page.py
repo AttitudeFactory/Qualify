@@ -84,6 +84,8 @@ from .conversations_pick_state import InstagramPickState as IGP
 from .conversations_pick_ui import instagram_pick_drawer
 from .conversations_state import ConversationsState
 from .conversations_vm import (
+    ATTACHMENT_READY,
+    ATTACHMENT_READY_OTHER,
     BUTTON_KINDS,
     BUTTON_LINK,
     BUTTON_REPLY,
@@ -160,6 +162,7 @@ from .ui import (
     more_menu,
     platform_badge,
     removable_pill,
+    retry_callout,
     skeleton_rows,
     suggestion_card,
     tone_badge,
@@ -200,17 +203,6 @@ def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
 
 def _heartbeat() -> rx.Component:
     return rx.moment(interval=_REFRESH_MS, on_change=lambda _tick: S.refresh, display="none")
-
-
-def _retry_button(label: str, on_click: rx.event.EventHandler) -> rx.Component:
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        label,
-        on_click=on_click,
-        variant="soft",
-        size="2",
-        **T.tone_scheme("neutral"),
-    )
 
 
 # ======================================================================================
@@ -758,7 +750,11 @@ def _attachment_chip() -> rx.Component:
             ),
             rx.vstack(
                 rx.text(a.name, size="2", weight="medium", class_name="q-wa-ellipsis"),
-                rx.text(a.ready_label, size="1", color=T.TEXT_MUTED),
+                rx.text(
+                    rx.match(a.media_type, *ATTACHMENT_READY.items(), ATTACHMENT_READY_OTHER),
+                    size="1",
+                    color=T.TEXT_MUTED,
+                ),
                 spacing="0",
                 min_width="0",
                 flex="1",
@@ -864,12 +860,7 @@ def _template_item(t: TemplateVM) -> rx.Component:
 def _templates_menu_list() -> rx.Component:
     return rx.cond(
         S.templates_error != "",
-        rx.vstack(
-            callout(S.templates_error, "error"),
-            _retry_button("Reintentar", S.load_templates),
-            spacing="2",
-            width="100%",
-        ),
+        retry_callout(S.templates_error, S.load_templates),
         rx.cond(
             S.templates_ready,
             rx.cond(
@@ -1320,12 +1311,7 @@ def templates_manager() -> rx.Component:
             ),
             rx.cond(
                 S.templates_error != "",
-                rx.vstack(
-                    callout(S.templates_error, "error"),
-                    _retry_button("Reintentar", S.load_templates),
-                    spacing="2",
-                    width="100%",
-                ),
+                retry_callout(S.templates_error, S.load_templates),
                 rx.fragment(),
             ),
             _template_form(),
@@ -1578,6 +1564,7 @@ def _live_composer() -> rx.Component:
             _quick_replies_panel(),
         ),
         tools=tuple(tools),
+        to=S.open_thread.title,
         # m-25143229: «Formas de pago» and «Cómo llegar» (the rows `SEND_DOORS` opens);
         # each opens the panel at its first step and never sends.
         # m-25143229: WhatsApp's rows Instagram can send; «Cómo llegar» only when the
@@ -1600,9 +1587,19 @@ def _live_composer() -> rx.Component:
             field_id=_REPLY_FIELD_ID,
         ),
         send=send_button(S.send_reply(S.draft_chat), loading=S.sending, disabled=~S.can_send),
-        note=rx.cond(
+        error=rx.cond(
             S.compose_hint != "",
-            rx.text(S.compose_hint, size="1", color=T.tone_color("warn", 11), role="status"),
+            rx.text(
+                S.compose_hint,
+                size="1",
+                color=T.tone_color("warn", 11),
+                role="status",
+                class_name="q-reply-error",
+            ),
+        ),
+        note=rx.cond(
+            S.parts_hint != "",
+            rx.text(S.parts_hint, size="1", color=T.tone_color("warn", 11), role="status"),
             rx.text(S.reply_as, size="1", color=T.TEXT_MUTED),
         ),
     )
@@ -1832,12 +1829,7 @@ def _accounts_error() -> rx.Component:
     Instagram row cannot open until this is retried."""
     return rx.cond(
         S.load_error != "",
-        rx.vstack(
-            callout(S.load_error, "error"),
-            _retry_button("Reintentar", S.load_accounts),
-            width="100%",
-            spacing="3",
-        ),
+        retry_callout(S.load_error, S.load_accounts),
         rx.fragment(),
     )
 

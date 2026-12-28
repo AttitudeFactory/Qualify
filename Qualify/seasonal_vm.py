@@ -115,7 +115,7 @@ KIND_ALL_LABEL: Final = "Todos"
 KIND_STICKERS_LABEL: Final = "Stickers"
 KIND_VIDEOS_LABEL: Final = "Videos"
 KIND_EMPTY_TITLE: Final = "Nada de ese tipo todavía"
-KIND_EMPTY_ACTION: Final = "Ver todos"
+KIND_EMPTY_ACTION: Final = "Quitar filtros"
 SEND_HINT: Final = (
     "Se mandan desde un chat de WhatsApp: toca «+» › «Fotos y videos» y elige los de tu marca."
 )

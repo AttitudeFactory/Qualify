@@ -138,6 +138,21 @@ env_push_refusal() {
   esac
 }
 
+# Whether Reflex would refuse this REFLEX_SECRET_KEY: some part of `new,old` under 32 bytes, an
+# empty one included. env-push restarts `reflex` right away and it would not come back
+# (m-25419925). The full check is `serve_backend --check`, in `migrate`.
+short_session_key() {
+  local LC_ALL=C rest="$1," part
+  while [[ -n $rest ]]; do
+    part=${rest%%,*}
+    rest=${rest#*,}
+    part=${part#"${part%%[![:space:]]*}"}
+    part=${part%"${part##*[![:space:]]}"}
+    ((${#part} >= 32)) || return 0
+  done
+  return 1
+}
+
 # Runs ON THE SERVER: $1 = .env.prod, $2 = 1 for a dry run, stdin = KEY=VALUE lines. Values
 # travel only over the ssh channel's stdin — never argv (visible in `ps`), never a terminal.
 # shellcheck disable=SC2016  # expanded remotely
@@ -214,6 +229,9 @@ cmd_env_update() {
     value=$( (grep -E "^${key}=" "$src" || true) | tail -n 1 | cut -d= -f2- | tr -d '\r')
     value=${value#\"}; value=${value%\"}; value=${value#\'}; value=${value%\'}
     [[ -n $value ]] || die "$key is missing or empty in $src"
+    if [[ $key == REFLEX_SECRET_KEY ]] && short_session_key "$value"; then
+      die "refusing $key — each key needs at least 32 bytes (openssl rand -hex 32)"
+    fi
     payload+="$key=$value"$'\n'
   done
 

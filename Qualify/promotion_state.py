@@ -374,7 +374,7 @@ class PromotionState(rx.State):
             try:
                 scope = self._audience_scope(context)
             except ValueError:
-                self.custom_error = "Vuelve a abrir la promoción para consultar sus públicos."
+                self.custom_error = "Vuelve a abrir el anuncio para consultar sus públicos."
                 return
             if create:
                 if not self.custom_creation_enabled or not self.custom_confirmed:
@@ -477,7 +477,7 @@ class PromotionState(rx.State):
                 )
                 self.custom_confirmed = False
                 self.custom_notice = (
-                    "Tu público está listo. Elígelo para usarlo en esta promoción."
+                    "Tu público está listo. Elígelo para usarlo en este anuncio."
                     if result.available
                     else (
                         result.notice + " "

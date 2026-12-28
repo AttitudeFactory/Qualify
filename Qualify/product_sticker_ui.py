@@ -6,6 +6,8 @@ Design-system pieces only (`card`, `drawer`, `step_progress`, `choice_card`,
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .product_sticker_state import ProductStickerState
@@ -87,7 +89,17 @@ _OWN_ERROR_ID = "product-sticker-own-error"
 _SEARCH_ID = "product-sticker-search"
 
 
-def _button(label, on_click, *, icon: str | None = None, solid: bool = False, **props):
+def _button(
+    label: str | rx.Var[str],
+    on_click: Any,
+    *,
+    icon: str | None = None,
+    solid: bool = False,
+    accent: bool = False,
+    **props: Any,
+) -> rx.Component:
+    """Soft gray unless `solid` (the drawer) or `accent` (soft accent: a card's main
+    action on a page, §10.20-3)."""
     kids = [rx.icon(icon, size=T.ICON_SM)] if icon else []
     return rx.button(
         *kids,
@@ -96,7 +108,7 @@ def _button(label, on_click, *, icon: str | None = None, solid: bool = False, **
         variant="solid" if solid else "soft",
         size="2",
         min_height=T.TAP,
-        **({} if solid else T.tone_scheme("neutral")),
+        **({} if solid or accent else T.tone_scheme("neutral")),
         **props,
     )
 
@@ -146,7 +158,7 @@ def product_start_card() -> rx.Component:
         P.start_cost,
         rx.vstack(
             rx.cond(P.start_blocked != "", callout(P.start_blocked, "warn")),
-            _button(START_BUTTON, P.open_flow, icon="sparkles", solid=True),
+            _button(START_BUTTON, P.open_flow, icon="sparkles", accent=True),
             spacing="2",
             width="100%",
             align_items="start",

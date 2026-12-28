@@ -103,7 +103,7 @@ ADD_OPTIONS: tuple[tuple[str, str, str], ...] = (
     ("idea", "lightbulb", "Pedir una idea"),
 )
 #: m-25112921: «Agregar → Avatar», put by «Arma tu video» (`clip_editor_view`) after these —
-#: «Próximamente» beside it while its switches are off.
+#: «Pronto» beside it while its switches are off.
 AVATAR_ADD: tuple[str, str, str] = ("avatar", "user-round", "Avatar")
 
 #: The chosen block's action bar (§4): label and lucide icon, at most 4, by its kind.
@@ -324,7 +324,9 @@ def media_label(item: Mapping[str, Any], n: int) -> str:
 
 def _media_name(item: dict[str, Any], n: int, m: int) -> tuple[str, str, str]:
     """(short label, full accessible name, panel title). A photo on the ½ s magnet; a
-    video to the tenth (m-25129389: it read «dura 4,5 s» beside a total of 0:04,7)."""
+    video to the tenth (m-25129389: it read «dura 4,5 s» beside a total of 0:04,7).
+    m-25129402: off ×1 a video's name and title say that length is «en tu video», and the
+    name the speed too (the block shows it as «×2»)."""
     if item["kind"] == "photo":
         length = amount(media_length(item))
         return (
@@ -338,10 +340,15 @@ def _media_name(item: dict[str, Any], n: int, m: int) -> tuple[str, str, str]:
         label = media_label(item, n)
         return label, f"{label}, dura {length} s", f"{label} · {length} s"
     start, end = clock_tenth(item["src_start"]), clock_tenth(item["src_end"])
+    there, faster = "", ""
+    if speed_of(item) != 1:
+        value = _speed_value(item)
+        there = " en tu video"
+        faster = next((f", {name}" for speed, _, name in SPEEDS if speed == value), "")
     return (
         f"Video {n}",
-        f"Video {n} de {m}, usas de {start} a {end}, dura {length} s",
-        f"Video {n} · usas {start} a {end} · {length} s",
+        f"Video {n} de {m}, usas de {start} a {end}, dura {length} s{there}{faster}",
+        f"Video {n} · usas {start} a {end} · {length} s{there}",
     )
 
 

@@ -5,7 +5,7 @@ Views only — every fact they render arrives pre-computed in a `creative_vm` da
 and every action goes through `CreativeState`. Built on the `ui` shell (`app_shell` /
 `page_header` / `page_body`, docs/design-system.md §4); status colors follow the
 design-system tones (icon + label, never color alone). Material (Liquid Glass, lote E2):
-blocks are `ui.card` or the `.q-rv-*` / `.q-decide-*` / `.q-gcard` card-material
+blocks are `ui.card` or the `.q-rv-*` / `.q-gcard` card-material
 classes, controls the `.q-cr-*` classes — all in `assets/qualify-creative.css`; no
 colour, shadow or blur is written in this module.
 """
@@ -15,9 +15,11 @@ from __future__ import annotations
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
 
-from . import clip_avatar_vm, contact_sheet_vm
+from . import clip_avatar_vm, clip_text_ai_vm, contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
+from .clip_text_ai_state import ClipTextAiState
+from .clip_text_ai_view import clip_text_ai
 from .clip_wait_ui import (
     avatar_needs_owner,
     avatar_waiting,
@@ -30,13 +32,13 @@ from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
 from .creative_state import (
     ACTION_ERROR_ID,
+    APPROVED_NEXT_ID,
     GENERATION_STAGES,
     CreativeState,
     _scroll_field_into_view,
 )
 from .creative_vm import (
     AI_LABEL_HINT,
-    ANOTHER_VERSION_TITLE,
     APPROVE_AI_PARTS_NOTE,
     APPROVE_TRIMMED_NOTE,
     BEST_IDEA_HINT,
@@ -45,6 +47,8 @@ from .creative_vm import (
     FINISH_GALLERY_ONE,
     HARD_RULES_HINT,
     HASHTAG_KIND_LABELS,
+    LONG_DESIGN_TEXT,
+    LONG_DESIGN_TITLE,
     PURGED_TEXT,
     RECREATE_LABEL,
     REGENERATE_LABEL,
@@ -60,6 +64,7 @@ from .creative_vm import (
     SourceVM,
     ToneRowVM,
 )
+from .discard_dialog import DISCARD_FAILED_FINAL_TEXT, discard_dialog
 from .download_buttons import piece_download_button
 from .gallery_state import GalleryState
 from .media_carousel import media_carousel
@@ -72,6 +77,9 @@ from .planner_vm import (
     CARD_ACTION_WAIT,
     GALLERY_FILTER_ALL,
     PENDING_STATE_FILTERS,
+    TEMPERATURE_COLD,
+    TEMPERATURE_HOT,
+    TEMPERATURE_ICONS,
     VIEW_POSTS,
     VIEW_STICKERS,
 )
@@ -82,6 +90,7 @@ from .post_card import (
     kind_chip,
     media_fill,
     readiness_note,
+    temperature_icon,
     viewable_src,
 )
 from .promotion_entry import card_promotion_link, promotion_link
@@ -104,8 +113,13 @@ from .ui import (
     callout,
     card,
     choice_card,
+    choice_chip,
+    clear_filters_button,
+    decision_foot,
     dropzone,
     empty_state,
+    filter_row,
+    filter_select,
     form_field,
     loading_spinner,
     page_body,
@@ -113,10 +127,12 @@ from .ui import (
     progress_panel,
     signal_pill,
     skeleton_rows,
+    soon_badge,
     suggestion_card,
     tone_badge,
 )
 from .ui import tokens as T
+from .ui.steps import REASON_ID_PAGE
 from .whatsapp_form_vm import TOO_LONG
 
 # ---------------------------------------------------------------------------
@@ -397,7 +413,7 @@ def _kit_accordion() -> rx.Component:
 def brand_index() -> rx.Component:
     return _screen(
         "Tu marca",
-        "El sustrato de marca del que sale cada pieza",
+        "El sustrato de marca del que sale cada pieza.",
         _padded(
             rx.cond(CreativeState.kit_error != "", _error_callout(CreativeState.kit_error)),
             rx.cond(
@@ -412,8 +428,10 @@ def brand_index() -> rx.Component:
                     _kit_accordion(),
                     rx.hstack(
                         rx.spacer(),
-                        rx.link(
-                            rx.button("Perfil de voz →", variant="soft", size="2"),
+                        button_link(
+                            "Perfil de voz →",
+                            variant="soft",
+                            size="2",
                             href="/brand/voice",
                         ),
                         rx.button(
@@ -524,10 +542,13 @@ def _voice_profile_card() -> rx.Component:
         ),
         rx.hstack(
             rx.spacer(),
-            rx.link(
+            button_link(
                 # S1 distills deterministically from the kit, so editing the proposal
                 # = editing the kit and distilling again.
-                rx.button(rx.icon("pencil", size=15), "Editar el kit", variant="soft", size="2"),
+                rx.icon("pencil", size=15),
+                "Editar el kit",
+                variant="soft",
+                size="2",
                 href="/brand",
             ),
             rx.button(
@@ -790,18 +811,13 @@ def _create_form() -> rx.Component:
             rx.text("Plataforma y formato", size="2", weight="medium"),
             rx.hstack(
                 tone_badge("Instagram · Post de feed 4:5", "ok"),
-                rx.tooltip(
-                    rx.badge(
-                        "Anuncio en Reels 9:16 — pronto",
-                        color_scheme="gray",
-                        variant="soft",
-                        opacity="0.7",
-                    ),
-                    content=(
-                        "El 9:16 es un render aparte con las zonas seguras de Meta "
-                        "aplicadas, nunca un recorte del 4:5. Llega en un corte "
-                        "posterior (D8)."
-                    ),
+                # D8: the 9:16 is its own render inside Meta's safe zones, never a crop of
+                # the 4:5; it comes in a later cut.
+                rx.hstack(
+                    rx.text("Anuncio en Reels 9:16", size="2", color=T.TEXT_MUTED),
+                    soon_badge(),
+                    spacing="2",
+                    align="center",
                 ),
                 spacing="2",
                 wrap="wrap",
@@ -941,8 +957,9 @@ def _gallery_state_badge(post) -> rx.Component:
 
 def _card_main_button(post, *, approved: bool = False) -> rx.Component:
     """The card's ONE main button (m-24842981): «Revisar» while it waits for you,
-    «Programar» once it is ready, «Ver» when there is nothing left to do. Solid when it
-    asks something of the owner, soft when it only shows; disabled, saying «Preparando
+    «Programar» once it is ready, «Ver» when there is nothing left to do. Never filled,
+    because it repeats on every card (§10.20-3): soft accent when it asks something of the
+    owner, soft gray when it only shows; disabled, saying «Preparando
     el video final», while its final is being made (review 2026-10-24, finding 8)."""
 
     # m-24986801: from «Aprobados», Tu semana's way back says «‹ Aprobados»
@@ -960,8 +977,10 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
         rx.button(
             icon(),
             post.card_action_label,
+            variant="soft",
             size="2",
             width="100%",
+            min_height=T.TAP,
             on_click=assign(post.post_id),
         ),
         rx.cond(
@@ -974,6 +993,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                 color_scheme="gray",
                 size="2",
                 width="100%",
+                min_height=T.TAP,
                 on_click=assign(post.post_id),
             ),
             rx.cond(
@@ -986,6 +1006,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                         color_scheme="gray",
                         size="2",
                         width="100%",
+                        min_height=T.TAP,
                         disabled=True,
                     ),
                     # «Por aprobar» does not refresh on its own: say how long it takes
@@ -1005,8 +1026,10 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                         icon(),
                         post.card_action_label,
                         href=post.detail_href,
+                        variant="soft",
                         size="2",
                         width="100%",
+                        min_height=T.TAP,
                     ),
                     button_link(
                         icon(),
@@ -1016,6 +1039,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                         color_scheme="gray",
                         size="2",
                         width="100%",
+                        min_height=T.TAP,
                     ),
                 ),
             ),
@@ -1045,9 +1069,12 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
     """One publication of «Por aprobar», picture first: its state in words on the media
     (a ready one is solid, one that is not ready has a dashed frame), whether it is
     already proven («Ya probada» / «Por probar», with the visible help in the body), and
-    ONE main button for what the owner has to do with it (m-24842981). «Descartar» stays
-    as a quiet text button while it can still be thrown out; the picture opens it."""
+    ONE main button for what the owner has to do with it (m-24842981), then the soft gray
+    secondaries, then «Descartar», last, while it can still be thrown out; the picture
+    opens it."""
     busy = GalleryState.busy_post_id == post.post_id
+    # m-25418624: «Aprobados» says every reason; «Por aprobar» not «not approved»
+    note = post.readiness_note if approved else post.card_note
     can_discard = (
         post.can_review
         | ((post.gallery_state == "schedulable") & ~post.in_calendar)
@@ -1061,8 +1088,10 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 rx.button(
                     rx.icon("refresh-cw", size=15),
                     RECREATE_LABEL,
+                    variant="soft",
                     size="2",
                     width="100%",
+                    min_height=T.TAP,
                     disabled=busy,
                     on_click=GalleryState.recreate_post(post.post_id),
                 ),
@@ -1088,26 +1117,28 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 rx.icon("eye", size=15),
                 "Ver publicación",
                 href=post.detail_href,
-                variant="ghost",
+                variant="soft",
                 color_scheme="gray",
                 size="2",
                 width="100%",
+                min_height=T.TAP,
             ),
         ),
+        card_promotion_link(post, full_width=True),
         rx.cond(
             can_discard,
             rx.button(
                 rx.icon("circle-x", size=15),
                 "Descartar",
-                variant="ghost",
+                variant="soft",
+                color_scheme="gray",
                 size="2",
                 width="100%",
+                min_height=T.TAP,
                 disabled=busy,
                 on_click=GalleryState.ask_reject_post(post.post_id, post.title),
-                **T.tone_scheme("error"),
             ),
         ),
-        card_promotion_link(post),
         class_name="q-gcard-actions",
     )
     return rx.box(
@@ -1120,11 +1151,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             rx.cond(
                 (post.temperature != "") & (post.history_word != ""),
                 rx.box(
-                    rx.cond(
-                        post.temperature == "cold",
-                        rx.icon("badge-check", size=15),
-                        rx.icon("sparkles", size=15),
-                    ),
+                    temperature_icon(post.temperature == TEMPERATURE_COLD, 15),
                     rx.text(post.history_word, as_="span"),
                     class_name="q-temp q-temp--big q-temp--" + post.temperature,
                 ),
@@ -1193,10 +1220,10 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 rx.text(post.history_help, size="1", color=T.TEXT_MUTED),
             ),
             rx.cond(
-                post.readiness_note != "",
+                note != "",
                 rx.hstack(
                     rx.icon("triangle-alert", size=13, flex_shrink="0"),
-                    rx.text(post.readiness_note, size="1"),
+                    rx.text(note, size="1"),
                     class_name="q-gcard-note",
                     align="start",
                     spacing="1",
@@ -1225,105 +1252,37 @@ def _pending_card(post) -> rx.Component:
 DISCARD_OWN_TEXT = "deja de aparecer en Aprobados. Lo que ya salió sigue en tu Instagram."
 
 
-#: m-25406906: discarding an approved piece whose video final failed.
-DISCARD_FAILED_FINAL_TEXT = (
-    "se descarta y no se podrá publicar. Si en el video aún ves «Intentar de nuevo», puedes "
-    "usarlo gratis en vez de descartarla. Descartarla no te devuelve segundos."
-)
-
-
 #: m-25019224: the heading of an own upload's text on its page.
 OWN_MEDIA_TEXT_TITLE = "Texto que salió"
 
 
 def _gallery_reject_dialog() -> rx.Component:
-    return rx.alert_dialog.root(
-        rx.alert_dialog.content(
-            rx.alert_dialog.title("¿Descartar esta publicación?"),
-            rx.alert_dialog.description(
-                rx.cond(
-                    GalleryState.reject_post_failed_final,
-                    "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
-                    rx.cond(
-                        GalleryState.reject_post_own,
-                        # m-25019224: an own upload — nothing is deleted from Instagram
-                        "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
-                        "«" + GalleryState.reject_post_title + "» se descarta y no se genera "
-                        "nada nuevo. No se podrá aprobar ni publicar.",
-                    ),
-                ),
-                size="2",
+    return discard_dialog(
+        open_=GalleryState.reject_post_id != "",
+        description=rx.cond(
+            GalleryState.reject_post_failed_final,
+            "«" + GalleryState.reject_post_title + "» " + DISCARD_FAILED_FINAL_TEXT,
+            rx.cond(
+                GalleryState.reject_post_own,
+                # m-25019224: an own upload — nothing is deleted from Instagram
+                "«" + GalleryState.reject_post_title + "» " + DISCARD_OWN_TEXT,
+                "«" + GalleryState.reject_post_title + "» se descarta y no se genera "
+                "nada nuevo. No se podrá aprobar ni publicar.",
             ),
-            rx.flex(
-                rx.alert_dialog.cancel(
-                    rx.button(
-                        rx.icon("arrow-left", size=15),
-                        "Volver",
-                        variant="soft",
-                        color_scheme="gray",
-                        size="2",
-                    ),
-                ),
-                rx.alert_dialog.action(
-                    rx.button(
-                        rx.icon("circle-x", size=15),
-                        "Sí, descartar",
-                        size="2",
-                        on_click=GalleryState.confirm_reject_post,
-                        **T.tone_scheme("error"),
-                    ),
-                ),
-                justify="end",
-                gap="0.75rem",
-                margin_top="1.25rem",
-            ),
-            max_width="28rem",
         ),
-        open=GalleryState.reject_post_id != "",
+        on_confirm=GalleryState.confirm_reject_post,
         on_open_change=GalleryState.set_reject_post_open,
     )
 
 
 def _state_chip(value: str, label: str) -> rx.Component:
-    """A state filter: the word, its count, selected = solid. «Todas» first."""
-    selected = GalleryState.state_filter == value
-
-    def count() -> rx.Component:
-        return rx.badge(
-            GalleryState.state_counts[value],
-            variant="soft",
-            color_scheme="gray",
-            radius="full",
-            size="1",
-            class_name="q-nums",
-        )
-
-    # The selected chip is soft in the accent (no `color_scheme`: omitting it IS the
-    # accent, `T.tone_scheme`), the others soft gray — two buttons under a `cond`. Soft,
-    # not solid: a selected filter is a state; the page's one solid is «Crear POST» (P3).
-    return rx.cond(
-        selected,
-        rx.button(
-            label,
-            count(),
-            size="1",
-            variant="soft",
-            radius="full",
-            on_click=GalleryState.set_state_filter(value),
-            aria_pressed="true",
-            class_name="q-gfilter",
-        ),
-        rx.button(
-            label,
-            count(),
-            size="1",
-            variant="soft",
-            color_scheme="gray",
-            radius="full",
-            on_click=GalleryState.set_state_filter(value),
-            aria_pressed="false",
-            class_name="q-gfilter",
-        ),
+    """A state filter: the word and its count. «Todas» first, with no number: the tab
+    already says the total (m-25418624)."""
+    return choice_chip(
+        label,
+        selected=GalleryState.state_filter == value,
+        count=None if value == GALLERY_FILTER_ALL else GalleryState.state_counts[value],
+        on_click=GalleryState.set_state_filter(value),
     )
 
 
@@ -1333,40 +1292,36 @@ _KIND_SELECT_ID = "drafts-kind-filter"
 def _gallery_toolbar() -> rx.Component:
     return rx.flex(
         # m-24986801 (UX review): the same visible «Tipo» label as «Aprobados»
-        rx.el.label(
-            rx.text("Tipo", size="2", weight="medium", as_="span"),
-            html_for=_KIND_SELECT_ID,
-        ),
-        rx.select.root(
-            rx.select.trigger(
-                id=_KIND_SELECT_ID, placeholder="Tipo de creación", min_height="44px"
+        filter_select(
+            "Tipo",
+            rx.select.item("Todos los tipos", value=GALLERY_FILTER_ALL),
+            rx.foreach(
+                GalleryState.content_kind_options,
+                lambda option: rx.select.item(option.label, value=option.value),
             ),
-            rx.select.content(
-                rx.select.item("Todos los tipos", value=GALLERY_FILTER_ALL),
-                rx.foreach(
-                    GalleryState.content_kind_options,
-                    lambda option: rx.select.item(option.label, value=option.value),
-                ),
-            ),
+            select_id=_KIND_SELECT_ID,
             value=GalleryState.content_kind_filter,
             on_change=GalleryState.set_content_kind_filter,
-            size="2",
         ),
-        rx.flex(
-            _state_chip(GALLERY_FILTER_ALL, "Todas"),
-            # A state with nothing in it is noise on a phone: shown only when it has
-            # publications or is the one selected (UX review, m-24842981).
-            *[
-                rx.cond(
-                    (GalleryState.state_counts[value] > 0) | (GalleryState.state_filter == value),
-                    _state_chip(value, label),
-                )
-                for value, label in PENDING_STATE_FILTERS
-            ],
-            wrap="wrap",
-            gap="0.35rem",
-            align="center",
+        rx.cond(
+            GalleryState.show_state_chips,
+            filter_row(
+                _state_chip(GALLERY_FILTER_ALL, "Todas"),
+                # A state with nothing in it is noise on a phone: shown only when it has
+                # publications or is the one selected (UX review, m-24842981).
+                *[
+                    rx.cond(
+                        (GalleryState.state_counts[value] > 0)
+                        | (GalleryState.state_filter == value),
+                        _state_chip(value, label),
+                    )
+                    for value, label in PENDING_STATE_FILTERS
+                ],
+                label="Estado",
+                width="auto",  # beside «Tipo», not on its own line
+            ),
         ),
+        rx.cond(GalleryState.is_filtered, clear_filters_button(GalleryState.clear_filters)),
         rx.spacer(),
         # soft: the cards' «Revisar» is the screen's one solid button
         button_link(
@@ -1391,36 +1346,29 @@ def _gallery_empty() -> rx.Component:
         empty_state(
             "filter",
             "Nada con esos filtros",
-            "Prueba otro estado u otra categoría, o quita los filtros.",
+            "Prueba otro tipo u otro estado, o quita los filtros.",
             action=rx.button(
-                "Quitar filtros", variant="soft", size="2", on_click=GalleryState.clear_filters
+                "Quitar filtros",
+                variant="soft",
+                size="2",
+                min_height=T.TAP,
+                on_click=GalleryState.clear_filters,
             ),
+            card=True,
         ),
-        # m-24986801 (N8): nothing waits — say so, and where the approved ones are
+        # m-24986801 (N8): nothing waits — say so; «Aprobados» is in the menu (§12.5: one action)
         empty_state(
             "circle-check",
             "¡Al día! Nada espera tu aprobación",
             "Cuando crees una publicación, llega aquí para que la revises.",
-            action=rx.flex(
-                button_link(
-                    rx.icon("sparkles", size=16),
-                    "Crear publicación",
-                    href="/create",
-                    size="3",
-                    min_height=T.TAP,
-                ),
-                button_link(
-                    "Ver aprobadas",
-                    href="/aprobados",
-                    variant="soft",
-                    color_scheme="gray",
-                    size="3",
-                    min_height=T.TAP,
-                ),
-                gap="0.5rem",
-                wrap="wrap",
-                justify="center",
+            action=button_link(
+                rx.icon("sparkles", size=16),
+                "Crear publicación",
+                href="/create",
+                size="3",
+                min_height=T.TAP,
             ),
+            card=True,
         ),
     )
 
@@ -1507,7 +1455,11 @@ def _pending_posts() -> rx.Component:
                 rx.cond(
                     GalleryState.visible_count > 0,
                     rx.vstack(
-                        rx.text(GalleryState.pending_count_line, size="1", color=T.TEXT_MUTED),
+                        # m-25418624: the tab says the total; this only what a filter leaves
+                        rx.cond(
+                            GalleryState.visible_count < GalleryState.pending_count,
+                            rx.text(GalleryState.pending_count_line, size="1", color=T.TEXT_MUTED),
+                        ),
                         rx.box(
                             rx.foreach(GalleryState.visible, _pending_card),
                             class_name="q-gallery q-gallery--cards",
@@ -1556,14 +1508,21 @@ def drafts_index() -> rx.Component:
 def _variant_selector(variant: CopyVariantVM) -> rx.Component:
     selected = CreativeState.selected_variant_id == variant.variant_id
     return rx.button(
+        # the chosen one has its check, so it never differs by colour alone
         rx.cond(
             variant.passed,
-            rx.icon("circle-check", size=14),
+            rx.cond(selected, rx.icon("check", size=14)),
             rx.icon("triangle-alert", size=14),
         ),
         variant.label,
-        variant=rx.cond(selected, "solid", "soft"),
-        color_scheme=rx.cond(variant.passed, "gray", T.tone_scale("error")),
+        # never filled (§10.20-3): soft accent when chosen; a failed one keeps its error
+        # tone and is outlined when chosen
+        variant=rx.cond(selected & ~variant.passed.bool(), "surface", "soft"),
+        color_scheme=rx.cond(
+            variant.passed,
+            rx.cond(selected, T.tone_scale("accent"), "gray"),
+            T.tone_scale("error"),
+        ),
         on_click=CreativeState.select_variant(variant.variant_id),
         disabled=CreativeState.version_loading | CreativeState.edit_mode,
         aria_pressed=rx.cond(selected, "true", "false"),
@@ -1589,7 +1548,11 @@ def _drafting_panel() -> rx.Component:
                 rx.cond(
                     CreativeState.draft.queue.label != "",
                     CreativeState.draft.queue.label,
-                    "Creando tu publicación…",
+                    rx.cond(
+                        CreativeState.draft.long_design,
+                        LONG_DESIGN_TITLE,
+                        "Creando tu publicación…",
+                    ),
                 ),
                 size="4",
                 as_="h2",
@@ -1604,7 +1567,11 @@ def _drafting_panel() -> rx.Component:
             spacing="2",
         ),
         rx.text(
-            "Texto → imagen → revisión. La pantalla se actualiza sola.",
+            rx.cond(
+                CreativeState.draft.long_design,
+                LONG_DESIGN_TEXT,
+                "Texto → imagen → revisión. La pantalla se actualiza sola.",
+            ),
             size="1",
             color=T.TEXT_MUTED,
         ),
@@ -1667,13 +1634,11 @@ def _generation_failed_panel() -> rx.Component:
                     ),
                     rx.cond(
                         failure.action_route != "",
-                        rx.link(
-                            rx.button(
-                                failure.action_label,
-                                variant="soft",
-                                size="2",
-                                min_height="44px",
-                            ),
+                        button_link(
+                            failure.action_label,
+                            variant="soft",
+                            size="2",
+                            min_height="44px",
                             href=failure.action_route,
                         ),
                         rx.cond(
@@ -1806,6 +1771,21 @@ def _retention_notice() -> rx.Component:
     )
 
 
+def _cancelled_final_next() -> rx.Component:
+    """m-25406905: an approved video whose queued final was cancelled: the queue's words are
+    the notice (`_video_draft_notice` is hidden), and the way on goes under them, as in the
+    final review panel. `final_expired` is only set on an approved piece's video."""
+    draft = CreativeState.draft
+    return rx.cond(
+        draft.queue.cancelled
+        & ~draft.queue.kept_previous
+        & draft.video_draft.final_expired
+        & ~draft.video_draft.can_retry
+        & ~CreativeState.show_approved_next,
+        create_another_button(),
+    )
+
+
 def _video_draft_notice() -> rx.Component:
     """m-24820142: a Seedance 2.5 piece's video is a 480p draft until its approval makes
     the 1080p final — the badge says which, the note what happens, and a failed final
@@ -1859,8 +1839,11 @@ def _video_draft_notice() -> rx.Component:
                 ),
                 rx.cond(
                     video.can_review_final,
-                    rx.link(
-                        rx.button("Revisar video", variant="soft", size="2", min_height=T.TAP),
+                    button_link(
+                        "Revisar video",
+                        variant="soft",
+                        size="2",
+                        min_height=T.TAP,
                         href="/planner?revisar=videos&pieza=" + CreativeState.draft.draft_id,
                     ),
                 ),
@@ -2065,8 +2048,8 @@ def _edit_actions() -> rx.Component:
             rx.box(
                 rx.flex(
                     rx.text(
-                        "Edita el gancho, el texto, las etiquetas, el llamado a la acción y el "
-                        "guion.",
+                        "Edita la primera frase, el texto, las etiquetas, la invitación a "
+                        "comprar o escribir y el guion.",
                         size="1",
                         color=T.TEXT_MUTED,
                         flex="1",
@@ -2080,7 +2063,11 @@ def _edit_actions() -> rx.Component:
                         # m-25367033: saving a trim reads the piece again and would lose
                         # what he typed
                         # m-25026640: nor with «Rehacer esta parte» open
-                        disabled=editing_open() | saving_here() | redo_open(),
+                        # nor with the form of an image's words open: one edit at a time
+                        disabled=editing_open()
+                        | saving_here()
+                        | redo_open()
+                        | (CreativeState.image_text_position >= 0),
                         size="2",
                     ),
                     rx.cond(redo_open(), rx.text(TEXT_WAITS_FOR_PARTS, size="2")),
@@ -2443,6 +2430,7 @@ def _idea_group(icon: str, title: str, ideas) -> rx.Component:
     )
 
 
+CAPTION_FIELD_ID = "q-rv-publication-text"
 HASHTAG_INPUT_ID = "q-rv-hashtag-input"
 HASHTAG_SECTION_ID = "q-rv-hashtags"
 
@@ -2643,7 +2631,9 @@ def _cta_field() -> rx.Component:
                 wrap="wrap",
                 gap="0.4rem",
             ),
-            rx.text("Sin llamado a la acción.", class_name="q-rv-read q-rv-read--empty"),
+            rx.text(
+                "Sin invitación a comprar o escribir.", class_name="q-rv-read q-rv-read--empty"
+            ),
         ),
         rx.cond(
             CreativeState.edit_mode,
@@ -2808,6 +2798,23 @@ def _own_media_text() -> rx.Component:
     )
 
 
+def _caption_ai() -> rx.Component:
+    """m-25367364: «Mejorar con IA» under a Clip's caption. One card a variant; the
+    suggestions' cap is the Clip's."""
+    return clip_text_ai(
+        ClipTextAiState,
+        target=clip_text_ai_vm.CAPTION,
+        editor_key=CreativeState.draft.draft_id,
+        element=CreativeState.selected_variant_id,
+        text=CreativeState.edit_caption,
+        field_id=CAPTION_FIELD_ID,
+        saved=CreativeState.selected_variant.caption,
+        about=CreativeState.draft.clip_about,
+        draft_id=CreativeState.draft.draft_id,
+        product_id=CreativeState.draft.clip_product_id,
+    )
+
+
 def _variant_editor() -> rx.Component:
     return rx.cond(CreativeState.draft.is_own_media, _own_media_text(), _generated_editor())
 
@@ -2818,7 +2825,11 @@ def _generated_editor() -> rx.Component:
     return rx.vstack(
         rx.hstack(
             rx.hstack(
-                rx.text("Variantes", size="2", weight="medium"),
+                rx.text(
+                    rx.cond(CreativeState.draft.versions.length() > 0, "Versiones", "Textos"),
+                    size="2",
+                    weight="medium",
+                ),
                 rx.cond(CreativeState.draft.versions.length() > 0, _version_selector()),
                 rx.cond(
                     (CreativeState.draft.versions.length() == 0)
@@ -2847,8 +2858,8 @@ def _generated_editor() -> rx.Component:
                 _rv_section(
                     _field_head(
                         "zap",
-                        "Gancho",
-                        "La primera frase: lo que hace que se detengan a mirar.",
+                        "Primera frase",
+                        "Lo que hace que se detengan a mirar.",
                         CreativeState.hook_count_label,
                     ),
                     rx.cond(
@@ -2861,7 +2872,7 @@ def _generated_editor() -> rx.Component:
                             size="3",
                             placeholder="Ej.: ¿Ya probaste el sabor del mes?",
                         ),
-                        _read_text(CreativeState.edit_hook, "Sin gancho."),
+                        _read_text(CreativeState.edit_hook, "Sin primera frase."),
                     ),
                 ),
                 _rv_section(
@@ -2874,6 +2885,7 @@ def _generated_editor() -> rx.Component:
                     rx.cond(
                         editing,
                         rx.text_area(
+                            id=CAPTION_FIELD_ID,
                             value=CreativeState.edit_caption,
                             on_change=CreativeState.set_edit_caption,
                             on_blur=CreativeState.load_catalog_hashtags,
@@ -2883,6 +2895,7 @@ def _generated_editor() -> rx.Component:
                         ),
                         _read_text(CreativeState.edit_caption, "Sin texto.", multiline=True),
                     ),
+                    rx.cond(editing & CreativeState.draft.clip_text_ai, _caption_ai()),
                     # The brand rules the caption breaks, right where it is fixed.
                     rx.cond(
                         CreativeState.caption_blocking.length() > 0,
@@ -3076,29 +3089,6 @@ def _review_panel() -> rx.Component:
     )
 
 
-def _decision_card(
-    *,
-    tone: str,
-    icon: str,
-    title: str | rx.Var,
-    text: str | rx.Var,
-    button: rx.Component,
-) -> rx.Component:
-    """One way to decide on the draft: what it does, in a sentence, right above the
-    button that does it."""
-    return rx.box(
-        rx.hstack(
-            rx.center(rx.icon(icon, size=16), class_name=f"q-decide-glyph q-decide-{tone}"),
-            rx.text(title, class_name="q-rv-title"),
-            align="center",
-            spacing="2",
-        ),
-        rx.text(text, size="1", color=T.TEXT_MUTED, flex="1"),
-        button,
-        class_name=f"q-decide-card q-decide-card--{tone}",
-    )
-
-
 def _reject_dialog() -> rx.Component:
     """A discard is asked once more: a mis-click must not throw a draft away."""
     regenerate = CreativeState.reject_confirm == "regenerate"
@@ -3110,7 +3100,13 @@ def _reject_dialog() -> rx.Component:
             rx.alert_dialog.description(
                 rx.cond(
                     regenerate,
-                    "Descartamos esta versión y creamos otras con lo mismo que pediste.",
+                    rx.cond(
+                        # its files left with the retention: there is nothing to go back to
+                        CreativeState.draft.media_purged,
+                        "Haremos otra versión con lo mismo que pediste.",
+                        "Haremos otra versión con lo mismo que pediste. La actual queda guardada "
+                        "para que puedas volver a ella.",
+                    ),
                     "La publicación se descarta y no se genera nada nuevo. No se podrá "
                     "aprobar ni publicar.",
                 ),
@@ -3233,14 +3229,12 @@ def _approved_tiktok_next() -> rx.Component:
             rx.cond(
                 waiting,
                 rx.fragment(),
-                rx.link(
-                    rx.button(
-                        rx.icon("arrow-down", size=16),
-                        APPROVED_TIKTOK_GO,
-                        variant="soft",
-                        size="3",
-                        min_height=T.TAP,
-                    ),
+                button_link(
+                    rx.icon("arrow-down", size=16),
+                    APPROVED_TIKTOK_GO,
+                    variant="soft",
+                    size="3",
+                    min_height=T.TAP,
                     href="#tiktok-borrador",
                 ),
             ),
@@ -3249,12 +3243,15 @@ def _approved_tiktok_next() -> rx.Component:
             wrap="wrap",
             width="100%",
         ),
-        id="approved-next",
+        id=APPROVED_NEXT_ID,
+        tab_index=-1,
     )
 
 
 def _approved_schedule_next() -> rx.Component:
     ready = CreativeState.approved_can_schedule
+    # while a text is being edited, its «Guardar» is the filled button (the trim hides this card)
+    editing = CreativeState.edit_mode | (CreativeState.image_text_position >= 0)
     return _card(
         rx.hstack(
             rx.center(rx.icon("circle-check", size=16), class_name="q-rv-glyph"),
@@ -3276,6 +3273,7 @@ def _approved_schedule_next() -> rx.Component:
                 rx.button(
                     rx.icon("calendar-clock", size=16),
                     APPROVED_SCHEDULE,
+                    variant=rx.cond(editing, "soft", "solid"),
                     size="3",
                     min_height=T.TAP,
                     on_click=CreativeState.go_schedule,
@@ -3299,7 +3297,8 @@ def _approved_schedule_next() -> rx.Component:
             wrap="wrap",
             width="100%",
         ),
-        id="approved-next",
+        id=APPROVED_NEXT_ID,
+        tab_index=-1,
     )
 
 
@@ -3322,10 +3321,32 @@ def _contact_sheet() -> rx.Component:
     )
 
 
+#: Why «Pedir otra versión» and «Descartar» rest while an earlier version is on screen.
+PREVIOUS_VERSION_NOTE = (
+    "Estás viendo una versión anterior. Para pedir otra o descartar, vuelve a la más reciente."
+)
+DECIDE_NOTE_ID = "q-decide-note"
+#: Why «Aprobar» is off, one short line in the decision foot; only from facts the state has.
+APPROVE_OFF_NO_SECONDS = "Este mes no te alcanzan los segundos de video."
+APPROVE_OFF_IMAGE_TEXT = "Guarda o cancela el texto de la imagen."
+APPROVE_OFF_RULES = "No cumple las reglas de tu marca: edita el texto."
+#: Over a saved version, whose text cannot be edited.
+APPROVE_OFF_RULES_SAVED = "No cumple las reglas de tu marca."
+#: With «Aprobar» on over a saved version, the foot says which one it approves.
+PREVIOUS_VERSION_ONLY_LINE = "Es una versión anterior."
+PREVIOUS_VERSION_PREFIX = "Versión anterior. "
+
+
+def _decision_open() -> rx.Var[bool]:
+    """The draft has something to decide."""
+    draft = CreativeState.draft
+    return draft.can_reject | draft.can_regenerate | draft.can_approve
+
+
 def _decision_bar() -> rx.Component:
-    """The review decision (HITL #2), as three cards — each one says what it does right
-    above its own button. Discarding asks first. It only exists while the draft waits
-    for a decision; right after approving it gives way to `_approved_next`."""
+    """The review decision (HITL #2) as it reads in the body: what approving does; its
+    buttons are the foot's (`_decision_foot`). It only exists while the draft waits for a
+    decision; right after approving it gives way to `_approved_next`."""
     return rx.cond(
         CreativeState.show_approved_next,
         _approved_next(),
@@ -3336,107 +3357,72 @@ def _decision_bar() -> rx.Component:
 def _decision_bar_or_nothing() -> rx.Component:
     draft = CreativeState.draft
     return rx.cond(
-        draft.can_reject | draft.can_regenerate | draft.can_approve,
+        _decision_open(),
         _card(
             rx.hstack(
                 rx.center(rx.icon("gavel", size=16), class_name="q-rv-glyph"),
                 rx.vstack(
-                    rx.text("¿Qué hacemos con esta publicación?", class_name="q-rv-title"),
                     rx.text(
-                        "Tú decides qué sale con el nombre de tu marca.",
-                        class_name="q-rv-hint",
+                        rx.cond(
+                            draft.can_approve,
+                            "Qué pasa al aprobar",
+                            "¿Qué hacemos con esta publicación?",
+                        ),
+                        class_name="q-rv-title",
+                    ),
+                    rx.cond(
+                        draft.can_approve,
+                        rx.fragment(),
+                        rx.text(
+                            "Tú decides qué sale con el nombre de tu marca.",
+                            class_name="q-rv-hint",
+                        ),
                     ),
                     spacing="0",
                 ),
                 align="center",
                 spacing="2",
             ),
-            rx.box(
-                _decision_card(
-                    tone="red",
-                    icon="circle-x",
-                    title="Descartar",
-                    text="Descarta esta publicación. No se genera nada nuevo y no se publica.",
-                    button=rx.button(
-                        rx.icon("circle-x", size=15),
-                        "Descartar",
-                        variant="outline",
-                        size="2",
-                        width="100%",
-                        min_height=T.TAP,
-                        disabled=~draft.can_reject,
-                        **T.tone_scheme("error"),
-                        on_click=CreativeState.ask_reject(False),
-                    ),
-                ),
-                _decision_card(
-                    tone="amber",
-                    icon="refresh-cw",
-                    title=ANOTHER_VERSION_TITLE,
-                    text="Crea otra versi\u00f3n con lo mismo que pediste. La actual queda "
-                    "guardada para que puedas volver a ella.",
-                    button=rx.button(
-                        rx.icon("refresh-cw", size=15),
-                        REGENERATE_LABEL,
-                        variant="soft",
-                        size="2",
-                        width="100%",
-                        min_height=T.TAP,
-                        disabled=~draft.can_regenerate,
-                        **T.tone_scheme("warn"),
-                        on_click=CreativeState.ask_reject(True),
-                    ),
-                ),
-                _decision_card(
-                    tone="green",
-                    icon="circle-check",
-                    title=CreativeState.approve_label,
-                    text=rx.cond(
+            rx.cond(
+                draft.can_approve,
+                rx.text(
+                    rx.cond(
                         CreativeState.approve_ai_parts,
                         APPROVE_AI_PARTS_NOTE,
                         rx.cond(
                             draft.video_draft.state == VIDEO_DRAFT,
-                            "Te quedas con esta versión y preparamos el video en alta "
-                            "calidad. Tarda unos minutos. Cuando esté listo eliges el día y la "
-                            "hora en que sale.",
-                            "Te quedas con esta versión. Después eliges el día y la hora en que "
-                            "sale.",
+                            "Te quedas con esta versión y preparamos el video en alta calidad. "
+                            "Tarda unos minutos. Cuando esté listo eliges el día y la hora en "
+                            "que sale.",
+                            "Te quedas con esta versión. Después eliges el día y la hora "
+                            "en que sale.",
                         ),
                     ),
-                    button=rx.vstack(
-                        # founder 2026-10-24: what approving uses of the month's videos —
-                        # or why it cannot be approved yet — above the button
-                        rx.cond(
-                            CreativeState.approve_videos_text != "",
-                            rx.cond(
-                                CreativeState.approve_videos_short,
-                                callout(CreativeState.approve_videos_text, "warn"),
-                                callout(CreativeState.approve_videos_text, "info"),
-                            ),
-                        ),
-                        rx.cond(
-                            (CreativeState.approve_videos_text != "")
-                            & CreativeState.approve_trimmed,
-                            rx.text(APPROVE_TRIMMED_NOTE, size="1", color=T.TEXT_MUTED),
-                        ),
-                        rx.cond(
-                            CreativeState.selected_approval_label != "",
-                            rx.text(CreativeState.selected_approval_label, size="2"),
-                        ),
-                        rx.button(
-                            rx.icon("circle-check", size=15),
-                            CreativeState.approve_label,
-                            size="2",
-                            width="100%",
-                            min_height=T.TAP,
-                            disabled=~CreativeState.can_approve_now,
-                            on_click=CreativeState.approve_selected,
-                        ),
-                        spacing="2",
-                        width="100%",
-                    ),
+                    size="2",
+                    color=T.TEXT_MUTED,
                 ),
-                class_name="q-decide-grid",
+            ),
+            # founder 2026-10-24: what approving uses of the month's videos — or why it
+            # cannot be approved yet
+            rx.cond(
+                CreativeState.approve_videos_text != "",
+                rx.cond(
+                    CreativeState.approve_videos_short,
+                    callout(CreativeState.approve_videos_text, "warn"),
+                    callout(CreativeState.approve_videos_text, "info"),
+                ),
+            ),
+            rx.cond(
+                (CreativeState.approve_videos_text != "") & CreativeState.approve_trimmed,
+                rx.text(APPROVE_TRIMMED_NOTE, size="1", color=T.TEXT_MUTED),
+            ),
+            rx.cond(
+                CreativeState.selected_approval_label != "",
+                rx.text(CreativeState.selected_approval_label, size="2"),
+            ),
+            rx.cond(
+                draft.viewing_previous_version,
+                rx.text(PREVIOUS_VERSION_NOTE, size="2", color=T.TEXT_MUTED, id=DECIDE_NOTE_ID),
             ),
             rx.cond(
                 CreativeState.edit_mode,
@@ -3451,6 +3437,94 @@ def _decision_bar_or_nothing() -> rx.Component:
         # Nothing to decide (already approved/staged/published): no bar at all — the
         # status badge at the top already says where the draft stands.
         rx.fragment(),
+    )
+
+
+def _foot_line() -> rx.Var[str]:
+    """The decision foot's one line: why «Aprobar» is off ("" when no known fact explains
+    it) or, when it is on, what approving will use."""
+    line = CreativeState.approve_videos_line
+    return rx.cond(
+        CreativeState.can_approve_now,
+        rx.cond(
+            CreativeState.draft.viewing_previous_version,
+            rx.cond(line != "", PREVIOUS_VERSION_PREFIX + line, PREVIOUS_VERSION_ONLY_LINE),
+            line,
+        ),
+        rx.cond(
+            CreativeState.approve_videos_short,
+            APPROVE_OFF_NO_SECONDS,
+            rx.cond(
+                CreativeState.image_text_position >= 0,
+                APPROVE_OFF_IMAGE_TEXT,
+                rx.cond(
+                    (CreativeState.edit_blocking.length() > 0) & ~CreativeState.version_loading,
+                    rx.cond(
+                        CreativeState.draft.viewing_previous_version,
+                        APPROVE_OFF_RULES_SAVED,
+                        APPROVE_OFF_RULES,
+                    ),
+                    "",
+                ),
+            ),
+        ),
+    )
+
+
+def _decision_buttons() -> rx.Component:
+    """«Aprobar» with «Pedir otra versión» and «Descartar» (which ask first)."""
+    draft = CreativeState.draft
+    described = rx.cond(draft.viewing_previous_version, DECIDE_NOTE_ID, "")
+
+    def quiet(label: str, enabled: rx.Var[bool], regenerate: bool) -> rx.Component:
+        return rx.button(
+            label,
+            variant="soft",
+            color_scheme="gray",
+            size="2",
+            disabled=~enabled,
+            aria_describedby=described,
+            on_click=CreativeState.ask_reject(regenerate),
+        )
+
+    return decision_foot(
+        rx.button(
+            rx.icon("circle-check", size=15),
+            CreativeState.approve_label,
+            size="3",
+            class_name="q-step-primary",
+            disabled=~CreativeState.can_approve_now,
+            aria_describedby=REASON_ID_PAGE,
+            on_click=CreativeState.approve_selected,
+        ),
+        quiet(REGENERATE_LABEL, draft.can_regenerate, True),
+        quiet("Descartar", draft.can_reject, False),
+        reason=_foot_line(),
+    )
+
+
+def _decision_foot() -> rx.Component:
+    """The decision's buttons, always in view: mounted while a single piece waits for a
+    decision and nothing is being edited (§11.12-h: the edit bar wins). Not after a failed
+    read: the page still holds the previous piece, and the buttons act on the address's."""
+    from .clip_made_edit_view import editing_open, redo_open  # noqa: PLC0415
+
+    draft = CreativeState.draft
+    read_failed = (CreativeState.detail_error != "") & ~CreativeState.poll_timed_out
+    return rx.cond(
+        ~CreativeState.detail_loading & ~read_failed,
+        rx.cond(
+            CreativeState.draft & ~_is_parts_parent(),
+            rx.cond(
+                _decision_open()
+                & ~draft.is_drafting
+                & ~draft.is_failed
+                & ~CreativeState.show_approved_next
+                & ~CreativeState.edit_mode
+                & ~(editing_open() | redo_open()),
+                _decision_buttons(),
+            ),
+        ),
     )
 
 
@@ -3537,7 +3611,7 @@ def _campaign_field() -> rx.Component:
         color_swatches(
             s.new_color, s.set_new_color, COLOR_LABELS, label="Color de la nueva campaña"
         ),
-        rx.button("Crear", on_click=s.create, loading=s.busy, size="2"),
+        rx.button("Crear", on_click=s.create, loading=s.busy, variant="soft", size="2"),
         rx.button(
             "Cancelar", on_click=s.cancel_create, variant="ghost", color_scheme="gray", size="2"
         ),
@@ -3600,7 +3674,7 @@ def _campaign_field() -> rx.Component:
 
 def _history_line() -> rx.Component:
     """m-24842981: «Ya probada» / «Por probar» on the publication's own page, with its
-    help in sight: «Ya salió 3 veces en tus redes: se puede repetir sin problema.»
+    help in sight: «Ya salió 3 veces en tus redes: puedes repetirla.»
     Only once the publication is approved (the state fills it then, `_history_texts`) —
     before that it does not help any decision; nothing either if the count is unknown."""
     return rx.cond(
@@ -3612,8 +3686,16 @@ def _history_line() -> rx.Component:
         rx.hstack(
             rx.cond(
                 CreativeState.draft_history_word == "Ya probada",
-                tone_badge(CreativeState.draft_history_word, "info", icon="badge-check"),
-                tone_badge(CreativeState.draft_history_word, "neutral", icon="sparkles"),
+                tone_badge(
+                    CreativeState.draft_history_word,
+                    "info",
+                    icon=TEMPERATURE_ICONS[TEMPERATURE_COLD],
+                ),
+                tone_badge(
+                    CreativeState.draft_history_word,
+                    "neutral",
+                    icon=TEMPERATURE_ICONS[TEMPERATURE_HOT],
+                ),
             ),
             rx.text(CreativeState.draft_history_help, size="2", color=T.TEXT_MUTED),
             align="center",
@@ -3625,39 +3707,38 @@ def _history_line() -> rx.Component:
 
 
 def _version_selector() -> rx.Component:
-    """One visible button per saved version, beside the copy variants."""
+    """One visible button per saved version, beside the copy variants. The chosen one is
+    soft accent with its check, never filled (§10.20-3); the others soft gray. ONE button
+    whose props change, and `aria-disabled` (not `disabled`) while the version loads, so
+    choosing never drops the keyboard focus; `view_version` ignores a press meanwhile."""
     draft = CreativeState.draft
-    return rx.flex(
-        rx.foreach(
-            draft.versions,
-            lambda version: rx.button(
-                rx.cond(
-                    draft.viewed_version_id == version.version_id,
-                    rx.icon("check", size=14, aria_hidden="true"),
-                ),
-                rx.vstack(
-                    rx.text(version.label),
-                    rx.text(version.created_label, size="1"),
-                    rx.cond(~version.available, rx.text("No se pudo generar", size="1")),
-                    spacing="0",
-                    align_items="start",
-                ),
-                variant=rx.cond(draft.viewed_version_id == version.version_id, "solid", "soft"),
-                color_scheme="gray",
-                on_click=CreativeState.view_version(version.version_id),
-                disabled=~version.available
-                | CreativeState.version_loading
-                | CreativeState.edit_mode,
-                aria_pressed=rx.cond(
-                    draft.viewed_version_id == version.version_id, "true", "false"
-                ),
-                title=rx.cond(version.available, version.created_label, "No se pudo generar"),
-                size="2",
-                min_height="44px",
-                height="auto",
-                padding_y="0.5rem",
+
+    def button(version) -> rx.Component:
+        chosen = draft.viewed_version_id == version.version_id
+        return rx.button(
+            rx.cond(chosen, rx.icon("check", size=14, aria_hidden="true")),
+            rx.vstack(
+                rx.text(version.label),
+                rx.text(version.created_label, size="1"),
+                rx.cond(~version.available, rx.text("No se pudo generar", size="1")),
+                spacing="0",
+                align_items="start",
             ),
-        ),
+            variant="soft",
+            color_scheme=rx.cond(chosen, T.tone_scale("accent"), "gray"),
+            on_click=CreativeState.view_version(version.version_id),
+            disabled=~version.available | CreativeState.edit_mode,
+            aria_disabled=rx.cond(CreativeState.version_loading, "true", "false"),
+            aria_pressed=rx.cond(chosen, "true", "false"),
+            title=rx.cond(version.available, version.created_label, "No se pudo generar"),
+            size="2",
+            min_height="44px",
+            height="auto",
+            padding_y="0.5rem",
+        )
+
+    return rx.flex(
+        rx.foreach(draft.versions, button),
         gap="0.5rem",
         wrap="wrap",
         width="100%",
@@ -3812,16 +3893,17 @@ def _inspiration_card(parent_id: rx.Var[str] | str) -> rx.Component:
                     min_width="0",
                 ),
                 rx.spacer(),
-                rx.link(
-                    rx.button(
+                rx.button(
+                    rx.el.a(
                         review_vm.INSPIRATION_BUTTON,
-                        variant="soft",
-                        size="2",
-                        min_height="44px",
+                        href=F.inspiration_url,
+                        target="_blank",
+                        rel="noopener noreferrer",
                     ),
-                    href=F.inspiration_url,
-                    is_external=True,
-                    rel="noopener noreferrer",
+                    as_child=True,
+                    variant="soft",
+                    size="2",
+                    min_height="44px",
                 ),
                 align="center",
                 width="100%",
@@ -3957,6 +4039,8 @@ def draft_detail_index() -> rx.Component:
                 ),
             ),
         ),
+        # after the body, so on a desktop it sticks to the panel's bottom edge
+        _decision_foot(),
         assistant=rx.cond(_assist_shown(), draft_assistant()),
     )
 
@@ -4009,6 +4093,7 @@ def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
     from .clip_made_edit_view import (  # noqa: PLC0415
         editing_open,
+        made_copy_notice,
         made_trim_section,
         redo_open,
     )
@@ -4017,9 +4102,10 @@ def _single_piece_detail() -> rx.Component:
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
 
     return rx.vstack(
+        # m-25367033: a video just made from an approved one's trim
+        made_copy_notice(),
         # m-25398007: once approved, the old-data warning is the first thing seen
         approved_notice(),
-        _campaign_field(),
         _retention_notice(),
         rx.cond(
             # m-25112921: «en fila» would be false beside the avatars' box
@@ -4027,6 +4113,7 @@ def _single_piece_detail() -> rx.Component:
             rx.fragment(),
             queue_notice(CreativeState.draft.queue, CreativeState.draft.draft_id),
         ),
+        _cancelled_final_next(),
         _video_draft_notice(),
         rx.cond(
             CreativeState.draft.other_version_pending != "",
@@ -4079,7 +4166,7 @@ def _single_piece_detail() -> rx.Component:
                     ),
                     _review_panel(),
                     # EF-18 (m-25026598): the video's frames with its texts and
-                    # effects, right before «Aprobar»; informative, never blocking
+                    # effects, right before the decision; informative, never blocking
                     _contact_sheet(),
                     # m-25042561: it shows old data; it only warns
                     review_notice(),
@@ -4088,22 +4175,30 @@ def _single_piece_detail() -> rx.Component:
                     made_trim_section(),
                     # m-25026640: the same while a part's «Rehacer esta parte» is open
                     rx.cond(editing_open() | redo_open(), rx.fragment(), _decision_bar()),
-                    # m-24945889: the business's offer for its
-                    # WhatsApp chats («Tu oferta»)
-                    offer_mark_control(
-                        CreativeState.draft.draft_id,
-                        (CreativeState.draft.status == "approved")
-                        | (CreativeState.draft.status == "staged")
-                        | (CreativeState.draft.status == "published"),
-                    ),
-                    # m-25040496: «Es una historia», in any approval state
-                    story_mark_control(CreativeState.draft.draft_id, CreativeState.draft.status),
-                    # m-24921091: an approved video can also go to the
-                    # owner's TikTok (never published from here).
-                    tiktok_draft_card(),
                     spacing="4",
                     width="100%",
                 ),
+            ),
+        ),
+        # in every state, after the decision
+        _campaign_field(),
+        rx.cond(
+            ~CreativeState.draft.is_drafting & ~CreativeState.draft.is_failed,
+            rx.vstack(
+                # m-24945889: the business's offer for its WhatsApp chats («Tu oferta»)
+                offer_mark_control(
+                    CreativeState.draft.draft_id,
+                    (CreativeState.draft.status == "approved")
+                    | (CreativeState.draft.status == "staged")
+                    | (CreativeState.draft.status == "published"),
+                ),
+                # m-25040496: «Es una historia», in any approval state
+                story_mark_control(CreativeState.draft.draft_id, CreativeState.draft.status),
+                # m-24921091: an approved video can also go to the owner's TikTok (never
+                # published from here).
+                tiktok_draft_card(),
+                spacing="4",
+                width="100%",
             ),
         ),
         spacing="4",

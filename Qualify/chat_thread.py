@@ -40,7 +40,14 @@ from .chat_thread_vm import (
     channel_name,
     thread_style,
 )
-from .ui import callout, card, chat_bubble, signal_pill, skeleton_rows, tag
+from .ui import (
+    card,
+    chat_bubble,
+    retry_callout,
+    signal_pill,
+    skeleton_rows,
+    tag,
+)
 from .ui import tokens as T
 
 # ======================================================================================
@@ -61,6 +68,11 @@ def thread_frame(channel: str, *children: rx.Component, **props: Any) -> rx.Comp
     )
 
 
+def _loading_bubbles() -> rx.Component:
+    """The skeleton of the bubbles to come."""
+    return skeleton_rows(4, height="3rem")
+
+
 def thread_body(
     *,
     error: rx.Var[str],
@@ -72,21 +84,8 @@ def thread_body(
     or the content."""
     return rx.cond(
         error != "",
-        rx.vstack(
-            callout(error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Reintentar",
-                on_click=on_retry,
-                variant="soft",
-                size="2",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
-            width="100%",
-            spacing="3",
-        ),
-        rx.cond(ready, content, skeleton_rows(4, height="3rem")),
+        retry_callout(error, on_retry),
+        rx.cond(ready, content, _loading_bubbles()),
     )
 
 
@@ -96,8 +95,8 @@ def chat_opening() -> rx.Component:
     channel yet, so without `thread_frame`'s colour."""
     return card(
         rx.vstack(
-            skeleton_rows(1, height="2.5rem", width="60%"),
-            skeleton_rows(4, height="3rem"),
+            skeleton_rows(1, width="60%"),
+            _loading_bubbles(),
             spacing="4",
             width="100%",
         ),

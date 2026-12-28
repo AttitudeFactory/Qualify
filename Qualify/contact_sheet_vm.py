@@ -37,7 +37,7 @@ ZOOM_HELP = "Fíjate que el texto se lea completo y no tape tu producto."
 TAP_HINT = "Toca un cuadro para verlo más grande."
 #: What to do when a frame looks wrong — the REAL way on each screen, shown only while
 #: that way is offered. On the Clip's page «Editar texto» edits the publication's copy,
-#: not the words on the video: the way is «Pedir otra versión» (its button «Regenerar»).
+#: not the words on the video: the way is «Pedir otra versión».
 FIX_CLIP = "Si algo se ve mal, pide otra versión antes de aprobar."
 #: «Tu video completo»: «Cambiar esta» on a part opens its panel, «Crear otra versión».
 FIX_PARTS = (

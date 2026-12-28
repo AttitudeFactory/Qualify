@@ -18,6 +18,7 @@ import pytest
 from qualify_api.creative import clip_final as cf
 from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT, draft_state, draft_summary
 from qualify_api.creative.fsm import APPROVED, GENERATED
+from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 
 from packages.api.tests import test_clip_ai_parts as ai
 from packages.api.tests import test_clip_final as back
@@ -94,10 +95,15 @@ class Parts:
             tenant_id=TENANT_ID, draft_id=self.clip, variant_id=variant.id, user_id=USER_ID
         )
 
-    def mark(self, part: UUID, **changes: Any) -> None:
+    def mark(self, part: UUID, *, refund: bool = True, **changes: Any) -> None:
         self.world.repo.set_video_draft(
             tenant_id=TENANT_ID, asset_id=self.assets[part], changes=changes
         )
+        if refund and changes.get("status") == "failed":
+            # D9, as the worker: a final that failed gives its seconds back
+            self.world.content._refund_final_part(  # noqa: SLF001
+                TENANT_ID, part, "final_failed", (self.assets[part],)
+            )
 
     def mark_clip(self, **changes: Any) -> None:
         self.world.repo.set_video_draft(
@@ -288,6 +294,9 @@ def test_a_failed_scene_shows_no_part_line(monkeypatch: pytest.MonkeyPatch) -> N
     world.repo.set_video_draft(
         tenant_id=TENANT_ID, asset_id=made.scene_asset, changes={"status": "failed"}
     )
+    world.content._refund_final_part(  # noqa: SLF001
+        TENANT_ID, made.scene_id, "final_failed", (made.scene_asset,)
+    )
     video = provider.final_video_state(TENANT_ID, made.clip_id)
     assert video is not None and video.note == cf.CHILD_FINAL_FAILED_TEXT
     assert video.failed_parts == ""
@@ -403,6 +412,11 @@ def test_revisa_el_video_shows_the_clips_failure_not_the_drafts(
     monkeypatch.setattr(final_review_provider, "tenant_session", lambda _t: _Session())
     monkeypatch.setattr(final_review_provider, "tenant_timezone", lambda _t: "America/Bogota")
     monkeypatch.setattr(final_review_provider, "candidate_ids", lambda _t: ())
+    monkeypatch.setattr(
+        final_review_provider,
+        "failed_final_discardable",
+        lambda *, tenant_id, draft_ids: frozenset(draft_ids),
+    )
     monkeypatch.setattr(final_review_provider, "issue_view_path", lambda *_a: "/v")
     monkeypatch.setattr(
         final_review_provider,
@@ -413,6 +427,7 @@ def test_revisa_el_video_shows_the_clips_failure_not_the_drafts(
     assert panel.state == vm.VIDEO_FAILED and panel.can_retry and not panel.can_confirm
     assert panel.note == cf.CHILD_FINAL_FAILED_TEXT
     assert panel.failed_parts == "No salió: parte con IA 2."
+    assert panel.can_discard  # the card's rule, asked for this piece
 
 
 # -- after the UX and code reviews --------------------------------------------------------
@@ -573,6 +588,11 @@ def _panel(monkeypatch: pytest.MonkeyPatch, clip: Parts, events: list[Any]) -> A
     monkeypatch.setattr(final_review_provider, "tenant_session", lambda _t: _Session())
     monkeypatch.setattr(final_review_provider, "tenant_timezone", lambda _t: "America/Bogota")
     monkeypatch.setattr(final_review_provider, "candidate_ids", lambda _t: ())
+    monkeypatch.setattr(
+        final_review_provider,
+        "failed_final_discardable",
+        lambda *, tenant_id, draft_ids: frozenset(),
+    )
     monkeypatch.setattr(final_review_provider, "issue_view_path", lambda *_a: "/v")
     monkeypatch.setattr(
         final_review_provider,
@@ -942,3 +962,131 @@ def test_on_a_phone_the_notice_takes_the_row_and_the_button_goes_below() -> None
     desktop = '["@media screen and (min-width: 48em)"] : ({ ["flex"] : "1" })'
     assert wide in rendered and desktop in rendered
     assert 'wrap:"wrap"' in rendered  # without it the whole row would not push the button
+
+
+# -- a final in doubt, or cancelled: a way out (m-25406905) ---------------------------------
+
+
+@pytest.mark.parametrize(
+    ("reason", "words"),
+    [
+        ("submission_uncertain", "No pudimos confirmar si la versión final"),
+        ("cancelled", "Se canceló la versión final"),
+    ],
+)
+async def test_a_dead_final_offers_a_new_one_and_the_watch_stops(
+    monkeypatch: pytest.MonkeyPatch, reason: str, words: str
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    clip.mark(clip.parts[0], status="failed", failure_reason=reason)
+    clip.mark(clip.parts[1], status="part_final", part_final_key="t/x/part.mp4")
+    video = clip.seen()
+    assert video.note.startswith(words) and video.tone == "warn"
+    assert video.final_expired and not video.can_retry and not video.rendering
+    assert vm.final_poll_step(video) == vm.FINAL_POLL_FAILED
+    panel = _panel(monkeypatch, clip, [])
+    assert panel.create_another and not panel.can_retry and panel.note == video.note
+    monkeypatch.delenv("QUALIFY_CREATIVE_DISPATCHER", raising=False)
+    state, light, _full = screen._polling(monkeypatch, str(UUID(int=44)), [video])
+    events = screen._no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
+    assert len(light) == 1 and len(events) == 1 and state._final_polling_id == ""
+
+
+# -- a retry that cannot work, and taps from an older screen (m-25406905) -------------------
+
+
+def _spent(clip: Parts) -> tuple[Any, ...]:
+    ledger = clip.world.ledger
+    assert ledger is not None
+    return (
+        clip.used(),
+        list(clip.world.content.dispatcher.finals),
+        list(clip.world.content._clip_final_store.opened),  # noqa: SLF001
+        {key: list(row.final_refunded_assets) for key, row in ledger.rows.items()},
+    )
+
+
+def _tap_twice(clip: Parts) -> None:
+    for _ in range(2):
+        clip.world.content.retry_final(tenant_id=TENANT_ID, draft_id=clip.clip)
+
+
+@pytest.mark.parametrize(
+    "marks",
+    [
+        ({"status": "failed", "failure_reason": "submission_uncertain"}, {"status": "failed"}),
+        ({"status": "failed", "failure_reason": "cancelled"}, {"status": "failed"}),
+        (
+            {"status": "failed", "failure_reason": "submission_uncertain"},
+            {"status": "part_final", "part_final_key": "t/x/part.mp4"},
+        ),
+    ],
+)
+def test_a_tap_from_an_older_screen_on_a_dead_clip_asks_and_opens_nothing(
+    monkeypatch: pytest.MonkeyPatch, marks: tuple[dict[str, Any], dict[str, Any]]
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    for part, mark in zip(clip.parts, marks, strict=True):
+        clip.mark(part, **mark)
+    before = _spent(clip)
+    _tap_twice(clip)
+    assert _spent(clip) == before
+
+
+@pytest.mark.parametrize("sibling", ["submission_uncertain", "", "cancelled"])
+def test_the_tap_on_an_unmarked_expired_part_only_gives_back(
+    monkeypatch: pytest.MonkeyPatch, sibling: str
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    clip.mark(clip.parts[0], status="draft", created_at=_OLD)
+    clip.mark(clip.parts[1], status="failed", failure_reason=sibling or None)
+    used, finals, opened, _rows = _spent(clip)
+    assert clip.seen().can_retry
+    clip.world.content.retry_final(tenant_id=TENANT_ID, draft_id=clip.clip)
+    after = _spent(clip)
+    assert after[0] < used and after[1:3] == (finals, opened)
+    video = clip.seen()
+    assert video.note == cf.CHILD_EXPIRED_TEXT and not video.can_retry
+    _tap_twice(clip)
+    assert _spent(clip) == after
+
+
+def test_a_video_no_retry_can_make_shows_why_and_the_way_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    words = "No pudimos preparar tu video final y ya no se puede intentar otra vez."
+    service = SimpleNamespace(closed_final=lambda **_kw: words)
+    monkeypatch.setattr(provider, "production_content_service", lambda: service)
+    params = [{"draft": {"status": "failed"}}]
+    video = provider.closed_final_video(TENANT_ID, TENANT_ID, params, approved=True)
+    assert video is not None and video.note == words and video.tone == "warn"
+    assert video.final_expired and not video.can_retry
+    assert vm.approval_notice(video).text == words and vm.final_pending_note(video) == words
+    assert vm.final_poll_step(video) == vm.FINAL_POLL_FAILED
+    # nothing asked while there is nothing to offer: waiting, in doubt, or not approved
+    monkeypatch.setattr(provider, "production_content_service", lambda: None)
+    for block, approved in (
+        ({"status": "rendering", "rendering_at": time.time()}, True),
+        ({"status": "failed", "error": UNCERTAIN_VIDEO_TEXT}, True),
+        ({"status": "failed"}, False),
+    ):
+        seen = provider.closed_final_video(
+            TENANT_ID, TENANT_ID, [{"draft": block}], approved=approved
+        )
+        assert seen is None
+
+
+@pytest.mark.parametrize("expired", [False, True])
+def test_a_part_that_failed_without_a_refund_on_record_does_not_promise_one(
+    monkeypatch: pytest.MonkeyPatch, expired: bool
+) -> None:
+    clip = Parts(monkeypatch)
+    clip.approve()
+    error = DRAFT_EXPIRED_TEXT if expired else "x"
+    clip.mark(clip.parts[0], refund=False, status="failed", error=error)
+    note = clip.seen().note
+    assert "Te devolvimos" not in note and "segundos." not in note
+    assert note.startswith("Ya no podemos" if expired else "No pudimos preparar")

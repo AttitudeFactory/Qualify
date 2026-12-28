@@ -627,7 +627,7 @@ def _ref_fold_row(
         _ref_stack(bubbles, row, thumb_base),
         rx.el.span(
             rx.el.span(
-                rx.icon(T.AI_ICON, size=12, aria_hidden="true"),
+                rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
                 vm.REF_FOLD_KEY,
                 class_name="q-tl__ref-toggle-key",
             ),
@@ -635,7 +635,7 @@ def _ref_fold_row(
             rx.cond(
                 warn,
                 rx.el.span(
-                    rx.icon("triangle-alert", size=12, aria_hidden="true"),
+                    rx.icon("triangle-alert", size=T.ICON_SM, aria_hidden="true"),
                     rx.el.span(row["warn_short"], class_name="q-tl__ref-toggle-warn-short"),
                     rx.el.span(row["warn_long"], class_name="q-tl__ref-toggle-warn-long"),
                     class_name="q-tl__ref-toggle-warn",
@@ -842,10 +842,10 @@ def _direction_item(way: Any) -> rx.Component:
     block moves in, `clip_joins_vm.DIRECTION_ICONS`) before its word."""
     arrow = rx.match(
         way["value"],
-        ("right", rx.icon("arrow-right", size=16, aria_hidden="true")),
-        ("up", rx.icon("arrow-up", size=16, aria_hidden="true")),
-        ("down", rx.icon("arrow-down", size=16, aria_hidden="true")),
-        rx.icon("arrow-left", size=16, aria_hidden="true"),
+        ("right", rx.icon("arrow-right", size=T.ICON_SM, aria_hidden="true")),
+        ("up", rx.icon("arrow-up", size=T.ICON_SM, aria_hidden="true")),
+        ("down", rx.icon("arrow-down", size=T.ICON_SM, aria_hidden="true")),
+        rx.icon("arrow-left", size=T.ICON_SM, aria_hidden="true"),
     )
     return rx.segmented_control.item(
         rx.el.span(arrow, way["label"], class_name="q-tl-join-way"),
@@ -1272,7 +1272,7 @@ def timeline_add(
     agregar otra.») —, with an id the «+» names in `aria-describedby` (`ADD_NOTE_ID`)."""
     shut = dict(off or {})
     drawn = dict(shown or {})  # ED-07: an option drawn only while its var is true
-    words = dict(soon or {})  # m-25112921: «Avatar» + «Próximamente» while its switches are off
+    words = dict(soon or {})  # m-25112921: «Avatar» + «Pronto» while its switches are off
     saying = rx.Var.create(note) != ""
     return rx.el.div(
         rx.cond(

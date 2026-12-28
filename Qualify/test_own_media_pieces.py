@@ -68,7 +68,7 @@ def test_an_own_media_piece_is_approved_and_never_waits_for_approval() -> None:
     assert own.content_kind_label == "Subida por ti"
     assert own.schedulable  # it can be planned again from Tu semana
     assert own.used_count == 1  # it already went out once
-    assert own.history_help == "Salió 1 vez en tus redes: todavía no sabemos si funciona."
+    assert own.history_help == "Salió 1 vez en tus redes: aún no sabemos si funciona."
 
 
 def test_even_an_odd_state_never_puts_an_upload_in_por_aprobar() -> None:

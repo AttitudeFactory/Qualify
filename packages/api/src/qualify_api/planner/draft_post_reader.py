@@ -454,6 +454,8 @@ def _style_notes(
     the product's warning or something that they typed. Each in its own box, in this order."""
     from qualify_api.creative.image_pipeline.style_notices import (
         caption_texts,
+        free_design_notes,
+        free_design_notice,
         left_out_notices,
         style_notice,
     )
@@ -461,7 +463,7 @@ def _style_notes(
     from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX
 
     caption = caption_texts(variant and (variant.edited_copy or variant.copy))
-    notice = style_notice(images, caption)
+    notice = style_notice(images, caption) or free_design_notice(images)
     kept = owner_failure_detail(draft.failure_detail)
     said = (
         notice[1] if notice else "",
@@ -469,7 +471,11 @@ def _style_notes(
     )
     left = ()
     if not (published or draft.status == draft_fsm.PUBLISHED):
-        left = (*menu_notices(images), *left_out_notices(images, caption))
+        left = (
+            *(free_design_notes(images) if draft.status == draft_fsm.GENERATED else ()),
+            *menu_notices(images),
+            *left_out_notices(images, caption),
+        )
     return (*filter(None, said), *left)
 
 

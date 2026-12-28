@@ -163,7 +163,9 @@ a la que le falta algo «ya no espera tu aprobación».
   está vacía y la otra no, se abre en «Stickers y videos». URL: `/drafts?ver=publicaciones` |
   `?ver=stickers` (N5): tocar cambia la URL, recargar la conserva.
 - **Publicaciones:** chips de estado solo de los tres de la tabla («Todas · Por revisar ·
-  Creándose»), el selector «Tipo de creación» de hoy y «Crear publicación». «Descartadas» no es
+  Creándose»), el selector «Tipo de creación» de hoy y «Crear publicación» (desde CONS-22, m-25418624, los chips de estado
+  salen solo con dos estados o más, y la línea «2 de 5 publicaciones» solo si un filtro deja alguna
+  por fuera: `design-system.md` §11.12-k; las maquetas de abajo son anteriores). «Descartadas» no es
   chip: `rx.el.details` al pie, «Descartadas (2)», con sus tarjetas dentro (patrón de «Archivadas»
   en `seasonal_ui.brand_section`). Orden: Por revisar, luego Creándose.
 - **Stickers y videos:** el `drafts_section()` de hoy, mostrando en cada lote **solo** los que
@@ -195,8 +197,8 @@ a la que le falta algo «ya no espera tu aprobación».
 
 **Vacíos (N8):**
 - Publicaciones: icono `circle-check`, «¡Al día! Nada espera tu aprobación», «Cuando crees una
-  publicación, llega aquí para que la revises.», acción «Crear publicación» (`/create`) y enlace
-  suave «Ver aprobadas» (`/aprobados`).
+  publicación, llega aquí para que la revises.», acción «Crear publicación» (`/create`).
+  Sin enlace a «Aprobados», que está en el menú: un aviso lleva una sola acción (design-system §12.5).
 - Stickers y videos: icono `sticker`, «Aún no tienes stickers ni videos por aprobar», «Crea los de
   esta temporada: con tu logo y tus colores, para saludar en tus chats.», acción «Crear para esta
   temporada» (`/brand/kit?crear=temporada`, `CREATE_HREF`).
@@ -301,7 +303,7 @@ con `&desde=aprobados` muestra «‹ Aprobados» en vez de «‹ Por aprobar» (
   (`/drafts`).
 - Stickers y videos: icono `sticker`, «Aún no apruebas stickers ni videos», «Apruébalos en Por
   aprobar o crea los de esta temporada.», acción «Crear para esta temporada» (`CREATE_HREF`).
-- Filtro sin resultados: «Nada de ese tipo todavía», acción «Ver todos».
+- Filtro sin resultados: «Nada de ese tipo todavía», acción «Quitar filtros».
 **Cargando:** `skeleton_rows` (publicaciones) y `skeleton_card(2)` (stickers). **Error:**
 «No pudimos traer lo que aprobaste. Vuelve a intentarlo en un momento.» + «Reintentar».
 

@@ -6,10 +6,10 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
-from qualify_creative.creations import CreationPrice
+from qualify_creative.creations import CreationPrice, GivenBack
 from qualify_creative.enums import AvatarSource, ContentFormat, ContentKind, VideoEngine
 from qualify_creative.schemas import MediaInputs
 
@@ -32,6 +32,7 @@ from qualify_api.creative.service import ContentService
 
 from .test_content_service import (
     BRAND_ID,
+    BUDGET_BLOCKED,
     FLYER_MEDIA,
     TENANT_ID,
     USER_ID,
@@ -719,6 +720,115 @@ def test_another_take_without_creations_keeps_the_piece() -> None:
     with pytest.raises(AngleNotActionable, match="Te falta"):
         service.regenerate_angle(tenant_id=ta.TENANT, angle_id=angle.id, user_id=ta.USER)
     assert drafts.rejected == []
+
+
+# -- m-25419930: what may be said to have come back --------------------------------------
+
+
+def test_the_ledger_says_what_the_latest_charge_gave_back() -> None:
+    ledger = InMemoryCreationsLedger()
+    video = CreationPrice("generated_video", 0, videos=1, video_seconds=5)
+    image, clip, charged, charged_clip, free, unknown = (uuid4() for _ in range(6))
+    for draft_id, price in (
+        (image, IMAGE),
+        (clip, video),
+        (charged, IMAGE),
+        (charged_clip, video),
+        (free, CreationPrice("own_photo", 0)),
+    ):
+        ledger.charge(
+            tenant_id=TENANT_ID, brand_id=BRAND_ID, draft_id=draft_id, revision=1, price=price
+        )
+    for draft_id in (image, clip, free):
+        ledger.refund(tenant_id=TENANT_ID, draft_id=draft_id, revision=1, reason="budget_exceeded")
+    asked = [image, clip, charged, charged_clip, free, unknown]
+    assert ledger.given_back(tenant_id=TENANT_ID, draft_ids=asked) == {
+        image: GivenBack(creations=1),
+        clip: GivenBack(previews=1),
+        charged: None,
+        charged_clip: None,
+        free: GivenBack(),
+        unknown: GivenBack(),
+    }
+    # the latest revision speaks: another version of the refunded piece, still charged
+    ledger.charge(tenant_id=TENANT_ID, brand_id=BRAND_ID, draft_id=image, revision=2, price=IMAGE)
+    assert ledger.given_back(tenant_id=TENANT_ID, draft_ids=[image]) == {image: None}
+
+
+def test_a_video_stopped_by_the_dollar_cap_gets_back_its_vista_previa_only() -> None:
+    ledger = InMemoryCreationsLedger()
+    service, repo, _ = _service(ledger, router=FakeRouter([BUDGET_BLOCKED]))
+    draft_id = service.create_draft(
+        tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=_clip(5), user_id=USER_ID
+    )
+    service.run_generation(tenant_id=TENANT_ID, draft_id=draft_id)
+    assert repo.drafts[draft_id].failure_reason == "budget_exceeded"
+    assert service.given_back(tenant_id=TENANT_ID, draft_ids=[draft_id]) == {
+        draft_id: GivenBack(previews=1)
+    }
+
+
+class _SpentMeanwhile(InMemoryCreationsLedger):
+    """The last of the month goes between the check and the charge."""
+
+    def charge(self, **_: object) -> UUID | None:
+        raise NotEnoughCreations(weight=1, left=0)
+
+
+def test_an_ask_that_loses_the_race_stores_that_nothing_was_charged() -> None:
+    service, repo, dispatcher = _service(_SpentMeanwhile())
+    with pytest.raises(NotEnoughCreations):
+        service.create_draft(
+            tenant_id=TENANT_ID, brand_id=BRAND_ID, brief=make_brief(), user_id=USER_ID
+        )
+    ((draft_id, draft),) = repo.drafts.items()
+    assert (draft.status, draft.failure_reason) == (FAILED, "not_enough_creations")
+    assert dispatcher.calls == []
+    assert service.given_back(tenant_id=TENANT_ID, draft_ids=[draft_id]) == {draft_id: GivenBack()}
+
+
+def test_an_idea_that_loses_the_race_stores_that_nothing_was_charged() -> None:
+    service, repo, drafts, ta = _angle_service(InMemoryCreationsLedger())
+    drafts.refuse = NotEnoughCreations(weight=1, left=0)
+    drafts.refuse_titles = ("Ángulo 3",)
+    set_id = ta._create(service)
+    service.generate_pieces(tenant_id=ta.TENANT, set_id=set_id, user_id=ta.USER)
+    stored = [
+        a.failure_reason
+        for a in repo.list_angles(tenant_id=ta.TENANT, set_id=set_id)
+        if a.status == "failed"
+    ]
+    assert stored == ["not_enough_creations"]
+
+
+def test_the_gallery_asks_the_ledger_only_about_pieces_the_limit_stopped() -> None:
+    ledger = InMemoryCreationsLedger()
+    asked: list[list[UUID]] = []
+    read = ledger.given_back
+
+    def spy(*, tenant_id: UUID, draft_ids: list[UUID]) -> dict[UUID, GivenBack | None]:
+        asked.append(list(draft_ids))
+        return read(tenant_id=tenant_id, draft_ids=draft_ids)
+
+    ledger.given_back = spy  # type: ignore[method-assign]
+    service, repo, drafts, ta = _angle_service(ledger)
+    set_id = ta._create(service)
+    service.generate_pieces(tenant_id=ta.TENANT, set_id=set_id, user_id=ta.USER)
+    assert service.detail(tenant_id=ta.TENANT, set_id=set_id).angles
+    assert asked == []
+
+    first = repo.list_angles(tenant_id=ta.TENANT, set_id=set_id)[0]
+    ledger.charge(
+        tenant_id=ta.TENANT, brand_id=ta.BRAND, draft_id=first.draft_id, revision=1, price=IMAGE
+    )
+    ledger.refund(
+        tenant_id=ta.TENANT, draft_id=first.draft_id, revision=1, reason="budget_exceeded"
+    )
+    drafts.details[first.draft_id] = ta._detail(first.draft_id, FAILED, failure="budget_exceeded")
+    views = service.detail(tenant_id=ta.TENANT, set_id=set_id).angles
+    assert asked == [[first.draft_id]]
+    assert views[0].draft_given_back == GivenBack(creations=1)
+    assert all(v.draft_given_back is None for v in views[1:])
 
 
 # -- ADR 44 F1 = (b): the month's video in seconds (m-24921139) --------------------------

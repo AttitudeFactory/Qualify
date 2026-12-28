@@ -12,11 +12,15 @@ action per tap, and never while «Recortar partes» or «Editar texto» is open.
 that arrives late is checked against the piece and screen it was asked for.
 
 m-25142982: «Agregar parte con IA», on any Clip that takes one (with or without AI parts),
-is the same panel (`panel_part` = `ADD_PANEL`), so only one is open at a time."""
+is the same panel (`panel_part` = `ADD_PANEL`), so only one is open at a time.
+
+m-25367033: on an APPROVED Clip the same trim is saved as a NEW video (`as_copy`); the
+approved one is only read."""
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import logging
 from collections.abc import AsyncIterator, Sequence
@@ -28,6 +32,7 @@ from qualify_api.creative.clip_ai_part_actions import (
     ADD_NEEDS_DESCRIPTION_TEXT,
     CLIP_MOVED_TEXT,
 )
+from qualify_api.creative.clip_approved_edit import COPY_FAILED_TEXT, DEFECT_TEXT
 from qualify_api.creative.local_cap import local_daily_cap
 from qualify_creative.schemas import PART_GENERATION_MIN_SECONDS
 
@@ -37,10 +42,12 @@ from .auth_state import AuthState
 from .clip_part_panel_state import PartPanelMixin
 from .connections_provider import acting_user_id
 from .creative_provider import (
+    APPROVED_CAP_TEXT,
     TRIM_BUSY,
     TRIM_MOVED,
     TRIM_OTHER,
     TRIMS_UNSAVED_TEXT,
+    ApprovedSave,
     ClipAddPart,
     ClipMadeParts,
     ClipPartFields,
@@ -48,9 +55,11 @@ from .creative_provider import (
     clip_add_part,
     clip_add_part_read,
     clip_ai_parts_read,
+    clip_approved_edit_read,
     clip_made_parts_read,
     clip_part_action,
     clip_part_fields,
+    trim_approved_clip,
     trim_clip_ai_parts,
 )
 from .creative_state import CreativeState
@@ -58,6 +67,7 @@ from .fresh_mark import fresh_mark, mark_field
 from .part_progress_state import GENERIC_ERROR_TEXT, NO_SESSION_TEXT
 from .part_review_vm import DESCRIPTION_REQUIRED, PHOTO_REQUIRED
 from .pending_state import PendingState
+from .planner_provider import cancellable_date_href
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -70,6 +80,31 @@ SAVE_NOTE: Final = "Gratis. Armamos tu video de nuevo y vuelve a Por aprobar."
 NO_CHANGES: Final = "Aún no cambiaste nada."
 TEXT_EDIT_OPEN: Final = "Guarda o cancela la edición del texto antes."
 PART_NAME: Final = "Parte con IA {n}"
+
+#: m-25367033: an approved Clip's trim, saved as a new video (approved words, literal).
+COPY_SAVE_LABEL: Final = "Guardar como video nuevo"
+COPY_SAVE_NOTE: Final = (
+    "Gratis. Usa 1 de tus {cap} cambios de hoy. Creamos un video nuevo en «Por aprobar» y tu "
+    "video aprobado no cambia."
+)
+COPY_MADE_TEXT: Final = "Creamos un video nuevo con tu recorte. Lo estamos armando."
+COPY_WAITING_TEXT: Final = (
+    "Ya tenías una versión editada de este video en «Por aprobar», así que no guardamos este "
+    "recorte. Ábrela para seguir con ella."
+)
+COPY_OPEN_LABEL: Final = "Abrir"
+#: Said with the new video while the approved one still has a date (approved words, literal).
+COPY_SCHEDULED_TEXT: Final = (
+    "Tu video aprobado sigue programado. Si prefieres el nuevo, abre «Tu semana» y toca "
+    "«Cancelar publicación» en el anterior."
+)
+COPY_SCHEDULED_ID: Final = "q-made-copy-scheduled"
+APPROVED_STATUSES: Final = ("approved", "staged", "published")
+#: Reasons with which the button is not shown at all ("" = the piece is not approved).
+_COPY_HIDDEN: Final = ("", "no_parts", "not_local_clip", "legacy_files", "switched_off")
+#: What is said about the copy by the button, and the new video's notice.
+COPY_NOTE_ID: Final = "q-made-copy-note"
+COPY_NOTICE_ID: Final = "q-made-copy-notice"
 
 EDIT_BUTTON_ID: Final = "q-made-trim-open"
 TITLE_ID: Final = "q-made-trim-title"
@@ -161,6 +196,50 @@ def _keeping_choices(
     return out
 
 
+@dataclasses.dataclass(frozen=True)
+class CopyScreen:
+    """What «Recortar partes» of an approved Clip offers: the button (`offered`), then either
+    the parts to trim or why not (`text`, with `copy_id` when a copy already waits)."""
+
+    offered: bool = False
+    parts: list[dict[str, Any]] = dataclasses.field(default_factory=list)
+    text: str = ""
+    copy_id: str = ""
+
+
+def _copy_screen(tenant_id: UUID, clip_id: UUID) -> CopyScreen:
+    """Read it (free, through the tenant's session). Blocking."""
+    view = clip_approved_edit_read(tenant_id, clip_id)
+    if view is None:
+        return CopyScreen()
+    if not view.can_edit:
+        if view.code in _COPY_HIDDEN:
+            return CopyScreen()
+        words = view.owner_message
+        if view.code == "local_daily_cap_reached":
+            words = APPROVED_CAP_TEXT.format(cap=local_daily_cap())
+        return CopyScreen(True, text=words, copy_id=str(view.open_copy_id or ""))
+    usable = {str(p.part_id): p.usable_s for p in view.parts if p.usable_s}
+    if not usable:
+        return CopyScreen()
+    # every part keeps its place in the numbering; only the usable ones have seconds
+    reads = [
+        dataclasses.replace(read, made_s=usable.get(read.part_id, 0.0))
+        for read in clip_ai_parts_read(tenant_id, clip_id, approved=True)
+    ]
+    parts = _entries(reads)
+    return CopyScreen(bool(parts), parts)
+
+
+def _scheduled_href(tenant_id: UUID, original: str) -> str:
+    """`cancellable_date_href`, "" when it cannot be read: the line is an extra. Blocking."""
+    try:
+        return cancellable_date_href(tenant_id, UUID(original))
+    except Exception as exc:  # noqa: BLE001 — hidden, never fatal
+        logger.warning("original's dates not read (%s)", type(exc).__name__)
+        return ""
+
+
 class ClipMadeEditState(PartPanelMixin, rx.State):
     """The trim and the remaking of one made Clip's AI parts, from its detail."""
 
@@ -202,10 +281,31 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
     _add_new_role: str = "product"
     #: One per panel opened: the same tap again never adds a second part.
     _add_key: str = ""
+    #: m-25367033: the piece is approved and offers its trim; the trim open saves a copy.
+    copy_offered: bool = False
+    as_copy: bool = False
+    opening: bool = False
+    #: What is said by the button, and the copy «Abrir» leads to ("" = none).
+    copy_note: str = ""
+    copy_id: str = ""
+    #: The video just made from a trim: its detail says so.
+    made_copy: str = ""
+    #: New video -> «Tu semana» on the date its original still has (by video: a late read
+    #: of one never lands on another).
+    scheduled_hrefs: dict[str, str] = {}
+    #: The videos made from a trim in this session: new one -> approved one.
+    _made_from: dict[str, str] = {}
+    #: The last save without an answer and its key: repeating it gives the same video.
+    _attempt: str = ""
+    _attempt_key: str = ""
     #: New each time the screen starts over: a save from before never lands on it.
     _generation: int = mark_field()
     #: The pieces with a save or a remaking in flight (kept across the screen's resets).
     _in_flight: list[str] = []
+
+    @rx.var
+    def copy_save_note(self) -> str:
+        return COPY_SAVE_NOTE.format(cap=local_daily_cap())
 
     @rx.var
     def has_parts(self) -> bool:
@@ -448,6 +548,11 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         self.add_error = ""
         self.add_track = []
         self.add_place = ""
+        self.copy_offered = False
+        self.as_copy = False
+        self.opening = False
+        self.copy_note = ""
+        self.copy_id = ""
         self._close_panel()
 
     async def _tenant(self) -> UUID | None:
@@ -466,28 +571,45 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             abort = self._abort()
             screen = self._generation
             tenant_id = await self._tenant()
+            # this section mounts only once a video is made: the notice of a new one is over
+            self.made_copy = ""
+            draft = getattr(await self.get_state(CreativeState), "draft", None)
+            approved = (
+                draft is not None
+                and draft.draft_id == piece
+                and draft.kind == "clip"
+                and draft.status in APPROVED_STATUSES
+            )
         clip_id = tenant_uuid(piece)  # UUID-or-None parse
         if tenant_id is None or clip_id is None:
             return abort
         reads: Sequence[Any] = ()
-        if _switches_on():
+        if _switches_on() and not approved:
             try:
                 reads = await asyncio.to_thread(clip_ai_parts_read, tenant_id, clip_id)
             except Exception as exc:  # noqa: BLE001 — an extra on the screen: hidden, never fatal
                 logger.warning("ai parts of a made clip not read (%s)", type(exc).__name__)
         made: ClipMadeParts | None = None
-        try:
-            made = await asyncio.to_thread(clip_made_parts_read, tenant_id, clip_id)
-        except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
-            logger.warning("parts to remake not read (%s)", type(exc).__name__)
+        if not approved:
+            try:
+                made = await asyncio.to_thread(clip_made_parts_read, tenant_id, clip_id)
+            except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
+                logger.warning("parts to remake not read (%s)", type(exc).__name__)
         add: ClipAddPart | None = None
-        if ai_block_vm.switch_on():
+        if ai_block_vm.switch_on() and not approved:
             try:
                 add = await asyncio.to_thread(clip_add_part_read, tenant_id, clip_id)
             except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
                 logger.warning("add part not read (%s)", type(exc).__name__)
+        offered = False
+        if approved and _switches_on():
+            try:
+                offered = (await asyncio.to_thread(_copy_screen, tenant_id, clip_id)).offered
+            except Exception as exc:  # noqa: BLE001 — the same: hidden, never fatal
+                logger.warning("approved clip's edit not read (%s)", type(exc).__name__)
         async with self:
             if self.draft_id == piece and self._generation == screen:
+                self.copy_offered = offered
                 self.parts = _entries(reads)
                 self._apply_made(made)
                 self._apply_add(add)
@@ -515,6 +637,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             return None
         self.parts = [{**p, "start": p["served_start"], "end": p["served_end"]} for p in self.parts]
         self.editing = False
+        self.as_copy = False
         self.error = ""
         self.open_part = ""
         return rx.call_script(focus_script(EDIT_BUTTON_ID))
@@ -538,6 +661,173 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             {**p, "start": start, "end": end} if p["id"] == part["id"] else p for p in self.parts
         ]
         self.error = ""  # he trims again: the old refusal is old news
+
+    # -- an approved Clip: the trim saved as a new video (m-25367033) --------------------------
+
+    @rx.event(background=True)
+    async def open_copy_edit(self) -> AsyncIterator[Any]:
+        """«Recortar partes» of an approved Clip: read it again, then the parts or why not."""
+        async with self:
+            busy = self.saving or self.opening or self.editing or self.draft_id in self._in_flight
+            if busy or not self.copy_offered or not _switches_on():
+                return
+            self._attempt = ""  # a trim opened again is a new attempt, whatever was lost
+            self.opening = True
+            self.copy_note = ""
+            self.copy_id = ""
+            screen, piece = self._generation, self.draft_id
+            tenant_id = await self._tenant()
+        clip_id = tenant_uuid(piece)
+        read = None
+        if tenant_id is not None and clip_id is not None:
+            try:
+                read = await asyncio.to_thread(_copy_screen, tenant_id, clip_id)
+            except Exception as exc:  # noqa: BLE001 — the boundary of the tap
+                logger.warning("approved clip's edit not opened (%s)", type(exc).__name__)
+        async with self:
+            if self._generation != screen or self.draft_id != piece:
+                return
+            self.opening = False
+            if read is None:
+                self.copy_note = DEFECT_TEXT
+                target = COPY_NOTE_ID
+            elif not read.offered:  # the piece changed meanwhile
+                self.copy_offered = False
+                target = DETAIL_TITLE_ID
+            elif read.parts:
+                self.parts = read.parts
+                self.as_copy = True
+                self.editing = True
+                self.error = ""
+                self.open_part = str(read.parts[0]["id"])
+                target = TITLE_ID
+            else:
+                self.copy_note = read.text
+                self.copy_id = read.copy_id
+                target = COPY_NOTE_ID
+        yield rx.call_script(focus_script(target))
+        if target == DETAIL_TITLE_ID:
+            yield CreativeState.load_draft
+
+    def _keep_scheduled(self, draft_id: str, href: str) -> None:
+        kept = {key: value for key, value in self.scheduled_hrefs.items() if key != draft_id}
+        self.scheduled_hrefs = {**kept, draft_id: href} if href else kept
+
+    @rx.event(background=True)
+    async def check_original(self, draft_id: str) -> None:
+        """A video's detail loaded: if it was made from a trim in this session, read again
+        whether the approved one still has a date."""
+        async with self:
+            original = self._made_from.get(draft_id) if isinstance(draft_id, str) else None
+            if original is None:
+                return
+            tenant_id = await self._tenant()
+        if tenant_id is None:
+            return
+        href = await asyncio.to_thread(_scheduled_href, tenant_id, original)
+        async with self:
+            if await self._tenant() == tenant_id:
+                self._keep_scheduled(draft_id, href)
+
+    @rx.event
+    def open_made_copy(self) -> rx.event.EventSpec | None:
+        """«Abrir»: the edited version already waiting for approval."""
+        return rx.redirect(f"/drafts/{self.copy_id}") if self.copy_id else None
+
+    @rx.event(background=True)
+    async def save_copy(self) -> AsyncIterator[Any]:
+        """«Guardar como video nuevo»: every changed part with ONE call. The approved video
+        never changes. An answer for a screen no longer shown is ignored."""
+        async with self:
+            busy = self.saving or self.draft_id in self._in_flight
+            if busy or not self.editing or not self.as_copy or not _switches_on():
+                return
+            creative = await self.get_state(CreativeState)
+            if creative.edit_mode:  # opening the copy would lose what he typed
+                return
+            trims = [
+                (UUID(str(p["id"])), float(p["start"]), float(p["end"]))
+                for p in self.parts
+                if _changed(p)
+            ]
+            piece = self.draft_id
+            clip_id = tenant_uuid(piece)
+            tenant_id = await self._tenant()
+            if not trims or clip_id is None:
+                return
+            if tenant_id is None:
+                self.error = NO_SESSION_TEXT
+            else:
+                attempt = f"{piece}:{trims}"
+                if attempt != self._attempt:
+                    self._attempt, self._attempt_key = attempt, str(uuid4())
+                key = UUID(self._attempt_key)
+                self.saving = True
+                self.error = ""
+                self._in_flight = [*self._in_flight, piece]
+                generation = self._generation
+        if tenant_id is None:
+            yield rx.call_script(focus_script(ERROR_ID))
+            return
+        saved: ApprovedSave | None = None
+        here = False
+        href = ""
+        try:
+            try:
+                user_id = await asyncio.to_thread(acting_user_id, tenant_id)
+                if user_id is None:
+                    saved = ApprovedSave("refused", text=NO_SESSION_TEXT)
+                else:
+                    saved = await asyncio.to_thread(
+                        trim_approved_clip, tenant_id, user_id, clip_id, trims, key
+                    )
+            except Exception as exc:  # noqa: BLE001 — unknown outcome: the key is kept
+                logger.warning("approved clip's trim not saved (%s)", type(exc).__name__)
+            if saved is not None and saved.outcome == "created":
+                # read before the new video opens, so its notice says it all at once
+                href = await asyncio.to_thread(_scheduled_href, tenant_id, piece)
+            async with self:
+                if saved is not None and self._attempt == attempt:
+                    self._attempt = ""  # answered: the next tap is a new attempt
+                here = (
+                    self.draft_id == piece
+                    and self._generation == generation
+                    and await self._tenant() == tenant_id
+                )
+                if here:
+                    if saved is None:
+                        self.error = COPY_FAILED_TEXT
+                    elif saved.outcome == "refused":
+                        self.error = saved.text
+                    else:
+                        self.editing = False
+                        self.as_copy = False
+                        self.open_part = ""
+                        self.parts = []
+                        if saved.outcome == "created":
+                            self.made_copy = saved.draft_id
+                            self._made_from = {**self._made_from, saved.draft_id: piece}
+                            self._keep_scheduled(saved.draft_id, href)
+                        elif saved.outcome == "open_copy":
+                            self.copy_note = COPY_WAITING_TEXT
+                            self.copy_id = saved.draft_id
+        finally:
+            async with self:
+                self._in_flight = [p for p in self._in_flight if p != piece]
+                if self.draft_id == piece:
+                    self.saving = False
+        if not here:
+            if saved is not None and saved.outcome == "created":
+                yield PendingState.refresh_now  # as `save`: «Por aprobar» counts it
+            return
+        if saved is None or saved.outcome == "refused":
+            yield rx.call_script(focus_script(ERROR_ID))
+        elif saved.outcome == "created":
+            yield rx.redirect(f"/drafts/{saved.draft_id}")  # its notice takes the focus
+            yield PendingState.refresh_now
+        else:
+            target = COPY_NOTE_ID if saved.outcome == "open_copy" else EDIT_BUTTON_ID
+            yield rx.call_script(focus_script(target))
 
     # -- «Rehacer esta parte» -----------------------------------------------------------------
 
@@ -902,12 +1192,19 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             piece = self.draft_id
             clip_id = tenant_uuid(piece)
             tenant_id = await self._tenant()
-            if not trims or clip_id is None or tenant_id is None:
+            if not trims or clip_id is None:
                 return
-            self.saving = True
-            self.error = ""
-            self._in_flight = [*self._in_flight, piece]
+            lost = tenant_id is None
+            if lost:
+                self.error = NO_SESSION_TEXT
+            if not lost:
+                self.saving = True
+                self.error = ""
+                self._in_flight = [*self._in_flight, piece]
             generation = self._generation
+        if lost:
+            yield rx.call_script(focus_script(ERROR_ID))
+            return
         try:
             try:
                 user_id = await asyncio.to_thread(acting_user_id, tenant_id)

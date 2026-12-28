@@ -40,7 +40,16 @@ from .inbox_list_vm import (
 )
 from .inbox_tap import late_notice, open_row_events, opening_id, tap_status
 from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
-from .ui import callout, card, empty_state, skeleton_rows
+from .ui import (
+    button_link,
+    callout,
+    card,
+    choice_chip,
+    empty_state,
+    filter_row,
+    retry_callout,
+    skeleton_rows,
+)
 from .ui import tokens as T
 from .whatsapp_chats_state import WhatsAppChatsState
 
@@ -60,16 +69,8 @@ def heartbeat() -> rx.Component:
 
 
 def _chip(chip: ChipVM, on_pick: rx.event.EventHandler) -> rx.Component:
-    return rx.button(
-        chip.label,
-        on_click=on_pick(chip.key),
-        variant=rx.cond(chip.pressed, "solid", "soft"),
-        size="2",
-        min_height=_TARGET,
-        type="button",
-        aria_pressed=rx.cond(chip.pressed, "true", "false"),
-        class_name="q-conv-filter",
-        **T.tone_scheme("neutral"),
+    return choice_chip(
+        chip.label, selected=chip.pressed, count=chip.count, on_click=on_pick(chip.key)
     )
 
 
@@ -77,14 +78,9 @@ def _channel_filter() -> rx.Component:
     """[Todos] [Instagram] [WhatsApp], only with chats on two or more channels."""
     return rx.cond(
         L.show_channels,
-        rx.flex(
+        filter_row(
             rx.foreach(L.channel_options, lambda c: _chip(c, L.set_channel)),
-            wrap="wrap",
-            gap="0.4rem",
-            width="100%",
-            class_name="q-conv-filters",
-            role="group",
-            aria_label=CHANNELS_ARIA,
+            label=CHANNELS_ARIA,
         ),
         rx.fragment(),
     )
@@ -115,14 +111,10 @@ def _number_filter() -> rx.Component:
 
 def _filters() -> rx.Component:
     """Chips that wrap at 360 px instead of a segmented control that overflows."""
-    return rx.flex(
+    return filter_row(
         rx.foreach(L.chips, lambda c: _chip(c, L.set_filter)),
-        wrap="wrap",
-        gap="0.4rem",
-        width="100%",
-        class_name=f"q-conv-filters {CHIPS_CLASS}",
-        role="group",
-        aria_label=FILTERS_ARIA,
+        label=FILTERS_ARIA,
+        class_name=CHIPS_CLASS,
     )
 
 
@@ -219,20 +211,28 @@ def _row(row: ChatRowVM) -> rx.Component:
         & WhatsAppChatsState.has_open_thread
         & (row.thread_id == WhatsAppChatsState.open_thread_id)
     )
+    unsent = rx.cond(
+        row.channel == CHANNEL_WHATSAPP,
+        WhatsAppChatsState.unsent_previews.get(row.thread_id, ""),
+        ConversationsState.unsent_previews.get(row.thread_id, ""),
+    )
     return rx.fragment(
         chat_row(
             row,
             is_open=is_open & (opening == ""),
             is_opening=row.thread_id == opening,
             on_open=open_row_events(row.thread_id),
+            unsent=unsent,
         ),
         late_notice(row.thread_id),
     )
 
 
 def _create_link() -> rx.Component:
-    return rx.link(
-        rx.button(rx.icon("wand-sparkles", size=T.ICON_SM), CREATE_LABEL, size="3"),
+    return button_link(
+        rx.icon("wand-sparkles", size=T.ICON_SM),
+        CREATE_LABEL,
+        size="3",
         href=CREATE_ROUTE,
     )
 
@@ -240,8 +240,10 @@ def _create_link() -> rx.Component:
 def _qr_link() -> rx.Component:
     """m-25029799 (UX review): an empty WhatsApp view — a QR code is how customers start
     writing («Ajustes de chats › Códigos QR», m-25027373)."""
-    return rx.link(
-        rx.button(rx.icon("qr-code", size=T.ICON_SM), EMPTY_QR_LABEL, size="3"),
+    return button_link(
+        rx.icon("qr-code", size=T.ICON_SM),
+        EMPTY_QR_LABEL,
+        size="3",
         href=EMPTY_QR_HREF,
     )
 
@@ -250,22 +252,28 @@ def _empty() -> rx.Component:
     empty = L.empty
     return rx.match(
         empty.action,
-        ("create", empty_state("circle-check", empty.title, empty.body, action=_create_link())),
-        (EMPTY_QR_ACTION, empty_state("circle-check", empty.title, empty.body, action=_qr_link())),
-        rx.vstack(
-            rx.text(empty.body, size="2", color=T.TEXT_MUTED),
-            rx.button(
+        (
+            "create",
+            empty_state("circle-check", empty.title, empty.body, action=_create_link(), card=True),
+        ),
+        (
+            EMPTY_QR_ACTION,
+            empty_state("circle-check", empty.title, empty.body, action=_qr_link(), card=True),
+        ),
+        empty_state(
+            "inbox",
+            empty.title,
+            empty.body,
+            action=rx.button(
                 EMPTY_BACK,
                 on_click=L.show_awaiting,
                 variant="soft",
-                size="2",
+                size="3",
                 min_height=_TARGET,
                 type="button",
                 **T.tone_scheme("neutral"),
             ),
-            spacing="2",
-            padding="1rem 0.25rem",
-            align_items="start",
+            card=True,
         ),
     )
 
@@ -275,10 +283,13 @@ def _nothing_connected() -> rx.Component:
         "messages-square",
         NOTHING_CONNECTED_TITLE,
         NOTHING_CONNECTED_BODY,
-        action=rx.link(
-            rx.button(rx.icon("link", size=T.ICON_SM), NOTHING_CONNECTED_ACTION, size="3"),
+        action=button_link(
+            rx.icon("link", size=T.ICON_SM),
+            NOTHING_CONNECTED_ACTION,
+            size="3",
             href=NOTHING_CONNECTED_HREF,
         ),
+        card=True,
     )
 
 
@@ -308,20 +319,7 @@ def _more() -> rx.Component:
 def _body() -> rx.Component:
     return rx.cond(
         L.error != "",
-        rx.vstack(
-            callout(L.error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Reintentar",
-                on_click=L.load,
-                variant="soft",
-                size="2",
-                min_height=_TARGET,
-                **T.tone_scheme("neutral"),
-            ),
-            width="100%",
-            spacing="3",
-        ),
+        retry_callout(L.error, L.load),
         rx.cond(
             L.show_skeleton,
             skeleton_rows(6, height="4.75rem", radius=T.RADIUS_CARD),
