@@ -13,7 +13,6 @@ from uuid import UUID
 import pytest
 import reflex as rx
 from qualify_api.creative import clip_text_ai as server
-from qualify_api.creative.clip_text_data import read_data
 
 from . import clip_text_ai_state as st
 from . import clip_text_ai_vm as vm
@@ -525,9 +524,7 @@ def test_retouching_a_version_keeps_the_data_it_says_nothing_about(
 
     _ask(state, text=retouched)
 
-    sent = world.calls[1][1]["text"]
-    assert sent.startswith(retouched + "\n") and sent.endswith(datum)
-    assert any(sent[d.start : d.end] == datum for d in read_data(sent))  # read by the server
+    assert world.calls[1][1]["text"] == retouched  # the kept data is for the lines only
     assert any(datum in line for line in state.cards[SLOT].versions[0].missing)
 
 
@@ -540,13 +537,26 @@ def test_a_new_value_of_the_same_kind_replaces_the_old_one(world: World) -> None
     assert not any("$5" in line for line in state.cards[SLOT].missing)
     assert any("15 de agosto" in line for line in state.cards[SLOT].missing)
     _ask(state, text=retouched)
-    sent = world.calls[1][1]["text"]
-    assert "$5" not in sent and "$6" in sent and "15 de agosto" in sent
+    assert world.calls[1][1]["text"] == retouched
+    lines = state.cards[SLOT].versions[0].missing
+    assert any("15 de agosto" in line for line in lines) and not any("$5" in x for x in lines)
 
 
-def test_the_kept_data_fits_in_what_the_server_sends() -> None:
-    merged = vm.kept_facts("Arepas a $5", "x" * 5000)
-    assert len(merged) <= server.OWNER_TEXT_SENT_MAX and merged.endswith("$5")
+def test_a_price_taken_out_never_travels_and_is_still_pointed_out(world: World) -> None:
+    world.texts = ("Ven por tus arepas.", "Las arepas de la casa.")
+    state = Harness()
+    _ask(state, text="Arepas a $5")
+    _choose(state, 0)
+    without = "Ven por tus arepas. Hoy"
+    Harness.sync.fn(state, SLOT, without)
+    _ask(state, text=without)
+    _choose(state, 1)  # one as it came
+    _ask(state, text=world.texts[1])
+
+    assert [call[1]["text"] for call in world.calls[1:]] == [without, without]
+    card = state.cards[SLOT]
+    for lines in (card.missing, *(version.missing for version in card.versions)):
+        assert "No incluye tu precio: $5." in lines
 
 
 @pytest.mark.parametrize("how", ["typing", "asking"])

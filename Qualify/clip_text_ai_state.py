@@ -240,7 +240,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
                 else:
                     subject = vm.subject_key(self._session, slot)
                 card = vm.rebased(card, text, about)
-                base = card.facts
+                base = card.own if vm.holds_ai(card, text) else text
                 self._put(
                     slot,
                     dataclasses.replace(

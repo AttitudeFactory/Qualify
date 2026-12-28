@@ -13,7 +13,7 @@ from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from qualify_api.creative.clip_avatar import script_seconds
-from qualify_api.creative.clip_text_ai import OWNER_TEXT_SENT_MAX, SUBJECT_DAILY_SUGGESTIONS
+from qualify_api.creative.clip_text_ai import SUBJECT_DAILY_SUGGESTIONS
 from qualify_api.creative.clip_text_data import (
     Found,
     OwnerDatumKind,
@@ -88,9 +88,9 @@ class Version:
 class Card:
     """What the screen keeps for one text. `current`: the field as last seen. `original`:
     the text «Volver a mi texto» brings back (the one before any version was used). `facts`:
-    the owner's latest own words, read for the missing data and sent to improve. `used`: the
-    field's text came from a version (chosen, then maybe edited). `missing`: the lines for
-    the field's text, only when `used`."""
+    what the missing data is read from (the owner's words and the data a retouch kept).
+    `used`: the field's text came from a version (chosen, then maybe edited). `missing`: the
+    lines for the field's text, only when `used`."""
 
     versions: list[Version] = dataclasses.field(default_factory=list)
     current: str = ""
@@ -100,6 +100,8 @@ class Card:
     used: bool = False
     #: The last version chosen: still not the owner's text after other versions arrive.
     chosen: str = ""
+    #: The owner's latest own words exactly, with nothing added: what is sent to improve.
+    own: str = ""
     #: What the field held right before the card last wrote it (a second tap sends it).
     before: str | None = None
     #: The saved text when it was chosen: a save moves it and the «not saved» line goes.
@@ -193,15 +195,14 @@ def _as_written(text: str, datum: Found) -> str:
 def kept_facts(facts: str, text: str) -> str:
     """The owner's words after retouching a version: `text`, and from the earlier `facts` the
     data of each kind (price, deal, date, hour) that `text` says nothing about, as they wrote
-    them. Never longer than what the server sends."""
+    them. Only for the «missing» lines: it is never sent to the model."""
     facts = unicodedata.normalize("NFC", facts)
     said = {datum.kind for datum in read_data(unicodedata.normalize("NFC", text))}
     kept = [_as_written(facts, datum) for datum in read_data(facts) if datum.kind not in said]
     tail = "\n".join(dict.fromkeys(kept))
     if not tail:
         return text
-    head = text[: max(OWNER_TEXT_SENT_MAX - len(tail) - 1, 0)].strip()
-    return f"{head}\n{tail}"
+    return f"{text}\n{tail}"
 
 
 def _emptied(card: Card, text: str) -> Card:
@@ -255,5 +256,6 @@ def rebased(card: Card, text: str, about: str) -> Card:
         current=text,
         original=card.original if card.used else text,
         facts=_facts_of(card, text),
+        own=text,
         about=about,
     )
