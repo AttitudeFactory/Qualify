@@ -1406,6 +1406,9 @@ class EventDetailVM:
     # the "publishes in the next minute it is ready" wording, which is false until the
     # event is rescheduled. `publish_note` keeps the POST's own reason for the form.
     expired: bool = False
+    #: m-25419928: its video final is on its way or was lost — the card's words, which
+    #: replace both notes above ("" otherwise).
+    video_note: str = ""
     # Backend path (`r2_media`) of the POST's R2-only video, "" when there is none.
     video_url: str = ""
     # Pre-filled values for the reschedule form.

@@ -16,7 +16,7 @@ from qualify_api.creative import draft_mode
 from qualify_api.creative.part_final import JOIN_FINAL_PENDING
 from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 
-from Qualify import creative_pages, planner_vm, tiktok_vm
+from Qualify import creative_pages, planner_drawer, planner_provider, planner_vm, tiktok_vm
 from Qualify import creative_provider as provider
 from Qualify import creative_state as creative_state_module
 from Qualify import creative_vm as vm
@@ -383,3 +383,55 @@ def test_a_video_by_parts_page_says_a_lost_final_above_its_card() -> None:
     assert read(state) == ""
     state.draft.video_draft = vm.VideoDraftVM("failed", "", "warn", _PART_LOST, lost=True)
     assert read(state) == _PART_LOST
+
+
+@pytest.mark.parametrize("case", ["late", "very_late", "lost", "ready", "cancelled_event"])
+def test_the_events_panel_says_what_the_card_says_of_the_video(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    video = {
+        "lost": vm.VideoDraftVM("failed", "", "warn", _PART_LOST, lost=True),
+        "ready": vm.VideoDraftVM("final_ready", "", "warn", ""),
+    }.get(case, _recovering())
+    item = planner_vm.CardInput(
+        event_id="e",
+        post_id="p",
+        scheduled_at=datetime(2026, 12, 30, 20, tzinfo=UTC),
+        status="scheduled",
+        connection_id="c",
+        approval=None,
+        is_publishable=False,
+        unpublishable_reason="",
+        post_title="Video",
+        caption_excerpt="",
+        thumbnail_url=None,
+        category="",
+        item_count=1,
+        content_type="",
+        detail_href="",
+        final_state=video.state,
+        final_note=video.note,
+        final_lost=video.lost,
+        overdue=case == "late",
+        expired=case in ("very_late", "lost"),
+    )
+    monkeypatch.setattr(planner_provider, "_video_state", lambda *_a: video)
+    monkeypatch.setattr(planner_provider, "_card_input", lambda *_a, **_kw: item)
+    status = "cancelled" if case == "cancelled_event" else "scheduled"
+    planned = SimpleNamespace(event=SimpleNamespace(status=status, post_id=_ID))
+    post = SimpleNamespace(post_id=_ID)
+    zone = ZoneInfo("America/Bogota")
+    said = planner_provider._video_note(_ID, planned, post, zone)
+    if case in ("ready", "cancelled_event"):
+        assert said == ""
+        return
+    assert said == planner_vm.build_card(item, zone=zone, connections={}).readiness_note
+    assert "Reprograma" not in said and "esté lista" not in said
+    assert {"late": "confírmalo para que salga", "very_late": "elige otra hora"}.get(
+        case, _PART_LOST
+    ) in said
+
+
+def test_the_events_panel_puts_the_videos_words_before_its_other_notes() -> None:
+    drawn = str(planner_drawer._detail_body().render())
+    assert "video_note" in drawn

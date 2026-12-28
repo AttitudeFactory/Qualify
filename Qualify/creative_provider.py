@@ -39,7 +39,11 @@ from qualify_api.claude_tools import Attribution
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_api.creative.brand_service import BrandKitService
-from qualify_api.creative.clip_final import FINISH_CLIP_FINAL, child_final_state
+from qualify_api.creative.clip_final import (
+    CHILD_EXPIRED_UNSETTLED_TEXT,
+    FINISH_CLIP_FINAL,
+    child_final_state,
+)
 from qualify_api.creative.clip_text_ai import ClipTextSuggestion
 from qualify_api.creative.composition import (
     PRESENTER_KEY_ENVS,
@@ -119,7 +123,7 @@ from qualify_creative.enums import (
     ImageRoute,
     VoiceProfileStatus,
 )
-from qualify_creative.queue_errors import CANCELLED_TEXT
+from qualify_creative.queue_errors import CANCELLED_TEXT, UNCERTAIN_VIDEO_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -2205,6 +2209,12 @@ def closed_final_video(
     words = production_content_service().closed_final(tenant_id=tenant_id, draft_id=draft_id)
     if words is None:
         return None
+    if words == CHILD_EXPIRED_UNSETTLED_TEXT:  # the tap still gives seconds back
+        return dataclasses.replace(video, note=words, tone="warn", clip_final=True)
+    if words == UNCERTAIN_VIDEO_TEXT:  # the team looks at it: no other publication yet
+        return dataclasses.replace(
+            video, badge="En revisión", note=words, tone="warn", can_retry=False, clip_final=True
+        )
     return dataclasses.replace(
         video,
         note=words,

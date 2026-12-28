@@ -97,6 +97,7 @@ from .planner_vm import (
     SeasonNoticeVM,
     TagVM,
     auto_publish_state,
+    build_card,
     build_output_chip,
     build_post_option,
     build_week,
@@ -1177,6 +1178,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         lifecycle=post.lifecycle_status if post is not None else None,
     )
     return EventDetailVM(
+        video_note=_video_note(tenant_id, planned, post, ZoneInfo(tz_name)),
         images_seen=post.images_seen if post is not None else "",
         style_notes=tuple(map(_on_the_panel, post.style_notes)) if post is not None else (),
         final_review=post is not None and _draft_pending(post),
@@ -1234,6 +1236,20 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         **_detail_kind(post, event.output_port),
         **_campaign_fields(post),
     )
+
+
+def _video_note(
+    tenant_id: UUID, planned: PlannedEvent, post: PostSummary | None, zone: ZoneInfo
+) -> str:
+    """m-25419928: what the event's panel says while its video final is on its way or was
+    lost — the card's own words, never «reschedule» nor «goes out once ready»; "" else."""
+    if post is None or planned.event.status != "scheduled":
+        return ""
+    video = _video_state(tenant_id, post)
+    if video is None or not (video.lost or video.state in ("rendering", "final_scheduled")):
+        return ""
+    card = _card_input(planned, video_states={str(planned.event.post_id): video})
+    return build_card(card, zone=zone, connections={}).readiness_note
 
 
 def _detail_kind(post: PostSummary | None, output_port: str | None) -> dict[str, str]:

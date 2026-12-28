@@ -499,3 +499,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418629 | success | model=sonnet; design=none; escalated=no; one permission notice and one way to reconnect, with tests |
 | 2026-12-28 | revisor | review-agent | m-25418629 | success | model=opus; design=none; escalated=no; found the reason repeated once per ad account |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418629 | success | model=opus; design=none; escalated=no; six suggestions, five applied |
+| 2026-12-28 | revisor | review-agent | m-25419928 | success | model=opus; design=none; escalated=no; second pass: fit with notes, dead button left for uncertain, cancelled and expired parts, the event panel disagreeing with the card |
+| 2026-12-28 | programador | qualify-reflex | m-25419928 second review: no dead retry for any closed part, one row per part state, the event panel says what the card says | success | model=sonnet; design=none; escalated=no; no billing rule change |
