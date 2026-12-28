@@ -56,6 +56,14 @@ class _World:
         self.saves: list[tuple[Any, ...]] = []
         self.outcome: Any = ApprovedSave("created", str(_COPY))
         self.on_save: Any = None
+        self.href = ""
+        self.dates: list[tuple[UUID, UUID]] = []
+
+    def date_href(self, tenant_id: UUID, draft_id: UUID) -> str:
+        self.dates.append((tenant_id, draft_id))
+        if self.href == "broken":
+            raise RuntimeError("down")
+        return self.href
 
     def read_view(self, tenant_id: UUID, clip_id: UUID) -> ApprovedEditView | None:
         self.views.append((tenant_id, clip_id))
@@ -98,6 +106,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     monkeypatch.setattr(made, "clip_ai_parts_read", box.read_parts)
     monkeypatch.setattr(made, "clip_approved_edit_read", box.read_view)
     monkeypatch.setattr(made, "trim_approved_clip", box.save)
+    monkeypatch.setattr(made, "cancellable_date_href", box.date_href)
     monkeypatch.setattr(made, "acting_user_id", lambda _tenant: _USER)
     return box
 
@@ -435,6 +444,81 @@ def test_the_new_videos_notice_shows_only_while_it_is_assembled(
     replaced = var._replace(_js_expr=expr.replace(full, f'"{_COPY}"'))
     draft = {"draft_id": str(_COPY), "is_drafting": drafting}
     assert _evaluate(replaced, {"draft": draft}) is shown
+
+
+# -- the approved video still has a date ---------------------------------------------------------
+
+
+_HREF = "/planner?semana=2026-12-28&ficha=abc"
+
+
+def _saved_with(world: _World, href: str) -> ClipMadeEditState:
+    world.href = href
+    state = _opened()
+    _changed_and_saved(state)
+    return state
+
+
+def _checked(state: ClipMadeEditState, draft: UUID = _COPY) -> None:
+    asyncio.run(ClipMadeEditState.check_original.fn(state, str(draft)))
+
+
+def test_the_new_video_says_the_approved_one_is_still_scheduled(world: _World) -> None:
+    state = _saved_with(world, _HREF)
+    assert (state.scheduled_copy, state.scheduled_href) == (str(_COPY), _HREF)
+    assert world.dates == [(_TENANT, _CLIP)]  # the ORIGINAL's dates
+    # once the video is made its section mounts: the line stays
+    asyncio.run(ClipMadeEditState.load_for.fn(state, str(_COPY)))
+    _checked(state)
+    assert state.made_copy == "" and state.scheduled_href == _HREF
+
+
+@pytest.mark.parametrize("href", ["", "broken"])
+def test_without_a_date_or_unread_there_is_no_line(world: _World, href: str) -> None:
+    state = _saved_with(world, href)
+    assert state.scheduled_href == "" and state.made_copy == str(_COPY)
+
+
+def test_it_is_read_again_on_each_load(world: _World) -> None:
+    state = _saved_with(world, _HREF)
+    world.href = ""  # he cancelled it
+    _checked(state)
+    assert state.scheduled_href == ""
+
+
+def test_a_video_not_made_here_reads_no_dates(world: _World) -> None:
+    state = _saved_with(world, _HREF)
+    world.dates.clear()
+    _checked(state, _OTHER)
+    assert world.dates == []
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="Node is not installed")
+@pytest.mark.parametrize(
+    ("change", "shown"),
+    [
+        ({}, True),
+        ({"status": "generated"}, True),
+        ({"status": "approved"}, False),
+        ({"status": "failed"}, False),
+        ({"draft_id": "another"}, False),
+    ],
+)
+def test_the_line_shows_while_the_new_video_waits(change: dict[str, Any], shown: bool) -> None:
+    var = view._original_scheduled()
+    expr = str(var)
+    for name, value in (("scheduled_href", _HREF), ("scheduled_copy", str(_COPY))):
+        full = f"{ClipMadeEditState.get_full_name().replace('.', '__')}.{name}_rx_state_"
+        assert full in expr
+        expr = expr.replace(full, f'"{value}"')
+    draft = {"draft_id": str(_COPY), "status": "drafting", **change}
+    assert _evaluate(var._replace(_js_expr=expr), {"draft": draft}) is shown
+
+
+def test_the_line_is_drawn_with_its_link_and_read_with_the_notice() -> None:
+    drawn = str(view.made_copy_notice())
+    assert made.COPY_SCHEDULED_ID in drawn and "Tu semana" in drawn
+    assert "Cancelar publicaci" in drawn and "check_original" in drawn
 
 
 # -- the provider's words ---------------------------------------------------------------------

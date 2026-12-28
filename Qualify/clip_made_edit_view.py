@@ -32,6 +32,8 @@ from .clip_made_edit_state import (
     COPY_NOTICE_ID,
     COPY_OPEN_LABEL,
     COPY_SAVE_LABEL,
+    COPY_SCHEDULED_ID,
+    COPY_SCHEDULED_TEXT,
     EDIT_BUTTON_ID,
     EDIT_LABEL,
     ERROR_ID,
@@ -575,18 +577,52 @@ def _made_copy_shown() -> rx.Var:
     return (S.made_copy != "") & (S.made_copy == draft.draft_id) & draft.is_drafting
 
 
+def _original_scheduled() -> rx.Var:
+    """While the new video is in «Por aprobar» and the approved one still has a date."""
+    draft = CreativeState.draft
+    return (
+        (S.scheduled_href != "")
+        & (S.scheduled_copy == draft.draft_id)
+        & ((draft.status == "drafting") | (draft.status == "generated"))
+    )
+
+
+def _scheduled_line() -> rx.Component:
+    """«Tu semana» inside the words leads to the date, where «Cancelar publicación» is."""
+    before, after = COPY_SCHEDULED_TEXT.split("«Tu semana»")
+    return rx.text(
+        before,
+        rx.link("«Tu semana»", href=S.scheduled_href, underline="always"),
+        after,
+        id=COPY_SCHEDULED_ID,
+        size="2",
+    )
+
+
 def made_copy_notice() -> rx.Component:
-    """The video just made from an approved one's trim says so while it is assembled, and
-    takes the focus (which reads it: no live region)."""
-    return rx.cond(
-        _made_copy_shown(),
-        rx.box(
-            callout(COPY_MADE_TEXT, "info", live=False),
-            id=COPY_NOTICE_ID,
-            tab_index=-1,
-            width="100%",
-            on_mount=rx.call_script(focus_script(COPY_NOTICE_ID)),
+    """The video just made from an approved one's trim: it says so while it is assembled
+    and takes the focus (which reads it: no live region), with the line of the approved
+    one's date, which stays while the new one waits in «Por aprobar». Mounted on every
+    detail, so the date is read again on each load."""
+    draft_id = CreativeState.draft.draft_id
+    return rx.box(
+        rx.cond(
+            _made_copy_shown(),
+            rx.box(
+                callout(COPY_MADE_TEXT, "info", live=False),
+                id=COPY_NOTICE_ID,
+                tab_index=-1,
+                width="100%",
+                aria_describedby=rx.cond(_original_scheduled(), COPY_SCHEDULED_ID, ""),
+                on_mount=rx.call_script(focus_script(COPY_NOTICE_ID)),
+            ),
         ),
+        rx.cond(_original_scheduled(), _scheduled_line()),
+        key=draft_id,
+        on_mount=S.check_original(draft_id),
+        # nothing to say: no gap left in the column
+        display=rx.cond(_made_copy_shown() | _original_scheduled(), "block", "none"),
+        width="100%",
     )
 
 

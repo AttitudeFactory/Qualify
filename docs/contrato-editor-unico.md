@@ -601,6 +601,7 @@ Además pasan los de `trim_parts` (`trim_*`, `part_not_in_video`, `switched_off`
 - Los demás motivos salen al tocarlo, con el texto del servidor (con «Abrir» si ya hay una copia). El detalle es la misma pantalla donde está «Intentar de nuevo».
 - El botón de guardar es «Guardar como video nuevo», y debajo: «Gratis. Usa 1 de tus {cap} cambios de hoy. Creamos un video nuevo en «Por aprobar» y tu video aprobado no cambia.»
 - `created`: se abre el video nuevo con «Creamos un video nuevo con tu recorte. Lo estamos armando.» `unchanged`: se cierra el recorte, como en «Por aprobar».
+- Si el video aprobado sigue programado (una fecha que «Tu semana» deja cancelar y que no venció), con el aviso sale además: «Tu video aprobado sigue programado. Si prefieres el nuevo, abre «Tu semana» y toca «Cancelar publicación» en el anterior.» Sigue visible mientras el video nuevo esté en «Por aprobar» en esa sesión, se vuelve a leer al cargar la página y no cancela nada solo.
 - Si al guardar vuelve `open_copy`: «Ya tenías una versión editada de este video en «Por aprobar», así que no guardamos este recorte. Ábrela para seguir con ella.» Botón «Abrir».
 - Tope del día: «Ya usaste los {cap} cambios de hoy. Mañana podrás editar este video.»
 - Un `attempt_key` nuevo en cada intento; si no llegó respuesta, repetir el mismo recorte usa la misma clave.

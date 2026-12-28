@@ -925,6 +925,38 @@ def test_the_screen_reads_the_parts_of_an_approved_clip_only_when_asked_to(
     assert world.original() == before
 
 
+@pytest.mark.parametrize("status", ["scheduled", "publishing", "published"])
+def test_only_a_date_that_can_still_be_cancelled_is_said_of_the_approved_one(
+    monkeypatch: pytest.MonkeyPatch,
+    footage: dict[float, bytes],
+    status: str,
+    assemble_at_the_sources_size: None,
+    assembly_files: None,
+    no_normalize_jobs: None,
+) -> None:
+    from Qualify.planner_provider import cancellable_date_href
+
+    world = _Approved(monkeypatch, footage)
+    assert cancellable_date_href(world.tenant, world.clip) == ""  # no date
+    _calendar(world, status)
+    before = world.original()
+    href = cancellable_date_href(world.tenant, world.clip)
+    assert world.original() == before  # nothing is cancelled nor changed
+    if status != "scheduled":
+        assert href == ""
+        return
+    ((event,),) = world.rows("SELECT id FROM calendar_events WHERE post_id = :d", d=world.clip)
+    assert href.startswith("/planner?semana=") and href.endswith(f"&ficha={event}")
+    assert cancellable_date_href(uuid4(), world.clip) == ""  # another business
+    when = "UPDATE calendar_events SET scheduled_at = now() + :s * interval '1 day'"
+    world.sql(when, s=-3)  # «Venció»
+    assert cancellable_date_href(world.tenant, world.clip) == ""
+    world.sql(when, s=3)
+    assert cancellable_date_href(world.tenant, world.clip) != ""
+    world.sql("UPDATE calendar_events SET status = 'cancelled'")
+    assert cancellable_date_href(world.tenant, world.clip) == ""
+
+
 # -- two connections at once -------------------------------------------------------------------
 
 

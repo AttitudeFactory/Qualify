@@ -67,6 +67,7 @@ from .fresh_mark import fresh_mark, mark_field
 from .part_progress_state import GENERIC_ERROR_TEXT, NO_SESSION_TEXT
 from .part_review_vm import DESCRIPTION_REQUIRED, PHOTO_REQUIRED
 from .pending_state import PendingState
+from .planner_provider import cancellable_date_href
 from .tenant import tenant_uuid
 
 logger = logging.getLogger(__name__)
@@ -92,6 +93,12 @@ COPY_WAITING_TEXT: Final = (
     "recorte. Ábrela para seguir con ella."
 )
 COPY_OPEN_LABEL: Final = "Abrir"
+#: Said with the new video while the approved one still has a date (approved words, literal).
+COPY_SCHEDULED_TEXT: Final = (
+    "Tu video aprobado sigue programado. Si prefieres el nuevo, abre «Tu semana» y toca "
+    "«Cancelar publicación» en el anterior."
+)
+COPY_SCHEDULED_ID: Final = "q-made-copy-scheduled"
 APPROVED_STATUSES: Final = ("approved", "staged", "published")
 #: Reasons with which the button is not shown at all ("" = the piece is not approved).
 _COPY_HIDDEN: Final = ("", "no_parts", "not_local_clip", "legacy_files", "switched_off")
@@ -224,6 +231,15 @@ def _copy_screen(tenant_id: UUID, clip_id: UUID) -> CopyScreen:
     return CopyScreen(bool(parts), parts)
 
 
+def _scheduled_href(tenant_id: UUID, original: str) -> str:
+    """`cancellable_date_href`, "" when it cannot be read: the line is an extra. Blocking."""
+    try:
+        return cancellable_date_href(tenant_id, UUID(original))
+    except Exception as exc:  # noqa: BLE001 — hidden, never fatal
+        logger.warning("original's dates not read (%s)", type(exc).__name__)
+        return ""
+
+
 class ClipMadeEditState(PartPanelMixin, rx.State):
     """The trim and the remaking of one made Clip's AI parts, from its detail."""
 
@@ -274,6 +290,11 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
     copy_id: str = ""
     #: The video just made from a trim: its detail says so.
     made_copy: str = ""
+    #: The new video whose original still has a date, and «Tu semana» on that date.
+    scheduled_copy: str = ""
+    scheduled_href: str = ""
+    #: The videos made from a trim in this session: new one -> approved one.
+    _made_from: dict[str, str] = {}
     #: The last save without an answer and its key: repeating it gives the same video.
     _attempt: str = ""
     _attempt_key: str = ""
@@ -688,6 +709,22 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
         if target == DETAIL_TITLE_ID:
             yield CreativeState.load_draft
 
+    @rx.event(background=True)
+    async def check_original(self, draft_id: str) -> None:
+        """A video's detail loaded: if it was made from a trim in this session, read again
+        whether the approved one still has a date."""
+        async with self:
+            original = self._made_from.get(draft_id) if isinstance(draft_id, str) else None
+            if original is None:
+                return
+            tenant_id = await self._tenant()
+        if tenant_id is None:
+            return
+        href = await asyncio.to_thread(_scheduled_href, tenant_id, original)
+        async with self:
+            if await self._tenant() == tenant_id:
+                self.scheduled_copy, self.scheduled_href = draft_id, href
+
     @rx.event
     def open_made_copy(self) -> rx.event.EventSpec | None:
         """«Abrir»: the edited version already waiting for approval."""
@@ -730,6 +767,7 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
             return
         saved: ApprovedSave | None = None
         here = False
+        href = ""
         try:
             try:
                 user_id = await asyncio.to_thread(acting_user_id, tenant_id)
@@ -741,6 +779,9 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                     )
             except Exception as exc:  # noqa: BLE001 — unknown outcome: the key is kept
                 logger.warning("approved clip's trim not saved (%s)", type(exc).__name__)
+            if saved is not None and saved.outcome == "created":
+                # read before the new video opens, so its notice says it all at once
+                href = await asyncio.to_thread(_scheduled_href, tenant_id, piece)
             async with self:
                 if saved is not None and self._attempt == attempt:
                     self._attempt = ""  # answered: the next tap is a new attempt
@@ -761,6 +802,8 @@ class ClipMadeEditState(PartPanelMixin, rx.State):
                         self.parts = []
                         if saved.outcome == "created":
                             self.made_copy = saved.draft_id
+                            self._made_from = {**self._made_from, saved.draft_id: piece}
+                            self.scheduled_copy, self.scheduled_href = saved.draft_id, href
                         elif saved.outcome == "open_copy":
                             self.copy_note = COPY_WAITING_TEXT
                             self.copy_id = saved.draft_id
