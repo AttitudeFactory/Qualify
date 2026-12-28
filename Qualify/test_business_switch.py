@@ -4,6 +4,8 @@ copy/helpers of the selector (S3 m-24849190)."""
 from __future__ import annotations
 
 import json
+import shutil
+import subprocess
 from uuid import UUID
 
 import pytest
@@ -103,6 +105,29 @@ def test_the_browser_drops_its_reflex_token_and_loads_cambiar_with_the_pass_in_t
     assert script.index('sessionStorage.removeItem("token")') < script.index("location.replace")
     assert '"/cambiar#pase=abc_DEF-123"' in script
     assert "?pase=" not in script  # never in the query: it would reach the server logs
+
+
+def test_no_reflex_token_is_left_in_the_storage_of_the_tab() -> None:
+    """Reflex 0.12 keeps it under a key with the backend's address."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is unavailable")
+    script = """
+const kept = {
+  token: "old", "reflex:wss://app.example.com/_event:token": "new",
+  "reflex:wss://app.example.com/_event:expires_at": "1", "other:token": "x"
+};
+Object.defineProperty(kept, "removeItem", {value: key => { delete kept[key]; }});
+global.window = {sessionStorage: kept, location: {replace() {}}};
+eval(SCRIPT);
+console.log(JSON.stringify(Object.keys(kept)));
+""".replace("SCRIPT", json.dumps(switch_script("p")))
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [
+        "reflex:wss://app.example.com/_event:expires_at",
+        "other:token",
+    ]
 
 
 def test_the_pass_is_read_back_from_the_fragment() -> None:
