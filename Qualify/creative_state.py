@@ -467,7 +467,10 @@ def _align_below_head_js(element_id: str) -> str:
         " box = box.parentElement; }"
         " const scroller = box && box !== document.body ? box : document.scrollingElement;"
         " const head = " + pinned_header_js("field.closest('main')") + ";"
-        " const floor = head ? head.getBoundingClientRect().bottom : 0;"
+        # in a side panel there is no page header: its body is what starts lower down
+        " const panel = field.closest('.q-drawer-body');"
+        " const floor = head ? head.getBoundingClientRect().bottom"
+        " : panel ? panel.getBoundingClientRect().top : 0;"
         " const delta = field.getBoundingClientRect().top - floor - 12;"
         " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
         " if (smooth || Math.abs(delta) > 4) {"

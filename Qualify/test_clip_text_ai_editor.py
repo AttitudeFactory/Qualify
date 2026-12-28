@@ -6,12 +6,15 @@ never called."""
 from __future__ import annotations
 
 import asyncio
+import shutil
+import subprocess
 from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pytest
+import reflex as rx
 from qualify_api.creative import clip_avatar as server
 from qualify_api.creative import clip_text_ai as text_server
 from qualify_creative import schemas
@@ -21,6 +24,7 @@ from . import clip_text_ai_state as st
 from . import clip_text_ai_vm as vm
 from . import creative_provider as provider
 from . import creative_state as state_module
+from .clip_text_ai_view import clip_text_ai
 from .creative_state import CreativeState
 from .test_clip_ai_parts_state import _state
 
@@ -297,7 +301,7 @@ def test_one_row_says_the_data_the_text_and_what_to_do() -> None:
         (
             "Texto en pantalla",
             "Dice «Ven hoy». No incluye tu precio: $5. No dice el día o la fecha: «martes». "
-            "Puedes crear tu video así o tocar «Editar» para agregarlos.",
+            "Puedes crear tu video así o tocar «Cambiar» para agregarlos.",
         )
     ]
 
@@ -310,7 +314,8 @@ def test_an_avatars_row_with_one_missing_datum() -> None:
     assert state._clip_ai_missing_rows() == [
         (
             "Avatar 1",
-            "No incluye tu precio: $20. Puedes crear tu video así o tocar «Editar» para agregarlo.",
+            "No incluye tu precio: $20. Puedes crear tu video así o tocar «Cambiar» "
+            "para agregarlo.",
         )
     ]
 
@@ -430,3 +435,48 @@ def test_the_first_answer_after_a_restart_is_shown(paid: list[Any]) -> None:
     paid.append(lambda: _answer(3, subject=True))
     _ask(state, slot, vm.ON_SCREEN)
     assert [v.text for v in state.cards[slot].versions] == [VERSION]
+
+
+def _scrolled_by(in_panel: bool) -> float:
+    """Runs the real alignment JS over a stand-in page: the field at y=40, the side panel's
+    body starting at y=130."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    script = (
+        "const box = (top) => ({getBoundingClientRect: () => ({top, bottom: top})});"
+        "let moved = 0;"
+        "const scroller = {...box(130), scrollHeight: 900, clientHeight: 400,"
+        " parentElement: null, scrollBy: (o) => { moved = o.top; }};"
+        f"const panel = {'scroller' if in_panel else 'null'};"
+        "const field = {...box(40), parentElement: scroller,"
+        " closest: (s) => s === '.q-drawer-body' ? panel : null};"
+        "const document = {body: {}, getElementById: () => field};"
+        "const getComputedStyle = () => ({overflowY: 'auto'});"
+        "const window = {matchMedia: () => ({matches: false})};"
+        + state_module._align_below_head_js("clip-text-field")
+        + " align(false); console.log(moved);"
+    )
+    done = subprocess.run([node, "-e", script], capture_output=True, text=True, check=True)
+    return float(done.stdout)
+
+
+def test_the_field_stays_below_the_side_panels_head() -> None:
+    assert _scrolled_by(in_panel=True) == 40 - 130 - 12
+    assert _scrolled_by(in_panel=False) == 40 - 12  # as before outside a panel
+
+
+@pytest.mark.parametrize(("target", "scrolls"), [(vm.ON_SCREEN, True), (vm.CAPTION, False)])
+def test_going_back_brings_the_field_into_view_in_the_editor(target: str, scrolls: bool) -> None:
+    card = clip_text_ai(
+        st.ClipTextAiState,
+        target=target,
+        editor_key="c0",
+        element="t1",
+        text=rx.Var.create("x"),
+        field_id="the-field",
+    )
+    rendered = str(card.render())
+    at = rendered.index(vm.RESTORE_LABEL)
+    handler = rendered[rendered.rindex(".undo", 0, at) : at]  # the restore button's tap
+    assert ("scrollBy" in handler) is scrolls

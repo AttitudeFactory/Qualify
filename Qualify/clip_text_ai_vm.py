@@ -204,7 +204,8 @@ def summary_value(lines: Sequence[str], text: str = "") -> str:
     said = f"Dice «{text}». " if text else ""
     pronoun = "lo" if len(lines) == 1 else "los"
     return (
-        f"{said}{' '.join(lines)} Puedes crear tu video así o tocar «Editar» para agregar{pronoun}."
+        f"{said}{' '.join(lines)} "
+        f"Puedes crear tu video así o tocar «Cambiar» para agregar{pronoun}."
     )
 
 

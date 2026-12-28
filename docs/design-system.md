@@ -1792,7 +1792,7 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 > (`text_panel(under_field=…)`). Sin «Guardar»: al elegir se anuncia «Ya está en tu texto». El
 > dato que falta se repite antes de «Crear», sin bloquear, como fila del resumen, solo si ningún
 > guion ni texto en pantalla del video lo dice (un aviso por dato) y con su salida: «Puedes crear
-> tu video así o tocar «Editar» para agregarlo.» Contador del editor: «Puedes pedir versiones N
+> tu video así o tocar «Cambiar» para agregarlo.» Contador del editor: «Puedes pedir versiones N
 > veces más hoy [para este texto].»
 
 ### 11.5 Formularios

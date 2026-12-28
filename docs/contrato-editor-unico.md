@@ -632,8 +632,8 @@ Sin migración y sin pantalla (la pantalla es el carril B, después de m-2511292
 - Elegir pone el texto como si se escribiera: el bloque del avatar sigue sus reglas de duración y el campo se repinta. Nada se crea ni se cobra. El editor no tiene deshacer: vale «Volver a mi texto».
 - **Marca de procedencia:** se guarda la versión elegida junto al texto; la marca (`suggested`, `prompt_version`, `model_id`) sale solo mientras el texto sea esa versión. Si el dueño lo cambia, deja de salir (es suyo). Sin migración.
 - **Antes de «Crear»:** filas en el resumen («Avatar 1» o «Texto en pantalla»), sin bloquear, solo por un dato que **no dice ningún guion ni texto en pantalla de ese video** (mismo comparador de significados del servidor, sin IA; no cuentan textos vacíos ni avatares quitados). Si dos textos hechos con IA pierden el mismo dato, un solo aviso, en el primero. Dentro de la tarjeta se sigue avisando por versión. Los datos guardados solo alimentan esos avisos.
-  - Avatar: «No incluye tu precio: $20. Puedes crear tu video así o tocar «Editar» para agregarlo.»
-  - Texto en pantalla: «Dice «Ven hoy». No incluye tu precio: $20. Puedes crear tu video así o tocar «Editar» para agregarlo.» Con varios datos, las frases seguidas y un solo cierre con «agregarlos».
+  - Avatar: «No incluye tu precio: $20. Puedes crear tu video así o tocar «Cambiar» para agregarlo.»
+  - Texto en pantalla: «Dice «Ven hoy». No incluye tu precio: $20. Puedes crear tu video así o tocar «Cambiar» para agregarlo.» Con varios datos, las frases seguidas y un solo cierre con «agregarlos».
 - **Contador en el editor** (en vez de «Te quedan N sugerencias…»): «Puedes pedir versiones N veces más hoy para este texto.» si manda el tope del texto, «Puedes pedir versiones N veces más hoy.» si manda el del negocio (con 1, «1 vez»); con 0, los textos del servidor. La publicación no cambia.
 - **Sin nada de qué partir** (guion y texto en pantalla): «Escribe arriba, en una frase, qué quieres decir y te proponemos el texto.»
 - Etiquetas: «Más directa», «Más cercana», «Más llamativa», «Más corta», «Invita a comprar o escribir», «Despierta curiosidad».
