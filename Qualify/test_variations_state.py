@@ -231,8 +231,7 @@ async def test_a_product_outside_the_catalog_is_refused_in_words(
     monkeypatch.setattr(module, "variation_presets", _raise)
     await VariationsState.choose_product.fn(state, "stock:123")
     assert state.product_id == "" and not state.checking
-    # the picker's empty notice says it and has the way to add one: no red notice on top
-    assert state.error == ""
+    assert "Galería" in state.error
 
 
 # ---------------------------------------------------------------------------
