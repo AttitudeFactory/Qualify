@@ -77,7 +77,6 @@ from .planner_vm import (
     DEST_PREFIX_OUT,
     DEST_PREFIX_PLANNED,
     EXPIRED_NOTE,
-    KIND_ICONS,
     NOW_LABEL,
     PANEL_HINT_PLANNED,
     PANEL_TITLE_PLANNED,
@@ -120,8 +119,10 @@ from .story_mark_vm import STORY_MARK_LABEL
 from .ui import (
     button_link,
     callout,
+    choice_chip,
     drawer,
     dropzone,
+    filter_row,
     loading_spinner,
     media_thumb,
     signal_pill,
@@ -250,15 +251,11 @@ def _label(text: str) -> rx.Component:
 
 
 def _kind_filter(key: str, label: str) -> rx.Component:
-    selected = PlannerState.form_kind_filter == key
     count = PlannerState.form_kind_counts[key]
-    chip = rx.el.button(
-        rx.icon(KIND_ICONS[key], size=13) if key != "all" else rx.icon("sparkles", size=13),
+    chip = choice_chip(
         label,
-        rx.text(count.to_string(), as_="span", class_name="q-filter-count"),
-        type="button",
-        class_name=rx.cond(selected, "q-filter q-filter--on q-kind-" + key, "q-filter"),
-        aria_pressed=selected,
+        selected=PlannerState.form_kind_filter == key,
+        count=count,
         on_click=PlannerState.set_form_kind_filter(key),
     )
     if key == "all":
@@ -740,11 +737,9 @@ def _step_grid() -> rx.Component:
             ),
             rx.cond(
                 PlannerState.schedulable.length() > 0,
-                rx.flex(
+                filter_row(
                     *[_kind_filter(key, label) for key, label in _KIND_FILTERS],
-                    wrap="wrap",
-                    gap="0.4rem",
-                    width="100%",
+                    label="Tipo de publicación",
                 ),
             ),
             class_name="q-step-panel",

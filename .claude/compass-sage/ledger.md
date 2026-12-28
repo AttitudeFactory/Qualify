@@ -393,3 +393,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | programador | skills | m-25419973 the Seedance estimate counts the minimum tokens BytePlus bills when a task has video input, tests, docs | success | model=sonnet; design=none; escalated=no; no paid call |
 | 2026-12-27 | programador | qualify-reflex, qualify-copy-es, qualify-dev-env | m-25367033 + m-25388360 «Recortar partes» of an approved Clip saved as a new video, `final_gone` for finals nothing can bring, tests, contract | success | model=sonnet; design=none; escalated=no; db tests on a temp base |
 | 2026-12-27 | programador | skills | m-25418564 new hand-written measures moved to tokens for the design debt guard, caps lowered | success | model=sonnet; design=none; escalated=no; same px |
+| 2026-12-27 | programador | skills | m-25418618 shared filter row and chosen-option piece on six lists, tests, docs | success | model=sonnet; design=none; escalated=no; recipe already signed |
+| 2026-12-27 | revisor | review-agent | m-25418618 pre-PR review, first pass | success | model=opus; design=none; escalated=no; 2 important fixed: an export without sample, two racing reloads |
+| 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
+| 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
+| 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |

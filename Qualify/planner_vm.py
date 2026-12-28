@@ -449,6 +449,9 @@ def day_title(day: date, today: date) -> str:
 # and offers the one button that plans them all.
 
 EMPTY_WEEK_TITLE = "Tu semana está libre"
+#: The week is not free, the filters hide it: never say «libre» here.
+FILTERED_WEEK_TITLE = "Nada con esos filtros esta semana"
+FILTERED_WEEK_BODY = "Quita los filtros para ver todo lo que tienes programado."
 NO_APPROVED_BODY = "Todavía no tienes publicaciones aprobadas."
 # m-25398265: some are approved, and none waits for its first date; the second when one of
 # them can be repeated.
