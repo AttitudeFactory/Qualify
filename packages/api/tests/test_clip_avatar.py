@@ -1347,3 +1347,17 @@ def test_the_texts_follow_the_cap_and_the_sentence_count() -> None:
     assert ca.DAILY_CAP_TEXT.startswith(f"Ya creaste {ca.AVATAR_DAILY_CAP} avatares hoy.")
     assert ca.BLOCK_MODEL_TEXT.endswith("No se gastó nada de tu plan.")
     assert "Velocidad: Normal" in ca.SPEED_TEXT and "cámara rápida" not in ca.SPEED_TEXT
+
+
+def test_a_block_keeps_where_its_script_came_from_and_an_unmarked_one_dumps_as_before() -> None:
+    marked = ca.block_brief(
+        _local_clip(),
+        _presenter(
+            script_suggested=True, script_prompt_version="clip-guion-v3", script_model_id="m"
+        ),
+    ).media.model_dump()
+    assert marked["own_script_suggested"] is True
+    assert marked["own_script_prompt_version"] == "clip-guion-v3"
+    assert marked["own_script_model_id"] == "m"
+    plain = ca.block_brief(_local_clip(), _presenter()).media.model_dump()
+    assert not [name for name in plain if name.startswith("own_script_")]
