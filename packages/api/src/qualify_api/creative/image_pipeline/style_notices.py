@@ -71,8 +71,8 @@ FREE_NOTE_UNSHOWN = (
 #: what to do about it, with the buttons of each screen: the publication's page, the last step of
 #: «Crear» and the panel of the calendar
 FREE_NOTE_ON_THE_PAGE = (
-    "Si algo no coincide con lo que vendes, no uses «Regenerar», porque repite la misma foto y el "
-    "mismo pedido. Toca «Descartar» y crea otra con los datos correctos."
+    "Si algo no coincide con lo que vendes, no uses «Pedir otra versión», porque repite la misma "
+    "foto y el mismo pedido. Toca «Descartar» y crea otra con los datos correctos."
 )
 FREE_NOTE_ON_CREATE = (
     "Si algo no coincide con lo que vendes, toca «Hacer otra versión de esta» y cambia la foto o "
@@ -834,7 +834,7 @@ def _typed_in_lines(missing: list[Mapping[str, Any]], *, also: bool = False) -> 
 
 #: What the notices of a styled piece tell the owner to do, and what goes before it on a screen
 #: that does not have that button yet.
-_AFTERWARDS = ". Después abre esta publicación en «{pending}» y, en «{another}», toca «{button}»."
+_AFTERWARDS = ". Después abre esta publicación en «{pending}» y toca «{button}»."
 _ON_THE_REVIEW = (
     ("para tus clientes, agrég", "para tus clientes, toca «{review}» y agrég"),
     (". Agrega la parte para tus", ". Toca «{review}» y agrega la parte para tus"),
@@ -880,15 +880,14 @@ _STEPS = (
 def before_the_review(
     notice: str,
     review: str,
-    another: str,
     button: str,
     pending: str,
     note_end: str = FREE_NOTE_ON_THE_PAGE,
 ) -> str:
     """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
-    names. `another` and `button`: the card of that screen that asks for another version and its
-    button; `pending`: the list where the publication waits; `note_end`: what to do there about what
-    Claude left to confirm."""
+    names. `button`: the one of that screen that asks for another version; `pending`: the list
+    where the publication waits; `note_end`: what to do there about what Claude left to
+    confirm."""
     if notice.startswith(FREE_NOTE_START):  # the rest are not our words: nothing else is changed
         return notice.removesuffix(FREE_NOTE_ON_THE_PAGE) + note_end
     for there, here in _STEPS:
@@ -897,11 +896,7 @@ def before_the_review(
     for said, then in _ON_THE_REVIEW:
         head, found, tail = notice.rpartition(said)  # the last: what the owner typed is quoted
         if found:
-            return (
-                head
-                + then.format(review=review, another=another, button=button, pending=pending)
-                + tail
-            )
+            return head + then.format(review=review, button=button, pending=pending) + tail
     return notice
 
 

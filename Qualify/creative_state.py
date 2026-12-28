@@ -235,7 +235,6 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
-    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -1543,7 +1542,7 @@ _NOT_EDITABLE = (
     "Esta publicación ya no se puede editar: se está preparando, ya salió o falló. "
     "No se guardó ningún cambio."
 )
-_VARIANT_REQUIRED = "Elige una variante antes de aprobar."
+_VARIANT_REQUIRED = "Elige un texto antes de aprobar."
 _POLL_TIMEOUT = (
     "Lleva más de 5 minutos sin terminar. Vuelve en un rato: en Por aprobar verás cómo quedó."
 )
@@ -1658,9 +1657,8 @@ REVIEW_LABEL = "Revisar y aprobar"
 
 def _on_create(notice: str) -> str:
     """A notice of the piece, in the words of the last step of «Crear»."""
-    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
-    end = FREE_NOTE_ON_CREATE
-    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE, end)
+    button, end = REGENERATE_LABEL, FREE_NOTE_ON_CREATE
+    return before_the_review(notice, REVIEW_LABEL, button, TO_APPROVE_TITLE, end)
 
 
 class CreativeState(StyleGate, rx.State):

@@ -90,6 +90,7 @@ from .primitives import (
 )
 from .state import NavState
 from .steps import (
+    decision_foot,
     go_to_step,
     settle_step,
     step_foot,
@@ -178,6 +179,7 @@ __all__ = [
     "step_foot",
     "step_frame",
     "step_head",
+    "decision_foot",
     "step_progress",
     "step_sync",
     "tag",

@@ -151,7 +151,7 @@ def test_the_clips_page_shows_the_sheet_before_its_decision() -> None:
     rendered = str(creative_pages._single_piece_detail())
     panel = rendered.find(module.PANEL_ID)
     assert panel != -1
-    assert -1 < panel < rendered.find("q-decide-grid")  # the three decision cards
+    assert -1 < panel < rendered.find("hacemos con esta")  # the decision card
     # the panel is mounted with the piece and the video on screen
     assert "review_video_key" in rendered
 

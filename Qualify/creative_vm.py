@@ -245,10 +245,9 @@ FAILURE_INFO: dict[str, tuple[str, str, str]] = {
 #: under two categories — `qualify_api.creative.brand_references`) carries the way there.
 BRAND_FIX_LABEL = "Ir a Tu marca"
 
-#: Names of the review that the notices of «Crear» point to: the card that asks for another
-#: version, its button, and the list where a publication waits.
-ANOTHER_VERSION_TITLE = "Pedir otra versión"
-REGENERATE_LABEL = "Regenerar"
+#: Names of the review that the notices of «Crear» point to: the button that asks for
+#: another version, and the list where a publication waits.
+REGENERATE_LABEL = "Pedir otra versión"
 TO_APPROVE_TITLE = "Por aprobar"
 BRAND_FIX_ROUTE = "/brand/kit"
 #: The words such a refusal tells the owner — the backend gives no typed reason for it
@@ -757,7 +756,7 @@ class CopyVariantVM:
 
     variant_id: str
     ordinal: int
-    label: str  # "Variante 1"
+    label: str  # "Texto 1"
     hook: str
     caption: str
     hashtags_text: str  # "#a #b" — display form
@@ -948,7 +947,7 @@ def build_variant_vm(
     return CopyVariantVM(
         variant_id=variant_id,
         ordinal=ordinal,
-        label=f"Variante {ordinal + 1}",
+        label=f"Texto {ordinal + 1}",
         hook=payload.hook,
         caption=payload.caption,
         hashtags_text=" ".join(f"#{tag.lstrip('#')}" for tag in payload.hashtags),

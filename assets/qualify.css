@@ -1156,6 +1156,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-ground:has(.q-step-frame):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 114px; }
   .q-ground:has(.q-step-frame .q-step-reason:not(:empty)):not(:has(.q-step-frame-off)) { --q-bottom-bar-h: 132px; }
   .q-ground:has(.q-step-frame):not(:has(.q-step-frame-off)) .q-bottom-bar { display: none; }
+  /* The decision foot takes the same place: main button, then the quiet ones (and the
+     reason over them), so `--q-bottom-bar-h` follows those rows. */
+  .q-ground:has(.q-step-slot > .q-decision-foot) .q-bottom-bar { display: none; }
+  .q-ground:has(.q-step-slot > .q-decision-foot) { --q-bottom-bar-h: 116px; }
+  .q-ground:has(.q-step-slot > .q-decision-foot > .q-step-reason:not(:empty)) { --q-bottom-bar-h: 140px; }
   .q-step-slot {
     position: fixed;
     left: var(--q-gap);
@@ -1183,6 +1188,39 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-ground:has(.q-create-frame) > main.q-panel {
     height: calc(100dvh - 2 * var(--q-gap)) !important;
   }
+}
+
+/* ── Decision foot (ui.decision_foot, m-25418622) ───────────────────────────────
+   The step foot's island and reason with its own layout. After the step foot's rules,
+   and doubled classes, so it wins over them. Desktop: the quiet actions, then the main
+   button at the right end. Stacked (phone or narrow panel): main button over them. */
+.q-step-foot.q-decision-foot {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 8px; /* «Aprobar» and «Descartar» apart, so a thumb never takes the wrong one */
+  grid-template-areas: "actions primary";
+}
+.q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) {
+  grid-template-areas:
+    "reason reason"
+    "actions primary";
+}
+.q-decision-actions {
+  grid-area: actions;
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  min-width: 0;
+}
+.q-decision-foot .rt-Button { min-height: 44px; white-space: nowrap; }
+@container q-step-slot (max-width: 480px) {
+  .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
+  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-areas: "reason" "primary" "actions"; }
+  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
+}
+@media (max-width: 640px) {
+  .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
+  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-areas: "reason" "primary" "actions"; }
+  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
 }
 
 /* `viewport-fit=cover` (Qualify.py) lets the page reach under a notch; in landscape
