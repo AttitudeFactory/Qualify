@@ -48,6 +48,12 @@ config = rx.Config(
     # silently sees nothing and fails as "not configured" even though the file is right
     # there. Harmless if .env is absent (e.g. CI) — Reflex skips a missing env_file.
     env_file=_env_file(),
+    # The signed cookie that says which browser owns a tab (Reflex 0.12, m-25419925). Reflex's
+    # own values end every login after 7 days, used or not. Ours is 7 days WITHOUT use
+    # (Qualify/state_keepalive.py): 8 days renewed daily never expires before that.
+    session_token_ttl=8 * 24 * 60 * 60,
+    session_token_refresh_interval=24 * 60 * 60,
+    session_token_max_age=365 * 24 * 60 * 60,
     plugins=[
         rx.plugins.SitemapPlugin(),
         # Keeps most JS file names across exports, so browsers keep their cache across deploys.
