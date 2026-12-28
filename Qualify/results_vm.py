@@ -45,7 +45,7 @@ TAB_KEYS: frozenset[str] = frozenset(key for key, _label in TABS)
 DEFAULT_TAB = TAB_SOCIAL
 
 TITLE = "Resultados"
-SUBTITLE = "Cómo te va en tus redes, tu WhatsApp y tu página web"
+SUBTITLE = "Cómo te va en tus redes, tu WhatsApp y tu página web."
 
 #: The browser tab's title per tab (N1): the hub's name on its first tab, the place's own
 #: name on the two that used to be screens of their own («Tu página web», and Menciones,

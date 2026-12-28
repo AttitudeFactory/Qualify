@@ -2751,10 +2751,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    docs/design-system.md «Encabezado de página»). `.q-page-head` scopes it: the
    wizard's `step_head` shares `.q-page-header` (the sheet) but not this structure.
 
-   Above 640 px the bar IS the old row, item for item: the title column (kicker, title,
-   subtitle, 4 px apart), a spacer, each action and the toggle, 12 px apart, wrapping
-   below the column when they do not fit. The phone-only copies (`.q-page-head-top`,
-   `.q-page-head-sub`) are not drawn. */
+   Above 640 px the bar is one row: the title column (kicker, title, subtitle)
+   and each action, 12 px apart, wrapping below the column when they do not fit; the
+   toggle keeps the top-right corner (m-25418612). The phone-only copies
+   (`.q-page-head-top`, `.q-page-head-sub`) are not drawn. */
 .q-page-head {
   width: 100%;
   box-sizing: border-box;
@@ -2782,28 +2782,51 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-page-head-kicker { display: flex; max-width: 100%; }
 .q-page-head-kicker:empty { display: none; }
 .q-page-head-title > :not(h1) { flex-shrink: 0; }
-.q-page-head-spacer {
-  flex: 1;
-  align-self: stretch;
-}
 .q-page-head-actions,
 .q-page-head-toggle { display: contents; }
+
+/* m-25418612: the toggle sits in the same place on every screen. The bar is top-aligned
+   and its first line is 44 px tall: the title's row, or the way back above it. */
+@media (min-width: 641px) {
+  .q-page-head-bar {
+    position: relative;
+    align-items: flex-start;
+    min-height: 44px;
+    /* the toggle's corner: actions that wrap never carry it along */
+    padding-right: calc(56px + var(--space-3));
+  }
+  /* the column takes the room left, so actions that wrap always start at the left */
+  .q-page-head-main { flex: 1 1 auto; }
+  .q-page-head-title { min-height: 44px; }
+  /* under a way back the first line is already taken */
+  .q-page-head-kicker:not(:empty) ~ .q-page-head-title { min-height: 0; }
+  /* the 44 px row already leaves air under the title */
+  .q-page-head-desc { margin-top: calc(-1 * var(--space-1)); }
+  .q-page-head-kicker:not(:empty) ~ .q-page-head-desc { margin-top: 0; }
+  .q-page-head-toggle {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  /* ghost: 44 px + 6 px of padding a side, centred on that first line */
+  .q-page-head-toggle .rt-IconButton.q-theme-toggle { margin-block: -6px; }
+}
 
 /* A phone (≤ 640 px): only the bar stays pinned. The sheet gives up its box
    (`display: contents`), so its pieces are children of the panel's column and the bar
    sticks for the whole page, not just inside the header. The bar is the one glass
    surface (same fill, same blur as the sheet); the chip/kicker above it and the
    subtitle below it wear the same fill without blur and scroll away under it. In the
-   bar: the title (wraps, never cut), the actions (on the title's line when they fit,
-   else on a row of their own, filling it), and the toggle in the top-right corner —
+   bar: the title (wraps, never cut), the actions (always on a row of their own, filling
+   it, m-25418612), and the toggle in the top-right corner —
    out of the flow, so it never wraps. */
 @media (max-width: 640px) {
   .q-page-head {
     display: contents;
     position: static;
   }
-  .q-page-head-wide,
-  .q-page-head-spacer { display: none; }
+  .q-page-head-wide { display: none; }
   .q-page-head-top,
   .q-page-head-bar,
   .q-page-head-sub {
@@ -2825,7 +2848,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     position: sticky;
     top: 0;
     z-index: 5;
-    gap: var(--space-1) var(--space-2);
+    /* the actions' row brings its own 4 px, so an empty one adds nothing */
+    gap: 0 var(--space-2);
     /* `viewport-fit=cover` (Qualify.py): clear of a notch in a home-screen app */
     padding:
       calc(0.5rem + env(safe-area-inset-top, 0px))
@@ -2842,23 +2866,33 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: center;
     min-height: 44px;
   }
-  .q-page-head-title h1 { min-width: 0; overflow-wrap: break-word; }
-  /* Beside the title they end at the toggle; on a row of their own they take the row,
-     so a selector sized `100%` gets the row's width, not its own label's. */
+  .q-page-head-title h1 {
+    min-width: 0;
+    overflow-wrap: break-word;
+    /* §11.9: size 5 on a phone; two classes' worth beats Radix's `.rt-r-size-6` */
+    font-size: var(--font-size-5);
+    line-height: var(--line-height-5);
+    letter-spacing: var(--letter-spacing-5);
+  }
+  /* §12.1 (m-25418612): a row of their own, edge to edge — the bar's right padding is
+     the toggle's corner, which this row passes under. The buttons share its width. */
   .q-page-head-actions {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 0 calc(100% + 44px + var(--space-2));
     flex-wrap: wrap;
-    justify-content: flex-end;
     align-items: center;
-    gap: var(--space-2);
+    gap: var(--space-1) var(--space-2);
     min-width: 0;
+    margin-right: calc(-44px - var(--space-2));
   }
+  .q-page-head-actions > * { margin-top: var(--space-1); }
+  .q-page-head-actions > *,
+  .q-page-head-actions > .rt-Flex > .rt-Button { flex: 1 1 auto; }
   /* an actions box that renders nothing (a false `rx.cond` leaves no node) takes no row */
   .q-page-head-actions:empty { display: none; }
   /* A selector in the header (WhatsApp's number, Instagram's account) takes the row:
      its own width props are sized against the old row, which also held the toggle. */
-  .q-page-head-actions > .rt-SelectTrigger { width: 100%; }
+  .q-page-head-actions > .rt-SelectTrigger { width: 100%; max-width: none; }
   .q-page-head-toggle {
     display: block;
     position: absolute;
@@ -3351,7 +3385,6 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: flex-end;
     gap: var(--space-2);
   }
-  .q-page-head-bar:has(.q-assist-toggle) .q-page-head-spacer { display: none; }
 }
 
 /* ── «Qualify te sugiere» (m-25249766, docs/design-system.md §11.4) ───────────

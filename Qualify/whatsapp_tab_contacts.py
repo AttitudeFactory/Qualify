@@ -308,6 +308,17 @@ def _add_drawer() -> rx.Component:
     )
 
 
+def add_contact_button() -> rx.Component:
+    """The header's solid action on the tab «Clientes que aceptaron» (§12.1)."""
+    return rx.button(
+        rx.icon("user-plus", size=T.ICON_MD),
+        "Agregar cliente",
+        on_click=S.open_add,
+        size="3",
+        min_height=T.TAP,
+    )
+
+
 def contacts_tab() -> rx.Component:
     return rx.vstack(
         tone_banner(S.banner, S.banner_tone),
@@ -315,13 +326,6 @@ def contacts_tab() -> rx.Component:
             "Clientes que aceptaron",
             refresh_button(S.reload, loading=S.loading),
             _import_action(),
-            rx.button(
-                rx.icon("user-plus", size=16),
-                "Agregar cliente",
-                on_click=S.open_add,
-                size="3",
-                min_height="44px",
-            ),
         ),
         rx.text(
             "Solo estos números pueden recibir tus promociones. Si alguien responde BAJA, "

@@ -2956,7 +2956,7 @@ def styleguide_index() -> rx.Component:
         page_header(
             "Design system",
             "Todos los componentes de Qualify/ui, renderizados con el tema real. "
-            "Reglas escritas: docs/design-system.md",
+            "Reglas escritas: docs/design-system.md.",
             assistant_toggle(count=_SAMPLE_COUNT),
             badge=rx.badge("interno", variant="soft", color_scheme="gray", size="1"),
         ),

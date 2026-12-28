@@ -406,7 +406,7 @@ def _kit_accordion() -> rx.Component:
 def brand_index() -> rx.Component:
     return _screen(
         "Tu marca",
-        "El sustrato de marca del que sale cada pieza",
+        "El sustrato de marca del que sale cada pieza.",
         _padded(
             rx.cond(CreativeState.kit_error != "", _error_callout(CreativeState.kit_error)),
             rx.cond(

@@ -3281,7 +3281,7 @@ def _or_ready_frame(frame: rx.Component) -> rx.Component:
     return rx.cond(
         shown,
         rx.fragment(
-            page_header("Tu marca", title_size="8"),
+            page_header("Tu marca"),
             page_body(_brand_ready_card(), width="read"),
         ),
         frame,
@@ -3435,7 +3435,7 @@ def brand_choice_index() -> rx.Component:
     vstack so there is room to grow into) instead of stopping short and leaving bare
     panel background below it."""
     return _wizard_shell(
-        page_header("Crea tu marca", "¿Tienes redes sociales para tu marca?", title_size="8"),
+        page_header("Crea tu marca", "¿Tienes redes sociales para tu marca?"),
         page_body(
             rx.vstack(
                 card(
@@ -3552,7 +3552,6 @@ def brand_connect_setup_index() -> rx.Component:
         page_header(
             "Primero, tu red social",
             "Crea una cuenta en Instagram o TikTok. Con una basta para empezar a armar tu marca.",
-            title_size="8",
         ),
         page_body(
             # m-25249767: the two account cards straight on the page, in the readable

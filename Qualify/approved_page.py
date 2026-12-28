@@ -214,10 +214,10 @@ def approved_index() -> rx.Component:
             "Lo que ya aprobaste, listo para programar o mandar por WhatsApp.",
             # founder 2026-11-17: his own stories, saved straight into «Historias»
             rx.button(
-                rx.icon("circle-fading-plus", size=16),
+                rx.icon("circle-fading-plus", size=T.ICON_MD),
                 UPLOAD_STORY_ENTRY,
                 variant="soft",
-                size="2",
+                size="3",
                 min_height=T.TAP,
                 on_click=PlannerState.open_story_upload,
             ),

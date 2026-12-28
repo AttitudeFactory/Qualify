@@ -422,7 +422,7 @@ def _website_content() -> rx.Component:
 
 def settings_index() -> rx.Component:
     return app_shell(
-        page_header("Configuración", "Tus avisos, tu cuenta, tu plan y tu página web"),
+        page_header("Configuración", "Tus avisos, tu cuenta, tu plan y tu página web."),
         page_body(
             section(
                 "Tus correos",

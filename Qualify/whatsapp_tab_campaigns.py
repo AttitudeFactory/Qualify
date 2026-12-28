@@ -980,19 +980,23 @@ def campaign_detail() -> rx.Component:
 # ======================================================================================
 
 
+def send_promotion_button() -> rx.Component:
+    """The page header's one solid action on «Promociones por WhatsApp» (§12.1)."""
+    return rx.button(
+        rx.icon("plus", size=T.ICON_MD),
+        "Enviar una promoción",
+        on_click=S.open_wizard,
+        size="3",
+        **_TAP,
+    )
+
+
 def campaigns_tab() -> rx.Component:
     return rx.vstack(
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Promociones enviadas",
             refresh_button(S.reload),
-            rx.button(
-                rx.icon("plus", size=16),
-                "Enviar una promoción",
-                on_click=S.open_wizard,
-                size="3",
-                **_TAP,
-            ),
         ),
         rx.text(
             "Envía un mensaje aprobado a los clientes que aceptaron recibir tus promociones. "

@@ -1957,7 +1957,6 @@ def brand_edit_index() -> rx.Component:
                 on_click=BrandEditState.open_and_show("marca"),
             ),
             rx.cond(_assist_shown(), assistant_toggle(**_ASSIST)),
-            title_size="7",
         ),
         page_body(
             rx.vstack(
