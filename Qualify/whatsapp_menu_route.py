@@ -11,14 +11,24 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from typing import Final
 
-from qualify_api.whatsapp.menus.engine import CatalogItem, cancels_order, is_categories_mode
+from qualify_api.whatsapp.menus.engine import (
+    CatalogItem,
+    Inbound,
+    cancels_order,
+    global_route,
+    is_categories_mode,
+    person_step,
+)
 from qualify_api.whatsapp.menus.phrases import is_address_field
 from qualify_api.whatsapp.menus.schema import (
     MAX_LIST_ROWS,
     ORDER_ADD_MORE_ID,
     ORDER_CANCEL_ID,
     ORDER_CONFIRM_ID,
+    Command,
+    EntryConfig,
     HandoffNode,
+    IceBreaker,
     MenuDefinition,
     OrderSummaryNode,
     ProductsNode,
@@ -39,6 +49,7 @@ from .whatsapp_menu_vm import (
     NONE_VALUE,
     MenuForm,
     NodeForm,
+    page_size_value,
 )
 
 EXIT_AFTER: Final = "Después"
@@ -49,11 +60,11 @@ END_PERSON: Final = "Sigue una persona"
 END_FLOW: Final = "Te llega el pedido al chat"
 
 BROKEN_TARGET: Final = "Falta elegir a dónde lleva"
-RETURN_TO: Final = "↩ Vuelve a {step}"
+RETURN_TO: Final = "Vuelve a {step}"
 
 NOTE_NO_PRODUCTS: Final = "Si no hay productos, el menú termina aquí."
 NOTE_CATEGORIES_FIRST: Final = "Tu cliente elige primero la categoría."
-NOTE_YES_NO: Final = "Las dos respuestas siguen al mismo paso."
+NOTE_YES_NO: Final = "Las dos respuestas llevan al mismo paso."
 NOTE_PICKUP: Final = "Agregamos el botón «Paso a buscarlo»."
 NOTE_OPEN_ORDER: Final = "Si tu cliente ya tiene un pedido abierto, primero ve el resumen."
 NOTE_PAYMENT_METHODS: Final = "Aquí mostramos tus formas de pago activas."
@@ -70,17 +81,22 @@ ENTRY_FALLBACK: Final = "fallback"
 START_LABEL: Final = "Cuando te escriben"
 KEYWORD_LABEL: Final = "palabra clave «{word}»"
 ICE_BREAKER_LABEL: Final = "pregunta inicial «{text}»"
+ICE_BREAKER_EMPTY: Final = "pregunta inicial sin texto"
 COMMAND_LABEL: Final = "comando «/{name}»"
-FALLBACK_LABEL: Final = "Llega aquí si, después de dos ayudas, seguimos sin entender."
+COMMAND_EMPTY: Final = "comando sin nombre"
+FALLBACK_LABEL: Final = "si seguimos sin entender"
+NOTE_FALLBACK: Final = "Llega aquí si, después de dos ayudas, seguimos sin entender."
 FALLBACK_UNSET: Final = (
     "Después de dos ayudas, si seguimos sin entender, el chat pasa a una persona."
 )
-NOTE_WELCOME: Final = "Primero enviamos tu bienvenida."
-NOTE_ONLY_KNOWN: Final = "Al primer mensaje solo contesta si reconoce lo que pide."
+NOTE_WELCOME: Final = "En su primer mensaje, cada cliente recibe antes tu bienvenida."
+NOTE_ONLY_KNOWN: Final = (
+    "Al primer mensaje, el menú solo contesta si reconoce lo que pide tu cliente."
+)
 #: The legend of the keyword, ice breaker and command entries.
-GLOBAL_ENTRIES_LEGEND: Final = "Funcionan en cualquier momento del chat."
-
-_PERSON_NODE_ID: Final = "persona"  # the step `engine._person_handoff` looks for first
+GLOBAL_ENTRIES_LEGEND: Final = (
+    "Funcionan en cualquier momento, mientras no esté atendiendo una persona."
+)
 
 
 @dataclass(frozen=True)
@@ -152,8 +168,9 @@ def _raw_exits(node: NodeForm) -> list[tuple[str, str, str, str]]:
     raise ValueError(f"unknown step kind {kind!r}")
 
 
-def _cancel_view(form: MenuForm, nodes: dict[str, NodeForm]) -> MenuDefinition:
-    """The unvalidated slice of the draft that `engine.cancels_order` reads."""
+def _engine_view(form: MenuForm, nodes: dict[str, NodeForm]) -> MenuDefinition:
+    """The unvalidated slice of the draft that `engine.cancels_order`, `person_step` and
+    `global_route` read. Each shortcut leads to its own row's mark, to tell which wins."""
     built: dict[str, object] = {}
     for node_id, node in nodes.items():
         if node.kind == KIND_ORDER_SUMMARY:
@@ -166,38 +183,55 @@ def _cancel_view(form: MenuForm, nodes: dict[str, NodeForm]) -> MenuDefinition:
             built[node_id] = TextNode.model_construct()
         elif node.kind == KIND_HANDOFF:
             built[node_id] = HandoffNode.model_construct()
-    return MenuDefinition.model_construct(nodes=built, start_node=form.start_node)
+    keywords: dict[str, str] = {}
+    for i, kw in enumerate(form.keywords):
+        keywords.setdefault(normalize_keyword(kw.word), f"keyword:{i}")
+    entry = EntryConfig.model_construct(
+        commands=[
+            Command.model_construct(name=c.name.strip(), node=f"command:{i}")
+            for i, c in enumerate(form.commands)
+        ],
+        ice_breakers=[
+            IceBreaker.model_construct(text=ib.text, node=f"ice_breaker:{i}")
+            for i, ib in enumerate(form.ice_breakers)
+        ],
+        keywords=keywords,
+        fallback_node=None if form.fallback_node == NONE_VALUE else form.fallback_node,
+    )
+    return MenuDefinition.model_construct(nodes=built, start_node=form.start_node, entry=entry)
 
 
-def _entries(form: MenuForm, known: dict[str, NodeForm]) -> list[RouteEntry]:
+def _entries(form: MenuForm, known: dict[str, NodeForm], view: MenuDefinition) -> list[RouteEntry]:
     def entry(kind: str, label: str, value: str, notes: tuple[str, ...] = ()) -> RouteEntry:
         found = value in known
         return RouteEntry(kind, label, value if found else None, not found, notes)
+
+    def wins(typed: str, mark: str) -> bool:
+        return global_route(view, Inbound.text(typed)) == mark
 
     if not form.on_first_message:
         start_notes: tuple[str, ...] = (NOTE_ONLY_KNOWN,)
     else:
         start_notes = (NOTE_WELCOME,) if form.welcome.strip() else ()
     out = [entry(ENTRY_START, START_LABEL, form.start_node, start_notes)]
-    seen_words: set[str] = set()
-    for kw in form.keywords:
-        # As the saved payload does: an empty or repeated word never routes.
-        word = normalize_keyword(kw.word)
-        if word and word not in seen_words:
-            seen_words.add(word)
+    # An empty or repeated word, or one an earlier rule takes, never routes.
+    for i, kw in enumerate(form.keywords):
+        if wins(kw.word, f"keyword:{i}"):
             out.append(entry(ENTRY_KEYWORD, KEYWORD_LABEL.format(word=kw.word.strip()), kw.node))
-    out += [
-        entry(ENTRY_ICE_BREAKER, ICE_BREAKER_LABEL.format(text=ib.text.strip()), ib.node)
-        for ib in form.ice_breakers
-    ]
-    out += [
-        entry(ENTRY_COMMAND, COMMAND_LABEL.format(name=c.name.strip()), c.node)
-        for c in form.commands
-    ]
+    for i, ib in enumerate(form.ice_breakers):
+        text = ib.text.strip()
+        if not text:  # the row exists and points to a step
+            out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_EMPTY, ib.node))
+        elif wins(text, f"ice_breaker:{i}"):
+            out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_LABEL.format(text=text), ib.node))
+    for c in form.commands:
+        name = c.name.strip()
+        label = COMMAND_LABEL.format(name=name) if name else COMMAND_EMPTY
+        out.append(entry(ENTRY_COMMAND, label, c.node))
     if form.fallback_node in ("", NONE_VALUE):
         out.append(RouteEntry(ENTRY_FALLBACK, FALLBACK_UNSET, None))
     else:
-        out.append(entry(ENTRY_FALLBACK, FALLBACK_LABEL, form.fallback_node))
+        out.append(entry(ENTRY_FALLBACK, FALLBACK_LABEL, form.fallback_node, (NOTE_FALLBACK,)))
     return out
 
 
@@ -233,9 +267,9 @@ def _notes(
     notes: list[str] = []
     if node.kind == KIND_PRODUCTS:
         notes.append(NOTE_NO_PRODUCTS)
-        size = node.page_size.strip()
+        size = page_size_value(node.page_size)
         products = ProductsNode.model_construct(
-            page_size=int(size) if size.isdigit() else MAX_LIST_ROWS
+            page_size=size if isinstance(size, int) else MAX_LIST_ROWS
         )
         if is_categories_mode(products, catalog):
             notes.append(NOTE_CATEGORIES_FIRST)
@@ -269,26 +303,33 @@ def menu_route(
     for node in form.nodes:
         if node.node_id.strip():
             nodes.setdefault(node.node_id.strip(), node)
-    entries = _entries(form, nodes)
+    view = _engine_view(form, nodes)
+    entries = _entries(form, nodes, view)
     raw = {node_id: _raw_exits(node) for node_id, node in nodes.items()}
     refs = {node_id: [target for *_, target in exits] for node_id, exits in raw.items()}
 
     roots = [e.target for e in entries if e.target is not None]
-    person = nodes.get(_PERSON_NODE_ID)
-    if person is not None and person.kind == KIND_HANDOFF:
-        roots.append(_PERSON_NODE_ID)
+    person = person_step(view)
+    if person is not None:
+        roots.append(person)
     reachable = set(reachable_from(roots, refs))
-    returns = _returns([*roots, *sorted(nodes)], refs)
-
-    cancel_view = _cancel_view(form, nodes)
-    has_summary = any(n.kind == KIND_ORDER_SUMMARY for n in nodes.values())
+    # m-25396782: a form reached with an open order shows the menu's first summary first. An
+    # order needs a products step; without one the jump never happens.
+    summary = next((i for i, n in nodes.items() if n.kind == KIND_ORDER_SUMMARY), None)
+    forms = tuple(sorted(i for i in reachable if nodes[i].kind == KIND_FLOW))
+    ordering = any(nodes[i].kind == KIND_PRODUCTS for i in reachable)
+    jumps_from = forms if summary is not None and ordering else ()
+    if jumps_from:
+        reachable.update(reachable_from([summary], refs))
+    # The jump is not an arrow: walking from the summary only orients its own loops.
+    returns = _returns([*roots, *([summary] if jumps_from else []), *sorted(nodes)], refs)
     steps: dict[str, RouteStep] = {}
     for node_id, node in nodes.items():
         exits: list[RouteExit] = []
         for key, label, section, target in raw[node_id]:
             found = target in nodes
             cancels = (node.kind == KIND_ORDER_SUMMARY and key == ORDER_CANCEL_ID) or (
-                node.kind in (KIND_BUTTONS, KIND_LIST) and cancels_order(cancel_view, key, target)
+                node.kind in (KIND_BUTTONS, KIND_LIST) and cancels_order(view, key, target)
             )
             exits.append(
                 RouteExit(
@@ -301,8 +342,8 @@ def menu_route(
                     note=NOTE_CANCELS if cancels else "",
                 )
             )
-        notes = _notes(node_id, node, catalog, payments_offered, has_summary)
-        if node_id == _PERSON_NODE_ID and node.kind == KIND_HANDOFF:
+        notes = _notes(node_id, node, catalog, payments_offered, summary is not None)
+        if node_id == person:
             notes = (*notes, NOTE_ASKS_PERSON)
         ending = _ENDINGS.get(node.kind, "")
         if node.kind == KIND_TEXT and not exits:
@@ -319,6 +360,7 @@ def menu_route(
 
     # Sorted, so reordering the list never changes what a step says.
     for node_id, step in steps.items():
-        sources = tuple(s for s in sorted(nodes) if node_id in refs[s])
+        jumped = jumps_from if node_id == summary else ()
+        sources = tuple(s for s in sorted(nodes) if node_id in refs[s] or s in jumped)
         steps[node_id] = replace(step, from_steps=sources)
     return MenuRoute(steps=steps, entries=tuple(entries))

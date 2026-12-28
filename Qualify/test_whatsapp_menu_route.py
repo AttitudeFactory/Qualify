@@ -15,8 +15,12 @@ from qualify_api.whatsapp.menus.engine import (
     Handoff,
     Inbound,
     PaymentOption,
+    SendButtons,
+    SendFlow,
+    SendList,
     SetContext,
     ThreadMenuState,
+    global_route,
     render_node,
     step,
 )
@@ -43,7 +47,9 @@ from .whatsapp_menu_vm import (
     NodeForm,
     OptionForm,
     definition_to_form,
+    form_to_payload,
     new_node,
+    validate_form,
 )
 
 
@@ -77,6 +83,10 @@ def _catalog(count: int, categories: int = 1) -> list[CatalogItem]:
         CatalogItem(f"p{i}", f"Producto {i}", Decimal("5"), "USD", f"Cat {i % categories}")
         for i in range(count)
     ]
+
+
+def form_to_definition(form: MenuForm) -> MenuDefinition:
+    return MenuDefinition.model_validate(form_to_payload(form))
 
 
 def _exits(step_: r.RouteStep) -> list[tuple[str, str, str | None]]:
@@ -154,7 +164,7 @@ def test_question_has_one_exit_and_yes_no_note() -> None:
     node = _node(KIND_COLLECT, "a", validation="yes_no", field_name="direccion", next="fin")
     found = r.menu_route(_form(node, END)).steps["a"]
     assert _exits(found) == [("next", "Después", "fin")]
-    assert found.notes == ("Las dos respuestas siguen al mismo paso.",)
+    assert found.notes == ("Las dos respuestas llevan al mismo paso.",)
 
 
 @pytest.mark.parametrize(("validation", "expected"), [("text", True), ("phone", False)])
@@ -251,7 +261,7 @@ def test_person_step_note_and_never_loose() -> None:
             "pregunta inicial «Horario»",
         ),
         ({"commands": [CommandForm("menu", "Ver", "b")]}, r.ENTRY_COMMAND, "comando «/menu»"),
-        ({"fallback_node": "b"}, r.ENTRY_FALLBACK, r.FALLBACK_LABEL),
+        ({"fallback_node": "b"}, r.ENTRY_FALLBACK, "si seguimos sin entender"),
     ],
 )
 def test_each_entry_labels_its_step_and_adds_no_exit(
@@ -272,9 +282,13 @@ def test_welcome_and_first_message_notes() -> None:
     node = _node(KIND_TEXT, "a", next=NONE_VALUE)
     assert r.menu_route(_form(node)).entries[0].notes == ()
     greeted = r.menu_route(_form(node, welcome="Hola"))
-    assert greeted.entries[0].notes == ("Primero enviamos tu bienvenida.",)
+    assert greeted.entries[0].notes == (
+        "En su primer mensaje, cada cliente recibe antes tu bienvenida.",
+    )
     silent = r.menu_route(_form(node, welcome="Hola", on_first_message=False))
-    assert silent.entries[0].notes == ("Al primer mensaje solo contesta si reconoce lo que pide.",)
+    assert silent.entries[0].notes == (
+        "Al primer mensaje, el menú solo contesta si reconoce lo que pide tu cliente.",
+    )
 
 
 def test_fallback_left_to_the_engine_or_broken() -> None:
@@ -358,6 +372,77 @@ def test_the_same_draft_gives_the_same_route_in_any_list_order() -> None:
     assert not any(s.is_loose for s in first.steps.values())
 
 
+def test_shared_literals() -> None:
+    assert r.BROKEN_TARGET == "Falta elegir a dónde lleva"
+    assert r.RETURN_TO == "Vuelve a {step}"
+    assert r.GLOBAL_ENTRIES_LEGEND == (
+        "Funcionan en cualquier momento, mientras no esté atendiendo una persona."
+    )
+    assert r.FALLBACK_UNSET == (
+        "Después de dos ayudas, si seguimos sin entender, el chat pasa a una persona."
+    )
+
+
+def test_fallback_sentence_is_its_note() -> None:
+    node = _node(KIND_TEXT, "a", next=NONE_VALUE)
+    entry = r.menu_route(_form(node, END, fallback_node="fin")).entries[-1]
+    assert entry.notes == ("Llega aquí si, después de dos ayudas, seguimos sin entender.",)
+
+
+def test_empty_shortcuts_are_still_entries() -> None:
+    form = _form(
+        END,
+        keywords=[KeywordForm(" ", "fin")],
+        ice_breakers=[IceBreakerForm("", "fin")],
+        commands=[CommandForm(" ", "", "fin")],
+    )
+    assert [e.label for e in r.menu_route(form).steps["fin"].from_entries] == [
+        "Cuando te escriben",
+        "pregunta inicial sin texto",
+        "comando sin nombre",
+    ]
+
+
+def test_a_shortcut_an_earlier_rule_takes_is_not_an_entry() -> None:
+    form = _form(
+        _node(KIND_TEXT, "a", body="x", next=NONE_VALUE),
+        _node(KIND_HANDOFF, "b", body="x", reason="customer_request"),
+        _node(KIND_HANDOFF, "c", body="x", reason="customer_request"),
+        keywords=[KeywordForm("HORARIO", "b"), KeywordForm("/menu ya", "b")],
+        ice_breakers=[IceBreakerForm("Horário", "c"), IceBreakerForm("/Menu", "b")],
+        commands=[CommandForm("menu", "Ver", "c")],
+    )
+    route = r.menu_route(form)
+    assert [e.label for e in route.entries[1:-1]] == [
+        "pregunta inicial «Horário»",
+        "comando «/menu»",
+    ]
+    assert route.steps["b"].is_loose
+    real = form_to_definition(form)
+    for typed, target in (("horario", "c"), ("/menu ya", "c")):
+        assert global_route(real, Inbound.text(typed)) == target
+
+
+@pytest.mark.parametrize("size", ["²", "abc", ""])
+def test_a_page_size_that_is_not_a_number_does_not_raise(size: str) -> None:
+    form = _form(_node(KIND_PRODUCTS, "a", page_size=size, next_after_pick="fin"), END)
+    r.menu_route(form, catalog=_catalog(11, 2))
+    validate_form(form)
+
+
+def test_person_request_note_follows_the_engine_choice() -> None:
+    start = _node(KIND_TEXT, "a", next=NONE_VALUE)
+    other = _node(KIND_HANDOFF, "otro")
+    by_fallback = r.menu_route(_form(start, other, fallback_node="otro")).steps["otro"]
+    assert r.NOTE_ASKS_PERSON in by_fallback.notes
+    persona = _node(KIND_HANDOFF, "persona")
+    both = r.menu_route(_form(start, other, persona, fallback_node="otro"))
+    assert r.NOTE_ASKS_PERSON not in both.steps["otro"].notes
+    assert both.steps["persona"].notes == (r.NOTE_ASKS_PERSON,)
+    none = r.menu_route(_form(start, other)).steps["otro"]
+    assert none.notes == () and none.is_loose
+
+
 # --- against the real engine -------------------------------------------------------------
 
 
@@ -365,6 +450,17 @@ def _with_form_step(definition: MenuDefinition) -> MenuDefinition:
     data = definition.model_dump(mode="json")
     data["nodes"]["formulario"] = {"kind": "flow", "body": "Pide aquí", "cta": "Hacer pedido"}
     data["nodes"]["agregado"]["options"][0]["next"] = "formulario"
+    return MenuDefinition.model_validate(data)
+
+
+def _jump_only_menu() -> MenuDefinition:
+    """No arrow leads to the summary: a customer sees it only through the form."""
+    data = BIANKI_DEMO_MENU.model_dump(mode="json")
+    data["nodes"]["formulario"] = {"kind": "flow", "body": "Pide aquí", "cta": "Hacer pedido"}
+    data["nodes"]["agregado"]["options"] = [
+        {"id": "agregar_mas", "label": "Agregar más", "next": "productos"},
+        {"id": "terminar", "label": "Terminar", "next": "formulario"},
+    ]
     return MenuDefinition.model_validate(data)
 
 
@@ -377,6 +473,39 @@ _MENUS = {
 _ITEMS = _catalog(3)
 _METHODS = [PaymentOption(id="m1", name="Efectivo", currency="USD", instructions="Caja")]
 _LINE = {"product_id": "p0", "name": "Producto 0", "price": "5", "currency": "USD", "qty": 1}
+
+
+def _assert_exits_are_what_is_sent(
+    definition: MenuDefinition, route: r.MenuRoute, node_id: str, methods: list[PaymentOption]
+) -> None:
+    """The exits, in order, are the buttons and rows the engine sends at that step."""
+    kind = definition.nodes[node_id].kind
+    state = ThreadMenuState(node_id=None, context={})
+    sent = render_node(definition, node_id, state, _ITEMS, payment_methods=methods)
+    offered: list[tuple[str, str, str]] = []
+    # A `text` step chains into the next one: only its first message is its own.
+    first = sent.actions[0]
+    if isinstance(first, SendButtons):
+        offered = [(b.id, b.title, "") for b in first.buttons]
+    elif isinstance(first, SendList):
+        offered = [(row.id, row.title, s.title) for s in first.sections for row in s.rows]
+    exits = [(e.key, e.label, e.section) for e in route.steps[node_id].exits]
+    if kind == KIND_BUTTONS or kind == KIND_LIST or kind == KIND_ORDER_SUMMARY:
+        assert offered == exits, node_id
+    elif kind == KIND_PRODUCTS:
+        # Engine-added rows: one per product (this catalog fits one list).
+        assert [key for key, *_ in offered] == [f"prod:{i.product_id}" for i in _ITEMS]
+        assert exits == [("next_after_pick", "Al elegir un producto", "")]
+    elif kind == KIND_COLLECT:
+        # Engine-added buttons: yes/no, or picking the order up.
+        assert {key for key, *_ in offered} <= {YES_ID, "no", PICKUP_ID}
+        assert exits == [("next", "Después", "")]
+    elif kind == KIND_TEXT:
+        # Engine-added buttons: the payment methods of «Formas de pago».
+        assert all(key.startswith("ipay:") for key, *_ in offered), node_id
+        assert exits == ([("next", "Después", "")] if definition.nodes[node_id].next else [])
+    else:
+        assert offered == [] and exits == [], node_id
 
 
 def _answers(node: NodeForm, key: str) -> list[Inbound]:
@@ -403,7 +532,9 @@ def test_each_exit_answers_like_the_engine(
     nodes = {n.node_id: n for n in form.nodes}
     compared = 0
     held: set[tuple[str, str]] = set()
+    assert set(route.steps) == set(definition.nodes)
     for node_id, found in route.steps.items():
+        _assert_exits_are_what_is_sent(definition, route, node_id, methods)
         for exit_ in found.exits:
             for inbound in _answers(nodes[node_id], exit_.key):
                 context: dict = {} if cart == "sin_pedido" else {CTX_ORDER: [dict(_LINE)]}
@@ -453,3 +584,53 @@ def test_each_exit_answers_like_the_engine(
     }
     assert ("direccion", "next") in to_person
     assert held == (to_person if cart == "confirmado" and methods else set())
+
+
+@pytest.mark.parametrize("name", ["formulario", "solo_por_formulario"])
+def test_a_form_with_an_open_order_shows_the_summary(name: str) -> None:
+    definition = {**_MENUS, "solo_por_formulario": _jump_only_menu()}[name]
+    route = r.menu_route(definition_to_form(definition))
+    empty = ThreadMenuState(node_id=None, context={})
+    assert isinstance(render_node(definition, "formulario", empty, _ITEMS).actions[0], SendFlow)
+    ordering = ThreadMenuState(node_id=None, context={CTX_ORDER: [dict(_LINE)]})
+    shown = render_node(definition, "formulario", ordering, _ITEMS)
+    assert shown.state.node_id == "resumen"
+    assert [b.id for b in shown.actions[0].buttons] == [e.key for e in route.steps["resumen"].exits]
+    assert "formulario" in route.steps["resumen"].from_steps
+
+
+def test_a_summary_reached_only_through_the_form_is_not_loose() -> None:
+    definition = _jump_only_menu()
+    route = r.menu_route(definition_to_form(definition))
+    state = ThreadMenuState(node_id=None, context={})
+    walked = []
+    for inbound in (
+        Inbound.text("hola", first_message=True),
+        Inbound.button_reply("ver_menu"),
+        Inbound.list_reply("prod:p1"),
+        Inbound.button_reply("terminar"),
+        Inbound.button_reply("confirm"),
+        Inbound.text("Calle 1 con 2"),
+    ):
+        state = step(definition, state, inbound, catalog=_ITEMS).state
+        walked.append(state.node_id)
+    assert walked == ["inicio", "productos", "agregado", "resumen", "direccion", None]
+    assert state.paused
+    for node_id in ("resumen", "direccion", "pedido_confirmado", "cancelado"):
+        assert not route.steps[node_id].is_loose, node_id
+    assert route.steps["resumen"].from_steps == ("formulario",)
+    assert [e.is_return for e in route.steps["resumen"].exits] == [False, False, False]
+
+
+@pytest.mark.parametrize("missing", [KIND_PRODUCTS, KIND_FLOW])
+def test_without_an_order_or_a_form_the_summary_stays_loose(missing: str) -> None:
+    nodes = [
+        _node(KIND_BUTTONS, "a", options=[_opt("x", "p"), _opt("y", "f")]),
+        _node(KIND_PRODUCTS, "p", next_after_pick="a"),
+        _node(KIND_FLOW, "f"),
+        _node(KIND_ORDER_SUMMARY, "s", confirm_next="fin", add_more_next="p", cancel_next="a"),
+        END,
+    ]
+    route = r.menu_route(_form(*(n for n in nodes if n.kind != missing)))
+    assert route.steps["s"].is_loose
+    assert route.steps["s"].from_steps == ()

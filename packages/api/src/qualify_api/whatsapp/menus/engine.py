@@ -1692,7 +1692,7 @@ def _at_payment(
 # --- Routing ---------------------------------------------------------------------
 
 
-def _global_route(definition: MenuDefinition, inbound: Inbound) -> str | None:
+def global_route(definition: MenuDefinition, inbound: Inbound) -> str | None:
     """Commands, ice breakers and keywords, in that order. Commands arrive either as
     `Inbound.command` or as text starting with `/`."""
     entry = definition.entry
@@ -1721,7 +1721,7 @@ def _global_route(definition: MenuDefinition, inbound: Inbound) -> str | None:
 
 def is_menu_entry(definition: MenuDefinition, inbound: Inbound) -> bool:
     """Whether `inbound` is a command, an ice breaker or a keyword of the menu."""
-    return _global_route(definition, inbound) is not None
+    return global_route(definition, inbound) is not None
 
 
 def _pick(inbound: Inbound, choices: Sequence[tuple[str, str]]) -> str | None:
@@ -1985,14 +1985,22 @@ def _free_text_expected(definition: MenuDefinition, node_id: str | None) -> bool
     return node_id in _order_nodes(definition)
 
 
+def person_step(definition: MenuDefinition) -> str | None:
+    """The menu's own «Hablar con alguien»: the starter's `persona`, else the declared
+    fallback when it is a handoff."""
+    for target in ("persona", definition.entry.fallback_node):
+        if target is not None and isinstance(definition.nodes.get(target), HandoffNode):
+            return target
+    return None
+
+
 def _person_handoff(
     definition: MenuDefinition, state: ThreadMenuState, catalog: Sequence[CatalogItem]
 ) -> RenderResult:
-    """The menu's own «Hablar con alguien» (the starter's `persona`, else the declared
-    fallback when it is a handoff), else a built-in one. Pauses the menu."""
-    for target in ("persona", definition.entry.fallback_node):
-        if target is not None and isinstance(definition.nodes.get(target), HandoffNode):
-            return render_node(definition, target, replace(state, attempts=0), catalog)
+    """`person_step`, else a built-in handoff. Pauses the menu."""
+    target = person_step(definition)
+    if target is not None:
+        return render_node(definition, target, replace(state, attempts=0), catalog)
     paused = replace(state, node_id=None, paused=True, attempts=0)
     return RenderResult(
         [SendText(PERSON_REQUEST_MESSAGE), Handoff(PERSON_REQUEST_REASON, _summary(paused, ""))],
@@ -2413,7 +2421,7 @@ def _step(
             return StepResult([], state, False)
         result = _enter(definition, state, definition.start_node, inbound, catalog)
     else:
-        target = _global_route(definition, inbound)
+        target = global_route(definition, inbound)
         assisted = (
             None
             if target is not None
@@ -2507,6 +2515,9 @@ def _step(
 
 
 __all__ = [
+    "cancels_order",
+    "global_route",
+    "person_step",
     "CART_IDLE_TTL",
     "CATEGORIES_BACK_LABEL",
     "CTX_ORDER_EXPIRED",
