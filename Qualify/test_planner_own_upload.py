@@ -146,7 +146,7 @@ def test_step_one_swaps_to_the_upload_view_in_the_same_panel() -> None:
     assert state.own_upload_view is False
     content = _tree(planner_drawer._step_content())
     assert planner_upload_vm.VIEW_TITLE in content
-    assert planner_upload_vm.SAVE in content
+    assert planner_upload_vm.SAVE in str(planner_drawer._assign_footer())
 
 
 # --- picking a file -------------------------------------------------------------------
@@ -368,10 +368,38 @@ async def test_a_piece_that_does_not_list_offers_show_again_on_the_same_piece(ba
     assert state.own_upload_not_listed is False
 
 
-def test_show_again_is_a_button_on_the_upload_view() -> None:
+def test_show_again_is_the_foots_button_under_the_not_listed_note() -> None:
     view = str(planner_drawer._own_upload_view())
-    assert planner_upload_vm.SHOW_AGAIN in view
+    assert planner_upload_vm.SHOW_AGAIN in str(planner_drawer._assign_footer())
+    assert planner_upload_vm.SHOW_AGAIN not in view
     assert json.dumps(NOT_LISTED_TEXT)[1:-1] in view  # JSX escapes the accents
+
+
+def test_the_upload_foot_says_why_it_cannot_save() -> None:
+    state = PlannerState()
+    assert state.own_upload_foot_note == "Sube una foto o un video para seguir."
+    assert state.own_upload_blocked
+    state.own_upload_busy = True
+    assert state.own_upload_foot_note == "Espera a que termine de subir tu archivo."
+    state = _stored_state()
+    # the button is on; the foot only tells where the optional text is, until there is one
+    state.own_upload_caption = ""
+    assert not state.own_upload_blocked
+    assert state.own_upload_foot_note == planner_upload_vm.UPLOAD_READY_NOTE
+    state.own_upload_saving = True
+    assert state.own_upload_foot_note == ""
+    state.own_upload_saving = False
+    state.own_upload_caption = "Hoy hay arepas"
+    assert state.own_upload_foot_note == ""
+    state.own_upload_busy = True  # «Cambiar archivo» on the way up
+    assert state.own_upload_blocked
+    assert state.own_upload_foot_note == "Espera a que termine de subir tu archivo."
+
+
+def test_the_drawers_foot_is_the_step_foot_without_a_cancel_button() -> None:
+    foot = str(planner_drawer._assign_footer())
+    assert "q-step-foot--drawer" in foot and "q-step-reason-drawer" in foot
+    assert "Siguiente" in foot and "Cancelar" not in foot and "Continuar" not in foot
 
 
 # --- C1: no file swap while saving ---------------------------------------------------
@@ -429,9 +457,11 @@ def test_caption_edits_are_ignored_while_saving() -> None:
 def test_zone_text_back_and_save_are_disabled_while_saving() -> None:
     view = str(planner_drawer._own_upload_view())
     # every control of the view is tied to `own_upload_saving`: the two zones (pick and
-    # «Cambiar archivo»), the text field, «Volver a elegir» and «Guardar y continuar»
-    assert view.count("own_upload_saving") >= 5
+    # «Cambiar archivo»), the text field and «Volver a elegir»
+    assert view.count("own_upload_saving") >= 3
     assert "disabled" in view
+    # «Guardar y continuar», in the drawer's foot, spins and cannot be pressed again
+    assert "own_upload_saving" in str(planner_drawer._assign_footer())
 
 
 # --- U1: focus ---------------------------------------------------------------------------

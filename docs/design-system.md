@@ -518,6 +518,14 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
    (regla de §5.8). En escritorio el motivo va **en su propia fila**, encima de los botones y a
    todo el ancho del pie (m-24993023): en una sola fila, un panel estrecho dejaba su columna en
    nada y el texto tapaba «Atrás». Sin motivo, el pie sigue siendo una sola fila.
+   **El motivo se anuncia** (CONS-15, m-25418619): con un motivo que cambia, el elemento está
+   siempre montado como región viva (`role="status"`, `aria-live="polite"`), vacío cuando el paso
+   ya es válido y sin ocupar lugar, y el botón principal lo señala con `aria-describedby`. Los
+   **cajones usan el mismo pie** (`step_foot(..., in_drawer=True)`), sin «Cancelar»: se sale con
+   la ✕. Mientras guarda (`primary_loading`), el botón gira y queda apagado. Un botón principal
+   apagado sin motivo hace fallar la prueba (`Qualify/test_step_frame.py`), salvo las excepciones
+   anotadas ahí. Queda aparte la tarjeta de Seguimientos (`followups_page.py`): son pasos dentro
+   de una tarjeta de la lista, con sus propios botones.
 3. Debajo, **«Seguir después»** (ghost): guarda lo que lleva el dueño y lleva a **Inicio** en todos
    los asistentes (N2, decisión del fundador 2026-10-25). Inicio muestra lo que quedó a medias con
    «Seguir».

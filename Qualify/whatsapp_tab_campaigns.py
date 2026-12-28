@@ -8,6 +8,8 @@ the number; the root's `on_mount` loads. The page never talks to the provider.
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .ui import (
@@ -32,7 +34,8 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
+from .ui.steps_vm import NEXT_LABEL
 from .whatsapp_campaigns_state import _NO_SESSION
 from .whatsapp_campaigns_state import WhatsAppCampaignsState as S
 from .whatsapp_campaigns_vm import (
@@ -655,54 +658,32 @@ def _step_review() -> rx.Component:
 
 
 def _wizard_footer() -> rx.Component:
+    foot: dict[str, Any] = {
+        "step": S.step + 1,
+        "on_back": S.back,
+        "in_drawer": True,
+        "class_name": "q-step-foot--even",
+    }
     return rx.vstack(
         rx.cond(S.w_error != "", tone_banner(S.w_error, S.w_error_tone), rx.fragment()),
         rx.cond(
-            (S.step < STEP_REVIEW) & (S.step_problem != ""),
-            rx.text(S.step_problem, size="1", color=T.TEXT_MUTED),
-            rx.fragment(),
-        ),
-        rx.hstack(
-            rx.cond(
-                S.step > STEP_MESSAGE,
-                rx.button(
-                    rx.icon("chevron-left", size=16),
-                    "Atrás",
-                    on_click=S.back,
-                    variant="soft",
-                    size="3",
-                    disabled=S.launching | S.w_busy,
-                    **_TAP,
-                    **T.tone_scheme("neutral"),
-                ),
-                rx.fragment(),
+            S.step == STEP_REVIEW,
+            step_foot(
+                "Enviar ahora",
+                on_primary=S.launch_campaign(S.w_campaign_id),
+                primary_loading=S.launching,
+                **foot,
             ),
-            rx.spacer(),
-            rx.cond(
-                S.step == STEP_REVIEW,
-                rx.button(
-                    rx.icon("send", size=16),
-                    "Enviar ahora",
-                    on_click=S.launch_campaign(S.w_campaign_id),
-                    loading=S.launching,
-                    size="3",
-                    **_TAP,
-                ),
-                rx.button(
-                    rx.cond(S.step == STEP_AUDIENCE, "Revisar", "Siguiente"),
-                    rx.icon("chevron-right", size=16),
-                    on_click=S.next_step,
-                    loading=S.w_busy,
-                    disabled=S.step_problem != "",
-                    size="3",
-                    **_TAP,
-                ),
+            step_foot(
+                rx.cond(S.step == STEP_AUDIENCE, "Revisar", NEXT_LABEL),
+                on_primary=S.next_step,
+                primary_disabled=S.step_problem != "",
+                primary_loading=S.w_busy,
+                reason=S.step_problem,
+                **foot,
             ),
-            align="center",
-            spacing="3",
-            width="100%",
         ),
-        spacing="2",
+        spacing="3",
         width="100%",
     )
 

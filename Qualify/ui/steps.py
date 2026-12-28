@@ -196,6 +196,29 @@ def step_head(
 # ---------------------------------------------------------------------------------------
 
 
+REASON_ID_PAGE = "q-step-reason-page"
+REASON_ID_DRAWER = "q-step-reason-drawer"
+"""Ids of the reason why the primary is off; the button points at it with
+`aria-describedby`. Two, because a drawer's foot can sit over a page's."""
+
+
+def reason_region(
+    reason: str | rx.Var, *, reason_id: str, class_name: str = "q-step-reason"
+) -> rx.Component:
+    """Why the primary is off, as a polite live region. It only announces when it is
+    already there before its text changes: render it always, with "" when there is
+    nothing to say (`:empty` in assets/qualify.css takes it out of the layout)."""
+    return rx.text(
+        reason,
+        size="1",
+        color=T.TEXT_MUTED,
+        class_name=class_name,
+        id=reason_id,
+        role="status",
+        aria_live="polite",
+    )
+
+
 def step_foot(
     primary_label: str | rx.Var | None,
     *,
@@ -214,10 +237,12 @@ def step_foot(
     """The frame's fixed foot. «Atrás» (``on_back``: back one step, keeping what was
     written) is never rendered on step 1. The primary button carries the caller's verb
     («Siguiente»; on the last step who acts and what happens, N13). ``reason`` is why
-    the step is not valid yet, read next to the button (§5.8) — pass "" or None when it
-    is. «Seguir después» (``on_later``: save and go to Inicio, N2) is a ghost button.
-    ``in_drawer`` renders it for a drawer's ``footer`` (the drawer's foot is already
-    fixed) instead of the page's island.
+    the step is not valid yet, read next to the button (§5.8) and announced
+    (`reason_region`, the button's `aria-describedby`) — pass "" when it is, and always
+    pass it with ``primary_disabled``. A Var keeps the region mounted while its text is
+    empty; None or a static "" renders none. «Seguir después» (``on_later``: save and go
+    to Inicio, N2) is a ghost button. ``in_drawer`` renders it for a drawer's ``footer``
+    (the drawer's foot is already fixed) instead of the page's island.
 
     ``primary_label=None`` leaves the primary out, for a step whose way forward is in
     its body (Tu marca's «Tus redes»: the network buttons read the profile and move
@@ -229,7 +254,8 @@ def step_foot(
     happening («Creando tu publicación…») — shows the kit's ring
     (`loading_spinner("sm")`) before it and cannot be pressed again; «Atrás» hides
     meanwhile, and the button keeps its accent (it is working, not invalid). Radix's own
-    ``loading`` (``primary_loading``) hides the text, so it is for short waits only.
+    ``loading`` (``primary_loading``) hides the text, so it is for short waits only;
+    «Atrás» stays in place, disabled.
 
     ``class_name="q-step-foot--even"``: on a phone, a foot without «Atrás» keeps the same
     margin on both sides of the main button.
@@ -237,12 +263,16 @@ def step_foot(
     ``phone_later`` (label, event): on a phone, the step's second action takes the place of
     «Seguir después», which stays on a desktop. The caller's copy of that action in the body
     carries ``q-step-wide`` (hidden on a phone); leaving is the head's «‹ destino»."""
+    reason_id = REASON_ID_DRAWER if in_drawer else REASON_ID_PAGE
+    has_reason = isinstance(reason, rx.Var) or bool(reason)
+    described = {"aria_describedby": reason_id} if has_reason else {}
     back_button = rx.button(
         BACK_LABEL,
         variant="soft",
         color_scheme="gray",
         size="3",
         on_click=on_back,
+        disabled=primary_loading,
         class_name="q-step-back",
     )
     if on_back is None:
@@ -255,6 +285,14 @@ def step_foot(
         # while the work runs there is no step to go back to: the result shows on its own
         # (UX review m-24971284), and the primary takes the whole row on a phone
         back = rx.cond(primary_busy, rx.fragment(), back)
+    # Radix: an explicit `disabled` wins over `loading`, so what is saving must also be
+    # disabled here or it could be pressed again
+    if primary_loading is False:
+        off = primary_disabled
+    elif primary_disabled is False:
+        off = primary_loading
+    else:
+        off = primary_disabled | primary_loading
     primary = (
         None
         if primary_label is None
@@ -262,10 +300,11 @@ def step_foot(
             primary_label,
             size="3",
             on_click=on_primary,
-            disabled=primary_disabled,
-            aria_disabled=primary_disabled,
+            disabled=off,
+            aria_disabled=off,
             loading=primary_loading,
             class_name="q-step-primary",
+            **described,
         )
         if primary_busy is None
         else rx.button(
@@ -273,11 +312,12 @@ def step_foot(
             primary_label,
             size="3",
             on_click=on_primary,
-            disabled=primary_busy | primary_disabled,
-            aria_disabled=primary_busy | primary_disabled,
+            disabled=primary_busy | off,
+            aria_disabled=primary_busy | off,
             aria_busy=primary_busy,
             loading=~primary_busy & primary_loading,
             class_name="q-step-primary",
+            **described,
         )
     )
 
@@ -300,9 +340,8 @@ def step_foot(
     cells: list[rx.Component] = []
     if back is not None:
         cells.append(back)
-    if reason is not None:
-        why = rx.text(reason, size="1", color=T.TEXT_MUTED, class_name="q-step-reason")
-        cells.append(rx.cond(reason, why) if isinstance(reason, rx.Var) else why)
+    if has_reason:
+        cells.append(reason_region(reason, reason_id=reason_id))
     cells.extend(later)
     if primary is not None:
         cells.append(primary)

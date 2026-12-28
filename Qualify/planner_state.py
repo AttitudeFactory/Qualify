@@ -81,7 +81,10 @@ from .planner_upload_vm import (
     SAVING_WAIT_TEXT,
     STORY_MARK_LATER_TEXT,
     TOO_MANY_TEXT,
+    UPLOAD_BUSY_REASON,
     UPLOAD_FAILED_TEXT,
+    UPLOAD_MISSING_REASON,
+    UPLOAD_READY_NOTE,
     VIDEO,
     VIDEO_CONTENT_TYPES,
     VIEW_TITLE_ID,
@@ -251,7 +254,7 @@ def _spooled_size(upload: Any) -> int:
     return int(size)
 
 
-_POST_REQUIRED = "Elige al menos una publicación lista para salir."
+_POST_REQUIRED = "Elige al menos una publicación."
 
 MODE_ASSIGN = "assign"
 UNSCHEDULED_OPEN = "open"
@@ -850,7 +853,7 @@ class PlannerState(rx.State):
     @rx.var
     def form_step_error(self) -> str:
         """Why the current step cannot be left yet ("" when it can): the one message the
-        «Continuar» button is disabled over."""
+        «Siguiente» button is disabled over."""
         if self.form_step == STEP_POST:
             return "" if self.plan_items else _POST_REQUIRED
         if self.form_step == STEP_WHEN:
@@ -859,12 +862,20 @@ class PlannerState(rx.State):
                 return ""
             if len(pending) == 1:
                 return f"«{pending[0].title}»: {pending[0].error}"
-            return f"Revisa {len(pending)} publicaciones: falta completar su programación."
+            return f"Revisa {len(pending)} publicaciones para seguir."
         return ""
 
     @rx.var
     def form_can_advance(self) -> bool:
         return self.form_step_error == "" and self.form_step < STEP_LAST
+
+    @rx.var
+    def form_foot_note(self) -> str:
+        """What the foot says by «Siguiente»: why it is off, else on «Contenido» how many
+        are chosen."""
+        if self.form_step == STEP_POST:
+            return self.form_step_error or self.form_selection_label
+        return self.form_step_error
 
     @rx.var
     def form_is_last_step(self) -> bool:
@@ -2048,6 +2059,26 @@ class PlannerState(rx.State):
     # «Subir historia» in «Aprobados» (m-25040496, founder 2026-11-17) ---------------
 
     @rx.var
+    def own_upload_foot_note(self) -> str:
+        """What the upload's foot says: why «Guardar y continuar» is off
+        (`own_upload_blocked`), or that the file is ready and may still get its text."""
+        if self.own_upload_busy:
+            return UPLOAD_BUSY_REASON
+        if not self.own_upload_key:
+            return UPLOAD_MISSING_REASON
+        if (
+            self.own_upload_saving  # the text cannot be written any more
+            or self.own_upload_caption.strip()
+            or self.own_upload_not_listed
+        ):
+            return ""
+        return UPLOAD_READY_NOTE
+
+    @rx.var
+    def own_upload_blocked(self) -> bool:
+        return self.own_upload_busy or not self.own_upload_key
+
+    @rx.var
     def story_upload_too_long(self) -> bool:
         """A video known to last over 60 s: it cannot be a historia (said before saving)."""
         return self.own_upload_media == VIDEO and self.own_upload_story_reason != ""
@@ -2591,7 +2622,7 @@ class PlannerState(rx.State):
 
     @rx.event
     def next_step(self) -> None:
-        """«Continuar»: only past a valid step — the step's own message says otherwise."""
+        """«Siguiente»: only past a valid step — the step's own message says otherwise."""
         if self.form_can_advance:
             self._go_to(self.form_step + 1)
 

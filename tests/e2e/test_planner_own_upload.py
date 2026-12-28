@@ -285,7 +285,7 @@ def test_a_video_shows_its_poster_and_a_long_story_warns_with_its_length(
 
     # 2b. «Confirmar» (only shown, never confirmed): the row is tagged and the note names
     # the story by its hour
-    page.get_by_role("button", name="Continuar").click()
+    page.get_by_role("button", name="Siguiente").click()
     expect(page.get_by_text("Paso 3 de 3").first).to_be_visible(timeout=30_000)
     drawer = page.locator(".q-drawer")
     tag = drawer.get_by_text("Dura más de 1 minuto").first
