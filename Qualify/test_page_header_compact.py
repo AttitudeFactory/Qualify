@@ -143,6 +143,8 @@ def test_phone_pins_only_the_bar_as_the_one_glass_surface() -> None:
     assert "display: none" in _rule(phone, ".q-page-head-actions:empty")
     # a selector takes its whole row
     assert "width: 100%" in _rule(phone, ".q-page-head-actions > .rt-SelectTrigger")
+    # §12.1: on a phone the actions take a row of their own, edge to edge
+    assert "flex: 0 0 calc(100% + 44px + var(--space-2))" in _rule(phone, ".q-page-head-actions")
     # the wide copies are not drawn on a phone
     assert "display: none" in _rule(phone, ".q-page-head-spacer")
     # one blurred surface for the header: nothing else in the phone rules blurs

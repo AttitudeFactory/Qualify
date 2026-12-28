@@ -2804,6 +2804,7 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   .q-page-head-kicker:not(:empty) ~ .q-page-head-title { min-height: 0; }
   /* the 44 px row already leaves air under the title */
   .q-page-head-desc { margin-top: calc(-1 * var(--space-1)); }
+  .q-page-head-kicker:not(:empty) ~ .q-page-head-desc { margin-top: 0; }
   .q-page-head-toggle {
     display: flex;
     position: absolute;
@@ -2875,17 +2876,19 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     line-height: var(--line-height-5);
     letter-spacing: var(--letter-spacing-5);
   }
-  /* Beside the title they end at the toggle; on a row of their own they take the row,
-     so a selector sized `100%` gets the row's width, not its own label's. */
+  /* §12.1 (m-25418612): a row of their own, edge to edge — the bar's right padding is
+     the toggle's corner, which this row passes under. The buttons share its width. */
   .q-page-head-actions {
     display: flex;
-    flex: 1 1 auto;
+    flex: 0 0 calc(100% + 44px + var(--space-2));
     flex-wrap: wrap;
-    justify-content: flex-end;
     align-items: center;
     gap: var(--space-2);
     min-width: 0;
+    margin-right: calc(-44px - var(--space-2));
   }
+  .q-page-head-actions > *,
+  .q-page-head-actions > .rt-Flex > .rt-Button { flex: 1 1 auto; }
   /* an actions box that renders nothing (a false `rx.cond` leaves no node) takes no row */
   .q-page-head-actions:empty { display: none; }
   /* A selector in the header (WhatsApp's number, Instagram's account) takes the row:
