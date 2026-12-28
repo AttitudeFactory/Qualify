@@ -714,6 +714,16 @@ def switched_chat_toast(
     return f"{start}. {back} y envíalo de nuevo."
 
 
+def silent_payment_toast(chat: str, *, already: bool) -> str:
+    """«Marcar pagado sin avisar» that failed off screen: no message was involved."""
+    if already:
+        paid = f"El pago de {chat}" if chat else "Ese pago"
+        return f"{paid} ya estaba marcado como recibido."
+    of = f" de {chat}" if chat else ""
+    there = "ese chat" if chat else "el chat"
+    return f"No pudimos marcar el pago{of}. Revisa {there}."
+
+
 def failure_label(code: str | None) -> str:
     """The `error`-tone line under a failed bubble. Neither Meta's text nor its code reach
     the owner (the code stays in the outbox row and the logs)."""
