@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
+from reflex.utils.imports import ImportVar
+from reflex.vars import VarData
 
 from . import clip_avatar_vm, clip_text_ai_vm, contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
@@ -2554,9 +2556,28 @@ def draft_assistant() -> rx.Component:
     )
 
 
+#: m-25434909: `/drafts/[draft_id]` as the browser has it, written as `detail_for` is
+#: (32 hex digits), or "-" for no id at all (junk, the prerender).
+_ROUTE_PIECE: rx.Var[str] = rx.Var(
+    _js_expr=(
+        '((String(draftRoute["draft_id"] ?? "").toLowerCase()'
+        '.replace(/urn:|uuid:|[{}-]/g, "").match(/^[0-9a-f]{32}$/) ?? ["-"])[0])'
+    ),
+    _var_data=VarData(
+        imports={"react-router": ImportVar(tag="useParams")},
+        hooks={"const draftRoute = useParams();": None},
+    ),
+).to(str)
+
+
+def _detail_behind() -> rx.Var[bool]:
+    """What the page's vars hold was not read for the address on the browser."""
+    return CreativeState.detail_for != _ROUTE_PIECE
+
+
 def _detail_reading() -> rx.Var[bool]:
-    """m-25434909: the page has nothing of its own address to draw yet."""
-    return CreativeState.detail_loading | CreativeState.detail_behind
+    """The page has nothing of its own address to draw yet."""
+    return CreativeState.detail_loading | _detail_behind()
 
 
 def _assist_shown() -> rx.Var[bool]:
@@ -4039,11 +4060,11 @@ def draft_detail_index() -> rx.Component:
                 align="center",
             ),
             rx.cond(
-                (CreativeState.detail_error != "") & ~CreativeState.detail_behind,
+                (CreativeState.detail_error != "") & ~_detail_behind(),
                 _error_callout(CreativeState.detail_error),
             ),
             rx.cond(
-                (CreativeState.action_error != "") & ~CreativeState.detail_behind,
+                (CreativeState.action_error != "") & ~_detail_behind(),
                 # m-25381945: a failed action moves the focus here; `role="alert"` stays
                 # for when the focus is left in a field
                 callout(CreativeState.action_error, "error", id=ACTION_ERROR_ID, tab_index=-1),

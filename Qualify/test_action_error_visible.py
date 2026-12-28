@@ -168,7 +168,7 @@ async def test_success_moves_nothing(monkeypatch) -> None:
 
     state = _approving(monkeypatch, lambda *args: _approvable_state(monkeypatch).draft)
     monkeypatch.setattr(CreativeState, "_schedule_readiness", ready)
-    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, vm: None)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, vm: True)
     events = await _approve(state)
     assert events and state.action_error == ""
     assert not _shown(events)

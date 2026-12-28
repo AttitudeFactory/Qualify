@@ -114,27 +114,48 @@ async def test_a_cancelled_read_is_not_swallowed(monkeypatch: pytest.MonkeyPatch
         await _drain(CreativeState.load_draft.fn(state))
 
 
-@pytest.mark.parametrize("newer", ["another piece", "another session", "the same piece again"])
+@pytest.mark.parametrize("newer", ["another piece", "the same piece again"])
 async def test_a_read_that_fails_late_leaves_the_newer_one_alone(
     monkeypatch: pytest.MonkeyPatch, newer: str
 ) -> None:
     def detail(tenant: UUID, draft: UUID) -> None:
-        # what happened while this read was out
+        # a second `load_draft` began while this read was out
         if newer == "another piece":
             monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: OTHER)
-        elif newer == "another session":
-
-            async def context(self: CreativeState) -> tuple[str, str, str]:
-                return "b", "b", "b"
-
-            monkeypatch.setattr(CreativeState, "_edit_login_context", context)
-        else:
-            state._detail_load += 1  # a second `load_draft` began
+        state._detail_load += 1
         raise SQLAlchemyError("x")
 
     state = _open(monkeypatch, PARENT, detail)
     await _drain(CreativeState.load_draft.fn(state))
     assert state.detail_loading and state.detail_error == ""
+
+
+async def test_a_lagging_address_does_not_leave_the_skeleton(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Only the mark says a load is stale: the server's address may be an older screen's."""
+
+    def detail(tenant: UUID, draft: UUID) -> None:
+        monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: OTHER)
+        raise SQLAlchemyError("x")
+
+    state = _open(monkeypatch, PARENT, detail)
+    await _drain(CreativeState.load_draft.fn(state))
+    assert not state.detail_loading and state.detail_error == state_module._DB_ERROR
+
+
+async def test_a_read_for_another_login_keeps_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    def detail(tenant: UUID, draft: UUID) -> Any:
+        async def context(self: CreativeState) -> tuple[str, str, str]:
+            return "b", "b", "b"
+
+        monkeypatch.setattr(CreativeState, "_edit_login_context", context)
+        return _parent("generated")
+
+    state = _open(monkeypatch, PARENT, detail)
+    await _drain(CreativeState.load_draft.fn(state))
+    assert state.draft is None and not state.detail_loading
+    assert state.detail_error == state_module._NO_SESSION
 
 
 def test_a_late_answer_about_another_piece_is_not_painted(
@@ -143,5 +164,6 @@ def test_a_late_answer_about_another_piece_is_not_painted(
     """An approval or a retry of A that answers once B's page is open."""
     state = _open(monkeypatch, OTHER)
     state.draft = None
+    state.detail_for = OTHER.hex  # B's page read it
     state._apply_detail(_parent("approved", "Aprobado"))
     assert state.draft is None

@@ -119,7 +119,6 @@ from qualify_creative.schemas import (
     PRICE_LINE_MAX,
     VideoPartPlan,
 )
-from reflex_base.constants.route import ROUTER_PAGE
 from sqlalchemy.exc import SQLAlchemyError
 
 from . import (
@@ -561,9 +560,18 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
     """For every handler that writes `action_error`: when it did (the same text again
     counts), end with `_show_action_error`. Success adds nothing."""
 
-    async def failures(state: Any) -> int:
+    async def failures(state: Any) -> tuple[int, str]:
         async with state:
-            return getattr(state, "_action_failures", 0)
+            return getattr(state, "_action_failures", 0), getattr(state, "detail_for", "")
+
+    async def failed(state: Any, before: tuple[int, str]) -> bool:
+        async with state:
+            if getattr(state, "_action_failures", 0) == before[0]:
+                return False
+            if getattr(state, "detail_for", "") == before[1]:
+                return True
+            state.action_error = ""  # m-25434909: the reason of the piece left behind
+            return False
 
     if inspect.isasyncgenfunction(handler):
 
@@ -572,7 +580,7 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
             before = await failures(self)
             async for event in handler(self, *args, **kwargs):
                 yield event
-            if await failures(self) != before:
+            if await failed(self, before):
                 for event in _show_action_error():
                     yield event
 
@@ -582,7 +590,7 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
     async def single(self: Any, *args: Any, **kwargs: Any) -> Any:
         before = await failures(self)
         result = await handler(self, *args, **kwargs)
-        return _show_action_error() if await failures(self) != before else result
+        return _show_action_error() if await failed(self, before) else result
 
     return single
 
@@ -2655,7 +2663,11 @@ class CreativeState(StyleGate, rx.State):
     detail_loading: bool = False
     detail_error: str = ""
     _detail_load: int = 0  # m-25434909: the latest `load_draft`; an older one writes nothing
-    _detail_for: str = ""  # m-25434909: the address the latest `load_draft` read
+    #: m-25434909: the piece the latest `load_draft` read for, as 32 hex digits
+    #: ("-" for a junk address, "" before any read). The page compares it with the
+    #: browser's own address: the server's can lag (a chained event carries the one of
+    #: the screen it started on).
+    detail_for: str = ""
     # m-24842981: «Ya probada» / «Por probar» and its help on the publication's page
     # ("" while unknown — the page then shows nothing rather than a guess).
     draft_history_word: str = ""
@@ -20885,25 +20897,17 @@ class CreativeState(StyleGate, rx.State):
         except (ValueError, AttributeError):
             return None
 
-    # the route arg is read through `getattr`, which registers no dependency: named here
-    @rx.var(deps=[ROUTER_PAGE])
-    def detail_behind(self) -> bool:
-        """m-25434909: what the piece page's vars hold was not read for this address yet —
-        another piece's `draft` and error are never drawn there. It flips with the address
-        itself (also on a reload's first snapshot), and `self.draft` stays for whoever is
-        still acting on it."""
-        return self._detail_for != str(self._route_draft_id())
-
     def _moved_on(self, draft_id: UUID) -> bool:
         """The screen is on another piece's page: what was read for `draft_id` (its cost)
         arrived late and is not written over it (m-25026640)."""
         route = self._route_draft_id()
         return route is not None and route != draft_id
 
-    def _apply_detail(self, vm: DraftVM) -> None:
-        route = self._route_draft_id()
-        if route is not None and str(route) != vm.draft_id:
-            return  # m-25434909: a late answer about another piece than the address's
+    def _apply_detail(self, vm: DraftVM) -> bool:
+        """Puts `vm` on the piece's page — False, writing nothing, when that page reads
+        another piece by now (m-25434909: a late answer)."""
+        if self.detail_for and vm.draft_id.replace("-", "").lower() != self.detail_for:
+            return False
         keep_edit = (
             self.edit_mode
             and self.draft is not None
@@ -20928,6 +20932,7 @@ class CreativeState(StyleGate, rx.State):
             self.selected_variant_id = vm.variants[0].variant_id if vm.variants else ""
         if not keep_edit:
             self._fill_edit_fields()
+        return True
 
     version_loading: bool = False
 
@@ -21191,7 +21196,7 @@ class CreativeState(StyleGate, rx.State):
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
             self._detail_load = mark = fresh_mark()
-            self._detail_for = str(draft_id)
+            self.detail_for = draft_id.hex if draft_id else "-"
             # m-25434909: the page never draws a piece that is not its address's
             if self.draft is not None and self.draft.draft_id != str(draft_id):
                 self.draft = None
@@ -21210,13 +21215,14 @@ class CreativeState(StyleGate, rx.State):
             logger.error("draft load failed: %s", type(exc).__name__)
             failed = True
         async with self:
-            if (
-                self._detail_load != mark
-                or self._route_draft_id() != draft_id
-                or await self._edit_login_context() != context
-            ):
+            # the mark, not the server's address: that one can lag behind the browser's
+            if self._detail_load != mark:
                 return
             self.detail_loading = False
+            if await self._edit_login_context() != context:
+                self.draft = None  # read for another login: nothing of it is shown
+                self.detail_error = _NO_SESSION
+                return
             if failed:
                 self.detail_error = _DB_ERROR  # a re-read keeps what this piece showed
                 return
@@ -21675,7 +21681,8 @@ class CreativeState(StyleGate, rx.State):
             return
         ready, note = await self._schedule_readiness(tenant_id, str(draft_uuid))
         async with self:
-            self._apply_detail(vm)
+            if not self._apply_detail(vm):
+                return  # approved from a page the owner already left
             self.just_approved = True
             self.approved_ready = ready
             self.approved_note = note
@@ -22084,7 +22091,8 @@ class CreativeState(StyleGate, rx.State):
         rendering = False
         async with self:
             if vm is not None:
-                self._apply_detail(vm)
+                if not self._apply_detail(vm):
+                    return
                 rendering = self._starts_final_poll(vm)
             if vm is None or error:
                 self.action_error = error

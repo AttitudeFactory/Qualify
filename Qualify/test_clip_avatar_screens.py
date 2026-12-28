@@ -482,7 +482,7 @@ async def test_the_detail_reload_that_finds_it_done_says_it(
 
     monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: UUID(_CLIP))
     monkeypatch.setattr(CreativeState, "_edit_login_context", context)
-    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: None)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: True)
     monkeypatch.setattr(CreativeState, "_starts_final_poll", lambda self, v: False)
     for name in ("_load_regen_creations", "_load_approval_videos", "_load_recreate_note"):
         monkeypatch.setattr(CreativeState, name, nothing)
@@ -692,7 +692,7 @@ async def test_the_time_starts_again_when_the_video_starts_being_put_together(
         state._polling_draft_id = _CLIP
         piece = _Piece()
         piece.video_draft = SimpleNamespace(expired=False)  # type: ignore[attr-defined]
-        monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: None)
+        monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: True)
         monkeypatch.setattr(_Piece, "video_draft", SimpleNamespace(expired=False), raising=False)
         [e async for e in CreativeState.poll_draft.fn(_Proxy(state))]  # type: ignore[arg-type]
     else:
@@ -901,7 +901,9 @@ async def test_the_create_poll_words_the_screen_the_owner_is_on(
         return []
 
     monkeypatch.setattr(CreativeState, "_sync_catalog_price", no_price)
-    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: setattr(self, "draft", v))
+    monkeypatch.setattr(
+        CreativeState, "_apply_detail", lambda self, v: setattr(self, "draft", v) or True
+    )
     # the page's own words: it is shown the piece this poll read
     monkeypatch.setattr(
         CreativeState,
@@ -1101,7 +1103,7 @@ async def test_opening_the_piece_restarts_the_poll_only_over_a_dead_one(
 
     monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: UUID(_CLIP))
     monkeypatch.setattr(CreativeState, "_edit_login_context", context)
-    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: None)
+    monkeypatch.setattr(CreativeState, "_apply_detail", lambda self, v: True)
     monkeypatch.setattr(CreativeState, "_starts_final_poll", lambda self, v: False)
     for name in ("_load_regen_creations", "_load_approval_videos", "_load_recreate_note"):
         monkeypatch.setattr(CreativeState, name, nothing)
