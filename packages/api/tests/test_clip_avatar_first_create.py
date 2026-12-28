@@ -16,6 +16,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.creations import CreationPrice
 from qualify_creative.enums import ContentKind
 from qualify_creative.schemas import (
     ClipAvatarSlot,
@@ -233,11 +234,14 @@ def test_a_clip_and_its_blocks_are_born_together_and_the_blocks_go_first() -> No
         assert block.media.own_script == SCRIPT
     # the blocks are dispatched first, then the Clip that waits for them
     assert [d for _, d in world.dispatcher.calls] == [*made.block_ids, made.clip_id]
-    # each block's charge row is of weight 0; the Clip's is its own price
+    # m-25420979: each block takes one vista previa and no creation; the Clip's row is
+    # its own price
     assert world.ledger is not None
     rows = {draft: row for (draft, _), row in world.ledger.rows.items()}
     assert set(rows) == {made.clip_id, *made.block_ids}
     assert all(rows[b].videos == 0 for b in made.block_ids)
+    assert all((rows[b].price.weight, rows[b].price.videos) == (0, 1) for b in made.block_ids)
+    assert world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 2
 
 
 @pytest.mark.parametrize(
@@ -369,6 +373,36 @@ def test_the_switches_stay_off_and_say_it_is_a_decision_of_its_own() -> None:
         assert "NO encender antes del PR 2" not in text
         assert "encenderlos es una decisión aparte" in text
         assert f"{ca.PRESENTER_SWITCH}=off" in text and f"{ca.ANIMATED_SWITCH}=off" in text
+
+
+def test_two_avatars_and_one_preview_left_write_nothing() -> None:
+    """m-25420979: the month must pay EVERY vista previa of the «Crear», all or nothing."""
+    world = _world()
+    assert world.ledger is not None
+    left = world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_left
+    world.ledger.charge(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        draft_id=uuid4(),
+        revision=1,
+        price=CreationPrice("generated_video", 0, videos=left - 1),
+    )
+    rows = dict(world.ledger.rows)
+    with pytest.raises(NotEnoughCreations) as short:
+        _create(world, _at(_presenter(), 0), _at(_presenter(), 1))
+    assert (short.value.previews, short.value.previews_left) == (2, 1)
+    assert world.repo.drafts == {} and world.dispatcher.calls == []
+    assert world.ledger.rows == rows
+    _create(world, _at(_presenter(), 0))  # one still fits
+
+
+def test_the_same_create_takes_one_preview_per_avatar_once() -> None:
+    world = _world()
+    assert world.ledger is not None
+    key = uuid4()
+    made = _create(world, _at(_presenter(), 0), request_key=key)
+    assert _create(world, _at(_presenter(), 0), request_key=key) == made
+    assert world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID).previews_used == 1
 
 
 def test_no_paid_call_without_the_months_video_for_every_block() -> None:

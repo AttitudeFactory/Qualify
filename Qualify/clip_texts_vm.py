@@ -84,6 +84,7 @@ from qualify_api.creative.placement_advice import (
 from qualify_api.creative.placement_ai import TEXT_PREFERENCE
 
 from . import clip_editor_vm as cevm
+from . import clip_text_ai_vm as ai_vm
 from . import editor_preview_contract as contract
 from .ui import timeline_vm as tl
 
@@ -816,6 +817,8 @@ def normalize_text_use(raw: Mapping[str, object], uid: str = "") -> dict[str, ob
     blocks_raw = raw.get("blocks") or []
     blocks = [str(b) for b in blocks_raw if str(b)] if isinstance(blocks_raw, list | tuple) else []
     return {
+        # m-25367364: where the text came from, when from «Mejorar con IA»
+        **{key: str(raw[key]) for key in ai_vm.MARK_KEYS if key in raw},
         "uid": str(raw.get("uid") or uid),
         "text": normalize_text(raw.get("text")),
         "place": normalize_place(raw.get("place")),
@@ -1368,9 +1371,13 @@ def text_layers_for_recipe(
             begin = min(begin, max(top - MIN_S, 0.0))
             if finish is not None and finish >= top - 0.01:
                 finish = None
+        mark = ai_vm.provenance(use, str(use["text"]))
         layers.append(
             contract.VideoTextLayer(
                 text=str(use["text"]).strip(),
+                suggested=mark is not None,
+                prompt_version=(mark[0] or None) if mark else None,
+                model_id=(mark[1] or None) if mark else None,
                 place=str(use["place"]),
                 start_s=begin,
                 end_s=finish,

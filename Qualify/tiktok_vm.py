@@ -17,6 +17,7 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
+from .creative_vm import FINAL_RECOVERING_TEXT
 from .final_review_vm import FINAL_NIGHT_RUNNING_NOTE, FINAL_SCHEDULED_NOTE
 from .review_links import review_href
 
@@ -321,6 +322,8 @@ def final_wait_vm(
         return FinalWaitVM(True, FINAL_WAIT_TONIGHT)
     if video_state == VIDEO_FINAL_SCHEDULED or video_note == FINAL_SCHEDULED_NOTE:
         return FinalWaitVM(True, FINAL_WAIT_TOMORROW)
+    if video_note == FINAL_RECOVERING_TEXT:
+        return FinalWaitVM(True, video_note)
     if clip_final:
         return FinalWaitVM(True, video_note if expired else FINAL_WAIT_NOTE)
     if video_state == VIDEO_RENDERING:

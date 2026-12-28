@@ -478,13 +478,32 @@ def test_a_failed_clip_gives_back_itself_and_its_parts_and_never_an_approval_cha
     made_world = _made(monkeypatch)
     tenant, made, content = made_world["tenant"], made_world["made"], made_world["content"]
     _approval_charged(tenant, made.part_ids[0])
+    (avatar,) = made.block_ids
+    row = _rows_of(tenant, avatar)
+    assert (row.previews, row.videos, row.video_seconds) == (1, 0, 0)  # no approval charge
     monkeypatch.setattr(content, "_generate", _provider_breaks)
     _dies_after_the_failure(content, monkeypatch)
 
     content.run_generation(tenant_id=tenant, draft_id=made.clip_id)
 
     assert _rows_of(tenant, made.clip_id).status == "refunded"
-    assert _statuses(made_world) == {"parts": ["charged", "refunded"], "avatar": ["charged"]}
+    # m-25420979: a Clip never delivered gives back its avatar's vista previa too
+    assert _statuses(made_world) == {"parts": ["charged", "refunded"], "avatar": ["refunded"]}
+
+
+def test_a_failed_clip_keeps_an_avatar_that_has_an_approval_charge(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    made_world = _made(monkeypatch)
+    tenant, made, content = made_world["tenant"], made_world["made"], made_world["content"]
+    _approval_charged(tenant, made.block_ids[0])
+    monkeypatch.setattr(content, "_generate", _provider_breaks)
+    _dies_after_the_failure(content, monkeypatch)
+
+    content.run_generation(tenant_id=tenant, draft_id=made.clip_id)
+
+    assert _rows_of(tenant, made.clip_id).status == "refunded"
+    assert _statuses(made_world) == {"parts": ["refunded", "refunded"], "avatar": ["charged"]}
 
 
 def test_a_delivered_clip_that_fails_keeps_what_it_delivered_charged(
@@ -721,8 +740,11 @@ def test_retrying_an_expired_final_keeps_it_expired_and_given_back(
     before = finals._part_blocks(tenant, ids)  # noqa: SLF001
 
     for _ in range(2):
-        with pytest.raises(DraftExpired):
-            service.retry_final(tenant_id=tenant, draft_id=parent if whole_video else ids[1])
+        if whole_video:  # m-25419928: the video can no longer be completed: only settled
+            service.retry_final(tenant_id=tenant, draft_id=parent)
+        else:
+            with pytest.raises(DraftExpired):
+                service.retry_final(tenant_id=tenant, draft_id=ids[1])
         blocks = finals._part_blocks(tenant, ids)  # noqa: SLF001
         assert (blocks[1]["status"], blocks[1]["error"]) == ("failed", DRAFT_EXPIRED_TEXT)
         assert finals._seconds_left(brand, tenant) == charged + 4  # noqa: SLF001

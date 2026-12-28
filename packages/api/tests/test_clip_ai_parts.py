@@ -1031,14 +1031,14 @@ def test_a_mixed_clip_is_born_in_one_call_parts_first_then_avatars(
     assert _brief_of(world, made.block_ids[0]).media.clip_avatar_block
 
 
-def test_a_mixed_clip_charges_once_the_clip_and_a_preview_per_part_avatars_at_zero() -> None:
+def test_a_mixed_clip_charges_once_the_clip_and_a_preview_per_part_and_avatar() -> None:
     world = _world(env=BOTH_ON)
     made = _mixed(world)
     assert world.ledger is not None
     rows = {draft: row for (draft, _), row in world.ledger.rows.items()}
     assert set(rows) == {made.clip_id, *made.part_ids, *made.block_ids}
     assert rows[made.part_ids[0]].price.videos == 1
-    assert rows[made.block_ids[0]].price.videos == 0
+    assert [rows[b].price.videos for b in made.block_ids] == [1]  # m-25420979
     assert rows[made.clip_id].price.request_kind == "local_video"
 
 

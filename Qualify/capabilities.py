@@ -74,7 +74,7 @@ CAPABILITY_LABELS: dict[Capability, str] = {
 # still works without it — the screen must explain, never surface a runtime 403.
 CAPABILITY_DISABLED_REASONS: dict[Capability, str] = {
     Capability.ADVERTISE: (
-        "Falta el permiso para anuncios. Pulsa «Conectar para anuncios» y acepta ese permiso."
+        "Falta el permiso para anuncios. Pulsa «Volver a conectar» y acepta ese permiso."
     ),
     Capability.CONNECT_ACCOUNT: (
         "No concediste el permiso básico de Instagram; es la base sobre la que se "

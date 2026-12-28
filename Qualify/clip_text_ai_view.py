@@ -160,7 +160,12 @@ def clip_text_ai(
             _quiet_button(
                 vm.RESTORE_LABEL,
                 "undo-2",
-                on_click=[state.undo(slot, live), field_focus],
+                on_click=[
+                    state.undo(slot, live),
+                    # in the editor the field may be out of sight (side panel)
+                    *([] if target == vm.CAPTION else [_scroll_field_into_view(field_id)]),
+                    field_focus,
+                ],
                 disabled=card.busy,
             ),
         )
