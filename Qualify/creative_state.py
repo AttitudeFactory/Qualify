@@ -10191,11 +10191,14 @@ class CreativeState(StyleGate, rx.State):
         plans = ai_block_vm.plans(self.clip_ai_parts) if parts else []
         quota = self._clip_avatar_quota
         # one balance on screen: with other videos' avatars held, the free one; none when
-        # «Crear» is off for the seconds or the approval warning says its own
+        # this video's seconds pass it (then «Crear» is off, the approval warning says its
+        # own, or only what is held keeps them out: approval would still take them)
+        avatar_seconds = sum(clip_avatar_vm.block_seconds(e) for e in self._clip_avatar_entries())
         seconds_left, seconds_quota = self.videos_left, self.videos_quota if wired else 0
         if avatars and quota is not None and quota.free is not None and quota.video_in_seconds:
             seconds_left = quota.free
-            if self._clip_avatar_seconds_block()[0] or self._clip_approval_overrun():
+            parts_seconds = ai_block_vm.ai_seconds_used(plans)
+            if parts_seconds + avatar_seconds > quota.free:
                 seconds_quota = 0
         lines = ai_block_vm.review_cost_lines(
             self._clip_ai_segments(),
@@ -10206,9 +10209,7 @@ class CreativeState(StyleGate, rx.State):
             seconds_quota=seconds_quota,
             avatar_line=clip_avatar_vm.create_cost_line(self._clip_avatar_previews, avatars, parts),
             avatars=avatars,
-            avatar_seconds=sum(
-                clip_avatar_vm.block_seconds(e) for e in self._clip_avatar_entries()
-            ),
+            avatar_seconds=avatar_seconds,
             in_seconds=quota is None or bool(quota.video_in_seconds),
         )
         return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}

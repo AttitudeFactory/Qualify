@@ -575,3 +575,17 @@ async def test_a_refusal_for_held_seconds_gives_no_figure(
     state = _last_step()
     await _press_crear(state)
     assert state.create_error == vm.FOOT_NO_VIDEO_SECONDS
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_with_only_the_held_seconds_in_the_way_no_balance_and_no_warning(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # 27 s of this video: they fit the 40 left, not the 20 free
+    state = _mixed(monkeypatch, _held_quota(40, 20))
+    assert state.gen_creations_notice == ""
+    assert state._clip_avatar_quota_block() == ("", "")
+    assert state.clip_ai_review["later"].endswith("de tu avatar.")
+    # all of it fits the free seconds: the figure is said
+    state._clip_avatar_quota = _held_quota(40, 10)
+    assert state.clip_ai_review["later"].endswith("Este mes te quedan 30 s.")
