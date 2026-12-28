@@ -5,16 +5,23 @@ Offline: the gateway is the recorder of `test_reply_box_guards`."""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import threading
 from collections.abc import Callable
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 from qualify_api.auth.business import NOT_A_MEMBER_MESSAGE, NotAMember
+from qualify_api.conversations.interactive import ERR_BUTTONS_EMPTY, InteractiveMessageError
+from qualify_api.conversations.service import CapabilityUnavailable, ThreadNotFound
+from qualify_api.inbox.channels import UnknownChannel as NotAnInboxChannel
 from qualify_api.inbox.dispatch import WindowClosed
 
 from . import conversations_state as ig_module
 from .chat_drafts import chat_key
+from .conversations_page import _heart_button
 from .conversations_state import ConversationsState
 from .conversations_vm import EMPTY_ATTACHMENT, NO_INBOUND_NOTICE, WINDOW_CLOSED_NOTICE
 from .reply_box_vm import HEART_OTHER_CHAT, UNCONFIRMED_NOTICE
@@ -95,7 +102,7 @@ async def test_a_heart_in_the_open_chat_still_goes(recorder: Recorder) -> None:
         (
             WindowClosed("dm", None),
             lambda: ig_module.WINDOW_CLOSED_NEUTRAL,
-            "Tu mensaje a @ana no se envió: ya no se puede responder a esta conversación.",
+            "Tu mensaje a @ana no se envió: ya no se puede responder en ese chat.",
         ),
         (
             RuntimeError("x"),
@@ -214,3 +221,180 @@ async def test_the_same_thread_id_under_another_account_is_another_chat(
     state._change_chat(CONN_B, THREAD)
     await _drain(heart(state, A))
     assert not recorder.calls
+
+
+async def test_a_late_heart_tap_is_quiet_while_that_heart_goes_out(recorder: Recorder) -> None:
+    state = _open_a()
+    started, release = threading.Event(), threading.Event()
+
+    def slow(*args: Any, **kwargs: Any) -> None:
+        started.set()
+        release.wait(5)
+
+    recorder.reply = slow  # type: ignore[method-assign]
+    first = asyncio.create_task(_drain(heart(state, A)))
+    await asyncio.to_thread(started.wait, 5)
+    state._change_chat(CONN, OTHER)
+    late = await _drain(heart(state, A))
+    release.set()
+    await first
+    assert late == []
+
+
+async def test_a_late_heart_tap_is_quiet_for_ten_seconds_after_it_went(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    now = [100.0]
+    monkeypatch.setattr(ig_module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+    state = _open_a()
+    await _drain(heart(state, A))
+    state._change_chat(CONN, OTHER)
+    now[0] += 9
+    assert await _drain(heart(state, A)) == []
+    now[0] += 2
+    assert HEART_OTHER_CHAT in _one_toast(await _drain(heart(state, A)))
+
+
+async def test_a_failed_heart_or_a_text_in_flight_does_not_silence_the_late_tap(
+    recorder: Recorder,
+) -> None:
+    state = _open_a()
+    recorder.error = ValueError("x")
+    await _drain(heart(state, A))
+    state._change_chat(CONN, OTHER)
+    state._sending_chat = A
+    assert HEART_OTHER_CHAT in _one_toast(await _drain(heart(state, A)))
+
+
+def test_the_late_heart_words_fit_the_list_alone() -> None:
+    assert HEART_OTHER_CHAT == (
+        "El corazón no se envió porque el chat cambió. Vuelve a ese chat y tócalo otra vez."
+    )
+
+
+async def test_a_failure_with_the_chat_hidden_is_a_toast(recorder: Recorder) -> None:
+    state = _open_a()
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        state.leave_screen()
+        raise ValueError("x")
+
+    recorder.reply = refuse  # type: ignore[method-assign]
+    events = await _drain(send(state, A))
+    assert state.banner == "" and "Tu mensaje a @ana no se envió" in _one_toast(events)
+
+
+async def test_an_earlier_unconfirmed_attempt_is_never_called_not_sent(
+    recorder: Recorder,
+) -> None:
+    state = _open_a()
+    state._unconfirmed = {A: True}
+    _fail(recorder, state, ValueError("x"), (CONN, OTHER))
+    events = await _drain(send(state, A))
+    assert "No pudimos confirmar tu mensaje a @ana." in _one_toast(events)
+
+
+@pytest.mark.parametrize(("handler", "subject"), [(send, "tu mensaje"), (heart, "tu corazón")])
+async def test_a_chat_the_tab_forgot_gets_no_name_and_no_promise(
+    recorder: Recorder, handler: Callable[..., Any], subject: str
+) -> None:
+    state = _open_a()
+
+    def refuse(*args: Any, **kwargs: Any) -> None:
+        state._change_chat(CONN, OTHER)
+        state._forget_chat(A)
+        raise ValueError("x")
+
+    recorder.reply = refuse  # type: ignore[method-assign]
+    said = _one_toast(await _drain(handler(state, A)))
+    assert f"No pudimos confirmar {subject}. Revisa el chat antes de enviarlo de nuevo." in said
+    assert "@ana" not in said and "texto sigue" not in said and state.banner == ""
+
+
+def _unavailable() -> CapabilityUnavailable:
+    return CapabilityUnavailable(
+        SimpleNamespace(capability="quick_replies", reason="", state_label="")
+    )
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (ThreadNotFound("x"), "esa conversación ya no está disponible."),
+        (NotAnInboxChannel("x"), ig_module._as_reason(ig_module._NO_SENDER)),
+        (_unavailable(), "las respuestas rápidas no están disponibles todavía."),
+        (
+            InteractiveMessageError(ERR_BUTTONS_EMPTY),
+            "agrega al menos un botón. Tu texto sigue en ese chat.",
+        ),
+    ],
+)
+async def test_the_other_reply_refusals(
+    recorder: Recorder, error: BaseException, reason: str
+) -> None:
+    state = _open_a()
+    _fail(recorder, state, error, (CONN, OTHER))
+    said = _one_toast(await _drain(send(state, A)))
+    assert f"Tu mensaje a @ana no se envió: {reason}" in said and state.banner == ""
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (ThreadNotFound("x"), "esa conversación ya no está disponible."),
+        (NotAnInboxChannel("x"), ig_module._as_reason(ig_module._NO_SENDER)),
+    ],
+)
+async def test_a_heart_gives_the_reply_reasons(
+    recorder: Recorder, error: BaseException, reason: str
+) -> None:
+    state = _open_a()
+    _fail(recorder, state, error, (CONN, OTHER))
+    said = _one_toast(await _drain(heart(state, A)))
+    assert f"Tu corazón a @ana no se envió: {reason}" in said
+
+    state = _open_a()
+    _fail(recorder, state, error, None)
+    await _drain(heart(state, A))
+    assert state.banner == ig_module._ACTION_FAILED
+
+
+@pytest.mark.parametrize("missing", ["session", "user"])
+async def test_no_session_or_user_is_said_with_the_other_chat_open(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch, missing: str
+) -> None:
+    state = _open_a()
+
+    async def nothing(self: object, *args: Any) -> None:
+        return None
+
+    async def nobody(self: object, tenant_id: object) -> None:
+        state._change_chat(CONN, OTHER)
+
+    if missing == "user":
+        monkeypatch.setattr(ConversationsState, "_acting_user", nobody)
+        reason = "no encontramos tu usuario en este negocio."
+    else:
+        original = ConversationsState._refuse
+
+        async def switch_then(self: ConversationsState, *args: Any) -> Any:
+            self._change_chat(CONN, OTHER)
+            return await original(self, *args)
+
+        monkeypatch.setattr(ConversationsState, "_tenant", nothing)
+        monkeypatch.setattr(ConversationsState, "_refuse", switch_then)
+        reason = "tu sesión se cerró. Vuelve a iniciar sesión."
+    said = _one_toast(await _drain(send(state, A)))
+    assert f"Tu mensaje a @ana no se envió: {reason}" in said and state.banner == ""
+    assert not recorder.calls
+
+
+def test_the_heart_button_sends_the_chat_it_was_drawn_for() -> None:
+    nodes = [_heart_button()]
+    clicks = []
+    while nodes:
+        node = nodes.pop()
+        nodes.extend(getattr(node, "children", []))
+        if click := getattr(node, "event_triggers", {}).get("on_click"):
+            clicks.append(str(click))
+    assert any("send_heart" in click and "draft_chat" in click for click in clicks), clicks

@@ -68,6 +68,7 @@ import binascii
 import dataclasses
 import json
 import logging
+import math
 import time
 from collections.abc import AsyncIterator, Mapping
 from datetime import UTC, datetime
@@ -212,6 +213,8 @@ _ACCOUNTS_FAILED = (
 _LIST_FAILED = "No se pudieron cargar las conversaciones. Vuelve a intentarlo en un momento."
 _CONV_FAILED = "No se pudo cargar esta conversación. Vuelve a intentarlo en un momento."
 _THREAD_GONE = "Esa conversación ya no está disponible en esta cuenta."
+#: For the toast: the account on screen may be another one.
+_THREAD_GONE_REASON = "esa conversación ya no está disponible."
 #: m-25018661: a send refused for a closed window when the cause cannot be re-read.
 WINDOW_CLOSED_NEUTRAL = "Ya no se puede responder a esta conversación."
 #: m-25018661: the open chat left the list (a refresh or a re-load of the same account)
@@ -255,6 +258,8 @@ _TEMPLATE_CREATED = "Plantilla creada."
 _TEMPLATE_SAVED = "Cambios guardados."
 _TEMPLATE_DELETED = "Plantilla borrada."
 _TOAST_MS = 4000
+#: A late ❤️ tap this soon after that chat's heart was queued says nothing.
+_HEART_QUIET_S = 10.0
 #: m-25026457: what the header's one status button may ask for.
 CHAT_STATUS_ACTIONS = frozenset({"close", "reopen"})
 
@@ -274,6 +279,8 @@ class _ReplyPlan:
     request_key: str
     #: The contact's name, for a failure said after the chat changed ("" = unnamed).
     who: str
+    #: An earlier attempt from this chat was still unconfirmed when this one was sent.
+    unsure: bool
 
 
 class _NoSession(Exception):
@@ -290,6 +297,7 @@ def _closed_window_reason(notice: str) -> str:
     return {
         WINDOW_CLOSED_NOTICE: "pasaron más de 24 horas desde su último mensaje.",
         NO_INBOUND_NOTICE: "esa persona eliminó sus mensajes.",
+        WINDOW_CLOSED_NEUTRAL: "ya no se puede responder en ese chat.",
     }.get(notice, _as_reason(notice))
 
 
@@ -463,6 +471,8 @@ class ConversationsState(rx.State):
     _toast_due: str = ""
     #: The chat of the send that has `sending` taken.
     _sending_chat: str = ""
+    #: chat → when its ❤️ was queued (`time.monotonic`); `inf` while it goes out.
+    _hearts: dict[str, float] = {}
     #: chat → the staged file it was left with, never sent; "" once a file of it went.
     _left_files: dict[str, str] = {}
     _refreshing: bool = False
@@ -882,21 +892,25 @@ class ConversationsState(rx.State):
         return "" if who == UNKNOWN_PERSON else who
 
     def _send_refused(
-        self, sent_key: str, message: str, tone: str, lost: str
+        self, sent_key: str, forgotten: str, message: str, tone: str, lost: str
     ) -> rx.event.EventSpec | None:
-        """A banner on the chat it was written in; with another chat on screen, `lost` as
-        the toast to yield, so the failure is not silent nor shown on the wrong chat."""
+        """A banner on the chat it was written in; with that chat off screen, `lost` as
+        the toast to yield, so the failure is not silent nor shown on the wrong chat.
+        `forgotten` replaces it when this tab no longer has the chat (logout, another
+        business): no name, no claim about what is kept."""
         self.sending = False
-        if self.draft_chat != sent_key:
+        if not self._knows(sent_key):
+            return rx.toast.error(forgotten, duration=_TOAST_MS)
+        if self.draft_chat != sent_key or self._away:
             return rx.toast.error(lost, duration=_TOAST_MS)
         self._set_banner(message, tone)
         return None
 
     async def _refuse(
-        self, sent_key: str, message: str, tone: str, lost: str
+        self, sent_key: str, forgotten: str, message: str, tone: str, lost: str
     ) -> rx.event.EventSpec | None:
         async with self:
-            return self._send_refused(sent_key, message, tone, lost)
+            return self._send_refused(sent_key, forgotten, message, tone, lost)
 
     def _take_toast(self) -> rx.event.EventSpec | None:
         message, self._toast_due = self._toast_due, ""
@@ -2095,6 +2109,8 @@ class ConversationsState(rx.State):
         one the button was drawn for (`draft_chat`); a late tap sends nothing."""
         async with self:
             stale = bool(chat) and chat != self.draft_chat
+            # Its heart is going out or just did: «tócalo otra vez» would send two.
+            quiet = stale and time.monotonic() - self._hearts.get(chat, -math.inf) < _HEART_QUIET_S
             if not stale:
                 if self.busy or self.recording or not self.open_thread_id or not self.can_compose:
                     return
@@ -2102,10 +2118,13 @@ class ConversationsState(rx.State):
                 self.banner = ""
                 thread_id, connection_id = self.open_thread_id, self.selected_connection_id
                 who = self._contact_name()
+                key = self.draft_chat
+                self._hearts = {**self._hearts, key: math.inf}
                 tenant_id = await self._tenant()
                 login = await self._login()
         if stale:
-            yield rx.toast.warning(HEART_OTHER_CHAT, duration=_TOAST_MS)
+            if not quiet:
+                yield rx.toast.warning(HEART_OTHER_CHAT, duration=_TOAST_MS)
             return
         try:
             async for event in self._heart_once(tenant_id, thread_id, connection_id, login, who):
@@ -2114,6 +2133,8 @@ class ConversationsState(rx.State):
             # m-25027374 (C1): whatever happened, «Enviar» and ❤ never stay busy.
             async with self:
                 self.sending = False
+                if self._hearts.get(key) == math.inf:  # not queued
+                    self._hearts = {k: v for k, v in self._hearts.items() if k != key}
 
     async def _heart_once(
         self,
@@ -2126,13 +2147,14 @@ class ConversationsState(rx.State):
         thread, connection = _uuid(thread_id), _uuid(connection_id)
         sent_key = chat_key(connection_id, thread_id)
         lost = partial(switched_chat_toast, who, typed=False, subject="tu corazón")
+        forgotten = switched_chat_toast("", typed=False, subject="tu corazón", unconfirmed=True)
+        refuse = partial(self._refuse, sent_key, forgotten)
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
             user = await self._acting_user(tenant_id)
             if user is None:
-                toast = await self._refuse(
-                    sent_key,
+                toast = await refuse(
                     _NO_USER,
                     "error",
                     lost(reason="no encontramos tu usuario en este negocio."),
@@ -2145,8 +2167,7 @@ class ConversationsState(rx.State):
                     gateway().reply, tenant_id, connection, thread, user, HEART_TEXT
                 )
         except _NoSession:
-            toast = await self._refuse(
-                sent_key,
+            toast = await refuse(
                 _NO_SESSION,
                 "error",
                 lost(reason="tu sesión se cerró. Vuelve a iniciar sesión."),
@@ -2155,44 +2176,50 @@ class ConversationsState(rx.State):
                 yield toast
             return
         except NotAMember as gone:
-            toast = await self._refuse(
-                sent_key, gone.message, "error", lost(reason=_as_reason(gone.message))
-            )
+            toast = await refuse(gone.message, "error", lost(reason=_as_reason(gone.message)))
             if toast:
                 yield toast
             return
         except (WindowClosed, DispatchWindowClosed):
             notice = await self._window_closed_cause(tenant_id, connection, thread)
-            toast = await self._refuse(
-                sent_key, notice, "warn", lost(reason=_closed_window_reason(notice))
-            )
+            toast = await refuse(notice, "warn", lost(reason=_closed_window_reason(notice)))
             if toast:
                 yield toast
             yield ConversationsState.refresh
             return
+        except (ThreadNotFound, DispatchThreadNotFound) as exc:
+            logger.error("conversations heart failed: %s", type(exc).__name__)
+            toast = await refuse(_ACTION_FAILED, "error", lost(reason=_THREAD_GONE_REASON))
+            if toast:
+                yield toast
+            return
+        except (UnknownChannel, NotAnInboxChannel) as exc:
+            logger.error("conversations heart failed: %s", type(exc).__name__)
+            toast = await refuse(_ACTION_FAILED, "error", lost(reason=_as_reason(_NO_SENDER)))
+            if toast:
+                yield toast
+            return
         except (
-            ThreadNotFound,
-            DispatchThreadNotFound,
-            UnknownChannel,
             ActionNotSupported,
             DraftNotSupported,
             ApprovalRequired,
             ValueError,
         ) as exc:
             logger.error("conversations heart failed: %s", type(exc).__name__)
-            toast = await self._refuse(sent_key, _ACTION_FAILED, "error", lost())
+            toast = await refuse(_ACTION_FAILED, "error", lost())
             if toast:
                 yield toast
             return
         except Exception as exc:  # noqa: BLE001 — C1: worded, never a stuck button
             logger.error("conversations heart failed: %s", type(exc).__name__)
             # It may have failed after queuing: never claim it did not go.
-            toast = await self._refuse(sent_key, _ACTION_FAILED, "error", lost(unconfirmed=True))
+            toast = await refuse(_ACTION_FAILED, "error", lost(unconfirmed=True))
             if toast:
                 yield toast
             return
         async with self:
             self.sending = False
+            self._hearts = {**self._hearts, sent_key: time.monotonic()}
         yield rx.toast.info(_HEART_QUEUED, duration=_TOAST_MS)
         yield ConversationsState.refresh
 
@@ -2224,6 +2251,7 @@ class ConversationsState(rx.State):
                 quick_replies = list(self.quick_replies_to_send)
                 thread_id, connection_id = self.open_thread_id, self.selected_connection_id
                 who = self._contact_name()
+                unsure = self.draft_chat in self._unconfirmed
                 tenant_id = await self._tenant()
                 login = await self._login()
                 # m-25407367: the same content in the same chat is the same intent.
@@ -2245,6 +2273,7 @@ class ConversationsState(rx.State):
             connection_id=connection_id,
             request_key=request_key,
             who=who,
+            unsure=unsure,
         )
         try:
             async for event in self._reply_once(plan, tenant_id, login):
@@ -2276,17 +2305,20 @@ class ConversationsState(rx.State):
                 subject="" if text else "tu archivo",
                 reason=reason,
                 kept=kept,
-                unconfirmed=unconfirmed or queued,
+                unconfirmed=unconfirmed or queued or plan.unsure,
             )
 
+        forgotten = switched_chat_toast(
+            "", typed=bool(text), subject="" if text else "tu archivo", unconfirmed=True
+        )
+        refuse = partial(self._refuse, sent_key, forgotten)
         gw = gateway()
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
             user = await self._acting_user(tenant_id)
             if user is None:
-                toast = await self._refuse(
-                    sent_key,
+                toast = await refuse(
                     _NO_USER,
                     "error",
                     lost(reason="no encontramos tu usuario en este negocio."),
@@ -2344,8 +2376,7 @@ class ConversationsState(rx.State):
                             self._mark_unconfirmed(sent_key, text)
                     raise
         except _NoSession:
-            toast = await self._refuse(
-                sent_key,
+            toast = await refuse(
                 _NO_SESSION,
                 "error",
                 lost(reason="tu sesión se cerró. Vuelve a iniciar sesión."),
@@ -2354,27 +2385,22 @@ class ConversationsState(rx.State):
                 yield toast
             return
         except NotAMember as gone:
-            toast = await self._refuse(
-                sent_key, gone.message, "error", lost(reason=_as_reason(gone.message))
-            )
+            toast = await refuse(gone.message, "error", lost(reason=_as_reason(gone.message)))
             if toast:
                 yield toast
             return
         except (WindowClosed, DispatchWindowClosed):
             notice = await self._window_closed_cause(tenant_id, connection, thread)
-            toast = await self._refuse(
-                sent_key, notice, "warn", lost(reason=_closed_window_reason(notice))
-            )
+            toast = await refuse(notice, "warn", lost(reason=_closed_window_reason(notice)))
             if toast:
                 yield toast
             yield ConversationsState.refresh
             return
         except (ThreadNotFound, DispatchThreadNotFound):
-            toast = await self._refuse(
-                sent_key,
+            toast = await refuse(
                 _THREAD_GONE,
                 "warn",
-                lost(reason="esa conversación ya no está disponible."),
+                lost(reason=_THREAD_GONE_REASON),
             )
             if toast:
                 yield toast
@@ -2382,30 +2408,27 @@ class ConversationsState(rx.State):
             return
         except (UnknownChannel, NotAnInboxChannel):
             # The dispatcher's is a ValueError: caught here, before «texto rechazado».
-            toast = await self._refuse(
-                sent_key, _NO_SENDER, "warn", lost(reason=_as_reason(_NO_SENDER))
-            )
+            toast = await refuse(_NO_SENDER, "warn", lost(reason=_as_reason(_NO_SENDER)))
             if toast:
                 yield toast
             return
         except (ActionNotSupported, DraftNotSupported) as exc:
             logger.error("conversations reply refused: %s", type(exc).__name__)
-            toast = await self._refuse(sent_key, _ACTION_FAILED, "error", lost())
+            toast = await refuse(_ACTION_FAILED, "error", lost())
             if toast:
                 yield toast
             return
         except CapabilityUnavailable as off:
             # The deployment switched the feature off after the screen loaded.
-            toast = await self._refuse(
-                sent_key, off.message, "warn", lost(reason=_as_reason(off.message), kept=True)
+            toast = await refuse(
+                off.message, "warn", lost(reason=_as_reason(off.message), kept=True)
             )
             if toast:
                 yield toast
             return
         except InteractiveMessageError as refusal:
             # A ValueError too: caught first so its own sentence is shown.
-            toast = await self._refuse(
-                sent_key,
+            toast = await refuse(
                 refusal.message,
                 "warn",
                 lost(reason=_as_reason(refusal.message), kept=True),
@@ -2416,13 +2439,12 @@ class ConversationsState(rx.State):
         except ApprovalRequired:
             # Unreachable from here (the provider always builds the approval); worded
             # rather than swallowed so a regression is visible, never silent.
-            toast = await self._refuse(sent_key, _NEEDS_APPROVAL, "error", lost())
+            toast = await refuse(_NEEDS_APPROVAL, "error", lost())
             if toast:
                 yield toast
             return
         except ValueError:
-            toast = await self._refuse(
-                sent_key,
+            toast = await refuse(
                 _REJECTED,
                 "error",
                 lost(reason="Instagram no acepta ese mensaje tal como estaba.", kept=True),
@@ -2439,6 +2461,7 @@ class ConversationsState(rx.State):
                     self._mark_unconfirmed(sent_key, text)
                 toast = self._send_refused(
                     sent_key,
+                    forgotten,
                     UNCONFIRMED_NOTICE if unsure else _ACTION_FAILED,
                     "warn" if unsure else "error",
                     lost(unconfirmed=True),

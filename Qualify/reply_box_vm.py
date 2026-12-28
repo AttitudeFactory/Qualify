@@ -68,7 +68,7 @@ UNCONFIRMED_NOTICE = (
 ENVIAR_OTHER_CHAT = "Tu mensaje no se envió: el chat cambió."
 #: The same for a ❤️ tap that arrived with another chat already open.
 HEART_OTHER_CHAT = (
-    "El corazón no se envió porque ya estabas en otro chat. Vuelve a ese chat y tócalo otra vez."
+    "El corazón no se envió porque el chat cambió. Vuelve a ese chat y tócalo otra vez."
 )
 
 
