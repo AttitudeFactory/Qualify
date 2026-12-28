@@ -2662,6 +2662,9 @@ class CreativeState(StyleGate, rx.State):
     draft: DraftVM | None = None
     detail_loading: bool = False
     detail_error: str = ""
+    #: m-25434909: the button under `detail_error`: "retry" (the read failed), "login"
+    #: (no session) or "" (none)
+    detail_way_out: str = ""
     _detail_load: int = 0  # m-25434909: the latest `load_draft`; an older one writes nothing
     #: m-25434909: the piece the latest `load_draft` read for, as 32 hex digits
     #: ("-" for a junk address, "" before any read). The page compares it with the
@@ -21180,11 +21183,23 @@ class CreativeState(StyleGate, rx.State):
                 self.edit_cta_query = ""
                 return
 
+    @rx.event
+    def retry_draft(self) -> list[rx.event.EventSpec] | None:
+        """«Reintentar» under a failed read. The button goes at once, so a second tap finds
+        nothing to retry; the focus waits on the page's title."""
+        from .clip_made_edit_state import DETAIL_TITLE_ID, focus_script  # noqa: PLC0415
+
+        if self.detail_way_out != "retry":
+            return None
+        self.detail_error = self.detail_way_out = ""
+        self.detail_loading = True
+        return [rx.call_script(focus_script(DETAIL_TITLE_ID)), CreativeState.load_draft]
+
     @rx.event(background=True)
     async def load_draft(self) -> AsyncIterator[None]:
         async with self:
             self.detail_loading = True
-            self.detail_error = ""
+            self.detail_error = self.detail_way_out = ""
             self.action_error = ""
             self.poll_timed_out = False
             self.edit_mode = False
@@ -21221,16 +21236,18 @@ class CreativeState(StyleGate, rx.State):
             self.detail_loading = False
             if await self._edit_login_context() != context:
                 self.draft = None  # read for another login: nothing of it is shown
-                self.detail_error = _NO_SESSION
+                self.detail_error, self.detail_way_out = _NO_SESSION, "login"
                 return
             if failed:
-                self.detail_error = _DB_ERROR  # a re-read keeps what this piece showed
+                # a re-read keeps what this piece showed
+                self.detail_error, self.detail_way_out = _DB_ERROR, "retry"
                 return
             self.draft_history_word = ""
             self.draft_history_help = ""
             if ids is None or vm is None:
                 self.draft = None
                 self.detail_error = _NO_SESSION if ids is None else _DRAFT_GONE
+                self.detail_way_out = "login" if ids is None else ""
                 return
             tenant_id, brand_id, _ = ids
             self._apply_detail(vm)
@@ -21329,6 +21346,7 @@ class CreativeState(StyleGate, rx.State):
                         ):
                             self.poll_timed_out = True
                             self.detail_error = LATE_DESIGN_TEXT if long_design else _POLL_TIMEOUT
+                            self.detail_way_out = ""
                         # decided to go: a wake must not find the slot taken
                         if self._polling_draft_id == polling_id:
                             self._polling_draft_id = ""

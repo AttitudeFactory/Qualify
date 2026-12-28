@@ -128,6 +128,7 @@ from .ui import (
     page_body,
     page_header,
     progress_panel,
+    retry_callout,
     signal_pill,
     skeleton_rows,
     soon_badge,
@@ -4019,6 +4020,19 @@ def _parts_parent_detail() -> rx.Component:
     )
 
 
+def _detail_error() -> rx.Component:
+    """Why the piece was not read, with its way out when there is one (m-25434909)."""
+    return rx.cond(
+        CreativeState.detail_way_out != "",
+        retry_callout(
+            CreativeState.detail_error,
+            CreativeState.retry_draft,
+            session_lost=CreativeState.detail_way_out == "login",
+        ),
+        _error_callout(CreativeState.detail_error),
+    )
+
+
 def draft_detail_index() -> rx.Component:
     """«Revisar publicación» (`/drafts/<id>`): a single piece's review, or — for a video
     by parts' parent (m-25016656) — its parts and «Tu video completo», as right after
@@ -4061,7 +4075,7 @@ def draft_detail_index() -> rx.Component:
             ),
             rx.cond(
                 (CreativeState.detail_error != "") & ~_detail_behind(),
-                _error_callout(CreativeState.detail_error),
+                _detail_error(),
             ),
             rx.cond(
                 (CreativeState.action_error != "") & ~_detail_behind(),
