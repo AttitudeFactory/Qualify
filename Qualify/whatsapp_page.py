@@ -80,10 +80,10 @@ from .whatsapp_payments_vm import HELP as PAYMENTS_HELP
 from .whatsapp_payments_vm import TITLE as PAYMENTS_TITLE
 from .whatsapp_state import _NO_SESSION, WhatsAppState
 from .whatsapp_tab_campaigns import campaigns_tab, send_promotion_button
-from .whatsapp_tab_contacts import contacts_tab
+from .whatsapp_tab_contacts import add_contact_button, contacts_tab
 from .whatsapp_tab_menu import back_to_guided, menu_step_frame, menu_tab
 from .whatsapp_tab_payments import payments_tab
-from .whatsapp_tab_templates import templates_tab
+from .whatsapp_tab_templates import create_message_button, templates_tab
 from .whatsapp_vm import (
     ACCOUNT_PARAM,
     ACTIVITY_ANCHOR,
@@ -447,14 +447,18 @@ def _whatsapp_body(
     )
 
 
-def _send_promotion_action() -> rx.Component:
-    """«Enviar una promoción» in the header, only while `_whatsapp_body` draws the
-    campaigns panel: read without error, with a number, on «Enviadas»."""
+def _promotions_action() -> rx.Component:
+    """The open tab's main action in the header, only while `_whatsapp_body` draws its
+    panel: read without error and with a number."""
     return rx.cond(
-        (WhatsAppState.active_tab == TAB_CAMPAIGNS)
-        & (WhatsAppState.load_error == "")
-        & WhatsAppState.has_numbers,
-        send_promotion_button(),
+        (WhatsAppState.load_error == "") & WhatsAppState.has_numbers,
+        rx.match(
+            WhatsAppState.active_tab,
+            (TAB_CAMPAIGNS, send_promotion_button()),
+            (TAB_TEMPLATES, create_message_button()),
+            (TAB_CONTACTS, add_contact_button()),
+            rx.fragment(),
+        ),
         rx.fragment(),
     )
 
@@ -594,7 +598,7 @@ def whatsapp_promotions_index() -> rx.Component:
         page_header(
             "Promociones por WhatsApp",
             PROMOTIONS_SUBTITLE,
-            _send_promotion_action(),
+            _promotions_action(),
             number_selector(),
         ),
         _whatsapp_body(sub_strip(), mine=_on_promotions_page()),

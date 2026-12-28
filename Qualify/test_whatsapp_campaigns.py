@@ -418,11 +418,13 @@ def test_tab_renders() -> None:
     assert "código" not in source and "131049" not in source and "131042" not in source
 
 
-def test_the_header_offers_a_promotion_only_over_the_campaigns_panel() -> None:
-    """§12.1: the solid action moved to the page header, under `_whatsapp_body`'s own
-    conditions; the panel keeps «Actualizar» and the empty state's soft button."""
-    action = str(whatsapp_page._send_promotion_action().render())  # noqa: SLF001
-    for part in ("active_tab", "campaigns", "load_error", "has_numbers", "open_wizard"):
+def test_the_header_offers_the_open_tabs_action() -> None:
+    """§12.1: each tab's solid action lives in the page header, under `_whatsapp_body`'s
+    own conditions; the panels keep «Actualizar» and the empty states' soft buttons."""
+    action = str(whatsapp_page._promotions_action().render())  # noqa: SLF001
+    conditions = ("active_tab", "load_error", "has_numbers")
+    tabs = ("campaigns", "open_wizard", "templates", "open_form", "contacts", "open_add")
+    for part in (*conditions, *tabs):
         assert part in action, part
     assert "open_wizard" in str(whatsapp_page.whatsapp_promotions_index().render())
     head = inspect.getsource(whatsapp_tab_campaigns.campaigns_tab)

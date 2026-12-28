@@ -831,13 +831,19 @@ def template_form() -> rx.Component:
 # ======================================================================================
 
 
+def create_message_button() -> rx.Component:
+    """The header's solid action on the tab «Mensajes aprobados» (§12.1)."""
+    return rx.button(
+        rx.icon("plus", size=T.ICON_MD), FORM_TITLE, on_click=S.open_form, size="3", **_TAP
+    )
+
+
 def templates_tab() -> rx.Component:
     return rx.vstack(
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Mensajes aprobados",
             refresh_button(S.sync, label="Ver si ya los aprobaron", loading=S.syncing),
-            rx.button(rx.icon("plus", size=16), FORM_TITLE, on_click=S.open_form, size="3", **_TAP),
         ),
         rx.text(
             "Son los mensajes que Meta aprueba para escribirle a un cliente que no te ha "

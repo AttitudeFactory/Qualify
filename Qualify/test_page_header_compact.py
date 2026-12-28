@@ -17,6 +17,7 @@ from typing import Any
 
 import reflex as rx
 
+from Qualify import home_page
 from Qualify.test_route_history import _node
 from Qualify.test_sticky_header_offsets import _HARNESS, _SCRIPT
 from Qualify.ui import tokens as T
@@ -200,23 +201,37 @@ def _subtitles() -> list[tuple[str, str]]:
         for path in app.glob("*.py")
         if not path.name.startswith("test_")
     }
-    constants: dict[str, str] = {}
-    for tree in trees.values():
+    constants: dict[tuple[str, str], str] = {}
+    imported: dict[tuple[str, str], tuple[str, str]] = {}  # (module, name) → its origin
+    for stem, tree in trees.items():
         for node in tree.body:
-            if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+            if isinstance(node, ast.ImportFrom):
+                origin = (node.module or "").split(".")[-1]
+                for alias in node.names:
+                    imported[stem, alias.asname or alias.name] = (origin, alias.name)
+            elif isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
                 target = node.targets[0] if isinstance(node, ast.Assign) else node.target
                 if isinstance(target, ast.Name) and isinstance(node.value, ast.Constant):
-                    constants[target.id] = node.value.value
+                    constants[stem, target.id] = node.value.value
 
-    def texts(node: ast.expr) -> list[str]:
+    def resolve(stem: str, name: str) -> list[str]:
+        for _ in range(5):  # a constant may be re-exported
+            if (stem, name) in constants:
+                return [constants[stem, name]]
+            if (stem, name) not in imported:
+                return []
+            stem, name = imported[stem, name]
+        return []
+
+    def texts(stem: str, node: ast.expr) -> list[str]:
         if isinstance(node, ast.Constant):
             return [node.value] if isinstance(node.value, str) else []
         if isinstance(node, ast.Name):
-            return [constants[node.id]] if node.id in constants else []
-        if isinstance(node, ast.Attribute):
-            return [constants[node.attr]] if node.attr in constants else []
+            return resolve(stem, node.id)
+        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            return resolve(imported.get((stem, node.value.id), ("", ""))[1], node.attr)
         if isinstance(node, ast.Call) and ast.unparse(node.func) == "rx.cond":
-            return [text for branch in node.args[1:] for text in texts(branch)]
+            return [text for branch in node.args[1:] for text in texts(stem, branch)]
         return []
 
     found = []
@@ -229,13 +244,15 @@ def _subtitles() -> list[tuple[str, str]]:
             index = 2 if node.func.id == "_panel_page" else 1
             keyword = [k.value for k in node.keywords if k.arg == "subtitle"]
             for value in [*node.args[index : index + 1], *keyword]:
-                found += [(name, text) for text in texts(value)]
+                found += [(name, text) for text in texts(name, value)]
     return found
 
 
 def test_every_subtitle_ends_like_a_sentence() -> None:
     subtitles = _subtitles()
     assert len(subtitles) > 20  # the walk does find them
+    # constants resolve in their own module, not by a name shared with another
+    assert ("home_page", home_page.SUBTITLE) in subtitles
     assert [s for s in subtitles if not s[1].endswith((".", "?", "!"))] == []
 
 

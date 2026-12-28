@@ -98,7 +98,7 @@ CAPS: dict[str, tuple[int, int, int]] = {
     "whatsapp_page.py": (12, 0, 0),
     "whatsapp_tab_campaigns.py": (7, 0, 0),
     "whatsapp_tab_chats.py": (21, 0, 0),
-    "whatsapp_tab_contacts.py": (6, 0, 0),
+    "whatsapp_tab_contacts.py": (5, 0, 0),
     "whatsapp_tab_menu.py": (13, 0, 0),
     "whatsapp_tab_payments.py": (5, 0, 0),
     "whatsapp_tab_templates.py": (4, 0, 0),

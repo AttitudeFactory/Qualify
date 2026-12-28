@@ -424,3 +424,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418616 | success | model=sonnet; design=none; escalated=no; pieces, migration and review fixes in two briefs; the lead fixed a 7 px hit-area overlap found by measuring |
 | 2026-12-28 | revisor | review-agent | m-25418616 | success | model=opus; design=none; escalated=no; 2 should-fix (stale e2e locators, faint neutral figures), 3 nits |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418616 | success | model=opus; design=none; escalated=no; 8 suggestions, 4 applied |
+| 2026-12-28 | lector | read | m-25418612 | success | model=haiku; design=none; escalated=no; mapped every page_header call, title size and subtitle before the change |
+| 2026-12-28 | programador | qualify-reflex | m-25418612 | success | model=sonnet; design=none; escalated=no; headers in one brief; the lead added the full-width phone row and the review fixes |
+| 2026-12-28 | revisor | review-agent | m-25418612 | success | model=opus; design=none; escalated=no; 2 should-fix (a test that resolved constants by bare name, stale docs), 5 nits |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418612 | success | model=opus; design=none; escalated=no; 7 suggestions, 3 applied |
