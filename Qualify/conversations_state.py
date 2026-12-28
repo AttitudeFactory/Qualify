@@ -799,8 +799,10 @@ class ConversationsState(rx.State):
 
     @rx.var
     def unsent_previews(self) -> dict[str, str]:
-        """m-25419953: «Sin enviar: …» of each chat's row in «Por responder»."""
-        return preview_lines(self._drafts)
+        """m-25419953: «Sin enviar: …» of each chat's row in «Por responder». Not for a
+        send in flight or unconfirmed: that text may already have gone."""
+        sending = self._sending_chat if self.sending else ""
+        return preview_lines(self._drafts, hidden={*self._unconfirmed, sending})
 
     @rx.var
     def draft_chat(self) -> str:

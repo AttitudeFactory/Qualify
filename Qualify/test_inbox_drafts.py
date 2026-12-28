@@ -1158,3 +1158,59 @@ def test_the_rows_preview_follows_the_saved_texts(make: Any) -> None:
     assert state.unsent_previews
     state.reset()  # logout, business switch
     assert state.unsent_previews == {}
+
+
+def _left_unsent(make: Any, text: str = "Sí, tenemos") -> tuple[Any, str]:
+    """A chat A holding `text` with B on screen; returns the state and A's key."""
+    state = make()
+    account = state.draft_chat.partition(":")[0]
+    state.draft_text = text
+    state._change_chat(account, B)
+    return state, chat_key(account, A)
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_an_unconfirmed_or_in_flight_reply_is_not_called_unsent(make: Any) -> None:
+    """Both are backend vars: the cached value must follow each of them."""
+    state, key = _left_unsent(make)
+    computed = type(state).computed_vars["unsent_previews"]
+    deps = computed._deps(objclass=type(state))[state.get_full_name()]
+    assert {"_drafts", "_unconfirmed", "sending", "_sending_chat"} <= deps
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+
+    state.sending = True
+    assert state.unsent_previews == {A: "Sí, tenemos"}  # another send, not this chat's
+    state._sending_chat = key
+    assert state.unsent_previews == {}
+    state.sending = False
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+    state.sending = True
+    assert state.unsent_previews == {}
+    state._sending_chat = ""
+    assert state.unsent_previews == {A: "Sí, tenemos"}
+
+    if make is _ig:
+        state._mark_unconfirmed(key, "Sí, tenemos")
+    else:
+        state._mark_unconfirmed(key)
+    assert state.unsent_previews == {}
+    state._forget_chat(key)  # the mark goes with the chat
+    assert not state._unconfirmed
+
+
+@pytest.mark.parametrize("make", [_ig, _wa], ids=["instagram", "whatsapp"])
+def test_the_text_of_a_closed_window_is_kept_for_when_it_reopens(make: Any) -> None:
+    """The closed composer neither shows nor erases it: only the row hides it."""
+    state, _ = _left_unsent(make)
+    account = state.draft_chat.partition(":")[0]
+    for window_open in (False, True):
+        state._change_chat(account, A)
+        if make is _ig:
+            state.rows = [dataclasses.replace(r, window_open=window_open) for r in state.rows]
+        else:
+            state.thread_row = dataclasses.replace(EMPTY_THREAD, thread_id=A)
+            state.thread_row = dataclasses.replace(state.thread_row, window_open=window_open)
+        assert state.open_thread.window_open is window_open
+        assert state.draft_text == "Sí, tenemos"
+        state._change_chat(account, B)
+        assert state.unsent_previews == {A: "Sí, tenemos"}

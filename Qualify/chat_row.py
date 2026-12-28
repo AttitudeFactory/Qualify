@@ -162,11 +162,13 @@ def _agent_chip(row: ChatRowVM) -> rx.Component:
     )
 
 
-def _preview_line(row: ChatRowVM, *content: rx.Component | rx.Var[str] | str) -> rx.Component:
+def _preview_line(
+    *content: rx.Component | rx.Var[str] | str, color: rx.Var[str] | str
+) -> rx.Component:
     return rx.text(
         *content,
         size="2",
-        color=rx.cond(row.waiting & ~row.closed, T.TEXT_STRONG, T.TEXT_MUTED),
+        color=color,
         class_name="q-wa-ellipsis",
         flex="1",
         min_width="0",
@@ -180,13 +182,16 @@ def _last_message(row: ChatRowVM) -> rx.Component:
             rx.icon(row.preview_icon, size=T.ICON_SM, color=T.TEXT_MUTED),
             rx.fragment(),
         ),
-        _preview_line(row, row.preview),
+        _preview_line(
+            row.preview,
+            color=rx.cond(row.waiting & ~row.closed, T.TEXT_STRONG, T.TEXT_MUTED),
+        ),
     )
 
 
-def _unsent_reply(row: ChatRowVM, unsent: rx.Var[str]) -> rx.Component:
+def _unsent_reply(unsent: rx.Var[str]) -> rx.Component:
     label = rx.text.span(UNSENT_LABEL, weight="medium", color=T.tone_color("warn", 11))
-    return _preview_line(row, label, " ", unsent)
+    return _preview_line(label, " ", unsent, color=T.TEXT_MUTED)
 
 
 def chat_row(
@@ -200,14 +205,13 @@ def chat_row(
     """One chat in a list. `is_open` marks the chat on screen, `is_opening` the one just
     tapped and not on screen yet (`aria-busy`: only the first is `aria-current`);
     `on_open` opens it (by click, tap, Enter or Space). A non-empty `unsent` takes the
-    last message's place on the preview line."""
+    last message's place on the preview line while the reply window is open."""
     preview = _last_message(row)
     aria_label = row.aria_label
     if unsent is not None:
-        preview = rx.cond(unsent != "", _unsent_reply(row, unsent), preview)
-        aria_label = rx.cond(
-            unsent != "", aria_label + f", {UNSENT_LABEL} " + unsent.to(str), aria_label
-        )
+        shown = (unsent != "") & row.window_open
+        preview = rx.cond(shown, _unsent_reply(unsent), preview)
+        aria_label = rx.cond(shown, aria_label + f", {UNSENT_LABEL} " + unsent.to(str), aria_label)
     return rx.box(
         rx.hstack(
             _avatar(row),

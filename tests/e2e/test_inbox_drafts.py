@@ -120,7 +120,7 @@ def _type(page, text: str) -> None:  # noqa: ANN001
 def _section(page, name: str, *, phone: bool) -> None:  # noqa: ANN001
     label = re.compile(name)
     if phone:
-        page.get_by_role("combobox", name="Qué ver").click()
+        page.locator("#responder-tab").click()
         page.get_by_role("option", name=label).first.click()
     else:
         group = page.get_by_role("group", name="Qué ver").or_(
@@ -347,3 +347,47 @@ def test_the_row_says_what_was_left_unsent(chats_page, size, channel) -> None:  
     expect(_box(page)).to_have_value("", timeout=20_000)
     leave()
     assert_unmarked()
+
+
+def _customer_wrote(tenant_id: uuid.UUID, thread_id: str, ago: timedelta) -> None:
+    """Moves the customer's last message, which is what opens and closes the 24 h window."""
+    from qualify_api.inbox.models import Thread
+    from qualify_shared.db.session import tenant_session
+
+    with tenant_session(tenant_id) as session:
+        thread = session.get(Thread, uuid.UUID(thread_id))
+        assert thread is not None
+        thread.last_inbound_at = datetime.now(UTC) - ago
+
+
+@pytest.mark.parametrize("channel", CHATS)
+@pytest.mark.parametrize("size", [PHONE, DESKTOP], ids=["375", "1280"])
+def test_a_closed_window_hides_the_unsent_reply_until_it_reopens(chats_page, size, channel) -> None:  # noqa: ANN001
+    """The closed composer cannot show the text, so the row does not announce it; the
+    list's own 15 s refresh picks up each change."""
+    page = chats_page
+    name, _, _ = CHATS[channel]
+    _start(page, size, channel)
+    tenant_id, ids = page._qualify_e2e_tenant_id, page._qualify_e2e_chats
+    thread_id = ids[f"{channel}_open"]
+    text = "Sí, te lo separo"
+    _type(page, text)
+    page.wait_for_timeout(1_000)
+    if size == PHONE:
+        _back_link(page).first.click()
+    else:
+        page.locator(".q-chat-close:visible").first.click()
+    page.wait_for_timeout(1_000)
+    _show_row(page, name)
+    row = _row(page, name)
+    expect(row).to_contain_text(f"Sin enviar: {text}")
+
+    _customer_wrote(tenant_id, thread_id, timedelta(days=2))
+    expect(row).not_to_contain_text("Sin enviar", timeout=40_000)
+    expect(row).not_to_have_attribute("aria-label", re.compile("Sin enviar"))
+
+    _customer_wrote(tenant_id, thread_id, timedelta(minutes=1))
+    expect(row).to_contain_text(f"Sin enviar: {text}", timeout=40_000)
+    expect(row).to_have_attribute("aria-label", re.compile(f", Sin enviar: {text}$"))
+    _open(page, name)
+    expect(_box(page)).to_have_value(text)

@@ -175,6 +175,9 @@ class ChatRowVM:
     connection_id: str = ""
     #: m-25017859: the row's place in the single list's order (`inbox_list_vm.sort_key`).
     sort_key: str = ""
+    #: m-25419953: the 24 h reply window as of when the row was built. While closed, an
+    #: unsent reply cannot be reached, so the row does not show it.
+    window_open: bool = True
 
 
 def build_chat_row(
@@ -201,6 +204,7 @@ def build_chat_row(
     closed: bool = False,
     connection_id: str = "",
     sort_key: str = "",
+    window_open: bool = True,
 ) -> ChatRowVM:
     """The one place the pill is chosen, the initials are taken and the accessible name
     is worded. `initials_from` is the person's name or handle ("" when only a number or
@@ -233,4 +237,5 @@ def build_chat_row(
         closed=closed,
         connection_id=connection_id,
         sort_key=sort_key,
+        window_open=window_open,
     )
