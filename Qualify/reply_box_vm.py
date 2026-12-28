@@ -68,6 +68,10 @@ UNCONFIRMED_NOTICE = (
 )
 #: m-25419953: «Enviar» was tapped for a chat that is no longer the one on screen.
 ENVIAR_OTHER_CHAT = "Tu mensaje no se envió: el chat cambió."
+#: The same for a ❤️ tap that arrived with another chat already open.
+HEART_OTHER_CHAT = (
+    "El corazón no se envió porque el chat cambió. Vuelve a ese chat y tócalo otra vez."
+)
 
 
 def enviar_refused(text_kept: bool) -> str:

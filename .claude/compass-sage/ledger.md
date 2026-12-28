@@ -415,6 +415,11 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | programador | qualify-reflex | m-25419953 unsent reply kept per chat, both channels, plus the review rounds | success | model=sonnet; design=coordinator; escalated=no; several hand-backs were empty or refused by the tool and had to be asked for again |
 | 2026-12-27 | revisor | review-agent | m-25419953 review of the change and re-reviews up to 80f158dbb | success | model=opus; design=none; escalated=no; each fix round brought a narrower finding; the last fix (0206947d7) was read by the main thread only |
 | 2026-12-27 | ux-designer | qualify-ux | m-25419953 UX review in the running app, 375 and 1280 | success | model=opus; design=none; escalated=no; 8 suggestions, 2 left pending |
+| 2026-12-27 | tickets | meegle-ticket | m-25421222 create the ticket | failure | model=haiku; design=none; escalated=yes; the Meegle CLI has no login on this machine, so the main thread used the connector |
+| 2026-12-27 | programador | qualify-reflex | m-25421222 hearts and failure notices stay in their own Instagram chat, plus review and UX rounds | success | model=sonnet; design=coordinator; escalated=no; |
+| 2026-12-27 | programador | qualify-dev-env | m-25421222 browser test at 375 and 1280 px | success | model=sonnet; design=none; escalated=no; used private databases because the shared qualify_test has a drifted migration 0140 |
+| 2026-12-27 | revisor | review-agent | m-25421222 review of the change and re-reviews up to fa481aba3 | success | model=opus; design=none; escalated=no; the later move of two constants was read by the main thread only |
+| 2026-12-27 | ux-designer | qualify-ux | m-25421222 UX review from code and screenshots | success | model=opus; design=none; escalated=no; 6 suggestions, 1 left pending |
 | 2026-12-28 | programador | qualify-reflex | m-25418611 one `tab_strip` for three screens | success | model=sonnet; design=none; escalated=no; caps could not drop: the copies held no counted sizes |
 | 2026-12-28 | revisor | review-agent | m-25418611 pre-PR review, first pass | success | model=opus; design=none; escalated=no; its question uncovered tabs cut off at 768–884 px |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review of the column-width fix | success | model=opus; design=none; escalated=no; 2 minor fixed |

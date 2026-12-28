@@ -691,7 +691,7 @@ def _heart_button() -> rx.Component:
     return reply_icon_tool(
         "heart",
         HEART_LABEL,
-        on_click=S.send_heart,
+        on_click=S.send_heart(S.draft_chat),
         disabled=~S.can_compose | S.busy | S.recording,
     )
 
