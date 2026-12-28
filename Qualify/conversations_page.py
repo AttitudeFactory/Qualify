@@ -64,6 +64,7 @@ from .chat_thread import (
     day_separator,
     message_row,
     no_chat_open,
+    phone_menu_rows,
     state_pill,
     thread_body,
     thread_frame,
@@ -337,6 +338,7 @@ def _more_menu() -> rx.Component:
     """«⋯» (m-25027371): Cerrar / Reabrir · Ajustes de este canal. No «Asignar»:
     Instagram chats cannot be assigned yet."""
     return more_menu(
+        phone_menu_rows(S.open_thread.handle),
         _chat_status_item(),
         rx.menu.separator(),
         # m-25017861 (D1): the account's settings live in «Ajustes de chats»; this
@@ -691,7 +693,6 @@ def _heart_button() -> rx.Component:
         HEART_LABEL,
         on_click=S.send_heart,
         disabled=~S.can_compose | S.busy | S.recording,
-        tone="error",
     )
 
 
@@ -771,6 +772,8 @@ def _attachment_chip() -> rx.Component:
                 variant="ghost",
                 size="1",
                 aria_label="Quitar el adjunto",
+                min_width=T.TAP,
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             class_name="q-conv-attach",
@@ -810,6 +813,7 @@ def _suggestion_chip() -> rx.Component:
                 variant="ghost",
                 size="1",
                 type="button",
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             class_name=rx.cond(
@@ -943,6 +947,7 @@ def _templates_picker() -> rx.Component:
                     variant="soft",
                     size="1",
                     type="button",
+                    min_height=T.TAP,
                     width="100%",
                     **T.tone_scheme("neutral"),
                 ),
@@ -1354,6 +1359,7 @@ def _applied_buttons() -> rx.Component:
         variant="ghost",
         size="1",
         type="button",
+        min_height=T.TAP,
         **T.tone_scheme("neutral"),
     )
     return rx.cond(
@@ -1407,7 +1413,9 @@ def _quick_replies_toggle() -> rx.Component:
 
 
 def _quick_reply_chip(title: rx.Var[str], i: rx.Var[int]) -> rx.Component:
-    return removable_pill(title, S.remove_quick_reply(i), remove_label="Quitar este botón")
+    return removable_pill(
+        title, S.remove_quick_reply(i), remove_label="Quitar este botón", remove_target=T.TAP
+    )
 
 
 def _quick_replies_editor() -> rx.Component:
@@ -1493,6 +1501,8 @@ def _quick_replies_panel() -> rx.Component:
                         aria_label="Cerrar los botones",
                         # m-25434572: the reply field may still have the focus
                         on_mouse_down=rx.prevent_default,
+                        min_width=T.TAP,
+                        min_height=T.TAP,
                         **T.tone_scheme("neutral"),
                     ),
                     width="100%",
@@ -1542,14 +1552,15 @@ def _live_composer() -> rx.Component:
     plus_off = ~S.can_compose | S.busy | IGP.pick_locked
     # «Sugerir respuesta» moved to «Qualify te sugiere» (`messages_assistant`, m-25249767).
     tools: list[rx.Component] = []
-    if draws(box, TOOL_BUTTONS):
-        tools.append(_quick_replies_toggle())
-    if draws(box, TOOL_SAVED):
-        tools.append(_templates_picker())
+    # the signed order (docs/ux-chats-unificados.md §2)
     if draws(box, TOOL_PHOTO):
         tools.append(
             _attach_tool(_MEDIA_UPLOAD_ID, "image", PHOTO_LABEL, MEDIA_ACCEPT, MAX_MEDIA_BYTES)
         )
+    if draws(box, TOOL_BUTTONS):
+        tools.append(_quick_replies_toggle())
+    if draws(box, TOOL_SAVED):
+        tools.append(_templates_picker())
     if draws(box, TOOL_FILE):
         tools.append(
             _attach_tool(
