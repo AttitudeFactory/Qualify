@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import inspect
+from collections.abc import Callable
 
 import pytest
 import reflex as rx
@@ -60,9 +61,20 @@ def test_the_visible_label_is_tied_to_a_44_px_select() -> None:
     assert rendered.count('"aria-label":"Listas"') == 1
 
 
-@pytest.mark.parametrize("function", [responder_page._tab_strip, whatsapp_page.sub_strip])
-def test_the_screens_use_the_piece(function: object) -> None:
-    assert "tab_strip(" in inspect.getsource(function)  # type: ignore[arg-type]
+def test_the_segments_show_only_where_their_column_has_room() -> None:
+    """Measured on the column: at 768 px beside the open menu the last tab was cut off."""
+    rendered = _render((("a", "Primera"),))
+    assert '["containerType"] : "inline-size"' in rendered
+    segments, select = rendered.split("RadixThemesSegmentedControl.Root")
+    hidden = '["@container %s(min-width: 760px)"] : ({ ["display"] : "none" })'
+    assert hidden % "not " in segments and hidden % "" not in segments
+    assert hidden % "" in select and hidden % "not " not in select
+
+
+@pytest.mark.parametrize("strip", [responder_page._tab_strip, whatsapp_page.sub_strip])
+def test_the_screens_draw_the_piece(strip: Callable[[], rx.Component]) -> None:
+    rendered = str(strip())
+    assert "RadixThemesSegmentedControl.Root" in rendered and "@container" in rendered
 
 
 @pytest.mark.parametrize("module", [responder_page, results_page, whatsapp_page])

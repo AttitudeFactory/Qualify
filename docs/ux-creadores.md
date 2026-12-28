@@ -59,8 +59,8 @@ Creadores                       /creadores                     (menú: «Creador
 - **Una sola entrada iluminada (qualify-ux §5c):** toda ruta que empieza por `/creadores` ilumina
   «Creadores» en el menú y en «Más» del celular; comparar contra `router.url.path`, no el patrón
   (trampa conocida m-24852260).
-- **Pestañas:** `ui.tab_strip`, el de Resultados (segmented control desde `md`, select a
-  ancho completo en el celular). Mientras solo exista «Tus creadores», **no hay barra de pestañas**:
+- **Pestañas:** `ui.tab_strip`, el de Resultados (segmented control si cabe, select a
+  ancho completo si no). Mientras solo exista «Tus creadores», **no hay barra de pestañas**:
   una pestaña sola es ruido.
 - **Comparar no es una pestaña:** es lo que se hace con la lista (elegir 2–4 → «Comparar»). Así el
   menú interno no crece y el dueño llega a comparar desde donde ya está mirando.

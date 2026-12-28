@@ -1291,6 +1291,10 @@ def form_field(
 CLEAR_FILTERS_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"
 _TAB_SELECT_LABEL = "Estás viendo"
+#: The strip's own column, not the window: the menu may be open or folded. Four segments as
+#: wide as «Quieren comprar · 12» take about 750 px.
+_TABS_FIT = "@container (min-width: 760px)"
+_TABS_TIGHT = "@container not (min-width: 760px)"
 
 
 def _count_badge(count: int | rx.Var[int]) -> rx.Component:
@@ -1379,8 +1383,9 @@ def tab_strip(
     label: str,
     select_id: str,
 ) -> rx.Component:
-    """Sister lists of one screen (§12.4): a segmented control named ``label`` from 768 px,
-    and below it a full-width select, since five segments would need a sideways scroll.
+    """Sister lists of one screen (§12.4): a segmented control named ``label`` where its
+    column has room (`_TABS_FIT`), else a full-width select: the segments do not shrink, so
+    on a phone or a tablet beside the open menu the last ones would be cut off.
     ``tabs`` is a static sequence of (key, label), or a Var list of items with `.key` and
     `.label`, whose labels may change (a figure in the text). ``on_change`` goes to both."""
 
@@ -1398,7 +1403,7 @@ def tab_strip(
                 size="3",
                 aria_label=label,
             ),
-            display=["none", "none", "block"],
+            style={_TABS_TIGHT: {"display": "none"}},
         ),
         # A visible label says it is the way to the other lists, not a form field.
         rx.vstack(
@@ -1414,10 +1419,11 @@ def tab_strip(
                 size="3",
             ),
             spacing="1",
-            display=["flex", "flex", "none"],
             width="100%",
+            style={_TABS_FIT: {"display": "none"}},
         ),
         width="100%",
+        style={"container_type": "inline-size"},
     )
 
 
