@@ -426,6 +426,13 @@ class GalleryState(rx.State):
         return rx.call_script(replace_url_script(self._address()))
 
     @rx.event
+    def clear_approved_state(self):
+        """The state chip taken off: «Tipo» stays as chosen."""
+        self.approved_state_filter = GALLERY_FILTER_ALL
+        self.approved_state_slug = ""
+        return rx.call_script(replace_url_script(self._address()))
+
+    @rx.event
     def clear_approved_filters(self):
         self.approved_kind_filter = GALLERY_FILTER_ALL
         self.approved_state_filter = GALLERY_FILTER_ALL

@@ -483,6 +483,29 @@ async def test_tapping_the_hidden_chat_shows_it_again(
     assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
 
 
+async def test_a_hidden_chat_tapped_in_the_list_comes_back_with_its_reply(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from .chat_row_vm import CHANNEL_INSTAGRAM, ChatRowVM
+    from .inbox_list_state import InboxListState
+    from .whatsapp_chats_state import WhatsAppChatsState
+
+    state, thread = await _left_with_a_chat(world, monkeypatch)
+    wa, inbox = WhatsAppChatsState(), InboxListState()
+    blank: dict[str, Any] = {f.name: "" for f in dataclasses.fields(ChatRowVM)}
+    blank.update(thread_id=thread, connection_id=str(CONNECTION), channel=CHANNEL_INSTAGRAM)
+    inbox.rows = [ChatRowVM(**blank)]
+
+    async def get_state(self: Any, cls: Any) -> Any:
+        return {ConversationsState: state, WhatsAppChatsState: wa}[cls]
+
+    monkeypatch.setattr(InboxListState, "get_state", get_state)
+    _at(state, "tab=mensajes")
+    events = str(await InboxListState.open_row.fn(inbox, thread, 1, [0, 0]))  # type: ignore[attr-defined]
+    assert "pushState" in events and "replaceState" not in events
+    assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
+
+
 # --- the entry's late restore, and the pages that never unmount (m-25408095) ----------------
 
 
@@ -608,6 +631,22 @@ async def test_a_tap_before_the_accounts_are_read_opens_its_chat(
     await _finish_entry(state)
     assert state.selected_connection_id == str(OTHER_CONNECTION)
     assert state.open_thread_id == thread and state.has_open_thread
+
+
+async def test_a_tap_before_the_accounts_are_read_stays_marked_until_it_opens(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`opening_thread_id` keeps the tapped row marked (`inbox_tap`)."""
+    thread = str(world.inbound(connection_id=OTHER_CONNECTION, counterpart="igsid-bob"))
+    _reads_accounts(world, monkeypatch)
+    state = ConversationsState()
+    ConversationsState.open_from_inbox.fn(state, str(OTHER_CONNECTION), thread)  # type: ignore[attr-defined]
+    assert state.opening_thread_id == thread
+    events = await _drain(ConversationsState.load_accounts.fn(state))  # type: ignore[attr-defined]
+    assert ConversationsState.open_pending in events
+    assert state.opening_thread_id == thread and state.open_thread_id == ""
+    ConversationsState.open_pending.fn(state)  # type: ignore[attr-defined]
+    assert state.open_thread_id == thread and state.opening_thread_id == ""
 
 
 async def test_a_tap_before_the_accounts_are_read_never_trusts_the_wire(

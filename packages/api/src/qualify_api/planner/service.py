@@ -704,6 +704,14 @@ class PlannerService:
         tags = self._repo.tags_for_events(tenant_id=tenant_id, event_ids=[record.id])
         return self._planned(record, post, tags.get(record.id, []))
 
+    def events_of_post(self, *, tenant_id: UUID, post_id: UUID) -> list[PlannedEvent]:
+        """Every date of one POST, as the calendar reads it."""
+        records = self._repo.list_for_post(tenant_id=tenant_id, post_id=post_id)
+        if not records:
+            return []
+        post = self._posts.get(tenant_id=tenant_id, post_id=post_id)
+        return [self._planned(record, post) for record in records]
+
     def list_week(
         self,
         *,

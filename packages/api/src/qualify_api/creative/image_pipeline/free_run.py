@@ -32,7 +32,6 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 from uuid import UUID
 
-import httpx
 from qualify_creative.enums import FailureReason
 from qualify_creative.photo.normalize import to_meta_jpeg
 from qualify_creative.render.client import RenderServiceError
@@ -73,6 +72,7 @@ from qualify_api.creative.image_pipeline.free_checks import (
     lines_of,
     slots,
 )
+from qualify_api.creative.image_pipeline.free_note import note_of_the_piece
 from qualify_api.creative.image_pipeline.free_order import (
     INFO_KEYS,
     PRICE_KEY,
@@ -118,6 +118,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     FREE_CAUSE,
     FREE_FALLBACK_PARAM,
     FREE_KEPT_TEXT,
+    FREE_NOTE_PARAM,
     FREE_PATH_PARAM,
     FREE_STYLE_PARAM,
 )
@@ -130,13 +131,12 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 #: of this module: raise it when the rules or the order of the steps change what comes out
-PIPELINE_VERSION = "diseno-libre-2"
+PIPELINE_VERSION = "diseno-libre-3"
 FEATURE = "free-design"
 #: a business that stops at its monthly cap starts a design only with room for today's piece too
 ROOM_USD = 2 * PIECE_USD
 #: a worker told to stop has 300 s (`stop_grace_period`) for the call that is out AND its save
 CALL_SECONDS = 240.0
-CALL_TIMEOUT = httpx.Timeout(CALL_SECONDS, connect=10, write=20, pool=10)
 #: counting the tokens goes right before a call, in the same pass
 COUNT_SECONDS = 15.0
 NOT_DRAWN = "el diseño no se pudo dibujar, hazlo más simple"
@@ -144,6 +144,13 @@ SWITCHED_OFF = "switched_off"
 NO_ROOM = "no_month_room"
 #: why the piece is today's with nothing to tell the owner: no design was tried, or we stopped it
 _SILENT = frozenset({SWITCHED_OFF, NO_ROOM})
+
+
+def call_timeout() -> Any:
+    """How long each part of a call may take. The SDK's own type: it refuses `httpx.Timeout`."""
+    import anthropic  # noqa: PLC0415 - lazy, like `claude_tools.default_client`
+
+    return anthropic.Timeout(CALL_SECONDS, connect=10, write=20, pool=10)
 
 
 @dataclass(frozen=True)
@@ -166,6 +173,8 @@ class _Good:
     document: str
     page: Page
     drawn: Mapping[str, Any]
+    #: `_Rounds.said`, the same one: a later yes to this drawing goes in it too
+    said: Mapping[int, str]
 
 
 @dataclass
@@ -184,7 +193,7 @@ class _Piece:
         if self._client is None:
             self._client = getattr(self.producer, "_free_client", None) or default_client(
                 api_key_from_env()
-            ).with_options(max_retries=0, timeout=CALL_TIMEOUT)
+            ).with_options(max_retries=0, timeout=call_timeout())
         return self._client
 
     @property
@@ -388,7 +397,7 @@ def _go_round(piece: _Piece, rounds: _Rounds) -> str:
             return str(answer["stop_reason"])
         returned, approved = read_answer(answer["text"])
         if returned is not None:
-            rounds.take(number, returned)
+            rounds.take(number, returned, answer["text"])
             continue
         if not approved:
             return "no_html"
@@ -396,6 +405,7 @@ def _go_round(piece: _Piece, rounds: _Rounds) -> str:
             rounds.read_again(number)
         if rounds.ok:
             rounds.approved = rounds.current
+            rounds.said[number] = answer["text"]
         if rounds.good:
             return ""
         # a yes to a page with problems is no approval: with nothing better, it is asked again
@@ -522,6 +532,9 @@ class _Rounds:
     current: int = 0
     good: _Good | None = None
     approved: int | None = None
+    #: round -> what Claude answered about the current page, the one that designed it and the ones
+    #: that approve it: it may leave something for the owner to confirm (`free_note`)
+    said: dict[int, str] = field(default_factory=dict)
     #: the texts read so far, with their phrases: the same ones are never paid twice
     readings: list[tuple[Mapping[str, str], Mapping[str, Any]]] = field(default_factory=list)
 
@@ -533,8 +546,9 @@ class _Rounds:
         """The drawing of the current page, as it was stored."""
         return self.piece.producer._read(str(self.drawn["key"])) if self.drawn else None
 
-    def take(self, number: int, document: str) -> None:
+    def take(self, number: int, document: str, answer: str = "") -> None:
         material = self.piece.material
+        self.said = {number: answer}
         self.document, self.current, self.drawn = document, number, None
         self.page = build_page(document, material.order.facts, material.files)
         self.problems = [
@@ -555,7 +569,7 @@ class _Rounds:
     def _settle(self) -> None:
         self.problems = list(dict.fromkeys(self.problems))
         if self.ok and self.drawn is not None:
-            self.good = _Good(self.current, self.document, self.page, self.drawn)
+            self.good = _Good(self.current, self.document, self.page, self.drawn, self.said)
 
     def _read(self, number: int) -> None:
         """What the page claims, against the owner's data."""
@@ -736,6 +750,7 @@ def _slide(
         model_id=MODEL.model_id,
         prompt_version=PROMPT_VERSION,
     )
+    note = note_of_the_piece(list(good.said.values()), frozen["facts"])
     params = {
         "printed": {"title": True, "price": PRICE_KEY in used},
         "composer": FREE_DESIGN,
@@ -749,6 +764,7 @@ def _slide(
         "free_design_usd": spec["usd"],
         "free_design_unconfirmed_usd": spec["unconfirmed_usd"],
         **({FREE_STYLE_PARAM: frozen["style_version_id"]} if frozen["style_version_id"] else {}),
+        **({FREE_NOTE_PARAM: note} if note else {}),
         **price,
     }
     return ComposedSlide(0, str(good.drawn["key"]), None, layer, params)

@@ -61,6 +61,10 @@ class MeteredState(rx.State):
         return MeteredState.child
 
     @rx.event
+    def answer(self) -> dict[str, int]:
+        return {"total": 3}
+
+    @rx.event
     def child(self) -> None:
         self.other = "c" * 70_000
 
@@ -150,6 +154,13 @@ def test_bytes_of_a_known_text_within_ten_percent(handler: str, size: int, text_
     assert abs(stats.sent.max_ms - text_bytes) <= text_bytes * 0.1
     assert abs(stats.sent.percentile(50) - text_bytes) <= text_bytes * 0.1
     assert abs(stats.sent.max_ms - wire) <= 20  # only the Socket.IO prefix is left out
+
+
+def test_what_a_handler_returns_still_reaches_the_event() -> None:
+    async def body(running: _Running):
+        return await (await running.run("tab-1", "answer"))
+
+    assert _with_app(body) == {"total": 3}
 
 
 def test_chained_events_are_measured_apart() -> None:
@@ -291,6 +302,7 @@ def test_the_patch_fits_the_pinned_reflex() -> None:
     [
         (BaseStateEventProcessor, "_execute_event"),
         (BaseStateEventProcessor, "_process_event_queue_entry"),
+        (BaseStateEventProcessor, "_execute_reporting_result"),
         (reflex_app, "_sio_dumps"),
         (reflex_app.App, "_setup_state"),
         (reflex_app.App, "_setup_event_processor"),

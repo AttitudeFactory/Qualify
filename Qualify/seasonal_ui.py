@@ -81,8 +81,10 @@ from .ui import (
     callout,
     card,
     choice_card,
+    clear_filters_button,
     drawer,
     empty_state,
+    filter_select,
     media_thumb,
     signal_pill,
     skeleton_card,
@@ -820,21 +822,17 @@ def _create_link() -> rx.Component:
 def _kind_filter() -> rx.Component:
     """«Tipo»: Todos · Stickers · Videos, with its label in sight (`&tipo=`)."""
     return rx.flex(
-        rx.el.label(
-            rx.text(KIND_FILTER_LABEL, size="2", weight="medium", as_="span"),
-            html_for=_KIND_ID,
-        ),
-        rx.select.root(
-            rx.select.trigger(id=_KIND_ID, min_height=T.TAP, min_width="10rem"),
-            rx.select.content(
-                rx.select.item(KIND_ALL_LABEL, value=KIND_ALL),
-                rx.select.item(KIND_STICKERS_LABEL, value=STICKER),
-                rx.select.item(KIND_VIDEOS_LABEL, value=VIDEO),
-            ),
+        filter_select(
+            KIND_FILTER_LABEL,
+            rx.select.item(KIND_ALL_LABEL, value=KIND_ALL),
+            rx.select.item(KIND_STICKERS_LABEL, value=STICKER),
+            rx.select.item(KIND_VIDEOS_LABEL, value=VIDEO),
+            select_id=_KIND_ID,
             value=S.kind_filter,
             on_change=S.set_kind_filter,
-            size="2",
+            min_width="10rem",
         ),
+        rx.cond(S.kind_filter != KIND_ALL, clear_filters_button(S.set_kind_filter(KIND_ALL))),
         gap="0.5rem",
         align="center",
         wrap="wrap",

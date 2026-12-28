@@ -109,8 +109,13 @@ def test_the_chips_count_the_number_on_screen() -> None:
     tally = _Tally()
     assert count_of(tally, FILTER_AWAITING, CHANNEL_WHATSAPP) == 3
     assert count_of(tally, FILTER_AWAITING, CHANNEL_WHATSAPP, SECOND) == 2
-    labels = [c.label for c in filter_chips(tally, FILTER_AWAITING, CHANNEL_WHATSAPP, SECOND)]
-    assert labels == ["Por responder · 2", "Abiertos · 2", "Cerrados · 1", "Pago por revisar · 1"]
+    chips = filter_chips(tally, FILTER_AWAITING, CHANNEL_WHATSAPP, SECOND)
+    assert [(c.label, c.count) for c in chips] == [
+        ("Por responder", 2),
+        ("Abiertos", 2),
+        ("Cerrados", 1),
+        ("Pago por revisar", 1),
+    ]
     # FIRST has nothing to check: «Pago por revisar» is not drawn on it.
     first = [c.key for c in filter_chips(tally, FILTER_AWAITING, CHANNEL_WHATSAPP, FIRST)]
     assert "pago_por_revisar" not in first
@@ -163,7 +168,7 @@ async def test_picking_a_number_narrows_the_list_and_its_chips(fake: _Fake) -> N
     assert fake.asked_numbers[-1] == SECOND
     assert sorted(r.title.split(":")[1] for r in state.rows) == ["Beto", "Caro"]
     awaiting = next(c for c in state.chips if c.key == FILTER_AWAITING)
-    assert awaiting.label == "Por responder · 2"  # that number's count, not the channel's
+    assert awaiting.count == 2  # that number's count, not the channel's
     assert state.number_value == SECOND
     # Every number again (the select's «Todos los números»), and Instagram drops it.
     assert InboxListState.set_number.fn(state, ALL_NUMBERS_KEY) is not None  # type: ignore[attr-defined]

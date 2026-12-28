@@ -38,12 +38,15 @@ from .inbox_list_vm import (
     ChipVM,
     NumberVM,
 )
+from .inbox_tap import late_notice, open_row_events, opening_id, tap_status
 from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
 from .ui import (
     button_link,
     callout,
     card,
+    choice_chip,
     empty_state,
+    filter_row,
     skeleton_rows,
 )
 from .ui import tokens as T
@@ -65,16 +68,8 @@ def heartbeat() -> rx.Component:
 
 
 def _chip(chip: ChipVM, on_pick: rx.event.EventHandler) -> rx.Component:
-    return rx.button(
-        chip.label,
-        on_click=on_pick(chip.key),
-        variant=rx.cond(chip.pressed, "solid", "soft"),
-        size="2",
-        min_height=_TARGET,
-        type="button",
-        aria_pressed=rx.cond(chip.pressed, "true", "false"),
-        class_name="q-conv-filter",
-        **T.tone_scheme("neutral"),
+    return choice_chip(
+        chip.label, selected=chip.pressed, count=chip.count, on_click=on_pick(chip.key)
     )
 
 
@@ -82,14 +77,9 @@ def _channel_filter() -> rx.Component:
     """[Todos] [Instagram] [WhatsApp], only with chats on two or more channels."""
     return rx.cond(
         L.show_channels,
-        rx.flex(
+        filter_row(
             rx.foreach(L.channel_options, lambda c: _chip(c, L.set_channel)),
-            wrap="wrap",
-            gap="0.4rem",
-            width="100%",
-            class_name="q-conv-filters",
-            role="group",
-            aria_label=CHANNELS_ARIA,
+            label=CHANNELS_ARIA,
         ),
         rx.fragment(),
     )
@@ -120,14 +110,10 @@ def _number_filter() -> rx.Component:
 
 def _filters() -> rx.Component:
     """Chips that wrap at 360 px instead of a segmented control that overflows."""
-    return rx.flex(
+    return filter_row(
         rx.foreach(L.chips, lambda c: _chip(c, L.set_filter)),
-        wrap="wrap",
-        gap="0.4rem",
-        width="100%",
-        class_name=f"q-conv-filters {CHIPS_CLASS}",
-        role="group",
-        aria_label=FILTERS_ARIA,
+        label=FILTERS_ARIA,
+        class_name=CHIPS_CLASS,
     )
 
 
@@ -211,20 +197,27 @@ def _chat_open() -> rx.Var[bool]:
 
 def _row(row: ChatRowVM) -> rx.Component:
     """m-25029798: a row of either channel opens its chat beside this list; the open
-    one is marked whatever its channel."""
-    return chat_row(
-        row,
-        is_open=(
-            (row.channel == CHANNEL_INSTAGRAM)
-            & ConversationsState.has_open_thread
-            & (row.thread_id == ConversationsState.open_thread_id)
-        )
-        | (
-            (row.channel == CHANNEL_WHATSAPP)
-            & WhatsAppChatsState.has_open_thread
-            & (row.thread_id == WhatsAppChatsState.open_thread_id)
+    one is marked whatever its channel, and the tapped one from the tap itself
+    (`inbox_tap`), before the server answers; under it, the notice of a tap that got
+    no answer."""
+    opening = opening_id()
+    is_open = (
+        (row.channel == CHANNEL_INSTAGRAM)
+        & ConversationsState.has_open_thread
+        & (row.thread_id == ConversationsState.open_thread_id)
+    ) | (
+        (row.channel == CHANNEL_WHATSAPP)
+        & WhatsAppChatsState.has_open_thread
+        & (row.thread_id == WhatsAppChatsState.open_thread_id)
+    )
+    return rx.fragment(
+        chat_row(
+            row,
+            is_open=is_open & (opening == ""),
+            is_opening=row.thread_id == opening,
+            on_open=open_row_events(row.thread_id),
         ),
-        on_open=L.open_row(row.thread_id),
+        late_notice(row.thread_id),
     )
 
 
@@ -359,6 +352,7 @@ def inbox_list_pane() -> rx.Component:
     a phone the first chat is not pushed under the fold (UX review of m-25017859)."""
     return rx.vstack(
         heartbeat(),
+        tap_status(),
         # U4 (UX review of m-25029798): with a chat open, the explanation steps aside
         # so the list and the chat move up; it comes back when the chat closes.
         rx.cond(_chat_open(), rx.fragment(), _explainer()),

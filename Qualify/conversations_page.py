@@ -59,6 +59,7 @@ from .chat_row_vm import CHANNEL_INSTAGRAM
 from .chat_thread import (
     back_button,
     bubble_meta,
+    chat_opening,
     close_button,
     day_separator,
     message_row,
@@ -83,6 +84,8 @@ from .conversations_pick_state import InstagramPickState as IGP
 from .conversations_pick_ui import instagram_pick_drawer
 from .conversations_state import ConversationsState
 from .conversations_vm import (
+    ATTACHMENT_READY,
+    ATTACHMENT_READY_OTHER,
     BUTTON_KINDS,
     BUTTON_LINK,
     BUTTON_REPLY,
@@ -115,6 +118,7 @@ from .conversations_vm import (
     TemplateVM,
 )
 from .inbox_list_page import inbox_list_pane
+from .inbox_tap import opening_id
 from .reconnect_panel import reconnect_button, reconnect_result_panel
 from .reply_box import (
     plus_menu,
@@ -756,7 +760,11 @@ def _attachment_chip() -> rx.Component:
             ),
             rx.vstack(
                 rx.text(a.name, size="2", weight="medium", class_name="q-wa-ellipsis"),
-                rx.text(a.ready_label, size="1", color=T.TEXT_MUTED),
+                rx.text(
+                    rx.match(a.media_type, *ATTACHMENT_READY.items(), ATTACHMENT_READY_OTHER),
+                    size="1",
+                    color=T.TEXT_MUTED,
+                ),
                 spacing="0",
                 min_width="0",
                 flex="1",
@@ -1634,24 +1642,31 @@ def _conversation() -> rx.Component:
 
 
 def _conversation_pane() -> rx.Component:
-    """The right pane: the open chat of either channel (m-25029798), else the hint."""
+    """The right pane: the chat just tapped, loading (`inbox_tap`); the open chat of
+    either channel (m-25029798); else the hint. On a phone the pane shows only once the
+    server has opened the chat (`chat_is_open`): until then the list stays, its row
+    marked, so a tap that opens nothing never costs the owner their place."""
     return rx.cond(
-        WA.has_open_thread,
-        whatsapp_chat_pane(),
-        rx.box(
-            rx.cond(
-                S.has_open_thread,
-                _conversation(),
-                rx.vstack(
-                    # m-25408095: a hidden chat keeps its banner to itself.
-                    rx.cond(S.open_thread_id == "", _banner(S.banner, S.banner_tone)),
-                    rx.cond(WA.open_thread_id == "", whatsapp_chat_banner()),
-                    no_chat_open(EMPTY_PANE_TEXT),
-                    width="100%",
+        opening_id() != "",
+        rx.box(chat_opening(), class_name="q-wa-chats__conv", width="100%"),
+        rx.cond(
+            WA.has_open_thread,
+            whatsapp_chat_pane(),
+            rx.box(
+                rx.cond(
+                    S.has_open_thread,
+                    _conversation(),
+                    rx.vstack(
+                        # m-25408095: a hidden chat keeps its banner to itself.
+                        rx.cond(S.open_thread_id == "", _banner(S.banner, S.banner_tone)),
+                        rx.cond(WA.open_thread_id == "", whatsapp_chat_banner()),
+                        no_chat_open(EMPTY_PANE_TEXT),
+                        width="100%",
+                    ),
                 ),
+                class_name="q-wa-chats__conv",
+                width="100%",
             ),
-            class_name="q-wa-chats__conv",
-            width="100%",
         ),
     )
 
