@@ -153,8 +153,8 @@ STORY_BLOCKS: dict[str, tuple[str, tuple[str, str] | None]] = {
         STORY_TUS_REDES,
     ),
     "ad_permission": (
-        "Falta tu permiso para anunciar, o ya venció. Autoriza los anuncios de nuevo en Tus "
-        "redes y vuelve.",
+        "Falta tu permiso para anunciar, o ya venció. Vuelve a conectar tu Instagram en Tus "
+        "redes y regresa aquí.",
         STORY_TUS_REDES,
     ),
     "currency": (STORY_COP_ONLY, STORY_TUS_REDES),

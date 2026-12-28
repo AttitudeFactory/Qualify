@@ -19,10 +19,18 @@ from qualify_api.connections.ad_accounts import (
 from qualify_api.connections.state_token import StartedConnect
 from qualify_api.tenancy.acting import require_acting_member
 
-from .ad_accounts_vm import AdAccountsVM, AdAccountVM, AdBrandVM, account_status
+from .ad_accounts_vm import (
+    CHOOSE_AFTER_RECONNECT,
+    CHOOSE_AGAIN_AFTER_RECONNECT,
+    RECONNECT_FOR_ADS,
+    AdAccountsVM,
+    AdAccountVM,
+    AdBrandVM,
+    account_status,
+)
 from .ad_health_provider import account_health_for, daily_health_for
 from .capabilities import Capability
-from .connections_vm import CapabilityVM, ConnectionVM
+from .connections_vm import CapabilityVM, ConnectionVM, permissions_sentence
 
 
 def ad_accounts_for(
@@ -92,9 +100,22 @@ def with_ad_accounts(connection: ConnectionVM, panel: AdAccountsVM) -> Connectio
         provisional=original.provisional if original is not None else False,
     )
     (enabled if panel.enabled else disabled).append(verdict)
+    active = connection.status == "active"
+    reason = panel.reason
+    if panel.requires_reconnect:
+        if active and not connection.hints:
+            reason = RECONNECT_FOR_ADS
+        else:
+            reason = CHOOSE_AGAIN_AFTER_RECONNECT if panel.selected_name else CHOOSE_AFTER_RECONNECT
     return replace(
         connection,
         ad_accounts=panel,
+        ads_reason=reason,
+        ads_reconnect=panel.requires_reconnect and active and not connection.hints,
+        ads_refresh=active and panel.brand_id != "" and not panel.requires_reconnect,
+        hints_sentence=permissions_sentence(
+            connection.cannot_do, connection.hints, needs_ads=panel.requires_reconnect
+        ),
         enabled_capabilities=enabled,
         disabled_capabilities=disabled,
         has_provisional_capabilities=any(cap.provisional for cap in enabled),

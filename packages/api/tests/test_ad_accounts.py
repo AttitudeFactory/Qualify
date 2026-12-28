@@ -24,6 +24,7 @@ from qualify_api.connections.ad_accounts import (
     AdAccountUnavailable,
     AdConnection,
     GraphAdAccountReader,
+    _needs_reconnect,
     _permission_reason,
     account_block_reason,
 )
@@ -223,7 +224,7 @@ async def test_actual_revoked_management_grant_stops_before_account_enumeration(
         "secret", scheme="Bearer", transport=httpx.MockTransport(respond)
     )
     try:
-        with pytest.raises(AdAccountUnavailable, match="Actualiza el acceso") as error:
+        with pytest.raises(AdAccountUnavailable, match="Vuelve a conectar tu Instagram") as error:
             await GraphAdAccountReader(client).list_accounts("42")
         assert error.value.requires_reconnect
     finally:
@@ -321,3 +322,18 @@ def test_empty_snapshot_guides_refresh_without_claiming_meta_returned_zero_accou
         "No hay cuentas publicitarias en la lista. "
         "Pulsa «Actualizar cuentas» para consultarlas con Meta."
     )
+
+
+def test_only_a_lost_authorization_asks_to_reconnect() -> None:
+    """m-25418629: a missing brand has another way out, so it never offers the button."""
+    now = datetime(2026, 12, 28, tzinfo=UTC)
+    ok = AdConnection(uuid4(), None, "42", 1, "active", ("ads_management",), None, True)
+    assert not _needs_reconnect(ok, now)
+    assert _permission_reason(ok)
+    for change in (
+        {"status": "degraded"},
+        {"has_grant": False},
+        {"scopes": ()},
+        {"expires_at": now - timedelta(seconds=1)},
+    ):
+        assert _needs_reconnect(replace(ok, **change), now), change
