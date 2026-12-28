@@ -3511,7 +3511,7 @@ def _decision_buttons() -> rx.Component:
 def _decision_foot() -> rx.Component:
     """The decision's buttons, always in view: mounted while a single piece waits for a
     decision and nothing is being edited (§11.12-h: the edit bar wins). Not after a failed
-    read: the page still holds the previous piece, and the buttons act on the address's."""
+    read: what the page holds of this piece may be out of date."""
     from .clip_made_edit_view import editing_open, redo_open  # noqa: PLC0415
 
     draft = CreativeState.draft
@@ -3768,9 +3768,9 @@ def _is_parts_parent() -> rx.Var[bool]:
 
 
 def _parts_parent_stale() -> rx.Var[bool]:
-    """The open draft is a video by parts but the page's last read failed — another
-    business's id, a junk id, no session or a database error: `load_draft` keeps the
-    previous `draft` and says why in `detail_error`. Nothing of that video is shown
+    """The open draft is a video by parts and reading it again failed: `load_draft` keeps
+    that same piece's `draft` (another one's is dropped, m-25434909) and says why in
+    `detail_error`. Nothing of that video is shown
     then — not its parts (they would poll for a video this URL is not), not its wait
     and queue (whose «Cancelar» would act on it), not its badges. `detail_error` is
     only ever set by those reads and by the drafting poll's timeout; the timeout is the

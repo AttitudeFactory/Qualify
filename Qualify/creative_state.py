@@ -2653,6 +2653,7 @@ class CreativeState(StyleGate, rx.State):
     draft: DraftVM | None = None
     detail_loading: bool = False
     detail_error: str = ""
+    _detail_load: int = 0  # m-25434909: the latest `load_draft`; an older one writes nothing
     # m-24842981: «Ya probada» / «Por probar» and its help on the publication's page
     # ("" while unknown — the page then shows nothing rather than a guess).
     draft_history_word: str = ""
@@ -20889,6 +20890,9 @@ class CreativeState(StyleGate, rx.State):
         return route is not None and route != draft_id
 
     def _apply_detail(self, vm: DraftVM) -> None:
+        route = self._route_draft_id()
+        if route is not None and str(route) != vm.draft_id:
+            return  # m-25434909: a late answer about another piece than the address's
         keep_edit = (
             self.edit_mode
             and self.draft is not None
@@ -21175,35 +21179,42 @@ class CreativeState(StyleGate, rx.State):
             self.approve_videos_short = False
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
+            self._detail_load = mark = fresh_mark()
+            # m-25434909: the page never draws a piece that is not its address's
+            if self.draft is not None and self.draft.draft_id != str(draft_id):
+                self.draft = None
         if draft_id is None:
             async with self:
                 self.detail_loading = False
                 self.detail_error = _DRAFT_GONE
             return
-        ids = await self._session_ids()
-        if ids is None:
-            async with self:
-                self.detail_loading = False
-                self.detail_error = _NO_SESSION
-            return
-        tenant_id, brand_id, _ = ids
+        ids = vm = None
+        failed = False
         try:
-            vm = await asyncio.to_thread(draft_detail, tenant_id, draft_id)
-        except SQLAlchemyError as exc:
+            ids = await self._session_ids()
+            if ids is not None:
+                vm = await asyncio.to_thread(draft_detail, ids[0], draft_id)
+        except Exception as exc:  # noqa: BLE001 — whatever it is, the skeleton must end
             logger.error("draft load failed: %s", type(exc).__name__)
-            async with self:
-                self.detail_loading = False
-                self.detail_error = _DB_ERROR
-            return
+            failed = True
         async with self:
-            if self._route_draft_id() != draft_id or await self._edit_login_context() != context:
+            if (
+                self._detail_load != mark
+                or self._route_draft_id() != draft_id
+                or await self._edit_login_context() != context
+            ):
                 return
             self.detail_loading = False
+            if failed:
+                self.detail_error = _DB_ERROR  # a re-read keeps what this piece showed
+                return
             self.draft_history_word = ""
             self.draft_history_help = ""
-            if vm is None:
-                self.detail_error = _DRAFT_GONE
+            if ids is None or vm is None:
+                self.draft = None
+                self.detail_error = _NO_SESSION if ids is None else _DRAFT_GONE
                 return
+            tenant_id, brand_id, _ = ids
             self._apply_detail(vm)
             should_poll = vm.is_drafting and not self._draft_poll_busy(str(draft_id))
             if should_poll:

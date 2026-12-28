@@ -936,6 +936,7 @@ async def test_opening_a_piece_frees_a_retry_button_left_working(
 ) -> None:
     class _State:
         retrying_final = True
+        draft = None
         detail_loading, detail_error, action_error = False, "", ""
         poll_timed_out = edit_mode = just_approved = False
 

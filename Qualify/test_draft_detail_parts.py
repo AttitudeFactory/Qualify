@@ -308,7 +308,6 @@ def test_both_header_badges_hide_on_a_failed_read(monkeypatch: pytest.MonkeyPatc
 # -- a failed read after a parent, evaluated ------------------------------------------------
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("route", "raw"), [(FOREIGN, None), (None, "junk")], ids=["another business", "junk id"]
 )
@@ -317,14 +316,12 @@ async def test_a_failed_read_after_a_drafting_parent_shows_nothing_of_it(
 ) -> None:
     """Review: an id of another business (RLS gives nothing back) or a junk id, opened
     right after a parent still `drafting`, kept showing that parent's wait, its queue
-    with «Cancelar» and its badges. `load_draft` keeps the previous draft (it is not
-    ours to change); the page must not draw it."""
+    with «Cancelar» and its badges. `load_draft` drops another piece's draft
+    (m-25434909), so the page has nothing of it to draw."""
     state = _creative(monkeypatch, route, raw)
     monkeypatch.setattr(creative_state_module, "draft_detail", lambda tenant, draft: None)
     await _drain(CreativeState.load_draft.fn(state))
-    seen = _seen(state)
-    assert seen["draft"]["is_drafting"] and seen["detail_error"] != ""  # kept, said why
-    assert _evaluate(cp._parts_parent_stale(), seen) is True
+    assert state.draft is None and state.detail_error != ""  # dropped, said why
 
 
 async def _open_elsewhere_while_polling(
@@ -340,7 +337,6 @@ async def _open_elsewhere_while_polling(
     return state
 
 
-@needs_node
 @pytest.mark.parametrize(
     ("route", "raw"), [(FOREIGN, str(FOREIGN)), (None, "junk")], ids=["another", "junk"]
 )
@@ -353,8 +349,7 @@ async def test_a_poll_left_behind_never_paints_the_wait_back(
     monkeypatch.setattr(creative_state_module, "_POLL_BUDGET_SECONDS", 0.0)
     await _drain(CreativeState.poll_draft.fn(state))
     assert state.detail_error == creative_state_module._DRAFT_GONE  # the read's own
-    assert state.poll_timed_out is False
-    assert _evaluate(cp._parts_parent_stale(), _seen(state)) is True
+    assert state.poll_timed_out is False and state.draft is None
 
 
 async def test_a_poll_left_behind_never_refreshes_the_other_url(
@@ -368,7 +363,7 @@ async def test_a_poll_left_behind_never_refreshes_the_other_url(
         creative_state_module, "draft_detail", lambda tenant, draft: _parent("generated")
     )
     events = await _drain(CreativeState.poll_draft.fn(state))
-    assert state.draft.status == "drafting" and state.draft.is_drafting  # not repainted
+    assert state.draft is None  # not painted back
     assert state.poll_elapsed_label == ""
     assert len(events) > 1  # the poll still ended with its own notice
     assert state._polling_draft_id == ""
