@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -34,6 +35,8 @@ from qualify_creative.schemas import LOCAL_TOTAL_MIN_S
 
 from . import clip_text_ai_vm as ai_vm
 from . import editor_preview_contract as contract
+from . import reel_parts_vm
+from .creative_vm import previews_short_text
 
 # -- the block --------------------------------------------------------------------------
 
@@ -538,6 +541,74 @@ def cost_line(
     )
 
 
+# -- the vistas previas each avatar uses (m-25420979) -----------------------------------
+
+
+@dataclass(frozen=True)
+class Previews:
+    """The month's vistas previas (`ClipAvatarService.create_preview_use`). `left` —
+    «te quedan» — is what is left BEFORE the tap that spends; `renews` the day as the
+    owner reads it («1 de enero», "" when unknown)."""
+
+    left: int
+    quota: int
+    unlimited: bool = False
+    renews: str = ""
+
+    @property
+    def counted(self) -> bool:
+        """There is a number to say and to block on."""
+        return not self.unlimited and self.quota > 0
+
+
+#: Under the cost, before «Crear».
+AVATAR_NOT_COUNTED_LINE = "Si un avatar no sale, te devolvemos su vista previa."
+
+
+def create_uses(avatars: int, parts: int = 0) -> int:
+    """What this «Crear» uses: one per avatar (the server's price) and per AI part it
+    makes."""
+    return avatars * server.clip_avatar_block_price().videos + parts
+
+
+def create_cost_line(previews: Previews | None, avatars: int, parts: int = 0) -> str:
+    """Before «Crear», with an avatar on the video ("" without one). The count of what is
+    left is said only when it is known and there is something left."""
+    if avatars <= 0:
+        return ""
+    uses = create_uses(avatars, parts)
+    if uses == 1:
+        line = "Usa 1 vista previa."
+    else:
+        line = f"Ahora, al crear: {uses} vistas previas, una por cada avatar y cada parte con IA."
+    if previews is None or not previews.counted or previews.left <= 0:
+        return line
+    left = "Te queda 1." if previews.left == 1 else f"Te quedan {previews.left}."
+    return f"{line} {left}"
+
+
+def create_block(previews: Previews | None, avatars: int, parts: int = 0) -> tuple[str, str]:
+    """Why «Crear» is off for the vistas previas with an avatar on the video — (body, beside
+    the button); ("", "") when they reach, when the number is unknown (the server still
+    checks) or without an avatar."""
+    if avatars <= 0 or previews is None or not previews.counted:
+        return "", ""
+    uses = create_uses(avatars, parts)
+    if uses <= previews.left:
+        return "", ""
+    if previews.left > 0:
+        return reel_parts_vm.FOOT_SHORT, reel_parts_vm.FOOT_SHORT
+    if parts:
+        # taking the avatar out would not be enough: the month's plain words
+        body = previews_short_text(uses, 0, previews.quota, renews=previews.renews)
+    else:
+        body = (
+            f"Ya usaste tus {previews.quota} vistas previas de este mes. Vuelven el "
+            f"{previews.renews or 'próximo mes'}. Quita el avatar para crear tu video ahora."
+        )
+    return body, reel_parts_vm.FOOT_NO_PREVIEWS
+
+
 # -- «Crear» ----------------------------------------------------------------------------
 
 #: Deivid: after «Crear» the owner goes to «Por aprobar» (no waiting screen in the editor).
@@ -625,13 +696,14 @@ def polls(state: str) -> bool:
 def wait_until_line(when: datetime | None) -> str:
     """With `block_failed`: until when the video waits for the owner's choice (in the
     business's zone, already converted) and what happens then: «Si no eliges antes del
-    sábado 28 de noviembre a las 3:40 p. m., no armamos este video y no se cobran los
-    avatares.»"""
+    sábado 28 de noviembre a las 3:40 p. m., no armamos este video y te devolvemos sus
+    vistas previas.» (a Clip that never delivered gives every child's back:
+    `refund_clip_previews_in_session`)."""
     if when is None:
         return ""
     return (
         f"Si no eliges antes del {day_time_text(when)}, no armamos "
-        "este video y no se cobran los avatares."
+        "este video y te devolvemos sus vistas previas."
     )
 
 
@@ -643,10 +715,27 @@ def day_time_text(when: datetime) -> str:
     return f"{day} a las {hour}:{when.minute:02d} {half}"
 
 
-def retry_cost(cap: int) -> str:
+def retry_cost(cap: int, previews: Previews | None = None) -> str:
     """Beside «Intentar de nuevo», on the same row (D5: no confirmation window, the cost is
-    said before the tap): «Usa 1 de tus 3 avatares de hoy». `cap` is the server's."""
-    return f"Usa 1 de tus {_avatars(int(cap))} de hoy"
+    said before the tap): «Usa 1 vista previa (te quedan 12) y 1 de tus 3 avatares de hoy.»
+    «Te quedan» is before this tap; without a number (unknown, no limit) it is left out."""
+    left = ""
+    if previews is not None and previews.counted and previews.left > 0:
+        word = "te queda 1" if previews.left == 1 else f"te quedan {previews.left}"
+        left = f" ({word})"
+    return f"Usa {create_uses(1)} vista previa{left} y 1 de tus {_avatars(int(cap))} de hoy."
+
+
+def retry_no_previews(renews: str = "") -> str:
+    """No vista previa left: «Intentar de nuevo» is off, and what the owner can do."""
+    return (
+        f"Este mes no te quedan vistas previas. Vuelven el {renews or 'próximo mes'}. "
+        "Quita el avatar y armamos tu video con lo demás."
+    )
+
+
+def previews_spent(previews: Previews | None) -> bool:
+    return previews is not None and previews.counted and previews.left < create_uses(1)
 
 
 #: The owner's own words for what the server refuses with no text of its own.
@@ -734,23 +823,32 @@ def queue_off_text() -> str:
     return _refusal_texts()["queue_off"]
 
 
-def retry_off_reason(*, day_left: int, queue_on: bool, cap: int) -> str:
-    """Why «Intentar de nuevo» is off ("" = it is on): the generation queue is off, or
+def retry_off_reason(
+    *, day_left: int, queue_on: bool, cap: int, previews: Previews | None = None
+) -> str:
+    """Why «Intentar de nuevo» is off ("" = it is on): the generation queue is off, no
+    vista previa is left (said before the day's cap: tomorrow would not be enough), or
     today's avatars are spent. An off button never calls the server."""
     if not queue_on:
         return queue_off_text()
+    if previews is not None and previews_spent(previews):
+        return retry_no_previews(previews.renews)
     if day_left == 0:
         return retry_spent(cap)
     return ""
 
 
-def action_refusal_text(exc: BaseException, cap: int = server.AVATAR_DAILY_CAP) -> str:
+def action_refusal_text(
+    exc: BaseException, cap: int = server.AVATAR_DAILY_CAP, renews: str = ""
+) -> str:
     """«Intentar de nuevo» / «Quitar avatar» refused: the text of its `code` (`queue_off`,
     `too_long`, `kind_change`, `switched_off`, `block_not_failed`…), else the server's own
     `owner_message`, else a plain line. Not enough creations has its own, and the day's cap
     says what the row already says (`retry_spent`): the server's own words promise «tu
     video queda guardado», which is false for a video waiting on this avatar."""
     if type(exc).__name__ == "NotEnoughCreations":
+        if getattr(exc, "missing_previews", 0) > 0:
+            return retry_no_previews(renews)
         return NOT_ENOUGH_CREATIONS_TEXT
     code = str(getattr(exc, "code", "") or "")
     if code == server.AVATAR_DAILY_CAP_CODE:

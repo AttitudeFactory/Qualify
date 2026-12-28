@@ -1154,6 +1154,7 @@ def review_cost_lines(
     previews_quota: int,
     seconds_left: int,
     seconds_quota: int,
+    avatar_line: str = "",
 ) -> dict[str, str]:
     """«Lo que usa de tu mes» on «Revisa y crea» (design D12, 04A), the two spends apart:
 
@@ -1165,10 +1166,18 @@ def review_cost_lines(
     - `foot`: the short line beside «Crear»: «Usa 2 vistas previas. Te quedan 12.»
 
     All "" without AI parts (an own-material Clip costs nothing here). A quota of 0 (none
-    wired) leaves its count out, never blocks."""
+    wired) leaves its count out, never blocks.
+
+    With avatars (m-25420979) `avatar_line` (`clip_avatar_vm.create_cost_line`, which counts
+    them AND the parts) takes the place of `now` and `foot`."""
     count = len(entries)
     if count <= 0:
-        return {"now": "", "later": "", "not_counted": "", "foot": ""}
+        return {
+            "now": avatar_line,
+            "later": "",
+            "not_counted": clip_avatar_vm.AVATAR_NOT_COUNTED_LINE if avatar_line else "",
+            "foot": avatar_line,
+        }
     if count == 1:
         spend, use = "1 vista previa, la de tu parte con IA", "Usa 1 vista previa."
     else:
@@ -1186,11 +1195,15 @@ def review_cost_lines(
             if seconds_left == 1
             else f" Este mes te quedan {max(seconds_left, 0)} s."
         )
+    now, foot, not_counted = f"{NOW_HEAD}: {spend}.{left}{free}", f"{use}{left}", NOT_COUNTED_LINE
+    if avatar_line:
+        now, foot = f"{avatar_line}{free}", avatar_line
+        not_counted = f"{not_counted} {clip_avatar_vm.AVATAR_NOT_COUNTED_LINE}"
     return {
-        "now": f"{NOW_HEAD}: {spend}.{left}{free}",
+        "now": now,
         "later": f"{LATER_HEAD}: {used} s de video, solo {which}{_short_note(entries)}.{month}",
-        "not_counted": NOT_COUNTED_LINE,
-        "foot": f"{use}{left}",
+        "not_counted": not_counted,
+        "foot": foot,
     }
 
 

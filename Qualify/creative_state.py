@@ -196,6 +196,7 @@ from .creative_provider import (
     clip_ai_parts_read,
     clip_approval_facts,
     clip_avatar_kinds,
+    clip_avatar_previews,
     clip_avatar_reads,
     clip_part_new_failure,
     clip_placement_advice,
@@ -2357,6 +2358,9 @@ class CreativeState(StyleGate, rx.State):
     _clip_avatar_cap: int = 0
     _clip_avatar_brand_ready: bool = False
     _clip_avatar_read: bool = False
+    #: m-25420979: the month's vistas previas, read with the above and again with the
+    #: month's balance (None = no quota or unread).
+    _clip_avatar_previews: clip_avatar_vm.Previews | None = None
     #: the seconds an avatar's bar had when a key began to move it, and whether its text
     #: still moved them (Escape gives both back)
     _clip_avatar_secs_before: dict[str, tuple[int, bool]] = {}
@@ -3700,6 +3704,8 @@ class CreativeState(StyleGate, rx.State):
                 return True
             if self._clip_refs_over():
                 return True  # m-25142725: an AI part over its cap, off any step
+            if self._clip_avatar_quota_block()[0]:
+                return True  # m-25420979: the vistas previas do not reach (reason beside)
             if self._clip_ai_create_off() or self._clip_blocks_queue_off():
                 return (
                     True  # the generation queue is off for AI parts or avatars (its reason beside)
@@ -3739,6 +3745,8 @@ class CreativeState(StyleGate, rx.State):
             return self._clip_refs_over()[0]  # m-25142725: not on the editor's step only
         if self.gen_is_last_view and self._clip_blocks_queue_off():
             return self._clip_blocks_queue_off()  # AI parts or avatars need the queue on
+        if self.gen_is_last_view and self._clip_avatar_quota_block()[1]:
+            return self._clip_avatar_quota_block()[1]  # m-25420979
         if self.gen_is_last_view and self._clip_ai_create_off():
             return ai_block_vm.CREATE_OFF_SHORT  # ED-07: until PR 2 (the body says the rest)
         return ""
@@ -8334,6 +8342,18 @@ class CreativeState(StyleGate, rx.State):
             self._clip_avatar_cap = reads.cap
             self._clip_avatar_brand_ready = reads.brand_ready
             self._clip_avatar_read = reads.read
+            self._clip_avatar_previews = reads.previews
+
+    def _clip_avatar_quota_block(self) -> tuple[str, str]:
+        """Why «Crear» is off for the vistas previas with avatars on the video
+        (`clip_avatar_vm.create_block`): `(body, beside the button)`; ("", "") = it is on."""
+        if not self.clip_avatars:
+            return "", ""
+        return clip_avatar_vm.create_block(
+            self._clip_avatar_previews,
+            len(self._clip_avatar_entries()),
+            len(self._clip_ai_tokens()),
+        )
 
     def _clip_avatar_placements(self) -> list[dict[str, Any]]:
         """The avatars for «Crear»: `ClipAvatarPlacement`'s fields in the timeline's order,
@@ -10107,10 +10127,11 @@ class CreativeState(StyleGate, rx.State):
         """«Revisa y crea» with AI parts (design D12, 04A): the two spends apart — «Ahora,
         al crear» and «Después, al aprobar» —, «Si una parte no sale…» and why «Crear» is
         off for now ({} without AI parts on the timeline)."""
-        if not self._clip_ai_tokens():
+        parts, avatars = len(self._clip_ai_tokens()), len(self._clip_avatar_entries())
+        if not parts and not avatars:
             return {}
         wired = self.creations_left >= 0
-        plans = ai_block_vm.plans(self.clip_ai_parts)
+        plans = ai_block_vm.plans(self.clip_ai_parts) if parts else []
         lines = ai_block_vm.review_cost_lines(
             self._clip_ai_segments(),
             plans,
@@ -10118,13 +10139,14 @@ class CreativeState(StyleGate, rx.State):
             previews_quota=self.previews_quota if wired else 0,
             seconds_left=self.videos_left,
             seconds_quota=self.videos_quota if wired else 0,
+            avatar_line=clip_avatar_vm.create_cost_line(self._clip_avatar_previews, avatars, parts),
         )
         return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}
 
     @rx.var
     def clip_ai_review_shown(self) -> bool:
-        """«Revisa y crea» shows what the AI parts use (they are on the timeline)."""
-        return bool(self._clip_ai_tokens())
+        """«Revisa y crea» shows what the AI parts and the avatars use (on the timeline)."""
+        return bool(self._clip_ai_tokens() or self._clip_avatar_entries())
 
     # -- m-25142725: the reference tracks under «Fotos y videos» --------------------------
 
@@ -13649,6 +13671,9 @@ class CreativeState(StyleGate, rx.State):
         avatar = self._clip_avatar_problem()[0] if self.clip_avatars else ""
         if avatar:
             return avatar, "warn"
+        short = self._clip_avatar_quota_block()[0]
+        if short:
+            return short, "warn"
         if not self._clip_ai_tokens():
             queue = self._clip_blocks_queue_off()
             return (queue, "info") if queue else found
@@ -19937,6 +19962,10 @@ class CreativeState(StyleGate, rx.State):
                 ) = balance[:7]
                 self._set_extras(balance[7] if len(balance) > 7 else (0, "", 0, "", 0, ""))
                 self._fit_duration()
+        if self.clip_avatars and self._clip_avatar_on():
+            previews = await asyncio.to_thread(clip_avatar_previews, tenant_id, brand_id)
+            async with self:
+                self._clip_avatar_previews = previews
 
     def _set_extras(self, extras: tuple[int, str, int, str, int, str]) -> None:
         (
@@ -20696,7 +20725,7 @@ class CreativeState(StyleGate, rx.State):
             await self._refresh_creations(tenant_id, brand_id)
             async with self:
                 self.is_submitting = False
-                self.create_error = (
+                self.create_error = self._clip_avatar_quota_block()[0] or (
                     self._not_enough_text(exc.missing)
                     if exc.missing
                     else previews_short_text(

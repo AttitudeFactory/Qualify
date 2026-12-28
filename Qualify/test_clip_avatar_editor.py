@@ -120,9 +120,11 @@ def test_the_waiting_text_and_the_retry_question() -> None:
         "Tu avatar está aprendiendo a decirlo. Tarda unos minutos; te avisamos."
     )
     assert vm.RETRY == "Intentar de nuevo" and vm.REMOVE == "Quitar avatar"
-    assert vm.retry_cost(5) == "Usa 1 de tus 5 avatares de hoy"
+    assert vm.retry_cost(5) == "Usa 1 vista previa y 1 de tus 5 avatares de hoy."
     # the 3 is the server's cap, not a number written by hand
-    assert vm.retry_cost(server.AVATAR_DAILY_CAP) == "Usa 1 de tus 3 avatares de hoy"
+    assert (
+        vm.retry_cost(server.AVATAR_DAILY_CAP) == "Usa 1 vista previa y 1 de tus 3 avatares de hoy."
+    )
     assert not hasattr(vm, "RETRY_CONFIRM")  # D5: no confirmation window
 
 
@@ -418,6 +420,7 @@ class _WaitProxy(_Proxy):
 @pytest.fixture(autouse=True)
 def _auth(monkeypatch: pytest.MonkeyPatch) -> None:
     """`self.get_state(AuthState)` of a state reached through the proxy's `__getattr__`."""
+    monkeypatch.setattr(wait_module, "clip_retry_previews", lambda t: None)
 
     async def get_state(self: ClipWaitState, cls: type) -> object:
         return SimpleNamespace(session_tenant_id=str(_TENANT))
@@ -498,7 +501,7 @@ def test_the_queue_off_text_on_this_card_points_to_removing_the_avatar() -> None
     assert vm.QUEUE_OFF_AVATAR_TEXT != QUEUE_OFF_TEXT  # the server's text stays for the rest
     state = ClipWaitState()
     state.day_cap = 3
-    assert state.retry_note == "Usa 1 de tus 3 avatares de hoy"
+    assert state.retry_note == "Usa 1 vista previa y 1 de tus 3 avatares de hoy."
     state.queue_on = False
     assert state.retry_note == vm.QUEUE_OFF_AVATAR_TEXT
 
@@ -725,7 +728,7 @@ def test_a_failed_avatar_shows_its_words_its_buttons_and_until_when(
     (item,) = read.values()
     assert item["card"]["until"] == (
         "Si no eliges antes del sábado 28 de noviembre a las 3:40 p. m., no armamos este "
-        "video y no se cobran los avatares."
+        "video y te devolvemos sus vistas previas."
     )
     (row,) = item["blocks"]
     assert row["name"] == "Avatar 1 · Presentador" and row["text"] == server.BLOCK_TIMEOUT_TEXT

@@ -11,11 +11,13 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
   server reads them): no avatar can exist, so nothing is read — the watcher is not mounted
   (`avatar_on`), `watch` returns before any read, `clip_avatar_day` and `clip_waits` are
   never called and nothing is polled.
-- «Intentar de nuevo» spends one of today's avatars. No confirmation window (Deivid, D5):
-  the button says its cost beside it («Usa 1 de tus 3 avatares de hoy»). With today's cap
-  spent or the generation queue off it is `aria-disabled`, says why on screen, and a tap
-  never reaches the server (`retry_off`). `busy_block` is the in-flight guard: two taps
-  charge once.
+- «Intentar de nuevo» spends one vista previa and one of today's avatars. No confirmation
+  window (Deivid, D5): the button says its cost beside it («Usa 1 vista previa (te quedan
+  12) y 1 de tus 3 avatares de hoy.»). With no vista previa left, today's cap spent or the
+  generation queue off it is `aria-disabled`, says why on screen, and a tap never reaches
+  the server (`retry_off`). `busy_block` is the in-flight guard: two taps charge once.
+- The vistas previas are read with today's count when a watch starts (every action starts
+  one) and again when an avatar fails (its vista previa came back) — never per tick.
 - **Stop rule** (§1.2): it reads every `POLL_SECONDS` (3 s) while some card is
   `waiting_blocks` or `assembling`; `block_failed` (only the owner's tap or the 72 h change
   it), `ready` and `failed` stop it. Also stopped past `POLL_MAX_SECONDS`, after
@@ -38,6 +40,7 @@ import asyncio
 import json
 import logging
 import time
+from dataclasses import replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -50,6 +53,7 @@ from .creative_provider import (
     clip_avatar_day,
     clip_avatar_kinds,
     clip_queue_on,
+    clip_retry_previews,
     clip_waits,
     remove_clip_avatar,
     retry_clip_avatar,
@@ -127,6 +131,8 @@ class ClipWaitState(rx.State):
     #: counts as one (P1) and is off once none is left. -1 = not read.
     day_left: int = -1
     day_cap: int = clip_avatar_vm.server.AVATAR_DAILY_CAP
+    #: The month's vistas previas (None = no quota or unread).
+    _previews: clip_avatar_vm.Previews | None = None
     #: The generation queue's switch (`queue_on_or_off`): off, `retry_block` refuses.
     queue_on: bool = True
     #: The last refusal of an action, by avatar: shown in its row (besides the toast) until
@@ -242,17 +248,20 @@ class ClipWaitState(rx.State):
 
     @rx.var
     def retry_off(self) -> str:
-        """Why «Intentar de nuevo» is off ("" = on): the queue is off or today's avatars
-        are spent. Off, a tap never reaches the server."""
+        """Why «Intentar de nuevo» is off ("" = on): the queue is off, no vista previa is
+        left or today's avatars are spent. Off, a tap never reaches the server."""
         return clip_avatar_vm.retry_off_reason(
-            day_left=self.day_left, queue_on=self.queue_on, cap=self.day_cap
+            day_left=self.day_left,
+            queue_on=self.queue_on,
+            cap=self.day_cap,
+            previews=self._previews,
         )
 
     @rx.var
     def retry_note(self) -> str:
-        """Beside «Intentar de nuevo», on its row: what it costs («Usa 1 de tus 3 avatares
-        de hoy», the server's cap) — or, when it is off, why."""
-        return self.retry_off or clip_avatar_vm.retry_cost(self.day_cap)
+        """Beside «Intentar de nuevo», on its row: what it costs (the server's numbers) —
+        or, when it is off, why."""
+        return self.retry_off or clip_avatar_vm.retry_cost(self.day_cap, self._previews)
 
     @rx.event(background=True)
     async def watch(self):
@@ -284,8 +293,10 @@ class ClipWaitState(rx.State):
             return
         if ids:
             day = await asyncio.to_thread(clip_avatar_day, tenant_id)
+            previews = await asyncio.to_thread(clip_retry_previews, tenant_id)
             async with self:
                 self.queue_on = clip_queue_on()
+                self._previews = previews
                 if day is not None:
                     self.day_left, self.day_cap = max(day[1] - day[0], 0), day[1]
         started = time.monotonic()
@@ -337,6 +348,9 @@ class ClipWaitState(rx.State):
                 if self._focus_after and token != self._focus_old:
                     focus, self._focus_after = self._focus_after, ""
             if failed_avatar:
+                previews = await asyncio.to_thread(clip_retry_previews, tenant_id)
+                async with self:
+                    self._previews = previews
                 # the toast is itself a polite live region: said once, not twice
                 for event in _block_failed_events(_block_failed_text(box_offers)):
                     yield event
@@ -435,10 +449,16 @@ class ClipWaitState(rx.State):
             logger.warning(
                 "clip avatar action refused: %s", getattr(exc, "code", type(exc).__name__)
             )
-            words = clip_avatar_vm.action_refusal_text(exc, cap)
+            async with self:
+                previews = self._previews
+            renews = previews.renews if previews else ""
+            words = clip_avatar_vm.action_refusal_text(exc, cap, renews)
             async with self:
                 self.busy_block = ""
-                if getattr(exc, "code", "") == clip_avatar_vm.server.AVATAR_DAILY_CAP_CODE:
+                if getattr(exc, "missing_previews", 0) > 0 and previews and previews.counted:
+                    # none left: the button is off now and its note says so, once
+                    self._previews = replace(previews, left=0)
+                elif getattr(exc, "code", "") == clip_avatar_vm.server.AVATAR_DAILY_CAP_CODE:
                     # the day's avatars are spent: the button is off now and its note says
                     # so (`retry_spent`) — the same words are not kept in the row twice
                     self.day_left = 0
@@ -462,6 +482,9 @@ class ClipWaitState(rx.State):
             ]
             if retry:
                 self.day_left = max(self.day_left - 1, 0) if self.day_left > 0 else self.day_left
+                if self._previews and self._previews.left > 0:
+                    used = clip_avatar_vm.create_uses(1)
+                    self._previews = replace(self._previews, left=self._previews.left - used)
         async with self:
             target = self._target  # the screen may have changed meanwhile
             if await self._in_view(target, [clip_id]):  # still on screen

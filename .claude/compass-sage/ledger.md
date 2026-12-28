@@ -511,3 +511,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418628 | success | model=sonnet; design=none; escalated=no; the logo once and texts about the business, then the first review fixes |
 | 2026-12-28 | revisor | review-agent | m-25418628 | success | model=opus; design=none; escalated=no; four passes; found the logo unreachable and the card leaving before its save |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418628 | success | model=opus; design=none; escalated=no; six suggestions, four applied |
+| 2026-12-28 | programador | qualify-copy-es, qualify-ux | m-25420979 | success | model=sonnet; design=none; escalated=no; the screen says the vista previa each clip avatar uses before «Crear» and «Intentar de nuevo», and blocks both without enough |
