@@ -108,7 +108,9 @@ def seeded() -> dict[str, UUID]:
     menu = menus.create_menu(
         tenant_id=TENANT, phone_number_row_id=ids["phone_row"], name=f"menu-{uuid4()}"
     )
-    version = menus.save_version(tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU)
+    version = menus.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
     menus.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None)
     ids["version"] = version.id
     return ids

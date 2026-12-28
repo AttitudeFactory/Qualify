@@ -77,6 +77,7 @@ from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import editor_button, form_editor
+from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
 from .whatsapp_marketing_ui import order_form_help
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_ui import propose_step, propose_steps
@@ -86,13 +87,16 @@ from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
 from .whatsapp_menu_state import (
     _NO_SESSION,
     ANSWER_TEXT_ID,
+    BANNER_ID,
     CARD_PUBLISH,
+    CONFLICT_ID,
     IMPORT_REVIEW_HEADING_ID,
     MENU_PICK_ID,
     MENUS_HEADING_ID,
     TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
+from .whatsapp_menu_upgrade_state import _focus
 from .whatsapp_menu_upgrade_ui import order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
@@ -155,6 +159,7 @@ from .whatsapp_menu_vm import (
     IMPORT_UNCHECK_ALL,
     IMPORT_USE,
     IMPORT_USE_SENTENCE,
+    KEEP_MINE_HINT,
     KIND_BUTTONS,
     KIND_COLLECT,
     KIND_FLOW,
@@ -190,6 +195,7 @@ from .whatsapp_menu_vm import (
     PUBLISH_VERSION_YES,
     PUBLISHED_BUT_PAUSED,
     RESUME_BUTTON,
+    SAVE_CONFLICT,
     SAVE_ONLY_BUTTON,
     SUGGEST_AGAIN,
     SUGGEST_ANSWER,
@@ -204,6 +210,7 @@ from .whatsapp_menu_vm import (
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
     UNSAVED_TAG,
+    USE_THEIRS_HINT,
     AnswerVM,
     CatalogRowVM,
     CatalogSectionVM,
@@ -240,6 +247,8 @@ _TONES = ("ok", "warn", "error", "info", "neutral")
 PREVIEW_ELEMENT_ID = "whatsapp-menu-preview"
 # Guide N12: touch targets of at least 44 px on the phone.
 TARGET_MIN = "44px"
+# What takes the focus by script lands below the sticky header, not under it.
+_UNDER_HEADER = f"calc({T.SCROLL_MARGIN_TOP} + 1rem)"
 
 
 # ======================================================================================
@@ -252,15 +261,70 @@ TARGET_MIN = "44px"
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
 
+#: Where «keep mine» and «use theirs» leave the focus: below the sticky header.
+_BANNER_TARGET = {"id": BANNER_ID, "tab_index": -1, "scroll_margin_top": _UNDER_HEADER}
+
+
 def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     return rx.cond(
         message != "",
         rx.match(
             tone,
-            *[(t, callout(message, t)) for t in _TONES[:-1]],
-            callout(message, "neutral"),
+            *[(t, callout(message, t, **_BANNER_TARGET)) for t in _TONES[:-1]],
+            callout(message, "neutral", **_BANNER_TARGET),
         ),
         rx.fragment(),
+    )
+
+
+def _choice(label: str, hint: str, on_click: rx.event.EventType, **props: object) -> rx.Component:
+    return rx.vstack(
+        rx.button(
+            label,
+            on_click=on_click,
+            disabled=S.saving | S.publishing | S.opening,
+            size="3",
+            min_height=TARGET_MIN,
+            **props,
+        ),
+        rx.text(hint, size="2", color=T.TEXT_MUTED),
+        spacing="1",
+        align_items="start",
+    )
+
+
+def _save_conflict() -> rx.Component:
+    """m-25434820: another tab or phone saved first. The alert region stays mounted so it
+    is announced; the notice takes the focus, wherever the save was tapped."""
+    return rx.box(
+        rx.cond(
+            S.conflict_latest > 0,
+            rx.vstack(
+                callout(SAVE_CONFLICT, "warn", live=False),
+                rx.flex(
+                    _choice(KEEP_MINE, KEEP_MINE_HINT, S.keep_mine),
+                    _choice(
+                        USE_THEIRS,
+                        USE_THEIRS_HINT,
+                        S.use_theirs,
+                        variant="soft",
+                        **T.tone_scheme("neutral"),
+                    ),
+                    spacing="3",
+                    wrap="wrap",
+                ),
+                id=CONFLICT_ID,
+                tab_index=-1,
+                on_mount=_focus(CONFLICT_ID),
+                scroll_margin_top=_UNDER_HEADER,
+                spacing="3",
+                width="100%",
+                align_items="start",
+            ),
+            rx.fragment(),
+        ),
+        custom_attrs={"role": "alert"},
+        width="100%",
     )
 
 
@@ -584,7 +648,7 @@ def _publish_version_action() -> rx.Component:
             p.publish_button,
             p.publish_button,
             busy=(S.card_busy_action == CARD_PUBLISH) & (S.card_busy != ""),
-            disabled=_busy() | S.opening,
+            disabled=_busy() | S.opening | (S.conflict_latest > 0),
             variant="soft",
         ),
         p.publish_title,
@@ -914,7 +978,14 @@ def _menus_card() -> rx.Component:
             # Phone: the title on its own row, the actions right-aligned below it, so
             # «Tu menú de bienvenida» never wraps into three lines; md up, one row.
             rx.flex(
-                rx.heading(PICKER_TITLE, size="3", as_="h2", id=MENUS_HEADING_ID, tab_index=-1),
+                rx.heading(
+                    PICKER_TITLE,
+                    size="3",
+                    as_="h2",
+                    id=MENUS_HEADING_ID,
+                    tab_index=-1,
+                    scroll_margin_top=_UNDER_HEADER,
+                ),
                 rx.hstack(
                     _new_menu_dialog(),
                     rx.cond(has_menus & S.has_menu, _more_menu(), rx.fragment()),
@@ -3006,7 +3077,7 @@ def _publish_gaps() -> rx.Component:
                         rx.button(
                             "Quitar las que faltan y publicar",
                             on_click=S.strip_gaps_and_publish,
-                            disabled=S.saving | S.publishing,
+                            disabled=S.saving | S.publishing | (S.conflict_latest > 0),
                             variant="ghost",
                             size="3",
                             min_height=TARGET_MIN,
@@ -4102,6 +4173,7 @@ def menu_tab() -> rx.Component:
             "menu", S.guided_step, ready=ready & S.has_menu & S.flow_ready, objeto=S.menu.menu_id
         ),
         _banner(S.banner, S.banner_tone),
+        _save_conflict(),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",
