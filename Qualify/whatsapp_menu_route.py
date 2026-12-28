@@ -125,7 +125,8 @@ class RouteStep:
     exits: tuple[RouteExit, ...]
     ending: str  # "" when the conversation goes on
     notes: tuple[str, ...]
-    from_steps: tuple[str, ...]  # ids of the steps with an exit here
+    # ids of the steps with an exit here; the summary also lists a form that jumps to it
+    from_steps: tuple[str, ...]
     from_entries: tuple[RouteEntry, ...]
     is_loose: bool  # no new customer gets here
 
@@ -224,10 +225,12 @@ def _entries(form: MenuForm, known: dict[str, NodeForm], view: MenuDefinition) -
             out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_EMPTY, ib.node))
         elif wins(text, f"ice_breaker:{i}"):
             out.append(entry(ENTRY_ICE_BREAKER, ICE_BREAKER_LABEL.format(text=text), ib.node))
-    for c in form.commands:
+    for i, c in enumerate(form.commands):
         name = c.name.strip()
-        label = COMMAND_LABEL.format(name=name) if name else COMMAND_EMPTY
-        out.append(entry(ENTRY_COMMAND, label, c.node))
+        if not name:  # as an empty ice breaker
+            out.append(entry(ENTRY_COMMAND, COMMAND_EMPTY, c.node))
+        elif global_route(view, Inbound("command", name)) == f"command:{i}":  # not a repeat
+            out.append(entry(ENTRY_COMMAND, COMMAND_LABEL.format(name=name), c.node))
     if form.fallback_node in ("", NONE_VALUE):
         out.append(RouteEntry(ENTRY_FALLBACK, FALLBACK_UNSET, None))
     else:
@@ -323,6 +326,14 @@ def menu_route(
         reachable.update(reachable_from([summary], refs))
     # The jump is not an arrow: walking from the summary only orients its own loops.
     returns = _returns([*roots, *([summary] if jumps_from else []), *sorted(nodes)], refs)
+    # «Agregar más» skips the jump and «Cancelar» empties the order: a form only they lead to
+    # is sent as is, so it is no source of the summary.
+    # shortcut: «Agregar más» → buttons → form loses that source too; follow the order per
+    # path if owners miss it.
+    leading: set[str] = set()
+    if jumps_from:
+        confirm_only = [t for key, _, _, t in raw[summary] if key == ORDER_CONFIRM_ID]
+        leading = set(reachable_from(roots, {**refs, summary: confirm_only}))
     steps: dict[str, RouteStep] = {}
     for node_id, node in nodes.items():
         exits: list[RouteExit] = []
@@ -360,7 +371,7 @@ def menu_route(
 
     # Sorted, so reordering the list never changes what a step says.
     for node_id, step in steps.items():
-        jumped = jumps_from if node_id == summary else ()
+        jumped = leading.intersection(jumps_from) if node_id == summary else ()
         sources = tuple(s for s in sorted(nodes) if node_id in refs[s] or s in jumped)
         steps[node_id] = replace(step, from_steps=sources)
     return MenuRoute(steps=steps, entries=tuple(entries))

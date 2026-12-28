@@ -634,3 +634,49 @@ def test_without_an_order_or_a_form_the_summary_stays_loose(missing: str) -> Non
     route = r.menu_route(_form(*(n for n in nodes if n.kind != missing)))
     assert route.steps["s"].is_loose
     assert route.steps["s"].from_steps == ()
+
+
+@pytest.mark.parametrize(
+    ("add_more", "cancel", "sources"),
+    [
+        ("f", "a", ()),
+        ("p", "f", ()),
+        ("b", "a", ()),  # the accepted loss: «Agregar más» → buttons → form
+        ("p", "a", ("f",)),
+    ],
+    ids=["agregar_mas", "cancelar", "agregar_mas_botones", "original"],
+)
+def test_a_form_only_after_add_more_or_cancel_is_not_a_source(
+    add_more: str, cancel: str, sources: tuple[str, ...]
+) -> None:
+    # In the original case the picked product leads to the form.
+    picked = "f" if add_more == "p" and cancel == "a" else "s"
+    route = r.menu_route(
+        _form(
+            _node(KIND_BUTTONS, "a", options=[_opt("x", "p")]),
+            _node(KIND_PRODUCTS, "p", next_after_pick=picked),
+            _node(
+                KIND_ORDER_SUMMARY,
+                "s",
+                confirm_next="fin",
+                add_more_next=add_more,
+                cancel_next=cancel,
+            ),
+            _node(KIND_BUTTONS, "b", options=[_opt("y", "f")]),
+            _node(KIND_FLOW, "f"),
+            END,
+        )
+    )
+    assert tuple(i for i in route.steps["s"].from_steps if i == "f") == sources
+    assert not route.steps["s"].is_loose
+
+
+def test_a_repeated_command_is_not_an_entry() -> None:
+    commands = [
+        CommandForm("menu", "Ver", "fin"),
+        CommandForm("Menú", "Otra", "b"),
+        CommandForm("", "", "b"),
+    ]
+    route = r.menu_route(_form(END, _node(KIND_HANDOFF, "b"), commands=commands))
+    assert [e.label for e in route.steps["b"].from_entries] == ["comando sin nombre"]
+    assert [e.label for e in route.entries[1:-1]] == ["comando «/menu»", "comando sin nombre"]
