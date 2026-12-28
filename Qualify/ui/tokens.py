@@ -47,7 +47,7 @@ SIDEBAR_W = "var(--q-sidebar-w)"
 SIDEBAR_ZEN_W = "var(--q-sidebar-zen-w)"
 CONTENT_MAX = "var(--q-content-max)"
 #: §11.3: a form or a wizard step never reads wider than this, however wide the panel.
-READ_MAX = "45rem"
+READ_MAX = "var(--q-read-max)"
 #: Widest a short confirmation (`rx.alert_dialog`) gets; a phone narrows it on its own.
 DIALOG_MAX = "28rem"
 

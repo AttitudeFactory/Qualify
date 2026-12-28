@@ -45,7 +45,7 @@ from typing import Any, Literal
 import reflex as rx
 
 from . import tokens as T
-from .primitives import back_link, loading_spinner, theme_toggle
+from .primitives import BodyWidth, back_link, body_class, loading_spinner, theme_toggle
 from .steps_vm import (
     BACK_LABEL,
     DIR_BACK,
@@ -335,6 +335,7 @@ def step_frame(
     on_enter: Any | None = None,
     on_leave: Any | None = None,
     spacing: str = "4",
+    width: BodyWidth = "full",
 ) -> rx.Component:
     """A full-page wizard: ``head`` (`step_head`) fixed on top, the step's ``children``
     in the body that scrolls, ``foot`` (`step_foot`) fixed at the bottom. Goes straight
@@ -352,7 +353,10 @@ def step_frame(
     ``on_enter`` runs when the frame mounts. Pair it with ``on_leave`` when clearing
     readiness on unmount: route ``on_load`` alone cannot restore readiness after an
     effect replay or a remount within the same route. Both handlers must be idempotent.
-    ``on_leave`` runs when the frame unmounts: the place to clear readiness."""
+    ``on_leave`` runs when the frame unmounts: the place to clear readiness.
+
+    ``width="read"`` puts the body in the reading column (§12.8) and ends the desktop
+    foot at its right edge; it also takes a Var holding "full" or "read"."""
     body = rx.vstack(
         *children,
         width="100%",
@@ -364,7 +368,7 @@ def step_frame(
         key=step,
         custom_attrs={"data-dir": direction},
         # `q-page-body`: the shell's phone rule reserves the foot's height at its end.
-        class_name="q-step-body q-page-body",
+        class_name=body_class("q-step-body q-page-body", width),
     )
     pop = (
         [

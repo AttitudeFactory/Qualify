@@ -421,3 +421,10 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | review-agent | m-25418613 re-review of the fixes, two rounds | success | model=opus; design=none; escalated=no; found the ad offer loop, then no findings |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review after merging main (PR 1135, PR 1228) | success | model=opus; design=none; escalated=no; no findings |
 | 2026-12-28 | programador | qualify-reflex | m-25419953 «Sin enviar» on the chat row, and tests on Reflex 0.12.1 | partial | model=sonnet; design=none; escalated=no; code done; ran the whole e2e suite instead of six files, one run hit another session's app through a shared port, and its report left out two intermittent failures |
+| 2026-12-28 | programador | qualify-reflex | m-25418614 reading column for forms, settings and steps, then the review fixes | success | model=sonnet; design=none; escalated=no; two rounds |
+| 2026-12-28 | revisor | review-agent | m-25418614 pre-PR review and two re-reviews | success | model=opus; design=none; escalated=no; 3 should-fix and 9 nits, all applied |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418614 pre-PR UX review | success | model=opus; design=none; escalated=no; 5 suggestions, 2 applied and 1 in part; closed early, some steps not reached |
+| 2026-12-28 | general-purpose | qualify-dev-env | m-25419953 offline suite, lint, compile and architecture guard on the merged branch | success | model=sonnet; design=none; escalated=no; |
+| 2026-12-28 | ux-designer | qualify-ux | m-25419953 UX review of the «Sin enviar» row | success | model=opus; design=none; escalated=no; 2 suggestions, both applied |
+| 2026-12-28 | revisor | review-agent | m-25419953 review of the final diff after two merges | success | model=opus; design=none; escalated=no; found the row could not be cleared once the 24 h window closed |
+| 2026-12-28 | programador | qualify-reflex | m-25419953 row shown only when certain and reachable | success | model=sonnet; design=none; escalated=no; |

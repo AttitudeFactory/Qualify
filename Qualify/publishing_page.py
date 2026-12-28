@@ -1192,6 +1192,8 @@ def _assistant_frame() -> rx.Component:
         direction=H.direction,
         on_pop=H.read_step,
         on_leave=H.leave_frame,
+        # the gallery is a grid: the rest are plain columns (§12.8)
+        width=rx.cond(P.step_id == STEP_WHAT, "full", "read"),
     )
 
 

@@ -91,17 +91,12 @@ def test_todo_correcto_recaps_the_typography_next_to_the_palette() -> None:
     assert rendered.index("Paleta") < rendered.index(TIPOGRAFIA)
 
 
-def test_the_brandboard_column_is_capped_and_centred_not_full_width() -> None:
+def test_the_brandboard_column_is_capped_not_full_width() -> None:
     assert wiz._BRANDBOARD_COLUMN_MAX == "min(100%, 58.25rem)"  # 4 × 14rem + 3 × 0.75rem
-    width = str(
-        wiz._step_column_width(
-            BrandWizardState.step == 3,
-            BrandWizardState.step == 9,
-            on_typography=BrandWizardState.step == wiz._M_TYPOGRAPHY_STEP,
-        )
-    )
-    assert "58.25rem" in width and "26rem" in width and '"100%"' not in width
-    # the one typography tile fills its own narrow, centred column
+    assert "58.25rem" in str(wiz._step_column_width(BrandWizardState.step == 3))
+    # the card around it ends where the versions do
+    assert wiz._BRANDBOARD_CARD_MAX == "calc(58.25rem + 3.5rem + 2px)"
+    # the one typography tile fills the reading column
     assert wiz._FONT_GRID["grid_template_columns"] == "minmax(0, 1fr)"
 
 

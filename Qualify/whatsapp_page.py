@@ -70,6 +70,7 @@ from .ui import (
     tag,
 )
 from .ui import tokens as T
+from .ui.primitives import BodyWidth
 from .ui.route_history import route_history
 from .whatsapp_location_ui import back_to_chat_link, map_point_block
 from .whatsapp_menu_state import WhatsAppMenuState
@@ -388,7 +389,9 @@ def _on_promotions_page() -> rx.Var[bool]:
     return WhatsAppState.active_section == SECTION_PROMOTIONS
 
 
-def _whatsapp_body(*strips: rx.Component, mine: rx.Var[bool]) -> rx.Component:
+def _whatsapp_body(
+    *strips: rx.Component, mine: rx.Var[bool], width: BodyWidth = "full"
+) -> rx.Component:
     """Loading, error and no-number states, then the page's `strips` and the panel.
 
     m-25017862: both pages read the one shared `active_tab`, which the arriving page's
@@ -438,6 +441,7 @@ def _whatsapp_body(*strips: rx.Component, mine: rx.Var[bool]) -> rx.Component:
                 ),
             ),
         ),
+        width=width,
     )
 
 
@@ -482,7 +486,13 @@ def back_to_connections() -> rx.Component:
 
 
 def _panel_page(
-    panel: str, title: str, subtitle: str, back: rx.Component, *, selector: bool = True
+    panel: str,
+    title: str,
+    subtitle: str,
+    back: rx.Component,
+    *,
+    selector: bool = True,
+    width: BodyWidth = "full",
 ) -> rx.Component:
     """m-25027373: one of the number's old panels on its own page — the same panel,
     state, number selector (with two or more numbers; not where `selector` is False)
@@ -491,7 +501,7 @@ def _panel_page(
     return app_shell(
         _history(),
         page_header(title, subtitle, *([number_selector()] if selector else []), kicker=back),
-        _whatsapp_body(mine=_on_panel(panel)),
+        _whatsapp_body(mine=_on_panel(panel), width=width),
     )
 
 
@@ -504,7 +514,7 @@ def whatsapp_profile_index() -> rx.Component:
         back_link(BUSINESS_TITLE, href=BUSINESS_ROUTE),
         back_to_chat_settings(),
     )
-    return _panel_page(TAB_PROFILE, PROFILE_PAGE_TITLE, PROFILE_SUBTITLE, back)
+    return _panel_page(TAB_PROFILE, PROFILE_PAGE_TITLE, PROFILE_SUBTITLE, back, width="read")
 
 
 def whatsapp_qr_index() -> rx.Component:

@@ -25,6 +25,7 @@
   --q-sidebar-zen-w: 72px;    /* sidebar, zen (icons only) */
   --q-gap: 10px;              /* air between the floating blocks */
   --q-content-max: 1440px;
+  --q-read-max: 45rem;        /* the reading column (§12.8) */
   --q-tap: 44px;              /* smallest thumb target (N12), T.TAP */
   --q-text-read: var(--font-size-2); /* text read through: 14px desktop, 16px phone (§11.9) */
   --q-assist-w: 360px;        /* «Qualify te sugiere» column, wide desktop (§11.1), T.ASSIST_W */
@@ -1059,6 +1060,16 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   z-index: 5;
   max-width: var(--q-content-max);
   padding: 0 var(--q-page-x) var(--q-gap);
+}
+
+/* The reading column (docs/design-system.md §12.8): `page_body` / `step_frame` with
+   `width="read"` cap every direct child, on the left, under the page title. The class is
+   doubled so a child's own `max_width` prop neither widens nor narrows it: a narrower
+   piece goes inside the child. */
+.q-body-read.q-body-read > * { max-width: var(--q-read-max); }
+/* A desktop: the foot ends where the column ends (the slot keeps its own gutters). */
+@media (min-width: 641px) {
+  .q-body-read ~ .q-step-slot { max-width: calc(var(--q-read-max) + 2 * var(--q-page-x)); }
 }
 
 /* Entrance: the step's blocks slide in from the side the owner moves to — the

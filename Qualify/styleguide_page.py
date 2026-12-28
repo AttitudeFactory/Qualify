@@ -98,6 +98,7 @@ from .ui.layout import (
     bottom_bar_more,
     nav_entry_sample,
 )
+from .ui.primitives import body_class
 from .ui.state import NavState
 from .ui.steps_vm import (
     DIR_NEXT,
@@ -2066,6 +2067,19 @@ def _form_field_sample() -> rx.Component:
     )
 
 
+def _read_width_sample() -> rx.Component:
+    return _sample(
+        'width="read"',
+        "Columna de lectura (§12.8) para formularios, ajustes y pasos: 45 rem, a la izquierda. "
+        "Se pide con page_body o step_frame; la pantalla no escribe su ancho.",
+        rx.box(
+            form_field("Dirección", rx.input(size="3", width="100%"), "Por ejemplo: Calle 5"),
+            class_name=body_class("", "read").strip(),
+            width="100%",
+        ),
+    )
+
+
 def _fold_sample() -> rx.Component:
     return _sample(
         "fold",
@@ -2214,6 +2228,7 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
     return [
         _forms(),
         _form_field_sample(),
+        _read_width_sample(),
         _fold_sample(),
         _sample(
             "more_options",
