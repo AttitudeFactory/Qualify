@@ -422,6 +422,16 @@ def test_choosing_says_it_is_not_saved_yet(world: World) -> None:
     assert card.announcement == vm.UNSAVED_LINE
 
 
+def test_going_back_takes_the_announcement_away_until_another_is_chosen(world: World) -> None:
+    state = Harness()
+    _ask(state)
+    _choose(state, 0)
+    _undo(state)
+    assert state.cards[SLOT].announcement == ""
+    _choose(state, 0)
+    assert state.cards[SLOT].announcement == vm.UNSAVED_LINE
+
+
 @pytest.mark.parametrize(
     ("count", "line"),
     [(1, "Lista: 1 versión para elegir"), (2, "Listo: 2 versiones para elegir")],

@@ -182,7 +182,7 @@ class ClipTextAiMixin(rx.State, mixin=True):
         if card is None or card.busy or self._typed_unseen(slot, card, text, vm.RESTORE_LABEL):
             return None
         error = card.error if card.capped else ""
-        card = dataclasses.replace(card, used=False, before=text, error=error)
+        card = dataclasses.replace(card, used=False, before=text, error=error, announcement="")
         self._put(slot, vm.seen(card, card.original))
         return self._write(slot, card.original)
 
