@@ -473,7 +473,7 @@ _TOGGLE_HINT = (
 
 def _sync_label(state: SyncStateLike | None, now: datetime, zone: tzinfo) -> str:
     if state is None or state.last_sync_finished_at is None:
-        return "Aún no revisamos los mensajes"
+        return "Todavía no revisamos los mensajes"
     when = relative_time(state.last_sync_finished_at, now, zone)
     status = state.last_sync_status or ""
     if status == "failed":
@@ -515,13 +515,10 @@ def build_access_vm(
         return AccessVM(
             kind=ACCESS_NEVER_SYNCED,
             tone="info",
-            title="Aún no revisamos los mensajes de esta cuenta",
-            message=(
-                "Los mensajes aparecen cuando Instagram nos avisa o cuando los revisamos "
-                "por primera vez. Una lista vacía ahora no significa que no haya mensajes."
-            ),
-            provisional=True,
-            last_sync_label=last_sync,
+            title="Todavía no revisamos tus mensajes de Instagram",
+            message="Apenas los revisemos, aparecen aquí.",
+            provisional=False,
+            last_sync_label="",
         )
     status = (state.access_status or "").lower()
     # m-24842988: Instagram's error code (`state.access_detail`) is never shown — it is

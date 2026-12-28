@@ -120,6 +120,13 @@ _KEY_TO_SLUG: Final[Mapping[str, str]] = {
     FILTER_EXPIRED: "sin-responder-a-tiempo",
 }
 
+#: m-25418623: what is known about who waits (`inbox_list_provider.check_state`).
+#: No Instagram account and no WhatsApp number.
+CHECK_NONE: Final = "none"
+#: There is Instagram and none of its accounts has been checked yet.
+CHECK_UNCHECKED: Final = "unchecked"
+CHECK_CHECKED: Final = "checked"
+
 PAGE_SIZE: Final = 50
 #: m-25017859 (review): a heartbeat tick re-reads at most this many pages — the first
 #: page plus one more — however far «Ver más» went: one `inbox_counts` + at most two
@@ -438,6 +445,11 @@ def remembered_dismissal(dismissed: int, expired: int) -> int:
 # ======================================================================================
 
 
+EMPTY_WAIT_ACTION: Final = "wait"
+EMPTY_UNCHECKED_TITLE: Final = "Todavía no revisamos tus mensajes"
+EMPTY_UNCHECKED_BODY: Final = "Apenas los revisemos, aparecen aquí."
+
+
 def channels_words(connected: Sequence[str]) -> str:
     """«WhatsApp o Instagram», «WhatsApp», «Instagram» — only what the business has."""
     names = [channel_label(c) for c in (CHANNEL_WHATSAPP, CHANNEL_INSTAGRAM) if c in connected]
@@ -453,14 +465,25 @@ class EmptyVM:
     title: str
     body: str
     #: The way out: "" (none), "create" (the next publication), "qr" (a WhatsApp QR
-    #: code, on the WhatsApp view) or "awaiting" (back to «Por responder»).
+    #: code, on the WhatsApp view), "awaiting" (back to «Por responder») or "wait" (no
+    #: button: Instagram has not been checked yet).
     action: str
 
 
-def empty_for(filter_key: str, connected: Sequence[str], channel: str = ALL_CHANNELS) -> EmptyVM:
+def empty_for(
+    filter_key: str,
+    connected: Sequence[str],
+    channel: str = ALL_CHANNELS,
+    check: str = CHECK_CHECKED,
+) -> EmptyVM:
     """The empty list's words and way out. On the WhatsApp view (m-25029799, UX review)
     the way out is a QR code — how customers start writing on WhatsApp — as WhatsApp's
     own list offered, instead of the next publication."""
+    # m-25418623: Instagram was never checked, so an empty list says nothing about who
+    # waits. WhatsApp arrives by webhook: its view keeps its own words.
+    unchecked = check == CHECK_UNCHECKED and channel != CHANNEL_WHATSAPP
+    if unchecked and filter_key in (FILTER_AWAITING, FILTER_ALL):
+        return EmptyVM(EMPTY_UNCHECKED_TITLE, EMPTY_UNCHECKED_BODY, EMPTY_WAIT_ACTION)
     words = channels_words(connected)
     # The WhatsApp view, or a business whose only chat channel is WhatsApp.
     whatsapp = channel == CHANNEL_WHATSAPP or list(connected) == [CHANNEL_WHATSAPP]

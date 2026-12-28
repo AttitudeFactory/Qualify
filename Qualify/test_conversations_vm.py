@@ -290,8 +290,10 @@ def test_connection_health_precedes_missing_scope_and_stale_sync(
 def test_never_synced_is_provisional_not_empty() -> None:
     vm = build_access_vm(None, account=_account(), now=NOW, zone=ZONE)
     assert vm.kind == ACCESS_NEVER_SYNCED
-    assert vm.provisional and not vm.show_reconnect
-    assert vm.last_sync_label == "Aún no revisamos los mensajes"
+    assert not vm.provisional and not vm.show_reconnect
+    assert vm.title == "Todavía no revisamos tus mensajes de Instagram"
+    assert vm.message == "Apenas los revisemos, aparecen aquí."
+    assert vm.last_sync_label == ""
 
 
 @pytest.mark.parametrize(

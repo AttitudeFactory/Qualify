@@ -9,6 +9,7 @@ every function through `asyncio.to_thread`.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from uuid import UUID
@@ -17,7 +18,15 @@ from qualify_api.inbox.unified import InboxCounts, InboxPage, inbox_counts, list
 
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP
 from .conversations_provider import gateway as conversations_gateway
-from .inbox_list_vm import PAGE_SIZE, UI_TO_BACKEND, NumberVM
+from .conversations_vm import AccountVM
+from .inbox_list_vm import (
+    CHECK_CHECKED,
+    CHECK_NONE,
+    CHECK_UNCHECKED,
+    PAGE_SIZE,
+    UI_TO_BACKEND,
+    NumberVM,
+)
 from .whatsapp_chats_provider import gateway as whatsapp_gateway
 from .whatsapp_chats_vm import AgentVM
 from .whatsapp_provider import numbers_for
@@ -32,6 +41,25 @@ class InboxContext:
     #: m-25029799: the business's WhatsApp numbers (RLS-scoped read), newest first — the
     #: number choice, and the check that a `?numero=` is one of them.
     numbers: tuple[NumberVM, ...] = ()
+    #: m-25418623: `check_state`.
+    check: str = CHECK_CHECKED
+
+
+def _check_of(tenant_id: UUID, accounts: Sequence[AccountVM], has_whatsapp: bool) -> str:
+    if not accounts:
+        return CHECK_CHECKED if has_whatsapp else CHECK_NONE
+    for account in accounts:
+        sync = conversations_gateway().access(tenant_id, UUID(account.connection_id))
+        if sync is not None and sync.last_sync_finished_at is not None:
+            return CHECK_CHECKED
+    return CHECK_UNCHECKED
+
+
+def check_state(tenant_id: UUID) -> str:
+    """NONE (nothing connected), UNCHECKED (Instagram connected and no account checked
+    yet) or CHECKED (the rest: WhatsApp arrives by webhook)."""
+    accounts = conversations_gateway().accounts(tenant_id)
+    return _check_of(tenant_id, accounts, bool(accounts) or bool(numbers(tenant_id)))
 
 
 def page(
@@ -73,7 +101,8 @@ def numbers(tenant_id: UUID) -> tuple[NumberVM, ...]:
 def context(tenant_id: UUID) -> InboxContext:
     wa = whatsapp_gateway()
     connected: list[str] = []
-    if conversations_gateway().accounts(tenant_id):
+    accounts = conversations_gateway().accounts(tenant_id)
+    if accounts:
         connected.append(CHANNEL_INSTAGRAM)
     found = numbers(tenant_id)
     if found:
@@ -83,4 +112,5 @@ def context(tenant_id: UUID) -> InboxContext:
         agents=tuple(wa.agents(tenant_id)),
         connected=tuple(connected),
         numbers=found,
+        check=_check_of(tenant_id, accounts, bool(found)),
     )

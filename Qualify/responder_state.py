@@ -27,9 +27,10 @@ from .conversations_pick_state import InstagramPickState
 from .conversations_state import ConversationsState
 from .followups_state import FollowupsState
 from .inbox_list_state import InboxListState
+from .inbox_list_vm import CHECK_CHECKED, CHECK_NONE
 from .inbox_state import InboxState
 from .leads_state import LeadsState
-from .responder_provider import counts_for
+from .responder_provider import entry_for
 from .responder_vm import (
     COUNTS_FAILED,
     DEFAULT_TAB,
@@ -70,6 +71,10 @@ class ResponderState(rx.State):
     has_tab_param: bool = False
     #: The figures on screen (backend only): `merge_counts` replaces some of them.
     _counts: PendingCounts = PendingCounts()
+    #: m-25418623: `check_state` as last read (backend only).
+    _check: str = CHECK_CHECKED
+    #: Nothing is connected: «Quién te espera» is not shown.
+    nothing_connected: bool = False
 
     @rx.var
     def show_counts_skeleton(self) -> bool:
@@ -173,7 +178,7 @@ class ResponderState(rx.State):
                 self.counts_error = _NO_SESSION
             return
         try:
-            counts = await asyncio.to_thread(counts_for, tenant_id)
+            counts, check = await asyncio.to_thread(entry_for, tenant_id)
         except SQLAlchemyError as exc:
             logger.error("responder counts failed: %s", type(exc).__name__)
             async with self:
@@ -185,6 +190,7 @@ class ResponderState(rx.State):
             self.counts_loading = False
             if session_tenant_id != auth.session_tenant_id:
                 return  # a logout/login raced this read: never show another session's
+            self._check = check
             self.apply_counts(counts)
 
     def apply_counts(self, counts: PendingCounts) -> None:
@@ -193,13 +199,18 @@ class ResponderState(rx.State):
         sidebar's poll (`PendingState`, the other two) — m-25017859: no read of its own
         after the entry."""
         self._counts = counts
-        self.rows = count_rows(counts)
-        self.is_all_clear = all_clear(counts)
+        self.rows = count_rows(counts, self._check)
+        self.is_all_clear = all_clear(counts, self._check)
         self.tabs = tab_vms(counts)
         self.counts_loaded = True
+        nothing = self._check == CHECK_NONE
+        if nothing != self.nothing_connected:
+            self.nothing_connected = nothing
 
-    def merge_counts(self, **figures: int) -> None:
+    def merge_counts(self, check: str | None = None, **figures: int) -> None:
         """Replace some figures, keep the others (only once the entry read landed)."""
         if not self.counts_loaded:
             return
+        if check is not None and check != self._check:
+            self._check = check
         self.apply_counts(dataclasses.replace(self._counts, **figures))

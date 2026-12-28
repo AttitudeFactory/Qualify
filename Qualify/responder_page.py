@@ -7,6 +7,9 @@ Layout (docs/design-system.md §9.1): `app_shell(page_header(...), page_body(...
    with a reply ready, WhatsApp chats), each a figure + «Ver» to its list already
    filtered (N11). With nobody waiting, one empty state with the next step: create the
    next publication (N8). Loading is a skeleton; a failed count says so with «Reintentar».
+   Before Instagram's first check nothing says «Al día» («Sin revisar», m-25418623);
+   with nothing connected the block is not shown. The cards are a grid of 1, 2 or 4
+   columns by the width available (`.q-count-grid`, assets/qualify-inbox.css).
 2. **The tabs** Mensajes · Quieren comprar · Comentarios · Interesados, each at `?tab=`
    (N5). `ui.tab_strip`: segments where they fit, else a select, since N12 allows no
    sideways scroll for tabs.
@@ -77,54 +80,75 @@ _TARGET = "44px"
 # ======================================================================================
 
 
+def _badge(row: CountRowVM) -> rx.Component:
+    return rx.match(
+        row.badge_icon,
+        ("bell", tone_badge(row.count_label, "warn", icon="bell")),
+        ("check", tone_badge(row.count_label, "ok", icon="check")),
+        ("clock", tone_badge(row.count_label, "neutral", icon="clock")),
+        tone_badge(row.count_label, "neutral"),
+    )
+
+
 def _count_row(row: CountRowVM) -> rx.Component:
-    """The whole row opens its list (N11: the figure itself is the way in); «Ver ›» is
+    """The whole card opens its list (N11: the figure itself is the way in); «Ver ›» is
     only the visual hint, not a second link."""
     return rx.link(
         card(
             rx.flex(
                 rx.hstack(
                     rx.icon(row.icon, size=T.ICON_MD, color=T.TEXT_MUTED, flex_shrink="0"),
-                    rx.vstack(
-                        rx.text(
-                            row.label, size="2", weight="medium", color=T.tone_color("neutral", 12)
-                        ),
-                        rx.cond(
-                            row.tone == "warn",
-                            tone_badge(row.count_label, "warn", icon="bell"),
-                            tone_badge(row.count_label, "ok", icon="check"),
-                        ),
-                        spacing="1",
-                        align_items="start",
+                    rx.text(
+                        row.label,
+                        size="2",
+                        weight="medium",
+                        color=T.tone_color("neutral", 12),
+                        min_width="0",
                     ),
                     spacing="3",
-                    align="center",
-                    flex="1",
-                    min_width="0",
+                    align="start",
+                    width="100%",
                 ),
                 rx.hstack(
-                    rx.text(row.action_label, size="2", weight="medium"),
-                    rx.icon("chevron-right", size=T.ICON_SM),
-                    spacing="1",
-                    align="center",
-                    color=T.tone_color("accent", 11),
-                    flex_shrink="0",
+                    _badge(row),
+                    rx.hstack(
+                        rx.text(row.action_label, size="2", weight="medium"),
+                        rx.icon("chevron-right", size=T.ICON_SM),
+                        spacing="1",
+                        align="center",
+                        color=T.tone_color("accent", 11),
+                        flex_shrink="0",
+                    ),
+                    justify="between",
+                    align="end",
+                    width="100%",
+                    spacing="2",
                 ),
-                direction="row",
+                direction="column",
                 gap="3",
-                align="center",
                 justify="between",
                 width="100%",
+                height="100%",
                 min_height=_TARGET,
             ),
             padding="0.875rem 1rem",
             interactive=True,
+            height="100%",
         ),
         href=row.href,
         aria_label=row.label + ": " + row.count_label,
         underline="none",
         display="block",
         width="100%",
+        height="100%",
+    )
+
+
+def _count_grid(*children: rx.Component) -> rx.Component:
+    """1, 2 or 4 columns by the width the block has (the help panel can be open)."""
+    return rx.box(
+        rx.box(*children, class_name="q-count-grid"),
+        class_name="q-count-box",
     )
 
 
@@ -151,11 +175,11 @@ def _counts() -> rx.Component:
         retry_callout(R.counts_error, R.load_counts, loading=R.counts_loading),
         rx.cond(
             R.show_counts_skeleton,
-            skeleton_rows(4, height="4.5rem"),
+            _count_grid(*[skeleton_rows(1, height="6rem") for _ in range(4)]),
             rx.cond(
                 R.is_all_clear,
                 _all_clear(),
-                rx.vstack(rx.foreach(R.rows, _count_row), spacing="2", width="100%"),
+                _count_grid(rx.foreach(R.rows, _count_row)),
             ),
         ),
     )
@@ -239,9 +263,10 @@ def _who_is_waiting() -> rx.Component:
     `?tab=`): after a «Ver» the owner lands on the list, not on the figures again. The
     figures still travel in the tab labels. From md up it always shows — except while a
     chat is open in «Mensajes» (U4, UX review of m-25029798): then the tabs, the list
-    and the chat move up; the figures come back when it closes."""
+    and the chat move up; the figures come back when it closes. With nothing connected
+    it is not shown: the list says so (m-25418623)."""
     return rx.cond(
-        (R.active_tab == TAB_MESSAGES) & chat_is_open(),
+        R.nothing_connected | ((R.active_tab == TAB_MESSAGES) & chat_is_open()),
         rx.fragment(),
         rx.cond(
             R.has_tab_param,

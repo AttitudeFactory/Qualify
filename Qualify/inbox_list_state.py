@@ -48,13 +48,16 @@ from .auth_state import AuthState
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, ChatRowVM
 from .conversations_state import ConversationsState
 from .fresh_mark import fresh_mark, mark_field
-from .inbox_list_provider import context, counts, numbers, page
+from .inbox_list_provider import check_state, context, counts, numbers, page
 from .inbox_list_vm import (
     ALL_CHANNELS,
     ALL_NUMBERS,
     ALL_NUMBERS_KEY,
     CHANNELS,
+    CHECK_CHECKED,
+    CHECK_UNCHECKED,
     DEFAULT_FILTER,
+    EMPTY_WAIT_ACTION,
     FILTER_AWAITING,
     FILTER_EXPIRED,
     FILTER_KEYS,
@@ -155,15 +158,16 @@ def _zone(name: str) -> ZoneInfo:
         return ZoneInfo("UTC")
 
 
-async def _feed_cards(state: rx.State, tally: Any) -> None:
+async def _feed_cards(state: rx.State, tally: Any, check: str | None = None) -> None:
     """The Instagram and WhatsApp cards and «Mensajes · N» take their figures from the
     list's own `inbox_counts` — the statement the chips read, so they never disagree —
-    with no read of their own (m-25017859). Imported here: `responder_state` imports
-    this module."""
+    with no read of their own (m-25017859). `check` only when it was just read
+    (m-25418623). Imported here: `responder_state` imports this module."""
     from .responder_state import ResponderState
 
     by = _Counts({c: dict(v) for c, v in tally.by_channel.items()}, {})
     (await state.get_state(ResponderState)).merge_counts(
+        check=check,
         messages=count_of(by, FILTER_AWAITING, CHANNEL_INSTAGRAM),
         whatsapp=count_of(by, FILTER_AWAITING, CHANNEL_WHATSAPP),
     )
@@ -197,6 +201,9 @@ class InboxListState(rx.State):
     #: The UI channels with a connected account; None-equivalent until read.
     connected: list[str] = []
     context_loaded: bool = False
+    #: m-25418623: `check_state`, read with the context; the heartbeat re-reads it
+    #: while it is UNCHECKED.
+    check: str = CHECK_CHECKED
     #: The last tap on a row this state answered, opened or not (`inbox_tap`).
     tap_ack: int = 0
     #: m-25029799 review (C2): `numbers` were read since the last entry.
@@ -295,7 +302,14 @@ class InboxListState(rx.State):
         # The channel the owner asked for: with no chat anywhere the channel filter is
         # hidden and the list shows every channel, but an empty WhatsApp view still
         # offers its own way out (a QR code).
-        return empty_for(self.filter_key, self.connected, self._asked_channel or self.channel)
+        return empty_for(
+            self.filter_key, self.connected, self._asked_channel or self.channel, self.check
+        )
+
+    @rx.var
+    def unchecked_empty(self) -> bool:
+        """The list itself says Instagram was not checked yet (m-25418623)."""
+        return self.is_empty and self.error == "" and self.empty.action == EMPTY_WAIT_ACTION
 
     @rx.var
     def show_skeleton(self) -> bool:
@@ -322,6 +336,7 @@ class InboxListState(rx.State):
         self.connected = []
         self.numbers = []
         self.context_loaded = False
+        self.check = CHECK_CHECKED
         self.explainer_open = self.explainer_dismissed = False
         self._zone_name = ""
         self._agents = []
@@ -495,7 +510,10 @@ class InboxListState(rx.State):
             self.loading = True
             self.error = ""
             key, tenant_id = await self._session()
-            need_context = not self.context_loaded
+            # m-25418623: a new entry never keeps an UNCHECKED or NONE read before it.
+            need_context = not self.context_loaded or (
+                not self._numbers_fresh and self.check != CHECK_CHECKED
+            )
             need_numbers = not need_context and not self._numbers_fresh
             pages = max(1, self._pages) if self.loaded else 1
         tidy = False
@@ -536,9 +554,12 @@ class InboxListState(rx.State):
                     self._agents = list(ctx.agents)
                     self.connected = list(ctx.connected)
                     self.context_loaded = True
+                    if ctx.check != self.check:
+                        self.check = ctx.check
                 self._apply_counts(tally)
                 self._show_explainer(now)
-                await _feed_cards(self, tally)  # the cards and «Mensajes · N», same read
+                # the cards and «Mensajes · N», same read
+                await _feed_cards(self, tally, ctx.check if ctx is not None else None)
                 self.rows = self._build(records, now)
                 self.next_cursor = cursor
                 self._pages = pages
@@ -666,10 +687,12 @@ class InboxListState(rx.State):
                     pages = min(REFRESH_PAGES, max(1, self._pages))
                     key, tenant_id = await self._session()
                     filter_key, number = self.filter_key, self.number
+                    unchecked = self.check == CHECK_UNCHECKED
                 if tenant_id is None:
                     break
                 now = self._now()
                 try:
+                    check = await asyncio.to_thread(check_state, tenant_id) if unchecked else None
                     tally = await asyncio.to_thread(counts, tenant_id, now=now)
                     async with self:
                         channel = self._effective_channel(tally)
@@ -688,7 +711,9 @@ class InboxListState(rx.State):
                     if current:
                         self._apply_counts(tally)
                         self._show_explainer(now)
-                        await _feed_cards(self, tally)  # same read as the chips
+                        if check is not None and check != self.check:
+                            self.check = check
+                        await _feed_cards(self, tally, check)  # same read as the chips
                         # The re-read pages ARE the list when fewer pages were loaded or
                         # the head reached the end; else the tail merges by sort key.
                         complete = max(1, self._pages) <= pages or cursor == ""

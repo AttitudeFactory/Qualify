@@ -10,6 +10,8 @@ no database — what the page shows is decided here and tested offline.
   a reply ready, WhatsApp chats — each with «Ver» to its list already filtered on what is
   pending: the two chat rows open the single list on «Por responder» narrowed to their
   channel, so the figure is the length of the list (both count `inbox.awaiting`).
+- **Before Instagram's first check** (m-25418623) a zero is not «Al día»: the Instagram
+  row says «Sin revisar», the others «Nadie espera».
 - **Old addresses** (`/inbox`, `/conversations`, `/leads`) redirect to their tab, keeping
   the query they carried (`/conversations?consulta=<id>` lands on that card).
 """
@@ -24,7 +26,12 @@ from urllib.parse import urlencode
 from qualify_api.attention import PendingCounts
 
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP
-from .inbox_list_vm import FILTER_AWAITING, list_href
+from .inbox_list_vm import (
+    CHECK_CHECKED,
+    CHECK_UNCHECKED,
+    FILTER_AWAITING,
+    list_href,
+)
 
 ROUTE: Final = "/responder"
 
@@ -115,6 +122,8 @@ class CountRowVM:
     tone: str
     href: str
     action_label: str
+    #: The badge's icon; "" none.
+    badge_icon: str
 
 
 @dataclass(frozen=True)
@@ -151,9 +160,20 @@ def count_label(count: int) -> str:
     return "1 espera" if count == 1 else f"{count} esperan"
 
 
-def count_rows(counts: PendingCounts) -> list[CountRowVM]:
+def _badge(key: str, count: int, check: str) -> tuple[str, str, str]:
+    """(words, tone, icon) of one row's badge."""
+    if count > 0:
+        return count_label(count), "warn", "bell"
+    if check != CHECK_UNCHECKED:
+        return count_label(count), "ok", "check"
+    if key == TAB_MESSAGES:
+        return "Sin revisar", "neutral", "clock"
+    return "Nadie espera", "neutral", ""
+
+
+def count_rows(counts: PendingCounts, check: str = CHECK_CHECKED) -> list[CountRowVM]:
     """The four rows, in tab order. A row with someone waiting is `warn` (an action is
-    due); an empty one is `ok`."""
+    due); an empty one is `ok`, or `neutral` before Instagram's first check."""
     spec = (
         (
             TAB_MESSAGES,
@@ -184,20 +204,24 @@ def count_rows(counts: PendingCounts) -> list[CountRowVM]:
             WHATSAPP_AWAITING_HREF,
         ),
     )
-    return [
-        CountRowVM(
-            key=key,
-            icon=icon,
-            label=label,
-            count=max(0, count),
-            count_label=count_label(count),
-            tone="warn" if count > 0 else "ok",
-            href=href,
-            action_label="Ver",
+    rows: list[CountRowVM] = []
+    for key, icon, label, count, href in spec:
+        words, tone, badge_icon = _badge(key, count, check)
+        rows.append(
+            CountRowVM(
+                key=key,
+                icon=icon,
+                label=label,
+                count=max(0, count),
+                count_label=words,
+                tone=tone,
+                href=href,
+                action_label="Ver",
+                badge_icon=badge_icon,
+            )
         )
-        for key, icon, label, count, href in spec
-    ]
+    return rows
 
 
-def all_clear(counts: PendingCounts) -> bool:
-    return counts.total <= 0
+def all_clear(counts: PendingCounts, check: str = CHECK_CHECKED) -> bool:
+    return counts.total <= 0 and check != CHECK_UNCHECKED
