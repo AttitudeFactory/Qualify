@@ -287,6 +287,12 @@ class _ProductLike(Protocol):
     def video_count(self) -> int: ...
 
 
+#: «Productos» and its «Ya no se ofrecen» button: the page draws them, the state moves
+#: the focus there once the card or editor that had it is gone.
+PRODUCTS_ID = "q-catalog-products"
+RETIRED_FILTER_ID = "q-catalog-retired"
+
+
 @dataclass(frozen=True)
 class ProductMediaVM:
     media_id: str
@@ -327,6 +333,8 @@ class ProductVM:
     media: tuple[ProductMediaVM, ...] = ()
     #: «Disponibles» for the edit form ("12"); "" when the business does not track it.
     stock_qty: str = ""
+    #: False = «Ya no se ofrece» (m-25420210).
+    is_active: bool = True
 
 
 def counts_label(photo_count: int, video_count: int) -> str:
@@ -384,6 +392,7 @@ def build_product_vm(product: _ProductLike) -> ProductVM:
         photo_count=product.photo_count,
         video_count=product.video_count,
         counts_label=counts_label(product.photo_count, product.video_count),
+        is_active=product.is_active,
         media=tuple(build_media_vm(m) for m in sorted(product.media, key=lambda m: m.position)),
     )
 

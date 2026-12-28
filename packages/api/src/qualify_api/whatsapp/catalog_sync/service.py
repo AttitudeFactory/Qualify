@@ -162,6 +162,9 @@ class CatalogSyncView:
     connection: Literal["none", "connected", "missing_permission", "auth_error"]
     last_run: RunSummary | None
     products: Mapping[UUID, ProductSyncState] = field(default_factory=dict)
+    #: Products Meta holds a version of, whatever their state says now (an `error`
+    #: item may never have got there).
+    live: frozenset[UUID] = frozenset()
 
 
 # --- helpers ------------------------------------------------------------------------------
@@ -528,4 +531,5 @@ def catalog_sync_view(*, tenant_id: UUID, brand_id: UUID) -> CatalogSyncView:
         connection=connection,
         last_run=_summary(last_run) if last_run is not None else None,
         products={pid: product_state(p, by_product.get(pid), ctx) for pid, p in products.items()},
+        live=frozenset(pid for pid, i in by_product.items() if i.last_pushed_hash),
     )

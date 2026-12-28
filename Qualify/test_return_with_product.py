@@ -173,9 +173,7 @@ def _product(product_id: str) -> ProductVM:
 def _catalog_state(monkeypatch: pytest.MonkeyPatch, query: str) -> CatalogState:
     monkeypatch.setattr(CatalogState, "_session_ids", _fake_session_ids)
     monkeypatch.setattr(catalog_state_module, "_sweep_staging", lambda tenant_id: None)
-    monkeypatch.setattr(
-        catalog_state_module, "list_products", lambda tenant_id, brand_id: (_product(_NEW),)
-    )
+    monkeypatch.setattr(catalog_state_module, "list_products", lambda *_: (_product(_NEW),))
     monkeypatch.setattr(catalog_state_module, "business_currency", lambda tenant_id: "COP")
     state = CatalogState()
     state.router = _router(f"/catalog{query}")
