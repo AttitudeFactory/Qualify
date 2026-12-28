@@ -21,7 +21,12 @@ from qualify_api.tenancy.models import TenantMember
 from qualify_shared.db.session import tenant_session
 from sqlalchemy import select, text
 
-from .creative_provider import clip_final_video, closed_final_video, dead_final_video
+from .creative_provider import (
+    clip_final_video,
+    closed_final_video,
+    dead_final_video,
+    recovering_final_video,
+)
 from .creative_vm import (
     VIDEO_FAILED,
     VideoDraftVM,
@@ -139,6 +144,7 @@ def load_final_panel(
         tenant_id, piece_id, params, approved=status == "approved"
     ) or closed_final_video(tenant_id, piece_id, params, approved=status == "approved")
     clip = clip or dead_final_video(params, approved=status == "approved")
+    clip = clip or recovering_final_video(params, approved=status == "approved")
     if clip is not None:
         state = clip.state
     badge, tone, note = final_state(
@@ -281,8 +287,10 @@ def confirm_review(
     )
 
 
-def retry_review(tenant_id: UUID, piece_id: UUID) -> None:
-    production_content_service().retry_final(tenant_id=tenant_id, draft_id=piece_id)
+def retry_review(tenant_id: UUID, piece_id: UUID) -> str:
+    """Order again the finals that failed; returns what it did (`DraftDetail.final_retry`)."""
+    detail = production_content_service().retry_final(tenant_id=tenant_id, draft_id=piece_id)
+    return detail.final_retry or ""
 
 
 def request_another(tenant_id: UUID, piece_id: UUID, user_id: UUID) -> None:

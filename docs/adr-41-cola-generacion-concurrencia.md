@@ -161,6 +161,8 @@ El gasto se escribe una sola vez por id de tarea.
 
 El estado vive en el bloque `draft` del video (`final_recovery`), sin columnas nuevas. **Límites aceptados:** un envío en duda guarda su lugar en el proveedor hasta 48 horas; si su id nunca aparece, el gasto solo se ve con `just vendor-reconcile`. Tras 10 errores de consulta, un trabajo vuelve a la cola sin las esperas de arriba y conserva su cupo, hasta 24 horas (72 desde el envío si no se está recuperando): varios finales con una clave rota pueden ocupar cupos; ya pasaba con cualquier trabajo. Hay un interbloqueo teórico entre `_give_up_doubt` (ejecución y luego paso) y `_uncertain` (al revés): los dos capturan el error y dejan el mismo resultado. **Pruebas:** `test_final_recovery_db.py`.
 
+**Lo que ve el dueño (m-25419928).** Mientras se recupera, la página de la publicación, «Por aprobar», Tu semana, la revisión del final y la tarjeta de TikTok dicen «Tu video final sigue en camino. No tienes que hacer nada.», sin botón, también en el video por partes. Lo mismo un final en cola que aún espera su preparación. La página abierta se consulta sola (cada 5 s y, pasados 22 minutos, cada 30 s, hasta 24 horas) y muestra el final sin recargar. «Intentar de nuevo» solo aparece cuando el servidor puede pedir, retomar o devolver algo, y cada toque responde con un aviso.
+
 ### 3.6 Aviso por correo a la mañana
 
 Cada mañana, a cada negocio con finales en `final_ready`, **un correo con plantilla y enlaces a los videos listos** para confirmarlos. **Sin WhatsApp.** Decisiones del fundador (2026-10-24):

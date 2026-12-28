@@ -16,8 +16,9 @@ from qualify_api.creative.service import DraftExpired
 
 from Qualify import creative_state, final_review_state
 from Qualify.creative_state import CreativeState
-from Qualify.creative_vm import follow_focus_script
+from Qualify.creative_vm import NO_VIDEO_DRAFT, follow_focus_script
 from Qualify.final_review_state import FinalReviewState
+from Qualify.final_review_vm import FinalPanelVM
 
 _PIECE = UUID(int=41)
 _NOT_APPROVED = "Primero aprueba la publicación; después preparamos el video final."
@@ -53,7 +54,7 @@ class _Ficha:
 async def test_a_stale_tap_on_the_piece_reads_it_again(
     monkeypatch: pytest.MonkeyPatch, refusal: Exception, status: str
 ) -> None:
-    now = SimpleNamespace(status=status, video_draft=SimpleNamespace(can_retry=False))
+    now = SimpleNamespace(status=status, video_draft=NO_VIDEO_DRAFT)
 
     def refuse(*_a: Any) -> None:
         raise refusal
@@ -79,7 +80,7 @@ async def test_a_stale_tap_on_revisa_el_video_reads_the_panel_again(
 
     class _Panel:
         busy, _load_token = False, "t"
-        panel = SimpleNamespace(piece_id=str(_PIECE), can_retry=True)
+        panel = FinalPanelVM(piece_id=str(_PIECE), can_retry=True)
 
         async def __aenter__(self) -> Any:
             return self
@@ -104,7 +105,7 @@ async def test_a_stale_tap_on_revisa_el_video_reads_the_panel_again(
     state = _Panel()
     event = await FinalReviewState.retry.fn(state)
     assert read == [_PIECE] and not state.busy
-    assert "q-final-panel-notice" in str(event)
+    assert "q-final-panel-notice" in str(event[0])
 
 
 # the box the script finds first is swapped for another one two frames later

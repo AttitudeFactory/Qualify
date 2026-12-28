@@ -609,15 +609,17 @@ def _card_input(
     final_status = video.state if video is not None and video.state != "draft" else ""
     if post is not None and post.lifecycle_status == "drafting":
         final_status = "other_version"
+    # a Clip's or a recovering final speaks in the server's words
+    own_words = video is not None and (video.clip_final or video.recovering)
     return CardInput(
         event_id=str(event.id),
         post_id=str(event.post_id),
         scheduled_at=event.scheduled_at,
         status=event.status,
         final_state=final_status,
-        final_badge=video.badge if video is not None and video.clip_final else "",
-        final_tone=video.tone if video is not None and video.clip_final else "",
-        final_note=video.note if video is not None and video.clip_final else "",
+        final_badge=video.badge if own_words else "",
+        final_tone=video.tone if own_words else "",
+        final_note=video.note if own_words else "",
         overdue=planned.overdue_unapproved
         or (
             bool(final_status)

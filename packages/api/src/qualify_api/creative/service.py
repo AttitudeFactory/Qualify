@@ -7053,6 +7053,18 @@ class ContentService:
             shown = coming_blocks(session, draft_id)
         return tuple(replace(a, params=with_shown_block(a.params, shown.get(a.id))) for a in assets)
 
+    def parts_final_params(
+        self, *, tenant_id: UUID, parent_id: UUID
+    ) -> list[Mapping[str, object] | None]:
+        """The videos of the approved parts of a video by parts, as `_screen_videos` reads
+        them: what its screen says while its final is made (m-25419928). Reads only."""
+        return [
+            asset.params
+            for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
+            if child.status == APPROVED
+            for asset in self._screen_videos(tenant_id, child.id)
+        ]
+
     def _clip_is_dead(self, tenant_id: UUID, children: Sequence[Any]) -> bool:
         """Whether a part of the Clip approved before will never have its final: in doubt,
         cancelled, expired, or with no retry that can work — the Clip then has none either,

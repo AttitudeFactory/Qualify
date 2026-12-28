@@ -171,6 +171,7 @@ from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
     CLIP_FINAL_POLL_WINDOW_SECONDS,
     FINAL_POLL_WINDOW_SECONDS,
+    FINAL_RECOVERY_POLL_WINDOW_SECONDS,
     TRIM_CAP,
     TRIM_MOVED,
     TRIM_OTHER,
@@ -317,6 +318,7 @@ from .creative_vm import (
     refresh_price_fact,
     remove_phrase,
     renewal_day_label,
+    retry_response,
     rules_hint,
     seen_label,
     video_seconds_use_notice,
@@ -1599,6 +1601,7 @@ _FINAL_POLL_SECONDS = 5.0
 _FINAL_POLL_BUDGET_SECONDS = float(FINAL_POLL_WINDOW_SECONDS)
 _CLIP_FINAL_POLL_BUDGET_SECONDS = float(CLIP_FINAL_POLL_WINDOW_SECONDS)
 _CLIP_FINAL_POLL_SLOW_SECONDS = 30.0
+_FINAL_RECOVERY_POLL_BUDGET_SECONDS = float(FINAL_RECOVERY_POLL_WINDOW_SECONDS)
 
 #: The generation stages the progress indicator names (§6.4: a real per-stage
 #: indicator, not a blind spinner). The MVP pipeline generates copy, then verifies.
@@ -21900,6 +21903,10 @@ class CreativeState(StyleGate, rx.State):
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
         yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
+        # m-25419928: every tap is answered, also the one that moves nothing
+        if vm is not None and not error:
+            if said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
+                yield getattr(rx.toast, said[0])(said[1])
         if rendering:
             yield CreativeState.poll_final
 
@@ -21938,19 +21945,25 @@ class CreativeState(StyleGate, rx.State):
             return
         tenant_id, _, _ = ids
         started = time.monotonic()
+        recovered = False
         try:
             while True:
                 clip = shown is not None and shown.clip_final
-                slow = clip and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
+                # m-25419928: a recovery takes up to a day; once seen, watched to its end
+                recovered = recovered or (shown is not None and shown.recovering)
+                long = clip or recovered
+                slow = long and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
                 await asyncio.sleep(_CLIP_FINAL_POLL_SLOW_SECONDS if slow else _FINAL_POLL_SECONDS)
                 budget = _CLIP_FINAL_POLL_BUDGET_SECONDS if clip else _FINAL_POLL_BUDGET_SECONDS
+                if recovered:
+                    budget = _FINAL_RECOVERY_POLL_BUDGET_SECONDS
                 last_tick = time.monotonic() - started >= budget
                 async with self:
                     if not self._final_poll_on_screen(polling_id):
                         return  # another piece is on screen, or another poll took over
                     # a Clip's long watch also stops when the owner goes elsewhere (the
                     # piece stays loaded there); opening it again starts it again
-                    if clip and self.router.url.path.rstrip("/") != f"/drafts/{polling_id}":
+                    if long and self.router.url.path.rstrip("/") != f"/drafts/{polling_id}":
                         return
                 try:
                     if os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "inline") == "queue":
@@ -22003,7 +22016,7 @@ class CreativeState(StyleGate, rx.State):
                 elif step == FINAL_POLL_FAILED:
                     yield rx.toast.error(
                         video.note
-                        if video.clip_final
+                        if video.clip_final or not video.can_retry
                         else "No pudimos generar el video final. Puedes reintentarlo."
                     )
                 return

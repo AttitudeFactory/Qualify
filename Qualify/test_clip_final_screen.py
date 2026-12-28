@@ -45,6 +45,7 @@ from Qualify.final_review_vm import (
     FINAL_SCHEDULED_NOTE,
     PANEL_NOTICE_ID,
     PANEL_RETRY_ID,
+    FinalPanelVM,
 )
 
 _OLD = time.time() - 30 * 86400
@@ -632,7 +633,7 @@ async def test_the_retry_button_shows_it_works_takes_one_tap_and_keeps_the_focus
     def retry(_tenant: UUID, draft_id: UUID) -> Any:
         calls.append(draft_id)
         busy.append(state.retrying_final)
-        return SimpleNamespace(video_draft=SimpleNamespace(can_retry=still_failed))
+        return SimpleNamespace(video_draft=replace(vm.NO_VIDEO_DRAFT, can_retry=still_failed))
 
     monkeypatch.setattr(creative_state, "retry_final", retry)
     monkeypatch.setattr(CreativeState, "_apply_detail", lambda _s, _vm: None)
@@ -829,7 +830,7 @@ async def test_the_panels_retry_keeps_the_focus_in_the_panel(
     monkeypatch: pytest.MonkeyPatch, still_failed: bool
 ) -> None:
     class _Panel:
-        panel = SimpleNamespace(piece_id=str(UUID(int=43)), can_retry=True)
+        panel = FinalPanelVM(piece_id=str(UUID(int=43)), can_retry=True)
         busy, _load_token = False, 0
 
         async def __aenter__(self) -> Any:
@@ -845,12 +846,12 @@ async def test_the_panels_retry_keeps_the_focus_in_the_panel(
             return True
 
         async def _read(self, _piece: UUID) -> None:
-            self.panel.can_retry = still_failed
+            self.panel = replace(self.panel, can_retry=still_failed)
 
-    monkeypatch.setattr(final_review_state, "retry_review", lambda *_a: None)
+    monkeypatch.setattr(final_review_state, "retry_review", lambda *_a: "inflight")
     state = _Panel()
     event = await FinalReviewState.retry.fn(state)  # type: ignore[arg-type]
-    assert (PANEL_RETRY_ID if still_failed else PANEL_NOTICE_ID) in str(event)
+    assert (PANEL_RETRY_ID if still_failed else PANEL_NOTICE_ID) in str(event[0])
     assert not state.busy
 
 
