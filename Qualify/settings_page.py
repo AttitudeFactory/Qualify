@@ -85,7 +85,7 @@ def _locale_card() -> rx.Component:
                 skeleton_rows(5, height="2.75rem"),
             ),
         ),
-        width="min(420px, 100%)",
+        width="100%",
         on_mount=SettingsState.load_locale,
     )
 
@@ -170,7 +170,7 @@ def _plan_card() -> rx.Component:
             align_items="start",
             width="100%",
         ),
-        width="min(420px, 100%)",
+        width="100%",
         on_mount=SettingsState.load_plan,
     )
 
@@ -228,7 +228,7 @@ def _password_card() -> rx.Component:
             on_submit=AuthState.submit_password_change,
             width="100%",
         ),
-        width="min(420px, 100%)",
+        width="100%",
     )
 
 
@@ -364,7 +364,7 @@ def _website_card() -> rx.Component:
             align_items="start",
             width="100%",
         ),
-        width="min(420px, 100%)",
+        width="100%",
         on_mount=ClarityState.load_config,
     )
 
@@ -479,7 +479,7 @@ def settings_index() -> rx.Component:
                         ),
                         spacing="2",
                     ),
-                    width="min(420px, 100%)",
+                    width="100%",
                     on_mount=SettingsState.load_morning_mail,
                 ),
             ),
@@ -500,7 +500,7 @@ def settings_index() -> rx.Component:
                         ),
                         spacing="2",
                     ),
-                    width="min(420px, 100%)",
+                    width="100%",
                 ),
             ),
             # anchored like «Tu página web» below (`/settings#tu-plan`, m-25419930)

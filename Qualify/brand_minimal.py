@@ -52,6 +52,7 @@ from .brand_logo_card import (
 from .brand_proposal import BrandProposalState, approved_notice, proposal_review, read_notice
 from .creative_state import CreativeState
 from .creative_wizard_pages import (  # the wizards' own controls, shared on purpose
+    _BRANDBOARD_CARD_MAX,
     _BRANDBOARD_COLUMN_MAX,
     _CONTROL_RADIUS,
     _FINISH_DRAFT_LABEL,
@@ -1231,6 +1232,7 @@ def _step_card() -> rx.Component:
         ),
         padding=rx.breakpoints(initial="1rem", sm="1.75rem"),
         width="100%",
+        max_width=rx.cond(_wide_step(), _BRANDBOARD_CARD_MAX, "100%"),
     )
 
 

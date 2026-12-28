@@ -1063,8 +1063,9 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 
 /* The reading column (docs/design-system.md §12.8): `page_body` / `step_frame` with
-   `width="read"` cap every direct child, on the left, under the page title. */
-.q-body-read > * { max-width: var(--q-read-max); }
+   `width="read"` cap every direct child, on the left, under the page title. The class is
+   doubled so a child's own `max_width` prop cannot widen it. */
+.q-body-read.q-body-read > * { max-width: var(--q-read-max); }
 /* A desktop: the foot ends where the column ends (the slot keeps its own gutters). */
 @media (min-width: 641px) {
   .q-body-read ~ .q-step-slot { max-width: calc(var(--q-read-max) + 2 * var(--q-page-x)); }

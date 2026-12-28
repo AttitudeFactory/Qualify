@@ -2518,11 +2518,11 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 **Sigue a todo el ancho, y por qué:**
 
-- **Pasos con una cuadrícula o dos columnas:** las versiones del logo, «Ordena tus referentes» y Resultados del asistente de marca (su columna interna conserva su propio máximo, a la izquierda); en Anuncios, elegir imágenes, productos o videos y la revisión a dos columnas (la del carrusel es una sola: lectura); en Publicar ahora, la galería; el menú de WhatsApp (vista previa al lado).
+- **Pasos con una cuadrícula o dos columnas:** las versiones del logo, «Ordena tus referentes» y Resultados del asistente de marca (su columna interna conserva su propio máximo, a la izquierda; la tarjeta de las versiones del logo termina donde acaban ellas); en Anuncios, elegir imágenes, productos o videos y la revisión a dos columnas (la del carrusel es una sola: lectura); en Publicar ahora, la galería; el menú de WhatsApp (vista previa al lado).
 - **El editor de video de Crear:** 72 rem.
 - **Las dos fotos de «¿Se ve bien tu producto?»:** el paso lee a 45 rem, pero el par conserva 32 rem; más ancho deja franjas vacías junto a cada foto.
 - **Avisos de un paso ancho** del asistente de marca: se quedan en `T.READ_MAX`.
-- **Crear:** el cuerpo del paso lleva al lado el panel «¿Qué creamos?», así que el marco sigue en `full` y solo los campos se limitan a `T.READ_MAX`. Su pie todavía termina en el borde del panel: falta decidirlo.
+- **Crear:** el cuerpo del paso lleva al lado el panel «¿Qué creamos?», así que el marco sigue en `full` y solo los campos se limitan a `T.READ_MAX`. Su pie termina en el borde del panel, donde termina ese conjunto.
 - **No son formularios de página:** listas y cuadrículas (formas de pago en los ajustes de chats, códigos QR, promociones por WhatsApp, la lista de formularios), cajones y diálogos.
 
 ### 12.9 Cuatro respuestas del fundador (2026-12-27)

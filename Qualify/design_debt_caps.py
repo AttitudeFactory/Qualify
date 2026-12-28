@@ -84,7 +84,7 @@ CAPS: dict[str, tuple[int, int, int]] = {
     "responder_page.py": (1, 0, 0),
     "results_page.py": (1, 0, 0),
     "seasonal_ui.py": (6, 0, 0),
-    "settings_page.py": (10, 0, 0),
+    "settings_page.py": (4, 0, 0),
     "stale_notice.py": (1, 0, 0),
     "stories_page.py": (2, 0, 0),
     "story_mark_ui.py": (2, 0, 0),

@@ -1842,9 +1842,10 @@ _TILE_GRID = {
 #: Four 14rem tiles plus their three gaps: the logo versions fill exactly one row, so the
 #: column is as wide as the brandboard's widest section and no wider.
 _BRANDBOARD_COLUMN_MAX = "min(100%, 58.25rem)"
-#: The one typography tile (a preview, a name and a dropzone) in a column of its own
-#: (`_TYPOGRAPHY_COLUMN_MAX`), centred like every other step's fields.
-_TYPOGRAPHY_COLUMN_MAX = "min(100%, 26rem)"
+#: The card around that column: the row plus the card's own padding and border, so it ends
+#: where the logo versions do.
+_BRANDBOARD_CARD_MAX = "calc(58.25rem + 3.5rem + 2px)"
+#: The one typography tile (a preview, a name and a dropzone) fills the reading column.
 _FONT_GRID = {**_TILE_GRID, "grid_template_columns": "minmax(0, 1fr)"}
 #: The frame every tile of that grid has, so an uploaded element and the "+" read as
 #: the same object as a logo version.
@@ -3169,19 +3170,16 @@ def _controls() -> rx.Component:
 
 def _step_column_width(
     on_logo_step: rx.Var[bool],
-    *,
-    on_typography: rx.Var[bool] | bool = False,
 ) -> rx.Var[str]:
     """The step's column inside its card, shared by both flows (§ request 2026-09-30): Tu
     brandboard's tiles get a wide column once there is a brandboard to upload — as wide
     as one row of the four logo versions (`_BRANDBOARD_COLUMN_MAX`, § request 2026-10-05;
-    the frame goes full for it, `_manual_wide`), Tipografía keeps its narrower tiles
-    (`_TYPOGRAPHY_COLUMN_MAX`), and every other step fills the card, which takes the
-    reading column (§12.8)."""
+    the frame goes full for it, `_manual_wide`), and every other step fills the card,
+    which takes the reading column (§12.8)."""
     return rx.cond(
         on_logo_step & (BrandWizardState.has_logo == "si"),
         _BRANDBOARD_COLUMN_MAX,
-        rx.cond(on_typography, _TYPOGRAPHY_COLUMN_MAX, "100%"),
+        "100%",
     )
 
 
@@ -3190,10 +3188,7 @@ def _manual_wide() -> rx.Var[bool]:
 
 
 def _manual_column_width() -> rx.Var[str]:
-    return _step_column_width(
-        BrandWizardState.step == _M_LOGO_STEP,
-        on_typography=BrandWizardState.step == _M_TYPOGRAPHY_STEP,
-    )
+    return _step_column_width(BrandWizardState.step == _M_LOGO_STEP)
 
 
 #: m-25249767: the kit could not be read — never empty steps as if nothing was saved.
@@ -3253,8 +3248,9 @@ def _frame_step(
     first_step: rx.Var[bool],
     padding: rx.Var[str] | str = "1.75rem",
 ) -> rx.Component:
-    """A step in the frame's body: its subtitle, then the step in its column on a card.
-    A guest keeps «Usar otro correo» on the first step."""
+    """A step in the frame's body: its subtitle, then the step in its column on a card,
+    which ends where the logo versions do when they are the column. A guest keeps «Usar
+    otro correo» on the first step."""
     return rx.fragment(
         rx.text(subtitle, size="3", color=T.TEXT_MUTED, width="100%"),
         card(
@@ -3268,6 +3264,7 @@ def _frame_step(
             ),
             padding=rx.breakpoints(initial="1rem", sm=padding),
             width="100%",
+            max_width=rx.cond(column == _BRANDBOARD_COLUMN_MAX, _BRANDBOARD_CARD_MAX, "100%"),
             class_name="q-card q-content-ready",
         ),
     )
@@ -8886,10 +8883,7 @@ def _connect_column() -> rx.Var[str]:
         rx.cond(
             BrandConnectState.step == CONNECT_LAST,
             _RESULTS_COLUMN_MAX,
-            _step_column_width(
-                BrandConnectState.step == _LOGO_UPLOAD_STEP,
-                on_typography=BrandConnectState.step == _TYPOGRAPHY_STEP,
-            ),
+            _step_column_width(BrandConnectState.step == _LOGO_UPLOAD_STEP),
         ),
     )
 

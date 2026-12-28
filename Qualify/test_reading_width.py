@@ -224,7 +224,8 @@ def test_an_unknown_width_is_refused() -> None:
 
 def test_the_css_holds_the_one_measure() -> None:
     assert "--q-read-max: 45rem;" in _CSS
-    assert ".q-body-read > * { max-width: var(--q-read-max); }" in _CSS
+    # doubled: a child with its own `max_width` prop (one class) cannot widen the column
+    assert ".q-body-read.q-body-read > * { max-width: var(--q-read-max); }" in _CSS
     assert ".q-body-read ~ .q-step-slot" in _CSS
     assert T.READ_MAX == "var(--q-read-max)"
 
@@ -262,6 +263,7 @@ _ALLOWED = {
     "content_generator.py": {"72rem"},  # the clip editor
     "creative_wizard_pages.py": {
         "min(100%, 58.25rem)",  # the four logo versions in a row
+        "calc(58.25rem + 3.5rem + 2px)",  # and the card around them
         "62rem",  # Resultados and its ranking
     },
 }
