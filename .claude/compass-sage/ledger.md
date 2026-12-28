@@ -405,3 +405,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-28 | programador | qualify-reflex | m-25418613 one way-back link for every named screen | success | model=sonnet; design=none; escalated=no; back_link in ui |
+| 2026-12-28 | revisor | review-agent | m-25418613 pre-PR review, first pass | success | model=opus; design=none; escalated=no; no blockers |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418613 pre-PR UX review | success | model=opus; design=none; escalated=no; 3 suggestions, 2 applied |
+| 2026-12-28 | revisor | review-agent | m-25418613 re-review of the fixes, two rounds | success | model=opus; design=none; escalated=no; found the ad offer loop, then no findings |
