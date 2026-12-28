@@ -235,7 +235,6 @@ from .creative_provider import (
     voice_options,
 )
 from .creative_vm import (
-    ANOTHER_VERSION_TITLE,
     APPROVE_VERSION_LABEL,
     AUDIENCE_NONE,
     AUDIENCE_SUMMARY_LABEL,
@@ -275,6 +274,7 @@ from .creative_vm import (
     VoiceProposalVM,
     add_phrase,
     approval_notice,
+    approval_videos_line,
     approval_videos_notice,
     audience_hides_price,
     audience_options,
@@ -441,7 +441,17 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
     header, smoothly, then correct once after the new text re-rendered. No focus: on a
     phone that would open the keyboard over the field."""
     return rx.call_script(
-        "(() => { const align = (smooth) => {"
+        "(() => { "
+        + _align_below_head_js(element_id)
+        + " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
+    )
+
+
+def _align_below_head_js(element_id: str) -> str:
+    """JS `const align = (smooth) => …` that puts `element_id` just under the pinned
+    header of whatever box scrolls."""
+    return (
+        "const align = (smooth) => {"
         f" const field = document.getElementById({json.dumps(element_id)});"
         " if (!field) return;"
         " let box = field.parentElement;"
@@ -456,7 +466,24 @@ def _scroll_field_into_view(element_id: str) -> rx.event.EventSpec:
         " if (smooth || Math.abs(delta) > 4) {"
         " scroller.scrollBy({top: delta, behavior: smooth && !calm ? 'smooth' : 'auto'}); }"
         " };"
-        " setTimeout(() => align(true), 60); setTimeout(() => align(false), 600); })()"
+    )
+
+
+#: The «Aprobada» card of «Revisar publicación».
+APPROVED_NEXT_ID = "approved-next"
+
+
+def _reveal_approved_next() -> rx.event.EventSpec:
+    """m-25418622: approving unmounts the foot and the «Aprobada» card may be far below:
+    once it is drawn, bring it into view and put the keyboard on it."""
+    return rx.call_script(
+        "(() => { "
+        + _align_below_head_js(APPROVED_NEXT_ID)
+        + " let tries = 0; const wait = () => {"
+        f" const card = document.getElementById({json.dumps(APPROVED_NEXT_ID)});"
+        " if (!card) { if (++tries < 40) setTimeout(wait, 50); return; }"
+        " card.focus({preventScroll: true}); align(true); setTimeout(() => align(false), 600);"
+        " }; setTimeout(wait, 60); })()"
     )
 
 
@@ -1543,7 +1570,7 @@ _NOT_EDITABLE = (
     "Esta publicación ya no se puede editar: se está preparando, ya salió o falló. "
     "No se guardó ningún cambio."
 )
-_VARIANT_REQUIRED = "Elige una variante antes de aprobar."
+_VARIANT_REQUIRED = "Elige un texto antes de aprobar."
 _POLL_TIMEOUT = (
     "Lleva más de 5 minutos sin terminar. Vuelve en un rato: en Por aprobar verás cómo quedó."
 )
@@ -1658,9 +1685,8 @@ REVIEW_LABEL = "Revisar y aprobar"
 
 def _on_create(notice: str) -> str:
     """A notice of the piece, in the words of the last step of «Crear»."""
-    another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
-    end = FREE_NOTE_ON_CREATE
-    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE, end)
+    button, end = REGENERATE_LABEL, FREE_NOTE_ON_CREATE
+    return before_the_review(notice, REVIEW_LABEL, button, TO_APPROVE_TITLE, end)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -3008,17 +3034,19 @@ class CreativeState(StyleGate, rx.State):
             ),
             "",
         )
-        choice = self.selected_variant.label
-        return (
-            f"Aprobar\u00e1s {version} \u00b7 {choice}" if version else f"Aprobar\u00e1s {choice}"
-        )
+        # «Texto N» only tells something apart when there is more than one
+        choice = self.selected_variant.label if len(self.draft.variants) > 1 else ""
+        named = " \u00b7 ".join(part for part in (version, choice) if part)
+        return f"Aprobar\u00e1s {named}" if named else ""
 
     @rx.var
     def approve_label(self) -> str:
         """«Aprobar esta versión» over a Seedance 2.5 draft (m-24820142): approving it
-        also orders its 1080p final."""
+        also orders its 1080p final. Also over a saved version."""
         draft = self.draft
-        if draft is not None and draft.video_draft.state == VIDEO_DRAFT:
+        if draft is not None and (
+            draft.viewing_previous_version or draft.video_draft.state == VIDEO_DRAFT
+        ):
             return APPROVE_VERSION_LABEL
         return "Aprobar"
 
@@ -20969,6 +20997,9 @@ class CreativeState(StyleGate, rx.State):
             self.edit_mode = False
             self.just_approved = False
             self.retrying_final = False  # a restart mid-retry left it on
+            # what approving uses belongs to the piece that was on screen
+            self.approve_videos_text = self.approve_videos_line = ""
+            self.approve_videos_short = False
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
         if draft_id is None:
@@ -21460,6 +21491,7 @@ class CreativeState(StyleGate, rx.State):
         # is offered — the card says why (`approved_hold_note`).
         notice = approval_notice(vm.video_draft, ready=ready)
         yield getattr(rx.toast, notice.kind)(notice.text)
+        yield _reveal_approved_next()
         yield PendingState.refresh_now  # m-24842963: the menu's count drops now
         yield _tiktok_check_final()  # m-24945954: no «Enviar a TikTok» before the final
         if start_poll:
@@ -21468,6 +21500,8 @@ class CreativeState(StyleGate, rx.State):
     #: Before approving a piece with videos (founder, 2026-10-24; in seconds, ADR 44 F1 =
     #: (b)): «Al aprobar usas 10 de tus 40 segundos de video del mes. Te quedarían 30.»
     approve_videos_text: str = ""
+    #: The same, short, for the decision foot; "" when there is nothing to use.
+    approve_videos_line: str = ""
     approve_videos_short: bool = False
     #: A Clip that can be approved: it plays AI parts whose finals approving starts, and a
     #: trimmed AI part is still charged whole (`clip_approval_facts`).
@@ -21507,6 +21541,7 @@ class CreativeState(StyleGate, rx.State):
             self.approve_ai_parts, self.approve_trimmed = facts.ai_parts, facts.trimmed
             if quote is None:
                 self.approve_videos_text, self.approve_videos_short = "", False
+                self.approve_videos_line = ""
                 return
             videos, left, quota, renews = quote
             self.approve_videos_short = quota > 0 and videos > left
@@ -21517,6 +21552,7 @@ class CreativeState(StyleGate, rx.State):
                 if quota > 0
                 else ""
             )
+            self.approve_videos_line = approval_videos_line(videos, left, quota)
 
     #: Under «Crearla otra vez», before it is pressed (founder, 2026-10-24): «Usa 1 de
     #: tus vistas previas. Te quedan {p}.»

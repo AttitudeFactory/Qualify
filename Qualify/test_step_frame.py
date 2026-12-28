@@ -517,7 +517,7 @@ def test_an_empty_reason_takes_no_room_and_stays_mounted() -> None:
     # Every rule that makes room for a reason asks for one with text.
     css = re.sub(r"/\*.*?\*/", "", _CSS, flags=re.S)
     selectors = re.findall(r":has\([^{},]*\.q-step-reason(?::not\(:empty\))?\)", css)
-    assert len(selectors) == 3
+    assert len(selectors) == 7  # the step foot's and the decision foot's (m-25418622)
     assert all(".q-step-reason:not(:empty)" in selector for selector in selectors)
 
 

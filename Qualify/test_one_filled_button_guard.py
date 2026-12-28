@@ -68,16 +68,15 @@ def test_no_card_of_the_lists_has_a_filled_button_and_discard_is_last(approved: 
     assert "Descartar" not in str(buttons[:-1])
 
 
-def test_the_decision_bar_approves_first_and_discards_last() -> None:
-    bar = creative_pages._decision_bar_or_nothing()
-    # the discard confirmation keeps its filled red button: only the cards' own count
-    own = [
-        b for b in _buttons(bar.render()) if "approve_selected" in str(b) or ".ask_reject" in str(b)
-    ]
+def test_the_decision_foot_approves_first_and_discards_last() -> None:
+    own = _buttons(creative_pages._decision_buttons().render())
     assert [_variant(b) for b in own] == ["solid", "soft", "soft"]
     approve, again, discard = (str(b) for b in own)
     assert "approve_selected" in approve
-    assert REGENERATE_LABEL in again.encode().decode("unicode_escape")
+    # the label is escaped twice in the rendered dict
+    assert REGENERATE_LABEL in again.encode().decode("unicode_escape").encode().decode(
+        "raw_unicode_escape"
+    )
     assert "Descartar" in discard
     assert 'color:"gray"' in again and 'color:"gray"' in discard
 
@@ -225,7 +224,8 @@ def test_a_loading_version_keeps_the_focus_on_its_button() -> None:
 
 
 def test_an_earlier_version_says_why_two_actions_rest() -> None:
-    bar = str(creative_pages._decision_bar_or_nothing().render())
+    card = str(creative_pages._decision_bar_or_nothing().render())
+    foot = str(creative_pages._decision_buttons().render())
     assert "Para pedir otra o descartar" in creative_pages.PREVIOUS_VERSION_NOTE
-    assert "Para pedir otra o descartar" in bar
-    assert len(re.findall(r"aria-describedby.{0,160}viewing_previous_version", bar)) == 2
+    assert "Para pedir otra o descartar" in card
+    assert len(re.findall(r"aria-describedby.{0,160}viewing_previous_version", foot)) == 2

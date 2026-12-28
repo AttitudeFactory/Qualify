@@ -39,6 +39,7 @@ from .ui import (
     choice_card_number,
     choice_chip,
     clear_filters_button,
+    decision_foot,
     demo_notice,
     drawer,
     dropzone,
@@ -104,6 +105,7 @@ from .ui.layout import (
 )
 from .ui.primitives import body_class
 from .ui.state import NavState
+from .ui.steps import REASON_ID_PAGE
 from .ui.steps_vm import (
     DIR_NEXT,
     NEXT_LABEL,
@@ -2400,6 +2402,25 @@ def _group_navegacion() -> list[rx.Component]:
             "step_frame · step_head · step_foot",
             "Flujo por pasos a página completa (PASOS-2, §4.5).",
             _step_frame_sample(),
+        ),
+        _plain_sample(
+            "decision_foot",
+            "El pie de una pantalla que pide una decisión (§11.12-h): el botón principal "
+            "arriba en el celular y a la derecha en el computador; debajo o antes, las otras "
+            "dos en gris. El motivo de estar apagado va encima.",
+            decision_foot(
+                rx.button(
+                    "Aprobar",
+                    size="3",
+                    class_name="q-step-primary",
+                    disabled=True,
+                    aria_describedby=REASON_ID_PAGE,
+                ),
+                rx.button("Pedir otra versión", variant="soft", color_scheme="gray"),
+                rx.button("Descartar", variant="soft", color_scheme="gray"),
+                reason="Este mes no te alcanzan los segundos de video.",
+                in_flow=True,
+            ),
         ),
         _plain_sample(
             "stepper · drawer",

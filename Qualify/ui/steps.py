@@ -359,6 +359,33 @@ def step_foot(
     return rx.box(island, class_name="q-step-slot", width="100%")
 
 
+def decision_foot(
+    primary: rx.Component,
+    *actions: rx.Component,
+    reason: str | rx.Var = "",
+    in_flow: bool = False,
+) -> rx.Component:
+    """The foot of a screen that asks for one decision (§4.5, §11.12-h): the step foot's
+    island and reason region, with ``primary`` (give it ``q-step-primary``, and
+    ``aria_describedby=REASON_ID_PAGE``) at full width over the quiet ``actions`` on a
+    phone, and on a desktop one row with the ``actions`` first and ``primary`` at the right
+    end. DOM and tab order are always ``primary``, then ``actions``. On a phone it takes the
+    bottom bar's place (assets/qualify.css). ``reason`` is one line over the buttons: why
+    ``primary`` is off, or what approving will use; "" when there is nothing to say.
+    ``in_flow`` leaves it where it is written (the `/design` sample). Mount it after
+    `page_body`, so it sticks to the panel's bottom edge."""
+    island = rx.box(
+        reason_region(reason, reason_id=REASON_ID_PAGE),
+        primary,
+        rx.box(*actions, class_name="q-decision-actions"),
+        class_name="q-step-foot q-decision-foot",
+        width="100%",
+    )
+    if in_flow:
+        return island
+    return rx.box(island, class_name="q-step-slot", width="100%")
+
+
 # ---------------------------------------------------------------------------------------
 # Frame
 # ---------------------------------------------------------------------------------------

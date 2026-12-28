@@ -552,6 +552,19 @@ reservada (`--q-bottom-bar-h`) y la misma zona segura.
   avanza con `--q-dur` y `--q-ease`. Con `prefers-reduced-motion` no hay desplazamiento, solo el
   cambio.
 
+**Pie de decisión** (`decision_foot(principal, *otras, reason=…)`, `Qualify/ui/steps.py`,
+m-25418622). Para una pantalla que pide **una decisión**, no un paso: la misma isla y la misma
+región del motivo que el pie de arriba, sin «Atrás» ni «Seguir después». En el celular, el botón
+principal relleno a todo el ancho y debajo las otras dos, en gris y lado a lado (44 px, sin partir
+el texto a 360 px); en el computador, una sola fila con las grises primero y la principal al final,
+a la derecha. El orden del DOM y del teclado es siempre principal y luego las otras. En el celular
+ocupa el lugar de la barra inferior y `--q-bottom-bar-h` sigue su alto (116 px; 140 px con motivo).
+Se monta después de `page_body`, para que en el computador se pegue al borde inferior del panel.
+`reason` es una sola línea: por qué el botón principal está apagado o, si está encendido, qué va a
+usar al aprobar («Usa 10 de tus 40 segundos de video.»; sobre una versión guardada, «Versión
+anterior.»).
+`in_flow=True` es solo la muestra de `/design`. Primer uso: Revisar publicación (§11.12-h).
+
 **Implementación sugerida (PASOS-2).**
 
 - `step_frame(head, *body, foot)` en `Qualify/ui/layout.py`, junto a `app_shell`; `step_head(...)` y
@@ -2214,6 +2227,18 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
   buscan las etiquetas, la respuesta se descarta (`_ai_hashtags_call`, que `_fill_edit_fields`
   mueve) y el botón queda libre; abrir la publicación de nuevo también cura un aviso de «buscando»
   que dejó un reinicio del servidor.
+- **El orden es el de la decisión** (CONS-18, m-25418622): los avisos que hay que leer primero,
+  la publicación (lo que se ve y su texto), cómo se ve el video (hoja de contactos y «Recortar
+  partes»), la decisión, la campaña y después las marcas y la tarjeta de TikTok. La tarjeta de la
+  decisión dice qué pasa al aprobar, sin botones.
+- **«Aprobar» siempre a la vista:** «Aprobar», «Pedir otra versión» y «Descartar» van en el pie de
+  decisión (§4.5). Solo está mientras hay algo que decidir y **no se está editando** (texto,
+  «Recortar partes», «Rehacer esta parte»), ni mientras carga, se hace o falló la pieza, ni en el
+  video por partes. **Nunca hay dos barras fijas abajo: gana la de edición.** Si «Aprobar» está
+  apagado, el motivo se lee en el pie cuando un dato conocido lo explica. Con el formulario de las
+  palabras de la imagen abierto, en el celular el pie se aparta (`.q-rv-editbar`).
+- **Palabras:** «Primera frase» (no «Gancho»), «Versión N» para las versiones guardadas y
+  «Texto N» para las opciones de texto.
 - **Columnas por el espacio del trabajo** (`.q-rv-review`, consulta de contenedor, no el ancho de la ventana: el panel le quita 360 px): una columna bajo 42 rem; medios 20 rem + 2 rem de separación desde 42 rem y 24 rem + 2,5 rem desde 60 rem. En el celular «Cancelar» y «Guardar cambios» comparten fila (44 px de alto, sin íconos bajo 480 px).
 - **Celular:** la hoja de siempre (§11.4); el botón principal la pliega, «Sugerir etiquetas» no.
   La barra de «Cancelar» y «Guardar cambios» queda encima del menú de abajo (antes la tapaba), y el

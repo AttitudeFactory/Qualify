@@ -200,7 +200,8 @@ def test_the_page_branches_on_the_parents_kind(monkeypatch: pytest.MonkeyPatch) 
 
 
 def test_every_other_kind_keeps_its_own_review() -> None:
-    single = _js(cp._single_piece_detail())
+    # the body and the decision foot under it (m-25418622)
+    single = _js(cp._single_piece_detail()) + _js(cp._decision_foot())
     for marker in _SINGLE_PIECE_ONLY:
         assert marker in single, marker
     # nothing of the video by parts leaks into a single piece

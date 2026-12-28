@@ -1375,3 +1375,12 @@ def test_the_clips_own_reference_video_passes_the_ownership_check() -> None:
 
     assert outcome.failure != FailureReason.ROUTE_BLOCKED_BY_POLICY.value
     assert outcome.detail not in (_FOREIGN_TEXT, _BAD_PATH_TEXT)
+
+
+def test_a_problem_with_the_hook_is_said_as_the_first_sentence() -> None:
+    long = media_module.PropsProblem(port="hook", code="too_long", message="x")
+    missing = media_module.PropsProblem(port="hook", code="missing", message="x")
+    assert media_module._props_problem_text(long) == (
+        "La primera frase es demasiado larga para la plantilla."
+    )
+    assert media_module._props_problem_text(missing) == "Falta la primera frase para la plantilla."
