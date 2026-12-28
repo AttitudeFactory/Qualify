@@ -129,3 +129,36 @@ def test_the_owner_takes_a_menu_to_the_form(chats_page, width: int) -> None:  # 
 
     versions = PostgresMenuRepository().list_versions(tenant_id=tenant_id, menu_id=menu_id)
     assert len(versions) == 2 and all(v.published_at is None for v in versions)
+
+
+def test_a_loose_form_step_is_connected_from_the_list_on_a_phone(chats_page) -> None:  # noqa: ANN001
+    """m-25434825: the list alone takes a new form step to being reached, and reuses it."""
+    from qualify_api.whatsapp.menus import PostgresMenuRepository
+
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    menu_id = _seed(tenant_id, two_buttons=False)
+    base = re.match(r"https?://[^/]+", page.url)[0]
+    page.set_viewport_size({"width": 360, "height": 800})
+    page.goto(f"{base}/chats/ajustes/whatsapp")
+    page.get_by_role("button", name=re.compile("Más opciones")).click(timeout=60_000)
+    page.get_by_role("button", name="Agregar paso").click()
+    page.get_by_role("menuitem", name="Formulario de pedido").click()
+    loose = page.get_by_text("Tu formulario todavía no está conectado a tu menú.")
+    expect(loose).to_be_visible()
+    page.get_by_label("Texto del mensaje").fill("Pide aquí.")
+    page.get_by_role("button", name="Guardar mis cambios").last.click()
+    connect = page.get_by_role("button", name="Usar mi formulario de pedido").last
+    expect(connect).to_be_enabled(timeout=60_000)
+    assert connect.bounding_box()["height"] >= 43.5
+    _shot(page, "360-suelto")
+    connect.click()
+    dialog = page.get_by_role("dialog")
+    while dialog.get_by_role("button", name="Siguiente").count():
+        dialog.get_by_role("button", name="Siguiente").click()
+    dialog.get_by_role("button", name="Guardar sin publicar").click()
+    expect(dialog).to_have_count(0, timeout=60_000)
+    expect(loose).to_have_count(0)
+
+    last = PostgresMenuRepository().list_versions(tenant_id=tenant_id, menu_id=menu_id)[-1]
+    assert sum(n.kind == "flow" for n in last.definition.nodes.values()) == 1

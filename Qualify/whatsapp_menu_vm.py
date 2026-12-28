@@ -157,9 +157,9 @@ _DEFAULT_FIELD = "respuesta"
 DEFAULT_FLOW_CTA = "Hacer pedido"
 #: The «Formulario de pedido» step's one line: what happens after it (it has no «Después»).
 FLOW_STEP_ENDS = (
-    "Aquí termina el menú: el pedido te llega al chat. Si cargaste Formas de pago en Ajustes "
-    "de chats, le preguntamos a tu cliente cómo quiere pagar y, si el total está confirmado, "
-    "le enviamos los datos. Después sigue una persona."
+    "Aquí termina el menú: te llega el pedido al chat y ya puedes responder. Si tienes formas "
+    "de pago activas, le preguntamos a tu cliente cómo quiere pagar. Si falta confirmar el "
+    "total, se lo confirmas tú."
 )
 
 # What a question stores, in the owner's words (m-24848536: no «Se guarda como» with an
@@ -261,7 +261,6 @@ class NodeForm:
     has_issue: bool = False
     kind_label: str = ""
     label: str = ""  # what the editor shows for the step (`node_label`), never the id
-    unused: bool = False  # nothing leads here: not the entry, a button nor another step
 
 
 @dataclass(frozen=True)
@@ -1084,7 +1083,6 @@ def referenced_node_ids(form: MenuForm) -> set[str]:
 def _annotate(form: MenuForm, errors: _Errors) -> MenuForm:
     nodes: list[NodeForm] = []
     labels = node_labels(form.nodes)
-    referenced = referenced_node_ids(form)
     for i, node in enumerate(form.nodes):
         options = [
             replace(option, errors=dict(errors.options.get((i, j), {})))
@@ -1099,7 +1097,6 @@ def _annotate(form: MenuForm, errors: _Errors) -> MenuForm:
                 has_issue=bool(node_errors) or any(o.errors for o in options),
                 kind_label=KIND_LABELS.get(node.kind, node.kind),
                 label=labels[i],
-                unused=node.node_id.strip() not in referenced,
             )
         )
     return replace(

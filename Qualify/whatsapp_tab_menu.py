@@ -77,13 +77,20 @@ from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import editor_button, form_editor
-from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
+from .whatsapp_form_vm import KEEP_MINE, OPEN_EDITOR, USE_THEIRS
 from .whatsapp_marketing_ui import order_form_help
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_ui import propose_step, propose_steps
 from .whatsapp_menu_propose_vm import MENU_ITEM as PROPOSE_ITEM
 from .whatsapp_menu_propose_vm import TEMPLATE_HELP as TELL_HELP
 from .whatsapp_menu_propose_vm import TEMPLATE_TITLE as TELL_TITLE
+from .whatsapp_menu_route import (
+    FALLBACK_FIELD,
+    FORM_MISSING,
+    LOOSE_FORM,
+    LOOSE_PUBLISHED,
+    LOOSE_STEP,
+)
 from .whatsapp_menu_state import (
     _NO_SESSION,
     ANSWER_TEXT_ID,
@@ -97,7 +104,7 @@ from .whatsapp_menu_state import (
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import _focus
-from .whatsapp_menu_upgrade_ui import order_form_dialog, order_form_offer
+from .whatsapp_menu_upgrade_ui import loose_form_action, order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
     ADDRESS_SKIP,
@@ -1459,7 +1466,7 @@ def _entry_card() -> rx.Component:
                     _err(S.entry_errors, "start_node"),
                 ),
                 _field(
-                    "Si no entiende dos veces seguidas",
+                    FALLBACK_FIELD,
                     _node_select(
                         S.fallback_node,
                         S.set_fallback_node,
@@ -1513,8 +1520,25 @@ def _entry_card() -> rx.Component:
 # ======================================================================================
 
 
+def _line(text: rx.Var[str], *, warn: bool = False, back: bool = False) -> rx.Component:
+    """One line of a step, nothing when empty. `back` draws the «↩», hidden from readers."""
+    return rx.cond(
+        text != "",
+        rx.text(
+            rx.text.span("↩ ", aria_hidden="true") if back else rx.fragment(),
+            text,
+            size="1",
+            color=rx.color("amber", 11) if warn else T.TEXT_MUTED,
+            text_align="left",
+            overflow_wrap="anywhere",
+        ),
+        rx.fragment(),
+    )
+
+
 def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
     selected = index == S.selected_node
+    lines = S.step_lines[index]
     row = rx.hstack(
         choice_card(
             rx.vstack(
@@ -1529,14 +1553,13 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
                     align="center",
                     wrap="wrap",
                 ),
-                rx.hstack(
-                    rx.text(node.kind_label, size="1", color=T.TEXT_MUTED),
-                    rx.cond(node.has_issue, signal_pill("Revisar", "warn"), rx.fragment()),
-                    rx.cond(node.unused, tag("Sin usar"), rx.fragment()),
-                    spacing="2",
-                    align="center",
-                    wrap="wrap",
-                ),
+                rx.text(node.kind_label, size="1", color=T.TEXT_MUTED),
+                _line(lines.leads_to),
+                _line(lines.returns, back=True),
+                _line(lines.ending),
+                _line(lines.comes_from),
+                _line(lines.broken, warn=True),
+                rx.cond(node.has_issue, signal_pill("Revisar", "warn"), rx.fragment()),
                 spacing="1",
                 align_items="start",
                 width="100%",
@@ -1554,31 +1577,82 @@ def _step_row(node: NodeForm, index: rx.Var[int]) -> rx.Component:
     )
     return rx.vstack(
         row,
-        rx.cond(
-            node.unused,
-            rx.hstack(
-                rx.text(
-                    "Nadie llega a este paso. Puedes quitarlo.",
-                    size="1",
-                    color=T.TEXT_MUTED,
-                ),
-                rx.button(
-                    "Quitar",
-                    on_click=S.remove_node(index),
-                    variant="ghost",
-                    size="3",
-                    min_height=TARGET_MIN,
-                    **T.tone_scheme("neutral"),
-                ),
-                spacing="2",
-                align="center",
-                wrap="wrap",
-                padding_left="0.75rem",
-            ),
-            rx.fragment(),
-        ),
+        rx.cond(lines.is_loose, _loose_notice(node, index), rx.fragment()),
         spacing="0",
         width="100%",
+    )
+
+
+def _loose_notice(node: NodeForm, index: rx.Var[int]) -> rx.Component:
+    """What to do with a step no new customer gets to. A form is connected, not removed."""
+    return rx.cond(
+        S.step_lines[index].is_loose_form,
+        rx.vstack(
+            rx.cond(
+                S.order_form_ready,
+                rx.vstack(
+                    rx.text(LOOSE_FORM, size="1", color=T.TEXT_MUTED),
+                    loose_form_action(),
+                    spacing="1",
+                    align_items="start",
+                ),
+                rx.vstack(
+                    rx.text(
+                        rx.cond(S.order_form_notice != "", S.order_form_notice, FORM_MISSING),
+                        size="1",
+                        color=T.TEXT_MUTED,
+                    ),
+                    rx.button(
+                        OPEN_EDITOR,
+                        on_click=WhatsAppFormState.open_editor,
+                        type="button",
+                        variant="soft",
+                        size="3",
+                        min_height=TARGET_MIN,
+                    ),
+                    spacing="1",
+                    align_items="start",
+                ),
+            ),
+            padding_left="0.75rem",
+            width="100%",
+            align_items="start",
+        ),
+        rx.vstack(
+            rx.text(LOOSE_STEP, size="1", color=T.TEXT_MUTED),
+            rx.cond(
+                S.published_step_ids.contains(node.node_id),
+                rx.text(LOOSE_PUBLISHED, size="1", color=T.TEXT_MUTED),
+                rx.fragment(),
+            ),
+            rx.button(
+                "Quitar",
+                on_click=S.remove_node(index),
+                variant="ghost",
+                size="3",
+                min_height=TARGET_MIN,
+                **T.tone_scheme("neutral"),
+            ),
+            spacing="1",
+            align_items="start",
+            padding_left="0.75rem",
+        ),
+    )
+
+
+def _step_route() -> rx.Component:
+    """The open step's route with every name, and what the engine adds."""
+    lines = S.step_lines[S.selected_node]
+    return rx.vstack(
+        _line(lines.all_leads_to),
+        _line(lines.all_returns, back=True),
+        _line(lines.ending),
+        _line(lines.all_comes_from),
+        _line(lines.broken, warn=True),
+        rx.foreach(lines.notes, _hint),
+        spacing="1",
+        width="100%",
+        align_items="start",
     )
 
 
@@ -1641,11 +1715,7 @@ def _flow_fields() -> rx.Component:
             rx.cond(
                 S.order_form_ready,
                 _hint("Tu formulario está listo."),
-                callout(
-                    "Todavía no tienes tu formulario de pedido, así que el menú no se puede "
-                    "publicar con este paso.",
-                    "warn",
-                ),
+                callout(FORM_MISSING, "warn"),
             ),
         ),
         editor_button(S.order_form_ready),
@@ -1974,6 +2044,7 @@ def _step_detail() -> rx.Component:
                 width="100%",
             ),
             _hint("Solo lo ves tú. Cambiarlo no cambia nada en tu WhatsApp."),
+            _step_route(),
             _err(node.errors, "node_id"),
             _err(node.errors, "_node"),
             _field(

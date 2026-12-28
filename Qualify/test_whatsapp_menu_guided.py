@@ -21,6 +21,7 @@ from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
 from . import whatsapp_menu_state as module
 from . import whatsapp_menu_vm as vm
 from .whatsapp_menu_provider import MenuDetail, PublishOutcome
+from .whatsapp_menu_route import menu_route
 from .whatsapp_menu_state import WhatsAppMenuState
 from .whatsapp_menu_vm import (
     ACTION_MORE,
@@ -276,15 +277,13 @@ def test_dangling_message_names_the_source_step_or_says_a_button() -> None:
     assert errors.entry["_entry"] == vm.DANGLING_STEP
 
 
-def test_steps_nothing_leads_to_are_marked_unused() -> None:
-    result = validate_form(_demo())
-    assert not any(n.unused for n in result.form.nodes)  # the template uses every step
+def test_steps_nothing_leads_to_are_loose() -> None:
+    assert not any(s.is_loose for s in menu_route(_demo()).steps.values())  # all used
     message = guided_set_button_action(_demo(), 1, ACTION_TEXT)  # a new message step
     added = message.nodes[-1].node_id
     form = guided_set_button_action(message, 1, ACTION_PERSON)  # and away from it
-    result = validate_form(form)
-    unused = {n.node_id for n in result.form.nodes if n.unused}
-    assert added in unused and form.start_node not in unused
+    steps = menu_route(form).steps
+    assert steps[added].is_loose and not steps[form.start_node].is_loose
 
 
 def test_back_to_message_reuses_the_buttons_previous_step() -> None:

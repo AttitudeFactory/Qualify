@@ -15,7 +15,7 @@ from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_vm import OPEN_EDITOR
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_upgrade_state import HEADING_ID
-from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_ONLY_BUTTON
+from .whatsapp_menu_vm import CANCEL_BUTTON, SAVE_NEEDS_FIX, SAVE_ONLY_BUTTON
 
 _COLUMN = {"spacing": "3", "width": "100%", "align_items": "start"}
 _PICK_ID = "whatsapp-menu-upgrade-pick"
@@ -26,6 +26,50 @@ _FOLLOW_ID = "whatsapp-menu-upgrade-follow"
 def _button(label: str, on_click: Any, **props: Any) -> rx.Component:
     return rx.button(
         label, on_click=on_click, type="button", **{"size": "3", "min_height": T.TAP, **props}
+    )
+
+
+def _connect_action() -> rx.Component:
+    """«Usar mi formulario de pedido», or saving first: never saved for the owner."""
+    return rx.cond(
+        S.dirty,
+        _button(
+            vm.OFFER_SAVE,
+            S.save_current_version,
+            variant="soft",
+            disabled=~S.can_save | S.publishing,
+            loading=S.saving,
+        ),
+        _button(
+            vm.OFFER_BUTTON,
+            S.open_upgrade,
+            variant="soft",
+            disabled=S.saving
+            | S.publishing
+            | S.opening
+            | S.pausing
+            | (S.card_busy != "")
+            | (S.suggest_busy != ""),
+        ),
+    )
+
+
+def loose_form_action() -> rx.Component:
+    """On a form step nobody reaches, when the form is published (m-25434825)."""
+    return rx.cond(
+        S.error_count > 0,
+        rx.vstack(
+            _button(vm.OFFER_BUTTON, S.open_upgrade, variant="soft", disabled=True),
+            rx.text(SAVE_NEEDS_FIX, size="1", color=T.TEXT_MUTED),
+            spacing="1",
+            align_items="start",
+        ),
+        rx.vstack(
+            rx.cond(S.dirty, rx.text(vm.OFFER_UNSAVED, size="1", color=T.TEXT_MUTED)),
+            _connect_action(),
+            spacing="1",
+            align_items="start",
+        ),
     )
 
 
@@ -40,27 +84,7 @@ def order_form_offer() -> rx.Component:
             rx.text(
                 rx.cond(S.dirty, vm.OFFER_UNSAVED, vm.OFFER_TEXT), size="2", color=T.TEXT_MUTED
             ),
-            rx.cond(
-                S.dirty,
-                _button(
-                    vm.OFFER_SAVE,
-                    S.save_current_version,
-                    variant="soft",
-                    disabled=~S.can_save | S.publishing,
-                    loading=S.saving,
-                ),
-                _button(
-                    vm.OFFER_BUTTON,
-                    S.open_upgrade,
-                    variant="soft",
-                    disabled=S.saving
-                    | S.publishing
-                    | S.opening
-                    | S.pausing
-                    | (S.card_busy != "")
-                    | (S.suggest_busy != ""),
-                ),
-            ),
+            _connect_action(),
             spacing="2",
             width="100%",
             align_items="start",

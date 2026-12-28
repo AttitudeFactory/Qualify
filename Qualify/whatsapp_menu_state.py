@@ -135,6 +135,7 @@ from .whatsapp_menu_provider import (
     suggest_text,
     user_id_for,
 )
+from .whatsapp_menu_route import StepLines, menu_route, step_lines
 from .whatsapp_menu_upgrade_state import OrderFormUpgrade, _focus
 from .whatsapp_menu_vm import (
     ANSWER_NAME_NEEDS_FIX,
@@ -624,6 +625,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     ice_breakers: list[IceBreakerForm] = []
     commands: list[CommandForm] = []
     nodes: list[NodeForm] = []
+    step_lines: list[StepLines] = []  # parallel to `nodes`; set by `_apply`
     entry_errors: dict[str, str] = {}
     menu_errors: list[str] = []
     error_count: int = 0
@@ -851,6 +853,19 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         if self.answers.name_issue:
             return ANSWER_NAME_NEEDS_FIX
         return ""
+
+    @rx.var
+    def published_step_ids(self) -> list[str]:
+        """The steps of every version that was ever published: old messages still have
+        their buttons."""
+        return sorted(
+            {
+                node_id
+                for v in self.versions
+                if v.published_at
+                for node_id in self._payloads.get(v.version_id, {}).get("nodes", {})
+            }
+        )
 
     @rx.var
     def uses_order_form(self) -> bool:
@@ -1093,6 +1108,12 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self.entry_errors = annotated.entry_errors
         self.menu_errors = annotated.menu_errors
         self.error_count = result.error_count
+        route = menu_route(
+            annotated,
+            catalog=_catalog_items(self._catalog),
+            payments_offered=bool(self._payment_options),
+        )
+        self.step_lines = step_lines(annotated, route)
         self._valid_payload = (
             result.definition.model_dump(mode="json") if result.definition is not None else {}
         )
@@ -1281,6 +1302,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._payloads = {}
         self.catalog_text = ""
         self.nodes = []
+        self.step_lines = []
         self.keywords = []
         self.ice_breakers = []
         self.commands = []
