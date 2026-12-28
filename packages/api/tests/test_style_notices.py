@@ -649,7 +649,7 @@ def test_a_product_s_description_is_edited_in_galeria() -> None:
 
 def _before(notice: str) -> str:
     return notices.before_the_review(
-        notice, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
+        notice, "Revisar y aprobar", "Pedir otra versión", "Por aprobar"
     )
 
 
@@ -699,13 +699,13 @@ def test_on_crear_the_note_leads_to_the_review_first(entries: Any, end: str) -> 
         ),
         (
             notices.LOGO_GONE_TEXT,
-            "Súbelo de nuevo en «Tu marca». Después abre esta publicación en «Por aprobar» y, en "
-            "«Pedir otra versión», toca «Regenerar».",
+            "Súbelo de nuevo en «Tu marca». Después abre esta publicación en «Por aprobar» y "
+            "toca «Pedir otra versión».",
         ),
         (
             notices.CUTOUT_GONE_TEXT,
-            "luego «Dejar de usarla». Después abre esta publicación en «Por aprobar» y, en «Pedir "
-            "otra versión», toca «Regenerar».",
+            "luego «Dejar de usarla». Después abre esta publicación en «Por aprobar» y "
+            "toca «Pedir otra versión».",
         ),
     ],
 )
@@ -741,7 +741,7 @@ def test_the_quote_of_a_scene_never_loses_the_fact(text, fact, quoted, warning) 
     [said] = notices.left_out_notices(media)
     assert said.split("«")[1].split("»")[0] == quoted
     assert "diseño de siempre" not in said and "sin el estilo" not in said
-    here = notices.before_the_review(said, "Revisar", "Otra versión", "Crear", "Por aprobar")
+    here = notices.before_the_review(said, "Revisar", "Crear", "Por aprobar")
     assert here != said and "toca «Revisar»" in here.replace("Toca", "toca")
 
 
@@ -814,7 +814,7 @@ def test_the_owner_always_knows_how_many_are_left(texts, more, said) -> None:
         assert ("Cuando la agregues, verás la siguiente." in notice) is (left > 1)
         assert "Si son" not in notice and "agrégalas" not in notice
         assert f"«{quote}»" in notice and ("La primera" in notice) is (left > 1)
-        here = notices.before_the_review(notice, "Revisar", "Otra versión", "Crear", "Por aprobar")
+        here = notices.before_the_review(notice, "Revisar", "Crear", "Por aprobar")
         assert "toca «Revisar»" in here.replace("Toca", "toca")
         assert ("verás la siguiente" in here) is (left > 1) and "agrégalas" not in here
         caption.append(texts[len(texts) - left])

@@ -155,7 +155,7 @@ def test_the_options_are_announced_where_the_owner_is(
     _blocked(page)
     visit(page, app_server + "/")
     card.click()
-    expect(page.get_by_role("link", name="Inicio", exact=True).last).to_be_visible()
+    expect(page.get_by_role("link", name="Volver a Inicio")).to_be_visible()
     page.get_by_role("button", name=re.compile("Ver en grande: Neón morado")).click()
     page.get_by_role("button", name="Elegir este estilo").click()
     expect(page.get_by_role("heading", name="Listo, este es tu estilo")).to_be_visible()

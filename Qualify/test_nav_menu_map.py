@@ -165,7 +165,7 @@ def test_a_soon_screen_says_what_is_coming_and_where_to_go_today(
 ) -> None:
     """N10 + N8: never an empty screen — «Pronto», then one button that works today."""
     source = (_HERE / module).read_text(encoding="utf-8")
-    assert 'tone_badge("Pronto"' in source
+    assert "soon_badge()" in source
     assert "empty_state(" in source and "action=" in source
     assert action_href in source
 

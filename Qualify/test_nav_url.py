@@ -269,7 +269,7 @@ def test_back_links_name_their_destination() -> None:
         rendered = str(component)
         assert f'"{label}"' in rendered
         assert handler in rendered
-        assert "44px" in rendered
+        assert "44px" in rendered or "var(--q-tap)" in rendered  # T.TAP
 
 
 def test_no_bare_volver_in_the_scoped_screens() -> None:

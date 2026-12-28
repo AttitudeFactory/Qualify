@@ -8,6 +8,8 @@ the number; the root's `on_mount` loads. The page never talks to the provider.
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .ui import (
@@ -22,6 +24,7 @@ from .ui import (
     kv,
     loading_spinner,
     mono,
+    refresh_button,
     retry_callout,
     signal_pill,
     skeleton_card,
@@ -31,7 +34,8 @@ from .ui import (
 )
 from .ui import tokens as T
 from .ui.flow_history import flow_sync
-from .ui.steps import step_progress
+from .ui.steps import step_foot, step_progress
+from .ui.steps_vm import NEXT_LABEL
 from .whatsapp_campaigns_state import _NO_SESSION
 from .whatsapp_campaigns_state import WhatsAppCampaignsState as S
 from .whatsapp_campaigns_vm import (
@@ -59,7 +63,6 @@ from .whatsapp_contacts_vm import SOURCES
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    ghost_refresh,
     section_head,
     table_or_cards,
     tone_banner,
@@ -213,7 +216,7 @@ def _list() -> rx.Component:
                     rx.fragment(),
                     empty_state(
                         "megaphone",
-                        "Aún no enviaste promociones desde este número",
+                        "Todavía no has enviado promociones",
                         "Envía un mensaje aprobado a los clientes que aceptaron recibir tus "
                         "promociones y mira cuántos lo recibieron y leyeron.",
                         action=rx.button(
@@ -224,6 +227,7 @@ def _list() -> rx.Component:
                             size="3",
                             **_TAP,
                         ),
+                        card=True,
                     ),
                 ),
             ),
@@ -654,54 +658,32 @@ def _step_review() -> rx.Component:
 
 
 def _wizard_footer() -> rx.Component:
+    foot: dict[str, Any] = {
+        "step": S.step + 1,
+        "on_back": S.back,
+        "in_drawer": True,
+        "class_name": "q-step-foot--even",
+    }
     return rx.vstack(
         rx.cond(S.w_error != "", tone_banner(S.w_error, S.w_error_tone), rx.fragment()),
         rx.cond(
-            (S.step < STEP_REVIEW) & (S.step_problem != ""),
-            rx.text(S.step_problem, size="1", color=T.TEXT_MUTED),
-            rx.fragment(),
-        ),
-        rx.hstack(
-            rx.cond(
-                S.step > STEP_MESSAGE,
-                rx.button(
-                    rx.icon("chevron-left", size=16),
-                    "Atrás",
-                    on_click=S.back,
-                    variant="soft",
-                    size="3",
-                    disabled=S.launching | S.w_busy,
-                    **_TAP,
-                    **T.tone_scheme("neutral"),
-                ),
-                rx.fragment(),
+            S.step == STEP_REVIEW,
+            step_foot(
+                "Enviar ahora",
+                on_primary=S.launch_campaign(S.w_campaign_id),
+                primary_loading=S.launching,
+                **foot,
             ),
-            rx.spacer(),
-            rx.cond(
-                S.step == STEP_REVIEW,
-                rx.button(
-                    rx.icon("send", size=16),
-                    "Enviar ahora",
-                    on_click=S.launch_campaign(S.w_campaign_id),
-                    loading=S.launching,
-                    size="3",
-                    **_TAP,
-                ),
-                rx.button(
-                    rx.cond(S.step == STEP_AUDIENCE, "Revisar", "Siguiente"),
-                    rx.icon("chevron-right", size=16),
-                    on_click=S.next_step,
-                    loading=S.w_busy,
-                    disabled=S.step_problem != "",
-                    size="3",
-                    **_TAP,
-                ),
+            step_foot(
+                rx.cond(S.step == STEP_AUDIENCE, "Revisar", NEXT_LABEL),
+                on_primary=S.next_step,
+                primary_disabled=S.step_problem != "",
+                primary_loading=S.w_busy,
+                reason=S.step_problem,
+                **foot,
             ),
-            align="center",
-            spacing="3",
-            width="100%",
         ),
-        spacing="2",
+        spacing="3",
         width="100%",
     )
 
@@ -897,7 +879,7 @@ def _spend_line(e: EstimateVM) -> rx.Component:
 def _detail_footer() -> rx.Component:
     d = S.detail
     return rx.hstack(
-        ghost_refresh("Actualizar", S.refresh_detail, loading=S.detail_loading),
+        refresh_button(S.refresh_detail, loading=S.detail_loading),
         rx.spacer(),
         rx.cond(
             d.can_cancel,
@@ -979,19 +961,23 @@ def campaign_detail() -> rx.Component:
 # ======================================================================================
 
 
+def send_promotion_button() -> rx.Component:
+    """The page header's one solid action on «Promociones por WhatsApp» (§12.1)."""
+    return rx.button(
+        rx.icon("plus", size=T.ICON_MD),
+        "Enviar una promoción",
+        on_click=S.open_wizard,
+        size="3",
+        **_TAP,
+    )
+
+
 def campaigns_tab() -> rx.Component:
     return rx.vstack(
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Promociones enviadas",
-            ghost_refresh("Actualizar", S.reload),
-            rx.button(
-                rx.icon("plus", size=16),
-                "Enviar una promoción",
-                on_click=S.open_wizard,
-                size="3",
-                **_TAP,
-            ),
+            refresh_button(S.reload),
         ),
         rx.text(
             "Envía un mensaje aprobado a los clientes que aceptaron recibir tus promociones. "

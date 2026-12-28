@@ -76,7 +76,6 @@ from .campaign_provider import CampaignOptionVM, brand_campaign_options
 from .connections_provider import acting_user_id, connections_for
 from .creative_provider import default_brand_id, final_video_state, recreate_note
 from .creative_vm import (
-    ANOTHER_VERSION_TITLE,
     OWN_MEDIA_KIND,
     REGENERATE_LABEL,
     VideoDraftVM,
@@ -1114,8 +1113,8 @@ def _video_url(tenant_id: UUID, key: str | None) -> str:
 def _on_the_panel(notice: str) -> str:
     """A notice of the piece as the panel says it: the buttons it names are on the publication's
     own page (m-25042550)."""
-    another, button, end = ANOTHER_VERSION_TITLE, REGENERATE_LABEL, FREE_NOTE_ON_THE_PLAN
-    return before_the_review(notice, SEE_PIECE, another, button, SEE_PIECE, end)
+    button, end = REGENERATE_LABEL, FREE_NOTE_ON_THE_PLAN
+    return before_the_review(notice, SEE_PIECE, button, SEE_PIECE, end)
 
 
 def cancellable_date_href(tenant_id: UUID, draft_id: UUID) -> str:

@@ -19,6 +19,7 @@ from .photo_upload_vm import CUT_CONNECTION_HINT, PHOTO_ACCEPT
 from .r2_media import BACKEND_BASE
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card_grid,
@@ -46,6 +47,8 @@ from .upload_images import PHOTO_MAX_BYTES
 _POST = "4 / 5"
 _STORY = "9 / 16"
 _BIG: dict[str, Any] = {"size": "3", "min_height": T.TAP}
+# the two photos side by side: any wider, each box shows empty bands beside its photo
+_PAIR_MAX = "32rem"
 
 
 def _button(label: str | rx.Var, on_click: Any, *, soft: bool = False, **props: Any):
@@ -468,14 +471,12 @@ def _own() -> rx.Component:
         vm.OWN_TITLE,
         rx.text.span(vm.OWN_TEXT, color=T.TEXT_STRONG),
         rx.vstack(
-            _actions(
-                _button(vm.MORE_LABEL, S.want_options),
-                _link(vm.GO_TO_BRAND, vm.BRAND_ROUTE, soft=True),
-            ),
+            _button(vm.MORE_LABEL, S.want_options),
             rx.text(vm.OWN_NOTE, size="2", color=T.TEXT_STRONG, text_align="center"),
             spacing="3",
             align="center",
         ),
+        card=True,
     )
 
 
@@ -543,6 +544,7 @@ def _by_kind() -> rx.Component:
                 vm.FAILED_TITLE,
                 _still(vm.FAILED_TEXT),
                 _ask_button(vm.RETRY),
+                card=True,
             ),
         ),
         (
@@ -552,6 +554,7 @@ def _by_kind() -> rx.Component:
                 vm.FAILED_TITLE,
                 _still(vm.FAILED_LOGO_TEXT),
                 _actions(_link(vm.UPLOAD_LOGO, S.logo_href), _ask_button(vm.RETRY, soft=True)),
+                card=True,
             ),
         ),
         (
@@ -561,6 +564,7 @@ def _by_kind() -> rx.Component:
                 vm.FAILED_TITLE,
                 _still(vm.NONE_HELP_TEXT),
                 _help(vm.HELP_NONE_READY),
+                card=True,
             ),
         ),
         rx.fragment(),
@@ -663,6 +667,7 @@ def _catalog_picture() -> rx.Component:
             columns="2",
             gap="0.75rem",
             width="100%",
+            max_width=_PAIR_MAX,
         ),
         _whole(BACKEND_BASE + photo.url, photo.url, photo.name),
     )
@@ -740,7 +745,7 @@ def _check_body(
         # the notice's box is always there (it is read when it changes), without a gap of its own
         _step_note(S.photo_error, margin_top=rx.cond(S.photo_error != "", "0", "-0.75rem")),
         # without a picture to look at, «usar otra» is what the owner has to find
-        rx.cond(opened, rx.box(picture, width="100%", max_width="32rem")),
+        rx.cond(opened, rx.box(picture, width="100%")),
         under,
         rx.cond(
             opened,
@@ -809,7 +814,6 @@ def _pick_body() -> rx.Component:
             flex_direction="column",
             gap="0.75rem",
             width="100%",
-            max_width="32rem",
             color=T.TEXT_STRONG,
         ),
         rx.cond(
@@ -900,8 +904,21 @@ def _product_body() -> rx.Component:
         ),
         spacing="4",
         width="100%",
-        max_width="32rem",
         align_items="start",
+    )
+
+
+def _photo_reason() -> rx.Var[str]:
+    """Why the foot waits for `photo_ready` ("" once it loaded, or while busy). A photo
+    that could not be opened never loads: the way on is another one."""
+    return rx.cond(
+        ~S.photo_ready & ~S.busy,
+        rx.cond(
+            S.photo_error == vm.PHOTO_UNREADABLE,
+            "Elige otra foto para seguir.",
+            "Espera a que cargue la foto.",
+        ),
+        "",
     )
 
 
@@ -975,6 +992,7 @@ def _steps() -> rx.Component:
                     S.confirm_photo(S.photo.media_id, S.photo.cut_id, S.seen),
                     primary_disabled=~S.photo_ready,
                     primary_loading=S.busy,
+                    reason=_photo_reason(),
                     phone_later=(vm.OTHER_PHOTO, S.other_photo),
                 ),
             ),
@@ -984,6 +1002,7 @@ def _steps() -> rx.Component:
                     vm.USE_PHOTO,
                     S.use_photo,
                     primary_disabled=~S.photo_ready,
+                    reason=_photo_reason(),
                     phone_later=(vm.PICK_AGAIN, S.other_photo),
                 ),
             ),
@@ -999,6 +1018,7 @@ def _steps() -> rx.Component:
             foot(None),
         ),
         step=S.photo_step,
+        width="read",
     )
 
 
@@ -1013,15 +1033,7 @@ def _page() -> rx.Component:
     return rx.fragment(
         page_header(
             rx.cond(S.done, vm.DONE_TITLE, vm.TITLE),
-            kicker=button_link(
-                rx.icon("chevron-left", size=T.ICON_SM),
-                S.back_label,
-                href=S.back_href,
-                variant="ghost",
-                size="3",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
+            kicker=back_link(S.back_label, href=S.back_href),
         ),
         page_body(
             rx.el.span(id=FOCUS_NODE_ID, custom_attrs={"data-target": S.focus_id}, hidden=True),

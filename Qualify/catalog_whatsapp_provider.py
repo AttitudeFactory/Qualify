@@ -72,6 +72,8 @@ class SyncViewVM:
     last_run: RunVM | None = None
     #: product id → (state, reason) for every product of the brand, deleted ones too.
     states: dict[str, tuple[str, str | None]] = field(default_factory=dict)
+    #: product ids WhatsApp holds a version of, whatever their state says now.
+    live: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -123,6 +125,7 @@ def load_view(tenant_id: UUID, brand_id: UUID) -> SyncViewVM:
         if run is not None
         else None,
         states={str(pid): (s.state, s.reason) for pid, s in view.products.items()},
+        live=frozenset(str(pid) for pid in view.live),
     )
 
 

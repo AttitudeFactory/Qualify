@@ -40,7 +40,14 @@ from .chat_thread_vm import (
     channel_name,
     thread_style,
 )
-from .ui import callout, card, chat_bubble, signal_pill, skeleton_rows, tag
+from .ui import (
+    card,
+    chat_bubble,
+    retry_callout,
+    signal_pill,
+    skeleton_rows,
+    tag,
+)
 from .ui import tokens as T
 
 # ======================================================================================
@@ -77,20 +84,7 @@ def thread_body(
     or the content."""
     return rx.cond(
         error != "",
-        rx.vstack(
-            callout(error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Reintentar",
-                on_click=on_retry,
-                variant="soft",
-                size="2",
-                min_height=T.TAP,
-                **T.tone_scheme("neutral"),
-            ),
-            width="100%",
-            spacing="3",
-        ),
+        retry_callout(error, on_retry),
         rx.cond(ready, content, _loading_bubbles()),
     )
 

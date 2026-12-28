@@ -59,8 +59,8 @@ Creadores                       /creadores                     (menú: «Creador
 - **Una sola entrada iluminada (qualify-ux §5c):** toda ruta que empieza por `/creadores` ilumina
   «Creadores» en el menú y en «Más» del celular; comparar contra `router.url.path`, no el patrón
   (trampa conocida m-24852260).
-- **Pestañas:** el mismo patrón de `results_page._tab_strip` (segmented control desde `md`, select a
-  ancho completo en el celular). Mientras solo exista «Tus creadores», **no hay barra de pestañas**:
+- **Pestañas:** `ui.tab_strip`, el de Resultados (segmented control si cabe, select a
+  ancho completo si no). Mientras solo exista «Tus creadores», **no hay barra de pestañas**:
   una pestaña sola es ruido.
 - **Comparar no es una pestaña:** es lo que se hace con la lista (elegir 2–4 → «Comparar»). Así el
   menú interno no crece y el dueño llega a comparar desde donde ya está mirando.
@@ -157,7 +157,7 @@ CELULAR (360 px)                          ESCRITORIO (≥ 1024 px)
 ```
 
 - **Cada tarjeta** es un enlace a la ficha: `rx.link(card(..., interactive=True), href=/creadores/<id>)`
-  (como `results_page._card_link`). Dentro: `media_thumb(foto, size="48px", round=True,
+  (como `home_page._card_link`). Dentro: `media_thumb(foto, size="48px", round=True,
   icon="user")`, nombre (`rx.text weight=bold`, h3 semántico), `mono("@usuario")`, dos cifras
   (seguidores y **vistas típicas por reel**, la cifra que más dice) y la línea de frescura.
 - **Orden:** el último revisado primero. Con más de 8 creadores aparece un buscador

@@ -54,7 +54,7 @@ STANDOUT_VISIBLE = 3
 # --- copy (docs/ux-creadores.md, final Spanish) ----------------------------------------
 
 TITLE = "Creadores"
-SUBTITLE = "Mira cuánta gente ve de verdad a un creador antes de darle producto o pagarle"
+SUBTITLE = "Mira cuánta gente ve de verdad a un creador antes de darle producto o pagarle."
 EMPTY_TITLE = "Todavía no revisaste a ningún creador"
 EMPTY_BODY = (
     "Escribe su usuario de Instagram y en unos segundos ves cuántas personas ven sus "
