@@ -1068,3 +1068,17 @@ def test_the_total_is_only_in_the_tab() -> None:
         assert f"rx.cond(GalleryState.{flag},rx.text(GalleryState.{line}," in source
     assert "count=None if value == GALLERY_FILTER_ALL" in inspect.getsource(cp._state_chip)
     assert "GalleryState.show_state_chips" in inspect.getsource(cp._gallery_toolbar)
+
+
+def test_an_expired_video_by_parts_says_it_changed_and_offers_a_new_one() -> None:
+    """m-25129410: the card and the piece's page, the server's words and the button."""
+    from . import creative_pages
+    from .test_campaigns_ui import _PostVar
+
+    for rendered in (
+        str(creative_pages._gallery_card(_PostVar)),
+        str(creative_pages._video_draft_notice()),
+    ):
+        assert "parts_video_retired" in rendered
+        assert "Haz uno nuevo en" in rendered and "go_create_another" in rendered
+        assert 'href:"/create"' not in rendered

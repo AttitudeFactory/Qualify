@@ -6490,6 +6490,21 @@ def _clip_editor() -> rx.Component:
     )
 
 
+def _reel_fallback_notice() -> rx.Component:
+    """m-25129410: the reel could not be laid as blocks — a notice over the empty editor.
+    The status region is there from the wait on, so what appears in it is read once;
+    empty, it takes no place in the step's stack."""
+    return rx.box(
+        rx.cond(
+            CreativeState.clip_reel_blocks & CreativeState.clip_reel_fallback,
+            callout(editor_idea_vm.REEL_FALLBACK_LINE, "warn", live=False),
+        ),
+        role="status",
+        width="100%",
+        style={"&:empty": {"position": "absolute"}},
+    )
+
+
 def _step_show() -> rx.Component:
     """① Qué mostrar: Avatar's types, the references, the presenter and the kind's own
     section — everything a kind cannot do without (CREAR-2). From «Hacer uno parecido»,
@@ -6520,6 +6535,7 @@ def _step_show() -> rx.Component:
     # step (mockup §3a); a normal Clip and a finished analysis show the usual step
     return rx.vstack(
         rx.cond(CreativeState.reel_wait_shown, _reel_wait_view()),
+        _reel_fallback_notice(),
         rx.cond(CreativeState.reel_wait_takes_step, rx.fragment(), usual),
         spacing="6",
         width="100%",

@@ -871,3 +871,16 @@ def test_the_field_holds_at_most_what_the_proposal_reads() -> None:
     assert f"maxLength:{STORY_MAX}" in str(_question()).replace(" ", "")
     assert vm.clean_story("  uno   dos  ") == "uno dos"
     assert len(vm.clean_story("b" * 2000)) == STORY_MAX
+
+
+async def test_the_cards_paid_proposal_is_refused_once_the_list_is_retired(
+    slow_propose: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """m-25129410: the card is hidden; an event that still arrives calls nothing."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", "on")
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", "on")
+    proxy = _proxy()
+    PartsStartState.set_story.fn(proxy.state, "Mi smash")
+    await PartsStartState.propose.fn(proxy)
+    assert slow_propose["calls"] == []
+    assert proxy.state.error == "Este tipo de video cambió. Haz uno nuevo en «Crear»."

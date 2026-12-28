@@ -3,6 +3,8 @@ by parts (`SHOT_VIDEO` parent) is made; the ones already made go on as before.""
 
 from __future__ import annotations
 
+from uuid import UUID, uuid4
+
 import pytest
 
 from qualify_api.creative.parts import PartChanges, PartsVideoRetired, video_by_parts_retired
@@ -74,3 +76,55 @@ def test_an_existing_video_still_makes_and_redoes_its_parts(
         user_id=USER_ID,
     )
     assert child == ids[1] and repo.drafts[child].revision == 2
+
+
+def test_the_balance_is_not_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    _switch(monkeypatch, "off", "off")
+    _, content, *_ = world()
+    content._creations = object()  # type: ignore[assignment]  # any read would raise
+    _switch(monkeypatch, "on", "on")
+    with pytest.raises(PartsVideoRetired):
+        content.create_draft(
+            tenant_id=TENANT_ID,
+            brand_id=BRAND_ID,
+            brief=parent_brief(*FOUR_PARTS),
+            user_id=USER_ID,
+        )
+
+
+def test_a_repeated_request_still_returns_its_draft(monkeypatch: pytest.MonkeyPatch) -> None:
+    _switch(monkeypatch, "off", "off")
+    _, content, repo, *_ = world()
+    key = uuid4()
+
+    def create() -> UUID:
+        return content.create_draft(
+            tenant_id=TENANT_ID,
+            brand_id=BRAND_ID,
+            brief=parent_brief(*FOUR_PARTS),
+            user_id=USER_ID,
+            request_key=key,
+        )
+
+    first = create()
+    _switch(monkeypatch, "on", "on")
+    drafts = len(repo.drafts)
+    assert create() == first and len(repo.drafts) == drafts
+
+
+def test_another_version_of_an_existing_parent_is_still_made(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _switch(monkeypatch, "off", "off")
+    _, content, repo, _, dispatcher, _, parent = world()
+    _switch(monkeypatch, "on", "on")
+    drafts, before = len(repo.drafts), repo.drafts[parent].revision
+    content.reject(
+        tenant_id=TENANT_ID,
+        draft_id=parent,
+        reason="Pediste otra versión",
+        user_id=USER_ID,
+        regenerate=True,
+    )
+    assert repo.drafts[parent].revision == before + 1 and len(repo.drafts) == drafts
+    assert dispatcher.calls == [(TENANT_ID, parent)]

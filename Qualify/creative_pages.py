@@ -1089,7 +1089,12 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
             rx.cond(
                 # m-25129410: a video by parts is no longer made again
                 (post.content_kind == PARTS_PARENT_KIND) & CreativeState.parts_video_retired,
-                _parts_video_retired_line(),
+                rx.vstack(
+                    _parts_video_retired_line(),
+                    create_another_button(),
+                    spacing="2",
+                    width="100%",
+                ),
                 rx.vstack(
                     rx.button(
                         rx.icon("refresh-cw", size=15),
@@ -1878,7 +1883,11 @@ def _video_draft_notice() -> rx.Component:
             # founder 2026-12-24: an expired Clip was given back and cannot be made
             # again, so the way on is a new one; the approved card already offers it
             rx.cond(
-                video.final_expired & ~video.can_retry & ~CreativeState.show_approved_next,
+                video.final_expired
+                & ~video.can_retry
+                & ~CreativeState.show_approved_next
+                # m-25129410: its own button comes under the retired line, below
+                & ~((video.state == VIDEO_EXPIRED) & _parts_recreate_retired()),
                 create_another_button(),
             ),
             # «Apruébala antes del jueves 30 de octubre para tener el video final.»
@@ -1886,7 +1895,13 @@ def _video_draft_notice() -> rx.Component:
             # m-25129410: in place of «Crearla otra vez» and what it uses
             rx.cond(
                 (video.state == VIDEO_EXPIRED) & _parts_recreate_retired(),
-                _parts_video_retired_line(),
+                rx.vstack(
+                    _parts_video_retired_line(),
+                    # the approved card already offers it
+                    rx.cond(~CreativeState.show_approved_next, create_another_button()),
+                    spacing="2",
+                    width="100%",
+                ),
             ),
             rx.cond(
                 (video.state == VIDEO_EXPIRED)
@@ -3215,9 +3230,8 @@ def create_another_button() -> rx.Component:
 
 def _parts_video_retired_line() -> rx.Component:
     """m-25129410: an expired video by parts, once new ones are retired: the server's
-    words, «Crear» linked to the generator."""
-    before, name, after = PARTS_VIDEO_RETIRED_TEXT.partition("«Crear»")
-    return rx.text(before, rx.link(name, href="/create"), after, size="2", weight="medium")
+    words, with `create_another_button` under them."""
+    return rx.text(PARTS_VIDEO_RETIRED_TEXT, size="2", weight="medium")
 
 
 def _parts_recreate_retired() -> rx.Var[bool]:

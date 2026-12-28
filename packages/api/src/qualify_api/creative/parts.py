@@ -188,13 +188,15 @@ class PartsVideoRetired(PartsUnavailable):
 
 def video_by_parts_retired() -> bool:
     """m-25129410: whether new videos by parts are retired — the ONE place that decides,
-    for the server and the screens. Both switches on: `QUALIFY_CLIP_EDITOR` (the values
-    the screen takes, `clip_editor_vm.switch_on`) and `QUALIFY_CLIP_AI_PARTS`. With
+    for the server and the screens. Both switches on: `QUALIFY_CLIP_EDITOR` (read as the
+    screen reads it, `clip_editor_switch_on`) and `QUALIFY_CLIP_AI_PARTS`. With
     either off the list of parts is still the only way to make one. Read now."""
-    from qualify_api.creative.video_pipeline.ai_parts import clip_ai_parts_on  # noqa: PLC0415
+    from qualify_api.creative.video_pipeline.ai_parts import (  # noqa: PLC0415
+        clip_ai_parts_on,
+        clip_editor_switch_on,
+    )
 
-    editor = os.environ.get("QUALIFY_CLIP_EDITOR", "").strip().lower()
-    return editor in ("1", "on", "true") and clip_ai_parts_on()
+    return clip_editor_switch_on(os.environ.get("QUALIFY_CLIP_EDITOR")) and clip_ai_parts_on()
 
 
 def refuse_new_video_by_parts() -> None:
