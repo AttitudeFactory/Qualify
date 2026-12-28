@@ -454,3 +454,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | review-agent | CONS-18 m-25418622: final diff | success | model=opus; design=none; escalated=no; found a cascade defect on phones the tests could not see |
 | 2026-12-28 | ux-designer | qualify-ux | CONS-18 m-25418622: local review with captures | success | model=opus; design=none; escalated=no; three important suggestions, all applied |
 | 2026-12-28 | lector | none | CONS-23 m-25418625: map of the wizard columns and help panel | success | model=haiku; design=none; escalated=no; map used for the CONS-23 brief |
+| 2026-12-28 | programador | qualify-reflex | m-25434572 «Botones», its X and the added buttons keep the first press with the suggestions sheet open, with browser tests | success | model=sonnet; design=none; escalated=no; two rounds, the second because the first fix moved the lost press to the panel's X |
+| 2026-12-28 | revisor | review-agent | m-25434572 review, two passes | success | model=opus; design=none; escalated=no; its question uncovered the lost press on the panel's X |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434572 pre-PR UX review on three phone sizes | success | model=opus; design=none; escalated=no; no defect of the change, 6 suggestions left pending |
