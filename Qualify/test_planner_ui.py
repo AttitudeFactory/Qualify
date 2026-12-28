@@ -39,6 +39,7 @@ from qualify_api.planner.service import (
     compose_instant,
 )
 
+from . import planner_provider
 from . import planner_vm as planner_vm_mod
 from .planner_provider import planner_error_message, view_zone
 from .planner_state import (
@@ -2092,3 +2093,18 @@ def test_a_piece_to_approve_whose_time_passed_still_says_so(late: str, label: st
     card = _final_card(approval="pending", final_state="failed", **{late: True})
     assert card.approval_label == label
     assert card.overdue is True
+
+
+@pytest.mark.parametrize("stored", ["arepera.demo", "@arepera.demo"])
+def test_an_account_label_has_one_at_however_it_is_stored(
+    monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    account = SimpleNamespace(
+        id="c-1", platform="instagram", status="active", external_username=stored
+    )
+    monkeypatch.setattr(planner_provider, "connections_for", lambda tenant_id: [account])
+
+    index, active = planner_provider._connection_index(uuid4())
+
+    assert index["c-1"] == ("instagram", "@arepera.demo")
+    assert [choice.label for choice in active] == ["@arepera.demo"]

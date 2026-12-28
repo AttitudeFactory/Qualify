@@ -25,6 +25,7 @@ from pathlib import Path
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
+import pytest
 from qualify_api.conversations.drafts import new_draft
 from qualify_api.followups import (
     FollowupTrigger,
@@ -133,6 +134,18 @@ def _card(
 
 
 # --- card VMs ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("stored", ["ana", "@ana"])
+def test_an_author_stored_with_or_without_at_shows_one(stored: str) -> None:
+    from dataclasses import replace as _replace
+
+    card = _card()
+    origin = _replace(card.origin, author_username=stored)
+
+    vm = build_card_vm(_replace(card, origin=origin), now=NOW, zone=ZONE)
+
+    assert (vm.author, vm.initial) == ("@ana", "A")
 
 
 def test_a_card_says_who_where_why_and_how_it_goes_out() -> None:

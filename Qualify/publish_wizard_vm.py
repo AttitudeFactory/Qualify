@@ -234,7 +234,7 @@ def step_counter(step: str, steps: Sequence[str]) -> str:
 def step_title(step: str, *, file_count: int, mode: str) -> str:
     """The step's `h1`, in the owner's words (spec §1)."""
     if step == STEP_WHAT:
-        return "¿Qué vas a publicar?"
+        return "¿Qué historia vas a publicar?" if is_story_mode(mode) else "¿Qué vas a publicar?"
     if step == STEP_HOW:
         return "¿Cómo salen?" if file_count >= 2 else "¿Cómo sale?"
     if step == STEP_ORDER:
@@ -246,6 +246,13 @@ def step_title(step: str, *, file_count: int, mode: str) -> str:
     if step == STEP_ACCOUNT:
         return "¿En qué Instagram sale?"
     return "Revisa y publica"
+
+
+def step_help(step: str, *, mode: str) -> str:
+    """The muted line at the top of the step's body, or ``""``."""
+    if step == STEP_WHAT and is_story_mode(mode):
+        return "Se ve 24 horas en tu Instagram."
+    return ""
 
 
 def can_advance(step: str, *, file_count: int, mode: str, connection_id: str) -> bool:
