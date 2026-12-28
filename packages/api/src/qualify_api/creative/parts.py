@@ -40,6 +40,7 @@ from decimal import Decimal
 from typing import Any, Protocol
 from uuid import UUID, uuid4
 
+from qualify_creative.adapters.byteplus_ark import billed_video_seconds
 from qualify_creative.creations import CreationWeights, load_weights, weight_for
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.scene_plan import unroled_image_role
@@ -74,7 +75,14 @@ from qualify_api.creative.fsm import (
 )
 from qualify_api.creative.local_cap import check_local_daily_cap
 from qualify_api.creative.media import PartWindowRefused
-from qualify_api.creative.part_extend import extend_available, release_next_extend
+from qualify_api.creative.part_extend import (
+    EXTEND_SOURCE_MIN_S,
+    extend_available,
+    extend_visible_cut_on,
+    own_tail_seconds,
+    release_next_extend,
+    visible_cut,
+)
 from qualify_api.creative.part_join import PART_FINAL
 from qualify_api.creative.pieces import top_level_piece
 from qualify_api.creative.queue_dispatch import queue_enabled
@@ -1681,6 +1689,47 @@ class PartsPlanBusy(Exception):
     reason = "plan_busy"
 
 
+@dataclass(frozen=True)
+class PartBefore:
+    """The part an «extend» part continues, as the dollar cap's estimate needs it."""
+
+    part: VideoPartPlan | PartRef
+    #: its file already exists (or may): what will be cut of it cannot be told without
+    #: reading it, so it is priced whole
+    made: bool = False
+
+
+def extend_input_seconds(brief: ContentBrief, before: PartBefore | None) -> float:
+    """The input video seconds an «extend» part's brief will be billed for, told before
+    anything is made (no file is read), never fewer than what is sent:
+
+    - after the owner's own video: the whole seconds of its stretch (`own_tail_seconds`);
+    - after another part: what that part's file lasts (`generation_seconds`), or, with the
+      visible cut on and the part still to be made, what of it is shown (`visible_cut`);
+    - the part before unknown: the most a part lasts.
+
+    BytePlus's minimum with video input is included (`billed_video_seconds`)."""
+    part = brief.media.part
+    assert part is not None
+    own = part.extend_own
+    if own is not None:
+        seconds = float(own_tail_seconds(max(own.end_s - own.start_s, EXTEND_SOURCE_MIN_S)))
+    elif before is None:
+        seconds = float(PART_MAX_SECONDS)
+    else:
+        previous = before.part
+        length = previous.generation_seconds
+        seconds = float(length)
+        # an «edit» part's place in its window is only known once cut: sent whole
+        if extend_visible_cut_on() and not before.made and previous.mode != "edit":
+            made_as = {**previous.model_dump(mode="json"), "generation_seconds": length}
+            window = visible_cut({"part": made_as}, seconds)
+            if window is not None:
+                seconds = window[1] - window[0]
+    out = brief.media.duration_seconds
+    return billed_video_seconds(out, seconds) - out
+
+
 class PartsService:
     """The parts of a video by parts, over the content service's own collaborators."""
 
@@ -1721,19 +1770,60 @@ class PartsService:
         variants = self._repo.variants_for(tenant_id=tenant_id, draft_id=parent.id)
         return any((v.fidelity or {}).get("passed") for v in variants)
 
-    def estimated_usd(self, briefs: Sequence[ContentBrief]) -> Decimal:
-        """N9: what the parts may cost the team together (preview + final at p95)."""
+    def estimated_usd(
+        self,
+        briefs: Sequence[ContentBrief],
+        *,
+        before: Mapping[int, PartBefore] | None = None,
+    ) -> Decimal:
+        """N9: what the parts may cost the team together (preview + final at p95).
+        `before`: by the index of an «extend» part, the part it continues when that one is
+        not among `briefs` (where it is the one at the index right before)."""
+        made_here = {
+            part.index: PartBefore(part)
+            for part in (brief.media.part for brief in briefs)
+            if part is not None
+        }
         total = Decimal(0)
         for brief in briefs:
             media = brief.media
             if media.clip_reference_mode == "local":
                 continue  # EF-06: made here, from the owner's own video — USD 0
+            videos, input_seconds = len(media.clip_video_keys), None
+            if media.part is not None and media.part.mode == "extend":
+                # its video is only there once made: what it will be is told from the plan
+                index = media.part.index
+                previous = (before or {}).get(index) or made_here.get(index - 1)
+                videos, input_seconds = 1, extend_input_seconds(brief, previous)
             total += self._weights.generated_video_usd(
                 media.duration_seconds,
-                reference_videos=len(media.clip_video_keys),
+                reference_videos=videos,
+                input_video_seconds=input_seconds,
                 audio=media.clip_audio,
             )
         return total
+
+    def _parts_before(
+        self,
+        tenant_id: UUID,
+        existing: Sequence[DraftRecord],
+        children: Sequence[ContentBrief],
+    ) -> dict[int, PartBefore]:
+        """For the «extend» parts of `children` that continue a part already created: that
+        part, read from its own brief (`estimated_usd`)."""
+        records = {record.part_index: record for record in existing}
+        found: dict[int, PartBefore] = {}
+        for child in children:
+            part = child.media.part
+            if part is None or part.mode != "extend":
+                continue
+            record = records.get(part.index - 1)
+            if record is None:
+                continue
+            brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
+            if brief is not None and brief.media.part is not None:
+                found[part.index] = PartBefore(brief.media.part, made=record.status != DRAFTING)
+        return found
 
     def create_parts(
         self,
@@ -1863,7 +1953,9 @@ class PartsService:
             children.append(child)
         budget = self._repo.budget_state(tenant_id=tenant_id, brand_id=parent.brand_id)
         if budget is not None and budget.hard_stop:
-            estimate = self.estimated_usd(children)
+            estimate = self.estimated_usd(
+                children, before=self._parts_before(tenant_id, existing, children)
+            )
             if estimate > budget.remaining_usd:
                 raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
         ids = [uuid4() for _ in children]

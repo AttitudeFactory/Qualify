@@ -675,6 +675,8 @@ class WhatsAppChatsState(rx.State):
     #: m-25408095: the page was left with this chat open. It is not on screen (and keeps
     #: what was being written) until the address asks for it again or it is tapped.
     _away: bool = False
+    #: The owner has opened, closed or left a chat since the newest entry (`follow_address`).
+    _acted: bool = False
     _pick_scope_for: str = ""
     _pick_brand: str = ""
     _pick_food: bool = False
@@ -706,6 +708,11 @@ class WhatsAppChatsState(rx.State):
         if not back and self.open_thread_id:
             back = inbox_chat_href(self._connection_id, self.open_thread_id)
         return new_product_href(back)
+
+    @rx.var
+    def opening_thread_id(self) -> str:
+        """The chat asked for, while its number is being checked (`inbox_tap`)."""
+        return self._pending_thread
 
     @rx.var
     def has_open_thread(self) -> bool:
@@ -1006,11 +1013,27 @@ class WhatsAppChatsState(rx.State):
         """m-25029798: a WhatsApp row of the single list of «Por responder» — its chat
         opens in the pane beside the list, at its own address (`replace`: another chat
         was open there, its address is replaced). The number is checked to be this
-        business's before anything is read (`_open_pending`)."""
+        business's before anything is read (`_open_pending`). The chat already open and
+        loaded stays as it is, reply included (m-25407369); only its address is put back
+        (a filter change leaves it out). A hidden one (m-25408095) comes back through the
+        number check, as any other."""
         connection = uuid_param({"cuenta": connection_id}, "cuenta")
         thread = uuid_param({"chat": thread_id}, "chat")
         if not connection or not thread:
             return None
+        self._acted = True
+        if (
+            not self._away
+            and thread == self.open_thread_id == self.conv_loaded_for
+            and connection == self._connection_id
+            and not self.conv_error
+        ):
+            # The last tap wins: another chat's number check opens nothing.
+            self._pending_connection = self._pending_thread = ""
+            self._pending_writes = self._replace_url = False
+            href = inbox_chat_href(connection, thread, view=self._view())
+            self.chat_return_href, self.chat_account = href, connection
+            return rx.call_script(replace_url_script(href))
         self._pending_connection, self._pending_thread = connection, thread
         self._pending_writes = True
         self._replace_url = replace is True
@@ -1024,7 +1047,10 @@ class WhatsAppChatsState(rx.State):
         the address decides. Its chat open already → only its drawers follow the address;
         another `cuenta` + `chat` → checked and opened (an Instagram account's or another
         business's opens nothing here); none → the open chat closes and the list gets its
-        scroll back."""
+        scroll back. It runs after the entry, so once the owner has opened, closed or left a
+        chat since `follow_address` it does nothing: that tap wins over the address."""
+        if self._acted:
+            return None
         params = self.router.url.query_parameters
         connection, thread = uuid_param(params, "cuenta"), uuid_param(params, "chat")
         if thread and thread == self.open_thread_id and connection == self._connection_id:
@@ -1058,6 +1084,7 @@ class WhatsAppChatsState(rx.State):
         """An entry of `/responder` (a tab change and the menu included, which unmount
         nothing): a chat its address does not ask for leaves the screen in that same
         response, and the one it asks for is back on it (m-25408095)."""
+        self._acted = False
         self._pending_connection = self._pending_thread = ""  # a tap still being checked
         self._pending_writes = self._replace_url = False
         asked = (uuid_param(params, "cuenta"), uuid_param(params, "chat"))
@@ -1070,6 +1097,7 @@ class WhatsAppChatsState(rx.State):
         """The page was left: the open chat is hidden and a tap still being checked is
         dropped, so it never opens (or writes its address) over another page."""
         self._away = self.open_thread_id != ""
+        self._acted = True
         self._pending_connection = self._pending_thread = ""
         self._pending_writes = self._replace_url = False
 
@@ -1082,8 +1110,9 @@ class WhatsAppChatsState(rx.State):
         async with self:
             connection_id, thread_id = self._pending_connection, self._pending_thread
             tenant_id = await self._tenant()
-        if not connection_id or not thread_id or tenant_id is None:
-            return
+            if not connection_id or not thread_id or tenant_id is None:
+                self._pending_connection = self._pending_thread = ""
+                return
         try:
             numbers = await asyncio.to_thread(numbers_for, tenant_id)
         except _DB_ERRORS as exc:
@@ -1104,9 +1133,9 @@ class WhatsAppChatsState(rx.State):
         async with self:
             if (self._pending_connection, self._pending_thread) != (connection_id, thread_id):
                 return  # another chat was asked for meanwhile
+            self._pending_connection = self._pending_thread = ""
             if await self._tenant() != tenant_id:
                 return  # another session meanwhile
-            self._pending_connection = self._pending_thread = ""
             if connection_id not in {n.connection_id for n in numbers}:
                 return  # not a number of this business: nothing opens
             events = self._open_here(connection_id, thread_id)
@@ -1142,6 +1171,7 @@ class WhatsAppChatsState(rx.State):
         """m-25029798: an Instagram row was tapped while this chat was open beside the
         list — it gives way without writing an address (the Instagram chat's replaces
         it)."""
+        self._acted = True
         self._replace_url = self._pending_writes = False
         self._pending_connection = self._pending_thread = ""
         if self.open_thread_id:
@@ -1152,6 +1182,7 @@ class WhatsAppChatsState(rx.State):
         """«‹ Por responder» (m-25029798, on every size, as Instagram's): the chat closes
         in place; the list comes back as it was — its address (the history step when it
         is the one before) and its scroll."""
+        self._acted = True
         self._pending_connection = self._pending_thread = ""
         self._close_here()
         return [

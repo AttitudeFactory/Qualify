@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from qualify_api.attention import PendingCounts
 
+from . import responder_page
 from .responder_state import ResponderState
 from .responder_vm import (
     ALL_CLEAR_ACTION,
@@ -18,6 +19,8 @@ from .responder_vm import (
     DEFAULT_TAB,
     TAB_BUYERS,
     TAB_COMMENTS,
+    TAB_HREF_PREFIX,
+    TAB_KEYS,
     TAB_LEADS,
     TAB_MESSAGES,
     TABS,
@@ -107,19 +110,20 @@ def test_legacy_target(path: str, params: dict[str, str], target: str) -> None:
     assert legacy_target(path, params) == target
 
 
-def test_changing_tab_is_a_navigation_to_its_address() -> None:
-    state = ResponderState()
-    spec = ResponderState.select_tab.fn(state, TAB_BUYERS)  # type: ignore[attr-defined]
-    assert spec is not None
-    assert "/responder?tab=comprar" in str(spec)
-    # The tab itself changes only when the new address loads (on_load reads ?tab=).
-    assert state.active_tab == DEFAULT_TAB
+def test_changing_tab_is_a_navigation_the_browser_makes_by_itself() -> None:
+    """No round trip before the address changes: both controls (segments and the phone's
+    select) redirect on their own, and `enter_page` (on_load) decides the tab."""
+    rendered = str(responder_page._tab_strip())
+    assert rendered.count('ReflexEvent("_redirect"') == 2
+    assert f'["path"] : ("{TAB_HREF_PREFIX}"+' in rendered
+    # Never a second step in the history for the address already on screen.
+    assert '["replace"] : ((window.location.pathname + window.location.search) ===' in rendered
+    assert not hasattr(ResponderState, "select_tab")
 
 
-@pytest.mark.parametrize("tab", ["nope", ["mensajes"], DEFAULT_TAB])
-def test_select_tab_refuses_unknown_values_and_the_open_tab(tab: object) -> None:
-    state = ResponderState()
-    assert ResponderState.select_tab.fn(state, tab) is None  # type: ignore[attr-defined]
+@pytest.mark.parametrize("tab", sorted(TAB_KEYS))
+def test_the_address_the_browser_builds_is_the_tabs_own(tab: str) -> None:
+    assert TAB_HREF_PREFIX + tab == tab_href(tab)
 
 
 # --- Counts ----------------------------------------------------------------------------

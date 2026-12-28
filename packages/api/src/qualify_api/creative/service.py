@@ -157,6 +157,7 @@ from qualify_api.creative.image_pipeline.free_run import free_design_on
 from qualify_api.creative.image_pipeline.free_scope import takes_free_design
 from qualify_api.creative.image_pipeline.style_notices import (
     caption_texts,
+    free_design_notes,
     free_design_notice,
     kept_step,
     left_out_notices,
@@ -561,10 +562,18 @@ class DraftDetail:
     @property
     def notes(self) -> tuple[str, ...]:
         """What its images and its text do not say (m-25192166): the product's warning and then
-        what the owner typed, each in its own box after the warnings. None once it is published."""
+        what the owner typed, each in its own box after the warnings. Before them, while the
+        piece waits for a decision, what Claude left to confirm in a free design. None once it is
+        published."""
         if self.published or self.status == PUBLISHED:
             return ()
-        return (*menu_notices(self.media), *left_out_notices(self.media, self._caption))
+        # an older version that is only being looked at waits for no decision
+        waits = self.status == GENERATED and not self.is_version_preview
+        return (
+            *(free_design_notes(self.media) if waits else ()),
+            *menu_notices(self.media),
+            *left_out_notices(self.media, self._caption),
+        )
 
     @property
     def _caption(self) -> tuple[str, ...]:
@@ -5719,7 +5728,7 @@ class ContentService:
                     .order_by(orm.ImageAsset.position)
                 )
             )
-            return replace(
+            shown = replace(
                 detail,
                 status=GENERATED,
                 failure_reason=None,
@@ -5733,6 +5742,8 @@ class ContentService:
                 can_restore_version=detail.status in {GENERATED, REJECTED, FAILED, APPROVED},
                 requires_ai_disclosure=version.requires_ai_disclosure,
             )
+        # this version may have something to say when the one in use has not
+        return self._with_published(tenant_id, {draft_id: shown})[draft_id]
 
     def restore_version(self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID) -> DraftDetail:
         from qualify_api.creative.versions import restore
