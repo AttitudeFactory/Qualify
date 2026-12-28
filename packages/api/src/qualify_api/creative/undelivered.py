@@ -64,7 +64,7 @@ def give_back_undelivered(session: Any, draft: orm.ContentDraft) -> None:
     Only this revision's row, and only while it is `charged`: a second call turns nothing, a
     delivered revision is never touched.
 
-    m-25142725, m-25389799: a failed Clip also gives back the vistas previas of its
+    m-25142725, m-25389799, m-25420979: a failed Clip also gives back the vistas previas of its
     children, only for what the owner never got. m-25205601 (D7): never for a failed try."""
     from qualify_api.creative.creations import (  # noqa: PLC0415
         refund_clip_previews_in_session,

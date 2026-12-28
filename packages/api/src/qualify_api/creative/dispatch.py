@@ -179,9 +179,9 @@ def reap_stale_drafts(
     marked failed.
 
     m-25389799: a reaped Clip also gives back the vistas previas still charged on its
-    character scenes and AI parts, only for what the owner never got and never an approval
-    charge (`refund_clip_previews_in_session`); the children themselves are left as they
-    are. A Clip that moved while the reaper waited for its row is not reaped.
+    character scenes, AI parts and avatar blocks, only for what the owner never got and
+    never an approval charge (`refund_clip_previews_in_session`); the children themselves
+    are left as they are. A Clip that moved while the reaper waited for its row is not reaped.
 
     Each draft is settled apart: one whose refund fails is logged and left for the next read.
     """
