@@ -69,6 +69,11 @@ def _outbox(tenant_id: uuid.UUID) -> dict[uuid.UUID, tuple[uuid.UUID, dict]]:
         return {row.id: (row.thread_id, row.payload) for row in rows}
 
 
+def _switch_section(page, name: str) -> None:  # noqa: ANN001
+    """By whichever control is on screen: a narrow column has the select, not the tabs."""
+    _section(page, name, phone=page.locator("#responder-tab").is_visible())
+
+
 def _wait(page, ready: Callable[[], bool], what: str, seconds: float = 20) -> None:  # noqa: ANN001
     deadline = time.monotonic() + seconds
     while not ready():
@@ -205,7 +210,7 @@ def test_a_reply_that_fails_with_its_chat_hidden_warns_there(chats_page, size) -
         if phone:
             page.go_back()  # «‹ Por responder» closes the chat instead of hiding it
         else:
-            _section(page, "Comentarios", phone=False)
+            _switch_section(page, "Comentarios")
         expect(page.get_by_role("heading", name=CHAT_A).first).to_be_hidden()
         assert held(), "the send failed before the chat was hidden: the test proves nothing"
         _wait(page, lambda: not held(), "the send to fail")
@@ -217,7 +222,7 @@ def test_a_reply_that_fails_with_its_chat_hidden_warns_there(chats_page, size) -
     assert _outbox(tenant_id).keys() == before.keys()
 
     if not phone:
-        _section(page, "Mensajes", phone=False)
+        _switch_section(page, "Mensajes")
     _open(page, CHAT_A)
     banners = page.locator(".rt-CalloutRoot").filter(has_text=ERROR_BANNERS)
     expect(banners).to_have_text([UNCONFIRMED_NOTICE])
