@@ -126,6 +126,7 @@ class PublishHubState(rx.State):
                 # would still ask for one. With files chosen the kind stays.
                 posts.kind_single = MODE_POST
                 posts.kind_many = MODE_CAROUSEL
+                posts._many_chosen = False
             requested = self._requested_step()
             if requested is not None:
                 posts.step = self._guarded_step(requested, posts)
