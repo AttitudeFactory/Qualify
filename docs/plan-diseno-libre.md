@@ -91,7 +91,7 @@ Docker de producción construida en local (Linux arm64), 1.536 MB, uno a la vez 
 
 **Prueba en local antes de encender (2026-12-27): publicarías 3 de 3.** Tres piezas de Bianki hechas con el código de la app
 ([DISENOLIBRE-003](modelos-generativos/pruebas.md#disenolibre-003)): US$0,459 y 216 s de media, datos correctos. No fue a ciegas, hubo un solo juez
-y nada se publicó, así que no cuentan para las 10 de arriba. Encontró tres fallos, ya corregidos (§8.6).
+y nada se publicó, así que no cuentan para las 10 de arriba. Encontró tres fallos: dos corregidos, y «LAS DOS» se sigue devolviendo (§8.6).
 
 ### Fase 2 — Fotos de celular (S, prueba sin construir pantalla)
 
