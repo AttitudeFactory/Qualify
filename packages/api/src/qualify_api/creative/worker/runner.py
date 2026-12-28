@@ -323,7 +323,9 @@ class CreativeWorker:
         try:
             if ok:
                 with self.downloads.hold():
-                    executor.finish(ctx, task_id, status)
+                    lost = executor.finish(ctx, task_id, status)
+                if lost is not None:
+                    ok, error = False, lost
             else:
                 executor.finish(ctx, task_id, status)
         except Exception as exc:
@@ -337,7 +339,7 @@ class CreativeWorker:
                 # Left claimed: the lease runs out, recovery requeues it (keeping the slot
                 # when it has a task) and the next claim polls and finishes it again.
                 return FINISH_ERROR
-            ok, error = False, "finish_failed"
+            ok, error = False, q.FINISH_FAILED
             # m-25017372: an executor that owns a subject outside the draft (a product
             # sticker character) settles it here, so it never stays `pending` with the
             # owner's creation charged. Optional, best effort.

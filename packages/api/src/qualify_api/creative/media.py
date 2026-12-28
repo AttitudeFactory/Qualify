@@ -538,6 +538,53 @@ def vendor_task_of(payload: object) -> str | None:
     return str(task) if task else None
 
 
+def _seedance_spend(pricing: Any, result: GenerationResult, resolution: str) -> MediaUsage:
+    payload = result.payload if isinstance(result.payload, dict) else {}
+    tokens = int(result.usage.output_tokens)
+    return MediaUsage(
+        provider=result.provider,
+        model_id=result.model_id,
+        unit="second",
+        quantity=math.ceil(result.usage.media_seconds),
+        cost_usd=video_cost_usd(
+            pricing,
+            result.model_id,
+            resolution,
+            tokens,
+            video_input=payload.get("video_input") is True,
+        ),
+        output_tokens=tokens,
+        vendor_task_id=vendor_task_of(payload),
+    )
+
+
+def lost_final_usage(
+    pricing: Any,
+    adapter: Any,
+    request: GenerationRequest,
+    *,
+    task_id: str,
+    result: GenerationResult | None,
+) -> MediaUsage:
+    """m-25419928: the spend of a 1080p final that was paid and never came: the row its own
+    settle would have written, or — with no answer from the vendor — the estimate the price
+    guard used, with no tokens."""
+    model = str(request.params["model"])
+    if result is not None:
+        payload = result.payload if isinstance(result.payload, dict) else {}
+        resolution = str(payload.get("resolution") or seedance_family(model).draft_final_resolution)
+        return replace(_seedance_spend(pricing, result, resolution), vendor_task_id=task_id)
+    seconds = request.params.get("duration_seconds")
+    return MediaUsage(
+        provider=SEEDANCE,
+        model_id=model,
+        unit="second",
+        quantity=seconds if isinstance(seconds, int) else 5,
+        cost_usd=adapter.estimate_cost_usd(request, pricing),
+        vendor_task_id=task_id,
+    )
+
+
 #: The task id in an `OmniHumanTimeout`'s text as the router keeps it (`Hop.reason` is
 #: "<Exception>: <message>", and every timeout message says "OmniHuman task <id> …").
 _TIMED_OUT_TASK = re.compile(r"OmniHumanTimeout\b.*?\btask (\S+)")
@@ -3977,27 +4024,9 @@ class MediaProducer:
         """A Seedance task's cost from its billed tokens at `resolution` — at the with-video
         rate when the task (a final: its draft) had video input — recorded in `usage`
         with the seconds of video made and the tokens."""
-        payload = result.payload if isinstance(result.payload, dict) else {}
-        tokens = int(result.usage.output_tokens)
-        cost = video_cost_usd(
-            self._pricing,
-            result.model_id,
-            resolution,
-            tokens,
-            video_input=payload.get("video_input") is True,
-        )
-        usage.append(
-            MediaUsage(
-                provider=result.provider,
-                model_id=result.model_id,
-                unit="second",
-                quantity=math.ceil(result.usage.media_seconds),
-                cost_usd=cost,
-                output_tokens=tokens,
-                vendor_task_id=vendor_task_of(payload),
-            )
-        )
-        return cost
+        spent = _seedance_spend(self._pricing, result, resolution)
+        usage.append(spent)
+        return spent.cost_usd
 
     def _opening_frame(self, image: bytes, ratio: str, model: str | None) -> bytes:
         """The opening (or closing) frame a Seedance task on `model` (None: the

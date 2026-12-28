@@ -122,6 +122,7 @@ from qualify_api.creative.draft_mode import (
     DRAFT_READY,
     DRAFT_RENDERING,
     FINAL_FAILURE_DUE,
+    FINAL_LOST,
     FINAL_NOT_ORDERED_TEXT,
     FINAL_USAGE_DUE,
     draft_expired,
@@ -129,6 +130,7 @@ from qualify_api.creative.draft_mode import (
     final_failure_due,
     final_retryable,
     final_stale,
+    lost_final_text,
     raw_final_task_id,
 )
 from qualify_api.creative.final_orders import (
@@ -523,6 +525,9 @@ class DraftDetail:
     viewed_version_id: UUID | None = None
     is_version_preview: bool = False
     can_restore_version: bool = False
+    #: m-25419928: what «Intentar de nuevo» did (`final_retries.RetryOutcome`); only on the
+    #: answer of `retry_final`. None: no video of it waits for a final.
+    final_retry: str | None = None
     #: m-24820842: a FAILED gallery's slides already made and kept — «Crear las que
     #: faltan» makes only the rest. 0 for every other draft.
     kept_slides: int = 0
@@ -6322,19 +6327,22 @@ class ContentService:
         if record.status != APPROVED:
             raise InvalidTransition(f"draft {record.id} is {record.status}, not approved")
         now = time.time()
+        done: list[str | None] = []
         for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=record.id):
             if child.status != APPROVED:
                 continue
             blocks = [
-                draft_state(asset.params)
-                for asset in self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+                draft_state(asset.params) for asset in self._screen_videos(tenant_id, child.id)
             ]
             if any(final_retryable(block, now, approved=True) for block in blocks):
-                self.retry_final(tenant_id=tenant_id, draft_id=child.id)
+                done.append(self.retry_final(tenant_id=tenant_id, draft_id=child.id).final_retry)
+            else:
+                done.append(self._retry_answer(tenant_id, child.id))
         snapshot = self._parts_store().read(tenant_id=tenant_id, parent_id=record.id)
         block = (snapshot.joined_block if snapshot is not None else None) or {}
         if snapshot is not None and block.get("status") == DRAFT_FAILED:
             assert snapshot.joined_asset_id is not None
+            done.append("resumed")
             self._repo.set_video_draft(
                 tenant_id=tenant_id,
                 asset_id=snapshot.joined_asset_id,
@@ -6344,7 +6352,7 @@ class ContentService:
         if isinstance(self._repo, PostgresContentRepository):
             with tenant_session(tenant_id) as session:
                 open_parent_join_final(session, record.id)
-        return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+        return self._retried(tenant_id, record.id, done)
 
     def _generation_revision(self, tenant_id: UUID, record: DraftRecord) -> int:
         """The revision that made the version the piece shows. `record.revision` runs ahead of
@@ -6809,8 +6817,10 @@ class ContentService:
         # m-25406905: the screen's own rule, read under the Clip's lock: with no retry
         # offered, a tap from an older screen asks, orders and opens nothing
         view = self.clip_final_view(tenant_id=tenant_id, clip_id=record.id)
+        done: list[str | None] = []
         if view is not None and not view.can_retry:
-            return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+            done = [self._retry_answer(tenant_id, child.id) for child in children]
+            return self._retried(tenant_id, record.id, done)
         # a part that can never have its final: the tap only gives its seconds back
         settle_only = view is not None and view.state == "expired"
         now = time.time()
@@ -6838,9 +6848,11 @@ class ContentService:
                     tenant_id, child.id, "draft_expired", tuple(a.id for a in expired)
                 )
             if not settle_only and any(state == "failed" for _, state in states):
-                self.retry_final(tenant_id=tenant_id, draft_id=child.id)
+                done.append(self.retry_final(tenant_id=tenant_id, draft_id=child.id).final_retry)
+            else:
+                done.append(self._retry_answer(tenant_id, child.id))
         if settle_only:
-            return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+            return self._retried(tenant_id, record.id, ["expired"])
         video = self._clip_video(tenant_id, record)
         if video is not None and failed_block(draft_state(video.params)):
             self._repo.set_video_draft(
@@ -6848,8 +6860,9 @@ class ContentService:
                 asset_id=video.id,
                 changes={"status": CLIP_FINAL_PENDING, "error": None},
             )
+            done.append("resumed")
         self._open_clip_final(tenant_id, record.id)
-        return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+        return self._retried(tenant_id, record.id, done)
 
     def run_clip_final(self, *, tenant_id: UUID, clip_id: UUID) -> bool:
         """The `clip_final` phase (the creative worker, m-25129408): once EVERY AI child's
@@ -7017,16 +7030,16 @@ class ContentService:
             return unfixable_videos(session, draft, moment=datetime.now(UTC), approving=approving)
 
     def _screen_videos(self, tenant_id: UUID, draft_id: UUID) -> tuple[ImageRecord, ...]:
-        """`draft_videos_for`, with a final the worker gave up closing still on its way
-        (m-25406905, `final_orders.unclosed_blocks`): left to age it would read as half-made,
+        """`draft_videos_for`, with a final somebody still has on its way as such
+        (m-25406905, `final_orders.coming_blocks`): left to age it would read as half-made,
         offering a retry and, past its draft's days, giving back what is paid. Reads only."""
         assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
         if not has_queue(self) or not any(final_stale(draft_state(a.params)) for a in assets):
             return assets
-        from qualify_api.creative.final_orders import unclosed_blocks  # noqa: PLC0415
+        from qualify_api.creative.final_orders import coming_blocks  # noqa: PLC0415
 
         with tenant_session(tenant_id) as session:
-            shown = unclosed_blocks(session, draft_id)
+            shown = coming_blocks(session, draft_id)
         return tuple(replace(a, params=with_shown_block(a.params, shown.get(a.id))) for a in assets)
 
     def _clip_is_dead(self, tenant_id: UUID, children: Sequence[Any]) -> bool:
@@ -7065,6 +7078,15 @@ class ContentService:
         closed, settle = self._closed_videos(tenant_id, draft_id)
         if not closed or settle:
             return None
+        lost = [asset_id for asset_id, block in closed if block.get(FINAL_LOST)]
+        if lost and len(lost) == len(closed):
+            from qualify_api.creative.final_recovery import seconds_given_back  # noqa: PLC0415
+
+            with tenant_session(tenant_id) as session:
+                seconds = seconds_given_back(session, draft_id, lost)
+            return lost_final_text(
+                given_back=self._finals_given_back(tenant_id, draft_id, closed), seconds=seconds
+            )
         return closed_final_text(given_back=self._finals_given_back(tenant_id, draft_id, closed))
 
     def _finals_given_back(
@@ -7412,6 +7434,8 @@ class ContentService:
                     # a cancelled final ordered again is not cancelled any more: if this
                     # one fails, «Reintentar» works (m-25406928)
                     "failure_reason": None,
+                    # charged again after it was lost: the new final is not lost (m-25419928)
+                    **({FINAL_LOST: None} if source.get(FINAL_LOST) else {}),
                 },
             )
         if self.dispatcher is None:
@@ -7540,7 +7564,8 @@ class ContentService:
             raise DraftExpired()
         # m-25406905: the screen's own rule, under the piece's lock
         if self._closed_videos(tenant_id, draft_id)[0]:
-            return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
+            return self._retried(tenant_id, draft_id, [self._retry_answer(tenant_id, draft_id)])
+        done: list[str | None] = []
         if getattr(self.dispatcher, "supports_deferred_final", False):
             from qualify_api.creative.final_retries import retry_final_asset
 
@@ -7549,12 +7574,39 @@ class ContentService:
                 outcome = retry_final_asset(
                     tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id
                 )
+                done.append(outcome)
                 if outcome == "initial":
                     initial.append(asset)
             self._order_finals(tenant_id, draft_id, tuple(initial))
         else:
             self._order_finals(tenant_id, draft_id, live)
-        return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
+            done = ["created" for _ in live]
+        if not done:
+            done.append(self._retry_answer(tenant_id, draft_id))
+        return self._retried(tenant_id, draft_id, done)
+
+    def _retry_answer(self, tenant_id: UUID, draft_id: UUID) -> str | None:
+        """`final_retries.retry_answer`; None without the queue. Reads only."""
+        if not has_queue(self):
+            return None
+        from qualify_api.creative.final_retries import retry_answer  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            draft = session.get(orm.ContentDraft, draft_id)
+            if draft is None or draft.status != APPROVED:
+                return None
+            return retry_answer(session, draft, moment=datetime.now(UTC))
+
+    def _retried(
+        self, tenant_id: UUID, draft_id: UUID, outcomes: Iterable[str | None]
+    ) -> DraftDetail:
+        """The piece after a retry, saying what the retry did (`DraftDetail.final_retry`)."""
+        from qualify_api.creative.final_retries import one_outcome  # noqa: PLC0415
+
+        return replace(
+            self._require_detail(tenant_id=tenant_id, draft_id=draft_id),
+            final_retry=one_outcome(o for o in outcomes if o is not None),
+        )
 
     def run_finalize(self, *, tenant_id: UUID, draft_id: UUID) -> None:
         """Make the final of every video of the draft whose final was ordered.

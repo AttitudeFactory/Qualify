@@ -134,6 +134,29 @@ Los finales que quedaron sin nadie que los haga se liberan con «Aprobar» o «R
 - **No vale para Clips con partes de IA:** ahí un final en duda nunca se reintenta (m-25406905).
 - **Prueba que lo fija:** `test_a_final_in_doubt_that_failed_is_ordered_again_when_charged_again`.
 
+**Final 1080p pagado que no se pudo cerrar** (decisión de Deivid, 2026-12-27, m-25419928). El worker prueba seis veces a traer el archivo de una tarea terminada; si no puede, el trabajo queda en `failed` con `finish_failed`. Eso no dice si hay video: puede faltar solo la descarga. Una pasada del `creative-worker`, cada minuto (`qualify_api.creative.final_recovery`), se ocupa de esos trabajos:
+
+- **Retoma el mismo trabajo.** Pregunta por el id que ya existe y descarga. Nunca envía otro pedido pagado. Espera 2, 5, 15, 30 y 60 minutos, y luego cada hora.
+- **El video sigue `rendering` mientras tanto.** No pasa por `failed`: eso devolvería los segundos y después entregaría el final gratis. «Intentar de nuevo» no se ofrece ni mueve nada.
+- **Plazo: 24 horas** desde la primera vez que el worker se rindió, lo que vive el enlace del proveedor. Vencido, hace un último intento. También cierra a las 72 horas de haberse enviado la tarea.
+- **Si el archivo no llega,** una sola transacción escribe el gasto, deja el video en `failed` con `final_lost` y devuelve los segundos una vez, en el cobro que los pagó. Desde ahí se puede descartar la publicación.
+- **Si la pieza ya muestra otra versión,** no se entrega nada: se cierra igual, con su gasto y su devolución.
+
+| Lo que responde el proveedor | Gasto que se registra |
+|---|---|
+| Terminó bien, pero el archivo ya no se puede bajar | Los tokens reales |
+| Falló, se canceló o venció | Ninguno: no lo cobra |
+| No conoce la tarea, o no responde y venció el plazo | El estimado del guardián de precio, con 0 tokens |
+
+El gasto se escribe una sola vez por id de tarea.
+
+**Envío sin respuesta (`submitting`, sin id).** A los 20 minutos se da por dudoso, los segundos vuelven al dueño y no se pide otra vez. Si el id aparece después:
+
+- **Antes de los 20 minutos,** el final sigue como cualquier otro, con su cobro.
+- **Después,** solo se registra lo que cobró el proveedor. No se entrega, no se cobra y no se devuelve otra vez.
+
+El estado vive en el bloque `draft` del video (`final_recovery`), sin columnas nuevas. **Límites aceptados:** un envío en duda guarda su lugar en el proveedor hasta 48 horas; si su id nunca aparece, el gasto solo se ve con `just vendor-reconcile`. **Pruebas:** `test_final_recovery_db.py`.
+
 ### 3.6 Aviso por correo a la mañana
 
 Cada mañana, a cada negocio con finales en `final_ready`, **un correo con plantilla y enlaces a los videos listos** para confirmarlos. **Sin WhatsApp.** Decisiones del fundador (2026-10-24):
