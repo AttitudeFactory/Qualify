@@ -396,6 +396,8 @@ async def test_inactive_product_item_is_deleted_and_reupload_reuses_the_row(
     await tick.run_once()
     first = _item(TENANT, ids["catalog"], product_id)
     assert first.state == "synced"
+    view = service.catalog_sync_view(tenant_id=TENANT, brand_id=ids["brand"])
+    assert product_id in view.live
 
     with tenant_session(TENANT) as session:
         session.execute(
@@ -409,6 +411,8 @@ async def test_inactive_product_item_is_deleted_and_reupload_reuses_the_row(
     clock.advance(seconds=31)
     await tick.run_once()
     assert _item(TENANT, ids["catalog"], product_id).state == "deleted"
+    view = service.catalog_sync_view(tenant_id=TENANT, brand_id=ids["brand"])
+    assert product_id not in view.live
 
     with tenant_session(TENANT) as session:
         session.execute(

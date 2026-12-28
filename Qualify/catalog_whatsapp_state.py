@@ -228,7 +228,9 @@ class CatalogWhatsAppState(rx.State):
         self.live_ids = [
             k
             for k, kind in screen.card_kind.items()
-            if kind in (vm.CARD_SYNCED, vm.CARD_OUT_OF_DATE) or k in view.live
+            if kind in (vm.CARD_SYNCED, vm.CARD_OUT_OF_DATE)
+            or k in view.live
+            or vm.may_show(k, *view.states.get(k, ("", None)), view.live)
         ]
         self.bulk_text = screen.bulk.text
         self.bulk_tone = screen.bulk.tone

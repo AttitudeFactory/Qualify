@@ -1694,9 +1694,18 @@ def test_with_everything_retired_the_section_offers_the_way_to_them() -> None:
     assert "Vuelve a ofrecer uno de los que guardamos o agrega uno nuevo." in page
 
 
-@pytest.mark.parametrize("connection", ["connected", "none"])
-async def test_the_restore_toast_names_whatsapp_only_when_connected(
-    monkeypatch, connection
+@pytest.mark.parametrize(
+    ("connected", "kind", "asks"),
+    [
+        (True, "", True),
+        (True, "out_of_date", True),
+        (True, "synced", False),
+        (True, "uploading", False),
+        (False, "", False),
+    ],
+)
+async def test_the_restore_toast_asks_to_update_only_when_it_is_needed(
+    monkeypatch, connected, kind, asks
 ) -> None:
     _Shelf(monkeypatch, _product(is_active=False))
     state = _state(monkeypatch)
@@ -1704,7 +1713,7 @@ async def test_the_restore_toast_names_whatsapp_only_when_connected(
     state.wa_ready = True
 
     async def get_state(self: CatalogState, cls: type) -> Any:
-        return SimpleNamespace(connected=connection == "connected")
+        return SimpleNamespace(connected=connected, card_kind={str(_PRODUCT_ID): kind})
 
     async def no_badges(self: CatalogState, tenant_id: UUID, brand_id: UUID) -> None:
         return None
@@ -1712,7 +1721,7 @@ async def test_the_restore_toast_names_whatsapp_only_when_connected(
     monkeypatch.setattr(CatalogState, "get_state", get_state)
     monkeypatch.setattr(CatalogState, "_sync_whatsapp", no_badges)
     events = await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
-    assert ("actualízalo" in _said(events[0])) == (connection == "connected")
+    assert ("actualízalo" in _said(events[0])) == asks
 
 
 async def test_creating_a_product_leaves_the_retired_view(monkeypatch) -> None:

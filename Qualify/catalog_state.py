@@ -115,7 +115,7 @@ _FOCUS_AFTER_RETIRE = (
     "setTimeout(() => {"
     f" const s = document.getElementById('{PRODUCTS_ID}');"
     f" const t = document.getElementById('{RETIRED_FILTER_ID}') || s;"
-    " if (!t) return; if (t === s) t.tabIndex = -1; t.focus(); }, 350)"
+    " if (!t) return; if (t === s) t.tabIndex = -1; t.focus({preventScroll: true}); }, 350)"
 )
 #: This server process: a restore left half done by a previous one is released.
 _PROCESS = uuid4().hex
@@ -1369,7 +1369,7 @@ class CatalogState(rx.State):
             self.restoring_id = product_id
             self._process = _PROCESS
         failed = ""
-        cutting = connected = False
+        cutting = ask_update = False
         try:
             ids = await self._session_ids()
             if ids is None:
@@ -1394,13 +1394,19 @@ class CatalogState(rx.State):
         else:
             async with self:
                 if self.wa_ready:
+                    from . import catalog_whatsapp_vm as wa_vm  # noqa: PLC0415 — cycle
                     from .catalog_whatsapp_state import (  # noqa: PLC0415 — cycle
                         CatalogWhatsAppState,
                     )
 
-                    connected = (await self.get_state(CatalogWhatsAppState)).connected
+                    wa = await self.get_state(CatalogWhatsAppState)
+                    # already there, or on its way: nothing to ask of them
+                    ask_update = wa.connected and wa.card_kind.get(product_id) not in (
+                        wa_vm.CARD_SYNCED,
+                        wa_vm.CARD_UPLOADING,
+                    )
             text = f"«{product.name}» ya está otra vez en tu Galería."
-            if connected:
+            if ask_update:
                 text += " Para que salga en tu catálogo de WhatsApp, actualízalo."
             yield rx.toast.success(text, duration=_TOAST_MS)
             yield rx.call_script(_FOCUS_AFTER_RETIRE)

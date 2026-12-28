@@ -334,10 +334,16 @@ class Counts:
     ever_sent: bool = False
 
 
-def _still_there(product_id: str, state: str, live: Collection[str]) -> bool:
-    """A product no longer offered that WhatsApp still shows. `error` counts only if it
-    ever got there: a first upload that failed left nothing to remove."""
-    return state == "out_of_date" or (state == "error" and product_id in live)
+def may_show(product_id: str, state: str, reason: str | None, live: Collection[str]) -> bool:
+    """An `error` item WhatsApp may be showing: it got there once, or Meta never said.
+    A first upload that was refused left nothing there."""
+    return state == "error" and (product_id in live or reason == "meta_unconfirmed")
+
+
+def _still_there(product_id: str, state: str, reason: str | None, live: Collection[str]) -> bool:
+    """A product no longer offered that WhatsApp still shows."""
+    # `meta_unconfirmed` is not certain: «todavía se ve en WhatsApp» stays, updating is safe
+    return state == "out_of_date" or may_show(product_id, state, reason, live)
 
 
 def count_states(
@@ -358,7 +364,7 @@ def count_states(
             continue
         if product_id not in active:
             # retired here: a live item is removed by the next «Actualizar mi catálogo»
-            if _still_there(product_id, state, live):
+            if _still_there(product_id, state, reason, live):
                 removals += 1
                 ever = True
             continue
@@ -690,8 +696,8 @@ def removed_ids(
     active = set(active_ids)
     return [
         pid
-        for pid, (state, _) in states.items()
-        if pid not in active and _still_there(pid, state, live)
+        for pid, (state, reason) in states.items()
+        if pid not in active and _still_there(pid, state, reason, live)
     ]
 
 

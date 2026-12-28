@@ -786,3 +786,13 @@ async def test_a_failed_update_still_counts_as_visible_for_the_retire_note(world
     )
     await _drain(CatalogWhatsAppState.load.fn(wa))
     assert wa.live_ids == [_A]
+
+
+async def test_an_unconfirmed_upload_may_be_there(world, fake) -> None:
+    states = {_A: ("error", "meta_unconfirmed"), _GONE: ("error", "meta_unconfirmed")}
+    assert vm.screen_view("connected", states, {_A: 1}).counts.removals == 1
+    assert vm.removed_ids(states, [_A]) == [_GONE]
+    wa, _catalog = world
+    fake.view = SyncViewVM(connection="connected", states=states)
+    await _drain(CatalogWhatsAppState.load.fn(wa))
+    assert wa.live_ids == [_A]
