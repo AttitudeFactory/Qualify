@@ -23,7 +23,7 @@ from typing import Any, Final
 #: Bump on any change to what `compile_spec` emits (it is part of `spec_hash`).
 PIPELINE_VERSION: Final = "wa-flow-builder-0.1.0"
 #: The same for `compile_live_spec`.
-LIVE_PIPELINE_VERSION: Final = "wa-flow-live-0.2.0"
+LIVE_PIPELINE_VERSION: Final = "wa-flow-live-0.3.0"
 SPEC_VERSION: Final = 1
 FLOW_JSON_VERSION: Final = "7.3"
 #: From 4.0 Meta signs the `flow_token` for the endpoint. Unverified live.
@@ -37,8 +37,8 @@ TITLE_QUANTITY: Final = "Cantidad"
 #: The live form's first screen, where the whole order is picked.
 TITLE_ORDER: Final = "Elige tus productos"
 #: Products one order of the live form takes.
-MAX_ORDER_LINES: Final = 5
-#: The quantity that drops a row after the first; its option's title is «Quitar».
+MAX_ORDER_LINES: Final = 15
+#: The quantity that takes a product out of the order; its option's title is «Quitar».
 REMOVE_QUANTITY: Final = "0"
 #: The most a row's quantity offers (and Meta's options per Dropdown).
 MAX_QUANTITY: Final = 200
@@ -47,6 +47,11 @@ MAX_ROW_QUANTITY: Final = 199
 #: An owner's screen that lost its product or quantity: its own title may name them.
 TITLE_REST: Final = "Datos de tu pedido"
 CHOOSE_PRODUCT: Final = "Elige de la lista lo que quieres pedir."
+#: The same for the live form, which takes one product at a time.
+CHOOSE_AND_ADD: Final = (
+    "Elige un producto y su cantidad. Si quieres más, toca «Agregar otro» antes de elegir el "
+    "siguiente."
+)
 
 # --- Meta's limits (from the docs; none verified live yet, F-7 fixes them on the test WABA)
 _COMPONENTS_DOC: Final = "https://developers.facebook.com/docs/whatsapp/flows/reference/components"
@@ -334,10 +339,19 @@ def build_spec(draft: Any) -> FormSpec:
     return FormSpec(SPEC_VERSION, tuple(screens))
 
 
-def load_default_spec() -> FormSpec:
-    """The standard «Hacer pedido» form: product, quantity, delivery, notes."""
-    path = files("qualify_api.whatsapp") / "flow_forms" / "default_order_v1.json"
+def _shipped_spec(name: str) -> FormSpec:
+    path = files("qualify_api.whatsapp") / "flow_forms" / name
     return parse_spec(json.loads(path.read_text(encoding="utf-8")))
+
+
+def load_default_spec() -> FormSpec:
+    """The standard «Hacer pedido» form: product, quantity, delivery, address, notes."""
+    return _shipped_spec("default_order_v1.json")
+
+
+def load_unstored_spec() -> FormSpec:
+    """What a Flow row with no stored spec was published with: frozen, never edit its JSON."""
+    return _shipped_spec("unstored_order_v1.json")
 
 
 def draft_from_spec(spec: dict[str, Any]) -> dict[str, Any]:
@@ -452,32 +466,6 @@ def live_screens(spec: FormSpec) -> tuple[FormScreen, ...]:
     return tuple(own) or (FormScreen("CONFIRMAR", "Confirma tu pedido", ()),)
 
 
-def _order_rows(labels: dict[str, str]) -> list[dict[str, Any]]:
-    """A product and a quantity Dropdown per line; only the first is required."""
-    quantities = [{"id": str(n), "title": str(n)} for n in range(1, MAX_ROW_QUANTITY + 1)]
-    remove = {"id": REMOVE_QUANTITY, "title": "Quitar"}
-    rows: list[dict[str, Any]] = []
-    for n in range(1, MAX_ORDER_LINES + 1):
-        for name, label, source in (
-            ("producto", labels["product"] if n == 1 else f"Producto {n}", "${data.productos}"),
-            (
-                "cantidad",
-                labels["quantity"] if n == 1 else f"Cantidad {n}",
-                quantities if n == 1 else [remove, *quantities],
-            ),
-        ):
-            rows.append(
-                {
-                    "type": "Dropdown",
-                    "name": f"{name}_{n}",
-                    "label": label,
-                    "required": n == 1,
-                    "data-source": source,
-                }
-            )
-    return rows
-
-
 def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
     """The Flow JSON of the live form: the contract in `flow_endpoint`'s docstring. The
     owner's screens follow `PRODUCTO`, without product and quantity; the last one ends with
@@ -488,12 +476,20 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
             raise FlowSpecError("invalid_screen_id", index)
     own = live_screens(spec)
     screens = compile_spec(FormSpec(spec.spec_version, own))["screens"]
-    for screen in screens:
-        parts = {c.get("name"): c for c in screen["layout"]["children"]}
+    by_screen = [{c.get("name"): c for c in s["layout"]["children"]} for s in screens]
+    delivery = next((parts["entrega"] for parts in by_screen if "entrega" in parts), None)
+    for parts in by_screen:
         address = parts.get("direccion")
-        # Only on the same screen: global references inside expressions are not documented.
-        if address and "entrega" in parts and not address["required"]:
-            address["required"] = "`${form.entrega} == 'envio'`"
+        if not (address and delivery):
+            continue
+        delivery["required"] = True
+        if "entrega" in parts:
+            # Picked up: no address to fill in. A hidden field must never be plainly required.
+            address["visible"] = address["required"] = "`${form.entrega} == 'envio'`"
+        else:
+            # Global references inside expressions are not documented: the endpoint checks it.
+            address["required"] = False
+            address["helper-text"] = "Solo para envío a domicilio."
     screens[0]["data"] = {
         "pedido": _example("1 × Arepa — $ 6.000 COP\nTotal de los productos: $ 6.000 COP"),
         "carrito": _example("1|1|6000.00|COP"),
@@ -518,24 +514,52 @@ def compile_live_spec(spec: FormSpec) -> dict[str, Any]:
         "name": "data_exchange",
         "payload": last["on-click-action"].get("payload", {}) | {"carrito": from_first("carrito")},
     }
-    rows = _order_rows(labels)
+    quantities = [{"id": str(n), "title": str(n)} for n in range(1, MAX_ROW_QUANTITY + 1)]
+    sent = {name: f"${{form.{name}}}" for name in ("producto", "cantidad")}
+    sent["carrito"] = "${data.carrito}"
     product = _live_screen(
         SCREEN_PRODUCT,
         TITLE_ORDER,
         {
-            "mensaje": _example(CHOOSE_PRODUCT),
+            "mensaje": _example(CHOOSE_AND_ADD),
             "productos": _options(id="1", title="Arepa — $ 6.000", description="$ 6.000 COP"),
+            "pedido": _example("1 × Arepa — $ 6.000 COP\nTotal de los productos: $ 6.000 COP"),
+            "carrito": _example("1|1|6000.00|COP"),
         },
         [
             {"type": "TextBody", "text": "${data.mensaje}"},
             {
-                "type": "TextCaption",
-                "text": f"Hasta {MAX_ORDER_LINES} productos distintos. Deja vacío lo que no "
-                "uses; para sacar uno, elige «Quitar» en su cantidad.",
+                "type": "Dropdown",
+                "name": "producto",
+                "label": labels["product"],
+                "required": False,
+                "data-source": "${data.productos}",
             },
-            *rows,
+            {
+                "type": "Dropdown",
+                "name": "cantidad",
+                "label": labels["quantity"],
+                "required": False,
+                "data-source": [{"id": REMOVE_QUANTITY, "title": "Quitar"}, *quantities],
+            },
+            {
+                "type": "EmbeddedLink",
+                "text": "Agregar otro",
+                "on-click-action": {
+                    "name": "data_exchange",
+                    "payload": {"accion": "agregar"} | sent,
+                },
+            },
+            {
+                "type": "TextCaption",
+                "text": "Para cambiar o sacar un producto, elígelo otra vez, pon la nueva "
+                "cantidad o «Quitar», y toca «Agregar otro». Puedes pedir hasta "
+                f"{MAX_ORDER_LINES} productos distintos.",
+            },
+            {"type": "TextSubheading", "text": "Tu pedido"},
+            {"type": "TextBody", "text": "${data.pedido}"},
         ],
-        {"name": "data_exchange", "payload": {r["name"]: f"${{form.{r['name']}}}" for r in rows}},
+        {"name": "data_exchange", "payload": {"accion": "continuar"} | sent},
     )
     screens = [product, *screens]
     ids = [s["id"] for s in screens]
