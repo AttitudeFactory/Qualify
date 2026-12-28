@@ -22,6 +22,15 @@ def _open(page, path: str) -> None:  # noqa: ANN001
     expect(page.locator(".q-chat-thread .q-chat-msg").first).to_be_visible(timeout=60_000)
 
 
+def _head_is_short(page) -> None:  # noqa: ANN001
+    """m-25418630: at 360 px the whole head measures 120 px at most."""
+    height = page.evaluate(
+        "['top', 'rest'].map(k => document.querySelector('.q-chat-head__' + k)"
+        ".getBoundingClientRect().height).reduce((a, b) => a + b, 0)"
+    )
+    assert 0 < height <= 120, height
+
+
 def test_both_threads_share_the_header_bubbles_and_menu(chats_page) -> None:  # noqa: ANN001
     page = chats_page
     ids = page._qualify_e2e_chats
@@ -41,9 +50,19 @@ def test_both_threads_share_the_header_bubbles_and_menu(chats_page) -> None:  # 
     expect(page.get_by_role("img", name="No entregado")).to_have_count(1)
     head.get_by_role("button", name=MORE).click()
     expect(page.get_by_role("menuitem")).to_have_text(
+        ["Tomar el control", "Asignar", "Cerrar", "Ajustes de este canal"]
+    )
+    page.keyboard.press("Escape")
+    _head_is_short(page)
+    # on a computer the action is a button of the head, never twice
+    page.set_viewport_size({"width": 1280, "height": 800})
+    expect(head.get_by_role("button", name="Tomar el control")).to_be_visible()
+    head.get_by_role("button", name=MORE).click()
+    expect(page.get_by_role("menuitem")).to_have_text(
         ["Asignar", "Cerrar", "Ajustes de este canal"]
     )
     page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 360, "height": 800})
     strip = page.get_by_role("button", name=re.compile(r"^Pedido · 3 productos"))
     expect(strip).to_have_attribute("aria-expanded", "false")
     strip.click()
@@ -58,5 +77,6 @@ def test_both_threads_share_the_header_bubbles_and_menu(chats_page) -> None:  # 
     head = page.locator(".q-chat-head").first
     expect(head.get_by_role("heading", name="Camila Ríos")).to_be_visible()
     expect(page.get_by_role("separator", name="Hoy")).to_be_visible()
+    _head_is_short(page)
     head.get_by_role("button", name=MORE).click()
     expect(page.get_by_role("menuitem")).to_have_text(["Cerrar", "Ajustes de este canal"])

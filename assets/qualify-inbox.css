@@ -328,6 +328,20 @@
 @media (hover: none) {
   .q-conv-hide { opacity: 0.7; }
 }
+/* m-25418630: a 44 px target on a phone or a touch screen; the negative margins keep the
+   bubble as small as before. One tap hides the message, so the target grows DOWN, past
+   the bubble's foot, and never up over its text or its photo. */
+@media (max-width: 767px), (hover: none) {
+  .q-wa-msg .rt-IconButton.q-conv-hide {
+    box-sizing: border-box;
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 0 14px;
+    margin: -7px -4px -21px -16px !important;
+  }
+}
 /* Voice note: the recording dot and the timer. */
 .q-conv-recording {
   padding: 0.15rem 0.5rem;
@@ -609,6 +623,20 @@
 .q-chat-menu .rt-DropdownMenuSubTrigger {
   min-height: 44px;
 }
+/* m-25418630: the number / @handle and the channel's action are in «⋯» on a phone only
+   (on a wider screen the header shows both). */
+.q-chat-menu .q-chat-phone-only {
+  display: none;
+}
+.q-chat-menu__sub {
+  padding: 0.25rem var(--space-3);
+  max-width: 16rem;
+}
+@media (max-width: 767px) {
+  .q-chat-menu .q-chat-phone-only {
+    display: flex;
+  }
+}
 @media (max-width: 767px) {
   .q-chat-thread {
     padding: 0.75rem !important;
@@ -842,7 +870,7 @@ textarea.q-reply-field::placeholder,
    (the title stays for screen readers: the page keeps its one h1); its actions —
    WhatsApp's number selector, the colour toggle — stay, one short row that scrolls
    away with the page. The chat's header already says «‹ Por responder», and its top
-   line stays pinned. Keyed on the open chat (`.q-wa-chats--open` + `.q-chat-thread`),
+   line stays pinned. m-25418630: the header is short (≤ 120 px, both blocks). Keyed on the open chat (`.q-wa-chats--open` + `.q-chat-thread`),
    never on a page, so the same rules hold wherever the chat is mounted. The tools row
    scrolls sideways (fading at its edge) instead of wrapping, and the messages take what
    is left above the reply box and the bottom bar. */
@@ -890,17 +918,98 @@ textarea.q-reply-field::placeholder,
     background:
       linear-gradient(var(--q-chat-tint-3), var(--q-chat-tint-3)),
       var(--color-panel-solid);
-    box-shadow: 0 1px 0 var(--gray-a4);
+    /* no line under it: it would cut through the avatar's glyph and the pills */
+    box-shadow: none;
+    /* m-25418630: «‹ Por responder» and «⋯», then the small avatar and the name */
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: 44px auto;
+    align-items: center;
+    gap: 0 0.5rem;
+    padding: 2px 0.75rem 3px;
+  }
+  .q-wa-chats--open .q-chat-head__id {
+    display: contents;
+  }
+  .q-wa-chats--open .q-chat-head__back {
+    grid-column: 1 / 3;
+    grid-row: 1;
+    justify-self: start;
+  }
+  .q-wa-chats--open .q-chat-head__id > .q-chat-more {
+    grid-column: 3;
+    grid-row: 1;
+    justify-self: end;
+  }
+  .q-wa-chats--open .q-chat-head__id > .q-chat-avatar {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .q-wa-chats--open .q-chat-head__id > :not(.q-chat-avatar):not(.q-chat-more):not(.q-chat-close) {
+    grid-column: 2 / 4;
+    grid-row: 2;
+  }
+  .q-wa-chats--open .q-chat-head .q-chat-avatar .rt-AvatarRoot {
+    --avatar-size: 28px;
+    --avatar-fallback-one-letter-font-size: var(--font-size-2);
+    --avatar-fallback-two-letters-font-size: var(--font-size-1);
+    width: 28px;
+    height: 28px;
+  }
+  .q-wa-chats--open .q-chat-head .q-chat-avatar .q-thumb {
+    width: 28px !important;
+    height: 28px !important;
+    min-width: 28px !important;
+  }
+  .q-wa-chats--open .q-chat-head .q-chat-avatar .q-conv-channel {
+    width: 0.875rem;
+    height: 0.875rem;
+    box-shadow: 0 0 0 1px var(--q-control-fill);
+  }
+  .q-wa-chats--open .q-chat-head .q-chat-avatar .q-conv-channel svg {
+    width: 9px;
+    height: 9px;
+  }
+  /* shown in «⋯» instead */
+  .q-wa-chats--open .q-chat-head__sub,
+  .q-wa-chats--open .q-chat-head__actions {
+    display: none;
+  }
+  .q-wa-chats--open .q-chat-head__rest {
+    padding: 0 0.5rem 4px;
+  }
+  .q-wa-chats--open .q-chat-head__meta {
+    position: relative;
+    gap: 2px 6px;
+  }
+  /* the avatar's glyph says it on screen; the word stays for a screen reader */
+  .q-wa-chats--open .q-chat-channel-word {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+  /* the pills on one line, the window line alone under them */
+  .q-wa-chats--open .q-chat-window {
+    order: 1;
+    flex-basis: 100%;
+  }
+  .q-wa-chats--open .q-chat-window:not(.q-chat-window--warn) > svg {
+    display: none;
   }
   /* (m-25414414) messages + reply box are one column: the viewport less the bottom bar,
-     the pinned top line and the card's padding. The messages give up the height the box
+     the pinned top line and the card's padding (4.875rem for both since m-25418630 made
+     the top line 50px shorter). The messages give up the height the box
      gains. A MIN height: when the box needs more (a suggestion, the buttons editor) the
      page scrolls, nothing is squeezed or clipped.
      Instagram's «Qualify te sugiere» strip is not subtracted: the page can scroll under the
      pinned top line, and the padding below the box absorbs it. */
   .q-wa-chats--open .q-chat-talk:has(> .q-chat-scroll) {
     --q-chat-chrome: calc(
-      var(--q-bottom-bar-h, 64px) + 2 * var(--q-gap, 0.75rem) + 8rem +
+      var(--q-bottom-bar-h, 64px) + 2 * var(--q-gap, 0.75rem) + 4.875rem +
         env(safe-area-inset-bottom, 0px)
     );
     min-height: max(22.25rem, calc(100vh - var(--q-chat-chrome)));
@@ -959,9 +1068,6 @@ textarea.q-reply-field::placeholder,
   /* the text takes the width: «Enviar» keeps its word with less air around it */
   .q-reply-send.rt-Button {
     padding-inline: 0.625rem;
-  }
-  .q-wa-chats--open .q-chat-head__top {
-    gap: 0.25rem;
   }
   .q-reply-field textarea,
   textarea.q-reply-field,

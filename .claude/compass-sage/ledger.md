@@ -483,3 +483,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418623 | success | model=sonnet; design=none; escalated=no; two rounds of review fixes: every account checked in one read, messages off in Instagram |
 | 2026-12-28 | revisor | review-agent | m-25418623 | success | model=opus; design=none; escalated=no; stale check on entry, one query per account and access off, all fixed; clean on the third pass |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418623 | success | model=opus; design=none; escalated=no; 6 suggestions, 4 applied; a failed first check read «Al día» |
+| 2026-12-28 | lector | qualify-reflex | m-25418630 | success | model=haiku; design=none; escalated=no; map of both chat heads and the reply box |
+| 2026-12-28 | programador | qualify-reflex | m-25418630 | success | model=sonnet; design=none; escalated=no; CONS-21 short chat head on a phone and tools in the signed order |
+| 2026-12-28 | revisor | review-agent | m-25418630 | success | model=opus; design=none; escalated=no; delete target over the text, stale E2E and one-shot focus, all fixed; clean on the second pass |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418630 | success | model=opus; design=none; escalated=no; 4 suggestions, 2 applied, 2 wait for the founder |

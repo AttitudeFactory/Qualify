@@ -762,10 +762,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     overscroll-behavior-y: contain;
     z-index: 60;
     transform: translateX(-100%);
+    /* m-25418630: closed, it is not focusable nor read (its «Crear publicación» would
+       double the bottom bar's). It hides after the slide. */
+    visibility: hidden;
     /* The shadow leaves with the slide, never at once when the menu closes. */
     transition:
       transform var(--q-dur) var(--q-ease),
-      box-shadow var(--q-dur) var(--q-ease);
+      box-shadow var(--q-dur) var(--q-ease),
+      visibility 0s linear var(--q-dur);
   }
   /* m-24976899: the drawer has no collapsed mode — the top row is always the full
      one, with «Cerrar el menú» where «Contraer» sits on a desktop. */
@@ -787,6 +791,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 
   .q-sidebar.q-mobile-open {
     transform: translateX(0);
+    /* At once: the focus moves in right after it opens (`FOCUS_DRAWER_CLOSE`). */
+    visibility: visible;
+    transition:
+      transform var(--q-dur) var(--q-ease),
+      box-shadow var(--q-dur) var(--q-ease),
+      visibility 0s;
     /* Existing opaque island material behind the glass: page text cannot bleed
        through the phone's «Más» menu. Desktop islands keep their current material. */
     background: var(--color-panel-solid);
