@@ -67,7 +67,6 @@ from qualify_api.creative.image_pipeline.free_checks import (
     EXAMPLE_PROMPT_VERSION,
     SmallCalls,
     copied,
-    counts_of,
     free_problems,
     judged_problems,
     lines_of,
@@ -601,8 +600,7 @@ class _Rounds:
                 return
             read = value["read"]
             self.readings.append((texts, read))
-        data = self.piece.material.data
-        self.problems += judged_problems(lines, read, data, counts_of(self.page, data))
+        self.problems += judged_problems(lines, read, self.piece.material.data)
 
     # -- drawing --------------------------------------------------------------------------------
 

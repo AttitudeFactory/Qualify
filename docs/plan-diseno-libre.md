@@ -284,21 +284,17 @@ La opción A mantiene la regla de Remotion como único que dibuja. Si se firma, 
 
 ### 8.6 Los tres fallos de DISENOLIBRE-003
 
-Corregidos el 2026-12-27 con respuestas guardadas y clientes simulados, sin llamadas pagadas. El prompt sigue siendo `diseno-libre-v2`; la versión del proceso pasa a `diseno-libre-3`.
+Dos se corrigieron el 2026-12-27 y el de «LAS DOS» queda como estaba. Se hizo con respuestas guardadas y clientes simulados, sin llamadas pagadas. El prompt sigue siendo `diseno-libre-v2`; la versión del proceso pasa a `diseno-libre-3`.
 
 | Fallo | Causa | Arreglo |
 |---|---|---|
 | Encendido, no haría ninguna pieza | El tiempo de espera era de `httpx` y la librería de Claude solo acepta el suyo | Se usa el tipo que ella publica, con los mismos cuatro tiempos (`IP/free_run.py`, `call_timeout`). Una prueba crea el cliente real y envía por una red simulada |
-| Devolvía «LAS DOS», que el pedido apoya | Una regla de código, no Haiku: tomaba lo que sigue a «para» («para el que quiere probar las dos carnes») como una condición que faltaba | Una cantidad de carnes pasa si el dueño la dio en una de pocas formas cerradas (`IP/free_counts.py`). Las reglas del estilo de marca, que ya está en producción, no se tocaron |
+| Devolvía «LAS DOS», que el pedido apoya | Una regla de código, no Haiku: tomaba lo que sigue a «para» («para el que quiere probar las dos carnes») como una condición que faltaba | Ninguno: **se sigue devolviendo**. Se probó una excepción y se quitó (abajo) |
 | El aviso de Claude no llegaba al dueño | Quedaba en la respuesta guardada | Se lee de ahí y sale con los avisos de la pieza (`IP/free_note.py`), en «Crear», en la publicación y en el planificador, mientras la versión en uso espera decisión. Al mirar una versión anterior no sale. Informa y no frena la aprobación |
 
-**Qué cantidad pasa.** Solo la de carnes, porque nadie las vende por unidad: «dos salsas» o «dos quesos» pueden ser dos de lo que el negocio vende. Es una lista cerrada de formas, no una lista de palabras prohibidas. Todo lo que no calza lo deciden las reglas que ya había.
+**Por qué «LAS DOS» se sigue devolviendo.** Se escribió una excepción para las cantidades que el dueño ya dio y se fue cerrando en tres revisiones, hasta aceptar solo «carnes» en pocas formas fijas. Todas las versiones dejaban pasar alguna oferta falsa. La última: «Hamburguesa», «LAS DOS» y el precio se lee como dos hamburguesas por ese precio, aunque el dueño hablara de las carnes. También fallaba con «Pechuga de pollo» y «Docena mixta». Por eso se quitó entera y las reglas son las de antes.
 
-- **El texto que la prueba** (lo que escribió el dueño o la descripción del producto) calza entero en una de estas: «[producto] [con papas y bebida] [, con su precio,] para el que quiere probar las dos carnes»; «[producto] [con, trae o incluye] dos carnes [y papas]»; «[producto] lleva dos carnes»; «[plato mixto] de pollo y carne». Esta última vale en lo que escribió el dueño solo si el plato es el nombre del producto de la pieza; en la descripción del producto vale también «shawarma mixto».
-- **Cuándo no:** con más de un producto, si el nombre del producto dice «carne» o trae un número, o si otro texto del pedido trae un número que no es una medida, nombra una carne o niega algo.
-- **La línea de la pieza** es la cantidad y nada más: «Las dos», «Dos carnes», «Prueba las dos carnes». En el resto de la pieza solo puede haber datos y la pregunta «¿Qué carne quieres?» o «¿Qué carne prefieres?»; «¿Carne o pollo?», solo si el pedido dice que son esas dos. Con cualquier otra frase, en cualquier parte, no pasa.
-
-Se devuelven así algunas cantidades correctas: «Las dos carnes en un solo combo», «LAS DOS» junto a «Pídelo hoy», o «LAS DOS» si la descripción fuera «Shawarma mixto de pollo y carne, papas y refresco de botella». La de la prueba es «Shawarma mixto de 300 g + papas + refresco de botella.» y pasa. Cuesta una ronda; una oferta falsa le llega a los clientes del negocio.
+**Lo que cuesta:** una ronda de corrección, y a veces un titular más flojo. En la prueba, Claude cambió «LAS DOS» por el nombre del producto. Una oferta falsa sale más cara: les llega a los clientes del negocio.
 
 **Qué es un aviso para el dueño.** Solo el párrafo que empieza diciendo que algo se confirma con el cliente o antes de publicar («Por confirmar con el cliente:»). «Para revisar:» a secas no lo es, y «nada» o «todo coincide» es que no hay aviso.
 
@@ -310,7 +306,6 @@ Se devuelven así algunas cantidades correctas: «Las dos carnes en un solo comb
 **Sin probar:**
 
 - Con qué frecuencia Claude escribe ese aviso y con esas palabras. Lo hizo en las 4 respuestas del único pedido que lo necesitaba, sin que el prompt se lo pida. Si lo escribe de otra forma («Por confirmar con el cliente. La foto…», «Nota: por confirmar…»), se pierde. Pedírselo exige otra versión del prompt y medirla.
-- Con qué frecuencia se devuelven por error otras frases correctas. Solo se corrigió la de cantidades.
-- Las reglas del estilo de marca, compartidas, ya aceptaban y siguen aceptando algunas cantidades cuyo texto dice otra cosa («Ya se acabaron las dos carnes» deja pasar «Las dos carnes», y con la cantidad en letras, «Lleva dos quesos» deja pasar «Dos quesos»). No se tocaron aquí.
+- Con qué frecuencia se devuelven por error otras frases correctas, además de «LAS DOS».
+- Las reglas del estilo de marca, compartidas, aceptan desde antes algunas cantidades cuyo texto dice otra cosa («Ya se acabaron las dos carnes» deja pasar «Las dos carnes», y con la cantidad en letras, «Lleva dos quesos» deja pasar «Dos quesos», y «Dos carnes» deja pasar «LAS DOS» en una hamburguesa). No se tocaron aquí.
 - El camino corregido contra Claude de verdad, y el servidor real.
-- Una cantidad correcta puesta junto a algo que cambia lo que se entiende, si eso solo se ve en el dibujo. Lo frena quien aprueba la pieza.

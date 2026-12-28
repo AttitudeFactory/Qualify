@@ -4,14 +4,12 @@ from the designs saved in the blind test of `docs/plan-diseno-libre.md`."""
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import Any
 
 import pytest
 
 from qualify_api.claude_tools import ClaudeToolError
 from qualify_api.creative.image_pipeline.free_checks import (
     copied,
-    counts_of,
     free_problems,
     judged_problems,
     lines_of,
@@ -263,373 +261,65 @@ def test_an_example_that_was_not_transcribed_is_an_error(monkeypatch) -> None:
         calls.example([])
 
 
-# -- how many there are (DISENOLIBRE-003) ---------------------------------------------------
+# -- how many there are (DISENOLIBRE-003, `docs/plan-diseno-libre.md` §8.6) -------------------
 
 BOTH = "Combo mixto con papas y Coca-Cola, con su precio, para el que quiere probar las dos carnes."
+COUNTED = ("{{producto}}", "LAS DOS", "{{precio}}")
 
 
-def _counted(*blocks: str, typed: str = BOTH, saved: str = "Shawarma mixto de 300 g") -> bool:
-    """Whether the page passes the rules and, with the phrases Haiku read then, the verdict."""
-    facts = {"producto": "Combo Mixto", "precio": "$29.000"}
+def _refused(name: str, typed: str, *blocks: str, saved: str = "") -> bool:
+    """By the code alone, whatever Haiku reads."""
+    facts = {"producto": name, "precio": "$29.000"}
     page = build_page("".join(f"<p>{block}</p>" for block in blocks), facts, ())
     data = {
         **facts,
-        "productos": ["Combo Mixto"],
+        "productos": [name],
         "descripcion_del_producto": saved,
         "lo_que_escribio_el_dueno": [typed],
     }
-    lines = lines_of(page)
-    read = {
-        slot: [{"frase": text, "tipo": "invitacion" if "?" in text else "producto"}]
-        for slot, text in slots(lines).items()
-    }
-    judged = judged_problems(lines, read, data, counts_of(page, data))
-    return not (page.problems or free_problems(page, data) or judged)
+    return bool(free_problems(page, data))
+
+
+def test_the_count_of_the_real_piece_is_still_sent_back() -> None:
+    """True, and refused: every exception that let it pass let a false offer through as well."""
+    saved = "Shawarma mixto de 300 g + papas + refresco de botella."
+    assert _refused("Combo Mixto", BOTH, "LAS DOS", "¿Qué carne quieres?", saved=saved)
 
 
 @pytest.mark.parametrize(
-    "blocks",
+    ("name", "typed", "blocks"),
     [
-        ("LAS DOS",),
-        ("{{producto}}", "LAS DOS", "{{precio}}"),
-        ("LAS DOS", "¿Qué carne quieres?"),
-        ("LAS DOS", "CARNES"),
-        ("LAS<b> DOS</b>",),
-        ("Las dos carnes",),
-        ("Dos carnes",),
-        ("¡Prueba las dos!",),
-        ("LAS DOS", "LAS DOS", "¿Qué carne quieres?"),  # its shadow behind, as in DISENOLIBRE-003
-        ("Prueba las dos carnes", "¿Qué carne prefieres?"),
+        # beside the name and the price, it is two of the product
+        ("Hamburguesa", "Hamburguesa para el que quiere probar las dos carnes", COUNTED),
+        ("Hamburguesa", "Hamburguesa con dos carnes", COUNTED),
+        ("Hamburguesa", "Hamburguesa con 2 carnes", COUNTED),
+        ("Pechuga de pollo", "2 carnes", COUNTED),
+        ("Docena mixta", "Docena mixta de pollo y carne", COUNTED),
+        ("Papas fritas", "Shawarma mixto de pollo y carne", COUNTED),
+        ("Combo Mixto", "Shawarma mixto de pollo y carne", COUNTED),
+        ("Salsa de ajo", "Lleva 2 salsas", COUNTED),
+        ("Salsa de ajo", "Lleva 3 salsas", ("{{producto}}", "Tres salsas", "{{precio}}")),
+        ("Queso costeño", "Lleva 2 quesos", ("{{producto}}", "Dos quesos", "{{precio}}")),
+        ("Combo Mixto", "El Combo Familiar trae 2 presas", ("Dos presas",)),
+        ("Combo Mixto", "Combo para dos personas", COUNTED),
+        ("Combo Mixto", "Abrimos a las 2", COUNTED),
+        *(
+            ("Combo Mixto", BOTH, blocks)
+            for blocks in (
+                ("Dos combos",),
+                ("Lleva dos",),
+                ("Dos por uno",),
+                ("Las dos carnes gratis",),
+                (*COUNTED, "La segunda gratis"),
+                (*COUNTED, "Paga una"),
+                (*COUNTED, "¿Una para ti y una para tu pareja?"),
+                (*COUNTED, "¿Una para cada uno?"),
+                (*COUNTED, "¿Papas o ensalada?"),
+            )
+        ),
     ],
 )
-def test_a_count_the_owner_gave_passes(blocks: tuple[str, ...]) -> None:
-    assert _counted(*blocks)
-
-
-@pytest.mark.parametrize(
-    ("said", "typed", "saved"),
-    [
-        ("Las dos carnes", "Combo mixto con 2 carnes", ""),
-        ("LAS DOS", "Combo mixto trae las dos carnes y papas.", ""),
-        ("LAS DOS", "Dos carnes", "Dos carnes y papas"),
-        ("LAS DOS", "Combo mixto de pollo y carne", ""),
-        ("LAS DOS", "Combo mixto lleva 2 carnes", ""),
-        ("LAS DOS", "Haz algo bonito", "Shawarma mixto de pollo y carne."),
-        ("LAS DOS", BOTH, "Shawarma mixto de 300 g + papas + refresco de botella."),
-    ],
-)
-def test_it_may_be_in_figures_in_the_product_or_as_a_pair(
-    said: str, typed: str, saved: str
+def test_a_count_that_reads_as_an_offer_is_sent_back(
+    name: str, typed: str, blocks: tuple[str, ...]
 ) -> None:
-    assert _counted(said, typed=typed, saved=saved)
-
-
-@pytest.mark.parametrize(
-    "blocks",
-    [
-        ("2x1",),
-        ("Dos por uno",),
-        ("Lleva dos",),
-        ("Las dos sedes",),
-        ("A las dos",),
-        ("Abierto de las dos a las cinco",),
-        ("Dos combos",),
-        ("Los dos",),
-        ("Tres carnes",),
-        ("Dos",),
-        ("Dos mil",),
-        ("Dos pesos",),
-        ("Las dos salsas",),
-        ("LAS DOS en una sede",),
-        ("Las dos al precio de una",),
-        ("Las dos carnes gratis",),
-        ("LAS DOS {{precio}}",),
-        ("La segunda gratis",),
-        ("LAS DOS", "por uno"),
-        ("LAS DOS", "por el precio de una"),
-        ("LAS DOS", "La segunda gratis"),
-        ("LAS DOS", "a mitad de precio"),
-        ("LAS DOS", "Paga una"),
-        ("Lleva", "las dos"),
-        ("LAS DOS", "mil pesos"),
-        ("LAS DOS", "salsas"),
-        ("LAS DOS", "sedes"),
-        ("LAS DOS", "carnes gratis"),
-        ("LAS DOS", "de la tarde"),
-        ("Abrimos a", "LAS DOS"),
-        ("Las dos en un solo precio",),
-        ("Las dos carnes en un mismo precio",),
-        ("Las dos carnes en un solo combo",),  # true, and sent back: the tail is not of the shape
-        ("Las dos en un combo",),
-        ("Las dos en un precio",),
-        ("Las dos en una carnes",),
-        ("Las dos juntas",),
-        ("Combo", "LAS DOS"),
-        ("Combos", "LAS DOS"),
-        ("Papas", "LAS DOS"),
-        ("LAS DOS", "a solo {{precio}}"),
-        ("LAS DOS", "¿Qué carne quieres?", "por el precio de una"),
-        ("DOS CARNES", "UN PRECIO"),
-        ("LAS DOS", "CARNES", "dobles"),
-    ],
-)
-def test_the_same_number_of_something_else_or_to_sell_does_not(blocks: tuple[str, ...]) -> None:
-    assert not _counted(*blocks)
-
-
-@pytest.mark.parametrize(
-    ("said", "typed"),
-    [
-        ("LAS DOS", "Haz algo bonito"),
-        ("LAS DOS", "Shawarma mixto"),
-        ("LAS DOS", "Shawarma mixto de pollo, carne y cerdo"),
-        ("LAS DOS", "Shawarma mixto de pollo y carne y cerdo"),
-        ("LAS DOS", "Shawarma mixto de pollo o carne"),
-        ("LAS DOS", "Elige una de las dos carnes"),
-        ("LAS DOS", "Usa las dos fotos"),
-        ("LAS DOS", "Combo para dos personas"),
-        ("LAS DOS", "Abrimos a las 2"),
-        ("Dos carnes", "Lleva dos carnes por el precio de una"),
-        ("Dos carnes", "No digas las dos carnes"),
-        ("Dos carnes", "¿Las dos carnes?"),
-        ("Dos carnes", "Los martes van las dos carnes"),
-        ("Las dos carnes", "Para socios, las dos carnes"),
-        ("LAS DOS", "Prueba las dos carnes. Los lunes no van las dos"),
-        ("Dos carnes", "Combo mixto. Con dos carnes cuesta 35.000"),
-        ("LAS DOS", "Combo mixto. Con dos carnes cuesta 35.000"),
-        ("Dos carnes", "Trae dos carnes por $5.000 más"),
-        ("Dos carnes", "Combo mixto con pollo. Trae dos carnes por $5.000 más"),
-        ("Dos carnes", "Las dos carnes van aparte"),
-        ("Dos carnes", "Combo mixto con pollo. Las dos carnes van aparte"),
-        ("Las dos carnes", "Combo mixto trae una carne, el Combo Familiar trae las dos carnes"),
-        ("LAS DOS", "Combo mixto trae una carne, el Combo Familiar trae las dos carnes"),
-        ("Las dos carnes", "Jamás pongas las dos carnes"),
-        ("Las dos carnes", "Quita las dos carnes del texto"),
-        ("Dos carnes", "Máximo dos carnes"),
-        ("Dos carnes", "Mínimo dos carnes"),
-        ("Dos carnes", "Casi dos carnes"),
-        ("Dos carnes", "Antes traía dos carnes"),
-        ("Dos carnes", "Próximamente dos carnes"),
-        ("Las dos carnes", "Antes traía las dos carnes, ahora viene de pollo"),
-        ("Dos salsas", "Dos salsas incluidas en el combo familiar"),
-        ("LAS DOS", "Shawarma mixto con dos salsas y una carne"),
-        ("Dos hamburguesas", "Las dos hamburguesas cuestan 50.000"),
-        ("Dos hamburguesas", "Dos hamburguesas a 30.000"),
-        ("Dos presas", "El Combo Familiar trae 2 presas"),
-        ("LAS DOS", "Combo: 2 presas de pollo"),
-        ("LAS DOS", "Imagen con dos platos sobre la mesa"),
-        ("LAS DOS", "Imagen con dos shawarmas y fondo rojo"),
-        ("Las dos carnes", "Las 12 y 2 carnes"),
-        ("Dos carnes", "1/2 carnes"),
-        ("Dos carnes", "Las primeras dos carnes"),
-        ("Las dos carnes", "No, las dos carnes"),
-        ("LAS DOS", "Shawarma mixto de pollo y carne vegetal"),
-        ("LAS DOS", "El shawarma mixto de pollo y carne se acabó"),
-        ("LAS DOS", "Combo familiar, para el que quiere probar las dos carnes"),
-        ("LAS DOS", "Combo mixto con recargo, para el que quiere probar las dos carnes"),
-    ],
-)
-def test_what_the_owner_limits_denies_or_counts_of_another_thing_proves_nothing(
-    said: str, typed: str
-) -> None:
-    assert not _counted(said, typed=typed)
-
-
-@pytest.mark.parametrize(
-    ("said", "saved", "more"),
-    [
-        ("LAS DOS", "Shawarma mixto con dos salsas y una carne", {}),
-        ("Dos salsas", "Dos salsas por $4.000", {}),
-        ("Dos salsas", "Dos salsas adicionales por $4.000", {}),
-        # it counts one thing in one text, and another text has something to say of it
-        ("LAS DOS", "Dos carnes", {"lo_que_escribio_el_dueno": ["Ya no las trae"]}),
-        ("LAS DOS", "Dos carnes", {"lo_que_escribio_el_dueno": ["Con una salsa"]}),
-        ("LAS DOS", "Dos carnes", {"lo_que_escribio_el_dueno": ["Solo carne de res"]}),
-        ("LAS DOS", "Dos carnes", {"lo_que_escribio_el_dueno": ["Dos salsas"]}),
-        ("LAS DOS", "Dos carnes", {"lo_que_vende": "2 presas"}),
-        # nobody says of which product
-        ("LAS DOS", "Dos carnes", {"productos": ["Combo Mixto", "Combo Familiar"]}),
-    ],
-)
-def test_a_count_of_the_description_needs_the_other_texts_to_agree(
-    said: str, saved: str, more: dict
-) -> None:
-    from qualify_api.creative.image_pipeline.free_counts import owners_counts
-
-    data = {"productos": ["Combo Mixto"], "descripcion_del_producto": saved, **more}
-    assert owners_counts(said, data) == {}
-    assert owners_counts("LAS DOS", {**data, "descripcion_del_producto": "Dos carnes"}) or more
-
-
-@pytest.mark.parametrize(
-    "blocks",
-    [
-        ("LAS DOS", "por", "{{precio}}"),
-        ("LAS DOS", "solo", "{{precio}}"),
-        ("LAS DOS", "a", "{{precio}}"),
-        ("LAS DOS", "por solo {{precio}}"),
-        ("LAS DOS", "{{precio}}", "cada una"),
-        ("{{producto}}", "LAS DOS", "por persona"),
-        ("LAS DOS", "a precio especial"),
-        ("LAS DOS", "incluidas"),
-        ("LAS DOS", "con", "todo"),
-        ("LAS DOS", "de siempre"),
-        ("LAS DOS", "gaseosas"),
-        ("LAS DOS", "papas"),
-        ("LAS DOS", "de res"),
-        ("Dos carnes", "cada una de {{producto}}"),
-        ("Abierto", "hasta", "las dos"),
-        ("Hoy", "LAS DOS"),
-        ("Nos vemos", "LAS DOS"),
-        ("Cerramos", "LAS DOS"),
-        ("Te esperamos", "LAS DOS"),
-        ("Almuerzo", "LAS DOS"),
-        ("Horario", "LAS DOS"),
-        ("Llévate", "LAS DOS"),
-        ("Pide", "LAS DOS"),
-        ("Ordena", "LAS DOS", "{{precio}}"),
-        ("Prueba", "LAS DOS"),
-        ("LAS DOS", "COCA-COLAS"),
-        ("LAS DOS", "PAPAS", "{{precio}}"),
-        ("Una", "LAS DOS"),
-        ("Una bebida", "LAS DOS"),
-        ("Bebidas", "LAS DOS"),
-        ("Dos carnes", "dos bebidas"),
-        ("Dos carnes", "y dos bebidas"),
-        ("Dos carnes", "Bebidas"),
-        ("Ahorra", "LAS DOS"),
-        ("Aprovecha", "LAS DOS"),
-        ("Bono", "LAS DOS"),
-        ("LAS DOS", "van por la casa"),
-        ("LAS DOS", "invita la casa"),
-        ("LAS DOS", "sin costo"),
-        ("LAS DOS", "incluida la bebida"),
-        ("LAS DOS", "la otra va por cuenta nuestra"),
-        ("LAS DOS", "un solo precio"),
-        ("LAS DOS", "al mismo precio"),
-        ("LAS DOS", "por ese precio"),
-        ("LAS DOS", "al precio de siempre"),
-        ("LAS DOS", "valen {{precio}}"),
-        ("LAS DOS", "DOBLE"),
-        ("DOBLE", "LAS DOS"),
-        ("LAS DOS", "para ti y tu pareja"),
-    ],
-)
-def test_a_count_beside_another_thing_is_sent_back(blocks: tuple[str, ...]) -> None:
-    assert not _counted(*blocks)
-
-
-@pytest.mark.parametrize(
-    ("said", "typed"),
-    [
-        ("Las dos carnes", "Quita las dos carnes del menu"),
-        ("Dos carnes", "Con dos carnes cuesta 35.000"),
-        ("LAS DOS", "Con dos colores fuertes"),
-        ("Los dos", "Llegamos en dos minutos"),
-        ("LAS DOS", "1 o 2 carnes"),
-        ("Dos alitas", "12 alitas y 2 salsas"),
-        ("Dos carnes", "Las dos carnes, pero el cliente las paga aparte"),
-    ],
-)
-def test_an_owners_text_of_another_shape_proves_no_count(said: str, typed: str) -> None:
-    assert not _counted(said, typed=typed, saved="")
-
-
-#: the words that DISENOLIBRE-003 read and sent, in its order for the «Combo Mixto»
-CASE = {
-    "rubro": "Restaurante de shawarma",
-    "precio": "$29.000",
-    "horario": "Lun a dom 4 p. m. a 11 p. m.",
-    "productos": ["Combo Mixto"],
-    "descripcion_del_producto": "Shawarma mixto de 300 g + papas + refresco de botella.",
-    "lo_que_escribio_el_dueno": [BOTH],
-}
-
-
-def _owners(*lines: str, **more: Any) -> dict[str, str]:
-    from qualify_api.creative.image_pipeline.free_counts import owners_counts
-
-    return owners_counts("\n".join(lines), CASE | more)
-
-
-def test_the_real_page_that_was_sent_back_passes() -> None:
-    page = ("LAS DOS", "LAS DOS", "¿Qué carne quieres?", "…", "…", "…", "…")
-    assert _owners(*page) == {"LAS DOS": "dos"}
-    # one line more, wherever it is: only the CSS says what is seen beside what
-    assert _owners(*page, "¿Vienes con tu pareja?") == {}
-
-
-@pytest.mark.parametrize(
-    "beside",
-    [
-        "¿Una para ti y una para tu pareja?",
-        "¿Una para cada uno?",
-        "¿Vienes con tu pareja?",
-        "¿Para compartir en pareja?",
-        "¿Papas o ensalada?",
-        "¿Coca-Cola o Pepsi?",
-        "¿Nos vemos hoy?",
-        "¿A qué hora abrimos?",
-        "¿Con qué salsa lo quieres?",
-        "¿Cuántas te damos?",
-        "¿Una bebida o dos?",
-        "¿Por el mismo precio?",
-        "¿Carne o pollo?",  # this order does not say which two
-        "PIDELO HOY",
-    ],
-)
-def test_beside_a_count_only_facts_and_which_meat(beside: str) -> None:
-    assert _owners(beside, "LAS DOS", "…") == _owners("…", "LAS DOS", beside, "…") == {}
-    assert not _counted("{{producto}}", beside, "LAS DOS", "{{precio}}", saved="")
-    assert not _counted("{{producto}}", "LAS DOS", beside, "{{precio}}", saved="")
-
-
-def test_which_of_the_two_meats_when_the_product_has_both() -> None:
-    both = {"descripcion_del_producto": "Shawarma mixto de pollo y carne"}
-    both["lo_que_escribio_el_dueno"] = ["Haz algo bonito"]
-    assert _owners("¿Carne o pollo?", "LAS DOS", **both)
-    assert not _owners("¿Carne o cerdo?", "LAS DOS", **both)
-
-
-@pytest.mark.parametrize(
-    ("said", "typed", "name"),
-    [
-        ("Dos quesos", "Lleva 2 quesos", "Queso costeño"),
-        ("Diez quesos", "Lleva 10 quesos", "Queso costeño"),
-        ("Tres salsas", "Lleva 3 salsas", "Salsa de ajo"),
-        ("LAS DOS", "Lleva 2 salsas", "Salsa de ajo"),
-        ("Los dos", "Lleva 2 sabores", "Helado"),
-        ("LAS DOS", "Shawarma mixto de pollo y carne", "Combo Mixto"),
-        ("LAS DOS", "Shawarma mixto de pollo y carne", "Papas fritas"),
-        ("LAS DOS", "Shawarma mixto de carne y res", "Shawarma mixto"),
-        # the shared rules of the style accept these by themselves
-        ("Dos quesos", "Lleva dos quesos", "Queso costeño"),
-        ("Dos salsas", "Lleva dos salsas", "Salsa de ajo"),
-        ("Las dos salsas", "Dos salsas", "Salsa de ajo"),
-        ("LAS DOS", "Lleva dos salsas", "Salsa de ajo"),
-        ("LAS DOS", "Lleva dos salsas y papas", "Combo Mixto"),
-        ("Tres sabores", "Tres sabores", "Helado"),
-        ("LAS DOS", "Dos carnes", "Bandeja de carnes"),
-        ("LAS DOS", "Lleva dos carnes", "Combo Mixto"),
-    ],
-)
-def test_only_the_meats_of_the_product_are_counted(said: str, typed: str, name: str) -> None:
-    more = {"productos": [name], "lo_que_escribio_el_dueno": [typed]}
-    assert _owners(said, **more, descripcion_del_producto="") == {}
-
-
-@pytest.mark.parametrize(
-    "more",
-    [
-        {"productos": ["Combo Mixto", "Combo Familiar"]},
-        {"lo_que_vende": "Shawarma de pollo $18.000, Shawarma de carne $20.000"},
-        # true, and sent back: the text that names the meats is not of the shape
-        {"descripcion_del_producto": "Shawarma mixto de pollo y carne, papas y refresco"},
-        {"descripcion_del_producto": "Shawarma mixto de pollo y carne con papas y refresco 400 ml"},
-        {"descripcion_del_producto": "Solo de pollo"},
-    ],
-)
-def test_another_text_that_names_a_meat_or_a_number_leaves_it_unproven(more: dict) -> None:
-    assert _owners("LAS DOS")
-    assert _owners("LAS DOS", **more) == {}
-    assert _owners("LAS DOS", lo_que_vende="comida árabe")
+    assert _refused(name, typed, *blocks)
