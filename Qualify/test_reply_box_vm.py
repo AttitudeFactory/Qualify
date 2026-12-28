@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+import reflex as rx
 from qualify_api.inbox.channels import (
     CHANNEL_CAPABILITIES,
     CHANNEL_INSTAGRAM_DM,
@@ -12,6 +13,7 @@ from qualify_api.inbox.channels import (
     UnknownChannel,
 )
 
+from .reply_box import send_button
 from .reply_box_vm import (
     INSTAGRAM_BOX,
     MENU_PAUSE_NOTE,
@@ -135,3 +137,11 @@ def test_an_unknown_channel_has_no_box() -> None:
 def test_the_menu_note_uses_the_founders_name_for_the_menu() -> None:
     assert "respuesta automática" not in MENU_PAUSE_NOTE
     assert "tu menú de bienvenida" in MENU_PAUSE_NOTE
+
+
+def test_a_press_on_send_keeps_the_focus_and_the_click_hands_the_text_over() -> None:
+    """m-25420730: the press does not blur the field (the button would move); the click's
+    capture does, so the debounced text is queued before the send."""
+    rendered = str(send_button(rx.console_log("x"), loading=False, disabled=False).render())
+    assert "onMouseDown" in rendered and "preventDefault" in rendered
+    assert "onClickCapture" in rendered and ".blur()" in rendered
