@@ -256,6 +256,7 @@ def _connected_block() -> rx.Component:
                         rx.icon("upload", size=T.ICON_SM),
                         W.bulk_button,
                         type="button",
+                        variant="soft",
                         on_click=W.open_dialog,
                         loading=W.planning,
                         width=rx.breakpoints(initial="100%", sm="auto"),

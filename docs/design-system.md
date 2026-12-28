@@ -1336,6 +1336,10 @@ La distinción `load_error` (tomato, reemplaza) vs `action_error` (amber, encima
 ### 6.2 Acción destructiva
 Botón `soft` gris con icono (§12.9-1) → `rx.alert_dialog` con título en infinitivo ("Desconectar cuenta"), descripción con la entidad en negrita y la consecuencia, `Cancelar` (soft) + verbo (solid tomato). El verbo del botón, del título del diálogo y del toast posterior es **el mismo** (§7.3).
 
+Orden fijo de las acciones, igual en el celular y en el computador: la principal, después las
+secundarias en gris y «Descartar» al final, también en gris. Así están las tarjetas de Por aprobar y
+Aprobados y la decisión de «Revisar publicación» (CONS-16).
+
 ### 6.3 Estado degradado accionable
 Un estado que el usuario puede arreglar lleva **el botón que lo arregla dentro del mismo callout** (`degraded_banner`: "Volver a conectar"). Un icono de alerta sin acción es decoración.
 
@@ -1567,13 +1571,13 @@ Se prototiparon tres menús — dos planos con tinte, un ciclo numerado en tres 
 
 ### 10.20 Siete decisiones de consistencia (fundador, 2026-12-27)
 
-> **Decididas; construidas la 1, la 2 y la 6.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
+> **Decididas; construidas la 1, la 2, la 3, la 5 y la 6.** Salen de la épica m-25418600 ([`epica-consistencia-pantallas.md`](epica-consistencia-pantallas.md) §4). Mientras el ticket de la última columna no esté en `main`, la app sigue como antes. Es la excepción a «gana el código» de la cabecera: en las que faltan gana la decisión, y quien toque esa parte la sigue.
 
 | # | Decisión | Qué regla reemplaza | Quién la construye |
 |---|---|---|---|
 | 1 | **El botón relleno conserva la letra blanca sobre un verde más oscuro:** paso 11 en claro (4,56:1) y paso 8 en oscuro (4,89:1) | El degradado accent-9 → 10 → 8 que tenía §5.5, donde el blanco queda entre 2,36 y 3,46:1 en claro y entre 2,64 y 4,89:1 en oscuro | **Construida:** CONS-4 (m-25418608) |
 | 2 | **La opción activa del menú va en gris 12**, no en verde: la cápsula ya marca cuál es | «acento + peso 600» de §11.2 y «accent-11 para nav activo» de §3.1 | **Construida:** CONS-3 (m-25418607) |
-| 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | CONS-16 (m-25418620) |
+| 3 | **El botón que se repite en una lista es `soft`.** Queda un solo relleno por pantalla | §11.12-k, que ponía «Revisar» relleno en cada tarjeta de Por aprobar | **Construida:** CONS-16 (m-25418620) |
 | 4 | **«Nueva publicación» en Tu semana se llama «Programar publicación»** | El texto del botón de la cabecera de Tu semana; este documento no lo fijaba | CONS-17 (m-25418617) |
 | 5 | **En el computador, la columna de un formulario va a la izquierda**, alineada con el título | La costumbre de centrar la columna, que este documento no fijaba: Tu marca (`brand_minimal.py:1218`) y Crear (`content_generator.py:7005`) | **Construida:** CONS-12 (m-25418614); lo que sigue a todo el ancho, en §12.8 |
 | 6 | **En el tema claro, el texto verde y el ámbar usan el paso 12.** Sin colores nuevos | El paso 11 como texto de esos tonos en claro (§3.1). En oscuro el paso 11 se queda | **Construida:** CONS-5 (m-25418609) |
@@ -2259,8 +2263,8 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 - **Los filtros solo aparecen si hay algo por aprobar** (`pending_count > 0`); «Nada con esos
   filtros» también. Su «Crear publicación» es `soft` y no sale en el celular: la barra de abajo
   ya tiene «Crear». Aquí decía que «Revisar», que se repite en cada tarjeta, es la `solid`: lo
-  reemplaza la decisión del 2026-12-27 (§10.20-3). Hoy el código la sigue pintando rellena, hasta
-  CONS-16.
+  reemplaza la decisión del 2026-12-27 (§10.20-3): el botón principal de cada tarjeta es `soft` en
+  el color de acento; debajo van las secundarias en gris y «Descartar» de último (§6.2).
 - **«Aprobar los listos (n)»** va junto al avance de la temporada, antes de las tarjetas.
 - **`button_link` es la pieza de la casa** para un enlace que parece botón: desde CONS-7
   (m-25418610) ninguna pantalla envuelve un botón en un enlace y el tope de esa deuda es 0. Si abre
@@ -2564,7 +2568,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 ### 12.9 Cuatro respuestas del fundador (2026-12-27)
 
 1. **El botón que abre una acción destructiva va en gris** (`soft`). El rojo sale solo en la
-   confirmación, para que signifique «aquí ya se borra». Hoy unos 13 botones siguen en rojo
+   confirmación, para que signifique «aquí ya se borra». Hoy algunos botones siguen en rojo
    (por ejemplo «Detener promoción» en `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
 2. **Ningún otro control mide 32 px en el computador,** además de las filas del menú: 44 px en todas
    partes.

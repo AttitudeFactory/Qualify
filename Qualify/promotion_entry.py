@@ -25,20 +25,23 @@ def promotion_link(
     *,
     query: rx.Var[str] | str = "",
     label: rx.Var[str] | str = "Promocionar",
+    full_width: bool = False,
 ) -> rx.Component:
+    """Always a secondary action: soft gray. `full_width`: as wide as the card's buttons."""
     return button_link(
         rx.icon("megaphone", size=16),
         label,
-        variant="outline",
+        variant="soft",
+        color_scheme="gray",
         size="2",
         min_height="44px",
-        # a column that stretches its children must not widen it
-        align_self="flex-start",
+        # a column that stretches its children must not widen it, unless asked to
+        **({"width": "100%"} if full_width else {"align_self": "flex-start"}),
         href="/drafts/" + piece_id + "/promote" + query,
     )
 
 
-def card_promotion_link(post: rx.Var) -> rx.Component:
+def card_promotion_link(post: rx.Var, *, full_width: bool = False) -> rx.Component:
     """The gallery card's and «Sin programar»'s promote link (HIS-1, m-25130281): a
     historia opens the story-only ad (`?formato=historia`) only when it has a source
     (`story_ad_ready`, never an empty wizard); any other POST, once it went out, the
@@ -52,10 +55,14 @@ def card_promotion_link(post: rx.Var) -> rx.Component:
                 rx.text(STORY_HAS_AD, size="2", color=T.TEXT_MUTED),
             ),
             story_promotion_offer(
-                post.post_id, post.story_ad_ready, post.story_cover_pending, post.story_ad_exists
+                post.post_id,
+                post.story_ad_ready,
+                post.story_cover_pending,
+                post.story_ad_exists,
+                full_width=full_width,
             ),
         ),
-        rx.cond(post.used_count > 0, promotion_link(post.post_id)),
+        rx.cond(post.used_count > 0, promotion_link(post.post_id, full_width=full_width)),
     )
 
 
@@ -64,6 +71,8 @@ def story_promotion_offer(
     ready: rx.Var[bool],
     cover_pending: rx.Var[bool],
     exists: rx.Var[bool] | bool = False,
+    *,
+    full_width: bool = False,
 ) -> rx.Component:
     """A historia's «Promocionar como anuncio» (cards and its own page, m-25188222): the
     link when the story-only ad has a source; while N1's cover of its video is being made,
@@ -74,6 +83,7 @@ def story_promotion_offer(
             piece_id,
             query="?formato=" + STORY_FORMAT,
             label=rx.cond(exists, STORY_CREATE_ANOTHER, STORY_PROMOTE),
+            full_width=full_width,
         ),
         rx.cond(cover_pending, rx.text(STORY_COVER_PENDING, size="2", color=T.TEXT_MUTED)),
     )

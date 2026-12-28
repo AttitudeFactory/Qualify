@@ -39,7 +39,7 @@ from . import brand_rubro_vm as rubro_vm
 from .ad_enhancements_ui import ad_enhancement_permissions
 from .auth_state import AuthState
 from .brand_avatar_panel import brand_avatar_card
-from .brand_logo_card import LogoCardState, editor_logo_card
+from .brand_logo_card import LogoCardState, editor_card_fills, editor_logo_card
 from .brand_style_choice_state import StyleChoiceState
 from .brand_style_choice_ui import style_choice_card
 from .brand_style_choice_vm import STARTED_BY_LOGO
@@ -1804,15 +1804,18 @@ def _summary_view() -> rx.Component:
     «Negocios parecidos al tuyo». The voice to prepare is a card of the panel."""
     from .seasonal_ui import brand_section  # noqa: PLC0415
 
+    # §10.20-3: an open section's «Guardar» is the page's one filled button
+    closed = BrandEditState.open_section == ""
     return rx.vstack(
         # m-25195038: without a logo yet, the profile picture is proposed first
-        editor_logo_card(closed=BrandEditState.open_section == ""),
+        editor_logo_card(closed=closed),
         # m-25042557: the proposed styles, while the brand has none
         style_choice_card(
             _section_icon("sparkles"),
             logo_known=LogoCardState.offered
             | (BrandWizardState.logo_key != "")
             | (BrandWizardState.logo_versions.length() > 0),
+            may_fill=closed & ~editor_card_fills(closed),
         ),
         brand_avatar_card(),
         # m-25017300: «Datos de tu negocio», after «Tu rubro y tus etiquetas»

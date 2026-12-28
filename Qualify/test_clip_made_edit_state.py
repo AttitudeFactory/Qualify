@@ -400,7 +400,8 @@ def test_the_text_cannot_be_edited_while_the_trim_is_open() -> None:
     from . import creative_pages
 
     rendered = str(creative_pages._edit_actions().render())
-    waits = view.editing_open() | view.saving_here() | view.redo_open()
+    words_open = creative_pages.CreativeState.image_text_position >= 0
+    waits = view.editing_open() | view.saving_here() | view.redo_open() | words_open
     assert f"disabled:{waits!s}" in rendered
 
 

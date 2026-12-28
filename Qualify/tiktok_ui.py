@@ -363,6 +363,8 @@ def _send_button() -> rx.Component:
     TikTok (its next step); soft on a reel, so it never competes with «Elegir día y hora».
     Gone while it travels and once it landed: the owner finishes it in TikTok, and a
     second send of the same approved version would only return the one already sent."""
+    from .clip_made_edit_view import editing_open  # noqa: PLC0415
+
     draft = TikTokDraftState.draft
     label = rx.cond(draft.failed, DRAFT_RETRY, DRAFT_ACTION)
     return rx.cond(
@@ -386,6 +388,14 @@ def _send_button() -> rx.Component:
                 on_click=TikTokDraftState.send,
                 loading=TikTokDraftState.sending,
                 disabled=~TikTokDraftState.can_send,
+                # while a text or the trim is being edited, its own button is the filled one
+                variant=rx.cond(
+                    CreativeState.edit_mode
+                    | (CreativeState.image_text_position >= 0)
+                    | editing_open(),
+                    "soft",
+                    "solid",
+                ),
                 size="3",
                 min_height=T.TAP,
             ),
