@@ -573,8 +573,8 @@ class KindRoutedExecutor:
     def poll(self, job: JobContext, vendor_task_id: str) -> TaskPoll:
         return self._for(job).poll(job, vendor_task_id)
 
-    def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> None:
-        self._for(job).finish(job, vendor_task_id, status)
+    def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> str | None:
+        return self._for(job).finish(job, vendor_task_id, status)
 
     def give_up(self, job: JobContext) -> None:
         """The runner ran out of finish attempts (m-25017372): the routed executor settles

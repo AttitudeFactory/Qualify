@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import UTC, date, datetime
 
+import pytest
+
 from .final_video_vm import (
     APPROVE_WAIT_JOIN_HINT,
     JOIN_FAILED_TEXT,
@@ -153,12 +155,41 @@ def test_one_recreate_button_naming_the_parts() -> None:
     assert card.recreate_text == (
         "Crea otra vez la parte 3. Usa 1 vista previa. Te quedan 9 vistas previas."
     )
-    (notice,) = card.expired_parts
-    assert notice.text == (
+    assert card.expired_numbers == (3,)
+    assert card.expired_text == (
         "La vista previa de la parte 3 venció. Créala otra vez para tener el video final."
     )
     assert recreate_label((2, 3)) == "Crear las partes 2 y 3 otra vez"
     assert recreate_label(()) == ""
+
+
+_ONE = "La vista previa de la parte {} venció. Créala otra vez para tener el video final."
+_TAIL = " vencieron. Créalas otra vez para tener el video final."
+
+
+@pytest.mark.parametrize(
+    ("planned", "expired", "text"),
+    [
+        (1, (1,), _ONE.format(1)),
+        (3, (2,), _ONE.format(2)),
+        (3, (1, 3), "Las vistas previas de las partes 1 y 3" + _TAIL),
+        (3, (1, 2, 3), "Las vistas previas de tus 3 partes" + _TAIL),
+        (3, (), ""),
+    ],
+)
+def test_one_notice_for_the_expired_parts(
+    planned: int, expired: tuple[int, ...], text: str
+) -> None:
+    card = final_video_card(
+        Facts(state="waiting", can_approve=False, planned=planned, expired_parts=expired)
+    )
+    assert card.expired_text == text and card.expired_numbers == expired
+
+
+@pytest.mark.parametrize("state", ["approved", "purged"])
+def test_a_closed_video_has_no_expired_notice(state: str) -> None:
+    card = final_video_card(Facts(state=state, planned=2, expired_parts=(1, 2)))
+    assert card.expired_text == "" and card.expired_numbers == ()
 
 
 def test_recreate_text_variants() -> None:

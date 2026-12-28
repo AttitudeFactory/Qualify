@@ -49,6 +49,11 @@ from qualify_api.creative.final_deadline import deadline_for_preview
 
 KIND_PREVIEW = "preview"
 KIND_FINAL = "final"
+#: `last_error` of a job whose vendor task ended and whose worker could not close it.
+FINISH_FAILED = "finish_failed"
+#: How far ahead `not_before` goes just before a paid request is sent: until then a job left
+#: with no answer keeps its slot and is not taken again.
+SUBMIT_FENCE = timedelta(hours=48)
 KIND_PRESENTER = "presenter"
 KIND_CAROUSEL_SCENE = "carousel_scene"
 KINDS: frozenset[str] = frozenset({KIND_PREVIEW, KIND_FINAL, KIND_PRESENTER, KIND_CAROUSEL_SCENE})

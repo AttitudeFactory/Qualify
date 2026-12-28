@@ -92,7 +92,8 @@ class JobExecutor(Protocol):
 
     def poll(self, job: JobContext, vendor_task_id: str) -> TaskPoll: ...
 
-    def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> None:
+    def finish(self, job: JobContext, vendor_task_id: str | None, status: str) -> str | None:
         """Store the result or fail the piece. `vendor_task_id` is None when the job never
-        reached BytePlus (the submit itself failed)."""
+        reached BytePlus (the submit itself failed). Returns why the job failed when the
+        task succeeded and its file was lost (m-25419928), else None."""
         ...
