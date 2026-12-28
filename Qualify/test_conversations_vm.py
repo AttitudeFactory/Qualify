@@ -287,6 +287,23 @@ def test_connection_health_precedes_missing_scope_and_stale_sync(
         assert vm.message.startswith("Falta.")
 
 
+@pytest.mark.parametrize("access", ["ok", "unknown"])
+@pytest.mark.parametrize("sync_status", [None, "ok"])
+def test_an_unfinished_row_is_never_synced(access: str, sync_status: str | None) -> None:
+    state = _sync(access=access, sync_status=sync_status, finished=None)
+    vm = build_access_vm(state, account=_account(), now=NOW, zone=ZONE)
+    assert vm == build_access_vm(None, account=_account(), now=NOW, zone=ZONE)
+
+
+@pytest.mark.parametrize(
+    "access", ["permission_missing", "auth_expired", "access_disabled", "error"]
+)
+def test_an_unfinished_row_keeps_its_access_banner(access: str) -> None:
+    state = _sync(access=access, finished=None)
+    vm = build_access_vm(state, account=_account(), now=NOW, zone=ZONE)
+    assert vm.kind == access
+
+
 def test_never_synced_is_provisional_not_empty() -> None:
     vm = build_access_vm(None, account=_account(), now=NOW, zone=ZONE)
     assert vm.kind == ACCESS_NEVER_SYNCED

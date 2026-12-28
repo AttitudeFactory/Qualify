@@ -20,6 +20,7 @@ from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP
 from .conversations_provider import gateway as conversations_gateway
 from .conversations_vm import AccountVM
 from .inbox_list_vm import (
+    CHECK_BLOCKED,
     CHECK_CHECKED,
     CHECK_NONE,
     CHECK_UNCHECKED,
@@ -48,16 +49,17 @@ class InboxContext:
 def _check_of(tenant_id: UUID, accounts: Sequence[AccountVM], has_whatsapp: bool) -> str:
     if not accounts:
         return CHECK_CHECKED if has_whatsapp else CHECK_NONE
-    for account in accounts:
-        sync = conversations_gateway().access(tenant_id, UUID(account.connection_id))
-        if sync is not None and sync.last_sync_finished_at is not None:
-            return CHECK_CHECKED
-    return CHECK_UNCHECKED
+    usable = [a for a in accounts if not a.is_degraded and a.can_manage_dms]
+    checked = conversations_gateway().checked(tenant_id)
+    if all(checked.get(UUID(a.connection_id), False) for a in usable or accounts):
+        return CHECK_CHECKED
+    return CHECK_UNCHECKED if usable else CHECK_BLOCKED
 
 
 def check_state(tenant_id: UUID) -> str:
-    """NONE (nothing connected), UNCHECKED (Instagram connected and no account checked
-    yet) or CHECKED (the rest: WhatsApp arrives by webhook)."""
+    """NONE (nothing connected), UNCHECKED (some Instagram account that can read
+    messages is not checked yet), BLOCKED (none can, and some is not checked) or CHECKED
+    (the rest: WhatsApp arrives by webhook)."""
     accounts = conversations_gateway().accounts(tenant_id)
     return _check_of(tenant_id, accounts, bool(accounts) or bool(numbers(tenant_id)))
 

@@ -511,16 +511,7 @@ def build_access_vm(
             provisional=True,
             last_sync_label=last_sync,
         )
-    if state is None:
-        return AccessVM(
-            kind=ACCESS_NEVER_SYNCED,
-            tone="info",
-            title="Todavía no revisamos tus mensajes de Instagram",
-            message="Apenas los revisemos, aparecen aquí.",
-            provisional=False,
-            last_sync_label="",
-        )
-    status = (state.access_status or "").lower()
+    status = (state.access_status or "").lower() if state is not None else ""
     # m-24842988: Instagram's error code (`state.access_detail`) is never shown — it is
     # an internal number; the logs and the sync row keep it.
     if status == ACCESS_PERMISSION_MISSING:
@@ -561,6 +552,15 @@ def build_access_vm(
             "vez que revisemos los mensajes.",
             provisional=True,
             last_sync_label=last_sync,
+        )
+    if state is None or state.last_sync_finished_at is None:
+        return AccessVM(
+            kind=ACCESS_NEVER_SYNCED,
+            tone="info",
+            title="Todavía no revisamos tus mensajes de Instagram",
+            message="Apenas los revisemos, aparecen aquí.",
+            provisional=False,
+            last_sync_label="",
         )
     if status == ACCESS_UNKNOWN or not status:
         return AccessVM(

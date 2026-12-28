@@ -123,9 +123,17 @@ _KEY_TO_SLUG: Final[Mapping[str, str]] = {
 #: m-25418623: what is known about who waits (`inbox_list_provider.check_state`).
 #: No Instagram account and no WhatsApp number.
 CHECK_NONE: Final = "none"
-#: There is Instagram and none of its accounts has been checked yet.
+#: There is Instagram and some account that can read messages was not checked yet.
 CHECK_UNCHECKED: Final = "unchecked"
+#: The same, with no account that can read messages: only reconnecting gets them checked.
+CHECK_BLOCKED: Final = "blocked"
 CHECK_CHECKED: Final = "checked"
+
+
+def not_checked(check: str) -> bool:
+    """Nothing may say «Al día»: Instagram was not checked."""
+    return check in (CHECK_UNCHECKED, CHECK_BLOCKED)
+
 
 PAGE_SIZE: Final = 50
 #: m-25017859 (review): a heartbeat tick re-reads at most this many pages — the first
@@ -448,6 +456,7 @@ def remembered_dismissal(dismissed: int, expired: int) -> int:
 EMPTY_WAIT_ACTION: Final = "wait"
 EMPTY_UNCHECKED_TITLE: Final = "Todavía no revisamos tus mensajes"
 EMPTY_UNCHECKED_BODY: Final = "Apenas los revisemos, aparecen aquí."
+EMPTY_BLOCKED_BODY: Final = "Vuelve a conectar tu Instagram para ver tus mensajes."
 
 
 def channels_words(connected: Sequence[str]) -> str:
@@ -481,9 +490,10 @@ def empty_for(
     own list offered, instead of the next publication."""
     # m-25418623: Instagram was never checked, so an empty list says nothing about who
     # waits. WhatsApp arrives by webhook: its view keeps its own words.
-    unchecked = check == CHECK_UNCHECKED and channel != CHANNEL_WHATSAPP
+    unchecked = not_checked(check) and channel != CHANNEL_WHATSAPP
     if unchecked and filter_key in (FILTER_AWAITING, FILTER_ALL):
-        return EmptyVM(EMPTY_UNCHECKED_TITLE, EMPTY_UNCHECKED_BODY, EMPTY_WAIT_ACTION)
+        body = EMPTY_BLOCKED_BODY if check == CHECK_BLOCKED else EMPTY_UNCHECKED_BODY
+        return EmptyVM(EMPTY_UNCHECKED_TITLE, body, EMPTY_WAIT_ACTION)
     words = channels_words(connected)
     # The WhatsApp view, or a business whose only chat channel is WhatsApp.
     whatsapp = channel == CHANNEL_WHATSAPP or list(connected) == [CHANNEL_WHATSAPP]

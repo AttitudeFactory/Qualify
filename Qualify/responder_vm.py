@@ -28,9 +28,9 @@ from qualify_api.attention import PendingCounts
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP
 from .inbox_list_vm import (
     CHECK_CHECKED,
-    CHECK_UNCHECKED,
     FILTER_AWAITING,
     list_href,
+    not_checked,
 )
 
 ROUTE: Final = "/responder"
@@ -164,7 +164,7 @@ def _badge(key: str, count: int, check: str) -> tuple[str, str, str]:
     """(words, tone, icon) of one row's badge."""
     if count > 0:
         return count_label(count), "warn", "bell"
-    if check != CHECK_UNCHECKED:
+    if not not_checked(check):
         return count_label(count), "ok", "check"
     if key == TAB_MESSAGES:
         return "Sin revisar", "neutral", "clock"
@@ -224,4 +224,4 @@ def count_rows(counts: PendingCounts, check: str = CHECK_CHECKED) -> list[CountR
 
 
 def all_clear(counts: PendingCounts, check: str = CHECK_CHECKED) -> bool:
-    return counts.total <= 0 and check != CHECK_UNCHECKED
+    return counts.total <= 0 and not not_checked(check)

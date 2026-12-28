@@ -518,6 +518,10 @@ class ConversationsGateway:
             tenant_id=tenant_id, connection_id=connection_id, channel=CHANNEL_DM
         )
 
+    def checked(self, tenant_id: UUID) -> dict[UUID, bool]:
+        """Which connections' messages were checked, all in one read (m-25418623)."""
+        return self.repository.checked_connections(tenant_id=tenant_id, channel=CHANNEL_DM)
+
     # --- reads -------------------------------------------------------------------------
 
     def threads(self, tenant_id: UUID, connection_id: UUID) -> list[ThreadListing]:

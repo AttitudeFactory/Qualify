@@ -27,7 +27,7 @@ from .conversations_pick_state import InstagramPickState
 from .conversations_state import ConversationsState
 from .followups_state import FollowupsState
 from .inbox_list_state import InboxListState
-from .inbox_list_vm import CHECK_CHECKED, CHECK_NONE
+from .inbox_list_vm import CHECK_CHECKED, CHECK_NONE, not_checked
 from .inbox_state import InboxState
 from .leads_state import LeadsState
 from .responder_provider import entry_for
@@ -206,6 +206,10 @@ class ResponderState(rx.State):
         nothing = self._check == CHECK_NONE
         if nothing != self.nothing_connected:
             self.nothing_connected = nothing
+
+    def needs_check(self) -> bool:
+        """The figures are on screen and Instagram was not checked (m-25418623)."""
+        return self.counts_loaded and not_checked(self._check)
 
     def merge_counts(self, check: str | None = None, **figures: int) -> None:
         """Replace some figures, keep the others (only once the entry read landed)."""

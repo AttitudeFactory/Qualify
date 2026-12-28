@@ -157,9 +157,20 @@ class PendingState(rx.State):
                 self._busy_since = now if (read_attention_now or read_publications_now) else 0.0
                 total = self._counts().total
             if tenant_id is not None and (read_attention_now or read_publications_now):
-                attention = publications = None
+                attention = publications = check = None
                 if read_attention_now:
                     try:
+                        # m-25418623: off «Mensajes» no list re-reads the check.
+                        async with self:
+                            from .inbox_list_provider import check_state
+                            from .responder_state import ResponderState
+                            from .responder_vm import TAB_MESSAGES
+
+                            responder = await self.get_state(ResponderState)
+                            recheck = responder.active_tab != TAB_MESSAGES
+                            recheck = recheck and responder.needs_check()
+                        if recheck:
+                            check = await asyncio.to_thread(check_state, tenant_id)
                         attention = await asyncio.to_thread(read_attention, tenant_id)
                     except Exception as exc:  # noqa: BLE001 — a hint, keep the last figure
                         logger.warning("pending attention count failed: %s", type(exc).__name__)
@@ -190,7 +201,7 @@ class PendingState(rx.State):
                             # (on «Mensajes» the list's `inbox_counts` stays the source).
                             figures["messages"] = clamp(attention.messages)
                             figures["whatsapp"] = clamp(attention.whatsapp)
-                        responder.merge_counts(**figures)
+                        responder.merge_counts(check=check, **figures)
                     if publications is not None:
                         self.approve = clamp(publications.approve)
                         self.schedule = clamp(publications.schedule)

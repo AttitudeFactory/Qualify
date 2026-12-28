@@ -48,14 +48,13 @@ from .auth_state import AuthState
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP, ChatRowVM
 from .conversations_state import ConversationsState
 from .fresh_mark import fresh_mark, mark_field
-from .inbox_list_provider import check_state, context, counts, numbers, page
+from .inbox_list_provider import check_state, context, counts, page
 from .inbox_list_vm import (
     ALL_CHANNELS,
     ALL_NUMBERS,
     ALL_NUMBERS_KEY,
     CHANNELS,
     CHECK_CHECKED,
-    CHECK_UNCHECKED,
     DEFAULT_FILTER,
     EMPTY_WAIT_ACTION,
     FILTER_AWAITING,
@@ -80,6 +79,7 @@ from .inbox_list_vm import (
     known_number,
     list_href,
     merge_refreshed,
+    not_checked,
     notice_text,
     number_from_params,
     number_options,
@@ -207,7 +207,7 @@ class InboxListState(rx.State):
     #: The last tap on a row this state answered, opened or not (`inbox_tap`).
     tap_ack: int = 0
     #: m-25029799 review (C2): `numbers` were read since the last entry.
-    _numbers_fresh: bool = False
+    _context_fresh: bool = False
     #: The channel the address or a chip asked for (the view may show every channel).
     _asked_channel: str = ""
     #: The one-time explanation (`inbox_list_vm.EXPLAINER_*`): on screen now, and
@@ -392,7 +392,7 @@ class InboxListState(rx.State):
         params = self.router.url.query_parameters
         requested = filter_from_params(params) or DEFAULT_FILTER
         number = number_from_params(params)
-        self._numbers_fresh = False  # m-25029799 review (C2): `load` reads them again
+        self._context_fresh = False  # m-25029799 review (C2): `load` reads it again
         channel = CHANNEL_WHATSAPP if number else (channel_from_params(params) or ALL_CHANNELS)
         self._asked_channel = channel
         if requested != self.filter_key or channel != self.channel or number != self.number:
@@ -481,17 +481,13 @@ class InboxListState(rx.State):
             self.channel = ALL_CHANNELS
         return self.channel
 
-    def _take_numbers(self, ctx: Any, fresh: Any = None) -> bool:
-        """The business's numbers — from the context read (`ctx`) or the entry's own
-        re-read (`fresh`), else the ones already known — and the number on screen kept
-        only if it is one of them, whatever set it (the address, the browser). True
-        when the address named a number that is not kept (it is then tidied)."""
+    def _take_numbers(self, ctx: Any) -> bool:
+        """The business's numbers — from the context read (`ctx`), else the ones already
+        known — and the number on screen kept only if it is one of them, whatever set it
+        (the address, the browser). True when the address named a number that is not kept
+        (it is then tidied)."""
         if ctx is not None:
             self.numbers = list(ctx.numbers)
-        elif fresh is not None:
-            self.numbers = list(fresh)
-        if ctx is not None or fresh is not None:
-            self._numbers_fresh = True
         asked = self.number
         self.number = known_number(asked, self.numbers)
         return asked != "" and self.number == ""
@@ -510,11 +506,9 @@ class InboxListState(rx.State):
             self.loading = True
             self.error = ""
             key, tenant_id = await self._session()
-            # m-25418623: a new entry never keeps an UNCHECKED or NONE read before it.
-            need_context = not self.context_loaded or (
-                not self._numbers_fresh and self.check != CHECK_CHECKED
-            )
-            need_numbers = not need_context and not self._numbers_fresh
+            # m-25418623: every new entry reads it again (what is connected may have
+            # changed either way); a filter tap or the heartbeat does not.
+            need_context = not self.context_loaded or not self._context_fresh
             pages = max(1, self._pages) if self.loaded else 1
         tidy = False
         try:
@@ -526,12 +520,11 @@ class InboxListState(rx.State):
             now = self._now()
             try:
                 ctx = await asyncio.to_thread(context, tenant_id) if need_context else None
-                fresh = await asyncio.to_thread(numbers, tenant_id) if need_numbers else None
                 tally = await asyncio.to_thread(counts, tenant_id, now=now)
                 async with self:
                     if generation != self._generation or (await self._session())[0] != key:
                         return
-                    dropped = self._take_numbers(ctx, fresh)
+                    dropped = self._take_numbers(ctx)
                     filter_key, number = self.filter_key, self.number
                     channel = self._effective_channel(tally)
                     # C3: the address said a number this business does not show — only
@@ -553,7 +546,7 @@ class InboxListState(rx.State):
                     self._zone_name = ctx.zone_name
                     self._agents = list(ctx.agents)
                     self.connected = list(ctx.connected)
-                    self.context_loaded = True
+                    self.context_loaded = self._context_fresh = True
                     if ctx.check != self.check:
                         self.check = ctx.check
                 self._apply_counts(tally)
@@ -687,7 +680,7 @@ class InboxListState(rx.State):
                     pages = min(REFRESH_PAGES, max(1, self._pages))
                     key, tenant_id = await self._session()
                     filter_key, number = self.filter_key, self.number
-                    unchecked = self.check == CHECK_UNCHECKED
+                    unchecked = not_checked(self.check)
                 if tenant_id is None:
                     break
                 now = self._now()
