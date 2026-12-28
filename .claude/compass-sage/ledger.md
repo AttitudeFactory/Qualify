@@ -433,3 +433,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | lector | — | m-25418619 | success | model=haiku; design=none; escalated=no; map of every step foot and its gate |
 | 2026-12-28 | revisor | review-agent | m-25418619 | success | model=opus; design=none; escalated=no; 3 should-fix (a saving primary could be pressed again), 2 nits, all fixed by the lead |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418619 | success | model=opus; design=none; escalated=no; 7 suggestions, 6 applied |
+| 2026-12-28 | revisor | review-agent | m-25418619 | success | model=opus; design=none; escalated=no; two re-reviews: 1 should-fix (a false reason when the time is past) and 2 nits, all applied; last pass clean |
