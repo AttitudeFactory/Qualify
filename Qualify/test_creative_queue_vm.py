@@ -89,6 +89,7 @@ def test_cancelled_final_is_not_retryable_even_without_queue_visibility() -> Non
     vm = video_draft_vm("failed", None, CANCELLED_TEXT, approved=True)
     assert not vm.can_retry
     assert vm.badge == "Cancelado"
+    assert vm.note == "Cancelamos tu video."  # the stored words claim a creation back
     assert vm.final_expired  # the page's «Crear otra publicación» (m-25406905)
     preview = video_draft_vm("failed", None, CANCELLED_TEXT, approved=False)
     assert not preview.final_expired

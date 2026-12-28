@@ -123,7 +123,7 @@ from qualify_creative.enums import (
     ImageRoute,
     VoiceProfileStatus,
 )
-from qualify_creative.queue_errors import CANCELLED_TEXT, UNCERTAIN_VIDEO_TEXT
+from qualify_creative.queue_errors import UNCERTAIN_VIDEO_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -2241,7 +2241,8 @@ def dead_final_video(
         return dataclasses.replace(video, clip_final=True, final_expired=True)
     if video.state != VIDEO_FAILED or video.can_retry:
         return None
-    return dataclasses.replace(video, clip_final=True, final_expired=video.note == CANCELLED_TEXT)
+    # a cancelled one already comes with `final_expired`, one in doubt without
+    return dataclasses.replace(video, clip_final=True)
 
 
 def clip_final_video(

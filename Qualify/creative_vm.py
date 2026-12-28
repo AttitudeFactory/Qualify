@@ -1299,6 +1299,11 @@ QUEUE_VIDEO_KINDS: frozenset[str] = frozenset(
 PIECE_CANCEL_NOT_AVAILABLE = "Tu publicación ya se está preparando. Ya no se puede cancelar."
 
 
+#: What a cancelled final says on screen (m-25419929). The stored `CANCELLED_TEXT` also
+#: claims a creation came back, and a final gives seconds back.
+FINAL_CANCELLED_NOTE = "Cancelamos tu video."
+
+
 def _given_back(previews: int, creations: int) -> str:
     """What really came back, named (m-25406928); "" for nothing."""
     if not (previews or creations):
@@ -1902,7 +1907,12 @@ def video_draft_vm(
     if state == VIDEO_FAILED and error == CANCELLED_TEXT:
         # m-25406905: approved, nothing to retry: the page offers another publication
         return VideoDraftVM(
-            state, "Cancelado", "gray", CANCELLED_TEXT, can_retry=False, final_expired=approved
+            state,
+            "Cancelado",
+            "gray",
+            FINAL_CANCELLED_NOTE,
+            can_retry=False,
+            final_expired=approved,
         )
     if state == VIDEO_FAILED and uncertain_error(error):
         return VideoDraftVM(
