@@ -861,6 +861,11 @@ _FINALS = {
     "paid, unclosed past its link": (
         {"status": "rendering", "rendering_at": _OLD},
         {"vendor_task_id": "t", "last_error": "finish_failed", "hours": 25},
+        "part_final_pending",  # until `final_recovery` closes it (m-25419928)
+    ),
+    "paid and lost": (
+        {"status": "failed", "final_lost": True},
+        {"vendor_task_id": "t", "last_error": "final_lost", "hours": 25},
         "final_gone",
     ),
     "paid, unclosed still recoverable": (

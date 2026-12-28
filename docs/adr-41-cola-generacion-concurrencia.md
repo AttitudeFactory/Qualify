@@ -144,7 +144,7 @@ Los finales que quedaron sin nadie que los haga se liberan con «Aprobar» o «R
 - **Si la pieza ya muestra otra versión,** no se entrega nada: se cierra igual, con su gasto y su devolución.
 - **Aprobar otra vez no lo pide de nuevo.** Con un texto nuevo, el final que el proveedor ya hizo o tiene sigue siendo el de la primera aprobación, con su cobro. Solo se piden y se cobran los videos que fallaron.
 - **Solo el último pedido de un video lo toca.** Si hubo otro después, el viejo registra su gasto y nada más: ni cambia el estado ni devuelve segundos.
-- **Lo devuelto no se entrega.** Mientras el proveedor tenga la tarea, ningún toque devuelve los segundos, aunque la vista previa haya vencido. Si aun así el video quedó `failed`, el worker no lo revive ni guarda el final encima: solo registra el gasto. «Intentar de nuevo» sigue siendo un pedido nuevo y gratis (D9).
+- **Lo devuelto no se entrega.** Mientras el proveedor tenga la tarea, ningún toque devuelve los segundos, aunque la vista previa haya vencido. Si aun así el video quedó `failed`, el worker no lo revive ni guarda el final encima: solo registra el gasto. Un final así, devuelto mientras viajaba y sin `final_lost` en su bloque, responde `blocked` a «Intentar de nuevo»: se vuelve a pedir aprobando de nuevo, con su cobro. Hoy ningún camino normal llega ahí. El reintento gratis (D9) es el del final que el proveedor falló.
 
 | Lo que responde el proveedor | Gasto que se registra |
 |---|---|
