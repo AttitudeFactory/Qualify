@@ -2158,10 +2158,14 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
   menú», Pinterest y las fotos y videos del negocio.
 - **Orden del trabajo (2026-12-28, m-25418627): los productos primero**, para que en un teléfono
   de 360 px la primera fila se vea al entrar: «Productos», luego las fotos y videos del negocio,
-  las imágenes del estilo y Pinterest (solo si se puede usar). El bloque de WhatsApp va debajo de
-  la cuadrícula; solo el permiso perdido queda arriba. «Más opciones» (`more_menu(words=True)`,
+  las imágenes del estilo y Pinterest (solo si se puede usar, o si falló su lectura). Del bloque
+  de WhatsApp, **lo que pide atención queda arriba de la cuadrícula** (una actualización en curso,
+  su resumen, un error o cambios pendientes con su botón), igual que el permiso perdido; lo demás
+  (invitación a pedir el catálogo, «subir tus productos», «todo al día») va debajo. Se dibuja en
+  un solo lugar, nunca en los dos. «Más opciones» (`more_menu(words=True)`,
   en la cabecera de «Productos») reúne «Elegir para una publicación», «Ordenar tu menú», «Ya no
-  se ofrecen (N)», «Ir a fotos y videos de tu negocio» e «Ir a tu catálogo de WhatsApp». Sin
+  se ofrecen (N)», «Ir a fotos y videos de tu negocio» e «Ir a tus productos en WhatsApp» (este
+  solo cuando el bloque está debajo). Sin
   productos no hay menú y «Elegir para una publicación» va debajo del estado vacío.
 - **Sin panel (ni botón):** ordenando, eligiendo para una publicación y con el catálogo vacío
   (§11.4): ahí no hay ayuda que dar.

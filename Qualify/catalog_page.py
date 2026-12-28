@@ -47,6 +47,7 @@ from .catalog_gallery_page import (
     style_images_group,
 )
 from .catalog_gallery_state import CatalogGalleryState
+from .catalog_gallery_vm import GALLERY_TITLE
 from .catalog_group_page import group_drawer
 from .catalog_group_state import CatalogGroupState
 from .catalog_group_vm import GROUP_BUTTON, ONLY_OTROS_BUTTON, ONLY_OTROS_TEXT
@@ -109,11 +110,13 @@ from .catalog_vm import (
     STEP_NAME,
     STEP_PHOTO,
     WHATSAPP_BLOCK_ID,
+    WHATSAPP_REGION_LABEL,
     ProductMediaVM,
     ProductVM,
     can_create_with_product,
 )
 from .catalog_whatsapp_page import (
+    attention_block,
     bulk_block,
     bulk_shown,
     card_badge,
@@ -1438,6 +1441,7 @@ def _products_section() -> rx.Component:
         section(
             "Productos",
             lost_access_block(),
+            attention_block(),
             # only while one of them shows: an empty row would leave a gap
             rx.cond(
                 CatalogState.missing_filter_on
@@ -1482,6 +1486,8 @@ def _products_section() -> rx.Component:
                 rx.box(
                     bulk_block(),
                     id=WHATSAPP_BLOCK_ID,
+                    role="region",
+                    aria_label=WHATSAPP_REGION_LABEL,
                     width="100%",
                     scroll_margin_top=_UNDER_HEADER,
                 ),
@@ -2104,6 +2110,8 @@ def catalog_index() -> rx.Component:
                             rx.box(
                                 gallery_section(),
                                 id=GALLERY_SECTION_ID,
+                                role="region",
+                                aria_label=GALLERY_TITLE,
                                 width="100%",
                                 scroll_margin_top=_UNDER_HEADER,
                             ),

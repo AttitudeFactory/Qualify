@@ -522,7 +522,7 @@ CM-2…CM-8.
   productos, para crear una sola publicación con ellos.
 - **Área:** reflex-ui-engineer. **P1 · M.** **Depende de:** CM-2.
 - **Criterios de aceptación:**
-  - [ ] Botón **«Elegir para una publicación»** en Galería; al tocarlo, las miniaturas se
+  - [ ] Botón **«Elegir para una publicación»** en Galería (desde m-25418627 están en «Más opciones»); al tocarlo, las miniaturas se
     pueden marcar, en dos grupos: **«De tu negocio»** y **«De tus productos»** (las fotos y videos
     de cada producto, con su nombre).
   - [ ] Barra fija abajo con **«N elegidas»** y **«Crear publicación con estas»**; **«Cancelar»**

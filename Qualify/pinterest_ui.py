@@ -312,8 +312,8 @@ def pinterest_picker(target: str) -> rx.Component:
 
 def pinterest_section(*, from_clip: bool = False) -> rx.Component:
     """Galería's browser; never manages credentials or chooses a publication format. In
-    Galería it shows only when Pinterest can be used (m-25418627); its mount box stays
-    either way: it is what finds out."""
+    Galería it shows only when Pinterest can be used or its read failed (m-25418627); its
+    mount box stays either way: it is what finds out."""
     target = "clip_images" if from_clip else "gallery"
     mount = rx.box(on_mount=P.open_picker(target), display="none")
     block = section(
@@ -324,7 +324,7 @@ def pinterest_section(*, from_clip: bool = False) -> rx.Component:
     )
     if from_clip:
         return block
-    return rx.fragment(mount, rx.cond(P.available | P.connected, block))
+    return rx.fragment(mount, rx.cond(P.available | P.connected | P.load_failed, block))
 
 
 def _disconnect() -> rx.Component:

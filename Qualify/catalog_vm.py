@@ -296,7 +296,8 @@ GALLERY_SECTION_ID = "q-catalog-media"
 WHATSAPP_BLOCK_ID = "q-catalog-whatsapp"
 MORE_OPTIONS = "Más opciones"
 GO_TO_MEDIA = "Ir a fotos y videos de tu negocio"
-GO_TO_WHATSAPP = "Ir a tu catálogo de WhatsApp"
+GO_TO_WHATSAPP = "Ir a tus productos en WhatsApp"
+WHATSAPP_REGION_LABEL = "Tus productos en WhatsApp"
 
 
 @dataclass(frozen=True)

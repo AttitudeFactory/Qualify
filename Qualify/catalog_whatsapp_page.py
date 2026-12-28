@@ -6,9 +6,11 @@ catalog page places (`ux-galeria-catalogo-whatsapp.md`):
 - `editor_block()`: the editor's «En WhatsApp» panel — badge, what it means and the one
   verb («Subir a WhatsApp», «Guardar y subir a WhatsApp», «Actualizar en WhatsApp»,
   «Intentar de nuevo»), 44 px, full width on a phone.
-- `bulk_block()`: under the grid of «Productos» (m-25418627) — the callout and «Subir mis
-  productos a WhatsApp» / «Actualizar mi catálogo de WhatsApp», the progress card, the
-  closing summary, or the way to ask the team for a catalog.
+- `attention_block()`: over the grid of «Productos» (m-25418627) — the progress card, the
+  closing summary, an error, or the pending changes with «Actualizar mi catálogo de
+  WhatsApp».
+- `bulk_block()`: under the grid — «Subir mis productos a WhatsApp», «todo al día», or the
+  way to ask the team for a catalog.
 - `lost_access_block()`: over the grid — the lost permission and the way to ask the team.
 - `problems_filter()`: «Ver los {m} con problemas» beside the other filters.
 - `confirm_dialog()`: the counts above zero, «Volver» first and on Esc, the verb last.
@@ -288,22 +290,32 @@ def lost_access_block() -> rx.Component:
     )
 
 
+def _needs_attention() -> rx.Var[bool]:
+    """The owner has something to watch or act on: it cannot wait under the grid."""
+    return W.running | (W.summary_text != "") | (W.bulk_error != "") | (W.bulk_tone == "warn")
+
+
+def bulk_first() -> rx.Var[bool]:
+    """The connected block goes over the grid."""
+    return W.connected & _needs_attention()
+
+
 def bulk_shown() -> rx.Var[bool]:
-    """`bulk_block` has something to draw (connected, it may have nothing to say)."""
+    """`bulk_block` is drawn under the grid: never together with `bulk_first`, and never
+    empty (connected, it may have nothing to say)."""
     return W.not_connected | (
-        W.connected
-        & (
-            W.running
-            | (W.summary_text != "")
-            | (W.bulk_text != "")
-            | (W.bulk_button != "")
-            | (W.bulk_error != "")
-        )
+        W.connected & ~_needs_attention() & ((W.bulk_text != "") | (W.bulk_button != ""))
     )
 
 
+def attention_block() -> rx.Component:
+    """Over the grid: the update running, its summary, an error or changes to send."""
+    return rx.cond(bulk_first(), _connected_block())
+
+
 def bulk_block() -> rx.Component:
-    """Under the grid (m-25418627); draw it only while `bulk_shown`."""
+    """Under the grid (m-25418627): the invitation, or what can wait; draw it only while
+    `bulk_shown`."""
     return rx.cond(
         W.not_connected,
         rx.vstack(
