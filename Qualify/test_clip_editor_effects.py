@@ -398,7 +398,9 @@ def test_the_preview_puts_the_origin_on_a_marked_effect_address() -> None:
     without it the row's address is used as is."""
     row = rx.Var.create({"url": "__QB__/r2effects/humo_capa/v1", "index": "0", "opacity": "1"})
     marked = str(ep._seq_effect(row, (vm.SEQ_BASE, rx.Var.create("https://api.test"))))
-    assert f'?.["url"].replaceAll("{vm.SEQ_BASE}", "https://api.test")' in marked
+    # Reflex passes the replacement as a function, so a `$` in it stays as written
+    origin = '((value) => () => value)("https://api.test")'
+    assert f'?.["url"].replaceAll("{vm.SEQ_BASE}", {origin})' in marked
     plain = str(ep._seq_effect(row))
     assert "replaceAll" not in plain and '?.["url"],' in plain
 

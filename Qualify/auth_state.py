@@ -91,6 +91,7 @@ from .business_switch import (
     issue_switch_pass,
     pass_from_fragment,
     redeem_switch_pass,
+    reload_old_page_script,
     switch_script,
 )
 from .business_vm import (
@@ -905,6 +906,11 @@ class AuthState(rx.State):
         if self.awaiting_business_choice:
             self._forget_business_choice()
         return None
+
+    @rx.event
+    def reload_old_page(self) -> rx.event.EventSpec:
+        """Last `on_load` of the screens before a login: see `reload_old_page_script`."""
+        return rx.call_script(reload_old_page_script(self.router.session.client_token))
 
     def _forget_business_choice(self) -> None:
         self.awaiting_business_choice = False

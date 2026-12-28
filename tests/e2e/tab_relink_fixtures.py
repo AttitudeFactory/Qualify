@@ -25,7 +25,9 @@ import pytest
 
 from .conftest import _open_business, expect
 
-_TOKEN_JS = "() => sessionStorage.getItem('token')"
+# Reflex keeps the token under `reflex:<backend event url>:token`.
+TOKEN_KEY_JS = "Object.keys(sessionStorage).find(key => /^reflex:.*:token$/.test(key))"
+_TOKEN_JS = f"() => sessionStorage.getItem({TOKEN_KEY_JS})"
 SIGNED_OUT = re.compile(r"/(login|brand/start)")
 
 
@@ -224,10 +226,11 @@ def bad_network(app_server: str, context, browser_type, browser_type_launch_args
             """A new tab; with `token`, a duplicate (it copies sessionStorage)."""
             page = phone.new_page()
             if token:
+                key = first.evaluate(f"() => {TOKEN_KEY_JS}")
                 page.add_init_script(
                     "if (!sessionStorage.getItem('copied')) {"
                     " sessionStorage.setItem('copied', '1');"
-                    f" sessionStorage.setItem('token', '{token}'); }}"
+                    f" sessionStorage.setItem('{key}', '{token}'); }}"
                 )
             return Tab(page, app_server)
 

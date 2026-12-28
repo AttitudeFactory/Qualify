@@ -25,8 +25,9 @@
 #                                     request bodies capped at 520 MB (m-24957794, ADR 47:
 #                                     the app refuses a file over 500 MB in Spanish; the
 #                                     margin is multipart overhead); a bare 413 beyond that
-#   /ping, /_health, /_all_routes
-#                     -> reflex:8000  Reflex health/ping/introspection
+#   /_reflex/*        -> reflex:8000  Reflex browser session: the page asks for its signed cookie
+#                                     here before it opens the websocket (m-25419925)
+#   /ping, /_health   -> reflex:8000  Reflex health/ping
 #   /avatar/*         -> reflex:8000  api_transformer: creator avatar proxy (Qualify/avatar_proxy.py)
 #   /r2media/*        -> reflex:8000  api_transformer: R2 media for drafts (Qualify/r2_media.py)
 #   /r2seasonal/*     -> reflex:8000  api_transformer: seasonal stickers/videos previews
@@ -77,7 +78,7 @@
 		reverse_proxy api:8000
 	}
 
-	@reflex_backend path /_event /_event/* /_upload /_upload/* /ping /_health /_all_routes /avatar/* /r2media/* /r2seasonal/* /piece-download/* /r2effects/*
+	@reflex_backend path /_event /_event/* /_upload /_upload/* /_reflex/* /ping /_health /avatar/* /r2media/* /r2seasonal/* /piece-download/* /r2effects/*
 	@upload path /_upload /_upload/*
 	handle @reflex_backend {
 		# m-24957794: the edge proxy sets no body limit, so this is the only one.
@@ -146,9 +147,12 @@
 		-Server
 	}
 
-	# The Reflex WebSocket carries the tab's client token in its query string
-	# (`/_event?token=…`) and uploads in the `Reflex-Client-Token` header; that token is
-	# the tab's only credential: kept out of the access log (logged-in tabs now live up to QUALIFY_SESSION_IDLE_SECONDS, 7 days).
+	# Uploads carry the tab's client token in the `Reflex-Client-Token` header, and pages
+	# compiled before Reflex 0.12 in the WebSocket's query string (`/_event?token=…`). Without the
+	# signed session it opens nothing (after a rollback to 0.10 it would), so it is kept out of
+	# this proxy's access log. The edge proxy (deploy/edge/Caddyfile) writes its own log, without
+	# this filter.
+	# Caddy itself hides the `Cookie` header, which carries the signed session.
 	log {
 		output stdout
 		format filter {

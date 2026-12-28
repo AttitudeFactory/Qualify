@@ -70,6 +70,7 @@ class _Server:
             namespace="/_event",
             app=SimpleNamespace(sio=sio, _state=None),
             _token_manager=LocalTokenManager(),
+            _sessions={},  # no browser session: Reflex then links as it did before 0.12
             emit=emit,
         )
 

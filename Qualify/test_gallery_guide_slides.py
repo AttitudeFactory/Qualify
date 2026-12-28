@@ -253,7 +253,7 @@ def test_the_field_is_emptied_in_the_same_tick_as_the_submit() -> None:
     for form in _forms(_section_rules()):
         (hook,) = form.add_hooks()
         body = hook.split("useCallback((ev) => {", 1)[1]
-        read = body.index("new FormData($form)")
+        read = body.index("getFormData($form)")
         send = body.index("addEvents(")
         reset = body.index("$form.reset()")
         assert read < send < reset
