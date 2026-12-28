@@ -7,7 +7,7 @@ its own state and hands over its channel's events; the box is the same on both:
 
     [«Para {name}», on a phone only while a text field of the box has focus]
     [what rides with the reply: a suggestion, an attachment, the buttons being written…]
-    [tools, icon AND name: Botones · Mensajes guardados · ❤ · Sugerir respuesta]
+    [tools: Foto o video · Botones · Mensajes guardados · Archivo · Nota de voz · ❤]
     [what to fix, when something stops the reply: above the text, so the phone's bottom
      bar never covers it (m-25418727)]
     [«+»] [the text, growing with what is written]                         [«Enviar»]

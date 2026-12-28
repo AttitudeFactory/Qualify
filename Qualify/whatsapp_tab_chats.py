@@ -28,6 +28,8 @@ owner's «Enviar» (N13). Every target is at least 2.75 rem (44 px) tall (N12).
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import reflex as rx
 
 from .chat_plus_picks import (
@@ -56,12 +58,14 @@ from .chat_sent_preview_vm import (
     OptionVM,
 )
 from .chat_thread import (
+    PHONE_ONLY_CLASS,
     back_button,
     bubble_meta,
     close_button,
     day_separator,
     message_row,
     order_strip,
+    phone_menu_rows,
     state_pill,
     thread_body,
     thread_frame,
@@ -320,6 +324,7 @@ def _more_menu() -> rx.Component:
     events as the header buttons it replaces (`_act` → the channel's services)."""
     thread = S.open_thread
     return more_menu(
+        phone_menu_rows(thread.subtitle, _mode_switch(_mode_menu_item)),
         _assign_menu(),
         rx.cond(
             thread.is_closed,
@@ -362,11 +367,31 @@ def _action_button(
     )
 
 
+def _mode_switch(
+    draw: Callable[[str, str, rx.event.EventHandler, str], rx.Component],
+) -> rx.Component:
+    """«Tomar el control» / «Devolver al menú»: one source (words, icon, event) for the
+    header's button and the phone's «⋯» entry (m-25418630)."""
+    return rx.cond(
+        S.open_thread.automation_paused,
+        draw("Devolver al menú", "bot", S.resume_menu, "resume"),
+        draw("Tomar el control", "hand", S.take_over, "takeover"),
+    )
+
+
+def _mode_menu_item(
+    label: str, icon: str, on_click: rx.event.EventHandler, action: str
+) -> rx.Component:
+    return menu_item(
+        label, icon, on_click=on_click, disabled=S.acting != "", class_name=PHONE_ONLY_CLASS
+    )
+
+
 def _conversation_header() -> rx.Component:
     """The shared header (`chat_thread.thread_header`): back, avatar + name + number,
     «⋯»; WhatsApp · until when the owner can write · payment · who answers · «Cerrado».
     «Tomar el control» / «Devolver al menú» stay in sight under it until the «quién
-    responde» strip (BU-B8) takes them."""
+    responde» strip (BU-B8) takes them; on a phone they are the first entry of «⋯»."""
     thread = S.open_thread
     return thread_header(
         channel=CHANNEL_WHATSAPP,
@@ -387,11 +412,7 @@ def _conversation_header() -> rx.Component:
         back=_back_button(),
         close=close_button(S.back_to_inbox),
         actions=rx.hstack(
-            rx.cond(
-                thread.automation_paused,
-                _action_button("Devolver al menú", "bot", S.resume_menu, "resume"),
-                _action_button("Tomar el control", "hand", S.take_over, "takeover"),
-            ),
+            _mode_switch(_action_button),
             width="100%",
             align="center",
             spacing="2",
@@ -933,6 +954,7 @@ def _media_block(m: MessageVM) -> rx.Component:
                 loading=m.media_loading,
                 variant="soft",
                 size="1",
+                min_height=T.TAP,
                 **T.tone_scheme("neutral"),
             ),
             rx.fragment(),
