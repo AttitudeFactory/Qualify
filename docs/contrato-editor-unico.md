@@ -524,7 +524,7 @@ Sin migración. Al tocar «Crear», las pruebas que no cambiaron **entran al Cli
 ClipAiPartsService(content).tries_of(tenant_id, brand_id) -> tuple[AiPartTry, ...]
 ```
 
-Las pruebas **vivas** de la marca (haciéndose o hechas, de menos de 5 días, con archivos, sin Clip), la más nueva primero, cada una con `draft_id`, `fingerprint`, `status` y `expires_at` (`created_at` + 5 días). Una fallida, vencida o ya adoptada no sale. La pantalla compara la `fingerprint` con la que da `try_ai_part` para decir «Ver la prueba» o «Esta prueba ya no coincide». Una sola lectura por `tenant_session`.
+Las pruebas **vivas** de la marca (haciéndose o hechas, de menos de 5 días, con archivos, sin Clip), la más nueva primero, cada una con `draft_id`, `fingerprint`, `status` y `expires_at` (`created_at` + 5 días). Una fallida, vencida o ya adoptada no sale. La pantalla compara la `fingerprint` con la que da `try_ai_part` para decir «Ver la prueba» o «Algo cambió desde que la probaste. Pruébala otra vez para ver cómo queda.». Una sola lectura por `tenant_session`.
 
 **Textos del botón** (para el PR de la pantalla, `qualify-copy-es`): «Probar esta parte · 1 vista previa»; si ya hay una prueba viva idéntica, «Ver la prueba». Con la cadena (PR 3): «Probar las 2 partes · 2 vistas previas», la ayuda «Esta parte sigue a la anterior, así que la probamos también.», «Primero prueba la parte N; después podrás probar esta.» y «El costo cambió: ahora son N vistas previas. Revísalo y vuelve a tocar.». El PR 3 los deja como constantes y funciones puras (`try_button_text`, `TRY_CHAIN_HINT`, `chain_too_long_text`, `quote_changed_text`).
 

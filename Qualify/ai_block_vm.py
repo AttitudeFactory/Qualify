@@ -1074,7 +1074,7 @@ NOW_HEAD = "Ahora, al crear"
 LATER_HEAD = "Después, al aprobar"
 NOT_COUNTED_LINE = "Si una parte no sale, no se descuenta su vista previa."
 
-# -- m-25026640: texts PENDING APPROVAL, all of them here --------------------------------
+# -- m-25026640: the texts of «Probar esta parte» (approved by the owner 2026-12-28) ------
 #: The month reaches some of a chain, not all of it (`renews` "" = no date).
 TRY_SHORT_MONTH: Final = "{left} y estas {n} partes usan {n}. Vuelven el {day}."
 TRY_NEXT_MONTH: Final = "próximo mes"
