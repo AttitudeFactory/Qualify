@@ -111,6 +111,7 @@ _UPLOAD_CHUNK_BYTES = 1024 * 1024
 _PRODUCT_GONE = "Ese producto ya no está en tus productos. Vuelve a la lista."
 _OFFER_GONE = "Ese producto ya no está en tu Galería."
 #: The delay outlives the drawer's close, which hands focus back to what is now gone.
+#: The filter button is only drawn on the retired view (m-25418627), else «Productos».
 _FOCUS_AFTER_RETIRE = (
     "setTimeout(() => {"
     f" const s = document.getElementById('{PRODUCTS_ID}');"

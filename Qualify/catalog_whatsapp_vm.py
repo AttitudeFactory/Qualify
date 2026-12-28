@@ -4,7 +4,7 @@ The backend (ADR 48, `qualify_api.whatsapp.catalog_sync.service`) says, per prod
 `not_uploaded`, `queued`, `uploading`, `synced`, `out_of_date`, `error`, `not_eligible`
 with a `reason` (the eligibility reason, or the item's error code). This module turns that
 into the owner's words (`ux-galeria-catalogo-whatsapp.md`, `qualify-copy-es`): the one
-badge a card carries, the editor's «En WhatsApp» block, the bulk callout over «Productos»,
+badge a card carries, the editor's «En WhatsApp» block, the bulk callout of «Productos»,
 the confirmation dialog's lines and the closing summary.
 
 Nothing here is ever uploaded on its own: every verb below is the owner's tap (assisted,
@@ -406,7 +406,7 @@ def _join(parts: Sequence[str]) -> str:
 
 @dataclass(frozen=True)
 class Bulk:
-    """The block over «Productos»: a callout (text + tone; "" = none) and its button
+    """The block of «Productos»: a callout (text + tone; "" = none) and its button
     ("" = none)."""
 
     text: str = ""

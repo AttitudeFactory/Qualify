@@ -6,9 +6,10 @@ catalog page places (`ux-galeria-catalogo-whatsapp.md`):
 - `editor_block()`: the editor's «En WhatsApp» panel — badge, what it means and the one
   verb («Subir a WhatsApp», «Guardar y subir a WhatsApp», «Actualizar en WhatsApp»,
   «Intentar de nuevo»), 44 px, full width on a phone.
-- `bulk_block()`: at the top of «Productos» — the callout and «Subir mis
+- `bulk_block()`: under the grid of «Productos» (m-25418627) — the callout and «Subir mis
   productos a WhatsApp» / «Actualizar mi catálogo de WhatsApp», the progress card, the
-  closing summary, or the way to ask the team (no catalog, lost permission).
+  closing summary, or the way to ask the team for a catalog.
+- `lost_access_block()`: over the grid — the lost permission and the way to ask the team.
 - `problems_filter()`: «Ver los {m} con problemas» beside the other filters.
 - `confirm_dialog()`: the counts above zero, «Volver» first and on Esc, the verb last.
 - `delete_note()`: the sentence the «¿Dejar de ofrecer este producto?» dialog adds for a product
@@ -273,42 +274,51 @@ def _connected_block() -> rx.Component:
     )
 
 
-def bulk_block() -> rx.Component:
-    return rx.match(
-        W.connection,
-        (
-            vm.NOT_CONNECTED,
-            rx.vstack(
-                callout(vm.NO_CATALOG_TEXT, "info", icon="message-circle"),
-                _team_button(vm.ASK_CATALOG),
-                spacing="2",
-                width="100%",
-                align_items="start",
-            ),
+def lost_access_block() -> rx.Component:
+    """Over the grid: the permission was lost, so nothing reaches WhatsApp."""
+    return rx.cond(
+        W.lost_access,
+        rx.vstack(
+            callout(vm.LOST_ACCESS_TEXT, "error"),
+            _team_button(vm.ASK_RECONNECT),
+            spacing="2",
+            width="100%",
+            align_items="start",
         ),
-        (vm.CONNECTED, _connected_block()),
-        (
-            "missing_permission",
-            rx.vstack(
-                callout(vm.LOST_ACCESS_TEXT, "error"),
-                _team_button(vm.ASK_RECONNECT),
-                spacing="2",
-                width="100%",
-                align_items="start",
-            ),
-        ),
-        (
-            "auth_error",
-            rx.vstack(
-                callout(vm.LOST_ACCESS_TEXT, "error"),
-                _team_button(vm.ASK_RECONNECT),
-                spacing="2",
-                width="100%",
-                align_items="start",
-            ),
-        ),
-        rx.fragment(),
     )
+
+
+def bulk_shown() -> rx.Var[bool]:
+    """`bulk_block` has something to draw (connected, it may have nothing to say)."""
+    return W.not_connected | (
+        W.connected
+        & (
+            W.running
+            | (W.summary_text != "")
+            | (W.bulk_text != "")
+            | (W.bulk_button != "")
+            | (W.bulk_error != "")
+        )
+    )
+
+
+def bulk_block() -> rx.Component:
+    """Under the grid (m-25418627); draw it only while `bulk_shown`."""
+    return rx.cond(
+        W.not_connected,
+        rx.vstack(
+            callout(vm.NO_CATALOG_TEXT, "info", icon="message-circle"),
+            _team_button(vm.ASK_CATALOG),
+            spacing="2",
+            width="100%",
+            align_items="start",
+        ),
+        _connected_block(),
+    )
+
+
+def problems_shown() -> rx.Var[bool]:
+    return W.shows_products & (W.problem_count > 0)
 
 
 def problems_filter() -> rx.Component:
@@ -316,7 +326,7 @@ def problems_filter() -> rx.Component:
     filter is on); warn while it invites, neutral once it narrows."""
     on = CatalogState.wa_filter_on
     return rx.cond(
-        W.shows_products & (W.problem_count > 0),
+        problems_shown(),
         rx.button(
             rx.cond(on, rx.icon("list", size=T.ICON_SM), rx.icon("triangle-alert", size=T.ICON_SM)),
             rx.cond(on, vm.SHOW_ALL, W.problems_label),

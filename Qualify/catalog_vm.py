@@ -291,6 +291,12 @@ class _ProductLike(Protocol):
 #: the focus there once the card or editor that had it is gone.
 PRODUCTS_ID = "q-catalog-products"
 RETIRED_FILTER_ID = "q-catalog-retired"
+#: m-25418627: the blocks «Más opciones» scrolls to, and its words.
+GALLERY_SECTION_ID = "q-catalog-media"
+WHATSAPP_BLOCK_ID = "q-catalog-whatsapp"
+MORE_OPTIONS = "Más opciones"
+GO_TO_MEDIA = "Ir a fotos y videos de tu negocio"
+GO_TO_WHATSAPP = "Ir a tu catálogo de WhatsApp"
 
 
 @dataclass(frozen=True)

@@ -89,7 +89,7 @@ class CatalogWhatsAppState(rx.State):
     ed_error: str = ""
     ed_error_for: str = ""
 
-    # -- the bulk block over «Productos» --------------------------------------------------
+    # -- the bulk block of «Productos» --------------------------------------------------
     bulk_text: str = ""
     bulk_tone: str = "info"
     bulk_button: str = ""

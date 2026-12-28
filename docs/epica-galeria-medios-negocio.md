@@ -375,7 +375,7 @@ CM-2…CM-8.
 - **Criterios de aceptación (texto exacto):**
   - [ ] En la pantalla **Galería** (`/catalog`), una sección junto a tus productos (arriba) con título **«Fotos y videos de tu
     negocio»** y la línea **«Muestra tu local, tu equipo y cómo trabajas. Úsalas en tus
-    publicaciones.»**
+    publicaciones.»** (desde m-25418627 va debajo de tus productos)
   - [ ] Botón **«Agregar fotos o videos»**; en el teléfono abre la cámara o las fotos del teléfono (el
     selector del sistema); acepta varias a la vez.
   - [ ] Mientras sube: **«Subiendo tu video (45 %). Deja esta pantalla abierta hasta que
