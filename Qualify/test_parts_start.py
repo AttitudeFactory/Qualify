@@ -34,6 +34,13 @@ BRAND = UUID("00000000-0000-0000-0000-0000000000b1")
 PRODUCT = uuid4()
 
 
+@pytest.fixture(autouse=True)
+def parts_offered(monkeypatch: pytest.MonkeyPatch) -> None:
+    """m-25129410: the card of the list of parts is offered here, whatever the `.env` says."""
+    monkeypatch.delenv("QUALIFY_CLIP_EDITOR", raising=False)
+    monkeypatch.delenv("QUALIFY_CLIP_AI_PARTS", raising=False)
+
+
 def _proposal(n: int = 3) -> PartsProposal:
     parts = tuple(
         VideoPartPlan(mode="reference", seconds=5, description=f"Parte {i} de la hamburguesa.")

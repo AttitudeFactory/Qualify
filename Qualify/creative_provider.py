@@ -90,6 +90,7 @@ from qualify_api.creative.parts import (
     PartsExtendUnavailable,
     PartsUnavailable,
     check_split_parts_for_tenant,
+    refuse_new_video_by_parts,
 )
 from qualify_api.creative.parts_plan import check_parts_media_owned
 from qualify_api.creative.piece_export import (
@@ -659,7 +660,9 @@ def submit_parts_brief(
 
     m-24993023: with the generation queue off (`queue_on`, `parts_queue_on`) the parts
     would never be created, so nothing is — `PartsUnavailable(QUEUE_OFF_TEXT)` before
-    anything is read or written, even when a disabled button's event arrives anyway."""
+    anything is read or written, even when a disabled button's event arrives anyway.
+    m-25129410: `PartsVideoRetired`, first of all, once new videos by parts are retired."""
+    refuse_new_video_by_parts()
     if not parts_queue_on(queue_on):  # an invalid switch, injected or not, counts as off
         raise PartsUnavailable(QUEUE_OFF_TEXT)
     plans = tuple(parts)

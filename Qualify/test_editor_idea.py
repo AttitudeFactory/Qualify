@@ -162,7 +162,7 @@ def test_the_reel_line_counts_ai_parts_and_own_ones() -> None:
     assert vm.reel_line(0, 2).startswith("Te armamos tu video como el reel: 2 partes tuyas. ")
     assert "1 parte con IA y 1 tuya. Revisa cada una" in vm.reel_line(1, 1)
     assert vm.REEL_FALLBACK_LINE == (
-        "No pudimos armarlo como el reel: agregamos el paso «Qué decir»."
+        "No pudimos armarlo como el reel. Agrega tus fotos, tus videos o partes con IA."
     )
 
 
@@ -743,49 +743,44 @@ async def test_with_the_switch_off_hacer_uno_parecido_is_as_today(
     assert state.clip_ai_parts == [] and state.gen_step_count == "Paso 1 de 4"
 
 
+def _broken_blocks(*_a: Any) -> list[dict[str, Any]]:
+    raise RuntimeError("database blip")
+
+
+@pytest.mark.parametrize("blocks", [lambda *_a: None, _broken_blocks], ids=["no_fit", "raises"])
 @pytest.mark.usefixtures("ai_on")
-async def test_a_plan_that_does_not_fit_as_blocks_is_listed_as_today(
-    reel_backend: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+async def test_a_plan_that_cannot_be_blocks_stays_in_the_editor(
+    reel_backend: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, blocks: Any
 ) -> None:
-    monkeypatch.setattr(module.reel_wait_provider, "reel_blocks", lambda *_a: None)
+    """m-25129410: never the list of parts — the editor, empty, on the same step, with
+    what the owner had written, and never a failed wait."""
+    monkeypatch.setattr(module.reel_wait_provider, "reel_blocks", blocks)
     state = _replica()
+    state.brief_topic = "Smash doble con papas"
     assert state.gen_step_count == "Paso 1 de 3"
     await _poll(state)
-    assert not state.clip_reel_blocks and state._reel_plan_open()
-    assert state.reel_parts_count == 2 and state.gen_step_count == "Paso 1 de 4"
-    # review: the owner stays on the same step by its name, and the list says why
-    assert state.gen_step_key == "show"
-    assert state.reel_parts_notice == vm.REEL_FALLBACK_LINE
-
-
-@pytest.mark.usefixtures("ai_on")
-async def test_blocks_that_cannot_be_read_fall_back_to_the_list_without_a_failure(
-    reel_backend: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Final review: `reel_blocks` failing (any exception) is never a failed wait: the
-    list of always, at once."""
-
-    def broken(*_a: Any) -> list[dict[str, Any]]:
-        raise RuntimeError("database blip")
-
-    monkeypatch.setattr(module.reel_wait_provider, "reel_blocks", broken)
-    state = _replica()
-    await _poll(state)
     assert state.reel_wait_phase == reel_wait_vm.PHASE_READY
-    assert not state.clip_reel_blocks and state._reel_plan_open()
-    assert state.reel_parts_count == 2
+    assert state.clip_reel_blocks and state.clip_editor_shown
+    assert not state._reel_plan_open() and state.reel_part_rows == []
+    assert state.clip_ai_parts == [] and state._clip_tl_media() == []
+    assert state.gen_step_key == "show" and state.gen_step_count == "Paso 1 de 3"
+    assert state.brief_topic == "Smash doble con papas"
+    assert state.clip_edit_notice == vm.REEL_FALLBACK_LINE
 
 
-@pytest.mark.usefixtures("ai_on")
-def test_falling_back_keeps_the_step_by_its_name() -> None:
-    state = _replica()
-    state.clip_reel_blocks = True  # 3 steps: «Cómo la quieres» is the 2nd
-    state.gen_step = 1
-    assert state.gen_step_key == "how"
-    state.clip_reel_blocks = False
-    state._show_reel_wait(reel_wait_vm.ready(2))  # 4 steps now: index 1 is «Qué decir»
-    state._reel_blocks_fell_back("how")
-    assert state.gen_step_key == "how" and state.gen_step_count == "Paso 3 de 4"
+@pytest.mark.parametrize(
+    ("editor", "ai_parts", "offered"),
+    [("on", "on", False), ("off", "on", True), ("on", "off", True), ("off", "off", True)],
+)
+def test_the_list_of_parts_is_offered_until_both_switches_are_on(
+    monkeypatch: pytest.MonkeyPatch, editor: str, ai_parts: str, offered: bool
+) -> None:
+    """m-25129410: «Armar mi video por partes» and «Crearla otra vez» of one."""
+    monkeypatch.setenv("QUALIFY_CLIP_EDITOR", editor)
+    monkeypatch.setenv("QUALIFY_CLIP_AI_PARTS", ai_parts)
+    state = _clip()
+    assert state.parts_start_shown is offered
+    assert state.parts_video_retired is not offered
 
 
 def test_the_provider_turns_the_reels_plan_into_blocks(monkeypatch: pytest.MonkeyPatch) -> None:
