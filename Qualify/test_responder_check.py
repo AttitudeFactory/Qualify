@@ -230,7 +230,7 @@ async def test_load_counts_paints_the_check_with_the_figures(
     assert state.rows[0].count_label == "Al día" and not state.nothing_connected
 
 
-def test_a_blocked_empty_list_asks_to_reconnect() -> None:
+def test_a_blocked_empty_list_points_to_the_notice_above() -> None:
     vm = empty_for(FILTER_AWAITING, [CHANNEL_INSTAGRAM], ALL_CHANNELS, CHECK_BLOCKED)
     assert (vm.title, vm.body, vm.action) == (
         "Todavía no revisamos tus mensajes",
