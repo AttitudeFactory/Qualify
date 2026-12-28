@@ -6,11 +6,14 @@ settling opens no `join` on its Clip (only a video by parts joins). No vendor is
 from __future__ import annotations
 
 import os
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from qualify_creative.creations import weight_for
 from qualify_creative.enums import ContentFormat, ContentKind
 from qualify_creative.schemas import ContentBrief, MediaInputs, SourceSegment
 from qualify_shared.db.session import tenant_session
@@ -774,3 +777,472 @@ def test_attention_counts_what_clip_wait_says(monkeypatch: pytest.MonkeyPatch) -
     wait = service.clip_wait(tenant_id=tenant, clip_id=made.clip_id)
     assert wait is not None and wait.needs_attention
     assert service.clips_needing_attention(tenant_id=tenant) == 1
+
+
+# -- m-25420979: one vista previa per avatar ----------------------------------------------
+
+
+def _previews(world: dict[str, Any]) -> int:
+    ledger = world["content"].creations
+    return ledger.balance(tenant_id=world["tenant"], brand_id=world["brand"]).previews_used
+
+
+def test_the_first_create_takes_one_preview_per_avatar_all_or_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_creative.creations import CreationPrice
+
+    from qualify_api.creative.creations import NotEnoughCreations
+
+    world = _first_create(monkeypatch)
+    tenant, brand = world["tenant"], world["brand"]
+    key = uuid4()
+    made = _create_b(world, request_key=key)
+    assert _create_b(world, request_key=key) == made
+    assert _previews(world) == 1
+    ledger = world["content"].creations
+    left = ledger.balance(tenant_id=tenant, brand_id=brand).previews_left
+    ledger.charge(
+        tenant_id=tenant,
+        brand_id=brand,
+        draft_id=made.clip_id,
+        revision=2,
+        price=CreationPrice("generated_video", 0, videos=left),
+    )
+    drafts = _count(tenant, "SELECT count(*) FROM content_drafts")
+    jobs = _count(tenant, "SELECT count(*) FROM creative_jobs")
+    with pytest.raises(NotEnoughCreations) as short:
+        _create_b(world)
+    assert (short.value.previews, short.value.previews_left) == (1, 0)
+    assert _count(tenant, "SELECT count(*) FROM content_drafts") == drafts
+    assert _count(tenant, "SELECT count(*) FROM creative_jobs") == jobs
+
+
+def test_a_block_that_fails_gives_its_preview_back_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _first_create(monkeypatch)
+    tenant, content = world["tenant"], world["content"]
+    (block,) = _create_b(world).block_ids
+    assert _previews(world) == 1
+    _fail_block(tenant, block)
+    for _ in range(2):
+        content._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=1)
+    assert _previews(world) == 0
+
+
+def test_a_block_that_kept_its_version_pays_its_seconds_on_that_versions_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The new attempt did not come out: it gave its vista previa back, and the block shows
+    the version before. Its seconds are charged on THAT revision's row, never skipped on
+    the refunded one (no video for free)."""
+    from decimal import Decimal
+
+    from qualify_api.creative.media import MediaWrite
+    from qualify_api.creative.service import KEPT_PREVIOUS_PREFIX, VariantWrite
+
+    world = _first_create(monkeypatch)
+    tenant, brand, content = world["tenant"], world["brand"], world["content"]
+    made = _create_b(world)
+    (block,) = made.block_ids
+    repo, ledger = content.repository, content.creations
+    key = f"t/{tenant}/generated/{block}/r1/video.mp4"
+    variant = VariantWrite(
+        ordinal=0,
+        copy={"hook": "", "caption": "Hola", "script": ""},
+        fidelity={"passed": True, "hard_failures": []},
+        model_id="none",
+        model_revision=None,
+    )
+    media = MediaWrite(
+        position=0,
+        media_type="video",
+        media_url=key,
+        object_key=key,
+        width=480,
+        height=854,
+        aspect_ratio="9:16",
+        model_id="omnihuman-1.5",
+        provider="omnihuman",
+        ai_generated=True,
+        params={"duration_seconds": 4.2},
+    )
+
+    def finish(**kw: Any) -> None:
+        repo.finish_generation(
+            tenant_id=tenant,
+            draft_id=block,
+            brand_id=brand,
+            new_status="generated",
+            failure_reason=None,
+            usage=(),
+            spent_usd=Decimal(0),
+            **kw,
+        )
+
+    finish(variants=(variant,), media=(media,))
+    repo.bump_revision(tenant_id=tenant, draft_id=block)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET status = 'drafting' WHERE id = :b"), {"b": block}
+        )
+    ledger.charge(
+        tenant_id=tenant,
+        brand_id=brand,
+        draft_id=block,
+        revision=2,
+        price=weight_for(
+            repo.get_brief(
+                tenant_id=tenant,
+                brief_id=repo.get_draft(tenant_id=tenant, draft_id=block).brief_id,
+            )
+        ),
+    )
+    finish(variants=(), failure_detail=f"{KEPT_PREVIOUS_PREFIX} no salió.")
+    content._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=2)
+    assert _previews(world) == 1  # the delivered version's; the failed attempt's is back
+
+    clip_brief = _clip(brand, tenant)
+    segment = SourceSegment(key=key, start_s=0, end_s=4.2, speed=1)
+    clip_brief = clip_brief.model_copy(
+        update={"media": clip_brief.media.model_copy(update={"segments": (segment,)})}
+    )
+    store = ca.PostgresClipAvatarStore()
+
+    def charges() -> tuple[Any, ...]:
+        return ca.clip_block_charges(
+            tenant_id=tenant,
+            clip_id=made.clip_id,
+            brief=clip_brief,
+            sources=lambda keys: store.generated_sources(tenant_id=tenant, keys=keys),
+        )
+
+    (charge,) = charges()
+    assert (charge.revision, charge.seconds) == (1, 5)
+    assert ledger.charged_videos_many(tenant_id=tenant, brand_id=brand, charges=(charge,)) == [
+        charge
+    ]
+    assert charges() == ()  # once
+
+
+# -- m-25420979: «Cancelar» a Clip of avatars --------------------------------------------
+
+
+def _take_in_blocks(world: dict[str, Any], clip: UUID) -> None:
+    """The Clip's pass once no block holds it: a brief without the plan, still queued."""
+    content, tenant = world["content"], world["tenant"]
+    record = content.repository.get_draft(tenant_id=tenant, draft_id=clip)
+    brief = content.repository.get_brief(tenant_id=tenant, brief_id=record.brief_id)
+    content._clip_plan_ready(tenant, record, brief)
+
+
+def _block_made(world: dict[str, Any], block: UUID, seconds: float = 3.6) -> None:
+    tenant = world["tenant"]
+    key = f"t/{tenant}/generated/{block}/r1/video.mp4"
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET status = 'generated' WHERE id = :b"), {"b": block}
+        )
+        session.add(
+            orm.ImageAsset(
+                tenant_id=tenant,
+                draft_id=block,
+                media_url=key,
+                object_key=key,
+                media_type="video",
+                provider="omnihuman",
+                model_id="omnihuman-1.5",
+                params={"duration_seconds": seconds},
+            )
+        )
+
+
+def _rows(tenant: UUID, draft: UUID) -> list[tuple[str, str | None]]:
+    with tenant_session(tenant) as session:
+        return [
+            (row.status, row.refund_reason)
+            for row in session.execute(
+                text(
+                    "SELECT status, refund_reason FROM creation_charges "
+                    "WHERE draft_id = :d ORDER BY revision"
+                ),
+                {"d": draft},
+            )
+        ]
+
+
+def _assert_not_cancellable(world: dict[str, Any], made: ca.ClipWithBlocks) -> None:
+    from qualify_api.creative.queue_visibility import (
+        QueueCancellationUnavailable,
+        cancel_queued,
+        queue_status,
+    )
+
+    tenant = world["tenant"]
+    status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    assert status.queued and not status.can_cancel
+    with pytest.raises(QueueCancellationUnavailable):
+        cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert _rows(tenant, made.clip_id) == [("charged", None)]
+    assert _rows(tenant, made.block_ids[0]) == [("charged", None)]
+
+
+def test_a_clip_with_an_avatar_already_made_cannot_be_cancelled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _first_create(monkeypatch)
+    made = _create_b(world)
+    _block_made(world, made.block_ids[0])
+    _take_in_blocks(world, made.clip_id)
+    _assert_not_cancellable(world, made)
+
+
+def test_an_avatar_made_and_then_removed_still_refuses_the_cancel(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _first_create(monkeypatch)
+    made = _create_b(world)
+    _block_made(world, made.block_ids[0])
+    with tenant_session(world["tenant"]) as session:
+        session.execute(
+            text(
+                "UPDATE content_drafts SET part_removed_at = now(), part_removed_by = :u "
+                "WHERE id = :b"
+            ),
+            {"b": made.block_ids[0], "u": world["user"]},
+        )
+    _take_in_blocks(world, made.clip_id)
+    _assert_not_cancellable(world, made)
+
+
+def _removed_unsent(monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], ca.ClipWithBlocks]:
+    """Its kind switched off while its job still waits, and taken out: never sent."""
+    world = _first_create(monkeypatch)
+    made = _create_b(world)
+    off = ca.ClipAvatarService(world["content"], env={})
+    assert off.remove_block(
+        tenant_id=world["tenant"],
+        user_id=world["user"],
+        clip_id=made.clip_id,
+        block_id=made.block_ids[0],
+    )
+    _take_in_blocks(world, made.clip_id)
+    return world, made
+
+
+def test_cancelling_before_any_avatar_was_sent_gives_every_preview_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.queue_visibility import cancel_queued, queue_status
+
+    world, made = _removed_unsent(monkeypatch)
+    tenant, (block,) = world["tenant"], made.block_ids
+    assert queue_status(tenant_id=tenant, draft_id=made.clip_id, load={}).can_cancel
+    assert cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert _rows(tenant, block) == [("refunded", "queue_cancelled")]
+    assert _previews(world) == 0
+    jobs = "SELECT count(*) FROM creative_jobs WHERE draft_id = :d AND status = 'queued'"
+    assert _count(tenant, jobs, d=block) == 0
+    status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    assert (status.cancelled, status.refunded_previews) == (True, 1)
+
+
+def test_cancelling_after_a_failed_avatar_was_removed_reads_nothing_more_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.queue_visibility import cancel_queued, queue_status
+
+    world = _first_create(monkeypatch)
+    tenant = world["tenant"]
+    made = _create_b(world)
+    (block,) = made.block_ids
+    _fail_block(tenant, block)
+    world["content"]._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=1)
+    assert world["service"].remove_block(
+        tenant_id=tenant, user_id=world["user"], clip_id=made.clip_id, block_id=block
+    )
+    _take_in_blocks(world, made.clip_id)
+    assert cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert _rows(tenant, block) == [("refunded", "provider_error")]
+    assert _previews(world) == 0
+    # the screen says «Cancelamos tu video.», never that a creation came back
+    status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    assert (status.cancelled, status.refunded_previews) == (True, 0)
+
+
+def _at_once(*calls: Any) -> list[Any]:
+    barrier = threading.Barrier(len(calls))
+
+    def run(call: Any) -> Any:
+        barrier.wait(timeout=10)
+        try:
+            return call()
+        except Exception as exc:  # the loser of a race is refused, never half done
+            return exc
+
+    with ThreadPoolExecutor(len(calls)) as pool:
+        return list(pool.map(run, calls))
+
+
+def _reversed(tenant: UUID) -> list[tuple[int, int]]:
+    with tenant_session(tenant) as session:
+        return [
+            (row.units, row.reversed_units)
+            for row in session.execute(
+                text(
+                    "SELECT units, reversed_units FROM creation_allocations "
+                    "WHERE dimension = 'previews'"
+                )
+            )
+        ]
+
+
+def test_two_cancels_at_once_give_the_preview_back_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from qualify_api.creative.queue_visibility import QueueCancellationUnavailable, cancel_queued
+
+    world, made = _removed_unsent(monkeypatch)
+    tenant = world["tenant"]
+
+    def tap() -> bool:
+        return cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+
+    results = _at_once(tap, tap)
+    assert results.count(True) == 1
+    assert all(r in (True, False) or isinstance(r, QueueCancellationUnavailable) for r in results)
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+
+
+def test_the_block_and_its_clip_failing_at_once_give_the_preview_back_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = _first_create(monkeypatch)
+    tenant, content = world["tenant"], world["content"]
+    made = _create_b(world)
+    (block,) = made.block_ids
+    _fail_block(tenant, block)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text(
+                "UPDATE content_drafts SET status = 'failed', failure_reason = 'render_error' "
+                "WHERE id = :c"
+            ),
+            {"c": made.clip_id},
+        )
+    clip = content.repository.get_draft(tenant_id=tenant, draft_id=made.clip_id)
+    results = _at_once(
+        lambda: content._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=1),
+        lambda: content._give_back_previews_of_failed_clip(tenant, clip),
+    )
+    assert results == [None, None]
+    assert _previews(world) == 0 and _reversed(tenant) == [(1, 1)]
+
+
+def test_a_clip_of_character_scenes_cancels_as_before(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The avatar rule leaves the scenes' alone: a made scene keeps its vista previa."""
+    from qualify_creative.creations import character_scene_price
+    from qualify_shared.db.session import tenant_unit_of_work
+
+    from qualify_api.creative import character_scene as cs
+    from qualify_api.creative.queue_visibility import cancel_queued, queue_status
+
+    from .test_character_scene_db import _clip as scene_clip
+    from .test_character_scene_db import _item as scene_item
+
+    world = _first_create(monkeypatch)
+    tenant, brand, content = world["tenant"], world["brand"], world["content"]
+    repo, ledger = content.repository, content.creations
+    item = scene_item(tenant, 0.0)
+    clip_brief = scene_clip(brand, tenant, item)
+    common = {
+        "tenant_id": tenant,
+        "user_id": world["user"],
+        "voice_profile_version": 1,
+        "pipeline_version": "creative-v1",
+    }
+    clip = repo.insert_brief_and_draft(brief=clip_brief, **common)
+    scene = repo.insert_brief_and_draft(
+        brief=cs.scene_brief(clip_brief, item), parent_draft_id=clip, part_index=1, **common
+    )
+    for draft, price in ((clip, weight_for(clip_brief)), (scene, character_scene_price(5))):
+        ledger.charge(tenant_id=tenant, brand_id=brand, draft_id=draft, revision=1, price=price)
+    with tenant_session(tenant) as session:
+        session.execute(
+            text("UPDATE content_drafts SET status = 'generated' WHERE id = :s"), {"s": scene}
+        )
+    with tenant_unit_of_work(tenant):
+        content.dispatcher.dispatch_generation(tenant_id=tenant, draft_id=clip)
+    assert queue_status(tenant_id=tenant, draft_id=clip, load={}).can_cancel
+    assert cancel_queued(tenant_id=tenant, draft_id=clip)
+    assert _rows(tenant, clip) == [("refunded", "queue_cancelled")]
+    assert _rows(tenant, scene) == [("charged", None)]
+
+
+def test_seconds_charged_on_a_later_revision_are_never_charged_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The block shows its first version and its seconds are on revision 2's row."""
+    from qualify_api.creative.creations import VideoCharge
+
+    world = _first_create(monkeypatch)
+    tenant, brand, content = world["tenant"], world["brand"], world["content"]
+    made = _create_b(world)
+    (block,) = made.block_ids
+    _block_made(world, block)
+    content.creations.charged_videos_many(
+        tenant_id=tenant, brand_id=brand, charges=(VideoCharge(block, 2, 1, 5),)
+    )
+    key = f"t/{tenant}/generated/{block}/r1/video.mp4"
+    clip_brief = _clip(brand, tenant)
+    segment = SourceSegment(key=key, start_s=0, end_s=3.6, speed=1)
+    clip_brief = clip_brief.model_copy(
+        update={"media": clip_brief.media.model_copy(update={"segments": (segment,)})}
+    )
+    store = ca.PostgresClipAvatarStore()
+    assert (
+        ca.clip_block_charges(
+            tenant_id=tenant,
+            clip_id=made.clip_id,
+            brief=clip_brief,
+            sources=lambda keys: store.generated_sources(tenant_id=tenant, keys=keys),
+        )
+        == ()
+    )
+
+
+@pytest.mark.parametrize("retry_ends", ["expired", "switched off before it was sent"])
+def test_a_delivered_take_still_charged_refuses_the_cancel(
+    monkeypatch: pytest.MonkeyPatch, retry_ends: str
+) -> None:
+    """Delivered and refused for its length, then «Intentar de nuevo» ends with nothing
+    and the avatar is removed: the first take keeps its vista previa."""
+    from qualify_api.creative.queue_visibility import (
+        QueueCancellationUnavailable,
+        cancel_queued,
+        queue_status,
+    )
+
+    world = _first_create(monkeypatch)
+    tenant, service = world["tenant"], world["service"]
+    made = _create_b(world)
+    (block,) = made.block_ids
+    _block_made(world, block, seconds=100)
+    _pass(world, made.clip_id)  # too long with the owner's media: the Clip refuses it
+    args = {"tenant_id": tenant, "user_id": world["user"], "clip_id": made.clip_id}
+    assert service.retry_block(block_id=block, **args) == block
+    if retry_ends == "expired":
+        _fail_block(tenant, block)
+        world["content"]._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=2)
+        assert service.remove_block(block_id=block, **args)
+    else:
+        assert ca.ClipAvatarService(world["content"], env={}).remove_block(block_id=block, **args)
+    _take_in_blocks(world, made.clip_id)
+
+    status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    assert status.queued and not status.can_cancel
+    with pytest.raises(QueueCancellationUnavailable):
+        cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert _rows(tenant, block)[0] == ("charged", None)
+    assert _rows(tenant, made.clip_id) == [("charged", None)]

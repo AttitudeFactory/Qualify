@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from dataclasses import replace
 from types import SimpleNamespace
 from urllib.parse import parse_qs, urlsplit
 from uuid import UUID
@@ -19,11 +20,17 @@ from qualify_api.tenancy.acting import current_acting_login
 from . import ad_accounts_provider as provider
 from . import ad_accounts_state as state_module
 from .ad_accounts_state import AdAccountsState
-from .ad_accounts_vm import AdAccountsVM, account_status
+from .ad_accounts_vm import (
+    CHOOSE_AFTER_RECONNECT,
+    CHOOSE_AGAIN_AFTER_RECONNECT,
+    RECONNECT_FOR_ADS,
+    AdAccountsVM,
+    account_status,
+)
 from .ad_health_vm import AccountHealthVM
 from .auth_state import AuthState
 from .capabilities import Capability, ScopeKey, assess_capabilities
-from .connections_vm import build_connection_vm
+from .connections_vm import build_connection_vm, connection_hints
 
 TENANT = UUID("a0000000-0000-4000-8000-000000000001")
 CONNECTION = UUID("b0000000-0000-4000-8000-000000000001")
@@ -100,6 +107,56 @@ def test_runtime_capability_does_not_relax_organic_permissions() -> None:
     ready = provider.with_ad_accounts(blocked, AdAccountsVM(enabled=True))
     assert any(cap.key == str(Capability.ADVERTISE) for cap in ready.enabled_capabilities)
     assert not any(cap.key == str(Capability.ADVERTISE) for cap in ready.disabled_capabilities)
+
+
+def _card(*, status: str = "active", hints: bool = False) -> object:
+    return build_connection_vm(
+        connection_id=str(CONNECTION),
+        platform="instagram",
+        brand="Mi negocio",
+        external_username="mi_negocio",
+        status=status,
+        last_verified_at="Hoy",
+        granted_scope_labels=[],
+        verdicts=assess_capabilities(frozenset({ScopeKey.BASIC}), platform="instagram"),
+        hints=connection_hints(
+            platform="instagram",
+            status=status,
+            granted_literals=frozenset(),
+            resolved_keys=frozenset() if hints else _ALL_HINT_FAMILIES,
+            has_linked_page=False,
+        ),
+    )
+
+
+_ALL_HINT_FAMILIES = frozenset({"content_publish", "manage_comments", "manage_messages"})
+_RECONNECT = AdAccountsVM(reason="Falta el permiso.", requires_reconnect=True, brand_id=str(TENANT))
+
+
+def test_card_with_hints_leaves_the_reconnection_to_the_callout() -> None:
+    card = provider.with_ad_accounts(_card(hints=True), _RECONNECT)
+    assert card.ads_reason == CHOOSE_AFTER_RECONNECT
+    assert not card.ads_reconnect and not card.ads_refresh
+    assert "y anunciar." in card.hints_sentence
+    # Once the access is back, the sentence stops naming ads and the panel its button.
+    ready = provider.with_ad_accounts(card, AdAccountsVM(brand_id=str(TENANT)))
+    assert "anunciar" not in ready.hints_sentence
+    assert ready.ads_refresh and not ready.ads_reconnect
+
+
+def test_card_without_hints_offers_the_reconnection_in_the_ads_panel() -> None:
+    card = provider.with_ad_accounts(_card(), _RECONNECT)
+    assert card.ads_reason == RECONNECT_FOR_ADS
+    assert card.ads_reconnect and not card.ads_refresh
+    assert card.hints_sentence == ""
+
+
+@pytest.mark.parametrize("status", ["degraded", "revoked"])
+def test_disconnected_card_keeps_only_its_banner(status: str) -> None:
+    chosen = replace(_RECONNECT, selected_name="Cuenta del café")
+    card = provider.with_ad_accounts(_card(status=status), chosen)
+    assert card.ads_reason == CHOOSE_AGAIN_AFTER_RECONNECT
+    assert not card.ads_reconnect and not card.ads_refresh
 
 
 def test_optional_consent_uses_actual_actor_and_specific_connection(
@@ -250,7 +307,7 @@ def test_account_recovery_follows_stored_access_not_displayed_permissions(
         "ad_account_availability",
         lambda **kwargs: SimpleNamespace(
             enabled=False,
-            reason="Actualiza el acceso." if requires_reconnect else "Elige una cuenta.",
+            reason="Vuelve a conectar." if requires_reconnect else "Elige una cuenta.",
             brand_id=TENANT,
             requires_reconnect=requires_reconnect,
         ),
@@ -370,7 +427,7 @@ async def test_verified_revocation_exposes_recovery_but_network_failure_does_not
 
     def fail(*args: object) -> None:
         raise AdAccountUnavailable(
-            "Actualiza el acceso con Meta." if revoked else "Vuelve a consultar las cuentas.",
+            "Vuelve a conectar." if revoked else "Vuelve a consultar las cuentas.",
             requires_reconnect=revoked,
         )
 
@@ -380,7 +437,8 @@ async def test_verified_revocation_exposes_recovery_but_network_failure_does_not
     assert panel.requires_reconnect is revoked
     assert panel.enabled is not revoked
     if revoked:
-        assert panel.reason == context.errors[str(CONNECTION)]
+        assert panel.reason == "Vuelve a conectar."
+        assert context.errors[str(CONNECTION)] == ""  # said once, by the card
     assert not context.busy_ids
 
 
@@ -393,7 +451,7 @@ async def test_late_revocation_does_not_change_new_business_recovery(
     def fail(*args: object) -> None:
         context.auth.session_tenant_id = "a0000000-0000-4000-8000-000000000002"
         context.busy_ids = ["new-business-operation"]
-        raise AdAccountUnavailable("Actualiza el acceso con Meta.", requires_reconnect=True)
+        raise AdAccountUnavailable("Vuelve a conectar.", requires_reconnect=True)
 
     monkeypatch.setattr(state_module, "refresh_accounts", fail)
     await AdAccountsState._change(context, str(CONNECTION), account_id="")

@@ -97,6 +97,7 @@ from .planner_vm import (
     SeasonNoticeVM,
     TagVM,
     auto_publish_state,
+    build_card,
     build_output_chip,
     build_post_option,
     build_week,
@@ -119,6 +120,7 @@ from .planner_vm import (
     week_label,
 )
 from .promotion_unpublished_provider import story_ad_offers
+from .publish_wizard_vm import account_handle
 from .r2_media import is_r2_key, issue_view_path
 from .story_mark_vm import next_live_event, scheduled_event_href
 
@@ -256,7 +258,7 @@ def _connection_index(
     index: dict[str, tuple[str, str]] = {}
     active: list[ConnectionChoiceVM] = []
     for connection in connections_for(tenant_id):
-        label = f"@{connection.external_username}" if connection.external_username else "Cuenta"
+        label = account_handle(connection.external_username or "") or "Cuenta"
         index[connection.id] = (connection.platform, label)
         if connection.status == "active":
             compatible = connection.platform in SCHEDULABLE_PLATFORMS
@@ -383,6 +385,7 @@ def _post_option(
             card_action_label="Revisar video" if ready else "Ver video",
             detail_href=review_href(str(post.post_id)),
             readiness_note=video.note,
+            final_lost=video.lost,
         )
     return vm
 
@@ -608,15 +611,18 @@ def _card_input(
     final_status = video.state if video is not None and video.state != "draft" else ""
     if post is not None and post.lifecycle_status == "drafting":
         final_status = "other_version"
+    # a Clip's or a recovering final speaks in the server's words
+    own_words = video is not None and (video.clip_final or video.recovering)
     return CardInput(
         event_id=str(event.id),
         post_id=str(event.post_id),
         scheduled_at=event.scheduled_at,
         status=event.status,
         final_state=final_status,
-        final_badge=video.badge if video is not None and video.clip_final else "",
-        final_tone=video.tone if video is not None and video.clip_final else "",
-        final_note=video.note if video is not None and video.clip_final else "",
+        final_badge=video.badge if own_words else "",
+        final_tone=video.tone if own_words else "",
+        final_note=video.note if own_words else "",
+        final_lost=video is not None and video.lost,
         overdue=planned.overdue_unapproved
         or (
             bool(final_status)
@@ -1172,6 +1178,7 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         lifecycle=post.lifecycle_status if post is not None else None,
     )
     return EventDetailVM(
+        video_note=_video_note(tenant_id, planned, post, ZoneInfo(tz_name)),
         images_seen=post.images_seen if post is not None else "",
         style_notes=tuple(map(_on_the_panel, post.style_notes)) if post is not None else (),
         final_review=post is not None and _draft_pending(post),
@@ -1229,6 +1236,20 @@ def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> Event
         **_detail_kind(post, event.output_port),
         **_campaign_fields(post),
     )
+
+
+def _video_note(
+    tenant_id: UUID, planned: PlannedEvent, post: PostSummary | None, zone: ZoneInfo
+) -> str:
+    """m-25419928: what the event's panel says while its video final is on its way or was
+    lost — the card's own words, never «reschedule» nor «goes out once ready»; "" else."""
+    if post is None or planned.event.status != "scheduled":
+        return ""
+    video = _video_state(tenant_id, post)
+    if video is None or not (video.lost or video.state in ("rendering", "final_scheduled")):
+        return ""
+    card = _card_input(planned, video_states={str(planned.event.post_id): video})
+    return build_card(card, zone=zone, connections={}).readiness_note
 
 
 def _detail_kind(post: PostSummary | None, output_port: str | None) -> dict[str, str]:

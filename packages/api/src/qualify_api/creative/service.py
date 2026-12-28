@@ -122,6 +122,7 @@ from qualify_api.creative.draft_mode import (
     DRAFT_READY,
     DRAFT_RENDERING,
     FINAL_FAILURE_DUE,
+    FINAL_LOST,
     FINAL_NOT_ORDERED_TEXT,
     FINAL_USAGE_DUE,
     draft_expired,
@@ -129,6 +130,9 @@ from qualify_api.creative.draft_mode import (
     final_failure_due,
     final_retryable,
     final_stale,
+    lost_final_text,
+    lost_part_text,
+    preview_expired,
     raw_final_task_id,
 )
 from qualify_api.creative.final_orders import (
@@ -322,6 +326,19 @@ class TemplatePieceLocked(Exception):
     def __init__(self, draft_id: UUID) -> None:
         super().__init__(f"data template piece {draft_id} cannot be regenerated")
         self.draft_id = draft_id
+
+
+#: The refund sentence of `clip_final.CHILD_EXPIRED_TEXT`, said only when it is on record.
+_REFUND_SENTENCE = " Te devolvimos sus segundos."
+
+
+def _unsettled_expiry(block: Mapping[str, Any]) -> bool:
+    """Whether an expired final is neither marked nor given back yet (`final_view`'s rule)."""
+    return (
+        block.get("error") not in (DRAFT_EXPIRED_TEXT, FINAL_EXPIRED_TEXT)
+        # a final that failed gave its seconds back already (D9)
+        and block.get("status") != DRAFT_FAILED
+    )
 
 
 class DraftExpired(Exception):
@@ -524,6 +541,9 @@ class DraftDetail:
     viewed_version_id: UUID | None = None
     is_version_preview: bool = False
     can_restore_version: bool = False
+    #: m-25419928: what «Intentar de nuevo» did (`final_retries.RetryOutcome`); only on the
+    #: answer of `retry_final`. None: no video of it waits for a final.
+    final_retry: str | None = None
     #: m-24820842: a FAILED gallery's slides already made and kept — «Crear las que
     #: faltan» makes only the rest. 0 for every other draft.
     kept_slides: int = 0
@@ -3684,8 +3704,9 @@ class ContentService:
             logger.exception("draft %s: creations refund failed", draft_id)
 
     def _give_back_previews_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
-        """m-25142725, m-25389799: a Clip that failed for any reason gives back the vistas
-        previas of its character scenes and AI parts, only for what the owner never got
+        """m-25142725, m-25389799, m-25420979: a Clip that failed for any reason gives back
+        the vistas previas of its character scenes, AI parts and avatar blocks, only for
+        what the owner never got
         (`refund_clip_previews_in_session`, where the rule lives), in one transaction and
         never an approval charge. Without a database the injected stores are read and the
         same rule applied. Idempotent: only a row still charged turns."""
@@ -3701,6 +3722,7 @@ class ContentService:
             return
         self._give_back_scenes_of_failed_clip(tenant_id, clip)
         self._give_back_ai_parts_of_failed_clip(tenant_id, clip)
+        self._give_back_avatars_of_failed_clip(tenant_id, clip)
 
     def _give_back_ai_parts_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
         """`_give_back_previews_of_failed_clip` without a database: the AI parts."""
@@ -3722,6 +3744,22 @@ class ContentService:
             return
         rows = store.scene_rows(tenant_id=tenant_id, clip_id=clip.id)
         children = [(row.id, row.revision) for row in rows]
+        self._give_back_parts(
+            tenant_id,
+            self._never_got(tenant_id, clip, children),
+            clip.failure_reason or "clip_failed",
+        )
+
+    def _give_back_avatars_of_failed_clip(self, tenant_id: UUID, clip: DraftRecord) -> None:
+        """`_give_back_previews_of_failed_clip` without a database: the avatar blocks."""
+        store = self._clip_avatar_store
+        if store is None:
+            return
+        children = [
+            (child.id, child.revision)
+            for row in store.blocks_of(tenant_id=tenant_id, clip_id=clip.id)
+            if (child := self._repo.get_draft(tenant_id=tenant_id, draft_id=row.id))
+        ]
         self._give_back_parts(
             tenant_id,
             self._never_got(tenant_id, clip, children),
@@ -4144,12 +4182,13 @@ class ContentService:
     ) -> None:
         """A waiting Clip fails (`generate_fail`) with the owner's words, in a transaction
         fenced as `_replace_clip_brief` is (still `drafting`, same revision). Its own
-        creations come back in that same transaction; its blocks were never charged, and a
-        failed Clip's blocks owe nothing (P6).
-        m-25389799: the vistas previas of its character scenes come back in the SAME
-        transaction. m-25129406: `stop_children` — its children still being made fail with
-        it and their jobs not sent yet are cancelled, and its AI parts' vistas previas come
-        back, in that same transaction. Both only for what the owner never got
+        creations come back in that same transaction; a failed Clip's blocks owe no
+        seconds (P6).
+        m-25389799, m-25420979: the vistas previas of its character scenes and avatar blocks
+        come back in the SAME transaction. m-25129406: `stop_children` — its children still
+        being made fail with it and their jobs not sent yet are cancelled, and its AI parts'
+        vistas previas come back, in that same transaction. All only for what the owner
+        never got
         (`refund_clip_previews_in_session`). `give_back` — (draft, revision) of the children
         to give back where there is no database; with one, the helper reads them itself, so
         the list never refunds around its rule."""
@@ -6333,19 +6372,31 @@ class ContentService:
         if record.status != APPROVED:
             raise InvalidTransition(f"draft {record.id} is {record.status}, not approved")
         now = time.time()
+        done: list[str | None] = []
+        # m-25419928: a video that can never be completed asks and orders nothing more; the
+        # tap (or one from an older screen) only gives back what is still owed
+        dead = self.closed_final(tenant_id=tenant_id, draft_id=record.id) is not None
         for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=record.id):
             if child.status != APPROVED:
                 continue
+            if dead:
+                self._settle_expired_finals(tenant_id, child.id, now)
+                done.append(self._retry_answer(tenant_id, child.id))
+                continue
             blocks = [
-                draft_state(asset.params)
-                for asset in self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=child.id)
+                draft_state(asset.params) for asset in self._screen_videos(tenant_id, child.id)
             ]
             if any(final_retryable(block, now, approved=True) for block in blocks):
-                self.retry_final(tenant_id=tenant_id, draft_id=child.id)
+                done.append(self.retry_final(tenant_id=tenant_id, draft_id=child.id).final_retry)
+            else:
+                done.append(self._retry_answer(tenant_id, child.id))
+        if dead:
+            return self._retried(tenant_id, record.id, done)
         snapshot = self._parts_store().read(tenant_id=tenant_id, parent_id=record.id)
         block = (snapshot.joined_block if snapshot is not None else None) or {}
         if snapshot is not None and block.get("status") == DRAFT_FAILED:
             assert snapshot.joined_asset_id is not None
+            done.append("resumed")
             self._repo.set_video_draft(
                 tenant_id=tenant_id,
                 asset_id=snapshot.joined_asset_id,
@@ -6355,7 +6406,7 @@ class ContentService:
         if isinstance(self._repo, PostgresContentRepository):
             with tenant_session(tenant_id) as session:
                 open_parent_join_final(session, record.id)
-        return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+        return self._retried(tenant_id, record.id, done)
 
     def _generation_revision(self, tenant_id: UUID, record: DraftRecord) -> int:
         """The revision that made the version the piece shows. `record.revision` runs ahead of
@@ -6466,6 +6517,10 @@ class ContentService:
             return 0, 0
         brief = self._repo.get_brief(tenant_id=tenant_id, brief_id=record.brief_id)
         if brief is None:
+            return 0, 0
+        if brief.media.clip_avatar_block:
+            # m-25420979: its price's video is the vista previa of its creation; its
+            # seconds are charged with its Clip (`_charge_clip_blocks`)
             return 0, 0
         try:
             price = weight_for(brief)
@@ -6813,45 +6868,32 @@ class ContentService:
             child_final_state,
             failed_block,
         )
-        from qualify_api.creative.draft_mode import DRAFT_EXPIRED_TEXT  # noqa: PLC0415
 
         if record.status != APPROVED:
             raise InvalidTransition(f"draft {record.id} is {record.status}, not approved")
         # m-25406905: the screen's own rule, read under the Clip's lock: with no retry
         # offered, a tap from an older screen asks, orders and opens nothing
         view = self.clip_final_view(tenant_id=tenant_id, clip_id=record.id)
+        done: list[str | None] = []
         if view is not None and not view.can_retry:
-            return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+            done = [self._retry_answer(tenant_id, child.id) for child in children]
+            return self._retried(tenant_id, record.id, done)
         # a part that can never have its final: the tap only gives its seconds back
         settle_only = view is not None and view.state == "expired"
         now = time.time()
         for child in children:
             if child.record.status != APPROVED:
                 continue
-            assets = self._screen_videos(tenant_id, child.id)
-            states = [(a, child_final_state(a.params, now)) for a in assets]
-            expired = [
-                a
-                for a, state in states
-                # newly expired: not marked (nor given back) yet
-                if state == "expired"
-                and (draft_state(a.params) or {}).get("error") != DRAFT_EXPIRED_TEXT
-                and final_retryable(draft_state(a.params), now, approved=True)
+            states = [
+                child_final_state(a.params, now) for a in self._screen_videos(tenant_id, child.id)
             ]
-            for asset in expired:
-                self._repo.set_video_draft(
-                    tenant_id=tenant_id,
-                    asset_id=asset.id,
-                    changes={"status": DRAFT_FAILED, "error": DRAFT_EXPIRED_TEXT},
-                )
-            if expired:
-                self._refund_final_part(
-                    tenant_id, child.id, "draft_expired", tuple(a.id for a in expired)
-                )
-            if not settle_only and any(state == "failed" for _, state in states):
-                self.retry_final(tenant_id=tenant_id, draft_id=child.id)
+            self._settle_expired_finals(tenant_id, child.id, now)
+            if not settle_only and "failed" in states:
+                done.append(self.retry_final(tenant_id=tenant_id, draft_id=child.id).final_retry)
+            else:
+                done.append(self._retry_answer(tenant_id, child.id))
         if settle_only:
-            return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+            return self._retried(tenant_id, record.id, ["expired"])
         video = self._clip_video(tenant_id, record)
         if video is not None and failed_block(draft_state(video.params)):
             self._repo.set_video_draft(
@@ -6859,8 +6901,9 @@ class ContentService:
                 asset_id=video.id,
                 changes={"status": CLIP_FINAL_PENDING, "error": None},
             )
+            done.append("resumed")
         self._open_clip_final(tenant_id, record.id)
-        return self._require_detail(tenant_id=tenant_id, draft_id=record.id)
+        return self._retried(tenant_id, record.id, done)
 
     def run_clip_final(self, *, tenant_id: UUID, clip_id: UUID) -> bool:
         """The `clip_final` phase (the creative worker, m-25129408): once EVERY AI child's
@@ -7028,17 +7071,36 @@ class ContentService:
             return unfixable_videos(session, draft, moment=datetime.now(UTC), approving=approving)
 
     def _screen_videos(self, tenant_id: UUID, draft_id: UUID) -> tuple[ImageRecord, ...]:
-        """`draft_videos_for`, with a final the worker gave up closing still on its way
-        (m-25406905, `final_orders.unclosed_blocks`): left to age it would read as half-made,
+        """`draft_videos_for`, with a final somebody still has on its way as such
+        (m-25406905, `final_orders.coming_blocks`): left to age it would read as half-made,
         offering a retry and, past its draft's days, giving back what is paid. Reads only."""
         assets = self._repo.draft_videos_for(tenant_id=tenant_id, draft_id=draft_id)
         if not has_queue(self) or not any(final_stale(draft_state(a.params)) for a in assets):
             return assets
-        from qualify_api.creative.final_orders import unclosed_blocks  # noqa: PLC0415
+        from qualify_api.creative.final_orders import coming_blocks  # noqa: PLC0415
 
         with tenant_session(tenant_id) as session:
-            shown = unclosed_blocks(session, draft_id)
+            shown = coming_blocks(session, draft_id)
         return tuple(replace(a, params=with_shown_block(a.params, shown.get(a.id))) for a in assets)
+
+    def parts_final_params(
+        self, *, tenant_id: UUID, parent_id: UUID
+    ) -> list[Mapping[str, object] | None]:
+        """The videos of the approved parts of a video by parts, as `_screen_videos` reads
+        them: what its screen says while its final is made (m-25419928). Reads only, in one
+        transaction: a card asks it on every look."""
+        unit = (
+            tenant_unit_of_work(tenant_id)
+            if isinstance(self._repo, PostgresContentRepository)
+            else nullcontext()
+        )
+        with unit:
+            return [
+                asset.params
+                for child in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id)
+                if child.status == APPROVED
+                for asset in self._screen_videos(tenant_id, child.id)
+            ]
 
     def _clip_is_dead(self, tenant_id: UUID, children: Sequence[Any]) -> bool:
         """Whether a part of the Clip approved before will never have its final: in doubt,
@@ -7063,20 +7125,106 @@ class ContentService:
     def closed_final(self, *, tenant_id: UUID, draft_id: UUID) -> str | None:
         """What the owner of an approved video reads when no retry can give it its final
         (m-25406905); None while «Intentar de nuevo» can still do something. A Clip with AI
-        children says it in `clip_final_view`; a video by parts has no such rule. Reads
-        only."""
+        children says it in `clip_final_view`. Reads only."""
         from qualify_api.creative.final_retries import closed_final_text  # noqa: PLC0415
 
         record = self._repo.get_draft(tenant_id=tenant_id, draft_id=draft_id)
         if record is None or record.status != APPROVED or not has_queue(self):
             return None
         kind = self._repo.brief_kind(tenant_id=tenant_id, brief_id=record.brief_id)
-        if kind == ContentKind.SHOT_VIDEO.value or self._clip_ai_children(tenant_id, record):
+        if kind == ContentKind.SHOT_VIDEO.value:
+            return self._closed_parts_final(tenant_id, draft_id)
+        if self._clip_ai_children(tenant_id, record):
             return None
         closed, settle = self._closed_videos(tenant_id, draft_id)
         if not closed or settle:
             return None
+        lost = [asset_id for asset_id, block in closed if block.get(FINAL_LOST)]
+        if lost and len(lost) == len(closed):
+            from qualify_api.creative.final_recovery import seconds_given_back  # noqa: PLC0415
+
+            with tenant_session(tenant_id) as session:
+                seconds = seconds_given_back(session, draft_id, lost)
+            return lost_final_text(
+                given_back=self._finals_given_back(tenant_id, draft_id, closed), seconds=seconds
+            )
         return closed_final_text(given_back=self._finals_given_back(tenant_id, draft_id, closed))
+
+    def _closed_parts_final(self, tenant_id: UUID, parent_id: UUID) -> str | None:
+        """`closed_final` of a video by parts (m-25419928): one part that will never have its
+        final ends the whole video, whatever the others do. Every part is read: while an
+        expired one still holds its seconds the tap stays, to give them back
+        (`CHILD_EXPIRED_UNSETTLED_TEXT`, the Clip's own rule). Reads only."""
+        from qualify_api.creative.clip_final import (  # noqa: PLC0415
+            CHILD_EXPIRED_TEXT,
+            CHILD_EXPIRED_UNSETTLED_TEXT,
+            child_final_state,
+        )
+        from qualify_api.creative.final_retries import closed_final_text  # noqa: PLC0415
+
+        found: dict[str, dict[UUID, list[tuple[UUID, Mapping[str, Any]]]]] = {}
+        for part in self._repo.parts_of(tenant_id=tenant_id, parent_id=parent_id):
+            if part.status != APPROVED:
+                continue
+            stuck: set[UUID] = set()
+            videos = self._screen_videos(tenant_id, part.id)
+            if any(child_final_state(a.params) == "failed" for a in videos):
+                closed, settle = self._closed_videos(tenant_id, part.id)
+                stuck = set() if settle else {asset_id for asset_id, _ in closed}
+            for asset in videos:
+                block = draft_state(asset.params) or {}
+                state: str = child_final_state(asset.params)
+                if block.get(FINAL_LOST):
+                    state = "lost"
+                elif state == "expired" and _unsettled_expiry(block):
+                    state = "unsettled"
+                elif asset.id in stuck:
+                    state = "closed"
+                elif state in ("failed", "kept", "waiting"):
+                    continue
+                found.setdefault(state, {}).setdefault(part.id, []).append((asset.id, block))
+
+        def given_back(state: str) -> bool:
+            return all(
+                self._finals_given_back(tenant_id, part, videos)
+                for part, videos in found[state].items()
+            )
+
+        if "unsettled" in found:
+            return CHILD_EXPIRED_UNSETTLED_TEXT
+        if "lost" in found:
+            return lost_part_text(given_back=given_back("lost"))
+        if "expired" in found:
+            words = CHILD_EXPIRED_TEXT
+            return words if given_back("expired") else words.replace(_REFUND_SENTENCE, "")
+        if "uncertain" in found:
+            return UNCERTAIN_VIDEO_TEXT
+        for state in ("cancelled", "closed"):
+            if state in found:
+                return closed_final_text(given_back=given_back(state))
+        return None
+
+    def _settle_expired_finals(self, tenant_id: UUID, draft_id: UUID, now: float) -> None:
+        """Mark each video whose final can no longer be made because its vista previa
+        expired, and give its seconds back (once: the refund is per video)."""
+        from qualify_api.creative.clip_final import child_final_state  # noqa: PLC0415
+
+        expired = tuple(
+            asset.id
+            for asset in self._screen_videos(tenant_id, draft_id)
+            if child_final_state(asset.params, now) == "expired"
+            # newly expired: not marked (nor given back) yet
+            and (draft_state(asset.params) or {}).get("error") != DRAFT_EXPIRED_TEXT
+            and final_retryable(draft_state(asset.params), now, approved=True)
+        )
+        for asset_id in expired:
+            self._repo.set_video_draft(
+                tenant_id=tenant_id,
+                asset_id=asset_id,
+                changes={"status": DRAFT_FAILED, "error": DRAFT_EXPIRED_TEXT},
+            )
+        if expired:
+            self._refund_final_part(tenant_id, draft_id, "draft_expired", expired)
 
     def _finals_given_back(
         self, tenant_id: UUID, draft_id: UUID, videos: Sequence[tuple[UUID, Mapping[str, Any]]]
@@ -7423,6 +7571,8 @@ class ContentService:
                     # a cancelled final ordered again is not cancelled any more: if this
                     # one fails, «Reintentar» works (m-25406928)
                     "failure_reason": None,
+                    # charged again after it was lost: the new final is not lost (m-25419928)
+                    **({FINAL_LOST: None} if source.get(FINAL_LOST) else {}),
                 },
             )
         if self.dispatcher is None:
@@ -7534,7 +7684,7 @@ class ContentService:
             for asset in all_assets
             if final_retryable(draft_state(asset.params), now, approved=True)
         )
-        expired = tuple(a for a in assets if draft_expired(draft_state(a.params) or {}))
+        expired = tuple(a for a in assets if preview_expired(draft_state(a.params) or {}))
         for asset in expired:
             self._repo.set_video_draft(
                 tenant_id=tenant_id,
@@ -7551,7 +7701,8 @@ class ContentService:
             raise DraftExpired()
         # m-25406905: the screen's own rule, under the piece's lock
         if self._closed_videos(tenant_id, draft_id)[0]:
-            return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
+            return self._retried(tenant_id, draft_id, [self._retry_answer(tenant_id, draft_id)])
+        done: list[str | None] = []
         if getattr(self.dispatcher, "supports_deferred_final", False):
             from qualify_api.creative.final_retries import retry_final_asset
 
@@ -7560,12 +7711,39 @@ class ContentService:
                 outcome = retry_final_asset(
                     tenant_id=tenant_id, draft_id=draft_id, asset_id=asset.id
                 )
+                done.append(outcome)
                 if outcome == "initial":
                     initial.append(asset)
             self._order_finals(tenant_id, draft_id, tuple(initial))
         else:
             self._order_finals(tenant_id, draft_id, live)
-        return self._require_detail(tenant_id=tenant_id, draft_id=draft_id)
+            done = ["created" for _ in live]
+        if not done:
+            done.append(self._retry_answer(tenant_id, draft_id))
+        return self._retried(tenant_id, draft_id, done)
+
+    def _retry_answer(self, tenant_id: UUID, draft_id: UUID) -> str | None:
+        """`final_retries.retry_answer`; None without the queue. Reads only."""
+        if not has_queue(self):
+            return None
+        from qualify_api.creative.final_retries import retry_answer  # noqa: PLC0415
+
+        with tenant_session(tenant_id) as session:
+            draft = session.get(orm.ContentDraft, draft_id)
+            if draft is None or draft.status != APPROVED:
+                return None
+            return retry_answer(session, draft, moment=datetime.now(UTC))
+
+    def _retried(
+        self, tenant_id: UUID, draft_id: UUID, outcomes: Iterable[str | None]
+    ) -> DraftDetail:
+        """The piece after a retry, saying what the retry did (`DraftDetail.final_retry`)."""
+        from qualify_api.creative.final_retries import one_outcome  # noqa: PLC0415
+
+        return replace(
+            self._require_detail(tenant_id=tenant_id, draft_id=draft_id),
+            final_retry=one_outcome(o for o in outcomes if o is not None),
+        )
 
     def run_finalize(self, *, tenant_id: UUID, draft_id: UUID) -> None:
         """Make the final of every video of the draft whose final was ordered.
@@ -8085,9 +8263,9 @@ class ContentService:
                     # Clip (the daily cap counts it), never regenerated on its own here
                     raise ValueError("a character scene of a Clip is not made again on its own")
                 if stored is not None and stored.media.clip_avatar_block:
-                    # m-25112920: a Clip's avatar block is paid OmniHuman with no charge of
-                    # its own — never made again here, past the quota check of
-                    # `clip_avatar.create_block` (a new block is asked for instead)
+                    # m-25112920: a Clip's avatar block is paid OmniHuman, its seconds
+                    # charged with its Clip — never made again here, past the quota check
+                    # of `clip_avatar.create_block` (a new block is asked for instead)
                     raise ValueError("an avatar block of a Clip is not made again on its own")
         if regenerate and record.status == REJECTED:
             # Already rejected: "Rechazar y regenerar" only needs the regenerate edge.

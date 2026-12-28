@@ -361,7 +361,8 @@ def test_from_galeria_to_por_aprobar(app_server: str, browser, tmp_path: Path, d
     assert sorted(round(ms / 1000) for ms in videos.values()) == [6, 8], videos
 
     # 4. choose one photo → Crear says «Una foto»; «Cambiar» → add part 1 and a product's
-    page.get_by_role("button", name="Elegir para una publicación").click()
+    page.get_by_role("button", name="Más opciones").click()
+    page.get_by_role("menuitem", name="Elegir para una publicación").click()
     expect(page.get_by_text("De tu negocio", exact=True)).to_be_visible()
     page.get_by_role("checkbox", name="Foto de tu negocio").click()
     page.get_by_role("button", name="Crear publicación con estas").click()

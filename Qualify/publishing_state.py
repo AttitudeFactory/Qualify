@@ -84,6 +84,7 @@ from .publish_wizard_vm import (
     review_sentence,
     rows_hint,
     single_for,
+    step_help,
     step_ids,
     step_number,
     step_reason,
@@ -385,6 +386,10 @@ class PublishState(rx.State):
     @rx.var
     def step_title(self) -> str:
         return step_title(self.step_id, file_count=len(self.pending_items), mode=self.mode)
+
+    @rx.var
+    def step_help(self) -> str:
+        return step_help(self.step_id, mode=self.mode)
 
     @rx.var
     def can_go(self) -> bool:

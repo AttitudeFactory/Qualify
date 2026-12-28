@@ -363,3 +363,22 @@ def test_quiet_week_gives_its_button_up_when_all_clear_has_it() -> None:
 
     html = str(_week())
     assert "nadie te escrib" in html and "(!(" in html and "all_clear" in html.split("nadie")[1]
+
+
+def test_today_goes_first_and_each_draft_is_mounted_once() -> None:
+    from .home_page import home_index
+
+    html = str(home_index())
+    order = [
+        "Hoy tienes",
+        "Tu men",  # the render escapes the accents
+        "Tu publicaci",
+        "Te qued",
+        "Para tu primera publicaci",
+        "Todo al d",
+        "ltimos 7 d",  # «Así te fue»: the subtitle repeats its title
+    ]
+    positions = [html.index(text) for text in order]
+    assert positions == sorted(positions)
+    for draft in order[1:4]:
+        assert html.count(draft) == 1, draft

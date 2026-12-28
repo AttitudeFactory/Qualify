@@ -7,6 +7,7 @@ menu, the logout and every counting action are wired to the counter.
 from __future__ import annotations
 
 import inspect
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -14,7 +15,7 @@ from qualify_api.attention import PendingCounts
 from qualify_api.creative import fsm as draft_fsm
 from qualify_api.planner.post_reader import ApprovalStatus, PostSummary
 
-from Qualify import pending_provider
+from Qualify import inbox_list_provider, pending_provider, pending_state
 from Qualify.pending_state import ATTENTION_TTL_S, PUBLICATIONS_TTL_S, PendingState, due
 from Qualify.pending_vm import (
     BADGE_CAP,
@@ -28,6 +29,7 @@ from Qualify.pending_vm import (
     title_script,
     titled,
 )
+from Qualify.responder_state import ResponderState
 from Qualify.ui import layout
 
 # -- the badge ------------------------------------------------------------------------
@@ -176,6 +178,44 @@ def test_a_count_is_read_when_due_or_forced() -> None:
     assert not due(now - 5, ATTENTION_TTL_S, now, force=False)
     assert due(now - ATTENTION_TTL_S, ATTENTION_TTL_S, now, force=False)
     assert due(now - 1, PUBLICATIONS_TTL_S, now, force=True)  # after an action
+
+
+@pytest.mark.parametrize(
+    ("check", "tab", "reads"),
+    [
+        ("unchecked", "comentarios", 1),
+        ("blocked", "comentarios", 1),
+        ("checked", "comentarios", 0),
+        ("none", "comentarios", 0),
+        ("unchecked", "mensajes", 0),
+    ],
+)
+async def test_off_mensajes_the_poll_re_reads_the_check_until_checked(
+    monkeypatch: pytest.MonkeyPatch, check: str, tab: str, reads: int
+) -> None:
+    """m-25418623."""
+    responder = ResponderState()
+    responder._check, responder.active_tab = check, tab
+    responder.apply_counts(PendingCounts())
+    seen: list[object] = []
+    monkeypatch.setattr(inbox_list_provider, "check_state", lambda t: seen.append(t) or "checked")
+    monkeypatch.setattr(pending_state, "read_attention", lambda _t: PendingCounts())
+    monkeypatch.setattr(pending_state, "read_publications", lambda _t: None)
+
+    async def no_sound(state: object, tenant_id: object) -> None:
+        return None
+
+    async def get_state(self: object, cls: type) -> object:
+        if cls is ResponderState:
+            return responder
+        return SimpleNamespace(session_tenant_id=str(uuid4()), business_name="Bianki")
+
+    monkeypatch.setattr(pending_state, "message_sound_check", no_sound)
+    monkeypatch.setattr(PendingState, "get_state", get_state)
+    async for _event in PendingState()._refresh(force=True):
+        pass
+    assert len(seen) == reads
+    assert responder._check == ("checked" if reads else check)
 
 
 def test_bookkeeping_stays_on_the_server() -> None:

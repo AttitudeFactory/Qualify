@@ -58,7 +58,7 @@ def lead_access_reason(session: Session, connection_id: UUID) -> str:
     if not LEAD_FORM_SCOPES <= set(grant.scopes):
         return (
             "Para recibir los datos de tus clientes interesados, "
-            "actualiza el acceso con Meta en «Tus redes»."
+            "vuelve a conectar tu Instagram en Tus redes."
         )
     return ""
 

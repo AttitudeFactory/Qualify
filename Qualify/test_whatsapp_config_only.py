@@ -271,7 +271,7 @@ async def test_a_number_connected_meanwhile_is_offered_on_the_next_entry(
     await InboxListState.enter.fn(state)  # type: ignore[attr-defined]
     await _drain(InboxListState.load.fn(state))  # type: ignore[attr-defined]
     assert state.show_numbers and state.number == SECOND
-    assert fake.numbers_reads == 1  # the entry's own read (the first came with the context)
+    assert fake.context_reads == 2  # one per entry
 
 
 async def test_a_dropped_number_tidies_the_address(fake: _Fake) -> None:  # noqa: F811

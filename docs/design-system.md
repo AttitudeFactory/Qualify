@@ -1788,6 +1788,12 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 | `skeleton_card`, `loading_spinner`, `empty_state`, `callout` | existentes |
 
 > **Excepción (m-25367364, decisión de Deivid, 2026-12-26):** «Mejorar con IA» de los textos de un Clip no va en este panel: es una tarjeta bajo el campo que mejora (`Qualify/clip_text_ai_view.py`).
+> La misma tarjeta va en el editor de Clip bajo el guion del avatar y bajo «Texto en pantalla»
+> (`text_panel(under_field=…)`). Sin «Guardar»: al elegir se anuncia «Ya está en tu texto». El
+> dato que falta se repite antes de «Crear», sin bloquear, como fila del resumen, solo si ningún
+> guion ni texto en pantalla del video lo dice (un aviso por dato) y con su salida: «Puedes crear
+> tu video así o tocar «Cambiar» para agregarlo.» Contador del editor: «Puedes pedir versiones N
+> veces más hoy [para este texto].»
 
 ### 11.5 Formularios
 
@@ -2150,6 +2156,18 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
   panel esté cerrado); el bloque de WhatsApp (`bulk_block`) y el filtro de problemas de WhatsApp
   son configuración con sus propios estados, no una sugerencia sobre los productos; «Ordenar tu
   menú», Pinterest y las fotos y videos del negocio.
+- **Orden del trabajo (2026-12-28, m-25418627): los productos primero**, para que en un teléfono
+  de 360 px la primera fila se vea al entrar: «Productos», luego las fotos y videos del negocio,
+  las imágenes del estilo y Pinterest (solo si se puede usar, o si falló su lectura). Del bloque
+  de WhatsApp, **lo que pide atención queda arriba de la cuadrícula** (una actualización en curso,
+  su resumen o cambios pendientes con su botón), igual que el permiso perdido; lo demás
+  (invitación a pedir el catálogo, «subir tus productos», «todo al día») va debajo. Un error sale junto al
+  botón que se tocó y, al empezar una subida, la pantalla lleva al progreso. Se dibuja en
+  un solo lugar, nunca en los dos. «Más opciones» (`more_menu(words=True)`,
+  en la cabecera de «Productos») reúne «Elegir para una publicación», «Ordenar tu menú», «Ya no
+  se ofrecen (N)», «Ir a fotos y videos de tu negocio» e «Ir a tus productos en WhatsApp» (este
+  solo cuando el bloque está debajo). Sin
+  productos no hay menú y «Elegir para una publicación» va debajo del estado vacío.
 - **Sin panel (ni botón):** ordenando, eligiendo para una publicación y con el catálogo vacío
   (§11.4): ahí no hay ayuda que dar.
 - **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.
@@ -2529,6 +2547,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Compacto** | Dentro del panel de sugerencias: `compact=True`, sin botón `solid` (§11.7) |
 | **Cuándo** | Se leyó bien y no hay nada |
 | **Cuándo no** | Si falló la lectura: `retry_callout` (§12.5.1). Mientras carga: skeleton. Un error nunca se dibuja como vacío |
+| **Sin revisar** | Antes de la primera revisión no es «Al día»: «Todavía no revisamos tus mensajes», icono `clock`, sin botón; en «Quién te espera», «Sin revisar». Si ninguna cuenta puede leer mensajes, el texto remite al aviso de arriba (reconectar o encender el acceso) (CONS-20) |
 | **Estado** | **Construida:** CONS-13 (m-25418615) |
 
 #### 12.5.1 Aviso de error con «Reintentar»
