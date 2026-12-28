@@ -545,6 +545,23 @@ def _focus_outcome() -> rx.event.EventSpec:
     )
 
 
+def _focus_conflict() -> rx.event.EventSpec:
+    """Focus the save conflict notice, and once more when whatever covered it (a dialog,
+    «⋯») has left the page, because Radix then gives the focus back to its trigger; never
+    if it is already inside."""
+    return rx.call_script(
+        "(function(){let n=0;const go=()=>{"
+        f"const el=document.getElementById('{CONFLICT_ID}');"
+        "if(el&&!el.contains(document.activeElement)){"
+        "el.focus();el.scrollIntoView({block:'nearest'});}};"
+        "const wait=()=>{if(n++<40&&document.querySelector("
+        "'[role=dialog],[role=alertdialog],[role=menu]'))setTimeout(wait,50);"
+        "else setTimeout(go,50);};"
+        "window.requestAnimationFrame(() => window.requestAnimationFrame(go));"
+        "setTimeout(wait,50);})();"
+    )
+
+
 class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
     """State for the Menú tab of `/whatsapp`."""
 
@@ -3128,7 +3145,7 @@ class WhatsAppMenuState(OrderFormUpgrade, MenuProposing, rx.State):
         self._drop_import()
         self._drop_upgrade()
         self.publish_confirm_open = self.strip_confirm_open = self.new_open = False
-        return _focus(CONFLICT_ID)
+        return _focus_conflict()
 
     async def _save_now(self) -> bool | rx.event.EventSpec:
         """Save the editor as the menu's next version; True when it is on disk. When the

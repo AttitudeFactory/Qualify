@@ -427,16 +427,12 @@ def _template_choice(value: str, title: str, description: str) -> rx.Component:
     )
 
 
-_NEW_MENU_ID = "whatsapp-menu-new"
-
-
 def _new_menu_dialog() -> rx.Component:
     return rx.dialog.root(
         rx.dialog.trigger(
             rx.button(
                 rx.icon("plus", size=T.ICON_SM),
                 "Nuevo menú",
-                id=_NEW_MENU_ID,
                 variant="soft",
                 size="3",
                 min_height=TARGET_MIN,
@@ -499,11 +495,6 @@ def _new_menu_dialog() -> rx.Component:
                 width="100%",
                 margin_top="1rem",
             ),
-            # Radix returns the focus to the trigger ~150 ms after closing: not off the notice.
-            on_close_auto_focus=rx.call_script(
-                f"(document.getElementById('{CONFLICT_ID}')"
-                f"||document.getElementById('{_NEW_MENU_ID}'))?.focus()"
-            ).prevent_default,
             max_width="30rem",
         ),
         open=S.new_open,

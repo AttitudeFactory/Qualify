@@ -629,6 +629,15 @@ async def test_usar_lo_que_se_guardo_that_fails_says_which_way(
         assert [BANNER_ID in str(e) for e in events] == [True]
 
 
+def test_the_conflict_notice_takes_the_focus_back_from_what_closed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """«⋯» and the dialogs return the focus to their trigger after closing."""
+    script = str(_state(monkeypatch)._show_conflict())
+    assert CONFLICT_ID in script and "[role=dialog]" in script and "[role=menu]" in script
+    assert "!el.contains(document.activeElement)" in script
+
+
 async def test_a_menu_that_left_the_list_takes_its_pending_choice_with_it(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
