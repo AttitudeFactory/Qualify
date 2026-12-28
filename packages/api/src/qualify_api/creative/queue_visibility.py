@@ -257,7 +257,13 @@ def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[boo
                    JOIN creation_charges clip
                      ON clip.draft_id = :d AND clip.revision = :revision
                    WHERE own.draft_id = c.id AND own.revision = c.revision
-                     AND own.charged_at >= clip.charged_at) AS changed
+                     AND own.charged_at >= clip.charged_at) AS changed,
+               EXISTS (SELECT 1 FROM creation_charges k
+                   WHERE k.draft_id = c.id AND k.status = 'charged' AND k.previews > 0
+                     AND k.revision <> c.revision) AS kept_earlier,
+               EXISTS (SELECT 1 FROM creation_charges k
+                   WHERE k.draft_id = c.id AND k.status = 'charged' AND k.previews > 0
+                     AND k.revision = c.revision) AS kept_current
         FROM content_drafts c JOIN content_briefs b ON b.id = c.brief_id
         WHERE c.parent_draft_id = :d ORDER BY c.id
     """),
@@ -270,13 +276,18 @@ def _cancel_scope(session: Any, draft: ContentDraft, now: datetime) -> tuple[boo
     made = draft.active_version_id is not None
     # m-25420979: an avatar taken out before the provider was asked for it (its kind was
     # switched off) goes with the Clip and gets its vista previa back; any other one that
-    # did not fail was made or is being paid
+    # did not fail was made or is being paid. A vista previa still charged on any attempt
+    # says the same: a delivered one that the Clip refused stays spent
     unsent = [
         c
         for c in children
         if c.is_avatar and c.removed and c.status == DRAFTING and not (c.asked or c.preparing)
     ]
-    if not made and any(c.is_avatar and c.status != FAILED and c not in unsent for c in children):
+    if not made and any(
+        c.is_avatar
+        and (c.kept_earlier or (c not in unsent and (c.status != FAILED or c.kept_current)))
+        for c in children
+    ):
         return (False, None)
     unsent_ids = () if made else tuple(c.id for c in unsent)
     if not any(c.is_part for c in children):

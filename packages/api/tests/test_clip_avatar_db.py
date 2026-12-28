@@ -937,7 +937,7 @@ def _take_in_blocks(world: dict[str, Any], clip: UUID) -> None:
     content._clip_plan_ready(tenant, record, brief)
 
 
-def _block_made(world: dict[str, Any], block: UUID) -> None:
+def _block_made(world: dict[str, Any], block: UUID, seconds: float = 3.6) -> None:
     tenant = world["tenant"]
     key = f"t/{tenant}/generated/{block}/r1/video.mp4"
     with tenant_session(tenant) as session:
@@ -953,7 +953,7 @@ def _block_made(world: dict[str, Any], block: UUID) -> None:
                 media_type="video",
                 provider="omnihuman",
                 model_id="omnihuman-1.5",
-                params={"duration_seconds": 3.6},
+                params={"duration_seconds": seconds},
             )
         )
 
@@ -1210,3 +1210,39 @@ def test_seconds_charged_on_a_later_revision_are_never_charged_again(
         )
         == ()
     )
+
+
+@pytest.mark.parametrize("retry_ends", ["expired", "switched off before it was sent"])
+def test_a_delivered_take_still_charged_refuses_the_cancel(
+    monkeypatch: pytest.MonkeyPatch, retry_ends: str
+) -> None:
+    """Delivered and refused for its length, then «Intentar de nuevo» ends with nothing
+    and the avatar is removed: the first take keeps its vista previa."""
+    from qualify_api.creative.queue_visibility import (
+        QueueCancellationUnavailable,
+        cancel_queued,
+        queue_status,
+    )
+
+    world = _first_create(monkeypatch)
+    tenant, service = world["tenant"], world["service"]
+    made = _create_b(world)
+    (block,) = made.block_ids
+    _block_made(world, block, seconds=100)
+    _pass(world, made.clip_id)  # too long with the owner's media: the Clip refuses it
+    args = {"tenant_id": tenant, "user_id": world["user"], "clip_id": made.clip_id}
+    assert service.retry_block(block_id=block, **args) == block
+    if retry_ends == "expired":
+        _fail_block(tenant, block)
+        world["content"]._refund_if_not_delivered(tenant_id=tenant, draft_id=block, revision=2)
+        assert service.remove_block(block_id=block, **args)
+    else:
+        assert ca.ClipAvatarService(world["content"], env={}).remove_block(block_id=block, **args)
+    _take_in_blocks(world, made.clip_id)
+
+    status = queue_status(tenant_id=tenant, draft_id=made.clip_id, load={})
+    assert status.queued and not status.can_cancel
+    with pytest.raises(QueueCancellationUnavailable):
+        cancel_queued(tenant_id=tenant, draft_id=made.clip_id)
+    assert _rows(tenant, block)[0] == ("charged", None)
+    assert _rows(tenant, made.clip_id) == [("charged", None)]
