@@ -89,6 +89,10 @@ Docker de producción construida en local (Linux arm64), 1.536 MB, uno a la vez 
 
 **Volver atrás:** sacar a Bianki de `QUALIFY_FREE_DESIGN` y recrear el contenedor. Las piezas hechas siguen ahí. No hace falta desplegar código.
 
+**Prueba en local antes de encender (2026-12-27): publicarías 3 de 3.** Tres piezas de Bianki hechas con el código de la app
+([DISENOLIBRE-003](modelos-generativos/pruebas.md#disenolibre-003)): US$0,459 y 216 s de media, datos correctos. No fue a ciegas, hubo un solo juez
+y nada se publicó, así que no cuentan para las 10 de arriba. Encontró tres fallos, ya corregidos (§8.6).
+
 ### Fase 2 — Fotos de celular (S, prueba sin construir pantalla)
 
 Va antes de las 4 opciones porque puede cambiar o cancelar lo que sigue.
@@ -180,7 +184,7 @@ Menos revisiones · un modelo más barato para revisar · reutilizar en caché l
 | Fotos comunes de celular | No probado | Fase 2, antes de abrir |
 | El servidor dibuja distinto o usa más memoria | Probado en local (Linux arm64): pasa **[V]**. Falta el servidor real | Hecho: prueba inicial de la Fase 1 (§4) |
 | Dato falso en palabras, o frase copiada del ejemplo | Pasó con frases **[V]** | Revisor de textos y tu aprobación |
-| La foto no coincide con el texto (Coca-Cola y Pepsi) | Pasó **[V]** | Nada lo detecta hoy. Se corrige la foto o el producto |
+| La foto no coincide con el texto (Coca-Cola y Pepsi) | Pasó **[V]** | Si Claude lo anota, el dueño lo lee antes de aprobar (§8.6). Ninguna revisión propia lo busca |
 | Un diseño lento frena a otros negocios | Seguro si se copia la prueba tal cual **[V]** | Una llamada por turno (§8.3) |
 | Código dañino dentro del diseño | Poco probable, impacto alto | Tres barreras (§8.2) |
 | Piezas parecidas o repetidas con los meses | No probado | Mirar las 10 primeras juntas |
@@ -277,3 +281,24 @@ El servicio `render` ya trae Chrome, no recibe secretos y dibuja de a uno, con 1
 3. **D2 del [modelo de cobro](modelo-cobro-generacion.md):** 1 creación = hasta US$0,15. → Decisión 5.
 
 La opción A mantiene la regla de Remotion como único que dibuja. Si se firma, esto queda como enmienda al ADR 52.
+
+### 8.6 Los tres fallos de DISENOLIBRE-003
+
+Corregidos el 2026-12-27 con respuestas guardadas y clientes simulados, sin llamadas pagadas. El prompt sigue siendo `diseno-libre-v2`; la versión del proceso pasa a `diseno-libre-3`.
+
+| Fallo | Causa | Arreglo |
+|---|---|---|
+| Encendido, no haría ninguna pieza | El tiempo de espera era de `httpx` y la librería de Claude solo acepta el suyo | Se usa el tipo que ella publica, con los mismos cuatro tiempos (`IP/free_run.py`, `call_timeout`). Una prueba crea el cliente real y envía por una red simulada |
+| Devolvía «LAS DOS», que el pedido apoya | Una regla de código, no Haiku: tomaba lo que sigue a «para» («para el que quiere probar las dos carnes») como una condición que faltaba | Una cantidad pasa si el dueño la dio (`IP/free_counts.py`). Las reglas del estilo de marca, que ya está en producción, no se tocaron |
+| El aviso de Claude no llegaba al dueño | Quedaba en la respuesta guardada | Se lee de ahí y sale con los avisos de la pieza (`IP/free_note.py`), en «Crear», en la publicación y en el planificador. Informa y no frena la aprobación |
+
+**Qué cantidad pasa.** La línea entera es la cantidad y poco más («Las dos», «Dos carnes», «Prueba las dos carnes en un solo combo»), y el pedido o la descripción del producto da ese número a esa misma cosa, o dice «mixto de pollo y carne». «Mixto» solo no basta. Se sigue devolviendo si en la pieza hay palabras de venta por cantidad (lleva, paga, gratis, segunda, mitad, por uno), si cuenta otra cosa (sedes, personas, horas, combos) o si la frase del dueño niega, limita o pregunta. Precio, moneda, cifras y ofertas se revisan como antes.
+
+**Qué es un aviso para el dueño.** Solo el párrafo que empieza diciendo que hay que confirmar o revisar antes de publicar, o que es para el cliente («Por confirmar con el cliente:»). Lo demás («Qué falla: el recorte…») es de diseño y no se muestra. Sale uno solo, de hasta 360 caracteres en frases enteras, sin HTML, claves ni palabras técnicas.
+
+**Sin probar:**
+
+- Con qué frecuencia Claude escribe ese aviso y con esas palabras. Lo hizo en las 4 respuestas del único pedido que lo necesitaba, sin que el prompt se lo pida. Si lo escribe de otra forma, se pierde. Pedírselo exige otra versión del prompt y medirla.
+- Con qué frecuencia se devuelven por error otras frases correctas. Solo se corrigió la de cantidades.
+- El camino corregido contra Claude de verdad, y el servidor real.
+- Una cantidad correcta puesta junto a algo que cambia lo que se entiende, si eso solo se ve en el dibujo. Lo frena quien aprueba la pieza.

@@ -58,6 +58,10 @@ FREE_CAUSE = "free_design:"
 FREE_PATH_PARAM = "free_design_path"
 #: in the params of a free design: the version of the brand's style it was made with, if any
 FREE_STYLE_PARAM = "free_design_style"
+#: in the params of a free design: what Claude left for the owner to confirm (`free_note`)
+FREE_NOTE_PARAM = "free_design_note"
+#: it goes before what Claude wrote, which is its own words
+FREE_NOTE_START = "Antes de aprobar, revisa esto que la IA vio al diseñar la imagen."
 FREE_AGAIN_TEXT = (
     "Esta vez la publicación salió con un diseño más sencillo. Puedes usarla así o pedir otra "
     "versión para intentarlo de nuevo."
@@ -857,6 +861,8 @@ def before_the_review(notice: str, review: str, another: str, button: str, pendi
     """A notice as «Crear» shows it, where only `review` leads to the screen that has what it
     names. `another` and `button`: the card of that screen that asks for another version and its
     button; `pending`: the list where the publication waits."""
+    if notice.startswith(FREE_NOTE_START):
+        return notice  # it names no step, and what follows are not our words
     for there, here in _STEPS:
         if notice.endswith(there):
             return notice.removesuffix(there) + here.format(review=review)
@@ -877,6 +883,13 @@ def free_design_notice(media: Iterable[Any]) -> tuple[str, str] | None:
         if missed := (item.params or {}).get(FREE_FALLBACK_PARAM):
             return FREE_CAUSE + str(missed.get("code") or ""), FREE_AGAIN_TEXT
     return None
+
+
+def free_design_notes(media: Iterable[Any]) -> tuple[str, ...]:
+    """What Claude left for the owner to confirm in a free design. It informs: approving is
+    theirs."""
+    notes = ((item.params or {}).get(FREE_NOTE_PARAM) for item in media)
+    return tuple(f"{FREE_NOTE_START} {note}" for note in dict.fromkeys(notes) if note)
 
 
 def styled(media: Iterable[Any]) -> bool:
@@ -929,6 +942,9 @@ __all__ = [
     "FREE_CAUSE",
     "FREE_FALLBACK_PARAM",
     "FREE_PATH_PARAM",
+    "FREE_NOTE_PARAM",
+    "FREE_NOTE_START",
+    "free_design_notes",
     "free_design_notice",
     "LEFT_OUT_PARAM",
     "SAYS_PARAM",

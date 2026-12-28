@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Collection, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any
@@ -37,6 +37,7 @@ from qualify_api.claude_tools import (
     strict_tool,
     tool_uses,
 )
+from qualify_api.creative.image_pipeline.free_counts import owners_counts
 from qualify_api.creative.image_pipeline.free_page import PLACEHOLDER, Page
 from qualify_api.creative.image_pipeline.free_prompt import image_block
 from qualify_api.creative.image_pipeline.style_check import (
@@ -145,13 +146,18 @@ def free_problems(page: Page, data: Mapping[str, Any]) -> list[str]:
         reading = _MANY.sub("", reading)
         found += _multiplied(reading, own)
         lines = [line for line in reading.split("\n") if line.strip(f"{_MARK} ")]
+        counts = owners_counts(reading, data)
         seen: list[str] = []
         for size in (1, 2, 3):
             for i in range(len(lines) - size + 1):
                 text = " ".join(lines[i : i + size])
                 if any(part in text for part in seen):
                     continue  # already said of fewer lines
-                if why := _unproven(text, names, own, data, alone=size == 1):
+                if size == 1 and text.strip() in counts:
+                    continue
+                # with the lines around it every other rule still reads it
+                said = {counts[x.strip()] for x in lines[i : i + size] if x.strip() in counts}
+                if why := _unproven(text, names, own | said, data, alone=size == 1):
                     seen.append(text)
                     found.append(why)
     return list(dict.fromkeys([*found, *_relabelled(page, data)]))
@@ -243,15 +249,26 @@ def _unproven(
     return None
 
 
+def counts_of(page: Page, data: Mapping[str, Any]) -> frozenset[str]:
+    """The lines of the page that are a count the owner gave. Only when every reading of the page
+    says the same: which one is seen, only the CSS knows."""
+    found = [set(owners_counts(reading, data)) for reading in page.written]
+    return frozenset(set.intersection(*found)) if found else frozenset()
+
+
 def judged_problems(
     lines: Mapping[str, tuple[str, ...]],
     read: Mapping[str, Sequence[Any]],
     data: Mapping[str, Any],
+    counts: Collection[str] = (),
 ) -> list[str]:
-    """The verdict of every line, from the phrases Haiku read in it."""
+    """The verdict of every line, from the phrases Haiku read in it. `counts`: the lines that only
+    say how many, as the owner did (`counts_of`), whatever kind Haiku gave them."""
     texts, found = slots(lines), []
     for slot, readings in lines.items():
         mine = [name for name in (slot, f"{slot}_junto") if name in texts]
+        if any(reading.strip() in counts for reading in readings):
+            continue
         if not any(judge(texts[name], read.get(name) or (), data).accepted for name in mine):
             found.append(
                 f"sin respaldo en los datos: «{_short(readings[0])}». Quítalo o dilo con los datos"
@@ -352,6 +369,7 @@ __all__ = [
     "EXAMPLE_PROMPT_VERSION",
     "SmallCalls",
     "copied",
+    "counts_of",
     "free_problems",
     "judged_problems",
     "lines_of",

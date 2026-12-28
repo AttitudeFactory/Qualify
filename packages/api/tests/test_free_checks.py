@@ -10,6 +10,7 @@ import pytest
 from qualify_api.claude_tools import ClaudeToolError
 from qualify_api.creative.image_pipeline.free_checks import (
     copied,
+    counts_of,
     free_problems,
     judged_problems,
     lines_of,
@@ -259,3 +260,125 @@ def test_an_example_that_was_not_transcribed_is_an_error(monkeypatch) -> None:
     calls = SmallCalls(client, Attribution(feature="free-design", tenant_id=uuid4()))
     with pytest.raises(ClaudeToolError):
         calls.example([])
+
+
+# -- how many there are (DISENOLIBRE-003) ---------------------------------------------------
+
+BOTH = "Combo mixto con papas y Coca-Cola, con su precio, para el que quiere probar las dos carnes."
+
+
+def _counted(*blocks: str, typed: str = BOTH, saved: str = "Shawarma mixto de 300 g") -> bool:
+    """Whether the page passes the rules and, with the phrases Haiku read then, the verdict."""
+    facts = {"producto": "Combo Mixto", "precio": "$29.000"}
+    page = build_page("".join(f"<p>{block}</p>" for block in blocks), facts, ())
+    data = {
+        **facts,
+        "productos": ["Combo Mixto"],
+        "descripcion_del_producto": saved,
+        "lo_que_escribio_el_dueno": [typed],
+    }
+    lines = lines_of(page)
+    read = {
+        slot: [{"frase": text, "tipo": "invitacion" if "?" in text else "producto"}]
+        for slot, text in slots(lines).items()
+    }
+    judged = judged_problems(lines, read, data, counts_of(page, data))
+    return not (page.problems or free_problems(page, data) or judged)
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        ("LAS DOS",),
+        ("{{producto}}", "LAS DOS", "{{precio}}"),
+        ("LAS DOS", "¿Qué carne quieres?"),
+        ("LAS DOS", "CARNES"),
+        ("LAS<b> DOS</b>",),
+        ("Las dos carnes",),
+        ("Dos carnes",),
+        ("¡Prueba las dos!",),
+        ("Las dos carnes en un solo combo",),
+    ],
+)
+def test_a_count_the_owner_gave_passes(blocks: tuple[str, ...]) -> None:
+    assert _counted(*blocks)
+
+
+@pytest.mark.parametrize(
+    ("said", "typed", "saved"),
+    [
+        ("Las dos carnes", "Combo con 2 carnes", ""),
+        ("LAS DOS", "Shawarma mixto de pollo y carne", ""),
+        ("Dos salsas", "Haz algo bonito", "Trae 2 salsas y papas"),
+        ("Tres salsas", "Haz algo bonito", "Trae tres salsas"),
+    ],
+)
+def test_it_may_be_in_figures_in_the_product_or_as_a_pair(
+    said: str, typed: str, saved: str
+) -> None:
+    assert _counted(said, typed=typed, saved=saved)
+
+
+@pytest.mark.parametrize(
+    "blocks",
+    [
+        ("2x1",),
+        ("Dos por uno",),
+        ("Lleva dos",),
+        ("Las dos sedes",),
+        ("A las dos",),
+        ("Abierto de las dos a las cinco",),
+        ("Dos combos",),
+        ("Los dos",),
+        ("Tres carnes",),
+        ("Dos",),
+        ("Dos mil",),
+        ("Dos pesos",),
+        ("Las dos salsas",),
+        ("LAS DOS en una sede",),
+        ("Las dos al precio de una",),
+        ("Las dos carnes gratis",),
+        ("LAS DOS {{precio}}",),
+        ("La segunda gratis",),
+        ("LAS DOS", "por uno"),
+        ("LAS DOS", "por el precio de una"),
+        ("LAS DOS", "La segunda gratis"),
+        ("LAS DOS", "a mitad de precio"),
+        ("LAS DOS", "Paga una"),
+        ("Lleva", "las dos"),
+        ("LAS DOS", "mil pesos"),
+        ("LAS DOS", "salsas"),
+        ("LAS DOS", "sedes"),
+        ("LAS DOS", "carnes gratis"),
+        ("LAS DOS", "de la tarde"),
+        ("Abrimos a", "LAS DOS"),
+    ],
+)
+def test_the_same_number_of_something_else_or_to_sell_does_not(blocks: tuple[str, ...]) -> None:
+    assert not _counted(*blocks)
+
+
+@pytest.mark.parametrize(
+    ("said", "typed"),
+    [
+        ("LAS DOS", "Haz algo bonito"),
+        ("LAS DOS", "Shawarma mixto"),
+        ("LAS DOS", "Shawarma mixto de pollo, carne y cerdo"),
+        ("LAS DOS", "Shawarma mixto de pollo y carne y cerdo"),
+        ("LAS DOS", "Shawarma mixto de pollo o carne"),
+        ("LAS DOS", "Elige una de las dos carnes"),
+        ("LAS DOS", "Usa las dos fotos"),
+        ("LAS DOS", "Combo para dos personas"),
+        ("LAS DOS", "Abrimos a las 2"),
+        ("Dos carnes", "Lleva dos carnes por el precio de una"),
+        ("Dos carnes", "No digas las dos carnes"),
+        ("Dos carnes", "¿Las dos carnes?"),
+        ("Dos carnes", "Los martes van las dos carnes"),
+        ("Las dos carnes", "Para socios, las dos carnes"),
+        ("LAS DOS", "Prueba las dos carnes. Los lunes no van las dos"),
+    ],
+)
+def test_what_the_owner_limits_denies_or_counts_of_another_thing_proves_nothing(
+    said: str, typed: str
+) -> None:
+    assert not _counted(said, typed=typed)

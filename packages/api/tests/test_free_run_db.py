@@ -22,6 +22,8 @@ from qualify_api.creative.image_pipeline import compose, compose_run
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.image_pipeline.free_steps import design_step
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
+from qualify_api.creative.image_pipeline.style_notices import FREE_NOTE_START
+from qualify_api.planner.draft_post_reader import DraftPostReader
 
 from .test_free_run import BAD, GOOD, YES, Piece, _fallback, _html, _png
 from .test_image_style_run import CHAIR, flyer, on  # noqa: F401 - `on` is autouse
@@ -35,7 +37,7 @@ from .test_piece_style_db import (
     world,  # noqa: F401 - a fixture
 )
 from .test_text_edit import Composer
-from .test_text_edit_db import Business, _service
+from .test_text_edit_db import Business, _approve, _service
 
 pytestmark = pytest.mark.db
 
@@ -226,6 +228,27 @@ def test_a_piece_that_missed_the_design_says_it_in_plain_words(world, monkeypatc
         "Esta vez la publicación salió con un diseño más sencillo. Puedes usarla así o pedir otra "
         "versión para intentarlo de nuevo."
     ]
+
+
+def test_what_claude_left_to_confirm_is_read_only_by_its_business(world, monkeypatch) -> None:  # noqa: F811
+    w, other = world["a"], world["b"]
+    warns = "**Por confirmar con el cliente:** el pedido dice roble, pero la foto muestra nogal."
+    piece = _made(monkeypatch, w, f"{_html(GOOD)}\n\n{warns}", YES)
+    variant = _finish(w, piece.draft, *piece.make().media)
+    said = f"{FREE_NOTE_START} Tu pedido dice roble, pero la foto muestra nogal."
+    service, reader = _service(Composer(), piece.files), DraftPostReader()
+    detail = service.get_draft(tenant_id=w.tenant, draft_id=piece.draft)
+    assert detail.notes.count(said) == 1 and detail.warnings == ()
+    assert reader.get(tenant_id=w.tenant, post_id=piece.draft).style_notes.count(said) == 1
+
+    assert service.get_draft(tenant_id=other.tenant, draft_id=piece.draft) is None
+    assert reader.get(tenant_id=other.tenant, post_id=piece.draft) is None
+
+    # it informs: the piece is approved as any other, and then says nothing more once it is out
+    _approve(service, w, piece.draft, variant)
+    after = service.get_draft(tenant_id=w.tenant, draft_id=piece.draft)
+    assert after.status == "approved"
+    assert replace(after, published=True).notes == ()
 
 
 def test_the_wait_is_announced_only_with_the_switch(world) -> None:  # noqa: F811
