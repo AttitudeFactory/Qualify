@@ -323,12 +323,13 @@ def test_list_threads_filters_by_channel_and_connection_and_marks_read(seeded) -
     assert thread is not None and thread.last_read_at == T0 + timedelta(minutes=1)
 
 
-def test_checked_connections_is_one_statement_over_the_tenants_rows(seeded) -> None:
+def test_sync_checks_is_one_statement_over_the_tenants_rows(seeded) -> None:
     repo = PostgresConversationRepository()
     cid = seeded["connection"]
 
     def checked(tenant_id: UUID = TENANT) -> bool | None:
-        return repo.checked_connections(tenant_id=tenant_id, channel=CHANNEL_DM).get(cid)
+        row = repo.sync_checks(tenant_id=tenant_id, channel=CHANNEL_DM).get(cid)
+        return None if row is None else row.checked
 
     def finish(status: str) -> None:
         repo.sync_finished(
@@ -351,6 +352,7 @@ def test_checked_connections_is_one_statement_over_the_tenants_rows(seeded) -> N
     finish("ok")
     assert checked() is True
     assert checked(OTHER) is None
+    assert repo.sync_checks(tenant_id=TENANT, channel=CHANNEL_DM)[cid].access_status == "unknown"
 
 
 def test_sync_state_composes_from_three_upserts(seeded) -> None:

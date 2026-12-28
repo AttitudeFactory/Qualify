@@ -18,7 +18,12 @@ from qualify_api.inbox.unified import InboxCounts, InboxPage, inbox_counts, list
 
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP
 from .conversations_provider import gateway as conversations_gateway
-from .conversations_vm import AccountVM
+from .conversations_vm import (
+    ACCESS_AUTH_EXPIRED,
+    ACCESS_DISABLED,
+    ACCESS_PERMISSION_MISSING,
+    AccountVM,
+)
 from .inbox_list_vm import (
     CHECK_BLOCKED,
     CHECK_CHECKED,
@@ -31,6 +36,9 @@ from .inbox_list_vm import (
 from .whatsapp_chats_provider import gateway as whatsapp_gateway
 from .whatsapp_chats_vm import AgentVM
 from .whatsapp_provider import numbers_for
+
+#: A sync row's `access_status` with which Instagram gives no messages.
+_NO_MESSAGES = frozenset({ACCESS_DISABLED, ACCESS_PERMISSION_MISSING, ACCESS_AUTH_EXPIRED})
 
 
 @dataclass(frozen=True)
@@ -49,9 +57,16 @@ class InboxContext:
 def _check_of(tenant_id: UUID, accounts: Sequence[AccountVM], has_whatsapp: bool) -> str:
     if not accounts:
         return CHECK_CHECKED if has_whatsapp else CHECK_NONE
-    usable = [a for a in accounts if not a.is_degraded and a.can_manage_dms]
-    checked = conversations_gateway().checked(tenant_id)
-    if all(checked.get(UUID(a.connection_id), False) for a in usable or accounts):
+    rows = conversations_gateway().sync_checks(tenant_id)
+    found = [(a, rows.get(UUID(a.connection_id))) for a in accounts]
+    usable = [
+        (account, row)
+        for account, row in found
+        if not account.is_degraded
+        and account.can_manage_dms
+        and (row is None or row.access_status not in _NO_MESSAGES)
+    ]
+    if all(row is not None and row.checked for _account, row in usable or found):
         return CHECK_CHECKED
     return CHECK_UNCHECKED if usable else CHECK_BLOCKED
 

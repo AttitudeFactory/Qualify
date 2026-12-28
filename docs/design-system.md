@@ -2529,7 +2529,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Compacto** | Dentro del panel de sugerencias: `compact=True`, sin botón `solid` (§11.7) |
 | **Cuándo** | Se leyó bien y no hay nada |
 | **Cuándo no** | Si falló la lectura: `retry_callout` (§12.5.1). Mientras carga: skeleton. Un error nunca se dibuja como vacío |
-| **Sin revisar** | Antes de la primera revisión no es «Al día»: «Todavía no revisamos tus mensajes», icono `clock`, sin botón; en «Quién te espera», «Sin revisar». Si ninguna cuenta puede leer mensajes, el texto pide volver a conectar Instagram (CONS-20) |
+| **Sin revisar** | Antes de la primera revisión no es «Al día»: «Todavía no revisamos tus mensajes», icono `clock`, sin botón; en «Quién te espera», «Sin revisar». Si ninguna cuenta puede leer mensajes, el texto remite al aviso de arriba (reconectar o encender el acceso) (CONS-20) |
 | **Estado** | **Construida:** CONS-13 (m-25418615) |
 
 #### 12.5.1 Aviso de error con «Reintentar»

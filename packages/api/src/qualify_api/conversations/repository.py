@@ -185,6 +185,15 @@ class UnsendResult:
 
 
 @dataclass(frozen=True)
+class SyncCheck:
+    """What a sync row says about who waits (m-25418623)."""
+
+    #: A sync finished, and it did not fail or left threads.
+    checked: bool
+    access_status: str
+
+
+@dataclass(frozen=True)
 class SyncStateRecord:
     connection_id: UUID
     channel: str
@@ -311,9 +320,8 @@ class ConversationRepository(Protocol):
         self, *, tenant_id: UUID, connection_id: UUID, channel: str
     ) -> SyncStateRecord | None: ...
 
-    def checked_connections(self, *, tenant_id: UUID, channel: str) -> dict[UUID, bool]:
-        """Per connection with a sync row: whether its messages were checked, i.e. a
-        sync finished and it did not fail or left threads (m-25418623)."""
+    def sync_checks(self, *, tenant_id: UUID, channel: str) -> dict[UUID, SyncCheck]:
+        """One `SyncCheck` per connection with a sync row, in one read."""
         ...
 
     def save_access(
@@ -762,9 +770,9 @@ _GET_SYNC_STATE = text(
     """
 )
 
-_CHECKED_CONNECTIONS = text(
+_SYNC_CHECKS = text(
     """
-    SELECT s.connection_id,
+    SELECT s.connection_id, s.access_status,
            s.last_sync_finished_at IS NOT NULL
            AND (s.last_sync_status IS DISTINCT FROM 'failed'
                 OR EXISTS (SELECT 1 FROM threads t
@@ -1266,10 +1274,10 @@ class PostgresConversationRepository:
             last_sync_error=row.last_sync_error,
         )
 
-    def checked_connections(self, *, tenant_id: UUID, channel: str) -> dict[UUID, bool]:
+    def sync_checks(self, *, tenant_id: UUID, channel: str) -> dict[UUID, SyncCheck]:
         with tenant_session(tenant_id) as session:
-            rows = session.execute(_CHECKED_CONNECTIONS, {"channel": channel}).all()
-        return {row.connection_id: row.checked for row in rows}
+            rows = session.execute(_SYNC_CHECKS, {"channel": channel}).all()
+        return {row.connection_id: SyncCheck(row.checked, row.access_status) for row in rows}
 
     def save_access(
         self,
@@ -1882,13 +1890,16 @@ class MemoryConversationRepository:
             return None
         return state
 
-    def checked_connections(self, *, tenant_id: UUID, channel: str) -> dict[UUID, bool]:
+    def sync_checks(self, *, tenant_id: UUID, channel: str) -> dict[UUID, SyncCheck]:
         threaded = {
             e.record.connection_id for e in self._threads.values() if e.record.channel == channel
         }
         return {
-            connection_id: state.last_sync_finished_at is not None
-            and (state.last_sync_status != SYNC_FAILED or connection_id in threaded)
+            connection_id: SyncCheck(
+                state.last_sync_finished_at is not None
+                and (state.last_sync_status != SYNC_FAILED or connection_id in threaded),
+                state.access_status,
+            )
             for (connection_id, of), state in self.sync_states.items()
             if of == channel and self._tenant_of.get(connection_id) == tenant_id
         }

@@ -202,11 +202,11 @@ class InboxListState(rx.State):
     connected: list[str] = []
     context_loaded: bool = False
     #: m-25418623: `check_state`, read with the context; the heartbeat re-reads it
-    #: while it is UNCHECKED.
+    #: while not checked.
     check: str = CHECK_CHECKED
     #: The last tap on a row this state answered, opened or not (`inbox_tap`).
     tap_ack: int = 0
-    #: m-25029799 review (C2): `numbers` were read since the last entry.
+    #: m-25029799 review (C2): the context was applied since the last entry.
     _context_fresh: bool = False
     #: The channel the address or a chip asked for (the view may show every channel).
     _asked_channel: str = ""

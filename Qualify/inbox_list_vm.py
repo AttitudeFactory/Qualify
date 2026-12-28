@@ -125,7 +125,7 @@ _KEY_TO_SLUG: Final[Mapping[str, str]] = {
 CHECK_NONE: Final = "none"
 #: There is Instagram and some account that can read messages was not checked yet.
 CHECK_UNCHECKED: Final = "unchecked"
-#: The same, with no account that can read messages: only reconnecting gets them checked.
+#: The same, with no account that can read messages: the access banner says what to do.
 CHECK_BLOCKED: Final = "blocked"
 CHECK_CHECKED: Final = "checked"
 
@@ -456,7 +456,7 @@ def remembered_dismissal(dismissed: int, expired: int) -> int:
 EMPTY_WAIT_ACTION: Final = "wait"
 EMPTY_UNCHECKED_TITLE: Final = "Todavía no revisamos tus mensajes"
 EMPTY_UNCHECKED_BODY: Final = "Apenas los revisemos, aparecen aquí."
-EMPTY_BLOCKED_BODY: Final = "Vuelve a conectar tu Instagram para ver tus mensajes."
+EMPTY_BLOCKED_BODY: Final = "Sigue el aviso de arriba para verlos aquí."
 
 
 def channels_words(connected: Sequence[str]) -> str:

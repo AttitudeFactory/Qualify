@@ -13,7 +13,7 @@ from uuid import UUID
 
 import pytest
 from qualify_api.attention import PendingCounts
-from qualify_api.conversations.repository import MemoryConversationRepository
+from qualify_api.conversations.repository import MemoryConversationRepository, SyncCheck
 
 from . import inbox_list_provider, responder_provider, responder_state
 from .chat_row_vm import CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP
@@ -88,6 +88,15 @@ def _account(connection_id: str, *, degraded: bool = False, dms: bool = True) ->
         ((_account(_A, degraded=True),), {}, True, CHECK_BLOCKED),
         ((_account(_A, dms=False),), {}, False, CHECK_BLOCKED),
         ((_account(_A, degraded=True),), {_A: True}, False, CHECK_CHECKED),
+        ((_account(_A),), {_A: SyncCheck(False, "access_disabled")}, False, CHECK_BLOCKED),
+        ((_account(_A),), {_A: SyncCheck(False, "permission_missing")}, False, CHECK_BLOCKED),
+        ((_account(_A),), {_A: SyncCheck(False, "auth_expired")}, False, CHECK_BLOCKED),
+        (
+            (_account(_A), _account(_B)),
+            {_A: SyncCheck(False, "access_disabled"), _B: True},
+            False,
+            CHECK_CHECKED,
+        ),
     ],
     ids=[
         "nothing",
@@ -101,22 +110,29 @@ def _account(connection_id: str, *, degraded: bool = False, dms: bool = True) ->
         "blocked-degraded",
         "blocked-no-permission",
         "blocked-but-checked",
+        "access-disabled",
+        "access-permission-missing",
+        "access-auth-expired",
+        "disabled-ignored",
     ],
 )
 def test_check_state(
     monkeypatch: pytest.MonkeyPatch,
     accounts: tuple[SimpleNamespace, ...],
-    checked: dict[str, bool],
+    checked: dict[str, bool | SyncCheck],
     whatsapp: bool,
     expected: str,
 ) -> None:
     reads: list[UUID] = []
 
-    def read(tenant_id: UUID) -> dict[UUID, bool]:
+    def read(tenant_id: UUID) -> dict[UUID, SyncCheck]:
         reads.append(tenant_id)
-        return {UUID(k): v for k, v in checked.items()}
+        return {
+            UUID(k): v if isinstance(v, SyncCheck) else SyncCheck(v, "ok")
+            for k, v in checked.items()
+        }
 
-    gateway = SimpleNamespace(accounts=lambda _t: list(accounts), checked=read)
+    gateway = SimpleNamespace(accounts=lambda _t: list(accounts), sync_checks=read)
     monkeypatch.setattr(inbox_list_provider, "conversations_gateway", lambda: gateway)
     monkeypatch.setattr(inbox_list_provider, "numbers", lambda _t: ("number",) if whatsapp else ())
     assert inbox_list_provider.check_state(_TENANT) == expected
@@ -142,12 +158,12 @@ def test_a_failed_first_attempt_counts_only_with_threads(threads: bool) -> None:
         repo.upsert_thread(
             tenant_id=_TENANT, connection_id=failed, channel="dm", counterpart_external_id="x"
         )
-    assert repo.checked_connections(tenant_id=_TENANT, channel="dm") == {
-        failed: threads,
-        fine: True,
-        unfinished: False,
+    assert repo.sync_checks(tenant_id=_TENANT, channel="dm") == {
+        failed: SyncCheck(threads, "unknown"),
+        fine: SyncCheck(True, "unknown"),
+        unfinished: SyncCheck(False, "unknown"),
     }
-    assert repo.checked_connections(tenant_id=UUID(int=2), channel="dm") == {}
+    assert repo.sync_checks(tenant_id=UUID(int=2), channel="dm") == {}
 
 
 def test_the_entry_read_checks_before_counting(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -218,7 +234,7 @@ def test_a_blocked_empty_list_asks_to_reconnect() -> None:
     vm = empty_for(FILTER_AWAITING, [CHANNEL_INSTAGRAM], ALL_CHANNELS, CHECK_BLOCKED)
     assert (vm.title, vm.body, vm.action) == (
         "Todavía no revisamos tus mensajes",
-        "Vuelve a conectar tu Instagram para ver tus mensajes.",
+        "Sigue el aviso de arriba para verlos aquí.",
         EMPTY_WAIT_ACTION,
     )
 
