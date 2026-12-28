@@ -183,9 +183,9 @@ def _permission_reason(connection: AdConnection, now: datetime | None = None) ->
     if connection.status != "active":
         return "Vuelve a conectar Instagram para anunciar con este negocio."
     if not connection.has_grant or "ads_management" not in connection.scopes:
-        return "Falta el permiso para anunciar. Autoriza los anuncios para continuar."
+        return "Falta el permiso para anunciar. Vuelve a conectar tu Instagram en Tus redes."
     if connection.expires_at is not None and connection.expires_at <= (now or datetime.now(UTC)):
-        return "El permiso para anunciar venció. Autoriza los anuncios de nuevo."
+        return "El permiso para anunciar venció. Vuelve a conectar tu Instagram en Tus redes."
     if connection.brand_id is None:
         return "Asocia esta conexión a una marca antes de elegir una cuenta publicitaria."
     return ""
@@ -293,7 +293,9 @@ class PostgresAdsGrantRecorder:
             # Match the grant just committed by OAuth, not a newer concurrent reconnect.
             connection = _connection(session, connection_id, lock=True)
             if connection.version != version:
-                raise AdAccountUnavailable("La conexión cambió. Autoriza los anuncios de nuevo.")
+                raise AdAccountUnavailable(
+                    "La conexión cambió. Vuelve a conectar tu Instagram en Tus redes."
+                )
             session.execute(
                 text("""INSERT INTO ad_oauth_credentials
                 (tenant_id,connection_id,version,ciphertext,key_id,granted_scopes,expires_at)
@@ -347,7 +349,7 @@ class GraphAdAccountReader:
             failed = True
         if failed:
             raise AdAccountUnavailable(
-                "Actualiza el acceso con Meta para volver a consultar tus cuentas."
+                "Para consultar tus cuentas, vuelve a conectar tu Instagram en Tus redes."
                 if requires_reconnect
                 else UNAVAILABLE,
                 requires_reconnect=requires_reconnect,
@@ -383,7 +385,7 @@ class GraphAdAccountReader:
         management = [row for row in permissions if row.get("permission") == "ads_management"]
         if len(management) != 1 or management[0].get("status") != "granted":
             raise AdAccountUnavailable(
-                "Falta el permiso para anunciar. Actualiza el acceso con Meta.",
+                "Falta el permiso para anunciar. Vuelve a conectar tu Instagram en Tus redes.",
                 requires_reconnect=True,
             )
         rows = await self._all(
@@ -440,7 +442,9 @@ def _persist_observations(
     with tenant_session(tenant_id) as session:
         current = _connection(session, original.connection_id, lock=True)
         if current != original or _permission_reason(current):
-            raise AdAccountUnavailable("La conexión cambió. Autoriza los anuncios de nuevo.")
+            raise AdAccountUnavailable(
+                "La conexión cambió. Vuelve a conectar tu Instagram en Tus redes."
+            )
         session.execute(
             text(
                 "UPDATE ad_accounts SET available=false,selected=false "
@@ -495,7 +499,8 @@ async def _authenticated_client(
         ).client_for(connection_id, scheme=MetaOAuthSettings.from_env().graph_auth_scheme)
     except CredentialNotFound:
         raise AdAccountUnavailable(
-            "Actualiza el acceso con Meta para continuar.", requires_reconnect=True
+            "Vuelve a conectar tu Instagram en Tus redes para continuar.",
+            requires_reconnect=True,
         ) from None
 
 
@@ -637,7 +642,9 @@ class PostgresAccountBinding:
         if current != connection or not still_selected:
             if hasattr(client, "aclose"):
                 await client.aclose()
-            raise AdAccountUnavailable("La conexión cambió. Autoriza los anuncios de nuevo.")
+            raise AdAccountUnavailable(
+                "La conexión cambió. Vuelve a conectar tu Instagram en Tus redes."
+            )
         return AccountAccess(
             tenant_id,
             brand_id,

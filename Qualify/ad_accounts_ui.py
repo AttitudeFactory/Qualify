@@ -7,6 +7,7 @@ import reflex as rx
 from .ad_accounts_state import AdAccountsState
 from .ad_accounts_vm import NO_CHARGE_NOTE, AdAccountVM, AdBrandVM
 from .ad_health_ui import health_details
+from .connection_copy import RECONNECT_ACTION
 from .connections_vm import ConnectionVM
 from .ui import callout, loading_spinner, tone_badge
 from .ui import tokens as T
@@ -153,7 +154,22 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
             ),
         ),
         rx.cond(
-            panel.reason != "", rx.text(panel.reason, size="2", color=T.TEXT_MUTED), rx.fragment()
+            conn.ads_reason != "",
+            rx.text(conn.ads_reason, size="2", color=T.TEXT_MUTED),
+            rx.fragment(),
+        ),
+        rx.cond(
+            conn.ads_reconnect,
+            rx.button(
+                RECONNECT_ACTION,
+                on_click=AdAccountsState.connect(conn.id),
+                disabled=busy,
+                variant="soft",
+                min_height=T.TAP,
+                size="2",
+                **T.tone_scheme("neutral"),
+            ),
+            rx.fragment(),
         ),
         rx.text(NO_CHARGE_NOTE, size="1", color=T.TEXT_MUTED),
         rx.cond(error != "", callout(error, "warn"), rx.fragment()),
@@ -171,34 +187,16 @@ def ad_accounts_panel(conn: ConnectionVM) -> rx.Component:
         ),
         rx.foreach(panel.accounts, lambda account: _account_choice(account, conn.id)),
         rx.cond(
-            (conn.status == "active") & (panel.brand_id != ""),
-            rx.flex(
-                rx.cond(
-                    panel.requires_reconnect,
-                    rx.button(
-                        "Actualizar acceso con Meta",
-                        on_click=AdAccountsState.connect(conn.id),
-                        disabled=busy,
-                        variant="soft",
-                        min_height=T.TAP,
-                        size="2",
-                        **T.tone_scheme("neutral"),
-                    ),
-                    rx.fragment(),
-                ),
-                rx.button(
-                    rx.icon("refresh-cw", size=T.ICON_SM),
-                    "Actualizar cuentas",
-                    on_click=AdAccountsState.refresh(conn.id),
-                    disabled=busy,
-                    variant="outline",
-                    min_height=T.TAP,
-                    size="2",
-                    **T.tone_scheme("neutral"),
-                ),
-                spacing="2",
-                wrap="wrap",
-                width="100%",
+            conn.ads_refresh,
+            rx.button(
+                rx.icon("refresh-cw", size=T.ICON_SM),
+                "Actualizar cuentas",
+                on_click=AdAccountsState.refresh(conn.id),
+                disabled=busy,
+                variant="outline",
+                min_height=T.TAP,
+                size="2",
+                **T.tone_scheme("neutral"),
             ),
             rx.fragment(),
         ),

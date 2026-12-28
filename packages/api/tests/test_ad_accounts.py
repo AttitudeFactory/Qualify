@@ -223,7 +223,7 @@ async def test_actual_revoked_management_grant_stops_before_account_enumeration(
         "secret", scheme="Bearer", transport=httpx.MockTransport(respond)
     )
     try:
-        with pytest.raises(AdAccountUnavailable, match="Actualiza el acceso") as error:
+        with pytest.raises(AdAccountUnavailable, match="Vuelve a conectar tu Instagram") as error:
             await GraphAdAccountReader(client).list_accounts("42")
         assert error.value.requires_reconnect
     finally:

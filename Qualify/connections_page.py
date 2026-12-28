@@ -14,7 +14,6 @@ from .connection_copy import (
     ACCESS_HELP,
     DISCONNECTED_NOTICE,
     NO_ACCESS,
-    PERMISSION_MISSING_NOTICE,
     RECONNECT_ACTION,
     WHATSAPP_SUPPORT_ACTION,
 )
@@ -35,7 +34,6 @@ from .connections_vm import (
     STATUS_LABELS,
     WHATSAPP_RECONNECT_HINT,
     CapabilityVM,
-    ConnectionHintVM,
     ConnectionVM,
     ConnectRequirementVM,
 )
@@ -116,12 +114,16 @@ def _enabled_capability(cap: CapabilityVM) -> rx.Component:
     )
 
 
-def _disabled_capability(cap: CapabilityVM) -> rx.Component:
+def _disabled_capability(cap: CapabilityVM, show_reason: rx.Var[bool]) -> rx.Component:
     return rx.hstack(
         rx.icon("circle-x", size=15, color=T.TEXT_FAINT),
         rx.vstack(
             rx.text(cap.label, size="2", color=T.TEXT_MUTED),
-            rx.text(cap.reason, size="1", color=T.TEXT_MUTED),
+            rx.cond(
+                show_reason,
+                rx.text(cap.reason, size="1", color=T.TEXT_MUTED),
+                rx.fragment(),
+            ),
             spacing="0",
             align_items="start",
         ),
@@ -220,45 +222,33 @@ def _reconnect_banner(button_icon: str, icon: str | None = None) -> rx.Component
     )
 
 
-def _hint_row(hint: ConnectionHintVM) -> rx.Component:
-    """One missing thing: what, why, and «Ver el paso N» — which opens the guide on
-    exactly that step (`show_guide_step`), so the card and the guide share numbers."""
-    return rx.vstack(
-        rx.text(hint.title, size="2", weight="medium", color=T.TEXT_STRONG),
-        rx.text(hint.detail, size="2"),
-        rx.button(
-            rx.icon("list-checks", size=T.ICON_SM),
-            "Ver el paso ",
-            hint.step_number,
-            on_click=ConnectionsState.show_guide_step(hint.step_key),
-            variant="ghost",
-            size="2",
-            min_height=T.TAP,
-            color_scheme="gray",
-        ),
-        spacing="1",
-        align_items="start",
-        width="100%",
-    )
-
-
 def _hints_callout(conn: ConnectionVM) -> rx.Component:
-    """«A esta cuenta le falta algo» (m-24840590): only on an active Instagram card,
-    only for what the stored permissions show (`connection_hints`). One reconnect
-    button for all of them — the fix is the same Meta window, asked again with
-    `rerequest` so what was unticked comes back. `soft`, never the page's solid."""
+    """The one explanation of what an active Instagram card is missing (m-25418629): what,
+    what to do, the button, «Ver el paso N» (opens the guide on that step) and the way to
+    ask for help. Reconnects with `rerequest` so what was unticked comes back. `soft`,
+    never the page's solid."""
     return callout(
         rx.vstack(
-            rx.text(PERMISSION_MISSING_NOTICE, size="2"),
-            rx.foreach(conn.hints, _hint_row),
+            rx.text(conn.hints_sentence, size="2"),
+            rx.text(conn.hints_instruction, size="2"),
             rx.button(
                 rx.icon("refresh-cw", size=15),
-                "Volver a conectar",
+                RECONNECT_ACTION,
                 on_click=ConnectionsState.reconnect_for_permissions,
                 variant="soft",
                 size="3",
                 min_height=T.TAP,
                 **T.tone_scheme("warn"),
+            ),
+            rx.button(
+                rx.icon("list-checks", size=T.ICON_SM),
+                "Ver el paso ",
+                conn.hints_step_number,
+                on_click=ConnectionsState.show_guide_step(conn.hints_step_key),
+                variant="ghost",
+                size="2",
+                min_height=T.TAP,
+                color_scheme="gray",
             ),
             _access_help_button(),
             spacing="3",
@@ -371,7 +361,8 @@ def _how_to_enable(conn: ConnectionVM) -> rx.Component:
 
 def _ability_lines(conn: ConnectionVM) -> rx.Component:
     """The two lines the owner reads first (m-24842969): what works today, and what does
-    not yet with the step that turns it on."""
+    not yet with the step that turns it on. With hints, the callout below says the second
+    one, so it is not repeated here (m-25418629)."""
     return rx.vstack(
         rx.cond(
             conn.can_do != "",
@@ -379,12 +370,10 @@ def _ability_lines(conn: ConnectionVM) -> rx.Component:
             rx.fragment(),
         ),
         rx.cond(
-            conn.cannot_do != "",
+            (conn.cannot_do != "") & (conn.hints.length() == 0),
             rx.vstack(
                 _ability_line("Todavía no puedes:", conn.cannot_do, "circle-minus", "warn"),
-                # One way out per problem: when the hints callout below already offers
-                # the fix, «Cómo activarlo» would be a second button for the same thing.
-                rx.cond(conn.hints.length() > 0, rx.fragment(), _how_to_enable(conn)),
+                _how_to_enable(conn),
                 spacing="1",
                 align_items="start",
                 width="100%",
@@ -454,7 +443,10 @@ def _details(conn: ConnectionVM) -> rx.Component:
             conn.disabled_capabilities.length() > 0,
             rx.vstack(
                 rx.text("Todavía no funciona", size="1", color=T.TEXT_MUTED),
-                rx.foreach(conn.disabled_capabilities, _disabled_capability),
+                rx.foreach(
+                    conn.disabled_capabilities,
+                    lambda cap: _disabled_capability(cap, conn.hints.length() == 0),
+                ),
                 spacing="2",
                 align_items="start",
                 width="100%",
@@ -525,7 +517,7 @@ def connection_card(conn: ConnectionVM) -> rx.Component:
                 _data_access_badge(conn.data_access_state, conn.data_access_message),
                 rx.fragment(),
             ),
-            # m-24840590: what this account is missing, each with its guide step.
+            # m-24840590: what this account is missing, and the one way to fix it.
             rx.cond(conn.hints.length() > 0, _hints_callout(conn), rx.fragment()),
             # Actionable banners per state.
             rx.cond(conn.status == "degraded", degraded_banner(conn), rx.fragment()),

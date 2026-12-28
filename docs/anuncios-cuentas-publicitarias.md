@@ -1,7 +1,7 @@
 # Conectar una cuenta publicitaria (m-24828972)
 
 La conexión orgánica sigue usando el permiso y la credencial de Página que ya tenía.
-«Actualizar acceso con Meta» (`Qualify/ad_accounts_ui.py`) renueva el permiso principal de
+«Volver a conectar» (`Qualify/ad_accounts_ui.py` y la tarjeta de la cuenta) renueva el permiso principal de
 una conexión de Instagram existente con `request_ads=False` (desde 8df99ebda): no hay un
 consentimiento de anuncios aparte y no viaja ninguna intención de anuncios en el estado
 firmado. El flujo conserva el vencimiento, el solo uso y la protección de navegador del
