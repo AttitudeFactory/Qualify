@@ -135,7 +135,7 @@ def test_choosing_an_option_brings_the_view_into_sight_on_a_phone() -> None:
     assert "q-cr-view" in str(_workspace(S.readiness))
     state = S()
     for events in (state.open_discover(), state.open_variations()):
-        assert "q-cr-view" in str(events) and "max-width: 899px" in str(events)
+        assert "q-cr-view" in str(events) and "q-cr-options-toggle" in str(events)
     assert "q-cr-view" in str(state.choose_category("image"))
 
 

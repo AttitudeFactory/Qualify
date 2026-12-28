@@ -390,6 +390,12 @@ logger = logging.getLogger(__name__)
 _Events = list[rx.event.EventHandler | rx.event.EventSpec] | rx.event.EventSpec | None
 
 
+#: m-25418625: opens the `if` of the scripts below — true when the options are stacked over
+#: the work (their «Cambiar» row is drawn), which depends on the room, not the window.
+_IF_OPTIONS_STACKED_JS = (
+    "if (document.querySelector('.q-cr-options-toggle')?.getClientRects().length) {"
+)
+
 #: CREAR-6: aligns `#q-cr-view` just under the sticky page header as it is drawn at that
 #: moment (R7, UX review 6: with `scroll-margin-top` alone the option's title stayed under
 #: the header on a phone) — in whichever box scrolls; `smooth` false only corrects a top
@@ -426,8 +432,7 @@ def _scroll_to_view() -> rx.event.EventSpec:
     (`#q-cr-view`) into sight, its title clear of the sticky header (`_ALIGN_VIEW_JS`).
     On a wide screen the centre is beside the panel: no-op."""
     return rx.call_script(
-        "if (window.matchMedia('(max-width: 899px)').matches) {"
-        f" {_ALIGN_VIEW_JS}"
+        _IF_OPTIONS_STACKED_JS + f" {_ALIGN_VIEW_JS}"
         " setTimeout(() => align(true), 120); setTimeout(() => align(false), 700); }"
     )
 
@@ -4981,8 +4986,8 @@ class CreativeState(StyleGate, rx.State):
         self.gen_mode = "create"
         self.create_options_open = True
         return rx.call_script(
-            "if (window.matchMedia('(max-width: 899px)').matches) {"
-            " setTimeout(() => document.getElementById('create-kind-options')"
+            _IF_OPTIONS_STACKED_JS
+            + " setTimeout(() => document.getElementById('create-kind-options')"
             "?.scrollIntoView({behavior: 'smooth', block: 'center'}), 120); }"
         )
 
