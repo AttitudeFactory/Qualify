@@ -296,6 +296,7 @@ def test_a_first_cancel_that_gave_nothing_back_claims_nothing(
     tenant = world["tenant"]
     brief = _brief(world, "static_flyer")
     if case == "own_photo":
+        monkeypatch.setenv("QUALIFY_IMAGE_LAYER", "on")
         media = brief.media.model_copy(
             update={
                 "ad_mode": AdImageMode.OWN_PHOTO,
@@ -314,16 +315,12 @@ def test_a_first_cancel_that_gave_nothing_back_claims_nothing(
             lambda *_a, **_kw: replace(balance, unlimited=True),
         )
     assert cancel_queued(tenant_id=tenant, draft_id=draft)
-    if case == "no_charge":  # an old record
+    if case == "no_charge":  # an old record: the app role moves the charge off the piece
         with tenant_session(tenant) as session:
             session.execute(
-                text(
-                    "DELETE FROM creation_allocations WHERE charge_id IN "
-                    "(SELECT id FROM creation_charges WHERE draft_id=:d)"
-                ),
-                {"d": draft},
+                text("UPDATE creation_charges SET draft_id=:other WHERE draft_id=:d"),
+                {"other": uuid4(), "d": draft},
             )
-            session.execute(text("DELETE FROM creation_charges WHERE draft_id=:d"), {"d": draft})
     after = _status(tenant, draft)
     assert after.cancelled
     assert (after.refunded_previews, after.refunded_creations) == (0, 0)
