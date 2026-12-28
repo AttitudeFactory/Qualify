@@ -535,3 +535,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25434922 | success | model=opus; design=none; escalated=no; Inicio says «Todo al día» while approved ones lack something |
 | 2026-12-28 | lector | qualify-context | m-25434921 | success | model=haiku; design=none; escalated=no; mapped the phone «Más» menu and the history pattern to reuse |
 | 2026-12-28 | lector | qualify-context | m-25434923 | success | model=haiku; design=none; escalated=no; located the code; the cuts need measuring in the running app |
+| 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25434921 | success | model=opus; design=open; escalated=no; one history entry owned by the drawer; second round fixed the review findings |
+| 2026-12-28 | revisor | review-agent | m-25434921 | success | model=opus; design=none; escalated=no; found the business switch leaving the old screen one back |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434921 | success | model=opus; design=none; escalated=no; no blocking findings; four things that were already there |

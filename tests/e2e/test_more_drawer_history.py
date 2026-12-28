@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import re
 import time
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 
@@ -234,8 +235,8 @@ _TRACE = """() => {
 }"""
 
 
-def test_a_link_when_the_server_answers_late(phone, app_server: str) -> None:  # noqa: ANN001
-    """The router's push first, the server's «closed» 1 s later."""
+def _open_with_a_late_server(page, app_server: str) -> None:  # noqa: ANN001
+    """On «Tu semana» with the menu open; the server's next answer takes 1 s."""
     late = {"on": False}
 
     def relay(socket) -> None:  # noqa: ANN001 — a Playwright WebSocketRoute
@@ -249,12 +250,17 @@ def test_a_link_when_the_server_answers_late(phone, app_server: str) -> None:  #
 
         server.on_message(answer)
 
-    phone.route_web_socket(re.compile("_event"), relay)
-    _load(phone, f"{app_server}/")
-    _tap_bar(phone, app_server, "/planner")
-    _open(phone)
-    phone.evaluate(_TRACE)
+    page.route_web_socket(re.compile("_event"), relay)
+    _load(page, f"{app_server}/")
+    _tap_bar(page, app_server, "/planner")
+    _open(page)
+    page.evaluate(_TRACE)
     late["on"] = True
+
+
+def test_a_link_when_the_server_answers_late(phone, app_server: str) -> None:  # noqa: ANN001
+    """The router's push first, the server's «closed» 1 s later."""
+    _open_with_a_late_server(phone, app_server)
     _tap_link(phone, app_server, "/aprobados")
     assert "/aprobados true" in phone.evaluate("window.__trace")  # that order, really
     _expect_two_backs_home(phone, app_server)
@@ -345,6 +351,131 @@ def test_over_the_open_suggestions_each_back_closes_one(phone, app_server: str) 
     assert phone.evaluate("window.__pops") == 0
     phone.go_back()
     _expect_home(phone, app_server)
+
+
+def test_an_address_written_under_the_open_menu_survives_a_link(phone, app_server: str) -> None:  # noqa: ANN001
+    """«Datos de la publicación» does both: it drops `?falta=1`, then opens an editor.
+    The push comes before the server's «closed»."""
+    _open_with_a_late_server(phone, app_server)
+    phone.evaluate("history.replaceState(history.state, '', '/planner?escrito=1')")
+    _tap_link(phone, app_server, "/aprobados")
+    phone.wait_for_timeout(500)
+    phone.go_back()
+    expect(phone).to_have_url(f"{app_server}/planner?escrito=1")
+    _expect_closed(phone)
+    phone.go_back()
+    _expect_home(phone, app_server)
+
+
+def test_a_screens_own_back_over_the_open_suggestions(phone) -> None:  # noqa: ANN001
+    """It lands on the entry under both, which looks like the one under the menu: the
+    sheet must hear that pop, or it stays open without an entry."""
+    sheet = phone.locator("#q-assist")
+    phone.locator(".q-assist-peek").click()
+    expect(sheet).to_have_attribute("data-sheet", "true")
+    phone.wait_for_timeout(300)
+    _open(phone)
+    phone.evaluate("history.back()")
+    _expect_closed(phone)
+    expect(sheet).to_have_attribute("data-sheet", "false")
+
+
+def test_a_back_that_never_lands_does_not_strand_the_menu(phone, app_server: str) -> None:  # noqa: ANN001
+    """Nothing two entries below: the browser ignores it, and closing still gives the
+    menu's entry back."""
+    _open(phone)
+    phone.evaluate("history.go(-history.length)")
+    phone.wait_for_timeout(1_200)
+    _escape(phone)
+    _expect_closed(phone)
+    assert not phone.evaluate("!!history.state?.qMenu")
+    phone.go_back()
+    _expect_home(phone, app_server)
+
+
+_ENTRIES = "() => navigation.entries().map(e => new URL(e.url).pathname.replace(/(.)\\/$/, '$1'))"
+
+
+def _second_business(page) -> str:  # noqa: ANN001
+    """Another business for the login of `page`, straight in the local database."""
+    from qualify_api.tenancy.models import Brand, Tenant, TenantMember, User
+    from qualify_shared.db.admin import admin_session
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import select
+
+    from .conftest import _finish_brand_kit
+
+    with tenant_session(page._qualify_e2e_tenant_id) as db:
+        login = db.scalar(select(User.auth_user_id).where(User.id == page._qualify_e2e_user_id))
+    name, email, tenant_id = (
+        "E2E · Segundo",
+        f"e2e-{uuid.uuid4().hex[:10]}@example.com",
+        uuid.uuid4(),
+    )
+    with admin_session() as db:
+        db.add(
+            Tenant(id=tenant_id, name=name, country="CO", timezone="America/Bogota", currency="COP")
+        )
+        db.flush()
+        user = User(tenant_id=tenant_id, email=email, display_name=name, auth_user_id=login)
+        db.add_all([user, Brand(tenant_id=tenant_id, name=name)])
+        db.flush()
+        db.add(TenantMember(tenant_id=tenant_id, user_id=user.id, role="owner"))
+    _finish_brand_kit(email)
+    return name
+
+
+@pytest.fixture()
+def two_businesses(app_server: str, context):  # noqa: ANN001, ANN201 — a Playwright context
+    first = _open_business(app_server, context, scopes=None)
+    second = _second_business(first)
+    page = context.new_page()
+    page.set_viewport_size(_PHONE)
+    page.goto(f"{app_server}/login")
+    page.locator("#login-email").fill(first._qualify_e2e_email)
+    page.locator("#login-password").fill("e2e-clave-segura")
+    page.get_by_role("button", name="Entrar", exact=True).click()
+    page.get_by_role("button", name="Arepera").click(timeout=30_000)
+    expect(page).to_have_url(_url(app_server, "/"), timeout=30_000)
+    _load(page, f"{app_server}/")
+    _tap_bar(page, app_server, "/planner")
+    return page, second
+
+
+@pytest.mark.parametrize("sticky", [False, True], ids=["pop", "no-pop"])
+def test_changing_business_leaves_nothing_of_the_old_one_behind(
+    two_businesses,  # noqa: ANN001
+    app_server: str,
+    sticky: bool,
+) -> None:
+    """From the menu, `/cambiar` takes the place of the screen, not of the menu's entry.
+    `no-pop`: the browser never lands our «back», and the change happens all the same."""
+    page, second = two_businesses
+    if sticky:  # the entry stays marked, but nobody hears the pop
+        page.evaluate("() => { window.__qMenuPop = () => true; }")
+    _open(page)
+    before = page.evaluate(_ENTRIES)
+    assert before[-2:] == ["/planner", "/planner"]
+    page.locator("#q-sidebar .q-biz-trigger").click()
+    page.get_by_role("menuitem", name=second).click()
+    page.wait_for_url(re.compile("/cambiar"), wait_until="commit")
+    expect(page).to_have_url(_url(app_server, "/"), timeout=30_000)
+    expect(page.locator("#q-sidebar .q-biz-trigger")).to_contain_text(second)
+    assert page.evaluate(_ENTRIES)[len(before) - 2 :] == ["/cambiar", "/"]
+    _expect_closed(page)
+
+
+def test_leaving_from_the_menu_takes_its_entry(app_server: str, context) -> None:  # noqa: ANN001
+    page = _open_business(app_server, context, scopes=None)
+    page.set_viewport_size(_PHONE)
+    _load(page, f"{app_server}/")
+    _tap_bar(page, app_server, "/planner")
+    _open(page)
+    before = page.evaluate(_ENTRIES)
+    page.locator("#q-sidebar").get_by_role("button", name="Salir", exact=True).click()
+    expect(page).to_have_url(_url(app_server, "/brand/start"), timeout=30_000)
+    page.wait_for_timeout(500)
+    assert page.evaluate(_ENTRIES) == [*before[:-1], "/brand/start"]
 
 
 def test_a_desktop_is_untouched(phone, app_server: str) -> None:  # noqa: ANN001
