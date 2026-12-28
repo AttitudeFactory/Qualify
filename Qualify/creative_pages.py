@@ -15,9 +15,11 @@ from __future__ import annotations
 import reflex as rx
 from qualify_creative.ad_destination import AD_CTA_LABELS
 
-from . import clip_avatar_vm, contact_sheet_vm
+from . import clip_avatar_vm, clip_text_ai_vm, contact_sheet_vm
 from .campaign_provider import COLOR_LABELS, NO_CAMPAIGN
 from .campaign_state import CampaignState
+from .clip_text_ai_state import ClipTextAiState
+from .clip_text_ai_view import clip_text_ai
 from .clip_wait_ui import (
     avatar_needs_owner,
     avatar_waiting,
@@ -2406,6 +2408,7 @@ def _idea_group(icon: str, title: str, ideas) -> rx.Component:
     )
 
 
+CAPTION_FIELD_ID = "q-rv-publication-text"
 HASHTAG_INPUT_ID = "q-rv-hashtag-input"
 HASHTAG_SECTION_ID = "q-rv-hashtags"
 
@@ -2771,6 +2774,23 @@ def _own_media_text() -> rx.Component:
     )
 
 
+def _caption_ai() -> rx.Component:
+    """m-25367364: «Mejorar con IA» under a Clip's caption. One card a variant; the
+    suggestions' cap is the Clip's."""
+    return clip_text_ai(
+        ClipTextAiState,
+        target=clip_text_ai_vm.CAPTION,
+        editor_key=CreativeState.draft.draft_id,
+        element=CreativeState.selected_variant_id,
+        text=CreativeState.edit_caption,
+        field_id=CAPTION_FIELD_ID,
+        saved=CreativeState.selected_variant.caption,
+        about=CreativeState.draft.clip_about,
+        draft_id=CreativeState.draft.draft_id,
+        product_id=CreativeState.draft.clip_product_id,
+    )
+
+
 def _variant_editor() -> rx.Component:
     return rx.cond(CreativeState.draft.is_own_media, _own_media_text(), _generated_editor())
 
@@ -2837,6 +2857,7 @@ def _generated_editor() -> rx.Component:
                     rx.cond(
                         editing,
                         rx.text_area(
+                            id=CAPTION_FIELD_ID,
                             value=CreativeState.edit_caption,
                             on_change=CreativeState.set_edit_caption,
                             on_blur=CreativeState.load_catalog_hashtags,
@@ -2846,6 +2867,7 @@ def _generated_editor() -> rx.Component:
                         ),
                         _read_text(CreativeState.edit_caption, "Sin texto.", multiline=True),
                     ),
+                    rx.cond(editing & CreativeState.draft.clip_text_ai, _caption_ai()),
                     # The brand rules the caption breaks, right where it is fixed.
                     rx.cond(
                         CreativeState.caption_blocking.length() > 0,

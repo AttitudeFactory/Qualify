@@ -30,9 +30,10 @@ brand's texts state it. The caption goes through the brand's `check_hard_rules`
 left out on purpose.
 
 **The owner's data.** `clip_text_data` reads prices, deals, hours and dates with their
-meaning; `missing_owner_data` (no model) and the figure checks compare those. What the owner
-wrote is their text or, with none, `about`; a version that does not say one of their data is
-NOT dropped: `ClipTextSuggestion.missing` lists them and the complete versions go first.
+meaning; `missing_owner_data` (no model) and the figure checks compare those. The missing
+data is read from the owner's text AND `about` together; a version that does not say one of
+their data is NOT dropped: `ClipTextSuggestion.missing` lists them and the complete versions
+go first.
 
 **Length.** The avatar's script must fit the seconds the block lasts:
 `script_seconds = ceil(chars / 15)`, at most 30 s (the prompt aims 10 % below and says it in
@@ -134,7 +135,7 @@ from qualify_api.creative.clip_text_data import (
     _read_words,
     _tokenize,
     missing_owner_data,
-    owner_words,
+    owner_words,  # noqa: F401 — the `textos_clip` eval reads it from here
     read_data,
     says,
 )
@@ -1331,7 +1332,7 @@ class ClipTextService:
             raise ClipTextRefused(TEXT_SUGGESTION_FAILED, "; ".join(problems) or "no text")
         cards = sorted(
             (
-                (text, name, missing_owner_data(owner_words(ask.text, ask.about), text))
+                (text, name, missing_owner_data(ask.text, text, about=ask.about))
                 for text, name in zip(kept, approaches, strict=True)
             ),
             key=lambda card: bool(card[2]),  # the complete ones first, otherwise as they came

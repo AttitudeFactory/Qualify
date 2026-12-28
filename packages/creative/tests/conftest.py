@@ -2,13 +2,41 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, MutableMapping
+from collections.abc import Callable, Mapping, MutableMapping
+from typing import Any
 
 import pytest
 
 #: What `reproducible_x264` adds to an x264 table: one thread, and x264 told to make the
 #: same decisions whatever CPU code paths it picks (`cpu-independent=1`).
 REPRODUCIBLE_X264_PARAMS = "cpu-independent=1"
+
+
+def _without_enum_types(schema: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(schema)
+    values = out.get("enum")
+    if out.get("type") == "string" and values and all(isinstance(v, str) for v in values):
+        del out["type"]
+    # `properties` and `$defs` map names to schemas: a name there may be "type" or "enum".
+    for key in ("properties", "$defs"):
+        if key in out:
+            out[key] = {name: _without_enum_types(item) for name, item in out[key].items()}
+    for key in ("anyOf", "allOf"):
+        if key in out:
+            out[key] = [_without_enum_types(item) for item in out[key]]
+    if "items" in out:
+        out["items"] = _without_enum_types(out["items"])
+    return out
+
+
+@pytest.fixture
+def without_enum_types() -> Callable[[Mapping[str, Any]], dict[str, Any]]:
+    """A copy of one of our schemas without the `type` that sits beside a string `enum`.
+
+    The SDK's `transform_schema` drops it as redundant; `strict_schema` keeps sending it,
+    the payload proven in production. Compare the two through this and nothing else.
+    """
+    return _without_enum_types
 
 
 @pytest.fixture
