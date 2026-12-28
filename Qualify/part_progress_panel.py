@@ -230,7 +230,7 @@ def _said_by_card(row: rx.Var, parent_id: rx.Var[str] | str) -> rx.Var[bool]:
     )
 
 
-def _row_body(row: rx.Var, said: rx.Var[bool] | bool) -> rx.Component:
+def _row_body(row: rx.Var, said: rx.Var[bool] | bool = False) -> rx.Component:
     return rx.vstack(
         rx.flex(
             rx.text(row.label, size="3", weight="medium"),
@@ -262,7 +262,7 @@ def _row_body(row: rx.Var, said: rx.Var[bool] | bool) -> rx.Component:
     )
 
 
-def _row(row: rx.Var, said: rx.Var[bool] | bool) -> rx.Component:
+def _row(row: rx.Var, said: rx.Var[bool] | bool = False) -> rx.Component:
     return card(
         rx.cond(
             row.preview_url != "",
