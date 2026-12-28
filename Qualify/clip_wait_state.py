@@ -17,7 +17,9 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
   generation queue off it is `aria-disabled`, says why on screen, and a tap never reaches
   the server (`retry_off`). `busy_block` is the in-flight guard: two taps charge once.
 - The vistas previas are read with today's count when a watch starts (every action starts
-  one) and again when an avatar fails (its vista previa came back) — never per tick.
+  one), when an avatar fails (its vista previa came back) and when the owner taps a button
+  that is off only for them (`retry_locked` False): the number read may be old — never per
+  tick.
 - **Stop rule** (§1.2): it reads every `POLL_SECONDS` (3 s) while some card is
   `waiting_blocks` or `assembling`; `block_failed` (only the owner's tap or the 72 h change
   it), `ready` and `failed` stop it. Also stopped past `POLL_MAX_SECONDS`, after
@@ -258,6 +260,12 @@ class ClipWaitState(rx.State):
         )
 
     @rx.var
+    def retry_locked(self) -> bool:
+        """Off for something a tap cannot change (queue off, today's cap): the tap never
+        leaves the browser. Off only for the vistas previas, the tap reads them again."""
+        return not self.queue_on or self.day_left == 0
+
+    @rx.var
     def retry_note(self) -> str:
         """Beside «Intentar de nuevo», on its row: what it costs (the server's numbers) —
         or, when it is off, why."""
@@ -295,6 +303,8 @@ class ClipWaitState(rx.State):
             day = await asyncio.to_thread(clip_avatar_day, tenant_id)
             previews = await asyncio.to_thread(clip_retry_previews, tenant_id)
             async with self:
+                if self._token != token or (await self._watched(target))[0] != tenant_id:
+                    return  # another watch, or another business
                 self.queue_on = clip_queue_on()
                 self._previews = previews
                 if day is not None:
@@ -350,6 +360,8 @@ class ClipWaitState(rx.State):
             if failed_avatar:
                 previews = await asyncio.to_thread(clip_retry_previews, tenant_id)
                 async with self:
+                    if self._token != token or (await self._watched(target))[0] != tenant_id:
+                        return
                     self._previews = previews
                 # the toast is itself a polite live region: said once, not twice
                 for event in _block_failed_events(_block_failed_text(box_offers)):
@@ -429,8 +441,10 @@ class ClipWaitState(rx.State):
             # only what the card on screen offers (the server checks again)
             if row is None or row["retry" if retry else "remove"] != "1":
                 return
-            if retry and self.retry_off:
+            if retry and self.retry_locked:
                 return  # the button is off (cap spent / queue off) and says why: no call
+            # off for the vistas previas: what was read may be old — read them again
+            recheck = retry and bool(self.retry_off)
             self.busy_block = block_id  # the in-flight guard: a second tap finds it set
             self.refusals = {k: v for k, v in self.refusals.items() if k != block_id}
             cap = self.day_cap
@@ -440,6 +454,18 @@ class ClipWaitState(rx.State):
         try:
             if tenant_id is None:
                 raise LookupError("no tenant")
+            if recheck:
+                previews = await asyncio.to_thread(clip_retry_previews, tenant_id)
+                async with self:
+                    auth = await self.get_state(AuthState)
+                    same = tenant_uuid(auth.session_tenant_id) == tenant_id
+                    if same:
+                        self._previews = previews
+                    spent = not same or clip_avatar_vm.previews_spent(previews)
+                    if spent:
+                        self.busy_block = ""
+                if spent:
+                    return  # still none: the note says so
             user_id = await asyncio.to_thread(acting_user_id, tenant_id)
             if user_id is None:
                 raise LookupError("no user")

@@ -2643,6 +2643,18 @@ def clip_avatar_previews(tenant_id: UUID, brand_id: UUID, *, service: Any = None
     )
 
 
+def clip_avatar_month(tenant_id: UUID, brand_id: UUID, *, service: Any = None) -> tuple[Any, Any]:
+    """(`clip_avatar_previews`, `avatar_quota`) read again with the month's balance; None
+    for what cannot be read."""
+    try:
+        service = service or clip_avatar_service()
+        quota = service.avatar_quota(tenant_id=tenant_id, brand_id=brand_id)
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("clip avatar quota unreadable: %s", type(exc).__name__)
+        quota = None
+    return clip_avatar_previews(tenant_id, brand_id, service=service), quota
+
+
 def clip_retry_previews(tenant_id: UUID) -> Any:
     """`clip_avatar_previews` for «Por aprobar», which knows only the business."""
     try:

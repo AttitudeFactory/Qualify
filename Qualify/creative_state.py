@@ -197,7 +197,7 @@ from .creative_provider import (
     clip_ai_parts_read,
     clip_approval_facts,
     clip_avatar_kinds,
-    clip_avatar_previews,
+    clip_avatar_month,
     clip_avatar_reads,
     clip_part_new_failure,
     clip_placement_advice,
@@ -2364,6 +2364,9 @@ class CreativeState(StyleGate, rx.State):
     #: m-25420979: the month's vistas previas, read with the above and again with the
     #: month's balance (None = no quota or unread).
     _clip_avatar_previews: clip_avatar_vm.Previews | None = None
+    #: …and the month's video for avatars (`ClipAvatarService.avatar_quota`; None = no
+    #: quota or unread).
+    _clip_avatar_quota: Any = None
     #: the seconds an avatar's bar had when a key began to move it, and whether its text
     #: still moved them (Escape gives both back)
     _clip_avatar_secs_before: dict[str, tuple[int, bool]] = {}
@@ -8352,21 +8355,38 @@ class CreativeState(StyleGate, rx.State):
         tenant_id, brand_id, _ = ids
         reads = await asyncio.to_thread(clip_avatar_reads, tenant_id, brand_id)
         async with self:
+            auth = await self.get_state(AuthState)
+            if tenant_uuid(brand_tenant_id(auth) or "") != tenant_id:
+                return  # another business meanwhile: its numbers are not these
             self._clip_avatar_used = reads.used
             self._clip_avatar_cap = reads.cap
             self._clip_avatar_brand_ready = reads.brand_ready
             self._clip_avatar_read = reads.read
             self._clip_avatar_previews = reads.previews
+            self._clip_avatar_quota = reads.quota
 
     def _clip_avatar_quota_block(self) -> tuple[str, str]:
-        """Why «Crear» is off for the vistas previas with avatars on the video
-        (`clip_avatar_vm.create_block`): `(body, beside the button)`; ("", "") = it is on."""
+        """Why «Crear» is off for the month with avatars on the video — its video first,
+        then its vistas previas, as the server checks them (`clip_avatar_vm.seconds_block`,
+        `create_block`): `(body, beside the button)`; ("", "") = it is on."""
         if not self.clip_avatars:
             return "", ""
+        entries = self._clip_avatar_entries()
+        previews = self._clip_avatar_previews
+        found = clip_avatar_vm.seconds_block(
+            self._clip_avatar_quota,
+            len(entries),
+            # the server's own sum (`plan_seconds`)
+            sum(clip_avatar_vm.script_seconds(str(e.get("script") or "")) for e in entries),
+            previews.renews if previews else self.creations_renews,
+        )
+        if found[0]:
+            return found
         return clip_avatar_vm.create_block(
-            self._clip_avatar_previews,
-            len(self._clip_avatar_entries()),
+            previews,
+            len(entries),
             len(self._clip_ai_tokens()),
+            own_media=any(m.get("kind") in ("photo", "video") for m in self._clip_tl_media()),
         )
 
     def _clip_avatar_placements(self) -> list[dict[str, Any]]:
@@ -10146,6 +10166,7 @@ class CreativeState(StyleGate, rx.State):
             return {}
         wired = self.creations_left >= 0
         plans = ai_block_vm.plans(self.clip_ai_parts) if parts else []
+        quota = self._clip_avatar_quota
         lines = ai_block_vm.review_cost_lines(
             self._clip_ai_segments(),
             plans,
@@ -10154,6 +10175,11 @@ class CreativeState(StyleGate, rx.State):
             seconds_left=self.videos_left,
             seconds_quota=self.videos_quota if wired else 0,
             avatar_line=clip_avatar_vm.create_cost_line(self._clip_avatar_previews, avatars, parts),
+            avatars=avatars,
+            avatar_seconds=sum(
+                clip_avatar_vm.block_seconds(e) for e in self._clip_avatar_entries()
+            ),
+            in_seconds=quota is None or bool(quota.video_in_seconds),
         )
         return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}
 
@@ -13540,6 +13566,8 @@ class CreativeState(StyleGate, rx.State):
         self._clip_ai_secs_before = {}
         # m-25112921: and the avatars (what was read of the day stays: it is the business's)
         self.clip_avatars = []
+        self._clip_avatar_previews = None
+        self._clip_avatar_quota = None
         self._clip_avatar_secs_before = {}
         # m-25142725: and so do their references
         self.clip_refs = []
@@ -19977,9 +20005,12 @@ class CreativeState(StyleGate, rx.State):
                 self._set_extras(balance[7] if len(balance) > 7 else (0, "", 0, "", 0, ""))
                 self._fit_duration()
         if self.clip_avatars and self._clip_avatar_on():
-            previews = await asyncio.to_thread(clip_avatar_previews, tenant_id, brand_id)
+            previews, quota = await asyncio.to_thread(clip_avatar_month, tenant_id, brand_id)
             async with self:
-                self._clip_avatar_previews = previews
+                auth = await self.get_state(AuthState)
+                if tenant_uuid(brand_tenant_id(auth) or "") == tenant_id:
+                    self._clip_avatar_previews = previews
+                    self._clip_avatar_quota = quota
 
     def _set_extras(self, extras: tuple[int, str, int, str, int, str]) -> None:
         (
@@ -20742,6 +20773,13 @@ class CreativeState(StyleGate, rx.State):
                 self.create_error = self._clip_avatar_quota_block()[0] or (
                     self._not_enough_text(exc.missing)
                     if exc.missing
+                    else videos_short_text(
+                        exc.videos,
+                        exc.videos_left,
+                        exc.video_quota,
+                        renews=self.creations_renews,
+                    )
+                    if exc.missing_videos > 0
                     else previews_short_text(
                         exc.previews,
                         exc.previews_left,

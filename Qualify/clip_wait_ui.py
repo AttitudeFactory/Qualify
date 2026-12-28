@@ -57,7 +57,8 @@ def _retry_button(row: Any, busy: Any) -> rx.Component:
     """«Intentar de nuevo»: soft accent while it can be tapped (it repeats per row, §10.20-3),
     soft and gray when it is off (cap spent / queue off) or running. Off it is
     `aria-disabled`, never `disabled`, so its reason stays reachable (`aria-describedby`);
-    the tap does nothing and never calls the server."""
+    the tap does nothing and never calls the server — unless it is off only for the vistas
+    previas (`retry_locked` False): then the tap reads them again."""
     off = (S.retry_off != "") | (S.busy_block != "")
 
     def button(**look: Any) -> rx.Component:
@@ -72,7 +73,11 @@ def _retry_button(row: Any, busy: Any) -> rx.Component:
             aria_busy=rx.cond(busy, "true", "false"),
             aria_describedby=RETRY_NOTE_ID_PREFIX + row["block_id"],
             # no confirmation window (D5): the cost is said beside it
-            on_click=rx.cond(off, rx.noop(), S.retry(row["clip_id"], row["block_id"])),
+            on_click=rx.cond(
+                S.retry_locked | (S.busy_block != ""),
+                rx.noop(),
+                S.retry(row["clip_id"], row["block_id"]),
+            ),
             **look,
         )
 

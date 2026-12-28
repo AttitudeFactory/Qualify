@@ -1155,6 +1155,9 @@ def review_cost_lines(
     seconds_left: int,
     seconds_quota: int,
     avatar_line: str = "",
+    avatars: int = 0,
+    avatar_seconds: int = 0,
+    in_seconds: bool = True,
 ) -> dict[str, str]:
     """«Lo que usa de tu mes» on «Revisa y crea» (design D12, 04A), the two spends apart:
 
@@ -1169,12 +1172,29 @@ def review_cost_lines(
     wired) leaves its count out, never blocks.
 
     With avatars (m-25420979) `avatar_line` (`clip_avatar_vm.create_cost_line`, which counts
-    them AND the parts) takes the place of `now` and `foot`."""
+    them AND the parts) takes the place of `now` and `foot`, and `later` adds their
+    `avatar_seconds`: they are charged at approval too (`clip_avatar_vm.approve_line`)."""
     count = len(entries)
+    month = ""
+    # a plan that counts videos has no seconds left to say
+    if seconds_quota > 0 and in_seconds:
+        month = (
+            " Este mes te queda 1 s."
+            if seconds_left == 1
+            else f" Este mes te quedan {max(seconds_left, 0)} s."
+        )
     if count <= 0:
+        later = ""
+        if avatars > 0:
+            later = clip_avatar_vm.approve_line(
+                LATER_HEAD,
+                avatars=avatars,
+                seconds=avatar_seconds,
+                month=month,
+            )
         return {
             "now": avatar_line,
-            "later": "",
+            "later": later,
             "not_counted": clip_avatar_vm.AVATAR_NOT_COUNTED_LINE if avatar_line else "",
             "foot": avatar_line,
         }
@@ -1188,20 +1208,24 @@ def review_cost_lines(
     free = f" {own[0].upper()}{own[1:]} no {'gastan' if many else 'gasta'} nada." if own else ""
     used = ai_seconds_used(entries)
     which = "los de las partes con IA" if count > 1 else "los de la parte con IA"
-    month = ""
-    if seconds_quota > 0:
-        month = (
-            " Este mes te queda 1 s."
-            if seconds_left == 1
-            else f" Este mes te quedan {max(seconds_left, 0)} s."
-        )
     now, foot, not_counted = f"{NOW_HEAD}: {spend}.{left}{free}", f"{use}{left}", NOT_COUNTED_LINE
     if avatar_line:
         now, foot = f"{avatar_line}{free}", avatar_line
         not_counted = f"{not_counted} {clip_avatar_vm.AVATAR_NOT_COUNTED_LINE}"
+    later = f"{LATER_HEAD}: {used} s de video, solo {which}{_short_note(entries)}.{month}"
+    if avatars > 0:
+        later = clip_avatar_vm.approve_line(
+            LATER_HEAD,
+            avatars=avatars,
+            seconds=avatar_seconds,
+            month=month,
+            parts=count,
+            parts_seconds=used,
+            parts_note=_short_note(entries),
+        )
     return {
         "now": now,
-        "later": f"{LATER_HEAD}: {used} s de video, solo {which}{_short_note(entries)}.{month}",
+        "later": later,
         "not_counted": not_counted,
         "foot": foot,
     }
@@ -1720,6 +1744,9 @@ GUIDE_HELP = (
 #: m-25112921 (PR A) wires that call (`creative_provider.submit_clip_blocks_brief`): on.
 AI_CREATE_BUILT: Final = True
 #: «Probar esta parte» (the free try of one part) is not wired yet: it stays off.
+#: m-25420979: before this is True, the parts a «Crear» adopts from a try (already paid)
+#: must be taken out of what the screen counts (`create_preview_use`'s `parts`,
+#: `clip_avatar_vm.create_uses`): `test_clip_avatar_previews.py` fails until then.
 AI_TRY_BUILT: Final = False
 #: The body's words (under the editor and on «Revisa y crea», once) …
 CREATE_OFF_LINE = (

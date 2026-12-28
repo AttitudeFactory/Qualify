@@ -269,14 +269,6 @@ def test_the_block_lasts_what_the_text_lasts_and_the_bars_are_the_time_to_speak(
     assert vm.give_seconds({**short, "script": "x" * 600}, 60.0) == 0
 
 
-def test_the_cost_line_says_the_plan_and_what_others_hold() -> None:
-    words, short = vm.cost_line(seconds=30, blocks=1, video_in_seconds=True, left=40, free=28,
-                                pending_seconds=12, pending_blocks=1)  # fmt: skip
-    assert short and words.startswith("Tus avatares usan unos 30 segundos de video de este mes")
-    assert vm.cost_line(seconds=5, blocks=1, video_in_seconds=True, left=None, free=None,
-                        pending_seconds=0, pending_blocks=0) == ("", False)  # fmt: skip
-
-
 # -- «Por aprobar»: `clip_wait` in its 5 states ----------------------------------------------
 
 
@@ -530,10 +522,11 @@ def test_the_days_cap_refusal_says_what_the_row_says_not_the_servers_words() -> 
 def test_not_enough_creations_has_its_own_words() -> None:
     from qualify_api.creative.creations import NotEnoughCreations
 
-    assert vm.action_refusal_text(NotEnoughCreations(weight=1)) == vm.NOT_ENOUGH_CREATIONS_TEXT
-    assert vm.NOT_ENOUGH_CREATIONS_TEXT == (
-        "Ya no te quedan creaciones este mes para crear este avatar. No se usó nada de tu mes. "
-        "Quítalo y armamos tu video con lo demás."
+    short = NotEnoughCreations(videos=18, videos_left=0, video_in_seconds=True)
+    assert vm.action_refusal_text(short) == vm.NOT_ENOUGH_SECONDS_TEXT
+    assert vm.NOT_ENOUGH_SECONDS_TEXT == (
+        "No te alcanzan los segundos de video de este mes para crear este avatar. No usamos "
+        "ninguna vista previa. Quítalo y armamos tu video con lo demás."
     )
 
 
