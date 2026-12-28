@@ -1923,9 +1923,9 @@ def catalog_index() -> rx.Component:
             rx.cond(
                 ~CatalogChooseState.choosing,
                 rx.button(
-                    rx.icon("plus", size=T.ICON_SM),
+                    rx.icon("plus", size=T.ICON_MD),
                     "Agregar producto",
-                    size="2",
+                    size="3",
                     min_height=T.TAP,
                     on_click=CatalogState.open_form,
                 ),

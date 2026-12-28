@@ -1096,6 +1096,8 @@ def _assign_button() -> rx.Component:
         "Nueva publicación",
         on_click=PlannerState.open_assign_blank,
         disabled=~PlannerState.has_connections,
+        size="3",
+        min_height=T.TAP,
     )
 
 

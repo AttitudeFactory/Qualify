@@ -26,7 +26,7 @@ from qualify_api.whatsapp.campaigns import CampaignService, MemoryCampaignReposi
 from qualify_api.whatsapp.optins import AudienceFilter, MemoryOptInRepository, OptInRecord
 from qualify_api.whatsapp.templates import MemoryTemplateRepository, TemplateRecord
 
-from . import whatsapp_tab_campaigns
+from . import whatsapp_page, whatsapp_tab_campaigns
 from .whatsapp_campaigns_provider import (
     UnknownUser,
     campaign_detail,
@@ -416,6 +416,17 @@ def test_tab_renders() -> None:
     source = inspect.getsource(whatsapp_tab_campaigns)
     assert 'type="number"' not in source
     assert "código" not in source and "131049" not in source and "131042" not in source
+
+
+def test_the_header_offers_a_promotion_only_over_the_campaigns_panel() -> None:
+    """§12.1: the solid action moved to the page header, under `_whatsapp_body`'s own
+    conditions; the panel keeps «Actualizar» and the empty state's soft button."""
+    action = str(whatsapp_page._send_promotion_action().render())  # noqa: SLF001
+    for part in ("active_tab", "campaigns", "load_error", "has_numbers", "open_wizard"):
+        assert part in action, part
+    assert "open_wizard" in str(whatsapp_page.whatsapp_promotions_index().render())
+    head = inspect.getsource(whatsapp_tab_campaigns.campaigns_tab)
+    assert "open_wizard" not in head and "refresh_button(S.reload)" in head
 
 
 def test_ux_review_copy() -> None:
