@@ -47,6 +47,7 @@ from qualify_api.creative.draft_mode import (
     final_retryable,
     final_stale,
     kept_raw_final,
+    preview_expired,
 )
 from qualify_api.creative.fsm import APPROVED, GENERATED
 from qualify_api.creative.job_queue import FINISH_FAILED
@@ -381,7 +382,7 @@ def _release_expired(repository: Any, *, tenant_id: UUID, draft_id: UUID) -> Non
                 if asset.id in paid:
                     continue
                 block = draft_state(asset.params) or {}
-                if not (final_retryable(block, approved=True) and draft_expired(block)):
+                if not (final_retryable(block, approved=True) and preview_expired(block)):
                     continue
                 order = last_order(
                     session, draft_id=piece_id, asset_id=asset.id, position=asset.position

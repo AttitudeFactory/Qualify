@@ -479,6 +479,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | ux-designer | qualify-ux | m-25418626 | success | model=opus; design=none; escalated=no; story title lingered from the menu, fixed; steps 2-3 from code |
 | 2026-12-27 | creative-engineer | skills | m-25419928 review fixes: approving again never orders a paid final twice, a tap never gives back one the vendor has, three 404 in a row before it is lost, tests with their own vendor slots, ADR 41 | success | model=opus; design=none; escalated=no; no migration; db tests on a temp base with a fake vendor |
 | 2026-12-28 | creative-engineer | skills | m-25419928 second review: the approved Clip edit cases and a screen double follow the final recovery rule, ADR 41 wording | success | model=opus; design=none; escalated=no; tests and docs only |
+| 2026-12-28 | programador | qualify-ux, qualify-copy-es, reflex-docs | m-25419928 PR 2: the screens say a final is still on its way, the page keeps watching it, every tap on the retry is answered | success | model=sonnet; design=none; escalated=no; no billing or worker change; db tests on a temp base |
 | 2026-12-28 | programador | qualify-reflex | m-25367364 PR 2 review fixes: a late script send no longer undoes the chosen version, reused places start a new card | success | model=sonnet; design=none; escalated=no; two review findings |
 | 2026-12-28 | programador | qualify-ux, qualify-copy-es | m-25367364 PR 2 approved UX changes: editor counter, summary warnings, empty-field line, versions kept on emptying | success | model=sonnet; design=none; escalated=no; four suggestions applied |
 | 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25421989 faster first load of the dynamic routes | success | model=opus; design=yes; escalated=no; 6.9 s to 4.6 s on a simulated phone network (-33 %, goal 30 %); a blocked web font left the app unstyled until `onerror` applied the sheet |
@@ -499,6 +500,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418621 | success | model=sonnet; design=none; escalated=no; Inicio order, one figure once, money label and notices with tests |
 | 2026-12-28 | revisor | review-agent | m-25418621 | success | model=opus; design=none; escalated=no; found the disconnected sentence twice on the QR tab |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418621 | success | model=opus; design=none; escalated=no; six suggestions, five applied |
+| 2026-12-28 | revisor | review-agent | m-25419928 | success | model=opus; design=none; escalated=no; screen commit: changes asked, lost final read as expired, the watch outliving the tab, one read per part |
+| 2026-12-28 | ux-designer | qualify-ux | m-25419928 | success | model=opus; design=none; escalated=no; screen commit: seven points, five approved by the founder, two pending |
+| 2026-12-28 | programador | qualify-ux, qualify-copy-es | m-25419928 review fixes and founder texts: a lost part ends the video with no retry, late finals say where the video is, a blocked tap says later | success | model=sonnet; design=none; escalated=no; no billing or worker change |
 | 2026-12-28 | programador | qualify-reflex | m-25418622 | success | model=sonnet; design=none; escalated=no; phone decision bar: minifier :is() merge and quiet buttons padding |
 | 2026-12-28 | ux-designer | qualify-ux, review-agent | m-25418622 review of the phone decision bar fix | success | model=opus; design=none; escalated=no; no findings to fix, two suggestions left in the PR |
 | 2026-12-27 | revisor | review-agent | m-25420979 | success | model=opus; design=none; escalated=no; charge review 1: not fit, an avatar-only Clip could be cancelled with a made avatar still charged |
@@ -507,6 +511,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418629 | success | model=sonnet; design=none; escalated=no; one permission notice and one way to reconnect, with tests |
 | 2026-12-28 | revisor | review-agent | m-25418629 | success | model=opus; design=none; escalated=no; found the reason repeated once per ad account |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418629 | success | model=opus; design=none; escalated=no; six suggestions, five applied |
+| 2026-12-28 | revisor | review-agent | m-25419928 | success | model=sonnet; design=none; escalated=no; second pass: fit with notes, dead button left for uncertain, cancelled and expired parts, the event panel disagreeing with the card |
+| 2026-12-28 | programador | qualify-reflex | m-25419928 second review: no dead retry for any closed part, one row per part state, the event panel says what the card says | success | model=sonnet; design=none; escalated=no; no billing rule change |
 | 2026-12-28 | lector | qualify-context | m-25418628 | partial | model=haiku; design=none; escalated=no; mapped the brand wizard, the brief named the wrong route |
 | 2026-12-28 | programador | qualify-reflex | m-25418628 | success | model=sonnet; design=none; escalated=no; the logo once and texts about the business, then the first review fixes |
 | 2026-12-28 | revisor | review-agent | m-25418628 | success | model=opus; design=none; escalated=no; four passes; found the logo unreachable and the card leaving before its save |
@@ -514,3 +520,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-28 | programador | qualify-reflex | m-25418627 | success | model=sonnet; design=none; escalated=no; products first in GalerÃ­a, then the first review and UX fixes |
 | 2026-12-28 | revisor | review-agent | m-25418627 | success | model=opus; design=none; escalated=no; three passes; found a hidden Pinterest error and a WhatsApp summary nobody could dismiss |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418627 | success | model=opus; design=none; escalated=no; five suggestions, four applied |
+| 2026-12-28 | revisor | review-agent | m-25419928 | success | model=sonnet; design=none; escalated=no; third pass: fit |

@@ -58,11 +58,14 @@ from qualify_api.creative.draft_mode import (
     DRAFT_FAILED,
     DRAFT_FINAL,
     DRAFT_FINAL_READY,
+    FINAL_LOST,
     FINAL_RECOVERING,
     FINAL_RECOVERING_TEXT,
     draft_expired,
     draft_state,
     final_retryable,
+    lost_part_text,
+    preview_expired,
 )
 from qualify_api.creative.pieces import TOP_LEVEL_PIECE, top_level_piece
 from qualify_api.planner.publishable import video_seconds_of
@@ -210,7 +213,7 @@ def child_final_state(
         if reason == "cancelled":
             return "cancelled"
     if final_retryable(block, now, approved=True):
-        return "expired" if draft_expired(block, now) else "failed"
+        return "expired" if preview_expired(block, now) else "failed"
     return "waiting"
 
 
@@ -399,6 +402,14 @@ def final_view(
         # not marked nor given back yet (`_retry_clip_final` does both): the owner's tap
         # settles it — never «te devolvimos» before it happened
         return ClipFinalView("expired", CHILD_EXPIRED_UNSETTLED_TEXT, expired, can_retry=True)
+    lost = tuple(
+        child
+        for child, found in states.items()
+        if any((draft_state(p) or {}).get(FINAL_LOST) for p, _ in found)
+    )
+    if lost:
+        words = lost_part_text(given_back=all(c in given_back for c in lost))
+        return ClipFinalView("expired", words, lost)
     if expired:
         words = _with_refund(CHILD_EXPIRED_TEXT, given_back=all(c in given_back for c in expired))
         return ClipFinalView("expired", words, expired)

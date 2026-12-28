@@ -39,7 +39,11 @@ from qualify_api.claude_tools import Attribution
 from qualify_api.creative import models as orm
 from qualify_api.creative.brand_kit_store import BrandKitStore
 from qualify_api.creative.brand_service import BrandKitService
-from qualify_api.creative.clip_final import FINISH_CLIP_FINAL, child_final_state
+from qualify_api.creative.clip_final import (
+    CHILD_EXPIRED_UNSETTLED_TEXT,
+    FINISH_CLIP_FINAL,
+    child_final_state,
+)
 from qualify_api.creative.clip_text_ai import ClipTextSuggestion
 from qualify_api.creative.composition import (
     PRESENTER_KEY_ENVS,
@@ -62,12 +66,15 @@ from qualify_api.creative.data_templates import PIPELINE_VERSION as DATA_TEMPLAT
 from qualify_api.creative.draft_mode import (
     DRAFT_FINAL,
     DRAFT_FINAL_READY,
+    FINAL_RECOVERING,
     FINAL_STALE_SECONDS,
     draft_expires_at,
     draft_rendering,
     draft_state,
     draft_summary,
+    says_lost,
 )
+from qualify_api.creative.final_recovery import FILE_LIVES
 from qualify_api.creative.final_video import PreviewUse
 from qualify_api.creative.image_pipeline.compose_run import COMPOSERS
 from qualify_api.creative.image_pipeline.text_edit import images_seen
@@ -77,6 +84,7 @@ from qualify_api.creative.media import (
     owner_failure_detail,
 )
 from qualify_api.creative.part_extend import extend_available
+from qualify_api.creative.part_final import JOIN_FINAL_PENDING
 from qualify_api.creative.part_request import parts_preview_use
 from qualify_api.creative.parts import (
     PartsExtendUnavailable,
@@ -115,7 +123,7 @@ from qualify_creative.enums import (
     ImageRoute,
     VoiceProfileStatus,
 )
-from qualify_creative.queue_errors import CANCELLED_TEXT
+from qualify_creative.queue_errors import CANCELLED_TEXT, UNCERTAIN_VIDEO_TEXT
 from qualify_creative.schemas import (
     BrandKit,
     BriefConstraints,
@@ -141,6 +149,7 @@ from .creative_vm import (
     VIDEO_EXPIRED,
     VIDEO_FAILED,
     VIDEO_FINAL_SCHEDULED,
+    VIDEO_RENDERING,
     CopyVariantVM,
     DraftSummaryVM,
     DraftVM,
@@ -1533,12 +1542,8 @@ def _detail_to_vm(tenant_id: UUID, detail: DraftDetail) -> DraftVM:
         or closed_final_video(tenant_id, detail.id, video_params, approved=approved)
         or _with_expiry(
             tenant_id,
-            video_draft_vm(
-                # approved with a video still at its draft: its final was never ordered
-                *_video_draft_facts(video_params, approved=approved),
-                still_rendering=draft_rendering(video_params),
-                approved=approved,
-            ),
+            # approved with a video still at its draft: its final was never ordered
+            _summary_video(video_params, approved=approved),
             video_params,
             approved=approved,
         ),
@@ -2113,7 +2118,9 @@ def finish_gallery(tenant_id: UUID, draft_id: UUID, user_id: UUID) -> DraftVM:
 def retry_final(tenant_id: UUID, draft_id: UUID) -> DraftVM:
     """Order again the 1080p finals that failed (m-24820142)."""
     detail = production_content_service().retry_final(tenant_id=tenant_id, draft_id=draft_id)
-    return _detail_to_vm(tenant_id, detail)
+    return dataclasses.replace(
+        _detail_to_vm(tenant_id, detail), final_retry=detail.final_retry or ""
+    )
 
 
 #: How long the piece's page watches a 1080p final (m-24820142): until the final is in
@@ -2124,6 +2131,8 @@ FINAL_POLL_WINDOW_SECONDS = FINAL_STALE_SECONDS + 2 * 60
 #: An approved Clip with AI children waits for up to `AI_CHILDREN_MAX` finals, made one
 #: after another in the worst case, and then its assembly: one window for each.
 CLIP_FINAL_POLL_WINDOW_SECONDS = FINAL_POLL_WINDOW_SECONDS * (AI_CHILDREN_MAX + 1)
+#: m-25419928: a final being recovered is brought, or given up, within the vendor file's life.
+FINAL_RECOVERY_POLL_WINDOW_SECONDS = FILE_LIVES.total_seconds() + FINAL_POLL_WINDOW_SECONDS
 
 
 def _video_draft_facts(
@@ -2133,6 +2142,32 @@ def _video_draft_facts(
     of an earlier release (the ones the screen matches on pass unchanged)."""
     state, cost, error = draft_summary(params, approved=approved)
     return state, cost, owner_failure_detail(error, keep_budget=True)
+
+
+def _recovering(params: Sequence[Mapping[str, object] | None]) -> bool:
+    """Whether one of these videos' finals is on its way with no tap to move it."""
+    return any((draft_state(p) or {}).get(FINAL_RECOVERING) for p in params)
+
+
+def _summary_video(params: list[Mapping[str, object] | None], *, approved: bool) -> VideoDraftVM:
+    """A piece's own draft videos as one state (`draft_summary`), without any other read."""
+    return video_draft_vm(
+        *_video_draft_facts(params, approved=approved),
+        still_rendering=draft_rendering(params),
+        approved=approved,
+        recovering=_recovering(params),
+    )
+
+
+def recovering_final_video(
+    params: Sequence[Mapping[str, object] | None], *, approved: bool
+) -> VideoDraftVM | None:
+    """m-25419928: an approved video whose final is on its way with no tap to move it, for
+    the panel that reads another state. None for every other state."""
+    if not approved or not _recovering(params):
+        return None
+    video = _summary_video(list(params), approved=True)
+    return video if video.recovering else None
 
 
 def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
@@ -2149,11 +2184,7 @@ def final_video_state(tenant_id: UUID, draft_id: UUID) -> VideoDraftVM | None:
         or closed_final_video(tenant_id, draft_id, list(params), approved=approved)
         or _with_expiry(
             tenant_id,
-            video_draft_vm(
-                *_video_draft_facts(list(params), approved=approved),
-                still_rendering=draft_rendering(list(params)),
-                approved=approved,
-            ),
+            _summary_video(list(params), approved=approved),
             list(params),
             approved=approved,
         )
@@ -2172,18 +2203,26 @@ def closed_final_video(
     without asking the server unless the screen would offer the retry."""
     if not approved:
         return None
-    video = video_draft_vm(
-        *_video_draft_facts(list(params), approved=True),
-        still_rendering=draft_rendering(list(params)),
-        approved=True,
-    )
+    video = _summary_video(list(params), approved=True)
     if not (video.state == VIDEO_FAILED and video.can_retry):
         return None
     words = production_content_service().closed_final(tenant_id=tenant_id, draft_id=draft_id)
     if words is None:
         return None
+    if words == CHILD_EXPIRED_UNSETTLED_TEXT:  # the tap still gives seconds back
+        return dataclasses.replace(video, note=words, tone="warn", clip_final=True)
+    if words == UNCERTAIN_VIDEO_TEXT:  # the team looks at it: no other publication yet
+        return dataclasses.replace(
+            video, badge="En revisión", note=words, tone="warn", can_retry=False, clip_final=True
+        )
     return dataclasses.replace(
-        video, note=words, tone="warn", can_retry=False, clip_final=True, final_expired=True
+        video,
+        note=words,
+        tone="warn",
+        can_retry=False,
+        clip_final=True,
+        final_expired=True,
+        lost=says_lost(words),
     )
 
 
@@ -2195,11 +2234,7 @@ def dead_final_video(
     cancelled and the expired (`final_expired`). None for every other state."""
     if not approved:
         return None
-    video = video_draft_vm(
-        *_video_draft_facts(list(params), approved=True),
-        still_rendering=draft_rendering(list(params)),
-        approved=True,
-    )
+    video = _summary_video(list(params), approved=True)
     if video.state == VIDEO_EXPIRED:
         return dataclasses.replace(video, clip_final=True, final_expired=True)
     if video.state != VIDEO_FAILED or video.can_retry:
@@ -2215,11 +2250,14 @@ def clip_final_video(
     approved: bool,
 ) -> VideoDraftVM | None:
     """The video state of an approved Clip with AI children while its final is not in
-    place (`ContentService.clip_final_view`; `draft_summary` does not know that block).
-    None for every other piece and once the final is ready, without a read."""
+    place (`ContentService.clip_final_view`; `draft_summary` does not know that block) —
+    or of an approved video by parts while its parts' finals are made. None for every other
+    piece and once the final is ready, without a read."""
     if not approved:
         return None
     blocks = [draft_state(p) or {} for p in params]
+    if any(b.get("status") == JOIN_FINAL_PENDING for b in blocks):
+        return _parts_final_video(tenant_id, draft_id)
     if not any(
         b.get("finish") == FINISH_CLIP_FINAL
         and b.get("status") not in (DRAFT_FINAL_READY, DRAFT_FINAL)
@@ -2250,6 +2288,21 @@ def clip_final_video(
     if len(numbers) != len(view.failed_children):
         return video
     return dataclasses.replace(video, failed_parts=failed_parts_line(numbers))
+
+
+def _parts_final_video(tenant_id: UUID, parent_id: UUID) -> VideoDraftVM | None:
+    """m-25419928: an approved video by parts waiting for its final join, whose own block
+    says nothing: its parts' finals do. None when one failed or was never ordered."""
+    params = production_content_service().parts_final_params(
+        tenant_id=tenant_id, parent_id=parent_id
+    )
+    if any(child_final_state(p) not in ("kept", "waiting") for p in params):
+        return None
+    recovering = _recovering([p for p in params if child_final_state(p) == "waiting"])
+    video = video_draft_vm(
+        VIDEO_RENDERING, None, still_rendering=True, approved=True, recovering=recovering
+    )
+    return video if recovering else _waiting_clip_final(tenant_id, video, params)
 
 
 def _waiting_clip_final(
