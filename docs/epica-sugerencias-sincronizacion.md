@@ -36,7 +36,7 @@
 | Historial de precios y deshacer | ❌ Solo la fecha del último cambio | `A/catalog/models.py:78-86` | SUG-02 |
 | Protección contra pisar un cambio ajeno | ✅ para existencias · ❌ para el precio | `A/catalog/service.py:451` | SUG-01 |
 | Leer Excel, CSV o una hoja de Google | ❌ Solo redactado en papel (CAT-03) | `docs/opciones-catalogo-whatsapp.md:30` | SUG-04, SUG-06 y SUG-07 |
-| Retirar un producto sin borrarlo | ✅ «Eliminar producto» lo archiva | `Qualify/catalog_provider.py:182-184` | Igual, con aprobación |
+| Retirar un producto sin borrarlo | ✅ «Dejar de ofrecer» lo archiva y «Volver a ofrecer» lo trae de vuelta | `Qualify/catalog_provider.py` (`deactivate_product`) | Igual, con aprobación |
 | Aviso de piezas con el precio viejo | ✅ No mira productos archivados | `A/business_info/stale.py:208`, `:251` | Ampliar (SUG-08) |
 | Ficha de inmueble con estado | ❌ | — | SUG-12 a SUG-14 |
 | Conectores a cuentas de clientes para traer productos | ❌ | — | Fase 2, según la prueba |

@@ -35,6 +35,7 @@ from uuid import UUID
 
 import pytest
 from qualify_api.catalog.service import CatalogError
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import catalog_state as catalog_state_module
 from .catalog_state import CatalogState
@@ -150,7 +151,7 @@ async def test_creating_a_product_lands_on_listo_and_leaves_the_editor_closed(
         created.append({"tenant_id": tenant_id, "brand_id": brand_id, **kwargs})
         return _PRODUCT_ID
 
-    def fake_list(tenant_id: UUID, brand_id: UUID) -> tuple[ProductVM, ...]:
+    def fake_list(*_: Any) -> tuple[ProductVM, ...]:
         return (_product(),)
 
     monkeypatch.setattr(catalog_state_module, "create_product", fake_create)
@@ -274,20 +275,132 @@ def test_a_staged_file_previews_through_the_upload_store(monkeypatch, tmp_path: 
     assert catalog_state_module._preview_row("C:/elsewhere/a.jpg", "a.jpg")["kind"] == "file"
 
 
-async def test_deleting_the_open_product_closes_the_editor_and_says_so(monkeypatch) -> None:
-    """Request 2026-10-22: «Eliminar» in the editor — the product leaves the list."""
-    gone: list[tuple[Any, ...]] = []
-    monkeypatch.setattr(catalog_state_module, "deactivate_product", lambda *a: gone.append(a))
-    monkeypatch.setattr(catalog_state_module, "list_products", lambda *_: ())
+class _Shelf:
+    """The provider's three calls over one in-memory list (m-25420210)."""
+
+    def __init__(self, monkeypatch, *products: ProductVM) -> None:
+        self.rows = {p.product_id: p for p in products}
+        self.writes: list[tuple[str, UUID, UUID]] = []
+        self.refuse: Exception | None = None
+        monkeypatch.setattr(catalog_state_module, "list_products", self.list)
+        monkeypatch.setattr(catalog_state_module, "deactivate_product", self.retire)
+        monkeypatch.setattr(catalog_state_module, "reactivate_product", self.restore)
+
+    def list(self, tenant_id: UUID, brand_id: UUID, include_inactive: bool = False) -> tuple:
+        return tuple(p for p in self.rows.values() if include_inactive or p.is_active)
+
+    def _set(self, verb: str, tenant_id: UUID, product_id: UUID, active: bool) -> None:
+        self.writes.append((verb, tenant_id, product_id))
+        if self.refuse is not None:
+            raise self.refuse
+        key = str(product_id)
+        self.rows[key] = dataclasses.replace(self.rows[key], is_active=active)
+
+    def retire(self, tenant_id: UUID, product_id: UUID) -> None:
+        self._set("retire", tenant_id, product_id, False)
+
+    def restore(self, tenant_id: UUID, product_id: UUID) -> None:
+        self._set("restore", tenant_id, product_id, True)
+
+
+async def _retire_the_open_one(state: CatalogState) -> list[Any]:
+    state.select_product(str(_PRODUCT_ID))
+    state.ask_retire_product()
+    return await _drain(CatalogState.confirm_retire_product.fn(state))
+
+
+async def test_retiring_moves_it_to_ya_no_se_ofrecen_and_restoring_brings_it_back(
+    monkeypatch,
+) -> None:
+    original = _product(price_label="$10", category="shawarmas")
+    shelf = _Shelf(monkeypatch, original)
+    state = _state(monkeypatch)
+    state.products = [original]
+    assert not state.has_retired
+
+    events = await _retire_the_open_one(state)
+
+    assert state.selected_id == "" and state.retire_product_name == ""
+    assert state.products == [] and state.has_retired and not state.has_products
+    assert state.retired_filter_label == "Ya no se ofrecen (1)"
+    assert len(events) == 1 and "ya no se ofrece" in str(events[0])
+
+    state.toggle_retired()
+    assert state.retired_on and state.retired_filter_label == "Ver todos los productos"
+    events = await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
+
+    assert state.products == [original] and state.retired_products == []
+    # back to the normal list, and a later retirement does not jump into the view
+    assert not state.retired_on and not state.only_retired
+    assert state.restoring_id == ""
+    assert "otra vez" in str(events[0])
+    assert shelf.writes == [
+        ("retire", _TENANT_ID, _PRODUCT_ID),
+        ("restore", _TENANT_ID, _PRODUCT_ID),
+    ]
+
+
+async def test_offering_again_ignores_a_second_tap_and_unknown_ids(monkeypatch) -> None:
+    shelf = _Shelf(monkeypatch, _product(is_active=False))
+    state = _state(monkeypatch)
+    state.retired_products = [_product(is_active=False)]
+    state.restoring_id = str(_PRODUCT_ID)  # the first tap is still writing
+    assert await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID))) == []
+    state.restoring_id = ""
+    assert await _drain(CatalogState.offer_again.fn(state, "ajeno")) == []
+    assert shelf.writes == []
+
+
+@pytest.mark.parametrize("refusal", [KeyError("gone"), SQLAlchemyError("down")])
+async def test_a_refused_restore_says_why_and_shows_the_real_list(monkeypatch, refusal) -> None:
+    shelf = _Shelf(monkeypatch)  # the row is not there any more
+    shelf.refuse = refusal
+    state = _state(monkeypatch)
+    state.retired_products = [_product(is_active=False)]
+    events = await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
+    assert events == [] and state.error and state.restoring_id == ""
+    assert state.retired_products == []
+
+
+async def test_a_refused_retirement_keeps_the_editor_open(monkeypatch) -> None:
+    shelf = _Shelf(monkeypatch, _product())
+    shelf.refuse = SQLAlchemyError("down")
     state = _state(monkeypatch)
     state.products = [_product()]
-    state.select_product(str(_PRODUCT_ID))
-    state.ask_delete_product()
-    assert state.delete_product_name == "Shawarma mixto"
-    events = await _drain(CatalogState.confirm_delete_product.fn(state))
-    assert gone == [(_TENANT_ID, _PRODUCT_ID)]
-    assert state.selected_id == "" and state.products == [] and state.delete_product_name == ""
-    assert len(events) == 1 and "eliminado" in str(events[0])
+    events = await _retire_the_open_one(state)
+    assert events == [] and state.edit_error and not state.edit_saving
+    assert state.selected_id == str(_PRODUCT_ID) and state.products == [_product()]
+
+
+async def test_retiring_a_product_that_is_gone_closes_the_editor_and_says_so(
+    monkeypatch,
+) -> None:
+    shelf = _Shelf(monkeypatch)
+    shelf.refuse = KeyError("gone")
+    state = _state(monkeypatch)
+    state.products = [_product()]
+    await _retire_the_open_one(state)
+    assert state.selected_id == "" and state.products == [] and state.error
+
+
+def test_the_retired_view_and_the_missing_photo_filter_never_combine() -> None:
+    state = CatalogState()
+    state.products = [_product()]
+    state.retired_products = [_product("p2", is_active=False)]
+    state.toggle_missing_photo()
+    state.toggle_retired()
+    assert state.retired_on and not state.only_missing_photo
+    state.toggle_missing_photo()
+    assert state.only_missing_photo and not state.retired_on
+
+
+def test_switching_business_resets_the_retired_view() -> None:
+    """`auth_state` resets `CatalogState` on logout and on a business switch."""
+    state = CatalogState()
+    state.retired_products = [_product(is_active=False)]
+    state.only_retired = True
+    state.reset()
+    assert state.retired_products == [] and not state.only_retired
 
 
 def test_closing_midway_keeps_the_chosen_photos(tmp_path) -> None:
@@ -509,7 +622,7 @@ async def test_ingest_stores_each_parked_file_and_keeps_the_failures(
 
     refreshed = {"n": 0}
 
-    def fake_list(tenant_id: UUID, brand_id: UUID) -> tuple[ProductVM, ...]:
+    def fake_list(*_: Any) -> tuple[ProductVM, ...]:
         refreshed["n"] += 1
         media = (
             ProductMediaVM(

@@ -607,6 +607,7 @@ class CatalogWhatsAppState(rx.State):
         catalog.only_wa_problems = not catalog.only_wa_problems
         if catalog.only_wa_problems:
             catalog.only_missing_photo = False
+            catalog.only_retired = False
 
     # -- the team --------------------------------------------------------------------------
 

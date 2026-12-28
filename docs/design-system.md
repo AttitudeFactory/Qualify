@@ -2508,9 +2508,8 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 ### 12.9 Cuatro respuestas del fundador (2026-12-27)
 
 1. **El botón que abre una acción destructiva va en gris** (`soft`). El rojo sale solo en la
-   confirmación, para que signifique «aquí ya se borra». Hoy unos 14 botones siguen en rojo
-   («Eliminar producto» en `catalog_page.py:1042`, «Detener promoción» en
-   `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
+   confirmación, para que signifique «aquí ya se borra». Hoy unos 13 botones siguen en rojo
+   (por ejemplo «Detener promoción» en `whatsapp_tab_campaigns.py:905`). Ninguna historia los cambia todavía.
 2. **Ningún otro control mide 32 px en el computador,** además de las filas del menú: 44 px en todas
    partes.
 3. **El ancho de lectura es de 45 rem,** una sola medida. Reemplaza los 34 rem que usan hoy la
