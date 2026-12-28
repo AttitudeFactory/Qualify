@@ -2378,7 +2378,7 @@ def _live_composer() -> rx.Component:
             field_id="wa-reply-field",
         ),
         send=send_button(
-            S.send_message,
+            S.press_send,
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),

@@ -1597,7 +1597,7 @@ def _live_composer() -> rx.Component:
             disabled=~S.can_compose | S.recording,
             field_id=_REPLY_FIELD_ID,
         ),
-        send=send_button(S.send_reply, loading=S.sending, disabled=~S.can_send),
+        send=send_button(S.press_send, loading=S.sending, disabled=~S.can_send),
         error=rx.cond(
             S.compose_hint != "",
             rx.text(

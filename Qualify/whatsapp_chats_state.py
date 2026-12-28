@@ -1447,6 +1447,13 @@ class WhatsAppChatsState(rx.State):
                 self._user_id = str(user_id)
         return user_id
 
+    @rx.event
+    def press_send(self) -> rx.event.EventHandler:
+        """«Enviar» (m-25420730). Reflex runs a background event outside the tab's queue,
+        so sent straight from the button it could read the text before the field's last
+        `set_draft_text` landed. This one waits its turn and then starts the send."""
+        return WhatsAppChatsState.send_message
+
     @rx.event(background=True)
     async def send_message(self) -> AsyncIterator[rx.event.EventSpec]:
         async with self:

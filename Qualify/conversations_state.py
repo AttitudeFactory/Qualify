@@ -1976,6 +1976,13 @@ class ConversationsState(rx.State):
         yield rx.toast.info(_HEART_QUEUED, duration=_TOAST_MS)
         yield ConversationsState.refresh
 
+    @rx.event
+    def press_send(self) -> rx.event.EventHandler:
+        """«Enviar» (m-25420730). Reflex runs a background event outside the tab's queue,
+        so sent straight from the button it could read the text before the field's last
+        `set_draft_text` landed. This one waits its turn and then starts the send."""
+        return ConversationsState.send_reply
+
     @rx.event(background=True)
     async def send_reply(self) -> AsyncIterator[rx.event.EventSpec]:
         async with self:

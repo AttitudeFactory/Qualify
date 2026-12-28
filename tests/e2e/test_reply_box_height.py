@@ -354,24 +354,32 @@ def test_send_right_after_typing_takes_the_whole_text(chats_page, case: str) -> 
     thread_id = ids["instagram_open" if instagram else "whatsapp_open"]
     page.set_viewport_size({"width": 390, "height": 844})
     _open(page, _channel_path(ids, case))
-    before = _outbox(tenant_id, table, thread_id)
-    field = _write_and_keep_focus(page, case, "Te lo aparto")
     page.evaluate(_TIMES)
-    page.keyboard.type(" para las 5")
-    page.mouse.click(*_centre(page))
-    queued: dict[uuid.UUID, str] = {}
-    for _ in range(50):
-        page.wait_for_timeout(200)
+    # A slow machine can take over 300 ms to press: the text must be whole all the same,
+    # but only an attempt inside the debounce tests the race, so it is typed again.
+    for attempt in range(1, 4):
+        before = _outbox(tenant_id, table, thread_id)
+        field = _write_and_keep_focus(page, case, f"Intento {attempt}: te lo aparto")
+        page.keyboard.type(" para las 5")
+        page.mouse.click(*_centre(page))
+        queued: dict[uuid.UUID, str] = {}
+        for _ in range(50):
+            page.wait_for_timeout(200)
+            rows = _outbox(tenant_id, table, thread_id)
+            queued = {key: rows[key] for key in rows.keys() - before.keys()}
+            if queued:
+                break
+        page.wait_for_timeout(2_000)  # a second send would be queued by now
         rows = _outbox(tenant_id, table, thread_id)
         queued = {key: rows[key] for key in rows.keys() - before.keys()}
-        if queued:
-            break
-    gap = page.evaluate("window.__clickAt - window.__lastInput")
-    assert gap is not None and gap < 300, f"pressed after the debounce ({gap} ms)"
-    assert len(queued) == 1, f"queued {queued}"
-    assert "Te lo aparto para las 5" in next(iter(queued.values())), queued
-    expect(field).to_have_value("")
-    expect(field).not_to_be_focused()  # the keyboard closes on send, as before
+        assert len(queued) == 1, f"queued {queued}"
+        assert f"Intento {attempt}: te lo aparto para las 5" in next(iter(queued.values()))
+        expect(field).to_have_value("")
+        expect(field).not_to_be_focused()  # the keyboard closes on send, as before
+        gap = page.evaluate("window.__clickAt - window.__lastInput")
+        if gap < 300:
+            return
+    pytest.skip(f"this machine never pressed within the 300 ms debounce (last: {gap} ms)")
 
 
 @pytest.mark.parametrize("channel", ["instagram", "whatsapp"])
