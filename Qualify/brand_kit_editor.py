@@ -1039,6 +1039,12 @@ def _palette_summary() -> rx.Component:
     )
 
 
+def _tone_saved() -> rx.Var[bool]:
+    """The owner already saved a tone, cloned voice or not: the closed «Voz y tono» says
+    so and offers «Cambiar», never «Agregar»."""
+    return BrandConnectState.voice_configured | CreativeState.tone_saved_custom
+
+
 def _voice_summary() -> rx.Component:
     return rx.text(
         rx.match(
@@ -1047,16 +1053,14 @@ def _voice_summary() -> rx.Component:
             # no "Pendiente" here (§ request 2026-10-05): editing comes after the first
             # check, which already asked for the voice — a missing clone is just a fact
             rx.cond(
-                BrandConnectState.voice_configured,
+                _tone_saved(),
                 "Tu tono está listo",
                 "Todavía no has preparado tu voz",
             ),
         ),
         size="2",
         color=T.TEXT_MUTED,
-        font_style=rx.cond(
-            _missing(VOICE_SECTION) & ~BrandConnectState.voice_configured, "italic", "normal"
-        ),
+        font_style=rx.cond(_missing(VOICE_SECTION) & ~_tone_saved(), "italic", "normal"),
     )
 
 
@@ -1499,7 +1503,7 @@ def _section(key: str, title: str, icon: str, blurb: str) -> rx.Component:
     is_open = BrandEditState.open_section == key
     missing = _missing(key)
     if key == VOICE_SECTION:  # the clone is optional: a saved tone is already something to change
-        missing = missing & ~CreativeState.tone_saved_custom
+        missing = missing & ~_tone_saved()
     return card(
         rx.vstack(
             summary_row(
