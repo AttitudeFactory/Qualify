@@ -1758,6 +1758,8 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 | `chat_bubble(direction="out")` | existente: el cuerpo de una respuesta sugerida |
 | `skeleton_card`, `loading_spinner`, `empty_state`, `callout` | existentes |
 
+> **Excepción (m-25367364, decisión de Deivid, 2026-12-26):** «Mejorar con IA» de los textos de un Clip no va en este panel: es una tarjeta bajo el campo que mejora (`Qualify/clip_text_ai_view.py`).
+
 ### 11.5 Formularios
 
 - **Una decisión por paso** (`qualify-ux` §4): un formulario de más de ~3 campos o de dominios

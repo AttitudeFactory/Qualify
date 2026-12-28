@@ -1502,6 +1502,12 @@ class DraftVM:
     #: switches off (not read).
     clip_avatars: bool = False
     clip_mixed: bool = False
+    #: m-25367364: «Mejorar con IA» is offered under this piece's caption (a Clip that may be
+    #: edited, with `QUALIFY_CLIP_TEXT_AI` on), with what the owner said the video is about
+    #: and its Catálogo product ("" = none known). Not read with the switch off.
+    clip_text_ai: bool = False
+    clip_about: str = ""
+    clip_product_id: str = ""
 
 
 # -- Seedance 2.5 draft mode (m-24820142) --------------------------------------------------
