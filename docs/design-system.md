@@ -2335,7 +2335,7 @@ Solo `/promotions` (la lista de Anuncios) y `/promotions/<id>` (estado y resulta
 
 - Sin panel ni botón «Sugerencias»: estas pantallas no tienen ayuda de IA.
 - Si falla la lectura de la lista, la ficha o la comparación, la pantalla muestra su aviso con «Reintentar» (o un único «Iniciar sesión» si la sesión se cerró), con `retry_callout`; nunca «Todavía no revisaste a ningún creador» ni una tabla vacía. Si falla la consulta de la sesión o del negocio antes de leer, también es un error con «Reintentar», nunca un esqueleto de carga que no termina.
-- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Volver a Creadores», nunca «Reintentar».
+- Una dirección equivocada o de otro negocio (`/creadores/<id>`) muestra «No encontramos a este creador» con «Ver tus creadores», nunca «Reintentar».
 - Con la lista en error, el encabezado no ofrece «Revisar un creador» ni «Comparar creadores».
 - Un solo botón sólido por pantalla: «Revisar un creador» en la lista (o en su estado vacío); en la ficha, «Compararlo con otro creador» o «Revisar otro creador» al pie, que pasa a `soft` en un creador sin revisar porque ahí el sólido es «Revisar ahora»; en Comparar, «Agregar otro a la comparación». «Actualizar» aparece una sola vez: dentro del aviso de datos viejos cuando lo hay; si no, en el encabezado.
 - Las tarjetas de la lista usan `card_grid`. Ningún enlace envuelve un botón (`button_link`, 44 px), tampoco la ✕ que quita un creador de la comparación ni «Ir a Por responder» en Oportunidades. «Pronto» es el mismo estado vacío en las tres pantallas de Creadores.

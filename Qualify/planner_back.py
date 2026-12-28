@@ -73,5 +73,5 @@ def back_to_approved_link() -> rx.Component:
 
 def planner_back_link() -> rx.Component:
     """Tu semana opened from «Aprobados» («Elegir día y hora»): «‹ Aprobados» over the
-    week; nothing otherwise — Tu semana is a menu entry of its own."""
+    title; nothing otherwise — Tu semana is a menu entry of its own."""
     return rx.cond(WeekBackState.from_approved, back_to_approved_link())

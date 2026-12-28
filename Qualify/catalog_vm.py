@@ -695,6 +695,15 @@ _PLACE_BY_LABEL = {
 }
 
 
+#: `data_post_vm.ROUTE` and `TITLE`, repeated because that module imports this one
+#: (`test_back_link.py` keeps them equal).
+_DATA_POST_PATH = "/create/datos"
+_DATA_POST_PLACE = "Horario, menú y más"
+
+
 def return_place_for(return_to: str) -> str:
-    """The name of the place `return_label_for` leads to, for a `ui.back_link` (§12.2)."""
+    """The name of the place a `?volver=` leads to, for a `ui.back_link` (§12.2): the one
+    of `return_label_for`, plus «Horario, menú y más», which it calls a publication."""
+    if urlsplit(return_to).path.startswith(_DATA_POST_PATH):
+        return _DATA_POST_PLACE
     return _PLACE_BY_LABEL[return_label_for(return_to)]

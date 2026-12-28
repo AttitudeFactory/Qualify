@@ -279,6 +279,12 @@ def _load_failed() -> rx.Component:
     return retry_callout(S.load_error, S.load, session_lost=S.load_error == NO_SESSION)
 
 
+def _way_back() -> rx.Component:
+    """«‹ Tu anuncio» to the wizard that sent the owner here, else «‹ Anuncios»: the same
+    place the steps between these screens name (`S.back_label`)."""
+    return back_link(S.back_label, href=rx.cond(S.return_to != "", S.return_to, "/promotions"))
+
+
 def _next() -> rx.Component:
     return rx.cond(
         S.return_to != "",
@@ -292,7 +298,7 @@ def _result() -> rx.Component:
         page_header(
             "Anuncios",
             "Lo que te conviene pagar por cada cliente nuevo.",
-            kicker=back_link("Anuncios", href="/promotions"),
+            kicker=_way_back(),
         ),
         page_body(
             rx.cond(S.notice != "", callout(S.notice, "ok")),
@@ -329,7 +335,7 @@ def _result() -> rx.Component:
 
 def _offer() -> rx.Component:
     return rx.fragment(
-        page_header("Antes de tu primer anuncio", kicker=back_link("Anuncios", href="/promotions")),
+        page_header("Antes de tu primer anuncio", kicker=_way_back()),
         page_body(
             rx.text(
                 "Con 5 preguntas sobre tu negocio te decimos cuánto te conviene pagar por "
@@ -358,7 +364,7 @@ def _waiting() -> rx.Component:
         page_header(
             "Anuncios",
             "Lo que te conviene pagar por cada cliente nuevo.",
-            kicker=back_link("Anuncios", href="/promotions"),
+            kicker=_way_back(),
         ),
         page_body(
             rx.cond(

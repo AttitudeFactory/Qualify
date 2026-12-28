@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import inspect
 import re
 from pathlib import Path
 
 import pytest
 import reflex as rx
 
+from . import data_post_vm
 from .ad_forms_page import ad_forms_index
 from .ad_results_page import ad_result_detail_index
 from .catalog_vm import (
@@ -17,6 +19,7 @@ from .catalog_vm import (
     return_place_for,
 )
 from .investment_profile_page import investment_profile_index
+from .planner_page import planner_index
 from .ui import back_link
 
 _APP = Path(__file__).resolve().parent
@@ -54,20 +57,27 @@ def test_the_css_keeps_it_44px_tall_and_cuts_a_long_name() -> None:
     assert ".q-back > span { overflow: hidden; text-overflow: ellipsis; }" in _CSS
 
 
-@pytest.mark.parametrize("page", [ad_result_detail_index, ad_forms_index, investment_profile_index])
+@pytest.mark.parametrize("page", [ad_result_detail_index, ad_forms_index])
 def test_anuncios_is_in_the_header_in_every_state(page) -> None:  # noqa: ANN001
-    """The header is outside the body's loading / failed conditions: the way back is
-    drawn with each title, never inside a branch of the body."""
-    rendered = str(page().render())
-    assert "Volver a Anuncios" in rendered
-    source = (_APP / f"{page.__module__.rsplit('.', 1)[-1]}.py").read_text(encoding="utf-8")
-    assert 'kicker=back_link("Anuncios", href="/promotions")' in source
-    assert 'button_link(\n                rx.icon("arrow-left"' not in source
+    """In the page's one header, before its body: no loading / failed condition reaches it."""
+    assert "Volver a Anuncios" in str(page().render())
+    source = inspect.getsource(page)
+    assert source.count("page_header(") == 1
+    kicker = source.index('kicker=back_link("Anuncios", href="/promotions")')
+    assert source.index("page_header(") < kicker < source.index("page_body(")
 
 
 def test_every_investment_header_outside_the_steps_has_it() -> None:
+    """One header per state; back to the ad's wizard when it sent the owner here."""
     source = (_APP / "investment_profile_page.py").read_text(encoding="utf-8")
-    assert source.count('kicker=back_link("Anuncios", href="/promotions")') == 3
+    assert source.count("page_header(") == source.count("kicker=_way_back()") == 3
+    rendered = str(investment_profile_index().render())
+    assert "back_label" in rendered and "/promotions" in rendered
+
+
+def test_tu_semana_has_it_in_the_header() -> None:
+    source = inspect.getsource(planner_index)
+    assert source.index("kicker=planner_back_link()") < source.index("page_body(")
 
 
 _TOUCHED = (
@@ -105,6 +115,8 @@ def test_no_hand_made_way_back_is_left(name: str) -> None:
         (CHATS_RETURN_PATH, "Por responder"),
         ("/whatsapp?tab=chats", "Por responder"),
         ("/brand/kit/estilo?volver=/create", "Tu estilo"),
+        (data_post_vm.ROUTE, data_post_vm.TITLE),
+        (data_post_vm.screen_path(data_post_vm.CONTACT), data_post_vm.TITLE),
     ],
 )
 def test_the_place_of_a_way_back(return_to: str, place: str) -> None:
