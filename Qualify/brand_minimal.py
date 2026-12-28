@@ -1341,7 +1341,7 @@ def _preparing_face() -> rx.Component:
     """m-24973636: the Alta is still reading the account. Says what is happening, that
     the page updates itself, and offers to start without waiting."""
     return rx.fragment(
-        page_header("Tu marca", title_size="8"),
+        page_header("Tu marca"),
         page_body(
             rx.vstack(
                 _notices(),
@@ -1427,13 +1427,13 @@ def brand_minimal_index() -> rx.Component:
         rx.cond(
             faces["failed"],
             rx.fragment(
-                page_header("Tu marca", title_size="8"),
+                page_header("Tu marca"),
                 page_body(kit_load_failed_card(), width="read"),
             ),
             rx.cond(
                 faces["ready"],
                 rx.fragment(
-                    page_header("Tu marca", title_size="8"),
+                    page_header("Tu marca"),
                     page_body(_brand_ready_card(), width="read"),
                 ),
                 rx.cond(
@@ -1442,7 +1442,7 @@ def brand_minimal_index() -> rx.Component:
                     rx.cond(
                         faces["review"],
                         rx.fragment(
-                            page_header(BrandProposalState.review_title, title_size="8"),
+                            page_header(BrandProposalState.review_title),
                             page_body(
                                 rx.vstack(_notices(), proposal_review(), spacing="4", width="100%"),
                                 width="read",

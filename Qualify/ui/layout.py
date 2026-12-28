@@ -1,7 +1,7 @@
 """Layout primitives: the app shell every business page is built from.
 
     app_shell(
-        page_header("Clientes interesados", "Personas que te dejaron sus datos"),
+        page_header("Clientes interesados", "Personas que te dejaron sus datos."),
         page_body(...),
     )
 
@@ -1024,7 +1024,6 @@ def page_header(
     *actions: rx.Component,
     badge: rx.Component | None = None,
     kicker: rx.Component | None = None,
-    title_size: str = "6",
     show_session: bool = False,
     title_id: str = "",
 ) -> rx.Component:
@@ -1042,21 +1041,18 @@ def page_header(
     a count), never for an action. ``show_session`` is accepted for compatibility and
     ignored: the session lives in the sidebar.
 
-    ``kicker`` and ``title_size`` are additive — every existing call site is unaffected
-    (both default to the plain page style). ``kicker`` is a whole component (same
+    ``kicker`` is additive — every existing call site is unaffected. It is a whole component (same
     convention as ``badge``, not a raw string) that renders ABOVE the title — pass it
     already styled as the small-caps eyebrow treatment the sidebar's zone labels and
     `section` already use elsewhere (uppercase, letter-spaced, muted), for the one case
     a page needs a label above its title rather than beside it, e.g. a step counter.
-    ``title_size`` lets a page ask for a bigger h1 than the app-wide 6 — the Brand Kit
-    wizard's full-screen, one-decision-per-step flow wants the heavier title weight a
-    macOS-Setup-Assistant-style flow uses. Still exactly one ``h1`` per page (`as_="h1"`
-    unconditionally below), so §8's accessibility rule holds regardless of size.
+    The h1 is size 6 on every page, size 5 on a phone (`assets/qualify.css`); exactly one
+    per page (`as_="h1"` below, §8).
     """
     # m-25142793: laid out by `assets/qualify.css` («Encabezado de página»).
-    # · > 640 px — the bar is the old row, unchanged: the title column (kicker, title,
-    #   subtitle), a spacer, each action and the toggle, as flex items that wrap below
-    #   the column when they do not fit; the sheet `.q-page-header` is the sticky glass.
+    # · > 640 px — the title column (kicker, title, subtitle), a spacer and each action,
+    #   top-aligned flex items that wrap below the column when they do not fit; the toggle
+    #   keeps the bar's top-right corner; the sheet `.q-page-header` is the sticky glass.
     # · ≤ 640 px — the sheet gives up its box (`display: contents`) and only the bar is
     #   pinned: title (+ badge), the actions, the toggle in its top-right corner. The
     #   chip, the kicker and the subtitle scroll away, so they need a copy OUTSIDE the
@@ -1066,7 +1062,7 @@ def page_header(
     described = {"aria-describedby": SUBTITLE_ID} if subtitle is not None else {}
     focusable = {"id": title_id, "tab_index": -1} if title_id else {}
     title_row = rx.hstack(
-        rx.heading(title, size=title_size, as_="h1", custom_attrs=described, **focusable),
+        rx.heading(title, size="6", as_="h1", custom_attrs=described, **focusable),
         *([badge] if badge is not None else []),
         align="center",
         spacing="2",

@@ -9,6 +9,8 @@ box; the JS that aligns content under the header reads the same pinned element.
 
 from __future__ import annotations
 
+import ast
+import inspect
 import re
 from pathlib import Path
 from typing import Any
@@ -152,16 +154,87 @@ def test_phone_pins_only_the_bar_as_the_one_glass_surface() -> None:
     assert blurred == [".q-page-head-bar"]
 
 
-def test_wide_screens_keep_the_old_wrapping_row() -> None:
+def test_wide_screens_keep_the_wrapping_row() -> None:
     sheet = _rule(_CSS, "\n.q-page-head")
     # the old row's padding (T.PAD_HEADER) is the sheet's padding
     assert "padding: 1.5rem var(--q-page-x) 1rem" in sheet
     assert T.PAD_HEADER == "1.5rem var(--q-page-x) 1rem var(--q-page-x)"
     bar = _rule(_CSS, "\n.q-page-head-bar")
     assert "flex-wrap: wrap" in bar and "gap: var(--space-3)" in bar
-    # actions and toggle are items of the row itself, as before (they wrap one by one)
+    # actions and toggle are no box of their own (actions wrap one by one)
     assert "display: contents" in _rule(_CSS, ".q-page-head-toggle")
     assert "display: none" in _rule(_CSS, ".q-page-head-sub")
+
+
+def test_the_title_has_one_size_and_no_page_can_change_it() -> None:
+    assert "title_size" not in inspect.signature(page_header).parameters
+    title = _find(page_header("Tu marca").render(), "q-page-head-title")
+    assert title is not None
+    heading = title["children"][0]
+    assert 'as:"h1"' in heading["props"] and 'size:"6"' in heading["props"]
+
+
+def test_the_title_is_size_5_on_a_phone() -> None:
+    # (0,1,1) beats Radix's `.rt-r-size-6` (0,1,0)
+    title = _rule(_phone_block(), ".q-page-head-title h1")
+    for prop in ("font-size", "line-height", "letter-spacing"):
+        assert f"{prop}: var(--{prop}-5)" in title
+
+
+def test_the_toggle_keeps_the_corner_on_wide_screens() -> None:
+    wide = _CSS.split("/* m-25418612:", 1)[1].split("\n}\n", 1)[0]
+    assert "align-items: flex-start" in _rule(wide, "  .q-page-head-bar")
+    assert "min-height: 44px" in _rule(wide, "  .q-page-head-title")
+    toggle = _rule(wide, "  .q-page-head-toggle")
+    assert "position: absolute" in toggle and "top: 0" in toggle and "right: 0" in toggle
+
+
+def _subtitles() -> list[tuple[str, str]]:
+    """Every subtitle literal given to `page_header` (or `_screen`, which passes it on):
+    written there, in a branch of `rx.cond`, or in a module constant."""
+    app = Path(__file__).parent
+    trees = {
+        path.stem: ast.parse(path.read_text(encoding="utf-8"))
+        for path in app.glob("*.py")
+        if not path.name.startswith("test_")
+    }
+    constants: dict[str, str] = {}
+    for tree in trees.values():
+        for node in tree.body:
+            if isinstance(node, ast.Assign | ast.AnnAssign) and node.value is not None:
+                target = node.targets[0] if isinstance(node, ast.Assign) else node.target
+                if isinstance(target, ast.Name) and isinstance(node.value, ast.Constant):
+                    constants[target.id] = node.value.value
+
+    def texts(node: ast.expr) -> list[str]:
+        if isinstance(node, ast.Constant):
+            return [node.value] if isinstance(node.value, str) else []
+        if isinstance(node, ast.Name):
+            return [constants[node.id]] if node.id in constants else []
+        if isinstance(node, ast.Attribute):
+            return [constants[node.attr]] if node.attr in constants else []
+        if isinstance(node, ast.Call) and ast.unparse(node.func) == "rx.cond":
+            return [text for branch in node.args[1:] for text in texts(branch)]
+        return []
+
+    found = []
+    for name, tree in trees.items():
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
+                continue
+            if node.func.id not in {"page_header", "_screen", "_panel_page"}:
+                continue
+            index = 2 if node.func.id == "_panel_page" else 1
+            keyword = [k.value for k in node.keywords if k.arg == "subtitle"]
+            for value in [*node.args[index : index + 1], *keyword]:
+                found += [(name, text) for text in texts(value)]
+    return found
+
+
+def test_every_subtitle_ends_like_a_sentence() -> None:
+    subtitles = _subtitles()
+    assert len(subtitles) > 20  # the walk does find them
+    assert [s for s in subtitles if not s[1].endswith((".", "?", "!"))] == []
 
 
 def test_sticky_height_measures_the_bar_when_the_sheet_has_no_box() -> None:

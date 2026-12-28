@@ -773,8 +773,8 @@ def answers_header() -> rx.Component:
     )
     return rx.cond(
         in_question,
-        page_header(title, kicker=_counter(), title_size="8"),
-        page_header(title, title_size="8"),
+        page_header(title, kicker=_counter()),
+        page_header(title),
     )
 
 

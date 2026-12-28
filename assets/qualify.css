@@ -2751,10 +2751,10 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    docs/design-system.md «Encabezado de página»). `.q-page-head` scopes it: the
    wizard's `step_head` shares `.q-page-header` (the sheet) but not this structure.
 
-   Above 640 px the bar IS the old row, item for item: the title column (kicker, title,
-   subtitle, 4 px apart), a spacer, each action and the toggle, 12 px apart, wrapping
-   below the column when they do not fit. The phone-only copies (`.q-page-head-top`,
-   `.q-page-head-sub`) are not drawn. */
+   Above 640 px the bar is one row: the title column (kicker, title, subtitle), a spacer
+   and each action, 12 px apart, wrapping below the column when they do not fit; the
+   toggle keeps the top-right corner (m-25418612). The phone-only copies
+   (`.q-page-head-top`, `.q-page-head-sub`) are not drawn. */
 .q-page-head {
   width: 100%;
   box-sizing: border-box;
@@ -2788,6 +2788,31 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 }
 .q-page-head-actions,
 .q-page-head-toggle { display: contents; }
+
+/* m-25418612: the toggle sits in the same place on every screen. The bar is top-aligned
+   and its first line is 44 px tall: the title's row, or the way back above it. */
+@media (min-width: 641px) {
+  .q-page-head-bar {
+    position: relative;
+    align-items: flex-start;
+    min-height: 44px;
+    /* the toggle's corner: actions that wrap never carry it along */
+    padding-right: calc(44px + var(--space-3));
+  }
+  .q-page-head-title { min-height: 44px; }
+  /* under a way back the first line is already taken */
+  .q-page-head-kicker:not(:empty) ~ .q-page-head-title { min-height: 0; }
+  /* the 44 px row already leaves air under the title */
+  .q-page-head-desc { margin-top: calc(-1 * var(--space-1)); }
+  .q-page-head-toggle {
+    display: flex;
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+  /* ghost: 44 px + 6 px of padding a side, centred on that first line */
+  .q-page-head-toggle .rt-IconButton.q-theme-toggle { margin-block: -6px; }
+}
 
 /* A phone (≤ 640 px): only the bar stays pinned. The sheet gives up its box
    (`display: contents`), so its pieces are children of the panel's column and the bar
@@ -2842,7 +2867,14 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
     justify-content: center;
     min-height: 44px;
   }
-  .q-page-head-title h1 { min-width: 0; overflow-wrap: break-word; }
+  .q-page-head-title h1 {
+    min-width: 0;
+    overflow-wrap: break-word;
+    /* §11.9: size 5 on a phone; two classes' worth beats Radix's `.rt-r-size-6` */
+    font-size: var(--font-size-5);
+    line-height: var(--line-height-5);
+    letter-spacing: var(--letter-spacing-5);
+  }
   /* Beside the title they end at the toggle; on a row of their own they take the row,
      so a selector sized `100%` gets the row's width, not its own label's. */
   .q-page-head-actions {
