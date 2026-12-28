@@ -42,7 +42,7 @@ from qualify_api.publishing import IMAGE_CONTENT_TYPE, MEDIA_TYPE_IMAGE, MEDIA_T
 
 from . import publish_engine as engine
 from .auth_state import AuthState
-from .close_guard import guard_scripts
+from .close_guard import PUBLISH_GUARD, guard_scripts
 from .publish_engine import JobFile, JobRecord, PublishJob, RunEnd
 from .publish_wizard_vm import (
     GALLERY_MAX,
@@ -128,7 +128,7 @@ _RESULT_TOAST_DURATION_MS = 6000
 _UNDO_MS = 8000
 
 # `beforeunload` while pieces are still waiting (spec §4.2); the text is the browser's.
-_GUARD_ON, _GUARD_OFF = guard_scripts("__qPubGuard")
+_GUARD_ON, _GUARD_OFF = guard_scripts(PUBLISH_GUARD)
 
 _RESTING = ("idle", "success", "failure", "partial")
 

@@ -7,6 +7,10 @@ from __future__ import annotations
 
 import reflex as rx
 
+#: Every guard of the app, one listener each (`window.<name>`).
+PUBLISH_GUARD = "__qPubGuard"
+MENU_GUARD = "__qWaGuard"
+
 
 def guard_scripts(name: str) -> tuple[str, str]:
     """`(arm, disarm)` scripts for the guard kept in `window.<name>`; both are idempotent.
@@ -18,6 +22,11 @@ def guard_scripts(name: str) -> tuple[str, str]:
     )
     disarm = f"if (window.{name}) {{ window.removeEventListener('beforeunload', window.{name}); }}"
     return arm, disarm
+
+
+def disarm_all_script() -> str:
+    """For a full navigation that must not be cancelled: it already destroyed something."""
+    return " ".join(guard_scripts(name)[1] for name in (PUBLISH_GUARD, MENU_GUARD))
 
 
 def close_guard(unsaved: rx.Var[bool], name: str) -> rx.Component:

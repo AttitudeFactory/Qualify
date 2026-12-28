@@ -9,7 +9,7 @@ from __future__ import annotations
 import reflex as rx
 from reflex_components_core.core.cond import Cond
 
-from .close_guard import guard_scripts
+from .close_guard import MENU_GUARD, PUBLISH_GUARD, guard_scripts
 from .publishing_state import _GUARD_OFF, _GUARD_ON
 from .whatsapp_tab_menu import menu_tab
 
@@ -35,9 +35,13 @@ def test_it_disarms_when_it_becomes_clean_or_leaves_the_screen() -> None:
     assert "removeEventListener" in str(box.event_triggers["on_unmount"])
 
 
-def test_each_name_is_its_own_listener() -> None:
-    arm, disarm = guard_scripts("__qWaGuard")
-    assert "addEventListener('beforeunload', window.__qWaGuard)" in arm
-    assert "removeEventListener('beforeunload', window.__qWaGuard)" in disarm
-    assert "__qPubGuard" not in arm + disarm
-    assert "__qPubGuard" in _GUARD_ON and "__qPubGuard" in _GUARD_OFF
+def test_the_exact_scripts_of_the_two_guards() -> None:
+    for name in (PUBLISH_GUARD, MENU_GUARD):
+        assert guard_scripts(name) == (
+            f"window.{name} = window.{name} || function (e) {{ e.preventDefault(); "
+            "e.returnValue = ''; return ''; }; "
+            f"window.addEventListener('beforeunload', window.{name});",
+            f"if (window.{name}) {{ window.removeEventListener('beforeunload', window.{name}); }}",
+        )
+    assert (PUBLISH_GUARD, MENU_GUARD) == ("__qPubGuard", "__qWaGuard")
+    assert (_GUARD_ON, _GUARD_OFF) == guard_scripts(PUBLISH_GUARD)
