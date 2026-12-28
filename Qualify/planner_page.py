@@ -933,10 +933,8 @@ def _empty_week() -> rx.Component:
 def _list() -> rx.Component:
     return rx.vstack(
         rx.cond(
-            (PlannerState.total_events == 0)
-            & (PlannerState.load_error == "")
-            & ~PlannerState.loading,
-            rx.cond(PlannerState.filters_active_count > 0, _filtered_week(), _empty_week()),
+            (PlannerState.total_events == 0) & (PlannerState.load_error == ""),
+            rx.cond(PlannerState.week_filtered, _filtered_week(), _empty_week()),
         ),
         _waiting_line(),
         rx.foreach(PlannerState.days, _list_day),

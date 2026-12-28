@@ -450,6 +450,9 @@ class PlannerState(rx.State):
     days: list[DayColumnVM] = []
     rows: list[HourRowVM] = []
     total_events: int = 0
+    #: the week on screen was read with an account or tag filter on: if it is empty, the
+    #: filters may be why. What was read, not what was just tapped, so the notice never blinks.
+    week_filtered: bool = False
     unscheduled: list[PostOptionVM] = []
     schedulable: list[PostOptionVM] = []
     connections: list[ConnectionChoiceVM] = []
@@ -1041,6 +1044,9 @@ class PlannerState(rx.State):
             )
             _set_if_changed(self, "open_groups", open_groups)
             _set_if_changed(self, "total_events", data.total_events)
+            _set_if_changed(
+                self, "week_filtered", connection_filter != ALL_CONNECTIONS or bool(tag_filter)
+            )
             _set_if_changed(self, "unscheduled", data.unscheduled)
             _set_if_changed(self, "schedulable", data.schedulable)
             _set_if_changed(self, "connections", data.connections)
@@ -1608,7 +1614,6 @@ class PlannerState(rx.State):
         self.connection_filter = ALL_CONNECTIONS
         self.tag_filter = []
         self.tag_query = ""
-        self.loading = True  # an emptied week is not said to be free before the read lands
         return PlannerState.load
 
     # -- assign / reschedule --------------------------------------------------

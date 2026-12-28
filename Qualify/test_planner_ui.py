@@ -459,7 +459,7 @@ def test_a_week_the_filters_emptied_offers_the_way_out() -> None:
     from .planner_page import _filtered_week, _list
 
     drawn = str(_list().render())
-    assert "filters_active_count" in drawn
+    assert "week_filtered" in drawn
     assert FILTERED_WEEK_TITLE in drawn and "Tu semana" in drawn
     filtered = str(_filtered_week().render())
     assert "clear_week_filters" in filtered
@@ -470,10 +470,10 @@ def test_clearing_the_week_filters_reloads_once() -> None:
     state = PlannerState()
     state.connection_filter, state.tag_filter, state.tag_query = "c1", ["t1"], "pro"
     assert state.filters_active_count == 2
-    state.loading = False
+    state.week_filtered = True
     assert state.clear_week_filters() == PlannerState.load  # one reload, never two
     assert state.filters_active_count == 0 and state.tag_query == ""
-    assert state.loading  # «Tu semana está libre» waits for the read
+    assert state.week_filtered  # «Tu semana está libre» waits for the read
 
 
 def test_the_week_page_names_the_action_and_keeps_waiting_posts_in_sight() -> None:
