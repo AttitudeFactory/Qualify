@@ -955,8 +955,9 @@ def _gallery_state_badge(post) -> rx.Component:
 
 def _card_main_button(post, *, approved: bool = False) -> rx.Component:
     """The card's ONE main button (m-24842981): «Revisar» while it waits for you,
-    «Programar» once it is ready, «Ver» when there is nothing left to do. Solid when it
-    asks something of the owner, soft when it only shows; disabled, saying «Preparando
+    «Programar» once it is ready, «Ver» when there is nothing left to do. Never filled,
+    because it repeats on every card (§10.20-3): soft accent when it asks something of the
+    owner, soft gray when it only shows; disabled, saying «Preparando
     el video final», while its final is being made (review 2026-10-24, finding 8)."""
 
     # m-24986801: from «Aprobados», Tu semana's way back says «‹ Aprobados»
@@ -974,6 +975,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
         rx.button(
             icon(),
             post.card_action_label,
+            variant="soft",
             size="2",
             width="100%",
             on_click=assign(post.post_id),
@@ -1019,6 +1021,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                         icon(),
                         post.card_action_label,
                         href=post.detail_href,
+                        variant="soft",
                         size="2",
                         width="100%",
                     ),
@@ -1059,8 +1062,9 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
     """One publication of «Por aprobar», picture first: its state in words on the media
     (a ready one is solid, one that is not ready has a dashed frame), whether it is
     already proven («Ya probada» / «Por probar», with the visible help in the body), and
-    ONE main button for what the owner has to do with it (m-24842981). «Descartar» stays
-    as a quiet text button while it can still be thrown out; the picture opens it."""
+    ONE main button for what the owner has to do with it (m-24842981), then the soft gray
+    secondaries, then «Descartar», last, while it can still be thrown out; the picture
+    opens it."""
     busy = GalleryState.busy_post_id == post.post_id
     can_discard = (
         post.can_review
@@ -1075,6 +1079,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 rx.button(
                     rx.icon("refresh-cw", size=15),
                     RECREATE_LABEL,
+                    variant="soft",
                     size="2",
                     width="100%",
                     disabled=busy,
@@ -1102,26 +1107,26 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 rx.icon("eye", size=15),
                 "Ver publicación",
                 href=post.detail_href,
-                variant="ghost",
+                variant="soft",
                 color_scheme="gray",
                 size="2",
                 width="100%",
             ),
         ),
+        card_promotion_link(post, full_width=True),
         rx.cond(
             can_discard,
             rx.button(
                 rx.icon("circle-x", size=15),
                 "Descartar",
-                variant="ghost",
+                variant="soft",
+                color_scheme="gray",
                 size="2",
                 width="100%",
                 disabled=busy,
                 on_click=GalleryState.ask_reject_post(post.post_id, post.title),
-                **T.tone_scheme("error"),
             ),
         ),
-        card_promotion_link(post),
         class_name="q-gcard-actions",
     )
     return rx.box(
@@ -1486,14 +1491,21 @@ def drafts_index() -> rx.Component:
 def _variant_selector(variant: CopyVariantVM) -> rx.Component:
     selected = CreativeState.selected_variant_id == variant.variant_id
     return rx.button(
+        # the chosen one has its check, so it never differs by colour alone
         rx.cond(
             variant.passed,
-            rx.icon("circle-check", size=14),
+            rx.cond(selected, rx.icon("check", size=14)),
             rx.icon("triangle-alert", size=14),
         ),
         variant.label,
-        variant=rx.cond(selected, "solid", "soft"),
-        color_scheme=rx.cond(variant.passed, "gray", T.tone_scale("error")),
+        # never filled (§10.20-3): soft accent when chosen; a failed one keeps its error
+        # tone and is outlined when chosen
+        variant=rx.cond(selected & ~variant.passed.bool(), "surface", "soft"),
+        color_scheme=rx.cond(
+            variant.passed,
+            rx.cond(selected, T.tone_scale("accent"), "gray"),
+            T.tone_scale("error"),
+        ),
         on_click=CreativeState.select_variant(variant.variant_id),
         disabled=CreativeState.version_loading | CreativeState.edit_mode,
         aria_pressed=rx.cond(selected, "true", "false"),
@@ -2034,7 +2046,11 @@ def _edit_actions() -> rx.Component:
                         # m-25367033: saving a trim reads the piece again and would lose
                         # what he typed
                         # m-25026640: nor with «Rehacer esta parte» open
-                        disabled=editing_open() | saving_here() | redo_open(),
+                        # nor with the form of an image's words open: one edit at a time
+                        disabled=editing_open()
+                        | saving_here()
+                        | redo_open()
+                        | (CreativeState.image_text_position >= 0),
                         size="2",
                     ),
                     rx.cond(redo_open(), rx.text(TEXT_WAITS_FOR_PARTS, size="2")),
@@ -3233,6 +3249,8 @@ def _approved_tiktok_next() -> rx.Component:
 
 def _approved_schedule_next() -> rx.Component:
     ready = CreativeState.approved_can_schedule
+    # while a text is being edited, its «Guardar» is the filled button (the trim hides this card)
+    editing = CreativeState.edit_mode | (CreativeState.image_text_position >= 0)
     return _card(
         rx.hstack(
             rx.center(rx.icon("circle-check", size=16), class_name="q-rv-glyph"),
@@ -3254,6 +3272,7 @@ def _approved_schedule_next() -> rx.Component:
                 rx.button(
                     rx.icon("calendar-clock", size=16),
                     APPROVED_SCHEDULE,
+                    variant=rx.cond(editing, "soft", "solid"),
                     size="3",
                     min_height=T.TAP,
                     on_click=CreativeState.go_schedule,
@@ -3302,8 +3321,9 @@ def _contact_sheet() -> rx.Component:
 
 def _decision_bar() -> rx.Component:
     """The review decision (HITL #2), as three cards — each one says what it does right
-    above its own button. Discarding asks first. It only exists while the draft waits
-    for a decision; right after approving it gives way to `_approved_next`."""
+    above its own button: approve, another version, discard (§6.2). Discarding asks first.
+    It only exists while the draft waits for a decision; right after approving it gives way
+    to `_approved_next`."""
     return rx.cond(
         CreativeState.show_approved_next,
         _approved_next(),
@@ -3330,41 +3350,6 @@ def _decision_bar_or_nothing() -> rx.Component:
                 spacing="2",
             ),
             rx.box(
-                _decision_card(
-                    tone="red",
-                    icon="circle-x",
-                    title="Descartar",
-                    text="Descarta esta publicación. No se genera nada nuevo y no se publica.",
-                    button=rx.button(
-                        rx.icon("circle-x", size=15),
-                        "Descartar",
-                        variant="outline",
-                        size="2",
-                        width="100%",
-                        min_height=T.TAP,
-                        disabled=~draft.can_reject,
-                        **T.tone_scheme("error"),
-                        on_click=CreativeState.ask_reject(False),
-                    ),
-                ),
-                _decision_card(
-                    tone="amber",
-                    icon="refresh-cw",
-                    title=ANOTHER_VERSION_TITLE,
-                    text="Crea otra versi\u00f3n con lo mismo que pediste. La actual queda "
-                    "guardada para que puedas volver a ella.",
-                    button=rx.button(
-                        rx.icon("refresh-cw", size=15),
-                        REGENERATE_LABEL,
-                        variant="soft",
-                        size="2",
-                        width="100%",
-                        min_height=T.TAP,
-                        disabled=~draft.can_regenerate,
-                        **T.tone_scheme("warn"),
-                        on_click=CreativeState.ask_reject(True),
-                    ),
-                ),
                 _decision_card(
                     tone="green",
                     icon="circle-check",
@@ -3412,6 +3397,41 @@ def _decision_bar_or_nothing() -> rx.Component:
                         ),
                         spacing="2",
                         width="100%",
+                    ),
+                ),
+                _decision_card(
+                    tone="gray",
+                    icon="refresh-cw",
+                    title=ANOTHER_VERSION_TITLE,
+                    text="Crea otra versi\u00f3n con lo mismo que pediste. La actual queda "
+                    "guardada para que puedas volver a ella.",
+                    button=rx.button(
+                        rx.icon("refresh-cw", size=15),
+                        REGENERATE_LABEL,
+                        variant="soft",
+                        size="2",
+                        width="100%",
+                        min_height=T.TAP,
+                        disabled=~draft.can_regenerate,
+                        color_scheme="gray",
+                        on_click=CreativeState.ask_reject(True),
+                    ),
+                ),
+                _decision_card(
+                    tone="gray",
+                    icon="circle-x",
+                    title="Descartar",
+                    text="Descarta esta publicación. No se genera nada nuevo y no se publica.",
+                    button=rx.button(
+                        rx.icon("circle-x", size=15),
+                        "Descartar",
+                        variant="soft",
+                        color_scheme="gray",
+                        size="2",
+                        width="100%",
+                        min_height=T.TAP,
+                        disabled=~draft.can_reject,
+                        on_click=CreativeState.ask_reject(False),
                     ),
                 ),
                 class_name="q-decide-grid",
@@ -3515,7 +3535,7 @@ def _campaign_field() -> rx.Component:
         color_swatches(
             s.new_color, s.set_new_color, COLOR_LABELS, label="Color de la nueva campaña"
         ),
-        rx.button("Crear", on_click=s.create, loading=s.busy, size="2"),
+        rx.button("Crear", on_click=s.create, loading=s.busy, variant="soft", size="2"),
         rx.button(
             "Cancelar", on_click=s.cancel_create, variant="ghost", color_scheme="gray", size="2"
         ),
@@ -3603,39 +3623,36 @@ def _history_line() -> rx.Component:
 
 
 def _version_selector() -> rx.Component:
-    """One visible button per saved version, beside the copy variants."""
+    """One visible button per saved version, beside the copy variants. The chosen one is
+    soft accent with its check, never filled (§10.20-3); the others soft gray. ONE button
+    whose props change, so choosing never drops the keyboard focus (as `choice_chip`)."""
     draft = CreativeState.draft
-    return rx.flex(
-        rx.foreach(
-            draft.versions,
-            lambda version: rx.button(
-                rx.cond(
-                    draft.viewed_version_id == version.version_id,
-                    rx.icon("check", size=14, aria_hidden="true"),
-                ),
-                rx.vstack(
-                    rx.text(version.label),
-                    rx.text(version.created_label, size="1"),
-                    rx.cond(~version.available, rx.text("No se pudo generar", size="1")),
-                    spacing="0",
-                    align_items="start",
-                ),
-                variant=rx.cond(draft.viewed_version_id == version.version_id, "solid", "soft"),
-                color_scheme="gray",
-                on_click=CreativeState.view_version(version.version_id),
-                disabled=~version.available
-                | CreativeState.version_loading
-                | CreativeState.edit_mode,
-                aria_pressed=rx.cond(
-                    draft.viewed_version_id == version.version_id, "true", "false"
-                ),
-                title=rx.cond(version.available, version.created_label, "No se pudo generar"),
-                size="2",
-                min_height="44px",
-                height="auto",
-                padding_y="0.5rem",
+
+    def button(version) -> rx.Component:
+        chosen = draft.viewed_version_id == version.version_id
+        return rx.button(
+            rx.cond(chosen, rx.icon("check", size=14, aria_hidden="true")),
+            rx.vstack(
+                rx.text(version.label),
+                rx.text(version.created_label, size="1"),
+                rx.cond(~version.available, rx.text("No se pudo generar", size="1")),
+                spacing="0",
+                align_items="start",
             ),
-        ),
+            variant="soft",
+            color_scheme=rx.cond(chosen, T.tone_scale("accent"), "gray"),
+            on_click=CreativeState.view_version(version.version_id),
+            disabled=~version.available | CreativeState.version_loading | CreativeState.edit_mode,
+            aria_pressed=rx.cond(chosen, "true", "false"),
+            title=rx.cond(version.available, version.created_label, "No se pudo generar"),
+            size="2",
+            min_height="44px",
+            height="auto",
+            padding_y="0.5rem",
+        )
+
+    return rx.flex(
+        rx.foreach(draft.versions, button),
         gap="0.5rem",
         wrap="wrap",
         width="100%",

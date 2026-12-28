@@ -1695,6 +1695,7 @@ def _order_lists() -> rx.Component:
             rx.button(
                 rx.icon("layers", size=T.ICON_SM),
                 ONLY_OTROS_BUTTON,
+                variant="soft",
                 size="3",
                 min_height=T.TAP,
                 type="button",
@@ -1776,6 +1777,7 @@ def _order_panel() -> rx.Component:
                         rx.button(
                             rx.icon("plus", size=T.ICON_SM),
                             ADD_PRODUCT_LABEL,
+                            variant="soft",  # the page header already shows the filled one
                             size="3",
                             min_height=T.TAP,
                             on_click=[_O.close_order, CatalogState.open_form],
@@ -1790,6 +1792,7 @@ def _order_panel() -> rx.Component:
                 rx.button(
                     ORDER_DONE,
                     on_click=_O.finish_order,
+                    variant="soft",
                     size="3",
                     min_height=T.TAP,
                     type="button",

@@ -104,6 +104,7 @@ def ad_enhancement_permissions() -> rx.Component:
                                 rx.button(
                                     "Guardar permisos",
                                     on_click=S.save,
+                                    variant="soft",
                                     disabled=~S.dirty | S.saving | ~S.policy.loaded,
                                     loading=S.saving,
                                     min_height="44px",

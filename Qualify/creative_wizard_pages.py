@@ -7832,6 +7832,7 @@ def _sorting_task() -> rx.Component:
                         rx.button(
                             rx.icon("layers", size=T.ICON_SM),
                             SORT_NOW,
+                            variant="soft",
                             size="3",
                             on_click=BrandConnectState.open_sorting,
                             flex_shrink="0",

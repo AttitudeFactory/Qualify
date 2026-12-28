@@ -573,7 +573,9 @@ def _payment_block() -> rx.Component:
                     pay.help_line != "",
                     _payment_received_button(variant="soft", **T.tone_scheme("neutral")),
                     rx.hstack(
-                        _payment_received_button(),
+                        # Soft: «Enviar», in the reply box below, is the screen's one filled
+                        # button (§10.20-3, m-25418620).
+                        _payment_received_button(variant="soft"),
                         rx.button(
                             PAYMENT_NOT_FOUND_BUTTON,
                             on_click=S.payment_not_found,
@@ -691,6 +693,7 @@ def _confirm_order_block() -> rx.Component:
                 CONFIRM_ORDER_LABEL,
                 on_click=S.confirm_order(order.confirm_key),
                 loading=S.acting == "confirm_order",
+                variant="soft",
                 size="3",
                 min_height=T.TAP,
             ),

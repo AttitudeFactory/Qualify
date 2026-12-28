@@ -110,7 +110,9 @@ def _empty() -> rx.Component:
             "list-checks",
             EMPTY_TITLE,
             EMPTY_TEXT,
-            action=button_link(EMPTY_ACTION, href="/drafts", size="3", min_height=T.TAP),
+            action=button_link(
+                EMPTY_ACTION, href="/drafts", variant="soft", size="3", min_height=T.TAP
+            ),
             card=True,
         ),
     )
@@ -216,7 +218,6 @@ def approved_index() -> rx.Component:
             rx.button(
                 rx.icon("circle-fading-plus", size=T.ICON_MD),
                 UPLOAD_STORY_ENTRY,
-                variant="soft",
                 size="3",
                 min_height=T.TAP,
                 on_click=PlannerState.open_story_upload,
