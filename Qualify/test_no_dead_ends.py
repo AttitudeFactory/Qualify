@@ -21,6 +21,8 @@ _APP = Path(__file__).parent
 #     chat can't be answered, the chat's own notice («Volver a conectar») is (§11.12-d).
 #   - Inicio without Instagram: the pending «Conecta tu Instagram…» step sits right above and
 #     opens the same place (§11.12-j).
+#   - Por responder before Instagram's first check (m-25418623): nothing for the owner to
+#     do; the messages show up by themselves.
 _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
     {
         ("whatsapp_page.py", "Aún no tienes códigos QR"),
@@ -28,6 +30,7 @@ _EXCEPTIONS: frozenset[tuple[str, str]] = frozenset(
         ("conversations_page.py", "SUGGEST_PICK_TITLE"),
         ("conversations_page.py", "SUGGEST_LOCKED_TITLE"),
         ("home_page.py", "Conecta tu Instagram para ver esto"),
+        ("inbox_list_page.py", "empty.title"),
     }
 )
 _SKIP_FILES = frozenset({"styleguide_page.py"})

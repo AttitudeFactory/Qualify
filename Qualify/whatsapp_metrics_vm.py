@@ -23,7 +23,8 @@ from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 
-from .whatsapp_campaigns_vm import format_count, format_money
+from .ad_results_vm import money_label
+from .whatsapp_campaigns_vm import format_count
 
 PERIODS: tuple[tuple[str, str], ...] = (("7", "7 días"), ("30", "30 días"))
 PERIOD_KEYS: frozenset[str] = frozenset(key for key, _ in PERIODS)
@@ -61,6 +62,15 @@ def format_duration(seconds: float | None) -> str:
     return f"{days} d {hours} h" if hours else f"{days} d"
 
 
+def _money(amount: Decimal, currency: str) -> str:
+    """«$41.000 COP» / «$12,50 USD»; an amount that would round to zero is not «$0»."""
+    label = money_label(amount, currency)
+    if amount > 0 and label == f"$0 {currency}":
+        unit = Decimal(1) if currency == "COP" else Decimal("0.01")
+        return f"Menos de {money_label(unit, currency)}"
+    return label
+
+
 def short_day(value: datetime) -> str:
     return f"{value.day} {_MONTHS[value.month - 1]}"
 
@@ -80,7 +90,7 @@ class EntryVM:
 class ConversationMetricsVM:
     threads_opened: str
     orders_confirmed: str
-    orders_total: str  # «COP 50.000,00 · USD 12,00», «Sin ventas» when none
+    orders_total: str  # «$50.000 COP · $12 USD», «Sin ventas» when none
     handoffs: str
     awaiting_human: str  # «2 esperan respuesta», "" when 0
     median_first_response: str
@@ -149,7 +159,7 @@ def build_metrics_vm(
     if messages_out_campaign:
         detail.append(f"{format_count(messages_out_campaign)} de campañas")
     totals = [
-        format_money(amount, currency)
+        _money(amount, currency)
         for currency, amount in sorted(orders_total.items())
         if currency != "XXX"
     ]
@@ -177,8 +187,8 @@ def build_metrics_vm(
         qr_note=(
             ""
             if qr_codes_available
-            else "No pudimos leer tus códigos QR en Meta: lo que llegó por QR cuenta como "
-            "palabra clave o directo."
+            else "No pudimos leer tus códigos QR en Meta. Quienes llegaron por QR aparecen en "
+            "«Escribieron directo» o en «Palabra»: no falta ningún mensaje."
         ),
     )
 
@@ -209,7 +219,6 @@ class CostLineVM:
 class WabaAnalyticsVM:
     bars: list[BarVM]
     has_traffic: bool
-    sent_total: str
     delivered_total: str
     delivery_rate: str  # «98 %», «—» without sends
     costs: list[CostLineVM]
@@ -220,7 +229,6 @@ class WabaAnalyticsVM:
 EMPTY_ANALYTICS = WabaAnalyticsVM(
     bars=[],
     has_traffic=False,
-    sent_total="0",
     delivered_total="0",
     delivery_rate=NO_VALUE,
     costs=[],
@@ -265,7 +273,6 @@ def build_analytics_vm(
     return WabaAnalyticsVM(
         bars=bars,
         has_traffic=sent_total > 0,
-        sent_total=format_count(sent_total),
         delivered_total=format_count(delivered_total),
         delivery_rate=_pct(delivered_total, sent_total).replace("%", " %")
         if sent_total
@@ -275,10 +282,10 @@ def build_analytics_vm(
                 category=_PRICING_CATEGORY.get(category.upper(), category),
                 volume=format_count(volume),
                 billable=format_count(billable),
-                cost=format_money(cost, cur) if cost is not None and cur else NO_VALUE,
+                cost=_money(cost, cur) if cost is not None and cur else NO_VALUE,
             )
             for category, volume, billable, cost in costs
         ],
-        cost_total=format_money(cost_total, cur) if cost_total is not None and cur else NO_VALUE,
+        cost_total=_money(cost_total, cur) if cost_total is not None and cur else NO_VALUE,
         cost_available=cost_available,
     )
