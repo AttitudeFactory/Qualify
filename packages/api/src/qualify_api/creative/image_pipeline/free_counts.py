@@ -1,21 +1,21 @@
-"""When a free design may say how many: «LAS DOS», for an owner who wrote «para el que quiere
+"""When a free design may say how many meats: «LAS DOS», for an owner who wrote «para el que quiere
 probar las dos carnes».
 
 The rules of the brand's style read a claim against the whole sentence that proves it, and what
 goes after «para» is a condition that must be repeated. They are right for an offer and wrong for
-this one thing, a count of what is IN the product, so it is decided apart and only here.
+this one thing, what a product is made of, so it is decided apart and only here.
 
-It is a closed list of shapes, not a list of what is wrong: the text that proves it is one of
-them from its first word to its last, and so is the line of the page. A word outside of them (a
-price, another product, «máximo», «quita») means that it is not proven here, and the rules that
-were there decide. That sends back some counts that are true. It costs a round, and an offer that
-the owner did not make reaches their customers.
+Only meats, because nobody sells them by the unit: «dos salsas» or «dos quesos» may be two of what
+the owner sells. And only closed shapes, of the text that proves it and of the whole page: what is
+outside of them is not proven here, and the rules that were there decide. That sends back some
+counts that are true. It costs a round, and an offer that the owner did not make reaches their
+customers.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from itertools import groupby
 from typing import Any
@@ -27,57 +27,44 @@ _COUNTS = {
     for number, word in enumerate("dos tres cuatro cinco seis siete ocho nueve diez".split(), 2)
 }
 _COUNTS |= {str(number): number for number in _COUNTS.values()}
-#: what may be counted inside of a product -> how it is said with an article
-_THINGS = {
-    "carnes": "las",
-    "proteinas": "las",
-    "salsas": "las",
-    "quesos": "los",
-    "sabores": "los",
-}
-_MEATS = "pollo|carne|res|cerdo|cordero|pavo"
+_MEATS = frozenset("pollo carne res cerdo cordero pavo".split())
+_MEAT = "|".join(sorted(_MEATS))
 #: what goes beside it and changes nothing of the count
 _SIDE = (
     r"(?:papas(?: fritas)?|papitas|ensalada|coca - cola|coca cola|pepsi|gaseosa|refresco|bebida|"
     r"jugo|agua)"
 )
-_COUNT = rf"(?:(?P<the>las|los) )?(?P<count>{'|'.join(_COUNTS)}) (?P<thing>{'|'.join(_THINGS)})"
+_COUNT = rf"(?:las )?(?P<count>{'|'.join(_COUNTS)}) carnes"
 #: the whole of what the owner wrote, or of the description of the product. `NAME`: the product's
 _SOURCES = (
     # «Combo mixto con papas y Coca-Cola, con su precio, para el que quiere probar las dos carnes»
     rf"(?:NAME(?: con {_SIDE}(?: y {_SIDE})?)?(?: ,)?(?: con su precio)?(?: ,)? )?"
     rf"para (?:el|la|los|las) que quieren? probar {_COUNT}",
-    # «Dos carnes», «Combo mixto con dos carnes», «Trae dos salsas y papas»
-    rf"(?:NAME )?(?:(?:con|trae|lleva|incluye) )?{_COUNT}(?: y {_SIDE})?",
+    # «Dos carnes», «Combo mixto con dos carnes», «Trae dos carnes y papas»
+    rf"(?:NAME )?(?:(?:con|trae|incluye) )?{_COUNT}(?: y {_SIDE})?",
+    # without its name, «lleva dos» is also an order to whoever buys
+    rf"NAME lleva {_COUNT}(?: y {_SIDE})?",
 )
 #: «Shawarma mixto de pollo y carne»: two, without saying the number
-_BOTH = rf"(?:NAME|shawarma mixto) de (?P<one>{_MEATS}) y (?P<other>{_MEATS})"
+_BOTH = rf"DISH de (?P<one>{_MEAT}) y (?P<other>{_MEAT})"
 #: in another of the texts, it may take back what this one says
-_DENIES = frozenset("no ni sin ya nunca jamas tampoco nada".split())
+_AGAINST = _MEATS | frozenset("carnes no ni sin ya nunca jamas tampoco nada".split())
 
 #: where the page prints a fact
 _FACT = "…"
 #: the only lines that are a count
 _LINE = re.compile(
-    rf"(?:(?:prueba|disfruta) )?(?:(?P<the>las|los) )?(?P<count>{'|'.join(_COUNTS)})"
-    rf"(?: (?P<thing>{'|'.join(_THINGS)}))?"
+    rf"(?:(?:prueba|disfruta) )?(?P<the>las )?(?P<count>{'|'.join(_COUNTS)})(?P<thing> carnes)?"
 )
-#: beside it, only facts, a question, or one of these
-_INVITES = frozenset(
-    ("pidelo hoy", "pidelo ya", "pidela hoy", "pidela ya", "pide el tuyo", "ven hoy", "ven ya")
-)
-#: anywhere on the page: only the CSS says what is seen beside what
-_SELLS = re.compile(
-    r"\b(?:llev\w+|pag(?:a|as|ar|ue|ues|uen|an|ando)|cobr\w+|compr\w+|regal\w+|gratis|"
-    r"descuento\w*|promo\w*|ofert\w+|rebaj\w+|obsequi\w+|cortesia|segund[oa]s?|mitad|otr[oa]s?|"
-    r"extras?|adicional(?:es)?|x ?\d|\d ?x|(?:por|precio de|valor de) (?:el |la )?(?:un[oa]?|1))\b"
-)
+#: and the only question that may go with it
+_WHICH = re.compile(rf"¿ ?que carne (?:quieres|prefieres) ?\?|¿ ?({_MEAT}) o ({_MEAT}) ?\?")
 
 
 @dataclass(frozen=True)
 class _Count:
     number: int
-    thing: str
+    #: which ones, when the text says it
+    meats: frozenset[str] = frozenset()
 
 
 def _flat(text: str) -> str:
@@ -93,14 +80,15 @@ def _texts(value: Any) -> Iterator[str]:
         yield str(value)
 
 
-def _count_of(text: str, name: str) -> _Count | None:
+def _count_of(text: str, name: str, dish: str) -> _Count | None:
     """What this text counts, when all of it is one of the shapes."""
     for shape in _SOURCES:
-        said = re.fullmatch(shape.replace("NAME", re.escape(name)), text)
-        if said and said["the"] in (None, _THINGS[said["thing"]]):
-            return _Count(_COUNTS[said["count"]], said["thing"])
-    said = re.fullmatch(_BOTH.replace("NAME", re.escape(name)), text) if "mixt" in text else None
-    return _Count(2, "carnes") if said and said["one"] != said["other"] else None
+        if said := re.fullmatch(shape.replace("NAME", re.escape(name)), text):
+            return _Count(_COUNTS[said["count"]])
+    said = re.fullmatch(_BOTH.replace("DISH", dish), text)
+    meats = frozenset((said["one"], said["other"])) if said and "mixt" in text else frozenset()
+    # «carne y res» is one, said twice
+    return _Count(2, meats) if len(meats) == 2 and meats != {"carne", "res"} else None
 
 
 def _counts_something(text: str) -> bool:
@@ -115,25 +103,35 @@ def _counts_something(text: str) -> bool:
 
 
 def _given(data: Mapping[str, Any]) -> _Count | None:
-    """The one thing the owner counted. Nothing when any other text has a number, names that thing
-    or may take it back: which of the two is right, nobody here can tell."""
+    """How many meats the owner counted. Nothing when any other text has a number, names a meat or
+    may take it back: which of the two is right, nobody here can tell."""
     names = list(dict.fromkeys(map(_flat, _texts([data.get("productos"), data.get("producto")]))))
     if len(names) != 1 or _counts_something(names[0]):
         return None
-    where = ("lo_que_escribio_el_dueno", "descripcion_del_producto")
-    texts = [flat for text in _texts([data.get(key) for key in where]) if (flat := _flat(text))]
-    found = {text: _count_of(text, names[0]) for text in texts}
-    counts = {count for count in found.values() if count is not None}
-    if len(counts) != 1:
+    [name] = names
+    if any(word.startswith("carn") for word in name.split()):  # then two may be two of them
         return None
-    [count] = counts
-    singular = count.thing.removesuffix("es" if count.thing == "sabores" else "s")
-    against = _DENIES | {count.thing, singular}
-    others = [text for text, of_it in found.items() if of_it is None]
+    own = re.escape(name)
+    # only the description of this product may call it by the name of the dish
+    where = {
+        "lo_que_escribio_el_dueno": own,
+        "descripcion_del_producto": f"(?:{own}|\\w+ mixt[oa])",
+    }
+    found = [
+        (text, _count_of(text, name, dish))
+        for key, dish in where.items()
+        for text in map(_flat, _texts(data.get(key)))
+        if text
+    ]
+    others = [text for text, count in found if count is None]
     others += map(_flat, _texts(data.get("lo_que_vende")))
-    if any(_counts_something(text) or against & set(text.split()) for text in others):
+    if any(_counts_something(text) or _AGAINST & set(text.split()) for text in others):
         return None
-    return count
+    counts = [count for _, count in found if count is not None]
+    meats = {count.meats for count in counts if count.meats}
+    if len({count.number for count in counts}) != 1 or len(meats) > 1:
+        return None
+    return _Count(counts[0].number, *meats)
 
 
 def _is_one(line: str, given: _Count) -> re.Match[str] | None:
@@ -141,44 +139,38 @@ def _is_one(line: str, given: _Count) -> re.Match[str] | None:
     said = None if _FACT in line else _LINE.fullmatch(_flat(line))
     if said is None or _COUNTS[said["count"]] != given.number:
         return None
-    article = _THINGS[given.thing]
-    if said["thing"]:
-        return said if said["thing"] == given.thing and said["the"] in (None, article) else None
-    return said if said["the"] == article else None  # «Dos», alone, is of anything
+    return said if said["the"] or said["thing"] else None  # «Dos», alone, is of anything
 
 
-def _beside(lines: Sequence[str], i: int) -> bool:
-    """Whether the line there, if any, leaves the count as it is."""
-    if not 0 <= i < len(lines):
+def _beside(line: str, given: _Count) -> bool:
+    """Whether it leaves the count as it is: a fact, or which of the meats."""
+    if not line.strip(f"{_FACT} "):
         return True
-    line = lines[i]
-    question = re.fullmatch(r"¿[^?]*\?", line)
-    return bool(question) or not line.strip(f"{_FACT} ") or _flat(line) in _INVITES
+    which = _WHICH.fullmatch(_flat(line))
+    return which is not None and (which[1] is None or {which[1], which[2]} == given.meats)
 
 
 def owners_counts(reading: str, data: Mapping[str, Any]) -> dict[str, str]:
     """The lines of a page (`Page.written`) that only say how many there are, as the owner said it
-    -> the word of that number."""
+    -> the word of that number. Of the whole page: only the CSS says what is seen beside what."""
     given = _given(data)
-    if given is None or _SELLS.search(_flat(reading.replace("\n", " . "))):
+    if given is None:
         return {}
     # the same line twice is one, with its outline or its shadow behind (`groupby`)
     lines = [line for line, _ in groupby(filter(None, map(str.strip, reading.split("\n"))))]
     found: dict[str, str] = {}
-    refused: set[str] = set()
-    for i, line in enumerate(lines):
-        said = _is_one(line, given)
-        if said is None:
-            continue
-        # «LAS DOS» over «CARNES» is one thing
-        split = not said["thing"] and i + 1 < len(lines) and _flat(lines[i + 1]) == given.thing
-        if _beside(lines, i - 1) and _beside(lines, i + 1 + split):
+    bare = ""
+    for line in lines:
+        if said := _is_one(line, given):
             found[line] = said["count"]
-            if split:
-                found[lines[i + 1]] = said["count"]
+            bare = "" if said["thing"] else said["count"]
+        elif bare and _flat(line) == "carnes":  # «LAS DOS» over «CARNES» is one thing
+            found[line], bare = bare, ""
+        elif _beside(line, given):
+            bare = ""
         else:
-            refused.add(line)
-    return {line: word for line, word in found.items() if line not in refused}
+            return {}
+    return found
 
 
 __all__ = ["owners_counts"]

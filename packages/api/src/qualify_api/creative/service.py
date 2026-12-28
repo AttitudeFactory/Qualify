@@ -567,8 +567,10 @@ class DraftDetail:
         published."""
         if self.published or self.status == PUBLISHED:
             return ()
+        # an older version that is only being looked at waits for no decision
+        waits = self.status == GENERATED and not self.is_version_preview
         return (
-            *(free_design_notes(self.media) if self.status == GENERATED else ()),
+            *(free_design_notes(self.media) if waits else ()),
             *menu_notices(self.media),
             *left_out_notices(self.media, self._caption),
         )
@@ -5707,7 +5709,7 @@ class ContentService:
                     .order_by(orm.ImageAsset.position)
                 )
             )
-            return replace(
+            shown = replace(
                 detail,
                 status=GENERATED,
                 failure_reason=None,
@@ -5721,6 +5723,8 @@ class ContentService:
                 can_restore_version=detail.status in {GENERATED, REJECTED, FAILED, APPROVED},
                 requires_ai_disclosure=version.requires_ai_disclosure,
             )
+        # this version may have something to say when the one in use has not
+        return self._with_published(tenant_id, {draft_id: shown})[draft_id]
 
     def restore_version(self, *, tenant_id: UUID, draft_id: UUID, version_id: UUID) -> DraftDetail:
         from qualify_api.creative.versions import restore

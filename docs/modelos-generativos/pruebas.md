@@ -96,8 +96,9 @@ Hoy ninguna evaluación del repositorio crea videos (las de BytePlus, `scenes_ai
   colores de Bianki, no es el «Rojo trompo» guardado; dirección en una sola línea; no hubo espera entre pasadas de la cola ni otras piezas dibujándose, así que en la app tardará más.
 - **Juicio del fundador (2026-12-27): publicaría las 3.** No fue a ciegas: sabía que eran de «Diseño libre». Un solo juez. Ninguna se publicó.
 - **Los tres fallos, corregidos el mismo día sin llamadas pagadas** (detalle y límites en [plan-diseno-libre.md §8.6](../plan-diseno-libre.md#86-los-tres-fallos-de-disenolibre-003)): el cliente de Claude se crea
-  con el tiempo de su propia librería; «LAS DOS» pasa cuando el dueño dio esa cantidad; y el aviso de Claude llega al dueño antes de aprobar. Se volvieron a pasar por el código corregido las respuestas guardadas de
-  los 3 pedidos: ninguna se devuelve y el aviso del pedido 5 aparece. Las piezas de arriba son de antes de estos cambios.
+  con el tiempo de su propia librería; «LAS DOS» pasa cuando el dueño dio la cantidad de carnes en una de pocas formas; y el aviso de Claude llega al dueño antes de aprobar. Con las respuestas guardadas y los datos reales de los 3 pedidos, el código
+  corregido no devuelve ninguna, tampoco la primera del pedido 5. Con otra descripción del mismo producto, una que nombre las carnes («Shawarma mixto de pollo y carne, papas y refresco de botella»), «LAS DOS» se
+  devolvería. El aviso que lee el dueño en el pedido 5 es el de la respuesta que diseñó la imagen final. Las piezas de arriba son de antes de estos cambios.
 - **Límites:** una marca, 3 piezas, un intento. No mide con qué frecuencia cae al módulo de hoy.
 - **Archivos (fuera del repositorio):** carpeta `diseno-libre-003` en la máquina de la prueba: finales, cada ronda, hojas «Antes» y «Ahora», `results.jsonl` y el arnés.
 

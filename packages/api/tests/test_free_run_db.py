@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any
 
@@ -26,6 +26,7 @@ from qualify_api.creative.image_pipeline.style_notices import (
     FREE_NOTE_ON_THE_PAGE,
     FREE_NOTE_START,
     FREE_NOTE_THEIRS,
+    LEFT_OUT_PARAM,
 )
 from qualify_api.planner.draft_post_reader import DraftPostReader
 
@@ -41,7 +42,7 @@ from .test_piece_style_db import (
     world,  # noqa: F401 - a fixture
 )
 from .test_text_edit import Composer
-from .test_text_edit_db import Business, _approve, _service
+from .test_text_edit_db import Business, _approve, _event, _service
 
 pytestmark = pytest.mark.db
 
@@ -276,3 +277,42 @@ def test_the_style_the_example_comes_from_is_the_brand_s_own(world) -> None:  # 
     assert CONTEXT.style_in_use(b.tenant, b.brand) is None
     with tenant_session(a.tenant) as session:
         assert session.scalar(select(orm.PieceLayer.id)) is None
+
+
+def test_a_version_that_is_only_looked_at_asks_nothing(world, monkeypatch) -> None:  # noqa: F811
+    """And what the older one left out is not told of a piece that is already published, when the
+    one in use has nothing more to say than Claude's note."""
+    w = world["a"]
+    warned = f"{_html(GOOD)}\n\n**Por confirmar con el cliente:** la foto muestra nogal."
+    piece = _made(monkeypatch, w, warned, YES, warned, YES)
+    [first] = piece.make().media
+    left = [{"text": "Lavable a mano", "fits": True}]
+    _finish(w, piece.draft, replace(first, params={**first.params, LEFT_OUT_PARAM: left}))
+    service = _service(Composer(), piece.files)
+
+    def read(version: Any = None) -> Any:
+        which = {"tenant_id": w.tenant, "draft_id": piece.draft}
+        if version is None:
+            return service.get_draft(**which)
+        return service.preview_version(**which, version_id=version)
+
+    def asks(detail: Any) -> int:
+        return sum(note.startswith(FREE_NOTE_START) for note in detail.notes)
+
+    older = read().active_version_id
+    assert asks(read()) == 1 and len(read().notes) == 2
+    _asked_again(w, piece.draft)
+    _finish(w, piece.draft, *piece.make(revision=2).media)
+    latest = read().active_version_id
+    assert latest != older and asks(read()) == asks(read(latest)) == len(read().notes) == 1
+    looked = read(older)
+    assert looked.is_version_preview and asks(looked) == 0 and len(looked.notes) == 1
+
+    with tenant_session(w.tenant) as session:
+        chosen = session.scalar(
+            select(orm.CopyVariant.id).where(orm.CopyVariant.version_id == latest)
+        )
+    _approve(service, w, piece.draft, chosen)
+    assert read().notes == () and len(read(older).notes) == 1
+    _event(w, piece.draft, datetime.now(UTC), "published")
+    assert read().notes == read(older).notes == ()

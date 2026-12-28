@@ -51,7 +51,7 @@ _NOTHING = re.compile(
 #: the only signs of a text that is shown: no markup, key, code or address fits in it
 _PLAIN = re.compile(r"(?:[^\W_]|[ .,;:¿?¡!«»“”\"'()$%…–—-])+")
 _NOT_PLAIN = re.compile(
-    r"[^\W\d_]\.[^\W\d_]"  # a domain
+    r"[^\W\d_]\.[^\W\d_]|\s\.\s*\w"  # a domain
     r"|\d(?:[ -]?\d){6,}"  # a telephone number
     r"|\b[a-z]+-[a-z]+\b"  # «font-size», but not «Coca-Cola»
     r"|\b(?:descripcion|direccion|numero|telefono)\b"  # without its accent it is a key
@@ -73,15 +73,21 @@ _NOT_THEIRS = re.compile(
 )
 
 
-def _warnings(text: str) -> Iterator[list[str]]:
-    """The lines of each paragraph that is a warning, without what opens it."""
+def _opening(line: str) -> re.Match[str] | None:
+    bullet = _BULLET.match(line)
+    opening = _OPENING.fullmatch(line[bullet.end() :] if bullet else line)
+    if opening is None or not _LABEL.fullmatch(normalise(opening["label"].strip("*_# "))):
+        return None
+    return opening
+
+
+def _warnings(text: str) -> Iterator[tuple[list[str], bool]]:
+    """The lines of each paragraph that is a warning, without what opens it, and whether the
+    answer ends there: what follows, only the document, the approval or another warning."""
     lines = [line.strip() for line in _FENCED.sub("\n\n", text).splitlines()]
     for i, line in enumerate(lines):
-        bullet = _BULLET.match(line)
-        opening = _OPENING.fullmatch(line[bullet.end() :] if bullet else line)
+        opening = _opening(line)
         if opening is None:
-            continue
-        if not _LABEL.fullmatch(normalise(opening["label"].strip("*_# "))):
             continue
         first = re.sub(r"^(?:\*\*|__)", "", opening["rest"] or "").strip()
         rest = lines[i + 1 :]
@@ -89,17 +95,22 @@ def _warnings(text: str) -> Iterator[list[str]]:
             while rest and not rest[0]:
                 rest = rest[1:]
         said = [first] if first else []
-        for following in rest:
-            if not following or following.lower().strip(" .`*") == APPROVED:
-                break
-            if bullet and _BULLET.match(following):  # the next one of its list
-                break
-            said.append(following)
-        yield said
+        while rest and rest[0] and not (_approves(rest[0]) or _opening(rest[0])):
+            said.append(rest[0])
+            rest = rest[1:]
+        after = next((line for line in rest if line and not _approves(line)), "")
+        yield said, not after or _opening(after) is not None
 
 
-def _note(said: list[str], facts: Mapping[str, str]) -> Note:
-    if any(_BULLET.match(line) for line in said):
+def _approves(line: str) -> bool:
+    return line.lower().strip(" .`*") == APPROVED
+
+
+def _note(said: list[str], ends: bool, facts: Mapping[str, str]) -> Note:
+    # what comes after may be more of the same, or take it back
+    if not ends or any(_BULLET.match(line) for line in said):
+        return UNSHOWN
+    if len(said) > 1 and _NOTHING.fullmatch(normalise(said[0]).strip(" .!")):
         return UNSHOWN
     text = PLACEHOLDER.sub(lambda key: facts.get(key[1], key[0]), " ".join(" ".join(said).split()))
     flat = normalise(text)
@@ -118,7 +129,7 @@ def _note(said: list[str], facts: Mapping[str, str]) -> Note:
 
 def owner_note(text: str, facts: Mapping[str, str]) -> Note:
     """What the answer leaves to confirm: the paragraph, `UNSHOWN`, or None when there is none."""
-    notes = [note for said in _warnings(text) if (note := _note(said, facts))]
+    notes = [note for warning in _warnings(text) if (note := _note(*warning, facts))]
     if len(notes) > 1:  # none of them says it all
         return UNSHOWN
     return notes[0] if notes else None

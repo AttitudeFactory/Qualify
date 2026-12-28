@@ -4,6 +4,7 @@ from the designs saved in the blind test of `docs/plan-diseno-libre.md`."""
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -298,7 +299,7 @@ def _counted(*blocks: str, typed: str = BOTH, saved: str = "Shawarma mixto de 30
         ("Dos carnes",),
         ("¡Prueba las dos!",),
         ("LAS DOS", "LAS DOS", "¿Qué carne quieres?"),  # its shadow behind, as in DISENOLIBRE-003
-        ("Prueba las dos carnes", "¿Qué esperas?"),
+        ("Prueba las dos carnes", "¿Qué carne prefieres?"),
     ],
 )
 def test_a_count_the_owner_gave_passes(blocks: tuple[str, ...]) -> None:
@@ -311,10 +312,10 @@ def test_a_count_the_owner_gave_passes(blocks: tuple[str, ...]) -> None:
         ("Las dos carnes", "Combo mixto con 2 carnes", ""),
         ("LAS DOS", "Combo mixto trae las dos carnes y papas.", ""),
         ("LAS DOS", "Dos carnes", "Dos carnes y papas"),
-        ("LAS DOS", "Shawarma mixto de pollo y carne", ""),
+        ("LAS DOS", "Combo mixto de pollo y carne", ""),
+        ("LAS DOS", "Combo mixto lleva 2 carnes", ""),
         ("LAS DOS", "Haz algo bonito", "Shawarma mixto de pollo y carne."),
-        ("Dos salsas", "Haz algo bonito", "Trae 2 salsas y papas"),
-        ("Tres salsas", "Haz algo bonito", "Trae tres salsas"),
+        ("LAS DOS", BOTH, "Shawarma mixto de 300 g + papas + refresco de botella."),
     ],
 )
 def test_it_may_be_in_figures_in_the_product_or_as_a_pair(
@@ -532,3 +533,103 @@ def test_a_count_beside_another_thing_is_sent_back(blocks: tuple[str, ...]) -> N
 )
 def test_an_owners_text_of_another_shape_proves_no_count(said: str, typed: str) -> None:
     assert not _counted(said, typed=typed, saved="")
+
+
+#: the words that DISENOLIBRE-003 read and sent, in its order for the «Combo Mixto»
+CASE = {
+    "rubro": "Restaurante de shawarma",
+    "precio": "$29.000",
+    "horario": "Lun a dom 4 p. m. a 11 p. m.",
+    "productos": ["Combo Mixto"],
+    "descripcion_del_producto": "Shawarma mixto de 300 g + papas + refresco de botella.",
+    "lo_que_escribio_el_dueno": [BOTH],
+}
+
+
+def _owners(*lines: str, **more: Any) -> dict[str, str]:
+    from qualify_api.creative.image_pipeline.free_counts import owners_counts
+
+    return owners_counts("\n".join(lines), CASE | more)
+
+
+def test_the_real_page_that_was_sent_back_passes() -> None:
+    page = ("LAS DOS", "LAS DOS", "¿Qué carne quieres?", "…", "…", "…", "…")
+    assert _owners(*page) == {"LAS DOS": "dos"}
+    # one line more, wherever it is: only the CSS says what is seen beside what
+    assert _owners(*page, "¿Vienes con tu pareja?") == {}
+
+
+@pytest.mark.parametrize(
+    "beside",
+    [
+        "¿Una para ti y una para tu pareja?",
+        "¿Una para cada uno?",
+        "¿Vienes con tu pareja?",
+        "¿Para compartir en pareja?",
+        "¿Papas o ensalada?",
+        "¿Coca-Cola o Pepsi?",
+        "¿Nos vemos hoy?",
+        "¿A qué hora abrimos?",
+        "¿Con qué salsa lo quieres?",
+        "¿Cuántas te damos?",
+        "¿Una bebida o dos?",
+        "¿Por el mismo precio?",
+        "¿Carne o pollo?",  # this order does not say which two
+        "PIDELO HOY",
+    ],
+)
+def test_beside_a_count_only_facts_and_which_meat(beside: str) -> None:
+    assert _owners(beside, "LAS DOS", "…") == _owners("…", "LAS DOS", beside, "…") == {}
+    assert not _counted("{{producto}}", beside, "LAS DOS", "{{precio}}", saved="")
+    assert not _counted("{{producto}}", "LAS DOS", beside, "{{precio}}", saved="")
+
+
+def test_which_of_the_two_meats_when_the_product_has_both() -> None:
+    both = {"descripcion_del_producto": "Shawarma mixto de pollo y carne"}
+    both["lo_que_escribio_el_dueno"] = ["Haz algo bonito"]
+    assert _owners("¿Carne o pollo?", "LAS DOS", **both)
+    assert not _owners("¿Carne o cerdo?", "LAS DOS", **both)
+
+
+@pytest.mark.parametrize(
+    ("said", "typed", "name"),
+    [
+        ("Dos quesos", "Lleva 2 quesos", "Queso costeño"),
+        ("Diez quesos", "Lleva 10 quesos", "Queso costeño"),
+        ("Tres salsas", "Lleva 3 salsas", "Salsa de ajo"),
+        ("LAS DOS", "Lleva 2 salsas", "Salsa de ajo"),
+        ("Los dos", "Lleva 2 sabores", "Helado"),
+        ("LAS DOS", "Shawarma mixto de pollo y carne", "Combo Mixto"),
+        ("LAS DOS", "Shawarma mixto de pollo y carne", "Papas fritas"),
+        ("LAS DOS", "Shawarma mixto de carne y res", "Shawarma mixto"),
+        # the shared rules of the style accept these by themselves
+        ("Dos quesos", "Lleva dos quesos", "Queso costeño"),
+        ("Dos salsas", "Lleva dos salsas", "Salsa de ajo"),
+        ("Las dos salsas", "Dos salsas", "Salsa de ajo"),
+        ("LAS DOS", "Lleva dos salsas", "Salsa de ajo"),
+        ("LAS DOS", "Lleva dos salsas y papas", "Combo Mixto"),
+        ("Tres sabores", "Tres sabores", "Helado"),
+        ("LAS DOS", "Dos carnes", "Bandeja de carnes"),
+        ("LAS DOS", "Lleva dos carnes", "Combo Mixto"),
+    ],
+)
+def test_only_the_meats_of_the_product_are_counted(said: str, typed: str, name: str) -> None:
+    more = {"productos": [name], "lo_que_escribio_el_dueno": [typed]}
+    assert _owners(said, **more, descripcion_del_producto="") == {}
+
+
+@pytest.mark.parametrize(
+    "more",
+    [
+        {"productos": ["Combo Mixto", "Combo Familiar"]},
+        {"lo_que_vende": "Shawarma de pollo $18.000, Shawarma de carne $20.000"},
+        # true, and sent back: the text that names the meats is not of the shape
+        {"descripcion_del_producto": "Shawarma mixto de pollo y carne, papas y refresco"},
+        {"descripcion_del_producto": "Shawarma mixto de pollo y carne con papas y refresco 400 ml"},
+        {"descripcion_del_producto": "Solo de pollo"},
+    ],
+)
+def test_another_text_that_names_a_meat_or_a_number_leaves_it_unproven(more: dict) -> None:
+    assert _owners("LAS DOS")
+    assert _owners("LAS DOS", **more) == {}
+    assert _owners("LAS DOS", lo_que_vende="comida árabe")

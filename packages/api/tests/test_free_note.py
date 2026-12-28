@@ -4,6 +4,7 @@ warning are of DISENOLIBRE-003 (`docs/modelos-generativos/pruebas.md`), word for
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 import pytest
 
@@ -265,3 +266,58 @@ def test_each_screen_says_it_once_with_its_own_button(note, said: str) -> None:
     for end in (FREE_NOTE_ON_CREATE, FREE_NOTE_ON_THE_PLAN):
         assert before_the_review(on_the_page, *names, end) == f"{said} {end}"
     assert free_design_notes([SimpleNamespace(params={})]) == ()
+
+
+@pytest.mark.parametrize(
+    "after",
+    [
+        "\n\nAdemás, el precio de la foto dice 25.000.",
+        "\n\n- El precio de la foto dice 25.000.\n- Falta la talla.",
+        "\n\n1. La foto muestra Pepsi.",
+        f"\n\n{HTML}\n\nY falta la talla.",
+        "\n\napproved\n\nY falta la talla.",
+        "\n\n**Recorte:** quedan astillas.",  # of the design, and nobody here can tell
+    ],
+)
+@pytest.mark.parametrize("said", ["la foto muestra Pepsi.", "nada."])
+def test_a_note_with_more_after_it_does_not_look_whole(said: str, after: str) -> None:
+    assert owner_note(WARNS + said + after, FACTS) is UNSHOWN
+
+
+@pytest.mark.parametrize(
+    "after", ["", "\napproved", "\n\napproved", f"\n\n{HTML}", f"\n\n{WARNS}nada."]
+)
+def test_the_document_the_approval_and_another_label_are_not_more_of_it(after: str) -> None:
+    said = "la foto muestra Pepsi."
+    assert owner_note(WARNS + said + after, FACTS) == said
+    assert owner_note(f"approved\n\n{WARNS}{said}{after}", FACTS) == said
+
+
+@pytest.mark.parametrize(
+    ("answer", "note"),
+    [
+        (f"{WARNS}nada\nLa foto muestra Pepsi.", UNSHOWN),
+        (f"{WARNS}sí 🙂 la foto muestra Pepsi", UNSHOWN),
+        (f"{WARNS}la foto muestra Pepsi / 7UP.", UNSHOWN),
+        (f"{WARNS}llama al 300 123 4567.", UNSHOWN),
+        (f"{WARNS}ve a evil . com ya.", UNSHOWN),
+        (
+            f"{WARNS}nada, salvo que la foto muestra Pepsi.",
+            "nada, salvo que la foto muestra Pepsi.",
+        ),
+        (
+            f"{WARNS}dice «Sin gluten» y nadie lo respalda.",
+            "dice «Sin gluten» y nadie lo respalda.",
+        ),
+        # not one of the labels: the warning is lost
+        ("Por confirmar con el cliente. La foto muestra Pepsi.", None),
+        ("**Por confirmar con el cliente.** La foto muestra Pepsi.", None),
+        ("Por confirmar con el cliente, antes de publicar: la foto muestra Pepsi.", None),
+        ("Por confirmar con el cliente (importante): la foto muestra Pepsi.", None),
+        (f"> {WARNS}la foto muestra Pepsi.", None),
+        (f"✅ {WARNS}la foto muestra Pepsi.", None),
+        ("Nota: **por confirmar con el cliente:** la foto muestra Pepsi.", None),
+    ],
+)
+def test_the_other_ways_to_write_it(answer: str, note: Any) -> None:
+    assert owner_note(answer, FACTS) == note
