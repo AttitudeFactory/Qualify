@@ -53,6 +53,29 @@ def _can_go(tenant_id: UUID) -> frozenset[UUID]:
     return failed_final_discardable(tenant_id=tenant_id, draft_ids=_listed(tenant_id))
 
 
+def _charge_final(tenant_id: UUID, draft_id: UUID) -> None:
+    """What the Clip's approval charges for its part: without it no final is ever asked."""
+    with tenant_session(tenant_id) as session:
+        draft = session.get(orm.ContentDraft, draft_id)
+        session.add(
+            orm.CreationCharge(
+                tenant_id=tenant_id,
+                brand_id=draft.brand_id,
+                draft_id=draft_id,
+                revision=draft.revision,
+                request_kind="clip",
+                weight=0,
+                monthly_quota=30,
+                weights_version="t",
+                pricing_table_version="t",
+                period_month=NOW.date().replace(day=1),
+                videos=1,
+                videos_period_month=NOW.date().replace(day=1),
+                videos_charged_at=NOW,
+            )
+        )
+
+
 def _user(tenant_id: UUID) -> UUID:
     with tenant_session(tenant_id) as session:
         return session.scalars(select(User.id)).first()
@@ -364,6 +387,7 @@ def test_a_final_asked_again_while_the_owner_confirms_wins(of_a_clip: bool) -> N
     if of_a_clip:
         piece = _clip(tenant_id)
         retried = _part(tenant_id, piece, "failed")
+        _charge_final(tenant_id, retried)
     else:
         piece = retried = _piece(tenant_id, {"status": "failed"})[0]
     with tenant_session(tenant_id) as session:

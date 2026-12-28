@@ -4,10 +4,15 @@ hooks — and the provider runs a service only when a FRESH read still offers th
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+import reflex as rx
 from qualify_api.creative.part_progress import (
     PartAction,
     PartProgress,
@@ -16,7 +21,9 @@ from qualify_api.creative.part_progress import (
 )
 
 from . import part_progress_provider as provider
-from .part_progress_panel import part_progress_panel
+from .final_video_card_state import FinalVideoState
+from .part_progress_panel import _said_by_card, part_progress_panel
+from .part_progress_state import PartProgressState, PartRowView
 
 
 @pytest.fixture
@@ -82,6 +89,86 @@ def test_the_panel_stays_mounted_without_rows() -> None:
     assert any("aria-live" in c and "has_progress" not in c for c in top)
     assert any("renew_previews" in c and "has_progress" not in c for c in top)
     assert "watch" in str(panel.event_triggers["on_mount"])
+
+
+def test_an_expired_row_leaves_the_sentence_to_the_card_only_when_it_is_there(js: str) -> None:
+    """m-25420003: without «Tu video completo» (a failed video) the row says it itself."""
+    assert "expired_numbers" not in js
+    with_card = str(part_progress_panel("parent", with_card=True).render())
+    assert "expired_numbers" in with_card
+    assert "loaded" in with_card and "missing" in with_card
+
+
+def test_every_screen_with_the_card_says_so() -> None:
+    here = Path(__file__).parent
+    pages = (here / "creative_pages.py").read_text(encoding="utf-8")
+    assert "part_progress_panel(draft.draft_id, with_card=True)" in pages
+    assert "part_progress_panel(CreativeState.draft.draft_id)," in pages  # failed: no card
+    generator = (here / "content_generator.py").read_text(encoding="utf-8")
+    assert "part_progress_panel(CreativeState.gen_draft_id, with_card=True)" in generator
+
+
+def _holds(var: Any, card: dict[str, Any], row: dict[str, Any]) -> bool:
+    """`_said_by_card`'s expression evaluated for a card state and a row."""
+    js = str(var)
+    for name, value in card.items():
+        if name != "rows_parent_id":
+            js = js.replace(f"{_CARD}.{name}_rx_state_", json.dumps(value))
+    js = js.replace(str(PartProgressState.rows_parent_id), json.dumps(card["rows_parent_id"]))
+    program = f"""
+const pyOr=(a,f)=>a||f(); const pyAnd=(a,f)=>a&&f();
+const isTrue=(a)=>Array.isArray(a)?a.length>0:!!a;
+const row={json.dumps(row)};
+console.log(Boolean({js}));
+"""
+    out = subprocess.run(["node", "-e", program], capture_output=True, text=True, check=True)
+    return out.stdout.strip() == "true"
+
+
+_CARD = str(FinalVideoState.parent_id).removesuffix(".parent_id_rx_state_")
+_ROW = {"state": "expired", "shown": 2, "buttons": [{"action": "recreate"}]}
+_LOADED = {
+    "parent_id": "parent",
+    "loaded": True,
+    "loading": False,
+    "missing": False,
+    "busy": "",
+    "error": "",
+    "recreated": False,
+    "card": {"expired_numbers": [2]},
+    "rows_parent_id": "parent",  # the panel's, not the card's: the rows' video
+}
+#: page on `parent`, rows and card still of the video before it
+_BEFORE = {**_LOADED, "parent_id": "before", "rows_parent_id": "before"}
+_UNREAD = {**_LOADED, "loaded": False, "card": {"expired_numbers": []}}
+_REREAD = {**_LOADED, "card": {"expired_numbers": []}}
+
+
+@pytest.mark.skipif(shutil.which("node") is None, reason="needs node to run the expression")
+@pytest.mark.parametrize(
+    ("card", "row", "said"),
+    [
+        (_LOADED, _ROW, True),
+        (_UNREAD, _ROW, True),  # first read on its way
+        ({**_UNREAD, "loading": True}, _ROW, True),
+        ({**_UNREAD, "error": "x"}, _ROW, False),  # first read failed
+        ({**_LOADED, "parent_id": "other"}, _ROW, False),
+        ({**_LOADED, "parent_id": "other", "loading": True}, _ROW, True),
+        (_BEFORE, _ROW, True),  # rows of the video before: about to be replaced
+        ({**_UNREAD, "rows_parent_id": "before"}, _ROW, True),  # …the card already reset
+        ({**_BEFORE, "parent_id": "parent", "error": "x"}, _ROW, True),
+        ({**_REREAD, "busy": "recreate"}, _ROW, True),
+        ({**_REREAD, "recreated": True}, _ROW, True),  # rows not read yet
+        (_REREAD, _ROW, False),
+        ({**_LOADED, "missing": True}, _ROW, False),
+        (_UNREAD, {**_ROW, "buttons": []}, False),  # approved before: its own sentence
+    ],
+)
+def test_when_an_expired_row_leaves_its_sentence_to_the_card(
+    card: dict[str, Any], row: dict[str, Any], said: bool
+) -> None:
+    var = _said_by_card(rx.Var("row", _var_type=PartRowView).guess_type(), "parent")
+    assert _holds(var, card, row) is said
 
 
 # -- the provider -----------------------------------------------------------------------

@@ -134,6 +134,33 @@ Los finales que quedaron sin nadie que los haga se liberan con «Aprobar» o «R
 - **No vale para Clips con partes de IA:** ahí un final en duda nunca se reintenta (m-25406905).
 - **Prueba que lo fija:** `test_a_final_in_doubt_that_failed_is_ordered_again_when_charged_again`.
 
+**Final 1080p pagado que no se pudo cerrar** (decisión de Deivid, 2026-12-27, m-25419928). El worker prueba seis veces a traer el archivo de una tarea terminada; si no puede, el trabajo queda en `failed` con `finish_failed`. Eso no dice si hay video: puede faltar solo la descarga. Una pasada del `creative-worker`, cada minuto (`qualify_api.creative.final_recovery`), se ocupa de esos trabajos:
+
+- **Retoma el mismo trabajo.** Pregunta por el id que ya existe y descarga. Nunca envía otro pedido pagado. Espera 2, 5, 15, 30 y 60 minutos, y luego cada hora.
+- **El video sigue `rendering` mientras tanto.** No pasa por `failed`: eso devolvería los segundos y después entregaría el final gratis. «Intentar de nuevo» no se ofrece ni mueve nada.
+- **Plazo: 24 horas** desde la primera vez que el worker se rindió, lo que vive el enlace del proveedor. Vencido, hace un último intento. También cierra a las 72 horas de haberse enviado la tarea.
+- **Un solo «no conozco la tarea» (404) no basta.** Se da por perdido con tres seguidos, cada uno en un intento distinto y con su espera, o al vencer el plazo.
+- **Si el archivo no llega,** una sola transacción escribe el gasto, deja el video en `failed` con `final_lost` y devuelve los segundos una vez, en el cobro que los pagó. Desde ahí se puede descartar la publicación.
+- **Si la pieza ya muestra otra versión,** no se entrega nada: se cierra igual, con su gasto y su devolución.
+- **Aprobar otra vez no lo pide de nuevo.** Con un texto nuevo, el final que el proveedor ya hizo o tiene sigue siendo el de la primera aprobación, con su cobro. Solo se piden y se cobran los videos que fallaron.
+- **Solo el último pedido de un video lo toca.** Si hubo otro después, el viejo registra su gasto y nada más: ni cambia el estado ni devuelve segundos.
+- **Lo devuelto no se entrega.** Mientras el proveedor tenga la tarea, ningún toque devuelve los segundos, aunque la vista previa haya vencido. Si aun así el video quedó `failed`, el worker no lo revive ni guarda el final encima: solo registra el gasto. Un final así, devuelto mientras viajaba y sin `final_lost` en su bloque, responde `blocked` a «Intentar de nuevo»: se vuelve a pedir aprobando de nuevo, con su cobro. Hoy ningún camino normal llega ahí. El reintento gratis (D9) es el del final que el proveedor falló.
+
+| Lo que responde el proveedor | Gasto que se registra |
+|---|---|
+| Terminó bien, pero el archivo ya no se puede bajar | Los tokens reales |
+| Falló, se canceló o venció | Ninguno: no lo cobra |
+| No conoce la tarea (tres veces seguidas), o no responde y venció el plazo | El estimado del guardián de precio, con 0 tokens |
+
+El gasto se escribe una sola vez por id de tarea.
+
+**Envío sin respuesta (`submitting`, sin id).** A los 20 minutos se da por dudoso, los segundos vuelven al dueño y no se pide otra vez. Si el id aparece después:
+
+- **Antes de los 20 minutos,** el final sigue como cualquier otro, con su cobro.
+- **Después,** solo se registra lo que cobró el proveedor. No se entrega, no se cobra y no se devuelve otra vez.
+
+El estado vive en el bloque `draft` del video (`final_recovery`), sin columnas nuevas. **Límites aceptados:** un envío en duda guarda su lugar en el proveedor hasta 48 horas; si su id nunca aparece, el gasto solo se ve con `just vendor-reconcile`. Tras 10 errores de consulta, un trabajo vuelve a la cola sin las esperas de arriba y conserva su cupo, hasta 24 horas (72 desde el envío si no se está recuperando): varios finales con una clave rota pueden ocupar cupos; ya pasaba con cualquier trabajo. Hay un interbloqueo teórico entre `_give_up_doubt` (ejecución y luego paso) y `_uncertain` (al revés): los dos capturan el error y dejan el mismo resultado. **Pruebas:** `test_final_recovery_db.py`.
+
 ### 3.6 Aviso por correo a la mañana
 
 Cada mañana, a cada negocio con finales en `final_ready`, **un correo con plantilla y enlaces a los videos listos** para confirmarlos. **Sin WhatsApp.** Decisiones del fundador (2026-10-24):

@@ -984,21 +984,17 @@ def test_an_approved_video_never_ordered_is_not_lost(monkeypatch: pytest.MonkeyP
 
 
 @pytest.mark.parametrize(("hours", "result"), [(23.0, False), (25.0, False), (25.0, True)])
-def test_a_paid_final_is_waited_for_only_while_its_file_can_be_recovered(
+def test_a_paid_final_left_unclosed_is_on_its_way_until_its_recovery_ends(
     monkeypatch: pytest.MonkeyPatch, hours: float, result: bool
 ) -> None:
+    """m-25419928: only `final_recovery` says it is lost, with its seconds back."""
     world, draft, variant = _piece(monkeypatch)
     _approve(world, draft, variant)
     _unclosed(world, draft, _asset(world, draft), task=True, result=result, hours=hours)
     money, jobs = _money(world, draft), _jobs(world, draft)
     seen = _screen(world, draft, monkeypatch)
     text_ = world["content"].closed_final(tenant_id=world["tenant"], draft_id=draft)
-    if hours > 24 and not result:
-        assert not seen.can_retry and not seen.rendering
-        assert text_ is not None and "Te devolvimos" not in text_
-        assert seen.note == text_
-    else:
-        assert seen.rendering and text_ is None
+    assert seen.rendering and not seen.can_retry and text_ is None
     _tap(world, draft)
     nightly_maintenance((world["tenant"],), now=datetime.now(UTC))
     assert (_money(world, draft), _jobs(world, draft)) == (money, jobs)
@@ -1010,7 +1006,7 @@ def test_a_paid_final_is_waited_for_only_while_its_file_can_be_recovered(
 
 
 @pytest.mark.parametrize("hours", [23.0, 25.0])
-def test_a_clips_paid_part_past_its_link_is_lost_without_giving_back(
+def test_a_clips_paid_part_is_on_its_way_until_its_recovery_ends(
     monkeypatch: pytest.MonkeyPatch, hours: float
 ) -> None:
     world = _failed_clip(monkeypatch, asked=False)
@@ -1025,8 +1021,7 @@ def test_a_clips_paid_part_past_its_link_is_lost_without_giving_back(
     _unclosed(world, scene, asset, task=True, result=False, hours=hours)
     money, jobs = _clip_money(world), _jobs(world, scene)
     view = content.clip_final_view(tenant_id=tenant, clip_id=clip)
-    assert not view.can_retry and "Te devolvimos" not in view.owner_text
-    assert view.state == ("waiting" if hours < 24 else "expired")
+    assert (view.state, view.can_retry) == ("waiting", False)
     _tap(world, clip)
     nightly_maintenance((tenant,), now=datetime.now(UTC))
     assert (_clip_money(world), _jobs(world, scene)) == (money, jobs)

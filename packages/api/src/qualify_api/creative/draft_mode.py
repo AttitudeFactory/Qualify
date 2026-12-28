@@ -74,6 +74,25 @@ FINAL_USAGE_DUE = "final_usage_due"
 #: A final that failed and whose refund could not be saved: `{"attempt", "error"}` of the
 #: order that failed. It stays `rendering` and charged until both are written together.
 FINAL_FAILURE_DUE = "final_failure_due"
+#: m-25419928: a paid final whose file could not be brought in time (`final_recovery`). Its
+#: seconds went back; it is never asked nor resumed again.
+FINAL_LOST = "final_lost"
+FINAL_LOST_TEXT = "No pudimos recuperar tu video final."
+#: m-25419928: a final on its way that no tap moves (`final_orders.unclosed_blocks`).
+FINAL_RECOVERING = "final_recovering"
+FINAL_RECOVERING_TEXT = "Tu video final sigue en camino. No tienes que hacer nada."
+
+
+def lost_final_text(*, given_back: bool, seconds: int) -> str:
+    """The end of a final that was lost, in the founder's words; the refund is said only when
+    it is on record, with its seconds when they are known."""
+    if not given_back:
+        return f"{FINAL_LOST_TEXT} Para tenerlo, crea la publicación otra vez."
+    amount = f"los {seconds} segundos" if seconds > 1 else "sus segundos"
+    return (
+        f"No pudimos recuperar tu video final y te devolvimos {amount}. "
+        "Para tenerlo, crea la publicación otra vez."
+    )
 
 
 def final_failure_due(block: Mapping[str, Any] | None) -> Mapping[str, Any] | None:
