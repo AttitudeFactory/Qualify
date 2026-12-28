@@ -159,8 +159,53 @@ def test_editar_mi_marca_opens_marca_and_scrolls_to_it(monkeypatch) -> None:
 
 def test_the_header_says_what_the_owner_gains() -> None:
     rendered = str(brand_edit_index())
-    assert "para que todo lo que crees salga con tu" in rendered
+    subtitle = "Tus colores, tu logo y tu forma de hablar, para que todo salga con tu estilo."
+    assert json.dumps(subtitle)[1:-1] in rendered
+    assert "Completa o cambia" not in rendered
     assert "Tu marca por partes" not in rendered
+
+
+def test_the_logo_section_steps_aside_only_for_the_logo_card() -> None:
+    """m-25418628: the logo shows once; every other section is always in the page."""
+    from . import brand_kit_editor as editor
+
+    view = editor._summary_view()
+    offered = str(~editor.editor_card_offered() | (BrandEditState.open_section == "brandboard"))
+    for key, *_ in SECTIONS:
+        marker = f'"seccion-{key}"'
+        (child,) = [c for c in view.children if marker in str(c)]
+        assert (offered in str(child)) is (key == "brandboard"), key
+
+
+def test_the_closed_summaries_talk_about_the_business() -> None:
+    from . import brand_kit_editor as editor
+
+    summaries = "".join(str(editor._summary(key)) for key, *_ in SECTIONS)
+    summaries = summaries.encode().decode("unicode_escape")
+    for old in (
+        "Sin posicionamiento",
+        "Sin rubro",
+        "Sin definir",
+        "Sin colores",
+        "Sin voz",
+        "Sin enlace",
+        "Voz clonada",
+        "Clonando",
+        "El clon",
+    ):
+        assert old not in summaries, old
+    assert "Todavía no has contado qué te hace distinto" in summaries
+
+
+def test_a_logo_section_drawn_by_the_same_update_is_still_scrolled_to(monkeypatch) -> None:
+    states = _states()
+    editor = _bind(states, monkeypatch)
+
+    async def run() -> list[Any]:
+        return [spec async for spec in BrandEditState.open_and_show.fn(editor, "brandboard")]
+
+    fired = str(asyncio.run(run()))
+    assert "setTimeout" in fired and "seccion-brandboard" in fired
 
 
 def test_the_folded_referentes_count_follows_the_same_rule_as_the_body() -> None:
@@ -792,7 +837,8 @@ def test_voz_y_tono_is_never_pending_while_editing() -> None:
     from . import brand_kit_editor as editor
 
     summary = str(editor._voice_summary())
-    assert "Pendiente" not in summary and "Sin voz clonada" in summary
+    assert "Pendiente" not in summary
+    assert json.dumps("Todavía no has preparado tu voz")[1:-1] in summary
 
 
 def test_the_phone_bar_stays_away_while_the_open_section_has_the_focus() -> None:

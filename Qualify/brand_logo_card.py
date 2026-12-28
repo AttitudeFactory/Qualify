@@ -336,9 +336,15 @@ def logo_card_body(*, in_editor: bool) -> rx.Component:
     )
 
 
-def _editor_card_shown(closed: rx.Var[bool]) -> rx.Var[bool]:
+def editor_card_offered() -> rx.Var[bool]:
+    """Whether «Tu marca» has the card for this brand, open sections aside: the page's own
+    «Logo» section stays out meanwhile, so the logo shows once."""
     missing = (BrandWizardState.logo_key == "") & (BrandWizardState.logo_versions.length() == 0)
-    return LogoCardState.offered & closed & (missing | (BrandWizardState.photo_logo_key != ""))
+    return LogoCardState.offered & (missing | (BrandWizardState.photo_logo_key != ""))
+
+
+def _editor_card_shown(closed: rx.Var[bool]) -> rx.Var[bool]:
+    return editor_card_offered() & closed
 
 
 def editor_card_fills(closed: rx.Var[bool]) -> rx.Var[bool]:
