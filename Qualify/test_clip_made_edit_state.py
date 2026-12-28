@@ -429,5 +429,5 @@ def test_the_decision_bar_waits_while_the_trim_is_open() -> None:
     rendered = str(creative_pages._single_piece_detail().render())
     assert str(view.editing_open()) in rendered
     # the trim comes before the decision card; its buttons are the foot's (m-25418622)
-    assert rendered.index("q-made-trim") < rendered.index("hacemos con esta")
+    assert rendered.index("q-made-trim") < rendered.index("pasa al aprobar")
     assert str(view.editing_open()) in str(creative_pages._decision_foot().render())

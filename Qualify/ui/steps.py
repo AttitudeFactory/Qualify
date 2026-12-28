@@ -370,9 +370,10 @@ def decision_foot(
     ``aria_describedby=REASON_ID_PAGE``) at full width over the quiet ``actions`` on a
     phone, and on a desktop one row with the ``actions`` first and ``primary`` at the right
     end. DOM and tab order are always ``primary``, then ``actions``. On a phone it takes the
-    bottom bar's place (assets/qualify.css). ``reason`` is why ``primary`` is off, "" when
-    there is nothing to say. ``in_flow`` leaves it where it is written (the `/design`
-    sample). Mount it after `page_body`, so it sticks to the panel's bottom edge."""
+    bottom bar's place (assets/qualify.css). ``reason`` is one line over the buttons: why
+    ``primary`` is off, or what approving will use; "" when there is nothing to say.
+    ``in_flow`` leaves it where it is written (the `/design` sample). Mount it after
+    `page_body`, so it sticks to the panel's bottom edge."""
     island = rx.box(
         reason_region(reason, reason_id=REASON_ID_PAGE),
         primary,

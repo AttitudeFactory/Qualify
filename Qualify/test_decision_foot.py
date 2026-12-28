@@ -5,8 +5,17 @@ order of the decision, and the old words are gone (docs/design-system.md §11.12
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import creative_pages
+from . import creative_state as state_module
+from .creative_state import APPROVED_NEXT_ID, CreativeState
+from .creative_vm import APPROVE_VERSION_LABEL
+from .test_action_error_visible import _scripts
+from .test_creative_state import _DRAFT_UUID, _approvable_state, _approved_vm, _gallery_with
 from .test_one_filled_button_guard import _buttons, _filled
 
 
@@ -41,7 +50,7 @@ def test_the_body_follows_the_order_of_the_decision() -> None:
     order = [
         body.rfind("q-rv-review-grid"),
         body.rfind("contact_sheet"),
-        body.rfind("hacemos con esta"),
+        body.rfind("pasa al aprobar"),
         body.rfind("campaign_state"),
         body.rfind("tiktok-borrador"),
     ]
@@ -71,8 +80,104 @@ def test_the_old_words_are_not_on_the_screen() -> None:
 
 
 def test_the_foot_takes_the_bottom_bars_place_on_a_phone() -> None:
+    assets = Path(creative_pages.__file__).parent.parent / "assets"
+    css = (assets / "qualify.css").read_text(encoding="utf-8")
+    assert ".q-ground:has(.q-step-slot > .q-decision-foot) .q-bottom-bar { display: none; }" in css
+    assert "--q-bottom-bar-h: 140px" in css
+    for sheet in assets.glob("*.css"):
+        assert ".q-decide-" not in sheet.read_text(encoding="utf-8"), sheet.name
+
+
+def test_a_reason_does_not_bring_back_the_step_foots_columns() -> None:
+    """`.q-step-foot:has(…)` outranks `.q-step-foot.q-decision-foot`: every `:has` rule of
+    the decision foot sets its own columns."""
     css = (Path(creative_pages.__file__).parent.parent / "assets" / "qualify.css").read_text(
         encoding="utf-8"
     )
-    assert ".q-ground:has(.q-step-slot > .q-decision-foot) .q-bottom-bar { display: none; }" in css
-    assert "--q-bottom-bar-h: 140px" in css and ".q-decide-" not in css
+    selector = ".q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty))"
+    rules = [part.split("}")[0] for part in css.split(selector)[1:]]
+    assert len(rules) == 3
+    assert "grid-template-columns: minmax(0, 1fr) auto;" in rules[0]
+    assert "row-gap: 8px;" in rules[0]
+    for narrow in rules[1:]:
+        assert "grid-template-columns: minmax(0, 1fr);" in narrow
+
+
+def test_the_foots_line_says_what_approving_uses_and_the_saved_version() -> None:
+    line = str(creative_pages._foot_line()).encode().decode("unicode_escape")
+    for part in (
+        "approve_videos_line",
+        creative_pages.PREVIOUS_VERSION_PREFIX,
+        creative_pages.PREVIOUS_VERSION_ONLY_LINE,
+        creative_pages.APPROVE_OFF_NO_SECONDS,
+        creative_pages.APPROVE_OFF_RULES,
+    ):
+        assert part in line, part
+
+
+def test_the_card_explains_approving_only_when_it_can_be_approved() -> None:
+    card = _text(creative_pages._decision_bar_or_nothing())
+    assert "pasa al aprobar" in card
+    assert card.count("can_approve") >= 4  # the title, the subtitle and the sentence
+
+
+@pytest.mark.parametrize(
+    ("versions", "texts", "says"),
+    [
+        ((), 1, ""),
+        ((), 2, "Aprobarás Texto 1"),
+        (("Versión 2",), 1, "Aprobarás Versión 2"),
+        (("Versión 2",), 2, "Aprobarás Versión 2 · Texto 1"),
+    ],
+)
+def test_the_approval_names_the_text_only_when_there_are_several(
+    versions: tuple[str, ...], texts: int, says: str
+) -> None:
+    variants = [SimpleNamespace(label=f"Texto {n + 1}") for n in range(texts)]
+    state = SimpleNamespace(
+        draft=SimpleNamespace(
+            versions=[SimpleNamespace(version_id="v", label=label) for label in versions],
+            viewed_version_id="v",
+            variants=variants,
+        ),
+        selected_variant=variants[0],
+    )
+    fget = CreativeState.computed_vars["selected_approval_label"]._fget
+    assert fget(state) == says
+
+
+def test_approving_a_saved_version_is_named_as_such() -> None:
+    fget = CreativeState.computed_vars["approve_label"]._fget
+    draft = SimpleNamespace(viewing_previous_version=True, video_draft=SimpleNamespace(state=""))
+    assert fget(SimpleNamespace(draft=draft)) == APPROVE_VERSION_LABEL
+
+
+async def test_approving_brings_the_approved_card_into_view(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _approvable_state(monkeypatch)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
+    monkeypatch.setattr(state_module, "approve_draft", lambda *_: _approved_vm(state.draft))
+    monkeypatch.setattr(state_module, "load_gallery", lambda _: _gallery_with(schedulable=True))
+    events = [event async for event in CreativeState.approve_selected.fn(state)]
+    [script] = _scripts([state_module._reveal_approved_next()])
+    assert script in _scripts(events)
+    assert "preventScroll" in script and "scrollIntoView" not in script
+    for card in (creative_pages._approved_schedule_next(), creative_pages._approved_tiktok_next()):
+        assert "tabIndex:-1" in str(card) and APPROVED_NEXT_ID in str(card)
+
+
+@pytest.mark.parametrize("error", [ValueError("x"), SQLAlchemyError("x")])
+async def test_a_refused_approval_does_not_move_to_the_approved_card(
+    monkeypatch: pytest.MonkeyPatch, error: Exception
+) -> None:
+    state = _approvable_state(monkeypatch)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
+
+    def refuse(*_: object) -> None:
+        raise error
+
+    monkeypatch.setattr(state_module, "approve_draft", refuse)
+    events = [event async for event in CreativeState.approve_selected.fn(state)]
+    assert state.action_error
+    assert APPROVED_NEXT_ID not in "".join(_scripts(events))

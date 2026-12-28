@@ -32,6 +32,7 @@ from .contact_sheet_panel import contact_sheet_panel
 from .content_generator import generator_page
 from .creative_state import (
     ACTION_ERROR_ID,
+    APPROVED_NEXT_ID,
     GENERATION_STAGES,
     CreativeState,
     _scroll_field_into_view,
@@ -2047,8 +2048,8 @@ def _edit_actions() -> rx.Component:
             rx.box(
                 rx.flex(
                     rx.text(
-                        "Edita la primera frase, el texto, las etiquetas, el llamado a la acción "
-                        "y el guion.",
+                        "Edita la primera frase, el texto, las etiquetas, la invitación a "
+                        "comprar o escribir y el guion.",
                         size="1",
                         color=T.TEXT_MUTED,
                         flex="1",
@@ -2630,7 +2631,9 @@ def _cta_field() -> rx.Component:
                 wrap="wrap",
                 gap="0.4rem",
             ),
-            rx.text("Sin llamado a la acción.", class_name="q-rv-read q-rv-read--empty"),
+            rx.text(
+                "Sin invitación a comprar o escribir.", class_name="q-rv-read q-rv-read--empty"
+            ),
         ),
         rx.cond(
             CreativeState.edit_mode,
@@ -3240,7 +3243,8 @@ def _approved_tiktok_next() -> rx.Component:
             wrap="wrap",
             width="100%",
         ),
-        id="approved-next",
+        id=APPROVED_NEXT_ID,
+        tab_index=-1,
     )
 
 
@@ -3293,7 +3297,8 @@ def _approved_schedule_next() -> rx.Component:
             wrap="wrap",
             width="100%",
         ),
-        id="approved-next",
+        id=APPROVED_NEXT_ID,
+        tab_index=-1,
     )
 
 
@@ -3324,8 +3329,10 @@ DECIDE_NOTE_ID = "q-decide-note"
 #: Why «Aprobar» is off, one short line in the decision foot; only from facts the state has.
 APPROVE_OFF_NO_SECONDS = "Este mes no te alcanzan los segundos de video."
 APPROVE_OFF_IMAGE_TEXT = "Guarda o cancela el texto de la imagen."
-APPROVE_OFF_PREVIOUS = "Vuelve a la versión más reciente para aprobar."
-APPROVE_OFF_RULES = "Este texto no cumple las reglas de tu marca."
+APPROVE_OFF_RULES = "No cumple las reglas de tu marca: edita el texto."
+#: With «Aprobar» on over a saved version, the foot says which one it approves.
+PREVIOUS_VERSION_ONLY_LINE = "Es una versión anterior."
+PREVIOUS_VERSION_PREFIX = "Versión anterior. "
 
 
 def _decision_open() -> rx.Var[bool]:
@@ -3353,30 +3360,45 @@ def _decision_bar_or_nothing() -> rx.Component:
             rx.hstack(
                 rx.center(rx.icon("gavel", size=16), class_name="q-rv-glyph"),
                 rx.vstack(
-                    rx.text("¿Qué hacemos con esta publicación?", class_name="q-rv-title"),
                     rx.text(
-                        "Tú decides qué sale con el nombre de tu marca.",
-                        class_name="q-rv-hint",
+                        rx.cond(
+                            draft.can_approve,
+                            "Qué pasa al aprobar",
+                            "¿Qué hacemos con esta publicación?",
+                        ),
+                        class_name="q-rv-title",
+                    ),
+                    rx.cond(
+                        draft.can_approve,
+                        rx.fragment(),
+                        rx.text(
+                            "Tú decides qué sale con el nombre de tu marca.",
+                            class_name="q-rv-hint",
+                        ),
                     ),
                     spacing="0",
                 ),
                 align="center",
                 spacing="2",
             ),
-            rx.text(
-                rx.cond(
-                    CreativeState.approve_ai_parts,
-                    APPROVE_AI_PARTS_NOTE,
+            rx.cond(
+                draft.can_approve,
+                rx.text(
                     rx.cond(
-                        draft.video_draft.state == VIDEO_DRAFT,
-                        "Te quedas con esta versión y preparamos el video en alta calidad. "
-                        "Tarda unos minutos. Cuando esté listo eliges el día y la hora en "
-                        "que sale.",
-                        "Te quedas con esta versión. Después eliges el día y la hora en que sale.",
+                        CreativeState.approve_ai_parts,
+                        APPROVE_AI_PARTS_NOTE,
+                        rx.cond(
+                            draft.video_draft.state == VIDEO_DRAFT,
+                            "Te quedas con esta versión y preparamos el video en alta calidad. "
+                            "Tarda unos minutos. Cuando esté listo eliges el día y la hora en "
+                            "que sale.",
+                            "Te quedas con esta versión. Después eliges el día y la hora "
+                            "en que sale.",
+                        ),
                     ),
+                    size="2",
+                    color=T.TEXT_MUTED,
                 ),
-                size="2",
-                color=T.TEXT_MUTED,
             ),
             # founder 2026-10-24: what approving uses of the month's videos — or why it
             # cannot be approved yet
@@ -3416,11 +3438,17 @@ def _decision_bar_or_nothing() -> rx.Component:
     )
 
 
-def _approve_off_reason() -> rx.Var[str]:
-    """Why «Aprobar» is off, "" when it is on or no known fact explains it."""
+def _foot_line() -> rx.Var[str]:
+    """The decision foot's one line: why «Aprobar» is off ("" when no known fact explains
+    it) or, when it is on, what approving will use."""
+    line = CreativeState.approve_videos_line
     return rx.cond(
         CreativeState.can_approve_now,
-        "",
+        rx.cond(
+            CreativeState.draft.viewing_previous_version,
+            rx.cond(line != "", PREVIOUS_VERSION_PREFIX + line, PREVIOUS_VERSION_ONLY_LINE),
+            line,
+        ),
         rx.cond(
             CreativeState.approve_videos_short,
             APPROVE_OFF_NO_SECONDS,
@@ -3428,13 +3456,9 @@ def _approve_off_reason() -> rx.Var[str]:
                 CreativeState.image_text_position >= 0,
                 APPROVE_OFF_IMAGE_TEXT,
                 rx.cond(
-                    CreativeState.draft.viewing_previous_version & ~CreativeState.version_loading,
-                    APPROVE_OFF_PREVIOUS,
-                    rx.cond(
-                        (CreativeState.edit_blocking.length() > 0) & ~CreativeState.version_loading,
-                        APPROVE_OFF_RULES,
-                        "",
-                    ),
+                    (CreativeState.edit_blocking.length() > 0) & ~CreativeState.version_loading,
+                    APPROVE_OFF_RULES,
+                    "",
                 ),
             ),
         ),
@@ -3469,7 +3493,7 @@ def _decision_buttons() -> rx.Component:
         ),
         quiet(REGENERATE_LABEL, draft.can_regenerate, True),
         quiet("Descartar", draft.can_reject, False),
-        reason=_approve_off_reason(),
+        reason=_foot_line(),
     )
 
 

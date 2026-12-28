@@ -2284,6 +2284,7 @@ __all__ = [
     "previews_left_label",
     "APPROVE_AI_PARTS_NOTE",
     "APPROVE_TRIMMED_NOTE",
+    "approval_videos_line",
     "approval_videos_notice",
     "draft_expiry_text",
     "RECREATE_LABEL",
@@ -2995,6 +2996,14 @@ def approval_videos_notice(videos: int, videos_left: int, video_quota: int) -> s
     remain = "Te quedaría" if after == 1 else "Te quedarían"
     used = f"{videos} de tus {seconds_label(video_quota)}"
     return f"Al aprobar usas {used} de video del mes. {remain} {seconds_label(after)}."
+
+
+def approval_videos_line(videos: int, videos_left: int, video_quota: int) -> str:
+    """The decision foot's short form of `approval_videos_notice`: «Usa 10 de tus 40
+    segundos de video.»; "" with nothing to use, no quota or not enough left."""
+    if videos <= 0 or video_quota <= 0 or videos > videos_left:
+        return ""
+    return f"Usa {videos} de tus {seconds_label(video_quota)} de video."
 
 
 _WEEKDAYS_LONG = ("lunes", "martes", "miércoles", "jueves", "viernes", "sábado", "domingo")

@@ -560,6 +560,9 @@ el texto a 360 px); en el computador, una sola fila con las grises primero y la 
 a la derecha. El orden del DOM y del teclado es siempre principal y luego las otras. En el celular
 ocupa el lugar de la barra inferior y `--q-bottom-bar-h` sigue su alto (116 px; 140 px con motivo).
 Se monta después de `page_body`, para que en el computador se pegue al borde inferior del panel.
+`reason` es una sola línea: por qué el botón principal está apagado o, si está encendido, qué va a
+usar al aprobar («Usa 10 de tus 40 segundos de video.»; sobre una versión guardada, «Versión
+anterior.»).
 `in_flow=True` es solo la muestra de `/design`. Primer uso: Revisar publicación (§11.12-h).
 
 **Implementación sugerida (PASOS-2).**

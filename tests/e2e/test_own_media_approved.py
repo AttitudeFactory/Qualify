@@ -136,7 +136,7 @@ def test_an_upload_lives_in_aprobados_and_its_week_links_to_instagram(
     for absent in (
         "Cumple las reglas de tu marca",
         "Sin primera frase.",
-        "Sin llamado a la acción.",
+        "Sin invitación a comprar o escribir.",
     ):
         expect(page.get_by_text(absent)).to_have_count(0)
     _shot(page, f"own-media-ficha-{width}")

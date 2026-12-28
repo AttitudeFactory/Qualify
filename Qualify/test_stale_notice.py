@@ -167,7 +167,7 @@ def test_one_notice_at_a_time_at_the_top_or_before_the_decision() -> None:
     page = str(creative_pages._single_piece_detail())
     first, second = page.index("piece_approved_text"), page.rindex("piece_text_rx")
     # the campaign is under the decision (m-25418622)
-    assert first < second < page.index("hacemos con esta") < page.index("Campa\\u00f1a")
+    assert first < second < page.index("pasa al aprobar") < page.index("Campa\\u00f1a")
 
 
 @pytest.mark.parametrize("where", ["approved", "week", None])

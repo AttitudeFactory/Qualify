@@ -217,7 +217,6 @@
 }
 .q-rv-group-head { color: var(--gray-11); }
 
-/* Review decision: three cards, each with its sentence above its button. */
 /* ── /drafts gallery cards (QUA-118 v2 polish) ─────────────────────────────── */
 .q-gallery--cards { grid-template-columns: repeat(auto-fill, minmax(15.5rem, 1fr)); gap: 1rem; }
 .q-gcard {

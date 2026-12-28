@@ -1200,6 +1200,8 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
   grid-template-areas: "actions primary";
 }
 .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) {
+  grid-template-columns: minmax(0, 1fr) auto;
+  row-gap: 8px;
   grid-template-areas:
     "reason reason"
     "actions primary";
@@ -1214,14 +1216,18 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 .q-decision-foot .rt-Button { min-height: 44px; white-space: nowrap; }
 @container q-step-slot (max-width: 480px) {
   .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
-  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-areas: "reason" "primary" "actions"; }
+  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
   .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
 }
 @media (max-width: 640px) {
   .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
-  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-areas: "reason" "primary" "actions"; }
+  .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
   .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
 }
+
+/* The «Aprobada» card is focused by script after approving (m-25418622), like a step title:
+   for the screen reader and the keyboard, no ring. */
+.radix-themes [id="approved-next"]:is(:focus, :focus-visible) { outline: none; }
 
 /* `viewport-fit=cover` (Qualify.py) lets the page reach under a notch; in landscape
    the side insets keep the shell clear of it. 0 everywhere else. */

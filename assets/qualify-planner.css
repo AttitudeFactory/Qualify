@@ -895,9 +895,8 @@
 @media (max-width: 640px) {
   /* Event panel foot: the two actions stacked, full width — easy to tap. */
   .q-panel-actions { grid-template-columns: 1fr; }
-  /* Draft review: the sticky save bar and the decision cards breathe less. */
+  /* Draft review: the sticky save bar breathes less. */
   .q-rv-savebar--editing { bottom: 0.5rem; }
-  .q-decide-card { padding: 0.85rem; }
   /* Gallery and drawer tiles: two per row is the most a phone holds. */
   .q-tile-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.65rem; }
   .q-hero { padding: 0.9rem 1rem; }
