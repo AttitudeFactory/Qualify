@@ -163,7 +163,9 @@ a la que le falta algo «ya no espera tu aprobación».
   está vacía y la otra no, se abre en «Stickers y videos». URL: `/drafts?ver=publicaciones` |
   `?ver=stickers` (N5): tocar cambia la URL, recargar la conserva.
 - **Publicaciones:** chips de estado solo de los tres de la tabla («Todas · Por revisar ·
-  Creándose»), el selector «Tipo de creación» de hoy y «Crear publicación». «Descartadas» no es
+  Creándose»), el selector «Tipo de creación» de hoy y «Crear publicación» (desde CONS-22, m-25418624, los chips de estado
+  salen solo con dos estados o más, y la línea «2 de 5 publicaciones» solo si un filtro deja alguna
+  por fuera: `design-system.md` §11.12-k; las maquetas de abajo son anteriores). «Descartadas» no es
   chip: `rx.el.details` al pie, «Descartadas (2)», con sus tarjetas dentro (patrón de «Archivadas»
   en `seasonal_ui.brand_section`). Orden: Por revisar, luego Creándose.
 - **Stickers y videos:** el `drafts_section()` de hoy, mostrando en cada lote **solo** los que

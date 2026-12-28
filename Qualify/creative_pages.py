@@ -1071,6 +1071,8 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
     secondaries, then «Descartar», last, while it can still be thrown out; the picture
     opens it."""
     busy = GalleryState.busy_post_id == post.post_id
+    # m-25418624: «Aprobados» says every reason; «Por aprobar» not «not approved»
+    note = post.readiness_note if approved else post.card_note
     can_discard = (
         post.can_review
         | ((post.gallery_state == "schedulable") & ~post.in_calendar)
@@ -1216,10 +1218,10 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 rx.text(post.history_help, size="1", color=T.TEXT_MUTED),
             ),
             rx.cond(
-                post.readiness_note != "",
+                note != "",
                 rx.hstack(
                     rx.icon("triangle-alert", size=13, flex_shrink="0"),
-                    rx.text(post.readiness_note, size="1"),
+                    rx.text(note, size="1"),
                     class_name="q-gcard-note",
                     align="start",
                     spacing="1",
@@ -1272,11 +1274,12 @@ def _gallery_reject_dialog() -> rx.Component:
 
 
 def _state_chip(value: str, label: str) -> rx.Component:
-    """A state filter: the word and its count. «Todas» first."""
+    """A state filter: the word and its count. «Todas» first, with no number: the tab
+    already says the total (m-25418624)."""
     return choice_chip(
         label,
         selected=GalleryState.state_filter == value,
-        count=GalleryState.state_counts[value],
+        count=None if value == GALLERY_FILTER_ALL else GalleryState.state_counts[value],
         on_click=GalleryState.set_state_filter(value),
     )
 
@@ -1298,19 +1301,23 @@ def _gallery_toolbar() -> rx.Component:
             value=GalleryState.content_kind_filter,
             on_change=GalleryState.set_content_kind_filter,
         ),
-        filter_row(
-            _state_chip(GALLERY_FILTER_ALL, "Todas"),
-            # A state with nothing in it is noise on a phone: shown only when it has
-            # publications or is the one selected (UX review, m-24842981).
-            *[
-                rx.cond(
-                    (GalleryState.state_counts[value] > 0) | (GalleryState.state_filter == value),
-                    _state_chip(value, label),
-                )
-                for value, label in PENDING_STATE_FILTERS
-            ],
-            label="Estado",
-            width="auto",  # beside «Tipo», not on its own line
+        rx.cond(
+            GalleryState.show_state_chips,
+            filter_row(
+                _state_chip(GALLERY_FILTER_ALL, "Todas"),
+                # A state with nothing in it is noise on a phone: shown only when it has
+                # publications or is the one selected (UX review, m-24842981).
+                *[
+                    rx.cond(
+                        (GalleryState.state_counts[value] > 0)
+                        | (GalleryState.state_filter == value),
+                        _state_chip(value, label),
+                    )
+                    for value, label in PENDING_STATE_FILTERS
+                ],
+                label="Estado",
+                width="auto",  # beside «Tipo», not on its own line
+            ),
         ),
         rx.cond(GalleryState.is_filtered, clear_filters_button(GalleryState.clear_filters)),
         rx.spacer(),
@@ -1446,7 +1453,11 @@ def _pending_posts() -> rx.Component:
                 rx.cond(
                     GalleryState.visible_count > 0,
                     rx.vstack(
-                        rx.text(GalleryState.pending_count_line, size="1", color=T.TEXT_MUTED),
+                        # m-25418624: the tab says the total; this only what a filter leaves
+                        rx.cond(
+                            GalleryState.visible_count < GalleryState.pending_count,
+                            rx.text(GalleryState.pending_count_line, size="1", color=T.TEXT_MUTED),
+                        ),
                         rx.box(
                             rx.foreach(GalleryState.visible, _pending_card),
                             class_name="q-gallery q-gallery--cards",

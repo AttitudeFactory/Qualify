@@ -2257,6 +2257,7 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 `/drafts` ya usa los botones, las tarjetas y los estados del estilo nuevo.
 
 - **Sin panel ni botón «Sugerencias».** La lista no tiene ayuda de IA.
+- **Cada cosa se dice una vez** (CONS-22, m-25418624): el total solo va en la pestaña («Publicaciones (4)»; la línea «2 de 5 publicaciones» y «Quitar filtros», solo con un filtro: la línea, si deja publicaciones por fuera), «Todas» no lleva número, los filtros de estado salen solo con dos estados o más (o si se usó uno en esa visita) y la tarjeta no dice «La publicación no está aprobada.».
 - **Si la carga falla, lo dice** con «Reintentar» (`load_error`, el mismo aviso de «Aprobados»):
   nunca «¡Al día!» encima de un error. Si falla una recarga, las tarjetas siguen a la vista.
 - **Los filtros solo aparecen si hay algo por aprobar** (`pending_count > 0`); «Nada con esos
@@ -2274,6 +2275,7 @@ Sexta pantalla que pasa al panel, solo `/drafts/<id>` (`creative_pages.draft_ass
 ### 11.12-l Historia 4: Aprobados (m-25249767)
 
 - Sin panel ni botón «Sugerencias»: esta pantalla no tiene ayuda de IA.
+- El total solo va en la pestaña: la línea «2 de 5 publicaciones» sale solo si un filtro deja publicaciones por fuera, y el aviso de por qué no puede salir una publicación se muestra siempre (CONS-22, m-25418624).
 - Si falla una recarga, las tarjetas que ya estaban siguen a la vista; arriba dice «No pudimos actualizar
   la lista» con «Reintentar» (también en «Por aprobar»).
 - En «Stickers y videos», cómo mandarlos va antes de las temporadas.

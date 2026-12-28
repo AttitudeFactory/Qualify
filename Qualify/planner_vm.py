@@ -31,6 +31,8 @@ from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, available_timezones
 
 from qualify_api.planner.publishable import (
+    REASON_TEXT,
+    UnpublishableReason,
     destination_options,
     format_video_duration,
     story_video_too_long,
@@ -332,6 +334,12 @@ def readiness(approval: str | None, *, is_publishable: bool, reason: str) -> Rea
         label, short, tone = _approval(approval)
     note = "" if is_publishable or approval is None else reason
     return Readiness(label, short, tone, note)
+
+
+def pending_card_note(note: str) -> str:
+    """A «Por aprobar» card's notice (m-25418624): every reason but «not approved», which
+    the screen's name already says."""
+    return "" if note == REASON_TEXT[UnpublishableReason.NOT_APPROVED] else note
 
 
 @dataclass(frozen=True)
@@ -1234,6 +1242,9 @@ class PostOptionVM:
     detail_href: str
     approval_short: str = ""
     readiness_note: str = ""  # why the POST cannot be published yet ("" when it can)
+    # m-25418624: the same, as a «Por aprobar» card says it — "" for «not approved»,
+    # which the screen's name already says
+    card_note: str = ""
     # MP-11: the POST's template outputs with their planning state; empty for a POST
     # planned whole. `next_port` is the first output without a live event — what the
     # «Salida» control preselects.
@@ -1965,6 +1976,7 @@ def build_post_option(
         detail_href=detail_href,
         approval_short=ready.short,
         readiness_note=ready.note,
+        card_note=pending_card_note(ready.note),
         outputs=chips,
         has_outputs=bool(chips),
         next_port=next((chip.port for chip in chips if not chip.scheduled), ""),

@@ -139,7 +139,11 @@ def _posts() -> rx.Component:
             rx.cond(
                 GalleryState.approved_visible_count > 0,
                 rx.vstack(
-                    rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    # m-25418624: the tab says the total; this only what a filter leaves
+                    rx.cond(
+                        GalleryState.approved_visible_count < GalleryState.approved_count,
+                        rx.text(GalleryState.approved_count_line, size="1", color=T.TEXT_MUTED),
+                    ),
                     rx.box(
                         rx.foreach(GalleryState.approved_visible, _approved_card),
                         class_name="q-gallery q-gallery--cards",
