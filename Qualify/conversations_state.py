@@ -258,7 +258,7 @@ _TEMPLATE_CREATED = "Plantilla creada."
 _TEMPLATE_SAVED = "Cambios guardados."
 _TEMPLATE_DELETED = "Plantilla borrada."
 _TOAST_MS = 4000
-#: A late ❤️ tap this soon after that chat's heart was queued says nothing.
+#: A late ❤️ tap this soon after that chat's heart was (or may have been) queued says nothing.
 _HEART_QUIET_S = 10.0
 #: m-25026457: what the header's one status button may ask for.
 CHAT_STATUS_ACTIONS = frozenset({"close", "reopen"})
@@ -471,8 +471,10 @@ class ConversationsState(rx.State):
     _toast_due: str = ""
     #: The chat of the send that has `sending` taken.
     _sending_chat: str = ""
-    #: chat → when its ❤️ was queued (`time.monotonic`); `inf` while it goes out.
+    #: chat → when its ❤️ was, or may have been, queued (`time.monotonic`); `inf` while it goes.
     _hearts: dict[str, float] = {}
+    #: chat → `request_key` of a reply that may have gone. Only for the toast of a retry.
+    _doubted: dict[str, str] = {}
     #: chat → the staged file it was left with, never sent; "" once a file of it went.
     _left_files: dict[str, str] = {}
     _refreshing: bool = False
@@ -865,6 +867,10 @@ class ConversationsState(rx.State):
         self._opened_chats = self._opened_chats - {key}
         self._left_files = {k: v for k, v in self._left_files.items() if k != key}
         self._unmark(key)
+        self._undoubt(key)
+
+    def _undoubt(self, key: str) -> None:
+        self._doubted = {k: v for k, v in self._doubted.items() if k != key}
 
     def _knows(self, key: str) -> bool:
         """m-25419953: a chat this tab still has (not one from before a logout)."""
@@ -915,6 +921,16 @@ class ConversationsState(rx.State):
     def _take_toast(self) -> rx.event.EventSpec | None:
         message, self._toast_due = self._toast_due, ""
         return rx.toast.warning(message, duration=_TOAST_MS) if message else None
+
+    def _unhide(self) -> None:
+        """The hidden chat is back on screen: its unconfirmed warning too, as
+        `load_conversation` shows it."""
+        if not self._away:
+            return
+        self._away = False
+        busy = self.sending and self._sending_chat == self.draft_chat
+        if self.draft_chat in self._unconfirmed and not busy and not self.banner:
+            self._set_banner(UNCONFIRMED_NOTICE, "warn")
 
     def _reset_conversation(self) -> None:
         self._away = False
@@ -1021,7 +1037,10 @@ class ConversationsState(rx.State):
         self._pending_connection = self._pending_open = ""  # a tap still being read
         self._replace_url = False
         asked = thread_param(params, self.selected_connection_id)
-        self._away = self.open_thread_id != "" and asked != self.open_thread_id
+        if self.open_thread_id != "" and asked != self.open_thread_id:
+            self._away = True
+        else:
+            self._unhide()
 
     def leave_screen(self) -> None:
         """The page was left: the open chat is hidden and a tap still being read is
@@ -1269,7 +1288,7 @@ class ConversationsState(rx.State):
             return ConversationsState.load_accounts  # «atrás» during the reads
         thread = thread_param(params, self.selected_connection_id)
         if thread == self.open_thread_id:
-            self._away = False
+            self._unhide()
             return None
         was_open = self.open_thread_id != ""
         self._change_chat(self.selected_connection_id, thread)
@@ -2110,7 +2129,8 @@ class ConversationsState(rx.State):
         async with self:
             stale = bool(chat) and chat != self.draft_chat
             # Its heart is going out or just did: «tócalo otra vez» would send two.
-            quiet = stale and time.monotonic() - self._hearts.get(chat, -math.inf) < _HEART_QUIET_S
+            sent = self._hearts.get(chat, -math.inf)
+            quiet = stale and (sent == math.inf or 0 <= time.monotonic() - sent < _HEART_QUIET_S)
             if not stale:
                 if self.busy or self.recording or not self.open_thread_id or not self.can_compose:
                     return
@@ -2118,10 +2138,10 @@ class ConversationsState(rx.State):
                 self.banner = ""
                 thread_id, connection_id = self.open_thread_id, self.selected_connection_id
                 who = self._contact_name()
-                key = self.draft_chat
-                self._hearts = {**self._hearts, key: math.inf}
                 tenant_id = await self._tenant()
                 login = await self._login()
+                key = self.draft_chat
+                self._hearts = {**self._hearts, key: math.inf}
         if stale:
             if not quiet:
                 yield rx.toast.warning(HEART_OTHER_CHAT, duration=_TOAST_MS)
@@ -2213,6 +2233,8 @@ class ConversationsState(rx.State):
         except Exception as exc:  # noqa: BLE001 — C1: worded, never a stuck button
             logger.error("conversations heart failed: %s", type(exc).__name__)
             # It may have failed after queuing: never claim it did not go.
+            async with self:
+                self._hearts = {**self._hearts, sent_key: time.monotonic()}
             toast = await refuse(_ACTION_FAILED, "error", lost(unconfirmed=True))
             if toast:
                 yield toast
@@ -2251,7 +2273,6 @@ class ConversationsState(rx.State):
                 quick_replies = list(self.quick_replies_to_send)
                 thread_id, connection_id = self.open_thread_id, self.selected_connection_id
                 who = self._contact_name()
-                unsure = self.draft_chat in self._unconfirmed
                 tenant_id = await self._tenant()
                 login = await self._login()
                 # m-25407367: the same content in the same chat is the same intent.
@@ -2259,6 +2280,10 @@ class ConversationsState(rx.State):
                 if not self._send_key or content != self._send_content:
                     self._send_key, self._send_content = str(uuid4()), content
                 request_key = self._send_key
+                unsure = (
+                    self.draft_chat in self._unconfirmed
+                    or self._doubted.get(self.draft_chat) == request_key
+                )
         if refused is not None:
             if refused:
                 yield rx.toast.warning(refused, duration=_TOAST_MS)
@@ -2459,6 +2484,8 @@ class ConversationsState(rx.State):
                 unsure = parts or sent_key in self._unconfirmed
                 if parts:
                     self._mark_unconfirmed(sent_key, text)
+                if self._knows(sent_key):
+                    self._doubted = {**self._doubted, sent_key: plan.request_key}
                 toast = self._send_refused(
                     sent_key,
                     forgotten,
@@ -2477,6 +2504,7 @@ class ConversationsState(rx.State):
                 and self.selected_connection_id == plan.connection_id
             )
             self._unmark(sent_key)
+            self._undoubt(sent_key)
             if current and self.banner == UNCONFIRMED_NOTICE:
                 self.banner = ""
             if text and self._knows(sent_key):

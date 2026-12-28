@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import dataclasses
 import threading
+import time
 from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
@@ -398,3 +399,68 @@ def test_the_heart_button_sends_the_chat_it_was_drawn_for() -> None:
         if click := getattr(node, "event_triggers", {}).get("on_click"):
             clicks.append(str(click))
     assert any("send_heart" in click and "draft_chat" in click for click in clicks), clicks
+
+
+async def test_a_retry_after_a_text_in_doubt_is_never_called_not_sent(recorder: Recorder) -> None:
+    state = _open_a()
+    _fail(recorder, state, RuntimeError("x"), None)
+    await _drain(send(state, A))
+    assert state.banner == ig_module._ACTION_FAILED
+    _fail(recorder, state, ValueError("x"), (CONN, OTHER))
+    assert "No pudimos confirmar tu mensaje a @ana." in _one_toast(await _drain(send(state, A)))
+
+    # Emptied and retyped: the same words are the same intent, still in doubt.
+    state._change_chat(CONN, THREAD)
+    state.set_draft_text("", A)
+    state.set_draft_text("hola", A)
+    _fail(recorder, state, ValueError("x"), (CONN, OTHER))
+    assert "No pudimos confirmar tu mensaje a @ana." in _one_toast(await _drain(send(state, A)))
+
+    # Other words are another message.
+    state._change_chat(CONN, THREAD)
+    state.set_draft_text("adiós", A)
+    _fail(recorder, state, ValueError("x"), (CONN, OTHER))
+    assert "Tu mensaje a @ana no se envió" in _one_toast(await _drain(send(state, A)))
+
+
+async def test_a_heart_that_may_have_gone_keeps_the_late_tap_quiet(recorder: Recorder) -> None:
+    state = _open_a()
+    recorder.error = RuntimeError("x")
+    await _drain(heart(state, A))
+    state._change_chat(CONN, OTHER)
+    assert await _drain(heart(state, A)) == []
+
+
+@pytest.mark.parametrize("back", ["follow", "restore"])
+async def test_the_hidden_chat_warns_again_when_its_address_returns(back: str) -> None:
+    state = _open_a()
+    state._unconfirmed = {A: True}
+    state.leave_screen()
+    params = {"chat": THREAD}
+    if back == "follow":
+        state.follow_address(params)
+    else:
+        state._entry_params, state._acted = params, False
+        state.restore_address()
+    assert state.has_open_thread and state.banner == UNCONFIRMED_NOTICE
+
+
+async def test_a_heart_that_never_started_leaves_no_mark(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def broken(self: object) -> None:
+        raise RuntimeError("x")
+
+    state = _open_a()
+    monkeypatch.setattr(ConversationsState, "_tenant", broken)
+    with pytest.raises(RuntimeError):
+        await _drain(heart(state, A))
+    state._change_chat(CONN, OTHER)
+    assert HEART_OTHER_CHAT in _one_toast(await _drain(heart(state, A)))
+
+
+async def test_a_heart_time_from_the_future_is_ignored(recorder: Recorder) -> None:
+    state = _open_a()
+    state._change_chat(CONN, OTHER)
+    state._hearts = {A: time.monotonic() + 1000}
+    assert HEART_OTHER_CHAT in _one_toast(await _drain(heart(state, A)))
