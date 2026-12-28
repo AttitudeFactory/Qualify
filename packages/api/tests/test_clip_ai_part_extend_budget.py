@@ -296,3 +296,83 @@ def test_the_parts_of_a_video_count_the_part_before_made_or_not(seen: list) -> N
         alone = usd if first_made else usd - _usd(briefs[:1])
         # sound adds nothing in this price table: the same as the parts without it
         assert alone.quantize(Decimal("0.000001")) == EXTEND_5_AFTER_5
+
+
+def test_create_prices_a_new_extend_after_the_try_it_adopts(seen: list) -> None:
+    world = _world()
+    brief = _take_clip()
+    tried = world.service.try_ai_part(
+        tenant_id=TENANT_ID,
+        brand_id=BRAND_ID,
+        user_id=USER_ID,
+        brief=brief,
+        entry_at=0,
+        try_key=uuid4(),
+    )
+    # already made: the part before is priced whole, and only the new one is priced
+    world.repo.drafts[tried.draft_id] = replace(
+        world.repo.drafts[tried.draft_id], status="generated"
+    )
+    _refused(world, lambda: _create(world, brief))
+    briefs, usd = seen[-1]
+    assert [b.media.part.mode for b in briefs] == ["extend"]
+    assert usd.quantize(Decimal("0.000001")) == EXTEND_5_AFTER_5
+
+
+def test_redo_counts_the_kept_part_before_a_removed_one(seen: list) -> None:
+    world = _world()
+    analysis = uuid4()
+    take = {"analysis_id": analysis}
+    made = _create(
+        world,
+        _clip(
+            (_block(0, 4), _block(1), _block(2)),
+            (
+                _entry(4, shot_indexes=(0,), **take),
+                _entry(5, shot_indexes=(1, 2), **take),
+                _entry(5, mode="extend", original_mode="extend", shot_indexes=(2,), **take),
+            ),
+        ),
+    )
+    first, middle, last = made.part_ids
+    for part_id, seconds in ((first, 4.0), (middle, 5.0), (last, 5.0)):
+        _made(world, part_id, seconds)
+    world.content.run_generation(tenant_id=TENANT_ID, draft_id=made.clip_id)
+    # the middle one is out of the parts (places 1 and 3 are kept), the last one still extends
+    world.repo.mark_part_removed(tenant_id=TENANT_ID, draft_id=middle, user_id=USER_ID)
+    world.repo.budget = BudgetState(remaining_usd=Decimal("0.01"), hard_stop=True)
+    with pytest.raises(PartsOverBudget):
+        _actions(world).redo_part(
+            tenant_id=TENANT_ID, user_id=USER_ID, clip_id=made.clip_id, part_id=last
+        )
+    briefs, usd = seen[-1]
+    assert [b.media.part.index for b in briefs] == [3]
+    # after the 4 s part, not the unknown 10 s: 5 + 4 billed seconds
+    expected = _usd([_part(1, 4), _part(2, 5, "extend")]) - _usd([_part(1, 4)])
+    assert usd.quantize(Decimal("0.000001")) == expected.quantize(Decimal("0.000001"))
+
+
+def test_without_a_hard_stop_a_chained_try_reads_nothing_new(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def reads(*, checked: bool) -> int:
+        """The drafts read by a try chained to a live one, the cap's check on or stubbed out."""
+        world = _world()
+        brief = _take_clip()
+        ask = {"tenant_id": TENANT_ID, "brand_id": BRAND_ID, "user_id": USER_ID, "brief": brief}
+        world.service.try_ai_part(**ask, entry_at=0, try_key=uuid4())
+        world.repo.budget = BudgetState(remaining_usd=Decimal("0.01"), hard_stop=False)
+        calls: list[UUID] = []
+        real = world.repo.get_draft
+
+        def spy(*, tenant_id: UUID, draft_id: UUID) -> Any:
+            calls.append(draft_id)
+            return real(tenant_id=tenant_id, draft_id=draft_id)
+
+        monkeypatch.setattr(world.repo, "get_draft", spy)
+        if not checked:
+            monkeypatch.setattr(world.service, "_refuse_try_over_budget", lambda *a: None)
+        world.service.try_ai_part(**ask, entry_at=1, try_key=uuid4())
+        return len(calls)
+
+    assert reads(checked=True) == reads(checked=False)

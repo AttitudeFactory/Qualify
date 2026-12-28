@@ -1765,7 +1765,7 @@ class ClipAiPartsService(ClipAvatarService):
                 tenant_id,
                 brand_id,
                 [stamped for n, (_, stamped, _, _) in enumerate(prepared) if n not in adopting],
-                before=adopted_before,
+                before=lambda: adopted_before,
             )
             charges_needed = [
                 *(price for n, price in enumerate(prices) if n not in adopting),
@@ -2547,19 +2547,23 @@ class ClipAiPartsService(ClipAvatarService):
         that anchors them, which is not priced."""
         from qualify_api.creative.parts import PartBefore  # noqa: PLC0415
 
-        before: dict[int, PartBefore] = {}
-        if walk.made and walk.made[0] > 0:
+        def anchored() -> dict[int, PartBefore]:
+            if not walk.made or walk.made[0] == 0:
+                return {}
             part = prepared.stamped(walk.made[0] - 1).media.part
+            if part is None:
+                return {}
+            # `get_draft` locks the row: only asked when the cap needs the estimate
             anchor = (
                 self._content.repository.get_draft(tenant_id=tenant_id, draft_id=walk.anchor)
                 if walk.anchor is not None
                 else None
             )
-            if part is not None:
-                made = anchor is None or anchor.status != DRAFTING
-                before[part.index + 1] = PartBefore(part, made=made)
+            made = anchor is None or anchor.status != DRAFTING
+            return {part.index + 1: PartBefore(part, made=made)}
+
         self._refuse_over_budget(
-            tenant_id, brand_id, [prepared.stamped(k) for k in walk.made], before=before
+            tenant_id, brand_id, [prepared.stamped(k) for k in walk.made], before=anchored
         )
 
     def _refuse_over_budget(
@@ -2568,15 +2572,18 @@ class ClipAiPartsService(ClipAvatarService):
         brand_id: UUID,
         briefs: Sequence[ContentBrief],
         *,
-        before: Mapping[int, PartBefore] | None = None,
+        before: Callable[[], Mapping[int, PartBefore]] | None = None,
     ) -> None:
         """The dollar cap: what these parts would cost against what the brand has left.
-        `PartsOverBudget` before anything is written or paid."""
+        `PartsOverBudget` before anything is written or paid. `before`: read only under a
+        hard stop (`PartsService.estimated_usd`)."""
         from qualify_api.creative.parts import PartsOverBudget, PartsService  # noqa: PLC0415
 
         budget = self._content.repository.budget_state(tenant_id=tenant_id, brand_id=brand_id)
         if budget is not None and budget.hard_stop:
-            estimate = PartsService(self._content).estimated_usd(list(briefs), before=before)
+            estimate = PartsService(self._content).estimated_usd(
+                list(briefs), before=before() if before is not None else None
+            )
             if estimate > budget.remaining_usd:
                 raise PartsOverBudget(estimated_usd=estimate, remaining_usd=budget.remaining_usd)
 
