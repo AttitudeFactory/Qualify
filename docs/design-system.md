@@ -653,6 +653,7 @@ El skin es el `lq-button` del kit sobre `.rt-Button`/`.rt-IconButton`: radio 14 
 |---|---|---|
 | `choice_chip(label, selected=, on_click=, count=None)` | una opción de una palabra que se elige o no (filtros de §12.3, «Sí»/«No») | **un solo botón** que cambia de aspecto (así no se pierde el foco): `soft` gris; elegida, `soft` de acento con visto y `aria-pressed`. Nunca `solid`. La cuenta solo se ve si es mayor que 0 |
 | `filter_row(*chips, label=)` | el grupo de `choice_chip` | baja de línea, `role="group"` con nombre |
+| `tab_strip(pestañas, value=, on_change=, label=, select_id=)` | listas hermanas de una pantalla (§12.4) | desde 768 px `segmented_control` size 3; debajo, selector a lo ancho con «Estás viendo» |
 | `filter_select(label, *opciones, select_id=, value=, on_change=)` | un filtro de seis opciones o más | etiqueta visible en la misma línea que el selector |
 | `clear_filters_button(on_click)` | «Quitar filtros» | `ghost` gris; la pantalla decide cuándo se ve |
 | `filters_button(count, on_click)` | «Filtros», con varios grupos en un panel | con filtros activos, `soft` de acento y la cuenta |
@@ -2457,12 +2458,12 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | La de Por responder y Resultados, que ya son iguales (`responder_page.py:192`, `results_page.py:82`), movida a `Qualify/ui/` |
+| **Pieza** | `tab_strip` (§5.5, `ui/primitives.py`): la usan Por responder, Resultados y Promociones por WhatsApp |
 | **Medida** | Desde 768 px, `segmented_control` size 3. Por debajo, un selector a lo ancho, `T.TAP`, con etiqueta visible («Estás viendo»): cinco pestañas no caben en 360 px |
 | **Botón** | Ninguno: es un control de lugar, no una acción. La pestaña activa va en gris 12 con el vidrio, como la opción del menú |
 | **Cuándo** | De dos a cinco listas hermanas en la misma pantalla. La cuenta va en el texto: «Quieren comprar · 3» |
 | **Cuándo no** | Para filtrar una lista (§12.3), para pasos (§4.5) o para ir a otra pantalla del menú |
-| **Qué cambia** | WhatsApp usa en el celular una cuadrícula de botones (`whatsapp_page.py:210`). Lo hace CONS-9 (m-25418611) |
+| **Estado** | **Construida:** CONS-9 (m-25418611) |
 
 ### 12.5 Aviso de vacío
 

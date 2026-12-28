@@ -83,6 +83,7 @@ from .ui import (
     step_progress,
     stepper,
     suggestion_card,
+    tab_strip,
     tag,
     tone_badge,
 )
@@ -2160,6 +2161,20 @@ def _filters_sample() -> rx.Component:
     )
 
 
+def _tabs_sample() -> rx.Component:
+    return _plain_sample(
+        "tab_strip",
+        "Las pestañas (§12.4): desde 768 px, segmentos; en el celular, un selector a lo ancho.",
+        tab_strip(
+            (("messages", "Mensajes"), ("buyers", "Quieren comprar · 3"), ("done", "Atendidos")),
+            value="messages",
+            on_change=rx.noop(),
+            label="Pestañas de ejemplo",
+            select_id="design-tabs",
+        ),
+    )
+
+
 def _group_fundamentos() -> list[rx.Component]:
     return [
         _colour_section(),
@@ -2174,6 +2189,7 @@ def _group_botones() -> list[rx.Component]:
     return [
         _buttons(),
         _filters_sample(),
+        _tabs_sample(),
         _signals_sample(),
         _plain_sample(
             "sentiment_badge",

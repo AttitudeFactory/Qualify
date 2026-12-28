@@ -46,9 +46,7 @@ from .responder_vm import (
     TAB_COMMENTS,
     TAB_LEADS,
     TAB_MESSAGES,
-    TAB_SELECT_LABEL,
     CountRowVM,
-    TabVM,
 )
 from .ui import (
     app_shell,
@@ -61,6 +59,7 @@ from .ui import (
     page_header,
     section,
     skeleton_rows,
+    tab_strip,
     tone_badge,
 )
 from .ui import tokens as T
@@ -180,50 +179,15 @@ def _counts() -> rx.Component:
 # ======================================================================================
 
 
-def _segment(tab: TabVM) -> rx.Component:
-    return rx.segmented_control.item(tab.label, value=tab.key)
-
-
-def _option(tab: TabVM) -> rx.Component:
-    return rx.select.item(tab.label, value=tab.key)
-
-
 def _tab_strip() -> rx.Component:
     """Each label carries its figure («Quieren comprar · 1») so what waits in another
     list shows without opening it."""
-    return rx.box(
-        # md and up: the segmented control every tabbed screen of the app uses.
-        rx.box(
-            rx.segmented_control.root(
-                rx.foreach(R.tabs, _segment),
-                value=R.active_tab,
-                on_change=R.select_tab,
-                size="3",
-                aria_label="Qué ver",
-            ),
-            display=["none", "none", "block"],
-        ),
-        # Phones: one select, full width — five segments would need a sideways scroll.
-        # A visible label says it is the way to the other lists, not a form field.
-        rx.vstack(
-            rx.text(
-                TAB_SELECT_LABEL,
-                size="2",
-                color=T.TEXT_MUTED,
-                as_="label",
-            ),
-            rx.select.root(
-                rx.select.trigger(width="100%", min_height=_TARGET, aria_label="Qué ver"),
-                rx.select.content(rx.foreach(R.tabs, _option)),
-                value=R.active_tab,
-                on_change=R.select_tab,
-                size="3",
-            ),
-            spacing="1",
-            display=["flex", "flex", "none"],
-            width="100%",
-        ),
-        width="100%",
+    return tab_strip(
+        R.tabs,
+        value=R.active_tab,
+        on_change=R.select_tab,
+        label="Qué ver",
+        select_id="responder-tab",
     )
 
 

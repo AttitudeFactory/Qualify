@@ -10,6 +10,7 @@ from pathlib import Path
 import pytest
 from qualify_api.attention import PendingCounts
 
+from . import responder_page
 from .responder_state import ResponderState
 from .responder_vm import (
     ALL_CLEAR_ACTION,
@@ -31,6 +32,7 @@ from .responder_vm import (
     tab_href,
     tab_vms,
 )
+from .ui import tokens as T
 
 _HERE = Path(__file__).parent
 
@@ -256,7 +258,9 @@ def test_the_page_talks_to_the_state_only() -> None:
 def test_targets_are_thumb_sized_and_nothing_is_hover_only() -> None:
     """N12: every button of the page is ≥ 44 px; no tooltip/hover card carries content."""
     source = (_HERE / "responder_page.py").read_text(encoding="utf-8")
-    assert source.count("min_height=_TARGET") >= 4
+    assert source.count("min_height=_TARGET") >= 3
+    # The phone's tab select is `ui.tab_strip`'s (CONS-9): 44 px there too.
+    assert f'["minHeight"] : "{T.TAP}"' in str(responder_page._tab_strip().render())
     assert "interactive=True" in source  # the whole count row is the target (N11)
     assert '_TARGET = "44px"' in source
     assert "tooltip" not in source and "hover_card" not in source

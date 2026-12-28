@@ -37,17 +37,15 @@ from .results_vm import (
     CREATE_URL,
     SUBTITLE,
     TAB_MENTIONS,
-    TAB_SELECT_LABEL,
     TAB_SOCIAL,
-    TAB_VMS,
     TAB_WEB,
     TAB_WHATSAPP,
+    TABS,
     TITLE,
     WHATSAPP_MODULE_URL,
     WHATSAPP_NUMBERS_URL,
     WHATSAPP_QR_URL,
     ResultStatVM,
-    TabVM,
 )
 from .ui import (
     app_shell,
@@ -59,52 +57,13 @@ from .ui import (
     page_header,
     section,
     skeleton_card,
+    tab_strip,
 )
 from .ui import tokens as T
 from .whatsapp_page import whatsapp_activity
 from .whatsapp_state import WhatsAppState
 
 _TARGET = "44px"
-
-
-# --- tab strip ----------------------------------------------------------------------------
-
-
-def _segment(tab: TabVM) -> rx.Component:
-    return rx.segmented_control.item(tab.label, value=tab.key)
-
-
-def _option(tab: TabVM) -> rx.Component:
-    return rx.select.item(tab.label, value=tab.key)
-
-
-def _tab_strip() -> rx.Component:
-    return rx.box(
-        rx.box(
-            rx.segmented_control.root(
-                *[_segment(tab) for tab in TAB_VMS],
-                value=R.active_tab,
-                on_change=R.select_tab,
-                size="3",
-                aria_label="Resultados que estás viendo",
-            ),
-            display=["none", "none", "block"],
-        ),
-        rx.vstack(
-            rx.text(TAB_SELECT_LABEL, size="2", weight="medium", color=T.TEXT_MUTED),
-            rx.select.root(
-                rx.select.trigger(width="100%", min_height=_TARGET, aria_label=TAB_SELECT_LABEL),
-                rx.select.content(*[_option(tab) for tab in TAB_VMS]),
-                value=R.active_tab,
-                on_change=R.select_tab,
-                size="3",
-            ),
-            spacing="1",
-            display=["flex", "flex", "none"],
-            width="100%",
-        ),
-        width="100%",
-    )
 
 
 # --- figures ------------------------------------------------------------------------------
@@ -338,7 +297,16 @@ def results_index() -> rx.Component:
     return app_shell(
         # The literal title: `test_nav_one_name` checks menu, header and tab say the same.
         page_header("Resultados", SUBTITLE),
-        page_body(_tab_strip(), _tab_body()),
+        page_body(
+            tab_strip(
+                TABS,
+                value=R.active_tab,
+                on_change=R.select_tab,
+                label="Resultados que estás viendo",
+                select_id="results-tab",
+            ),
+            _tab_body(),
+        ),
     )
 
 

@@ -1290,6 +1290,7 @@ def form_field(
 
 CLEAR_FILTERS_LABEL = "Quitar filtros"
 FILTERS_LABEL = "Filtros"
+_TAB_SELECT_LABEL = "Estás viendo"
 
 
 def _count_badge(count: int | rx.Var[int]) -> rx.Component:
@@ -1367,6 +1368,56 @@ def filter_select(
         gap="0.5rem",
         align="center",
         wrap="nowrap",
+    )
+
+
+def tab_strip(
+    tabs: Sequence[tuple[str, str]] | rx.Var,
+    *,
+    value: str | rx.Var[str],
+    on_change: Any,
+    label: str,
+    select_id: str,
+) -> rx.Component:
+    """Sister lists of one screen (§12.4): a segmented control named ``label`` from 768 px,
+    and below it a full-width select, since five segments would need a sideways scroll.
+    ``tabs`` is a static sequence of (key, label), or a Var list of items with `.key` and
+    `.label`, whose labels may change (a figure in the text). ``on_change`` goes to both."""
+
+    def each(item: Callable[..., rx.Component]) -> list[rx.Component]:
+        if isinstance(tabs, rx.Var):
+            return [rx.foreach(tabs, lambda tab: item(tab.label, value=tab.key))]
+        return [item(text, value=key) for key, text in tabs]
+
+    return rx.box(
+        rx.box(
+            rx.segmented_control.root(
+                *each(rx.segmented_control.item),
+                value=value,
+                on_change=on_change,
+                size="3",
+                aria_label=label,
+            ),
+            display=["none", "none", "block"],
+        ),
+        # A visible label says it is the way to the other lists, not a form field.
+        rx.vstack(
+            rx.el.label(
+                rx.text(_TAB_SELECT_LABEL, size="2", color=T.TEXT_MUTED, as_="span"),
+                html_for=select_id,
+            ),
+            rx.select.root(
+                rx.select.trigger(id=select_id, width="100%", min_height=T.TAP),
+                rx.select.content(*each(rx.select.item)),
+                value=value,
+                on_change=on_change,
+                size="3",
+            ),
+            spacing="1",
+            display=["flex", "flex", "none"],
+            width="100%",
+        ),
+        width="100%",
     )
 
 
