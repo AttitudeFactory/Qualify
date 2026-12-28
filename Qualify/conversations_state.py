@@ -484,6 +484,11 @@ class ConversationsState(rx.State):
         return self.list_loaded_for != "" and len(self.rows) == 0
 
     @rx.var
+    def opening_thread_id(self) -> str:
+        """The chat of the single list still being fetched (`inbox_tap`)."""
+        return self._pending_open
+
+    @rx.var
     def has_open_thread(self) -> bool:
         return self.open_thread_id != "" and not self._away
 
@@ -1128,6 +1133,9 @@ class ConversationsState(rx.State):
             if not self.accounts_loaded:  # first visit: `load_accounts` finishes the tap
                 self._acted, self._replace_url = True, replace is True
                 self._pending_connection, self._pending_open = connection_id, thread_id
+            else:  # an earlier tap must not open after this one
+                self._pending_connection = self._pending_open = ""
+                self._replace_url = False
             return None
         self._pending_connection = ""
         self._acted = True
@@ -1222,6 +1230,7 @@ class ConversationsState(rx.State):
         self._pending_connection = self._pending_open = ""
         same = thread_id == self.open_thread_id
         if same and not self._away:
+            self._replace_url = False
             return None
         if thread_id not in {r.thread_id for r in self.rows}:
             return None  # arrived over the wire; refuse an id the list does not hold
