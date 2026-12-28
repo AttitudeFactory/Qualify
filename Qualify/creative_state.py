@@ -256,8 +256,10 @@ from .creative_vm import (
     KIND_LABELS,
     LATE_DESIGN_TEXT,
     LONG_DESIGN_TITLE,
+    PIECE_CANCEL_NOT_AVAILABLE,
     PRESENTER_TOO_LONG,
     PRICE_CHANGED_ELSEWHERE,
+    QUEUE_VIDEO_KINDS,
     REGENERATE_LABEL,
     SHORT_ADVICE_SIMPLER,
     TO_APPROVE_TITLE,
@@ -21087,7 +21089,16 @@ class CreativeState(StyleGate, rx.State):
             await asyncio.to_thread(cancel_draft_queue, tenant_id, draft_id, user_id)
         except QueueCancellationUnavailable:
             async with self:
-                self.action_error = CANCEL_NOT_AVAILABLE
+                self.action_error = next(
+                    (
+                        PIECE_CANCEL_NOT_AVAILABLE
+                        for piece in (self.draft, self.gen_draft)
+                        if piece is not None
+                        and piece.draft_id == str(draft_id)
+                        and piece.kind not in QUEUE_VIDEO_KINDS
+                    ),
+                    CANCEL_NOT_AVAILABLE,
+                )
         except SQLAlchemyError:
             async with self:
                 self.action_error = _DB_ERROR

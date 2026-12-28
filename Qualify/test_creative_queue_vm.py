@@ -263,6 +263,43 @@ def test_the_queue_words_name_each_kind_of_piece(
     assert note == f"{waiting} en unos 6 minutos."
 
 
+@pytest.mark.parametrize("kind", ["static_flyer", "clip"])
+async def test_a_refused_cancel_names_the_kind_of_piece(
+    monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    from dataclasses import replace
+
+    from qualify_api.creative.queue_visibility import (
+        CANCEL_NOT_AVAILABLE,
+        QueueCancellationUnavailable,
+    )
+
+    from Qualify import creative_state
+    from Qualify.creative_state import CreativeState
+    from Qualify.creative_vm import PIECE_CANCEL_NOT_AVAILABLE
+
+    state = _approvable_state(monkeypatch)
+    state.draft = replace(state.draft, kind=kind)
+
+    async def session(self) -> tuple[UUID, UUID, UUID]:
+        return (uuid4(), uuid4(), uuid4())
+
+    async def creations(self, *_args) -> None:
+        return None
+
+    def refuse(*_args) -> None:
+        raise QueueCancellationUnavailable(CANCEL_NOT_AVAILABLE)
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session)
+    monkeypatch.setattr(CreativeState, "_refresh_creations", creations)
+    monkeypatch.setattr(creative_state, "cancel_draft_queue", refuse)
+    monkeypatch.setattr(creative_state, "draft_detail", lambda *_args: None)
+    handler = CreativeState.event_handlers["cancel_queue"]
+    await handler.fn(_Proxy(state), str(_DRAFT_UUID))
+    expected = CANCEL_NOT_AVAILABLE if kind == "clip" else PIECE_CANCEL_NOT_AVAILABLE
+    assert state.action_error == expected
+
+
 def test_the_video_kinds_are_the_servers() -> None:
     from qualify_api.creative.queue_visibility import _VIDEO_KINDS
 

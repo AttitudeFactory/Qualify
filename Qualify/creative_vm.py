@@ -1295,6 +1295,10 @@ QUEUE_VIDEO_KINDS: frozenset[str] = frozenset(
 )
 
 
+#: `CANCEL_NOT_AVAILABLE` for a piece that is not a video (m-25419929).
+PIECE_CANCEL_NOT_AVAILABLE = "Tu publicación ya se está preparando. Ya no se puede cancelar."
+
+
 def _given_back(previews: int, creations: int) -> str:
     """What really came back, named (m-25406928); "" for nothing."""
     if not (previews or creations):
