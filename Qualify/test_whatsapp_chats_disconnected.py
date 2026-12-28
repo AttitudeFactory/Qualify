@@ -1912,3 +1912,105 @@ async def test_the_same_template_with_other_values_leaves_the_refusal_up(
     await _drain(handler(state))
 
     assert state.banner == refused
+
+
+# --- a waiting doubt behind a refusal's banner (m-25422579) -----------------------------
+
+
+async def _refused_then_doubt(
+    monkeypatch: pytest.MonkeyPatch,
+    world: World,
+    state: WhatsAppChatsState,
+    way: str = "follow_address",
+    hide: str = "section",
+    banner: str = "",
+) -> str:
+    """Product A refused with its panel closed, product B unknown with the chat hidden, and
+    back on the chat. `banner`: another notice up by then. Returns A's id."""
+    a = str(uuid4())
+    await _send_product(monkeypatch, world, state, a, goes=False)
+    assert "no se envió" in state.banner
+
+    def unknown() -> None:
+        _HIDE[hide](state)
+        state.banner = banner or state.banner
+
+    _refused_after(monkeypatch, world, "send_product", RuntimeError("x"), unknown)
+    _product(monkeypatch, state, str(uuid4()), "")
+    await _drain(WhatsAppChatsState.send_pick.fn(state))
+    await _back_by_address(monkeypatch, state, way)
+    return a
+
+
+@pytest.mark.parametrize("hide", _HIDE)
+@pytest.mark.parametrize("way", ["follow_address", "restore_inbox_address"])
+async def test_a_waiting_doubt_takes_the_place_of_a_refusal(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    way: str,
+    hide: str,
+) -> None:
+    world, state, _first, _ = chats
+
+    a = await _refused_then_doubt(monkeypatch, world, state, way, hide)
+
+    assert state.banner == UNCONFIRMED_NOTICE and not state._unconfirmed_drawers
+    await _send_product(monkeypatch, world, state, a, goes=True)
+    assert state.banner == UNCONFIRMED_NOTICE  # A going says nothing about B
+    state.dismiss_banner()
+    assert state.banner == ""
+
+
+async def test_another_notice_holds_the_doubt_until_it_is_dismissed(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    await _refused_then_doubt(monkeypatch, world, state, banner="Otro aviso")
+    assert state.banner == "Otro aviso"
+
+    state.dismiss_banner()
+
+    assert state.banner == UNCONFIRMED_NOTICE and not state._unconfirmed_drawers
+
+
+async def test_the_refused_thing_going_shows_the_doubt_held_back(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    a = str(uuid4())
+    await _send_product(monkeypatch, world, state, a, goes=False)
+    state._unconfirmed_drawers = {state.draft_chat}
+
+    await _send_product(monkeypatch, world, state, a, goes=True)
+
+    assert state.banner == UNCONFIRMED_NOTICE and not state._unconfirmed_drawers
+
+
+def test_dismissing_the_unconfirmed_notice_does_not_bring_it_back(
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+) -> None:
+    _world, state, _first, _ = chats
+    state.banner = UNCONFIRMED_NOTICE
+    state._unconfirmed_drawers = {state.draft_chat}
+
+    state.dismiss_banner()
+
+    assert state.banner == "" and not state._unconfirmed_drawers
+
+
+async def test_dismissing_a_notice_leaves_the_payment_sheet_to_say_the_doubt(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, raised = await _ready_drawer(world, state, "payment", "unknown")
+    _refused_after(monkeypatch, world, method, raised, state.leave_screen)
+    await _drain(handler(state))
+    await _back_by_address(monkeypatch, state, "follow_address")
+    assert state.pay_confirm_open and state.pay_error == PAYMENT_UNCONFIRMED
+    state.banner = "Otro aviso"
+
+    state.dismiss_banner()
+
+    assert state.banner == ""
+    state.set_payment_confirm_open(False)
+    assert state.banner == UNCONFIRMED_NOTICE

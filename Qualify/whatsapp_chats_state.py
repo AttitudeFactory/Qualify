@@ -1667,7 +1667,10 @@ class WhatsAppChatsState(rx.State):
 
     @rx.event
     def dismiss_banner(self) -> None:
+        if self.banner == UNCONFIRMED_NOTICE:  # seen: a drawer's doubt is not said again
+            self._unconfirmed_drawers = self._unconfirmed_drawers - {self.draft_chat}
         self.banner = ""
+        self._warn_drawer_doubt()
 
     async def _acting_user(self, tenant_id: UUID) -> UUID | None:
         """The logged-in person's `users.id`, resolved once per session."""
@@ -2177,6 +2180,7 @@ class WhatsAppChatsState(rx.State):
         self._refused = (things - {about}, text)
         if things == {about} and self.banner == text:
             self.banner = ""
+            self._warn_drawer_doubt()
 
     def _drawer_unsure(
         self, thread_id: str, connection_id: str, request_key: str, *, ours: bool
@@ -2209,11 +2213,15 @@ class WhatsAppChatsState(rx.State):
         key = self.draft_chat
         if self._away or key not in self._unconfirmed_drawers:
             return
-        if self.banner not in ("", UNCONFIRMED_NOTICE):
+        things, text = self._refused
+        refusal = bool(things) and self.banner == text  # the doubt takes its place
+        if not refusal and self.banner not in ("", UNCONFIRMED_NOTICE):
             return  # another notice is up: next time
         if self.pay_confirm_open and self.pay_error == PAYMENT_UNCONFIRMED:
             return  # the open payment sheet says it itself: said here once it closes
         self._unconfirmed_drawers = self._unconfirmed_drawers - {key}
+        if refusal:
+            self._refused = (frozenset(), "")
         self._set_banner(UNCONFIRMED_NOTICE, "warn")
 
     @rx.event(background=True)
