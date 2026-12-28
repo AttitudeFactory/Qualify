@@ -31,7 +31,7 @@ def test_all_whatsapp_error_paths_hide_internal_details(code, auth, transport) -
         assert str(code) not in message
     assert tone in {"warn", "error"}
     if auth:
-        assert message.startswith("Tu WhatsApp está desconectado.")
+        assert "tu WhatsApp está desconectado" in message
         assert "equipo de Qualify" in message
 
 

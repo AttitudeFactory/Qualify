@@ -187,8 +187,8 @@ def build_metrics_vm(
         qr_note=(
             ""
             if qr_codes_available
-            else "No pudimos leer tus códigos QR en Meta. Lo que llegó por QR está contado como "
-            "palabra clave o directo: no falta ningún mensaje."
+            else "No pudimos leer tus códigos QR en Meta. Quienes llegaron por QR aparecen en "
+            "«Escribieron directo» o en «Palabra»: no falta ningún mensaje."
         ),
     )
 

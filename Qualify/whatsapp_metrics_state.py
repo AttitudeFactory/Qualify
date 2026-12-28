@@ -46,6 +46,8 @@ logger = logging.getLogger(__name__)
 
 _METRICS_FAILED = "No se pudieron calcular las métricas. Vuelve a intentarlo en un momento."
 _NOT_FOUND = "Este número ya no está conectado. Ve a Tus redes para avisar al equipo de Qualify."
+# Under the notice above, for Meta's figures of the same missing number.
+_NOT_FOUND_ANALYTICS = "Sin ese número no podemos mostrar las entregas ni los costos."
 # Not `graph_error_notice`'s text: a read has no data for the owner to check.
 _GRAPH_REFUSED = "WhatsApp no nos dio estos datos. Vuelve a intentarlo en un momento."
 
@@ -156,7 +158,9 @@ class WhatsAppMetricsState(rx.State):
                 notice = WHATSAPP_ANALYTICS_DISCONNECTED
             else:
                 notice = GRAPH_TRANSPORT_ERROR if exc.is_transport else _GRAPH_REFUSED
-        except (ConnectionNotFound, InvalidRange, httpx.HTTPError, SQLAlchemyError) as exc:
+        except ConnectionNotFound:
+            notice, tone, disconnected = _NOT_FOUND_ANALYTICS, "warn", True
+        except (InvalidRange, httpx.HTTPError, SQLAlchemyError) as exc:
             logger.error("whatsapp analytics failed: %s", type(exc).__name__)
             notice, tone = _METRICS_FAILED, "error"
         else:

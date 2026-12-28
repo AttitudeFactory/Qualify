@@ -115,7 +115,9 @@ def _bar(b: BarVM) -> rx.Component:
     )
 
 
-def _axis_label(b: BarVM) -> rx.Component:
+def _axis_label(b: BarVM, index: rx.Var[int]) -> rx.Component:
+    # With 30 thin bars the last date would run out of the card: it ends at its bar.
+    bars = S.analytics.bars.length()
     return rx.box(
         rx.cond(
             b.show_label,
@@ -126,6 +128,8 @@ def _axis_label(b: BarVM) -> rx.Component:
         min_width="4px",
         max_width="2.5rem",
         overflow="visible",
+        display="flex",
+        justify_content=rx.cond((bars > 10) & (index == bars - 1), "flex-end", "flex-start"),
     )
 
 
@@ -154,7 +158,7 @@ def _cost_card(c: CostLineVM) -> rx.Component:
             rx.hstack(
                 rx.text(c.category, size="2", weight="medium"),
                 rx.spacer(),
-                rx.text(c.cost, size="2", class_name="q-nums"),
+                rx.text(c.cost, size="2", class_name="q-nums", white_space="nowrap"),
                 width="100%",
                 align="center",
             ),
@@ -214,7 +218,7 @@ def _analytics() -> rx.Component:
         rx.cond(
             a.has_traffic,
             rx.text(
-                a.delivered_total + " entregados · llegó el " + a.delivery_rate,
+                a.delivered_total + " entregados: el " + a.delivery_rate + " de los que enviaste",
                 size="1",
                 color=T.TEXT_MUTED,
                 class_name="q-nums",

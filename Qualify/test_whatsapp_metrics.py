@@ -31,6 +31,7 @@ from qualify_api.whatsapp.client import (
     WhatsAppApiError,
 )
 from qualify_api.whatsapp.metrics import (
+    ConnectionNotFound,
     ConversationMetricsService,
     MemoryMetricsRepository,
     MessageFact,
@@ -357,6 +358,7 @@ def test_a_disconnected_notice_links_to_the_networks() -> None:
         (WhatsAppApiError("x", status=401, code=190), "Tu WhatsApp est\u00e1", True),
         (WhatsAppApiError("x", status=400, code=100), "WhatsApp no nos dio", False),
         (WhatsAppApiError("x", is_transport=True), GRAPH_TRANSPORT_ERROR[:20], False),
+        (ConnectionNotFound("x"), "Sin ese n\u00famero", True),
     ],
 )
 async def test_each_analytics_notice(

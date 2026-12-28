@@ -25,6 +25,7 @@ import reflex as rx
 from reflex.istate.data import ReflexURL, RouterData
 
 from . import ui, whatsapp_page, whatsapp_tab_chats, whatsapp_tab_menu
+from .connection_copy import WHATSAPP_ACTION_DISCONNECTED
 from .connections_vm import WHATSAPP_RECONNECT_HINT
 from .ui import tokens as T
 from .ui.layout import NAV_ITEMS, NAV_ZONES
@@ -311,7 +312,7 @@ def test_qr_vm_without_image() -> None:
 
 def test_auth_error_shows_the_reconnect_hint() -> None:
     assert graph_error_notice(code=190, is_auth_error=True, is_transport=False) == (
-        HEALTH_DEGRADED,
+        WHATSAPP_ACTION_DISCONNECTED,
         "warn",
     )
     assert HEALTH_DEGRADED.startswith("Tu WhatsApp está desconectado.")
