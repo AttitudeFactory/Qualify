@@ -383,6 +383,17 @@ def output_dimensions(model_id: str, resolution: str, ratio: str) -> tuple[int, 
     return _DIMS[seedance_family(model_id).dims][resolution][ratio]
 
 
+def billed_video_seconds(
+    seconds: int, input_video_seconds: float = 0, *, minimum: bool = True
+) -> float:
+    """The seconds BytePlus bills: the output's plus the input video's, and with video input
+    never fewer than `ceil(5 × seconds / 3)` (`estimate_video_tokens`)."""
+    billed = seconds + input_video_seconds
+    if minimum and input_video_seconds > 0:
+        billed = max(billed, -(-5 * seconds // 3))
+    return billed
+
+
 def estimate_video_tokens(
     model_id: str,
     resolution: str,
@@ -407,9 +418,7 @@ def estimate_video_tokens(
     https://docs.byteplus.com/en/docs/modelark/model-pricing (read 2026-12-27); EXT-002 was
     billed 86,467 against a minimum of 86,468."""
     width, height = output_dimensions(model_id, resolution, ratio)
-    billed = seconds + input_video_seconds
-    if minimum and input_video_seconds > 0:
-        billed = max(billed, -(-5 * seconds // 3))
+    billed = billed_video_seconds(seconds, input_video_seconds, minimum=minimum)
     return round(width * height * FPS * billed / 1024)
 
 

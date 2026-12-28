@@ -3999,6 +3999,7 @@ def _single_piece_detail() -> rx.Component:
     """Every kind but a video by parts' parent: the piece's own review, as before."""
     from .clip_made_edit_view import (  # noqa: PLC0415
         editing_open,
+        made_copy_notice,
         made_trim_section,
         redo_open,
     )
@@ -4007,6 +4008,8 @@ def _single_piece_detail() -> rx.Component:
     from .tiktok_ui import tiktok_draft_card  # noqa: PLC0415
 
     return rx.vstack(
+        # m-25367033: a video just made from an approved one's trim
+        made_copy_notice(),
         # m-25398007: once approved, the old-data warning is the first thing seen
         approved_notice(),
         _campaign_field(),

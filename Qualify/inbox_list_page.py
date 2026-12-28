@@ -38,6 +38,7 @@ from .inbox_list_vm import (
     ChipVM,
     NumberVM,
 )
+from .inbox_tap import late_notice, open_row_events, opening_id, tap_status
 from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
 from .ui import (
     button_link,
@@ -196,20 +197,27 @@ def _chat_open() -> rx.Var[bool]:
 
 def _row(row: ChatRowVM) -> rx.Component:
     """m-25029798: a row of either channel opens its chat beside this list; the open
-    one is marked whatever its channel."""
-    return chat_row(
-        row,
-        is_open=(
-            (row.channel == CHANNEL_INSTAGRAM)
-            & ConversationsState.has_open_thread
-            & (row.thread_id == ConversationsState.open_thread_id)
-        )
-        | (
-            (row.channel == CHANNEL_WHATSAPP)
-            & WhatsAppChatsState.has_open_thread
-            & (row.thread_id == WhatsAppChatsState.open_thread_id)
+    one is marked whatever its channel, and the tapped one from the tap itself
+    (`inbox_tap`), before the server answers; under it, the notice of a tap that got
+    no answer."""
+    opening = opening_id()
+    is_open = (
+        (row.channel == CHANNEL_INSTAGRAM)
+        & ConversationsState.has_open_thread
+        & (row.thread_id == ConversationsState.open_thread_id)
+    ) | (
+        (row.channel == CHANNEL_WHATSAPP)
+        & WhatsAppChatsState.has_open_thread
+        & (row.thread_id == WhatsAppChatsState.open_thread_id)
+    )
+    return rx.fragment(
+        chat_row(
+            row,
+            is_open=is_open & (opening == ""),
+            is_opening=row.thread_id == opening,
+            on_open=open_row_events(row.thread_id),
         ),
-        on_open=L.open_row(row.thread_id),
+        late_notice(row.thread_id),
     )
 
 
@@ -344,6 +352,7 @@ def inbox_list_pane() -> rx.Component:
     a phone the first chat is not pushed under the fold (UX review of m-25017859)."""
     return rx.vstack(
         heartbeat(),
+        tap_status(),
         # U4 (UX review of m-25029798): with a chat open, the explanation steps aside
         # so the list and the chat move up; it comes back when the chat closes.
         rx.cond(_chat_open(), rx.fragment(), _explainer()),
