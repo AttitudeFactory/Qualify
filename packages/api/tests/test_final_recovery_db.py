@@ -41,7 +41,7 @@ from qualify_api.creative.final_retries import (
 from qualify_api.creative.final_review import nightly_maintenance
 from qualify_api.creative.media import FinalOutcome, MediaUsage
 from qualify_api.creative.part_final import part_final_media
-from qualify_api.creative.pipeline import PipelineStore, decode_result
+from qualify_api.creative.pipeline import PipelineStore, current_preparation, decode_result
 from qualify_api.creative.worker.downloads import DownloadGate
 from qualify_api.creative.worker.executor import JobContext
 from qualify_api.creative.worker.pipeline import (
@@ -150,13 +150,15 @@ class Bench:
     def __init__(self, world: World) -> None:
         self.world, self._store = world, Store()
         self.made: list[UUID] = []
+        self.while_writing: Callable[[], None] | None = None
 
     def finalize(self, *, tenant_id: UUID, asset: Any, revision: int, **_: Any) -> FinalOutcome:
         phase = final_phase(asset.id, int(asset.params["draft"].get("final_attempt") or 0))
         step = _rows(
             tenant_id,
-            "SELECT result, error FROM creative_pipeline_steps WHERE phase=:p",
+            "SELECT result, error FROM creative_pipeline_steps WHERE phase=:p AND revision=:r",
             p=phase,
+            r=current_preparation().revision,
         )
         if not step or (step[0][0] is None and step[0][1] in (None, "submitting")):
             return FinalOutcome(pending=True)
@@ -170,6 +172,8 @@ class Bench:
                 )
             return FinalOutcome(failure="provider_error", detail="no salio")
         self.made.append(asset.id)
+        if self.while_writing is not None:
+            self.while_writing()
         spent: list[MediaUsage] = [
             media_module._seedance_spend(  # noqa: SLF001
                 self.world["content"]._pricing,  # noqa: SLF001
@@ -206,7 +210,8 @@ def _owner(sql: str, **params: Any) -> None:
 
 @pytest.fixture(autouse=True)
 def slots() -> Any:
-    """The vendor's places are everybody's: a submission in doubt keeps its own for days."""
+    """Places of the vendor of this test alone (`_own_places`): the jobs other tests left on
+    their way neither take one nor count in its turn. Given back at the end."""
     yield
     for tenant in _TENANTS:
         _owner(
@@ -219,7 +224,27 @@ def slots() -> Any:
             "(SELECT id FROM creative_jobs WHERE tenant_id=:t)",
             t=tenant,
         )
+        _owner("DELETE FROM vendor_slots WHERE vendor_model=:p", p=_pool(tenant))
     _TENANTS.clear()
+
+
+def _pool(tenant: UUID) -> str:
+    return f"test:{tenant}"
+
+
+def _own_places(tenant: UUID) -> str:
+    pool = _pool(tenant)
+    _owner(
+        "INSERT INTO vendor_slots (vendor_model, slot_no) SELECT :p, generate_series(1, 10) "
+        "ON CONFLICT DO NOTHING",
+        p=pool,
+    )
+    _owner(
+        "UPDATE creative_jobs SET vendor_model=:p WHERE tenant_id=:t AND vendor_model<>:p",
+        p=pool,
+        t=tenant,
+    )
+    return pool
 
 
 def _ordered(kind: str, monkeypatch: pytest.MonkeyPatch, request: Any) -> World:
@@ -324,10 +349,11 @@ def _stamp() -> float:
 
 def _worker(world: World) -> CreativeWorker:
     executor = PipelineExecutor(world["content"], PipelineStore(), world["adapter"], "seedance")
+    pool = _own_places(world["tenant"])
     return CreativeWorker(
         PostgresQueueStore(),
-        {q.SEEDANCE_POOL: executor},
-        WorkerConfig(pools={q.SEEDANCE_POOL: 10}, tenant_ids=(world["tenant"],)),
+        {pool: executor},
+        WorkerConfig(pools={pool: 10}, tenant_ids=(world["tenant"],)),
         downloads=DownloadGate(2),
         stop=NoWait(),
     )
@@ -406,6 +432,9 @@ def _ended(world: World, **ago: float) -> datetime:
     """The last try ended that long ago."""
     then = datetime.now(UTC) - timedelta(**ago)
     _owner("UPDATE creative_jobs SET finished_at=:at WHERE id=:j", at=then, j=world["job"])
+    kept = _block(world).get(recovery.RECOVERY)
+    if kept:
+        _set_block(world, world["asset"], **{recovery.RECOVERY: {**kept, "at": then.isoformat()}})
     return then
 
 
@@ -519,6 +548,24 @@ def test_a_result_already_ours_is_only_finished(
     assert world["vendor"].asked == asked and _refunds(world) == 0
 
 
+def test_a_result_already_ours_is_not_woken_every_minute(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """Its run ends without finishing the piece: the same waits as any other try."""
+    world = _given_up("video", monkeypatch, request)
+    _owner("UPDATE creative_pipeline_steps SET result='{}' WHERE job_id=:j", j=world["job"])
+    _later(world, minutes=3)
+    now = datetime.now(UTC)
+    moved = []
+    for minute in range(24):
+        moved.append(_recover(world, now + timedelta(minutes=minute)))
+        _owner(
+            "UPDATE creative_pipeline_runs SET prepared_version=dirty_version WHERE tenant_id=:t",
+            t=world["tenant"],
+        )
+    assert [minute for minute, count in enumerate(moved) if count] == [0, 5, 20]
+
+
 # -- 2. the file never comes -----------------------------------------------------------------
 
 
@@ -610,7 +657,7 @@ def _failed(vendor: Vendor) -> None:
 
 
 @pytest.mark.parametrize(
-    ("answer", "hours", "billed"), [(_down, 25, True), (_missing, 1, True), (_failed, 1, False)]
+    ("answer", "hours", "billed"), [(_down, 25, True), (_missing, 25, True), (_failed, 1, False)]
 )
 def test_a_final_the_vendor_does_not_have_ends_with_one_refund(
     answer: Callable[[Vendor], None],
@@ -625,6 +672,7 @@ def test_a_final_the_vendor_does_not_have_ends_with_one_refund(
     _later(world, hours=hours)
     answer(world["vendor"])
     assert _recover(world) == 1 and _work(world) == ["failed"]
+    assert _job(world)[1] == ("final_lost" if billed else "failed")
     assert (_status(world), _refunds(world), _used(world)) == ("failed", 1, 0)
     spend = _spend(world)
     assert len(spend) == billed and all(row[0] == 0 and row[1] > Decimal(0) for row in spend)
@@ -632,6 +680,61 @@ def test_a_final_the_vendor_does_not_have_ends_with_one_refund(
     after = _facts(world)
     assert _recover(world, datetime.now(UTC) + timedelta(days=3)) == 0
     assert _work(world) == [] and _facts(world) == after
+
+
+def _not_found(world: World) -> None:
+    """One recovery try the vendor answers with a 404."""
+    world["vendor"].missing = True
+    _ended(world, hours=1)
+    assert _recover(world) == 1 and _work(world) == ["failed"]
+
+
+@pytest.mark.parametrize("times", [1, 2])
+def test_a_task_the_vendor_loses_sight_of_for_a_while_is_still_brought(
+    times: int, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    world = _given_up("video", monkeypatch, request)
+    for _ in range(times):
+        _not_found(world)
+        assert _job(world)[:2] == ("failed", "finish_failed")
+        assert _recover(world) == 0  # the next one waits its time
+    assert (_status(world), _refunds(world), _spend(world)) == ("rendering", 0, [])
+    world["vendor"].missing, world["vendor"].file = False, True
+    _ended(world, hours=1)
+    assert _recover(world) == 1 and _work(world) == ["succeeded"]
+    assert (_status(world), _used(world), _refunds(world)) == ("final_ready", world["used"], 0)
+    assert len(_spend(world)) == 1 and world["vendor"].sent == 1
+
+
+def test_three_not_found_in_a_row_are_a_lost_final(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    world = _given_up("video", monkeypatch, request)
+    _not_found(world)
+    _not_found(world)
+    world["vendor"].missing = False  # it knows it again: the count starts over
+    _ended(world, hours=1)
+    assert _recover(world) == 1 and _work(world) == ["failed"]
+    _not_found(world)
+    _not_found(world)
+    assert (_status(world), _refunds(world), _spend(world)) == ("rendering", 0, [])
+    _not_found(world)
+    assert _job(world)[:2] == ("failed", "final_lost")
+    assert (_status(world), _refunds(world), len(_spend(world))) == ("failed", 1, 1)
+    after = _facts(world)
+    assert _recover(world, datetime.now(UTC) + timedelta(days=3)) == 0 and _facts(world) == after
+
+
+def test_the_same_try_counts_its_not_found_once(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """A worker that dies after counting it asks again on the same try."""
+    world = _given_up("video", monkeypatch, request)
+    _ended(world, hours=1)
+    assert _recover(world) == 1
+    for _ in range(3):
+        seen = recovery.record_missing(world["tenant"], world["asset"], world["job"])
+    assert seen.missing == {1} and not seen.unknown_to_the_vendor()
 
 
 def test_a_vendor_that_does_not_answer_is_waited_for_until_the_deadline(
@@ -683,6 +786,145 @@ def test_a_final_of_a_version_left_behind_is_closed_at_once(
     assert world["bench"].made == [] and _status(world) == "failed"
     assert (_used(world), _refunds(world), len(_spend(world))) == (0, 1, answer is None)
     assert _recover(world, datetime.now(UTC) + timedelta(days=3)) == 0
+
+
+# -- 2b. approved again, or given back, while it is being brought ------------------------------
+
+
+def _sibling(world: World) -> UUID:
+    return _rows(
+        world["tenant"],
+        "SELECT id FROM image_assets WHERE draft_id=:d AND id<>:a AND params ? 'draft'",
+        d=world["draft"],
+        a=world["asset"],
+    )[0][0]
+
+
+def _fails(world: World, asset: UUID) -> None:
+    """The vendor failed that video's final: its seconds go back."""
+    _owner(
+        "UPDATE creative_jobs j SET status='failed', last_error='failed', finished_at=now(), "
+        "vendor_task_id='cgt-' || j.id FROM image_assets a "
+        "WHERE a.id=:a AND j.draft_id=a.draft_id AND j.position=a.position",
+        a=asset,
+    )
+    world["content"].repository.set_video_draft(
+        tenant_id=world["tenant"], asset_id=asset, changes={"status": "failed", "error": "no salio"}
+    )
+
+
+def _orders(world: World, asset: UUID) -> list[int]:
+    """The revisions that ordered that video's final."""
+    rows = _rows(
+        world["tenant"],
+        "SELECT revision FROM creative_pipeline_runs WHERE phase LIKE 'final:' || :a || '%' "
+        "ORDER BY revision",
+        a=str(asset),
+    )
+    return [row[0] for row in rows]
+
+
+def _approved_again(monkeypatch: pytest.MonkeyPatch, request: Any) -> World:
+    """A gallery: one final is being brought, the other failed; new text, approved again."""
+    world = _given_up("gallery", monkeypatch, request)
+    _fails(world, _sibling(world))
+    assert _used(world) < world["used"]
+    _edit(world, world["variant"])
+    _approve(world, world["draft"], world["variant"])
+    return world
+
+
+def test_approving_again_never_orders_a_final_being_brought(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    world = _approved_again(monkeypatch, request)
+    assert len(_orders(world, world["asset"])) == 1
+    assert len(_orders(world, _sibling(world))) == 2
+    assert _used(world) == world["used"]  # only the one that failed is paid again
+    _later(world, minutes=3)
+    world["vendor"].file = True
+    assert _recover(world) == 1 and _work(world) == ["succeeded"]
+    assert _status(world) == "final_ready" and world["bench"].made == [world["asset"]]
+    assert (_used(world), _refunds(world), world["vendor"].sent) == (world["used"], 0, 1)
+    assert len(_spend(world)) == 1
+
+
+def test_a_final_ordered_again_is_not_touched_by_its_old_order(
+    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """Two orders of one video, as the approval above used to leave: the old one only
+    records what the vendor billed."""
+    from qualify_api.creative.queue_dispatch import QueueDispatcher
+
+    monkeypatch.setattr(QueueDispatcher, "_asked_before", staticmethod(lambda *_a: False))
+    world = _approved_again(monkeypatch, request)
+    assert len(_orders(world, world["asset"])) == 2
+    block, used = _block(world), _used(world)
+    _ended(world, minutes=61)
+    assert _recover(world) == 1 and _work(world) == ["failed"]
+    assert _job(world)[:2] == ("failed", "final_lost")
+    assert (_block(world), _used(world), _refunds(world)) == (block, used, 0)
+    assert [row[0] for row in _spend(world)] == [TOKENS] and world["bench"].made == []
+    assert _recover(world, datetime.now(UTC) + timedelta(days=3)) == 0
+
+
+def _too_old(world: World) -> None:
+    for asset in (world["asset"], _sibling(world)):
+        _set_block(world, asset, created_at=_stamp() - 8 * 86_400, rendering_at=1.0)
+
+
+@pytest.mark.parametrize("again", [False, True])
+def test_a_tap_never_gives_back_a_final_being_brought(
+    again: bool, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """Its previews are too old, the other video failed, and the pass has just put this one
+    back in the queue with its task. `again`: after a new text approved again."""
+    if again:
+        world = _approved_again(monkeypatch, request)
+    else:
+        world = _given_up("gallery", monkeypatch, request)
+    _fails(world, _sibling(world))
+    used = _used(world)
+    _too_old(world)
+    _later(world, minutes=3)
+    assert _recover(world) == 1 and _job(world)[0] == "queued"
+    with pytest.raises(service_module.DraftExpired):
+        _tap(world)
+    assert (_status(world), _refunds(world), _used(world)) == ("rendering", 0, used)
+    world["vendor"].file = True
+    assert _work(world) == ["succeeded"] and _status(world) == "final_ready"
+    assert (_used(world), _refunds(world), world["vendor"].sent) == (used, 0, 1)
+    assert len(_spend(world)) == 1
+
+
+def _given_back(world: World) -> None:
+    world["content"].repository.set_video_draft(
+        tenant_id=world["tenant"],
+        asset_id=world["asset"],
+        changes={"status": "failed", "error": "no salio"},
+    )
+
+
+@pytest.mark.parametrize("when", ["at_the_vendor", "being_written"])
+def test_a_final_given_back_is_never_delivered(
+    when: str, monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest
+) -> None:
+    """Whoever gave its seconds back while it was on its way: only its spend is recorded."""
+    world = _ordered("video", monkeypatch, request)
+    world["vendor"].file = True
+    if when == "at_the_vendor":
+        world["vendor"].down = True
+        assert _work(world) == ["interrupted"]
+        _given_back(world)
+        world["vendor"].down = False
+        assert _work(world) == ["failed"] and world["bench"].made == []
+    else:
+        world["bench"].while_writing = lambda: _given_back(world)
+        assert _work(world) == ["succeeded"]
+    assert (_status(world), _refunds(world), _used(world)) == ("failed", 1, 0)
+    assert [row[0] for row in _spend(world)] == [TOKENS] and world["vendor"].sent == 1
+    after = _facts(world)
+    assert _work(world) == [] and _facts(world) == after
 
 
 # -- 3. at the same time -----------------------------------------------------------------------

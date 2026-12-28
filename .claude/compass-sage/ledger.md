@@ -400,3 +400,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-27 | creative-engineer | skills | m-25419928 review fixes: approving again never orders a paid final twice, a tap never gives back one the vendor has, three 404 in a row before it is lost, tests with their own vendor slots, ADR 41 | success | model=opus; design=none; escalated=no; no migration; db tests on a temp base with a fake vendor |

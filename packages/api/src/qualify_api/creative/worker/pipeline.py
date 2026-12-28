@@ -60,6 +60,10 @@ _NOT_BILLED = FAILED_STATES - {_UNKNOWN, QUALIFY_TIMEOUT}
 _DOUBTFUL = frozenset({"submission_uncertain", "uncertain", "in_flight"})
 
 
+class TaskNotFound(Exception):
+    """The vendor does not know the task of a paid final yet to be brought (m-25419928)."""
+
+
 class VendorRefused(Exception):
     """VE-09, parts only: ModelArk answered the task's creation with a 4xx that is not «busy» (an
     input moderated as a real person, `PrivacyInformation`; a bad parameter): no task
@@ -396,6 +400,7 @@ class PipelineExecutor:
                     WHERE id=:a
                       AND coalesce((params->'draft'->>'final_attempt')::int,0)=
                           (SELECT final_attempt FROM creative_jobs WHERE id=:job)
+                      AND params->'draft'->>'status' IN ('final_scheduled', 'rendering')
                 """),
                     {
                         "a": asset_id,
@@ -451,15 +456,17 @@ class PipelineExecutor:
         return final_recovery.recovery_of(job.tenant_id, _final_asset(row["phase"]), job.job_id)
 
     def _unreachable(self, job: JobContext, row: Any, exc: Exception) -> str | None:
-        """How a final ends when the vendor cannot say (m-25419928): it does not know the
-        task of a final being recovered, or the file could not be downloaded any more even
-        if it answered. None: ask again later."""
+        """How a try ends when the vendor cannot say (m-25419928): it does not know the task
+        of a final being recovered (`finish` says whether that is final), or the file could
+        not be downloaded any more even if it answered. None: ask again later."""
         recovery = self._recovery(job, row)
-        missing = isinstance(exc, ArkAPIError) and exc.status_code == 404
-        if missing and recovery.since is not None:
-            return _UNKNOWN
         if recovery.overdue(datetime.now(UTC), job.submitted_at):
             return QUALIFY_TIMEOUT
+        if isinstance(exc, ArkAPIError) and exc.status_code == 404:
+            if recovery.since is not None:
+                final_recovery.record_missing(job.tenant_id, _final_asset(row["phase"]), job.job_id)
+            if recovery.since is not None or recovery.closing or recovery.settled:
+                return _UNKNOWN
         return None
 
     def _bill_doubt(self, job: JobContext, row: Any, vendor_task_id: str) -> TaskPoll:
@@ -543,10 +550,20 @@ class PipelineExecutor:
         final = job.kind == q.KIND_FINAL and self.provider == "seedance"
         if final and vendor_task_id:
             recovery = self._recovery(job, row)
-            if row["error"] in (None, "submitting") and (
-                recovery.closing or status in (_UNKNOWN, QUALIFY_TIMEOUT)
-            ):
-                return self._close_lost(job, row, vendor_task_id, status)
+            if row["error"] in (None, "submitting"):
+                # nothing of this job is delivered: the video is another order's, or it failed
+                # and its seconds are back
+                over = recovery.closing or (recovery.settled and row["result"] is None)
+                if (
+                    status == _UNKNOWN
+                    and recovery.since is not None
+                    and not (over or recovery.unknown_to_the_vendor())
+                    and not recovery.overdue(datetime.now(UTC), job.submitted_at)
+                ):
+                    # ends this try, not the final: the next one asks again after its wait
+                    raise TaskNotFound(vendor_task_id)
+                if over or status in (_UNKNOWN, QUALIFY_TIMEOUT):
+                    return self._close_lost(job, row, vendor_task_id, status)
         identity = {
             "t": job.tenant_id,
             "d": job.draft_id,

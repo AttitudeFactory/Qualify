@@ -327,7 +327,7 @@ class CreativeWorker:
                 if lost is not None:
                     ok, error = False, lost
             else:
-                executor.finish(ctx, task_id, status)
+                error = executor.finish(ctx, task_id, status) or error
         except Exception as exc:
             logger.error(
                 "creative.worker.finish_failed job_id=%s error_type=%s",

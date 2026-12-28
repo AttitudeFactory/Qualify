@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -46,12 +46,13 @@ from qualify_api.creative.draft_mode import (
     FINAL_LOST_TEXT,
     draft_state,
 )
-from qualify_api.creative.final_orders import lock_piece, order_stands
+from qualify_api.creative.final_orders import last_order, lock_piece, order_stands
 from qualify_api.creative.job_queue import FINISH_FAILED, SUBMIT_FENCE
 
 logger = logging.getLogger(__name__)
 
-#: The draft block's record of a recovery: its job, since when, how many tries.
+#: The draft block's record of a recovery: its job, since when, how many tries, when the last
+#: one began and which of them the vendor answered that it does not know the task.
 RECOVERY = "final_recovery"
 #: The wait before each try, counted from the end of the one before; the last one repeats.
 WAITS = tuple(timedelta(minutes=m) for m in (2, 5, 15, 30, 60))
@@ -60,6 +61,9 @@ WAITS = tuple(timedelta(minutes=m) for m in (2, 5, 15, 30, 60))
 FILE_LIVES = timedelta(seconds=MEDIA_URL_TTL_SECONDS)
 #: A task sent this long ago is over (`execution_expires_after`, 48 h) and so is its file.
 TASK_ENDS = timedelta(hours=48) + FILE_LIVES
+#: The vendor can lose sight of a task for a while: it is lost when it says so this many tries
+#: in a row, each after its own wait.
+MISSING_TRIES = 3
 #: A submission with no answer is given up, and its seconds go back.
 DOUBT_AFTER = timedelta(minutes=20)
 
@@ -67,29 +71,44 @@ _WAITING = (DRAFT_FINAL_SCHEDULED, DRAFT_RENDERING)
 
 # The final a job makes, by its position and its run's name: the videos of a gallery share the
 # revision, two versions of a piece the position.
-_JOB_FINAL = """
+_JOB_VIDEO = """
     FROM creative_jobs j
     JOIN image_assets a ON a.draft_id = j.draft_id AND a.position = j.position
     JOIN creative_pipeline_runs r ON r.draft_id = j.draft_id AND r.revision = j.revision
      AND r.phase = 'final:' || CAST(a.id AS text) ||
          CASE WHEN j.final_attempt = 0 THEN '' ELSE '@' || j.final_attempt END
     WHERE j.kind = 'final'
-      AND coalesce((a.params->'draft'->>'final_attempt')::int, 0) = j.final_attempt
-      AND a.params->'draft'->>'status' IN ('final_scheduled', 'rendering')
+"""
+_WAITS_FOR_IT = """(
+      coalesce((a.params->'draft'->>'final_attempt')::int, 0) = j.final_attempt
+      AND a.params->'draft'->>'status' IN ('final_scheduled', 'rendering'))
+"""
+# The same video was ordered again after it: the video is not this job's any more, whatever
+# its block says; only what the vendor billed is left to record.
+_ORDERED_AGAIN = """EXISTS (
+      SELECT 1 FROM creative_jobs n
+      JOIN creative_pipeline_runs nr ON nr.draft_id = n.draft_id AND nr.revision = n.revision
+       AND nr.phase = 'final:' || CAST(a.id AS text) ||
+           CASE WHEN n.final_attempt = 0 THEN '' ELSE '@' || n.final_attempt END
+      WHERE n.draft_id = j.draft_id AND n.kind = 'final' AND n.position = j.position
+        AND (n.revision, n.final_attempt) > (j.revision, j.final_attempt))
 """
 _UNCLOSED = f"""
     SELECT j.id, j.draft_id, j.revision, j.finished_at, j.vendor_task_id, a.id AS asset_id,
            a.params->'draft' AS block, r.phase, r.dirty_version > r.prepared_version AS pending,
            EXISTS (SELECT 1 FROM creative_pipeline_steps s
-                   WHERE s.job_id = j.id AND s.result IS NOT NULL) AS kept
-    {_JOB_FINAL}
+                   WHERE s.job_id = j.id AND s.result IS NOT NULL) AS kept,
+           {_ORDERED_AGAIN} AS ordered_again
+    {_JOB_VIDEO}
+      AND ({_WAITS_FOR_IT} OR {_ORDERED_AGAIN})
       AND j.status = 'failed' AND j.last_error = '{FINISH_FAILED}'
 """
 # `not_before` is the fence `submit` raised when it asked: it says when that was. A job the
 # worker still holds is not looked at; one whose worker died goes back to the queue first.
 _IN_DOUBT = f"""
     SELECT j.id, j.draft_id, j.revision, r.phase
-    {_JOB_FINAL}
+    {_JOB_VIDEO}
+      AND {_WAITS_FOR_IT}
       AND j.status = 'queued' AND j.vendor_task_id IS NULL AND j.not_before <= :asked
       AND EXISTS (SELECT 1 FROM creative_pipeline_steps s
                   WHERE s.job_id = j.id AND s.error = 'submitting' AND s.result IS NULL)
@@ -102,13 +121,26 @@ class Recovery:
 
     since: datetime | None = None
     tries: int = 0
-    #: the piece shows another version: nothing to deliver, only to close
+    #: the piece shows another version, or the video was ordered again: nothing to deliver,
+    #: only to close
     closing: bool = False
+    #: the video already failed, with its seconds back: this job never delivers it
+    settled: bool = False
+    #: when the last try began
+    at: datetime | None = None
+    #: the tries the vendor answered with a 404
+    missing: frozenset[int] = frozenset()
 
     def overdue(self, now: datetime, submitted_at: datetime | None) -> bool:
         """The file cannot be downloaded any more."""
         return (self.since is not None and now - self.since >= FILE_LIVES) or (
             submitted_at is not None and now - submitted_at >= TASK_ENDS
+        )
+
+    def unknown_to_the_vendor(self) -> bool:
+        """This try and the ones just before it all ended in a 404."""
+        return self.tries >= MISSING_TRIES and self.missing.issuperset(
+            range(self.tries - MISSING_TRIES + 1, self.tries + 1)
         )
 
 
@@ -120,6 +152,8 @@ def recovery_in(block: Mapping[str, Any] | None, job_id: UUID) -> Recovery:
         datetime.fromisoformat(str(kept["since"])),
         int(kept.get("tries") or 0),
         bool(kept.get("closing")),
+        at=datetime.fromisoformat(str(kept["at"])) if kept.get("at") else None,
+        missing=frozenset(int(n) for n in kept.get("missing") or ()),
     )
 
 
@@ -127,15 +161,45 @@ def recovery_of(tenant_id: UUID, asset_id: UUID | None, job_id: UUID) -> Recover
     if asset_id is None:
         return Recovery()
     with tenant_session(tenant_id) as session:
-        params = session.scalar(select(orm.ImageAsset.params).where(orm.ImageAsset.id == asset_id))
-    return recovery_in(draft_state(params), job_id)
+        asset = session.get(orm.ImageAsset, asset_id)
+        if asset is None:
+            return Recovery()
+        block = draft_state(asset.params) or {}
+        recovery = recovery_in(block, job_id)
+        return replace(
+            recovery,
+            closing=recovery.closing or not _last_order(session, asset, job_id),
+            settled=block.get("status") == DRAFT_FAILED,
+        )
+
+
+def _last_order(session: Session, asset: orm.ImageAsset, job_id: UUID) -> bool:
+    """The video is this job's to deliver or to give back: nothing was ordered after it."""
+    order = last_order(session, draft_id=asset.draft_id, asset_id=asset.id, position=asset.position)
+    return order is None or order.job["id"] == job_id
+
+
+def record_missing(tenant_id: UUID, asset_id: UUID, job_id: UUID) -> Recovery:
+    """The vendor answered this try with a 404: counted once per try."""
+    with tenant_session(tenant_id) as session:
+        asset = session.get(orm.ImageAsset, asset_id, with_for_update=True)
+        block = dict(draft_state(asset.params) or {}) if asset is not None else {}
+        recovery = recovery_in(block, job_id)
+        if asset is None or recovery.since is None:
+            return recovery
+        recovery = replace(recovery, missing=recovery.missing | {recovery.tries})
+        kept = {**block[RECOVERY], "missing": sorted(recovery.missing)}
+        asset.params = {**dict(asset.params or {}), "draft": {**block, RECOVERY: kept}}
+        return recovery
 
 
 def _due(row: Any, recovery: Recovery, now: datetime) -> bool:
-    ended = row.finished_at
-    if ended is None:
-        return True
-    return now >= ended + WAITS[min(recovery.tries, len(WAITS) - 1)]
+    # a kept file is finished without its job, whose end does not move: the try's own start
+    # counts too
+    last = max((at for at in (row.finished_at, recovery.at) if at is not None), default=None)
+    # only a spend is left of one ordered again: no hurry, and no block of its own to count in
+    tries = len(WAITS) if row.ordered_again else recovery.tries
+    return last is None or now >= last + WAITS[min(tries, len(WAITS) - 1)]
 
 
 def recover_finals(tenant_ids: Sequence[UUID], *, now: datetime | None = None) -> int:
@@ -181,7 +245,7 @@ def _resume(session: Session, draft: orm.ContentDraft, job_id: UUID, now: dateti
     if not _due(row, recovery, now):
         return False
     asset = session.get(orm.ImageAsset, row.asset_id, with_for_update=True, populate_existing=True)
-    moved_on = not _still_the_pieces(session, draft, asset, row)
+    moved_on = row.ordered_again or not _still_the_pieces(session, draft, asset, row)
     if row.kept and not moved_on:
         if row.pending:
             return False
@@ -196,6 +260,9 @@ def _resume(session: Session, draft: orm.ContentDraft, job_id: UUID, now: dateti
         """),
             {"j": job_id, "now": now},
         )
+    if row.ordered_again:
+        logger.info("creative.final_recovery.superseded job_id=%s", job_id)
+        return True  # its block is the newer order's
     asset.params = {
         **dict(asset.params or {}),
         "draft": {
@@ -205,6 +272,8 @@ def _resume(session: Session, draft: orm.ContentDraft, job_id: UUID, now: dateti
                 "since": (recovery.since or row.finished_at or now).isoformat(),
                 "tries": recovery.tries + 1,
                 "closing": moved_on,
+                "at": now.isoformat(),
+                "missing": sorted(recovery.missing),
             },
         },
     }
@@ -288,7 +357,8 @@ def close_lost_final(
     usage: Sequence[Any],
 ) -> None:
     """The file will not come: the spend, the failure and the refund, all or nothing. Again
-    for the same job it writes nothing new."""
+    for the same job it writes nothing new. A video ordered again since, or no longer waiting
+    for this attempt, is left as it is: only the spend."""
     from qualify_api.creative.service import _add_usage  # noqa: PLC0415
 
     now = datetime.now(UTC)
@@ -311,6 +381,7 @@ def close_lost_final(
             asset is not None
             and block.get("status") in _WAITING
             and int(block.get("final_attempt") or 0) == job.final_attempt
+            and _last_order(session, asset, job_id)
         ):
             block.update({"status": DRAFT_FAILED, "error": FINAL_LOST_TEXT, FINAL_LOST: True})
             asset.params = {**dict(asset.params or {}), "draft": block}

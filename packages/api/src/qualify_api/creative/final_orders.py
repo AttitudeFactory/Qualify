@@ -391,6 +391,8 @@ def _release_expired(repository: Any, *, tenant_id: UUID, draft_id: UUID) -> Non
                         continue  # `release_stranded` decided it
                     if order.doubt or order.kept or order.job["status"] in ("claimed", "submitted"):
                         continue
+                    if order.job["status"] == "queued" and order.job["vendor_task_id"]:
+                        continue  # m-25419928: asked already, its worker only brings the file
                 repository.set_video_draft(
                     tenant_id=tenant_id,
                     asset_id=asset.id,
