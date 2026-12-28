@@ -405,6 +405,12 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-27 | lector | skills | m-25419953 read of the chat states, reply box and list row | success | model=haiku; design=none; escalated=no; |
+| 2026-12-27 | tickets | meegle-ticket | m-25419953 duplicate search and ticket work | success | model=haiku; design=none; escalated=no; |
+| 2026-12-27 | general-purpose | qualify-dev-env | m-25419953 local reproduction of the lost reply on both channels | success | model=sonnet; design=none; escalated=no; |
+| 2026-12-27 | programador | qualify-reflex | m-25419953 unsent reply kept per chat, both channels, plus the review rounds | success | model=sonnet; design=coordinator; escalated=no; several hand-backs were empty or refused by the tool and had to be asked for again |
+| 2026-12-27 | revisor | review-agent | m-25419953 review of the change and re-reviews up to 80f158dbb | success | model=opus; design=none; escalated=no; each fix round brought a narrower finding; the last fix (0206947d7) was read by the main thread only |
+| 2026-12-27 | ux-designer | qualify-ux | m-25419953 UX review in the running app, 375 and 1280 | success | model=opus; design=none; escalated=no; 8 suggestions, 2 left pending |
 | 2026-12-28 | programador | qualify-reflex | m-25418611 one `tab_strip` for three screens | success | model=sonnet; design=none; escalated=no; caps could not drop: the copies held no counted sizes |
 | 2026-12-28 | revisor | review-agent | m-25418611 pre-PR review, first pass | success | model=opus; design=none; escalated=no; its question uncovered tabs cut off at 768–884 px |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review of the column-width fix | success | model=opus; design=none; escalated=no; 2 minor fixed |
@@ -414,12 +420,19 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25418613 pre-PR UX review | success | model=opus; design=none; escalated=no; 3 suggestions, 2 applied |
 | 2026-12-28 | revisor | review-agent | m-25418613 re-review of the fixes, two rounds | success | model=opus; design=none; escalated=no; found the ad offer loop, then no findings |
 | 2026-12-28 | revisor | review-agent | m-25418611 re-review after merging main (PR 1135, PR 1228) | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-28 | programador | qualify-reflex | m-25419953 «Sin enviar» on the chat row, and tests on Reflex 0.12.1 | partial | model=sonnet; design=none; escalated=no; code done; ran the whole e2e suite instead of six files, one run hit another session's app through a shared port, and its report left out two intermittent failures |
 | 2026-12-28 | programador | qualify-reflex | m-25418614 reading column for forms, settings and steps, then the review fixes | success | model=sonnet; design=none; escalated=no; two rounds |
 | 2026-12-28 | revisor | review-agent | m-25418614 pre-PR review and two re-reviews | success | model=opus; design=none; escalated=no; 3 should-fix and 9 nits, all applied |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418614 pre-PR UX review | success | model=opus; design=none; escalated=no; 5 suggestions, 2 applied and 1 in part; closed early, some steps not reached |
+| 2026-12-28 | general-purpose | qualify-dev-env | m-25419953 offline suite, lint, compile and architecture guard on the merged branch | success | model=sonnet; design=none; escalated=no; |
+| 2026-12-28 | ux-designer | qualify-ux | m-25419953 UX review of the «Sin enviar» row | success | model=opus; design=none; escalated=no; 2 suggestions, both applied |
+| 2026-12-28 | revisor | review-agent | m-25419953 review of the final diff after two merges | success | model=opus; design=none; escalated=no; found the row could not be cleared once the 24 h window closed |
+| 2026-12-28 | programador | qualify-reflex | m-25419953 row shown only when certain and reachable | success | model=sonnet; design=none; escalated=no; |
 | 2026-12-28 | programador | qualify-reflex | m-25418615 | partial | model=sonnet; design=none; escalated=no; notices, retry and refresh pieces across the named screens; the lead closed leftovers (untitled filters, second actions) |
 | 2026-12-28 | revisor | review-agent | m-25418615 | success | model=opus; design=none; escalated=no; 1 important (failed replies read shown as an empty queue) + 4 minor |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418615 | success | model=opus; design=none; escalated=no; 8 suggestions, 5 applied |
+| 2026-12-28 | revisor | review-agent | m-25419953 re-review of the row fix | success | model=opus; design=none; escalated=no; no blockers, 2 nits left as known limits |
+| 2026-12-28 | general-purpose | qualify-dev-env | m-25419953 layout failure compared with main, browser and offline suites | success | model=sonnet; design=none; escalated=no; same failure on main |
 | 2026-12-28 | lector | read | m-25418616 | success | model=haiku; design=none; escalated=no; mapped every figure and «datum + Cambiar» row before the change |
 | 2026-12-28 | programador | qualify-reflex | m-25418616 | success | model=sonnet; design=none; escalated=no; pieces, migration and review fixes in two briefs; the lead fixed a 7 px hit-area overlap found by measuring |
 | 2026-12-28 | revisor | review-agent | m-25418616 | success | model=opus; design=none; escalated=no; 2 should-fix (stale e2e locators, faint neutral figures), 3 nits |

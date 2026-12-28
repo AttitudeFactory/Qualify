@@ -589,6 +589,7 @@ def as_chat_row(
         closed=row.is_closed,
         connection_id=str(row.connection_id),
         sort_key=sort_key(row.last_message_at, str(row.thread_id)),
+        window_open=row.window_open,
     )
 
 

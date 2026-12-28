@@ -211,12 +211,18 @@ def _row(row: ChatRowVM) -> rx.Component:
         & WhatsAppChatsState.has_open_thread
         & (row.thread_id == WhatsAppChatsState.open_thread_id)
     )
+    unsent = rx.cond(
+        row.channel == CHANNEL_WHATSAPP,
+        WhatsAppChatsState.unsent_previews.get(row.thread_id, ""),
+        ConversationsState.unsent_previews.get(row.thread_id, ""),
+    )
     return rx.fragment(
         chat_row(
             row,
             is_open=is_open & (opening == ""),
             is_opening=row.thread_id == opening,
             on_open=open_row_events(row.thread_id),
+            unsent=unsent,
         ),
         late_notice(row.thread_id),
     )
