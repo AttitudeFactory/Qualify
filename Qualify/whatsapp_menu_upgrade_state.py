@@ -11,6 +11,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import AsyncIterator
+from dataclasses import replace
 from typing import Any
 from uuid import UUID
 
@@ -179,7 +180,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
     @rx.event(background=True)
     async def save_upgrade(self) -> AsyncIterator[rx.event.EventSpec]:
         """Save the reviewed menu as a new version, not published, and open it."""
-        from .whatsapp_menu_state import MENUS_HEADING_ID  # noqa: PLC0415 — cycle
+        from .whatsapp_menu_state import MENUS_HEADING_ID, _newest_number  # noqa: PLC0415 — cycle
 
         async with self:
             # `saving` is taken before the lock is released: a second tap stops here.
@@ -228,6 +229,9 @@ class OrderFormUpgrade(rx.State, mixin=True):
                 if landed:
                     self.saving = False
                     self._show_detail(stored, load_form=False)
+                    number = _newest_number(stored.versions)
+                    stored = replace(stored, saved_id=found, saved_version=number)
+                    self.seen_version, self.conflict_latest = number, 0
                 elif self._upgrade_edited(base):
                     self.saving = False
                     self._stop_for_edit(vm.CHANGED_HERE)
@@ -258,13 +262,13 @@ class OrderFormUpgrade(rx.State, mixin=True):
                     self.banner = ""  # said inside the assistant, which covers the banner
                     self.upgrade_error = vm.FAILED
                     return
-                saved = detail.versions[0]
-                number = saved.label.lower().removeprefix("versión ").strip()
+                saved_id, number = detail.saved_id, detail.saved_version
                 if self._upgrade_edited(base):  # the edit stays; the new version waits
-                    self.editing_version_id = saved.version_id
+                    self.editing_version_id = saved_id
                     self._rebuild_cards()
                     self._stop_for_edit(vm.SAVED_WITHOUT_EDIT.format(n=number))
-                elif self._open_version(saved.version_id):  # closes the assistant
+                elif self._open_version(saved_id):  # closes the assistant
+                    self.seen_version = number  # never a version that landed after ours
                     self.banner, self.banner_tone = vm.SAVED.format(n=number), "ok"
             yield _focus(MENUS_HEADING_ID)
         except Exception as exc:  # noqa: BLE001 — a dialog that waits forever cannot be closed

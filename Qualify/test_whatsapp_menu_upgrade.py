@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import re
 from collections.abc import Callable
 from dataclasses import replace
@@ -84,6 +85,8 @@ def _detail(menu: MenuDefinition, *versions: str, published: bool = False) -> Me
         versions=rows,
         latest=menu,
         payloads={v: payload for v in versions},
+        saved_id=versions[0] if versions else "",
+        saved_version=len(versions),
     )
 
 
@@ -812,6 +815,7 @@ async def test_a_retry_finds_the_version_it_already_wrote(monkeypatch: pytest.Mo
     assert len(saved) == 1 and not state.saving and not state.dirty
     assert state.editing_version_id == V2 and state._valid_payload == saved[0]
     assert state.banner == vm.SAVED.format(n="2") and state.upgrade_step == ""
+    assert state.seen_version == 2
 
 
 def test_going_back_keeps_the_other_name(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -862,3 +866,22 @@ async def test_a_save_that_lands_between_the_read_and_the_write_is_not_overwritt
     await _save(state)
     assert not state.saving and state.upgrade_step == "" and state.conflict_latest == 0
     assert state.editing_version_id == newer and state.banner == vm.CHANGED_ELSEWHERE
+
+
+async def test_a_version_that_lands_after_ours_does_not_count_as_seen(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _fake(monkeypatch)
+    state = _state(monkeypatch)
+    _to_review(state)
+    write = module.save_version
+
+    def then_somebody_else(*args: Any, **kw: Any) -> MenuDetail:
+        ours = write(*args, **kw)
+        read = _detail(ours.latest, str(uuid4()), V2, V1)
+        return dataclasses.replace(read, saved_id=V2, saved_version=2)
+
+    monkeypatch.setattr(module, "save_version", then_somebody_else)
+    await _save(state)
+    assert state.editing_version_id == V2 and state.seen_version == 2
+    assert state.banner == vm.SAVED.format(n="2")

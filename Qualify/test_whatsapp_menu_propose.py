@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import threading
 from pathlib import Path
 from types import SimpleNamespace
@@ -42,6 +43,7 @@ from .test_whatsapp_menu_publish import V1, V2
 from .test_whatsapp_menu_upgrade import _detail, _menu, _state
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_menu_provider import AddedProducts, NumberScope
+from .whatsapp_menu_state import CONFLICT_ID
 from .whatsapp_menu_state import WhatsAppMenuState as S
 from .whatsapp_menu_vm import (
     IMPORT_FAILED_PHASE,
@@ -539,6 +541,31 @@ async def test_a_save_that_landed_is_not_repeated(
     monkeypatch.setattr(propose_module, "menu_detail", lambda *_a: _detail(stored, V2, V1))
     await _run(S.save_proposal, state)
     assert saved == [] and state.editing_version_id == V2 and state.import_phase == vm.FORM
+    assert state.seen_version == 2
+
+
+async def test_a_version_that_lands_after_the_proposal_does_not_count_as_seen(
+    monkeypatch: pytest.MonkeyPatch, state: S
+) -> None:
+    _claude(monkeypatch, _made())
+    _store(monkeypatch)
+    await _to_review(state)
+    write = module.save_version
+
+    def then_somebody_else(*args: Any, **kw: Any) -> Any:
+        ours = write(*args, **kw)
+        read = _detail(ours.latest, V3, V2, V1)
+        return dataclasses.replace(read, saved_id=V2, saved_version=2)
+
+    monkeypatch.setattr(module, "save_version", then_somebody_else)
+    await _run(S.save_proposal, state)
+    assert state.editing_version_id == V2 and state.seen_version == 2
+
+
+def test_no_other_version_is_put_together_while_the_choice_is_pending(state: S) -> None:
+    state.conflict_latest = 2
+    assert CONFLICT_ID in str(state.open_proposal())
+    assert state.import_phase == ""
 
 
 async def test_the_questions_wait_for_the_forms_editor_of_this_number(

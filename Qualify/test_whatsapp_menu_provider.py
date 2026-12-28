@@ -441,3 +441,23 @@ def test_postgres_only_through_tenant_session_and_graph_only_through_the_resolve
     assert "open_whatsapp_client" in source
     for forbidden in ("access_token", "ciphertext", "Authorization", "decrypt"):
         assert forbidden not in source, forbidden
+
+
+def test_save_version_reports_what_it_wrote_not_what_it_reads_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    h = Harness()
+    menu_id, _ = _example_menu(h)
+    write = h.repo.save_version
+    payload = form_to_payload(definition_to_form(BIANKI_DEMO_MENU))
+
+    def then_somebody_else(**kwargs: Any) -> Any:
+        ours = write(**kwargs)
+        write(**{**kwargs, "expected_latest": None})
+        return ours
+
+    monkeypatch.setattr(h.repo, "save_version", then_somebody_else)
+    detail = save_version(TENANT, SCOPE, menu_id, payload, repo=h.repo, expected_latest=1)
+
+    assert [v.label for v in detail.versions][:2] == ["Versión 3", "Versión 2"]
+    assert detail.saved_version == 2 and detail.saved_id == detail.versions[1].version_id

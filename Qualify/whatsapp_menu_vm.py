@@ -1266,6 +1266,7 @@ CATALOG_FIX_FIRST: Final = (
     "Corrige lo marcado en rojo antes de salir, o se pierde lo que escribiste."
 )
 SAVE_NEEDS_FIX: Final = "Para guardar, completa lo marcado en rojo."
+PUBLISH_CHOOSE_FIRST: Final = "Antes de publicar, elige arriba con cuál menú te quedas."
 SAVE_CONFLICT: Final = (
     "Este menú se guardó desde otra pestaña u otro teléfono mientras lo cambiabas. Lo que "
     "escribiste sigue aquí. Elige con cuál te quedas."

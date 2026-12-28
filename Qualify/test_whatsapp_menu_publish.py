@@ -9,18 +9,21 @@ from __future__ import annotations
 import dataclasses
 import json
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from qualify_api.whatsapp.menus import MenuVersionConflict
+from qualify_api.whatsapp.menus import MenuNotFound, MenuVersionConflict
 from qualify_api.whatsapp.menus.examples import BIANKI_DEMO_MENU
+from sqlalchemy.exc import SQLAlchemyError
 
 from . import whatsapp_menu_state as module
 from .whatsapp_menu_provider import MenuDetail, PublishOutcome
-from .whatsapp_menu_state import WhatsAppMenuState
+from .whatsapp_menu_state import CONFLICT_ID, MENUS_HEADING_ID, WhatsAppMenuState
 from .whatsapp_menu_vm import (
     NEXT_STEP_QR,
     PUBLISH_BUTTON,
+    PUBLISH_CHOOSE_FIRST,
     PUBLISH_CONFIRM,
     PUBLISH_OK,
     PUBLISH_PARTIAL,
@@ -89,6 +92,8 @@ def _detail(versions: list[MenuVersionVM], *, published: bool) -> MenuDetail:
         versions=versions,
         latest=BIANKI_DEMO_MENU,
         payloads={v.version_id: payload for v in versions},
+        saved_id=versions[0].version_id,
+        saved_version=int(versions[0].label.split()[-1]),
     )
 
 
@@ -288,7 +293,7 @@ async def test_guardar_sin_publicar_saves_only_and_says_how_to_publish(
 
 
 async def _run_plain(handler: object, state: WhatsAppMenuState) -> None:
-    await handler.fn(_Proxy(state))  # type: ignore[attr-defined]
+    await _run(handler, state)
 
 
 def test_an_edit_after_publishing_hides_the_next_step(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -501,19 +506,36 @@ async def test_a_menu_saved_elsewhere_stops_until_the_owner_chooses(
     monkeypatch.setattr(module, "publish_version", _fake_publish(calls))
     state.set_welcome("Lo mío")
 
-    run = getattr(WhatsAppMenuState, handler).fn(_Proxy(state))
-    if handler == "publish_current":
-        _ = [event async for event in run]
-    else:
-        await run
+    state.open_answer_panel(0)
+    events = await _run(getattr(WhatsAppMenuState, handler), state)
+    # the notice takes the focus, and nothing covers it
+    assert CONFLICT_ID in str(events[0]) and state.answer_open == -1
 
     assert state.conflict_latest == 2 and state.dirty and state.welcome == "Lo mío"
     assert not state.can_save and not state.can_publish
     assert not state.saving and not state.publishing
-    await WhatsAppMenuState.save_current_version.fn(_Proxy(state))
+    assert state.publish_block_reason == PUBLISH_CHOOSE_FIRST
+    # every exit that saves first: nothing saved or opened, the owner is taken to the choice
+    monkeypatch.setattr(module, "picker_target", lambda *a: (MENU_ID, V1))
+    for exit_name in (
+        "save_current_version",
+        "save_and_open_catalog",
+        "save_and_open_payments",
+        "save_and_open_group",
+        "save_and_open_order",
+        "save_and_open_brand",
+        "save_and_switch",
+    ):
+        state.answer_open = 0
+        state.publish_confirm_open = True
+        state.switch_to = "otro"
+        events = await _run(getattr(WhatsAppMenuState, exit_name), state)
+        assert [CONFLICT_ID in str(e) for e in events] == [True], exit_name
+        assert state.answer_open == -1 and not state.publish_confirm_open
     assert seen == [1] and calls == []
 
-    await WhatsAppMenuState.keep_mine.fn(_Proxy(state))
+    events = await _run(WhatsAppMenuState.keep_mine, state)
+    assert MENUS_HEADING_ID in str(events[0])
 
     # compared against the version the notice was about, saved, and never published
     assert seen == [1, 2] and calls == []
@@ -526,10 +548,13 @@ async def test_usar_lo_que_se_guardo_drops_the_typing(monkeypatch: pytest.Monkey
     theirs = _detail([_version(V2, 2), _version(V1, 1)], published=False)
     monkeypatch.setattr(module, "menu_detail", lambda *a: theirs)
     state.set_welcome("Lo mío")
-    await WhatsAppMenuState.save_current_version.fn(_Proxy(state))
+    await _run(WhatsAppMenuState.save_current_version, state)
 
-    await WhatsAppMenuState.use_theirs.fn(_Proxy(state))
+    events = await _run(WhatsAppMenuState.use_theirs, state)
 
+    assert MENUS_HEADING_ID in str(events[0])
+    assert state.banner == "Listo. Ahora ves la versión 2, la que se guardó."
+    assert state.banner_tone == "ok"
     assert state.conflict_latest == 0 and not state.dirty and state.welcome != "Lo mío"
     assert state.editing_version_id == V2 and state.seen_version == 2
 
@@ -544,6 +569,87 @@ async def test_opening_an_older_version_is_not_a_conflict(
     assert state._open_version(V1)
     state.set_welcome("Vuelvo a la primera")
 
-    await WhatsAppMenuState.save_current_version.fn(_Proxy(state))
+    await _run(WhatsAppMenuState.save_current_version, state)
 
     assert seen == [2] and state.conflict_latest == 0 and not state.dirty
+
+
+async def test_a_save_that_lands_after_ours_is_never_published(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(monkeypatch)
+    theirs, calls, seen = str(uuid4()), [], []
+
+    def save(*a: object, **_: object) -> MenuDetail:
+        read = _detail([_version(theirs, 3), _version(V2, 2)], published=False)
+        return dataclasses.replace(read, saved_id=V2, saved_version=2)
+
+    monkeypatch.setattr(module, "save_version", save)
+    monkeypatch.setattr(module, "publish_version", _fake_publish(calls))
+    state.set_welcome("Lo mío")
+    await _run(WhatsAppMenuState.publish_current, state)
+
+    assert calls == [f"publish:{V2}"]
+    assert state.editing_version_id == V2 and state.seen_version == 2
+    monkeypatch.setattr(module, "save_version", _conflicting_save(seen, latest=3))
+    state.set_welcome("Otro cambio")
+    await _run(WhatsAppMenuState.save_current_version, state)
+    assert seen == [2] and state.conflict_latest == 3
+
+
+@pytest.mark.parametrize(
+    ("failure", "banner"),
+    [(SQLAlchemyError(), module._CANT_OPEN), (MenuNotFound(), ""), (None, module._NO_SESSION)],
+)
+async def test_usar_lo_que_se_guardo_that_fails_says_which_way(
+    monkeypatch: pytest.MonkeyPatch, failure: Exception | None, banner: str
+) -> None:
+    state = _state(monkeypatch)
+    monkeypatch.setattr(module, "save_version", _conflicting_save([]))
+    state.set_welcome("Lo mío")
+    await _run(WhatsAppMenuState.save_current_version, state)
+
+    def detail(*a: object) -> MenuDetail:
+        raise failure
+
+    async def no_session(self: object) -> tuple[str, None, str]:
+        return "", None, ""
+
+    monkeypatch.setattr(module, "menu_detail", detail)
+    if failure is None:
+        monkeypatch.setattr(WhatsAppMenuState, "_session", no_session)
+    events = await _run(WhatsAppMenuState.use_theirs, state)
+
+    # what is typed and the choice stay
+    assert state.welcome == "Lo mío" and state.dirty and state.conflict_latest == 2
+    assert state.banner == banner and not state.opening
+    if isinstance(failure, MenuNotFound):  # said, and the list is really read again
+        assert module._MENU_GONE in str(events[0].args) and "reload" in str(events[1])
+    else:
+        assert events == []
+
+
+async def test_a_menu_that_left_the_list_takes_its_pending_choice_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state(monkeypatch)
+    state.conflict_latest, state.seen_version = 2, 1
+    scope = SimpleNamespace(phone_row_id=uuid4(), brand_id=None, brand_name="", business_name="")
+    for name, value in (
+        ("number_scope", scope),
+        ("menu_overview", ([], [])),
+        ("preview_catalog", []),
+        ("_notice_show_for", False),
+        ("_payment_options", []),
+        ("has_order_flow", False),
+        ("list_order_forms", []),
+        ("live_form_notice", None),
+        ("business_currency", "COP"),
+    ):
+        if hasattr(module, name):
+            monkeypatch.setattr(module, name, lambda *a, _v=value: _v)
+    monkeypatch.setattr(module.inbox_provider, "tenant_zone", lambda *a: None)
+
+    await _run(WhatsAppMenuState.reload, state)
+
+    assert not state.has_menu and state.conflict_latest == 0 and state.seen_version == 0

@@ -87,6 +87,7 @@ from .whatsapp_menu_state import (
     _NO_SESSION,
     ANSWER_TEXT_ID,
     CARD_PUBLISH,
+    CONFLICT_ID,
     IMPORT_REVIEW_HEADING_ID,
     MENU_PICK_ID,
     MENUS_HEADING_ID,
@@ -251,8 +252,6 @@ TARGET_MIN = "44px"
 # module — so they cannot be imported from there without a cycle)
 # ======================================================================================
 
-
-CONFLICT_ID = "whatsapp-menu-save-conflict"
 
 #: The rows' pointer script (`ui.asset_script`, guarded against running twice).
 _RANK_DRAG_JS = asset_script("rank-drag.js")
@@ -3062,7 +3061,7 @@ def _publish_gaps() -> rx.Component:
                         rx.button(
                             "Quitar las que faltan y publicar",
                             on_click=S.strip_gaps_and_publish,
-                            disabled=S.saving | S.publishing,
+                            disabled=S.saving | S.publishing | (S.conflict_latest > 0),
                             variant="ghost",
                             size="3",
                             min_height=TARGET_MIN,

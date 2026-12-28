@@ -400,7 +400,10 @@ def _payload(number: int) -> dict[str, Any]:
 def _detail(card: MenuCardInput) -> MenuDetail:
     live = bool(card.live_version_id)
     newest = max((v.number for v in card.versions), default=0)
+    saved_id = next((v.version_id for v in card.versions if v.number == newest), "")
     return MenuDetail(
+        saved_id=saved_id,
+        saved_version=newest,
         summary=_summary(card.menu_id, card.name, live=live, paused=card.is_paused),
         versions=[
             MenuVersionVM(

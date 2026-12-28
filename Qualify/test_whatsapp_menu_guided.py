@@ -335,6 +335,8 @@ def _detail(versions: list[MenuVersionVM], published: bool = False) -> MenuDetai
         versions=versions,
         latest=BIANKI_DEMO_MENU,
         payloads={v.version_id: payload for v in versions},
+        saved_id=versions[0].version_id,
+        saved_version=int(versions[0].label.split()[-1]),
     )
 
 
