@@ -9,6 +9,8 @@ controls."""
 
 from __future__ import annotations
 
+from typing import Any
+
 import reflex as rx
 
 from .product_sticker_state import ProductStickerState as P
@@ -115,7 +117,17 @@ def fold_summary(label: str | rx.Var[str]) -> rx.Component:
     )
 
 
-def _button(label, on_click, *, icon: str | None = None, solid: bool = False, **props):
+def _button(
+    label: str | rx.Var[str],
+    on_click: Any,
+    *,
+    icon: str | None = None,
+    solid: bool = False,
+    accent: bool = False,
+    **props: Any,
+) -> rx.Component:
+    """Soft gray unless `solid` (drawers and dialogs only) or `accent` (soft accent: the
+    main action of a card on a page, §10.20-3)."""
     kids = [rx.icon(icon, size=T.ICON_SM)] if icon else []
     return rx.button(
         *kids,
@@ -124,7 +136,7 @@ def _button(label, on_click, *, icon: str | None = None, solid: bool = False, **
         variant="solid" if solid else "soft",
         size="2",
         min_height=T.TAP,
-        **({} if solid else T.tone_scheme("neutral")),
+        **({} if solid or accent else T.tone_scheme("neutral")),
         **props,
     )
 
@@ -178,7 +190,7 @@ def _start_cards() -> rx.Component:
                 SEASON_START_TITLE,
                 SEASON_START_LINE,
                 "",
-                _button(CREATE_LABEL, S.open_flow, icon="plus", solid=True),
+                _button(CREATE_LABEL, S.open_flow, icon="plus", accent=True),
                 icon="calendar-heart",
             ),
         ),
@@ -230,7 +242,7 @@ def brand_section() -> rx.Component:
                             "sticker",
                             EMPTY_TITLE,
                             EMPTY_TEXT,
-                            _button(CREATE_LABEL, S.open_flow, icon="plus", solid=True),
+                            _button(CREATE_LABEL, S.open_flow, icon="plus", accent=True),
                         ),
                         rx.vstack(
                             rx.cond(
@@ -647,7 +659,9 @@ def _item_card(item: SeasonalItemVM) -> rx.Component:
             rx.cond(
                 item.ready,
                 rx.flex(
-                    _button(APPROVE_LABEL, S.approve(item.id), solid=True, disabled=busy, flex="1"),
+                    _button(
+                        APPROVE_LABEL, S.approve(item.id), accent=True, disabled=busy, flex="1"
+                    ),
                     # an IA piece offers «Pedir otro» only while «Con IA» has a price
                     rx.cond(
                         ~item.paid | (S.ai_redo_cost != ""),
@@ -668,7 +682,7 @@ def _item_card(item: SeasonalItemVM) -> rx.Component:
                 rx.vstack(
                     callout(S.another_question, "warn"),
                     rx.flex(
-                        _button(ANOTHER_AI_YES, S.another(item.id), solid=True),
+                        _button(ANOTHER_AI_YES, S.another(item.id), accent=True),
                         _button(CANCEL_LABEL, S.cancel_confirm),
                         spacing="2",
                         wrap="wrap",
@@ -780,7 +794,8 @@ def drafts_section() -> rx.Component:
                             "sticker",
                             PENDING_EMPTY_TITLE,
                             PENDING_EMPTY_TEXT,
-                            _create_link(),
+                            _create_link(solid=True),
+                            card=True,
                         ),
                     ),
                 ),
@@ -803,12 +818,13 @@ def _load_error() -> rx.Component:
     )
 
 
-def _create_link() -> rx.Component:
+def _create_link(*, solid: bool = False) -> rx.Component:
     """«Crear para esta temporada»: opens the flow in Tu marca (`?crear=temporada`)."""
     return button_link(
         rx.icon("plus", size=T.ICON_SM),
         CREATE_LABEL,
         href=CREATE_HREF,
+        variant="solid" if solid else "soft",
         size="2",
         min_height=T.TAP,
     )
@@ -935,6 +951,7 @@ def approved_section() -> rx.Component:
                                 KIND_EMPTY_TITLE,
                                 "",
                                 _button(KIND_EMPTY_ACTION, S.set_kind_filter(KIND_ALL)),
+                                card=True,
                             ),
                         ),
                         spacing="3",
@@ -947,6 +964,7 @@ def approved_section() -> rx.Component:
                             APPROVED_EMPTY_TITLE,
                             APPROVED_EMPTY_TEXT,
                             _create_link(),
+                            card=True,
                         ),
                     ),
                 ),

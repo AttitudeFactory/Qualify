@@ -38,6 +38,7 @@ from .ui import (
     empty_state,
     mono,
     platform_badge,
+    refresh_button,
     retry_callout,
     sentiment_badge,
     session_badge,
@@ -124,55 +125,18 @@ def _sentiment_card(
 ) -> rx.Component:
     """One summary figure that is also the way to the list it counts (N11, RESULTADOS-1):
     a tap shows only those mentions, a second tap shows all again. The line under the
-    figure says so on screen — a touch screen has no hover to hint it. The card sits in a
-    native button, so Enter and Space work from the keyboard, the app's focus ring shows,
-    and `aria-pressed` tells a screen reader which one is on."""
+    figure says so on screen — a touch screen has no hover to hint it."""
     active = DashboardState.sentiment_filter == pick
-    surface = card(
-        rx.text(label, size="2", color=T.TEXT_MUTED),
-        # A text, not a heading: a figure is not a section of the document outline.
-        rx.text(
-            value,
-            size="7",
-            weight="bold",
-            color=T.figure_color(tone),
-            class_name="q-nums",
-            line_height="1.2",
-        ),
-        *([rx.text(hint, size="1", color=T.TEXT_MUTED)] if hint is not None else []),
-        rx.text(
-            rx.cond(active, "Viendo solo estas", "Ver solo estas")
-            if pick != ALL_SENTIMENTS
-            else rx.cond(active, "Viendo todas", "Ver todas"),
-            size="1",
-            weight="medium",
-            color=rx.cond(active, T.tone_color(tone, 11), T.TEXT_MUTED),
-        ),
-        interactive=True,
-        padding="1rem 1.25rem",
-        min_height=_TARGET,
-        height="100%",
-        text_align="left",
-        border=rx.cond(active, f"1px solid {T.tone_color(tone, 8)}", None),
-    )
-    return rx.el.button(
-        surface,
-        type="button",
+    return stat_card(
+        label,
+        value,
+        tone,
+        hint,
         on_click=DashboardState.pick_sentiment(pick),
-        # No aria-label: the visible text («Negativas 2 Ver solo estas») names the button,
-        # figure included, and `aria-pressed` says which one is on (UX review).
-        aria_pressed=active,
-        # Only the reset a native button needs; the look is the card's.
-        background="transparent",
-        border="none",
-        padding="0",
-        margin="0",
-        font="inherit",
-        color="inherit",
-        cursor="pointer",
-        display="block",
-        width="100%",
-        border_radius="var(--radius-4)",
+        pressed=active,
+        action=rx.cond(active, "Viendo solo estas", "Ver solo estas")
+        if pick != ALL_SENTIMENTS
+        else rx.cond(active, "Viendo todas", "Ver todas"),
     )
 
 
@@ -367,14 +331,9 @@ def _refresh_button() -> rx.Component:
     """This module's refresh, with its word on screen (nothing only in a tooltip, N12), in
     the panel's own header — never beside the app-wide theme toggle (founder review
     2026-10-13)."""
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        "Actualizar",
-        size="3",
-        variant="soft",
-        min_height=_TARGET,
+    return refresh_button(
+        DashboardState.refresh_now,
         loading=DashboardState.is_refreshing,
-        on_click=DashboardState.refresh_now,
         aria_label="Actualizar menciones",
     )
 

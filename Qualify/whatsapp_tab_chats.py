@@ -95,6 +95,7 @@ from .reply_box_vm import (
     FIELD_PLACEHOLDER,
     MENU_PAUSE_NOTE,
     TOOL_BUTTONS,
+    WA_REPLY_FIELD_ID,
     WHATSAPP_BOX,
     draws,
 )
@@ -573,7 +574,9 @@ def _payment_block() -> rx.Component:
                     pay.help_line != "",
                     _payment_received_button(variant="soft", **T.tone_scheme("neutral")),
                     rx.hstack(
-                        _payment_received_button(),
+                        # Soft: «Enviar», in the reply box below, is the screen's one filled
+                        # button (§10.20-3, m-25418620).
+                        _payment_received_button(variant="soft"),
                         rx.button(
                             PAYMENT_NOT_FOUND_BUTTON,
                             on_click=S.payment_not_found,
@@ -691,6 +694,7 @@ def _confirm_order_block() -> rx.Component:
                 CONFIRM_ORDER_LABEL,
                 on_click=S.confirm_order(order.confirm_key),
                 loading=S.acting == "confirm_order",
+                variant="soft",
                 size="3",
                 min_height=T.TAP,
             ),
@@ -2368,17 +2372,18 @@ def _live_composer() -> rx.Component:
         to=S.open_thread.title,
         field=reply_field(
             S.draft_text,
-            S.set_draft_text,
+            lambda value: S.set_draft_text(value, S.draft_chat),
+            key=S.draft_chat,
             disabled=~S.can_compose,
             placeholder=rx.cond(
                 S.compose_mode == COMPOSE_BUTTONS,
                 "Texto que acompaña a los botones",
                 FIELD_PLACEHOLDER,
             ),
-            field_id="wa-reply-field",
+            field_id=WA_REPLY_FIELD_ID,
         ),
         send=send_button(
-            S.press_send,
+            S.press_send(S.draft_chat),
             loading=S.sending,
             disabled=~S.can_compose | (S.compose_error != ""),
         ),

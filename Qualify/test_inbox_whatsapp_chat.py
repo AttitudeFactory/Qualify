@@ -24,6 +24,7 @@ from qualify_api.whatsapp.chats import ThreadNotFound
 from . import whatsapp_chats_state as state_module
 from .nav_url import inbox_back_script, inbox_chat_href
 from .whatsapp_chats_state import WhatsAppChatsState
+from .whatsapp_chats_vm import MessageVM
 from .whatsapp_vm import legacy_chat_target, legacy_panel_target
 
 TENANT = UUID("a0000000-0000-4000-8000-000025029798")
@@ -124,6 +125,101 @@ async def test_a_second_chat_replaces_the_address_of_the_first(numbers: list[UUI
     assert "replaceState" in _text(events) and "pushState" not in _text(events)
 
 
+async def _open_with_draft(numbers: list[UUID]) -> WhatsAppChatsState:
+    """THREAD open on MINE, loaded, with a reply half written."""
+    state = WhatsAppChatsState()
+    _at(state, "tab=mensajes")
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD)  # type: ignore[attr-defined]
+    await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+    state.conv_loaded_for = THREAD
+    state.messages = [MessageVM("m1", False, "Hola", False, "10:00", "", "", "")]
+    state.draft_text = "Ya casi"
+    numbers.clear()
+    return state
+
+
+def _tap_open_chat(state: WhatsAppChatsState) -> None:
+    """A tap on the open chat's row only puts its address back."""
+    spec = WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD, True)  # type: ignore[attr-defined]
+    assert spec is not WhatsAppChatsState.open_pending
+    text = _text(spec)
+    assert "replaceState" in text and "pushState" not in text
+    assert f"cuenta={MINE}&chat={THREAD}" in text
+
+
+async def test_tapping_the_open_chat_keeps_it_and_its_reply(numbers: list[UUID]) -> None:
+    """m-25407369: once or twice, nothing is reset, reloaded or checked."""
+    state = await _open_with_draft(numbers)
+    for _ in range(2):
+        _tap_open_chat(state)
+    assert state.draft_text == "Ya casi" and len(state.messages) == 1
+    assert state.conv_loaded_for == state.open_thread_id == THREAD
+    assert state.opening_thread_id == "" and numbers == []
+
+
+async def test_tapping_the_open_chat_again_wins_over_another_on_its_way(
+    numbers: list[UUID],
+) -> None:
+    state = await _open_with_draft(numbers)
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, OTHER_THREAD, True)  # type: ignore[attr-defined]
+    _tap_open_chat(state)
+    assert state.opening_thread_id == ""
+    assert await _drain(WhatsAppChatsState.open_pending.fn(state)) == []  # type: ignore[attr-defined]
+    assert state.open_thread_id == THREAD and state.draft_text == "Ya casi"
+
+
+async def test_tapping_the_open_chat_puts_its_address_back_under_the_new_filter(
+    numbers: list[UUID],
+) -> None:
+    """A filter change pushes the list's address: the tap writes the chat in it again."""
+    state = await _open_with_draft(numbers)
+    _at(state, "tab=mensajes&filtro=por-responder&canal=whatsapp")
+    spec = WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD)  # type: ignore[attr-defined]
+    href = (
+        f"/responder?tab=mensajes&filtro=por-responder&canal=whatsapp&cuenta={MINE}&chat={THREAD}"
+    )
+    assert "replaceState" in _text(spec) and href in _text(spec)
+    assert state.chat_return_href == href and state.chat_account == MINE
+    assert state.draft_text == "Ya casi" and numbers == []
+
+
+async def test_the_open_chat_tapped_while_another_is_checked_stays(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = await _open_with_draft(numbers)
+
+    def numbers_for(tenant_id: UUID) -> list[_Number]:
+        _tap_open_chat(state)
+        return [_Number(MINE)]
+
+    monkeypatch.setattr(state_module, "numbers_for", numbers_for)
+    WhatsAppChatsState.open_from_inbox.fn(state, MINE, OTHER_THREAD, True)  # type: ignore[attr-defined]
+    assert await _drain(WhatsAppChatsState.open_pending.fn(state)) == []  # type: ignore[attr-defined]
+    assert state.open_thread_id == THREAD and state.draft_text == "Ya casi"
+    assert state.opening_thread_id == ""
+
+
+async def test_tapping_a_chat_still_loading_asks_for_it_again(numbers: list[UUID]) -> None:
+    state = await _open_with_draft(numbers)
+    state.conv_loading_for, state.conv_loaded_for = THREAD, ""
+    spec = WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD)  # type: ignore[attr-defined]
+    assert spec is WhatsAppChatsState.open_pending
+
+
+async def test_tapping_again_retries_a_failed_load_and_other_chats_still_open(
+    numbers: list[UUID],
+) -> None:
+    state = await _open_with_draft(numbers)
+    for connection, thread, error in (
+        (MINE, THREAD, state_module._CONV_FAILED),
+        (THEIRS, THREAD, ""),
+        (MINE, OTHER_THREAD, ""),
+    ):
+        state.conv_error = error
+        spec = WhatsAppChatsState.open_from_inbox.fn(state, connection, thread)  # type: ignore[attr-defined]
+        assert spec is WhatsAppChatsState.open_pending, (connection, thread, error)
+
+
 async def test_a_number_of_another_business_opens_nothing(numbers: list[UUID]) -> None:
     """Two businesses: the ids of the other one's number and chat never open — not from
     a tap forged over the wire, not from an address."""
@@ -132,10 +228,38 @@ async def test_a_number_of_another_business_opens_nothing(numbers: list[UUID]) -
     WhatsAppChatsState.open_from_inbox.fn(state, THEIRS, THREAD)  # type: ignore[attr-defined]
     assert await _drain(WhatsAppChatsState.open_pending.fn(state)) == []  # type: ignore[attr-defined]
     assert state.open_thread_id == "" and state._connection_id == ""
+    state.follow_address(state.router.url.query_parameters)  # the entry
     spec = await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
     assert spec is WhatsAppChatsState.open_pending
     assert await _drain(WhatsAppChatsState.open_pending.fn(state)) == []  # type: ignore[attr-defined]
     assert state.open_thread_id == "" and state.thread_row.thread_id == ""
+
+
+async def test_whatever_happens_the_chat_stops_being_on_its_way(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`opening_thread_id` keeps the tapped row marked (`inbox_tap`): every way out of
+    the check takes it off — opened, not this business's, no session, session changed."""
+    tenants: list[UUID | None] = []
+
+    async def tenant(self: WhatsAppChatsState) -> UUID | None:
+        return tenants.pop(0)
+
+    monkeypatch.setattr(WhatsAppChatsState, "_tenant", tenant)
+    for connection, answers, opens in (
+        (MINE, [TENANT, TENANT], True),
+        (THEIRS, [TENANT, TENANT], False),
+        (MINE, [None], False),
+        (MINE, [TENANT, UUID(int=9)], False),
+    ):
+        state = WhatsAppChatsState()
+        _at(state, "tab=mensajes")
+        tenants[:] = answers
+        WhatsAppChatsState.open_from_inbox.fn(state, connection, THREAD)  # type: ignore[attr-defined]
+        assert state.opening_thread_id == THREAD
+        await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+        assert state.opening_thread_id == "", answers
+        assert (state.open_thread_id == THREAD) is opens, answers
 
 
 @dataclass
@@ -586,12 +710,17 @@ async def _leave(
 async def test_leaving_por_responder_forgets_the_saved_scroll(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from .conversations_state import ConversationsState
     from .inbox_list_state import InboxListState
 
-    inbox = InboxListState()
-    inbox._scroll, inbox._opening = [640, 0], THREAD
-    await _leave(monkeypatch, WhatsAppChatsState(), inbox=inbox)
-    assert inbox._scroll == [] and inbox._opening == ""
+    inbox, chats, conv = InboxListState(), WhatsAppChatsState(), ConversationsState()
+    inbox._scroll = [640, 0]
+    WhatsAppChatsState.open_from_inbox.fn(chats, MINE, THREAD)  # type: ignore[attr-defined]
+    conv._pending_open = OTHER_THREAD
+    await _leave(monkeypatch, chats, inbox=inbox, conv=conv)
+    assert inbox._scroll == []
+    # a tap still being read opens nothing afterwards
+    assert chats.opening_thread_id == "" and conv.opening_thread_id == ""
 
 
 # --- leaving the page with a chat open hides it (m-25408095) ------------------------------
@@ -621,6 +750,7 @@ async def test_coming_back_to_the_same_chat_shows_it_with_its_reply(
 ) -> None:
     state = await _left_with_a_chat(monkeypatch)
     _at(state, f"tab=mensajes&cuenta={MINE}&chat={THREAD}")
+    state.follow_address(state.router.url.query_parameters)  # the entry
     await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
     assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
 
@@ -630,6 +760,7 @@ async def test_coming_back_to_the_list_closes_the_hidden_chat(
 ) -> None:
     state = await _left_with_a_chat(monkeypatch)
     _at(state, "tab=mensajes")
+    state.follow_address(state.router.url.query_parameters)  # the entry
     await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
     assert state.open_thread_id == "" and state.draft_text == ""
     state.open_thread_id = THREAD  # the next chat is not born hidden
@@ -648,18 +779,15 @@ async def test_tapping_another_chat_over_a_hidden_one_pushes_its_address(
     blank: dict[str, Any] = {f.name: "" for f in dataclasses.fields(ChatRowVM)}
     blank.update(thread_id=OTHER_THREAD, connection_id=MINE, channel=CHANNEL_WHATSAPP)
     inbox.rows = [ChatRowVM(**blank)]
-    inbox._opening = OTHER_THREAD
 
     async def get_state(self: Any, cls: Any) -> Any:
         return {ConversationsState: conv, WhatsAppChatsState: state}[cls]
 
     monkeypatch.setattr(InboxListState, "get_state", get_state)
-    events = await InboxListState.open_at.fn(inbox, None)  # type: ignore[attr-defined]
-    # not «replace»: the address on screen is the list's
-    assert "false" in str(events[-1]).lower() and "true" not in str(events[-1]).lower()
-
     _at(state, "tab=mensajes")
-    WhatsAppChatsState.open_from_inbox.fn(state, MINE, OTHER_THREAD)  # type: ignore[attr-defined]
+    events = await InboxListState.open_row.fn(inbox, OTHER_THREAD, 1, [0, 0])  # type: ignore[attr-defined]
+    # not «replace»: the address on screen is the list's
+    assert events == [WhatsAppChatsState.open_pending] and state._replace_url is False
     opened = await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
     assert "pushState" in _text(opened) and "replaceState" not in _text(opened)
     assert state.has_open_thread and state.open_thread_id == OTHER_THREAD
@@ -673,6 +801,33 @@ async def test_tapping_the_hidden_chat_shows_it_again(
     WhatsAppChatsState.open_from_inbox.fn(state, MINE, THREAD)  # type: ignore[attr-defined]
     opened = await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
     assert "pushState" in _text(opened)
+    assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
+
+
+async def test_a_hidden_chat_tapped_in_the_list_comes_back_with_its_reply(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Loaded before it was hidden: the «already open» shortcut must not answer it."""
+    from .chat_row_vm import CHANNEL_WHATSAPP, ChatRowVM
+    from .conversations_state import ConversationsState
+    from .inbox_list_state import InboxListState
+
+    state = await _left_with_a_chat(monkeypatch)
+    state.conv_loaded_for = THREAD
+    conv, inbox = ConversationsState(), InboxListState()
+    blank: dict[str, Any] = {f.name: "" for f in dataclasses.fields(ChatRowVM)}
+    blank.update(thread_id=THREAD, connection_id=MINE, channel=CHANNEL_WHATSAPP)
+    inbox.rows = [ChatRowVM(**blank)]
+
+    async def get_state(self: Any, cls: Any) -> Any:
+        return {ConversationsState: conv, WhatsAppChatsState: state}[cls]
+
+    monkeypatch.setattr(InboxListState, "get_state", get_state)
+    _at(state, "tab=mensajes")
+    events = await InboxListState.open_row.fn(inbox, THREAD, 1, [0, 0])  # type: ignore[attr-defined]
+    assert events == [WhatsAppChatsState.open_pending] and state.opening_thread_id == THREAD
+    opened = await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+    assert "pushState" in _text(opened) and "replaceState" not in _text(opened)
     assert state.has_open_thread and state.draft_text == "Hola, a medio escribir"
 
 
@@ -798,3 +953,88 @@ def test_a_desk_closes_the_chat_with_its_own_x() -> None:
     css = (Path(__file__).resolve().parents[1] / "assets" / "qualify-inbox.css").read_text()
     assert ".q-chat-head .q-chat-close {\n  display: none;" in css
     assert ".q-chat-head__id > .q-chat-close {\n    display: inline-flex;" in css
+
+
+# --- a tap between the entry and its restore (the address is applied late) ---------------
+
+
+async def _entry_then_tap(monkeypatch: pytest.MonkeyPatch, query: str, channel: str) -> Any:
+    """`/responder` entered at `query`, then a row of `channel` tapped before the queued
+    `restore_inbox_address` runs; then that runs, and the number check it left, if any.
+    Returns the WhatsApp pane, the Instagram pane and the tapped row."""
+    from .conversations_state import ConversationsState
+    from .conversations_vm import EMPTY_THREAD
+    from .inbox_list_state import InboxListState
+    from .responder_state import ResponderState
+    from .test_conversations_provider import CONNECTION, _account
+    from .test_inbox_list import NOW, ZONE, as_chat_row, ig_row, inbox_row
+
+    if channel == "instagram":
+        source = ig_row(connection_id=CONNECTION, last_message_at=NOW)
+    else:
+        source = inbox_row(connection_id=UUID(MINE), thread_id=UUID(THREAD))
+    row = as_chat_row(source, now=NOW, zone=ZONE)
+    assert row is not None
+    listing, wa, conv = InboxListState(), WhatsAppChatsState(), ConversationsState()
+    listing.rows = [row]
+    conv.accounts = [_account(CONNECTION)]
+    conv.selected_connection_id = str(CONNECTION)
+    conv.rows = [dataclasses.replace(EMPTY_THREAD, thread_id=str(source.thread_id))]
+    panes = {ConversationsState: conv, WhatsAppChatsState: wa}
+
+    async def get_state(self: Any, cls: Any) -> Any:
+        return panes[cls]
+
+    monkeypatch.setattr(ResponderState, "get_state", get_state)
+    monkeypatch.setattr(InboxListState, "get_state", get_state)
+    responder = ResponderState()
+    for state in (responder, listing, wa, conv):
+        _at(state, query)
+    await ResponderState.enter_page.fn(responder)  # type: ignore[attr-defined]
+    await InboxListState.open_row.fn(listing, row.thread_id, 1, [0, 0])  # type: ignore[attr-defined]
+    await WhatsAppChatsState.restore_inbox_address.fn(wa)  # type: ignore[attr-defined]
+    await _drain(WhatsAppChatsState.open_pending.fn(wa))  # type: ignore[attr-defined]
+    return wa, conv, row
+
+
+async def test_a_whatsapp_tap_before_the_restore_is_not_undone(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wa, _conv, row = await _entry_then_tap(monkeypatch, "tab=mensajes", "whatsapp")
+    assert wa.has_open_thread and wa.open_thread_id == row.thread_id
+
+
+async def test_the_restore_never_reopens_a_whatsapp_chat_over_a_tapped_instagram_one(
+    numbers: list[UUID], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    query = f"tab=mensajes&cuenta={MINE}&chat={OTHER_THREAD}"
+    wa, conv, row = await _entry_then_tap(monkeypatch, query, "instagram")
+    assert wa.open_thread_id == "" and wa.opening_thread_id == ""
+    assert conv.open_thread_id == row.thread_id
+
+
+@pytest.mark.parametrize("act", ["back_to_inbox", "leave_screen"])
+async def test_back_or_leaving_before_the_restore_leaves_nothing_to_open(
+    numbers: list[UUID], act: str
+) -> None:
+    state = await _open_with_draft(numbers)
+    _at(state, f"tab=mensajes&cuenta={MINE}&chat={OTHER_THREAD}")
+    state.follow_address(state.router.url.query_parameters)
+    getattr(WhatsAppChatsState, act).fn(state)
+    assert await WhatsAppChatsState.restore_inbox_address.fn(state) is None  # type: ignore[attr-defined]
+    assert state.opening_thread_id == ""
+    if act == "leave_screen":
+        assert state.open_thread_id == THREAD and state.draft_text == "Ya casi"
+
+
+async def test_the_next_entry_restores_the_chat_of_its_address_again(
+    numbers: list[UUID],
+) -> None:
+    state = WhatsAppChatsState()
+    WhatsAppChatsState.back_to_inbox.fn(state)  # type: ignore[attr-defined]
+    _at(state, f"tab=mensajes&cuenta={MINE}&chat={THREAD}")
+    state.follow_address(state.router.url.query_parameters)
+    spec = await WhatsAppChatsState.restore_inbox_address.fn(state)  # type: ignore[attr-defined]
+    assert spec is WhatsAppChatsState.open_pending
+    await _drain(WhatsAppChatsState.open_pending.fn(state))  # type: ignore[attr-defined]
+    assert state.open_thread_id == THREAD

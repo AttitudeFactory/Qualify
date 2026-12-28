@@ -81,14 +81,14 @@ def overlay(promotion: Promotion, rows: list[Any]) -> Promotion:
             or evidence.get("pipeline") != EDIT_PIPELINE
             or evidence.get("confirmed") is not True
         ):
-            raise ResultsUnavailable("Falta comprobar un cambio anterior de esta promoción.")
+            raise ResultsUnavailable("Falta comprobar un cambio anterior de este anuncio.")
         before, after = evidence.get("before"), evidence.get("after")
         offset = request.get("meta_currency_offset") or 1
         if not consistent_intent(row["action"], row["payload"], before, after, offset):
             raise ResultsUnavailable("El cambio guardado necesita una nueva comprobación.")
         current = {key: request[key] for key in ("budget_minor", "end_time")}
         if before != current or not isinstance(after, dict) or set(after) != set(current):
-            raise ResultsUnavailable("El historial cambió. Revisa la promoción antes de editarla.")
+            raise ResultsUnavailable("El historial cambió. Revisa el anuncio antes de editarlo.")
         request.update(after)
     return replace(promotion, request=request)
 

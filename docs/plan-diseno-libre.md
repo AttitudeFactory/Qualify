@@ -89,6 +89,10 @@ Docker de producción construida en local (Linux arm64), 1.536 MB, uno a la vez 
 
 **Volver atrás:** sacar a Bianki de `QUALIFY_FREE_DESIGN` y recrear el contenedor. Las piezas hechas siguen ahí. No hace falta desplegar código.
 
+**Prueba en local antes de encender (2026-12-27): publicarías 3 de 3.** Tres piezas de Bianki hechas con el código de la app
+([DISENOLIBRE-003](modelos-generativos/pruebas.md#disenolibre-003)): US$0,459 y 216 s de media, datos correctos. No fue a ciegas, hubo un solo juez
+y nada se publicó, así que no cuentan para las 10 de arriba. Encontró tres fallos: dos corregidos, y «LAS DOS» se sigue devolviendo (§8.6).
+
 ### Fase 2 — Fotos de celular (S, prueba sin construir pantalla)
 
 Va antes de las 4 opciones porque puede cambiar o cancelar lo que sigue.
@@ -180,7 +184,7 @@ Menos revisiones · un modelo más barato para revisar · reutilizar en caché l
 | Fotos comunes de celular | No probado | Fase 2, antes de abrir |
 | El servidor dibuja distinto o usa más memoria | Probado en local (Linux arm64): pasa **[V]**. Falta el servidor real | Hecho: prueba inicial de la Fase 1 (§4) |
 | Dato falso en palabras, o frase copiada del ejemplo | Pasó con frases **[V]** | Revisor de textos y tu aprobación |
-| La foto no coincide con el texto (Coca-Cola y Pepsi) | Pasó **[V]** | Nada lo detecta hoy. Se corrige la foto o el producto |
+| La foto no coincide con el texto (Coca-Cola y Pepsi) | Pasó **[V]** | Si Claude lo anota, el dueño lo lee antes de aprobar (§8.6). Ninguna revisión propia lo busca |
 | Un diseño lento frena a otros negocios | Seguro si se copia la prueba tal cual **[V]** | Una llamada por turno (§8.3) |
 | Código dañino dentro del diseño | Poco probable, impacto alto | Tres barreras (§8.2) |
 | Piezas parecidas o repetidas con los meses | No probado | Mirar las 10 primeras juntas |
@@ -277,3 +281,31 @@ El servicio `render` ya trae Chrome, no recibe secretos y dibuja de a uno, con 1
 3. **D2 del [modelo de cobro](modelo-cobro-generacion.md):** 1 creación = hasta US$0,15. → Decisión 5.
 
 La opción A mantiene la regla de Remotion como único que dibuja. Si se firma, esto queda como enmienda al ADR 52.
+
+### 8.6 Los tres fallos de DISENOLIBRE-003
+
+Dos se corrigieron el 2026-12-27 y el de «LAS DOS» queda como estaba. Se hizo con respuestas guardadas y clientes simulados, sin llamadas pagadas. El prompt sigue siendo `diseno-libre-v2`; la versión del proceso pasa a `diseno-libre-3`.
+
+| Fallo | Causa | Arreglo |
+|---|---|---|
+| Encendido, no haría ninguna pieza | El tiempo de espera era de `httpx` y la librería de Claude solo acepta el suyo | Se usa el tipo que ella publica, con los mismos cuatro tiempos (`IP/free_run.py`, `call_timeout`). Una prueba crea el cliente real y envía por una red simulada |
+| Devolvía «LAS DOS», que el pedido apoya | Una regla de código, no Haiku: tomaba lo que sigue a «para» («para el que quiere probar las dos carnes») como una condición que faltaba | Ninguno: **se sigue devolviendo**. Se probó una excepción y se quitó (abajo) |
+| El aviso de Claude no llegaba al dueño | Quedaba en la respuesta guardada | Se lee de ahí y sale con los avisos de la pieza (`IP/free_note.py`), en «Crear», en la publicación y en el planificador, mientras la versión en uso espera decisión. Al mirar una versión anterior no sale. Informa y no frena la aprobación |
+
+**Por qué «LAS DOS» se sigue devolviendo.** Se escribió una excepción para las cantidades que el dueño ya dio y se fue cerrando en tres revisiones, hasta aceptar solo «carnes» en pocas formas fijas. Todas las versiones dejaban pasar alguna oferta falsa. La última: «Hamburguesa», «LAS DOS» y el precio se lee como dos hamburguesas por ese precio, aunque el dueño hablara de las carnes. También fallaba con «Pechuga de pollo» y «Docena mixta». Por eso se quitó entera y las reglas son las de antes.
+
+**Lo que cuesta:** una ronda de corrección, y a veces un titular más flojo. En la prueba, Claude cambió «LAS DOS» por el nombre del producto. Una oferta falsa sale más cara: les llega a los clientes del negocio.
+
+**Qué es un aviso para el dueño.** Solo el párrafo que empieza diciendo que algo se confirma con el cliente o antes de publicar («Por confirmar con el cliente:»). «Para revisar:» a secas no lo es, y «nada» o «todo coincide» es que no hay aviso.
+
+- **De qué respuesta sale:** de la que diseñó la imagen final, o de una posterior que aprueba esa misma imagen. Nunca de la de otro diseño.
+- **Nadie reescribe a Claude:** el párrafo sale entero, con los datos en lugar de sus claves, o no sale. Si pasa de 360 caracteres, es una lista, trae enlaces, código o palabras técnicas, menciona al «cliente» o da una orden («envíame otra foto»), el dueño lee un texto fijo: «La IA encontró algo por confirmar en esta imagen. Compara los productos, las marcas y las cantidades con lo que vendes.»
+- **Si después del párrafo sigue algo más**, sale ese mismo texto fijo: puede ser parte del aviso, o contradecirlo. Solo pueden seguir el documento, la palabra que aprueba u otro aviso.
+- **Cada pantalla cierra con su propio botón:** «Hacer otra versión de esta» en «Crear», «Descartar» en la publicación y «No la quiero» en el planificador.
+
+**Sin probar:**
+
+- Con qué frecuencia Claude escribe ese aviso y con esas palabras. Lo hizo en las 4 respuestas del único pedido que lo necesitaba, sin que el prompt se lo pida. Si lo escribe de otra forma («Por confirmar con el cliente. La foto…», «Nota: por confirmar…»), se pierde. Pedírselo exige otra versión del prompt y medirla.
+- Con qué frecuencia se devuelven por error otras frases correctas, además de «LAS DOS».
+- Las reglas del estilo de marca, compartidas, aceptan desde antes algunas cantidades cuyo texto dice otra cosa («Ya se acabaron las dos carnes» deja pasar «Las dos carnes», y con la cantidad en letras, «Lleva dos quesos» deja pasar «Dos quesos», y «Dos carnes» deja pasar «LAS DOS» en una hamburguesa). No se tocaron aquí.
+- El camino corregido contra Claude de verdad, y el servidor real.

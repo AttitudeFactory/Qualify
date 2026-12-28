@@ -372,7 +372,7 @@ class Screen:
         self.page.get_by_role("button", name="Guardar texto", exact=True).click()
 
     def another_version(self) -> None:
-        self.page.get_by_role("button", name="Regenerar", exact=True).click()
+        self.page.get_by_role("button", name="Pedir otra versión", exact=True).click()
         self.page.get_by_role("button", name="Sí, pedir otra versión", exact=True).click()
 
 

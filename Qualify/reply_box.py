@@ -97,9 +97,14 @@ def reply_field(
     disabled: rx.Var[bool],
     placeholder: str | rx.Var[str] = FIELD_PLACEHOLDER,
     field_id: str,
+    key: rx.Var[str] | None = None,
 ) -> rx.Component:
     """The text, one line that grows with what is written (`field-sizing: content`;
-    a browser without it keeps two lines and a scroll). Enter is a new line."""
+    a browser without it keeps two lines and a scroll). Enter is a new line.
+
+    `key` (m-25419953): the chat typed in. A change remounts the field, and the old one
+    sends its pending text on the way out with the `on_change` of ITS chat."""
+    extra: dict[str, Any] = {} if key is None else {"key": key}
     return rx.text_area(
         value=value,
         on_change=on_change,
@@ -111,6 +116,7 @@ def reply_field(
         id=field_id,
         class_name="q-reply-field",
         width="100%",
+        **extra,
     )
 
 

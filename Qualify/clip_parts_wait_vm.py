@@ -184,7 +184,7 @@ CHANGE: Final = "change"
 MAKE_NEW: Final = "make_new"
 CHANGE_MODE: Final = "change_mode"
 REMOVE: Final = "remove"
-#: (words, accessible name, spends on the tap, the solid one)
+#: (words, accessible name, spends on the tap, the main one)
 _BUTTONS: Final = {
     RETRY: ("Intentar de nuevo", "Intentar de nuevo la parte con IA {n}", True, True),
     CHANGE: ("Cambiar", "Cambiar la parte con IA {n}", False, False),

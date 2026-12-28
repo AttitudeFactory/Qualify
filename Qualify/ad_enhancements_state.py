@@ -181,4 +181,4 @@ class AdEnhancementsState(rx.State):
                 self.values = dict(policy.values)
                 self.saving = False
                 await self._invalidate_prepared(context, policy)
-                self.notice = "Permisos guardados para las promociones nuevas de esta marca."
+                self.notice = "Permisos guardados para los anuncios nuevos de esta marca."

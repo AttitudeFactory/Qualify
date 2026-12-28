@@ -16,6 +16,7 @@ from . import creative_state
 from .creative_state import CreativeState
 from .creative_vm import (
     SHORT_ADVICE_SIMPLER,
+    approval_videos_line,
     approval_videos_notice,
     build_route_options,
     creations_left_label,
@@ -354,6 +355,14 @@ def test_the_presenter_stays_in_creations_with_no_video_left() -> None:
     )
 
 
+def test_the_foots_short_line() -> None:
+    assert approval_videos_line(10, 40, 40) == "Usa 10 de tus 40 segundos de video."
+    assert approval_videos_line(1, 1, 1) == "Usa 1 de tus 1 segundo de video."
+    assert approval_videos_line(0, 40, 40) == ""  # an image
+    assert approval_videos_line(10, 9, 40) == ""  # not enough: the foot says why instead
+    assert approval_videos_line(10, 0, 0) == ""  # no quota
+
+
 def test_before_approving_the_piece_says_what_it_uses_and_refuses_at_0(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -381,14 +390,17 @@ def test_before_approving_the_piece_says_what_it_uses_and_refuses_at_0(
     assert state.approve_videos_text == (
         "Al aprobar usas 10 de tus 40 segundos de video del mes. Te quedarían 20 segundos."
     )
+    assert state.approve_videos_line == "Usa 10 de tus 40 segundos de video."
     assert not state.approve_videos_short
     load((10, 0, 40, "1 de noviembre"))
     assert state.approve_videos_text == (
         "Ya usaste tus 40 segundos de video de este mes. Vuelven el 1 de noviembre."
     )
-    assert state.approve_videos_short
+    assert state.approve_videos_short and state.approve_videos_line == ""
+    load((10, 30, 40, "1 de noviembre"))
     load(None)  # an image, or no quota: nothing is said
     assert (state.approve_videos_text, state.approve_videos_short) == ("", False)
+    assert state.approve_videos_line == ""
 
 
 def test_the_expiry_date_and_crearla_otra_vez() -> None:

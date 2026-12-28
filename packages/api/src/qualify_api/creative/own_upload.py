@@ -1,7 +1,7 @@
 """An owner's photo or video uploaded from the planner, as an approved own piece
 (m-25026384; founder 2026-11-13).
 
-«Nueva publicación» (the planner's panel) lets the owner upload ONE file in step 1 and
+«Programar publicación» (the planner's panel) lets the owner upload ONE file in step 1 and
 schedule it in step 2 like any other piece. The app writes the file to R2 first
 (`Qualify/upload_store.save_upload*` → `t/{tenant}/uploads/…`, `owner_uploads`); this
 module turns that already-uploaded object into a piece of kind `own_media`

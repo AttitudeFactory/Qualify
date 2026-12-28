@@ -4,6 +4,13 @@
 (`eval-copy`, 27 casos) sigue **sin medir**: esas medidas son de
 [Claude Opus 5.5](claude-opus-5-5.md), el modelo anterior.
 
+## Prueba DISENOLIBRE-003 — 2026-12-27 · el fundador publicaría 3 de 3, hechas por el camino del producto
+
+Opus 5.6, esfuerzo `medium`, prompt `diseno-libre-v2`, con las revisiones y el servicio de dibujo del producto: 3 piezas de Bianki, US$1,3783
+(US$0,459 cada una con Haiku), 216 s de media, datos correctos. El juicio no fue a ciegas, es de un solo juez y nada se publicó. La prueba encontró tres
+fallos del producto. Dos se corrigieron después sin otra prueba pagada: el cliente de Claude no se podía crear con la librería instalada (`httpx` contra `httpx2`) y un
+aviso de Claude no llegaba al dueño. El tercero sigue: el titular «LAS DOS», correcto, se devuelve; se probó una excepción y se quitó porque dejaba pasar ofertas falsas. Detalle: [pruebas.md#disenolibre-003](pruebas.md#disenolibre-003).
+
 ## Prueba DISENOLIBRE-002 — 2026-12-26 · aprobada, publicaría 5 de 5
 
 Opus 5.6, esfuerzo `medium`, propone 4 estilos a Polette sin ninguna pieza de referencia: 4 de 4 generados. El fundador eligió

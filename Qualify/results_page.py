@@ -5,9 +5,8 @@ N1, N5, N8, N11, N12).
 
 1. The header «Resultados» — the menu entry, the `h1` and the browser tab say the same (N1).
 2. The tab strip — Redes · WhatsApp · Tu página web · Quién habla de ti, each with its own
-   address (`?tab=`, N5). From `md` up a segmented control; on a phone a full-width select
-   under the visible label «Estás viendo» (the pattern of «Por responder», m-24842990):
-   four long labels do not fit 360 px and N12 allows no sideways scroll.
+   address (`?tab=`, N5). It is `ui.tab_strip` (§12.4): segments where they fit, else a
+   full-width select under «Estás viendo», since N12 allows no sideways scroll.
 3. The open tab — only that one is in the tree, so only its data loads (and the mentions
    heartbeat stops when another tab opens):
    - «Redes» / «WhatsApp»: the week's figures, each a whole card linking to its list
@@ -37,28 +36,28 @@ from .results_vm import (
     CREATE_URL,
     SUBTITLE,
     TAB_MENTIONS,
-    TAB_SELECT_LABEL,
     TAB_SOCIAL,
-    TAB_VMS,
     TAB_WEB,
     TAB_WHATSAPP,
+    TABS,
     TITLE,
     WHATSAPP_MODULE_URL,
     WHATSAPP_NUMBERS_URL,
     WHATSAPP_QR_URL,
     ResultStatVM,
-    TabVM,
 )
 from .ui import (
     app_shell,
     button_link,
-    callout,
     card,
     empty_state,
     page_body,
     page_header,
+    retry_callout,
     section,
     skeleton_card,
+    stat_card,
+    tab_strip,
 )
 from .ui import tokens as T
 from .whatsapp_page import whatsapp_activity
@@ -67,83 +66,11 @@ from .whatsapp_state import WhatsAppState
 _TARGET = "44px"
 
 
-# --- tab strip ----------------------------------------------------------------------------
-
-
-def _segment(tab: TabVM) -> rx.Component:
-    return rx.segmented_control.item(tab.label, value=tab.key)
-
-
-def _option(tab: TabVM) -> rx.Component:
-    return rx.select.item(tab.label, value=tab.key)
-
-
-def _tab_strip() -> rx.Component:
-    return rx.box(
-        rx.box(
-            rx.segmented_control.root(
-                *[_segment(tab) for tab in TAB_VMS],
-                value=R.active_tab,
-                on_change=R.select_tab,
-                size="3",
-                aria_label="Resultados que estás viendo",
-            ),
-            display=["none", "none", "block"],
-        ),
-        rx.vstack(
-            rx.text(TAB_SELECT_LABEL, size="2", weight="medium", color=T.TEXT_MUTED),
-            rx.select.root(
-                rx.select.trigger(width="100%", min_height=_TARGET, aria_label=TAB_SELECT_LABEL),
-                rx.select.content(*[_option(tab) for tab in TAB_VMS]),
-                value=R.active_tab,
-                on_change=R.select_tab,
-                size="3",
-            ),
-            spacing="1",
-            display=["flex", "flex", "none"],
-            width="100%",
-        ),
-        width="100%",
-    )
-
-
 # --- figures ------------------------------------------------------------------------------
 
 
-def _card_link(href: rx.Var[str] | str, *children: rx.Component) -> rx.Component:
-    """A whole card that is a real link (keyboard and «atrás» work as with any link).
-    No `aria_label`: the visible text — figure included — already names the link."""
-    return rx.link(
-        card(*children, interactive=True, min_height=_TARGET),
-        href=href,
-        underline="none",
-        width="100%",
-        display="block",
-        color="inherit",
-    )
-
-
 def _stat(stat: rx.Var[ResultStatVM]) -> rx.Component:
-    # Same anatomy as Inicio's «Así te fue» figures: the number in the accent, the words
-    # in text tokens, and the chevron saying it opens something.
-    return _card_link(
-        stat.href,
-        rx.hstack(
-            rx.text(stat.label, size="2", color=T.TEXT_MUTED, flex="1"),
-            rx.icon("chevron-right", size=T.ICON_MD, color=T.TEXT_MUTED),
-            align="center",
-            width="100%",
-        ),
-        rx.text(
-            stat.value_label,
-            size="7",
-            weight="bold",
-            color=T.figure_color("accent"),
-            class_name="q-nums",
-            line_height="1.2",
-        ),
-        rx.text(stat.hint, size="1", color=T.TEXT_MUTED),
-    )
+    return stat_card(stat.label, stat.value_label, hint=stat.hint, href=stat.href)
 
 
 def _stats_grid(stats: rx.Var[list[ResultStatVM]], md_columns: str) -> rx.Component:
@@ -173,24 +100,7 @@ def _figures_loading() -> rx.Component:
 
 
 def _figures_error(on_retry: Any) -> rx.Component:
-    return rx.vstack(
-        callout(R.error, "error"),
-        rx.cond(
-            R.session_lost,
-            _full_width_button("Iniciar sesión", "log-in", "/login"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_MD),
-                "Reintentar",
-                on_click=on_retry,
-                variant="soft",
-                size="3",
-                min_height=_TARGET,
-            ),
-        ),
-        spacing="3",
-        align_items="start",
-        width="100%",
-    )
+    return retry_callout(R.error, on_retry, session_lost=R.session_lost)
 
 
 def _figures(body: rx.Component, on_retry: Any = R.load) -> rx.Component:
@@ -338,7 +248,16 @@ def results_index() -> rx.Component:
     return app_shell(
         # The literal title: `test_nav_one_name` checks menu, header and tab say the same.
         page_header("Resultados", SUBTITLE),
-        page_body(_tab_strip(), _tab_body()),
+        page_body(
+            tab_strip(
+                TABS,
+                value=R.active_tab,
+                on_change=R.select_tab,
+                label="Resultados que estás viendo",
+                select_id="results-tab",
+            ),
+            _tab_body(),
+        ),
     )
 
 

@@ -158,7 +158,7 @@ def test_an_approved_or_scheduled_piece_says_what_can_still_be_done() -> None:
     )
 
 
-def test_one_notice_at_a_time_above_the_campaign_or_before_the_decision() -> None:
+def test_one_notice_at_a_time_at_the_top_or_before_the_decision() -> None:
     before, after = str(review_notice()), str(approved_notice())
     assert '=== "generated"' in before and "piece_approved_text" not in before
     assert '=== "approved"' in after and '=== "staged"' in after
@@ -166,7 +166,8 @@ def test_one_notice_at_a_time_above_the_campaign_or_before_the_decision() -> Non
     assert "published" not in before + after
     page = str(creative_pages._single_piece_detail())
     first, second = page.index("piece_approved_text"), page.rindex("piece_text_rx")
-    assert first < page.index("Campa\\u00f1a") < second
+    # the campaign is under the decision (m-25418622)
+    assert first < second < page.index("pasa al aprobar") < page.index("Campa\\u00f1a")
 
 
 @pytest.mark.parametrize("where", ["approved", "week", None])

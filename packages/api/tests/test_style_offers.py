@@ -198,9 +198,7 @@ def test_a_long_offer_is_quoted_with_its_condition() -> None:
         "siguiente. Si son para tus clientes, agrégalas juntas al texto de la publicación con "
         "«Editar texto»."
     )
-    crear = before_the_review(
-        note, "Revisar y aprobar", "Pedir otra versión", "Regenerar", "Por aprobar"
-    )
+    crear = before_the_review(note, "Revisar y aprobar", "Pedir otra versión", "Por aprobar")
     assert "toca «Revisar y aprobar» y agrégalas juntas al texto de la publicación" in crear
 
 

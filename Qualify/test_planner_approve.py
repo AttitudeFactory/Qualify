@@ -454,3 +454,34 @@ async def test_a_date_cancelled_by_a_text_edit_says_where_to_go(
     assert "d.detail_href + PlannerState.week_return_query" in inspect.getsource(
         planner_drawer._detail_body
     )
+
+
+def test_the_warning_of_a_free_design_names_a_button_of_each_screen() -> None:
+    """m-25418712: what the owner is told to press is there, with that name."""
+    from types import SimpleNamespace
+
+    from qualify_api.creative.image_pipeline.style_notices import (
+        FREE_NOTE_ON_CREATE,
+        FREE_NOTE_ON_THE_PAGE,
+        FREE_NOTE_ON_THE_PLAN,
+        FREE_NOTE_PARAM,
+        free_design_notes,
+    )
+
+    from . import content_generator, creative_pages, creative_state, planner_drawer
+    from .creative_vm import REGENERATE_LABEL
+
+    [note] = free_design_notes([SimpleNamespace(params={FREE_NOTE_PARAM: True})])
+    said = note.removesuffix(FREE_NOTE_ON_THE_PAGE)
+    assert creative_state._on_create(note) == said + FREE_NOTE_ON_CREATE
+    assert planner_provider._on_the_panel(note) == said + FREE_NOTE_ON_THE_PLAN
+
+    assert f"«{content_generator.NEW_VERSION_LABEL}»" in FREE_NOTE_ON_CREATE
+    result = inspect.getsource(content_generator._result_view)
+    assert "NEW_VERSION_LABEL" in result and "CreativeState.gen_notes" in result
+    decide = inspect.getsource(creative_pages._decision_buttons)
+    assert '"Descartar"' in decide and "REGENERATE_LABEL" in decide
+    assert "«Descartar»" in FREE_NOTE_ON_THE_PAGE
+    assert f"«{REGENERATE_LABEL}»" in FREE_NOTE_ON_THE_PAGE
+    footer = inspect.getsource(planner_drawer._detail_footer)
+    assert '"No la quiero"' in footer and "«No la quiero»" in FREE_NOTE_ON_THE_PLAN

@@ -297,3 +297,25 @@ def test_no_english_in_the_copy() -> None:
     # identifiers inside f-strings (e.g. `{mode}`) are fine; no client word may be English
     offenders = [s for s in offenders if "MODE_" not in s and "mode" not in s]
     assert offenders == []
+
+
+@pytest.mark.parametrize(
+    ("mode", "files", "title", "help_line"),
+    [
+        (MODE_STORY, 0, "¿Qué historia vas a publicar?", "Se ve 24 horas en tu Instagram."),
+        (MODE_STORY, 1, "¿Qué historia vas a publicar?", "Se ve 24 horas en tu Instagram."),
+        (MODE_STORIES, 2, "¿Qué historias vas a publicar?", "Se ven 24 horas en tu Instagram."),
+    ],
+)
+def test_a_story_is_named_as_one_in_the_first_step(
+    mode: str, files: int, title: str, help_line: str
+) -> None:
+    assert vm.step_title(STEP_WHAT, file_count=files, mode=mode) == title
+    assert vm.step_help(STEP_WHAT, mode=mode) == help_line
+
+
+def test_the_help_line_is_only_for_a_story_in_the_first_step() -> None:
+    for mode in (MODE_POST, MODE_CAROUSEL, MODE_ONE_BY_ONE):
+        assert vm.step_help(STEP_WHAT, mode=mode) == ""
+    for step in (STEP_HOW, STEP_ORDER, STEP_ACCOUNT, STEP_REVIEW):
+        assert vm.step_help(step, mode=MODE_STORY) == ""

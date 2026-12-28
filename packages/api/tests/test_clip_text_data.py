@@ -189,3 +189,9 @@ def test_a_time_next_to_a_colon_is_one_time_for_the_figure_check_too() -> None:
 @pytest.mark.parametrize("text", ["Marca 6:30:15", "Va 2:1:3"])
 def test_a_longer_chain_of_colons_is_not_a_time(text: str) -> None:
     assert read_data(text) == []
+
+
+def test_what_the_video_is_about_adds_to_the_text_without_repeating() -> None:
+    lost = ct.missing_owner_data("Arepas a $5", "Ven por tus arepas.", about="A $5 y hoy 2x1")
+    assert [(d.kind.value, d.text) for d in lost] == [("price", "$5"), ("promo", "2x1")]
+    assert ct.missing_owner_data("", "Ven.", about="Promo 2x1")[0].text == "2x1"

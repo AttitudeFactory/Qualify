@@ -1,4 +1,4 @@
-"""QUA-143 in the «Nueva publicación» drawer, offline: each piece shows its POST's
+"""QUA-143 in the «Programar publicación» drawer, offline: each piece shows its POST's
 campaign, the selector starts on it, a change warns that it reaches the POST's other
 publications, «Nueva campaña» needs a name and offers only the four colours, «… y campaña
 en todas» copies it — and «Confirmar» applies the campaign to the POST ONLY AFTER the

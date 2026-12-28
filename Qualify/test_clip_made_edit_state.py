@@ -400,7 +400,8 @@ def test_the_text_cannot_be_edited_while_the_trim_is_open() -> None:
     from . import creative_pages
 
     rendered = str(creative_pages._edit_actions().render())
-    waits = view.editing_open() | view.saving_here() | view.redo_open()
+    words_open = creative_pages.CreativeState.image_text_position >= 0
+    waits = view.editing_open() | view.saving_here() | view.redo_open() | words_open
     assert f"disabled:{waits!s}" in rendered
 
 
@@ -427,4 +428,6 @@ def test_the_decision_bar_waits_while_the_trim_is_open() -> None:
 
     rendered = str(creative_pages._single_piece_detail().render())
     assert str(view.editing_open()) in rendered
-    assert rendered.index("q-made-trim") < rendered.index("approve_selected")
+    # the trim comes before the decision card; its buttons are the foot's (m-25418622)
+    assert rendered.index("q-made-trim") < rendered.index("pasa al aprobar")
+    assert str(view.editing_open()) in str(creative_pages._decision_foot().render())

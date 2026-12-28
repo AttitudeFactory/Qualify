@@ -51,6 +51,7 @@ from .creators_vm import (
 )
 from .ui import (
     app_shell,
+    back_link,
     button_link,
     callout,
     card,
@@ -66,6 +67,7 @@ from .ui import (
     progress_panel,
     retry_callout,
     skeleton_grid,
+    soon_badge,
     tone_badge,
 )
 from .ui import tokens as T
@@ -78,7 +80,7 @@ _FIELD_ID = "q-creator-handle"
 # business off the switch.
 SOON_SUBTITLE = (
     "Te mostraremos personas de tu ciudad que recomiendan negocios como el tuyo, "
-    "para que trabajen juntos"
+    "para que trabajen juntos."
 )
 SOON_TITLE = "Esto viene pronto"
 SOON_BODY = (
@@ -90,18 +92,6 @@ SOON_BODY = (
 # --- pieces shared by the three Creadores screens ---------------------------------
 
 
-def back_link(label: str = BACK_TO_LIST, href: str | rx.Var = "/creadores") -> rx.Component:
-    """«‹ Creadores»: a way back a thumb can hit (N7 names the place, N12 the size)."""
-    return button_link(
-        rx.icon("chevron-left", size=T.ICON_MD),
-        label,
-        href=href,
-        variant="ghost",
-        size="3",
-        min_height=T.TAP,
-    )
-
-
 def soon_body() -> rx.Component:
     """The «Pronto» screen of a business off the switch, the same on the three screens."""
     return empty_state(
@@ -109,6 +99,7 @@ def soon_body() -> rx.Component:
         SOON_TITLE,
         SOON_BODY,
         action=button_link("Crear publicación", href="/create", size="3", min_height=T.TAP),
+        card=True,
     )
 
 
@@ -393,14 +384,7 @@ def _list_view() -> rx.Component:
         rx.cond(
             CreatorsState.picking,
             rx.hstack(
-                rx.button(
-                    rx.icon("chevron-left", size=T.ICON_MD),
-                    BACK_TO_LIST,
-                    variant="ghost",
-                    size="3",
-                    min_height=T.TAP,
-                    on_click=CreatorsState.cancel_pick,
-                ),
+                back_link(BACK_TO_LIST, on_click=CreatorsState.cancel_pick),
                 rx.text(PICK_HEAD, size="3", weight="medium"),
                 align="center",
                 spacing="3",
@@ -431,6 +415,7 @@ def _empty() -> rx.Component:
             action=rx.button(
                 REVIEW_ONE, size="3", min_height=T.TAP, on_click=CreatorsState.open_drawer
             ),
+            card=True,
         ),
         rx.text(EMPTY_HELP, size="2", color=T.TEXT_MUTED, text_align="center", width="100%"),
         spacing="3",
@@ -675,7 +660,7 @@ def creators_index() -> rx.Component:
             "Creadores",
             rx.cond(off, SOON_SUBTITLE, SUBTITLE),
             _header_actions(),
-            badge=rx.cond(off, tone_badge("Pronto", "neutral")),
+            badge=rx.cond(off, soon_badge()),
         ),
         page_body(rx.cond(off, soon_body(), _module_body())),
     )
@@ -683,7 +668,6 @@ def creators_index() -> rx.Component:
 
 __all__ = [
     "action_callout",
-    "back_link",
     "creator_avatar",
     "creators_index",
     "help_popover",

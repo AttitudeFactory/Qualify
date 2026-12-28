@@ -1272,7 +1272,7 @@ def timeline_add(
     agregar otra.») —, with an id the «+» names in `aria-describedby` (`ADD_NOTE_ID`)."""
     shut = dict(off or {})
     drawn = dict(shown or {})  # ED-07: an option drawn only while its var is true
-    words = dict(soon or {})  # m-25112921: «Avatar» + «Próximamente» while its switches are off
+    words = dict(soon or {})  # m-25112921: «Avatar» + «Pronto» while its switches are off
     saying = rx.Var.create(note) != ""
     return rx.el.div(
         rx.cond(

@@ -38,6 +38,7 @@ from .inbox_list_vm import (
     ChipVM,
     NumberVM,
 )
+from .inbox_tap import late_notice, open_row_events, opening_id, tap_status
 from .next_steps_vm import CREATE_LABEL, CREATE_ROUTE
 from .ui import (
     button_link,
@@ -46,6 +47,7 @@ from .ui import (
     choice_chip,
     empty_state,
     filter_row,
+    retry_callout,
     skeleton_rows,
 )
 from .ui import tokens as T
@@ -196,20 +198,33 @@ def _chat_open() -> rx.Var[bool]:
 
 def _row(row: ChatRowVM) -> rx.Component:
     """m-25029798: a row of either channel opens its chat beside this list; the open
-    one is marked whatever its channel."""
-    return chat_row(
-        row,
-        is_open=(
-            (row.channel == CHANNEL_INSTAGRAM)
-            & ConversationsState.has_open_thread
-            & (row.thread_id == ConversationsState.open_thread_id)
-        )
-        | (
-            (row.channel == CHANNEL_WHATSAPP)
-            & WhatsAppChatsState.has_open_thread
-            & (row.thread_id == WhatsAppChatsState.open_thread_id)
+    one is marked whatever its channel, and the tapped one from the tap itself
+    (`inbox_tap`), before the server answers; under it, the notice of a tap that got
+    no answer."""
+    opening = opening_id()
+    is_open = (
+        (row.channel == CHANNEL_INSTAGRAM)
+        & ConversationsState.has_open_thread
+        & (row.thread_id == ConversationsState.open_thread_id)
+    ) | (
+        (row.channel == CHANNEL_WHATSAPP)
+        & WhatsAppChatsState.has_open_thread
+        & (row.thread_id == WhatsAppChatsState.open_thread_id)
+    )
+    unsent = rx.cond(
+        row.channel == CHANNEL_WHATSAPP,
+        WhatsAppChatsState.unsent_previews.get(row.thread_id, ""),
+        ConversationsState.unsent_previews.get(row.thread_id, ""),
+    )
+    return rx.fragment(
+        chat_row(
+            row,
+            is_open=is_open & (opening == ""),
+            is_opening=row.thread_id == opening,
+            on_open=open_row_events(row.thread_id),
+            unsent=unsent,
         ),
-        on_open=L.open_row(row.thread_id),
+        late_notice(row.thread_id),
     )
 
 
@@ -237,22 +252,28 @@ def _empty() -> rx.Component:
     empty = L.empty
     return rx.match(
         empty.action,
-        ("create", empty_state("circle-check", empty.title, empty.body, action=_create_link())),
-        (EMPTY_QR_ACTION, empty_state("circle-check", empty.title, empty.body, action=_qr_link())),
-        rx.vstack(
-            rx.text(empty.body, size="2", color=T.TEXT_MUTED),
-            rx.button(
+        (
+            "create",
+            empty_state("circle-check", empty.title, empty.body, action=_create_link(), card=True),
+        ),
+        (
+            EMPTY_QR_ACTION,
+            empty_state("circle-check", empty.title, empty.body, action=_qr_link(), card=True),
+        ),
+        empty_state(
+            "inbox",
+            empty.title,
+            empty.body,
+            action=rx.button(
                 EMPTY_BACK,
                 on_click=L.show_awaiting,
                 variant="soft",
-                size="2",
+                size="3",
                 min_height=_TARGET,
                 type="button",
                 **T.tone_scheme("neutral"),
             ),
-            spacing="2",
-            padding="1rem 0.25rem",
-            align_items="start",
+            card=True,
         ),
     )
 
@@ -268,6 +289,7 @@ def _nothing_connected() -> rx.Component:
             size="3",
             href=NOTHING_CONNECTED_HREF,
         ),
+        card=True,
     )
 
 
@@ -297,20 +319,7 @@ def _more() -> rx.Component:
 def _body() -> rx.Component:
     return rx.cond(
         L.error != "",
-        rx.vstack(
-            callout(L.error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Reintentar",
-                on_click=L.load,
-                variant="soft",
-                size="2",
-                min_height=_TARGET,
-                **T.tone_scheme("neutral"),
-            ),
-            width="100%",
-            spacing="3",
-        ),
+        retry_callout(L.error, L.load),
         rx.cond(
             L.show_skeleton,
             skeleton_rows(6, height="4.75rem", radius=T.RADIUS_CARD),
@@ -344,6 +353,7 @@ def inbox_list_pane() -> rx.Component:
     a phone the first chat is not pushed under the fold (UX review of m-25017859)."""
     return rx.vstack(
         heartbeat(),
+        tap_status(),
         # U4 (UX review of m-25029798): with a chat open, the explanation steps aside
         # so the list and the chat move up; it comes back when the chat closes.
         rx.cond(_chat_open(), rx.fragment(), _explainer()),
