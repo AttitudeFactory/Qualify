@@ -444,6 +444,9 @@ _ERROR_FIELD = {"template": "tpl_error", "pick": "pick_send_error", "payment": "
 _DRAWER_OPEN = {"template": "tpl_open", "pick": "pick_open", "payment": "pay_confirm_open"}
 
 
+_KEY = {"template": "tpl", "pick": "pick", "payment": "pay"}
+
+
 def _switch(state: WhatsAppChatsState, thread: UUID) -> None:
     """Another chat opened by the real path: the drawers and the box are reset."""
     state._change_chat(str(NUMBER), str(thread))
@@ -692,6 +695,96 @@ async def test_a_template_that_went_with_its_drawer_closed_gets_a_new_key(
     assert state.tpl_selected and not state._tpl_request_key and not state.tpl_sending
 
 
+async def test_an_already_marked_payment_left_mid_send_never_says_the_notice_did_not_go(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, "payment", "known")
+
+    def leave_and_return() -> None:
+        state.leave_screen()
+        state._away = False
+        state.pay_confirm_open = False  # the sheet is no longer this send's
+
+    _refused_after(monkeypatch, world, method, NoPendingPayment("x"), leave_and_return)
+
+    await _drain(handler(state))
+
+    assert state.banner == "El pago de Ana ya estaba marcado como recibido."
+
+
+def _fail_once(
+    monkeypatch: pytest.MonkeyPatch, world: World, method: str, meanwhile: Any
+) -> list[str]:
+    """The first call fails unknown; the next ones go through (only the template's real
+    method queues). Returns the request key of each call."""
+    working = getattr(world.gateway, method)
+    calls: list[str] = []
+
+    def send(*args: Any, **kwargs: Any) -> Any:
+        calls.append(kwargs.get("request_key") or args[-1])
+        if len(calls) == 1:
+            meanwhile()
+            raise RuntimeError("x")
+        return working(*args, **kwargs) if method == "send_template" else UUID(int=1)
+
+    monkeypatch.setattr(world.gateway, method, send)
+    return calls
+
+
+@pytest.mark.parametrize("shown", [True, False])
+@pytest.mark.parametrize("kind", _KINDS)
+async def test_a_retry_that_goes_through_clears_the_drawer_doubt(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+    shown: bool,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, kind, "unknown")
+    calls = _fail_once(monkeypatch, world, method, state.leave_screen)
+    await _drain(handler(state))
+    if not shown:
+        state.banner = "otro aviso"  # it holds the warning back
+    await _back_by_address(monkeypatch, state, "follow_address")
+    assert state.banner == (UNCONFIRMED_NOTICE if shown else "otro aviso")
+
+    await _drain(handler(state))  # the drawer is still there: the same request key
+
+    assert len(calls) == 2 and calls[0] == calls[1]
+    assert state.banner == ("" if shown else "otro aviso")
+    assert not state._unconfirmed_drawers and not state._drawer_doubts
+    assert len(world.outbox.rows) == (1 if kind == "template" else 0)
+    state.banner = ""
+    state.leave_screen()
+    await _back_by_address(monkeypatch, state, "follow_address")
+    assert state.banner == ""
+
+
+@pytest.mark.parametrize("composer_doubt", [True, False])
+@pytest.mark.parametrize("kind", _KINDS)
+async def test_the_doubt_stays_after_another_send_or_with_the_composers_own(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+    composer_doubt: bool,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, kind, "unknown")
+    _fail_once(monkeypatch, world, method, state.leave_screen)
+    await _drain(handler(state))
+    await _back_by_address(monkeypatch, state, "follow_address")
+    if composer_doubt:
+        state._unconfirmed = {state.draft_chat}
+    else:  # a new intent of the same drawer: another key
+        setattr(state, f"_{_KEY[kind]}_request_key", "another")
+
+    await _drain(handler(state))
+
+    assert state.banner == UNCONFIRMED_NOTICE
+    assert bool(state._drawer_doubts) is not composer_doubt
+
+
 _WINDOW = "no se envió: pasaron más de 24 horas desde su último mensaje."
 _DOWN = "no se envió: ese WhatsApp está desconectado."
 
@@ -729,7 +822,7 @@ _DOWN = "no se envió: ese WhatsApp está desconectado."
         (
             "payment",
             NoPendingPayment("x"),
-            "El aviso de pago a Ana no se envió: ese pago ya estaba marcado como recibido.",
+            "El pago de Ana ya estaba marcado como recibido.",
         ),
         (
             "payment",

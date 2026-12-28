@@ -715,7 +715,9 @@ def switched_chat_toast(
 
 
 def silent_payment_toast(chat: str, *, already: bool) -> str:
-    """«Marcar pagado sin avisar» that failed off screen: no message was involved."""
+    """A payment's off-screen words that never say a message did not go: «Marcar pagado
+    sin avisar» sends none, and `already` (either button) does not prove an earlier try's
+    notice never went."""
     if already:
         paid = f"El pago de {chat}" if chat else "Ese pago"
         return f"{paid} ya estaba marcado como recibido."

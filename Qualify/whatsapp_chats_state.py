@@ -728,6 +728,9 @@ class WhatsAppChatsState(rx.State):
     #: m-25422579: the same for a drawer's send; apart, as a closed chat cannot clear the
     #: composer's with a send of its own. Said once.
     _unconfirmed_drawers: set[str] = set()
+    #: The request keys behind a drawer's doubt, by chat: kept after the warning is said,
+    #: as only a retry of that same send proves anything.
+    _drawer_doubts: dict[str, frozenset[str]] = {}
     _restored: str = ""
     _toast_due: str = ""
     #: The chat of the send that has `sending` taken.
@@ -1080,6 +1083,7 @@ class WhatsAppChatsState(rx.State):
         self._opened_chats = self._opened_chats - {key}
         self._unconfirmed = self._unconfirmed - {key}
         self._unconfirmed_drawers = self._unconfirmed_drawers - {key}
+        self._drawer_doubts = {k: v for k, v in self._drawer_doubts.items() if k != key}
 
     def _knows(self, key: str) -> bool:
         """m-25419953: a chat this tab still has (not one from before a logout)."""
@@ -2068,6 +2072,7 @@ class WhatsAppChatsState(rx.State):
         *,
         ours: bool,
         doubt: bool,
+        request_key: str,
     ) -> rx.event.EventSpec | None:
         """A drawer's send failed (m-25422579). `ours`: the drawer is still this send's and
         says it itself; otherwise the chat's banner does. Off screen: the toast to yield."""
@@ -2076,9 +2081,28 @@ class WhatsAppChatsState(rx.State):
         toast = self._send_refused(thread_id, banner, "warn", lost)
         self.sending = composing
         key = chat_key(connection_id, thread_id)
-        if toast and doubt and self._knows(key):
-            self._unconfirmed_drawers = self._unconfirmed_drawers | {key}
+        if doubt and (toast or not ours) and self._knows(key):
+            doubts = self._drawer_doubts.get(key, frozenset()) | {request_key}
+            self._drawer_doubts = {**self._drawer_doubts, key: doubts}
+            if toast:
+                self._unconfirmed_drawers = self._unconfirmed_drawers | {key}
         return toast
+
+    def _drawer_went(self, thread_id: str, connection_id: str, request_key: str) -> None:
+        """A retry of a doubtful drawer send went through: nothing left to check for it."""
+        key = chat_key(connection_id, thread_id)
+        doubts = self._drawer_doubts.get(key, frozenset())
+        if request_key not in doubts:
+            return
+        others = {k: v for k, v in self._drawer_doubts.items() if k != key}
+        if left := doubts - {request_key}:
+            self._drawer_doubts = {**others, key: left}
+            return
+        self._drawer_doubts = others
+        self._unconfirmed_drawers = self._unconfirmed_drawers - {key}
+        shown = key == self.draft_chat and self.banner == UNCONFIRMED_NOTICE
+        if shown and key not in self._unconfirmed:
+            self.banner = ""
 
     def _warn_drawer_doubt(self) -> None:
         """The chat of a drawer's unconfirmed send is back on screen: said once."""
@@ -2159,7 +2183,12 @@ class WhatsAppChatsState(rx.State):
             if error:
                 lost = drawer_lost_toast(chat_title, "el mensaje aprobado", error, unknown=unknown)
                 toast = self._drawer_refused(
-                    thread_id, connection_id, lost, ours=ours, doubt=unknown
+                    thread_id,
+                    connection_id,
+                    lost,
+                    ours=ours,
+                    doubt=unknown,
+                    request_key=request_key,
                 )
                 if ours:
                     self.tpl_error = UNCONFIRMED_NOTICE if toast and unknown else error
@@ -2170,6 +2199,7 @@ class WhatsAppChatsState(rx.State):
                     self._clear_template_choice()
                 elif same_intent:
                     self._tpl_request_key = ""  # it went: the next «Enviar» is a new one
+                self._drawer_went(thread_id, connection_id, request_key)
                 self._mark_paused(thread_id, True)
         if error:
             if toast:
@@ -3111,10 +3141,17 @@ class WhatsAppChatsState(rx.State):
                 ours = self._pick_session == plan.session and self.open_thread_id == plan.thread_id
                 lost = drawer_lost_toast(chat_title, "tu mensaje", error, unknown=unknown)
                 toast = self._drawer_refused(
-                    plan.thread_id, plan.connection_id, lost, ours=ours, doubt=unknown
+                    plan.thread_id,
+                    plan.connection_id,
+                    lost,
+                    ours=ours,
+                    doubt=unknown,
+                    request_key=plan.request_key,
                 )
                 if error == PICK_WINDOW_CLOSED and not ours:
                     self._mark_window_closed(plan.thread_id)
+            else:
+                self._drawer_went(plan.thread_id, plan.connection_id, plan.request_key)
             current = self._finish_pick_send(
                 plan, UNCONFIRMED_NOTICE if toast and unknown else error
             )
@@ -3263,13 +3300,19 @@ class WhatsAppChatsState(rx.State):
                 and self._pay_request_key == request_key
             )
             if error:
+                # «Already paid» does not prove the notice did not go (an earlier try).
                 lost = (
                     silent_payment_toast(chat_title, already=error == PAYMENT_ALREADY)
-                    if silent
+                    if silent or error == PAYMENT_ALREADY
                     else drawer_lost_toast(chat_title, "el aviso de pago", error, unknown=unknown)
                 )
                 toast = self._drawer_refused(
-                    thread_id, connection_id, lost, ours=ours, doubt=unknown
+                    thread_id,
+                    connection_id,
+                    lost,
+                    ours=ours,
+                    doubt=unknown,
+                    request_key=request_key,
                 )
                 if ours:
                     self.pay_busy = False
@@ -3281,11 +3324,14 @@ class WhatsAppChatsState(rx.State):
                 if disconnected:
                     self._mark_disconnected(thread_id)
             elif not ours:
+                if not silent:
+                    self._drawer_went(thread_id, connection_id, request_key)
                 return  # another chat is open now: the refresh shows what happened
             else:
                 was_disconnected = self._pay_disconnected
                 self._reset_payment_confirm()
                 if not silent:
+                    self._drawer_went(thread_id, connection_id, request_key)
                     self._mark_paused(thread_id, True)
         if error:
             if toast:
