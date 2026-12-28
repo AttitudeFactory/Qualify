@@ -1286,6 +1286,13 @@ class QueueVM:
     button_line: str = ""
 
 
+#: The kinds whose queue words say «video». Mirrors `_VIDEO_KINDS` of
+#: `qualify_api.creative.queue_visibility` (pinned equal by a test).
+QUEUE_VIDEO_KINDS: frozenset[str] = frozenset(
+    {"clip", "avatar_video", "animated_avatar_video", "shot_video"}
+)
+
+
 def _given_back(previews: int, creations: int) -> str:
     """The end of a kept version's notice: only what really came back (m-25406928)."""
     if not (previews or creations):
@@ -1321,13 +1328,14 @@ def _cancelled_note(
         if video:
             return f"{note} Apruébalo de nuevo para poder programarlo."
         return f"{note} Apruébala de nuevo para poder programarla."
+    note = "Cancelamos tu video." if video else "Cancelamos tu publicación."
     if refunded_previews == 1:
-        return "Cancelamos tu video. Te devolvimos la vista previa."
+        return f"{note} Te devolvimos la vista previa."
     if refunded_previews:
-        return f"Cancelamos tu video. Te devolvimos {refunded_previews} vistas previas."
+        return f"{note} Te devolvimos {refunded_previews} vistas previas."
     if refunded_previews == 0:
-        return "Cancelamos tu video."
-    return "Cancelamos tu video. Te devolvimos la creación."
+        return note
+    return f"{note} Te devolvimos la creación."
 
 
 def queue_vm(
@@ -1351,7 +1359,10 @@ def queue_vm(
         )
     elif queued and estimated_minutes is not None and estimated_minutes >= 1:
         end = "1 minuto" if estimated_minutes == 1 else f"unos {estimated_minutes} minutos"
-        note = f"Tu video está en fila. Estará listo en {end}."
+        ready = "Tu video está en fila. Estará listo"
+        if not video:
+            ready = "Tu publicación está en fila. Estará lista"
+        note = f"{ready} en {end}."
     button, button_line = "Cancelar", ""
     if cancels_change:
         subject = "Tu video" if video else "Tu publicación"

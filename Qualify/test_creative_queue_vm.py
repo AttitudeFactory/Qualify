@@ -206,3 +206,57 @@ def test_the_page_offers_another_publication_under_a_cancelled_finals_words() ->
     shown = str(_cancelled_final_next())
     for part in ("go_create_another", "final_expired", "cancelled"):
         assert part in shown
+
+
+@pytest.mark.parametrize(
+    ("kind", "video"),
+    [
+        ("static_flyer", False),  # an image, a story (a format) and an image carousel
+        ("carousel", False),
+        ("template", False),
+        ("creator_script", False),
+        ("clip", True),
+        ("avatar_video", True),
+        ("animated_avatar_video", True),
+        ("shot_video", True),  # «Video por partes»
+    ],
+)
+@pytest.mark.parametrize(
+    ("previews", "back"),
+    [
+        (0, ""),
+        (1, " Te devolvimos la vista previa."),
+        (3, " Te devolvimos 3 vistas previas."),
+        (None, " Te devolvimos la creación."),
+    ],
+)
+def test_the_queue_words_name_each_kind_of_piece(
+    monkeypatch: pytest.MonkeyPatch, kind: str, video: bool, previews: int | None, back: str
+) -> None:
+    from qualify_api.creative.queue_visibility import QueueStatus
+
+    from Qualify import creative_provider
+
+    # the server leaves `video` True outside a change, whatever the piece is
+    status = QueueStatus(cancelled=True, refunded_previews=previews)
+    monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "queue")
+    monkeypatch.setattr(creative_provider, "queue_status", lambda **_kw: status)
+    what = "tu video" if video else "tu publicación"
+    assert creative_provider.draft_queue(uuid4(), uuid4(), kind).note == f"Cancelamos {what}.{back}"
+
+    status = QueueStatus(queued=True, estimated_minutes=6)
+    waiting = (
+        "Tu video está en fila. Estará listo"
+        if video
+        else ("Tu publicación está en fila. Estará lista")
+    )
+    note = creative_provider.draft_queue(uuid4(), uuid4(), kind).note
+    assert note == f"{waiting} en unos 6 minutos."
+
+
+def test_the_video_kinds_are_the_servers() -> None:
+    from qualify_api.creative.queue_visibility import _VIDEO_KINDS
+
+    from Qualify.creative_vm import QUEUE_VIDEO_KINDS
+
+    assert QUEUE_VIDEO_KINDS == _VIDEO_KINDS
