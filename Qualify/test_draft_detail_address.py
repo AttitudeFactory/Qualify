@@ -140,44 +140,6 @@ async def test_a_chained_event_while_the_next_piece_is_read(
     assert _behind(state, B, state.detail_loading) is False
 
 
-@pytest.mark.parametrize("handler", ["single", "stream"])
-async def test_a_reason_for_the_piece_left_behind_is_not_written(handler: str) -> None:
-    """Approving A fails after B was opened: B says nothing of it."""
-
-    class Tab:
-        detail_for, action_error, _action_failures = "a", "", 0
-
-        async def __aenter__(self) -> "Tab":
-            return self
-
-        async def __aexit__(self, *_: object) -> None:
-            return None
-
-        def fail(self, moved: bool) -> None:
-            self.detail_for = "b" if moved else "a"
-            self.action_error, self._action_failures = "No.", self._action_failures + 1
-
-    async def single(tab: Tab, moved: bool) -> None:
-        tab.fail(moved)
-
-    async def stream(tab: Tab, moved: bool):
-        tab.fail(moved)
-        yield "toast"
-
-    async def run(moved: bool) -> tuple[str, int]:
-        tab = Tab()
-        wrapped = state_module._shows_action_error({"single": single, "stream": stream}[handler])
-        if handler == "single":
-            events = await wrapped(tab, moved) or []
-        else:
-            events = [e async for e in wrapped(tab, moved) if e != "toast"]
-        return tab.action_error, len(events)
-
-    assert await run(moved=True) == ("", 0)
-    said, scrolls = await run(moved=False)
-    assert said == "No." and scrolls > 0
-
-
 def test_a_late_approval_of_the_piece_left_behind_writes_nothing() -> None:
     root, creative = _tab()
     _read(root, creative, B)

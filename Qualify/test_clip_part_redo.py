@@ -121,11 +121,16 @@ def world(monkeypatch: pytest.MonkeyPatch) -> _World:
     return box
 
 
+def _spec(event: Any) -> Any:
+    """`load_draft(piece)` as its handler; every other event as it is."""
+    return event.handler if "CreativeState.load_draft" in str(event) else event
+
+
 def _events(handler: Any, state: Any, *args: Any) -> list[str]:
     async def run() -> list[Any]:
         return [event async for event in handler.fn(state, *args)]
 
-    return [str(getattr(getattr(e, "fn", e), "__qualname__", e)) for e in asyncio.run(run())]
+    return [str(getattr(getattr(_spec(e), "fn", e), "__qualname__", e)) for e in asyncio.run(run())]
 
 
 def _loaded(clip: UUID = _CLIP) -> ClipMadeEditState:

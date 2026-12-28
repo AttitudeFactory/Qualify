@@ -157,6 +157,11 @@ def _creative(
 
     monkeypatch.setattr(CreativeState, "_session_ids", session_ids)
     monkeypatch.setattr(CreativeState, "_edit_login_context", login_context)
+
+    async def signed_in(self: CreativeState) -> bool:
+        return True
+
+    monkeypatch.setattr(CreativeState, "_signed_in", signed_in)
     monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: route)
     # the dynamic route arg `/drafts/[draft_id]` installs (no app in these tests)
     route_text = raw if raw is not None else ("" if route is None else str(route))

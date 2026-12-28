@@ -1,6 +1,8 @@
 """m-25434909: `/drafts/<id>` never draws another piece, and every failed first read ends."""
 
 import asyncio
+import re
+from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -180,8 +182,29 @@ async def test_only_a_failed_read_offers_to_retry(monkeypatch: pytest.MonkeyPatc
     assert state.detail_error == state_module._DRAFT_GONE and state.detail_way_out == ""
 
 
+def _signed_out(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def signed_out(self: CreativeState) -> bool:
+        return False
+
+    monkeypatch.setattr(CreativeState, "_signed_in", signed_out)
+
+
+async def test_without_a_brand_or_user_there_is_no_button(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _open(monkeypatch, PARENT)
+
+    async def no_brand(self: CreativeState) -> None:
+        return None
+
+    monkeypatch.setattr(CreativeState, "_session_ids", no_brand)
+    await _drain(CreativeState.load_draft.fn(state))
+    assert state.detail_error == state_module._NO_SESSION and state.detail_way_out == ""
+
+
 async def test_no_session_offers_to_log_in(monkeypatch: pytest.MonkeyPatch) -> None:
     state = _open(monkeypatch, PARENT)
+    _signed_out(monkeypatch)
 
     async def nobody(self: CreativeState) -> None:
         return None
@@ -238,3 +261,71 @@ def test_the_page_offers_the_houses_retry() -> None:
     error = str(cp._detail_error())
     assert "retry_draft" in error and "Reintentar" in error and "/login" in error
     assert "detail_way_out" in str(cp.draft_detail_index())
+
+
+@pytest.mark.parametrize("b_still_read", [False, True], ids=["B read", "B being read"])
+async def test_a_chained_read_of_the_piece_left_touches_nothing(
+    monkeypatch: pytest.MonkeyPatch, b_still_read: bool
+) -> None:
+    """A's editor chains a read after B was opened; the server's address is A's again."""
+    state = _open(monkeypatch, PARENT, _raise(AssertionError("no read expected")))
+    state.detail_for, state.detail_loading = OTHER.hex, b_still_read
+    state.draft, mark = None, state._detail_load
+    await _drain(CreativeState.load_draft.fn(state, str(PARENT)))
+    assert state.detail_for == OTHER.hex and state._detail_load == mark
+    assert state.detail_loading is b_still_read and state.draft is None
+    assert state.detail_error == ""
+
+
+async def test_a_chained_read_of_the_piece_on_screen_reads_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read: list[UUID] = []
+    state = _open(monkeypatch, OTHER, lambda tenant, draft: read.append(draft))
+    state.detail_for = PARENT.hex
+    await _drain(CreativeState.load_draft.fn(state, str(PARENT)))
+    assert read == [PARENT]  # the one it names, not the server's address
+
+
+def test_on_load_still_reads_without_naming_a_piece() -> None:
+    from reflex_base.event import Event  # noqa: PLC0415
+
+    from .Qualify import app  # noqa: PLC0415
+
+    loads = Event.from_event_type(app.get_load_events("/drafts/[draft_id]"))
+    [load] = [e for e in loads if e.name.endswith(".load_draft")]
+    assert load.payload == {}
+
+
+@pytest.mark.parametrize("moved", [False, True])
+async def test_the_end_of_an_action_never_takes_another_pieces_reason(
+    monkeypatch: pytest.MonkeyPatch, moved: bool
+) -> None:
+    """A's action ends well after B's page wrote its own reason: B keeps it. One that
+    fails after the move writes nothing."""
+    state = _open(monkeypatch, PARENT)
+    state.detail_for = PARENT.hex
+
+    async def succeeds(tab: CreativeState) -> None:
+        tab.detail_for = OTHER.hex
+        state_module._ACTION_PIECE.set(None)  # B's action is another task's
+        tab.action_error = "De B."
+
+    async def fails(tab: CreativeState) -> None:
+        tab.detail_for = OTHER.hex if moved else PARENT.hex
+        tab.action_error = "De A."
+
+    if moved:
+        assert await state_module._shows_action_error(succeeds)(state)
+        assert state.action_error == "De B."
+    state.action_error, state.detail_for = "", PARENT.hex
+    said = await state_module._shows_action_error(fails)(state)
+    assert state.action_error == ("" if moved else "De A.")
+    assert bool(said) is not moved
+
+
+def test_every_chained_read_names_its_piece() -> None:
+    for name in ("clip_made_edit_state.py", "clip_parts_wait_state.py"):
+        source = (Path(__file__).parent / name).read_text(encoding="utf-8")
+        chained = re.findall(r"yield CreativeState\.load_draft\b(\(piece\))?", source)
+        assert chained and all(chained), name

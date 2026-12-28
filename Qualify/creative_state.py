@@ -29,6 +29,7 @@ import re
 import time
 import urllib.parse
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextvars import ContextVar
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4
@@ -556,29 +557,38 @@ def _show_action_error(element_id: str = ACTION_ERROR_ID) -> list[rx.event.Event
     ]
 
 
+#: m-25434909: the piece the page read when the action now running began
+_ACTION_PIECE: ContextVar[str | None] = ContextVar("action_piece", default=None)
+
+
 def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
     """For every handler that writes `action_error`: when it did (the same text again
-    counts), end with `_show_action_error`. Success adds nothing."""
+    counts), end with `_show_action_error`. Success adds nothing. A reason for a piece the
+    page no longer reads is not written (`CreativeState.__setattr__`)."""
 
-    async def failures(state: Any) -> tuple[int, str]:
+    async def start(state: Any) -> tuple[int, str]:
         async with state:
             return getattr(state, "_action_failures", 0), getattr(state, "detail_for", "")
 
-    async def failed(state: Any, before: tuple[int, str]) -> bool:
+    async def failed(state: Any, before: int) -> bool:
         async with state:
-            if getattr(state, "_action_failures", 0) == before[0]:
-                return False
-            if getattr(state, "detail_for", "") == before[1]:
-                return True
-            state.action_error = ""  # m-25434909: the reason of the piece left behind
-            return False
+            return getattr(state, "_action_failures", 0) != before
 
     if inspect.isasyncgenfunction(handler):
 
         @functools.wraps(handler)
         async def stream(self: Any, *args: Any, **kwargs: Any) -> AsyncIterator[Any]:
-            before = await failures(self)
-            async for event in handler(self, *args, **kwargs):
+            before, piece = await start(self)
+            events = handler(self, *args, **kwargs)
+            while True:
+                # set only while the handler runs: what it yields must not inherit it
+                token = _ACTION_PIECE.set(piece)
+                try:
+                    event = await anext(events)
+                except StopAsyncIteration:
+                    break
+                finally:
+                    _ACTION_PIECE.reset(token)
                 yield event
             if await failed(self, before):
                 for event in _show_action_error():
@@ -588,8 +598,12 @@ def _shows_action_error(handler: Callable[..., Any]) -> Callable[..., Any]:
 
     @functools.wraps(handler)
     async def single(self: Any, *args: Any, **kwargs: Any) -> Any:
-        before = await failures(self)
-        result = await handler(self, *args, **kwargs)
+        before, piece = await start(self)
+        token = _ACTION_PIECE.set(piece)
+        try:
+            result = await handler(self, *args, **kwargs)
+        finally:
+            _ACTION_PIECE.reset(token)
         return _show_action_error() if await failed(self, before) else result
 
     return single
@@ -1715,6 +1729,10 @@ class CreativeState(StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
+        if name == "action_error" and value:
+            piece = _ACTION_PIECE.get()
+            if piece is not None and piece != self.detail_for:
+                return  # m-25434909: the reason of the piece left behind
         super().__setattr__(name, value)
         if name == "action_error" and value:
             self._action_failures = fresh_mark()
@@ -21183,6 +21201,16 @@ class CreativeState(StyleGate, rx.State):
                 self.edit_cta_query = ""
                 return
 
+    async def _signed_in(self) -> bool:
+        """A real session, not the pre-login draft's (caller holds the lock)."""
+        return bool((await self.get_state(AuthState)).session_tenant_id)
+
+    async def _say_no_session(self) -> None:
+        """`_NO_SESSION` with «Iniciar sesión» only when the session is what is missing —
+        not a brand or a user (caller holds the lock)."""
+        self.detail_error = _NO_SESSION
+        self.detail_way_out = "" if await self._signed_in() else "login"
+
     @rx.event
     def retry_draft(self) -> list[rx.event.EventSpec] | None:
         """«Reintentar» under a failed read. The button goes at once, so a second tap finds
@@ -21196,8 +21224,12 @@ class CreativeState(StyleGate, rx.State):
         return [rx.call_script(focus_script(DETAIL_TITLE_ID)), CreativeState.load_draft]
 
     @rx.event(background=True)
-    async def load_draft(self) -> AsyncIterator[None]:
+    async def load_draft(self, expected: str = "") -> AsyncIterator[None]:
+        """Read the address's piece. A read chained from another event names the piece it
+        is for (`expected`): the server's address may be an older screen's (m-25434909)."""
         async with self:
+            if expected and self.detail_for not in ("", expected.replace("-", "").lower()):
+                return  # the page reads another piece by now
             self.detail_loading = True
             self.detail_error = self.detail_way_out = ""
             self.action_error = ""
@@ -21208,7 +21240,7 @@ class CreativeState(StyleGate, rx.State):
             # what approving uses belongs to the piece that was on screen
             self.approve_videos_text = self.approve_videos_line = ""
             self.approve_videos_short = False
-            draft_id = self._route_draft_id()
+            draft_id = tenant_uuid(expected) if expected else self._route_draft_id()
             context = await self._edit_login_context()
             self._detail_load = mark = fresh_mark()
             self.detail_for = draft_id.hex if draft_id else "-"
@@ -21236,7 +21268,7 @@ class CreativeState(StyleGate, rx.State):
             self.detail_loading = False
             if await self._edit_login_context() != context:
                 self.draft = None  # read for another login: nothing of it is shown
-                self.detail_error, self.detail_way_out = _NO_SESSION, "login"
+                await self._say_no_session()
                 return
             if failed:
                 # a re-read keeps what this piece showed
@@ -21246,8 +21278,10 @@ class CreativeState(StyleGate, rx.State):
             self.draft_history_help = ""
             if ids is None or vm is None:
                 self.draft = None
-                self.detail_error = _NO_SESSION if ids is None else _DRAFT_GONE
-                self.detail_way_out = "login" if ids is None else ""
+                if ids is None:
+                    await self._say_no_session()
+                else:
+                    self.detail_error = _DRAFT_GONE
                 return
             tenant_id, brand_id, _ = ids
             self._apply_detail(vm)
@@ -21699,12 +21733,15 @@ class CreativeState(StyleGate, rx.State):
             return
         ready, note = await self._schedule_readiness(tenant_id, str(draft_uuid))
         async with self:
-            if not self._apply_detail(vm):
-                return  # approved from a page the owner already left
-            self.just_approved = True
-            self.approved_ready = ready
-            self.approved_note = note
-            start_poll = self._starts_final_poll(vm)
+            applied = self._apply_detail(vm)
+            if applied:
+                self.just_approved = True
+                self.approved_ready = ready
+                self.approved_note = note
+                start_poll = self._starts_final_poll(vm)
+        if not applied:  # approved from a page the owner already left
+            yield PendingState.refresh_now  # no toast: it would read as this piece's
+            return
         # The toast goes with the card, never instead of it — and it never says or
         # suggests the publication is already out. It follows the piece, not whether a
         # poll had to start (one may already run for it): a 1080p final being made or

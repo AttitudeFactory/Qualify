@@ -174,6 +174,24 @@ async def test_success_moves_nothing(monkeypatch) -> None:
     assert not _shown(events)
 
 
+async def test_approving_a_and_moving_to_b_only_recounts(monkeypatch) -> None:
+    """m-25434909: no card, no toast (it would read as B's), just the menu's count."""
+
+    async def ready(self, tenant_id, draft_id):
+        return True, ""
+
+    state = _approving(monkeypatch, lambda *args: _approvable_state(monkeypatch).draft)
+    monkeypatch.setattr(CreativeState, "_schedule_readiness", ready)
+    state.detail_for = uuid4().hex  # B's page read its own
+    shown = state.draft
+    events = await _approve(state)
+    assert [e.fn.__qualname__ for e in events] == [
+        state_module.PendingState.refresh_now.fn.__qualname__
+    ]
+    assert not state.just_approved and state.action_error == ""
+    assert state.draft.status == shown.status
+
+
 async def test_a_handler_without_events_returns_the_scroll_on_failure(monkeypatch) -> None:
     state = _approvable_state(monkeypatch)
     monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: _DRAFT_UUID)
