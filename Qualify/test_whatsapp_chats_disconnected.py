@@ -26,7 +26,7 @@ from .conversations_vm import build_conversation as build_instagram_conversation
 from .reply_box_vm import UNCONFIRMED_NOTICE
 from .test_conversations_templates_state import _drain
 from .test_whatsapp_chats_provider import NOW, NUMBER, TENANT, USER, World
-from .whatsapp_chats_state import WhatsAppChatsState, pick_send_error
+from .whatsapp_chats_state import _ACTION_FAILED, WhatsAppChatsState, pick_send_error
 from .whatsapp_chats_vm import (
     ACCOUNT_BLOCKED_NOTICE,
     ACCOUNT_DISCONNECTED_LABEL,
@@ -249,6 +249,7 @@ async def _back_by_address(
     await WhatsAppChatsState.restore_inbox_address.fn(state)
 
 
+@pytest.mark.parametrize("kind", ["text", "buttons"])
 @pytest.mark.parametrize("still_sending", [False, True])
 @pytest.mark.parametrize("way", ["follow_address", "restore_inbox_address"])
 async def test_a_hidden_unconfirmed_send_warns_when_its_chat_is_back(
@@ -256,10 +257,15 @@ async def test_a_hidden_unconfirmed_send_warns_when_its_chat_is_back(
     chats: tuple[World, WhatsAppChatsState, UUID, UUID],
     way: str,
     still_sending: bool,
+    kind: str,
 ) -> None:
     world, state, _first, _ = chats
-    _refused_after(monkeypatch, world, "send_buttons", RuntimeError("x"), state.leave_screen)
-    state.draft_text, state.compose_mode, state.button_1 = "Elige", "buttons", "Sí"
+    method = f"send_{kind}"
+    working = getattr(world.gateway, method)
+    _refused_after(monkeypatch, world, method, RuntimeError("x"), state.leave_screen)
+    state.draft_text = "Elige"
+    if kind == "buttons":
+        state.compose_mode, state.button_1 = "buttons", "Sí"
     await _drain(WhatsAppChatsState.send_message.fn(state))
     assert state.banner == ""
     if still_sending:  # another try of the same chat is on its way
@@ -269,6 +275,26 @@ async def test_a_hidden_unconfirmed_send_warns_when_its_chat_is_back(
 
     assert state.has_open_thread
     assert state.banner == ("" if still_sending else UNCONFIRMED_NOTICE)
+    assert state.draft_text == "Elige"
+
+    state.sending, state._sending_chat = False, ""
+    monkeypatch.setattr(world.gateway, method, working)
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    assert world.outbox.rows
+    assert state.banner == "" and not state._unconfirmed
+
+
+async def test_a_text_in_doubt_with_its_chat_on_screen_is_not_marked(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    _refused_after(monkeypatch, world, "send_text", RuntimeError("x"), lambda: None)
+    state.draft_text = "Ya va"
+
+    await _drain(WhatsAppChatsState.send_message.fn(state))
+
+    assert state.banner == _ACTION_FAILED and not state._unconfirmed
 
 
 # --- a disconnected number ------------------------------------------------------------

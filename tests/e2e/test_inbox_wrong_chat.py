@@ -241,12 +241,13 @@ def test_a_reply_that_fails_with_its_chat_hidden_warns_there(chats_page, size) -
     expect(banners).to_have_count(0)
 
 
-#: The nearest earlier history entry whose address has `part`, reached in one jump.
-_JUMP_BACK_TO = """
+#: The nearest history entry, back or forward, whose address has `part`, reached in one jump.
+_JUMP_TO = """
 (part) => {
   const now = navigation.currentEntry.index;
-  const at = navigation.entries().slice(0, now).map((e) => e.url.includes(part)).lastIndexOf(true);
-  history.go(at - now);
+  const found = navigation.entries().filter((e) => e.url.includes(part)).map((e) => e.index);
+  found.sort((a, b) => Math.abs(a - now) - Math.abs(b - now));
+  history.go(found[0] - now);
 }
 """
 
@@ -284,7 +285,7 @@ def test_a_whatsapp_send_that_fails_off_screen_names_the_contact(
             expect(page).not_to_have_url(re.compile("/responder"))
         else:
             if phone:
-                page.evaluate(_JUMP_BACK_TO, "tab=comentarios")
+                page.evaluate(_JUMP_TO, "tab=comentarios")
             else:
                 _section(page, "Comentarios", phone=False)
             expect(page).to_have_url(re.compile("tab=comentarios"))
@@ -295,3 +296,13 @@ def test_a_whatsapp_send_that_fails_off_screen_names_the_contact(
     toast = page.locator("[data-sonner-toast]").filter(has_text=name)
     expect(toast).to_contain_text(f"No pudimos confirmar tu mensaje a {name}.")
     assert _whatsapp_outbox(tenant_id) == before
+
+    # Back to the chat without a reload: it says so again, and keeps the text.
+    if leave == "section":
+        page.go_back()
+    else:
+        page.evaluate(_JUMP_TO, "chat=")
+    expect(page.get_by_role("heading", name=name).first).to_be_visible(timeout=20_000)
+    warning = page.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)
+    expect(warning).to_be_visible(timeout=20_000)
+    expect(_box(page)).to_have_value("Claro, te lo llevamos")

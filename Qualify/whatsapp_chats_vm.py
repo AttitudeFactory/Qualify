@@ -693,11 +693,12 @@ def switched_chat_toast(
     kept: bool = False,
     subject: str = "",
 ) -> str:
-    """A send that failed with another chat already on screen (m-25407368): a typed text
-    stays saved in its own chat (m-25419953). `typed` is False for «Pedido listo», which
-    has no text of the owner's; `reason` is why sending it again would not help, and
-    `kept` adds that the text is still there when the reason can be solved. `subject`
-    names what did not go when it is neither (only with `typed=False`)."""
+    """A send that failed with its chat off screen, hidden or replaced by another
+    (m-25407368, m-25421892): a typed text stays saved in its own chat (m-25419953).
+    `typed` is False for «Pedido listo», which has no text of the owner's; `reason` is why
+    sending it again would not help, and `kept` adds that the text is still there when the
+    reason can be solved. `subject` names what did not go when it is neither (only with
+    `typed=False`)."""
     subject = "tu mensaje" if typed else subject or "el aviso de pedido listo"
     to = f" a {chat}" if chat else ""
     there = "ese chat" if chat else "el chat"

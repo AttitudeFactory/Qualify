@@ -691,8 +691,9 @@ class WhatsAppChatsState(rx.State):
     _drafts: dict[str, SavedDraft] = {}
     _opened_chats: set[str] = set()
     _sent_texts: dict[str, str] = {}
-    #: m-25419953: chats whose unconfirmed send carried buttons; the chat whose restored
-    #: text is still to be brought into view; a toast a read leaves for its caller.
+    #: m-25419953: chats to warn about again when they come back (an unconfirmed send that
+    #: carried buttons, or failed with its chat hidden); the chat whose restored text is
+    #: still to be brought into view; a toast a read leaves for its caller.
     _unconfirmed: set[str] = set()
     _restored: str = ""
     _toast_due: str = ""
@@ -1837,7 +1838,10 @@ class WhatsAppChatsState(rx.State):
             async with self:
                 chat = chat_key(connection_id, thread_id)
                 unsure = parts or (clear_composer and chat in self._unconfirmed)
-                if parts:  # m-25419953: the buttons are not restored with the chat
+                # Buttons are not restored with the chat (m-25419953), and a hidden chat
+                # gets no banner now (m-25421892): both warn when it comes back.
+                hidden = self._away and self.draft_chat == chat
+                if parts or (clear_composer and hidden):
                     self._mark_unconfirmed(chat)
                 toast = self._send_refused(
                     thread_id,
