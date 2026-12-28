@@ -917,14 +917,15 @@ textarea.q-reply-field::placeholder,
     background:
       linear-gradient(var(--q-chat-tint-3), var(--q-chat-tint-3)),
       var(--color-panel-solid);
-    box-shadow: 0 1px 0 var(--gray-a4);
+    /* no line under it: it would cut through the avatar's glyph and the pills */
+    box-shadow: none;
     /* m-25418630: «‹ Por responder» and «⋯», then the small avatar and the name */
     display: grid;
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: 44px auto;
     align-items: center;
     gap: 0 0.5rem;
-    padding: 2px 0.75rem 0;
+    padding: 2px 0.75rem 3px;
   }
   .q-wa-chats--open .q-chat-head__id {
     display: contents;
