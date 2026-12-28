@@ -530,3 +530,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25434918 | success | model=opus; design=open; escalated=no; chat fits the phone screen, CSS only; two regressions fixed after the UX review |
 | 2026-12-28 | revisor | review-agent | m-25434918 | success | model=opus; design=none; escalated=no; found vacuous focus assertions in the new unit test |
 | 2026-12-28 | ux-designer | qualify-ux | m-25434918 | success | model=opus; design=none; escalated=no; found «Enviar» under the suggestions sheet at 360 px |
+| 2026-12-28 | programador | qualify-reflex | m-25434922 | success | model=sonnet; design=none; escalated=no; Inicio counts like its list; reported the kept «Tipo» filter that also broke the number |
+| 2026-12-28 | revisor | review-agent | m-25434922 | success | model=opus; design=none; escalated=no; no findings to fix; both new tests fail on the old code |
+| 2026-12-28 | ux-designer | qualify-ux | m-25434922 | success | model=opus; design=none; escalated=no; Inicio says «Todo al día» while approved ones lack something |
+| 2026-12-28 | lector | qualify-context | m-25434921 | success | model=haiku; design=none; escalated=no; mapped the phone «Más» menu and the history pattern to reuse |
+| 2026-12-28 | lector | qualify-context | m-25434923 | success | model=haiku; design=none; escalated=no; located the code; the cuts need measuring in the running app |
