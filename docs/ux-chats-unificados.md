@@ -94,6 +94,9 @@ maqueta todavía muestra el nombre anterior.
   le puede escribir; a la derecha, «⋯» con lo que se usa poco (Asignar, Cerrar chat, Ajustes de este
   canal). Si hay pedido, una franja «Pedido · 3 productos · $ 45.000 · Pago por revisar» que se
   abre con un toque y muestra el resumen, «Pago recibido» y «Pedido listo».
+  En el celular la cabeza es corta (m-25418630, máximo 120 px): «‹ Por responder» y
+  «⋯» en un renglón; debajo, foto pequeña y nombre, las píldoras y la línea de hasta cuándo. El
+  número o @usuario y «Tomar el control» / «Devolver al menú» pasan a ser lo primero de «⋯».
 - **Quién responde** (solo WhatsApp con respuesta automática): una franja justo encima del cuadro de
   respuesta, «Está respondiendo tu menú automático · Responder yo», o «Estás respondiendo tú ·
   Devolver al menú». Está pegada a donde el dueño escribe porque es lo que cambia al escribir.
@@ -102,7 +105,8 @@ maqueta todavía muestra el nombre anterior.
 - **Un cuadro de respuesta**, el mismo en los dos canales, en tres renglones:
   1. el texto;
   2. herramientas de todos los días, con icono **y** nombre corto: Foto o video · Botones ·
-     Mensajes guardados · (Instagram: Archivo, Nota de voz, ❤);
+     Mensajes guardados · (Instagram: Archivo, Nota de voz, ❤),
+     en ese orden; el ❤ es neutro como las demás;
   3. «+» (cosas del negocio) · «Sugerir respuesta» · **«Enviar»** (el único botón sólido).
   Lo que un canal no puede mandar **no se dibuja** (regla del `orbit_menu`: fuera de sus
   condiciones no se dibuja, no se deshabilita).

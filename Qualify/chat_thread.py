@@ -10,8 +10,11 @@ sees is the same on both:
   person's picture or initials with the channel's glyph, the name, the channel's word
   and until when the owner can write («Puedes escribirle hasta las …» / «Quedan N min
   para responder»), the channel's state pills, and «⋯» with what is used seldom
-  (Asignar, Cerrar / Reabrir, Ajustes de este canal). The header carries the channel's
-  wash (`--q-chat-tint-3`), and ONLY the header: under the messages the thread is
+  (Asignar, Cerrar / Reabrir, Ajustes de este canal). On a phone (m-25418630) it is
+  short: back and «⋯» on one row, a small avatar and the name on the next; the number /
+  @handle and the channel's own action move into «⋯» (`phone_menu_rows`). The header
+  carries the channel's wash (`--q-chat-tint-3`), and ONLY the header: under the messages
+  the thread is
   `--gray-a2` by default (a UX preference awaiting the founder: with or without a
   wash under the messages, both pass the contrast measured in the built screen);
 - the **bubbles**: the business's on the channel's soft tint with dark text, the
@@ -131,6 +134,29 @@ def no_chat_open(text: str) -> rx.Component:
 # Header
 # ======================================================================================
 
+#: m-25418630: a «⋯» row that exists only on a phone (assets/qualify-inbox.css).
+PHONE_ONLY_CLASS = "q-chat-phone-only"
+
+
+def phone_menu_rows(subtitle: rx.Var[str], *actions: rx.Component) -> rx.Component:
+    """What the phone's short header leaves out, first in «⋯» and only there: the number
+    / @handle as a plain line (not an entry), then the channel's own actions. Nothing at
+    all when there is neither."""
+    line = rx.cond(
+        subtitle != "",
+        rx.box(
+            rx.text(subtitle, size="2", color=T.TEXT_MUTED, overflow_wrap="anywhere"),
+            class_name=f"{PHONE_ONLY_CLASS} q-chat-menu__sub",
+        ),
+        rx.fragment(),
+    )
+    separator = rx.menu.separator(class_name=PHONE_ONLY_CLASS)
+    return rx.fragment(
+        line,
+        *actions,
+        separator if actions else rx.cond(subtitle != "", separator, rx.fragment()),
+    )
+
 
 def back_button(on_click: Any, *, label: str = INBOX_BACK_LABEL, **props: Any) -> rx.Component:
     """N7: the button names where it goes — «‹ Por responder» — never a bare arrow."""
@@ -247,7 +273,11 @@ def thread_header(
             chat_avatar(initials, avatar_url, channel, large=True),
             rx.vstack(
                 rx.heading(title, size="4", as_="h2", class_name="q-wa-ellipsis", width="100%"),
-                *([subtitle] if subtitle is not None else []),
+                *(
+                    [rx.box(subtitle, class_name="q-chat-head__sub", width="100%", min_width="0")]
+                    if subtitle is not None
+                    else []
+                ),
                 spacing="0",
                 min_width="0",
                 flex="1",
