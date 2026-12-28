@@ -466,7 +466,9 @@ def create_menu(
     )
     definition = template_definition(template, facts)
     if definition is not None:
-        repo.save_version(tenant_id=tenant_id, menu_id=menu.id, definition=definition)
+        repo.save_version(
+            tenant_id=tenant_id, menu_id=menu.id, definition=definition, expected_latest=0
+        )
     return menu_detail(tenant_id, scope, menu.id, repo=repo)
 
 
@@ -476,13 +478,20 @@ def save_version(
     menu_id: UUID,
     payload: Mapping[str, Any],
     *,
+    expected_latest: int | None,
     repo: MenuRepository | None = None,
 ) -> MenuDetail:
     """Raises `pydantic.ValidationError` (the repository validates again — the editor's
-    check is a convenience, the write is the guarantee)."""
+    check is a convenience, the write is the guarantee) and `MenuVersionConflict` when the
+    menu holds a version newer than `expected_latest`."""
     repo = repo or default_repository()
     _owned_menu(repo, tenant_id, scope, menu_id)
-    repo.save_version(tenant_id=tenant_id, menu_id=menu_id, definition=payload)
+    repo.save_version(
+        tenant_id=tenant_id,
+        menu_id=menu_id,
+        definition=payload,
+        expected_latest=expected_latest,
+    )
     return menu_detail(tenant_id, scope, menu_id, repo=repo)
 
 

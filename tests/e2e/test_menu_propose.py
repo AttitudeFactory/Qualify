@@ -36,6 +36,7 @@ def _seed(tenant_id):  # noqa: ANN001, ANN202
         tenant_id=tenant_id,
         menu_id=menu.id,
         definition=build_starter_menu(StarterFacts(business_name="Trapos")),
+        expected_latest=None,
     )
     return phone_id, menu.id
 

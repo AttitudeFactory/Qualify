@@ -17,7 +17,7 @@ from uuid import UUID
 import reflex as rx
 from pydantic import ValidationError
 from qualify_api.menu_proposals import ProposalLimitReached
-from qualify_api.whatsapp.menus import MenuNotFound
+from qualify_api.whatsapp.menus import MenuNotFound, MenuVersionConflict
 from qualify_api.whatsapp.menus.import_ai import ImportSource, SourceUnsupported
 from qualify_api.whatsapp.menus.propose_ai import MAX_DESCRIPTION_CHARS, MenuProposal
 from sqlalchemy.exc import SQLAlchemyError
@@ -112,6 +112,16 @@ class MenuProposing(rx.State, mixin=True):
         self._drop_import()
         self.banner, self.banner_tone = text, "warn"
 
+    def _show_newer_than_proposal(self, stored: MenuDetail, base: dict[str, Any]) -> None:
+        """Another save came first: it is opened and the proposal stays, to be saved over it."""
+        if self._upgrade_edited(base):
+            self._stop_proposal(vm.EDITED_MEANWHILE)
+            return
+        kept = self._keeping_proposal()
+        self._show_detail(stored, load_form=True)
+        self._restore_proposal(kept, vm.REVIEW)
+        self.propose_error = vm.CHANGED_ELSEWHERE
+
     def _show_propose(self, phase: str) -> rx.event.EventSpec:
         self.import_phase = phase
         self.propose_error = self.propose_failure = self.import_error = ""
@@ -138,6 +148,9 @@ class MenuProposing(rx.State, mixin=True):
         saved = await self._save_now()
         async with self:
             if self.import_phase != vm.UNSAVED:
+                return
+            if self.conflict_latest:
+                self._drop_import()  # the choice is on the page, behind this dialog
                 return
             if not saved:
                 self.banner = ""  # the dialog covers it
@@ -329,6 +342,7 @@ class MenuProposing(rx.State, mixin=True):
                 return
             payload = dict(self._proposal["payload"])
             menu_id, mark, base = self.menu.menu_id, self._editor_mark, self._valid_payload
+            expected = self.seen_version
             newest = self.versions[0].version_id if self.versions else ""
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
@@ -338,7 +352,6 @@ class MenuProposing(rx.State, mixin=True):
             self.propose_error = self.banner = ""
             self.just_published = False
         try:
-            # shortcut: read, then write — as `save_upgrade`, two saves at once both land.
             try:
                 stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
             except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
@@ -365,16 +378,19 @@ class MenuProposing(rx.State, mixin=True):
                     return
                 elif found != newest:
                     self.saving = False
-                    kept = self._keeping_proposal()
-                    self._show_detail(stored, load_form=True)
-                    self._restore_proposal(kept, vm.REVIEW)
-                    self.propose_error = vm.CHANGED_ELSEWHERE
+                    self._show_newer_than_proposal(stored, base)
                     return
             detail: MenuDetail | None = stored
             if not landed:
                 detail = await self._save_outside_lock(
-                    tenant_id, scope, mark, menu_id, payload, editor=base
+                    tenant_id, scope, mark, menu_id, payload, expected=expected, editor=base
                 )
+                if isinstance(detail, MenuVersionConflict):  # saved between read and write
+                    stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
+                    async with self:
+                        if mark == self._editor_mark:
+                            self._show_newer_than_proposal(stored, base)
+                    return
             async with self:
                 if mark != self._editor_mark:
                     return

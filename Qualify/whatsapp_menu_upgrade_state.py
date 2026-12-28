@@ -16,7 +16,7 @@ from uuid import UUID
 
 import reflex as rx
 from pydantic import ValidationError
-from qualify_api.whatsapp.menus import MenuNotFound
+from qualify_api.whatsapp.menus import MenuNotFound, MenuVersionConflict
 from qualify_api.whatsapp.menus.order_form_upgrade import find_doors
 from qualify_api.whatsapp.menus.schema import MenuDefinition
 from sqlalchemy.exc import SQLAlchemyError
@@ -82,6 +82,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
             or self.opening
             or self.pausing
             or self.card_busy
+            or self.conflict_latest  # nothing is written until the owner chooses
             or self.suggest_busy  # its text would land in the menu being changed
         )
 
@@ -92,6 +93,14 @@ class OrderFormUpgrade(rx.State, mixin=True):
         """The menu was edited under the assistant: the edit stays on screen, unsaved."""
         self._drop_upgrade()
         self.banner, self.banner_tone = text, "warn"
+
+    def _show_newer_than_upgrade(self, stored: MenuDetail, base: dict[str, Any]) -> None:
+        """Another save came first: nothing is written; an edit made here wins the screen."""
+        if self._upgrade_edited(base):
+            self._stop_for_edit(vm.CHANGED_HERE)
+            return
+        self._show_detail(stored, load_form=True)  # closes the assistant
+        self.banner, self.banner_tone = vm.CHANGED_ELSEWHERE, "warn"
 
     def _upgrade_menu(self) -> MenuDefinition:
         return MenuDefinition.model_validate(self._upgrade_base)
@@ -191,7 +200,7 @@ class OrderFormUpgrade(rx.State, mixin=True):
             )
             payload = plan.definition.model_dump(mode="json")
             menu_id = self.menu.menu_id
-            mark = self._editor_mark
+            mark, expected = self._editor_mark, self.seen_version
             _tenant, tenant_id, _email = await self._session()
             if tenant_id is None:
                 self.upgrade_error = vm.NO_SESSION
@@ -200,8 +209,6 @@ class OrderFormUpgrade(rx.State, mixin=True):
             self.upgrade_error = self.banner = ""
             self.just_published = False
         try:
-            # shortcut: read, then write — two saves within the same instant both land (as two
-            # versions, nothing lost); pass the expected version to `save_version` if it matters.
             try:
                 stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
             except (SQLAlchemyError, MenuNotFound, ValidationError) as exc:
@@ -227,16 +234,23 @@ class OrderFormUpgrade(rx.State, mixin=True):
                     return
                 elif found != newest:
                     self.saving = False
-                    self._show_detail(stored, load_form=True)  # closes the assistant
-                    self.banner, self.banner_tone = vm.CHANGED_ELSEWHERE, "warn"
+                    self._show_newer_than_upgrade(stored, base)
             if found != newest and not landed:
                 yield _focus(MENUS_HEADING_ID)
                 return
             detail: MenuDetail | None = stored
             if not landed:
                 detail = await self._save_outside_lock(
-                    tenant_id, scope, mark, menu_id, payload, editor=base
+                    tenant_id, scope, mark, menu_id, payload, expected=expected, editor=base
                 )
+                if isinstance(detail, MenuVersionConflict):  # saved between read and write
+                    stored = await asyncio.to_thread(menu_detail, tenant_id, scope, UUID(menu_id))
+                    async with self:
+                        if mark != self._editor_mark:
+                            return
+                        self._show_newer_than_upgrade(stored, base)
+                    yield _focus(MENUS_HEADING_ID)
+                    return
             async with self:
                 if mark != self._editor_mark:
                     return

@@ -76,6 +76,7 @@ from .ui.flow_history import flow_sync
 from .ui.steps import step_foot, step_frame, step_head
 from .whatsapp_form_state import WhatsAppFormState
 from .whatsapp_form_ui import editor_button, form_editor
+from .whatsapp_form_vm import KEEP_MINE, USE_THEIRS
 from .whatsapp_marketing_ui import order_form_help
 from .whatsapp_menu_propose_state import HEADING_ID as PROPOSE_HEADING_ID
 from .whatsapp_menu_propose_ui import propose_step, propose_steps
@@ -92,6 +93,7 @@ from .whatsapp_menu_state import (
     TOOLBAR_ELEMENT_ID,
 )
 from .whatsapp_menu_state import WhatsAppMenuState as S
+from .whatsapp_menu_upgrade_state import _focus
 from .whatsapp_menu_upgrade_ui import order_form_dialog, order_form_offer
 from .whatsapp_menu_vm import (
     ADDRESS_ASK,
@@ -154,6 +156,7 @@ from .whatsapp_menu_vm import (
     IMPORT_UNCHECK_ALL,
     IMPORT_USE,
     IMPORT_USE_SENTENCE,
+    KEEP_MINE_HINT,
     KIND_BUTTONS,
     KIND_COLLECT,
     KIND_FLOW,
@@ -189,6 +192,7 @@ from .whatsapp_menu_vm import (
     PUBLISH_VERSION_YES,
     PUBLISHED_BUT_PAUSED,
     RESUME_BUTTON,
+    SAVE_CONFLICT,
     SAVE_ONLY_BUTTON,
     SUGGEST_AGAIN,
     SUGGEST_ANSWER,
@@ -203,6 +207,7 @@ from .whatsapp_menu_vm import (
     TEMPLATE_FAST_FOOD,
     TEMPLATE_TELL,
     UNSAVED_TAG,
+    USE_THEIRS_HINT,
     AnswerVM,
     CatalogRowVM,
     CatalogSectionVM,
@@ -247,6 +252,8 @@ TARGET_MIN = "44px"
 # ======================================================================================
 
 
+CONFLICT_ID = "whatsapp-menu-save-conflict"
+
 #: The rows' pointer script (`ui.asset_script`, guarded against running twice).
 _RANK_DRAG_JS = asset_script("rank-drag.js")
 
@@ -260,6 +267,56 @@ def _banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
             callout(message, "neutral"),
         ),
         rx.fragment(),
+    )
+
+
+def _choice(label: str, hint: str, on_click: rx.event.EventType, **props: object) -> rx.Component:
+    return rx.vstack(
+        rx.button(
+            label,
+            on_click=on_click,
+            disabled=S.saving | S.publishing | S.opening,
+            size="3",
+            min_height=TARGET_MIN,
+            **props,
+        ),
+        rx.text(hint, size="2", color=T.TEXT_MUTED),
+        spacing="1",
+        align_items="start",
+    )
+
+
+def _save_conflict() -> rx.Component:
+    """m-25434820: another tab or phone saved first. The alert region stays mounted so it
+    is announced; the notice takes the focus, wherever the save was tapped."""
+    return rx.box(
+        rx.cond(
+            S.conflict_latest > 0,
+            rx.vstack(
+                callout(SAVE_CONFLICT, "warn", live=False),
+                rx.flex(
+                    _choice(KEEP_MINE, KEEP_MINE_HINT, S.keep_mine),
+                    _choice(
+                        USE_THEIRS,
+                        USE_THEIRS_HINT,
+                        S.use_theirs,
+                        variant="soft",
+                        **T.tone_scheme("neutral"),
+                    ),
+                    spacing="3",
+                    wrap="wrap",
+                ),
+                id=CONFLICT_ID,
+                tab_index=-1,
+                on_mount=_focus(CONFLICT_ID),
+                spacing="3",
+                width="100%",
+                align_items="start",
+            ),
+            rx.fragment(),
+        ),
+        custom_attrs={"role": "alert"},
+        width="100%",
     )
 
 
@@ -583,7 +640,7 @@ def _publish_version_action() -> rx.Component:
             p.publish_button,
             p.publish_button,
             busy=(S.card_busy_action == CARD_PUBLISH) & (S.card_busy != ""),
-            disabled=_busy() | S.opening,
+            disabled=_busy() | S.opening | (S.conflict_latest > 0),
             variant="soft",
         ),
         p.publish_title,
@@ -4101,6 +4158,7 @@ def menu_tab() -> rx.Component:
             "menu", S.guided_step, ready=ready & S.has_menu & S.flow_ready, objeto=S.menu.menu_id
         ),
         _banner(S.banner, S.banner_tone),
+        _save_conflict(),
         # A failed read shows its error where the menus go; menus already read stay.
         rx.cond(
             S.load_error != "",

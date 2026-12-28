@@ -15,6 +15,7 @@ from uuid import uuid4
 import pytest
 from qualify_api.claude_tools import Attribution
 from qualify_api.menu_proposals import LIMIT_TEXT, ProposalLimitReached
+from qualify_api.whatsapp.menus import MenuVersionConflict
 from qualify_api.whatsapp.menus.import_ai import (
     FetchedPage,
     ImportSource,
@@ -133,7 +134,7 @@ def _store(
 ) -> list[dict[str, Any]]:
     saved: list[dict[str, Any]] = []
 
-    def save(_tenant: Any, _scope: Any, _menu_id: Any, payload: dict[str, Any]) -> Any:
+    def save(_tenant: Any, _scope: Any, _menu_id: Any, payload: dict[str, Any], **_: Any) -> Any:
         if fail:
             raise fail
         saved.append(copy.deepcopy(payload))
@@ -513,6 +514,19 @@ async def test_a_menu_changed_elsewhere_opens_and_the_proposal_stays(
     assert state.propose_cards == cards
     await _run(S.save_proposal, state)
     assert len(saved) == 1 and state.import_phase == vm.PRODUCTS
+
+
+async def test_a_save_between_the_read_and_the_write_keeps_the_proposal(
+    monkeypatch: pytest.MonkeyPatch, state: S
+) -> None:
+    _claude(monkeypatch, _made(page=True))
+    _store(monkeypatch, fail=MenuVersionConflict(3))
+    reads = iter([_detail(_menu(), V1), _detail(_menu(), V3, V1)])
+    monkeypatch.setattr(propose_module, "menu_detail", lambda *_a: next(reads))
+    await _page_review(state)
+    await _run(S.save_proposal, state)
+    assert not state.saving and state.editing_version_id == V3 and state.conflict_latest == 0
+    assert (state.import_phase, state.propose_error) == (vm.REVIEW, vm.CHANGED_ELSEWHERE)
 
 
 async def test_a_save_that_landed_is_not_repeated(
