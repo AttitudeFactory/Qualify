@@ -21,8 +21,8 @@ from qualify_api.tenancy.acting import require_acting_member
 
 from .ad_accounts_vm import (
     CHOOSE_AFTER_RECONNECT,
+    CHOOSE_AGAIN_AFTER_RECONNECT,
     RECONNECT_FOR_ADS,
-    USE_AFTER_RECONNECT,
     AdAccountsVM,
     AdAccountVM,
     AdBrandVM,
@@ -106,7 +106,7 @@ def with_ad_accounts(connection: ConnectionVM, panel: AdAccountsVM) -> Connectio
         if active and not connection.hints:
             reason = RECONNECT_FOR_ADS
         else:
-            reason = USE_AFTER_RECONNECT if panel.selected_name else CHOOSE_AFTER_RECONNECT
+            reason = CHOOSE_AGAIN_AFTER_RECONNECT if panel.selected_name else CHOOSE_AFTER_RECONNECT
     return replace(
         connection,
         ad_accounts=panel,

@@ -57,5 +57,7 @@ RECONNECT_FOR_ADS = "Para anunciar, pulsa «Volver a conectar» y deja todas las
 CHOOSE_AFTER_RECONNECT = (
     "Cuando vuelvas a conectar tu Instagram, podrás elegir la cuenta para tus anuncios."
 )
-USE_AFTER_RECONNECT = "Cuando vuelvas a conectar tu Instagram, podrás usar esta cuenta otra vez."
+CHOOSE_AGAIN_AFTER_RECONNECT = (
+    "Cuando vuelvas a conectar tu Instagram, podrás elegir otra vez la cuenta para tus anuncios."
+)
 NO_CHARGE_NOTE = "Conectar o elegir una cuenta no crea anuncios ni genera cobros."

@@ -106,7 +106,7 @@ class AdAccountsState(rx.State):
                     ]
                     if health.refresh_failed:
                         self.errors[connection_id] = HEALTH_REFRESH_FAILED
-                    else:
+                    elif not panel.requires_reconnect:
                         self.notices[connection_id] = "Estado de la cuenta actualizado."
         finally:
             async with self:

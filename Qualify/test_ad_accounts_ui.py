@@ -22,8 +22,8 @@ from . import ad_accounts_state as state_module
 from .ad_accounts_state import AdAccountsState
 from .ad_accounts_vm import (
     CHOOSE_AFTER_RECONNECT,
+    CHOOSE_AGAIN_AFTER_RECONNECT,
     RECONNECT_FOR_ADS,
-    USE_AFTER_RECONNECT,
     AdAccountsVM,
     account_status,
 )
@@ -155,7 +155,7 @@ def test_card_without_hints_offers_the_reconnection_in_the_ads_panel() -> None:
 def test_disconnected_card_keeps_only_its_banner(status: str) -> None:
     chosen = replace(_RECONNECT, selected_name="Cuenta del café")
     card = provider.with_ad_accounts(_card(status=status), chosen)
-    assert card.ads_reason == USE_AFTER_RECONNECT
+    assert card.ads_reason == CHOOSE_AGAIN_AFTER_RECONNECT
     assert not card.ads_reconnect and not card.ads_refresh
 
 
