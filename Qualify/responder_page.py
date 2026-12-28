@@ -125,7 +125,7 @@ def _count_row(row: CountRowVM) -> rx.Component:
                     spacing="2",
                 ),
                 direction="column",
-                gap="3",
+                spacing="2",
                 justify="between",
                 width="100%",
                 height="100%",
@@ -270,7 +270,12 @@ def _who_is_waiting() -> rx.Component:
         rx.fragment(),
         rx.cond(
             R.has_tab_param,
-            rx.box(section("Quién te espera", _counts()), display=["none", "none", "block"]),
+            # The full width: the cards measure this block (`.q-count-box`).
+            rx.box(
+                section("Quién te espera", _counts()),
+                display=["none", "none", "block"],
+                width="100%",
+            ),
             section("Quién te espera", _counts()),
         ),
     )
