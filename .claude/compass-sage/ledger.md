@@ -392,3 +392,6 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | ux-designer | qualify-ux | m-25418610 pre-PR review, unreached links seen in isolation | success | model=opus; design=none; escalated=no; no defect of the change, 4 older issues |
 | 2026-12-27 | programador | skills | m-25419973 the Seedance estimate counts the minimum tokens BytePlus bills when a task has video input, tests, docs | success | model=sonnet; design=none; escalated=no; no paid call |
 | 2026-12-27 | programador | skills | m-25418564 new hand-written measures moved to tokens for the design debt guard, caps lowered | success | model=sonnet; design=none; escalated=no; same px |
+| 2026-12-27 | programador | skills | m-25420730 «Enviar» keeps the first press with the suggestions sheet open, sends the whole text, waits its turn in the tab's queue; tests; merge of Reflex 0.12 | success | model=sonnet; design=none; escalated=no; two rounds, the second for the reviewer's stale-text race |
+| 2026-12-27 | revisor | review-agent | m-25420730 review, two passes | success | model=opus; design=none; escalated=no; found a stale-text race the browser tests missed |
+| 2026-12-27 | ux-designer | qualify-ux | m-25420730 pre-PR review, 9 cases on three phone sizes | success | model=opus; design=none; escalated=no; no defect of the change, 4 older suggestions |
