@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .final_video_card_state import FinalVideoState
+from .final_video_card_state import DONE_TEXT, RECREATE, FinalVideoState
 from .part_progress_state import STATUS_ID
 from .part_progress_state import PartProgressState as S
 from .part_progress_vm import (
@@ -207,16 +207,24 @@ def _preview(row: rx.Var) -> rx.Component:
 
 
 def _said_by_card(row: rx.Var, parent_id: rx.Var[str] | str) -> rx.Var[bool]:
-    """This expired row is named by the notice «Tu video completo» shows on screen right
-    now, so the row does not repeat it. A part the card does not count (approved before)
-    keeps its own sentence."""
+    """This expired row leaves its sentence to «Tu video completo»: the card on screen
+    names it, or is about to — its first read of this video is on its way, or it is
+    making the expired parts again and the rows have not caught up. A card whose first
+    read failed, or that holds another video, says nothing: the row keeps its sentence,
+    as does a part that offers no «Crearla otra vez» (approved before)."""
     final = FinalVideoState
+    here = final.parent_id == parent_id
+    named = here & final.loaded & ~final.missing & final.card.expired_numbers.contains(row.shown)
+    coming = (
+        here
+        & (final.error == "")
+        & ~final.missing
+        & (~final.loaded | (final.busy == RECREATE) | (final.announce == DONE_TEXT[RECREATE]))
+    )
     return (
         (row.state == "expired")
-        & final.loaded
-        & ~final.missing
-        & (final.parent_id == parent_id)
-        & final.card.expired_numbers.contains(row.shown)
+        & row.buttons.contains("recreate", "action")
+        & (named | coming | (~here & final.loading))
     )
 
 

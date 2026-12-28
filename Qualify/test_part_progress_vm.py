@@ -376,9 +376,36 @@ _GONE_TWO = (
 )
 
 
-def _vm(*states: PartState, **kw: object) -> PartProgressVM:
-    parts = tuple(row(i, s, total=len(states), **kw) for i, s in enumerate(states, start=1))
+def _vm(*states: PartState, approved: tuple[int, ...] = (), **kw: object) -> PartProgressVM:
+    """An expired part offers «Crearla otra vez» unless it was approved before."""
+    parts = tuple(
+        row(
+            i,
+            s,
+            total=len(states),
+            actions=(PartAction.RECREATE,) if s is PartState.EXPIRED and i not in approved else (),
+            **kw,
+        )
+        for i, s in enumerate(states, start=1)
+    )
     return part_progress_vm(PartProgress(parent_id=PARENT, parts=parts))
+
+
+def test_an_approved_expired_part_is_not_counted_in_the_notice() -> None:
+    gone = PartState.EXPIRED
+    before = {1: "expired", 2: "to_review", 3: "to_review"}
+    said = announcement(before, _vm(gone, gone, gone, approved=(1,)), was_complete=True)
+    assert said == (
+        "Las vistas previas de las partes 2 y 3 vencieron. "
+        "Créalas otra vez para tener el video final."
+    )
+
+
+def test_approved_expired_parts_never_ask_to_be_made_again() -> None:
+    gone = PartState.EXPIRED
+    before = {1: "ready", 2: "ready"}
+    said = announcement(before, _vm(gone, gone, approved=(1, 2)), was_complete=True)
+    assert said == "La vista previa de la parte 2 venció."
 
 
 def test_several_parts_expiring_in_one_read_are_said_once() -> None:

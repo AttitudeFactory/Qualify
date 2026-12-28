@@ -42,7 +42,7 @@ from .final_video_card_state import (
     FinalVideoState,
     PhotoChoiceView,
 )
-from .part_progress_state import PartProgressState
+from .part_progress_state import BUSY_LABEL, PartProgressState
 from .post_card import readiness_note
 from .r2_media import BACKEND_BASE
 from .ui import tokens as T
@@ -747,7 +747,7 @@ def _recreate() -> rx.Component:
         rx.cond(S.card.expired_text != "", _note(S.card.expired_text, "warn", icon="clock")),
         rx.button(
             rx.icon("rotate-ccw", size=16, flex_shrink="0"),
-            S.card.recreate_label,
+            rx.cond(S.busy == RECREATE, BUSY_LABEL, S.card.recreate_label),
             variant="soft",
             size="3",
             min_height=T.TAP,
@@ -756,8 +756,10 @@ def _recreate() -> rx.Component:
             max_width="100%",
             white_space="normal",
             padding_block="var(--space-2)",
-            disabled=S.working,
-            loading=S.busy == RECREATE,
+            # never `disabled`/`loading`: a refusal must find the keyboard still here
+            # (the handler ignores a tap while it works)
+            aria_disabled=rx.cond(S.working, "true", "false"),
+            opacity=rx.cond(S.working, "0.6", "1"),
             on_click=S.recreate,
         ),
         rx.cond(

@@ -410,7 +410,7 @@ async def test_recreate_only_the_expired_parts(backend: Backend) -> None:
     backend.fail["recreate"] = NotEnoughCreations(previews=1, previews_left=0)
     events = await _drain(FinalVideoState.recreate.fn(state))
     assert state.error.startswith("Ya usaste tus 20 vistas previas de este mes.")
-    assert module.PARTS_STATUS_ID not in str(events)  # refused: the focus stays
+    assert module.PARTS_STATUS_ID not in str(events)  # refused: the focus is not moved
 
 
 @pytest.mark.parametrize(
@@ -448,6 +448,23 @@ async def test_the_cards_one_notice_counts_every_kept_part(
     state = await _loaded()
     assert state.card.expired_numbers == numbers
     assert state.card.expired_text.startswith(text)
+
+
+async def test_a_second_tap_while_it_works_sends_nothing(backend: Backend) -> None:
+    """The recreate button stays focusable (aria-disabled): the handler refuses."""
+    state = await _loaded()
+    state.busy = module.RECREATE
+    assert await _drain(FinalVideoState.recreate.fn(state)) == []
+    assert backend.calls == []
+
+
+def test_the_recreate_button_keeps_the_keyboard_while_it_works() -> None:
+    from .final_video_card import _recreate
+
+    rendered = str(_recreate().render())
+    assert "aria-disabled" in rendered or "ariaDisabled" in rendered
+    assert "disabled:" not in rendered.replace("aria-disabled:", "")
+    assert "loading:" not in rendered
 
 
 def test_the_notice_is_one_note_and_the_recreate_button_wraps() -> None:

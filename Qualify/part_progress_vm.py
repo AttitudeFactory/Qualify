@@ -450,7 +450,8 @@ def announcement(previous: dict[int, str], vm: PartProgressVM, *, was_complete: 
     """What the live region says after a read: the last part whose state changed
     («La parte 3 está lista.»), or «Las 4 partes están creadas.» when the last one
     arrives. Two or more that expire in the same read are said ONCE, in the card's words
-    (`expired_text`), plus the last other change. `previous`: each part's state
+    (`expired_text`), plus the last other change; only the rows that offer «Crearla otra
+    vez» count (an approved part is never made again). `previous`: each part's state
     (`PartState` value) on the read before — empty on the first read, which announces
     nothing."""
     if not previous:
@@ -461,12 +462,21 @@ def announcement(previous: dict[int, str], vm: PartProgressVM, *, was_complete: 
     changed = [r for r in vm.rows if previous.get(r.index) not in (None, r.state)]
     if not changed:
         return ""
-    gone = [r for r in changed if r.state == PartState.EXPIRED.value and not r.purged]
+    gone = [r for r in changed if _to_recreate(r)]
     if len(gone) < 2:
         return _said(changed[-1])
-    expired = [r.shown for r in vm.rows if r.state == PartState.EXPIRED.value and not r.purged]
+    expired = [r.shown for r in vm.rows if _to_recreate(r)]
     others = [_said(r) for r in changed if r not in gone]
     return " ".join([expired_text(expired, len(vm.rows)), *others[-1:]])
+
+
+def _to_recreate(row: PartRowVM) -> bool:
+    """An expired row that offers «Crearla otra vez», as the card's notice counts them."""
+    return (
+        row.state == PartState.EXPIRED.value
+        and not row.purged
+        and any(b.action == PartAction.RECREATE.value for b in row.buttons)
+    )
 
 
 def _said(row: PartRowVM) -> str:
