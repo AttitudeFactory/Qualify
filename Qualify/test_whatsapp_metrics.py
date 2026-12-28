@@ -16,6 +16,7 @@ from uuid import UUID, uuid4
 
 import pytest
 import reflex as rx
+from qualify_api.connections.credential_reader import CredentialNotFound
 from qualify_api.whatsapp.analytics import (
     AnalyticsPhone,
     MemoryAnalyticsPhoneRepository,
@@ -30,6 +31,7 @@ from qualify_api.whatsapp.client import (
     WhatsAppApiError,
 )
 from qualify_api.whatsapp.metrics import (
+    ConnectionNotFound,
     ConversationMetricsService,
     MemoryMetricsRepository,
     MessageFact,
@@ -48,9 +50,11 @@ from .whatsapp_metrics_vm import (
     EntryVM,
     WabaAnalyticsVM,
     build_analytics_vm,
+    build_metrics_vm,
     entry_label,
     format_duration,
 )
+from .whatsapp_vm import GRAPH_TRANSPORT_ERROR
 
 _FORBIDDEN = ("token", "credential", "cipher", "secret", "key_id", "password")
 TENANT = UUID("00000000-0000-0000-0000-0000000000a4")
@@ -108,7 +112,7 @@ def test_chart_geometry() -> None:
     ]
     assert vm.bars[0].tooltip == "1 oct: 100 enviados · 90 entregados"
     assert vm.delivery_rate == "93 %" and vm.has_traffic
-    assert vm.costs[0].category == "Promociones" and vm.cost_total == "USD 1,68"
+    assert vm.costs[0].category == "Promociones" and vm.cost_total == "$1,68 USD"
 
 
 async def test_conversation_metrics_provider() -> None:
@@ -204,7 +208,7 @@ def _analytics(reader: FakeReader) -> WabaAnalyticsService:
 
 async def test_analytics_provider() -> None:
     vm = await waba_analytics(TENANT, CONNECTION, 7, service=_analytics(FakeReader()), now=NOW)
-    assert vm.sent_total == "10" and vm.cost_available and vm.cost_total == "USD 0,11"
+    assert vm.bars and vm.cost_available and vm.cost_total == "$0,11 USD"
 
 
 async def test_analytics_auth_error_asks_to_reconnect() -> None:
@@ -281,3 +285,118 @@ async def test_a_number_switch_mid_load_loads_the_new_number(
     state.metrics_loading = True
     await state._load(force=True)  # noqa: SLF001
     assert calls == []
+
+
+def _costs_vm(currency: str | None, *costs: Decimal | None) -> WabaAnalyticsVM:
+    return build_analytics_vm(
+        buckets=[],
+        sent_total=0,
+        delivered_total=0,
+        currency=currency,
+        costs=[("MARKETING", 1, 1, cost) for cost in costs],
+        cost_total=costs[0],
+        cost_available=True,
+    )
+
+
+@pytest.mark.parametrize(
+    ("currency", "amount", "text"),
+    [
+        ("COP", Decimal("41000"), "$41.000 COP"),
+        ("USD", Decimal("12.5"), "$12,50 USD"),
+        ("COP", Decimal("0.4"), "Menos de $1 COP"),
+        ("USD", Decimal("0.004"), "Menos de $0,01 USD"),
+        ("COP", Decimal("0"), "$0 COP"),
+        ("COP", None, "\u2014"),
+        (None, Decimal("5"), "\u2014"),
+    ],
+)
+def test_cost_money(currency: str | None, amount: Decimal | None, text: str) -> None:
+    vm = _costs_vm(currency, amount)
+    assert vm.cost_total == text and vm.costs[0].cost == text
+
+
+def test_sales_use_the_same_money() -> None:
+    vm = build_metrics_vm(
+        threads_opened=0,
+        entries=[],
+        orders_confirmed=2,
+        orders_total={"USD": Decimal("12.5"), "COP": Decimal("41000"), "XXX": Decimal(1)},
+        handoffs=0,
+        awaiting_human_response=0,
+        median_first_human_response_seconds=None,
+        p90_first_human_response_seconds=None,
+        messages_in=0,
+        messages_out_automation=0,
+        messages_out_human=0,
+        messages_out_campaign=0,
+        messages_out_other=0,
+        qr_codes_available=False,
+    )
+    assert vm.orders_total == "$41.000 COP \u00b7 $12,50 USD"
+    assert vm.qr_note.endswith("no falta ningún mensaje.")
+
+
+def test_the_summary_says_no_figure_twice() -> None:
+    rendered = str(whatsapp_metrics_block._analytics().render())  # noqa: SLF001
+    assert " enviados \\u00b7 " not in rendered and " enviados \u00b7 " not in rendered
+    # «Total» only from the second cost line on.
+    assert "costs" in rendered.split("Total: ")[0] and "> 1" in rendered.split("Total: ")[0]
+
+
+def test_a_disconnected_notice_links_to_the_networks() -> None:
+    rendered = str(whatsapp_metrics_block._analytics_notice().render())  # noqa: SLF001
+    assert "analytics_disconnected" in rendered
+    assert "/connections" in rendered and "Ir a Tus redes" in rendered
+
+
+@pytest.mark.parametrize(
+    ("error", "starts", "disconnected"),
+    [
+        (ReconnectRequired("x"), "Tu WhatsApp est\u00e1 desconectado", True),
+        (CredentialNotFound("x"), "Tu WhatsApp est\u00e1 desconectado", True),
+        (WhatsAppApiError("x", status=401, code=190), "Tu WhatsApp est\u00e1", True),
+        (WhatsAppApiError("x", status=400, code=100), "WhatsApp no nos dio", False),
+        (WhatsAppApiError("x", is_transport=True), GRAPH_TRANSPORT_ERROR[:20], False),
+        (ConnectionNotFound("x"), "Sin ese n\u00famero", True),
+    ],
+)
+async def test_each_analytics_notice(
+    monkeypatch: pytest.MonkeyPatch, error: Exception, starts: str, disconnected: bool
+) -> None:
+    from . import whatsapp_metrics_state as module
+    from .whatsapp_metrics_state import WhatsAppMetricsState
+
+    async def enter(self: WhatsAppMetricsState) -> None:
+        return None
+
+    async def leave(self: WhatsAppMetricsState, *_exc: object) -> None:
+        return None
+
+    async def scope(self: WhatsAppMetricsState) -> tuple[str, UUID]:
+        return str(CONNECTION), TENANT
+
+    async def metrics(*_a: object) -> object:
+        return EMPTY_METRICS
+
+    async def fails(*_a: object) -> object:
+        raise error
+
+    monkeypatch.setattr(WhatsAppMetricsState, "__aenter__", enter)
+    monkeypatch.setattr(WhatsAppMetricsState, "__aexit__", leave)
+    monkeypatch.setattr(WhatsAppMetricsState, "_scope", scope)
+    monkeypatch.setattr(module, "conversation_metrics", metrics)
+    monkeypatch.setattr(module, "waba_analytics", fails)
+
+    state = WhatsAppMetricsState()
+    await state._load(force=True)  # noqa: SLF001
+    assert state.analytics_notice.startswith(starts)
+    assert state.analytics_disconnected is disconnected
+    assert state.analytics_notice_tone == "warn"
+
+    async def works(*_a: object) -> object:
+        return EMPTY_ANALYTICS
+
+    monkeypatch.setattr(module, "waba_analytics", works)
+    await state._load(force=True)  # noqa: SLF001
+    assert state.analytics_notice == "" and not state.analytics_disconnected

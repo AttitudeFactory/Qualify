@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import reflex as rx
 
+from .connection_copy import WHATSAPP_SUPPORT_LINK
 from .ui import (
     callout,
     card,
@@ -114,7 +115,9 @@ def _bar(b: BarVM) -> rx.Component:
     )
 
 
-def _axis_label(b: BarVM) -> rx.Component:
+def _axis_label(b: BarVM, index: rx.Var[int]) -> rx.Component:
+    # With 30 thin bars the last date would run out of the card: it ends at its bar.
+    bars = S.analytics.bars.length()
     return rx.box(
         rx.cond(
             b.show_label,
@@ -125,6 +128,8 @@ def _axis_label(b: BarVM) -> rx.Component:
         min_width="4px",
         max_width="2.5rem",
         overflow="visible",
+        display="flex",
+        justify_content=rx.cond((bars > 10) & (index == bars - 1), "flex-end", "flex-start"),
     )
 
 
@@ -153,7 +158,7 @@ def _cost_card(c: CostLineVM) -> rx.Component:
             rx.hstack(
                 rx.text(c.category, size="2", weight="medium"),
                 rx.spacer(),
-                rx.text(c.cost, size="2", class_name="q-nums"),
+                rx.text(c.cost, size="2", class_name="q-nums", white_space="nowrap"),
                 width="100%",
                 align="center",
             ),
@@ -209,15 +214,15 @@ def _analytics() -> rx.Component:
                 color=T.TEXT_MUTED,
             ),
         ),
-        rx.text(
-            a.sent_total
-            + " enviados · "
-            + a.delivered_total
-            + " entregados"
-            + rx.cond(a.has_traffic, " · llegó el " + a.delivery_rate, ""),
-            size="1",
-            color=T.TEXT_MUTED,
-            class_name="q-nums",
+        # What was sent is already in «Mensajes enviados»; without traffic, the text above.
+        rx.cond(
+            a.has_traffic,
+            rx.text(
+                a.delivered_total + " entregados: el " + a.delivery_rate + " de los que enviaste",
+                size="1",
+                color=T.TEXT_MUTED,
+                class_name="q-nums",
+            ),
         ),
         rx.cond(
             a.cost_available,
@@ -248,8 +253,15 @@ def _analytics() -> rx.Component:
                     ),
                     rx.vstack(rx.foreach(a.costs, _cost_card), spacing="2", width="100%"),
                 ),
-                rx.text(
-                    "Total: " + a.cost_total, size="1", color=T.TEXT_MUTED, class_name="q-nums"
+                # With one line the total only repeats it.
+                rx.cond(
+                    a.costs.length() > 1,
+                    rx.text(
+                        "Total: " + a.cost_total,
+                        size="1",
+                        color=T.TEXT_MUTED,
+                        class_name="q-nums",
+                    ),
                 ),
                 spacing="2",
                 width="100%",
@@ -257,12 +269,33 @@ def _analytics() -> rx.Component:
             ),
             rx.text(
                 "Meta no informa costos para esta cuenta en el periodo (o se factura a través "
-                "de un proveedor).",
+                "de un proveedor). No tienes que hacer nada.",
                 size="1",
                 color=T.TEXT_MUTED,
             ),
         ),
         spacing="3",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _analytics_notice() -> rx.Component:
+    """Why Meta's figures are missing; a disconnected number also says where to go."""
+    return rx.vstack(
+        tone_banner(S.analytics_notice, S.analytics_notice_tone),
+        rx.cond(
+            S.analytics_disconnected,
+            rx.link(
+                WHATSAPP_SUPPORT_LINK,
+                href="/connections",
+                size="2",
+                min_height=T.TAP,
+                display="inline-flex",
+                align_items="center",
+            ),
+        ),
+        spacing="1",
         width="100%",
         align_items="start",
     )
@@ -301,7 +334,7 @@ def metrics_block(selector: rx.Component | None = None) -> rx.Component:
                 _analytics(),
                 rx.cond(
                     S.analytics_notice != "",
-                    tone_banner(S.analytics_notice, S.analytics_notice_tone),
+                    _analytics_notice(),
                     skeleton_rows(1, height="9rem"),
                 ),
             ),
