@@ -18,13 +18,18 @@ from qualify_api.auth.business import NOT_A_MEMBER_MESSAGE, NotAMember
 from qualify_api.conversations.interactive import ERR_BUTTONS_EMPTY, InteractiveMessageError
 from qualify_api.conversations.service import CapabilityUnavailable, ThreadNotFound
 from qualify_api.inbox.channels import UnknownChannel as NotAnInboxChannel
-from qualify_api.inbox.dispatch import WindowClosed
+from qualify_api.inbox.dispatch import ActionNotSupported, WindowClosed
 
 from . import conversations_state as ig_module
 from .chat_drafts import chat_key
 from .conversations_page import _heart_button
 from .conversations_state import ConversationsState
-from .conversations_vm import EMPTY_ATTACHMENT, NO_INBOUND_NOTICE, WINDOW_CLOSED_NOTICE
+from .conversations_vm import (
+    EMPTY_ATTACHMENT,
+    NO_INBOUND_NOTICE,
+    UNKNOWN_PERSON,
+    WINDOW_CLOSED_NOTICE,
+)
 from .reply_box_vm import HEART_OTHER_CHAT, UNCONFIRMED_NOTICE
 from .test_reply_box_guards import CONN, THREAD, Recorder, _drain, _ig, recorder
 
@@ -90,25 +95,25 @@ async def test_a_heart_in_the_open_chat_still_goes(recorder: Recorder) -> None:
         (
             NotAMember(),
             lambda: NOT_A_MEMBER_MESSAGE,
-            "Tu mensaje a @ana no se envió: "
+            "Tu mensaje a Ana no se envió: "
             + NOT_A_MEMBER_MESSAGE[0].lower()
             + NOT_A_MEMBER_MESSAGE[1:],
         ),
         (
             ValueError("x"),
             lambda: ig_module._REJECTED,
-            "Tu mensaje a @ana no se envió: Instagram no acepta ese mensaje tal como estaba. "
+            "Tu mensaje a Ana no se envió: Instagram no acepta ese mensaje tal como estaba. "
             "Tu texto sigue en ese chat.",
         ),
         (
             WindowClosed("dm", None),
             lambda: ig_module.WINDOW_CLOSED_NEUTRAL,
-            "Tu mensaje a @ana no se envió: ya no se puede responder en ese chat.",
+            "Tu mensaje a Ana no se envió: ya no se puede responder en ese chat.",
         ),
         (
             RuntimeError("x"),
             lambda: ig_module._ACTION_FAILED,
-            "No pudimos confirmar tu mensaje a @ana. Revisa ese chat antes de enviarlo de nuevo.",
+            "No pudimos confirmar tu mensaje a Ana. Revisa ese chat antes de enviarlo de nuevo.",
         ),
     ],
 )
@@ -135,17 +140,17 @@ async def test_a_failed_reply_is_said_where_it_belongs(
         (
             NotAMember(),
             lambda: NOT_A_MEMBER_MESSAGE,
-            "Tu corazón a @ana no se envió: ",
+            "Tu corazón a Ana no se envió: ",
         ),
         (
             ig_module.SQLAlchemyError("x"),
             lambda: ig_module._ACTION_FAILED,
-            "No pudimos confirmar tu corazón a @ana. Revisa ese chat",
+            "No sabemos si tu corazón le llegó a Ana. Revisa ese chat antes de enviarlo de nuevo.",
         ),
         (
             ValueError("x"),
             lambda: ig_module._ACTION_FAILED,
-            "Tu corazón a @ana no se envió. Vuelve a ese chat y envíalo de nuevo.",
+            "Tu corazón a Ana no se envió. Vuelve a ese chat y envíalo de nuevo.",
         ),
     ],
 )
@@ -183,7 +188,7 @@ async def test_a_closed_window_has_its_own_short_reason(
         state = _open_a()
         _fail(recorder, state, WindowClosed("dm", None), (CONN, OTHER), door=door)
         said = _one_toast(await _drain(handler(state, A)))
-        assert f"Tu {subject} a @ana no se envió: {reason}" in said
+        assert f"Tu {subject} a Ana no se envió: {reason}" in said
         assert state.banner == ""
 
         state = _open_a()
@@ -196,7 +201,7 @@ async def test_a_file_alone_is_called_your_file(recorder: Recorder) -> None:
     state = _open_a(text="", file=True)
     _fail(recorder, state, ValueError("x"), (CONN, OTHER), door="reply_media")
     events = await _drain(send(state, A))
-    assert "Tu archivo a @ana no se envió: Instagram no acepta" in _one_toast(events)
+    assert "Tu archivo a Ana no se envió: Instagram no acepta" in _one_toast(events)
     assert "texto sigue" not in _one_toast(events)
 
 
@@ -205,7 +210,7 @@ async def test_a_refusal_after_the_file_went_is_never_called_not_sent(recorder: 
     recorder.reply_media = lambda *args, **kwargs: None  # type: ignore[attr-defined]
     _fail(recorder, state, ValueError("x"), (CONN, OTHER))
     events = await _drain(send(state, A))
-    assert "No pudimos confirmar tu mensaje a @ana." in _one_toast(events)
+    assert "No pudimos confirmar tu mensaje a Ana." in _one_toast(events)
     assert state.banner != UNCONFIRMED_NOTICE and state._unconfirmed[A] is True
 
 
@@ -216,7 +221,7 @@ async def test_the_same_thread_id_under_another_account_is_another_chat(
     _fail(recorder, state, ValueError("x"), (CONN_B, THREAD))
     events = await _drain(send(state, A))
     assert state.banner == ""
-    assert "@ana" in _one_toast(events)
+    assert "Ana" in _one_toast(events)
 
     state = _open_a()
     state._change_chat(CONN_B, THREAD)
@@ -282,7 +287,7 @@ async def test_a_failure_with_the_chat_hidden_is_a_toast(recorder: Recorder) -> 
 
     recorder.reply = refuse  # type: ignore[method-assign]
     events = await _drain(send(state, A))
-    assert state.banner == "" and "Tu mensaje a @ana no se envió" in _one_toast(events)
+    assert state.banner == "" and "Tu mensaje a Ana no se envió" in _one_toast(events)
 
 
 async def test_an_earlier_unconfirmed_attempt_is_never_called_not_sent(
@@ -292,12 +297,18 @@ async def test_an_earlier_unconfirmed_attempt_is_never_called_not_sent(
     state._unconfirmed = {A: True}
     _fail(recorder, state, ValueError("x"), (CONN, OTHER))
     events = await _drain(send(state, A))
-    assert "No pudimos confirmar tu mensaje a @ana." in _one_toast(events)
+    assert "No pudimos confirmar tu mensaje a Ana." in _one_toast(events)
 
 
-@pytest.mark.parametrize(("handler", "subject"), [(send, "tu mensaje"), (heart, "tu corazón")])
+@pytest.mark.parametrize(
+    ("handler", "words"),
+    [
+        (send, "No pudimos confirmar tu mensaje. Revisa el chat antes de enviarlo de nuevo."),
+        (heart, "No sabemos si tu corazón llegó. Revisa el chat antes de enviarlo de nuevo."),
+    ],
+)
 async def test_a_chat_the_tab_forgot_gets_no_name_and_no_promise(
-    recorder: Recorder, handler: Callable[..., Any], subject: str
+    recorder: Recorder, handler: Callable[..., Any], words: str
 ) -> None:
     state = _open_a()
 
@@ -308,8 +319,8 @@ async def test_a_chat_the_tab_forgot_gets_no_name_and_no_promise(
 
     recorder.reply = refuse  # type: ignore[method-assign]
     said = _one_toast(await _drain(handler(state, A)))
-    assert f"No pudimos confirmar {subject}. Revisa el chat antes de enviarlo de nuevo." in said
-    assert "@ana" not in said and "texto sigue" not in said and state.banner == ""
+    assert words in said
+    assert "Ana" not in said and "texto sigue" not in said and state.banner == ""
 
 
 def _unavailable() -> CapabilityUnavailable:
@@ -336,7 +347,7 @@ async def test_the_other_reply_refusals(
     state = _open_a()
     _fail(recorder, state, error, (CONN, OTHER))
     said = _one_toast(await _drain(send(state, A)))
-    assert f"Tu mensaje a @ana no se envió: {reason}" in said and state.banner == ""
+    assert f"Tu mensaje a Ana no se envió: {reason}" in said and state.banner == ""
 
 
 @pytest.mark.parametrize(
@@ -352,7 +363,7 @@ async def test_a_heart_gives_the_reply_reasons(
     state = _open_a()
     _fail(recorder, state, error, (CONN, OTHER))
     said = _one_toast(await _drain(heart(state, A)))
-    assert f"Tu corazón a @ana no se envió: {reason}" in said
+    assert f"Tu corazón a Ana no se envió: {reason}" in said
 
     state = _open_a()
     _fail(recorder, state, error, None)
@@ -386,7 +397,7 @@ async def test_no_session_or_user_is_said_with_the_other_chat_open(
         monkeypatch.setattr(ConversationsState, "_refuse", switch_then)
         reason = "tu sesión se cerró. Vuelve a iniciar sesión."
     said = _one_toast(await _drain(send(state, A)))
-    assert f"Tu mensaje a @ana no se envió: {reason}" in said and state.banner == ""
+    assert f"Tu mensaje a Ana no se envió: {reason}" in said and state.banner == ""
     assert not recorder.calls
 
 
@@ -407,20 +418,20 @@ async def test_a_retry_after_a_text_in_doubt_is_never_called_not_sent(recorder: 
     await _drain(send(state, A))
     assert state.banner == ig_module._ACTION_FAILED
     _fail(recorder, state, ValueError("x"), (CONN, OTHER))
-    assert "No pudimos confirmar tu mensaje a @ana." in _one_toast(await _drain(send(state, A)))
+    assert "No pudimos confirmar tu mensaje a Ana." in _one_toast(await _drain(send(state, A)))
 
     # Emptied and retyped: the same words are the same intent, still in doubt.
     state._change_chat(CONN, THREAD)
     state.set_draft_text("", A)
     state.set_draft_text("hola", A)
     _fail(recorder, state, ValueError("x"), (CONN, OTHER))
-    assert "No pudimos confirmar tu mensaje a @ana." in _one_toast(await _drain(send(state, A)))
+    assert "No pudimos confirmar tu mensaje a Ana." in _one_toast(await _drain(send(state, A)))
 
     # Other words are another message.
     state._change_chat(CONN, THREAD)
     state.set_draft_text("adiós", A)
     _fail(recorder, state, ValueError("x"), (CONN, OTHER))
-    assert "Tu mensaje a @ana no se envió" in _one_toast(await _drain(send(state, A)))
+    assert "Tu mensaje a Ana no se envió" in _one_toast(await _drain(send(state, A)))
 
 
 async def test_a_heart_that_may_have_gone_keeps_the_late_tap_quiet(recorder: Recorder) -> None:
@@ -464,3 +475,77 @@ async def test_a_heart_time_from_the_future_is_ignored(recorder: Recorder) -> No
     state._change_chat(CONN, OTHER)
     state._hearts = {A: time.monotonic() + 1000}
     assert HEART_OTHER_CHAT in _one_toast(await _drain(heart(state, A)))
+
+
+ATTACH_AGAIN = " Revisa si hay que adjuntar el archivo otra vez."
+
+
+@pytest.mark.parametrize(
+    ("text", "door", "error", "words"),
+    [
+        (
+            "hola",
+            "reply_media",
+            ValueError("x"),
+            "Tu mensaje a Ana no se envió: Instagram no acepta ese mensaje tal como estaba. "
+            "Tu texto sigue en ese chat." + ATTACH_AGAIN,
+        ),
+        (
+            "",
+            "reply_media",
+            ValueError("x"),
+            "Tu archivo a Ana no se envió: Instagram no acepta ese mensaje tal como estaba."
+            + ATTACH_AGAIN,
+        ),
+        (
+            "",
+            "reply_media",
+            ActionNotSupported("dm", "reply"),
+            "Tu archivo a Ana no se envió. Vuelve a ese chat y envíalo de nuevo." + ATTACH_AGAIN,
+        ),
+        ("hola", "reply_media", WindowClosed("dm", None), None),
+        ("hola", "reply_media", ThreadNotFound("x"), None),
+        ("hola", "reply_media", NotAMember(), None),
+        ("", "reply_media", RuntimeError("x"), None),
+    ],
+)
+async def test_a_refused_file_asks_to_attach_it_again_only_when_resending_helps(
+    recorder: Recorder, text: str, door: str, error: BaseException, words: str | None
+) -> None:
+    state = _open_a(text=text, file=True)
+    _fail(recorder, state, error, (CONN, OTHER), door=door)
+    said = _one_toast(await _drain(send(state, A)))
+    if words is None:
+        assert "adjuntar" not in said
+    else:
+        assert words in said
+
+
+def test_the_contact_is_named_as_the_list_does() -> None:
+    state = _open_a()
+    assert state._contact_name() == "Ana"
+    state.rows = [dataclasses.replace(state.rows[0], title="", handle="@ana")]
+    assert state._contact_name() == "@ana"
+    state.rows = [dataclasses.replace(state.rows[0], title=UNKNOWN_PERSON, handle="")]
+    assert state._contact_name() == ""
+
+
+@pytest.mark.parametrize("handler", [send, heart])
+async def test_no_user_says_what_to_do_and_stays_longer(
+    recorder: Recorder, monkeypatch: pytest.MonkeyPatch, handler: Callable[..., Any]
+) -> None:
+    state = _open_a()
+
+    async def nobody(self: object, tenant_id: object) -> None:
+        state._change_chat(CONN, OTHER)
+
+    monkeypatch.setattr(ConversationsState, "_acting_user", nobody)
+    said = _one_toast(await _drain(handler(state, A)))
+    assert "en este negocio. Pide al equipo de Qualify que lo revise." in said
+    assert str(2 * ig_module._TOAST_MS) in said
+
+
+async def test_the_late_heart_notice_stays_longer(recorder: Recorder) -> None:
+    state = _open_a()
+    state._change_chat(CONN, OTHER)
+    assert str(2 * ig_module._TOAST_MS) in _one_toast(await _drain(heart(state, A)))

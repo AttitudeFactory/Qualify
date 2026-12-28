@@ -226,6 +226,10 @@ _THREAD_GONE_TEXT_KEPT = (
     "Si el chat vuelve, tu texto estará ahí."
 )
 _THREAD_GONE_FILE_LOST = "Este chat ya no aparece en tu lista. Lo que ibas a enviar no salió."
+#: The same, in a toast said with another chat on screen.
+_NO_USER_REASON = (
+    "no encontramos tu usuario en este negocio. Pide al equipo de Qualify que lo revise."
+)
 _NO_USER = (
     "No encontramos tu usuario en este negocio, así que no podemos firmar la respuesta. "
     "Pide al equipo de Qualify que lo revise."
@@ -299,6 +303,16 @@ def _closed_window_reason(notice: str) -> str:
         NO_INBOUND_NOTICE: "esa persona eliminó sus mensajes.",
         WINDOW_CLOSED_NEUTRAL: "ya no se puede responder en ese chat.",
     }.get(notice, _as_reason(notice))
+
+
+def _heart_in_doubt(who: str) -> str:
+    """The toast for a ❤️ that may have gone ("" = no name to say)."""
+    if who:
+        return (
+            f"No sabemos si tu corazón le llegó a {who}. "
+            "Revisa ese chat antes de enviarlo de nuevo."
+        )
+    return "No sabemos si tu corazón llegó. Revisa el chat antes de enviarlo de nuevo."
 
 
 def _inbox_list_restore_scroll() -> rx.event.EventHandler:
@@ -894,7 +908,7 @@ class ConversationsState(rx.State):
     def _contact_name(self) -> str:
         """The open chat's person, "" when Instagram gave no name."""
         row = self.open_thread
-        who = row.handle or row.title
+        who = row.title or row.handle  # as the list names them
         return "" if who == UNKNOWN_PERSON else who
 
     def _send_refused(
@@ -906,9 +920,9 @@ class ConversationsState(rx.State):
         business): no name, no claim about what is kept."""
         self.sending = False
         if not self._knows(sent_key):
-            return rx.toast.error(forgotten, duration=_TOAST_MS)
+            return rx.toast.error(forgotten, duration=_TOAST_MS * 2)
         if self.draft_chat != sent_key or self._away:
-            return rx.toast.error(lost, duration=_TOAST_MS)
+            return rx.toast.error(lost, duration=_TOAST_MS * 2)
         self._set_banner(message, tone)
         return None
 
@@ -2144,7 +2158,7 @@ class ConversationsState(rx.State):
                 self._hearts = {**self._hearts, key: math.inf}
         if stale:
             if not quiet:
-                yield rx.toast.warning(HEART_OTHER_CHAT, duration=_TOAST_MS)
+                yield rx.toast.warning(HEART_OTHER_CHAT, duration=_TOAST_MS * 2)
             return
         try:
             async for event in self._heart_once(tenant_id, thread_id, connection_id, login, who):
@@ -2167,7 +2181,7 @@ class ConversationsState(rx.State):
         thread, connection = _uuid(thread_id), _uuid(connection_id)
         sent_key = chat_key(connection_id, thread_id)
         lost = partial(switched_chat_toast, who, typed=False, subject="tu corazón")
-        forgotten = switched_chat_toast("", typed=False, subject="tu corazón", unconfirmed=True)
+        forgotten = _heart_in_doubt("")
         refuse = partial(self._refuse, sent_key, forgotten)
         try:
             if tenant_id is None or thread is None or connection is None:
@@ -2177,7 +2191,7 @@ class ConversationsState(rx.State):
                 toast = await refuse(
                     _NO_USER,
                     "error",
-                    lost(reason="no encontramos tu usuario en este negocio."),
+                    lost(reason=_NO_USER_REASON),
                 )
                 if toast:
                     yield toast
@@ -2235,7 +2249,7 @@ class ConversationsState(rx.State):
             # It may have failed after queuing: never claim it did not go.
             async with self:
                 self._hearts = {**self._hearts, sent_key: time.monotonic()}
-            toast = await refuse(_ACTION_FAILED, "error", lost(unconfirmed=True))
+            toast = await refuse(_ACTION_FAILED, "error", _heart_in_doubt(who))
             if toast:
                 yield toast
             return
@@ -2324,14 +2338,19 @@ class ConversationsState(rx.State):
         def lost(reason: str = "", kept: bool = False, unconfirmed: bool = False) -> str:
             """The toast when another chat is on screen. Once the file is queued, or with
             no way to know, it never says it did not go."""
-            return switched_chat_toast(
+            unconfirmed = unconfirmed or queued or plan.unsure
+            said = switched_chat_toast(
                 plan.who,
                 typed=bool(text),
                 subject="" if text else "tu archivo",
                 reason=reason,
                 kept=kept,
-                unconfirmed=unconfirmed or queued or plan.unsure,
+                unconfirmed=unconfirmed,
             )
+            # The staged file may be gone (dropped on leaving its chat).
+            if attachment.object_key and not unconfirmed and (kept or not reason):
+                said += " Revisa si hay que adjuntar el archivo otra vez."
+            return said
 
         forgotten = switched_chat_toast(
             "", typed=bool(text), subject="" if text else "tu archivo", unconfirmed=True
@@ -2346,7 +2365,7 @@ class ConversationsState(rx.State):
                 toast = await refuse(
                     _NO_USER,
                     "error",
-                    lost(reason="no encontramos tu usuario en este negocio."),
+                    lost(reason=_NO_USER_REASON),
                 )
                 if toast:
                     yield toast
