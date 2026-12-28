@@ -50,6 +50,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import dataclasses
+import hashlib
 import io
 import logging
 import os
@@ -533,6 +534,18 @@ _PREVIEW_SIDE = 640
 _PHOTO_DIR = Path(tempfile.gettempdir()) / "qualify-wa-photos"
 
 
+def pick_about(plan: PickSend) -> str:
+    """What a «+» send is about, to know a later one is the same thing ("" → unknown).
+    A photo is its bytes: each pick of it gets a new temp file."""
+    if not plan.photo_path:
+        return f"{plan.source}:{plan.item_id}"
+    try:
+        content = Path(plan.photo_path).read_bytes()
+    except OSError:
+        return ""
+    return f"{plan.source}:{hashlib.sha256(content).hexdigest()}"
+
+
 class PhotoTooLarge(ValueError):
     """More pixels than `MAX_PHOTO_PIXELS`: refused from the header, before decoding."""
 
@@ -751,6 +764,9 @@ class WhatsAppChatsState(rx.State):
     #: send proves anything. True once the chat warns about it (off screen); False while
     #: only its drawer said it.
     _drawer_doubts: dict[str, dict[str, bool]] = {}
+    #: m-25422579: what the chat's «no se envió» banner from a drawer is about, and its
+    #: text: the same thing going later takes it down.
+    _refused: tuple[str, str] = ("", "")
     _restored: str = ""
     _toast_due: str = ""
     #: The chat of the send that has `sending` taken.
@@ -942,6 +958,7 @@ class WhatsAppChatsState(rx.State):
         self._reset_templates()
         self._reset_picker()
         self.banner = ""
+        self._refused = ("", "")
 
     def _reset_templates(self) -> None:
         self.tpl_open = False
@@ -2101,13 +2118,20 @@ class WhatsAppChatsState(rx.State):
         ours: bool,
         doubt: bool,
         request_key: str,
+        about: str = "",
     ) -> rx.event.EventSpec | None:
         """A drawer's send failed (m-25422579). `ours`: the drawer is still this send's and
-        says it itself; otherwise the chat's banner does. Off screen: the toast to yield."""
+        says it itself; otherwise the chat's banner does, unless that would take down
+        UNCONFIRMED_NOTICE. Returns the toast to yield, if any."""
         banner = "" if ours else UNCONFIRMED_NOTICE if doubt else lost
+        keeps_notice = not (ours or doubt) and self._holds_unconfirmed(thread_id)
+        if keeps_notice:
+            banner = ""
         composing = self.sending  # `_send_refused` ends the composer's send, not a drawer's
         toast = self._send_refused(thread_id, banner, "warn", lost)
         self.sending = composing
+        if about and banner == lost and self.open_thread_id == thread_id:
+            self._refused = (about, lost)
         key = chat_key(connection_id, thread_id)
         if doubt and self._knows(key):
             doubts = self._drawer_doubts.get(key, {})
@@ -2115,7 +2139,20 @@ class WhatsAppChatsState(rx.State):
             self._drawer_doubts = {**self._drawer_doubts, key: {**doubts, request_key: warned}}
             if toast:
                 self._unconfirmed_drawers = self._unconfirmed_drawers | {key}
+        if keeps_notice:
+            return rx.toast.error(lost, duration=_TOAST_MS * 2)
         return toast
+
+    def _holds_unconfirmed(self, thread_id: str) -> bool:
+        """The open chat, hidden or not, warns that a message may have gone."""
+        return self.open_thread_id == thread_id and self.banner == UNCONFIRMED_NOTICE
+
+    def _drawer_went(self, thread_id: str, about: str) -> None:
+        """A drawer's send was queued: «no se envió» about that same thing is stale, and
+        left up it invites sending it twice."""
+        if about and self.open_thread_id == thread_id and self._refused == (about, self.banner):
+            self.banner = ""
+            self._refused = ("", "")
 
     def _drawer_unsure(
         self, thread_id: str, connection_id: str, request_key: str, *, ours: bool
@@ -2209,9 +2246,11 @@ class WhatsAppChatsState(rx.State):
                 lost = drawer_lost_toast(
                     chat_title, "el mensaje aprobado", ACCOUNT_BLOCKED_NOTICE, unknown=False
                 )
-                if not off_screen and not ours:
+                toasted = off_screen or (not ours and self._holds_unconfirmed(thread_id))
+                if not (toasted or ours):
                     self._set_banner(lost, "warn")  # its drawer is gone: the chat says it
-            if off_screen:
+                    self._refused = (f"template:{template_id}", lost)
+            if toasted:
                 yield rx.toast.error(lost, duration=_TOAST_MS * 2)
             yield WhatsAppChatsState.refresh
             yield _inbox_list_refresh()
@@ -2254,6 +2293,7 @@ class WhatsAppChatsState(rx.State):
                     ours=ours,
                     doubt=unknown,
                     request_key=request_key,
+                    about=f"template:{template_id}",
                 )
                 if ours:
                     self.tpl_error = UNCONFIRMED_NOTICE if toast and unknown else error
@@ -2265,6 +2305,7 @@ class WhatsAppChatsState(rx.State):
                 elif same_intent:
                     self._tpl_request_key = ""  # it went: the next «Enviar» is a new one
                 self._drawer_settled(thread_id, connection_id, request_key)
+                self._drawer_went(thread_id, f"template:{template_id}")
                 self._mark_paused(thread_id, True)
         if error:
             if toast:
@@ -3179,6 +3220,7 @@ class WhatsAppChatsState(rx.State):
             login = await self._login()
         thread, connection = _uuid(plan.thread_id), _uuid(plan.connection_id)
         error, unknown = "", False
+        about = await asyncio.to_thread(pick_about, plan)  # before the photo can be dropped
         try:
             if tenant_id is None or thread is None or connection is None:
                 raise _NoSession
@@ -3219,11 +3261,13 @@ class WhatsAppChatsState(rx.State):
                     ours=ours,
                     doubt=unknown,
                     request_key=plan.request_key,
+                    about=about,
                 )
                 if error == PICK_WINDOW_CLOSED and not ours:
                     self._mark_window_closed(plan.thread_id)
             else:
                 self._drawer_settled(plan.thread_id, plan.connection_id, plan.request_key)
+                self._drawer_went(plan.thread_id, about)
             current = self._finish_pick_send(
                 plan, UNCONFIRMED_NOTICE if toast and unknown else error
             )

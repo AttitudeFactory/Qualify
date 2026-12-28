@@ -10,9 +10,10 @@ import asyncio
 import dataclasses
 import re
 from datetime import UTC, timedelta
+from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 import reflex as rx
@@ -52,7 +53,9 @@ from .whatsapp_chats_state import (
     _REJECTED,
     _TOAST_MS,
     PICK_MENU,
+    PickSend,
     WhatsAppChatsState,
+    pick_about,
     pick_send_error,
 )
 from .whatsapp_chats_vm import (
@@ -1555,3 +1558,208 @@ def test_the_send_panel_cannot_lead_to_the_approved_message_while_disconnected(
     footer = str(whatsapp_tab_chats._pick_footer())
     assert re.search(r"disabled:[^,}]*account_blocked_notice", footer)
     assert "/connections" in footer
+
+
+# --- a certain refusal never takes down the doubt; a stale one goes with the retry ---------
+
+_DISCONNECTED_TEMPLATE = (
+    "El mensaje aprobado a Ana no se envió: ese WhatsApp está desconectado. "
+    "Avisa al equipo de Qualify desde Tus redes."
+)
+_CERTAIN = [
+    ("template", ValueError("x")),
+    ("template", AccountDisconnected()),
+    ("pick", WindowClosed(None)),
+    ("payment", WindowClosed(None)),
+]
+
+
+def _drop_drawer(state: WhatsAppChatsState, kind: str) -> None:
+    if kind == "template":
+        state.set_templates_open(False)
+    elif kind == "pick":
+        state.close_picker()
+    else:
+        state._reset_payment_confirm()  # a busy sheet has no way out by the screen
+
+
+@pytest.mark.parametrize("showing", [UNCONFIRMED_NOTICE, "Otro aviso"])
+@pytest.mark.parametrize(("kind", "error"), _CERTAIN)
+async def test_a_certain_refusal_never_takes_down_the_unconfirmed_notice(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+    error: Exception,
+    showing: str,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, kind, "known")
+
+    def meanwhile() -> None:
+        _drop_drawer(state, kind)
+        state.banner = showing
+
+    _refused_after(monkeypatch, world, method, error, meanwhile)
+
+    events = await _drain(handler(state))
+
+    if showing == UNCONFIRMED_NOTICE:
+        assert state.banner == UNCONFIRMED_NOTICE
+        said = _toast_args(events)
+        assert len(said) == 1 and "Ana" in said[0] and "8000" in said[0]
+    else:
+        assert "Ana" in state.banner and not _toasts(events)
+    assert not state._unconfirmed_drawers and not state._drawer_doubts
+
+
+@pytest.mark.parametrize(
+    ("kind", "error"),
+    [("template", AccountDisconnected()), *_CERTAIN[2:]],
+)
+async def test_a_retry_that_settles_its_own_doubt_says_so_in_the_banner(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+    error: Exception,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, raised = await _ready_drawer(world, state, kind, "unknown")
+
+    def meanwhile() -> None:
+        _drop_drawer(state, kind)
+        state.banner = UNCONFIRMED_NOTICE
+
+    _then(monkeypatch, world, method, (state.leave_screen, raised), (meanwhile, error))
+    await _drain(handler(state))
+    await _back_by_address(monkeypatch, state, "follow_address")
+
+    events = await _drain(handler(state))  # the same request key
+
+    assert "no se envió" in state.banner or "se envió y el pago" in state.banner
+    assert not _toasts(events) and not state._drawer_doubts
+
+
+async def _refused_banner(
+    monkeypatch: pytest.MonkeyPatch, world: World, state: WhatsAppChatsState, kind: str
+) -> tuple[str, Any]:
+    """A send refused with its drawer closed: the chat's banner says it. Returns the
+    gateway method, now working again, and the handler."""
+    method, handler, known = await _ready_drawer(world, state, kind, "known")
+    _refused_after(monkeypatch, world, method, known, lambda: _drop_drawer(state, kind))
+    await _drain(handler(state))
+    assert "no se envió" in state.banner
+    monkeypatch.setattr(world.gateway, method, lambda *args, **kwargs: uuid4())
+    state.thread_row = dataclasses.replace(state.thread_row, window_open=kind == "pick")
+    return method, handler
+
+
+def _open_again(state: WhatsAppChatsState, kind: str, template_id: str = "") -> None:
+    if kind == "pick":
+        state.open_pick(PICK_MENU)
+        state.pick_menu = dataclasses.replace(state.pick_menu, present=True, empty=False)
+    else:
+        state.open_templates()
+        state.choose_template(template_id)
+
+
+@pytest.mark.parametrize("showing", ["refused", "unconfirmed", "after_another_chat"])
+@pytest.mark.parametrize("kind", ["template", "pick"])
+async def test_the_same_thing_going_later_takes_the_refusal_down(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+    showing: str,
+) -> None:
+    world, state, _first, second = chats
+    _, handler = await _refused_banner(monkeypatch, world, state, kind)
+    refused, chat, row = state.banner, UUID(state.open_thread_id), state.thread_row
+    template_id = str(state._tpl_options[0].template_id) if kind == "template" else ""
+    options, choices = state._tpl_options, state.tpl_choices
+    if showing == "unconfirmed":
+        state.banner = UNCONFIRMED_NOTICE
+    elif showing == "after_another_chat":
+        _switch(state, second)
+        _switch(state, chat)
+        state.thread_row, state.banner = row, refused  # the same words, not remembered
+        state._tpl_options, state.tpl_choices = options, choices
+    _open_again(state, kind, template_id)
+
+    await _drain(handler(state))
+
+    expected = {"refused": "", "unconfirmed": UNCONFIRMED_NOTICE, "after_another_chat": refused}
+    assert state.banner == expected[showing]
+
+
+async def test_another_thing_going_leaves_the_refusal_up(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    _, handler = await _refused_banner(monkeypatch, world, state, "template")
+    refused = state.banner
+    other = dataclasses.replace(state._tpl_options[0], template_id=uuid4())
+    state._tpl_options = [*state._tpl_options, other]
+    _open_again(state, "template", str(other.template_id))
+
+    await _drain(handler(state))
+
+    assert state.banner == refused
+
+
+async def test_an_approved_message_refused_as_disconnected_goes_down_on_the_retry(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, "template", "known")
+    template_id = state.tpl_selected
+    close = lambda: state.set_templates_open(False)  # noqa: E731
+    _refused_after(monkeypatch, world, method, AccountDisconnected(), close)
+    await _drain(handler(state))
+    assert state.banner == _DISCONNECTED_TEMPLATE
+
+    monkeypatch.setattr(world.gateway, method, lambda *args, **kwargs: uuid4())
+    state.thread_row = dataclasses.replace(state.thread_row, account_ok=True)
+    _open_again(state, "template", template_id)
+    await _drain(handler(state))
+
+    assert state.banner == ""
+
+
+def test_what_a_pick_is_about(tmp_path: Path) -> None:
+    def about(source: str, item: str = "", photo: str = "") -> str:
+        plan = PickSend(1, source, "t", "c", "k", item_id=item, photo_path=photo)
+        return pick_about(plan)
+
+    one, again, other = tmp_path / "a", tmp_path / "b", tmp_path / "c"
+    one.write_bytes(b"foto"), again.write_bytes(b"foto"), other.write_bytes(b"otra")
+
+    assert about("products", "1") == about("products", "1") != about("products", "2")
+    assert about("products", "1") != about("pieces", "1")
+    assert about("photo", photo=str(one)) == about("photo", photo=str(again))
+    assert about("photo", photo=str(one)) != about("photo", photo=str(other))
+    assert about("photo", photo=str(tmp_path / "gone")) == ""
+
+
+@pytest.mark.parametrize("hide", _HIDE)
+@pytest.mark.parametrize(("kind", "error"), _CERTAIN)
+async def test_a_certain_refusal_keeps_the_notice_waiting_in_a_hidden_chat(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+    error: Exception,
+    hide: str,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, kind, "known")
+
+    def meanwhile() -> None:
+        _drop_drawer(state, kind)
+        _HIDE[hide](state)
+        state.banner = UNCONFIRMED_NOTICE
+
+    _refused_after(monkeypatch, world, method, error, meanwhile)
+
+    events = await _drain(handler(state))
+
+    assert state.banner == UNCONFIRMED_NOTICE
+    said = _toast_args(events)
+    assert len(said) == 1 and "Ana" in said[0]

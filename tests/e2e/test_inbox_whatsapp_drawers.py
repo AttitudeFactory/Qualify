@@ -8,9 +8,11 @@ Nothing is sent: no worker runs here, and the failing sends never reach the outb
 
 from __future__ import annotations
 
+import os
 import re
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -108,6 +110,47 @@ def _expire_open_chat(page) -> None:  # noqa: ANN001
         timeout=60_000
     )
     page.wait_for_timeout(800)
+
+
+@contextmanager
+def _disconnects_mid_send(tenant_id: uuid.UUID) -> Iterator[tuple[Callable[[], bool], Callable]]:
+    """TEST database only: whoever reads this business's connections waits, and then finds
+    them disconnected. Yields «is someone waiting?» and «let them read»."""
+    from sqlalchemy import create_engine, text
+    from testdb import TEST_DEFAULTS  # on sys.path by the root conftest
+
+    dsn = os.environ.get("QUALIFY_MIGRATION_DSN", TEST_DEFAULTS["QUALIFY_MIGRATION_DSN"])
+    engine = create_engine(dsn)
+
+    def waiting() -> bool:
+        with engine.connect() as db:
+            return bool(
+                db.scalar(
+                    text(
+                        "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                        " AND datname = current_database()"
+                    )
+                )
+            )
+
+    with engine.connect() as db:
+        database = db.scalar(text("SELECT current_database()"))
+        assert database.endswith("_test"), f"refusing to lock a table of {database}"
+        try:
+            db.execute(text("LOCK TABLE social_connections IN ACCESS EXCLUSIVE MODE"))
+            db.execute(text(f"SET LOCAL app.tenant_id = '{uuid.UUID(str(tenant_id))}'"))
+            changed = db.execute(
+                text(
+                    "UPDATE social_connections SET status = 'revoked' "
+                    "WHERE platform = 'whatsapp' AND tenant_id = :tenant"
+                ),
+                {"tenant": tenant_id},
+            )
+            assert changed.rowcount == 1
+            yield waiting, db.commit
+        finally:
+            db.rollback()  # nothing to undo once committed
+    engine.dispose()
 
 
 def _with_history(page, size: dict[str, int], drawer: str) -> None:  # noqa: ANN001
@@ -261,3 +304,45 @@ def test_a_retry_from_the_open_payment_sheet_leaves_no_warning(chats_page, size)
     page.wait_for_timeout(3_000)
     expect(warning).to_have_count(0)
     assert len(_whatsapp_outbox(tenant_id)) == len(before) + 1
+
+
+@pytest.mark.parametrize("size", [PHONE], ids=["375"])
+def test_a_certain_refusal_leaves_the_unconfirmed_warning_up(chats_page, size) -> None:  # noqa: ANN001
+    page = chats_page
+    tenant_id = page._qualify_e2e_tenant_id
+    name = CONTACTS["pick"]
+    _with_history(page, size, "pick")
+    before = _whatsapp_outbox(tenant_id)
+    send = _ready_to_send(page, "pick")
+
+    with _slow_failing_outbox(tenant_id, "whatsapp_outbox") as held:
+        send()
+        _wait(page, held, "the message to reach the outbox")
+        page.evaluate(_JUMP_TO, "tab=comentarios")
+        expect(page).to_have_url(re.compile("tab=comentarios"))
+        _wait(page, lambda: not held(), "the send to fail")
+
+    page.evaluate(_JUMP_TO, "chat=")
+    warning = page.locator(".rt-CalloutRoot").filter(has_text=UNCONFIRMED_NOTICE)
+    expect(warning).to_have_count(1, timeout=20_000)
+    expect(page.get_by_role("dialog")).to_have_count(0)
+    send = _ready_to_send(page, "pick")
+
+    with _disconnects_mid_send(tenant_id) as (waiting, disconnect):
+        send()
+        _wait(page, waiting, "the send to reach the number's check")
+        page.wait_for_timeout(1_000)
+        page.get_by_role("dialog").get_by_role("button", name="Cerrar", exact=True).click()
+        expect(page.get_by_role("dialog")).to_have_count(0)
+        disconnect()
+
+    toast = page.locator("[data-sonner-toast]").filter(has_text=f"Tu mensaje a {name} no se envió")
+    expect(toast).to_have_count(1, timeout=20_000)
+    expect(toast).to_be_in_viewport(ratio=0.99)
+    page.wait_for_timeout(2_000)
+    expect(warning).to_have_count(1)
+    # At phone width it sits above the fold while the composer is in view.
+    warning.scroll_into_view_if_needed()
+    expect(warning).to_be_in_viewport(ratio=0.99)
+    assert _uncovered(warning), "something is drawn over the warning"
+    assert _whatsapp_outbox(tenant_id) == before
