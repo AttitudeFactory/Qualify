@@ -130,6 +130,34 @@ console.log(JSON.stringify(Object.keys(kept)));
     ]
 
 
+def test_with_the_menu_open_nothing_happens_until_its_entry_is_gone() -> None:
+    """m-25434921: then guards, token and navigation go in one run, with no turn of the
+    page's own code between them that could reach the server without its token."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("Node is unavailable")
+    script = """
+const did = [];
+const store = {token: "old"};
+Object.defineProperty(store, "removeItem", {
+  value: key => { did.push("token"); delete store[key]; },
+});
+let gone = null;
+global.window = {
+  sessionStorage: store, __qPubGuard: () => {},
+  removeEventListener: () => did.push("guard"),
+  location: {replace: () => did.push("leave")}, __qAfterMenu: fn => { gone = fn; },
+};
+eval(SCRIPT);
+const before = did.length;
+gone();
+console.log(JSON.stringify([before, did]));
+""".replace("SCRIPT", json.dumps(switch_script("p")))
+    result = subprocess.run([node, "-e", script], capture_output=True, text=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == [0, ["guard", "token", "leave"]]
+
+
 def test_the_pass_is_read_back_from_the_fragment() -> None:
     assert pass_from_fragment("#pase=abc_DEF-123") == "abc_DEF-123"
     assert pass_from_fragment("pase=abc") == "abc"
