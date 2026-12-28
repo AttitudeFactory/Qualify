@@ -83,10 +83,11 @@ REQUEST_LOCAL_VIDEO = "local_video"
 #: model: no creation. Its charge row (weight 0) records that it was made; its Claude
 #: calls (the text layer) are in the piece's usage with their dollars.
 REQUEST_OWN_PHOTO = "own_photo"
-#: m-25112920: an avatar block of a Clip (OmniHuman 1.5) uses nothing when it is made —
-#: its seconds are counted from the month's video when the Clip is APPROVED (Deivid,
-#: 2026-11-24), like a Seedance clip's; the block's creation is refused beforehand when
-#: the month cannot pay them (`qualify_api.creative.clip_avatar`).
+#: m-25112920, m-25420979: an avatar block of a Clip (OmniHuman 1.5) uses ONE vista previa
+#: and no creation when it is made (Herwin, 2026-12-27); its seconds are counted from the
+#: month's video when the Clip is APPROVED (Deivid, 2026-11-24), like a Seedance clip's.
+#: Creating it is refused beforehand when the month cannot pay either
+#: (`qualify_api.creative.clip_avatar`).
 REQUEST_CLIP_AVATAR_BLOCK = "clip_avatar_block"
 #: m-25128784 (ADR 50 §12.4): a character's scene of a Clip. At creation it uses ONE
 #: vista previa (its 480p draft, D7 — given back when the vendor delivers nothing) and no
@@ -502,15 +503,22 @@ def character_scene_price(seconds: int) -> CreationPrice:
     return CreationPrice(REQUEST_CHARACTER_SCENE, 0, videos=1, video_seconds=int(seconds))
 
 
+def clip_avatar_block_price() -> CreationPrice:
+    """An avatar block of a Clip (m-25420979): no creation, 1 vista previa at creation.
+    Its seconds are not priced here: the Clip's approval charges them from the block's
+    real length (`clip_avatar.clip_block_charges`)."""
+    return CreationPrice(REQUEST_CLIP_AVATAR_BLOCK, 0, videos=1, video_seconds=0)
+
+
 def weight_for(
     brief: ContentBrief, *, redo: bool = False, weights: CreationWeights | None = None
 ) -> CreationPrice:
     """`weight_for_request` read off a stored brief — what the service charges. An
-    avatar block of a Clip (`media.clip_avatar_block`) uses nothing here: its seconds
-    are charged with the Clip's approval (m-25112920)."""
+    avatar block of a Clip (`media.clip_avatar_block`) uses one vista previa here; its
+    seconds are charged with the Clip's approval (m-25112920, m-25420979)."""
     media = brief.media
     if media.clip_avatar_block:
-        return CreationPrice(REQUEST_CLIP_AVATAR_BLOCK, 0, videos=0, video_seconds=0)
+        return clip_avatar_block_price()
     kind = brief.kind
     if kind is ContentKind.STATIC_FLYER and media.ad_mode is AdImageMode.OWN_PHOTO:
         return CreationPrice(REQUEST_OWN_PHOTO, 0, videos=0)
@@ -568,6 +576,7 @@ __all__ = [
     "VideoQuota",
     "VideoRates",
     "character_scene_price",
+    "clip_avatar_block_price",
     "is_presenter_request",
     "load_weights",
     "own_script_seconds",
