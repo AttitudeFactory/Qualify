@@ -117,10 +117,12 @@ def test_the_page_renders_list_conversation_composer_and_access_states() -> None
 
 def test_a_press_on_botones_keeps_the_focus_in_the_reply_field() -> None:
     """m-25434572: without it the field blurs, the button moves and the press is lost."""
-    from .conversations_page import _quick_replies_toggle
+    from .conversations_page import _quick_replies_panel, _quick_replies_toggle
 
     rendered = str(_quick_replies_toggle().render())
     assert "onMouseDown" in rendered and "preventDefault" in rendered
+    # the panel's ✕ and the row of added buttons, pressed with the focus still there
+    assert str(_quick_replies_panel().render()).count("onMouseDown") == 2
 
 
 def test_recovery_notice_keeps_the_direct_reconnect_action_and_help() -> None:

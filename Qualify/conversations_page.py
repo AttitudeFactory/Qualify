@@ -1413,6 +1413,8 @@ def _quick_replies_editor() -> rx.Component:
                 wrap="wrap",
                 gap="0.4rem",
                 width="100%",
+                # m-25434572: the reply field may still have the focus (see «Botones»)
+                on_mouse_down=rx.prevent_default,
             ),
             rx.fragment(),
         ),
@@ -1483,6 +1485,8 @@ def _quick_replies_panel() -> rx.Component:
                         size="1",
                         type="button",
                         aria_label="Cerrar los botones",
+                        # m-25434572: the reply field may still have the focus
+                        on_mouse_down=rx.prevent_default,
                         **T.tone_scheme("neutral"),
                     ),
                     width="100%",
