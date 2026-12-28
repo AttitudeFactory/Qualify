@@ -34,6 +34,8 @@ from uuid import UUID
 
 from cryptography.fernet import Fernet, InvalidToken
 
+from .close_guard import disarm_all_script
+
 logger = logging.getLogger(__name__)
 
 SWITCH_ROUTE = "/cambiar"
@@ -147,9 +149,13 @@ def _forget_token(storage: str) -> str:
 def switch_script(pass_value: str) -> str:
     """The browser half of step 2: forget this tab's Reflex token, then a full
     navigation (`replace`: «atrás» does not return to the abandoned state's page) to
-    `/cambiar` with the pass in the fragment. Values are JSON-encoded, never pasted."""
+    `/cambiar` with the pass in the fragment. Values are JSON-encoded, never pasted.
+    The close guards go first: «quedarse» would leave this tab without its token."""
     target = json.dumps(f"{SWITCH_ROUTE}#{PASS_PARAM}={pass_value}")
-    return f"{_forget_token('window.sessionStorage')} window.location.replace({target});"
+    return (
+        f"{disarm_all_script()} {_forget_token('window.sessionStorage')} "
+        f"window.location.replace({target});"
+    )
 
 
 def reload_old_page_script(client_token: str) -> str:

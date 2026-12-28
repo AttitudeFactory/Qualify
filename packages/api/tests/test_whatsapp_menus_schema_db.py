@@ -10,6 +10,8 @@ from __future__ import annotations
 
 import os
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -33,6 +35,7 @@ from qualify_api.whatsapp.menus import (
     MenuIsAnswering,
     MenuNotFound,
     MenuRecord,
+    MenuVersionConflict,
     MenuVersionNotFound,
     MenuVersionRecord,
     PostgresMenuRepository,
@@ -384,8 +387,12 @@ def test_repository_round_trip_publish_and_worker_loader(seeded) -> None:
         created_by_user_id=seeded["user"],
     )
     assert (menu.is_paused, menu.published_version_id) == (False, None)
-    v1 = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny())
-    v2 = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU)
+    v1 = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None
+    )
+    v2 = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
     assert (v1.version, v2.version, v2.engine_version) == (1, 2, ENGINE_VERSION)
     assert v2.definition == BIANKI_DEMO_MENU
     assert repo.get_published(tenant_id=TENANT, menu_id=menu.id) is None
@@ -418,8 +425,15 @@ def test_publishing_a_second_menu_demotes_the_live_one(seeded) -> None:
     repo = PostgresMenuRepository()
     a = repo.create_menu(tenant_id=TENANT, phone_number_row_id=seeded["phone"], name="A")
     b = repo.create_menu(tenant_id=TENANT, phone_number_row_id=seeded["phone"], name="B")
-    va = repo.save_version(tenant_id=TENANT, menu_id=a.id, definition=_tiny())
-    vb = repo.save_version(tenant_id=TENANT, menu_id=b.id, definition=BIANKI_DEMO_MENU)
+    va = repo.save_version(
+        tenant_id=TENANT,
+        menu_id=a.id,
+        definition=_tiny(),
+        expected_latest=None,
+    )
+    vb = repo.save_version(
+        tenant_id=TENANT, menu_id=b.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
     repo.publish_version(tenant_id=TENANT, menu_id=a.id, version_id=va.id, user_id=None)
     repo.publish_version(tenant_id=TENANT, menu_id=b.id, version_id=vb.id, user_id=None)
     live = {
@@ -444,7 +458,9 @@ def test_menu_names_are_unique_per_number_case_insensitively(seeded) -> None:
 def test_thread_state_points_only_at_a_real_version_of_the_tenant(seeded) -> None:
     repo = PostgresMenuRepository()
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=seeded["phone"], name="Hilo")
-    v = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny())
+    v = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=None
+    )
 
     with tenant_session(TENANT) as session:
         thread = Thread(
@@ -507,7 +523,9 @@ def _live_menu(
 ) -> tuple[PostgresMenuRepository, MenuRecord, MenuVersionRecord]:
     repo = PostgresMenuRepository()
     menu = repo.create_menu(tenant_id=TENANT, phone_number_row_id=seeded["phone"], name=name)
-    version = repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU)
+    version = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=BIANKI_DEMO_MENU, expected_latest=None
+    )
     repo.publish_version(tenant_id=TENANT, menu_id=menu.id, version_id=version.id, user_id=None)
     return repo, menu, version
 
@@ -587,3 +605,38 @@ def test_another_tenant_cannot_archive_a_menu(seeded) -> None:
     assert touched == 0
     kept = repo.get_menu(tenant_id=TENANT, menu_id=menu.id)
     assert kept is not None and kept.archived_at is None
+
+
+def test_two_saves_at_once_one_wins_and_the_other_conflicts(seeded) -> None:
+    repo = PostgresMenuRepository()
+    menu = repo.create_menu(
+        tenant_id=TENANT, phone_number_row_id=seeded["phone"], name=f"dos-{uuid4()}"
+    )
+    repo.save_version(tenant_id=TENANT, menu_id=menu.id, definition=_tiny(), expected_latest=0)
+    together = Barrier(2)
+
+    def save(body: str) -> MenuVersionRecord | MenuVersionConflict:
+        definition = {"nodes": {"hi": {"kind": "text", "body": body}}, "start_node": "hi"}
+        together.wait(timeout=10)
+        try:
+            return repo.save_version(
+                tenant_id=TENANT, menu_id=menu.id, definition=definition, expected_latest=1
+            )
+        except MenuVersionConflict as exc:
+            return exc
+
+    with ThreadPoolExecutor(2) as pool:
+        results = list(pool.map(save, ["Una pestaña", "Otra pestaña"]))
+    won = [r for r in results if isinstance(r, MenuVersionRecord)]
+    lost = [r for r in results if isinstance(r, MenuVersionConflict)]
+    assert len(won) == 1 and len(lost) == 1 and lost[0].latest == 2
+    assert len(repo.list_versions(tenant_id=TENANT, menu_id=menu.id)) == 2
+
+    # the retry of the save that landed returns it (compared through jsonb)
+    again = repo.save_version(
+        tenant_id=TENANT, menu_id=menu.id, definition=won[0].definition, expected_latest=1
+    )
+    assert again.id == won[0].id
+    # RLS: another business gets «not found», never a conflict with a number
+    with pytest.raises(MenuNotFound):
+        repo.save_version(tenant_id=uuid4(), menu_id=menu.id, definition=_tiny(), expected_latest=0)
