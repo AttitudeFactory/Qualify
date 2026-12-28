@@ -79,7 +79,7 @@ _FIELD_ID = "q-creator-handle"
 # business off the switch.
 SOON_SUBTITLE = (
     "Te mostraremos personas de tu ciudad que recomiendan negocios como el tuyo, "
-    "para que trabajen juntos"
+    "para que trabajen juntos."
 )
 SOON_TITLE = "Esto viene pronto"
 SOON_BODY = (

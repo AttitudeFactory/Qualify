@@ -24,7 +24,7 @@ from .ui import tokens as T
 
 def _landing(title: str) -> rx.Component:
     return app_shell(
-        page_header(title, "Canva"),
+        page_header(title, "Diseña con Canva desde Qualify."),
         page_body(
             rx.vstack(
                 rx.hstack(

@@ -52,7 +52,7 @@ from .ui import tokens as T
 from .whatsapp_menu_state import WhatsAppMenuState
 
 TITLE = "Inicio"
-SUBTITLE = "Lo que te toca hoy y cómo te fue esta semana"
+SUBTITLE = "Lo que te toca hoy y cómo te fue esta semana."
 
 _MIN_TARGET = "44px"
 

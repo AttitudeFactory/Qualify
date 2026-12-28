@@ -21,7 +21,7 @@ def signals_index() -> rx.Component:
     return app_shell(
         page_header(
             "Oportunidades",
-            "Te avisaremos cuando alguien pregunte por precios o quiera trabajar contigo",
+            "Te avisaremos cuando alguien pregunte por precios o quiera trabajar contigo.",
             badge=tone_badge("Pronto", "neutral"),
         ),
         page_body(
