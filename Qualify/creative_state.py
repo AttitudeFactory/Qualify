@@ -8373,13 +8373,7 @@ class CreativeState(StyleGate, rx.State):
             return "", ""
         entries = self._clip_avatar_entries()
         previews = self._clip_avatar_previews
-        found = clip_avatar_vm.seconds_block(
-            self._clip_avatar_quota,
-            len(entries),
-            # the server's own sum (`plan_seconds`)
-            sum(clip_avatar_vm.script_seconds(str(e.get("script") or "")) for e in entries),
-            previews.renews if previews else self.creations_renews,
-        )
+        found = self._clip_avatar_seconds_block()
         if found[0]:
             return found
         return clip_avatar_vm.create_block(
@@ -8388,6 +8382,35 @@ class CreativeState(StyleGate, rx.State):
             len(self._clip_ai_tokens()),
             own_media=any(m.get("kind") in ("photo", "video") for m in self._clip_tl_media()),
         )
+
+    def _clip_avatar_seconds_block(self) -> tuple[str, str]:
+        """`clip_avatar_vm.seconds_block` of the avatars on the video."""
+        entries = self._clip_avatar_entries()
+        previews = self._clip_avatar_previews
+        return clip_avatar_vm.seconds_block(
+            self._clip_avatar_quota,
+            len(entries),
+            # the server's own sum (`plan_seconds`)
+            sum(clip_avatar_vm.script_seconds(str(e.get("script") or "")) for e in entries),
+            previews.renews if previews else self.creations_renews,
+        )
+
+    def _clip_approval_overrun(self) -> str:
+        """`clip_avatar_vm.approval_warning` of a video with avatars AND AI parts, by the
+        numbers the review says; "" without both."""
+        entries = self._clip_avatar_entries()
+        if not entries or not self._clip_ai_tokens():
+            return ""
+        seconds = ai_block_vm.ai_seconds_used(ai_block_vm.plans(self.clip_ai_parts))
+        seconds += sum(clip_avatar_vm.block_seconds(e) for e in entries)
+        return clip_avatar_vm.approval_warning(self._clip_avatar_quota, seconds, len(entries))
+
+    def _clip_approval_warning(self) -> str:
+        """The overrun, said before «Crear» only when nothing keeps it off."""
+        warning = self._clip_approval_overrun()
+        if not warning or self._form_problem() or self._clip_refs_over():
+            return ""
+        return warning
 
     def _clip_avatar_placements(self) -> list[dict[str, Any]]:
         """The avatars for «Crear»: `ClipAvatarPlacement`'s fields in the timeline's order,
@@ -10167,13 +10190,20 @@ class CreativeState(StyleGate, rx.State):
         wired = self.creations_left >= 0
         plans = ai_block_vm.plans(self.clip_ai_parts) if parts else []
         quota = self._clip_avatar_quota
+        # one balance on screen: with other videos' avatars held, the free one; none when
+        # «Crear» is off for the seconds or the approval warning says its own
+        seconds_left, seconds_quota = self.videos_left, self.videos_quota if wired else 0
+        if avatars and quota is not None and quota.free is not None and quota.video_in_seconds:
+            seconds_left = quota.free
+            if self._clip_avatar_seconds_block()[0] or self._clip_approval_overrun():
+                seconds_quota = 0
         lines = ai_block_vm.review_cost_lines(
             self._clip_ai_segments(),
             plans,
             previews_left=self.previews_left,
             previews_quota=self.previews_quota if wired else 0,
-            seconds_left=self.videos_left,
-            seconds_quota=self.videos_quota if wired else 0,
+            seconds_left=seconds_left,
+            seconds_quota=seconds_quota,
             avatar_line=clip_avatar_vm.create_cost_line(self._clip_avatar_previews, avatars, parts),
             avatars=avatars,
             avatar_seconds=sum(
@@ -19885,6 +19915,9 @@ class CreativeState(StyleGate, rx.State):
         above Crear says so) or with no quota."""
         if self.creations_left < 0 or not self._on_summary() or self._reel_plan_open():
             return ""  # UI-6: by parts, «Lo que usa de tu mes» says it
+        warning = self._clip_approval_warning()
+        if warning:
+            return warning  # m-25420979: «Crear» stays on
         price = self._creations_price()
         if price is None or price.weight > self.creations_left or self._previews_short(price):
             return ""
@@ -20773,12 +20806,8 @@ class CreativeState(StyleGate, rx.State):
                 self.create_error = self._clip_avatar_quota_block()[0] or (
                     self._not_enough_text(exc.missing)
                     if exc.missing
-                    else videos_short_text(
-                        exc.videos,
-                        exc.videos_left,
-                        exc.video_quota,
-                        renews=self.creations_renews,
-                    )
+                    # no figure: `exc.videos` also counts what other videos hold
+                    else clip_avatar_vm.FOOT_NO_VIDEO_SECONDS
                     if exc.missing_videos > 0
                     else previews_short_text(
                         exc.previews,

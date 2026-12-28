@@ -539,7 +539,11 @@ def _no_previews(quota: int, avatars: int, parts: int, renews: str, own_media: b
         way = f"Cambia {who} por fotos o videos tuyos para crear tu video ahora."
     else:
         way = f"Quita {who} para crear tu video ahora."
-    return f"Ya usaste tus {quota} vistas previas de este mes. Vuelven el {_day(renews)}. {way}"
+    if quota == 1:
+        used = f"Ya usaste tu vista previa de este mes. Vuelve el {_day(renews)}."
+    else:
+        used = f"Ya usaste tus {quota} vistas previas de este mes. Vuelven el {_day(renews)}."
+    return f"{used} {way}"
 
 
 def _short_video(avatars: int, seconds: int, free: int, renews: str) -> str:
@@ -556,6 +560,25 @@ def _short_video(avatars: int, seconds: int, free: int, renews: str) -> str:
     have = "te queda 1 s libre" if free == 1 else f"te quedan {free} s libres"
     way = "Acorta lo que dice o quítalo" if one else "Acorta lo que dicen o quita uno"
     return f"{subject} unos {seconds} s de video y este mes {have}. {way} para crear tu video."
+
+
+def approval_warning(quota: Any, seconds: int, avatars: int) -> str:
+    """A Clip with avatars and AI parts that «Crear» accepts but could not be approved
+    today: `seconds` (its parts' and avatars') pass `AvatarQuota.left`, what approval
+    checks (`creations.py`, `_charge_videos`: `video_shortfall` of this Clip's sum against
+    `videos_left`; what other videos hold is not taken off). "" when it fits, with no
+    limit or unread, or in a plan that counts videos. It never turns «Crear» off."""
+    if quota is None or quota.left is None or not quota.video_in_seconds:
+        return ""
+    if seconds <= quota.left:
+        return ""
+    have = "te queda 1 s" if quota.left == 1 else f"te quedan {quota.left} s"
+    whose = "tu avatar" if avatars == 1 else "tus avatares"
+    says = "dice" if avatars == 1 else "dicen"
+    return (
+        f"Este video usa unos {seconds} s y este mes {have}: todavía no te alcanza para "
+        f"aprobarlo. Quita un avatar o una parte con IA, o acorta lo que {says} {whose}."
+    )
 
 
 def approve_line(

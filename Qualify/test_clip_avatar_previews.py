@@ -393,7 +393,12 @@ async def test_retry_says_its_cost_and_is_off_without_previews(
     assert not state.retry_locked
     [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
     assert done == [] and state.busy_block == ""
+    assert state.announcement == vm.retry_no_previews("1 de enero")  # said again
     month["now"] = _MONTH  # it was old: now there are
+    [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
+    # that tap only reads: the cost is on screen and nothing was made
+    assert done == [] and state.busy_block == "" and state.retry_off == ""
+    assert state.announcement == state.retry_note == vm.retry_cost(state.day_cap, _MONTH)
     [e async for e in ClipWaitState.retry.fn(_WaitProxy(state), clip, block)]  # type: ignore[arg-type]
     assert len(done) == 1
     state.day_left = 0
@@ -467,3 +472,106 @@ async def test_the_balance_read_again_is_only_kept_for_its_business(
     await state._refresh_creations.__func__(_Proxy(state), _TENANT, _BRAND)
     assert (state._clip_avatar_previews == _MONTH) is same
     assert (state._clip_avatar_quota is not None) is same
+
+
+# -- approval: what «Crear» accepts but could not be approved --------------------------------------
+
+
+def _held_quota(left: int | None, held: int = 0) -> AvatarQuota:
+    free = None if left is None else max(0, left - held)
+    return AvatarQuota(1 if held else 0, held, True, left, free)
+
+
+def test_the_approval_warning_words() -> None:
+    assert vm.approval_warning(_held_quota(20), 27, 1) == (
+        "Este video usa unos 27 s y este mes te quedan 20 s: todavía no te alcanza para "
+        "aprobarlo. Quita un avatar o una parte con IA, o acorta lo que dice tu avatar."
+    )
+    two = vm.approval_warning(_held_quota(1), 27, 2)
+    assert "te queda 1 s:" in two and two.endswith("lo que dicen tus avatares.")
+    counts_videos = AvatarQuota(0, 0, False, 1, 1)
+    for quota in (None, _held_quota(None), counts_videos, _held_quota(27)):
+        assert vm.approval_warning(quota, 27, 1) == ""
+
+
+@pytest.mark.parametrize("held", [0, 35])
+@pytest.mark.parametrize("seconds", [19, 20, 21, 40])
+def test_the_warning_shows_exactly_when_approval_would_refuse(held: int, seconds: int) -> None:
+    balance = CreationsBalance(
+        quota=0,
+        used=0,
+        weights_version="v3",
+        video_quota=80,
+        videos_used=60,
+        video_in_seconds=True,
+    )
+    refused = balance.video_shortfall(seconds) is not None  # `_charge_videos` at approval
+    quota = _held_quota(balance.videos_left, held)
+    assert bool(vm.approval_warning(quota, seconds, 1)) is refused
+
+
+def _mixed(monkeypatch: pytest.MonkeyPatch, quota: AvatarQuota) -> CreativeState:
+    """One avatar and one AI part (its own token and entry stubbed: the numbers only)."""
+    state = _state()
+    _write(state, _add_avatar(state), "a" * 150)  # 10 s
+    state._clip_avatar_quota = quota
+    state.videos_left, state.videos_quota, state.creations_left = 40, 80, 5
+    monkeypatch.setattr(CreativeState, "_clip_ai_tokens", lambda self: ["ai"])
+    monkeypatch.setattr(ai_block_vm, "plans", lambda *a, **k: [{"seconds": "10"}, {"seconds": "7"}])
+    monkeypatch.setattr(CreativeState, "_form_problem", lambda self: "")
+    monkeypatch.setattr(CreativeState, "_clip_refs_over", lambda self: [])
+    monkeypatch.setattr(CreativeState, "_on_summary", lambda self: True)
+    return state
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_the_summary_warns_and_says_one_balance(monkeypatch: pytest.MonkeyPatch) -> None:
+    state = _mixed(monkeypatch, _held_quota(20))
+    assert state.gen_creations_notice.startswith("Este video usa unos 27 s y este mes te")
+    assert state._clip_avatar_quota_block() == ("", "")  # «Crear» stays on
+    assert "Este mes" not in state.clip_ai_review["later"]
+    state._clip_avatar_quota = _held_quota(30)
+    assert state.gen_creations_notice == ""
+    assert state.clip_ai_review["later"].endswith("Este mes te quedan 30 s.")
+    # something else keeps «Crear» off: no warning beside it
+    state._clip_avatar_quota = _held_quota(20)
+    monkeypatch.setattr(CreativeState, "_form_problem", lambda self: "Falta el tema.")
+    assert state._clip_approval_warning() == ""
+
+
+@pytest.mark.usefixtures("avatars_on")
+def test_with_seconds_held_the_summary_says_the_free_ones_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _state()
+    block = _add_avatar(state)
+    _write(state, block, "a" * 150)  # 10 s; 40 left, 35 held: 5 free
+    state.videos_left, state.videos_quota, state.creations_left = 40, 80, 5
+    state._clip_avatar_quota = _held_quota(40, 35)
+    assert "te quedan 5 s libres" in state._clip_avatar_quota_block()[0]
+    assert "Este mes" not in state.clip_ai_review["later"]
+    _write(state, block, "a" * 45)  # 3 s: fits
+    assert state._clip_avatar_quota_block() == ("", "")
+    assert state.clip_ai_review["later"].endswith("Este mes te quedan 5 s.")
+
+
+def test_a_plan_of_one_preview_is_said_in_singular() -> None:
+    body = vm.create_block(vm.Previews(left=0, quota=1, renews="1 de enero"), 1)[0]
+    assert body == (
+        "Ya usaste tu vista previa de este mes. Vuelve el 1 de enero. "
+        "Quita el avatar para crear tu video ahora."
+    )
+
+
+async def test_a_refusal_for_held_seconds_gives_no_figure(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _session(monkeypatch)
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise NotEnoughCreations(videos=45, videos_left=40, video_quota=80)
+
+    monkeypatch.setattr(state_module, "submit_brief", refuse)
+    state = _last_step()
+    await _press_crear(state)
+    assert state.create_error == vm.FOOT_NO_VIDEO_SECONDS

@@ -19,7 +19,8 @@ avatars go (`clip_wait`'s `owner_text`), «Necesita tu atención» when one fail
 - The vistas previas are read with today's count when a watch starts (every action starts
   one), when an avatar fails (its vista previa came back) and when the owner taps a button
   that is off only for them (`retry_locked` False): the number read may be old — never per
-  tick.
+  tick. That tap only reads and announces the cost (or why it is
+  still off); the next one acts.
 - **Stop rule** (§1.2): it reads every `POLL_SECONDS` (3 s) while some card is
   `waiting_blocks` or `assembling`; `block_failed` (only the owner's tap or the 72 h change
   it), `ready` and `failed` stop it. Also stopped past `POLL_MAX_SECONDS`, after
@@ -461,11 +462,13 @@ class ClipWaitState(rx.State):
                     same = tenant_uuid(auth.session_tenant_id) == tenant_id
                     if same:
                         self._previews = previews
-                    spent = not same or clip_avatar_vm.previews_spent(previews)
-                    if spent:
-                        self.busy_block = ""
-                if spent:
-                    return  # still none: the note says so
+                    # this tap only reads: nothing is made until the next one, with its
+                    # cost on screen
+                    self.busy_block = ""
+                    note = self.retry_note
+                if same:
+                    await _say(self, note)  # the cost, or why it is still off
+                return
             user_id = await asyncio.to_thread(acting_user_id, tenant_id)
             if user_id is None:
                 raise LookupError("no user")
