@@ -549,9 +549,10 @@ def _ref(value: str) -> str | None:
     return None if value in ("", NONE_VALUE) else value
 
 
-def _page_size(value: str) -> int | str:
+def page_size_value(value: str) -> int | str:
+    """The typed page size as a number, else the text for the schema to refuse."""
     cleaned = value.strip()
-    return int(cleaned) if cleaned.isdigit() else cleaned
+    return int(cleaned) if cleaned.isdecimal() else cleaned
 
 
 @dataclass(frozen=True)
@@ -619,7 +620,7 @@ def _node_payload(node: NodeForm) -> tuple[dict[str, Any], dict, dict]:
             **interactive,
             "button_label": node.button_label,
             "more_label": node.more_label,
-            "page_size": _page_size(node.page_size),
+            "page_size": page_size_value(node.page_size),
             "next_after_pick": node.next_after_pick,
             "empty_body": node.empty_body,
         }
