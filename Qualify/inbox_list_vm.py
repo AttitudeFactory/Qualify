@@ -196,15 +196,17 @@ NOTICE_DISMISS: Final = "Ocultar este aviso"
 
 EMPTY_AWAITING_TITLE: Final = "Ya respondiste a todos."
 EMPTY_AWAITING_BODY: Final = "Aquí verás a quien te escriba por {channels}."
-EMPTY_ALL: Final = "Todavía no tienes chats. Aquí verás a quien te escriba por {channels}."
-EMPTY_CLOSED: Final = "No tienes chats cerrados."
+EMPTY_ALL_TITLE: Final = "Todavía no tienes chats"
+EMPTY_CLOSED_TITLE: Final = "No tienes chats cerrados"
+EMPTY_CLOSED: Final = "Cuando cierres un chat, lo encuentras aquí."
 #: m-24971198's own words for an empty «Pago por revisar» (moved here from WhatsApp's
 #: retired list, m-25029799); a receipt with no order
 #: is not listed here (m-25389784).
+EMPTY_PAYMENT_TITLE: Final = "No hay pagos por revisar"
 EMPTY_PAYMENT: Final = (
-    "No hay pagos por revisar. Cuando un cliente te mande el comprobante de un pedido, "
-    "su chat aparece aquí."
+    "Cuando un cliente te mande el comprobante de un pedido, su chat aparece aquí."
 )
+EMPTY_EXPIRED_TITLE: Final = "No se te pasó ningún chat"
 EMPTY_EXPIRED: Final = (
     "Ningún chat de Instagram se quedó sin responder a tiempo en la última semana."
 )
@@ -466,12 +468,12 @@ def empty_for(filter_key: str, connected: Sequence[str], channel: str = ALL_CHAN
     if filter_key == FILTER_AWAITING:
         return EmptyVM(EMPTY_AWAITING_TITLE, EMPTY_AWAITING_BODY.format(channels=words), first)
     if filter_key == FILTER_ALL:
-        return EmptyVM("", EMPTY_ALL.format(channels=words), first)
+        return EmptyVM(EMPTY_ALL_TITLE, EMPTY_AWAITING_BODY.format(channels=words), first)
     if filter_key == FILTER_CLOSED:
-        return EmptyVM("", EMPTY_CLOSED, "awaiting")
+        return EmptyVM(EMPTY_CLOSED_TITLE, EMPTY_CLOSED, "awaiting")
     if filter_key == FILTER_PAYMENT:
-        return EmptyVM("", EMPTY_PAYMENT, "awaiting")
-    return EmptyVM("", EMPTY_EXPIRED, "awaiting")
+        return EmptyVM(EMPTY_PAYMENT_TITLE, EMPTY_PAYMENT, "awaiting")
+    return EmptyVM(EMPTY_EXPIRED_TITLE, EMPTY_EXPIRED, "awaiting")
 
 
 # ======================================================================================

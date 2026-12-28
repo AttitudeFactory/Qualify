@@ -1436,7 +1436,9 @@ def _empty() -> rx.Component:
         rx.button(
             rx.icon("plus", size=T.ICON_SM),
             "Agregar producto",
-            size="2",
+            variant="soft",  # the page header already shows the solid one (§12.5)
+            size="3",
+            min_height=T.TAP,
             on_click=CatalogState.open_form,
         ),
         card=True,

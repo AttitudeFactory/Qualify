@@ -471,14 +471,7 @@ def _own() -> rx.Component:
         vm.OWN_TITLE,
         rx.text.span(vm.OWN_TEXT, color=T.TEXT_STRONG),
         rx.vstack(
-            _actions(
-                _button(vm.MORE_LABEL, S.want_options),
-                # the header's back link already goes there when the owner came from «Tu marca»
-                rx.cond(
-                    S.back_href != vm.BRAND_ROUTE,
-                    _link(vm.GO_TO_BRAND, vm.BRAND_ROUTE, soft=True),
-                ),
-            ),
+            _button(vm.MORE_LABEL, S.want_options),
             rx.text(vm.OWN_NOTE, size="2", color=T.TEXT_STRONG, text_align="center"),
             spacing="3",
             align="center",

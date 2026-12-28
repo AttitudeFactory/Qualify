@@ -254,20 +254,20 @@ def _empty() -> rx.Component:
             EMPTY_QR_ACTION,
             empty_state("circle-check", empty.title, empty.body, action=_qr_link(), card=True),
         ),
-        rx.vstack(
-            rx.text(empty.body, size="2", color=T.TEXT_MUTED),
-            rx.button(
+        empty_state(
+            "inbox",
+            empty.title,
+            empty.body,
+            action=rx.button(
                 EMPTY_BACK,
                 on_click=L.show_awaiting,
                 variant="soft",
-                size="2",
+                size="3",
                 min_height=_TARGET,
                 type="button",
                 **T.tone_scheme("neutral"),
             ),
-            spacing="2",
-            padding="1rem 0.25rem",
-            align_items="start",
+            card=True,
         ),
     )
 

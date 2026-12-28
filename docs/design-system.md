@@ -2478,7 +2478,7 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 | **Texto** | Título: el hecho («Aún no tienes publicaciones por aprobar»). Cuerpo: qué gana y qué hacer, hasta dos frases (§7.4) |
 | **Botón** | Uno, `solid` size 3, `T.TAP`: es la acción de la pantalla |
 | **Excepción** | `soft` **solo si la cabecera de esa pantalla ya muestra el botón `solid`**, como en WhatsApp (§11.12-o). También es `soft` «Quitar filtros» o volver, porque no crean nada |
-| **Dos acciones** | Solo cuando falta una forma de contacto en la publicación de datos (`no_contact`): «conectar tus redes» y «agregar tu página web» son dos maneras equivalentes de resolver lo mismo |
+| **Dos acciones** | Solo en dos casos, porque una no reemplaza a la otra. Cuando falta una forma de contacto en la publicación de datos (`no_contact`): «conectar tus redes» y «agregar tu página web» son dos maneras de resolver lo mismo. Cuando no se pudo leer el logo: «subir otro» y, en `soft`, «Reintentar» |
 | **Compacto** | Dentro del panel de sugerencias: `compact=True`, sin botón `solid` (§11.7) |
 | **Cuándo** | Se leyó bien y no hay nada |
 | **Cuándo no** | Si falló la lectura: `retry_callout` (§12.5.1). Mientras carga: skeleton. Un error nunca se dibuja como vacío |

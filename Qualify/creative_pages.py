@@ -1336,32 +1336,21 @@ def _gallery_empty() -> rx.Component:
                 min_height=T.TAP,
                 on_click=GalleryState.clear_filters,
             ),
+            card=True,
         ),
-        # m-24986801 (N8): nothing waits — say so, and where the approved ones are
+        # m-24986801 (N8): nothing waits — say so; «Aprobados» is in the menu (§12.5: one action)
         empty_state(
             "circle-check",
             "¡Al día! Nada espera tu aprobación",
             "Cuando crees una publicación, llega aquí para que la revises.",
-            action=rx.flex(
-                button_link(
-                    rx.icon("sparkles", size=16),
-                    "Crear publicación",
-                    href="/create",
-                    size="3",
-                    min_height=T.TAP,
-                ),
-                button_link(
-                    "Ver aprobadas",
-                    href="/aprobados",
-                    variant="soft",
-                    color_scheme="gray",
-                    size="3",
-                    min_height=T.TAP,
-                ),
-                gap="0.5rem",
-                wrap="wrap",
-                justify="center",
+            action=button_link(
+                rx.icon("sparkles", size=16),
+                "Crear publicación",
+                href="/create",
+                size="3",
+                min_height=T.TAP,
             ),
+            card=True,
         ),
     )
 
