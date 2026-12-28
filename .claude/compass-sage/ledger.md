@@ -439,3 +439,5 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418620 | success | model=sonnet; design=none; escalated=no; one filled button per screen, fixed order with «Descartar» last, guard test |
 | 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; 3 important (solid row buttons, chosen by colour alone, empty tab with no main) and minors, all fixed |
 | 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; two re-reviews: focus lost on a split button and thin guard, fixed; last pass clean |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418620 | success | model=opus; design=none; escalated=no; 6 suggestions, 3 applied (focus lost on the version chips, two buttons off with no reason, 32 px card buttons) |
+| 2026-12-28 | revisor | review-agent | m-25418620 | success | model=opus; design=none; escalated=no; review of the UX fixes: 1 should-fix (missing tests, added by the lead) and 1 nit |

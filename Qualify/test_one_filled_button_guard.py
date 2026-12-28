@@ -3,6 +3,7 @@ repeated on every card is soft, and «Descartar» closes the list (design-system
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 import pytest
@@ -213,3 +214,18 @@ def test_the_sections_create_link(section: Any, variant: str) -> None:
         if seasonal_ui.CREATE_LABEL in str(b).encode().decode("unicode_escape")
     ]
     assert links == [variant]
+
+
+def test_a_loading_version_keeps_the_focus_on_its_button() -> None:
+    chip = str(creative_pages._version_selector().render())
+    disabled = re.search(r"'disabled:([^']*)'", chip)
+    assert disabled and "edit_mode" in disabled.group(1)
+    assert "version_loading" not in disabled.group(1)
+    assert re.search(r"aria-disabled.{0,120}version_loading", chip)
+
+
+def test_an_earlier_version_says_why_two_actions_rest() -> None:
+    bar = str(creative_pages._decision_bar_or_nothing().render())
+    assert "Para pedir otra o descartar" in creative_pages.PREVIOUS_VERSION_NOTE
+    assert "Para pedir otra o descartar" in bar
+    assert len(re.findall(r"aria-describedby.{0,160}viewing_previous_version", bar)) == 2

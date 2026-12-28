@@ -978,6 +978,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
             variant="soft",
             size="2",
             width="100%",
+            min_height=T.TAP,
             on_click=assign(post.post_id),
         ),
         rx.cond(
@@ -990,6 +991,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                 color_scheme="gray",
                 size="2",
                 width="100%",
+                min_height=T.TAP,
                 on_click=assign(post.post_id),
             ),
             rx.cond(
@@ -1002,6 +1004,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                         color_scheme="gray",
                         size="2",
                         width="100%",
+                        min_height=T.TAP,
                         disabled=True,
                     ),
                     # «Por aprobar» does not refresh on its own: say how long it takes
@@ -1024,6 +1027,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                         variant="soft",
                         size="2",
                         width="100%",
+                        min_height=T.TAP,
                     ),
                     button_link(
                         icon(),
@@ -1033,6 +1037,7 @@ def _card_main_button(post, *, approved: bool = False) -> rx.Component:
                         color_scheme="gray",
                         size="2",
                         width="100%",
+                        min_height=T.TAP,
                     ),
                 ),
             ),
@@ -1082,6 +1087,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                     variant="soft",
                     size="2",
                     width="100%",
+                    min_height=T.TAP,
                     disabled=busy,
                     on_click=GalleryState.recreate_post(post.post_id),
                 ),
@@ -1111,6 +1117,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 color_scheme="gray",
                 size="2",
                 width="100%",
+                min_height=T.TAP,
             ),
         ),
         card_promotion_link(post, full_width=True),
@@ -1123,6 +1130,7 @@ def _gallery_card(post, *, approved: bool = False) -> rx.Component:
                 color_scheme="gray",
                 size="2",
                 width="100%",
+                min_height=T.TAP,
                 disabled=busy,
                 on_click=GalleryState.ask_reject_post(post.post_id, post.title),
             ),
@@ -3319,6 +3327,13 @@ def _contact_sheet() -> rx.Component:
     )
 
 
+#: Why «Regenerar» and «Descartar» rest while an earlier version is on screen.
+PREVIOUS_VERSION_NOTE = (
+    "Estás viendo una versión anterior. Para pedir otra o descartar, vuelve a la más reciente."
+)
+DECIDE_NOTE_ID = "q-decide-note"
+
+
 def _decision_bar() -> rx.Component:
     """The review decision (HITL #2), as three cards — each one says what it does right
     above its own button: approve, another version, discard (§6.2). Discarding asks first.
@@ -3413,6 +3428,9 @@ def _decision_bar_or_nothing() -> rx.Component:
                         width="100%",
                         min_height=T.TAP,
                         disabled=~draft.can_regenerate,
+                        aria_describedby=rx.cond(
+                            draft.viewing_previous_version, DECIDE_NOTE_ID, ""
+                        ),
                         color_scheme="gray",
                         on_click=CreativeState.ask_reject(True),
                     ),
@@ -3431,10 +3449,17 @@ def _decision_bar_or_nothing() -> rx.Component:
                         width="100%",
                         min_height=T.TAP,
                         disabled=~draft.can_reject,
+                        aria_describedby=rx.cond(
+                            draft.viewing_previous_version, DECIDE_NOTE_ID, ""
+                        ),
                         on_click=CreativeState.ask_reject(False),
                     ),
                 ),
                 class_name="q-decide-grid",
+            ),
+            rx.cond(
+                draft.viewing_previous_version,
+                rx.text(PREVIOUS_VERSION_NOTE, size="2", color=T.TEXT_MUTED, id=DECIDE_NOTE_ID),
             ),
             rx.cond(
                 CreativeState.edit_mode,
@@ -3625,7 +3650,8 @@ def _history_line() -> rx.Component:
 def _version_selector() -> rx.Component:
     """One visible button per saved version, beside the copy variants. The chosen one is
     soft accent with its check, never filled (§10.20-3); the others soft gray. ONE button
-    whose props change, so choosing never drops the keyboard focus (as `choice_chip`)."""
+    whose props change, and `aria-disabled` (not `disabled`) while the version loads, so
+    choosing never drops the keyboard focus; `view_version` ignores a press meanwhile."""
     draft = CreativeState.draft
 
     def button(version) -> rx.Component:
@@ -3642,7 +3668,8 @@ def _version_selector() -> rx.Component:
             variant="soft",
             color_scheme=rx.cond(chosen, T.tone_scale("accent"), "gray"),
             on_click=CreativeState.view_version(version.version_id),
-            disabled=~version.available | CreativeState.version_loading | CreativeState.edit_mode,
+            disabled=~version.available | CreativeState.edit_mode,
+            aria_disabled=rx.cond(CreativeState.version_loading, "true", "false"),
             aria_pressed=rx.cond(chosen, "true", "false"),
             title=rx.cond(version.available, version.created_label, "No se pudo generar"),
             size="2",
