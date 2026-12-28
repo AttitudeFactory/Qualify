@@ -2156,6 +2156,18 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
   panel esté cerrado); el bloque de WhatsApp (`bulk_block`) y el filtro de problemas de WhatsApp
   son configuración con sus propios estados, no una sugerencia sobre los productos; «Ordenar tu
   menú», Pinterest y las fotos y videos del negocio.
+- **Orden del trabajo (2026-12-28, m-25418627): los productos primero**, para que en un teléfono
+  de 360 px la primera fila se vea al entrar: «Productos», luego las fotos y videos del negocio,
+  las imágenes del estilo y Pinterest (solo si se puede usar, o si falló su lectura). Del bloque
+  de WhatsApp, **lo que pide atención queda arriba de la cuadrícula** (una actualización en curso,
+  su resumen o cambios pendientes con su botón), igual que el permiso perdido; lo demás
+  (invitación a pedir el catálogo, «subir tus productos», «todo al día») va debajo. Un error sale junto al
+  botón que se tocó y, al empezar una subida, la pantalla lleva al progreso. Se dibuja en
+  un solo lugar, nunca en los dos. «Más opciones» (`more_menu(words=True)`,
+  en la cabecera de «Productos») reúne «Elegir para una publicación», «Ordenar tu menú», «Ya no
+  se ofrecen (N)», «Ir a fotos y videos de tu negocio» e «Ir a tus productos en WhatsApp» (este
+  solo cuando el bloque está debajo). Sin
+  productos no hay menú y «Elegir para una publicación» va debajo del estado vacío.
 - **Sin panel (ni botón):** ordenando, eligiendo para una publicación y con el catálogo vacío
   (§11.4): ahí no hay ayuda que dar.
 - **Celular:** la hoja de siempre (§11.4); los botones de las tarjetas la pliegan antes de actuar.

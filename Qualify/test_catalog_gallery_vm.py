@@ -108,7 +108,7 @@ _VIDEO = _Media(UUID(int=2), "video", "gallery/x/2/video.mp4", "gallery/x/2/post
 def test_the_copy_is_the_epics() -> None:
     assert GALLERY_TITLE == "Fotos y videos de tu negocio"
     assert GALLERY_DESCRIPTION == (
-        "Muestra tu local, tu equipo y cómo trabajas. Úsalas en tus publicaciones."
+        "Muestra tu local, tu equipo y cómo trabajas. Úsalos en tus publicaciones."
     )
     assert ADD_LABEL == "Agregar fotos o videos"
     assert UPLOAD_CUT_TEXT == "Se cortó la subida. Revisa tu conexión y vuelve a intentarlo."

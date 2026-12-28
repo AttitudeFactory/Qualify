@@ -2182,11 +2182,20 @@ def _fold_sample() -> rx.Component:
 def _more_menu_sample() -> rx.Component:
     return _sample(
         "more_menu · menu_item",
-        "«⋯»: lo que se usa poco, en palabras. Botón de 44 px con su nombre.",
-        more_menu(
-            menu_item("Cerrar", "archive"),
-            rx.menu.separator(),
-            menu_item("Ajustes de este canal", "settings"),
+        "«⋯»: lo que se usa poco, en palabras. Botón de 44 px con su nombre; con "
+        "words=True el nombre se ve.",
+        rx.hstack(
+            more_menu(
+                menu_item("Cerrar", "archive"),
+                rx.menu.separator(),
+                menu_item("Ajustes de este canal", "settings"),
+            ),
+            more_menu(
+                menu_item("Ordenar tu menú", "arrow-up-down"), label="Más opciones", words=True
+            ),
+            spacing="4",
+            align="center",
+            wrap="wrap",
         ),
     )
 

@@ -111,6 +111,8 @@ _UPLOAD_CHUNK_BYTES = 1024 * 1024
 _PRODUCT_GONE = "Ese producto ya no está en tus productos. Vuelve a la lista."
 _OFFER_GONE = "Ese producto ya no está en tu Galería."
 #: The delay outlives the drawer's close, which hands focus back to what is now gone.
+#: The filter button is only drawn on the retired view (m-25418627), else «Productos».
+#: Also used when entering or leaving that view: the tapped control is gone.
 _FOCUS_AFTER_RETIRE = (
     "setTimeout(() => {"
     f" const s = document.getElementById('{PRODUCTS_ID}');"
@@ -1337,7 +1339,7 @@ class CatalogState(rx.State):
             closed = not self.selected_id
         if not failed:
             yield rx.toast.success(
-                f"«{name}» ya no se ofrece. Lo encuentras en «Ya no se ofrecen».",
+                f"«{name}» ya no se ofrece. Lo encuentras en «Más opciones», «Ya no se ofrecen».",
                 duration=_TOAST_MS,
             )
         elif not here:
@@ -1348,12 +1350,14 @@ class CatalogState(rx.State):
             yield rx.call_script(_FOCUS_AFTER_RETIRE)
 
     @rx.event
-    def toggle_retired(self) -> None:
-        """«Ya no se ofrecen (N)» / «Ver todos los productos»."""
+    def toggle_retired(self) -> rx.event.EventSpec:
+        """«Ya no se ofrecen (N)» / «Ver todos los productos». The focus goes to the way
+        back, or to «Productos» on leaving."""
         self.only_retired = not self.only_retired
         if self.only_retired:
             self.only_missing_photo = False
             self.only_wa_problems = False
+        return rx.call_script(_FOCUS_AFTER_RETIRE)
 
     @rx.event
     def show_offered(self) -> None:

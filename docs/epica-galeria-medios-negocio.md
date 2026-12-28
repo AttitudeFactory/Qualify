@@ -375,7 +375,7 @@ CM-2…CM-8.
 - **Criterios de aceptación (texto exacto):**
   - [ ] En la pantalla **Galería** (`/catalog`), una sección junto a tus productos (arriba) con título **«Fotos y videos de tu
     negocio»** y la línea **«Muestra tu local, tu equipo y cómo trabajas. Úsalas en tus
-    publicaciones.»**
+    publicaciones.»** (desde m-25418627 va debajo de tus productos y dice «Úsalos en tus publicaciones»)
   - [ ] Botón **«Agregar fotos o videos»**; en el teléfono abre la cámara o las fotos del teléfono (el
     selector del sistema); acepta varias a la vez.
   - [ ] Mientras sube: **«Subiendo tu video (45 %). Deja esta pantalla abierta hasta que
@@ -522,7 +522,7 @@ CM-2…CM-8.
   productos, para crear una sola publicación con ellos.
 - **Área:** reflex-ui-engineer. **P1 · M.** **Depende de:** CM-2.
 - **Criterios de aceptación:**
-  - [ ] Botón **«Elegir para una publicación»** en Galería; al tocarlo, las miniaturas se
+  - [ ] Botón **«Elegir para una publicación»** en Galería (desde m-25418627 está en «Más opciones»); al tocarlo, las miniaturas se
     pueden marcar, en dos grupos: **«De tu negocio»** y **«De tus productos»** (las fotos y videos
     de cada producto, con su nombre).
   - [ ] Barra fija abajo con **«N elegidas»** y **«Crear publicación con estas»**; **«Cancelar»**

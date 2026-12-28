@@ -330,11 +330,14 @@ async def test_retiring_moves_it_to_ya_no_se_ofrecen_and_restoring_brings_it_bac
     assert state.selected_id == "" and state.retire_product_name == ""
     assert state.products == [] and state.has_retired and not state.has_products
     assert state.retired_filter_label == "Ya no se ofrecen (1)"
-    assert len(events) == 2 and "Lo encuentras en «Ya no se ofrecen»" in _said(events[0])
+    assert len(events) == 2
+    assert "Lo encuentras en «Más opciones», «Ya no se ofrecen»" in _said(events[0])
     assert "q-catalog-retired" in str(events[1])  # the focus goes back to the list
 
-    state.toggle_retired()
+    assert "q-catalog-retired" in str(state.toggle_retired())  # to the way back
     assert state.retired_on and state.retired_filter_label == "Ver todos los productos"
+    assert "q-catalog-products" in str(state.toggle_retired())  # leaving: to «Productos»
+    state.toggle_retired()
     events = await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
 
     assert state.products == [original] and state.retired_products == []
