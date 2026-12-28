@@ -177,3 +177,11 @@ def test_the_menu_offers_every_other_business_with_its_position() -> None:
         {"index": "2", "name": "Polette"},
     ]
     assert vm.switch_choices(names, -1)[0] == {"index": "0", "name": "Bianki"}
+
+
+def test_the_close_guards_are_disarmed_before_the_token_is_dropped() -> None:
+    """m-25434822: a warning the owner can cancel would strand a tab without its token."""
+    script = switch_script("p")
+    for name in ("__qPubGuard", "__qWaGuard"):
+        disarm = f"window.removeEventListener('beforeunload', window.{name})"
+        assert script.index(disarm) < script.index("sessionStorage.removeItem")

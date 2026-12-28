@@ -51,6 +51,7 @@ from .catalog_group_vm import GROUP_BUTTON
 from .catalog_group_vm import NAME_HELP as CATEGORY_NAME_HELP
 from .catalog_group_vm import NAME_LABEL as CATEGORY_NAME_LABEL
 from .catalog_group_vm import NAME_PLACEHOLDER as CATEGORY_NAME_PLACEHOLDER
+from .close_guard import MENU_GUARD, close_guard
 from .ui import (
     DragCard,
     asset_script,
@@ -4116,6 +4117,8 @@ def menu_tab() -> rx.Component:
                 rx.vstack(skeleton_card(3), skeleton_rows(2, height="6rem"), width="100%"),
             ),
         ),
+        # m-25434822: closing or reloading the tab with unsaved menu or order form warns.
+        close_guard(S.dirty | WhatsAppFormState.dirty, MENU_GUARD),
         spacing="4",
         width="100%",
         align_items="start",
