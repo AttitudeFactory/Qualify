@@ -93,6 +93,10 @@ body {
   padding: 0;
 }
 
+/* The HTML of the dynamic routes hides the app until this sheet arrives (m-25421989,
+   `Qualify/export_plugin.py`): without this rule those screens would stay empty. */
+.radix-themes[data-is-root-theme="true"] { visibility: visible; }
+
 /* Figures line up in tables and stat cards. Opt in with class="q-nums". */
 .q-nums { font-variant-numeric: tabular-nums; }
 

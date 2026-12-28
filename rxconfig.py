@@ -3,7 +3,7 @@ from pathlib import Path
 
 import reflex as rx
 
-from Qualify.export_plugin import StableExportNamesPlugin
+from Qualify.export_plugin import FastFallbackPlugin, StableExportNamesPlugin
 
 
 def _env_file() -> str:
@@ -42,6 +42,8 @@ config = rx.Config(
     # Bug reported 2026-08-25: the sticky "Built with Reflex" badge is dev-tooling
     # branding, not something a shipped product screen should show.
     show_built_with_reflex=False,
+    # What the HTML of a dynamic route shows until the JavaScript arrives (m-25421989).
+    hydrate_fallback="Qualify.ui.boot_loader.boot_loader",
     # Local dev secrets (Meta OAuth, R2) live in .env, gitignored, never committed — see
     # its own header comment. Reflex only loads a dotenv file when told to; without this,
     # every setting that reads os.environ (MetaOAuthSettings.from_env, R2Settings.from_env)
@@ -58,6 +60,8 @@ config = rx.Config(
         rx.plugins.SitemapPlugin(),
         # Keeps most JS file names across exports, so browsers keep their cache across deploys.
         StableExportNamesPlugin(),
+        # The HTML of the dynamic routes: its loader first, and its screen's files early.
+        FastFallbackPlugin(),
         # The visual identity is a theme decision, made once here (docs/design-system.md §3):
         # teal accent (far from the semantic grass/amber/tomato and from the platform
         # colours), slate gray (cool neutral that keeps green unambiguous), medium radius.
