@@ -1,14 +1,15 @@
-"""When a free design may say how many: «LAS DOS», for an owner who wrote «las dos carnes».
+"""When a free design may say how many: «LAS DOS», for an owner who wrote «para el que quiere
+probar las dos carnes».
 
 The rules of the brand's style read a claim against the whole sentence that proves it, and what
-goes after «para» is a condition that must be repeated: «para el que quiere probar las dos carnes»
-proves nothing that fits in a headline. They are right for an offer and wrong for this one thing, a
-count the owner gave of what is IN what they sell, so it is decided apart and only here.
+goes after «para» is a condition that must be repeated. They are right for an offer and wrong for
+this one thing, a count of what is IN the product, so it is decided apart and only here.
 
-It is closed on purpose. The whole line is the count and little else, the owner gave that number
-to that noun, and nothing on the page or in the sentence sells by the number. Anything else goes
-on to the rules that were there, which refuse it: a count is never a reason to accept a price, an
-offer, a currency or a figure. «Mixto» alone does not say of how many things.
+It is a closed list of shapes, not a list of what is wrong: the text that proves it is one of
+them from its first word to its last, and so is the line of the page. A word outside of them (a
+price, another product, «máximo», «quita») means that it is not proven here, and the rules that
+were there decide. That sends back some counts that are true. It costs a round, and an offer that
+the owner did not make reaches their customers.
 """
 
 from __future__ import annotations
@@ -16,168 +17,167 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
+from itertools import groupby
 from typing import Any
 
-from qualify_creative.layer_spec.text_rules import UNITS, normalise, tokens
+from qualify_creative.layer_spec.text_rules import UNITS, WRITTEN, tokens
 
-_MARK = "…"
 _COUNTS = {
     word: number
     for number, word in enumerate("dos tres cuatro cinco seis siete ocho nueve diez".split(), 2)
 }
 _COUNTS |= {str(number): number for number in _COUNTS.values()}
-
-#: the only shapes of a line that is a count: «Prueba las dos carnes en un solo combo»
-_LINE = re.compile(
-    r"(?:(?:prueba|disfruta) )?(?:(?P<the>las|los) )?(?P<count>[a-z]+)"
-    r"(?: (?!juntas\b|juntos\b|en\b)(?P<noun>[a-z]+))?(?: junt[ao]s)?"
-    r"(?: en un[ao]?(?: sol[ao]| mism[ao])? (?P<inside>[a-z]+))?"
+#: what may be counted inside of a product -> how it is said with an article
+_THINGS = {
+    "carnes": "las",
+    "proteinas": "las",
+    "salsas": "las",
+    "quesos": "los",
+    "sabores": "los",
+}
+_MEATS = "pollo|carne|res|cerdo|cordero|pavo"
+#: what goes beside it and changes nothing of the count
+_SIDE = (
+    r"(?:papas(?: fritas)?|papitas|ensalada|coca - cola|coca cola|pepsi|gaseosa|refresco|bebida|"
+    r"jugo|agua)"
 )
-#: what sells by the number, on the page or in what the owner wrote
+_COUNT = rf"(?:(?P<the>las|los) )?(?P<count>{'|'.join(_COUNTS)}) (?P<thing>{'|'.join(_THINGS)})"
+#: the whole of what the owner wrote, or of the description of the product. `NAME`: the product's
+_SOURCES = (
+    # «Combo mixto con papas y Coca-Cola, con su precio, para el que quiere probar las dos carnes»
+    rf"(?:NAME(?: con {_SIDE}(?: y {_SIDE})?)?(?: ,)?(?: con su precio)?(?: ,)? )?"
+    rf"para (?:el|la|los|las) que quieren? probar {_COUNT}",
+    # «Dos carnes», «Combo mixto con dos carnes», «Trae dos salsas y papas»
+    rf"(?:NAME )?(?:(?:con|trae|lleva|incluye) )?{_COUNT}(?: y {_SIDE})?",
+)
+#: «Shawarma mixto de pollo y carne»: two, without saying the number
+_BOTH = rf"(?:NAME|shawarma mixto) de (?P<one>{_MEATS}) y (?P<other>{_MEATS})"
+#: in another of the texts, it may take back what this one says
+_DENIES = frozenset("no ni sin ya nunca jamas tampoco nada".split())
+
+#: where the page prints a fact
+_FACT = "…"
+#: the only lines that are a count
+_LINE = re.compile(
+    rf"(?:(?:prueba|disfruta) )?(?:(?P<the>las|los) )?(?P<count>{'|'.join(_COUNTS)})"
+    rf"(?: (?P<thing>{'|'.join(_THINGS)}))?"
+)
+#: beside it, only facts, a question, or one of these
+_INVITES = frozenset(
+    ("pidelo hoy", "pidelo ya", "pidela hoy", "pidela ya", "pide el tuyo", "ven hoy", "ven ya")
+)
+#: anywhere on the page: only the CSS says what is seen beside what
 _SELLS = re.compile(
-    r"\b(?:(?<!para )llev\w+|pag(?:a|as|ar|ue|ues|uen|an|ando)|cobr\w+|compr\w+|regal\w+|gratis|"
+    r"\b(?:llev\w+|pag(?:a|as|ar|ue|ues|uen|an|ando)|cobr\w+|compr\w+|regal\w+|gratis|"
     r"descuento\w*|promo\w*|ofert\w+|rebaj\w+|obsequi\w+|cortesia|segund[oa]s?|mitad|otr[oa]s?|"
     r"extras?|adicional(?:es)?|x ?\d|\d ?x|(?:por|precio de|valor de) (?:el |la )?(?:un[oa]?|1))\b"
-)
-#: what limits, denies or doubts it, or says that they are things to choose from
-_LIMITS = re.compile(
-    r"\b(?:no|ni|nunca|tampoco|sin|solo|solamente|unicamente|si|excepto|menos|salvo|hasta|desde|"
-    r"cuando|mientras|quizas?|tal vez|creo|agotad\w+|elig\w+|elij\w+|escog\w+|escoj\w+|cualquiera|"
-    r"una de|uno de|o|tenemos|tengo|hay|vendemos|ofrecemos|manejamos|hoy|manana|lunes|martes|"
-    r"miercoles|jueves|viernes|sabados?|domingos?|festivos?|socios?)\b"
-)
-#: «para el que quiere probar» says who likes it; «para socios» says who gets it
-_FOR_SOME = re.compile(
-    r"\bpara (?!(?:el|la|los|las) que\b|quien(?:es)?\b|(?:probar|disfrutar|compartir|comer)\b)"
-)
-#: a count of these is not of what the piece sells, or is a turn, an hour or an order to us
-_NOT_OF_IT = frozenset(
-    "personas clientes amigos comensales ninos adultos cuotas pagos veces horas minutos dias "
-    "semanas meses anos pesos dolares bolivares euros sedes locales tiendas sucursales fotos "
-    "imagenes lineas letras palabras textos logos colores versiones opciones publicaciones "
-    "historias piezas unidades juntas juntos mejores ultimas ultimos primeras primeros nuevas "
-    "nuevos mismas mismos grandes".split()
-)
-#: with one of these before or after, in another block, it is an hour or something else
-_BEFORE = frozenset("a de desde hasta entre por sobre son casi ni no sin solo menos para".split())
-_AFTER = frozenset("a de y por x mil menos pm am p en o".split())
-_MEATS = "pollo|carne|res|cerdo|cordero|pavo"
-#: «mixto de pollo y carne», and nothing else in the list
-_BOTH = re.compile(
-    rf"\bmixt[oa]s? (?:de|con) (?!(\w+) y \1\b)(?:{_MEATS}) y (?:{_MEATS})\b"
-    rf"(?!(?: ,| y| e| o| con| \+)(?: \w+)? ?(?:{_MEATS})\b)"
 )
 
 
 @dataclass(frozen=True)
 class _Count:
     number: int
-    noun: str
-    #: «las», «los», or nothing when neither the owner nor the noun says it
-    article: str
+    thing: str
 
 
 def _flat(text: str) -> str:
-    """Its words and signs, without accents or capitals, one space between them."""
-    return " ".join(tokens(text))
+    """Its words and signs, without accents, capitals or the signs around it."""
+    return " ".join(tokens(text)).strip(" .,!¡:;«»\"'")
 
 
-def _sentences(value: Any) -> Iterator[str]:
+def _texts(value: Any) -> Iterator[str]:
     if isinstance(value, list | tuple):
         for part in value:
-            yield from _sentences(part)
+            yield from _texts(part)
     elif value:
-        yield from (s for s in re.split(r"(?<=[.!?;])\s+|\n+", str(value)) if s.strip())
+        yield str(value)
 
 
-def _article(noun: str, before: str) -> str:
-    if before in ("las", "los"):
-        return before
-    return {"as": "las", "os": "los"}.get(noun[-2:], "")
+def _count_of(text: str, name: str) -> _Count | None:
+    """What this text counts, when all of it is one of the shapes."""
+    for shape in _SOURCES:
+        said = re.fullmatch(shape.replace("NAME", re.escape(name)), text)
+        if said and said["the"] in (None, _THINGS[said["thing"]]):
+            return _Count(_COUNTS[said["count"]], said["thing"])
+    said = re.fullmatch(_BOTH.replace("NAME", re.escape(name)), text) if "mixt" in text else None
+    return _Count(2, "carnes") if said and said["one"] != said["other"] else None
 
 
-def _given(data: Mapping[str, Any], names: set[str]) -> list[_Count]:
-    """What the owner counted. A sentence that sells, limits or doubts takes its numbers out, also
-    when another one says them well."""
-    found: list[_Count] = []
-    out: set[int] = set()
-    for sentence in _sentences(
-        [data.get("lo_que_escribio_el_dueno"), data.get("descripcion_del_producto")]
-    ):
-        flat, words = _flat(sentence), tokens(sentence)
-        if "?" in sentence or any(rule.search(flat) for rule in (_SELLS, _LIMITS, _FOR_SOME)):
-            out |= {_COUNTS[word] for word in words if word in _COUNTS}
-            continue
-        for i, word in enumerate(words[:-1]):
-            noun = words[i + 1]
-            if word in _COUNTS and _countable(noun, names):
-                before = words[i - 1] if i else ""
-                found.append(_Count(_COUNTS[word], noun, _article(noun, before)))
-        if _BOTH.search(flat):
-            found.append(_Count(2, "carnes", "las"))
-    return [count for count in found if count.number not in out]
-
-
-def _countable(noun: str, names: set[str]) -> bool:
-    """Whether it may be a thing inside of what is sold. Of the product itself, «dos combos» next to
-    a price is an offer."""
-    if not (noun.isalpha() and len(noun) > 3 and noun.endswith("s")):
-        return False
-    one = {noun, noun[:-1], noun[:-2]}
-    return noun not in _NOT_OF_IT and not one & (names | set(UNITS))
-
-
-def _is_one(line: str, given: Sequence[_Count], own: set[str]) -> tuple[bool, str]:
-    """(whether the line is a count of the owner, the noun it says)."""
-    said = _LINE.fullmatch(normalise(line).strip(" .,!¡:;«»\"'"))
-    if said is None or said["count"] not in _COUNTS:
-        return False, ""
-    noun, article = said["noun"] or "", said["the"] or ""
-    if said["inside"] and said["inside"] not in own:
-        return False, noun
-    return (
-        any(
-            count.number == _COUNTS[said["count"]]
-            and (noun == count.noun if noun else bool(article))
-            # nobody says it of «2 carnes»: with the noun it is only grammar
-            and article in ("", count.article, *([] if count.article or not noun else [article]))
-            for count in given
-        ),
-        noun,
+def _counts_something(text: str) -> bool:
+    """A number that is not a measure: «una carne», «2 presas», but not «300 g»."""
+    words = text.split()
+    return any(
+        word in WRITTEN
+        or word in _COUNTS
+        or (word[0].isdigit() and [*words, ""][i + 1] not in UNITS)
+        for i, word in enumerate(words)
     )
+
+
+def _given(data: Mapping[str, Any]) -> _Count | None:
+    """The one thing the owner counted. Nothing when any other text has a number, names that thing
+    or may take it back: which of the two is right, nobody here can tell."""
+    names = list(dict.fromkeys(map(_flat, _texts([data.get("productos"), data.get("producto")]))))
+    if len(names) != 1 or _counts_something(names[0]):
+        return None
+    where = ("lo_que_escribio_el_dueno", "descripcion_del_producto")
+    texts = [flat for text in _texts([data.get(key) for key in where]) if (flat := _flat(text))]
+    found = {text: _count_of(text, names[0]) for text in texts}
+    counts = {count for count in found.values() if count is not None}
+    if len(counts) != 1:
+        return None
+    [count] = counts
+    singular = count.thing.removesuffix("es" if count.thing == "sabores" else "s")
+    against = _DENIES | {count.thing, singular}
+    others = [text for text, of_it in found.items() if of_it is None]
+    others += map(_flat, _texts(data.get("lo_que_vende")))
+    if any(_counts_something(text) or against & set(text.split()) for text in others):
+        return None
+    return count
+
+
+def _is_one(line: str, given: _Count) -> re.Match[str] | None:
+    """The line, when it says that count and nothing else."""
+    said = None if _FACT in line else _LINE.fullmatch(_flat(line))
+    if said is None or _COUNTS[said["count"]] != given.number:
+        return None
+    article = _THINGS[given.thing]
+    if said["thing"]:
+        return said if said["thing"] == given.thing and said["the"] in (None, article) else None
+    return said if said["the"] == article else None  # «Dos», alone, is of anything
+
+
+def _beside(lines: Sequence[str], i: int) -> bool:
+    """Whether the line there, if any, leaves the count as it is."""
+    if not 0 <= i < len(lines):
+        return True
+    line = lines[i]
+    question = re.fullmatch(r"¿[^?]*\?", line)
+    return bool(question) or not line.strip(f"{_FACT} ") or _flat(line) in _INVITES
 
 
 def owners_counts(reading: str, data: Mapping[str, Any]) -> dict[str, str]:
     """The lines of a page (`Page.written`) that only say how many there are, as the owner said it
     -> the word of that number."""
-    names = set(tokens(" ".join(_sentences([data.get("productos"), data.get("producto")]))))
-    given = _given(data, names)
-    if not given or _SELLS.search(_flat(reading.replace("\n", " . "))):
+    given = _given(data)
+    if given is None or _SELLS.search(_flat(reading.replace("\n", " . "))):
         return {}
-    own = set(
-        tokens(" ".join(_sentences([*map(data.get, ("lo_que_escribio_el_dueno", "productos"))])))
-    )
-    lines = [line.strip() for line in reading.split("\n") if line.strip()]
+    # the same line twice is one, with its outline or its shadow behind (`groupby`)
+    lines = [line for line, _ in groupby(filter(None, map(str.strip, reading.split("\n"))))]
     found: dict[str, str] = {}
     refused: set[str] = set()
     for i, line in enumerate(lines):
-        if _MARK in line:
+        said = _is_one(line, given)
+        if said is None:
             continue
-        fine, noun = _is_one(line, given, own)
-        if not fine:
-            continue
-        before = tokens(lines[i - 1])[-1:] if i else []
-        after = tokens(lines[i + 1]) if i + 1 < len(lines) else []
-        word = next(word for word in tokens(line) if word in _COUNTS)
-        # «LAS DOS» over «CARNES» is one thing, and over «salsas» it is about the sauces
-        plural = not noun and after and len(after[0]) > 3 and after[0].endswith("s")
-        same = plural and _is_one(f"{line} {lines[i + 1]}", given, own)[0]
-        if {*before} & _BEFORE or {*after[:1]} & _AFTER or (plural and not same):
+        # «LAS DOS» over «CARNES» is one thing
+        split = not said["thing"] and i + 1 < len(lines) and _flat(lines[i + 1]) == given.thing
+        if _beside(lines, i - 1) and _beside(lines, i + 1 + split):
+            found[line] = said["count"]
+            if split:
+                found[lines[i + 1]] = said["count"]
+        else:
             refused.add(line)
-            continue
-        found[line] = word
-        if same:
-            found[lines[i + 1]] = word
     return {line: word for line, word in found.items() if line not in refused}
 
 

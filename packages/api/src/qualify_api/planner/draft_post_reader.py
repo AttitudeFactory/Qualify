@@ -472,7 +472,7 @@ def _style_notes(
     left = ()
     if not (published or draft.status == draft_fsm.PUBLISHED):
         left = (
-            *free_design_notes(images),
+            *(free_design_notes(images) if draft.status == draft_fsm.GENERATED else ()),
             *menu_notices(images),
             *left_out_notices(images, caption),
         )

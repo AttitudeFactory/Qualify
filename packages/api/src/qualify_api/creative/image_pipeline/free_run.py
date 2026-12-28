@@ -174,6 +174,8 @@ class _Good:
     document: str
     page: Page
     drawn: Mapping[str, Any]
+    #: `_Rounds.said`, the same one: a later yes to this drawing goes in it too
+    said: Mapping[int, str]
 
 
 @dataclass
@@ -394,10 +396,9 @@ def _go_round(piece: _Piece, rounds: _Rounds) -> str:
             return f"call_{exc.code}"
         if answer["stop_reason"] in ("refusal", "max_tokens"):
             return str(answer["stop_reason"])
-        rounds.answers[number] = answer["text"]
         returned, approved = read_answer(answer["text"])
         if returned is not None:
-            rounds.take(number, returned)
+            rounds.take(number, returned, answer["text"])
             continue
         if not approved:
             return "no_html"
@@ -405,6 +406,7 @@ def _go_round(piece: _Piece, rounds: _Rounds) -> str:
             rounds.read_again(number)
         if rounds.ok:
             rounds.approved = rounds.current
+            rounds.said[number] = answer["text"]
         if rounds.good:
             return ""
         # a yes to a page with problems is no approval: with nothing better, it is asked again
@@ -531,8 +533,9 @@ class _Rounds:
     current: int = 0
     good: _Good | None = None
     approved: int | None = None
-    #: what Claude answered in each round: it may leave something for the owner to confirm
-    answers: dict[int, str] = field(default_factory=dict)
+    #: round -> what Claude answered about the current page, the one that designed it and the ones
+    #: that approve it: it may leave something for the owner to confirm (`free_note`)
+    said: dict[int, str] = field(default_factory=dict)
     #: the texts read so far, with their phrases: the same ones are never paid twice
     readings: list[tuple[Mapping[str, str], Mapping[str, Any]]] = field(default_factory=list)
 
@@ -544,8 +547,9 @@ class _Rounds:
         """The drawing of the current page, as it was stored."""
         return self.piece.producer._read(str(self.drawn["key"])) if self.drawn else None
 
-    def take(self, number: int, document: str) -> None:
+    def take(self, number: int, document: str, answer: str = "") -> None:
         material = self.piece.material
+        self.said = {number: answer}
         self.document, self.current, self.drawn = document, number, None
         self.page = build_page(document, material.order.facts, material.files)
         self.problems = [
@@ -566,7 +570,7 @@ class _Rounds:
     def _settle(self) -> None:
         self.problems = list(dict.fromkeys(self.problems))
         if self.ok and self.drawn is not None:
-            self.good = _Good(self.current, self.document, self.page, self.drawn)
+            self.good = _Good(self.current, self.document, self.page, self.drawn, self.said)
 
     def _read(self, number: int) -> None:
         """What the page claims, against the owner's data."""
@@ -748,9 +752,7 @@ def _slide(
         model_id=MODEL.model_id,
         prompt_version=PROMPT_VERSION,
     )
-    # the yes is the last answer, and it says nothing of the round that it is about
-    first = max(rounds.answers) if rounds.approved is not None else good.round
-    note = note_of_the_piece(rounds.answers, first, frozen["facts"])
+    note = note_of_the_piece(list(good.said.values()), frozen["facts"])
     params = {
         "printed": {"title": True, "price": PRICE_KEY in used},
         "composer": FREE_DESIGN,

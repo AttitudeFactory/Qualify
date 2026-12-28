@@ -22,7 +22,11 @@ from qualify_api.creative.image_pipeline import compose, compose_run
 from qualify_api.creative.image_pipeline.compose_run import RenderWait
 from qualify_api.creative.image_pipeline.free_steps import design_step
 from qualify_api.creative.image_pipeline.style_context import DbStyleContext
-from qualify_api.creative.image_pipeline.style_notices import FREE_NOTE_START
+from qualify_api.creative.image_pipeline.style_notices import (
+    FREE_NOTE_ON_THE_PAGE,
+    FREE_NOTE_START,
+    FREE_NOTE_THEIRS,
+)
 from qualify_api.planner.draft_post_reader import DraftPostReader
 
 from .test_free_run import BAD, GOOD, YES, Piece, _fallback, _html, _png
@@ -235,7 +239,10 @@ def test_what_claude_left_to_confirm_is_read_only_by_its_business(world, monkeyp
     warns = "**Por confirmar con el cliente:** el pedido dice roble, pero la foto muestra nogal."
     piece = _made(monkeypatch, w, f"{_html(GOOD)}\n\n{warns}", YES)
     variant = _finish(w, piece.draft, *piece.make().media)
-    said = f"{FREE_NOTE_START} Tu pedido dice roble, pero la foto muestra nogal."
+    said = (
+        f"{FREE_NOTE_START} {FREE_NOTE_THEIRS} el pedido dice roble, pero la foto muestra nogal. "
+        f"{FREE_NOTE_ON_THE_PAGE}"
+    )
     service, reader = _service(Composer(), piece.files), DraftPostReader()
     detail = service.get_draft(tenant_id=w.tenant, draft_id=piece.draft)
     assert detail.notes.count(said) == 1 and detail.warnings == ()
@@ -244,11 +251,12 @@ def test_what_claude_left_to_confirm_is_read_only_by_its_business(world, monkeyp
     assert service.get_draft(tenant_id=other.tenant, draft_id=piece.draft) is None
     assert reader.get(tenant_id=other.tenant, post_id=piece.draft) is None
 
-    # it informs: the piece is approved as any other, and then says nothing more once it is out
+    # it informs: the piece is approved as any other, and once it is decided says nothing more
     _approve(service, w, piece.draft, variant)
     after = service.get_draft(tenant_id=w.tenant, draft_id=piece.draft)
-    assert after.status == "approved"
-    assert replace(after, published=True).notes == ()
+    assert after.status == "approved" and said not in after.notes
+    assert said not in reader.get(tenant_id=w.tenant, post_id=piece.draft).style_notes
+    assert replace(detail, published=True).notes == ()
 
 
 def test_the_wait_is_announced_only_with_the_switch(world) -> None:  # noqa: F811

@@ -283,11 +283,38 @@ WARNS = "\n\n**Por confirmar con el cliente:** el pedido dice roble, pero la fot
 def test_what_claude_left_to_confirm_goes_with_the_piece(monkeypatch, queue: bool, script) -> None:
     piece, rows = Piece(monkeypatch, *script), JsonCheckpoints()
     [write] = (piece.passes(rows) if queue else piece.make()).media
-    said = "Tu pedido dice roble, pero la foto muestra nogal."
+    said = "el pedido dice roble, pero la foto muestra nogal."
     assert write.params["composer"] == FREE_DESIGN and write.params[FREE_NOTE_PARAM] == said
     if queue:  # read again from the saved answers, with nobody to ask
         [again] = piece.passes(rows).media
         assert again.params == write.params and len(piece.designer.asked) == 2
+
+
+@pytest.mark.parametrize("queue", [True, False])
+@pytest.mark.parametrize(
+    ("script", "final"),
+    [
+        # of a later design that was discarded
+        ((_html(GOOD), _html(BAD) + WARNS, _html(BAD), _html(BAD)), 0),
+        # of an earlier one, before the design that was kept
+        ((_html(GOOD) + WARNS, _html(GOOD + "<p>Ven hoy</p>"), YES), 1),
+        # of a yes to a page with problems, which is not the piece
+        ((_html(GOOD), _html(BAD), WARNS + "\n\n" + YES), 0),
+    ],
+)
+def test_a_warning_about_another_design_is_not_of_this_piece(
+    monkeypatch, queue: bool, script, final: int
+) -> None:
+    piece = Piece(monkeypatch, *script)
+    [write] = (piece.passes(JsonCheckpoints()) if queue else piece.make()).media
+    assert write.params["composer"] == FREE_DESIGN and write.layer.spec["round"] == final
+    assert FREE_NOTE_PARAM not in write.params
+
+
+def test_a_warning_that_cannot_be_shown_is_told(monkeypatch) -> None:
+    warns = "\n\n**Por confirmar con el cliente:** envíame otra foto."
+    [write] = Piece(monkeypatch, _html(GOOD) + warns, YES).make().media
+    assert write.params[FREE_NOTE_PARAM] is True
 
 
 def test_with_nothing_to_confirm_there_is_no_note(monkeypatch) -> None:

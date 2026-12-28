@@ -2,126 +2,132 @@
 they approve: «el pedido dice Coca-Cola, pero la foto muestra 7UP».
 
 It writes that in its answer, outside the document, next to what it says of its own design («Qué
-falla: el recorte…»), which is not for the owner. The two are told apart by the words that open the
-paragraph: only one that says that it is to be confirmed, checked before publishing, or for the
-client, is a warning. Nothing asks for those words (the prompt is as the founder judged it), so a
-warning written in another way is lost, as all of them were. Nobody is asked to read it: the same
-saved answer always gives the same text.
+falla: el recorte…»), which is not for the owner. Only a paragraph whose opening words say that it
+is to be confirmed with the client, or before publishing, is a warning. Nothing asks for those
+words (the prompt is as the founder judged it), so a warning written in another way is lost.
 
-It is model text that a client reads: without marks, HTML, keys or words of the trade, and short.
-A sentence with something that cannot be cleaned is dropped whole.
+It is model text that a client reads, so nobody rewrites it: the paragraph is shown whole, with
+its {{keys}} said, or not at all. When it cannot be (`UNSHOWN`), the owner is told that there is
+something to confirm, in our words. The same saved answers always give the same note.
 """
 
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping, Sequence
+from typing import Literal
 
 from qualify_creative.layer_spec.text_rules import normalise
 
 from qualify_api.creative.image_pipeline.free_page import APPROVED, PLACEHOLDER
 
 NOTE_MAX = 360
+#: there is a warning and its words are not for the owner
+UNSHOWN: Literal[True] = True
+Note = str | Literal[True] | None
 
 _FENCED = re.compile(r"```.*?(?:```|\Z)", re.DOTALL)
-#: what opens a paragraph, up to its colon: «**Por confirmar con el cliente:** …»
-_OPENING = re.compile(r"^(?P<bullet>[-*•]\s+|\d+[.)]\s+)?(?P<label>[^:]{3,70}):(?P<rest>.*)$")
-_THEIRS = r"(?:(?:el|la|los) )?(?:client\w+|duen\w+|negocio)"
-_BEFORE = r"antes de (?:publicar|aprobar)(?:la|lo)?"
-#: who the paragraph talks to, without accents or capitals
-_FOR_THE_OWNER = re.compile(
-    rf"(?:(?:pendientes? )?(?:de|por|para|a) (?:confirmar|revisar|verificar)"
-    rf"(?: (?:con|por) {_THEIRS})?(?: {_BEFORE})?"
-    rf"|(?:revis|confirm|verific|comprueb)\w+(?: esto)?(?: con {_THEIRS}| {_BEFORE})+"
-    rf"|{_BEFORE}(?:,? (?:revis|confirm|verific)\w+(?: esto)?)?"
-    rf"|(?:aviso|nota|pregunta|duda|ojo|atencion|advertencia)s?(?: importante)? "
-    rf"(?:para|al?|con) {_THEIRS})"
+_BULLET = re.compile(r"(?:[-*•]|\d+[.)])\s+")
+#: what opens a paragraph, up to its colon. In a line of its own, the colon may be missing
+_OPENING = re.compile(r"(?P<label>[^:]{3,80})(?::(?P<rest>.*))?")
+_CONFIRM = r"(?:confirm|revis|verific|comprob)ar"
+_CONFIRMS = r"(?:confirm|revis|verific|comprueb)(?:a|ar|e|en)"
+_WITH = r"con (?:(?:el|la) )?(?:client[ea]|duen[oa]|negocio)"
+_BEFORE = r"antes de publicar(?:la|lo)?"
+#: without accents or capitals
+_LABEL = re.compile(
+    rf"(?:pendientes? )?(?:de|por|para|a) {_CONFIRM} (?:{_WITH}(?: {_BEFORE})?|{_BEFORE})"
+    rf"|{_CONFIRMS}(?: esto)? (?:{_WITH}(?: {_BEFORE})?|{_BEFORE})"
+    rf"|{_BEFORE},? {_CONFIRMS}(?: esto)?(?: {_WITH})?"
 )
-_MARKS = re.compile(r"\*+|__|`+|^#+\s*")
-_LINK = re.compile(r"\[([^\]]*)\]\([^)]*\)")
-#: a sentence with one of these is about how the image was made, or cannot be shown
-_NOT_FOR_THEM = re.compile(
-    r"[<>{}\[\]|\\@]|https?:|www\.|\b(?:html|css|svg|json|png|jpe?g|webp|hex|prompt|tokens?|assets?|"
-    r"px|pixel\w*|z-index|clip-path|div|canvas|lienzo|layout|render\w*|zona segura|placeholder\w*|"
-    r"haiku|claude|approved)\b|#[0-9a-f]{3,8}\b",
-    re.IGNORECASE,
+#: it says that there is nothing to confirm
+_NOTHING = re.compile(
+    rf"|(?:no hay )?nada(?: mas)?(?: (?:que|por|para) {_CONFIRM})?|ningun[oa]|no aplica"
+    r"|(?:no hay|sin)(?: puntos| temas)? pendientes|todo (?:en orden|bien|correcto|claro|listo)"
+    r"|todo (?:esta|es) (?:en orden|bien|correcto)"
+    r"|todo coincide(?: con (?:el pedido|la foto|las fotos|los datos))?"
+    rf"|{APPROVED}"
 )
-_SENTENCE = re.compile(r"(?<=[.!?…])\s+(?=[«“\"¿¡(]?[A-ZÁÉÍÓÚÑ0-9])")
-#: the model speaks of the owner to somebody else, and here it is the owner who reads
-_TO_THEM = (
-    (re.compile(r"^(?:(?:el|la) client[ea] )?pid(?:e|ió)\b", re.IGNORECASE), "Pediste"),
-    (re.compile(r"\b(?:el|la) client[ea] (?:pide|pidió)\b", re.IGNORECASE), "pediste"),
-    (re.compile(r"\bel pedido\b(?= (?:dice|menciona|pide|habla|nombra))"), "tu pedido"),
-    (re.compile(r"\bEl pedido\b(?= (?:dice|menciona|pide|habla|nombra))"), "Tu pedido"),
-    (re.compile(r"\benvíame\b"), "sube"),
-    (re.compile(r"\bEnvíame\b"), "Sube"),
+#: the only signs of a text that is shown: no markup, key, code or address fits in it
+_PLAIN = re.compile(r"(?:[^\W_]|[ .,;:¿?¡!«»“”\"'()$%…–—-])+")
+_NOT_PLAIN = re.compile(
+    r"[^\W\d_]\.[^\W\d_]"  # a domain
+    r"|\d(?:[ -]?\d){6,}"  # a telephone number
+    r"|\b[a-z]+-[a-z]+\b"  # «font-size», but not «Coca-Cola»
+    r"|\b(?:descripcion|direccion|numero|telefono)\b"  # without its accent it is a key
+)
+#: without accents or capitals: what is not said to the owner
+_NOT_THEIRS = re.compile(
+    # of the owner, to somebody else
+    r"\b(?:client[ea]s?|duen[oa]s?|usuari[oa]s?|brief\w*"
+    # an order to whoever reads, who is not the one it was written for
+    r"|\w+(?:ame|enme|dime|ime|rme)|(?:pide|pidan?|pregunt[ae]|sube|suban?|manda|envi[ae]|cambia|"
+    r"cambie|corrige|corrija|agrega|quita|usa|reemplaza|consulta|confirma|revisa|verifica|avisa)"
+    r"(?:le|les|lo|la|los|las|nos)?"
+    # the words of the trade, and of how this is made
+    r"|html|css|svg|json|png|jpe?g|webp|hex|prompt\w*|tokens?|assets?|px|pixel\w*|div|canvas|"
+    r"lienzo|layout|render\w*|placeholder\w*|border|radius|font|fonts|padding|margin|flex|grid|"
+    r"javascript|script|haiku|claude|modelo|approved|clave|claves|campo|campos|variables?|"
+    r"halo|recort\w+|contorno|contraste|tipografia\w*|opacidad|encuadre|jerarquia|titular\w*|"
+    r"maquetacion|degradado|mascara|capas?|zona segura|area segura)\b"
 )
 
 
-def _paragraph(text: str) -> str:
-    """The first one for the owner, without what opens it."""
+def _warnings(text: str) -> Iterator[list[str]]:
+    """The lines of each paragraph that is a warning, without what opens it."""
     lines = [line.strip() for line in _FENCED.sub("\n\n", text).splitlines()]
     for i, line in enumerate(lines):
-        opening = _OPENING.match(line[:1] + _MARKS.sub("", line[1:]) if line[:2] == "* " else line)
-        if opening is None:
-            opening = _OPENING.match(_MARKS.sub("", line))
+        bullet = _BULLET.match(line)
+        opening = _OPENING.fullmatch(line[bullet.end() :] if bullet else line)
         if opening is None:
             continue
-        label = " ".join(normalise(_MARKS.sub("", opening["label"])).split())
-        if not _FOR_THE_OWNER.fullmatch(label):
+        if not _LABEL.fullmatch(normalise(opening["label"].strip("*_# "))):
             continue
-        said = [_MARKS.sub("", opening["rest"]).strip()]
+        first = re.sub(r"^(?:\*\*|__)", "", opening["rest"] or "").strip()
         rest = lines[i + 1 :]
-        if not said[0]:  # what it announces is the list or the paragraph that follows
+        if not first or first.endswith(":"):  # what it announces comes after
             while rest and not rest[0]:
                 rest = rest[1:]
+        said = [first] if first else []
         for following in rest:
-            bullet = re.match(r"(?:[-*•]|\d+[.)])\s+", following)
-            if not following or (said[0] and bullet) or following.lower() == APPROVED:
+            if not following or following.lower().strip(" .`*") == APPROVED:
                 break
-            said.append(following[bullet.end() :] if bullet else following)
-        return "\n".join(filter(None, said))
-    return ""
+            if bullet and _BULLET.match(following):  # the next one of its list
+                break
+            said.append(following)
+        yield said
 
 
-def owner_note(text: str, facts: Mapping[str, str]) -> str:
-    """What the answer leaves for the owner to confirm, as they may read it. "" when nothing."""
-    kept: list[str] = []
-    for line in _paragraph(text).splitlines():
-        line = _MARKS.sub("", _LINK.sub(r"\1", line))
-        line = PLACEHOLDER.sub(lambda key: facts.get(key[1], key[0]), line)
-        for sentence in _SENTENCE.split(" ".join(line.split())):
-            if not any(c.isalpha() for c in sentence) or _NOT_FOR_THEM.search(sentence):
-                continue
-            for said, then in _TO_THEM:
-                sentence = said.sub(then, sentence)
-            sentence = sentence[0].upper() + sentence[1:]
-            kept.append(sentence if sentence[-1] in ".!?…»”)" else sentence.rstrip(" ,;:") + ".")
-    return _short(kept)
+def _note(said: list[str], facts: Mapping[str, str]) -> Note:
+    if any(_BULLET.match(line) for line in said):
+        return UNSHOWN
+    text = PLACEHOLDER.sub(lambda key: facts.get(key[1], key[0]), " ".join(" ".join(said).split()))
+    flat = normalise(text)
+    if _NOTHING.fullmatch(flat.strip(" .!")):
+        return None
+    if (
+        len(text) > NOTE_MAX
+        or text.endswith(":")
+        or not _PLAIN.fullmatch(text)
+        or _NOT_PLAIN.search(text)
+        or _NOT_THEIRS.search(flat)
+    ):
+        return UNSHOWN
+    return text
 
 
-def _short(sentences: list[str]) -> str:
-    """The first sentences that fit; of one that is too long, its first words."""
-    said = ""
-    for sentence in sentences:
-        longer = f"{said} {sentence}".strip()
-        if len(longer) > NOTE_MAX:
-            break
-        said = longer
-    if said or not sentences:
-        return said
-    cut = sentences[0][: NOTE_MAX - 1]
-    return cut[: cut.rfind(" ")].rstrip(" ,;:.") + "…"
+def owner_note(text: str, facts: Mapping[str, str]) -> Note:
+    """What the answer leaves to confirm: the paragraph, `UNSHOWN`, or None when there is none."""
+    notes = [note for said in _warnings(text) if (note := _note(said, facts))]
+    if len(notes) > 1:  # none of them says it all
+        return UNSHOWN
+    return notes[0] if notes else None
 
 
-def note_of_the_piece(answers: Mapping[int, str], first: int, facts: Mapping[str, str]) -> str:
-    """One note for the piece: of the answer `first`, and else of the latest one that has it. The
-    order and the photos are the same in every round, so a warning about them that
-    the last answer does not repeat still stands."""
-    for number in dict.fromkeys([first, *sorted(answers, reverse=True)]):
-        if note := owner_note(answers.get(number, ""), facts):
-            return note
-    return ""
+def note_of_the_piece(answers: Sequence[str], facts: Mapping[str, str]) -> Note:
+    """One note for the piece. `answers`: only the ones about the image that is kept, the one that
+    designed it and then the ones that approve it. The latest that warns."""
+    return next((note for text in reversed(answers) if (note := owner_note(text, facts))), None)
 
 
-__all__ = ["NOTE_MAX", "note_of_the_piece", "owner_note"]
+__all__ = ["NOTE_MAX", "UNSHOWN", "Note", "note_of_the_piece", "owner_note"]

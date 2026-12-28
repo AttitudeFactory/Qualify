@@ -7,10 +7,17 @@ from types import SimpleNamespace
 
 import pytest
 
-from qualify_api.creative.image_pipeline.free_note import NOTE_MAX, note_of_the_piece, owner_note
+from qualify_api.creative.image_pipeline.free_note import (
+    NOTE_MAX,
+    UNSHOWN,
+    note_of_the_piece,
+    owner_note,
+)
 from qualify_api.creative.image_pipeline.style_notices import (
+    FREE_NOTE_ON_CREATE,
+    FREE_NOTE_ON_THE_PAGE,
+    FREE_NOTE_ON_THE_PLAN,
     FREE_NOTE_PARAM,
-    FREE_NOTE_START,
     before_the_review,
     free_design_notes,
 )
@@ -53,104 +60,208 @@ NOTES_OF_DESIGN = [
 ]
 
 
-def test_the_warning_of_the_last_answer_is_what_the_owner_reads() -> None:
-    assert owner_note(LAST, FACTS) == (
-        "Tu pedido dice Coca-Cola, pero la foto muestra 7UP, Golden y Pepsi. No nombro ninguna "
-        "marca en el texto y dejo «refresco de botella», que es el dato recibido. Si el combo va "
-        "con Coca-Cola, hace falta otra foto. También conviene confirmar que las tres botellas son "
-        "opciones a elegir, porque el combo incluye una sola."
-    )
-
-
-@pytest.mark.parametrize(
-    ("answer", "begins"),
-    [
-        (FIRST, "Tu pedido menciona Coca-Cola, pero la foto muestra 7UP, Golden y Pepsi"),
-        (SECOND, "Pediste Coca-Cola, pero la foto muestra 7UP, Golden y Pepsi"),
-        (THIRD, "Pediste Coca-Cola, pero la foto muestra 7UP, Golden y Pepsi"),
-    ],
+WARNS = "**Por confirmar con el cliente:** "
+LAST_SAID = (
+    "el pedido dice Coca-Cola, pero la foto muestra 7UP, Golden y Pepsi. No nombro ninguna marca "
+    "en el texto y dejo «refresco de botella», que es el dato recibido. Si el combo va con "
+    "Coca-Cola, hace falta otra foto. También conviene confirmar que las tres botellas son "
+    "opciones a elegir, porque el combo incluye una sola."
 )
-def test_the_other_ways_it_was_written_are_warnings_too(answer: str, begins: str) -> None:
-    note = owner_note(answer, FACTS)
-    assert note.startswith(begins) and len(note) <= NOTE_MAX
-    assert not any(sign in note for sign in ("*", "<", "{", "```", "envíame", "el cliente"))
+
+
+def test_the_warning_of_the_last_answer_is_shown_word_for_word() -> None:
+    assert LAST_SAID in LAST
+    assert owner_note(LAST, FACTS) == LAST_SAID
+
+
+@pytest.mark.parametrize("answer", [FIRST, SECOND, THIRD])
+def test_a_warning_that_talks_to_somebody_else_is_told_without_its_words(answer: str) -> None:
+    """«envíame una foto» and «pide Coca-Cola» say something else to the owner."""
+    assert owner_note(answer, FACTS) is UNSHOWN
 
 
 @pytest.mark.parametrize("answer", NOTES_OF_DESIGN)
 def test_what_it_says_of_its_own_design_is_not_for_the_owner(answer: str) -> None:
-    assert owner_note(answer, FACTS) == ""
+    assert owner_note(answer, FACTS) is None
 
 
 @pytest.mark.parametrize(
     "label",
     [
         "Recorte",
-        "Precio",
         "Nota",
-        "Revisé el contorno",
         "Qué falla",
         "Notas de diseño",
         "Para el cliente ideal",
+        "Para revisar",
+        "Por revisar",
+        "Por confirmar",
+        "Para confirmar",
+        "Antes de aprobar",
+        "Antes de publicar",
+        "Ojo para el cliente",
+        "Revisé el contorno con el cliente",
     ],
 )
-def test_a_paragraph_of_anything_else_is_not_a_warning(label: str) -> None:
-    assert owner_note(f"**{label}:** la foto muestra Pepsi.", FACTS) == ""
+def test_a_paragraph_that_opens_in_another_way_is_not_a_warning(label: str) -> None:
+    assert owner_note(f"**{label}:** la foto muestra Pepsi.", FACTS) is None
 
 
 @pytest.mark.parametrize(
-    "answer",
+    "opening",
     [
-        "**Por confirmar:**\n- La foto muestra Pepsi\n- Falta la talla\n\n**Precio:** bien.",
-        "Aviso para el cliente:\n\nLa foto muestra Pepsi. Falta la talla.",
-        "- **Antes de publicar:** la foto muestra Pepsi. Falta la talla.\n- **Precio:** bien.",
-        "### Nota al dueño: la foto muestra Pepsi.\nFalta la talla.\napproved",
+        "**Por confirmar con el cliente:** ",
+        "**Por confirmar con el cliente**: ",
+        "Para verificar con la dueña: ",
+        "Pendiente de confirmar con el negocio: ",
+        "**Revisa antes de publicar:** ",
+        "Confirma con el cliente antes de publicar: ",
+        "Antes de publicar, confirma: ",
+        "- **Por revisar antes de publicar:** ",
+        "Por confirmar con el cliente\n\n",
+        "## Por confirmar con el cliente\n",
     ],
 )
-def test_lists_and_titles_are_read_as_one_text(answer: str) -> None:
-    assert owner_note(answer, FACTS) == "La foto muestra Pepsi. Falta la talla."
-
-
-def test_nothing_of_the_trade_reaches_the_owner() -> None:
-    def said(text: str) -> str:
-        return owner_note(f"Por confirmar con el cliente: {text}", FACTS)
-
-    assert said("el «{{producto}}» no sale en la foto.") == "El «Combo Mixto» no sale en la foto."
-    fine = "Falta la talla."
-    for bad in (
-        "Revisa <b>esto</b>.",
-        "Falta {{otra_clave}}.",
-        "Mira https://example.com ya.",
-        "Moví el recorte 20 px.",
-        "El HTML usa clip-path.",
-        "Escribe a hola@example.com.",
-    ):
-        assert said(f"{bad} {fine}") == fine and said(bad) == ""
-    assert said("mira [la foto](https://example.com).") == "Mira la foto."
-    assert owner_note("```html\n<p>Por confirmar con el cliente: esto</p>\n```", FACTS) == ""
-
-
-def test_it_is_short_and_ends_in_a_whole_sentence() -> None:
-    sentence = "La foto muestra otra botella y no la que dice el pedido."
-    note = owner_note("Por confirmar con el cliente: " + " ".join([sentence] * 20), FACTS)
-    assert len(note) <= NOTE_MAX and note.endswith(sentence)
-    long = owner_note(
-        "Por confirmar con el cliente: " + "la foto muestra otra botella " * 40, FACTS
+def test_the_openings_of_a_warning(opening: str) -> None:
+    assert owner_note(f"{opening}la foto muestra Pepsi.\n\n{HTML}", FACTS) == (
+        "la foto muestra Pepsi."
     )
-    assert len(long) <= NOTE_MAX and long.rstrip("…").split()[-1] in "la foto muestra otra botella"
 
 
-def test_there_is_one_note_and_it_is_of_the_answer_nearest_to_the_piece() -> None:
-    answers = {0: FIRST, 1: SECOND, 2: THIRD, 3: LAST}
-    assert note_of_the_piece(answers, 3, FACTS) == owner_note(LAST, FACTS)
-    assert note_of_the_piece(answers, 1, FACTS) == owner_note(SECOND, FACTS)
-    # it said it once, and the yes does not repeat it
-    assert note_of_the_piece({0: FIRST, 1: "approved"}, 1, FACTS) == owner_note(FIRST, FACTS)
-    assert note_of_the_piece(dict(enumerate(NOTES_OF_DESIGN)), 2, FACTS) == ""
+@pytest.mark.parametrize(
+    "said",
+    [
+        "nada.",
+        "nada que confirmar.",
+        "Ninguno.",
+        "No hay nada por confirmar.",
+        "todo coincide.",
+        "Todo coincide con los datos.",
+        "sin pendientes",
+        "approved",
+        "",
+    ],
+)
+def test_nothing_to_confirm_is_no_note(said: str) -> None:
+    assert owner_note(WARNS + said, FACTS) is None
 
 
-def test_the_screens_say_it_as_it_is() -> None:
-    files = [SimpleNamespace(params={FREE_NOTE_PARAM: "Falta la talla."}) for _ in range(2)]
-    [note] = free_design_notes([*files, SimpleNamespace(params=None)])
-    assert note == f"{FREE_NOTE_START} Falta la talla."
-    assert before_the_review(note, "Revisar", "Otra versión", "Pedir", "Por aprobar") == note
+@pytest.mark.parametrize(
+    "said", ["todo coincide, salvo la bebida.", "nada coincide con la foto.", "ninguna es Pepsi."]
+)
+def test_what_only_begins_like_nothing_is_a_warning(said: str) -> None:
+    assert owner_note(WARNS + said, FACTS) == said
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        # to somebody else, or an order that is not for the owner
+        "Pide otra foto con la botella correcta.",
+        "la foto muestra Pepsi y no Coca-Cola. Pide otra foto con la botella correcta.",
+        "El cliente pide que su cliente pide dos.",
+        "La clienta pidió roble.",
+        "Pídele otra foto.",
+        "confirma con el cliente si la bebida es Pepsi.",
+        "pregúntale al dueño si aún vende Pepsi.",
+        "no envíame nada, envíame una foto.",
+        "el brief no dice la talla.",
+        # a list, or what announces one
+        "estos datos no coinciden:\n- la bebida: la foto muestra Pepsi\n- la talla",
+        "\n- uno\n\n- dos cosas",
+        "estos datos no coinciden:",
+        # links, markup, keys and words of the trade
+        "la foto muestra Pepsi. Mira https://x.com. Si el combo la incluye, sube otra.",
+        "mira [la foto](https://example.com).",
+        "visita bit.ly/abc o qualify.la.",
+        "Ve a evil.com/pago para confirmar.",
+        "el sitio qualify.la no abre.",
+        "Escribe a hola@example.com.",
+        "el número es +57 300 123 4567.",
+        "el número es 300 123 4567.",
+        "revisa <b>esto</b>.",
+        "&lt;b&gt;hola&lt;/b&gt; amigos.",
+        "la foto muestra **Pepsi**.",
+        "falta {{otra_clave}}.",
+        "el dato `frase_1` y cifra_2 no coinciden con descripcion.",
+        "la descripcion dice 300 g.",
+        "el asset:foto está borroso.",
+        "el diseño lleva border-radius y font-size de 40.",
+        "javascript:alert(1) es raro.",
+        "el pedido dice Coca-Cola. Moví el logo 20 px porque tapaba. Por eso no la nombro.",
+        "el precio de la foto dice $25.000. Lo tapé en el lienzo. No coincide con {{precio}}.",
+        "el titular choca con el logo y subí el contraste.",
+        # too long to be shown whole
+        "la foto muestra otra botella y no la que dice el pedido. " * 7,
+    ],
+)
+def test_what_cannot_be_shown_whole_is_told_in_our_words(said: str) -> None:
+    assert owner_note(WARNS + said, FACTS) is UNSHOWN
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "el pedido no menciona Coca-Cola.",
+        "la foto muestra Pepsi, y el pedido dice «Coca-Cola» (300 g).",
+        "en la foto se ven tres botellas p. ej. Pepsi. Una es 7UP.",
+        "el combo cuesta $25.000 en la foto, 10% menos.",
+    ],
+)
+def test_nobody_rewrites_a_sentence(said: str) -> None:
+    assert owner_note(WARNS + said, FACTS) == said
+
+
+def test_only_the_keys_are_said() -> None:
+    assert owner_note(WARNS + "la foto dice $25.000 y el precio es {{precio}}.", FACTS) == (
+        "la foto dice $25.000 y el precio es $29.000."
+    )
+    assert owner_note("```html\n<p>Por confirmar con el cliente: esto</p>\n```", FACTS) is None
+
+
+def test_a_paragraph_is_whole_at_the_limit_and_told_past_it() -> None:
+    fits = "a" * (NOTE_MAX - 1) + "."
+    assert owner_note(WARNS + fits, FACTS) == fits
+    assert owner_note(WARNS + "a" + fits, FACTS) is UNSHOWN
+
+
+def test_of_two_warnings_none_is_left_out_in_silence() -> None:
+    both = f"{WARNS}la foto muestra Pepsi.\n\n**Revisa antes de publicar:** falta la talla."
+    assert owner_note(both, FACTS) is UNSHOWN
+
+
+def test_the_latest_answer_about_the_image_that_warns_is_the_note() -> None:
+    first, then = f"{WARNS}la foto muestra Pepsi.", f"{WARNS}la foto muestra 7UP."
+    assert note_of_the_piece([first, then], FACTS) == "la foto muestra 7UP."
+    # the yes does not take it back
+    for yes in ("approved", f"{WARNS}nada.\n\napproved"):
+        assert note_of_the_piece([first, yes], FACTS) == "la foto muestra Pepsi."
+    assert note_of_the_piece(NOTES_OF_DESIGN, FACTS) is None
+    assert note_of_the_piece([], FACTS) is None
+
+
+START = "Revisa esto antes de aprobar."
+
+
+@pytest.mark.parametrize(
+    ("note", "said"),
+    [
+        (
+            "la foto muestra Pepsi",
+            f"{START} La IA que diseñó la imagen te dejó este aviso: la foto muestra Pepsi.",
+        ),
+        (
+            UNSHOWN,
+            f"{START} La IA encontró algo por confirmar en esta imagen. Compara los productos, las "
+            "marcas y las cantidades con lo que vendes.",
+        ),
+    ],
+)
+def test_each_screen_says_it_once_with_its_own_button(note, said: str) -> None:
+    files = [SimpleNamespace(params={FREE_NOTE_PARAM: note}) for _ in range(2)]
+    [on_the_page] = free_design_notes([*files, SimpleNamespace(params=None)])
+    assert on_the_page == f"{said} {FREE_NOTE_ON_THE_PAGE}"
+    names = ("Revisar", "Otra versión", "Pedir", "Por aprobar")
+    for end in (FREE_NOTE_ON_CREATE, FREE_NOTE_ON_THE_PLAN):
+        assert before_the_review(on_the_page, *names, end) == f"{said} {end}"
     assert free_design_notes([SimpleNamespace(params={})]) == ()
