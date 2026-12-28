@@ -617,7 +617,9 @@ Skin del kit (`.lq-badge`): todo `rx.badge` es píldora (radio 999px), peso 650,
 | `demo_notice(message)` | contenido de demo/temporal (banda punteada `warn`) | errores |
 | `rx.alert_dialog` | confirmar acciones destructivas o irreversibles (desconectar, borrar). Lámina `lq-dialog` (§5.8) | acciones reversibles |
 | `rx.tooltip` | aclarar un marcador ("por verificar"). Vidrio **oscuro en los dos temas**, como lo dibuja el kit (`--q-tooltip-fill`) | contenido esencial |
-| `empty_state(icon, title, description, action=None)` | lista vacía / sin configuración | como error |
+| `empty_state(icon, title, description, action=None, *, compact=False, card=False)` | lista vacía / sin configuración; `card=True` si el aviso está suelto en la página (§12.5) | como error |
+| `retry_callout(message, on_retry, *, session_lost=None, loading=False)` | falló una lectura (§12.5.1) | listas vacías; errores que repetir no arregla |
+| `refresh_button(on_click, *, label="Actualizar", loading=False, aria_label=None)` | volver a leer lo que ya está en pantalla (§12.5.2) | la acción principal; traer algo nuevo o pagado |
 | `skeleton_card(lines=3)` / `skeleton_rows(n, height, width, radius)` | **carga de contenido, SIEMPRE**: una lista, un detalle, un catálogo, un calendario, una vista previa. Shimmer del kit (`.lq-skeleton` → `.rt-Skeleton`: bloque `gray-a3` con una banda de luz que lo cruza cada 1,7 s, radio control) | trabajo en curso → spinner; `rx.skeleton` directo desde una página (guard) |
 | `loading_spinner(size="sm"\|"md"\|"lg")` | **trabajo en curso**, junto a la frase que dice qué pasa. También dentro de un botón ocupado (`rx.cond(busy, loading_spinner("sm"), rx.icon(…))`) | contenido que solo está cargando → skeleton; `rx.spinner` crudo (guard) |
 | `progress_panel(title, detail, value=None, steps=None, creep_seconds=30)` | espera que **bloquea** el paso (no se puede seguir hasta que termine): análisis de voz, búsqueda de referentes, sugerencia de hashtags. Con `value` (0-100) muestra progreso real; sin él, avanza con el tiempo hasta ~90 % y desaparece al terminar. `steps` son las etapas: la que está en curso es el comentario **encima** de la barra, sin spinner al lado (`progress_step_row`, 2026-10-02). Barra con el skin `lq-progress`: pista hundida `--q-field-fill`, relleno degradado del acento con resplandor. **Es el único loader del Brand Kit** (2026-10-02) | fuera del Brand Kit, una espera corta sin etapas → `loading_spinner`; carga de una lista → skeleton; dentro de un botón o una línea de estado → `loading_spinner("sm")` |
@@ -1795,13 +1797,13 @@ trabajo de la izquierda sigue siendo válido, por eso `warn` y no `error`).
 ### 11.7 Estados vacíos
 
 - `empty_state` de siempre (§7.4): título = el hecho, cuerpo ≤ 2 frases, y **el** botón `solid`
-  que lo resuelve (`soft` solo si la cabecera ya tiene el `solid`, §12.5). Vive en una tarjeta del área de trabajo, no suelto.
+  que lo resuelve (`soft` solo si la cabecera ya tiene el `solid`, §12.5). Vive en una tarjeta del área de trabajo, no suelto (`card=True`).
 - **En el panel de sugerencias**, versión compacta (icono `ICON_MD`, título size 3, sin botón
   `solid`): «Elige una conversación y aquí verás una respuesta sugerida.» Nunca un panel en blanco.
 
 | Componente | Estado |
 |---|---|
-| `empty_state(..., compact=False)` | existente; **cambia**: variante `compact` para el panel |
+| `empty_state(..., compact=False, card=False)` | existente; `compact` para el panel, `card` para el aviso suelto |
 
 ### 11.8 Color
 
@@ -2471,15 +2473,40 @@ Las pantallas sin menú lateral, que conservan su propio marco: la entrada de la
 
 | | |
 |---|---|
-| **Pieza** | `empty_state` (`ui/primitives.py:470`), la que ya usa casi toda la app, dentro de una `card` |
+| **Pieza** | `empty_state` (`ui/primitives.py`), la que ya usa casi toda la app, dentro de una tarjeta: `card=True` si está suelto en la página. Sin `card` dentro de una tarjeta, cajón, diálogo o panel: nunca una tarjeta dentro de otra |
 | **Medida** | Icono `ICON_LG`, título size 5, texto size 2 gris 11 de hasta 440 px, relleno `T.PAD_EMPTY` |
 | **Texto** | Título: el hecho («Aún no tienes publicaciones por aprobar»). Cuerpo: qué gana y qué hacer, hasta dos frases (§7.4) |
 | **Botón** | Uno, `solid` size 3, `T.TAP`: es la acción de la pantalla |
-| **Excepción** | `soft` **solo si la cabecera de esa pantalla ya muestra el botón `solid`**, como en WhatsApp (§11.12-o). También es `soft` «Quitar filtros», porque no crea nada |
+| **Excepción** | `soft` **solo si la cabecera de esa pantalla ya muestra el botón `solid`**, como en WhatsApp (§11.12-o). También es `soft` «Quitar filtros» o volver, porque no crean nada |
+| **Dos acciones** | Solo en dos casos, porque una no reemplaza a la otra. Cuando falta una forma de contacto en la publicación de datos (`no_contact`): «conectar tus redes» y «agregar tu página web» son dos maneras de resolver lo mismo. Cuando no se pudo leer el logo: «subir otro» y, en `soft`, «Reintentar» |
 | **Compacto** | Dentro del panel de sugerencias: `compact=True`, sin botón `solid` (§11.7) |
 | **Cuándo** | Se leyó bien y no hay nada |
-| **Cuándo no** | Si falló la lectura: `retry_callout` con «Reintentar» (`ui/primitives.py:440`). Mientras carga: skeleton. Un error nunca se dibuja como vacío |
-| **Quién** | CONS-13 (m-25418615), junto con «Actualizar» |
+| **Cuándo no** | Si falló la lectura: `retry_callout` (§12.5.1). Mientras carga: skeleton. Un error nunca se dibuja como vacío |
+| **Estado** | **Construida:** CONS-13 (m-25418615) |
+
+#### 12.5.1 Aviso de error con «Reintentar»
+
+| | |
+|---|---|
+| **Pieza** | `retry_callout(message, on_retry, *, session_lost=None, loading=False)` (`ui/primitives.py`) |
+| **Medida** | El `callout` de error y, debajo, el botón size 3, `T.TAP` |
+| **Texto** | Qué pasó, en palabras del dueño (§7.5). El botón dice «Reintentar» |
+| **Botón** | Uno, `soft`. `loading` lo deja ocupado mientras se vuelve a leer. Si la sesión se cerró (`session_lost`), dice «Iniciar sesión» y lleva a `/login` |
+| **Cuándo** | Falló una lectura, en el lugar donde iría el contenido |
+| **Cuándo no** | Repetir no lo arregla (no hay nada que leer, o falta un permiso): se dice qué hacer y se ofrece esa salida |
+| **Estado** | **Construida:** CONS-13 (m-25418615) |
+
+#### 12.5.2 «Actualizar»
+
+| | |
+|---|---|
+| **Pieza** | `refresh_button(on_click, *, label="Actualizar", loading=False, aria_label=None)` (`ui/primitives.py`) |
+| **Medida** | Icono `refresh-cw` `ICON_SM` y la palabra, size 2, `T.TAP` |
+| **Color** | `ghost`, tono neutro: nunca compite con la acción principal |
+| **Texto** | «Actualizar», siempre visible; `aria_label` cuando hace falta decir qué («Actualizar menciones») |
+| **Cuándo** | Volver a leer lo que ya está en pantalla |
+| **Cuándo no** | Si hace otra cosa (una lectura que se paga, salir de una espera, traer datos de Meta o Pinterest): sus propias palabras |
+| **Estado** | **Construida:** CONS-13 (m-25418615) |
 
 ### 12.6 Tarjeta de cifra
 

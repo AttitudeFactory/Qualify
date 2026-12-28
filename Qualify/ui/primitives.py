@@ -106,6 +106,10 @@ def card(
     return rx.box(*children, **style)
 
 
+# `empty_state`'s `card` flag shadows the helper's name inside it.
+_card = card
+
+
 def stat_card(
     label: str,
     value: rx.Var | str,
@@ -479,17 +483,24 @@ def callout(
 
 
 def retry_callout(
-    message: str | rx.Var, on_retry: Any, *, session_lost: rx.Var | None = None
+    message: str | rx.Var,
+    on_retry: Any,
+    *,
+    session_lost: rx.Var | None = None,
+    loading: bool | rx.Var[bool] = False,
 ) -> rx.Component:
     """A failed load with its way out: the error and «Reintentar» (or «Iniciar sesión» when
-    the session is gone), so a screen never ends in an error without a button."""
+    the session is gone), so a screen never ends in an error without a button. ``loading``
+    keeps «Reintentar» busy while the read runs again."""
     retry = rx.button(
         rx.icon("refresh-cw", size=T.ICON_MD),
         "Reintentar",
         on_click=on_retry,
+        loading=loading,
         variant="soft",
         size="3",
-        min_height="44px",
+        min_height=T.TAP,
+        type="button",
     )
     if session_lost is not None:
         retry = rx.cond(
@@ -499,12 +510,35 @@ def retry_callout(
                 "Iniciar sesión",
                 href="/login",
                 size="3",
-                min_height="44px",
+                min_height=T.TAP,
             ),
             retry,
         )
     return rx.vstack(
         callout(message, "error"), retry, spacing="3", align_items="start", width="100%"
+    )
+
+
+def refresh_button(
+    on_click: Any,
+    *,
+    label: str = "Actualizar",
+    loading: bool | rx.Var[bool] = False,
+    aria_label: str | None = None,
+) -> rx.Component:
+    """Reads again what is already on screen (§12.5.2). Quiet on purpose (`ghost`, neutral):
+    it never competes with the main action. Its word is always visible."""
+    return rx.button(
+        rx.icon("refresh-cw", size=T.ICON_SM),
+        label,
+        on_click=on_click,
+        loading=loading,
+        variant="ghost",
+        size="2",
+        min_height=T.TAP,
+        type="button",
+        **({"aria_label": aria_label} if aria_label else {}),
+        **T.tone_scheme("neutral"),
     )
 
 
@@ -515,12 +549,17 @@ def empty_state(
     action: rx.Component | None = None,
     *,
     compact: bool = False,
+    card: bool = False,
 ) -> rx.Component:
     """Centred invitation to act: what is missing, why, and (optionally) the one button
     that fixes it. Copy rule: title = the fact ("Aún no…"), body = the next step.
     ``compact`` (§11.7) is the suggestions panel's: smaller icon and title (an h3 under
-    the panel's h2), little padding, and never a `solid` action (§11.6)."""
-    return rx.center(
+    the panel's h2), little padding, and never a `solid` action (§11.6). ``card`` puts it
+    in the system card, for one that is loose on the page body; leave it off inside a card,
+    drawer, dialog or panel."""
+    if compact and card:
+        raise ValueError("empty_state: compact lives in a panel, it takes no card")
+    notice = rx.center(
         rx.vstack(
             rx.icon(icon, size=T.ICON_MD if compact else T.ICON_LG, color=T.TEXT_FAINT),
             rx.heading(
@@ -544,6 +583,7 @@ def empty_state(
         width="100%",
         class_name="q-empty",  # the icon pops in (assets/qualify.css)
     )
+    return _card(notice) if card else notice
 
 
 # ---------------------------------------------------------------------------------------

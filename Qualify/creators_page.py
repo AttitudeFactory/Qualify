@@ -98,6 +98,7 @@ def soon_body() -> rx.Component:
         SOON_TITLE,
         SOON_BODY,
         action=button_link("Crear publicación", href="/create", size="3", min_height=T.TAP),
+        card=True,
     )
 
 
@@ -413,6 +414,7 @@ def _empty() -> rx.Component:
             action=rx.button(
                 REVIEW_ONE, size="3", min_height=T.TAP, on_click=CreatorsState.open_drawer
             ),
+            card=True,
         ),
         rx.text(EMPTY_HELP, size="2", color=T.TEXT_MUTED, text_align="center", width="100%"),
         spacing="3",

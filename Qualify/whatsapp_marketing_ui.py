@@ -70,19 +70,6 @@ def tone_banner(message: rx.Var[str], tone: rx.Var[str]) -> rx.Component:
     )
 
 
-def ghost_refresh(label: str, on_click: Any, loading: rx.Var[bool] | bool = False) -> rx.Component:
-    return rx.button(
-        rx.icon("refresh-cw", size=T.ICON_SM),
-        label,
-        on_click=on_click,
-        loading=loading,
-        variant="ghost",
-        size="1",
-        min_height="44px",  # N12: a thumb target, also in the section heads
-        **T.tone_scheme("neutral"),
-    )
-
-
 def confirm_action(
     trigger: rx.Component,
     *,

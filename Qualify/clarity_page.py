@@ -261,6 +261,7 @@ def _empty_state() -> rx.Component:
         W.NO_DATA_TITLE,
         W.NO_DATA_BODY,
         action=button_link(W.BACK_HOME, href="/", size="3", variant="soft", min_height="44px"),
+        card=True,
     )
 
 
@@ -273,6 +274,7 @@ def _not_connected() -> rx.Component:
         action=button_link(
             W.GO_TO_SETTINGS, href="/settings#tu-pagina-web", size="3", min_height="44px"
         ),
+        card=True,
     )
 
 

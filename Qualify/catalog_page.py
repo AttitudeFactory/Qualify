@@ -1407,10 +1407,12 @@ def _products_section() -> rx.Component:
                             rx.icon("eye-off", size=T.ICON_SM),
                             "Ver los que ya no se ofrecen",
                             type="button",
-                            size="2",
+                            variant="soft",
+                            size="3",
                             min_height=T.TAP,
                             on_click=CatalogState.toggle_retired,
                         ),
+                        card=True,
                     ),
                 ),
             ),
@@ -1435,9 +1437,12 @@ def _empty() -> rx.Component:
         rx.button(
             rx.icon("plus", size=T.ICON_SM),
             "Agregar producto",
-            size="2",
+            variant="soft",  # the page header already shows the solid one (§12.5)
+            size="3",
+            min_height=T.TAP,
             on_click=CatalogState.open_form,
         ),
+        card=True,
     )
 
 

@@ -22,6 +22,7 @@ from .ui import (
     kv,
     loading_spinner,
     mono,
+    refresh_button,
     retry_callout,
     signal_pill,
     skeleton_card,
@@ -59,7 +60,6 @@ from .whatsapp_contacts_vm import SOURCES
 from .whatsapp_marketing_ui import (
     card_line,
     confirm_action,
-    ghost_refresh,
     section_head,
     table_or_cards,
     tone_banner,
@@ -213,7 +213,7 @@ def _list() -> rx.Component:
                     rx.fragment(),
                     empty_state(
                         "megaphone",
-                        "Aún no enviaste promociones desde este número",
+                        "Todavía no has enviado promociones",
                         "Envía un mensaje aprobado a los clientes que aceptaron recibir tus "
                         "promociones y mira cuántos lo recibieron y leyeron.",
                         action=rx.button(
@@ -224,6 +224,7 @@ def _list() -> rx.Component:
                             size="3",
                             **_TAP,
                         ),
+                        card=True,
                     ),
                 ),
             ),
@@ -897,7 +898,7 @@ def _spend_line(e: EstimateVM) -> rx.Component:
 def _detail_footer() -> rx.Component:
     d = S.detail
     return rx.hstack(
-        ghost_refresh("Actualizar", S.refresh_detail, loading=S.detail_loading),
+        refresh_button(S.refresh_detail, loading=S.detail_loading),
         rx.spacer(),
         rx.cond(
             d.can_cancel,
@@ -984,7 +985,7 @@ def campaigns_tab() -> rx.Component:
         tone_banner(S.banner, S.banner_tone),
         section_head(
             "Promociones enviadas",
-            ghost_refresh("Actualizar", S.reload),
+            refresh_button(S.reload),
             rx.button(
                 rx.icon("plus", size=16),
                 "Enviar una promoción",

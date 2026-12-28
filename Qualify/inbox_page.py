@@ -81,7 +81,7 @@ from .next_steps_vm import (
 from .post_card import viewable_src
 from .reconnect_panel import reconnect_button, reconnect_result_panel
 from .reconnect_state import ReconnectState
-from .replies_state import REPLIES_SENT_ID, RepliesState
+from .replies_state import REPLIES_NO_SESSION, REPLIES_SENT_ID, RepliesState
 from .replies_vm import (
     COMMERCIAL_BADGE,
     PUBLICATION_ALT_FALLBACK,
@@ -111,6 +111,8 @@ from .ui import (
     media_thumb,
     page_body,
     page_header,
+    refresh_button,
+    retry_callout,
     section,
     sentiment_badge,
     skeleton_rows,
@@ -288,6 +290,7 @@ def _no_connections_state() -> rx.Component:
                 href="/connections",
             ),
         ),
+        card=True,
     )
 
 
@@ -303,6 +306,7 @@ def _empty_candidates_state() -> rx.Component:
             size="3",
             href=CREATE_ROUTE,
         ),
+        card=True,
     )
 
 
@@ -810,6 +814,7 @@ def _reel_summaries_empty_state() -> rx.Component:
         "Todavía no tienes comentarios",
         "Cuando te comenten, aparecerán aquí agrupados por publicación.",
         action=_sync_now_button(),
+        card=True,
     )
 
 
@@ -998,6 +1003,7 @@ def _thread_comments_empty_state() -> rx.Component:
             size="3",
             class_name="q-inbox-tap",
         ),
+        card=True,
     )
 
 
@@ -1206,25 +1212,11 @@ def _generate_drafts_button() -> rx.Component:
 
 
 def _refresh_drafts_button() -> rx.Component:
-    """A secondary page control next to «Preparar respuestas»: an icon button on the glass
-    control material (`soft`, gray — §5.5), same height as its neighbour, instead of a
-    bare `ghost` text link that read as a different kind of thing. Icon-only, so it
-    carries `aria_label` and a tooltip with the same words."""
-    return rx.tooltip(
-        rx.icon_button(
-            rx.cond(
-                RepliesState.is_loading,
-                loading_spinner("sm"),
-                rx.icon("refresh-cw", size=16),
-            ),
-            on_click=RepliesState.load_pending_drafts,
-            disabled=RepliesState.is_loading,
-            size="2",
-            variant="soft",
-            color_scheme="gray",
-            aria_label="Actualizar respuestas",
-        ),
-        content="Actualizar respuestas",
+    """A secondary page control next to «Preparar respuestas»."""
+    return refresh_button(
+        RepliesState.load_pending_drafts,
+        loading=RepliesState.is_loading,
+        aria_label="Actualizar respuestas",
     )
 
 
@@ -1316,7 +1308,12 @@ def _replies_sent_block() -> rx.Component:
 def _replies_load_error_block() -> rx.Component:
     return rx.cond(
         RepliesState.load_error != "",
-        callout(RepliesState.load_error, "error"),
+        retry_callout(
+            RepliesState.load_error,
+            RepliesState.load_pending_drafts,
+            session_lost=RepliesState.load_error == REPLIES_NO_SESSION,
+            loading=RepliesState.is_loading,
+        ),
         rx.fragment(),
     )
 
@@ -1328,6 +1325,7 @@ def _replies_empty_state() -> rx.Component:
         "No hay respuestas por aprobar",
         "Cuando te comenten, prepara aquí las respuestas y apruébalas una por una.",
         action=_generate_drafts_button(),
+        card=True,
     )
 
 
@@ -1836,8 +1834,13 @@ def _replies_list() -> rx.Component:
                 id=_REPLIES_LIST_ID,
             ),
             # Right after the last reply the confirmation already says «¡Al día!» with
-            # its button; the empty state below it would repeat it.
-            rx.cond(RepliesState.sent_notice != "", rx.fragment(), _replies_empty_state()),
+            # its button; the empty state below it would repeat it. A failed read is not an
+            # empty queue either: the notice above has the way out.
+            rx.cond(
+                (RepliesState.sent_notice != "") | (RepliesState.load_error != ""),
+                rx.fragment(),
+                _replies_empty_state(),
+            ),
         ),
     )
 
@@ -1866,6 +1869,8 @@ def _replies_section() -> rx.Component:
                 spacing="2",
                 wrap="wrap",
             ),
+            # a reply being sent again is followed with «Actualizar» (`_RETRY_ALREADY`)
+            rx.cond(RepliesState.has_retry_drafts, _refresh_drafts_button()),
         ),
         _replies_load_error_block(),
         _replies_generate_error_block(),

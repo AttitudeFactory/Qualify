@@ -53,11 +53,11 @@ from .ui import (
     app_shell,
     assistant_toggle,
     button_link,
-    callout,
     card,
     empty_state,
     page_body,
     page_header,
+    retry_callout,
     section,
     skeleton_rows,
     tab_strip,
@@ -148,21 +148,7 @@ def _all_clear() -> rx.Component:
 def _counts() -> rx.Component:
     return rx.cond(
         R.counts_error != "",
-        rx.vstack(
-            callout(R.counts_error, "error"),
-            rx.button(
-                rx.icon("refresh-cw", size=T.ICON_SM),
-                "Reintentar",
-                on_click=R.load_counts,
-                loading=R.counts_loading,
-                variant="soft",
-                size="3",
-                min_height=_TARGET,
-            ),
-            spacing="3",
-            width="100%",
-            align_items="start",
-        ),
+        retry_callout(R.counts_error, R.load_counts, loading=R.counts_loading),
         rx.cond(
             R.show_counts_skeleton,
             skeleton_rows(4, height="4.5rem"),

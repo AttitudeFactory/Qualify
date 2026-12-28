@@ -424,7 +424,7 @@ async def test_the_dismissal_lasts_until_it_grows_and_a_business_switch_forgets_
 def test_the_empty_por_responder_names_only_the_connected_channels() -> None:
     both = empty_for(FILTER_AWAITING, [CHANNEL_INSTAGRAM, CHANNEL_WHATSAPP])
     assert (both.title, both.body) == (
-        "Ya respondiste a todos.",
+        "Ya respondiste a todos",
         "Aquí verás a quien te escriba por WhatsApp o Instagram.",
     )
     only_wa = empty_for(FILTER_AWAITING, [CHANNEL_WHATSAPP])

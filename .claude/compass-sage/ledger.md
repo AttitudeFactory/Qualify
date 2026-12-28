@@ -428,3 +428,8 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25419953 UX review of the «Sin enviar» row | success | model=opus; design=none; escalated=no; 2 suggestions, both applied |
 | 2026-12-28 | revisor | review-agent | m-25419953 review of the final diff after two merges | success | model=opus; design=none; escalated=no; found the row could not be cleared once the 24 h window closed |
 | 2026-12-28 | programador | qualify-reflex | m-25419953 row shown only when certain and reachable | success | model=sonnet; design=none; escalated=no; |
+| 2026-12-28 | programador | qualify-reflex | m-25418615 | partial | model=sonnet; design=none; escalated=no; notices, retry and refresh pieces across the named screens; the lead closed leftovers (untitled filters, second actions) |
+| 2026-12-28 | revisor | review-agent | m-25418615 | success | model=opus; design=none; escalated=no; 1 important (failed replies read shown as an empty queue) + 4 minor |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418615 | success | model=opus; design=none; escalated=no; 8 suggestions, 5 applied |
+| 2026-12-28 | revisor | review-agent | m-25419953 re-review of the row fix | success | model=opus; design=none; escalated=no; no blockers, 2 nits left as known limits |
+| 2026-12-28 | general-purpose | qualify-dev-env | m-25419953 layout failure compared with main, browser and offline suites | success | model=sonnet; design=none; escalated=no; same failure on main |
