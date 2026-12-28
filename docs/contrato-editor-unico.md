@@ -465,9 +465,9 @@ Amparado por el §14 del ADR 50 (firmado el 2026-12-17). Sin migración. Un mism
 - **Lugares (`part_index`):** las partes con IA ocupan 1..M en el orden de la línea de tiempo; los avatares, M+1..M+A. Así un «Sigue a la anterior» nunca queda detrás de un avatar.
 - **Una sola espera conjunta:** el Clip espera en `drafting` a sus partes y a sus avatares y se arma **una vez**, cuando los dos tipos están listos (primero `fit_plan`, después `resolve`; `fit_plan` no toca los bloques `ai_part`). No se escribe ningún brief intermedio. Dos relojes de 72 h, uno por tipo: el Clip falla cuando vence el primero (`avatar_block_failed` o `ai_part_expired`).
 - **Dinero:**
-  - **Al crear:** un solo `charge_many`, todo o nada: el precio del Clip más 1 vista previa por parte con IA (el avatar va con peso 0 y no cobra nada). Se conservan el tope diario de avatares (3) y la revisión del saldo del mes; el armado local cuenta una sola vez.
-  - **Si falla una parte:** se devuelve solo la vista previa de esa parte; el avatar no se toca.
-  - **Si falla el Clip entero** (por ejemplo, venció un avatar): se devuelven las vistas previas de **todas** las partes, también las que salieron bien, y las creaciones del Clip.
+  - **Al crear:** un solo `charge_many`, todo o nada: el precio del Clip más 1 vista previa por parte con IA y 1 por avatar (sin creaciones; m-25420979). Se conservan el tope diario de avatares (3) y la revisión del saldo del mes; el armado local cuenta una sola vez.
+  - **Si falla una parte o un avatar:** se devuelve solo la vista previa de ese intento.
+  - **Si falla el Clip entero** (por ejemplo, venció un avatar): se devuelven las vistas previas de **todas** las partes y de los avatares, también las que salieron bien, y las creaciones del Clip.
   - **Al aprobar:** los segundos del avatar y los de las partes se cobran juntos en **un solo cobro todo o nada**. Los finales de 1080p son solo de las partes; el tramo del avatar queda como está. Aprobar otra versión no vuelve a cobrar.
 - **Un correo mixto por Clip y por pasada:** si en la misma pasada fallan avatares y partes, sale **un** correo (`mixed_failure_mail`, `qualify_api.mail.clip_ai_part`) que nombra las dos fallas, cada una con sus acciones. Clave de idempotencia por Clip y por pasada. Usa los tipos de correo que ya existen (0186 y 0193).
 - **P5:** una parte con IA cuenta como material propio del dueño. Avatar más partes con IA es válido sin 3 s de fotos o videos; un Clip de solo avatares sigue rechazado.

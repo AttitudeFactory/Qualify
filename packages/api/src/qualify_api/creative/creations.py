@@ -12,7 +12,8 @@ Three counters per month (founder, 2026-10-24), none of them money:
 - **creaciones** (30): images, carousels, templates, scripts, the presenter — charged at
   creation (`weight`).
 - **vistas previas** (20): each Seedance draft made — a clip, a Seedance avatar, each
-  animated carousel slide, each «Pedir otra versión» of them — charged at creation
+  animated carousel slide, each «Pedir otra versión» of them — and each paid avatar
+  block of a Clip (m-25420979) — charged at creation
   (`previews`). Like the creations, they come back only when the generation does not
   come out (`refund`); discarding, rejecting or letting a draft expire gives nothing back.
 - **videos** (4): charged when the owner APPROVES the piece and its final is ordered
@@ -1155,8 +1156,9 @@ def refund_clip_previews_in_session(
     now: datetime | None = None,
 ) -> int:
     """A Clip that ends failed: the vistas previas still charged on its children come back
-    in the caller's transaction — its character scenes' always, its AI parts' when
-    `ai_parts` — but only for what the owner never got (m-25389799). A Clip that never
+    in the caller's transaction — its character scenes' and avatar blocks' always
+    (m-25420979), its AI parts' when `ai_parts` — but only for what the owner never got
+    (m-25389799). A Clip that never
     delivered a version: every child's, made ones included. A Clip that had delivered one
     can be restored and approved, and `charge_videos_many` charges only rows still
     `charged`, so it goes row by row: only a revision its child can no longer deliver (the
@@ -1189,6 +1191,7 @@ def refund_clip_previews_in_session(
                      WHERE v.draft_id = c.id AND v.revision = cc.revision
                        AND v.status = 'active')))
           AND (b.kind = 'character_scene'
+               OR COALESCE((b.media->>'clip_avatar_block')::boolean, false)
                OR (:parts AND jsonb_typeof(b.media->'part') = 'object'))
     """),
         {"d": clip_id, "parts": ai_parts},

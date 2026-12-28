@@ -1119,8 +1119,11 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
    rules (same specificity: the later one wins — `.q-step-primary`'s 9rem minimum). */
 .q-step-slot { container: q-step-slot / inline-size; }
 @container q-step-slot (max-width: 480px) {
-  .q-step-foot,
-  .q-step-foot:has(> .q-step-reason:not(:empty)) {
+  /* Not the decision foot, excluded by name: the export's minifier merges this list into
+     one `:is()`, which gives both the `:has` specificity and beats its rules
+     (m-25418622). `:where` adds none of its own. */
+  .q-step-foot:where(:not(.q-decision-foot)),
+  .q-step-foot:where(:not(.q-decision-foot)):has(> .q-step-reason:not(:empty)) {
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-areas:
       "reason reason"
@@ -1230,12 +1233,12 @@ button.q-biz-trigger:disabled { cursor: progress; opacity: 0.8; }
 @container q-step-slot (max-width: 480px) {
   .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
   .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
-  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
+  .q-decision-actions > * { flex: 1 1 auto; min-width: 0; }
 }
 @media (max-width: 640px) {
   .q-step-foot.q-decision-foot { grid-template-columns: minmax(0, 1fr); grid-template-areas: "primary" "actions"; }
   .q-step-foot.q-decision-foot:has(> .q-step-reason:not(:empty)) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reason" "primary" "actions"; }
-  .q-decision-actions > * { flex: 1 1 0; min-width: 0; }
+  .q-decision-actions > * { flex: 1 1 auto; min-width: 0; }
 }
 
 /* The «Aprobada» card is focused by script after approving (m-25418622), like a step title:

@@ -406,6 +406,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
+| 2026-12-27 | programador | qualify-context, qualify-dev-env | m-25420979 PR 1: one vista previa per paid avatar block (server and docs) | success | model=sonnet; design=none; escalated=no; refund rules and a kept-version free-seconds gap covered by tests; after review: cancel rule for avatar-only Clips and seconds already charged on any revision |
 | 2026-12-28 | programador | qualify-context, qualify-ux, qualify-copy-es, qualify-dev-env | m-25367364 PR 2: «Mejorar con IA» on the avatar script and on-screen texts of the Clip editor, provenance mark, summary warnings, tests, docs | success | model=sonnet; design=none; escalated=no; plan already approved |
 | 2026-12-27 | programador | qualify-reflex, qualify-copy-es | m-25420003 one notice for the expired vistas previas of a video by parts (card, rows, live region, focus, wrapping button), tests, docs | success | model=sonnet; design=none; escalated=no; screen only, seen in the app at desktop and 375 px |
 | 2026-12-27 | lector | skills | m-25419953 read of the chat states, reply box and list row | success | model=haiku; design=none; escalated=no; |
@@ -502,6 +503,10 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | revisor | review-agent | m-25419928 | success | model=opus; design=none; escalated=no; screen commit: changes asked, lost final read as expired, the watch outliving the tab, one read per part |
 | 2026-12-28 | ux-designer | qualify-ux | m-25419928 | success | model=opus; design=none; escalated=no; screen commit: seven points, five approved by the founder, two pending |
 | 2026-12-28 | programador | qualify-ux, qualify-copy-es | m-25419928 review fixes and founder texts: a lost part ends the video with no retry, late finals say where the video is, a blocked tap says later | success | model=sonnet; design=none; escalated=no; no billing or worker change |
+| 2026-12-28 | programador | qualify-reflex | m-25418622 | success | model=sonnet; design=none; escalated=no; phone decision bar: minifier :is() merge and quiet buttons padding |
+| 2026-12-28 | ux-designer | qualify-ux, review-agent | m-25418622 review of the phone decision bar fix | success | model=opus; design=none; escalated=no; no findings to fix, two suggestions left in the PR |
+| 2026-12-27 | revisor | review-agent | m-25420979 | success | model=opus; design=none; escalated=no; charge review 1: not fit, an avatar-only Clip could be cancelled with a made avatar still charged |
+| 2026-12-28 | revisor | review-agent | m-25420979 | success | model=opus; design=none; escalated=no; charge review 2: fit with one minor, a delivered take still charged behind a failed retry, fixed |
 | 2026-12-28 | lector | qualify-context | m-25418629 | success | model=haiku; design=none; escalated=no; map of the permission texts in Tus redes |
 | 2026-12-28 | programador | qualify-reflex | m-25418629 | success | model=sonnet; design=none; escalated=no; one permission notice and one way to reconnect, with tests |
 | 2026-12-28 | revisor | review-agent | m-25418629 | success | model=opus; design=none; escalated=no; found the reason repeated once per ad account |
