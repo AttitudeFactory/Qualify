@@ -118,6 +118,7 @@ from .planner_vm import (
 )
 from .promotion_unpublished_provider import story_ad_offers
 from .r2_media import is_r2_key, issue_view_path
+from .story_mark_vm import next_live_event, scheduled_event_href
 
 logger = logging.getLogger(__name__)
 
@@ -1111,6 +1112,33 @@ def _on_the_panel(notice: str) -> str:
     """A notice of the piece as the panel says it: the buttons it names are on the publication's
     own page (m-25042550)."""
     return before_the_review(notice, SEE_PIECE, ANOTHER_VERSION_TITLE, REGENERATE_LABEL, SEE_PIECE)
+
+
+def cancellable_date_href(tenant_id: UUID, draft_id: UUID) -> str:
+    """«Tu semana» on the piece's first date still ahead that «Cancelar publicación» takes
+    (`event_actions`, the dialog's own rule; a «Venció» one is not ahead), "" when none.
+    A final still to be confirmed opens «Revisa el video final» instead of the event's panel,
+    which has no cancel: then the link is to that week alone."""
+    found = []
+    review = False
+    for planned in production_planner_service().events_of_post(
+        tenant_id=tenant_id, post_id=draft_id
+    ):
+        post = planned.post
+        actions = event_actions(
+            status=planned.event.status,
+            approval=post.approval.value if post is not None else None,
+            lifecycle=post.lifecycle_status if post is not None else None,
+        )
+        if actions.can_modify and not planned.expired:
+            found.append((str(planned.event.id), planned.event.scheduled_at))
+            review = post is not None and _draft_pending(post)  # as `event_detail`
+    first = next_live_event(found)
+    if first is None:
+        return ""
+    zone = ZoneInfo(view_zone(tenant_id, ""))
+    href = scheduled_event_href(first[0], first[1].astimezone(zone).date())
+    return href.partition("&")[0] if review else href
 
 
 def event_detail(tenant_id: UUID, event_id: str, tz_override: str = "") -> EventDetailVM:
