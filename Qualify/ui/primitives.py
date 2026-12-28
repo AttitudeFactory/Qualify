@@ -247,6 +247,8 @@ def change_button(
         "color_scheme": "gray",
         "size": "2",
         "min_height": T.TAP,
+        # a ghost button adds its padding on top: 52 px would reach the next row's button
+        "box_sizing": "border-box",
         "flex_shrink": "0",
         **props,
     }
