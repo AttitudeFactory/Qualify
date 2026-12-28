@@ -468,6 +468,7 @@ class AvatarBlockRequest(BaseModel):
     #: light provenance mark; the script is read word for word either way.
     script_suggested: bool = False
     script_prompt_version: str | None = Field(default=None, max_length=60)
+    script_model_id: str | None = Field(default=None, max_length=60)
 
     @model_validator(mode="after")
     def _who_speaks(self) -> AvatarBlockRequest:
@@ -515,6 +516,9 @@ def block_brief(
             "avatar_image_key": image_key,
             "avatar_rights_confirmed": rights,
             "own_script": request.script.strip(),
+            "own_script_suggested": request.script_suggested,
+            "own_script_prompt_version": request.script_prompt_version,
+            "own_script_model_id": request.script_model_id,
             "subtitles": False,
             "video_engine": VideoEngine.OMNIHUMAN,
             "background_key": request.background_key,

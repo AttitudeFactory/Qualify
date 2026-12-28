@@ -407,6 +407,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
 | 2026-12-27 | programador | qualify-context, qualify-dev-env | m-25420979 PR 1: one vista previa per paid avatar block (server and docs) | success | model=sonnet; design=none; escalated=no; refund rules and a kept-version free-seconds gap covered by tests; after review: cancel rule for avatar-only Clips and seconds already charged on any revision |
+| 2026-12-28 | programador | qualify-context, qualify-ux, qualify-copy-es, qualify-dev-env | m-25367364 PR 2: «Mejorar con IA» on the avatar script and on-screen texts of the Clip editor, provenance mark, summary warnings, tests, docs | success | model=sonnet; design=none; escalated=no; plan already approved |
 | 2026-12-27 | programador | qualify-reflex, qualify-copy-es | m-25420003 one notice for the expired vistas previas of a video by parts (card, rows, live region, focus, wrapping button), tests, docs | success | model=sonnet; design=none; escalated=no; screen only, seen in the app at desktop and 375 px |
 | 2026-12-27 | lector | skills | m-25419953 read of the chat states, reply box and list row | success | model=haiku; design=none; escalated=no; |
 | 2026-12-27 | tickets | meegle-ticket | m-25419953 duplicate search and ticket work | success | model=haiku; design=none; escalated=no; |
@@ -478,6 +479,9 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | ux-designer | qualify-ux | m-25418626 | success | model=opus; design=none; escalated=no; story title lingered from the menu, fixed; steps 2-3 from code |
 | 2026-12-27 | creative-engineer | skills | m-25419928 review fixes: approving again never orders a paid final twice, a tap never gives back one the vendor has, three 404 in a row before it is lost, tests with their own vendor slots, ADR 41 | success | model=opus; design=none; escalated=no; no migration; db tests on a temp base with a fake vendor |
 | 2026-12-28 | creative-engineer | skills | m-25419928 second review: the approved Clip edit cases and a screen double follow the final recovery rule, ADR 41 wording | success | model=opus; design=none; escalated=no; tests and docs only |
+| 2026-12-28 | programador | qualify-reflex | m-25367364 PR 2 review fixes: a late script send no longer undoes the chosen version, reused places start a new card | success | model=sonnet; design=none; escalated=no; two review findings |
+| 2026-12-28 | programador | qualify-ux, qualify-copy-es | m-25367364 PR 2 approved UX changes: editor counter, summary warnings, empty-field line, versions kept on emptying | success | model=sonnet; design=none; escalated=no; four suggestions applied |
+| 2026-12-28 | reflex-ui-engineer | qualify-reflex | m-25421989 faster first load of the dynamic routes | success | model=opus; design=yes; escalated=no; 6.9 s to 4.6 s on a simulated phone network (-33 %, goal 30 %); a blocked web font left the app unstyled until `onerror` applied the sheet |
 | 2026-12-28 | lector | qualify-reflex | m-25418623 | success | model=haiku; design=none; escalated=no; where «Por responder» states and texts live |
 | 2026-12-28 | programador | qualify-reflex | m-25418623 | success | model=sonnet; design=none; escalated=no; CONS-20 one state before the first check |
 | 2026-12-28 | programador | qualify-reflex | m-25418623 | success | model=sonnet; design=none; escalated=no; two rounds of review fixes: every account checked in one read, messages off in Instagram |
@@ -487,6 +491,10 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418630 | success | model=sonnet; design=none; escalated=no; CONS-21 short chat head on a phone and tools in the signed order |
 | 2026-12-28 | revisor | review-agent | m-25418630 | success | model=opus; design=none; escalated=no; delete target over the text, stale E2E and one-shot focus, all fixed; clean on the second pass |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418630 | success | model=opus; design=none; escalated=no; 4 suggestions, 2 applied, 2 wait for the founder |
+| 2026-12-28 | revisor | review-agent | m-25367364 PR 2 code review and re-reviews | success | model=unrecorded; design=none; escalated=no; two findings fixed, then fit |
+| 2026-12-28 | ux-designer | qualify-ux, qualify-copy-es | m-25367364 PR 2 UX review of the editor card | success | model=unrecorded; design=none; escalated=no; seven suggestions: four applied, three pending |
+| 2026-12-28 | general-purpose | qualify-dev-env | m-25367364 PR 2 local test setup for the browser walkthrough | success | model=unrecorded; design=none; escalated=no; no worker, no paid call |
+| 2026-12-28 | programador | qualify-context, qualify-ux | m-25367364 PR 2 closing fixes: first answer after a restart, visible button named, chosen text kept in view, main merged | success | model=sonnet; design=none; escalated=no; two browser findings |
 | 2026-12-28 | lector | qualify-context | m-25418621 | success | model=haiku; design=none; escalated=no; map of repeated figures, money formats and notices in Inicio and Resultados |
 | 2026-12-28 | programador | qualify-reflex | m-25418621 | success | model=sonnet; design=none; escalated=no; Inicio order, one figure once, money label and notices with tests |
 | 2026-12-28 | revisor | review-agent | m-25418621 | success | model=opus; design=none; escalated=no; found the disconnected sentence twice on the QR tab |
@@ -497,3 +505,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418629 | success | model=sonnet; design=none; escalated=no; one permission notice and one way to reconnect, with tests |
 | 2026-12-28 | revisor | review-agent | m-25418629 | success | model=opus; design=none; escalated=no; found the reason repeated once per ad account |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418629 | success | model=opus; design=none; escalated=no; six suggestions, five applied |
+| 2026-12-28 | lector | qualify-context | m-25418628 | partial | model=haiku; design=none; escalated=no; mapped the brand wizard, the brief named the wrong route |
+| 2026-12-28 | programador | qualify-reflex | m-25418628 | success | model=sonnet; design=none; escalated=no; the logo once and texts about the business, then the first review fixes |
+| 2026-12-28 | revisor | review-agent | m-25418628 | success | model=opus; design=none; escalated=no; four passes; found the logo unreachable and the card leaving before its save |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418628 | success | model=opus; design=none; escalated=no; six suggestions, four applied |
