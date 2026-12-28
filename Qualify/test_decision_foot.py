@@ -4,6 +4,7 @@ order of the decision, and the old words are gone (docs/design-system.md §11.12
 
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -102,6 +103,44 @@ def test_a_reason_does_not_bring_back_the_step_foots_columns() -> None:
     assert "row-gap: 8px;" in rules[0]
     for narrow in rules[1:]:
         assert "grid-template-columns: minmax(0, 1fr);" in narrow
+
+
+def _css_rules() -> list[tuple[list[str], str]]:
+    """Each innermost rule of qualify.css: its selector list and its body."""
+    css = (Path(creative_pages.__file__).parent.parent / "assets" / "qualify.css").read_text(
+        encoding="utf-8"
+    )
+    css = re.sub(r"/\*.*?\*/", "", css, flags=re.S)
+    return [
+        # Split on the list's commas only, not on those inside `:has(a, b)`.
+        ([m.strip() for m in re.split(r",(?![^()]*\))", selectors)], body)
+        for selectors, body in re.findall(r"([^{};]+)\{([^{}]*)\}", css)
+    ]
+
+
+def test_no_selector_list_of_the_step_foot_reaches_the_decision_foot() -> None:
+    """The export's minifier merges a list into one `:is()`, which takes the specificity of
+    its strongest selector: a step foot list with a `:has` then beats the decision foot's
+    rules, only in production. So a list that lays out the step foot excludes it by name."""
+    lists = [
+        selectors
+        for selectors, body in _css_rules()
+        if len(selectors) > 1
+        and "grid-template" in body
+        and any(".q-step-foot" in m for m in selectors)
+    ]
+    assert lists
+    for selectors in lists:
+        for member in selectors:
+            assert ":where(:not(.q-decision-foot))" in member, member
+
+
+def test_a_stacked_quiet_action_is_as_wide_as_its_words_need() -> None:
+    """Equal halves left «Pedir otra versión» with no padding on a phone."""
+    bodies = [body for selectors, body in _css_rules() if selectors == [".q-decision-actions > *"]]
+    assert len(bodies) == 2
+    for body in bodies:
+        assert "flex: 1 1 auto;" in body
 
 
 def test_the_foots_line_says_what_approving_uses_and_the_saved_version() -> None:
