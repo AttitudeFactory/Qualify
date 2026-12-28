@@ -1009,6 +1009,27 @@ async def test_a_refused_retry_off_screen_does_not_speak_for_the_first_try(
     assert state.banner == UNCONFIRMED_NOTICE
 
 
+@pytest.mark.parametrize("kind", ["template", "pick"])
+async def test_a_refused_retry_with_its_drawer_closed_keeps_the_doubt(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, raised = await _ready_drawer(world, state, kind, "unknown")
+    _refused_after(monkeypatch, world, method, raised, lambda: None)
+    await _drain(handler(state))  # in doubt with its drawer on screen
+
+    def close() -> None:
+        state.close_picker() if kind == "pick" else state.set_templates_open(False)
+
+    _nobody(monkeypatch, close)
+    events = await _drain(handler(state))
+
+    assert not _toasts(events)
+    assert state.banner == UNCONFIRMED_NOTICE
+
+
 @pytest.mark.parametrize("kind", _KINDS)
 async def test_a_doubt_kept_on_screen_changes_nothing_there(
     monkeypatch: pytest.MonkeyPatch,
