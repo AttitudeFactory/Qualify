@@ -420,3 +420,7 @@ Append-only. One line per task-level outcome. Outcomes: `success` · `partial` �
 | 2026-12-28 | programador | qualify-reflex | m-25418615 | partial | model=sonnet; design=none; escalated=no; notices, retry and refresh pieces across the named screens; the lead closed leftovers (untitled filters, second actions) |
 | 2026-12-28 | revisor | review-agent | m-25418615 | success | model=opus; design=none; escalated=no; 1 important (failed replies read shown as an empty queue) + 4 minor |
 | 2026-12-28 | ux-designer | qualify-ux | m-25418615 | success | model=opus; design=none; escalated=no; 8 suggestions, 5 applied |
+| 2026-12-28 | lector | read | m-25418616 | success | model=haiku; design=none; escalated=no; mapped every figure and «datum + Cambiar» row before the change |
+| 2026-12-28 | programador | qualify-reflex | m-25418616 | success | model=sonnet; design=none; escalated=no; pieces, migration and review fixes in two briefs; the lead fixed a 7 px hit-area overlap found by measuring |
+| 2026-12-28 | revisor | review-agent | m-25418616 | success | model=opus; design=none; escalated=no; 2 should-fix (stale e2e locators, faint neutral figures), 3 nits |
+| 2026-12-28 | ux-designer | qualify-ux | m-25418616 | success | model=opus; design=none; escalated=no; 8 suggestions, 4 applied |

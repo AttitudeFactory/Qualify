@@ -56,6 +56,7 @@ from .ui import (
     retry_callout,
     section,
     skeleton_card,
+    stat_card,
     tab_strip,
 )
 from .ui import tokens as T
@@ -68,40 +69,8 @@ _TARGET = "44px"
 # --- figures ------------------------------------------------------------------------------
 
 
-def _card_link(href: rx.Var[str] | str, *children: rx.Component) -> rx.Component:
-    """A whole card that is a real link (keyboard and «atrás» work as with any link).
-    No `aria_label`: the visible text — figure included — already names the link."""
-    return rx.link(
-        card(*children, interactive=True, min_height=_TARGET),
-        href=href,
-        underline="none",
-        width="100%",
-        display="block",
-        color="inherit",
-    )
-
-
 def _stat(stat: rx.Var[ResultStatVM]) -> rx.Component:
-    # Same anatomy as Inicio's «Así te fue» figures: the number in the accent, the words
-    # in text tokens, and the chevron saying it opens something.
-    return _card_link(
-        stat.href,
-        rx.hstack(
-            rx.text(stat.label, size="2", color=T.TEXT_MUTED, flex="1"),
-            rx.icon("chevron-right", size=T.ICON_MD, color=T.TEXT_MUTED),
-            align="center",
-            width="100%",
-        ),
-        rx.text(
-            stat.value_label,
-            size="7",
-            weight="bold",
-            color=T.figure_color("accent"),
-            class_name="q-nums",
-            line_height="1.2",
-        ),
-        rx.text(stat.hint, size="1", color=T.TEXT_MUTED),
-    )
+    return stat_card(stat.label, stat.value_label, hint=stat.hint, href=stat.href)
 
 
 def _stats_grid(stats: rx.Var[list[ResultStatVM]], md_columns: str) -> rx.Component:

@@ -113,6 +113,7 @@ from .ui import (
     button_link,
     callout,
     card,
+    change_button,
     choice_card,
     choice_card_check,
     choice_card_number,
@@ -129,6 +130,7 @@ from .ui import (
     removable_pill,
     skeleton_card,
     suggestion_card,
+    summary_row,
     tag,
 )
 from .ui import tokens as T
@@ -5374,7 +5376,7 @@ def _phrase_field(
                 rx.cond(full, PHRASE_LIMIT_HINT, hint),
                 size="1",
                 color=T.TEXT_MUTED,
-                # ED-06: with 12 phrases the field is off — «Editar» focuses this instead
+                # ED-06: with 12 phrases the field is off — «Cambiar» focuses this instead
                 **({"id": f"{field_id}-help", "tab_index": -1} if field_id else {}),
             ),
             spacing="0",
@@ -5407,7 +5409,7 @@ def _phrase_field(
                     min_width="0",
                     aria_label=label,
                     disabled=full,
-                    # ED-06: «Editar» of its own row on «Revisa y crea» focuses it
+                    # ED-06: «Cambiar» of its own row on «Revisa y crea» focuses it
                     **({"id": field_id} if field_id else {}),
                 ),
                 rx.button(
@@ -6602,70 +6604,49 @@ def _step_how() -> rx.Component:
 
 
 def _summary_row(item: rx.Var[dict[str, str]]) -> rx.Component:
-    """One choice of the piece, and «Editar» back to the view that sets it. A grid
-    (`.q-cr-summary-row`, assets/qualify-creative.css): label · value · Editar on one
-    line, and on a phone the label with «Editar» on top and the value the full width
-    under them — a 10rem label beside it left ~6 letters a line at 375 px and broke
-    words in half («Product/o», m-24820845)."""
-    return rx.box(
-        rx.text(item["label"], size="2", color=T.TEXT_MUTED, class_name="q-cr-summary-label"),
+    """One choice of the piece, and «Cambiar» back to the view that sets it
+    (`summary_row`, §12.7)."""
+    return summary_row(
+        item["label"],
         # live test 2026-11-03: «Basado en el reel» opens the original reel
-        rx.cond(
-            item["href"] != "",
-            rx.link(
-                item["value"],
-                href=item["href"],
-                is_external=True,
-                size="2",
-                class_name="q-cr-summary-value",
-            ),
+        rx.box(
             rx.cond(
-                item["thumb"] != "",
-                # UX review 2026-11-03: the owner knows their logo by sight, not by name
-                rx.hstack(
-                    rx.image(
-                        src=BACKEND_BASE + item["thumb"],
-                        alt="",
-                        width="2.5rem",
-                        height="2.5rem",
-                        min_width="2.5rem",
-                        object_fit="contain",
-                        padding="0.2rem",
-                        background=T.SURFACE_BG_RAISED,
-                        border=T.BORDER,
-                        border_radius=T.RADIUS_CONTROL,
+                item["href"] != "",
+                rx.link(item["value"], href=item["href"], is_external=True, size="2"),
+                rx.cond(
+                    item["thumb"] != "",
+                    # UX review 2026-11-03: the owner knows their logo by sight, not by name
+                    rx.hstack(
+                        rx.image(
+                            src=BACKEND_BASE + item["thumb"],
+                            alt="",
+                            width="2.5rem",
+                            height="2.5rem",
+                            min_width="2.5rem",
+                            object_fit="contain",
+                            padding="0.2rem",
+                            background=T.SURFACE_BG_RAISED,
+                            border=T.BORDER,
+                            border_radius=T.RADIUS_CONTROL,
+                        ),
+                        rx.text(item["value"], size="2", min_width="0"),
+                        spacing="2",
+                        align="center",
                     ),
-                    rx.text(item["value"], size="2", min_width="0"),
-                    spacing="2",
-                    align="center",
-                    class_name="q-cr-summary-value",
+                    rx.text(item["value"], size="2"),
                 ),
-                rx.text(item["value"], size="2", class_name="q-cr-summary-value"),
             ),
         ),
         rx.cond(
             item["index"] != "",
-            rx.button(
-                rx.icon("pencil", size=12),
-                "Editar",
-                variant="ghost",
-                color_scheme="gray",
-                size="1",
-                on_click=CreativeState.edit_view(item["view"]),
-                aria_label="Editar " + item["label"],
-                min_height="44px",
-                class_name="q-cr-summary-edit",
-            ),
+            change_button(item["label"], on_click=CreativeState.edit_view(item["view"])),
         ),
-        width="100%",
-        border_bottom=T.BORDER,
-        class_name="q-cr-summary-row",
     )
 
 
 def _summary_view() -> rx.Component:
     """«Resumen» (§ request 2026-10-20): every option's last view — what the piece will
-    be made from, each choice with «Editar» back to its view, and what still keeps
+    be made from, each choice with «Cambiar» back to its view, and what still keeps
     Generar from running. Generar is in its footer."""
     return rx.vstack(
         rx.vstack(
@@ -6850,7 +6831,7 @@ def _view_nav() -> rx.Component:
 #
 # The main action, «Crear las n partes», is the step frame's own primary (its label,
 # its disabled state and what it does come from `CreativeState.create_primary_*` /
-# `create_continue`). The body, in order: the summary in words, the rows with «Editar»
+# `create_continue`). The body, in order: the summary in words, the rows with «Cambiar»
 # (`gen_summary`), «Lo que usa de tu mes», «Probar solo la parte 1» with what it uses,
 # and — when the parts cannot be created — why, with the way out (and «Pedir más a
 # Qualify» right under a counter at 0).
@@ -6889,7 +6870,7 @@ def _try_first_button() -> rx.Component:
 def _parts_way_out() -> rx.Component:
     """Where the fix is: another reel when no part can be created (the head's own
     «‹ Ideas para tus reels»), else the parts list («Volver al paso 2», the same step
-    change as the summary's «Editar»)."""
+    change as the summary's «Cambiar»)."""
     look = {
         "variant": "soft",
         "size": "3",

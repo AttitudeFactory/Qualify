@@ -21,6 +21,7 @@ from .ui import (
     button_link,
     callout,
     card,
+    change_button,
     choice_card,
     form_field,
     page_body,
@@ -32,6 +33,7 @@ from .ui import (
     step_frame,
     step_head,
     step_sync,
+    summary_row,
     tone_badge,
 )
 from .ui import tokens as T
@@ -252,27 +254,10 @@ def _steps() -> rx.Component:
 
 
 def _answer_row(row: rx.Var[tuple[int, str, str]]) -> rx.Component:
-    return rx.hstack(
-        rx.vstack(
-            rx.text(row[1], size="2", color=T.TEXT_MUTED),
-            rx.text(row[2], weight="medium", overflow_wrap="anywhere"),
-            spacing="0",
-            align_items="start",
-            flex="1",
-            min_width="0",
-        ),
-        rx.button(
-            "Cambiar",
-            on_click=S.change(row[0]),
-            variant="ghost",
-            min_height="44px",
-            disabled=S.busy,
-            aria_label="Cambiar " + row[1].to(str).lower(),
-        ),
-        align="center",
-        justify="between",
-        spacing="3",
-        width="100%",
+    return summary_row(
+        row[1],
+        row[2],
+        change_button(row[1].to(str).lower(), on_click=S.change(row[0]), disabled=S.busy),
     )
 
 
@@ -329,7 +314,7 @@ def _result() -> rx.Component:
                 rx.vstack(
                     rx.heading("Tus respuestas", size="3", as_="h2"),
                     rx.foreach(S.answer_rows, _answer_row),
-                    spacing="2",
+                    spacing="0",
                     width="100%",
                 ),
                 width="100%",

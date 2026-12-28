@@ -108,6 +108,7 @@ from .ui import (
     removable_pill,
     retry_callout,
     skeleton_card,
+    stat_card,
     step_foot,
     step_frame,
     step_head,
@@ -7007,19 +7008,9 @@ def _rubro_hashtags_editor() -> rx.Component:
 
 
 def _metric_tile(item: rx.Var[dict[str, str]]) -> rx.Component:
-    """One metric of the read account, compact enough to sit three in a row beside the
-    profile (§ request 2026-10-05, the results screen's header). Same figure, label and
-    hint as the `stat_card` it replaces."""
-    return rx.vstack(
-        rx.text(item["label"], size="1", color=T.TEXT_MUTED),
-        rx.text(item["value"], size="6", weight="bold", class_name="q-nums", line_height="1.1"),
-        rx.text(item["hint"], size="1", color=T.TEXT_MUTED, line_height="1.3"),
-        spacing="1",
-        align_items="start",
-        class_name="q-metric-tile",
-        width="100%",
-        min_width="0",
-    )
+    """One metric of the read account, three in a row beside the profile (§ request
+    2026-10-05, the results screen's header), inside its card."""
+    return stat_card(item["label"], item["value"], "neutral", item["hint"], nested=True)
 
 
 def _metric_grid() -> rx.Component:
@@ -7027,7 +7018,7 @@ def _metric_grid() -> rx.Component:
     formatted server-side (see that computed var), up to three in a row."""
     return rx.grid(
         rx.foreach(BrandConnectState.metric_cards, _metric_tile),
-        columns=rx.breakpoints(initial="1", xs="3"),
+        columns=rx.breakpoints(initial="1", sm="3"),
         spacing="2",
         width="100%",
     )

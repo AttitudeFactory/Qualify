@@ -32,6 +32,7 @@ from .ui import (
     callout,
     card,
     card_grid,
+    change_button,
     chat_bubble,
     choice_card,
     choice_card_check,
@@ -85,6 +86,7 @@ from .ui import (
     step_progress,
     stepper,
     suggestion_card,
+    summary_row,
     tab_strip,
     tag,
     tone_badge,
@@ -1155,6 +1157,65 @@ def _stats() -> rx.Component:
         stat_card("Neutras", "354", "neutral"),
         stat_card("Negativas", "38", "error", hint="3 sin responder"),
         columns=rx.breakpoints(initial="2", md="4"),
+        spacing="3",
+        width="100%",
+    )
+
+
+def _stat_variants() -> rx.Component:
+    """`stat_card`'s other forms: a link, a toggle, a verdict, and inside a card."""
+    return rx.vstack(
+        rx.grid(
+            stat_card("Te escribieron", "24", hint="Abre «Por responder»", href="/design"),
+            stat_card(
+                "Negativas",
+                "38",
+                "error",
+                on_click=rx.toast.info("Muestra: aquí se filtra."),
+                pressed=rx.Var.create(True),
+                action="Viendo solo estas",
+            ),
+            stat_card("Toques sin respuesta", "12", "neutral", badge=tone_badge("Bien", "ok")),
+            columns=rx.breakpoints(initial="1", sm="3"),
+            spacing="3",
+            width="100%",
+        ),
+        card(
+            rx.grid(
+                stat_card("Vistas", "8.400", "neutral", "por publicación", nested=True),
+                stat_card("Seguidores", "1.204", "neutral", nested=True),
+                columns=rx.breakpoints(initial="1", sm="2"),
+                spacing="2",
+                width="100%",
+            ),
+        ),
+        spacing="3",
+        width="100%",
+    )
+
+
+def _summary_rows_sample() -> rx.Component:
+    """`summary_row` in its two forms, with «Cambiar» and «Agregar»."""
+    tap = rx.toast.info("Muestra: aquí se cambia.")
+    return rx.vstack(
+        card(
+            summary_row("Producto", "Shawarma mixto", change_button("el producto", on_click=tap)),
+            summary_row(
+                "Horario",
+                "Sin definir",
+                change_button("el horario", on_click=tap, missing=True),
+            ),
+            summary_row("Formato", "Imagen cuadrada"),
+        ),
+        card(
+            summary_row(
+                "Datos de tu negocio",
+                "Lunes a sábado, 11 a. m. a 11 p. m.",
+                change_button("datos de tu negocio", href="/design"),
+                icon="store",
+                divider=False,
+            ),
+        ),
         spacing="3",
         width="100%",
     )
@@ -2271,6 +2332,17 @@ def _group_formularios(cards: list[rx.Component]) -> list[rx.Component]:
 def _group_tarjetas(cards: list[rx.Component]) -> list[rx.Component]:
     return [
         _plain_sample("stat_card", "Una cifra con su rol: total, positivas, negativas.", _stats()),
+        _plain_sample(
+            "stat_card · href · on_click · badge · nested",
+            "La cifra que abre algo, la que filtra, la que trae un veredicto y la de adentro "
+            "de una tarjeta.",
+            _stat_variants(),
+        ),
+        _plain_sample(
+            "summary_row · change_button",
+            "Un dato para revisar y cambiar, y el encabezado de una sección.",
+            _summary_rows_sample(),
+        ),
         _plain_sample(
             "card · platform_badge · tone_badge · tag · kv",
             "La tarjeta de una entidad: lo que es, su estado y sus datos.",
