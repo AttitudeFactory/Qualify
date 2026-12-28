@@ -626,6 +626,14 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
 .q-cr-product-name { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.25; word-break: break-word; }
 @container q-cr not (min-width: 50rem) { .q-cr-options-rule { display: none; } }
 
+/* «Elige tu estilo» (create_style_gate_ui.py): the icon and the air around it only beside
+   the options; stacked, its button has to fit above the foot. */
+.q-cr-gate-icon { display: none; }
+@container q-cr (min-width: 50rem) {
+  .q-cr-gate-icon { display: block; }
+  .q-cr-gate { padding-block: 3rem; }
+}
+
 /* A warning with its one button (`_flag`): below the text unless ITS box has room for
    both side by side (m-25418625). */
 .q-cr-flag { container: q-cr-flag / inline-size; width: 100%; }
@@ -634,21 +642,23 @@ a.q-gcard-media { display: block; text-decoration: none; color: inherit; }
   .q-cr-flag .q-cr-flag-row { flex-direction: row; align-items: center; }
 }
 /* The duration controls in a narrow work area (a side column open): `.q-seg-fit`'s phone
-   rules (qualify.css) by container, so «60 s» is never cut (m-25418625). */
-@container q-cr (max-width: 40rem) {
-  .radix-themes .rt-SegmentedControlRoot.q-seg-fit--nowrap {
-    width: 100%;
-    min-width: 0;
-    max-width: 100%;
-    grid-auto-columns: minmax(0, 1fr);
-  }
-  .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItem,
-  .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItemLabelActive { min-width: 0; }
-  .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItemLabel {
-    min-width: 0;
-    padding-left: var(--space-1);
-    padding-right: var(--space-1);
-    white-space: nowrap;
+   rules (qualify.css) by container, so «60 s» is never cut (m-25418625). Phones keep their own. */
+@media (min-width: 641px) {
+  @container q-cr (max-width: 40rem) {
+    .radix-themes .rt-SegmentedControlRoot.q-seg-fit--nowrap {
+      width: 100%;
+      min-width: 0;
+      max-width: 100%;
+      grid-auto-columns: minmax(0, 1fr);
+    }
+    .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItem,
+    .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItemLabelActive { min-width: 0; }
+    .radix-themes .q-seg-fit--nowrap .rt-SegmentedControlItemLabel {
+      min-width: 0;
+      padding-left: var(--space-1);
+      padding-right: var(--space-1);
+      white-space: nowrap;
+    }
   }
 }
 

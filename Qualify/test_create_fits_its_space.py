@@ -11,6 +11,7 @@ from .content_generator import (
     _section_channel,
     _summary_view,
 )
+from .create_style_gate_ui import style_gate_block
 
 _ASSETS = Path(__file__).resolve().parent.parent / "assets"
 _CSS = (_ASSETS / "qualify-creative.css").read_text(encoding="utf-8")
@@ -23,6 +24,8 @@ def test_the_two_columns_follow_the_container_not_the_window() -> None:
     assert not re.search(r"@media[^{]*\((?:max-width: 899|min-width: 900)px\)", _CSS)
     panel = str(_options_panel())
     assert "900px" not in panel
+    gate = str(style_gate_block())
+    assert "900px" not in gate and "q-cr-gate-icon" in gate
     for name in ("q-cr-options-toggle", "q-cr-options-head", "q-cr-kinds--open"):
         assert name in panel
     assert "aria-expanded" in panel

@@ -462,7 +462,7 @@ def _options_panel() -> rx.Component:
                     rx.button(
                         rx.cond(CreativeState.create_options_open, "Cerrar opciones", "Cambiar"),
                         on_click=CreativeState.toggle_create_options,
-                        variant="ghost",
+                        variant="soft",
                         color_scheme="gray",
                         size="2",
                         min_height="44px",
@@ -4482,7 +4482,7 @@ def _section(
             *([lead] if lead is not None else []),
             rx.vstack(
                 *([] if title is None else [rx.heading(title, size="4", as_="h3")]),
-                rx.text(subtitle, size="1", color=T.TEXT_MUTED),
+                rx.text(subtitle, size="2" if title is None else "1", color=T.TEXT_MUTED),
                 spacing="0",
                 align_items="start",
             ),
@@ -6656,7 +6656,7 @@ def _summary_view() -> rx.Component:
         rx.text(
             "Revisa lo que vamos a crear. Crear no publica nada: después la revisas y tú "
             "decides si sale.",
-            size="1",
+            size="2",
             color=T.TEXT_MUTED,
         ),
         rx.cond(
