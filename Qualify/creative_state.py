@@ -172,6 +172,7 @@ from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
     CLIP_FINAL_POLL_WINDOW_SECONDS,
     FINAL_POLL_WINDOW_SECONDS,
+    FINAL_RECOVERY_POLL_WINDOW_SECONDS,
     TRIM_CAP,
     TRIM_MOVED,
     TRIM_OTHER,
@@ -320,6 +321,7 @@ from .creative_vm import (
     refresh_price_fact,
     remove_phrase,
     renewal_day_label,
+    retry_response,
     rules_hint,
     seen_label,
     video_seconds_use_notice,
@@ -1605,6 +1607,7 @@ _FINAL_POLL_SECONDS = 5.0
 _FINAL_POLL_BUDGET_SECONDS = float(FINAL_POLL_WINDOW_SECONDS)
 _CLIP_FINAL_POLL_BUDGET_SECONDS = float(CLIP_FINAL_POLL_WINDOW_SECONDS)
 _CLIP_FINAL_POLL_SLOW_SECONDS = 30.0
+_FINAL_RECOVERY_POLL_BUDGET_SECONDS = float(FINAL_RECOVERY_POLL_WINDOW_SECONDS)
 
 #: The generation stages the progress indicator names (§6.4: a real per-stage
 #: indicator, not a blind spinner). The MVP pipeline generates copy, then verifies.
@@ -2710,6 +2713,10 @@ class CreativeState(StyleGate, rx.State):
     finishing_gallery: bool = False
     #: m-24820142: the draft whose 1080p final is being polled ("" = none).
     _final_polling_id: str = ""
+    #: m-25419928: one loop per watch (`poll_final`), and when the mounted page last said it
+    #: is on screen (`final_wait_heartbeat`).
+    _final_poll_token: int = mark_field()
+    _final_seen_at: float = 0.0
 
     # -- computed -----------------------------------------------------------
 
@@ -7398,6 +7405,13 @@ class CreativeState(StyleGate, rx.State):
         return clip_gallery_vm.held_text(
             len(self.clip_images), len(self.clip_videos), len(self.clip_audios)
         )
+
+    @rx.var
+    def lost_final_note(self) -> str:
+        """m-25419928: the server's words for a paid final of the piece that was lost
+        ("" = none): what a video by parts' page says above its card."""
+        video = self.draft.video_draft if self.draft is not None else None
+        return video.note if video is not None and video.lost else ""
 
     @rx.var
     def clip_notes_line(self) -> str:
@@ -22083,8 +22097,22 @@ class CreativeState(StyleGate, rx.State):
         # the button was disabled while it worked, and may be gone: the focus stays here
         button = vm is None or vm.video_draft.can_retry
         yield rx.call_script(follow_focus_script(VIDEO_RETRY_ID if button else VIDEO_NOTICE_ID))
+        # m-25419928: every tap is answered, also the one that moves nothing
+        if vm is not None and not error:
+            if said := retry_response(vm.video_draft, getattr(vm, "final_retry", "")):
+                yield getattr(rx.toast, said[0])(said[1])
         if rendering:
             yield CreativeState.poll_final
+
+    @rx.event
+    def final_wait_heartbeat(self) -> list[rx.event.EventSpec]:
+        """The piece's page, its final being made, is still on screen (every
+        `REEL_WAIT_HEARTBEAT_MS`): keeps the watch alive, and restarts one that stopped
+        while the connection was lost."""
+        self._final_seen_at = time.time()
+        if self.draft is None or not self._starts_final_poll(self.draft):
+            return []
+        return [CreativeState.poll_final]
 
     @rx.event(background=True)
     async def poll_final(self) -> AsyncIterator[rx.event.EventSpec]:
@@ -22106,6 +22134,10 @@ class CreativeState(StyleGate, rx.State):
         yield GenerationState.refresh
         async with self:
             polling_id = self._final_polling_id
+            if polling_id:  # this loop takes over: an older one of the same piece stops
+                self._final_poll_token = fresh_mark()
+                self._final_seen_at = time.time()
+            token = self._final_poll_token
             shown = (
                 self.draft.video_draft
                 if self.draft is not None and self.draft.draft_id == polling_id
@@ -22120,26 +22152,42 @@ class CreativeState(StyleGate, rx.State):
                 self._final_polling_id = ""
             return
         tenant_id, _, _ = ids
+
+        def mine() -> bool:
+            # caller holds the lock
+            return self._final_poll_token == token and self._final_poll_on_screen(polling_id)
+
         started = time.monotonic()
+        recovered = False
         try:
             while True:
                 clip = shown is not None and shown.clip_final
-                slow = clip and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
+                # m-25419928: a recovery takes up to a day; once seen, watched to its end
+                recovered = recovered or (shown is not None and shown.recovering)
+                long = clip or recovered
+                slow = long and time.monotonic() - started >= _FINAL_POLL_BUDGET_SECONDS
                 await asyncio.sleep(_CLIP_FINAL_POLL_SLOW_SECONDS if slow else _FINAL_POLL_SECONDS)
                 budget = _CLIP_FINAL_POLL_BUDGET_SECONDS if clip else _FINAL_POLL_BUDGET_SECONDS
+                if recovered:
+                    budget = _FINAL_RECOVERY_POLL_BUDGET_SECONDS
                 last_tick = time.monotonic() - started >= budget
                 async with self:
-                    if not self._final_poll_on_screen(polling_id):
+                    if not mine():
                         return  # another piece is on screen, or another poll took over
-                    # a Clip's long watch also stops when the owner goes elsewhere (the
-                    # piece stays loaded there); opening it again starts it again
-                    if clip and self.router.url.path.rstrip("/") != f"/drafts/{polling_id}":
+                    on_page = self.router.url.path.rstrip("/") == f"/drafts/{polling_id}"
+                    # a long watch also stops when the owner goes elsewhere (the piece
+                    # stays loaded there); opening it again starts it again
+                    if long and not on_page:
+                        return
+                    # the tab is gone (closed, offline) and the path still says the piece:
+                    # its page stopped saying it is there
+                    if on_page and time.time() - self._final_seen_at >= _REEL_CLIENT_GONE_SECONDS:
                         return
                 try:
                     if os.environ.get("QUALIFY_CREATIVE_DISPATCHER", "inline") == "queue":
                         queue = await asyncio.to_thread(draft_queue, tenant_id, draft_id)
                         async with self:
-                            if self._final_poll_on_screen(polling_id):
+                            if mine():
                                 import dataclasses
 
                                 self.draft = dataclasses.replace(self.draft, queue=queue)
@@ -22159,7 +22207,7 @@ class CreativeState(StyleGate, rx.State):
                         logger.error("final poll reload failed: %s", type(exc).__name__)
                         vm = None
                     async with self:
-                        if not self._final_poll_on_screen(polling_id):
+                        if not mine():
                             return
                         if vm is not None:
                             self._refresh_video(vm)
@@ -22178,7 +22226,7 @@ class CreativeState(StyleGate, rx.State):
                     # (m-24842978), and offers «Elegir día y hora» only then
                     ready, note = await self._schedule_readiness(tenant_id, polling_id)
                     async with self:
-                        if not self._final_poll_on_screen(polling_id):
+                        if not mine():
                             return
                         self.approved_ready = ready
                         self.approved_note = note
@@ -22186,13 +22234,13 @@ class CreativeState(StyleGate, rx.State):
                 elif step == FINAL_POLL_FAILED:
                     yield rx.toast.error(
                         video.note
-                        if video.clip_final
+                        if video.clip_final or not video.can_retry
                         else "No pudimos generar el video final. Puedes reintentarlo."
                     )
                 return
         finally:
             async with self:
-                if self._final_polling_id == polling_id:
+                if self._final_polling_id == polling_id and self._final_poll_token == token:
                     self._final_polling_id = ""
 
     @rx.event

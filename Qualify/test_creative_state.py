@@ -24,6 +24,7 @@ var, and a plain private method is neither.
 
 from __future__ import annotations
 
+from dataclasses import replace
 from uuid import UUID
 
 import pytest
@@ -835,7 +836,7 @@ async def test_a_final_poll_outlasts_the_stale_threshold_and_shows_retry(monkeyp
     assert state._final_polling_id == ""
 
     # the stale final shows as failed on the light read: reloaded, toasted, «Reintentar»
-    state, _, full = _polling(monkeypatch, piece, [_video("failed")])
+    state, _, full = _polling(monkeypatch, piece, [replace(_video("failed"), can_retry=True)])
     events = _no_tiktok([e async for e in CreativeState.poll_final.fn(state)])
     assert len(events) == 1 and len(full) == 1 and "reintentarlo" in str(events[0])
 

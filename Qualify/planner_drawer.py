@@ -2151,18 +2151,23 @@ def _detail_body() -> rx.Component:
     )
     notes = rx.fragment(
         rx.cond(
-            # QUA-115: an expired event will NOT publish when it is ready — only a
-            # reschedule brings it back, so the expiry note replaces the readiness one.
-            d.expired,
-            callout(EXPIRED_NOTE, "warn"),
+            # m-25419928: the video is on its way or lost: neither note below is true
+            d.video_note != "",
+            callout(d.video_note, "warn"),
             rx.cond(
-                d.publish_note != "",
-                callout(
-                    "No se publicará hasta completarlo: "
-                    + d.publish_note
-                    + " La publicación sigue programada y sale en el siguiente minuto en que "
-                    "esté lista.",
-                    "warn",
+                # QUA-115: an expired event will NOT publish when it is ready — only a
+                # reschedule brings it back, so the expiry note replaces the readiness one.
+                d.expired,
+                callout(EXPIRED_NOTE, "warn"),
+                rx.cond(
+                    d.publish_note != "",
+                    callout(
+                        "No se publicará hasta completarlo: "
+                        + d.publish_note
+                        + " La publicación sigue programada y sale en el siguiente minuto en que "
+                        "esté lista.",
+                        "warn",
+                    ),
                 ),
             ),
         ),

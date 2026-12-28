@@ -84,7 +84,31 @@ def final_state(
     overdue: bool = False,
     expired: bool = False,
     hour: str = "",
+    lost: bool = False,
 ) -> tuple[str, str, str]:
+    """The badge, its tone and the words. Past its time (`overdue`: within the 24 h in which
+    it can still go out; `expired`: after them) they depend on the video (m-25419928)."""
+    preparing = state in ("rendering", "final_scheduled")
+    if lost and (overdue or expired):
+        return (
+            "Falta el video final",
+            "error",
+            f"No salió a las {hour} porque falta el video final.",
+        )
+    if preparing and expired:
+        return (
+            "Vencido",
+            "warn",
+            "La hora de esta publicación ya pasó y tu video final sigue en camino. "
+            "Cuando esté listo, elige otra hora.",
+        )
+    if preparing and overdue:
+        return (
+            "Preparando el video final",
+            "info",
+            f"No salió a las {hour} porque tu video final sigue en camino. "
+            "Cuando esté listo, confírmalo para que salga.",
+        )
     if expired:
         return "Vencido", "warn", "La hora de esta publicación ya venció. Elige otra hora."
     if overdue and state != "final":

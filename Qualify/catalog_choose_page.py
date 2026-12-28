@@ -33,21 +33,29 @@ from .post_card import viewable_src
 from .ui import choice_card_number, media_tile, section, tone_badge
 from .ui import tokens as T
 
-__all__ = ["choice_grid", "choose_button", "choose_view", "product_choice_group"]
+__all__ = ["can_choose", "choice_grid", "choose_button", "choose_view", "product_choice_group"]
 
 S = CatalogChooseState
 _THUMB_H = "6.5rem"
 _NOTHING = "Todavía no hay fotos ni videos para elegir. Sube algunos y vuelve aquí."
 
 
-def choose_button() -> rx.Component:
-    """Shown when there is something to choose — a ready medium of the business or a
-    product with photos — and only once both lists are read: the choice is a snapshot
-    of them, so a tap before the Galería loads would miss its photos."""
-    return rx.cond(
+def can_choose() -> rx.Var[bool]:
+    """There is something to choose — a ready medium of the business or a product with
+    photos — and both lists are read: the choice is a snapshot of them, so a tap before
+    the Galería loads would miss its photos."""
+    return (
         CatalogGalleryState.loaded
         & ~CatalogState.loading
-        & (CatalogGalleryState.has_choosable | CatalogState.has_product_media),
+        & (CatalogGalleryState.has_choosable | CatalogState.has_product_media)
+    )
+
+
+def choose_button() -> rx.Component:
+    """«Elegir para una publicación» on a Galería without products (with them it is in
+    «Más opciones», m-25418627)."""
+    return rx.cond(
+        can_choose(),
         rx.button(
             rx.icon("list-checks", size=T.ICON_SM),
             CHOOSE_BUTTON,
