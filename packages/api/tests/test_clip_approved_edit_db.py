@@ -945,6 +945,14 @@ def test_only_a_date_that_can_still_be_cancelled_is_said_of_the_approved_one(
     if status != "scheduled":
         assert href == ""
         return
+    # its final is ready but not confirmed: the event would open the review, with no cancel
+    assert href.startswith("/planner?semana=") and "ficha" not in href
+    world.sql(  # with no preview/final step left there is nothing to confirm
+        "UPDATE image_assets SET params = params - 'draft' WHERE draft_id IN (:c, :p)",
+        c=world.clip,
+        p=world.part,
+    )
+    href = cancellable_date_href(world.tenant, world.clip)
     ((event,),) = world.rows("SELECT id FROM calendar_events WHERE post_id = :d", d=world.clip)
     assert href.startswith("/planner?semana=") and href.endswith(f"&ficha={event}")
     assert cancellable_date_href(uuid4(), world.clip) == ""  # another business
