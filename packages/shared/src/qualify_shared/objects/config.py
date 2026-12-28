@@ -45,7 +45,7 @@ class R2Settings:
     signature_version: str = R2_SIGNATURE_VERSION
     #: Bounds for a caller that must not wait on R2 — a request path, like the reel cover
     #: route (R12): seconds to connect and to read, and the total attempts (1 = never
-    #: retried). None keeps botocore's own (60 s, 60 s, and its retry mode).
+    #: retried). None keeps botocore's own timeouts (60 s, 60 s) and 5 attempts.
     connect_timeout: float | None = None
     read_timeout: float | None = None
     total_attempts: int | None = None

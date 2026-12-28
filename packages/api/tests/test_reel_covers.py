@@ -550,7 +550,7 @@ def test_the_route_reads_r2_through_its_own_bounded_door(
     world: World, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The route's read (an `<img>` request) connects in 2 s, reads in 5 s and is never
-    retried; the run's copy keeps botocore's defaults. Each door is built once."""
+    retried; the run's copy keeps botocore's default timeouts. Each door is built once."""
     built: list[bool] = []
     world.r2.objects[reel_cover_key("tiktok", "7301")] = (b"\xff\xd8x", "image/jpeg")
 

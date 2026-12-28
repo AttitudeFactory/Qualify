@@ -52,7 +52,10 @@ from qualify_api.creative.context_ai import (
 from qualify_api.creative.creations import NotEnoughCreations
 from qualify_api.creative.fsm import InvalidTransition
 from qualify_api.creative.image_pipeline.layer import layer_enabled
-from qualify_api.creative.image_pipeline.style_notices import before_the_review
+from qualify_api.creative.image_pipeline.style_notices import (
+    FREE_NOTE_ON_CREATE,
+    before_the_review,
+)
 from qualify_api.creative.image_pipeline.text_edit import ApprovalUnseen, lost_warning_field
 from qualify_api.creative.left_out import check_after_swap
 from qualify_api.creative.local_cap import local_daily_cap
@@ -1656,7 +1659,8 @@ REVIEW_LABEL = "Revisar y aprobar"
 def _on_create(notice: str) -> str:
     """A notice of the piece, in the words of the last step of «Crear»."""
     another, button = ANOTHER_VERSION_TITLE, REGENERATE_LABEL
-    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE)
+    end = FREE_NOTE_ON_CREATE
+    return before_the_review(notice, REVIEW_LABEL, another, button, TO_APPROVE_TITLE, end)
 
 
 class CreativeState(StyleGate, rx.State):
@@ -4448,6 +4452,21 @@ class CreativeState(StyleGate, rx.State):
     @rx.event
     def set_edit_caption(self, value: str) -> None:
         self.edit_caption = value
+
+    @rx.event
+    def use_suggested_caption(self, value: str, draft_id: str, variant_id: str):
+        """m-25367364: a «Mejorar con IA» version (or the owner's text back) goes into the
+        field exactly as if typed; its words bring their catalog tags. Nothing is written
+        when that piece and variant are no longer the ones being edited."""
+        if (
+            not self.edit_mode
+            or self.draft is None
+            or self.draft.draft_id != draft_id
+            or self.selected_variant_id != variant_id
+        ):
+            return None
+        self.edit_caption = value
+        return CreativeState.load_catalog_hashtags
 
     @rx.event
     def set_edit_hashtags(self, value: str) -> None:
