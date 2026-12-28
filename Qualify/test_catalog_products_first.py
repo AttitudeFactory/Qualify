@@ -30,10 +30,10 @@ from .ui import menu_item, more_menu
 C = catalog_page.CatalogState
 G = catalog_page.CatalogGalleryState
 #: The connected WhatsApp block has something that cannot wait under the grid.
-_ATTENTION = W.running | (W.summary_text != "") | (W.bulk_error != "") | (W.bulk_tone == "warn")
+_ATTENTION = W.running | (W.summary_text != "") | (W.bulk_tone == "warn")
 _FIRST = W.connected & _ATTENTION
 _BELOW = W.not_connected | (
-    W.connected & ~_ATTENTION & ((W.bulk_text != "") | (W.bulk_button != ""))
+    W.connected & ~_ATTENTION & ((W.bulk_text != "") | (W.bulk_button != "") | (W.bulk_error != ""))
 )
 
 

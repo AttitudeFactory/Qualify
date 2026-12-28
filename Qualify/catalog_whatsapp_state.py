@@ -33,7 +33,7 @@ from qualify_api.support import InvalidSupportRequest
 from . import catalog_whatsapp_vm as vm
 from .auth_state import AuthState
 from .catalog_state import CatalogState
-from .catalog_vm import ProductVM
+from .catalog_vm import PRODUCTS_ID, ProductVM, scroll_to
 from .catalog_whatsapp_provider import (
     CatalogMediaUnavailable,
     CatalogNotConnected,
@@ -592,6 +592,9 @@ class CatalogWhatsAppState(rx.State):
                 self._run_ids = list(sent.run_ids)
         if error:
             yield rx.toast.error(error, duration=_TOAST_MS)
+        elif sent is not None and sent.run_ids:
+            # The progress is drawn over the grid; the button may be under it (m-25418627).
+            yield rx.call_script(scroll_to(PRODUCTS_ID, focus=True))
         flying, events = await self._read(tenant_id, brand_id)
         for event in events:
             yield event

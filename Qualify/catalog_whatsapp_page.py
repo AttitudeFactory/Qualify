@@ -291,8 +291,9 @@ def lost_access_block() -> rx.Component:
 
 
 def _needs_attention() -> rx.Var[bool]:
-    """The owner has something to watch or act on: it cannot wait under the grid."""
-    return W.running | (W.summary_text != "") | (W.bulk_error != "") | (W.bulk_tone == "warn")
+    """The owner has something to watch or act on: it cannot wait under the grid. An error
+    is not here: it stays next to the button that was tapped."""
+    return W.running | (W.summary_text != "") | (W.bulk_tone == "warn")
 
 
 def bulk_first() -> rx.Var[bool]:
@@ -304,12 +305,14 @@ def bulk_shown() -> rx.Var[bool]:
     """`bulk_block` is drawn under the grid: never together with `bulk_first`, and never
     empty (connected, it may have nothing to say)."""
     return W.not_connected | (
-        W.connected & ~_needs_attention() & ((W.bulk_text != "") | (W.bulk_button != ""))
+        W.connected
+        & ~_needs_attention()
+        & ((W.bulk_text != "") | (W.bulk_button != "") | (W.bulk_error != ""))
     )
 
 
 def attention_block() -> rx.Component:
-    """Over the grid: the update running, its summary, an error or changes to send."""
+    """Over the grid: the update running, its summary or changes to send."""
     return rx.cond(bulk_first(), _connected_block())
 
 

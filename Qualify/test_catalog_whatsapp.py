@@ -37,7 +37,7 @@ from . import catalog_whatsapp_vm as vm
 from .auth_state import AuthState
 from .catalog_provider import CatalogError
 from .catalog_state import CatalogState
-from .catalog_vm import ProductVM
+from .catalog_vm import PRODUCTS_ID, ProductVM
 from .catalog_whatsapp_provider import (
     CatalogNotConnected,
     CatalogPermissionMissing,
@@ -479,6 +479,8 @@ async def test_bulk_plan_confirm_and_summary(world, fake, monkeypatch) -> None:
     assert wa.running and wa.progress_total == 2 and wa.progress_done == 1
     assert wa.progress_title == "Subiendo a WhatsApp: 1 de 2"
     assert "watch" in _names(events)
+    # the progress is over the grid: the page goes there from a button under it
+    assert PRODUCTS_ID in _names(events)
 
     fake.view = SyncViewVM(
         connection="connected",

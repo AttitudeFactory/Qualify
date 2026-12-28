@@ -2160,8 +2160,9 @@ que la pantalla ya leía (ninguna llamada nueva). Las dos tarjetas van **sin ✦
   de 360 px la primera fila se vea al entrar: «Productos», luego las fotos y videos del negocio,
   las imágenes del estilo y Pinterest (solo si se puede usar, o si falló su lectura). Del bloque
   de WhatsApp, **lo que pide atención queda arriba de la cuadrícula** (una actualización en curso,
-  su resumen, un error o cambios pendientes con su botón), igual que el permiso perdido; lo demás
-  (invitación a pedir el catálogo, «subir tus productos», «todo al día») va debajo. Se dibuja en
+  su resumen o cambios pendientes con su botón), igual que el permiso perdido; lo demás
+  (invitación a pedir el catálogo, «subir tus productos», «todo al día») va debajo. Un error sale junto al
+  botón que se tocó y, al empezar una subida, la pantalla lleva al progreso. Se dibuja en
   un solo lugar, nunca en los dos. «Más opciones» (`more_menu(words=True)`,
   en la cabecera de «Productos») reúne «Elegir para una publicación», «Ordenar tu menú», «Ya no
   se ofrecen (N)», «Ir a fotos y videos de tu negocio» e «Ir a tus productos en WhatsApp» (este

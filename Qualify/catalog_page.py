@@ -114,6 +114,7 @@ from .catalog_vm import (
     ProductMediaVM,
     ProductVM,
     can_create_with_product,
+    scroll_to,
 )
 from .catalog_whatsapp_page import (
     attention_block,
@@ -1419,7 +1420,7 @@ def _more_options() -> rx.Component:
                 menu_item(
                     GO_TO_MEDIA,
                     "images",
-                    on_click=rx.call_script(_scroll_to(GALLERY_SECTION_ID, focus=True)),
+                    on_click=rx.call_script(scroll_to(GALLERY_SECTION_ID, focus=True)),
                 ),
             ),
             rx.cond(
@@ -1427,7 +1428,7 @@ def _more_options() -> rx.Component:
                 menu_item(
                     GO_TO_WHATSAPP,
                     "message-circle",
-                    on_click=rx.call_script(_scroll_to(WHATSAPP_BLOCK_ID, focus=True)),
+                    on_click=rx.call_script(scroll_to(WHATSAPP_BLOCK_ID, focus=True)),
                 ),
             ),
             label=MORE_OPTIONS,
@@ -1888,21 +1889,7 @@ def _order_panel() -> rx.Component:
 _UNDER_HEADER = "calc(var(--q-sticky-header-height, 0px) + 1rem)"
 
 
-def _scroll_to(element_id: str, *, focus: bool = False) -> str:
-    """Scroll to ``element_id``. With ``focus`` it also takes the focus there, after a
-    delay: a menu that closes hands the focus back to its trigger first."""
-    move = (
-        f"const el = document.getElementById('{element_id}'); if (!el) return;"
-        " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
-        " el.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'});"
-    )
-    if not focus:
-        return f"(() => {{ {move} }})()"
-    take = "el.tabIndex = -1; el.focus({preventScroll: true});"
-    return f"setTimeout(() => {{ {move} {take} }}, 350)"
-
-
-_SCROLL_TO_PRODUCTS = _scroll_to(PRODUCTS_ID)
+_SCROLL_TO_PRODUCTS = scroll_to(PRODUCTS_ID)
 _ASSIST = {"count": CatalogState.assist_count, "idle": CatalogState.assist_idle}
 
 

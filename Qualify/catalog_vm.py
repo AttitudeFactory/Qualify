@@ -724,3 +724,17 @@ def return_place_for(return_to: str) -> str:
     if path == _DATA_POST_PATH or path.startswith(f"{_DATA_POST_PATH}/"):
         return _DATA_POST_PLACE
     return _PLACE_BY_LABEL[return_label_for(return_to)]
+
+
+def scroll_to(element_id: str, *, focus: bool = False) -> str:
+    """Scroll to ``element_id``. With ``focus`` it also takes the focus there, after a
+    delay: a menu that closes hands the focus back to its trigger first."""
+    move = (
+        f"const el = document.getElementById('{element_id}'); if (!el) return;"
+        " const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;"
+        " el.scrollIntoView({behavior: calm ? 'auto' : 'smooth', block: 'start'});"
+    )
+    if not focus:
+        return f"(() => {{ {move} }})()"
+    take = "el.tabIndex = -1; el.focus({preventScroll: true});"
+    return f"setTimeout(() => {{ {move} {take} }}, 350)"
