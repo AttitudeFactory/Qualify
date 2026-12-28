@@ -2,9 +2,10 @@
 
 Blocking (DB) — the state runs it with `asyncio.to_thread`.
 
-«Publicaciones que esperan tu revisión» opens the gallery on «Por completar», so it is
-counted with the gallery's own rule (`planner.gallery.gallery_state` over the planner's
-`list_posts`): the number on Inicio is the number the owner finds on arrival (N11). The
+«Publicaciones que esperan tu revisión» opens «Por aprobar» on «Por revisar», so it is
+counted like the menu's badge (`pending_vm.count_to_approve` over the planner's
+`list_posts`): the number on Inicio is the number the owner finds on arrival (N11). An
+approved publication that still lacks something is in «Aprobados», so it is not counted. The
 SQL count of `read_home_counts` stays only as the fallback when the brand or the planner
 cannot be read.
 """
@@ -12,7 +13,6 @@ cannot be read.
 from __future__ import annotations
 
 import logging
-from collections.abc import Iterable
 from dataclasses import replace
 from uuid import UUID
 
@@ -21,8 +21,6 @@ from qualify_api.creative.brand_style_samples import MISSING_LOGO, MISSING_PHOTO
 from qualify_api.creative.brand_style_switch import brand_style_enabled
 from qualify_api.home import HomeCounts, read_home_counts
 from qualify_api.planner.composition import production_planner_service
-from qualify_api.planner.gallery import GalleryState, gallery_state
-from qualify_api.planner.post_reader import PostSummary
 
 from . import brand_style_choice_vm as style_vm
 from .brand_style_choice_provider import options_ready
@@ -36,13 +34,9 @@ from .home_vm import (
     InviteVM,
     build_home_vm,
 )
+from .pending_vm import count_to_approve
 
 logger = logging.getLogger(__name__)
-
-
-def count_needs_review(posts: Iterable[PostSummary]) -> int:
-    """How many POSTs the gallery's «Por completar» filter shows (pure)."""
-    return sum(1 for post in posts if gallery_state(post) is GalleryState.NEEDS_ACTION)
 
 
 def _drafts_to_review(tenant_id: UUID) -> int | None:
@@ -50,7 +44,7 @@ def _drafts_to_review(tenant_id: UUID) -> int | None:
     if brand_id is None:
         return None
     posts = production_planner_service().list_posts(tenant_id=tenant_id, brand_id=brand_id)
-    return count_needs_review(posts)
+    return count_to_approve(posts)
 
 
 def _brand_left(tenant_id: UUID) -> str:
@@ -119,4 +113,4 @@ def load_home(tenant_id: UUID, *, brand_done: bool = True) -> HomeVM:
     )
 
 
-__all__ = ["count_needs_review", "load_home"]
+__all__ = ["load_home"]
