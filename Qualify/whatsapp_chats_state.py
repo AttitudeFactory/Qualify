@@ -691,9 +691,9 @@ class WhatsAppChatsState(rx.State):
     _drafts: dict[str, SavedDraft] = {}
     _opened_chats: set[str] = set()
     _sent_texts: dict[str, str] = {}
-    #: m-25419953: chats to warn about again when they come back (an unconfirmed send that
-    #: carried buttons, or failed with its chat hidden); the chat whose restored text is
-    #: still to be brought into view; a toast a read leaves for its caller.
+    #: m-25419953: chats to warn about when opened again (an unconfirmed send that carried
+    #: buttons, or failed with its chat off screen); the chat whose restored text is still
+    #: to be brought into view; a toast a read leaves for its caller.
     _unconfirmed: set[str] = set()
     _restored: str = ""
     _toast_due: str = ""
@@ -1695,16 +1695,20 @@ class WhatsAppChatsState(rx.State):
                 self._sending_chat = ""
 
     def _send_refused(
-        self, thread_id: str, message: str, tone: str, lost: str
+        self, thread_id: str, message: str, tone: str, lost: str, hidden: str = ""
     ) -> rx.event.EventSpec | None:
         """A banner on the chat it was written in ("" → none); with that chat off screen,
-        `lost` as the toast to yield, so the failure is not silent."""
+        `lost` as the toast to yield, so the failure is not silent. A chat that is only
+        hidden gets both: the banner waits there for the return. `hidden`: the warning
+        that waits in a hidden chat instead of `message`, when it may have gone."""
         self.sending = False
-        if self.open_thread_id != thread_id or self._away:
+        if self.open_thread_id != thread_id:
             return rx.toast.error(lost, duration=_TOAST_MS * 2)
+        if self._away and hidden:
+            message, tone = hidden, "warn"
         if message:
             self._set_banner(message, tone)
-        return None
+        return rx.toast.error(lost, duration=_TOAST_MS * 2) if self._away else None
 
     async def _send_once(
         self,
@@ -1837,17 +1841,20 @@ class WhatsAppChatsState(rx.State):
             # It may have failed after queuing: never claim it did not go.
             async with self:
                 chat = chat_key(connection_id, thread_id)
-                unsure = parts or (clear_composer and chat in self._unconfirmed)
-                # Buttons are not restored with the chat (m-25419953), and a hidden chat
-                # gets no banner now (m-25421892): both warn when it comes back.
-                hidden = self._away and self.draft_chat == chat
-                if parts or (clear_composer and hidden):
+                # Buttons are not restored with the chat (m-25419953), and off screen
+                # the banner may not survive (m-25421892): the mark warns on return.
+                if parts or (clear_composer and (self.draft_chat != chat or self._away)):
                     self._mark_unconfirmed(chat)
+                unsure = parts or (clear_composer and chat in self._unconfirmed)
                 toast = self._send_refused(
                     thread_id,
                     UNCONFIRMED_NOTICE if unsure else _ACTION_FAILED,
                     "warn" if unsure else "error",
                     lost(unconfirmed=True),
+                    # «Pedido listo» in doubt: never a banner saying it did not go.
+                    hidden=""
+                    if clear_composer
+                    else switched_chat_toast("", typed=clear_composer, unconfirmed=True),
                 )
             if toast:
                 yield toast
