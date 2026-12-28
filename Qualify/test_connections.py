@@ -66,6 +66,7 @@ from .connections_vm import (
     connect_result_guidance,
     connect_result_notice,
     connection_hints,
+    permissions_sentence,
     whatsapp_label,
 )
 from .ui import tokens as T
@@ -761,7 +762,6 @@ def test_missing_messages_permission_points_to_the_messages_step() -> None:
     (hint,) = _to_vm(_row(granted_scopes=without, linked_page_id="1029"), "Polet").hints
     assert hint.key == "messages"
     assert hint.step_key == "messages" and hint.step_number == 2
-    assert "mensajes directos" in hint.title
 
 
 def test_instagram_messages_do_not_require_the_facebook_messenger_scope() -> None:
@@ -788,7 +788,10 @@ def test_missing_publish_and_comments_are_named_in_one_hint() -> None:
     vm = _to_vm(_row(granted_scopes=granted + ["pages_manage_metadata"], linked_page_id="9"), "P")
     (hint,) = vm.hints
     assert hint.key == "permissions" and hint.step_number == 3
-    assert "publicar ni leer y responder comentarios" in hint.detail
+    assert vm.hints_sentence == (
+        "A esta cuenta le faltan permisos para publicar, ver comentarios y "
+        "responder comentarios. Lo que ya tenías guardado sigue aquí."
+    )
 
 
 def test_an_old_grant_gets_every_hint_in_guide_order() -> None:
@@ -823,11 +826,65 @@ def test_hint_copy_has_no_jargon_and_valid_steps() -> None:
         has_linked_page=True,
     )
     assert [h.key for h in hints] == ["permissions", "messages", "page"]
+    vm = _to_vm(_row(granted_scopes=["instagram_basic"], linked_page_id="1029"), "Polet")
+    _no_jargon(vm.hints_sentence)
+    _no_jargon(vm.hints_instruction)
     for hint in hints:
-        _no_jargon(hint.title)
-        _no_jargon(hint.detail)
         assert hint.step_key in REQUIREMENT_NUMBERS
         assert REQUIREMENT_NUMBERS[hint.step_key] == hint.step_number
+
+
+def test_publish_only_grant_says_what_and_what_to_do_once() -> None:
+    without = [s for s in _FB_LOGIN_SCOPES if s != "instagram_content_publish"]
+    vm = _to_vm(_row(granted_scopes=without, linked_page_id="1029"), "Polet")
+    assert vm.hints_sentence == (
+        "A esta cuenta le faltan permisos para publicar. Lo que ya tenías guardado sigue aquí."
+    )
+    assert vm.hints_instruction == ("Pulsa «Volver a conectar» y deja todas las casillas marcadas.")
+    assert (vm.hints_step_key, vm.hints_step_number) == ("permissions", 3)
+
+
+def test_missing_messages_asks_for_the_instagram_switch_first() -> None:
+    without = [
+        s
+        for s in _FB_LOGIN_SCOPES
+        if s not in ("instagram_content_publish", "instagram_manage_messages")
+    ]
+    vm = _to_vm(_row(granted_scopes=without, linked_page_id="1029"), "Polet")
+    assert vm.hints_instruction == (
+        "Primero permite el acceso a los mensajes en Instagram (paso 2). Después pulsa "
+        "«Volver a conectar» y deja todas las casillas marcadas."
+    )
+    assert (vm.hints_step_key, vm.hints_step_number) == ("messages", 2)
+
+
+def test_page_permission_only_names_the_instant_messages() -> None:
+    without = [s for s in _FB_LOGIN_SCOPES if s != "pages_manage_metadata"]
+    vm = _to_vm(_row(granted_scopes=without, linked_page_id="1029"), "Polet")
+    assert vm.hints_sentence == (
+        "A esta cuenta le faltan permisos para recibir tus mensajes al momento. "
+        "Lo que ya tenías guardado sigue aquí."
+    )
+    assert vm.hints_step_key == "reconnect"
+
+
+def test_sentence_adds_ads_without_repeating_messages() -> None:
+    hints = connection_hints(
+        platform="instagram",
+        status="active",
+        granted_literals=frozenset(),
+        resolved_keys=frozenset(),
+        has_linked_page=True,
+    )
+    sentence = permissions_sentence("publicar · ver mensajes · publicar", hints, needs_ads=True)
+    assert sentence.startswith("A esta cuenta le faltan permisos para publicar, ver mensajes y ")
+    assert "anunciar." in sentence
+    assert "al momento" not in sentence
+    # Meta is never asked for insights, so reconnecting cannot promise them.
+    assert "resultados" not in permissions_sentence(
+        "publicar · ver tus resultados", hints, needs_ads=False
+    )
+    assert permissions_sentence("publicar", [], needs_ads=True) == ""
 
 
 def test_hint_vm_has_no_credential_fields() -> None:
@@ -895,6 +952,7 @@ def test_whatsapp_label_composes_number_and_verified_name() -> None:
     assert whatsapp_label("+57 300 1234567", "Bianki") == "+57 300 1234567 · Bianki"
     assert whatsapp_label("+57 300 1234567", None) == "+57 300 1234567"
     assert whatsapp_label("+57 300 1234567", "  ") == "+57 300 1234567"
+    assert whatsapp_label("Arepera E2E", "Arepera E2E") == "Arepera E2E"
 
 
 def test_whatsapp_card_title_uses_display_number_and_verified_name() -> None:

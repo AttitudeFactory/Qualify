@@ -183,7 +183,9 @@ async def subscribe_ad_account_webhooks(
                 raise ResultsUnavailable("Elige primero la cuenta publicitaria de esta marca.")
             connection = _connection(session, row["connection_id"])
         if _permission_reason(connection) or connection.version != row["credential_version"]:
-            raise ResultsUnavailable("Autoriza los anuncios de nuevo para activar los avisos.")
+            raise ResultsUnavailable(
+                "Vuelve a conectar tu Instagram en Tus redes para activar los avisos."
+            )
         return row["ad_account_id"], row["connection_id"], row["credential_version"]
 
     account, connection_id, version = guard()

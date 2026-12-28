@@ -158,7 +158,7 @@ class LiveWizardGateway:
         except ValueError:
             self.fail(
                 "permissions",
-                "Actualiza el acceso con Meta y vuelve a comprobarlo.",
+                "Vuelve a conectar tu Instagram en Tus redes y compruébalo de nuevo.",
                 unavailable=True,
             )
         self.check("permissions", "Meta confirmó el permiso para anunciar con esta conexión.")
@@ -637,7 +637,9 @@ def credential_guard(tenant_id: UUID, source: PromotionSource) -> None:
         or current.brand_id != source.brand_id
         or current.external_account_id != source.instagram_user_id
     ):
-        raise WizardUnavailable("El acceso o la cuenta cambió. Actualiza el acceso con Meta.")
+        raise WizardUnavailable(
+            "El acceso o la cuenta cambió. Vuelve a conectar tu Instagram en Tus redes."
+        )
 
 
 def authorize_actor(tenant_id: UUID, actor: UUID) -> None:
