@@ -316,7 +316,8 @@ class ConnectionsState(rx.State):
     def show_guide_step(self, key: str) -> rx.event.EventSpec:
         """«Ver cómo se hace (paso N)» on a card hint (m-24840590): unfold the guide with
         exactly that step open and bring it into view — on a phone the guide is a long scroll
-        away.""" self.checklist_open = True
+        away."""
+        self.checklist_open = True
         self.expanded_requirement = key
         return rx.scroll_to(GUIDE_ELEMENT_ID)
 
