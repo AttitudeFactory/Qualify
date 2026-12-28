@@ -5,7 +5,9 @@ height the box gains. «Enviar» must also fall inside `main.q-panel`, which cli
 scrolls, and take the tap at its edges.
 
 Seeded by `chat_fixtures.seed_chats` (`chats_page`); nothing reaches Meta or R2 and
-nothing is sent: no test taps «Enviar».
+nothing is sent: a press on «Enviar» is either stopped in the page or, in
+`test_send_right_after_typing_takes_the_whole_text` (m-25420730), only queued, with no
+worker to send it.
 """
 
 from __future__ import annotations
@@ -249,6 +251,127 @@ def test_a_press_on_send_is_not_lost_as_the_field_blurs(chats_page) -> None:  # 
     page.wait_for_timeout(200)
     page.mouse.up()
     assert page.evaluate("window.__sendClicks") == 1
+
+
+#: m-25420730: the phones and the states of the box «Enviar» is pressed in.
+_PRESS_SIZES = ((375, 553), (360, 640), (390, 844))
+_PRESS_CASES = ("instagram, sheet open", "instagram, sheet folded", "whatsapp")
+
+
+def _channel_path(ids: dict[str, str], case: str) -> str:
+    if case.startswith("instagram"):
+        return _instagram(ids, "instagram_open")
+    return _whatsapp(ids, "whatsapp_open")
+
+
+def _write_and_keep_focus(page, case: str, text: str):  # noqa: ANN001, ANN202
+    """`text` in the focused field, already in the state (the debounce is over)."""
+    if case.startswith("instagram"):
+        _sheet(page, open_=case.endswith("open"))
+    field = page.locator(".q-chat-thread .q-reply-row textarea")
+    field.click()
+    field.fill(text)
+    page.wait_for_timeout(600)
+    send = page.locator(".q-chat-thread .q-reply-send")
+    expect(send).to_be_enabled()
+    send.scroll_into_view_if_needed()
+    page.wait_for_timeout(300)
+    expect(field).to_be_focused()
+    return field
+
+
+def _centre(page) -> tuple[float, float]:  # noqa: ANN001
+    box = page.locator(".q-chat-thread .q-reply-send").bounding_box()
+    assert box is not None
+    return box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+
+
+def _press_and_count(page, *, touch: bool) -> list[str]:  # noqa: ANN001
+    """Every size and case where a press with the keyboard up did not click «Enviar»."""
+    ids = page._qualify_e2e_chats
+    failures: list[str] = []
+    for width, height in _PRESS_SIZES:
+        page.set_viewport_size({"width": width, "height": height})
+        for case in _PRESS_CASES:
+            _open(page, _channel_path(ids, case))
+            _write_and_keep_focus(page, case, "Hola, ¿te lo aparto?")
+            page.evaluate(_COUNT_SEND_CLICKS)
+            x, y = _centre(page)
+            if touch:
+                page.touchscreen.tap(x, y)
+            else:
+                page.mouse.move(x, y)
+                page.mouse.down()
+                page.wait_for_timeout(200)
+                page.mouse.up()
+            page.wait_for_timeout(300)
+            clicks = page.evaluate("window.__sendClicks")
+            if clicks != 1:
+                failures.append(f"{case} {width}x{height}: {clicks} clicks")
+    return failures
+
+
+def test_a_press_on_send_with_the_keyboard_up_reaches_it(chats_page) -> None:  # noqa: ANN001
+    """m-25420730: the focused field folds the sheet and hides the bottom bar; the press
+    must not take the focus away, or «Enviar» moves before the release."""
+    failures = _press_and_count(chats_page, touch=False)
+    assert not failures, "\n".join(failures)
+
+
+@pytest.mark.browser_context_args(has_touch=True, is_mobile=True)
+def test_a_tap_on_send_with_the_keyboard_up_reaches_it(chats_page) -> None:  # noqa: ANN001
+    """m-25420730: the same with a finger."""
+    failures = _press_and_count(chats_page, touch=True)
+    assert not failures, "\n".join(failures)
+
+
+_TIMES = """
+() => {
+  window.addEventListener('input', () => { window.__lastInput = performance.now(); }, true);
+  window.addEventListener('click', () => { window.__clickAt = performance.now(); }, true);
+}
+"""
+
+
+def _outbox(tenant_id: uuid.UUID, table: str, thread_id: str) -> dict[uuid.UUID, str]:
+    from qualify_shared.db.session import tenant_session
+    from sqlalchemy import text
+
+    query = text(f"SELECT id, payload::text FROM {table} WHERE thread_id = :thread")  # noqa: S608
+    with tenant_session(tenant_id) as session:
+        return dict(session.execute(query, {"thread": thread_id}).all())
+
+
+@pytest.mark.parametrize("case", ["instagram, sheet open", "whatsapp"])
+def test_send_right_after_typing_takes_the_whole_text(chats_page, case: str) -> None:  # noqa: ANN001
+    """m-25420730: the field hands its text to the state 300 ms after the last key. A press
+    sooner than that must still send all of it. The row is only queued: no worker runs."""
+    page = chats_page
+    ids = page._qualify_e2e_chats
+    tenant_id = page._qualify_e2e_tenant_id
+    instagram = case.startswith("instagram")
+    table = "conversation_outbox" if instagram else "whatsapp_outbox"
+    thread_id = ids["instagram_open" if instagram else "whatsapp_open"]
+    page.set_viewport_size({"width": 390, "height": 844})
+    _open(page, _channel_path(ids, case))
+    before = _outbox(tenant_id, table, thread_id)
+    field = _write_and_keep_focus(page, case, "Te lo aparto")
+    page.evaluate(_TIMES)
+    page.keyboard.type(" para las 5")
+    page.mouse.click(*_centre(page))
+    queued: dict[uuid.UUID, str] = {}
+    for _ in range(50):
+        page.wait_for_timeout(200)
+        rows = _outbox(tenant_id, table, thread_id)
+        queued = {key: rows[key] for key in rows.keys() - before.keys()}
+        if queued:
+            break
+    gap = page.evaluate("window.__clickAt - window.__lastInput")
+    assert gap is not None and gap < 300, f"pressed after the debounce ({gap} ms)"
+    assert len(queued) == 1, f"queued {queued}"
+    assert "Te lo aparto para las 5" in next(iter(queued.values())), queued
+    expect(field).to_have_value("")
+    expect(field).not_to_be_focused()  # the keyboard closes on send, as before
 
 
 @pytest.mark.parametrize("channel", ["instagram", "whatsapp"])
