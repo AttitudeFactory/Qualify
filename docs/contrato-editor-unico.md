@@ -595,7 +595,7 @@ Se revisa todo antes de copiar archivos (reglas del recorte, `plan_trims`, la mi
 
 Además pasan los de `trim_parts` (`trim_*`, `part_not_in_video`, `switched_off`, `queue_off`) y `LocalDailyCapReached` (`local_daily_cap_reached`).
 
-**Lo que hace la pantalla** `[CONSTRUIDO]` (el detalle de la publicación, `Qualify/clip_made_edit_*`, detrás de `QUALIFY_CLIP_AI_PARTS`):
+**Lo que hace la pantalla** `[CONSTRUIDO]` (el detalle de la publicación, `Qualify/clip_made_edit_*`, con `QUALIFY_CLIP_EDITOR` y `QUALIFY_CLIP_AI_PARTS` encendidos):
 
 - El botón es «Recortar partes», con la misma lista de partes y el mismo recorte de «Por aprobar». No sale con `no_parts`, `not_local_clip`, `legacy_files`, en piezas no aprobadas, ni si ninguna parte trae `usable_s`.
 - Los demás motivos salen al tocarlo, con el texto del servidor (con «Abrir» si ya hay una copia). El detalle es la misma pantalla donde está «Intentar de nuevo».
