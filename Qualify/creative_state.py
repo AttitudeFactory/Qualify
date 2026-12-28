@@ -168,6 +168,7 @@ from .catalog_vm import (
     create_mode_from_query,
     product_id_from_query,
 )
+from .clip_part_try_state import ClipPartTryMixin
 from .create_style_gate import FOCUS_SCRIPT, StyleGate
 from .creative_provider import (
     CLIP_FINAL_POLL_WINDOW_SECONDS,
@@ -1702,7 +1703,7 @@ def _on_create(notice: str) -> str:
     return before_the_review(notice, REVIEW_LABEL, button, TO_APPROVE_TITLE, end)
 
 
-class CreativeState(StyleGate, rx.State):
+class CreativeState(ClipPartTryMixin, StyleGate, rx.State):
     """State for /brand, /brand/voice, /create, /drafts and /drafts/[draft_id]."""
 
     def __setattr__(self, name: str, value: Any) -> None:
@@ -8809,8 +8810,8 @@ class CreativeState(StyleGate, rx.State):
     def clip_ai_chosen(self) -> dict[str, str]:
         """The chosen AI part's panel, in strings ({} = none chosen): its name, the full
         mode badge and why («Lo cambiaste tú.»), its description, its seconds control,
-        «Video o audio tuyo», «Juntar con la siguiente», «Probar esta parte» and what
-        the server would refuse of it, in the contract's words."""
+        «Video o audio tuyo», «Juntar con la siguiente» and what the server would refuse of
+        it, in the contract's words («Probar esta parte» is `clip_try_panel`)."""
         block = self.clip_edit_block
         if not block or not ai_block_vm.is_token(block) or not self._clip_ai_on():
             return {}
@@ -8835,14 +8836,6 @@ class CreativeState(StyleGate, rx.State):
             if merge
             else ""
         )
-        try_line, try_reason = ai_block_vm.try_line(
-            plan,
-            previews_left=self.previews_left,
-            previews_quota=self.previews_quota if self.creations_left >= 0 else 0,
-            renews=self.creations_renews,
-        )
-        if not ai_block_vm.AI_TRY_BUILT:
-            try_reason = ai_block_vm.TRY_OFF_LINE  # the free try of one part: not wired yet
         refs_problem = clip_refs_vm.part_problem(self._clip_refs_plan(), entry_at)
         return {
             "id": block,
@@ -8878,8 +8871,6 @@ class CreativeState(StyleGate, rx.State):
             "refs_go": clip_refs_vm.GO_WITH_PART if self._clip_ref_whole_under(block) else "",
             "merge_shown": "1" if merge else "",
             "merge_reason": merge_reason or self.clip_ai_merge_error,
-            "try_line": try_line,
-            "try_reason": try_reason,
             "problem": " ".join(problems),
         }
 
@@ -10132,6 +10123,7 @@ class CreativeState(StyleGate, rx.State):
             previews_quota=self.previews_quota if wired else 0,
             seconds_left=self.videos_left,
             seconds_quota=self.videos_quota if wired else 0,
+            adopted=self._clip_try_adopted(),
         )
         return {**lines, "off": self._clip_ai_create_off() or self._clip_blocks_queue_off()}
 
@@ -13479,6 +13471,7 @@ class CreativeState(StyleGate, rx.State):
 
     def _reset_clip_editor(self) -> None:
         self.clip_edit_epoch += 1
+        self._clip_try_reset()  # m-25026640: another Clip's tries are not this one's
         self.clip_edit_block = ""
         self.clip_edit_playhead = 0.0
         self._clip_clear_legacy_text()

@@ -1,0 +1,119 @@
+"""«Probar esta parte» (m-25026640): what the AI part's panel says, pure — no Reflex, no
+database, no network.
+
+The screen never works out a cost or a chain: what a touch would do is the server's
+`ClipAiPartsService.try_quote` (`previews`, `reused`, `refusal`), the button's label is its
+`try_button_text` and the live tries are its `tries_of`. This module only turns those into
+the one button of the panel, its line and its status.
+
+Words: the contract (`docs/contrato-editor-unico.md`, «Probar esta parte»), the server's own
+texts and the signed design m-25026602. Where none of them says something, the line is left
+empty and named `MISSING_*` — never invented here.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from typing import Any, Final
+
+from qualify_api.creative.clip_ai_parts import (
+    QUEUE_OFF_CODE,
+    TRY_CHAIN_HINT,
+    try_button_text,
+)
+from qualify_api.creative.part_extend import PREVIOUS_TRY_FAILED_TEXT
+from qualify_api.creative.part_progress import PartState
+
+from . import ai_block_vm, part_progress_vm
+
+#: The try no longer matches its part (the contract's words for a changed part).
+STALE_LINE: Final = "Esta prueba ya no coincide."
+#: The month reaches some of the chain, not all of it: no approved words yet.
+MISSING_SHORT_LINE: Final = ""
+
+#: What the button does when tapped.
+ACTION_SEND: Final = "send"
+ACTION_PLAY: Final = "play"
+ACTION_READ: Final = "read"
+
+#: A try's statuses the screen tells apart (`content_drafts.status`).
+MAKING: Final = "drafting"
+MADE: Final = "generated"
+FAILED: Final = "failed"
+
+
+def failed_line(n: int, detail: str = "") -> str:
+    """A try that did not come out: the server's own words when the part before it was
+    gone, else the screen's words for a failed part (design D16)."""
+    if detail == PREVIOUS_TRY_FAILED_TEXT:
+        return PREVIOUS_TRY_FAILED_TEXT
+    said = ai_block_vm.announcement(n, PartState.FAILED)
+    return f"{said} {part_progress_vm.NOT_COUNTED}"
+
+
+def expired_line(n: int) -> str:
+    return ai_block_vm.announcement(n, PartState.EXPIRED)
+
+
+def pause_label(n: int) -> str:
+    return ai_block_vm.with_ai_name(part_progress_vm.PAUSE_PREVIEW_TEXT.format(n=n))
+
+
+def panel(
+    plan: Mapping[str, Any],
+    *,
+    n: int,
+    quote: Mapping[str, Any] | None,
+    run: Mapping[str, Any] | None,
+    previews_left: int,
+    previews_quota: int,
+    renews: str = "",
+    sending: bool = False,
+) -> dict[str, str]:
+    """The panel of one part, in strings: `label` (the one button), `off` ("1"), `hidden`
+    ("1": no button at all, the queue is off), `line` (under the button, its description),
+    `status` (the live region) and `action` (what a tap does).
+
+    `quote`: what the server answered for this part as it is now (None = not read yet);
+    `run`: the try this screen knows was made for the part (`status`, `draft_id`,
+    `detail`, `expired`)."""
+    description = str(plan.get("description") or "").strip()
+    out = {
+        "label": ai_block_vm.TRY_LABEL,
+        "off": "",
+        "hidden": "",
+        "line": "",
+        "status": "",
+        "action": ACTION_READ,
+    }
+    if not description:
+        return {**out, "off": "1", "line": ai_block_vm.TRY_NEEDS_DESCRIPTION}
+    if sending:
+        return {**out, "off": "1", "status": ai_block_vm.TRY_STARTED_LINE.format(n=n)}
+    run = run or {}
+    ran = str(run.get("status") or "")
+    said = ""
+    if ran == FAILED:
+        said = failed_line(n, str(run.get("detail") or ""))
+    if quote is None:
+        return {**out, "status": said}
+    if quote.get("error"):
+        hidden = "1" if quote.get("code") == QUEUE_OFF_CODE else ""
+        return {**out, "off": "1", "hidden": hidden, "line": str(quote["error"]), "status": said}
+    previews = int(quote.get("previews") or 0)
+    if previews == 0:
+        if quote.get("status") == MADE:
+            return {**out, "label": try_button_text(0), "action": ACTION_PLAY}
+        return {**out, "off": "1", "status": ai_block_vm.TRY_STARTED_LINE.format(n=n)}
+    if not said and run.get("draft_id"):
+        said = expired_line(n) if run.get("expired") else STALE_LINE
+    out = {**out, "label": try_button_text(previews), "action": ACTION_SEND, "status": said}
+    if previews_quota > 0 and previews > previews_left:
+        short = ai_block_vm.no_previews_text(renews) if previews_left <= 0 else MISSING_SHORT_LINE
+        return {**out, "off": "1", "line": short}
+    if previews > 1:
+        return {**out, "line": TRY_CHAIN_HINT}
+    line, _reason = ai_block_vm.try_line(
+        plan, previews_left=previews_left, previews_quota=previews_quota, renews=renews
+    )
+    return {**out, "line": line}

@@ -1,0 +1,389 @@
+"""m-25026640 «Probar esta parte» on the screen, end to end against the server's
+`ClipAiPartsService` over its in-memory doubles: the cost shown is the cost charged, the
+brief tried is the one «Crear» sends (so «Crear» adopts the try), and every state of the
+panel. Offline: no database, no network, no paid call."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from datetime import timedelta
+from typing import Any
+from uuid import UUID, uuid4
+
+import pytest
+from qualify_api.creative import clip_ai_parts as cap
+from qualify_api.creative import parts
+from qualify_api.creative.fsm import FAILED, GENERATED
+from qualify_api.creative.part_extend import EXTEND_SWITCH
+from qualify_api.creative.video_pipeline import ai_parts as contract_ai
+
+from packages.api.tests.test_clip_ai_parts import World, _world
+from packages.api.tests.test_content_service import BRAND_ID, TENANT_ID, USER_ID
+
+from . import ai_block_vm as ai_vm
+from . import clip_editor_vm
+from . import clip_part_try_state as try_module
+from . import clip_part_try_vm as try_vm
+from . import creative_provider as provider
+from . import creative_state as state_module
+from .creative_state import CreativeState
+from .test_generator_campaign import _Proxy
+
+_ONE = f"uploads/{TENANT_ID}/clip/uno.jpg"
+_TWO = f"uploads/{TENANT_ID}/clip/dos.jpg"
+
+
+@pytest.fixture
+def world(monkeypatch: pytest.MonkeyPatch) -> World:
+    """The editor on, the AI parts and the queue on, and the server over doubles."""
+    monkeypatch.setattr(clip_editor_vm, "CLIP_EDITOR_ON", True)
+    monkeypatch.setenv(contract_ai.CLIP_AI_PARTS_SWITCH, "on")
+    monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "queue")
+    monkeypatch.setattr(provider, "queue_enabled", lambda: True)
+    monkeypatch.setenv(EXTEND_SWITCH, "draft")  # «Sigue a la anterior» can be made
+    monkeypatch.setattr(parts, "check_split_parts_for_tenant", lambda **_: None)
+    made = _world()
+    monkeypatch.setattr(provider, "clip_blocks_service", lambda: made.service)
+    monkeypatch.setattr(
+        try_module,
+        "clip_try_status",
+        lambda tenant, draft: (made.repo.drafts[draft].status, ""),
+    )
+    # the poll ends at once unless a test lets it run
+    monkeypatch.setattr(try_module, "POLL_MAX_SECONDS", 0)
+    monkeypatch.setattr(try_module, "POLL_SECONDS", 0)
+
+    async def session_ids(self: CreativeState) -> tuple[UUID, UUID, UUID]:
+        return TENANT_ID, BRAND_ID, USER_ID
+
+    async def refresh(self: CreativeState, tenant_id: UUID, brand_id: UUID) -> None:
+        assert made.ledger is not None
+        month = made.ledger.balance(tenant_id=tenant_id, brand_id=brand_id)
+        self.creations_left = 10
+        self.previews_quota, self.previews_left = month.preview_quota, month.previews_left
+
+    monkeypatch.setattr(CreativeState, "_session_ids", session_ids)
+    monkeypatch.setattr(CreativeState, "_refresh_creations", refresh)
+    monkeypatch.setattr(state_module, "brand_campaign_options", lambda *a: [])
+    monkeypatch.setattr(state_module, "apply_post_choice", lambda *a, **k: None)
+    return made
+
+
+def _state() -> CreativeState:
+    state = CreativeState()
+    state.choose_category("clip")
+    state.brief_topic = "Promoción de 2×1 los martes"
+    state.clip_images = [
+        {"key": _ONE, "name": "uno.jpg", "source": "upload", "role": "product"},
+        {"key": _TWO, "name": "dos.jpg", "source": "upload", "role": "product"},
+    ]
+    state.clip_sequence = [_ONE, _TWO]
+    state._clip_session_tenant = str(TENANT_ID)
+    state.creations_left, state.previews_left, state.previews_quota = 10, 15, 15
+    return state
+
+
+def _add(state: CreativeState, words: str, at_s: float = 100.0) -> str:
+    state.clip_edit_playhead = at_s
+    CreativeState.open_clip_flow.fn(state, ai_vm.ADD_KEY)
+    block = state.clip_edit_block
+    _describe(state, block, words)
+    return block
+
+
+def _describe(state: CreativeState, block: str, words: str) -> None:
+    state.clip_edit_block = block
+    CreativeState.set_clip_ai_description.fn(state, block, words)
+
+
+async def _read(state: CreativeState) -> None:
+    await CreativeState.refresh_clip_try.fn(_Proxy(state))
+
+
+async def _tap(state: CreativeState) -> None:
+    await CreativeState.tap_clip_try.fn(_Proxy(state))
+
+
+async def _create(state: CreativeState) -> None:
+    async for _ in CreativeState.submit_generator_form.fn(_Proxy(state)):
+        pass
+
+
+def _charges(world: World) -> dict[Any, int]:
+    assert world.ledger is not None
+    return {draft: row.price.videos for (draft, _), row in world.ledger.rows.items()}
+
+
+def _previews_charged(world: World) -> int:
+    return sum(_charges(world).values())
+
+
+def _settle(world: World, status: str) -> None:
+    for draft_id, draft in list(world.repo.drafts.items()):
+        if draft.try_key is not None:
+            world.repo.drafts[draft_id] = replace(draft, status=status)
+
+
+def _follow(state: CreativeState, block: str) -> None:
+    """«Sigue a la anterior» for `block`."""
+    at = state._clip_ai_index(block)
+    state._clip_ai_put(block, {**state.clip_ai_parts[at]["plan"], "mode": "extend"})
+    state.clip_edit_block = block
+
+
+# -- the cost and the touch ---------------------------------------------------------------
+
+
+async def test_the_cost_shown_is_the_cost_charged_and_a_second_tap_charges_nothing(
+    world: World,
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    panel = state.clip_try_panel
+    assert panel["label"] == "Probar esta parte · 1 vista previa" and panel["off"] == ""
+    assert panel["line"].startswith(f"Usa 1 vista previa. Te quedan {state.previews_left}.")
+    await _tap(state)
+    assert _previews_charged(world) == 1
+    panel = state.clip_try_panel
+    assert panel["off"] == "1"
+    assert panel["status"] == ai_vm.TRY_STARTED_LINE.format(n=1)
+    await _tap(state)  # a second touch, or the event sent again
+    assert _previews_charged(world) == 1 and len(world.repo.drafts) == 1
+
+
+async def test_two_touches_at_once_charge_once(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    state._clip_try_sending = state.clip_ai_parts[0]["uid"]  # the first is on its way
+    await _tap(state)
+    assert world.repo.drafts == {}
+
+
+async def test_the_same_attempt_keeps_its_key_and_a_changed_part_takes_another(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    keys: list[UUID] = []
+
+    def refused(*args: Any, **kw: Any) -> None:
+        keys.append(kw["try_key"])
+        raise RuntimeError("the answer was lost")
+
+    monkeypatch.setattr(try_module, "submit_clip_try", refused)
+    state = _state()
+    block = _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    await _tap(state)
+    assert keys[0] == keys[1]
+    _describe(state, block, "Una arepa con queso")
+    await _read(state)
+    await _tap(state)
+    assert keys[2] != keys[0]
+
+
+async def test_a_chain_of_two_is_quoted_and_charged_as_two(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    second = _add(state, "La arepa sale lista")
+    _follow(state, second)
+    await _read(state)
+    panel = state.clip_try_panel
+    assert panel["label"] == "Probar las 2 partes · 2 vistas previas"
+    assert panel["line"] == cap.TRY_CHAIN_HINT
+    await _tap(state)
+    assert _previews_charged(world) == 2
+
+
+async def test_a_cost_that_changed_between_looking_and_touching_charges_nothing(
+    world: World,
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    second = _add(state, "La arepa sale lista")
+    _follow(state, second)
+    await _read(state)
+    uid = state.clip_ai_parts[1]["uid"]
+    state._clip_try_quotes = {
+        **state._clip_try_quotes,
+        uid: {**state._clip_try_quotes[uid], "previews": 1},
+    }
+    await _tap(state)
+    assert world.repo.drafts == {}
+    panel = state.clip_try_panel
+    assert panel["status"] == cap.quote_changed_text(2)
+    assert panel["label"] == "Probar las 2 partes · 2 vistas previas"
+
+
+# -- the states ----------------------------------------------------------------------------
+
+
+async def test_a_made_try_is_seen_in_the_panel_and_a_changed_part_no_longer_matches(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(try_module, "clip_try_video", lambda tenant, draft: "/r2media/x")
+    state = _state()
+    block = _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _settle(world, GENERATED)
+    await _read(state)
+    assert state.clip_try_panel["label"] == "Ver la prueba"
+    await _tap(state)
+    assert state.clip_try_panel["video"] == "/r2media/x"
+    await _tap(state)
+    assert state.clip_try_panel["video"] == ""
+    _describe(state, block, "Una arepa con queso")
+    assert state.clip_try_panel["label"] == ai_vm.TRY_LABEL  # the old quote is not kept
+    await _read(state)
+    panel = state.clip_try_panel
+    assert panel["status"] == try_vm.STALE_LINE
+    assert panel["label"] == "Probar esta parte · 1 vista previa"
+
+
+async def test_a_failed_try_is_said_and_tried_again_with_another_key(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    uid = state.clip_ai_parts[0]["uid"]
+    first = state._clip_try_keys[uid][1]
+    _settle(world, FAILED)
+    state._clip_try_runs = {uid: {**state._clip_try_runs[uid], "status": FAILED}}
+    await _read(state)
+    panel = state.clip_try_panel
+    assert panel["status"] == try_vm.failed_line(1)
+    assert panel["label"] == "Probar esta parte · 1 vista previa"
+    await _tap(state)
+    assert state._clip_try_keys[uid][1] != first and len(world.repo.drafts) == 2
+
+
+async def test_an_expired_try_is_said(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _settle(world, GENERATED)
+    world.clock[0] = world.clock[0] + cap.CLIP_AI_PART_TRY_TTL + timedelta(days=1)
+    uid = state.clip_ai_parts[0]["uid"]
+    state._clip_try_runs = {
+        uid: {**state._clip_try_runs[uid], "expires": "2000-01-01T00:00:00+00:00"}
+    }
+    await _read(state)
+    assert state.clip_try_panel["status"] == try_vm.expired_line(1)
+
+
+async def test_no_previews_left_and_queue_off(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    state.previews_left = 0
+    panel = state.clip_try_panel
+    assert panel["off"] == "1" and panel["line"] == ai_vm.no_previews_text("")
+    monkeypatch.setenv("QUALIFY_CREATIVE_DISPATCHER", "inline")
+    await _read(state)
+    panel = state.clip_try_panel
+    assert panel["hidden"] == "1" and panel["line"] == cap.QUEUE_OFF_TEXT
+
+
+async def test_the_poll_ends_when_the_try_is_made(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(try_module, "POLL_MAX_SECONDS", 60)
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+
+    def made(tenant: UUID, draft: UUID) -> tuple[str, str]:
+        _settle(world, GENERATED)
+        return GENERATED, ""
+
+    monkeypatch.setattr(try_module, "clip_try_status", made)
+    await _read(state)
+    await _tap(state)
+    assert state.clip_try_panel["label"] == "Ver la prueba"
+    assert state._clip_try_pending() == []
+
+
+# -- coming back, another business, the switches -----------------------------------------
+
+
+async def test_coming_back_finds_the_live_try_on_the_server(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    _settle(world, GENERATED)
+    state._clip_try_reset()  # a new visit: nothing kept on the screen
+    await _read(state)
+    assert state.clip_try_panel["label"] == "Ver la prueba"
+    assert _previews_charged(world) == 1
+
+
+async def test_another_business_gets_nothing_of_this_one(world: World) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    await _read(state)
+    await _tap(state)
+    state._clip_try_own(uuid4(), uuid4())
+    assert state._clip_try_runs == {} and state._clip_try_adopted() == 0
+
+
+async def test_with_the_switch_off_nothing_is_read(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    state = _state()
+    _add(state, "Una arepa en la plancha")
+    monkeypatch.delenv(contract_ai.CLIP_AI_PARTS_SWITCH)
+    await _read(state)
+    assert state.clip_try_panel == {} and state._clip_try_quotes == {}
+
+
+# -- «Crear» adopts, and the screen counts what it charges ---------------------------------
+
+
+@pytest.mark.parametrize("tried", [0, 1, 2])
+async def test_the_review_counts_what_crear_charges(world: World, tried: int) -> None:
+    state = _state()
+    blocks = [_add(state, "Una arepa en la plancha"), _add(state, "La salsa cayendo")]
+    await _read(state)
+    for block in blocks[:tried]:
+        state.clip_edit_block = block
+        await _tap(state)
+    await _read(state)
+    paid = _previews_charged(world)
+    assert paid == tried and state._clip_new_ai_parts() == 2 - tried
+    review = state.clip_ai_review
+    expected = {0: "Usa 2 vistas previas.", 1: "Usa 1 vista previa.", 2: ""}[tried]
+    assert review["foot"].startswith(expected) and (expected or review["foot"] == "")
+    await _create(state)
+    assert state.create_error == ""
+    # «Crear» charged exactly the parts the screen counted: the tried ones are adopted
+    assert _previews_charged(world) - paid == 2 - tried
+
+
+async def test_a_month_that_only_pays_thanks_to_the_try(world: World) -> None:
+    state = _state()
+    block = _add(state, "Una arepa en la plancha")
+    _add(state, "La salsa cayendo")
+    await _read(state)
+    state.clip_edit_block = block
+    await _tap(state)
+    assert world.ledger is not None
+    # the month: the try already paid and ONE vista previa more
+    month = world.ledger.balance(tenant_id=TENANT_ID, brand_id=BRAND_ID)
+    world.ledger._opening_previews += month.previews_left - 1
+    await _read(state)
+    assert state.previews_left == 1
+    body, foot = ai_vm.create_reason(
+        state._clip_ai_segments(),
+        ai_vm.plans(state.clip_ai_parts),
+        previews_left=state.previews_left,
+        previews_quota=state.previews_quota,
+        adopted=state._clip_try_adopted(),
+    )
+    assert (body, foot) == ("", "")
+    await _create(state)
+    assert state.create_error == ""

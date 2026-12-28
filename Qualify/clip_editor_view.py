@@ -776,6 +776,7 @@ _AI_DESCRIPTION_ID = ai_vm.DESCRIPTION_FIELD_ID
 _AI_DESCRIPTION_DEBOUNCE_MS = 400
 _AI_SECONDS_ID = "q-ai-part-seconds-why"
 _AI_TRY_ID = "q-ai-part-try-why"
+_AI_TRY_STATUS_ID = "q-ai-part-try-status"
 _AI_MERGE_ID = "q-ai-part-merge-why"
 
 
@@ -898,7 +899,10 @@ def _ai_description() -> rx.Component:
             on_change=lambda value: S.set_clip_ai_description(row["id"], value).debounce(
                 _AI_DESCRIPTION_DEBOUNCE_MS
             ),
-            on_blur=lambda value: S.set_clip_ai_description(row["id"], value),
+            on_blur=lambda value: [
+                S.set_clip_ai_description(row["id"], value),
+                S.refresh_clip_try,  # m-25026640: quoted when the field is left
+            ],
             id=_AI_DESCRIPTION_ID,
             max_length=PART_DESCRIPTION_MAX,
             width="100%",
@@ -1886,7 +1890,7 @@ def _left_out_stretches() -> rx.Component:
 
 
 def _ai_actions() -> rx.Component:
-    """«Probar esta parte» (off until PR 2, its reason beside it), «Juntar con la
+    """«Probar esta parte» (`_ai_try`), «Juntar con la
     siguiente» (a short part of a reel). «Quitar» is the bar's, never twice.
     m-25143223: «Cambiar por otro tramo del reel» on a part that comes from a cut reel."""
     row = S.clip_ai_chosen
@@ -1907,17 +1911,8 @@ def _ai_actions() -> rx.Component:
             row["problem"] != "",
             callout(row["problem"], "warn"),
         ),
+        _ai_try(),
         rx.flex(
-            rx.button(
-                rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
-                ai_vm.TRY_LABEL,
-                type="button",
-                variant="soft",
-                min_height="44px",
-                aria_disabled=rx.cond(row["try_reason"] != "", "true", "false"),
-                aria_describedby=_AI_TRY_ID,
-                class_name=rx.cond(row["try_reason"] != "", "q-button-off", ""),
-            ),
             rx.cond(
                 row["merge_shown"] == "1",
                 rx.button(
@@ -1934,15 +1929,63 @@ def _ai_actions() -> rx.Component:
             wrap="wrap",
             gap="0.5rem",
         ),
-        rx.text(
-            rx.cond(row["try_reason"] != "", row["try_reason"], row["try_line"]),
-            size="1",
-            color=T.TEXT_MUTED,
-            id=_AI_TRY_ID,
-        ),
         rx.cond(
             row["merge_reason"] != "",
             rx.text(row["merge_reason"], size="1", color=T.TEXT_MUTED, id=_AI_MERGE_ID),
+        ),
+        spacing="2",
+        width="100%",
+        align_items="start",
+    )
+
+
+def _ai_try() -> rx.Component:
+    """«Probar esta parte» (m-25026640): one button that stays mounted (the focus is not
+    lost), its cost line, the live status and, once asked, the try's video."""
+    view = S.clip_try_panel
+    off = view["off"] != ""
+    return rx.vstack(
+        rx.box(
+            display="none",
+            key=S.clip_try_reader_key,
+            on_mount=S.refresh_clip_try,
+        ),
+        rx.cond(
+            view["hidden"] == "",
+            rx.button(
+                rx.icon(T.AI_ICON, size=T.ICON_SM, aria_hidden="true"),
+                view["label"],
+                type="button",
+                variant="soft",
+                min_height="44px",
+                height="auto",
+                white_space="normal",
+                on_click=S.tap_clip_try,
+                aria_disabled=rx.cond(off, "true", "false"),
+                aria_describedby=_AI_TRY_ID + " " + _AI_TRY_STATUS_ID,
+                class_name=rx.cond(off, "q-button-off", ""),
+            ),
+        ),
+        rx.text(view["line"], size="1", color=T.TEXT_MUTED, id=_AI_TRY_ID),
+        rx.text(view["status"], size="2", id=_AI_TRY_STATUS_ID, role="status"),
+        rx.cond(
+            view["video"] != "",
+            rx.box(
+                clip_player(
+                    rx.center(
+                        rx.icon("film", size=T.ICON_MD, aria_hidden="true"),
+                        width="100%",
+                        height="100%",
+                    ),
+                    src=BACKEND_BASE + view["video"],
+                    label=view["label"],
+                    pause_label=view["pause"],
+                    key=view["video"],
+                    framed=True,
+                ),
+                width="min(100%, 180px)",
+                aspect_ratio="9 / 16",
+            ),
         ),
         spacing="2",
         width="100%",
@@ -2667,6 +2710,8 @@ def _timeline_body() -> rx.Component:
     # ED-07 (review): the session's business, for the AI parts' file checks — always read
     # when the timeline mounts (the switch is the server's, never the compile's)
     tenant = rx.box(display="none", on_mount=S.remember_clip_tenant)
+    # m-25026640: the live tries are read again on coming back; leaving ends the poll
+    tries = rx.box(display="none", on_mount=S.refresh_clip_try, on_unmount=S.stop_clip_try)
     # m-25188444: the reels the AI parts come from, read once each on the server (never
     # in a var), mounted again when the parts come from other reels
     guides = rx.box(
@@ -2674,7 +2719,7 @@ def _timeline_body() -> rx.Component:
         key=GUIDE_KEY_PREFIX + S.clip_ai_guide_key,
         on_mount=S.load_clip_ai_guides,
     )
-    return rx.fragment(_timeline_layout(), reader, strips, tenant, guides)
+    return rx.fragment(_timeline_layout(), reader, strips, tenant, guides, tries)
 
 
 def _sum_line() -> rx.Component:
