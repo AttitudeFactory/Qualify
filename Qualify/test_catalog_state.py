@@ -37,6 +37,7 @@ import pytest
 from qualify_api.catalog.service import CatalogError
 from sqlalchemy.exc import SQLAlchemyError
 
+from . import catalog_page
 from . import catalog_state as catalog_state_module
 from .catalog_state import CatalogState
 from .catalog_vm import ProductMediaVM, ProductVM
@@ -75,6 +76,12 @@ async def _fake_session_ids(self: CatalogState) -> tuple[UUID, UUID, UUID]:
 async def _drain(events: Any) -> list[Any]:
     """Run an event handler that is an async generator; what it yields."""
     return [event async for event in events]
+
+
+def _said(event: Any) -> str:
+    """A toast's words: the event carries them escaped inside its JavaScript."""
+    raw = str(event).replace("\\\\", "\\")
+    return raw.encode("ascii", "backslashreplace").decode("unicode_escape")
 
 
 def _state(monkeypatch) -> CatalogState:
@@ -323,7 +330,8 @@ async def test_retiring_moves_it_to_ya_no_se_ofrecen_and_restoring_brings_it_bac
     assert state.selected_id == "" and state.retire_product_name == ""
     assert state.products == [] and state.has_retired and not state.has_products
     assert state.retired_filter_label == "Ya no se ofrecen (1)"
-    assert len(events) == 1 and "ya no se ofrece" in str(events[0])
+    assert len(events) == 2 and "Lo encuentras en «Ya no se ofrecen»" in _said(events[0])
+    assert "q-catalog-retired" in str(events[1])  # the focus goes back to the list
 
     state.toggle_retired()
     assert state.retired_on and state.retired_filter_label == "Ver todos los productos"
@@ -333,7 +341,8 @@ async def test_retiring_moves_it_to_ya_no_se_ofrecen_and_restoring_brings_it_bac
     # back to the normal list, and a later retirement does not jump into the view
     assert not state.retired_on and not state.only_retired
     assert state.restoring_id == ""
-    assert "otra vez" in str(events[0])
+    assert "otra vez" in str(events[0]) and "actualízalo" not in _said(events[0])
+    assert "q-catalog-products" in str(events[1])
     assert shelf.writes == [
         ("retire", _TENANT_ID, _PRODUCT_ID),
         ("restore", _TENANT_ID, _PRODUCT_ID),
@@ -351,14 +360,24 @@ async def test_offering_again_ignores_a_second_tap_and_unknown_ids(monkeypatch) 
     assert shelf.writes == []
 
 
-@pytest.mark.parametrize("refusal", [KeyError("gone"), SQLAlchemyError("down")])
-async def test_a_refused_restore_says_why_and_shows_the_real_list(monkeypatch, refusal) -> None:
+@pytest.mark.parametrize(
+    ("refusal", "said"),
+    [
+        (KeyError("gone"), "Ese producto ya no está en tu Galería."),
+        (SQLAlchemyError("down"), "No pudimos volver a ofrecer «Shawarma mixto»."),
+        (CatalogError("no"), "No pudimos volver a ofrecer «Shawarma mixto»."),
+    ],
+)
+async def test_a_refused_restore_says_why_and_shows_the_real_list(
+    monkeypatch, refusal, said
+) -> None:
     shelf = _Shelf(monkeypatch)  # the row is not there any more
     shelf.refuse = refusal
     state = _state(monkeypatch)
     state.retired_products = [_product(is_active=False)]
     events = await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
-    assert events == [] and state.error and state.restoring_id == ""
+    assert len(events) == 1 and said in _said(events[0])
+    assert state.restoring_id == ""
     assert state.retired_products == []
 
 
@@ -1615,3 +1634,93 @@ def test_the_server_discards_only_a_draft_that_still_holds_the_photo(monkeypatch
     held[:] = [SimpleNamespace(draft_id=draft, title="", status="generated")]
     discard_draft(_TENANT_ID, draft, kind="product", media_id=media)
     assert rejected == [(_TENANT_ID, draft, _USER_ID)]
+
+
+async def test_an_unexpected_failure_never_leaves_the_restore_button_stuck(monkeypatch) -> None:
+    shelf = _Shelf(monkeypatch, _product(is_active=False))
+    shelf.refuse = RuntimeError("boom")
+    state = _state(monkeypatch)
+    state.retired_products = [_product(is_active=False)]
+    with pytest.raises(RuntimeError):
+        await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
+    assert state.restoring_id == ""
+
+
+async def test_a_restore_that_leaves_a_cutout_pending_starts_its_watch(monkeypatch) -> None:
+    _Shelf(monkeypatch, _product(is_active=False))
+    state = _state(monkeypatch)
+    state.retired_products = [_product(is_active=False)]
+
+    async def cutting(self: CatalogState, tenant_id: UUID, brand_id: UUID) -> bool:
+        return True
+
+    monkeypatch.setattr(CatalogState, "_refresh", cutting)
+    events = await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
+    assert "watch" in str(events[-1])
+
+
+@pytest.mark.parametrize("refusal", [None, SQLAlchemyError("down")])
+async def test_a_retirement_answered_late_leaves_the_other_editor_alone(
+    monkeypatch, refusal
+) -> None:
+    other = "d0000000-0000-4000-8000-000000000002"
+    shelf = _Shelf(monkeypatch, _product(), _product(other, name="Wrap"))
+    state = _state(monkeypatch)
+    state.products = [_product(), _product(other, name="Wrap")]
+    state.select_product(str(_PRODUCT_ID))
+    write = shelf.retire
+
+    def late(tenant_id: UUID, product_id: UUID) -> None:
+        state.selected_id, state.edit_name = other, "Wrap a medio escribir"
+        shelf.refuse = refusal
+        write(tenant_id, product_id)
+
+    monkeypatch.setattr(catalog_state_module, "deactivate_product", late)
+    events = await _drain(CatalogState.confirm_retire_product.fn(state))
+    assert state.selected_id == other and state.edit_name == "Wrap a medio escribir"
+    assert not state.edit_error and not state.error and not state.edit_saving
+    assert len(events) == 1  # one toast; the focus stays in the open editor
+
+
+def test_the_dialog_warns_about_unsaved_changes() -> None:
+    dialog = str(catalog_page._retire_product_dialog())
+    assert "edit_dirty" in dialog and "cambios sin guardar" in dialog
+    assert "Ya no se ofrecen" in dialog
+
+
+def test_with_everything_retired_the_section_offers_the_way_to_them() -> None:
+    page = str(catalog_page._products_section())
+    assert "Ver los que ya no se ofrecen" in page
+    assert "Vuelve a ofrecer uno de los que guardamos o agrega uno nuevo." in page
+
+
+@pytest.mark.parametrize("connection", ["connected", "none"])
+async def test_the_restore_toast_names_whatsapp_only_when_connected(
+    monkeypatch, connection
+) -> None:
+    _Shelf(monkeypatch, _product(is_active=False))
+    state = _state(monkeypatch)
+    state.retired_products = [_product(is_active=False)]
+    state.wa_ready = True
+
+    async def get_state(self: CatalogState, cls: type) -> Any:
+        return SimpleNamespace(connected=connection == "connected")
+
+    async def no_badges(self: CatalogState, tenant_id: UUID, brand_id: UUID) -> None:
+        return None
+
+    monkeypatch.setattr(CatalogState, "get_state", get_state)
+    monkeypatch.setattr(CatalogState, "_sync_whatsapp", no_badges)
+    events = await _drain(CatalogState.offer_again.fn(state, str(_PRODUCT_ID)))
+    assert ("actualízalo" in _said(events[0])) == (connection == "connected")
+
+
+async def test_creating_a_product_leaves_the_retired_view(monkeypatch) -> None:
+    _Shelf(monkeypatch)
+    monkeypatch.setattr(catalog_state_module, "create_product", lambda *a, **kw: _PRODUCT_ID)
+    state = _state(monkeypatch)
+    state.retired_products = [_product("p2", is_active=False)]
+    state.only_retired = True
+    state.new_name = "Wrap"
+    await _drain(CatalogState.submit_new_product.fn(state))
+    assert not state.only_retired

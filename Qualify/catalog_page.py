@@ -91,9 +91,11 @@ from .catalog_vm import (
     NO_CURRENCY,
     OTHER_CURRENCIES,
     OTHER_CURRENCY_GROUP,
+    PRODUCTS_ID,
     REMOVE_CONFIRM,
     REMOVE_MEDIA,
     REMOVE_STAY,
+    RETIRED_FILTER_ID,
     RETURN_HINT,
     RETURN_LABEL,
     RETURN_WITHOUT_LABEL,
@@ -1090,37 +1092,55 @@ def _retire_product_dialog() -> rx.Component:
         rx.alert_dialog.content(
             rx.alert_dialog.title("¿Dejar de ofrecer este producto?"),
             rx.alert_dialog.description(
-                "«" + CatalogState.retire_product_name + "» ya no saldrá en tu Galería, en tu "
-                "menú de WhatsApp ni al crear publicaciones. Guardamos sus fotos y sus datos: "
-                "puedes volver a ofrecerlo cuando quieras. Las publicaciones que ya hiciste con "
+                "«" + CatalogState.retire_product_name + "» ya no saldrá en tu Galería, al "
+                "crear publicaciones ni en el menú que responde en tus chats de WhatsApp. "
+                "Guardamos sus fotos y sus datos: puedes volver a ofrecerlo cuando quieras "
+                "desde «Ya no se ofrecen», en Galería. Las publicaciones que ya hiciste con "
                 "él no cambian.",
                 size="2",
             ),
+            rx.cond(
+                CatalogState.edit_dirty,
+                rx.text(
+                    "Tienes cambios sin guardar en este producto: se van a perder. Para "
+                    "conservarlos, toca «Volver» y guárdalos primero.",
+                    size="2",
+                    weight="medium",
+                    margin_top="0.5rem",
+                ),
+            ),
             delete_note(),
-            rx.flex(
+            rx.box(
                 rx.alert_dialog.cancel(
                     rx.button(
-                        rx.icon("arrow-left", size=15),
+                        rx.icon("arrow-left", size=T.ICON_SM),
                         "Volver",
                         variant="soft",
                         color_scheme="gray",
+                        type="button",
                         size="3",
                         min_height=T.TAP,
+                        width="100%",
                     ),
                 ),
                 rx.alert_dialog.action(
                     rx.button(
-                        rx.icon("eye-off", size=15),
+                        rx.icon("eye-off", size=T.ICON_SM),
                         "Sí, dejar de ofrecer",
+                        type="button",
                         size="3",
                         min_height=T.TAP,
+                        width="100%",
                         on_click=CatalogState.confirm_retire_product,
                     ),
                 ),
-                justify="end",
+                display="grid",
+                grid_template_columns=rx.breakpoints(
+                    initial="minmax(0, 1fr)", sm="repeat(2, minmax(0, 1fr))"
+                ),
                 gap="0.75rem",
                 margin_top="1.25rem",
-                wrap="wrap",
+                width="100%",
             ),
             max_width="28rem",
         ),
@@ -1345,6 +1365,7 @@ def _retired_filter() -> rx.Component:
                 rx.icon("eye-off", size=T.ICON_SM),
             ),
             CatalogState.retired_filter_label,
+            id=RETIRED_FILTER_ID,
             variant="soft",
             size="2",
             type="button",
@@ -1365,7 +1386,7 @@ def _products_section() -> rx.Component:
                 _missing_photo_filter(),
                 rx.cond(~CatalogState.retired_on, problems_filter()),
                 _retired_filter(),
-                rx.cond(~CatalogState.retired_on, _order_button()),
+                rx.cond(~CatalogState.retired_on & CatalogState.has_products, _order_button()),
                 spacing="2",
                 wrap="wrap",
                 width="100%",
@@ -1381,14 +1402,22 @@ def _products_section() -> rx.Component:
                     empty_state(
                         "eye-off",
                         "Ahora no estás ofreciendo ningún producto",
-                        "Toca «Ya no se ofrecen» para volver a ofrecer uno, o agrega uno nuevo.",
+                        "Vuelve a ofrecer uno de los que guardamos o agrega uno nuevo.",
+                        rx.button(
+                            rx.icon("eye-off", size=T.ICON_SM),
+                            "Ver los que ya no se ofrecen",
+                            type="button",
+                            size="2",
+                            min_height=T.TAP,
+                            on_click=CatalogState.toggle_retired,
+                        ),
                     ),
                 ),
             ),
             description=rx.cond(
                 CatalogState.retired_on,
                 "Ya no se ofrecen. Guardamos sus fotos y sus datos.",
-                "Toca uno para editarlo y subirle fotos.",
+                rx.cond(CatalogState.has_products, "Toca uno para editarlo y subirle fotos.", ""),
             ),
         ),
         id=PRODUCTS_ID,
@@ -1784,7 +1813,6 @@ def _order_button() -> rx.Component:
 
 
 #: «Qualify te sugiere» (m-25249767, docs/design-system.md §11.12-f).
-PRODUCTS_ID = "q-catalog-products"
 _UNDER_HEADER = "calc(var(--q-sticky-header-height, 0px) + 1rem)"
 _SCROLL_TO_PRODUCTS = (
     f"(() => {{ const el = document.getElementById('{PRODUCTS_ID}'); if (!el) return;"

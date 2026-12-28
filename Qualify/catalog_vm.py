@@ -287,6 +287,12 @@ class _ProductLike(Protocol):
     def video_count(self) -> int: ...
 
 
+#: «Productos» and its «Ya no se ofrecen» button: the page draws them, the state moves
+#: the focus there once the card or editor that had it is gone.
+PRODUCTS_ID = "q-catalog-products"
+RETIRED_FILTER_ID = "q-catalog-retired"
+
+
 @dataclass(frozen=True)
 class ProductMediaVM:
     media_id: str

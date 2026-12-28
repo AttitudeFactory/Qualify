@@ -187,9 +187,10 @@ def editor_block() -> rx.Component:
 def delete_note() -> rx.Component:
     """Decision 3 (2026-11-12): retiring a product does not touch WhatsApp by itself."""
     return rx.cond(
-        W.shows_products & W.live_ids.contains(CatalogState.selected_id),
+        # only while connected: the button it names is there
+        W.connected & W.live_ids.contains(CatalogState.selected_id),
         rx.text(
-            "Se quitará de WhatsApp la próxima vez que actualices tu catálogo.",
+            f"En tu catálogo de WhatsApp se seguirá viendo hasta que toques «{vm.UPDATE_ALL}».",
             size="2",
             weight="medium",
             margin_top="0.5rem",

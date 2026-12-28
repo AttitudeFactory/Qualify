@@ -54,6 +54,8 @@ from .catalog_vm import (
     NEW_PRODUCT_STEP_TITLES,
     NEW_PRODUCT_STEPS,
     PRODUCT_QUERY,
+    PRODUCTS_ID,
+    RETIRED_FILTER_ID,
     RETURN_PARAM,
     STEP_DONE,
     STEP_NAME,
@@ -107,6 +109,16 @@ _NAME_REQUIRED = "El producto necesita un nombre."
 _UPLOAD_UNREADABLE = "No se pudo leer uno de los archivos. Intenta con otro."
 _UPLOAD_CHUNK_BYTES = 1024 * 1024
 _PRODUCT_GONE = "Ese producto ya no está en tus productos. Vuelve a la lista."
+_OFFER_GONE = "Ese producto ya no está en tu Galería."
+#: The delay outlives the drawer's close, which hands focus back to what is now gone.
+_FOCUS_AFTER_RETIRE = (
+    "setTimeout(() => {"
+    f" const s = document.getElementById('{PRODUCTS_ID}');"
+    f" const t = document.getElementById('{RETIRED_FILTER_ID}') || s;"
+    " if (!t) return; if (t === s) t.tabIndex = -1; t.focus(); }, 350)"
+)
+#: This server process: a restore left half done by a previous one is released.
+_PROCESS = uuid4().hex
 _LINK_GONE = "Ese producto ya no está en tus productos. Aquí tienes los que sí están."
 _SAVED = "Cambios guardados."
 _ORDER_SAVED = "Orden guardado: la primera foto es la principal."
@@ -147,6 +159,7 @@ class CatalogState(rx.State):
     only_retired: bool = False
     #: The product «Volver a ofrecer» is writing ("" = none): guards a second tap.
     restoring_id: str = ""
+    _process: str = ""
     loading: bool = False
     error: str = ""
     _brand_id: str = ""
@@ -545,6 +558,9 @@ class CatalogState(rx.State):
         scroll position «atrás» is restoring."""
         async with self:
             self.loading = not (self.products or self.retired_products)
+            if self._process != _PROCESS:
+                self.restoring_id = ""
+                self._process = _PROCESS
             self.error = ""
             arrival = self._read_return_query()
             self.restore_flow()
@@ -1018,6 +1034,7 @@ class CatalogState(rx.State):
             # m-24842974: the drawer stays open on «Listo», which says what happened and
             # offers the two next moves; the typed fields are spent.
             self.new_step = STEP_DONE
+            self.only_retired = False  # the new one is among the offered
             self.created_product_id = str(product_id)
             self.created_name = name.strip()
             self.new_details_open = False
@@ -1300,24 +1317,35 @@ class CatalogState(rx.State):
         follow: list[rx.event.EventSpec] = []
         if not failed:
             async with self:
-                self.selected_id = ""
-                self.edit_error = ""
-                self.leave_open = False
-                self._leave_target = ""
-                follow = self._close_nav()
+                # another product may be open by now: its editor and typing stay
+                if self.selected_id == str(product_id):
+                    self.selected_id = ""
+                    self.edit_error = ""
+                    self.leave_open = False
+                    self._leave_target = ""
+                    follow = self._close_nav()
         await self._refresh(tenant_id, brand_id)
         async with self:
             self.edit_saving = False
-            if failed and self.selected is not None:
+            here = self.selected_id == str(product_id)
+            if failed and here and self.selected is not None:
                 self.edit_error = failed
-            elif failed:  # gone from the list: the editor closed, say it on the page
+            elif failed and here:  # gone from the list: the editor closed, say it on the page
                 self.selected_id = ""
                 self.error = failed
                 follow = self._close_nav()
+            closed = not self.selected_id
         if not failed:
-            yield rx.toast.success(f"«{name}» ya no se ofrece.", duration=_TOAST_MS)
+            yield rx.toast.success(
+                f"«{name}» ya no se ofrece. Lo encuentras en «Ya no se ofrecen».",
+                duration=_TOAST_MS,
+            )
+        elif not here:
+            yield rx.toast.error(failed, duration=_TOAST_MS)
         for event in follow:
             yield event
+        if not failed and closed:
+            yield rx.call_script(_FOCUS_AFTER_RETIRE)
 
     @rx.event
     def toggle_retired(self) -> None:
@@ -1339,30 +1367,47 @@ class CatalogState(rx.State):
             if self.restoring_id or product is None:
                 return
             self.restoring_id = product_id
-            self.error = ""
-        ids = await self._session_ids()
-        if ids is None:
+            self._process = _PROCESS
+        failed = ""
+        cutting = connected = False
+        try:
+            ids = await self._session_ids()
+            if ids is None:
+                return
+            tenant_id, brand_id, _ = ids
+            try:
+                await asyncio.to_thread(reactivate_product, tenant_id, UUID(product_id))
+            except KeyError:
+                failed = _OFFER_GONE
+            except (CatalogError, SQLAlchemyError) as exc:
+                logger.error("product restore failed: %s", type(exc).__name__)
+                failed = (
+                    f"No pudimos volver a ofrecer «{product.name}». "
+                    "Inténtalo otra vez en un minuto."
+                )
+            cutting = await self._refresh(tenant_id, brand_id)
+        finally:
             async with self:
                 self.restoring_id = ""
-            return
-        tenant_id, brand_id, _ = ids
-        failed = ""
-        try:
-            await asyncio.to_thread(reactivate_product, tenant_id, UUID(product_id))
-        except KeyError:
-            failed = _PRODUCT_GONE
-        except SQLAlchemyError as exc:
-            logger.error("product restore failed: %s", type(exc).__name__)
-            failed = _DB_ERROR
-        await self._refresh(tenant_id, brand_id)
-        async with self:
-            self.restoring_id = ""
-            if failed:
-                self.error = failed
-        if not failed:
-            yield rx.toast.success(
-                f"«{product.name}» ya está otra vez en tu Galería.", duration=_TOAST_MS
-            )
+        if failed:  # a toast: the owner tapped a card far below the page's callout
+            yield rx.toast.error(failed, duration=_TOAST_MS)
+        else:
+            async with self:
+                if self.wa_ready:
+                    from .catalog_whatsapp_state import (  # noqa: PLC0415 — cycle
+                        CatalogWhatsAppState,
+                    )
+
+                    connected = (await self.get_state(CatalogWhatsAppState)).connected
+            text = f"«{product.name}» ya está otra vez en tu Galería."
+            if connected:
+                text += " Para que salga en tu catálogo de WhatsApp, actualízalo."
+            yield rx.toast.success(text, duration=_TOAST_MS)
+            yield rx.call_script(_FOCUS_AFTER_RETIRE)
+        if cutting:
+            from .catalog_cutout_state import CatalogCutoutState  # noqa: PLC0415 — cycle
+
+            yield CatalogCutoutState.watch
 
     @rx.event
     def set_edit_name(self, value: str) -> None:

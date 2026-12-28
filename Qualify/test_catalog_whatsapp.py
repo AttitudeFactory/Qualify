@@ -194,7 +194,7 @@ def test_pending_changes_name_only_the_parts_above_zero() -> None:
     assert bulk.tone == "warn" and bulk.button == "Actualizar mi catálogo de WhatsApp"
     assert bulk.text == (
         "1 nuevo y 1 con cambios todavía no están en WhatsApp. "
-        "1 que borraste aquí todavía se ve en WhatsApp."
+        "1 que ya no ofreces todavía se ve en WhatsApp."
     )
     only_new = vm.bulk_view(vm.Counts(total=4, new=3, synced=1, ever_sent=True))
     assert only_new.text == "3 nuevos todavía no están en WhatsApp."
@@ -219,7 +219,7 @@ def test_the_dialog_shows_only_counts_above_zero_and_states_removals() -> None:
     assert dialog.title == "¿Actualizar tu catálogo de WhatsApp?"
     assert dialog.lines == ("Se suben 3 productos nuevos.",)
     assert dialog.removal == (
-        "Se quita de WhatsApp «Combo viejo», que borraste aquí. Tus clientes ya no lo verán."
+        "Se quita de WhatsApp «Combo viejo», que ya no ofreces. Tus clientes ya no lo verán."
     )
     assert dialog.blocked == (
         "3 no se pueden subir todavía: les falta la foto o les falta el precio. Los verás "
@@ -237,7 +237,7 @@ def test_the_dialog_shows_only_counts_above_zero_and_states_removals() -> None:
         "2 no se pueden subir todavía: les falta la foto o la tienen muy pequeña."
     )
     assert photo.removal == (
-        "Se quitan de WhatsApp 2 que borraste aquí: «A» y «B». Tus clientes ya no los verán."
+        "Se quitan de WhatsApp 2 que ya no ofreces: «A» y «B». Tus clientes ya no los verán."
     )
     one = vm.dialog_view(
         new=1, changed=0, deletes=0, not_eligible={"photo_format": 1}, first_time=True
@@ -252,7 +252,9 @@ def test_the_dialog_shows_only_counts_above_zero_and_states_removals() -> None:
 
 def test_summary_and_progress() -> None:
     ok = vm.run_summary(status="finished", sent=5, deletes=1, failed=0, problems=0)
-    assert ok == vm.Summary("Listo: 5 ya están en WhatsApp y se quitó 1 que borraste.", "ok", 0)
+    assert ok == vm.Summary(
+        "Listo: 5 ya están en WhatsApp y se quitó 1 que ya no ofreces.", "ok", 0
+    )
     # the second number is the filter's («Ver los 3 con problemas»), not the run's
     partial = vm.run_summary(status="partial", sent=3, deletes=0, failed=1, problems=3)
     assert partial.tone == "warn" and partial.problems == 3
@@ -756,4 +758,31 @@ async def test_a_made_up_product_files_nothing(world, fake) -> None:
 
 def test_removals_are_said_impersonally() -> None:
     many = vm.run_summary(status="finished", sent=0, deletes=2, failed=0, problems=0)
-    assert many.text == "Listo: se quitaron 2 que borraste."
+    assert many.text == "Listo: se quitaron 2 que ya no ofreces."
+
+
+def test_a_retired_product_that_failed_is_pending_removal_only_if_it_got_there() -> None:
+    states = {_A: ("synced", None), _GONE: ("error", "meta_rejected")}
+    shown = vm.screen_view("connected", states, {_A: 1}, {_A, _GONE})
+    assert shown.counts.removals == 1 and shown.bulk.button == vm.UPDATE_ALL
+    assert "ya no ofreces todavía se ve" in shown.bulk.text
+    assert vm.removed_ids(states, [_A], {_GONE}) == [_GONE]
+    # a first upload that failed: nothing of it is in WhatsApp
+    never = vm.screen_view("connected", states, {_A: 1}, {_A})
+    assert never.counts.removals == 0 and never.bulk.button == ""
+    assert vm.removed_ids(states, [_A], {_A}) == []
+
+
+def test_with_nothing_offered_and_nothing_sent_the_block_says_nothing() -> None:
+    assert vm.screen_view("connected", {_GONE: ("not_eligible", "inactive")}, {}).bulk == vm.Bulk()
+
+
+async def test_a_failed_update_still_counts_as_visible_for_the_retire_note(world, fake) -> None:
+    wa, _catalog = world
+    fake.view = SyncViewVM(
+        connection="connected",
+        states={_A: ("error", "meta_rejected"), _B: ("error", "meta_rejected")},
+        live=frozenset({_A}),
+    )
+    await _drain(CatalogWhatsAppState.load.fn(wa))
+    assert wa.live_ids == [_A]
