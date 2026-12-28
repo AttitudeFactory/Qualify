@@ -405,4 +405,4 @@ Append-only. One line per task-level outcome. Outcomes: `success` Â· `partial` Â
 | 2026-12-27 | ux-designer | qualify-ux | m-25418618 pre-PR UX review | success | model=opus; design=none; escalated=no; found an emptied week that said it was free |
 | 2026-12-27 | revisor | review-agent | m-25418618 re-review of the fixes | success | model=opus; design=none; escalated=no; 4 minor |
 | 2026-12-27 | revisor | review-agent | m-25418618 narrow review of the last fix | success | model=opus; design=none; escalated=no; no findings |
-| 2026-12-27 | programador | qualify-reflex, qualify-copy-es | m-25420003 one notice for the expired vistas previas of a video by parts (card, rows, live region, focus, wrapping button), tests, docs | success | model=sonnet; design=none; escalated=no; screen only, not seen in a browser |
+| 2026-12-27 | programador | qualify-reflex, qualify-copy-es | m-25420003 one notice for the expired vistas previas of a video by parts (card, rows, live region, focus, wrapping button), tests, docs | success | model=sonnet; design=none; escalated=no; screen only, seen in the app at desktop and 375 px |
