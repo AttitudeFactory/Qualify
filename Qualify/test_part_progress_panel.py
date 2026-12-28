@@ -21,9 +21,9 @@ from qualify_api.creative.part_progress import (
 )
 
 from . import part_progress_provider as provider
-from .final_video_card_state import DONE_TEXT, RECREATE, FinalVideoState
+from .final_video_card_state import FinalVideoState
 from .part_progress_panel import _said_by_card, part_progress_panel
-from .part_progress_state import PartRowView
+from .part_progress_state import PartProgressState, PartRowView
 
 
 @pytest.fixture
@@ -112,7 +112,9 @@ def _holds(var: Any, card: dict[str, Any], row: dict[str, Any]) -> bool:
     """`_said_by_card`'s expression evaluated for a card state and a row."""
     js = str(var)
     for name, value in card.items():
-        js = js.replace(f"{_CARD}.{name}_rx_state_", json.dumps(value))
+        if name != "rows_parent_id":
+            js = js.replace(f"{_CARD}.{name}_rx_state_", json.dumps(value))
+    js = js.replace(str(PartProgressState.rows_parent_id), json.dumps(card["rows_parent_id"]))
     program = f"""
 const pyOr=(a,f)=>a||f(); const pyAnd=(a,f)=>a&&f();
 const isTrue=(a)=>Array.isArray(a)?a.length>0:!!a;
@@ -132,9 +134,12 @@ _LOADED = {
     "missing": False,
     "busy": "",
     "error": "",
-    "announce": "",
+    "recreated": False,
     "card": {"expired_numbers": [2]},
+    "rows_parent_id": "parent",  # the panel's, not the card's: the rows' video
 }
+#: page on `parent`, rows and card still of the video before it
+_BEFORE = {**_LOADED, "parent_id": "before", "rows_parent_id": "before"}
 _UNREAD = {**_LOADED, "loaded": False, "card": {"expired_numbers": []}}
 _REREAD = {**_LOADED, "card": {"expired_numbers": []}}
 
@@ -149,8 +154,11 @@ _REREAD = {**_LOADED, "card": {"expired_numbers": []}}
         ({**_UNREAD, "error": "x"}, _ROW, False),  # first read failed
         ({**_LOADED, "parent_id": "other"}, _ROW, False),
         ({**_LOADED, "parent_id": "other", "loading": True}, _ROW, True),
+        (_BEFORE, _ROW, True),  # rows of the video before: about to be replaced
+        ({**_UNREAD, "rows_parent_id": "before"}, _ROW, True),  # …the card already reset
+        ({**_BEFORE, "parent_id": "parent", "error": "x"}, _ROW, True),
         ({**_REREAD, "busy": "recreate"}, _ROW, True),
-        ({**_REREAD, "announce": DONE_TEXT[RECREATE]}, _ROW, True),  # rows not read yet
+        ({**_REREAD, "recreated": True}, _ROW, True),  # rows not read yet
         (_REREAD, _ROW, False),
         ({**_LOADED, "missing": True}, _ROW, False),
         (_UNREAD, {**_ROW, "buttons": []}, False),  # approved before: its own sentence

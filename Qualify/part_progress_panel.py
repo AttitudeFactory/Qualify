@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import reflex as rx
 
-from .final_video_card_state import DONE_TEXT, RECREATE, FinalVideoState
+from .final_video_card_state import RECREATE, FinalVideoState
 from .part_progress_state import STATUS_ID
 from .part_progress_state import PartProgressState as S
 from .part_progress_vm import (
@@ -207,24 +207,26 @@ def _preview(row: rx.Var) -> rx.Component:
 
 
 def _said_by_card(row: rx.Var, parent_id: rx.Var[str] | str) -> rx.Var[bool]:
-    """This expired row leaves its sentence to «Tu video completo»: the card on screen
-    names it, or is about to — its first read of this video is on its way, or it is
-    making the expired parts again and the rows have not caught up. A card whose first
-    read failed, or that holds another video, says nothing: the row keeps its sentence,
-    as does a part that offers no «Crearla otra vez» (approved before)."""
+    """This expired row is silent: «Tu video completo», holding the rows' own video, names
+    it or is about to (its first read is on its way, or it is making the expired parts
+    again and the rows have not caught up) — or the rows are still of another video than
+    the page's, about to be replaced. A card whose first read failed says nothing: the
+    row keeps its sentence, as does a part that offers no «Crearla otra vez» (approved
+    before)."""
     final = FinalVideoState
-    here = final.parent_id == parent_id
+    here = final.parent_id == S.rows_parent_id
+    stale = S.rows_parent_id != parent_id
     named = here & final.loaded & ~final.missing & final.card.expired_numbers.contains(row.shown)
     coming = (
         here
         & (final.error == "")
         & ~final.missing
-        & (~final.loaded | (final.busy == RECREATE) | (final.announce == DONE_TEXT[RECREATE]))
+        & (~final.loaded | (final.busy == RECREATE) | final.recreated)
     )
     return (
         (row.state == "expired")
         & row.buttons.contains("recreate", "action")
-        & (named | coming | (~here & final.loading))
+        & (stale | named | coming | (~here & final.loading))
     )
 
 

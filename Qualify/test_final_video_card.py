@@ -450,6 +450,29 @@ async def test_the_cards_one_notice_counts_every_kept_part(
     assert state.card.expired_text.startswith(text)
 
 
+@pytest.mark.parametrize("skipped", [False, True])
+async def test_recreated_lasts_until_the_next_refresh(backend: Backend, skipped: bool) -> None:
+    state = await _loaded()
+    assert not state.recreated
+    await _drain(FinalVideoState.recreate.fn(state))
+    assert state.recreated
+    if skipped:
+        state.busy = module.APPROVE  # the read is skipped, the flag still goes
+    backend.reads.clear()
+    await _drain(FinalVideoState.refresh.fn(state, str(PARENT)))
+    assert not state.recreated and bool(backend.reads) is not skipped
+
+
+async def test_a_refused_or_reset_card_has_not_recreated(backend: Backend) -> None:
+    state = await _loaded()
+    backend.fail["recreate"] = NotEnoughCreations(previews=1, previews_left=0)
+    await _drain(FinalVideoState.recreate.fn(state))
+    assert not state.recreated
+    state.recreated = True
+    FinalVideoState._reset(state, str(OTHER))
+    assert not state.recreated
+
+
 async def test_a_second_tap_while_it_works_sends_nothing(backend: Backend) -> None:
     """The recreate button stays focusable (aria-disabled): the handler refuses."""
     state = await _loaded()
