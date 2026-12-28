@@ -134,7 +134,7 @@
 		# login/index.html); dynamic routes (`/drafts/[draft_id]`) are resolved client-side
 		# from the SPA fallback page.
 		try_files {path} {path}.html {path}/index.html /404.html
-		# The export ships gzip; the build also adds smaller Brotli sidecars for CSS.
+		# The export ships gzip and Brotli sidecars (rxconfig.py, frontend_compression_formats).
 		file_server {
 			precompressed br gzip
 		}

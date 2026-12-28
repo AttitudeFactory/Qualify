@@ -4,6 +4,7 @@ The owner opens the app and sees, in this order:
 
 1. «Hoy tienes» — up to four tappable cards with what waits for them, each opening the
    list already filtered (N11).
+   Right after it, what was left half done in this session.
 2. «Para tu primera publicación» — the checklist with its progress, while a step is
    missing (N2); a finished step stays with ✓ «Listo» and is not a link.
 3. «Todo al día» — when nothing waits and nothing is missing, with «Crear publicación»
@@ -328,29 +329,25 @@ def _unfinished_whatsapp_menu() -> rx.Component:
 
 
 def home_index() -> rx.Component:
+    # «Hoy tienes» goes first (m-25418621). Every block is a direct child of the body, so
+    # one that draws nothing leaves no gap. The unfinished drafts are mounted once and
+    # stay while the figures load or fail.
     return app_shell(
         page_header("Inicio", SUBTITLE),
         page_body(
+            rx.cond(
+                HomeState.loading,
+                _loading(),
+                rx.cond(HomeState.error != "", _error(), _today()),
+            ),
             _unfinished_whatsapp_menu(),
             _unfinished_publish(),
             _unfinished_create(),
             rx.cond(
-                HomeState.loading,
-                _loading(),
-                rx.cond(
-                    HomeState.error != "",
-                    _error(),
-                    rx.vstack(
-                        _style_invite(),
-                        _today(),
-                        _first_steps(),
-                        _all_clear(),
-                        _week(),
-                        spacing="6",
-                        width="100%",
-                    ),
-                ),
+                ~HomeState.loading & (HomeState.error == ""),
+                rx.fragment(_style_invite(), _first_steps(), _all_clear(), _week()),
             ),
+            spacing="6",
         ),
     )
 

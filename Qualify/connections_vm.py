@@ -23,8 +23,10 @@ from .capabilities import (
     Capability,
     CapabilityVerdict,
 )
+from .connection_copy import RECONNECT_ACTION
 from .connection_copy import STATUS_LABELS as STATUS_LABELS
 from .connection_copy import WHATSAPP_RECONNECT_HINT as WHATSAPP_RECONNECT_HINT
+from .planner_vm import join_es
 
 # Connection health states — the FSM surface of C-03.3 that the UI renders.
 # "pending" exists in the FSM but is transient (mid-OAuth) and not listed here as a
@@ -68,14 +70,12 @@ class CapabilityVM:
 
 @dataclass(frozen=True)
 class ConnectionHintVM:
-    """One thing a connected account is missing, and the guide step that fixes it.
+    """One permission a connected account is missing, and the guide step that fixes it.
 
     `step_key` is a `CONNECT_REQUIREMENTS` key; `step_number` is its position, shown as
     «Paso N» so the card and the guide speak the same numbers."""
 
     key: str
-    title: str
-    detail: str
     step_key: str
     step_number: int
 
@@ -124,6 +124,12 @@ class ConnectionVM:
     # m-24840590: what this account is missing and which guide step fixes it.
     # Derived from the stored scope NAMES (never the token) — see `connection_hints`.
     hints: list[ConnectionHintVM] = field(default_factory=list)
+    # m-25418629: the one explanation of those hints — what is missing, what to do, and
+    # the guide step «Ver cómo se hace (paso N)» opens. All empty without hints.
+    hints_sentence: str = ""
+    hints_instruction: str = ""
+    hints_step_key: str = ""
+    hints_step_number: int = 0
     # m-24842969: the two lines the owner reads first, pre-joined server-side
     # («publicar · ver comentarios · ver mensajes»). Empty unless the account works:
     # a card that has to be reconnected says so in its banner instead.
@@ -134,6 +140,11 @@ class ConnectionVM:
     cannot_step_key: str = ""
     reconnect_reason: str = ""
     ad_accounts: AdAccountsVM = field(default_factory=AdAccountsVM)
+    # m-25418629: what the ads panel shows on THIS card (`with_ad_accounts`). A card with
+    # hints, or not active, already explains a reconnection above the panel.
+    ads_reason: str = ""
+    ads_reconnect: bool = False
+    ads_refresh: bool = False
 
 
 # WA-05: a WhatsApp number is connected by an administrator with a system-user token
@@ -147,7 +158,9 @@ def whatsapp_label(display_phone_number: str, verified_name: str | None) -> str:
     reported a verified name, the bare number otherwise. Pre-composed server-side so the
     client receives one string, same discipline as every other formatted field here."""
     name = (verified_name or "").strip()
-    return f"{display_phone_number} · {name}" if name else display_phone_number
+    if not name or name == display_phone_number:
+        return display_phone_number
+    return f"{display_phone_number} · {name}"
 
 
 def _capability_vm(verdict: CapabilityVerdict) -> CapabilityVM:
@@ -203,6 +216,41 @@ def ability_lines(
     return ABILITY_SEPARATOR.join(can), ABILITY_SEPARATOR.join(cannot), step
 
 
+def permissions_sentence(cannot_do: str, hints: list[ConnectionHintVM], *, needs_ads: bool) -> str:
+    """What the missing permissions keep the owner from doing, said once (m-25418629).
+    Empty without hints: the card shows no permissions callout then."""
+    if not hints:
+        return ""
+    # Qualify does not ask Meta for the insights permission yet, so reconnecting cannot
+    # bring «ver tus resultados» back: the callout must not promise it.
+    unasked = OWNER_ABILITIES[Capability.READ_INSIGHTS]
+    missing = [
+        phrase for phrase in cannot_do.split(ABILITY_SEPARATOR) if phrase not in ("", unasked)
+    ]
+    if any(hint.key == "page" for hint in hints) and "ver mensajes" not in missing:
+        missing.append("recibir tus mensajes al momento")
+    if needs_ads:
+        missing.append("anunciar")
+    purpose = f" para {join_es(list(dict.fromkeys(missing)))}" if missing else ""
+    return f"A esta cuenta le faltan permisos{purpose}. Lo que ya tenías guardado sigue aquí."
+
+
+def _permissions_fix(hints: list[ConnectionHintVM]) -> tuple[str, str, int]:
+    """(instruction, guide step key, step number) for the permissions callout. The messages
+    step wins: it also needs a switch inside Instagram, before reconnecting."""
+    if not hints:
+        return "", "", 0
+    action = f"«{RECONNECT_ACTION}» y deja todas las casillas marcadas."
+    messages = next((hint for hint in hints if hint.key == "messages"), None)
+    if messages is None:
+        return f"Pulsa {action}", hints[0].step_key, hints[0].step_number
+    instruction = (
+        "Primero permite el acceso a los mensajes en Instagram "
+        f"(paso {messages.step_number}). Después pulsa {action}"
+    )
+    return instruction, messages.step_key, messages.step_number
+
+
 def build_connection_vm(
     *,
     connection_id: str,
@@ -236,6 +284,8 @@ def build_connection_vm(
     can_do, cannot_do, cannot_step_key = ability_lines(
         platform=platform, status=status, enabled=enabled, disabled=disabled
     )
+    hints = list(hints or [])
+    instruction, step_key, step_number = _permissions_fix(hints)
     return ConnectionVM(
         id=connection_id,
         platform=platform,
@@ -251,7 +301,11 @@ def build_connection_vm(
         last_health_checked_at=last_health_checked_at,
         data_access_state=data_access_state,
         data_access_message=data_access_message,
-        hints=list(hints or []),
+        hints=hints,
+        hints_sentence=permissions_sentence(cannot_do, hints, needs_ads=False),
+        hints_instruction=instruction,
+        hints_step_key=step_key,
+        hints_step_number=step_number,
         can_do=can_do,
         cannot_do=cannot_do,
         cannot_step_key=cannot_step_key,
@@ -269,7 +323,7 @@ CONNECT_RESULT_NOTICES: dict[str, tuple[str, str]] = {
         "ok",
     ),
     "ads_permission_missing": (
-        "Falta el permiso para anuncios. Pulsa «Conectar para anuncios» y acepta ese permiso. "
+        "Falta el permiso para anuncios. Pulsa «Volver a conectar» y acepta ese permiso. "
         "Tu conexión para publicaciones sigue disponible.",
         "warn",
     ),
@@ -433,7 +487,7 @@ CONNECT_REQUIREMENTS: list[ConnectRequirementVM] = [
             "depende de él no estará disponible."
         ),
         steps=[
-            "Pulsa «Conectar cuenta» en esta pantalla.",
+            "Pulsa «Conectar cuenta» o, si ya la conectaste, «Volver a conectar».",
             "Cuando Facebook te pregunte qué compartir, marca la Página "
             "y el Instagram de tu negocio.",
             "Deja todos los permisos marcados y continúa hasta el final.",
@@ -474,14 +528,8 @@ REQUIREMENT_NUMBERS: dict[str, int] = {
 PAGE_METADATA_SCOPE = "pages_manage_metadata"
 
 
-def _hint(key: str, title: str, detail: str, step_key: str) -> ConnectionHintVM:
-    return ConnectionHintVM(
-        key=key,
-        title=title,
-        detail=detail,
-        step_key=step_key,
-        step_number=REQUIREMENT_NUMBERS[step_key],
-    )
+def _hint(key: str, step_key: str) -> ConnectionHintVM:
+    return ConnectionHintVM(key=key, step_key=step_key, step_number=REQUIREMENT_NUMBERS[step_key])
 
 
 def connection_hints(
@@ -492,7 +540,7 @@ def connection_hints(
     resolved_keys: frozenset[str],
     has_linked_page: bool,
 ) -> list[ConnectionHintVM]:
-    """What this Instagram account is missing, in the client's words.
+    """What this Instagram account is missing.
 
     Detected from data the connection already stores — nothing here calls Meta:
     - `resolved_keys`: the capability-matrix scope families granted (any spelling);
@@ -502,58 +550,23 @@ def connection_hints(
     Only an `active` Instagram card gets hints: a degraded or revoked one already
     shows its own reconnect banner, and WhatsApp is connected by an administrator.
     The Instagram «Permitir acceso a los mensajes» switch cannot be read from here —
-    the guide's step 2 covers it, and the messages hint points there too.
+    the guide's step 2 covers it, and the messages instruction points there too.
     """
     if platform != "instagram" or status != "active":
         return []
     hints: list[ConnectionHintVM] = []
 
-    missing_features = [
-        phrase
-        for family, phrase in (
-            ("content_publish", "publicar"),
-            ("manage_comments", "leer y responder comentarios"),
-        )
-        if family not in resolved_keys
-    ]
-    if missing_features:
-        features = " ni ".join(missing_features)
-        hints.append(
-            _hint(
-                "permissions",
-                "Faltan permisos de Instagram",
-                f"Sin ellos, Qualify no puede {features}. Vuelve a conectar la cuenta y "
-                "deja todos los permisos marcados.",
-                "permissions",
-            )
-        )
+    if not {"content_publish", "manage_comments"} <= resolved_keys:
+        hints.append(_hint("permissions", "permissions"))
 
     # Use the same scope family as the capability matrix and the Direct adapter.
     # Instagram DMs use instagram_manage_messages; pages_messaging belongs to other
     # surfaces and cannot establish that this account has no Instagram DM access.
-    messages_missing = "manage_messages" not in resolved_keys
-    if messages_missing:
-        hints.append(
-            _hint(
-                "messages",
-                "Los mensajes directos no están activos",
-                "Falta el permiso de mensajes. Antes de volver a conectar, revisa que "
-                "Instagram permita el acceso a los mensajes (paso 2) y luego acepta todos "
-                "los permisos.",
-                "messages",
-            )
-        )
+    if "manage_messages" not in resolved_keys:
+        hints.append(_hint("messages", "messages"))
 
     if has_linked_page and PAGE_METADATA_SCOPE not in granted_literals:
-        hints.append(
-            _hint(
-                "page",
-                "Falta un permiso nuevo de tu Página",
-                "Qualify lo necesita para recibir tus mensajes al momento. Vuelve a "
-                "conectar la cuenta para agregarlo.",
-                "reconnect",
-            )
-        )
+        hints.append(_hint("page", "reconnect"))
     return hints
 
 
