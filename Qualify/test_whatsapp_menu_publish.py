@@ -636,6 +636,7 @@ def test_the_conflict_notice_takes_the_focus_back_from_what_closed(
     script = str(_state(monkeypatch)._show_conflict())
     assert CONFLICT_ID in script and "[role=dialog]" in script and "[role=menu]" in script
     assert "!el.contains(document.activeElement)" in script
+    assert "setTimeout(wait,50);})();" in script  # the second try, once Radix let go
 
 
 async def test_a_menu_that_left_the_list_takes_its_pending_choice_with_it(
