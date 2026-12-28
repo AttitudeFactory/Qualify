@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import ast
 import json
+from collections.abc import Iterator
 from pathlib import Path
 
 from .ui.layout import NAV_ITEMS, NAV_ZONES
@@ -121,8 +122,24 @@ def test_a_press_on_botones_keeps_the_focus_in_the_reply_field() -> None:
 
     rendered = str(_quick_replies_toggle().render())
     assert "onMouseDown" in rendered and "preventDefault" in rendered
-    # the panel's ✕ and the row of added buttons, pressed with the focus still there
-    assert str(_quick_replies_panel().render()).count("onMouseDown") == 2
+    # pressed with the focus still there: the panel's ✕ and the row of added buttons
+    nodes = list(_elements(_quick_replies_panel().render()))
+    handled = [n for n in nodes if "onMouseDown:" in str(n["props"])]
+    assert any("Cerrar los botones" in str(n["props"]) for n in handled), "the panel's ✕"
+    # the render escapes accents, so the pill's «Quitar este botón» is matched up to them
+    pills = [n for n in handled if "Quitar este bot" in str(n) and "Nuevo bot" not in str(n)]
+    assert pills, "the row of added buttons"
+
+
+def _elements(node: object) -> Iterator[dict]:
+    """Every element of a render tree, conditions and loops included."""
+    if isinstance(node, dict):
+        if "props" in node:
+            yield node
+        node = list(node.values())
+    if isinstance(node, list):
+        for child in node:
+            yield from _elements(child)
 
 
 def test_recovery_notice_keeps_the_direct_reconnect_action_and_help() -> None:
