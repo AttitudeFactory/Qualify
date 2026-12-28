@@ -911,22 +911,119 @@ async def test_a_hidden_drawer_send_with_no_user_says_who_can_fix_it(
 
     reason = "no encontramos tu usuario en este negocio. Pide al equipo de Qualify que lo revise."
     assert any(reason in line for line in _toasts(events)), _toasts(events)
+    assert not any("sigue sin marcar" in line for line in _toasts(events))
 
 
 @pytest.mark.parametrize(
-    ("chat", "mark_hint", "expected"),
-    [
-        ("Ana", False, "El aviso de pago a Ana no se envió y el pago sigue sin marcar: x."),
-        ("", False, "El aviso de pago no se envió y el pago sigue sin marcar: x."),
-        (
-            "",
-            True,
-            "El aviso de pago no se envió y el pago sigue sin marcar: x. Márcalo desde su chat.",
-        ),
-    ],
+    ("chat", "expected"),
+    [("Ana", "El aviso de pago a Ana no"), ("", "El aviso de pago no")],
 )
-def test_the_unsent_payment_words(chat: str, mark_hint: bool, expected: str) -> None:
-    assert unsent_payment_toast(chat, "x.", mark_hint=mark_hint) == expected
+def test_the_unsent_payment_words(chat: str, expected: str) -> None:
+    said = f"{expected} se envió y el pago sigue sin marcar: x. Márcalo desde su chat."
+    assert unsent_payment_toast(chat, "x.") == said
+
+
+def _then(
+    monkeypatch: pytest.MonkeyPatch, world: World, method: str, *steps: tuple[Any, Any]
+) -> None:
+    """One (meanwhile, error) per call of the gateway method, in order."""
+    left = list(steps)
+
+    def send(*args: object, **kwargs: object) -> UUID:
+        meanwhile, error = left.pop(0)
+        meanwhile()
+        raise error
+
+    monkeypatch.setattr(world.gateway, method, send)
+
+
+_PROVED = [WindowClosed(None), AccountDisconnected()]
+
+
+@pytest.mark.parametrize("error", _PROVED)
+@pytest.mark.parametrize("kind", ["pick", "payment"])
+async def test_a_retry_that_proves_nothing_went_drops_the_doubt(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+    error: Exception,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, raised = await _ready_drawer(world, state, kind, "unknown")
+    _then(monkeypatch, world, method, (state.leave_screen, raised), (lambda: None, error))
+    await _drain(handler(state))
+    await _back_by_address(monkeypatch, state, "follow_address")
+
+    await _drain(handler(state))  # the same request key
+
+    assert state.banner == ""
+    assert not state._unconfirmed_drawers and not state._drawer_doubts
+    if kind == "payment":
+        monkeypatch.setattr(world.gateway, "mark_paid_without_message", lambda *a: None)
+        await _drain(WhatsAppChatsState.mark_paid_silent.fn(state))
+        assert not state.pay_confirm_open and state.banner == ""
+
+
+async def test_another_drawers_doubt_is_said_once_the_payment_is_marked(
+    monkeypatch: pytest.MonkeyPatch, chats: tuple[World, WhatsAppChatsState, UUID, UUID]
+) -> None:
+    world, state, _first, _ = chats
+    await _ready_drawer(world, state, "payment", "known")
+    state.pay_window_closed = True
+    state._drawer_doubts = {state.draft_chat: {"the picker's": True}}
+    state._unconfirmed_drawers = {state.draft_chat}
+    monkeypatch.setattr(world.gateway, "mark_paid_without_message", lambda *a: None)
+
+    events = await _drain(WhatsAppChatsState.mark_paid_silent.fn(state))
+
+    assert _toasts(events)
+    assert state.banner == UNCONFIRMED_NOTICE and not state._unconfirmed_drawers
+
+
+def _nobody(monkeypatch: pytest.MonkeyPatch, meanwhile: Any) -> None:
+    async def nobody(self: WhatsAppChatsState, tenant_id: UUID) -> None:
+        meanwhile()
+
+    monkeypatch.setattr(WhatsAppChatsState, "_acting_user", nobody)
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+async def test_a_refused_retry_off_screen_does_not_speak_for_the_first_try(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, raised = await _ready_drawer(world, state, kind, "unknown")
+    _refused_after(monkeypatch, world, method, raised, lambda: None)
+    events = await _drain(handler(state))  # in doubt with its drawer on screen
+    assert not _toasts(events) and state.banner == "" and not state._unconfirmed_drawers
+
+    _nobody(monkeypatch, state.leave_screen)
+    events = await _drain(handler(state))
+
+    said = " ".join(_toasts(events))
+    assert "No pudimos confirmar" in said and "no encontramos" not in said, said
+    await _back_by_address(monkeypatch, state, "follow_address")
+    state.set_payment_confirm_open(False)
+    assert state.banner == UNCONFIRMED_NOTICE
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+async def test_a_doubt_kept_on_screen_changes_nothing_there(
+    monkeypatch: pytest.MonkeyPatch,
+    chats: tuple[World, WhatsAppChatsState, UUID, UUID],
+    kind: str,
+) -> None:
+    world, state, _first, _ = chats
+    method, handler, _ = await _ready_drawer(world, state, kind, "unknown")
+    _fail_once(monkeypatch, world, method, lambda: None)
+    await _drain(handler(state))
+    state.banner = UNCONFIRMED_NOTICE  # someone else's (an action that failed)
+
+    await _drain(handler(state))
+
+    assert state.banner == UNCONFIRMED_NOTICE and not state._drawer_doubts
 
 
 @pytest.mark.parametrize(

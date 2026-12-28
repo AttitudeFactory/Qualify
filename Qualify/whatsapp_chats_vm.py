@@ -726,12 +726,14 @@ def silent_payment_toast(chat: str, *, already: bool) -> str:
     return f"No pudimos marcar el pago{of}. Revisa {there}."
 
 
-def unsent_payment_toast(chat: str, reason: str, *, mark_hint: bool) -> str:
-    """A payment notice known not to have gone, off screen: the payment was not marked
-    either. `mark_hint`: the notice cannot go, so say where to mark it."""
+def unsent_payment_toast(chat: str, reason: str) -> str:
+    """A payment notice that cannot go (window or connection), off screen: the payment was
+    not marked either, so it says where to mark it."""
     to = f" a {chat}" if chat else ""
-    said = f"El aviso de pago{to} no se envió y el pago sigue sin marcar: {reason}"
-    return f"{said} Márcalo desde su chat." if mark_hint else said
+    return (
+        f"El aviso de pago{to} no se envió y el pago sigue sin marcar: {reason} "
+        "Márcalo desde su chat."
+    )
 
 
 #: A payment notice in doubt, said inside its open sheet (the chat says it once it closes).
