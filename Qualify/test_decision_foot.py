@@ -28,6 +28,7 @@ def test_the_foot_is_not_mounted_while_anything_is_edited() -> None:
     mounted = foot[: foot.index("q-decision-foot")]
     for fact in (
         "detail_loading",
+        "detail_error",
         "shot_video",
         "can_approve",
         "is_drafting",
@@ -111,6 +112,7 @@ def test_the_foots_line_says_what_approving_uses_and_the_saved_version() -> None
         creative_pages.PREVIOUS_VERSION_ONLY_LINE,
         creative_pages.APPROVE_OFF_NO_SECONDS,
         creative_pages.APPROVE_OFF_RULES,
+        creative_pages.APPROVE_OFF_RULES_SAVED,
     ):
         assert part in line, part
 
@@ -165,6 +167,24 @@ async def test_approving_brings_the_approved_card_into_view(
     assert "preventScroll" in script and "scrollIntoView" not in script
     for card in (creative_pages._approved_schedule_next(), creative_pages._approved_tiktok_next()):
         assert "tabIndex:-1" in str(card) and APPROVED_NEXT_ID in str(card)
+
+
+async def test_a_failed_read_leaves_nothing_of_the_previous_piece_in_the_foot(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    state = _approvable_state(monkeypatch)
+    monkeypatch.setattr(CreativeState, "_route_draft_id", lambda self: None)
+
+    async def context(self) -> str:
+        return "same"
+
+    monkeypatch.setattr(CreativeState, "_edit_login_context", context)
+    state.approve_videos_text = state.approve_videos_line = "Usa 10 de tus 40 segundos de video."
+    state.approve_videos_short = True
+    [_ async for _ in CreativeState.load_draft.fn(state)]
+    assert state.detail_error  # the foot is not mounted with it
+    assert state.approve_videos_text == state.approve_videos_line == ""
+    assert state.approve_videos_short is False
 
 
 @pytest.mark.parametrize("error", [ValueError("x"), SQLAlchemyError("x")])

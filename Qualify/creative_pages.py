@@ -3330,6 +3330,8 @@ DECIDE_NOTE_ID = "q-decide-note"
 APPROVE_OFF_NO_SECONDS = "Este mes no te alcanzan los segundos de video."
 APPROVE_OFF_IMAGE_TEXT = "Guarda o cancela el texto de la imagen."
 APPROVE_OFF_RULES = "No cumple las reglas de tu marca: edita el texto."
+#: Over a saved version, whose text cannot be edited.
+APPROVE_OFF_RULES_SAVED = "No cumple las reglas de tu marca."
 #: With «Aprobar» on over a saved version, the foot says which one it approves.
 PREVIOUS_VERSION_ONLY_LINE = "Es una versión anterior."
 PREVIOUS_VERSION_PREFIX = "Versión anterior. "
@@ -3457,7 +3459,11 @@ def _foot_line() -> rx.Var[str]:
                 APPROVE_OFF_IMAGE_TEXT,
                 rx.cond(
                     (CreativeState.edit_blocking.length() > 0) & ~CreativeState.version_loading,
-                    APPROVE_OFF_RULES,
+                    rx.cond(
+                        CreativeState.draft.viewing_previous_version,
+                        APPROVE_OFF_RULES_SAVED,
+                        APPROVE_OFF_RULES,
+                    ),
                     "",
                 ),
             ),
@@ -3499,12 +3505,14 @@ def _decision_buttons() -> rx.Component:
 
 def _decision_foot() -> rx.Component:
     """The decision's buttons, always in view: mounted while a single piece waits for a
-    decision and nothing is being edited (§11.12-h: the edit bar wins)."""
+    decision and nothing is being edited (§11.12-h: the edit bar wins). Not after a failed
+    read: the page still holds the previous piece, and the buttons act on the address's."""
     from .clip_made_edit_view import editing_open, redo_open  # noqa: PLC0415
 
     draft = CreativeState.draft
+    read_failed = (CreativeState.detail_error != "") & ~CreativeState.poll_timed_out
     return rx.cond(
-        ~CreativeState.detail_loading,
+        ~CreativeState.detail_loading & ~read_failed,
         rx.cond(
             CreativeState.draft & ~_is_parts_parent(),
             rx.cond(

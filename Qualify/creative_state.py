@@ -20997,6 +20997,9 @@ class CreativeState(StyleGate, rx.State):
             self.edit_mode = False
             self.just_approved = False
             self.retrying_final = False  # a restart mid-retry left it on
+            # what approving uses belongs to the piece that was on screen
+            self.approve_videos_text = self.approve_videos_line = ""
+            self.approve_videos_short = False
             draft_id = self._route_draft_id()
             context = await self._edit_login_context()
         if draft_id is None:
