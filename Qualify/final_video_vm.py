@@ -114,15 +114,6 @@ class FinalVideoFacts(Protocol):
 
 
 @dataclass(frozen=True)
-class ExpiredPartVM:
-    """One expired part's notice (§4 «Vista previa vencida»); the action is the card's
-    one recreate button."""
-
-    index: int
-    text: str
-
-
-@dataclass(frozen=True)
 class FinalVideoCardVM:
     header: str  # «Tu video completo · 18 s · Vista previa»
     title: str
@@ -145,7 +136,8 @@ class FinalVideoCardVM:
     recreate_visible: bool
     recreate_label: str  # «Crear la parte 3 otra vez» / «Crear las partes 2 y 3 otra vez»
     recreate_text: str  # «Crea otra vez la parte 3. Usa 1 vista previa. Te quedan 9 …»
-    expired_parts: tuple[ExpiredPartVM, ...] = ()
+    expired_text: str = ""  # the ONE notice for every expired part ("" = none)
+    expired_numbers: tuple[int, ...] = ()  # the parts that notice names (numbers shown)
     creating_text: str = ""  # «La parte 5 todavía se está creando.»
     unmade_text: str = ""  # «La parte 6 todavía no se creó.»
     create_visible: bool = False
@@ -365,15 +357,19 @@ def recreate_text(indexes: Sequence[int], use: PreviewUseFacts | None) -> str:
     return f"{what} {verb} {_previews(use.uses)}. {left[0].upper()}{left[1:]}."
 
 
-def expired_part(index: int) -> ExpiredPartVM:
-    """§4 «Vista previa vencida (7 días)», for one part."""
-    return ExpiredPartVM(
-        index=index,
-        text=(
-            f"La vista previa de la parte {index} venció. "
+def expired_text(indexes: Sequence[int], total: int) -> str:
+    """§4 «Vista previa vencida (7 días)»: the ONE notice for every expired part, as the
+    card shows it and the parts' live region says it. `total`: the parts the video keeps.
+    "" without an expired part."""
+    if not indexes:
+        return ""
+    if len(indexes) == 1:
+        return (
+            f"La vista previa de {parts_list(indexes)} venció. "
             "Créala otra vez para tener el video final."
-        ),
-    )
+        )
+    what = f"tus {total} partes" if len(indexes) == total else parts_list(indexes)
+    return f"Las vistas previas de {what} vencieron. Créalas otra vez para tener el video final."
 
 
 def final_video_card(facts: FinalVideoFacts, *, zone: str = "UTC") -> FinalVideoCardVM:
@@ -414,7 +410,8 @@ def final_video_card(facts: FinalVideoFacts, *, zone: str = "UTC") -> FinalVideo
         recreate_visible=bool(expired),
         recreate_label=recreate_label(expired),
         recreate_text=recreate_text(expired, facts.recreate_use),
-        expired_parts=tuple(expired_part(i) for i in expired),
+        expired_text=expired_text(expired, facts.planned),
+        expired_numbers=expired,
         creating_text="" if closed else creating_text(_creating(facts)),
         unmade_text="" if closed else unmade_text(unmade),
         create_visible=bool(unmade),
@@ -440,12 +437,11 @@ __all__ = [
     "PURGED_TEXT",
     "REJOIN_LABEL",
     "TITLE",
-    "ExpiredPartVM",
     "FinalVideoCardVM",
     "FinalVideoFacts",
     "approve_hint",
     "deadline_text",
-    "expired_part",
+    "expired_text",
     "final_video_card",
     "parts_list",
     "pill",

@@ -84,6 +84,7 @@ from .conversations_pick_state import InstagramPickState as IGP
 from .conversations_pick_ui import instagram_pick_drawer
 from .conversations_state import ConversationsState
 from .conversations_vm import (
+    ACCESS_NEVER_SYNCED,
     ATTACHMENT_READY,
     ATTACHMENT_READY_OTHER,
     BUTTON_KINDS,
@@ -118,6 +119,7 @@ from .conversations_vm import (
     TemplateVM,
 )
 from .inbox_list_page import inbox_list_pane
+from .inbox_list_state import InboxListState
 from .inbox_tap import opening_id
 from .reconnect_panel import reconnect_button, reconnect_result_panel
 from .reply_box import (
@@ -266,14 +268,18 @@ def _access_content() -> rx.Component:
             flex_wrap="wrap",
         ),
         rx.text(access.message, size="2"),
-        rx.hstack(
-            rx.text(access.last_sync_label, size="1", color=T.TEXT_MUTED),
-            rx.spacer(),
-            rx.cond(access.show_reconnect, _reconnect_link(), rx.fragment()),
-            width="100%",
-            align="center",
-            spacing="3",
-            flex_wrap="wrap",
+        rx.cond(
+            (access.last_sync_label != "") | access.show_reconnect,
+            rx.hstack(
+                rx.text(access.last_sync_label, size="1", color=T.TEXT_MUTED),
+                rx.spacer(),
+                rx.cond(access.show_reconnect, _reconnect_link(), rx.fragment()),
+                width="100%",
+                align="center",
+                spacing="3",
+                flex_wrap="wrap",
+            ),
+            rx.fragment(),
         ),
         spacing="2",
         width="100%",
@@ -1844,18 +1850,25 @@ def _accounts_error() -> rx.Component:
 def _instagram_tools() -> rx.Component:
     """The Instagram account's own doors, over the list: which account (only with more
     than one) and the access banner (§6.3). Its «Preguntas iniciales» left for «Ajustes
-    de chats» (m-25017861, D1: settings apart from the messages)."""
+    de chats» (m-25017861, D1: settings apart from the messages). The «never checked»
+    banner stays out when the empty list already says it (m-25418623); with nothing to
+    show, the block is not in the tree."""
+    said_by_list = (S.access.kind == ACCESS_NEVER_SYNCED) & InboxListState.unchecked_empty
     return rx.cond(
-        S.has_accounts,
+        S.has_accounts & (S.has_many_accounts | (S.show_access_banner & ~said_by_list)),
         rx.vstack(
-            rx.hstack(
-                rx.cond(S.has_many_accounts, account_selector(), rx.fragment()),
-                spacing="3",
-                align="center",
-                wrap="wrap",
-                width="100%",
+            rx.cond(
+                S.has_many_accounts,
+                rx.hstack(
+                    account_selector(),
+                    spacing="3",
+                    align="center",
+                    wrap="wrap",
+                    width="100%",
+                ),
+                rx.fragment(),
             ),
-            access_banner(),
+            rx.cond(said_by_list, rx.fragment(), access_banner()),
             spacing="3",
             width="100%",
         ),

@@ -1427,7 +1427,7 @@ def _states() -> rx.Component:
 
 def _sentiment_badges() -> rx.Component:
     """QUA-92: the four states `sentiment_badge` renders for the pipeline vocabulary
-    (`POS`/`NEG`/`NEU`/`""`) — `""` is «En revisión», never NEU."""
+    (`POS`/`NEG`/`NEU`/`""`) — `""` is «Sin analizar», never NEU."""
     return rx.hstack(
         sentiment_badge(rx.Var.create("POS")),
         sentiment_badge(rx.Var.create("NEG")),
@@ -2306,7 +2306,7 @@ def _group_botones() -> list[rx.Component]:
         _signals_sample(),
         _plain_sample(
             "sentiment_badge",
-            "POS, NEG, NEU y sin analizar (QUA-92): «En revisión», nunca neutral.",
+            "POS, NEG, NEU y sin analizar (QUA-92): «Sin analizar», nunca neutral.",
             _sentiment_badges(),
         ),
     ]

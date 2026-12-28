@@ -290,6 +290,9 @@ class FinalVideoState(rx.State):
     missing: bool = False
     #: the action on its way ("" when none): one at a time, a double tap does nothing
     busy: str = ""
+    #: the expired parts were just asked for again and the parts' rows have not been read
+    #: since (the next `refresh` follows that read)
+    recreated: bool = False
     error: str = ""
     #: the card's one `aria-live` message (what just changed)
     announce: str = ""
@@ -537,6 +540,7 @@ class FinalVideoState(rx.State):
         action or another read is on its way, or for another video than the card's."""
         parent = tenant_uuid(parent_id) if isinstance(parent_id, str) else None
         async with self:
+            self.recreated = False  # the parts' rows were read since, whatever happens here
             skip = parent is None or self.parent_id != str(parent) or self.busy or self.loading
         if skip:
             return
@@ -557,6 +561,7 @@ class FinalVideoState(rx.State):
         self._token = fresh_mark()  # a read of the previous video still in flight lands nowhere
         self.loaded = self.missing = self.loading = False
         self.busy = self.error = self.announce = self.join_state = ""
+        self.recreated = False
         self.video_key = self.video_url = self.poster_key = self.poster_url = ""
         self.part_options = []
         self.part_thumbs = []
@@ -683,6 +688,9 @@ class FinalVideoState(rx.State):
         async with self:
             self.busy = ""
             self.announce = DONE_TEXT[RECREATE]
+            self.recreated = True
+        # the button just went: the keyboard waits on the parts' status line
+        yield _focus_script(PARTS_STATUS_ID)
         yield _restart_progress()
 
     @rx.event(background=True)
