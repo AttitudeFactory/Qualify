@@ -1009,3 +1009,26 @@ textarea.q-reply-field::placeholder,
     animation: none;
   }
 }
+
+/* m-25418623: «Quién te espera» (`responder_page._count_grid`). By the width the block has,
+   not the window's: the help panel at the right can be open. */
+.q-count-box {
+  container: q-counts / inline-size;
+  width: 100%;
+}
+.q-count-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.5rem;
+}
+@container q-counts (min-width: 30rem) {
+  .q-count-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-auto-rows: 1fr; /* cards of a same height only side by side */
+  }
+}
+@container q-counts (min-width: 56rem) {
+  .q-count-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
