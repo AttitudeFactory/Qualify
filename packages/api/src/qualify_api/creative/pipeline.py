@@ -778,6 +778,18 @@ def _final_order_stands(session: Any, run: Preparation, asset_id: UUID) -> bool:
     )
 
 
+def _spend_of_a_final_not_kept(session: Any, settled: Mapping[str, Any]) -> None:
+    from qualify_api.creative.service import _add_usage  # noqa: PLC0415
+
+    billed = [
+        item
+        for name in ("usage", "raw_usage", "held_usage")
+        for item in settled.get(name) or ()
+        if item.vendor_task_id is not None
+    ]
+    _add_usage(session, settled["tenant_id"], settled["brand_id"], settled["draft_id"], billed)
+
+
 def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:
     """Fence the final database write, including all cost rows, in one transaction."""
 
@@ -817,6 +829,10 @@ def pipeline_assembly(method: Callable[..., Any]) -> Callable[..., Any]:
                     {"a": kwargs["asset_id"]},
                 ).scalar()
                 if state != "rendering":
+                    # it ended meanwhile (delivered, or failed with its seconds back): never
+                    # delivered on top. m-25419928: what the vendor billed is still recorded,
+                    # once per task
+                    _spend_of_a_final_not_kept(session, kwargs)
                     return None
             return method(self, *args, **kwargs)
 

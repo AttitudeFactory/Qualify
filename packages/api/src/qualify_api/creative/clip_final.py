@@ -58,6 +58,8 @@ from qualify_api.creative.draft_mode import (
     DRAFT_FAILED,
     DRAFT_FINAL,
     DRAFT_FINAL_READY,
+    FINAL_RECOVERING,
+    FINAL_RECOVERING_TEXT,
     draft_expired,
     draft_state,
     final_retryable,
@@ -127,6 +129,8 @@ CHILD_EXPIRED_TEXT = (
     "Ya no podemos preparar la versión final de una parte de tu video porque pasó mucho "
     "tiempo. Te devolvimos sus segundos. Crea el video de nuevo para tener su versión final."
 )
+#: The same while one of them is brought from the vendor again (m-25419928).
+RECOVERING_TEXT = FINAL_RECOVERING_TEXT
 READY_TEXT = "La versión final de tu video está lista. Revísala antes de programarla."
 #: m-25406905: a child's final that can never be asked again, by its state: what happened.
 #: `dead_final_text` completes it.
@@ -423,7 +427,12 @@ def final_view(
         return ClipFinalView("failed", words, failed, can_retry=True)
     if block.get("status") == CLIP_FINAL_FAILED:
         return ClipFinalView("failed", CLIP_FINAL_FAILED_TEXT, can_retry=True)
-    return ClipFinalView("waiting", WAITING_TEXT)
+    recovering = any(
+        st == "waiting" and (draft_state(p) or {}).get(FINAL_RECOVERING)
+        for found in states.values()
+        for p, st in found
+    )
+    return ClipFinalView("waiting", RECOVERING_TEXT if recovering else WAITING_TEXT)
 
 
 # -- the store -----------------------------------------------------------------------------

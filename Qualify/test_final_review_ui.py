@@ -862,7 +862,7 @@ def test_the_panel_offers_what_the_outcome_and_the_server_allow(
         closed_final=lambda **_kw: "Ya no se puede." if facts.get("closed") else None,
         clip_final_view=clip_view,
     )
-    lapsed = {"draft": {**final["draft"], "status": "failed", "final_lapsed": True}}
+    lapsed = {"draft": {**final["draft"], "status": "failed", "final_lost": True}}
     monkeypatch.setattr(provider, "tenant_session", lambda _t: _Session())
     monkeypatch.setattr(provider, "tenant_timezone", lambda _t: "America/Bogota")
     monkeypatch.setattr(provider, "candidate_ids", lambda _t: ())
