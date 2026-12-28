@@ -842,7 +842,7 @@ def test_voz_y_tono_is_never_pending_while_editing() -> None:
     summary = str(editor._voice_summary())
     assert "Pendiente" not in summary
     assert json.dumps("Todavía no has preparado tu voz")[1:-1] in summary
-    assert "voice_configured" in summary and json.dumps("Tu tono está listo")[1:-1] in summary
+    assert "tone_saved_custom" in summary and json.dumps("Tu tono está listo")[1:-1] in summary
 
 
 def test_the_phone_bar_stays_away_while_the_open_section_has_the_focus() -> None:

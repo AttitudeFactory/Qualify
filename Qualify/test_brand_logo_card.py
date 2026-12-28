@@ -216,6 +216,30 @@ async def test_a_picture_without_colours_says_done_on_the_yes(
     assert ("load_card" in str(result)) is save_ok
 
 
+async def test_a_failed_save_keeps_the_card_and_can_be_retried(
+    world: _World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    world.save_ok = False
+    await LogoCardState.confirm.fn(world.card, True)
+    await LogoCardState.use_colours.fn(world.card, True)
+    assert world.card.colours == ["#be123c"] and world.wizard.photo_logo_key
+    world.save_ok = True
+    assert _toasts(await LogoCardState.use_colours.fn(world.card, True)) == 1
+    assert world.card.colours == []
+
+    await world.wizard.drop_photo_logo()
+    monkeypatch.setattr(card_module.logo_palette, "extract_palette", lambda _data: [])
+    world.save_ok = False
+    await LogoCardState.confirm.fn(world.card, True)
+    assert world.wizard.logo_versions == {} and not world.connect.logo_from_profile
+
+
+async def test_the_card_replaces_the_pages_own_saved_notice(world: _World) -> None:
+    world.creative.kit_notice = "Guardado"
+    await LogoCardState.confirm.fn(world.card, True)
+    assert world.creative.kit_notice == ""
+
+
 async def test_the_wizard_gives_no_toast(world: _World) -> None:
     assert _toasts(await LogoCardState.confirm.fn(world.card, False)) == 0
     assert _toasts(await LogoCardState.use_colours.fn(world.card, False)) == 0
@@ -248,7 +272,7 @@ def test_when_the_card_stands_in_for_the_logo_section(
         closed=bool(closed),
         missing=bool(missing),
         from_photo=bool(from_photo),
-        colours_pending=bool(pending),
+        waiting=bool(pending),
     )
     assert shown is card
     assert (not vm.logo_section_hidden(card_shown=shown, no_extras=not extras)) is section

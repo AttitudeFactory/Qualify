@@ -39,13 +39,11 @@ def photo_id(network: str, handle: str) -> str:
     return f"{network}/{handle}"
 
 
-def editor_card_shown[B](
-    *, offered: B, closed: B, missing: B, from_photo: B, colours_pending: B
-) -> B:
-    """Whether the card is on «Tu marca»: until the logo is there, or while the colours of
-    a confirmed picture wait for an answer. Only `&` and `|`, so the same rule takes the
-    page's vars and, in tests, plain booleans."""
-    return offered & closed & (missing | (from_photo & colours_pending))
+def editor_card_shown[B](*, offered: B, closed: B, missing: B, from_photo: B, waiting: B) -> B:
+    """Whether the card is on «Tu marca»: until the logo is there, or while a confirmed
+    picture is `waiting` (being saved, or its colours not answered yet). Only `&` and `|`,
+    so the same rule takes the page's vars and, in tests, plain booleans."""
+    return offered & closed & (missing | (from_photo & waiting))
 
 
 def logo_section_hidden[B](*, card_shown: B, no_extras: B) -> B:

@@ -113,6 +113,15 @@ async def _ready(state: rx.State) -> bool:
     return False
 
 
+async def _saved(state: rx.State) -> bool:
+    """Save from the card. The card says so itself, so the page's own notice goes."""
+    if not await save_brand_kit(state):
+        return False
+    async with state:
+        (await state.get_state(CreativeState)).kit_notice = ""
+    return True
+
+
 class LogoCardState(rx.State):
     """The card's own state. What it saves lives where the logo and palette always have
     (`BrandWizardState`, `CreativeState`)."""
@@ -168,11 +177,17 @@ class LogoCardState(rx.State):
                     return
                 (await self.get_state(BrandConnectState)).logo_from_profile = True
                 self.problem, self.colours = "", colours
-            if in_editor and await save_brand_kit(self):
+            if not in_editor:
+                return
+            if await _saved(self):
                 if colours:
                     return StyleChoiceState.load_card  # m-25042552: its card
                 toast = brand_documents.notify(vm.DONE_TEXT, "info")
                 return [toast, StyleChoiceState.load_card]
+            if not colours:  # nothing else to answer: the question comes back, to retry
+                async with self:
+                    await (await self.get_state(BrandWizardState)).drop_photo_logo()
+                    (await self.get_state(BrandConnectState)).logo_from_profile = False
         finally:
             async with self:
                 self.busy = False
@@ -186,9 +201,12 @@ class LogoCardState(rx.State):
             self.busy = True
             wizard = await self.get_state(BrandWizardState)
             await wizard.use_logo_colours(list(self.colours), LOGO_SOURCE_PROFILE)
-            self.colours = []
+            if not in_editor:
+                self.colours = []
         try:
-            if in_editor and await save_brand_kit(self):
+            if in_editor and await _saved(self):
+                async with self:
+                    self.colours = []  # only now does the card leave: a failed save keeps it
                 return brand_documents.notify(vm.DONE_TEXT, "info")
         finally:
             async with self:
@@ -281,11 +299,12 @@ def upload_instead(message: rx.Component, on_click: Any) -> rx.Component:
 
 
 def logo_card_body(*, in_editor: bool) -> rx.Component:
-    """The card's one face: ¿Es tu logo? → its colours → listo; or why not."""
+    """The card's one face: ¿Es tu logo? → its colours → listo; or why not. In the editor
+    the card leaves instead of saying «listo», and keeps the question while it saves."""
     upload = LogoCardState.upload_other(in_editor)
     view = rx.cond(
         BrandWizardState.photo_logo_key != "",
-        rx.cond(LogoCardState.colours.length() > 0, "colours", "done"),
+        rx.cond(LogoCardState.colours.length() > 0, "colours", "ask" if in_editor else "done"),
         rx.cond(LogoCardState.problem != "", LogoCardState.problem, "ask"),
     )
     return _column(
@@ -347,7 +366,7 @@ def editor_card_shown(closed: rx.Var[bool]) -> rx.Var[bool]:
         closed=closed,
         missing=(BrandWizardState.logo_key == "") & (BrandWizardState.logo_versions.length() == 0),
         from_photo=BrandWizardState.photo_logo_key != "",
-        colours_pending=LogoCardState.colours.length() > 0,
+        waiting=(LogoCardState.colours.length() > 0) | LogoCardState.busy,
     )
 
 
