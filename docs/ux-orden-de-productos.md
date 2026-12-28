@@ -6,7 +6,7 @@ Hermana: m-24955644 (arrastrar en vez de «Subir / Bajar» en el paso 2): mismo 
 
 ## 1. Un solo lugar para ordenar: «Tus productos» (Catálogo)
 
-- El orden vive en **Catálogo → «Tus productos»**, con el botón **«Ordenar tu menú»** (desde m-25418627 están en «Más opciones»). Es el mismo
+- El orden vive en **Catálogo → «Tus productos»**, con el botón **«Ordenar tu menú»** (desde m-25418627 está en «Más opciones»). Es el mismo
   orden en los tres lugares donde el cliente ve productos: la lista de WhatsApp («Ver menú y
   pedir»), el selector del chat («Foto o menú» → Tus productos) y la revisión de lo encontrado.
 - **Menú de WhatsApp, paso 3 «Tus productos»:** muestra el orden en modo lectura (las categorías y
@@ -44,7 +44,7 @@ Hermana: m-24955644 (arrastrar en vez de «Subir / Bajar» en el paso 2): mismo 
 
 ## 3. Textos exactos
 
-- Botón: **«Ordenar tu menú»** (desde m-25418627 están en «Más opciones»); al terminar **«Listo»**. Título: **«¿Qué quieres que vean primero?»**
+- Botón: **«Ordenar tu menú»** (desde m-25418627 está en «Más opciones»); al terminar **«Listo»**. Título: **«¿Qué quieres que vean primero?»**
 - Ayuda: **«Así los ve tu cliente en WhatsApp. Mantén pulsado y arrastra, o toca ⋯.»** Pestañas:
   **«Categorías»** · **«Productos»**.
 - Línea de corte, tras el 9.º producto (divisor punteado, como en el paso 2): **«Hasta aquí se ve

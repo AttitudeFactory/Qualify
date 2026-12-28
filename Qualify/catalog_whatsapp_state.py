@@ -323,6 +323,9 @@ class CatalogWhatsAppState(rx.State):
             self._process = _PROCESS
         self.bulk_error = ""
         self.ed_error = ""
+        if not self.running:
+            # It sits over the products (m-25418627): seen once, it is old on the next visit.
+            self.summary_text = ""
         return CatalogWhatsAppState.load
 
     @rx.event
